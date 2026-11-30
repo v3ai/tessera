@@ -17,7 +17,7 @@ Shell slot: none; facades are C++ singletons.
 
 Keep these names stable; other modules, `shell/Main.qml` and tests use them. Adding API is fine.
 
-- **Battery**
+- **Battery** (backend "mock", "upower" or "none")
   - level, charging, pluggedIn, timeToEmpty, timeToFull, present
 - **Network**
   - airplaneMode, wifiEnabled, wifiConnected, wifiSsid, wifiStrength, cellularEnabled, cellularConnected, cellularStrength, cellularTechnology, hotspotEnabled, vpnActive, accessPoints
@@ -25,16 +25,16 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 - **Bluetooth**
   - available, enabled, connected, devices
   - connectDevice(address), disconnectDevice(address)
-- **Audio**
-  - volume, muted, silentMode, outputName, step
-  - volumeUp(), volumeDown() - wired to HardwareKeys
-- **Display**
-  - brightness, autoBrightness, nightShift, available
-- **Rotation**
-  - available, orientation
-- **Media**
+- **Audio** (backend "mock", "wpctl", "pactl" or "none")
+  - volume, muted, silentMode (shell-level ringer silence; FP4 has no switch), outputName, step, available, outputs ([{id, name, active}])
+  - volumeUp(), volumeDown() - wired to HardwareKeys; setOutput(id), refresh()
+- **Display** (backend "mock", "sysfs" or "none")
+  - brightness, autoBrightness, nightShift, available, lightSensor, ambientLux
+- **Rotation** (backend "mock", "sensorproxy" or "none")
+  - available, orientation (clockwise degrees the UI needs: left-up = 270, right-up = 90)
+- **Media** (backend "mock" or "mpris")
   - hasPlayer, playing, title, artist, album, artUrl, playerName, position, length, canGoNext, canGoPrevious
-  - playPause(), next(), previous()
+  - playPause(), next(), previous(), seek(seconds)
 - **Telephony** (backend "mock" or "modemmanager"; details in `docs/core-requests/telephony.md`)
   - available, simPresent, simLocked, lockState ("none"|"pin"|"puk"|"blocked"), pinRetries, pukRetries, operatorName, signalStrength (0..1), signalBars (0..4), technology, roaming
   - callState ("idle"|"ringing"|"dialing"|"active"|"held"), calls (CallModel), currentNumber, currentName, callDuration, onHold, speaker, muted, callAudioAvailable
@@ -43,12 +43,12 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - signals incomingCall, callEnded, messageReceived, unlockFinished
   - mock only: simulateIncomingCall/RemoteAnswer/RemoteHangup/Sms/Signal/Sim/ModemPresent/SimPresent, advanceClock, resetMock
   - QML (module Tessera.Services): `CallOverlay` (the shell layer: IncomingCall with slide-to-answer, InCallScreen), `SlideToAnswer`
-- **Flashlight**
-  - available, on, intensity
+- **Flashlight** (backend "mock", "sysfs" or "none")
+  - available, on, intensity, levels
 
 ## ShellState
 
-Reads: lowPowerMode, rotationLocked
+Reads: lowPowerMode (Display auto-brightness runs 20 % dimmer), rotationLocked
 
 Writes: orientation (Rotation; not while the rotation lock is on)
 
@@ -68,9 +68,17 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 Reference behaviors to reproduce in spirit (own art, own code, no Apple names or assets in code/UI):
 
-- [ ] Low Power Mode lowers refresh/animations
-- [ ] Auto-brightness from ambient light sensor
-- [ ] Silent switch emulation (FP4 has none: CC toggle)
+- [x] Auto-brightness from ambient light sensor (logarithmic lux curve, glides, 4 % hysteresis)
+- [x] Silent switch emulation (FP4 has none): `Audio.silentMode`, a shell-level flag the Control Center toggles and ringing/haptics code reads
+- [x] Low Power Mode: Display's automatic brightness curve is 20 % dimmer. Lowering refresh rate / animation load is a shell/core concern (see docs/core-requests/services-system.md)
+
+## System backends: implementation notes
+
+- Battery/Display/Rotation use `PropWatcher` (GetAll + PropertiesChanged + service-owner watch); Media tracks every `org.mpris.MediaPlayer2.*` on the session bus and follows the one that started playing last. Absent services give `backend "none"` / `available false` and recover when the service appears.
+- Brightness (backlight and torch LED) goes through logind `Session.SetBrightness` asynchronously; if logind refuses, the sysfs attribute is written directly.
+- Audio shells out to `wpctl` (falls back to `pactl`), coalescing volume writes to one call per 40 ms, and follows external changes through `pactl subscribe`.
+- Test hooks: `TESSERA_SYSTEM_BUS` / `TESSERA_SESSION_BUS` (bus address), `TESSERA_SYSFS_ROOT`, `TESSERA_WPCTL` / `TESSERA_PACTL`. `tst_systembackends` runs fake UPower, logind, sensor proxy, MPRIS players and wpctl on a private dbus-daemon.
+- The C++ class behind QML `Display` is `DisplayService` (the X11 `Display` typedef clashes with Qt's GUI headers).
 
 ## Commands
 
