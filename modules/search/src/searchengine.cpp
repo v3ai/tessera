@@ -10,6 +10,8 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QProcess>
 #include <QGuiApplication>
 #include <QJSEngine>
 #include <QSettings>
@@ -18,6 +20,7 @@
 #include <algorithm>
 
 namespace {
+using namespace Qt::StringLiterals;
 
 struct SettingEntry {
     const char *id;
@@ -99,6 +102,88 @@ SearchEngine::SearchEngine(QObject *parent)
     Registry::instance()->registerObject(QStringLiteral("SearchEngine"), this);
     load();
     loadContacts();
+    m_settingsAvailable = detectSettingsHandler();
+}
+
+bool SearchEngine::detectSettingsHandler() const
+{
+    if (Session::instance()->mock())
+        return true;
+    // Hide settings rows when nothing handles tessera-settings: (every tap would fail).
+    QProcess p;
+    p.start(QStringLiteral("xdg-mime"), {QStringLiteral("query"), QStringLiteral("default"),
+                                         QStringLiteral("x-scheme-handler/tessera-settings")});
+    if (!p.waitForFinished(400)) {
+        p.kill();
+        return false;
+    }
+    return p.exitStatus() == QProcess::NormalExit && !p.readAllStandardOutput().trimmed().isEmpty();
+}
+
+void SearchEngine::setSettingsAvailable(bool available)
+{
+    if (m_settingsAvailable == available) return;
+    m_settingsAvailable = available;
+    Q_EMIT settingsAvailableChanged();
+}
+
+qint64 SearchEngine::contactsStamp() const
+{
+    qint64 stamp = 0;
+    const QStringList dirs = {Session::instance()->dataDir() + QStringLiteral("/contacts"),
+                              QDir::homePath() + QStringLiteral("/.local/share/contacts")};
+    for (const QString &d : dirs) {
+        const QDir dir(d);
+        if (!dir.exists()) continue;
+        stamp += QFileInfo(d).lastModified().toMSecsSinceEpoch();
+        for (const QFileInfo &fi : dir.entryInfoList({QStringLiteral("*.vcf")}, QDir::Files))
+            stamp += fi.lastModified().toMSecsSinceEpoch() + fi.size();
+    }
+    return stamp;
+}
+
+void SearchEngine::refresh()
+{
+    if (!Session::instance()->mock() && !m_contactsOverridden) {
+        const qint64 stamp = contactsStamp();
+        if (stamp != m_contactsStamp)
+            loadContacts();
+    }
+    setSettingsAvailable(detectSettingsHandler());
+}
+
+void SearchEngine::noteQuery(const QString &query)
+{
+    const QString q = query.simplified();
+    if (q.isEmpty()) return;
+    m_recents.removeIf([&](const QString &r) { return r.compare(q, Qt::CaseInsensitive) == 0; });
+    m_recents.prepend(q);
+    while (m_recents.size() > 6)
+        m_recents.removeLast();
+    save();
+    Q_EMIT recentsChanged();
+}
+
+void SearchEngine::clearRecents()
+{
+    if (m_recents.isEmpty()) return;
+    m_recents.clear();
+    save();
+    Q_EMIT recentsChanged();
+}
+
+QVariantList SearchEngine::quickSettings(int limit)
+{
+    QVariantList out;
+    if (!m_settingsAvailable) return out;
+    for (const auto &s : kSettings) {
+        auto r = row(QStringLiteral("setting"), QString::fromLatin1(s.id), QString::fromUtf8(s.title),
+                     QStringLiteral("Settings"), QString::fromLatin1(s.icon), 0);
+        r.insert(QStringLiteral("uri"), QStringLiteral("tessera-settings:") + QString::fromLatin1(s.id));
+        out << r;
+        if (out.size() >= limit) break;
+    }
+    return out;
 }
 
 void SearchEngine::setLastAction(const QString &a)
@@ -115,6 +200,8 @@ void SearchEngine::load()
     s.beginGroup(QStringLiteral("launches"));
     for (const QString &k : s.childKeys())
         m_launches.insert(k, s.value(k).toInt());
+    s.endGroup();
+    m_recents = s.value(QStringLiteral("recents/list")).toStringList();
 }
 
 void SearchEngine::save() const
@@ -126,6 +213,8 @@ void SearchEngine::save() const
     s.beginGroup(QStringLiteral("launches"));
     for (auto it = m_launches.cbegin(); it != m_launches.cend(); ++it)
         s.setValue(it.key(), it.value());
+    s.endGroup();
+    s.setValue(QStringLiteral("recents/list"), m_recents);
 }
 
 void SearchEngine::resetLaunchCounts()
@@ -137,6 +226,8 @@ void SearchEngine::resetLaunchCounts()
 void SearchEngine::loadContacts()
 {
     m_contacts.clear();
+    m_contactsOverridden = false;
+    m_contactsStamp = contactsStamp();
     if (Session::instance()->mock()) {
         m_contactsBackend = QStringLiteral("mock");
         m_contacts = {{QStringLiteral("Alice Johnson"), QStringLiteral("+1 555 0101")},
@@ -178,6 +269,7 @@ void SearchEngine::loadContacts()
 
 void SearchEngine::setContacts(const QVariantList &contacts)
 {
+    m_contactsOverridden = true;
     m_contacts.clear();
     for (const QVariant &v : contacts) {
         const auto m = v.toMap();
@@ -213,6 +305,7 @@ QVariantList SearchEngine::appRows(const QString &q, int limit) const
 QVariantList SearchEngine::settingRows(const QString &q) const
 {
     QVariantList out;
+    if (!m_settingsAvailable) return out;
     for (const auto &s : kSettings) {
         const int sc = matchScore(QString::fromUtf8(s.title), QString::fromUtf8(s.keywords), q);
         if (sc <= 0) continue;
@@ -305,15 +398,27 @@ QVariantMap SearchEngine::search(const QString &query)
 
 QVariantList SearchEngine::suggestions(int limit)
 {
+    // Most launched first; apps never launched are ordered like a typical dock
+    // (phone, messages, browser, camera, ...) so a fresh profile is still useful.
+    static const QStringList dockOrder = {u"phone"_s, u"call"_s, u"message"_s, u"sms"_s, u"browser"_s,
+                                          u"web"_s, u"camera"_s, u"music"_s, u"photo"_s, u"mail"_s};
+    auto dockRank = [&](const QVariantMap &m) {
+        const QString hay = (m.value(QStringLiteral("title")).toString() + u' ' + m.value(QStringLiteral("id")).toString())
+                                .toLower();
+        for (int i = 0; i < dockOrder.size(); ++i)
+            if (hay.contains(dockOrder.at(i))) return i;
+        return int(dockOrder.size());
+    };
     QVariantList apps = appRows(QString(), 0);
-    // Most launched first; ties keep the model's order (stable sort on score 1 + bonus).
-    QVariantList out;
-    for (const QVariant &v : apps) {
-        out << v;
-        if (limit > 0 && out.size() >= limit)
-            break;
-    }
-    return out;
+    std::stable_sort(apps.begin(), apps.end(), [&](const QVariant &a, const QVariant &b) {
+        const auto am = a.toMap(), bm = b.toMap();
+        const int al = am.value(QStringLiteral("launches")).toInt(), bl = bm.value(QStringLiteral("launches")).toInt();
+        if (al != bl) return al > bl;
+        return dockRank(am) < dockRank(bm);
+    });
+    if (limit > 0 && apps.size() > limit)
+        apps = apps.mid(0, limit);
+    return apps;
 }
 
 bool SearchEngine::activate(const QVariantMap &r)

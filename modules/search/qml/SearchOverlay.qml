@@ -60,6 +60,7 @@ Item {
         }
         function onSearchOpenChanged() {
             if (ShellState.searchOpen) {
+                SearchEngine.refresh()   // contacts added since last open, settings handler
                 // Focus now (not when the spring ends) so the keyboard rises with the field.
                 field.forceActiveFocus()
             } else {
@@ -79,6 +80,7 @@ Item {
     onShownChanged: {
         if (shown <= 0.001 && field.text.length > 0)
             field.text = ""
+        if (shown <= 0.001) copiedId = ""
     }
 
     // ------------------------------------------------------------ dismiss drag
@@ -260,50 +262,186 @@ Item {
                 width: flick.width - 2 * Theme.margin
                 spacing: Theme.spacing.l
 
-                // Suggested apps (empty query)
-                Column {
-                    id: suggested
-                    objectName: "suggestions"
-                    visible: field.text.trim().length === 0 && suggestionModel.length > 0
-                    width: parent.width
-                    spacing: Theme.spacing.s
+                // Idle state (empty query): suggested apps, recent searches, settings shortcuts.
+                Item {
+                    id: idle
+                    objectName: "idleState"
+                    readonly property bool present: field.text.trim().length === 0
                     readonly property var suggestionModel: SearchEngine.suggestions(4)
+                    readonly property var quick: SearchEngine.quickSettings(3)
+                    width: parent.width
+                    height: (idleColumn.height + Theme.spacing.l) * idleAppear.value
+                    visible: idleAppear.value > 0.001
+                    opacity: Motion.clamp(idleAppear.value, 0, 1)
+                    SpringValue { id: idleAppear; preset: Motion.smooth }
+                    onPresentChanged: root.springTo(idleAppear, present ? 1 : 0)
+                    Component.onCompleted: idleAppear.snapTo(present ? 1 : 0)
 
-                    SectionHeader { text: "Suggested" }
-                    Rectangle {
+                    Column {
+                        id: idleColumn
                         width: parent.width
-                        height: 104
-                        radius: Theme.radius.large
-                        color: Theme.tileOff
-                        Row {
-                            anchors.centerIn: parent
-                            spacing: Theme.spacing.l
-                            Repeater {
-                                model: suggested.suggestionModel
-                                delegate: Item {
-                                    id: sug
-                                    required property var modelData
-                                    objectName: "suggestion_" + modelData.appId
-                                    width: 64
-                                    height: 84
-                                    AppIcon {
-                                        id: sugIcon
-                                        appId: sug.modelData.appId
-                                        size: 56
-                                        x: 4
-                                        pressed: sugTap.pressed
+                        spacing: Theme.spacing.l
+
+                        Column {
+                            id: suggested
+                            objectName: "suggestions"
+                            visible: idle.suggestionModel.length > 0
+                            readonly property var suggestionModel: idle.suggestionModel
+                            width: parent.width
+                            spacing: Theme.spacing.s
+
+                            SectionHeader { text: "Suggested" }
+                            Rectangle {
+                                width: parent.width
+                                height: 104
+                                radius: Theme.radius.large
+                                color: Theme.tileOff
+                                Row {
+                                    anchors.centerIn: parent
+                                    spacing: Theme.spacing.l
+                                    Repeater {
+                                        model: suggested.suggestionModel
+                                        delegate: Item {
+                                            id: sug
+                                            required property var modelData
+                                            objectName: "suggestion_" + modelData.appId
+                                            width: 64
+                                            height: 84
+                                            AppIcon {
+                                                id: sugIcon
+                                                appId: sug.modelData.appId
+                                                size: 56
+                                                x: 4
+                                                pressed: sugTap.pressed
+                                            }
+                                            ShellText {
+                                                y: 62
+                                                width: parent.width
+                                                horizontalAlignment: Text.AlignHCenter
+                                                text: sug.modelData.title
+                                                font: Theme.iconLabel
+                                                color: Theme.onWallpaper
+                                            }
+                                            TapHandler {
+                                                id: sugTap
+                                                onTapped: root.open(sug.modelData, sugIcon)
+                                            }
+                                        }
                                     }
-                                    ShellText {
-                                        y: 62
-                                        width: parent.width
-                                        horizontalAlignment: Text.AlignHCenter
-                                        text: sug.modelData.title
-                                        font: Theme.iconLabel
-                                        color: Theme.onWallpaper
+                                }
+                            }
+                        }
+
+                        Column {
+                            id: recent
+                            objectName: "recents"
+                            visible: SearchEngine.recents.length > 0
+                            width: parent.width
+                            spacing: Theme.spacing.s
+
+                            Item {
+                                width: parent.width
+                                height: recentHeader.height
+                                SectionHeader { id: recentHeader; text: "Recent" }
+                                ShellText {
+                                    objectName: "recentsClear"
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: Theme.spacing.s
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "Clear"
+                                    font: Theme.footnote
+                                    color: Theme.accent
+                                    opacity: clearTap.pressed ? 0.5 : 1
+                                    TapHandler { id: clearTap; onTapped: SearchEngine.clearRecents() }
+                                }
+                            }
+                            Rectangle {
+                                width: parent.width
+                                height: recentColumn.height
+                                radius: Theme.radius.large
+                                color: Theme.tileOff
+                                clip: true
+                                Column {
+                                    id: recentColumn
+                                    width: parent.width
+                                    Repeater {
+                                        model: SearchEngine.recents
+                                        delegate: Item {
+                                            id: rec
+                                            required property string modelData
+                                            required property int index
+                                            objectName: "recentRow"
+                                            width: recentColumn.width
+                                            height: 44
+                                            opacity: recTap.pressed ? 0.5 : 1
+                                            Icon {
+                                                id: recIcon
+                                                x: Theme.spacing.l
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                name: "document-open-recent-symbolic"
+                                                color: Theme.onWallpaperSecondary
+                                                size: 17
+                                            }
+                                            ShellText {
+                                                anchors.left: recIcon.right
+                                                anchors.leftMargin: Theme.spacing.m
+                                                anchors.right: parent.right
+                                                anchors.rightMargin: Theme.spacing.l
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: rec.modelData
+                                                font: Theme.body
+                                                color: Theme.onWallpaper
+                                            }
+                                            Rectangle {
+                                                visible: rec.index < SearchEngine.recents.length - 1
+                                                anchors.bottom: parent.bottom
+                                                anchors.left: parent.left
+                                                anchors.leftMargin: Theme.spacing.l + 17 + Theme.spacing.m
+                                                anchors.right: parent.right
+                                                height: 1
+                                                color: Theme.tileOff
+                                            }
+                                            TapHandler {
+                                                id: recTap
+                                                onTapped: {
+                                                    field.text = rec.modelData
+                                                    field.cursorPosition = field.text.length
+                                                }
+                                            }
+                                        }
                                     }
-                                    TapHandler {
-                                        id: sugTap
-                                        onTapped: root.open(sug.modelData, sugIcon)
+                                }
+                            }
+                        }
+
+                        Column {
+                            id: quickSettings
+                            objectName: "quickSettings"
+                            visible: idle.quick.length > 0
+                            width: parent.width
+                            spacing: Theme.spacing.s
+
+                            SectionHeader { text: "Settings" }
+                            Rectangle {
+                                width: parent.width
+                                height: quickColumn.height
+                                radius: Theme.radius.large
+                                color: Theme.tileOff
+                                clip: true
+                                Column {
+                                    id: quickColumn
+                                    width: parent.width
+                                    Repeater {
+                                        model: idle.quick
+                                        delegate: SearchRow {
+                                            id: qrow
+                                            required property var modelData
+                                            required property int index
+                                            result: modelData
+                                            live: idle.present
+                                            last: index === idle.quick.length - 1
+                                            onActivated: root.open(modelData, qrow)
+                                        }
                                     }
                                 }
                             }
@@ -311,37 +449,60 @@ Item {
                     }
                 }
 
-                // Result sections
+                // Result sections: persistent slots so a section fades/slides in and out
+                // (spring) as the query changes instead of swapping abruptly.
                 Repeater {
                     id: sectionRepeater
-                    model: root.sectionModel
-                    delegate: Column {
+                    model: ["top", "calc", "apps", "settings", "contacts", "web"]
+                    delegate: Item {
                         id: sec
-                        required property var modelData
-                        objectName: "section_" + modelData.id
+                        required property string modelData
+                        readonly property var sectionData: root.sectionById(modelData)
+                        readonly property bool present: sectionData !== null
+                        property var shownData: ({ id: modelData, title: "", items: [] })
+                        objectName: present ? "section_" + modelData : ""
                         width: column.width
-                        spacing: Theme.spacing.s
+                        height: (secColumn.height + Theme.spacing.l) * appear.value
+                        visible: appear.value > 0.001
+                        opacity: Motion.clamp(appear.value, 0, 1)
+                        onSectionDataChanged: if (sectionData) shownData = sectionData
+                        onPresentChanged: root.springTo(appear, present ? 1 : 0)
+                        Component.onCompleted: {
+                            if (sectionData) shownData = sectionData
+                            appear.snapTo(present ? 1 : 0)
+                        }
+                        SpringValue { id: appear; preset: Motion.smooth }
 
-                        SectionHeader { text: sec.modelData.title; visible: text.length > 0 }
-                        Rectangle {
+                        Column {
+                            id: secColumn
                             width: parent.width
-                            height: itemsColumn.height
-                            radius: Theme.radius.large
-                            color: Theme.tileOff
-                            clip: true
-                            Column {
-                                id: itemsColumn
+                            y: (1 - appear.value) * -10
+                            spacing: Theme.spacing.s
+
+                            SectionHeader { text: sec.shownData.title; visible: text.length > 0 }
+                            Rectangle {
                                 width: parent.width
-                                Repeater {
-                                    model: sec.modelData.items
-                                    delegate: SearchRow {
-                                        id: srow
-                                        required property var modelData
-                                        required property int index
-                                        result: modelData
-                                        big: sec.modelData.id === "top"
-                                        last: index === sec.modelData.items.length - 1
-                                        onActivated: root.open(modelData, srow)
+                                height: itemsColumn.height
+                                radius: Theme.radius.large
+                                color: Theme.tileOff
+                                clip: true
+                                Column {
+                                    id: itemsColumn
+                                    width: parent.width
+                                    Repeater {
+                                        model: sec.shownData.items
+                                        delegate: SearchRow {
+                                            id: srow
+                                            required property var modelData
+                                            required property int index
+                                            result: modelData
+                                            live: sec.present
+                                            big: sec.modelData === "top"
+                                            copied: root.copiedId !== "" && modelData.kind === "calc"
+                                                    && modelData.id === root.copiedId
+                                            last: index === sec.shownData.items.length - 1
+                                            onActivated: root.open(modelData, srow)
+                                        }
                                     }
                                 }
                             }
@@ -351,6 +512,20 @@ Item {
             }
         }
     }
+
+    function springTo(sv, target) {
+        if (ShellState.reduceMotion) sv.snapTo(target)
+        else sv.animateTo(target)
+    }
+    function sectionById(id) {
+        const m = sectionModel
+        for (let i = 0; i < m.length; ++i)
+            if (m[i].id === id)
+                return m[i]
+        return null
+    }
+    property string copiedId: ""
+    Timer { id: copiedTimer; interval: 1600; onTriggered: root.copiedId = "" }
 
     // Top hit first, then the engine's sections.
     readonly property var sectionModel: {
@@ -372,7 +547,7 @@ Item {
     // Launch/open a result row; `item` is the visual it came from (zoom origin).
     function open(row, item) {
         if (row.kind === "app") {
-            const from = item || sectionRepeater.itemAt(0)   // Enter: zoom from the top result
+            const from = item || sectionRepeater.itemAt(0) || sectionRepeater.itemAt(2)   // Enter: zoom from the top result
             if (from) {
                 const r = from.mapToItem(null, 0, 0, from.width, from.height)
                 ShellState.launchOrigin = Qt.rect(r.x, r.y, r.width, r.height)
@@ -380,6 +555,14 @@ Item {
             ShellState.launchingAppId = row.appId
         }
         if (SearchEngine.activate(row)) {
+            if (row.kind === "calc") {
+                // Copied to the clipboard: confirm in place, stay open.
+                copiedId = row.id
+                copiedTimer.restart()
+                Haptics.notification(Haptics.Success)
+                return
+            }
+            SearchEngine.noteQuery(field.text)
             ShellState.searchOpen = false
         } else {
             Haptics.notification(Haptics.Error)

@@ -208,6 +208,31 @@ private Q_SLOTS:
         QVERIFY(e->activate(web));
         QVERIFY(e->lastAction().startsWith(QStringLiteral("web:https://")));
     }
+    void recentsAreDeduplicatedAndCapped()
+    {
+        auto *e = SearchEngine::instance();
+        e->clearRecents();
+        e->noteQuery(QStringLiteral("notes"));
+        e->noteQuery(QStringLiteral("Mail"));
+        e->noteQuery(QStringLiteral("NOTES"));
+        QCOMPARE(e->recents(), (QStringList{QStringLiteral("NOTES"), QStringLiteral("Mail")}));
+        for (int i = 0; i < 10; ++i)
+            e->noteQuery(QStringLiteral("q%1").arg(i));
+        QCOMPARE(e->recents().size(), 6);
+        e->clearRecents();
+        QVERIFY(e->recents().isEmpty());
+    }
+    void settingsHiddenWithoutHandler()
+    {
+        auto *e = SearchEngine::instance();
+        QVERIFY(!e->quickSettings(3).isEmpty());
+        e->setSettingsAvailable(false);
+        QVERIFY(e->quickSettings(3).isEmpty());
+        QVERIFY(topHit(e->search(QStringLiteral("bluetooth"))).value(QStringLiteral("kind")).toString() != QStringLiteral("setting"));
+        e->setSettingsAvailable(true);
+        QCOMPARE(topHit(e->search(QStringLiteral("bluetooth"))).value(QStringLiteral("kind")).toString(),
+                 QStringLiteral("setting"));
+    }
     void activateUnknownKindFails()
     {
         QVERIFY(!SearchEngine::instance()->activate({{"kind", "bogus"}}));

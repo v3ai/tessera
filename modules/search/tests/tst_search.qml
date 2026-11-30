@@ -48,6 +48,7 @@ Item {
             tryCompare(search, "shown", 1, 3000)
         }
         function clickCenter(item) {
+            wait(600)   // sections spring in/out as the query changes; let them settle
             var p = item.mapToItem(root, item.width / 2, item.height / 2)
             mouseClick(root, p.x, p.y)
         }
@@ -300,6 +301,53 @@ Item {
             mouseRelease(root, 196, 500)
             verify(!ShellState.searchOpen)
             tryCompare(search, "shown", 0, 3000)
+        }
+        function test_calcCopiesAndStaysOpenWithFeedback() {
+            openSearch()
+            search.query = "2+2*3"
+            var r = rowFor("calc")
+            verify(r)
+            clickCenter(r)
+            compare(SearchEngine.lastAction, "calc:8")
+            verify(ShellState.searchOpen)
+            compare(r.copied, true)
+            compare(allByName(r, "rowSubtitle")[0].text, "Copied")
+            tryCompare(search, "copiedId", "", 3000)
+        }
+        function test_recentsShownAndTappable() {
+            SearchEngine.clearRecents()
+            openSearch()
+            search.query = "notes"
+            clickCenter(rowFor("app", "org.tessera.mock.notes"))
+            verify(!ShellState.searchOpen)
+            compare(SearchEngine.recents[0], "notes")
+            tryCompare(search, "shown", 0, 3000)
+            openSearch()
+            tryCompare(search, "query", "", 3000)
+            var rec = allByName(search, "recentRow")
+            compare(rec.length, 1)
+            clickCenter(rec[0])
+            compare(search.query, "notes")
+            SearchEngine.clearRecents()
+        }
+        function test_idleSectionsFadeBetweenStates() {
+            openSearch()
+            var idle = allByName(search, "idleState")[0]
+            tryCompare(idle, "opacity", 1, 2000)
+            search.query = "cal"
+            tryCompare(idle, "visible", false, 3000)
+            verify(allByName(search, "section_top").length === 1)
+            search.query = ""
+            tryCompare(idle, "opacity", 1, 3000)
+        }
+        function test_quickSettingsOpenDeepLink() {
+            openSearch()
+            var q = allByName(search, "quickSettings")[0]
+            verify(q.visible)
+            var rs = allByName(q, "resultRow")
+            verify(rs.length > 0)
+            clickCenter(rs[0])
+            compare(SearchEngine.lastAction.indexOf("setting:tessera-settings:"), 0)
         }
         function test_reduceMotionSnaps() {
             ShellState.reduceMotion = true

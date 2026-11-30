@@ -24,6 +24,8 @@ class SearchEngine : public QObject
     QML_SINGLETON
     Q_PROPERTY(QString contactsBackend READ contactsBackend CONSTANT)
     Q_PROPERTY(QString lastAction READ lastAction NOTIFY lastActionChanged) // last activated "kind:target" (tests, debugging)
+    Q_PROPERTY(QStringList recents READ recents NOTIFY recentsChanged)
+    Q_PROPERTY(bool settingsAvailable READ settingsAvailable NOTIFY settingsAvailableChanged)
     Q_PROPERTY(QString webUrlTemplate MEMBER m_webUrlTemplate NOTIFY webUrlTemplateChanged)
 
 public:
@@ -32,6 +34,8 @@ public:
 
     QString contactsBackend() const { return m_contactsBackend; }
     QString lastAction() const { return m_lastAction; }
+    QStringList recents() const { return m_recents; }
+    bool settingsAvailable() const { return m_settingsAvailable; }
 
     // { query, topHit (map or null), sections: [{ id, title, items: [row] }] }
     // The top hit is not repeated inside its section.
@@ -42,12 +46,23 @@ public:
     Q_INVOKABLE bool activate(const QVariantMap &row);
     Q_INVOKABLE int launchCount(const QString &appId) const { return m_launches.value(appId); }
     Q_INVOKABLE void resetLaunchCounts();
+    // Settings rows shown in the idle state (empty when no settings handler exists).
+    Q_INVOKABLE QVariantList quickSettings(int limit = 3);
+    // Remember a query that led to an opened result (most recent first, deduplicated).
+    Q_INVOKABLE void noteQuery(const QString &query);
+    Q_INVOKABLE void clearRecents();
+    // Called when search opens: re-reads contacts if the vCard directories changed
+    // and re-checks whether a tessera-settings: handler is installed.
+    Q_INVOKABLE void refresh();
+    Q_INVOKABLE void setSettingsAvailable(bool available);   // test hook
     // Test hook: replaces the contact list (name, number).
     Q_INVOKABLE void setContacts(const QVariantList &contacts);
 
 Q_SIGNALS:
     void lastActionChanged();
     void webUrlTemplateChanged();
+    void recentsChanged();
+    void settingsAvailableChanged();
 
 private:
     explicit SearchEngine(QObject *parent = nullptr);
@@ -62,6 +77,12 @@ private:
     struct Contact { QString name, number; };
     QList<Contact> m_contacts;
     QHash<QString, int> m_launches;
+    QStringList m_recents;
+    bool m_settingsAvailable = true;
+    bool m_contactsOverridden = false;
+    qint64 m_contactsStamp = 0;
+    qint64 contactsStamp() const;
+    bool detectSettingsHandler() const;
     QString m_contactsBackend = QStringLiteral("none");
     QString m_lastAction;
     QString m_webUrlTemplate = QStringLiteral("https://duckduckgo.com/?q=%1");

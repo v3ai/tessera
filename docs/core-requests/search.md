@@ -25,3 +25,8 @@
 - Why: search renders from `searchProgress` while pulled and springs from that value on release (no snap).
 - Proposed API: none (documented contract).
 - Workaround meanwhile: search defers settling one event-loop turn so either order works.
+
+## Search workarounds added (review fixes)
+- Contacts: search re-reads the vCard directories each time it opens (mtime/size check); switch to `Contacts.search()` once it exists.
+- Settings rows (and the idle "Settings" shortcuts) are hidden when `xdg-mime query default x-scheme-handler/tessera-settings` reports no handler, so they never fail on a real device. Landing the handler (above) makes them appear.
+- Suggested apps: launched apps first, then a dock-like default order (phone, messages, browser, camera). `AppModel.launchCount` would make this cover home-screen launches too.

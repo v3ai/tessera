@@ -4,11 +4,13 @@ import Tessera.Core
 
 Item {
     id: root
-    objectName: "resultRow"
+    objectName: live ? "resultRow" : ""
 
     property var result: ({})
     property bool big: false          // Top Hit presentation
     property bool last: false
+    property bool live: true          // false while its section is fading out
+    property bool copied: false       // calculator row: result was copied to the clipboard
     readonly property string resultKind: result.kind || ""
     readonly property string resultId: result.id || ""
     readonly property bool pressed: tap.pressed
@@ -73,9 +75,10 @@ Item {
         ShellText {
             visible: text.length > 0
             width: parent.width
-            text: root.result.subtitle || ""
+            objectName: "rowSubtitle"
+            text: root.copied ? "Copied" : (root.result.subtitle || "")
             font: Theme.footnote
-            color: Theme.onWallpaperSecondary
+            color: root.copied ? Theme.accent : Theme.onWallpaperSecondary
         }
     }
 
@@ -91,6 +94,7 @@ Item {
 
     TapHandler {
         id: tap
+        gesturePolicy: TapHandler.ReleaseWithinBounds   // exclusive: the backdrop must not also see this tap
         onTapped: root.activated()
     }
 }
