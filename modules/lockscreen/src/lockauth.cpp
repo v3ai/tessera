@@ -8,7 +8,8 @@
 #include <QJSEngine>
 #include <QPointer>
 #include <QSettings>
-#include <QTimeZone>
+
+#include <ctime>
 
 #include <cstdlib>
 #include <cstring>
@@ -27,6 +28,27 @@ bool pamServiceInstalled()
 {
     return QFile::exists(QStringLiteral("/etc/pam.d/%1").arg(QLatin1String(kService)))
         || QFile::exists(QStringLiteral("/usr/lib/pam.d/%1").arg(QLatin1String(kService)));
+}
+
+qint64 (*g_clock)() = nullptr;
+
+// Monotonic ms that keeps counting across suspend and ignores wall-clock steps
+// (NTP, manual date, stale RTC at boot).
+qint64 nowMs()
+{
+    if (g_clock)
+        return g_clock();
+    timespec ts;
+    clock_gettime(CLOCK_BOOTTIME, &ts);
+    return qint64(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+}
+
+QString bootId()
+{
+    QFile f(QStringLiteral("/proc/sys/kernel/random/boot_id"));
+    if (!f.open(QIODevice::ReadOnly))
+        return QString();
+    return QString::fromLatin1(f.readAll().trimmed());
 }
 
 QString configPath()
@@ -64,6 +86,7 @@ LockAuth::LockAuth(QObject *parent)
         if (m_backend == QLatin1String("pam")) {
             QSettings conf(configPath(), QSettings::IniFormat);
             m_passcodeSet = conf.value(QStringLiteral("lock/passcode"), false).toBool();
+            m_variableLength = true; // the code is the account password
             loadState();
         } else {
             const bool wanted = QSettings(configPath(), QSettings::IniFormat)
@@ -76,8 +99,13 @@ LockAuth::LockAuth(QObject *parent)
     }
     m_tick.setInterval(500);
     connect(&m_tick, &QTimer::timeout, this, [this] {
-        if (!lockedOut())
+        if (!lockedOut()) {
             m_tick.stop();
+            if (m_lockoutEndMs != 0) { // expired: do not re-impose it after a reboot
+                m_lockoutEndMs = 0;
+                saveState();
+            }
+        }
         Q_EMIT lockoutChanged();
     });
     Registry::instance()->registerObject(QStringLiteral("LockAuth"), this);
@@ -108,16 +136,40 @@ int LockAuth::lockoutSecondsFor(int failures)
     return steps[qMin(failures - 5, 4)];
 }
 
+void LockAuth::setVariableLength(bool on)
+{
+    if (m_variableLength == on)
+        return;
+    m_variableLength = on;
+    Q_EMIT variableLengthChanged();
+}
+
+void LockAuth::setClockForTesting(qint64 (*clock)())
+{
+    g_clock = clock;
+}
+
+qint64 LockAuth::restoredRemainingMs(int failed, qreal scale, const QString &savedBootId,
+                                     const QString &currentBootId, qint64 savedEndMs, qint64 now)
+{
+    const qint64 maxMs = qint64(lockoutSecondsFor(failed) * scale * 1000);
+    if (maxMs <= 0 || savedEndMs <= 0)
+        return 0;
+    if (!savedBootId.isEmpty() && savedBootId == currentBootId)
+        return qBound<qint64>(0, savedEndMs - now, maxMs);
+    return maxMs;
+}
+
 bool LockAuth::lockedOut() const
 {
-    return m_lockoutEnd.isValid() && QDateTime::currentDateTimeUtc() < m_lockoutEnd;
+    return m_lockoutEndMs > 0 && nowMs() < m_lockoutEndMs;
 }
 
 int LockAuth::lockoutRemaining() const
 {
     if (!lockedOut())
         return 0;
-    return int(QDateTime::currentDateTimeUtc().msecsTo(m_lockoutEnd) / 1000) + 1;
+    return int((m_lockoutEndMs - nowMs()) / 1000) + 1;
 }
 
 void LockAuth::loadState()
@@ -126,9 +178,13 @@ void LockAuth::loadState()
         return;
     QSettings conf(configPath(), QSettings::IniFormat);
     m_failed = qMax(0, conf.value(QStringLiteral("state/failed"), 0).toInt());
-    const qint64 end = conf.value(QStringLiteral("state/lockoutEnd"), 0).toLongLong();
-    if (end > 0)
-        m_lockoutEnd = QDateTime::fromMSecsSinceEpoch(end, QTimeZone::UTC);
+    // Wall-clock epochs from older versions are ignored: only a boot id plus
+    // CLOCK_BOOTTIME end is trusted (see restoredRemainingMs).
+    const qint64 end = conf.value(QStringLiteral("state/lockoutEndBoot"), 0).toLongLong();
+    const qint64 rem = restoredRemainingMs(m_failed, 1.0,
+                                           conf.value(QStringLiteral("state/bootId")).toString(),
+                                           bootId(), end, nowMs());
+    m_lockoutEndMs = rem > 0 ? nowMs() + rem : 0;
     if (lockedOut())
         m_tick.start();
 }
@@ -139,14 +195,15 @@ void LockAuth::saveState() const
         return;
     QSettings conf(configPath(), QSettings::IniFormat);
     conf.setValue(QStringLiteral("state/failed"), m_failed);
-    conf.setValue(QStringLiteral("state/lockoutEnd"),
-                  m_lockoutEnd.isValid() ? m_lockoutEnd.toMSecsSinceEpoch() : qint64(0));
+    conf.remove(QStringLiteral("state/lockoutEnd"));
+    conf.setValue(QStringLiteral("state/bootId"), bootId());
+    conf.setValue(QStringLiteral("state/lockoutEndBoot"), m_lockoutEndMs);
 }
 
 void LockAuth::reset()
 {
     m_failed = 0;
-    m_lockoutEnd = QDateTime();
+    m_lockoutEndMs = 0;
     m_tick.stop();
     saveState();
     Q_EMIT failedAttemptsChanged();
@@ -163,7 +220,7 @@ void LockAuth::finish(bool ok)
         ++m_failed;
         const qreal secs = lockoutSecondsFor(m_failed) * m_lockoutScale;
         if (secs > 0) {
-            m_lockoutEnd = QDateTime::currentDateTimeUtc().addMSecs(qint64(secs * 1000));
+            m_lockoutEndMs = nowMs() + qint64(secs * 1000);
             m_tick.start();
         }
         saveState();
