@@ -19,6 +19,15 @@
   `derive()`); the file is mode 0600 and other keys in it are preserved.
   The services owner can move `SetupStore::setPasscode/verifyPasscode/verifyAt`
   as is.
+- Update (lock screen as merged): the lock screen does NOT read `settings.json`. `LockAuth`
+  verifies the typed digits through PAM service `tessera` (the account password) and is
+  switched on by `[lock] passcode=true` in `lockscreen.conf`. A code created in setup is
+  therefore not what the lock screen asks for, and setup cannot set the account password
+  (no privilege). Setup also must not flip `[lock] passcode=true`: the user would be locked
+  out behind a code PAM does not know. Needed from the lockscreen/services owners: either
+  `LockAuth` verifies against the shared `"passcode"` hash (this request) and enables
+  itself when it exists, or a privileged helper sets the account password from setup. Until
+  then the Passcode step stays hidden (`passcodeStepEnabled: false`).
 - Workaround meanwhile: `SetupStore` (module local C++ type, `QML_ELEMENT`) writes the
   file; `SetupStore::verifyAt(path, code)` is a static function the lock screen could
   call if it were allowed to link Tessera.Setup (it is not, hence this request).
@@ -47,14 +56,8 @@
 - Workaround meanwhile: the mode is stored in `settings.json` (`setup.appearance`).
 
 ## Wi-Fi join result
-- Status: open
-- Need: `Network.connectToNetwork` is synchronous and returns bool; the real backend
-  will be asynchronous (NetworkManager activation, wrong password only known after
-  seconds).
-- Proposed API: `Network.joinFinished(ssid, ok, reason)` signal plus
-  `Network.joining: bool`.
-- Workaround meanwhile: setup treats the bool as the final answer and shows an error
-  when it is false.
+- Status: done. Network now has `connectToNetwork(ssid, pw, callback(ok, error))` and
+  `connectFinished`; the Wi-Fi step uses the callback and `Network.accessPointModel`.
 
 ## Keyboard avoidance
 - Status: open
