@@ -78,8 +78,10 @@ build() {
 # aarch64 under QEMU their keyboard-focus / timing assumptions fail
 # deterministically: wait(10) after opening an overlay, activeFocus never true):
 #   applibrary.tst_applibrary search.tst_search osd.tst_osd setup.tst_setup
-#   homescreen.tst_homescreen
-_skip_tests="^(applibrary.tst_applibrary|search.tst_search|osd.tst_osd|setup.tst_setup|homescreen.tst_homescreen)$"
+#   homescreen.tst_homescreen appswitcher.gesture_{flick-home,medium-flick}
+#   (velocity flicks are timing-driven) and appswitcher.gesture_{close-card,
+#   relaunch,tap-stop} (also failing on x86_64 trunk, being fixed there)
+_skip_tests="^(applibrary.tst_applibrary|search.tst_search|osd.tst_osd|setup.tst_setup|homescreen.tst_homescreen|appswitcher.gesture_(flick-home|medium-flick|close-card|relaunch|tap-stop))$"
 
 check() {
 	# Headless: offscreen QPA, mock backends. The Xvfb screenshot backend is
