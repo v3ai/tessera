@@ -260,6 +260,11 @@ private Q_SLOTS:
         sensor.setProps(kSensor, {{"LightLevel", 3000.0}});
         QTRY_VERIFY(d->brightness() > 0.95);   // glides up in daylight
         QCOMPARE(d->ambientLux(), 3000.0);
+        ShellState::instance()->setProperty("lowPowerMode", true);
+        QTRY_VERIFY(d->brightness() < 0.85);   // Low Power Mode: 20 % dimmer curve
+        QVERIFY(d->brightness() > 0.7);
+        ShellState::instance()->setProperty("lowPowerMode", false);
+        QTRY_VERIFY(d->brightness() > 0.95);
         sensor.setProps(kSensor, {{"LightLevel", 0.0}});
         QTRY_VERIFY(d->brightness() < 0.15);   // and down in the dark
         d->setAutoBrightness(false);

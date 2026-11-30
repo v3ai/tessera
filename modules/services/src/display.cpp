@@ -5,6 +5,7 @@
 #include "propwatcher.h"
 #include "registry.h"
 #include "session.h"
+#include "shellstate.h"
 #include "sysbus.h"
 
 #include <QJSEngine>
@@ -49,6 +50,10 @@ DisplayService::DisplayService(QObject *parent)
     m_glideTimer->setInterval(40);
     connect(m_glideTimer, &QTimer::timeout, this, &DisplayService::glide);
 
+    connect(ShellState::instance(), &ShellState::lowPowerModeChanged, this, [this] {
+        if (m_sensor && m_autoBrightness)
+            sensorChanged();
+    });
     if (!Session::instance()->mock())
         startReal();
 }
@@ -148,7 +153,10 @@ void DisplayService::sensorChanged()
     }
     if (m_autoBrightness && m_lightSensor && m_claimed) {
         const bool lux = m_sensor->value(QStringLiteral("LightLevelUnit")).toString() != QLatin1String("vendor");
-        const qreal target = lux ? brightnessForLux(level) : qBound<qreal>(0.08, level / 100.0, 1.0);
+        qreal target = lux ? brightnessForLux(level) : qBound<qreal>(0.08, level / 100.0, 1.0);
+        // Low Power Mode: the automatic curve runs 20 % dimmer.
+        if (ShellState::instance()->property("lowPowerMode").toBool())
+            target *= 0.8;
         // Hysteresis: ignore flicker below 4 %.
         if (qAbs(target - m_target) > 0.04 || !m_glideTimer->isActive()) {
             if (qAbs(target - m_brightness) > 0.02) {
