@@ -248,7 +248,7 @@ Item {
                             required property var modelData
                             required property int index
                             width: queueList.width
-                            background: "transparent"
+                            background: sheet.backgroundColor
                             actions: [{ name: "remove", text: "Remove", color: KitTheme.red }]
                             onTriggered: Player.removeUpNext(index)
                             MediaRow {
