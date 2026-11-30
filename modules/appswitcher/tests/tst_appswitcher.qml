@@ -319,6 +319,18 @@ Item {
             fuzzyCompare(switcher.heroS, 1, 0.01)
         }
 
+        function test_externalActivationWhileSwitcherOpenLeavesSwitcher() {
+            openSwitcher(2)
+            // Something above the switcher (banner tap) launches/activates another app.
+            AppModel.launch(phone)
+            tryCompare(switcher, "mode", "opening")
+            verify(!ShellState.switcherOpen)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.window(AppWindowModel.activeWindowId).appId, phone)
+            fuzzyCompare(switcher.heroS, 1, 0.01)
+            verify(!ShellState.switcherOpen)
+        }
+
         function test_tapBackgroundGoesHome() {
             openSwitcher(2)
             mouseClick(root, 196, 790)

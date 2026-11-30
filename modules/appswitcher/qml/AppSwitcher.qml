@@ -464,6 +464,14 @@ Item {
         // (go home, tap an icon at once): drop the old zoom and launch.
         if ((mode === "closing" || mode === "opening" || mode === "resuming") && cur >= 0 && cur !== heroId)
             finishIdle()
+        // Something above the open switcher (banner tap, a client raising
+        // itself) activated another window: leave the switcher into it. A
+        // change caused by closing the previous window is not external.
+        if (mode === "switcher" && cur >= 0 && cur !== prev && AppWindowModel.rowOf(prev) >= 0) {
+            syncCards()
+            zoomOpen(cur)
+            return
+        }
         if (mode !== "idle")
             return
         dropStack()
