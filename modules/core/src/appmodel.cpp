@@ -4,8 +4,10 @@
 #include "appwindowmodel.h"
 #include "imageprovider.h"
 #include "session.h"
+#include "settingsstore.h"
 
 #include <QCollator>
+#include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
@@ -67,6 +69,7 @@ AppModel::AppModel(QObject *parent)
     m_reloadTimer.setSingleShot(true);
     m_reloadTimer.setInterval(500);
     connect(&m_reloadTimer, &QTimer::timeout, this, &AppModel::reload);
+    loadUsage();
     reload();
 }
 
@@ -90,6 +93,9 @@ QHash<int, QByteArray> AppModel::roleNames() const
         {TerminalRole, "terminal"},
         {ColorRole, "color"},
         {GlyphRole, "glyph"},
+        {AddedAtRole, "addedAt"},
+        {LastLaunchedRole, "lastLaunched"},
+        {LaunchCountRole, "launchCount"},
     };
 }
 
@@ -113,6 +119,9 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
     case TerminalRole: return a.entry.terminal;
     case ColorRole: return a.color;
     case GlyphRole: return a.glyph;
+    case AddedAtRole: return a.addedAt;
+    case LastLaunchedRole: return lastLaunched(a.entry.id);
+    case LaunchCountRole: return launchCount(a.entry.id);
     default: return {};
     }
 }
@@ -262,7 +271,9 @@ void AppModel::loadDesktopFiles()
             DesktopEntry e = DesktopEntry::parse(path, id);
             if (!e.shouldShow(desktops))
                 continue;
-            m_apps << App{e, QString(), QString()};
+            const QFileInfo fi(path);
+            const QDateTime born = fi.birthTime().isValid() ? fi.birthTime() : fi.lastModified();
+            m_apps << App{e, QString(), QString(), born.isValid() ? born.toMSecsSinceEpoch() : 0};
         }
     }
     QCollator coll;
@@ -313,12 +324,75 @@ bool AppModel::startProcess(const QStringList &argv, const QString &appId)
     return true;
 }
 
+int AppModel::launchCount(const QString &appId) const
+{
+    return m_usage.value(appId).count;
+}
+
+qint64 AppModel::lastLaunched(const QString &appId) const
+{
+    return m_usage.value(appId).last;
+}
+
+QStringList AppModel::recentApps(int limit) const
+{
+    QList<QPair<qint64, QString>> items;
+    for (auto it = m_usage.cbegin(); it != m_usage.cend(); ++it)
+        if (it.value().last > 0 && indexOf(it.key()) >= 0)
+            items.append({it.value().last, it.key()});
+    std::sort(items.begin(), items.end(), [](const auto &a, const auto &b) {
+        return a.first != b.first ? a.first > b.first : a.second < b.second;
+    });
+    QStringList out;
+    for (const auto &p : std::as_const(items)) {
+        if (limit > 0 && out.size() >= limit)
+            break;
+        out << p.second;
+    }
+    return out;
+}
+
+void AppModel::clearUsage()
+{
+    m_usage.clear();
+    SettingsStore::instance()->remove(QStringLiteral("usage"));
+    if (!m_apps.isEmpty())
+        Q_EMIT dataChanged(index(0), index(int(m_apps.size()) - 1), {LastLaunchedRole, LaunchCountRole});
+}
+
+void AppModel::loadUsage()
+{
+    m_usage.clear();
+    const QVariantMap u = SettingsStore::instance()->value(QStringLiteral("usage")).toMap();
+    for (auto it = u.cbegin(); it != u.cend(); ++it) {
+        const QVariantMap e = it.value().toMap();
+        m_usage.insert(it.key(), {e.value(QStringLiteral("count")).toInt(), e.value(QStringLiteral("last")).toLongLong()});
+    }
+}
+
+void AppModel::recordLaunch(const QString &appId)
+{
+    Usage &u = m_usage[appId];
+    ++u.count;
+    u.last = QDateTime::currentMSecsSinceEpoch();
+    QVariantMap all;
+    for (auto it = m_usage.cbegin(); it != m_usage.cend(); ++it)
+        all.insert(it.key(), QVariantMap{{QStringLiteral("count"), it.value().count},
+                                         {QStringLiteral("last"), it.value().last}});
+    SettingsStore::instance()->setValue(QStringLiteral("usage"), all);
+    const int row = indexOf(appId);
+    if (row >= 0)
+        Q_EMIT dataChanged(index(row), index(row), {LastLaunchedRole, LaunchCountRole});
+    Q_EMIT launchCountChanged(appId);
+}
+
 bool AppModel::launch(const QString &appId)
 {
     AppWindowModel *windows = AppWindowModel::instance();
     const int existing = windows->findByAppId(appId);
     if (existing >= 0) {
         windows->activate(existing);
+        recordLaunch(appId);
         Q_EMIT launched(appId);
         return true;
     }
@@ -329,6 +403,7 @@ bool AppModel::launch(const QString &appId)
     }
     if (m_mock) {
         windows->addMockWindow(appId, a->entry.name, a->color);
+        recordLaunch(appId);
         Q_EMIT launched(appId);
         return true;
     }
@@ -339,6 +414,7 @@ bool AppModel::launch(const QString &appId)
     }
     if (!startProcess(argv, appId))
         return false;
+    recordLaunch(appId);
     Q_EMIT launched(appId);
     return true;
 }

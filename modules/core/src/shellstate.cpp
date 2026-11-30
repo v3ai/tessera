@@ -9,7 +9,7 @@
 #include <QSettings>
 
 static const char *const kPersisted[] = {
-    "darkMode", "doNotDisturb", "rotationLocked", "lowPowerMode", "reduceMotion", "setupComplete",
+    "darkMode", "appearanceMode", "doNotDisturb", "rotationLocked", "lowPowerMode", "reduceMotion", "setupComplete",
 };
 
 ShellState *ShellState::instance()
@@ -28,11 +28,17 @@ ShellState *ShellState::create(QQmlEngine *, QJSEngine *)
 ShellState::ShellState(QObject *parent)
     : QObject(parent)
 {
+    m_appearanceTimer = new QTimer(this);
+    m_appearanceTimer->setInterval(60 * 1000);
+    connect(m_appearanceTimer, &QTimer::timeout, this, &ShellState::evaluateAppearance);
     reset();
     if (!Session::instance()->ephemeral()) {
         m_settings = new QSettings(Session::instance()->configDir() + QStringLiteral("/shell.conf"),
                                    QSettings::IniFormat, this);
+        m_loading = true;
         loadPersisted();
+        m_loading = false;
+        evaluateAppearance();
         for (const char *name : kPersisted) {
             const QMetaProperty p = metaObject()->property(metaObject()->indexOfProperty(name));
             connect(this, p.notifySignal(), this, metaObject()->method(metaObject()->indexOfMethod("persist()")));
@@ -74,6 +80,74 @@ void ShellState::setForeground(const QString &appId, bool visible, bool fullscre
         Q_EMIT appFullscreenChanged();
 }
 
+void ShellState::setLaunchOrigin(const QRectF &r)
+{
+    const bool changed = m_launchOrigin != r;
+    m_launchOrigin = r;
+    ++m_launchSerial;
+    if (changed)
+        Q_EMIT launchOriginChanged();
+    Q_EMIT launchSerialChanged();
+}
+
+void ShellState::setLaunchingAppId(const QString &id)
+{
+    const bool changed = m_launchingAppId != id;
+    m_launchingAppId = id;
+    ++m_launchSerial;
+    if (changed)
+        Q_EMIT launchingAppIdChanged();
+    Q_EMIT launchSerialChanged();
+}
+
+bool ShellState::isNight(const QTime &t)
+{
+    return t.hour() >= 19 || t.hour() < 7;
+}
+
+void ShellState::setAppearanceMode(const QString &mode)
+{
+    if (mode != QLatin1String("light") && mode != QLatin1String("dark") && mode != QLatin1String("auto"))
+        return;
+    const bool changed = m_appearanceMode != mode;
+    m_appearanceMode = mode;
+    m_appearanceTimer->stop();
+    m_lastNight = -1;
+    if (mode == QLatin1String("auto"))
+        m_appearanceTimer->start();
+    if (!m_loading) {
+        if (mode == QLatin1String("auto"))
+            evaluateAppearance();
+        else
+            setProperty("darkMode", mode == QLatin1String("dark"));
+    }
+    if (changed)
+        Q_EMIT appearanceModeChanged();
+}
+
+void ShellState::evaluateAppearance()
+{
+    if (m_appearanceMode != QLatin1String("auto"))
+        return;
+    QDateTime now = QDateTime::currentDateTime();
+    const QString fake = Session::instance()->fakeTime();
+    if (!fake.isEmpty()) {
+        const QDateTime f = QDateTime::fromString(fake, Qt::ISODate);
+        if (f.isValid())
+            now = f;
+    }
+    const int night = isNight(now.time()) ? 1 : 0;
+    if (night == m_lastNight)
+        return;
+    m_lastNight = night;
+    setProperty("darkMode", night == 1);
+}
+
+void ShellState::requestWake(const QString &reason)
+{
+    Q_EMIT wakeRequested(reason);
+}
+
 void ShellState::dismissOverlays()
 {
     setProperty("ccOpen", false);
@@ -87,9 +161,14 @@ void ShellState::dismissOverlays()
 
 void ShellState::goHome()
 {
+    const bool appInFront = m_appVisible;
     dismissOverlays();
     setProperty("editMode", false);
     AppWindowModel::instance()->minimizeAll();
+    if (!appInFront) {
+        setProperty("homePage", 0);
+        Q_EMIT homeRequested();
+    }
 }
 
 void ShellState::lock()
@@ -144,8 +223,15 @@ void ShellState::reset()
     setProperty("appLibraryOpen", false);
     setProperty("launchOrigin", QRectF());
     setProperty("launchingAppId", QString());
+    m_launchSerial = 0;
+    Q_EMIT launchSerialChanged();
+    setProperty("pendingLaunchAppId", QString());
+    setProperty("callActive", false);
     setProperty("keyboardVisible", false);
     setProperty("keyboardHeight", 0.0);
+    m_loading = true;
+    setProperty("appearanceMode", QStringLiteral("light"));
+    m_loading = false;
     setProperty("darkMode", false);
     setProperty("doNotDisturb", false);
     setProperty("rotationLocked", false);

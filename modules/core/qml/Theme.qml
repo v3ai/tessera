@@ -154,7 +154,58 @@ QtObject {
         readonly property int columns: 4
         readonly property int rows: 6
         readonly property int dockSlots: 4
+        // Home screen geometry (what the home screen used to derive locally).
+        readonly property real cellGap: theme.spacing.l                                 // gap between widgets (WidgetFrame)
+        readonly property real top: theme.safeArea.top + theme.spacing.xxxl             // first row below the status bar
+        readonly property real rowHeight: theme.iconSize.app + theme.spacing.xxxl + theme.spacing.xxs
+        readonly property real dockHeight: theme.iconSize.dock + theme.spacing.xxl + theme.spacing.xs
+        readonly property real dockInset: theme.spacing.s                                // dock distance to the screen bottom
+        readonly property real cellWidth: (theme.screenWidth - 2 * theme.spacing.xl) / columns
+        // Drag-to-flip zone at each screen edge (45 % of a column).
+        readonly property real edgeZone: cellWidth * 0.45
     }
+    readonly property QtObject folder: QtObject {
+        readonly property int columns: 3
+        readonly property real cellWidth: theme.iconSize.app + theme.spacing.xxxl - theme.spacing.xxs
+        readonly property real cellHeight: theme.iconSize.app + theme.spacing.xxxl + theme.spacing.s
+        readonly property real padding: theme.spacing.xl
+        readonly property real paddingX: theme.spacing.xl
+        readonly property real paddingTop: theme.spacing.xl
+        readonly property real paddingBottom: theme.spacing.m
+    }
+    // Unread-count bubble on app icons.
+    readonly property QtObject badge: QtObject {
+        readonly property real height: 22
+        readonly property real padding: 6
+        readonly property real borderWidth: 1.5
+        readonly property real fontSize: 13
+        readonly property color fill: theme.red
+        readonly property color border: Qt.rgba(0, 0, 0, 0.12)
+        readonly property color text: "white"
+    }
+    // Translucent cards and pills on the dark veil (notification cards, lock screen).
+    readonly property QtObject veil: QtObject {
+        readonly property color card: Qt.rgba(1, 1, 1, 0.16)
+        readonly property color cardEdge: Qt.rgba(1, 1, 1, 0.12)
+        readonly property color cardPeek: Qt.rgba(1, 1, 1, 0.11)
+        readonly property color cardPeekEdge: Qt.rgba(1, 1, 1, 0.08)
+        readonly property color pill: Qt.rgba(1, 1, 1, 0.20)
+        readonly property color grabber: Qt.rgba(1, 1, 1, 0.55)
+        readonly property color onAccent: "white"
+        readonly property real appTile: 38
+        readonly property real thumbnail: 44
+        readonly property real pillHeight: 30
+    }
+    // Phone call UI.
+    readonly property QtObject call: QtObject {
+        readonly property real buttonSize: 72
+        readonly property real avatarSize: 120
+        readonly property real avatarGlyph: 56
+        readonly property real pillHeight: 56
+        readonly property real sliderHeight: 72
+    }
+    // Night shift: a warm wash over everything (Display.nightShift).
+    readonly property color nightShiftTint: Qt.rgba(1.0, 0.62, 0.2, 0.14)
 
     // ---------------------------------------------------------------- gestures
     readonly property QtObject edge: QtObject {

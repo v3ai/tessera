@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "session.h"
 
+#include "settingsstore.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -8,6 +10,7 @@
 #include <QJSEngine>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QStandardPaths>
 
 #include <fcntl.h>
@@ -45,6 +48,7 @@ Session::Session(QObject *parent)
     m_fakeTime = qEnvironmentVariable("TESSERA_FAKE_TIME");
     const QString dev = qEnvironmentVariable("TESSERA_DEVICE");
     loadDevice(dev.isEmpty() ? QStringLiteral("fairphone-fp4") : dev);
+    m_locale = QLocale().bcp47Name();
 }
 
 QString Session::version() const
@@ -60,6 +64,38 @@ QString Session::configDir() const
 QString Session::dataDir() const
 {
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/tessera");
+}
+
+void Session::setLocale(const QString &tag)
+{
+    const QLocale l(QString(tag).replace(QLatin1Char('-'), QLatin1Char('_')));
+    if (tag.isEmpty() || (l.language() == QLocale::C && tag != QLatin1String("C")))
+        return; // not a locale we know
+    const QString normalized = l.bcp47Name();
+    // bcp47Name() drops the region for the default one of a language; keep what the caller asked for.
+    const QString canonical = tag.contains(QLatin1Char('-')) || tag.contains(QLatin1Char('_'))
+        ? QString(tag).replace(QLatin1Char('_'), QLatin1Char('-'))
+        : normalized;
+    QLocale::setDefault(l);
+    SettingsStore::instance()->setValue(QStringLiteral("locale"), canonical);
+    if (m_locale == canonical)
+        return;
+    m_locale = canonical;
+    Q_EMIT localeChanged();
+}
+
+void Session::restoreLocale()
+{
+    SettingsStore *store = SettingsStore::instance();
+    QString tag = store->value(QStringLiteral("locale")).toString();
+    if (tag.isEmpty()) {
+        const QString lang = store->value(QStringLiteral("setup.language")).toString();
+        const QString region = store->value(QStringLiteral("setup.region")).toString();
+        if (!lang.isEmpty())
+            tag = region.isEmpty() ? lang : lang + QLatin1Char('-') + region;
+    }
+    if (!tag.isEmpty())
+        setLocale(tag);
 }
 
 void Session::setCompositor(bool on)

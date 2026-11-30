@@ -44,7 +44,8 @@ ShellText { text: Clock.time; font: Theme.title1 }
 ## C++ singletons
 
 `ShellState`, `Session`, `Registry`, `AppModel`, `AppWindowModel`, `Haptics`,
-`HardwareKeys`. Each has a static `instance()` for C++ modules.
+`HardwareKeys`, `SettingsStore`, `Passcode`, `Badges`, `SettingsLinks` (see
+docs/CORE-CHANGELOG.md). Each has a static `instance()` for C++ modules.
 
 ## Tests
 

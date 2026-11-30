@@ -76,6 +76,48 @@ Item {
             fuzzyCompare(Theme.radius.icon(60), 13.5, 0.01)
         }
 
+        function test_requestedThemeTokens() {
+            verify(Theme.grid.rowHeight > Theme.iconSize.app)
+            verify(Theme.grid.top >= Theme.safeArea.top)
+            verify(Theme.grid.dockHeight > Theme.iconSize.dock)
+            verify(Theme.grid.dockInset > 0)
+            verify(Theme.grid.edgeZone > 0 && Theme.grid.edgeZone < Theme.grid.cellWidth)
+            compare(Theme.grid.cellGap, Theme.spacing.l)
+            compare(Theme.folder.columns, 3)
+            verify(Theme.folder.cellHeight > Theme.folder.cellWidth * 0.8)
+            verify(Theme.folder.padding > 0)
+            verify(Theme.badge.height > 0 && Theme.badge.fontSize > 0)
+            compare(Theme.veil.card.a, 0.16)
+            verify(Theme.veil.appTile > 0 && Theme.veil.thumbnail > Theme.veil.appTile)
+            verify(Theme.call.buttonSize > 0 && Theme.call.avatarSize > Theme.call.buttonSize)
+            verify(Theme.nightShiftTint.a > 0)
+        }
+
+        function test_clockFollowsSessionLocale() {
+            var old = Session.locale
+            Session.locale = "en-US"
+            compare(Clock.use24h, false)
+            Session.locale = "de-DE"
+            compare(Clock.use24h, true)
+            Session.locale = old
+        }
+
+        function test_settingsStoreFromQml() {
+            SettingsStore.setValue("qmltest.answer", 42)
+            compare(SettingsStore.value("qmltest.answer"), 42)
+            SettingsStore.remove("qmltest.answer")
+            compare(SettingsStore.value("qmltest.answer", "none"), "none")
+        }
+
+        function test_badgesAndLinksFromQml() {
+            Badges.set("org.example.chat", 5)
+            compare(Badges.counts["org.example.chat"], 5)
+            Badges.clear()
+            verify(SettingsLinks.open("bluetooth"))
+            compare(SettingsLinks.lastPanel, "bluetooth")
+            verify(!SettingsLinks.open("nope"))
+        }
+
         function test_motionHelpers() {
             compare(Motion.clamp(5, 0, 1), 1)
             compare(Motion.mix(0, 10, 0.5), 5)

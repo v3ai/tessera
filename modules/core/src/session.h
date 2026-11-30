@@ -31,6 +31,9 @@ class Session : public QObject
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QString configDir READ configDir CONSTANT)
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
+    // BCP-47 tag of the UI locale ("de-DE"). Writable (setup, settings): applies QLocale::setDefault so
+    // Qt.locale(), date/number formats and Clock.use24h follow, and persists it in SettingsStore ("locale").
+    Q_PROPERTY(QString locale READ locale WRITE setLocale NOTIFY localeChanged)
 
 public:
     static Session *instance();
@@ -51,6 +54,11 @@ public:
     QString configDir() const;
     QString dataDir() const;
 
+    QString locale() const { return m_locale; }
+    void setLocale(const QString &tag);
+    // Apply the saved locale (SettingsStore "locale", else setup.language + setup.region). Called by main().
+    void restoreLocale();
+
     void setCompositor(bool on);
     void setSocketName(const QString &name);
     void setDisabledSlots(const QStringList &slotNames);
@@ -69,6 +77,7 @@ Q_SIGNALS:
     void disabledSlotsChanged();
     void showTouchesChanged();
     void fakeTimeChanged();
+    void localeChanged();
 
 private:
     explicit Session(QObject *parent = nullptr);
@@ -81,4 +90,5 @@ private:
     QStringList m_disabledSlots;
     bool m_showTouches = false;
     QString m_fakeTime;
+    QString m_locale;
 };
