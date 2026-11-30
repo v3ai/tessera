@@ -45,7 +45,7 @@ Item {
             width: parent.width - (row.pinned ? 20 : 0)
             text: row.title
             font.family: KitTheme.fontFamily
-            font.pixelSize: 17
+            font.pixelSize: KitTheme.headline.pixelSize
             font.weight: Font.DemiBold
             KitIcon {
                 visible: row.pinned

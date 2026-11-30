@@ -19,6 +19,7 @@ class MarkdownHighlighter : public QSyntaxHighlighter
     Q_PROPERTY(QQuickTextDocument *document READ quickDocument WRITE setQuickDocument NOTIFY documentChanged)
     Q_PROPERTY(QColor dimColor READ dimColor WRITE setDimColor NOTIFY styleChanged)
     Q_PROPERTY(QColor accentColor READ accentColor WRITE setAccentColor NOTIFY styleChanged)
+    Q_PROPERTY(int cursorPosition READ cursorPosition WRITE setCursorPosition NOTIFY cursorPositionChanged)
     Q_PROPERTY(qreal baseSize READ baseSize WRITE setBaseSize NOTIFY styleChanged)
     Q_PROPERTY(qreal titleSize READ titleSize WRITE setTitleSize NOTIFY styleChanged)
 
@@ -31,6 +32,8 @@ public:
     void setDimColor(const QColor &c);
     QColor accentColor() const { return m_accent; }
     void setAccentColor(const QColor &c);
+    int cursorPosition() const { return m_cursor; }
+    void setCursorPosition(int p);
     qreal baseSize() const { return m_base; }
     void setBaseSize(qreal s);
     qreal titleSize() const { return m_title; }
@@ -39,6 +42,7 @@ public:
 signals:
     void documentChanged();
     void styleChanged();
+    void cursorPositionChanged();
 
 protected:
     void highlightBlock(const QString &text) override;
@@ -49,5 +53,6 @@ private:
     QColor m_accent { 47, 123, 246 };
     qreal m_base = 17;
     qreal m_title = 26;
+    int m_cursor = -1;
     NoteOps m_ops;
 };

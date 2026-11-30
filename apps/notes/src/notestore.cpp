@@ -1,5 +1,6 @@
 #include "notestore.h"
 
+#include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
@@ -44,6 +45,8 @@ NoteStore::NoteStore(const QString &root, QObject *parent) : QAbstractListModel(
 
 void NoteStore::init()
 {
+    // TESSERA_APP_SHOT is set only by apps/tools/app-shot.sh; like TESSERA_MOCK=1 it selects
+    // a throwaway seeded store, so edits do not persist in that mode.
     m_mock = qEnvironmentVariable("TESSERA_MOCK") == QLatin1String("1") || qEnvironmentVariableIsSet("TESSERA_APP_SHOT");
     if (m_mock) {
         m_fixedNow = QDateTime(QDate(2026, 6, 15), QTime(12, 0)).toMSecsSinceEpoch();
@@ -733,6 +736,24 @@ void NoteStore::seedMock()
     QSaveFile f(QDir(m_root).filePath(QStringLiteral("index.json")));
     if (f.open(QIODevice::WriteOnly)) {
         f.write(QJsonDocument(QJsonObject { { QStringLiteral("version"), 1 }, { QStringLiteral("folders"), folders }, { QStringLiteral("notes"), notes } }).toJson());
+        f.commit();
+    }
+}
+
+QString NoteStore::viewMode() const
+{
+    QFile f(QDir(m_root).filePath(QStringLiteral("view-mode")));
+    if (!f.open(QIODevice::ReadOnly))
+        return QStringLiteral("list");
+    return QString::fromUtf8(f.readAll()).trimmed() == QLatin1String("grid") ? QStringLiteral("grid") : QStringLiteral("list");
+}
+
+void NoteStore::setViewMode(const QString &mode)
+{
+    QDir().mkpath(m_root);
+    QSaveFile f(QDir(m_root).filePath(QStringLiteral("view-mode")));
+    if (f.open(QIODevice::WriteOnly)) {
+        f.write(mode == QLatin1String("grid") ? "grid" : "list");
         f.commit();
     }
 }

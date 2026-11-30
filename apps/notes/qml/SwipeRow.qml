@@ -80,8 +80,8 @@ Item {
                 KitText {
                     anchors.centerIn: parent
                     text: modelData.text
-                    color: "#FFFFFF"
-                    font.pixelSize: 15
+                    color: Qt.color("white")
+                    font.pixelSize: KitTheme.subheadline.pixelSize
                     font.weight: Font.Medium
                     elide: Text.ElideNone
                 }

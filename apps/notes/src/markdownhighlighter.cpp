@@ -32,6 +32,26 @@ void MarkdownHighlighter::setAccentColor(const QColor &c)
     rehighlight();
 }
 
+void MarkdownHighlighter::setCursorPosition(int p)
+{
+    if (p == m_cursor)
+        return;
+    QTextDocument *d = document();
+    const int old = m_cursor;
+    m_cursor = p;
+    emit cursorPositionChanged();
+    if (!d)
+        return;
+    // Markers of the span under the cursor show; re-style just the blocks involved.
+    for (int pos : { old, p }) {
+        if (pos < 0 || pos >= d->characterCount())
+            continue; // stale position (text was replaced)
+        const QTextBlock b = d->findBlock(pos);
+        if (b.isValid())
+            rehighlightBlock(b);
+    }
+}
+
 void MarkdownHighlighter::setBaseSize(qreal s)
 {
     if (qFuzzyCompare(s, m_base))
@@ -80,12 +100,19 @@ void MarkdownHighlighter::highlightBlock(const QString &text)
 
     QTextCharFormat dim;
     dim.setForeground(m_dim);
+    // A marker hides (transparent, 1px) unless the cursor touches its span.
+    QTextCharFormat hide;
+    hide.setForeground(QColor(Qt::transparent));
+    hide.setProperty(QTextFormat::FontPixelSize, 1.0);
+    const int blockPos = currentBlock().position();
+    const int cur = m_cursor - blockPos; // cursor within this block (may be out of range)
+    const bool curInBlock = cur >= 0 && cur <= n;
+    auto touches = [&](int from, int to) { return curInBlock && cur >= from && cur <= to; };
     if (kind == QLatin1String("heading") || (isTitle && plen > 0)) {
-        merge(0, plen, dim);
+        merge(0, plen, curInBlock ? dim : hide);
     } else if (kind == QLatin1String("bullet")) {
         QTextCharFormat bullet;
-        bullet.setForeground(m_accent);
-        bullet.setFontWeight(QFont::Bold);
+        bullet.setForeground(QColor(Qt::transparent)); // the QML overlay draws a real bullet glyph
         merge(0, plen, bullet);
     } else if (kind == QLatin1String("check") || kind == QLatin1String("checked")) {
         QTextCharFormat hidden;
@@ -109,16 +136,18 @@ void MarkdownHighlighter::highlightBlock(const QString &text)
     for (auto it = bold.globalMatch(text); it.hasNext();) {
         const auto m = it.next();
         merge(int(m.capturedStart()), int(m.capturedLength()), b);
-        merge(int(m.capturedStart()), 2, dim);
-        merge(int(m.capturedEnd()) - 2, 2, dim);
+        const QTextCharFormat &mk = touches(int(m.capturedStart()), int(m.capturedEnd())) ? dim : hide;
+        merge(int(m.capturedStart()), 2, mk);
+        merge(int(m.capturedEnd()) - 2, 2, mk);
     }
     QTextCharFormat i;
     i.setFontItalic(true);
     for (auto it = italic.globalMatch(text); it.hasNext();) {
         const auto m = it.next();
         merge(int(m.capturedStart()), int(m.capturedLength()), i);
-        merge(int(m.capturedStart()), 1, dim);
-        merge(int(m.capturedEnd()) - 1, 1, dim);
+        const QTextCharFormat &mk = touches(int(m.capturedStart()), int(m.capturedEnd())) ? dim : hide;
+        merge(int(m.capturedStart()), 1, mk);
+        merge(int(m.capturedEnd()) - 1, 1, mk);
     }
 
     int runStart = 0;

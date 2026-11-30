@@ -32,7 +32,7 @@ Item {
                 width: parent.width
                 text: card.title
                 font.family: KitTheme.fontFamily
-                font.pixelSize: 16
+                font.pixelSize: KitTheme.callout.pixelSize
                 font.weight: Font.DemiBold
                 wrapMode: Text.Wrap
                 maximumLineCount: 2

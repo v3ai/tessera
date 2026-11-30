@@ -63,3 +63,10 @@ The editor continues bullet / checklist items on `Key_Return` / `Key_Enter` (`Ke
 on-screen keyboard delivering Return as a key event (squeekboard does) rather than committing a `"\n"` string
 through text-input. If the shell's keyboard module commits text, list continuation will not trigger on device;
 please confirm which one it sends.
+
+## Token requests (literals removed from the app)
+
+- `KitTheme.onAccent` (white-on-accent for selected glyphs, check marks, swipe action labels). Notes uses `Qt.color("white")` meanwhile.
+- Font tokens with a bold/medium weight variant at 15 and 19 px (FormatBar labels use `title3.pixelSize - 1`).
+- Per-app persisted settings (Notes keeps its list/gallery choice in `<notes root>/view-mode`).
+- Gallery (GridView) section headers, to show a Pinned section in the gallery; a leading swipe action in `SwipeRow`.

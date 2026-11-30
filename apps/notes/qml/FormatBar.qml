@@ -51,16 +51,16 @@ Item {
             anchors.centerIn: parent
             path: fb.path
             size: 22
-            color: fb.active ? "#FFFFFF" : KitTheme.label
+            color: fb.active ? Qt.color("white") : KitTheme.label
         }
         KitText {
             visible: fb.label !== ""
             anchors.centerIn: parent
             text: fb.label
             elide: Text.ElideNone
-            color: fb.active ? "#FFFFFF" : KitTheme.label
+            color: fb.active ? Qt.color("white") : KitTheme.label
             font.family: fb.labelStyle === -1 ? "serif" : KitTheme.fontFamily
-            font.pixelSize: 19
+            font.pixelSize: KitTheme.title3.pixelSize - 1
             font.weight: fb.labelStyle === -1 ? Font.Normal : Font.Bold
             font.italic: fb.labelStyle === -1
         }

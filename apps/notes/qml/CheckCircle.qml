@@ -29,7 +29,7 @@ Item {
             name: "check"
             size: 14
             strokeWidth: 3
-            color: "#FFFFFF"
+            color: Qt.color("white")
             opacity: root.checked ? 1 : 0
             scale: root.checked ? 1 : 0.4
             Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }

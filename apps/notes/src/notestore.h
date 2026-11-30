@@ -101,6 +101,9 @@ public:
 
     // Mock mode only: wipe and re-seed the temporary directory (tests, screenshots).
     Q_INVOKABLE void resetMock();
+    // Remembered list/gallery choice ("list" | "grid"), kept in <root>/view-mode.
+    Q_INVOKABLE QString viewMode() const;
+    Q_INVOKABLE void setViewMode(const QString &mode);
     // Re-read everything from disk (another process may have written).
     Q_INVOKABLE void reload();
 

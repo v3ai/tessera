@@ -9,7 +9,7 @@ Page {
     objectName: "notesListPage"
 
     property string folderId: "all"
-    property string viewMode: "list"                  // "list" | "grid"
+    property string viewMode: NoteStore.viewMode()                 // "list" | "grid"
     readonly property bool trashMode: folderId === "trash"
     readonly property bool searching: NoteStore.searchText !== ""
     property string menuNote: ""                      // note the menu / sheets act on
@@ -65,6 +65,7 @@ Page {
         if (mode === viewMode)
             return
         viewMode = mode
+        NoteStore.setViewMode(mode)
         Qt.callLater(scrollToTop)
     }
 
