@@ -19,7 +19,10 @@ struct SmsMessage {
     bool outgoing = false;
     int status = Received;
     bool read = true;
-    QString modemPath;  // D-Bus path of the modem copy, "" when none
+    qint64 smscTs = 0;  // timestamp the network gave (0 = none); ts is the local arrival time
+    // D-Bus path of the modem copy, "" when none. Valid for the current ModemManager session
+    // only (ModemManager renumbers its SMS objects on every start): never persisted.
+    QString modemPath;
 };
 
 class MessageStore
@@ -35,15 +38,20 @@ public:
     bool save() const;
 
     QString keyFor(const QString &number) const;
-    // Adds a message (id generated when empty); returns false for duplicates of a modem message.
-    bool add(SmsMessage m);
+    // Adds a message (id generated when empty); returns the id, or "" for a replay of a message
+    // already stored (same sender, text and network timestamp).
+    QString add(SmsMessage m);
     bool setStatus(const QString &id, int status, const QString &modemPath = QString());
     const SmsMessage *find(const QString &id) const;
     bool remove(const QString &id);
     QStringList removeConversation(const QString &key);   // returns the modem paths to delete
     bool markRead(const QString &key);
     bool markUnread(const QString &key);                   // flags the newest incoming message
-    bool hasModemPath(const QString &path) const;
+    bool setModemPath(const QString &id, const QString &path);
+    // Why the last load() found the history unusable ("" = fine). A corrupt file is moved aside;
+    // an unreadable one makes save() refuse so it is not overwritten.
+    QString loadProblem() const { return m_loadProblem; }
+    bool saveBlocked() const { return m_saveBlocked; }
 
     QList<SmsMessage> thread(const QString &key) const;    // oldest first
     QStringList keys() const;
@@ -61,4 +69,6 @@ private:
     QString m_path;
     QList<SmsMessage> m_messages;
     QSet<QString> m_pinned;
+    QString m_loadProblem;
+    bool m_saveBlocked = false;
 };

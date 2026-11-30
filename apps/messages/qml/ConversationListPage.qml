@@ -11,6 +11,14 @@ Page {
     readonly property alias list: list
     property string menuKey: ""
     property bool menuUnread: false
+    property string menuName: ""
+
+    // Deleting a conversation also removes its copies from the modem: always ask first.
+    function askDelete(key, name) {
+        page.menuKey = key
+        page.menuName = name
+        deleteAlert.present()
+    }
 
     function openThread(key) {
         if (stack)
@@ -36,12 +44,20 @@ Page {
 
         header: Item {
             width: list.width
-            height: search.implicitHeight + KitTheme.spacing.s * 2
+            height: banner.height + search.implicitHeight + KitTheme.spacing.s * 2
+            StatusBanner {
+                id: banner
+                objectName: "statusBanner"
+                width: parent.width
+                warning: true
+                text: page.service && !page.service.radioAvailable ? qsTr("Text messaging is unavailable on this phone right now.")
+                      : (page.service && page.service.historyProblem !== "" ? qsTr("Messages cannot be saved: %1").arg(page.service.historyProblem) : "")
+            }
             SearchField {
                 id: search
                 objectName: "search"
                 x: KitTheme.margin
-                y: KitTheme.spacing.s
+                y: banner.height + KitTheme.spacing.s
                 width: parent.width - 2 * KitTheme.margin
                 placeholder: qsTr("Search messages")
                 onTextEdited: (t) => page.service.filter = t
@@ -65,7 +81,7 @@ Page {
                 onTriggered: (name) => {
                     if (name === "delete") {
                         KitHaptics.notification(KitHaptics.Warning)
-                        page.service.deleteConversation(model.key)
+                        page.askDelete(model.key, model.name)
                     } else if (model.unread > 0) {
                         page.service.markRead(model.key)
                     } else {
@@ -124,8 +140,21 @@ Page {
                 else
                     page.service.markUnread(page.menuKey)
             } else {
-                page.service.deleteConversation(page.menuKey)
+                page.askDelete(page.menuKey, page.service.displayName(page.menuKey))
             }
+        }
+    }
+
+    Alert {
+        id: deleteAlert
+        objectName: "deleteAlert"
+        anchors.fill: parent
+        title: qsTr("Delete this conversation?")
+        message: qsTr("All messages with %1 will be removed from this phone.").arg(page.menuName)
+        actions: [{ text: qsTr("Cancel") }, { text: qsTr("Delete"), destructive: true, bold: true }]
+        onTriggered: (i) => {
+            if (i === 1)
+                page.service.deleteConversation(page.menuKey)
         }
     }
 

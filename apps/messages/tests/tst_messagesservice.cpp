@@ -189,6 +189,48 @@ private slots:
         QCOMPARE(s2->unreadTotal(), 1);
     }
 
+    void replyIdIsTheReplyEvenWhenTheNetworkClockIsAhead()
+    {
+        auto s = make();
+        s->mockBackend()->simulateIncoming(QStringLiteral("+15550100"), QStringLiteral("ahead"), kNow + 3000);
+        QVERIFY(s->send(QStringLiteral("+15550100"), QStringLiteral("reply")));
+        const QString key = s->keyFor(QStringLiteral("+15550100"));
+        const auto th = s->store().thread(key);
+        // The incoming message is ordered by arrival (clamped to now): the reply sorts after it.
+        QCOMPARE(th.last().text, QStringLiteral("reply"));
+        QTRY_COMPARE(s->store().thread(key).last().status, int(SmsMessage::Delivered));
+        QCOMPARE(s->store().thread(key).first().status, int(SmsMessage::Received));
+    }
+
+    void receivedModemCopyIsDeletedOnceSaved()
+    {
+        auto s = make();
+        s->mockBackend()->simulateIncoming(QStringLiteral("+15550100"), QStringLiteral("hi"), kNow - 1000);
+        // The mock reports an empty path: nothing to delete. A modem path is deleted after saving.
+        emit s->backend()->received(QStringLiteral("+15550101"), QStringLiteral("x"), kNow - 500, QStringLiteral("/sms/0"));
+        QVERIFY(s->mockBackend()->removed.contains(QStringLiteral("/sms/0")));
+        // A replay with a path after the "restart" is a duplicate but its copy is freed as well.
+        emit s->backend()->received(QStringLiteral("+15550101"), QStringLiteral("x"), kNow - 500, QStringLiteral("/sms/5"));
+        QVERIFY(s->mockBackend()->removed.contains(QStringLiteral("/sms/5")));
+        QCOMPARE(s->threadSize(s->keyFor(QStringLiteral("+15550101"))), 1);
+        // A different message that reuses an old path is a new message.
+        emit s->backend()->received(QStringLiteral("+15550102"), QStringLiteral("y"), kNow - 400, QStringLiteral("/sms/0"));
+        QCOMPARE(s->threadSize(s->keyFor(QStringLiteral("+15550102"))), 1);
+    }
+
+    void corruptHistoryDoesNotWipeOnNextCommit()
+    {
+        QTemporaryDir dir;
+        QFile f(dir.filePath(QStringLiteral("messages.json")));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("{not json");
+        f.close();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("history unreadable")));
+        auto s = make(dir.path());
+        QVERIFY(!s->historyProblem().isEmpty());
+        QVERIFY(!QDir(dir.path()).entryList({ QStringLiteral("messages.json.corrupt-*") }).isEmpty());
+    }
+
     void markUnreadAndRead()
     {
         auto s = make();
@@ -212,13 +254,14 @@ private slots:
         s->setSeedMock(false);
         s->setContactsDir(dir.path());
         s->componentComplete();
-        QCOMPARE(s->displayName(QStringLiteral("+19998887777")), QStringLiteral("+19998887777"));   // unknown: the number
+        QCOMPARE(s->displayName(QStringLiteral("+19998887777")), QStringLiteral("+1 (999) 888-7777"));   // unknown: formatted number
         QCOMPARE(s->displayName(QStringLiteral("+15550142")), QStringLiteral("Zed Zimmer"));
         QCOMPARE(s->suggest(QStringLiteral("zim")).size(), 1);
     }
 
     void formatsTimes()
     {
+        QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedKingdom));
         const qint64 now = QDateTime(QDate(2026, 3, 18), QTime(15, 0)).toMSecsSinceEpoch();
         auto at = [](int d, int h) { return QDateTime(QDate(2026, 3, d), QTime(h, 5)).toMSecsSinceEpoch(); };
         QCOMPARE(MessageFormat::listTime(at(18, 9), now), QStringLiteral("09:05"));

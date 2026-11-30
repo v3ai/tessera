@@ -154,13 +154,18 @@ QString ContactBook::nameFor(const QString &number) const
 QVariantList ContactBook::search(const QString &query, int limit) const
 {
     const QString q = query.trimmed();
-    const QString qd = MessageStore::normalize(q);
+    // A leading '+' is ignored: "+49 170" finds a contact stored as "0170 ..." or "+49170 ...".
+    QString qd = MessageStore::normalize(q);
+    if (qd.startsWith(QLatin1Char('+')))
+        qd.remove(0, 1);
     QVariantList out;
     for (const ContactEntry &e : m_entries) {
         const bool nameHit = q.isEmpty() || e.name.contains(q, Qt::CaseInsensitive);
         for (int i = 0; i < e.numbers.size(); ++i) {
-            const bool numHit = !qd.isEmpty() && qd.at(0) != QLatin1Char('+') && !qd.at(0).isLetter()
-                                && MessageStore::normalize(e.numbers[i]).contains(qd);
+            QString en = MessageStore::normalize(e.numbers[i]);
+            if (en.startsWith(QLatin1Char('+')))
+                en.remove(0, 1);
+            const bool numHit = !qd.isEmpty() && !qd.at(0).isLetter() && en.contains(qd);
             if (!nameHit && !numHit)
                 continue;
             out.append(QVariantMap { { QStringLiteral("name"), e.name },

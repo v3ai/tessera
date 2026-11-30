@@ -101,6 +101,7 @@ class MessagesService : public QObject, public QQmlParserStatus
     Q_PROPERTY(QObject *conversations READ conversations CONSTANT)
     Q_PROPERTY(int unreadTotal READ unreadTotal NOTIFY changed)
     Q_PROPERTY(int totalConversations READ totalConversations NOTIFY changed)
+    Q_PROPERTY(QString historyProblem READ historyProblem NOTIFY historyProblemChanged)
     Q_PROPERTY(bool radioAvailable READ radioAvailable NOTIFY radioAvailableChanged)
     Q_PROPERTY(qint64 nowMs READ nowMs WRITE setNowMs NOTIFY changed)
     Q_PROPERTY(QVariantMap lastNotification READ lastNotification NOTIFY notificationPosted)
@@ -131,6 +132,7 @@ public:
     bool radioAvailable() const { return m_backend && m_backend->available(); }
     qint64 nowMs() const { return m_nowMs > 0 ? m_nowMs : QDateTime::currentMSecsSinceEpoch(); }
     void setNowMs(qint64 n);
+    QString historyProblem() const;   // "" when the history loads and saves fine
     QVariantMap lastNotification() const { return m_lastNotification; }
     int notificationCount() const { return m_notificationCount; }
 
@@ -146,9 +148,14 @@ public:
     Q_INVOKABLE bool isPinned(const QString &key) const { return m_store.isPinned(key); }
     Q_INVOKABLE QString displayName(const QString &key) const;     // contact name or the number
     Q_INVOKABLE bool isKnown(const QString &key) const;
+    // Alphanumeric sender ids ("BANK") cannot receive SMS.
+    Q_INVOKABLE bool canReply(const QString &key) const;
+    Q_INVOKABLE QString prettyNumber(const QString &number) const { return MessageFormat::prettyNumber(number); }
+    Q_INVOKABLE int smsSegments(const QString &text) const;
     Q_INVOKABLE QVariantList suggest(const QString &query) const;
     Q_INVOKABLE int threadSize(const QString &key) const { return m_store.thread(key).size(); }
     Q_INVOKABLE void copyText(const QString &text) const;
+    Q_INVOKABLE void openLink(const QString &url) const;
     Q_INVOKABLE void reloadContacts();
     // Mock only: pretend the network delivered a message now.
     Q_INVOKABLE void simulateIncoming(const QString &number, const QString &text);
@@ -169,13 +176,22 @@ Q_SIGNALS:
     void filterChanged();
     void radioAvailableChanged();
     void notificationPosted();
+    void historyProblemChanged();
+    void openRequested(const QString &key);   // a notification for this conversation was tapped
     void messageReceived(const QString &key, const QString &text);
 
 private:
-    void commit();                           // save, rebuild models, emit changed
+    bool commit(bool immediate = true);      // save (now or debounced), rebuild models, emit changed
+    bool saveNow();
+    void flushSave();
+    void closeNotification(const QString &key);
     void onReceived(const QString &number, const QString &text, qint64 ts, const QString &modemPath);
     void notify(const QString &key, const QString &text);
     void seed();
+private Q_SLOTS:
+    void onNotificationAction(uint id, const QString &action);
+    void onNotificationClosed(uint id, uint reason);
+private:
 
     bool m_mock = false;
     bool m_seedMock = true;
@@ -189,6 +205,9 @@ private:
     ConversationModel *m_conversations;
     QFileSystemWatcher m_watcher;
     QTimer m_contactsDebounce;
+    QTimer m_saveTimer;
+    QString m_historyProblem, m_saveProblem;
+    bool m_notifySignalsConnected = false;
     QHash<QString, uint> m_notificationIds;
     QVariantMap m_lastNotification;
     int m_notificationCount = 0;

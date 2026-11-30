@@ -6,6 +6,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonParseError>
+#include <QLoggingCategory>
 #include <QSaveFile>
 #include <QUuid>
 #include <algorithm>
@@ -69,15 +71,14 @@ QString MessageStore::keyFor(const QString &number) const
     return n;
 }
 
-bool MessageStore::add(SmsMessage m)
+QString MessageStore::add(SmsMessage m)
 {
-    if (!m.modemPath.isEmpty() && hasModemPath(m.modemPath))
-        return false;
     if (!m.outgoing) {
-        // The modem replays stored messages on start; match by content.
+        // The modem can replay messages we already stored; match by content, never by path.
+        const qint64 net = m.smscTs ? m.smscTs : m.ts;
         for (const SmsMessage &e : std::as_const(m_messages)) {
-            if (!e.outgoing && e.ts == m.ts && e.text == m.text && sameNumber(e.number, m.number))
-                return false;
+            if (!e.outgoing && (e.smscTs ? e.smscTs : e.ts) == net && e.text == m.text && sameNumber(e.number, m.number))
+                return {};
         }
     }
     if (m.id.isEmpty())
@@ -85,7 +86,18 @@ bool MessageStore::add(SmsMessage m)
     m.number = normalize(m.number);
     m.key = keyFor(m.number);
     m_messages.append(m);
-    return true;
+    return m.id;
+}
+
+bool MessageStore::setModemPath(const QString &id, const QString &path)
+{
+    for (SmsMessage &m : m_messages) {
+        if (m.id == id) {
+            m.modemPath = path;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool MessageStore::setStatus(const QString &id, int status, const QString &modemPath)
@@ -159,14 +171,6 @@ bool MessageStore::markUnread(const QString &key)
     return true;
 }
 
-bool MessageStore::hasModemPath(const QString &path) const
-{
-    for (const SmsMessage &m : m_messages)
-        if (m.modemPath == path)
-            return true;
-    return false;
-}
-
 QList<SmsMessage> MessageStore::thread(const QString &key) const
 {
     QList<SmsMessage> out;
@@ -220,12 +224,30 @@ bool MessageStore::load()
 {
     m_messages.clear();
     m_pinned.clear();
+    m_loadProblem.clear();
+    m_saveBlocked = false;
     if (m_path.isEmpty())
         return true;
+    if (!QFileInfo::exists(m_path))
+        return true;
     QFile f(m_path);
-    if (!f.open(QIODevice::ReadOnly))
+    if (!f.open(QIODevice::ReadOnly)) {
+        m_loadProblem = QStringLiteral("cannot read ") + m_path + QStringLiteral(": ") + f.errorString();
+        m_saveBlocked = true;   // never overwrite what we could not read
+        qWarning().noquote() << "messages:" << m_loadProblem;
         return false;
-    const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+    }
+    QJsonParseError perr;
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &perr);
+    f.close();
+    if (perr.error != QJsonParseError::NoError || !doc.isObject()) {
+        const QString aside = m_path + QStringLiteral(".corrupt-") + QString::number(QDateTime::currentSecsSinceEpoch());
+        QFile::rename(m_path, aside);
+        m_loadProblem = QStringLiteral("history unreadable (") + perr.errorString() + QStringLiteral("), moved to ") + aside;
+        qWarning().noquote() << "messages:" << m_loadProblem;
+        return false;
+    }
+    const QJsonObject root = doc.object();
     for (const QJsonValue &v : root.value(QStringLiteral("messages")).toArray()) {
         const QJsonObject o = v.toObject();
         SmsMessage m;
@@ -237,7 +259,8 @@ bool MessageStore::load()
         m.outgoing = o.value(QStringLiteral("out")).toBool();
         m.status = o.value(QStringLiteral("status")).toInt(m.outgoing ? SmsMessage::Sent : SmsMessage::Received);
         m.read = o.value(QStringLiteral("read")).toBool(true);
-        m.modemPath = o.value(QStringLiteral("modem")).toString();
+        m.smscTs = o.value(QStringLiteral("smsc")).toVariant().toLongLong();
+        // Modem paths from an earlier ModemManager session are meaningless: not loaded.
         // A send that was interrupted by closing the app can never complete.
         if (m.status == SmsMessage::Sending)
             m.status = SmsMessage::Failed;
@@ -253,6 +276,8 @@ bool MessageStore::save() const
 {
     if (m_path.isEmpty())
         return true;
+    if (m_saveBlocked)
+        return false;
     QDir().mkpath(QFileInfo(m_path).absolutePath());
     QJsonArray arr;
     for (const SmsMessage &m : m_messages) {
@@ -265,8 +290,8 @@ bool MessageStore::save() const
         o[QStringLiteral("out")] = m.outgoing;
         o[QStringLiteral("status")] = m.status;
         o[QStringLiteral("read")] = m.read;
-        if (!m.modemPath.isEmpty())
-            o[QStringLiteral("modem")] = m.modemPath;
+        if (m.smscTs)
+            o[QStringLiteral("smsc")] = m.smscTs;
         arr.append(o);
     }
     QJsonArray pins;
@@ -277,8 +302,14 @@ bool MessageStore::save() const
     root[QStringLiteral("messages")] = arr;
     root[QStringLiteral("pinned")] = pins;
     QSaveFile f(m_path);
-    if (!f.open(QIODevice::WriteOnly))
+    if (!f.open(QIODevice::WriteOnly)) {
+        qWarning().noquote() << "messages: cannot save history:" << f.errorString();
         return false;
+    }
     f.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
-    return f.commit();
+    if (!f.commit()) {
+        qWarning().noquote() << "messages: cannot save history:" << f.errorString();
+        return false;
+    }
+    return true;
 }

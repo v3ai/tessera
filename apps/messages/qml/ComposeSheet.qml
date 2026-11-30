@@ -115,9 +115,9 @@ Sheet {
                             Rectangle {
                                 anchors.fill: parent
                                 visible: del.modelData.name === ""
-                                radius: 20
+                                radius: width / 2
                                 color: KitTheme.accent
-                                KitIcon { anchors.centerIn: parent; name: "arrow-up"; size: 20; color: "#FFFFFF" }
+                                KitIcon { anchors.centerIn: parent; name: "arrow-up"; size: 20; color: "white" }
                             }
                         }
                         Column {

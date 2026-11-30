@@ -60,7 +60,7 @@ Item {
                 anchors.centerIn: parent
                 name: "person"
                 size: 26
-                color: "#FFFFFF"
+                color: "white"   // on-accent label colour (token requested, see core-requests)
             }
         }
     }

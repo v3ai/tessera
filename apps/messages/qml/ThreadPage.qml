@@ -12,6 +12,10 @@ Page {
     readonly property alias input: inputBar
     property string menuId: ""
     property string menuText: ""
+    property bool pinned: false
+    readonly property bool canReply: service ? service.canReply(key) : true
+    readonly property string unavailable: service && !service.radioAvailable ? qsTr("Text messaging is unavailable on this phone right now.")
+                                          : (service && service.historyProblem !== "" ? qsTr("Messages cannot be saved: %1").arg(service.historyProblem) : "")
 
     title: service ? service.displayName(key) : key
     largeTitle: false
@@ -30,7 +34,10 @@ Page {
     trailing: NavButton {
         objectName: "threadMenuButton"
         iconName: "ellipsis"
-        onClicked: actions.present()
+        onClicked: {
+            page.pinned = page.service.isPinned(page.key)
+            actions.present()
+        }
     }
 
     ThreadModel {
@@ -45,7 +52,7 @@ Page {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.bottom: inputBar.top
+        anchors.bottom: banner.top
         clip: true
         model: thread
         bottomMargin: KitTheme.spacing.s
@@ -84,6 +91,7 @@ Page {
                     page.service.retry(model.msgId)
                 }
             }
+            onLinkTapped: (url) => page.service.openLink(url)
             onLongPressed: (x, y) => {
                 page.menuId = model.msgId
                 page.menuText = model.text
@@ -104,9 +112,22 @@ Page {
         message: qsTr("Say hello to %1.").arg(page.title)
     }
 
+    StatusBanner {
+        id: banner
+        objectName: "statusBanner"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: inputBar.top
+        text: page.unavailable
+        warning: true
+    }
+
     InputBar {
         id: inputBar
         objectName: "inputBar"
+        service: page.service
+        enabledSend: page.canReply && page.service && page.service.radioAvailable
+        note: page.canReply ? "" : qsTr("You can't reply to this sender")
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -138,13 +159,13 @@ Page {
         anchors.fill: parent
         title: page.title
         actions: [
-            { text: page.service && page.service.isPinned(page.key) ? qsTr("Unpin Conversation") : qsTr("Pin Conversation") },
+            { text: page.pinned ? qsTr("Unpin Conversation") : qsTr("Pin Conversation") },
             { text: qsTr("Mark as Unread") },
             { text: qsTr("Delete Conversation"), destructive: true }
         ]
         onTriggered: (i) => {
             if (i === 0) {
-                page.service.setPinned(page.key, !page.service.isPinned(page.key))
+                page.service.setPinned(page.key, !page.pinned)
             } else if (i === 1) {
                 page.service.markUnread(page.key)
                 if (page.stack)

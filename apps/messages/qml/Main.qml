@@ -17,6 +17,19 @@ AppWindow {
         appActive: Qt.application.state === Qt.ApplicationActive
     }
 
+    // A tap on a message notification: open that thread and bring the window forward.
+    Connections {
+        target: svc
+        function onOpenRequested(key) {
+            root.raise()
+            root.requestActivate()
+            const page = nav.currentPage
+            if (page && page.objectName === "threadPage" && page.key === key)
+                return
+            nav.push(Qt.resolvedUrl("ThreadPage.qml"), { "service": svc, "key": key })
+        }
+    }
+
     NavigationStack {
         id: nav
         objectName: "nav"

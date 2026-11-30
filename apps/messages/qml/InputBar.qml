@@ -7,15 +7,21 @@ Rectangle {
     id: bar
     property alias text: edit.text
     property bool enabledSend: true
+    property string note                 // shown instead of the field when sending is impossible
+    property int segments: 0             // SMS parts the current text needs (hint when > 1)
+    readonly property color onAccent: "white"
     readonly property bool canSend: edit.text.trim().length > 0 && enabledSend
-    readonly property real maxFieldHeight: 22 * 5 + 16
+    readonly property real maxFieldHeight: Math.max(edit.cursorRectangle.height, KitTheme.rowHeight / 2) * 5 + KitTheme.spacing.l
+    readonly property real bottomInset: Qt.inputMethod.visible ? 0 : KitTheme.safeBottom   // the keyboard covers the home indicator
+    property var service: null
+    onTextChanged: segments = service ? service.smsSegments(text) : 0
     signal sendRequested(string text)
 
     function clear() { edit.text = "" }
     function focusField() { edit.forceActiveFocus() }
 
     color: KitTheme.chromeFill
-    height: field.height + 16 + KitTheme.safeBottom
+    height: (note !== "" ? KitTheme.rowHeight : field.height + KitTheme.spacing.l + (segments > 1 ? hint.implicitHeight : 0)) + bottomInset
     implicitHeight: height
 
     Rectangle {
@@ -29,10 +35,11 @@ Rectangle {
         id: field
         objectName: "inputField"
         x: KitTheme.margin - 4
-        y: 8
-        width: parent.width - x - sendButton.width - 16 - KitTheme.spacing.s
-        height: Math.min(bar.maxFieldHeight, Math.max(36, edit.contentHeight + 14))
-        radius: Math.min(18, height / 2)
+        y: KitTheme.spacing.s + (segments > 1 ? hint.implicitHeight : 0)
+        visible: bar.note === ""
+        width: parent.width - x - sendButton.width - KitTheme.spacing.l - KitTheme.spacing.s
+        height: Math.min(bar.maxFieldHeight, Math.max(KitTheme.rowHeight - KitTheme.spacing.s, edit.contentHeight + 2 * KitTheme.spacing.s - 2))
+        radius: Math.min(KitTheme.radius.large - 2, height / 2)
         color: "transparent"
         border.width: 1
         border.color: KitTheme.quaternaryLabel
@@ -84,6 +91,27 @@ Rectangle {
         }
     }
 
+    KitText {
+        id: hint
+        objectName: "segmentHint"
+        visible: bar.segments > 1 && bar.note === ""
+        x: KitTheme.margin
+        y: 2
+        text: qsTr("Long message: sent as %1 texts").arg(bar.segments)
+        font: KitTheme.caption1
+        color: KitTheme.secondaryLabel
+    }
+
+    KitText {
+        objectName: "inputNote"
+        visible: bar.note !== ""
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: (KitTheme.rowHeight - implicitHeight) / 2
+        text: bar.note
+        font: KitTheme.footnote
+        color: KitTheme.secondaryLabel
+    }
+
     function submit() {
         if (!canSend)
             return
@@ -95,10 +123,11 @@ Rectangle {
     Rectangle {
         id: sendButton
         objectName: "sendButton"
-        width: 34
-        height: 34
-        radius: 17
-        x: bar.width - width - 12
+        visible: bar.note === ""
+        width: KitTheme.rowHeight - KitTheme.spacing.s - 2
+        height: width
+        radius: width / 2
+        x: bar.width - width - KitTheme.spacing.m
         y: field.y + field.height - height - 1
         color: bar.canSend ? KitTheme.accent : KitTheme.fill
         scale: sendArea.pressed ? 0.9 : 1
@@ -109,7 +138,7 @@ Rectangle {
             name: "arrow-up"
             size: 20
             strokeWidth: 2.6
-            color: bar.canSend ? "#FFFFFF" : KitTheme.tertiaryLabel
+            color: bar.canSend ? bar.onAccent : KitTheme.tertiaryLabel
         }
         MouseArea {
             id: sendArea

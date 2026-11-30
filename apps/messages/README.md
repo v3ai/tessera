@@ -37,9 +37,13 @@ src/messagesservice.*        MessagesService (QML_ELEMENT), ConversationModel, T
 ## Data
 
 * History: `QStandardPaths::AppDataLocation/messages.json` (`$XDG_DATA_HOME/tessera-app-messages/` or
-  the app's data dir), `{version, messages:[{id,key,number,text,ts,out,status,read,modem}], pinned:[key]}`.
+  the app's data dir), `{version, messages:[{id,key,number,text,ts,smsc,out,status,read}], pinned:[key]}`.
   Written atomically (`QSaveFile`) after every change. The modem may delete messages; the history is
-  ours. A send that was interrupted by closing the app is marked failed on the next start.
+  ours. Modem D-Bus paths are NOT stored (ModemManager renumbers its SMS objects on every start); replays
+  are de-duplicated by sender, text and network timestamp. A corrupt history file is moved to
+  `messages.json.corrupt-<ts>` (never overwritten), an unreadable one blocks saving, and save failures show a
+  banner (`historyProblem`). State changes (read, pin, delivery) are saved after 400 ms, messages at once.
+  Received messages are ordered by arrival (network time clamped to now). A send that was interrupted by closing the app is marked failed on the next start.
   Conversations are keyed by the normalised number; numbers sharing their last 9 digits are one
   conversation ("+49 170 555" and "0170 555"). Alphanumeric sender ids are kept verbatim.
 * Contacts (read only): `$XDG_DATA_HOME/tessera/contacts/*.vcf` (vCard 4.0, owned by the Contacts app).
@@ -52,8 +56,12 @@ src/messagesservice.*        MessagesService (QML_ELEMENT), ConversationModel, T
 * `ModemSmsBackend` (built when `KF6ModemManagerQt` is found, defines `TESSERA_HAVE_MODEMMANAGER`):
   receives `messageAdded` for incoming SMS (waits for multipart messages to complete), also
   imports messages that the modem already holds on start, sends through `createMessage` + `Sms::send`
-  with a delivery report request and reports `deliveryStateChanged`, deletes the modem copy when the
-  user deletes a message / conversation. ModemManager has no "read" flag, so read state is local.
+  with a delivery report request and reports `deliveryStateChanged`, deletes the modem copy of every
+  received message once it is saved locally (and of sent ones once their delivery report is final), so SIM /
+  modem storage never fills; the user's delete also removes the copy. Paths are only trusted for the current
+  ModemManager session. Multipart messages are read one event-loop turn after `stateChanged`; status reports are
+  dropped, binary-only SMS are labelled. The backend rescans when the Messaging interface appears (modem
+  enabled after SIM unlock). ModemManager has no "read" flag, so read state is local.
   Without ModemManager (or with no modem) sending fails at once and the list shows "Not delivered".
 * Incoming messages while the app is not active post `org.freedesktop.Notifications.Notify` with
   `desktop-entry = org.tessera.Messages`, `category = im.received` and an `x-tessera-conversation`
@@ -70,7 +78,7 @@ src/messagesservice.*        MessagesService (QML_ELEMENT), ConversationModel, T
 
 ## Tests
 
-* `tst_messagestore` (C++): number normalisation and matching, grouping, modem replay dedupe, read /
+* `tst_messagestore` (C++): reused modem path after restart, corrupt/unreadable history, add() id; number normalisation and matching, grouping, modem replay dedupe, read /
   unread, delete, JSON persistence incl. interrupted sends, vCard parsing, contact search, directory load.
 * `tst_messagesservice` (C++): seeded ordering, send status walk, failed send + retry, notification
   only when not focused, open conversation receives as read, filter / pin / delete in the model,
@@ -93,6 +101,7 @@ src/messagesservice.*        MessagesService (QML_ELEMENT), ConversationModel, T
 
 * Group conversations / MMS / attachments (SMS text only).
 * Leading swipe action (pin); `SwipeActions` only reveals trailing actions.
-* Open the right thread when a notification is activated (needs a launch argument from the shell).
+* Notifications: tapping one while the app runs opens the thread (ActionInvoked); with the app closed nothing is
+  received or shown yet (core requests 8 and 10).
 * Contact photos from vCard `PHOTO`.
 * Keyboard-aware inset in Kit; today the compositor shrinks the window and the list re-sticks to the end.

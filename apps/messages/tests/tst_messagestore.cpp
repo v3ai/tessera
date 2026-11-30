@@ -56,11 +56,71 @@ private slots:
         MessageStore s;
         SmsMessage m = msg("+15550100", "hi", 1000);
         m.modemPath = QStringLiteral("/sms/1");
-        QVERIFY(s.add(m));
-        QVERIFY(!s.add(m));                    // same modem path
+        QVERIFY(!s.add(m).isEmpty());
         m.modemPath = QStringLiteral("/sms/9");
-        QVERIFY(!s.add(m));                    // same content and time
+        QVERIFY(s.add(m).isEmpty());           // same content and network time, other path
         QCOMPARE(s.count(), 1);
+    }
+
+    void reusedModemPathAfterRestartIsANewMessage()
+    {
+        // ModemManager numbers its SMS objects from 0 again after a restart.
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("messages.json"));
+        {
+            MessageStore s(path);
+            SmsMessage old = msg("+15550100", "old", 1000);
+            old.modemPath = QStringLiteral("/org/freedesktop/ModemManager1/SMS/0");
+            QVERIFY(!s.add(old).isEmpty());
+            QVERIFY(s.save());
+        }
+        MessageStore t(path);
+        QVERIFY(t.load());
+        QVERIFY(t.thread(t.keyFor(QStringLiteral("+15550100")))[0].modemPath.isEmpty());   // not persisted
+        SmsMessage fresh = msg("+15550177", "new", 9000);
+        fresh.modemPath = QStringLiteral("/org/freedesktop/ModemManager1/SMS/0");
+        QVERIFY(!t.add(fresh).isEmpty());
+        QCOMPARE(t.count(), 2);
+    }
+
+    void addReturnsTheNewIdEvenWhenItSortsEarlier()
+    {
+        MessageStore s;
+        s.add(msg("+15550100", "incoming from the future", 5000));
+        const QString id = s.add(msg("+15550100", "reply", 4000, true));
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(s.find(id)->text, QStringLiteral("reply"));
+        QCOMPARE(s.thread(s.keyFor(QStringLiteral("+15550100"))).last().text, QStringLiteral("incoming from the future"));
+    }
+
+    void corruptHistoryIsMovedAsideNotOverwritten()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("messages.json"));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("{\"version\":1,\"messages\":[{\"id\":\"a\",\"nu");   // truncated
+        f.close();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("history unreadable")));
+        MessageStore s(path);
+        QVERIFY(!s.load());
+        QVERIFY(!s.loadProblem().isEmpty());
+        QVERIFY(!QFileInfo::exists(path));
+        QVERIFY(!QDir(dir.path()).entryList({ QStringLiteral("messages.json.corrupt-*") }).isEmpty());
+        s.add(msg("+15550100", "fresh", 1));
+        QVERIFY(s.save());                                  // a new history may be written
+    }
+
+    void unreadableHistoryBlocksSaving()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("messages.json"));
+        QVERIFY(QDir().mkpath(path));                       // a directory where the file should be
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("cannot read")));
+        MessageStore s(path);
+        QVERIFY(!s.load());
+        QVERIFY(s.saveBlocked());
+        QVERIFY(!s.save());
     }
 
     void readStateAndUnreadCounts()

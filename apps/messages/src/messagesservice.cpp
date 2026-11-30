@@ -6,9 +6,12 @@
 #include <QDBusPendingCall>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDesktopServices>
+#include <QUrl>
 #include <QDir>
 #include <QGuiApplication>
 #include <QLocale>
+#include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
 #include <algorithm>
@@ -26,7 +29,13 @@ public:
     }
 };
 
-QString timeOfDay(const QDateTime &t) { return t.time().toString(QStringLiteral("HH:mm")); }
+// Follows the locale's short time format (12 or 24 hour); seconds are dropped.
+QString timeOfDay(const QDateTime &t)
+{
+    QString fmt = QLocale().timeFormat(QLocale::ShortFormat);
+    fmt.remove(QRegularExpression(QStringLiteral("[:.]ss")));
+    return QLocale().toString(t.time(), fmt);
+}
 
 
 } // namespace
@@ -62,7 +71,20 @@ QString headerTime(qint64 ts, qint64 now)
     return d + QStringLiteral(", ") + timeOfDay(t);
 }
 
-QString prettyNumber(const QString &n) { return n; }
+QString prettyNumber(const QString &n)
+{
+    // Alphanumeric sender ids and anything that is not a plain international number stay as is.
+    if (n.size() < 9 || n.at(0) != QLatin1Char('+'))
+        return n;
+    const QString d = n.mid(1);
+    for (const QChar c : d)
+        if (!c.isDigit())
+            return n;
+    if (d.startsWith(QLatin1Char('1')) && d.size() == 11)
+        return QStringLiteral("+1 (%1) %2-%3").arg(d.mid(1, 3), d.mid(4, 3), d.mid(7));
+    const int cc = d.startsWith(QLatin1Char('1')) || d.startsWith(QLatin1Char('7')) ? 1 : 2;
+    return QLatin1Char('+') + d.left(cc) + QLatin1Char(' ') + d.mid(cc, 3) + QLatin1Char(' ') + d.mid(cc + 3);
+}
 
 } // namespace MessageFormat
 
@@ -126,7 +148,7 @@ QList<ConversationModel::Item> ConversationModel::compute() const
         it.number = th.last().number;
         const QString contact = m_svc->contacts().nameFor(key);
         it.known = !contact.isEmpty();
-        it.name = it.known ? contact : key;
+        it.name = it.known ? contact : MessageFormat::prettyNumber(key);
         const SmsMessage &last = th.last();
         it.snippet = last.text.simplified();
         it.ts = last.ts;
@@ -382,11 +404,17 @@ MessagesService::MessagesService(QObject *parent)
     m_contactsDebounce.setSingleShot(true);
     m_contactsDebounce.setInterval(250);
     connect(&m_contactsDebounce, &QTimer::timeout, this, &MessagesService::reloadContacts);
+    m_saveTimer.setSingleShot(true);
+    m_saveTimer.setInterval(400);
+    connect(&m_saveTimer, &QTimer::timeout, this, &MessagesService::flushSave);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, &m_contactsDebounce, qOverload<>(&QTimer::start));
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, &m_contactsDebounce, qOverload<>(&QTimer::start));
 }
 
-MessagesService::~MessagesService() = default;
+MessagesService::~MessagesService()
+{
+    flushSave();
+}
 
 void MessagesService::setMock(bool m)
 {
@@ -409,12 +437,12 @@ void MessagesService::setBackend(SmsBackend *b)
     connect(b, &SmsBackend::received, this, &MessagesService::onReceived);
     connect(b, &SmsBackend::sendFinished, this, [this](const QString &id, bool ok, const QString &path) {
         if (m_store.setStatus(id, ok ? SmsMessage::Sent : SmsMessage::Failed, path))
-            commit();
+            commit(false);
     });
     connect(b, &SmsBackend::delivered, this, [this](const QString &id) {
         const SmsMessage *m = m_store.find(id);
         if (m && m->status != SmsMessage::Failed && m_store.setStatus(id, SmsMessage::Delivered))
-            commit();
+            commit(false);
     });
     connect(b, &SmsBackend::availableChanged, this, &MessagesService::radioAvailableChanged);
 }
@@ -431,6 +459,7 @@ void MessagesService::componentComplete()
         path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/messages.json");
     m_store = MessageStore(path);
     m_store.load();
+    m_historyProblem = m_store.loadProblem();
 
     if (!m_contactsDir.isEmpty()) {
         m_contacts.loadDir(m_contactsDir);
@@ -500,7 +529,7 @@ void MessagesService::seed()
     // Leo Martins: last message is ours, not yet delivered
     add("+15550104", tr("Sorry, running ten minutes late"), 9 * min, true, SmsMessage::Sent, true);
     // Unknown number: delivery code
-    add("+15550177", tr("Your parcel arrives today between 14:00 and 16:00. Track it at parcels.example/t/84213"), 6 * hour, false, 0, true);
+    add("+15550177", tr("Your parcel arrives today between 14:00 and 16:00. Track it at https://parcels.example/t/84213"), 6 * hour, false, 0, true);
     // Sofia: old
     add("+15550105", tr("Invoice attached, let me know if anything is unclear."), 12 * day, false, 0, true);
     add("+15550105", tr("Looks good, paying it tomorrow"), 12 * day - hour, true, D, true);
@@ -508,11 +537,44 @@ void MessagesService::seed()
     m_store.setPinned(m_store.keyFor(QStringLiteral("+15550103")), true);
 }
 
-void MessagesService::commit()
+// Saves now (immediate) or soon (debounced, for state changes that are cheap to lose), rebuilds the
+// models and returns whether the history is on disk (always true when it is only debounced).
+bool MessagesService::commit(bool immediate)
 {
-    m_store.save();
+    bool ok = true;
+    if (immediate) {
+        m_saveTimer.stop();
+        ok = saveNow();
+    } else {
+        m_saveTimer.start();
+    }
     m_conversations->rebuild();
     emit changed();
+    return ok;
+}
+
+bool MessagesService::saveNow()
+{
+    const bool ok = m_store.save();
+    const QString problem = ok ? QString() : (m_store.saveBlocked() ? m_historyProblem : tr("Could not save messages"));
+    if (problem != m_saveProblem) {
+        m_saveProblem = problem;
+        emit historyProblemChanged();
+    }
+    return ok;
+}
+
+void MessagesService::flushSave()
+{
+    if (m_saveTimer.isActive()) {
+        m_saveTimer.stop();
+        saveNow();
+    }
+}
+
+QString MessagesService::historyProblem() const
+{
+    return !m_saveProblem.isEmpty() ? m_saveProblem : m_historyProblem;
 }
 
 void MessagesService::setAppActive(bool a)
@@ -566,10 +628,8 @@ bool MessagesService::send(const QString &number, const QString &text)
     m.outgoing = true;
     m.status = SmsMessage::Sending;
     m.read = true;
-    m_store.add(m);
+    const QString id = m_store.add(m);
     const QString key = m_store.keyFor(n);
-    const QList<SmsMessage> th = m_store.thread(key);
-    const QString id = th.last().id;
     m_store.markRead(key);
     commit();
     m_backend->send(id, n, t);
@@ -591,15 +651,15 @@ void MessagesService::markRead(const QString &key)
 {
     if (!m_store.markRead(key))
         return;
-    // The radio copy is flagged by deleting nothing: ModemManager has no read flag, so the
-    // local store is the source of truth.
-    commit();
+    // ModemManager has no read flag: the local store is the source of truth.
+    closeNotification(key);
+    commit(false);
 }
 
 void MessagesService::markUnread(const QString &key)
 {
     if (m_store.markUnread(key))
-        commit();
+        commit(false);
 }
 
 void MessagesService::deleteMessage(const QString &id)
@@ -628,18 +688,55 @@ void MessagesService::setPinned(const QString &key, bool pinned)
     if (m_store.isPinned(key) == pinned)
         return;
     m_store.setPinned(key, pinned);
-    commit();
+    commit(false);
 }
 
 QString MessagesService::displayName(const QString &key) const
 {
     const QString n = m_contacts.nameFor(key);
-    return n.isEmpty() ? key : n;
+    return n.isEmpty() ? MessageFormat::prettyNumber(key) : n;
 }
 
 bool MessagesService::isKnown(const QString &key) const { return !m_contacts.nameFor(key).isEmpty(); }
 
+bool MessagesService::canReply(const QString &key) const
+{
+    for (const QChar c : key)
+        if (c.isLetter())
+            return false;
+    return !key.isEmpty();
+}
+
+// Number of SMS parts a text needs: 160 / 153 GSM characters, 70 / 67 once any character needs UCS-2.
+int MessagesService::smsSegments(const QString &text) const
+{
+    if (text.isEmpty())
+        return 0;
+    static const QString gsm = QStringLiteral("@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà^{}\\[~]|€");
+    int units = 0;
+    bool ucs2 = false;
+    for (const QChar c : text) {
+        if (!gsm.contains(c)) {
+            ucs2 = true;
+            break;
+        }
+        units += QStringLiteral("^{}\\[~]|€").contains(c) ? 2 : 1;
+    }
+    if (ucs2)
+        units = int(text.size());
+    const int single = ucs2 ? 70 : 160, multi = ucs2 ? 67 : 153;
+    return units <= single ? 1 : (units + multi - 1) / multi;
+}
+
 QVariantList MessagesService::suggest(const QString &query) const { return m_contacts.search(query); }
+
+void MessagesService::openLink(const QString &url) const
+{
+    const QUrl u(url);
+    // Only what a text message can sensibly contain; no file: or custom schemes.
+    if (u.scheme() == QLatin1String("http") || u.scheme() == QLatin1String("https") || u.scheme() == QLatin1String("tel"))
+        QDesktopServices::openUrl(u);
+}
 
 void MessagesService::copyText(const QString &text) const
 {
@@ -670,14 +767,30 @@ void MessagesService::onReceived(const QString &number, const QString &text, qin
     SmsMessage m;
     m.number = n;
     m.text = text;
-    m.ts = ts;
+    m.smscTs = ts;
+    // Sort by when it reached us: the network clock may run ahead of ours, and a reply must never
+    // sort above the message it answers. The network time stays in smscTs for de-duplication.
+    m.ts = std::min(ts, nowMs());
     m.outgoing = false;
     m.status = SmsMessage::Received;
     m.read = viewing;
     m.modemPath = modemPath;
-    if (!m_store.add(m))
+    const QString id = m_store.add(m);
+    // New message or a replay of one we already hold: once it is safely on disk the modem copy
+    // is redundant, and leaving it would fill the SIM / modem storage until nothing can arrive.
+    auto dropModemCopy = [&]() {
+        if (!modemPath.isEmpty() && m_backend)
+            m_backend->remove(modemPath);
+    };
+    if (id.isEmpty()) {
+        if (m_store.save())
+            dropModemCopy();
         return;
-    commit();
+    }
+    if (commit()) {
+        dropModemCopy();
+        m_store.setModemPath(id, QString());
+    }
     emit messageReceived(key, text);
     if (!viewing && !m_appActive)
         notify(key, text);
@@ -712,4 +825,47 @@ void MessagesService::notify(const QString &key, const QString &text)
         if (!r.isError())
             m_notificationIds.insert(key, r.value());
     });
+    if (!m_notifySignalsConnected) {
+        m_notifySignalsConnected = true;
+        bus.connect(QString(), QStringLiteral("/org/freedesktop/Notifications"), QStringLiteral("org.freedesktop.Notifications"),
+                    QStringLiteral("ActionInvoked"), this, SLOT(onNotificationAction(uint,QString)));
+        bus.connect(QString(), QStringLiteral("/org/freedesktop/Notifications"), QStringLiteral("org.freedesktop.Notifications"),
+                    QStringLiteral("NotificationClosed"), this, SLOT(onNotificationClosed(uint,uint)));
+    }
+}
+
+void MessagesService::onNotificationAction(uint id, const QString &action)
+{
+    if (action != QLatin1String("default"))
+        return;
+    for (auto it = m_notificationIds.cbegin(); it != m_notificationIds.cend(); ++it) {
+        if (it.value() == id) {
+            emit openRequested(it.key());
+            return;
+        }
+    }
+}
+
+void MessagesService::onNotificationClosed(uint id, uint)
+{
+    for (auto it = m_notificationIds.begin(); it != m_notificationIds.end(); ++it) {
+        if (it.value() == id) {
+            m_notificationIds.erase(it);
+            return;
+        }
+    }
+}
+
+void MessagesService::closeNotification(const QString &key)
+{
+    const uint id = m_notificationIds.take(key);
+    if (id == 0 || m_mock)
+        return;
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected())
+        return;
+    QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
+                                                       QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("CloseNotification"));
+    call << id;
+    bus.asyncCall(call);
 }

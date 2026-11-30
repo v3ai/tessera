@@ -175,7 +175,7 @@ TestCase {
         compare(rows(h)[2].unread, 1)
     }
 
-    function test_longSwipeDeletesConversation() {
+    function test_longSwipeAsksBeforeDeletingConversation() {
         const h = make()
         const n = rows(h).length
         const r = rowNamed(h, "Sofia Alvarez")
@@ -186,8 +186,44 @@ TestCase {
         for (let x = 380; x > 10; x -= 30)
             mouseMove(h, x, y, 90)
         mouseRelease(h, 10, y)
+        const alert = findChild(findChild(h, "listPage"), "deleteAlert")
+        tryVerify(() => alert.presented, 3000)
+        compare(h.service.totalConversations, n)          // nothing is gone yet
+        alert.triggered(0)                                // Cancel
+        wait(300)
+        compare(h.service.totalConversations, n)
+        alert.present()
+        tryVerify(() => alert.presented, 2000)
+        alert.triggered(1)
         tryCompare(h.service, "totalConversations", n - 1, 3000)
         tryVerify(() => rowNamed(h, "Sofia Alvarez") === null, 2000)
+    }
+
+    function test_alphanumericSenderCannotBeRepliedTo() {
+        const h = make()
+        h.service.simulateIncoming("BANK", "Your code is 123456")
+        wait(300)
+        const page = openThread(h, "BANK")
+        verify(page)
+        verify(!page.canReply)
+        verify(findChild(page, "inputNote").visible)
+        verify(!findChild(page, "inputField").visible)
+    }
+
+    function test_linksInBubblesAreMarkedUp() {
+        const h = make()
+        const page = openThread(h, "+1 555 0177")
+        const bubble = findChild(page, "bubbleText")
+        verify(bubble)
+        wait(200)
+        let found = false
+        for (const c of page.messages.contentItem.children)
+            if (c.objectName !== "" || c.msgId) {
+                const t = findChild(c, "bubbleText")
+                if (t && t.text.indexOf("<a href=") >= 0)
+                    found = true
+            }
+        verify(found)
     }
 
     function test_swipeRevealsActionsAndReadToggles() {

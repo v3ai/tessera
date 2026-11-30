@@ -1,6 +1,11 @@
-# ModemManagerQt is optional at build time: without it the app still builds and shows
-# "no SMS service" on the device (mock mode always works).
+# ModemManagerQt is optional at build time: without it the app still builds, but a real device
+# then has no SMS backend at all (the thread view shows "Text messaging is unavailable"; mock mode
+# always works). Packages for a phone must provide modemmanager-qt-dev: see
+# docs/core-requests/kit-messages.md (request 9).
 find_package(KF6ModemManagerQt QUIET)
+if(NOT KF6ModemManagerQt_FOUND)
+    message(WARNING "messages: KF6ModemManagerQt not found - this build cannot send or receive SMS on a device")
+endif()
 
 set(_msg_libs Qt6::DBus)
 if(KF6ModemManagerQt_FOUND)

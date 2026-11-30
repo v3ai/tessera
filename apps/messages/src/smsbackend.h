@@ -58,17 +58,21 @@ public:
     bool available() const override { return !m_messaging.isEmpty(); }
     void start() override;
     void send(const QString &localId, const QString &number, const QString &text) override;
+    // Deletes the modem's copy. Paths are only meaningful for the current ModemManager session
+    // (it renumbers its objects on every start), so only paths seen in this session are touched.
     void remove(const QString &modemPath) override;
 
 private:
-    void rescan();
+    void rescan(bool newSession = false);
     void attach(const ModemManager::ModemMessaging::Ptr &m);
     void handleAdded(ModemManager::ModemMessaging *m, const QString &path, bool receivedFlag);
     void deliverReceived(const ModemManager::Sms::Ptr &sms);
+    void deleteOnModem(const QString &path);
 
     QList<ModemManager::ModemMessaging::Ptr> m_messaging;
-    QSet<QString> m_seen;
-    QHash<QString, QString> m_pendingByPath;   // sms path -> local id (delivery reports)
-    QList<ModemManager::Sms::Ptr> m_keep;      // keeps Sms objects alive while waiting for text
+    QList<QMetaObject::Connection> m_conns;                // everything rescan() must undo
+    QSet<QString> m_known;                                 // sms paths of this session (received or sent)
+    QHash<QString, QMetaObject::Connection> m_waiting;     // RECEIVING sms path -> its stateChanged connection
+    QList<ModemManager::Sms::Ptr> m_keep;                  // keeps Sms objects alive while we wait on them
 };
 #endif

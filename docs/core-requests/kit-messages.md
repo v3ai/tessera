@@ -38,8 +38,26 @@
   app code but is hard to isolate; Messages avoids it by using a `Flickable` + `Repeater` in the sheet.
   The Kit overlay tests may want a check with a long list inside a Sheet.
 
-## 8. Notification activation
-* **What (shell)**: when a notification with `desktop-entry=org.tessera.Messages` and
-  `x-tessera-conversation=<key>` is tapped, launch/raise the app and pass the key (command line
-  `--conversation=<key>` or an `ActivationToken`/D-Bus `ActionInvoked` back to the app). Messages
-  can then open that thread.
+## 8. Notification activation (app not running)
+* **Done in the app**: while Messages runs it subscribes to the notification server's
+  `ActionInvoked(id, "default")` and opens the thread, and closes the notification when the thread is read.
+* **What (shell)**: when the app is NOT running, a tap on a notification with
+  `desktop-entry=org.tessera.Messages` and `x-tessera-conversation=<key>` must launch the app and pass the key
+  (command line `--conversation=<key>`); Messages will then open that thread.
+
+## 9. Packaging: modemmanager-qt-dev
+* **What**: `packaging/pmos/tessera/APKBUILD` `makedepends` must list `modemmanager-qt-dev` (and the
+  runtime `modemmanager-qt` follows from the soname). Without it Messages builds with no SMS backend:
+  every send fails and nothing is ever received. The build now prints a CMake WARNING in that case.
+
+## 10. Receiving SMS while the app is closed
+* **What**: today incoming SMS only produce a notification while Messages runs. The modem keeps them
+  (they are replayed and stored on the next start, and the modem copy is deleted once saved), but the user
+  is not told in between, which is the main case on a phone.
+* **Proposal**: either a `--background` autostart mode of the app (no window, notifications only) started by
+  the session, or a shell-side SMS notifier that shows notifications and defers storing to the app's
+  history file.
+
+## 11. Token: on-accent label colour
+* **What**: `KitTheme.onAccent` (white in both schemes) for text and icons on accent / red fills. Messages
+  uses the literal `"white"` in a few places (bubbles, avatar placeholder, send arrow).
