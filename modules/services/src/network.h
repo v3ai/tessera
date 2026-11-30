@@ -61,6 +61,8 @@ public:
     bool wifiEnabled() const { return m_wifiEnabled; }
     bool wifiConnected() const { return m_wifiConnected; }
     bool cellularEnabled() const { return m_cellularEnabled; }
+    QString wifiSsid() const { return m_wifiSsid; }
+    qreal wifiStrength() const { return m_wifiStrength; }
     bool hotspotEnabled() const { return m_hotspotEnabled; }
     QString hotspotSsid() const { return m_hotspotSsid; }
     QString hotspotPassword() const { return m_hotspotPassword; }
