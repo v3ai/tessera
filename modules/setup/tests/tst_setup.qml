@@ -19,10 +19,10 @@ Item {
 
         function init() {
             ShellState.reset()
-            savedNet = { ssid: Network.wifiSsid, connected: Network.wifiConnected, enabled: Network.wifiEnabled }
+            savedNet = { connected: Network.wifiConnected, enabled: Network.wifiEnabled }
             Network.wifiEnabled = true
-            Network.wifiSsid = "Home Network"
-            Network.wifiConnected = true
+            Network.connectToNetwork("Home Network")
+            tryCompare(Network, "wifiSsid", "Home Network")
             ShellState.setupComplete = false
             setup.passcodeStepEnabled = true
             setup.store.complete = false
@@ -32,7 +32,6 @@ Item {
             wait(30) // let the positioners lay out after the page became visible
         }
         function cleanup() {
-            Network.wifiSsid = savedNet.ssid
             Network.wifiConnected = savedNet.connected
             Network.wifiEnabled = savedNet.enabled
             ShellState.reset()
@@ -190,7 +189,6 @@ Item {
         function test_wifiSecuredNetworkNeedsPassword() {
             goTo(2)
             Network.wifiConnected = false
-            Network.wifiSsid = ""
             var wp = page("page_wifi")
             tapIn("page_wifi", "ap_Neighbour 5G")
             tryVerify(function() { return wp.sheetOpen && wp.sheetSettled })
@@ -202,7 +200,7 @@ Item {
             verify(join.enabled)
             tapItem(join)
             tryVerify(function() { return !wp.sheetOpen })
-            compare(Network.wifiSsid, "Neighbour 5G")
+            tryCompare(Network, "wifiSsid", "Neighbour 5G")
             verify(Network.wifiConnected)
             compare(wp.passwordField.text, "") // never kept around
         }

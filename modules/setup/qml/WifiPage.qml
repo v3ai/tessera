@@ -33,19 +33,30 @@ SetupPage {
         }
     }
     function join(ssid, password) {
-        joining = true
-        const ok = Network.connectToNetwork(ssid, password)
-        joining = false
-        if (ok) {
-            Haptics.notification(Haptics.Success)
-            errorText = ""
-            closeSheet()
-        } else {
-            Haptics.notification(Haptics.Error)
-            errorText = qsTr("Unable to join \"%1\". Check the password and try again.").arg(ssid)
-            shake.snapTo(12)
-            shake.animateTo(0)
+        if (joining)
+            return
+        errorText = ""
+        joining = true // set first: the callback may run before connectToNetwork returns
+        const started = Network.connectToNetwork(ssid, password, (ok, error) => {
+            joining = false
+            if (ok) {
+                Haptics.notification(Haptics.Success)
+                errorText = ""
+                closeSheet()
+            } else {
+                fail(ssid, error)
+            }
+        })
+        if (!started) {
+            joining = false
+            fail(ssid, "")
         }
+    }
+    function fail(ssid, reason) {
+        Haptics.notification(Haptics.Error)
+        errorText = qsTr("Unable to join \"%1\". Check the password and try again.").arg(ssid)
+        shake.snapTo(12)
+        shake.animateTo(0)
     }
     function closeSheet() {
         field.focus = false
@@ -69,6 +80,9 @@ SetupPage {
         boundsBehavior: Flickable.DragAndOvershootBounds
         flickableDirection: Flickable.VerticalFlick
         interactive: !page.sheetOpen
+        // Rows use pointer handlers, which also see presses that a modal sheet above them
+        // accepts (a tap on Cancel would select the row underneath): off while the sheet shows.
+        enabled: sheetValue.value < 0.01
 
         Column {
             id: column
@@ -99,21 +113,24 @@ SetupPage {
                 width: parent.width
                 visible: Network.wifiEnabled
                 Repeater {
-                    model: Network.wifiEnabled ? Network.accessPoints : []
+                    model: Network.wifiEnabled ? Network.accessPointModel : null
                     SetupRow {
-                        required property var modelData
+                        required property string ssid
+                        required strength
+                        required property bool secured
+                        required property bool connected
+                        required property bool connecting
                         required property int index
-                        objectName: "ap_" + modelData.ssid
-                        text: modelData.ssid
-                        checked: modelData.connected
-                        showLock: modelData.secured
-                        strength: modelData.strength
-                        last: index === Network.accessPoints.length - 1
-                        onClicked: page.select(modelData)
+                        objectName: "ap_" + ssid
+                        text: ssid
+                        checked: connected
+                        showLock: secured
+                        last: index === Network.accessPointModel.count - 1
+                        onClicked: page.select({ ssid: ssid, secured: secured, connected: connected })
                     }
                 }
                 SetupRow {
-                    visible: Network.accessPoints.length === 0
+                    visible: Network.accessPointModel.count === 0
                     height: visible ? 52 : 0
                     objectName: "wifiEmpty"
                     text: qsTr("Searching for networks…")

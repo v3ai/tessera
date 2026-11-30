@@ -76,7 +76,9 @@ Item {
                 if (active) {
                     dragSpring.snapTo(Math.max(0, dragSpring.value))
                 } else {
-                    const v = dragSpring.velocity
+                    // SpringValue keeps the last tracked velocity; a finger that rested
+                    // before lifting must not fling (and a test's instant moves must not either).
+                    const v = Date.now() - pull.lastMove < 80 ? dragSpring.velocity : 0
                     if (dragSpring.value > root.dismissDistance || v > root.dismissVelocity) {
                         Haptics.impact(0)
                         root._closeFromDrag(v)
@@ -86,7 +88,9 @@ Item {
                     }
                 }
             }
+            property double lastMove: 0
             onTranslationChanged: {
+                lastMove = Date.now()
                 if (active)
                     dragSpring.snapTo(Math.max(0, translation.y))
             }

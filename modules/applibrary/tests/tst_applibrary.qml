@@ -296,6 +296,9 @@ Item {
             mouseMove(top, title.x, title.y + 20)
             mouseMove(top, title.x, title.y + 60)
             mouseMove(top, title.x, title.y + 100)
+            // The finger rests before lifting: instant synthetic moves would otherwise read
+            // as a fling (velocity comes from the last samples) and dismiss a short drag.
+            wait(150)
             // 1:1 tracking while the finger is down
             tryVerify(() => folder.dragOffset > 60)
             verify(folder.dragging)
