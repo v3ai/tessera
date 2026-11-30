@@ -572,14 +572,26 @@ Item {
     Timer {
         id: splashTimeout
         interval: 5000
-        onTriggered: {
-            if (root.splashAppId === "" || root.heroId !== -2)
-                return
-            root.setHeroPreset(Motion.appClose)
-            root.flyHero(root.splashIcon, Motion.appClose)
-            root.animate(sSplash, 1)
-            root.settleAction = "idle"
-            Qt.callLater(root.checkSettled)
+        onTriggered: root.cancelSplash()
+    }
+    // Shrink the window-less splash back into its icon (timeout, failed
+    // launch, or a home swipe).
+    function cancelSplash() {
+        if (splashAppId === "" || heroId !== -2 || mode !== "opening")
+            return false
+        splashTimeout.stop()
+        setHeroPreset(Motion.appClose)
+        flyHero(splashIcon, Motion.appClose)
+        animate(sSplash, 1)
+        settleAction = "idle"
+        Qt.callLater(checkSettled)
+        return true
+    }
+    Connections {
+        target: AppModel
+        function onLaunchFailed(appId, reason) {
+            if (root.splashAppId === appId)
+                root.cancelSplash()
         }
     }
     function cardOfWindow(id) {
@@ -943,6 +955,11 @@ Item {
                 lastActiveId = nb
                 AppWindowModel.activate(nb)
             }
+        }
+        // A swipe while the window-less splash waits for its app cancels it.
+        if (mode === "opening" && heroId === -2 && cancelSplash()) {
+            gKind = ""
+            return
         }
         let id = heroId
         if (mode === "idle")
