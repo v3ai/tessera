@@ -16,7 +16,9 @@ BUILD="${BUILD:-$ROOT/build}"
 unset WAYLAND_DISPLAY
 export QT_QPA_PLATFORM=offscreen
 if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -w "${XDG_RUNTIME_DIR:-/nonexistent}" ]; then
-    XDG_RUNTIME_DIR="$(mktemp -d)"
+    # One stable private dir per user (not a new mktemp dir per run).
+    XDG_RUNTIME_DIR="${TMPDIR:-/tmp}/tessera-runtime-$(id -u)"
+    mkdir -p -m 700 "$XDG_RUNTIME_DIR"
     export XDG_RUNTIME_DIR
 fi
 

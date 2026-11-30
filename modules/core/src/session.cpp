@@ -10,6 +10,10 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+
 static bool envFlag(const char *name)
 {
     const QByteArray v = qgetenv(name).toLower();
@@ -129,8 +133,16 @@ QString Session::findFreeSocketName(const QString &prefix)
         runtime = QDir::tempPath();
     for (int i = 0; i < 64; ++i) {
         const QString name = QStringLiteral("%1-%2").arg(prefix).arg(i);
-        if (!QFileInfo::exists(runtime + QLatin1Char('/') + name)
-            && !QFileInfo::exists(runtime + QLatin1Char('/') + name + QStringLiteral(".lock")))
+        // Same rule as libwayland: a name is in use only while its owner holds
+        // the flock on <name>.lock. Socket files left by a crashed compositor
+        // are stale and get replaced, so a restart keeps the same name.
+        const QByteArray lockPath = QFile::encodeName(runtime + QLatin1Char('/') + name + QStringLiteral(".lock"));
+        const int fd = ::open(lockPath.constData(), O_CREAT | O_RDWR | O_CLOEXEC, 0660);
+        if (fd < 0)
+            continue;
+        const bool free = ::flock(fd, LOCK_EX | LOCK_NB) == 0;
+        ::close(fd); // releases the lock; the compositor takes it for real
+        if (free)
             return name;
     }
     return QStringLiteral("%1-%2").arg(prefix).arg(QCoreApplication::applicationPid());

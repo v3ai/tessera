@@ -71,6 +71,8 @@ public:
     Q_INVOKABLE bool launchCommand(const QString &commandLine);
     Q_INVOKABLE void reload();
 
+    // Drop the pid -> app mapping (its windows are gone; pids get recycled).
+    void forgetPid(qint64 pid) { m_pidToApp.remove(pid); }
     // Map a Wayland client (pid, app_id) back to a desktop id, "" if unknown.
     QString resolveAppId(qint64 pid, const QString &waylandAppId) const;
     const App *find(const QString &appId) const;

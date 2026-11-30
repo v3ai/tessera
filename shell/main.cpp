@@ -5,6 +5,12 @@
 //   Device:         QT_QPA_PLATFORM=eglfs QT_QPA_EGLFS_INTEGRATION=eglfs_kms tessera
 //   Headless:       QT_QPA_PLATFORM=offscreen tessera --mock --screenshot out.png
 #include <QCommandLineParser>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusMetaType>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDBusUnixFileDescriptor>
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -19,6 +25,8 @@
 #include "hardwarekeys.h"
 #include "session.h"
 #include "shellstate.h"
+
+#include <unistd.h>
 
 static QString qmlImportDir()
 {
@@ -41,6 +49,97 @@ static bool hasArg(int argc, char **argv, const char *name)
     return false;
 }
 
+// Value of "--name value" or "--name=value" (before QCommandLineParser exists).
+static QByteArray argValue(int argc, char **argv, const char *name)
+{
+    const QByteArray eq = QByteArray(name) + '=';
+    for (int i = 1; i < argc; ++i) {
+        if (qstrcmp(argv[i], name) == 0 && i + 1 < argc)
+            return argv[i + 1];
+        if (QByteArray(argv[i]).startsWith(eq))
+            return QByteArray(argv[i]).mid(eq.size());
+    }
+    return {};
+}
+
+// Make sure XDG_RUNTIME_DIR exists: the Wayland socket lives there.
+static void ensureRuntimeDir()
+{
+    const QByteArray cur = qgetenv("XDG_RUNTIME_DIR");
+    if (!cur.isEmpty() && ::access(cur.constData(), W_OK) == 0)
+        return;
+    const QByteArray userRun = "/run/user/" + QByteArray::number(::getuid());
+    QByteArray dir = ::access(userRun.constData(), W_OK) == 0 ? userRun : QByteArray();
+    if (dir.isEmpty()) {
+        dir = QFile::encodeName(QDir::tempPath()) + "/tessera-runtime-" + QByteArray::number(::getuid());
+        QDir().mkpath(QFile::decodeName(dir));
+        QFile::setPermissions(QFile::decodeName(dir), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    }
+    qWarning("tessera: XDG_RUNTIME_DIR unset or not writable, using %s", dir.constData());
+    qputenv("XDG_RUNTIME_DIR", dir);
+}
+
+// Device session only: tell the session bus (and systemd --user, if any) how
+// D-Bus-activated apps reach us. tessera-session scopes the eglfs variables to
+// tessera, so the bus never hands them to activated apps.
+static void exportActivationEnvironment(const QString &socket)
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected())
+        return;
+    const QMap<QString, QString> env{
+        {QStringLiteral("WAYLAND_DISPLAY"), socket},
+        {QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("wayland")},
+        {QStringLiteral("GDK_BACKEND"), QStringLiteral("wayland")},
+        {QStringLiteral("XDG_CURRENT_DESKTOP"), QStringLiteral("Tessera")},
+        {QStringLiteral("XDG_SESSION_TYPE"), QStringLiteral("wayland")},
+    };
+    qDBusRegisterMetaType<QMap<QString, QString>>();
+    QDBusMessage update = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
+        QStringLiteral("org.freedesktop.DBus"), QStringLiteral("UpdateActivationEnvironment"));
+    update << QVariant::fromValue(env);
+    bus.asyncCall(update);
+    // systemd user sessions (a harmless error when there is no systemd --user).
+    QStringList assignments;
+    for (auto it = env.cbegin(); it != env.cend(); ++it)
+        assignments << it.key() + QLatin1Char('=') + it.value();
+    QDBusMessage systemd = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.systemd1"), QStringLiteral("/org/freedesktop/systemd1"),
+        QStringLiteral("org.freedesktop.systemd1.Manager"), QStringLiteral("SetEnvironment"));
+    systemd << assignments;
+    systemd.setAutoStartService(false);
+    bus.asyncCall(systemd);
+}
+
+// Device session only: stop logind/elogind from acting on the power key itself
+// (HandlePowerKey=poweroff would turn the phone off on a short "lock" press).
+// The inhibitor lasts as long as we hold the returned fd.
+static void inhibitPowerKey(QObject *owner)
+{
+    QDBusConnection bus = QDBusConnection::systemBus();
+    if (!bus.isConnected())
+        return;
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1"),
+        QStringLiteral("org.freedesktop.login1.Manager"), QStringLiteral("Inhibit"));
+    msg << QStringLiteral("handle-power-key:handle-suspend-key") << QStringLiteral("Tessera")
+        << QStringLiteral("The shell handles the power key") << QStringLiteral("block");
+    auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(msg), owner);
+    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, owner, [owner](QDBusPendingCallWatcher *w) {
+        QDBusPendingReply<QDBusUnixFileDescriptor> reply = *w;
+        if (reply.isError()) {
+            qWarning("tessera: could not inhibit logind power key handling: %s",
+                     qPrintable(reply.error().message()));
+        } else {
+            // Keep the fd open for the lifetime of the process.
+            owner->setProperty("tesseraPowerKeyInhibitor", QVariant::fromValue(reply.value()));
+            qInfo("tessera: logind power key handling inhibited");
+        }
+        w->deleteLater();
+    });
+}
+
 int main(int argc, char *argv[])
 {
     // Environment that must exist before QGuiApplication.
@@ -51,6 +150,15 @@ int main(int argc, char *argv[])
     // Qt wants the compositor-side spelling QT_IM_MODULES.
     if (qEnvironmentVariableIsEmpty("QT_IM_MODULE") && qEnvironmentVariableIsEmpty("QT_IM_MODULES"))
         qputenv(qpa.startsWith("wayland") ? "QT_IM_MODULES" : "QT_IM_MODULE", "qtvirtualkeyboard");
+    // We are the session's display server (not nested, not a test run).
+    const bool deviceSession = (qpa.startsWith("eglfs") || qpa.startsWith("linuxfb")
+                                || qgetenv("TESSERA_SESSION") == "1")
+                               && !hasArg(argc, argv, "--mock") && qEnvironmentVariableIsEmpty("TESSERA_MOCK");
+    ensureRuntimeDir();
+    // --device must be known before the scale is derived from it.
+    const QByteArray deviceArg = argValue(argc, argv, "--device");
+    if (!deviceArg.isEmpty())
+        Session::instance()->loadDevice(QString::fromLocal8Bit(deviceArg));
     if (qpa.startsWith("eglfs")) {
         // Device: render the logical canvas at the panel's density.
         if (qEnvironmentVariableIsEmpty("QT_SCALE_FACTOR")) {
@@ -85,8 +193,6 @@ int main(int argc, char *argv[])
     parser.process(app);
 
     Session *session = Session::instance();
-    if (parser.isSet(deviceOpt))
-        session->loadDevice(parser.value(deviceOpt));
     QString socket = parser.value(socketOpt);
     if (socket.isEmpty())
         socket = qEnvironmentVariable("TESSERA_SOCKET");
@@ -117,6 +223,10 @@ int main(int argc, char *argv[])
             viewporter->initialize();
     }
     qInfo("tessera: serving WAYLAND_DISPLAY=%s%s", qPrintable(socket), session->mock() ? " (mock)" : "");
+    if (deviceSession) {
+        exportActivationEnvironment(socket);
+        inhibitPowerKey(&app);
+    }
     // One log line per mapped client window, once its app_id is known (clients
     // usually set it right after creating the toplevel). Used by scripts/run-nested.sh.
     QObject::connect(AppWindowModel::instance(), &AppWindowModel::windowAdded, &app, [&app](int id) {
@@ -129,6 +239,14 @@ int main(int argc, char *argv[])
                   w.value(QStringLiteral("pid")).toLongLong());
         });
     });
+
+    // Window-management trace (scripts/run-nested.sh --expect-final-focus).
+    auto traceFocus = [] {
+        const AppWindowModel *m = AppWindowModel::instance();
+        qInfo("tessera: focus window %d (app window %d)", m->focusWindowId(), m->activeWindowId());
+    };
+    QObject::connect(AppWindowModel::instance(), &AppWindowModel::focusChanged, &app, traceFocus);
+    QObject::connect(AppWindowModel::instance(), &AppWindowModel::activeChanged, &app, traceFocus);
 
     const QStringList commands = parser.values(execOpt);
     if (!commands.isEmpty()) {

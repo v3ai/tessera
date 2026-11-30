@@ -10,8 +10,9 @@ class QQmlEngine;
 class QJSEngine;
 class QSettings;
 
-// The shared UI state of the shell. ONE writer per property (see "W:" below);
-// everybody may read. Other modules that want a change call the owner's API or,
+// The shared UI state of the shell. The writers of each property are listed in
+// "W:" below; this list mirrors the "Writes:" line of each module README (the
+// source of truth, enforced by ctest legal.shellstate_writes); everybody may read. Other modules that want a change call the owner's API or,
 // for overlays, may only *close* them (set xxxOpen = false) or call
 // dismissOverlays()/goHome(). "progress" properties are 0..1 (may overshoot)
 // and track interactive gestures so other layers (wallpaper dim, status bar)
@@ -23,7 +24,7 @@ class ShellState : public QObject
     QML_SINGLETON
 
     // --- lock / power --------------------------------------------------------
-    // W: lockscreen (unlock), power + core (lock). Default: true on device, false in mock.
+    // W: lockscreen (unlock), power (lock), core (lock()). Default: true on device, false in mock.
     Q_PROPERTY(bool locked MEMBER m_locked NOTIFY lockedChanged)
     // 0 = lock screen fully covering, 1 = fully swiped away. W: lockscreen
     Q_PROPERTY(qreal lockProgress MEMBER m_lockProgress NOTIFY lockProgressChanged)
@@ -47,13 +48,20 @@ class ShellState : public QObject
     Q_PROPERTY(int homePage MEMBER m_homePage NOTIFY homePageChanged)            // W: homescreen
     Q_PROPERTY(bool folderOpen MEMBER m_folderOpen NOTIFY folderOpenChanged)     // W: homescreen
     Q_PROPERTY(bool appLibraryOpen MEMBER m_appLibraryOpen NOTIFY appLibraryOpenChanged) // W: homescreen
-    // Scene rect of the icon that launched the current app (zoom origin). W: homescreen; R: appswitcher
+    // Scene rect of the icon/row that launched the current app (zoom origin). R: appswitcher.
+    // W: whoever launches, right before AppModel.launch: homescreen, applibrary, search,
+    //    notifications, controlcenter
     Q_PROPERTY(QRectF launchOrigin MEMBER m_launchOrigin NOTIFY launchOriginChanged)
-    Q_PROPERTY(QString launchingAppId MEMBER m_launchingAppId NOTIFY launchingAppIdChanged) // W: homescreen
+    Q_PROPERTY(QString launchingAppId MEMBER m_launchingAppId NOTIFY launchingAppIdChanged) // W: as launchOrigin
 
-    // --- apps (mirrors AppWindowModel; read-only) -----------------------------
+    // --- apps (mirrors AppWindowModel; read-only, W: core) ---------------------
+    // App id of the foreground window: its desktop id when known, else its
+    // Wayland app_id, else "window:<windowId>". "" when home is in front.
     Q_PROPERTY(QString foregroundAppId READ foregroundAppId NOTIFY foregroundAppIdChanged)
-    Q_PROPERTY(bool appVisible READ appVisible NOTIFY foregroundAppIdChanged)
+    // An app window is in front (AppWindowModel.activeWindowId >= 0).
+    Q_PROPERTY(bool appVisible READ appVisible NOTIFY appVisibleChanged)
+    // The foreground window asked for fullscreen: status bar and home indicator hide.
+    Q_PROPERTY(bool appFullscreen READ appFullscreen NOTIFY appFullscreenChanged)
 
     // --- keyboard -------------------------------------------------------------
     Q_PROPERTY(bool keyboardVisible MEMBER m_keyboardVisible NOTIFY keyboardVisibleChanged) // W: keyboard
@@ -64,7 +72,7 @@ class ShellState : public QObject
     Q_PROPERTY(bool doNotDisturb MEMBER m_doNotDisturb NOTIFY doNotDisturbChanged) // W: controlcenter
     Q_PROPERTY(bool rotationLocked MEMBER m_rotationLocked NOTIFY rotationLockedChanged) // W: controlcenter
     Q_PROPERTY(bool lowPowerMode MEMBER m_lowPowerMode NOTIFY lowPowerModeChanged) // W: controlcenter, power
-    Q_PROPERTY(bool reduceMotion MEMBER m_reduceMotion NOTIFY reduceMotionChanged) // W: setup
+    Q_PROPERTY(bool reduceMotion MEMBER m_reduceMotion NOTIFY reduceMotionChanged) // W: setup (later: settings)
     Q_PROPERTY(bool setupComplete MEMBER m_setupComplete NOTIFY setupCompleteChanged) // W: setup
 
     // --- orientation ----------------------------------------------------------
@@ -81,8 +89,10 @@ public:
     static ShellState *create(QQmlEngine *, QJSEngine *);
 
     QString foregroundAppId() const { return m_foregroundAppId; }
-    bool appVisible() const { return !m_foregroundAppId.isEmpty(); }
-    void setForegroundAppId(const QString &id);
+    bool appVisible() const { return m_appVisible; }
+    bool appFullscreen() const { return m_appFullscreen; }
+    // Called by AppWindowModel only.
+    void setForeground(const QString &appId, bool visible, bool fullscreen);
 
     // Close CC, NC, search, switcher, folders, app library, power menu.
     Q_INVOKABLE void dismissOverlays();
@@ -115,6 +125,8 @@ Q_SIGNALS:
     void launchOriginChanged();
     void launchingAppIdChanged();
     void foregroundAppIdChanged();
+    void appVisibleChanged();
+    void appFullscreenChanged();
     void keyboardVisibleChanged();
     void keyboardHeightChanged();
     void darkModeChanged();
@@ -150,6 +162,8 @@ private:
     QRectF m_launchOrigin;
     QString m_launchingAppId;
     QString m_foregroundAppId;
+    bool m_appVisible = false;
+    bool m_appFullscreen = false;
     bool m_keyboardVisible = false;
     qreal m_keyboardHeight = 0;
     bool m_darkMode = false;

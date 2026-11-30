@@ -10,7 +10,7 @@ tessera_module(shell
 add_executable(tessera main.cpp)
 target_compile_definitions(tessera PRIVATE
     TESSERA_INSTALL_QML_DIR="${CMAKE_INSTALL_PREFIX}/${TESSERA_INSTALL_QMLDIR}")
-target_link_libraries(tessera PRIVATE Qt6::Gui Qt6::Quick Qt6::Qml Qt6::WaylandCompositor tessera_core)
+target_link_libraries(tessera PRIVATE Qt6::Gui Qt6::Quick Qt6::Qml Qt6::DBus Qt6::WaylandCompositor tessera_core)
 # All QML modules must be built before the binary is usable.
 add_dependencies(tessera tessera_shell)
 install(TARGETS tessera RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -19,13 +19,45 @@ install(FILES session/tessera.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/wayla
 
 if(TESSERA_BUILD_TESTS)
     # The compositor path: tessera (offscreen QPA) launches a real Wayland client
-    # and must map it as an app window.
+    # and must map it as an app window. run-nested.sh exits non-zero if tessera
+    # fails, the client never maps, the screenshot is missing or the configured
+    # size is wrong; any QML warning from Compositor.qml/Main.qml fails it too.
+    # The test env minus QT_QPA_PLATFORM (the script picks the platform itself).
+    set(_nested_env "${TESSERA_TEST_ENV}")
+    list(FILTER _nested_env EXCLUDE REGEX "^QT_QPA_PLATFORM=")
+    # 1x: the app area is 393x807 points = surface units.
     add_test(NAME shell.nested_client
              COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
+                     --expect-size 393x807
                      "${CMAKE_BINARY_DIR}/test-shots/nested-offscreen.png")
-    set_tests_properties(shell.nested_client PROPERTIES
+    # FP4 density: QT_SCALE_FACTOR 2.75, clients render 3x buffers, so the
+    # configure size is 393x807 pt * 2.75 / 3 = 360x740 surface units.
+    add_test(NAME shell.nested_client_hidpi
+             COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
+                     --scale 2.75 --expect-size 360x740
+                     "${CMAKE_BINARY_DIR}/test-shots/nested-offscreen-2.75.png")
+    # A client that asks to be maximized keeps the app-area size (not the whole
+    # output); one that asks for fullscreen gets the whole screen.
+    add_test(NAME shell.nested_maximized
+             COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen --scale 2.75
+                     --client "$<TARGET_FILE:tessera-testclient> --maximized" --expect-size 360x740
+                     "${CMAKE_BINARY_DIR}/test-shots/nested-maximized.png")
+    add_test(NAME shell.nested_fullscreen
+             COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen --scale 2.75
+                     --client "$<TARGET_FILE:tessera-testclient> --fullscreen" --expect-size 360x780
+                     "${CMAKE_BINARY_DIR}/test-shots/nested-fullscreen.png")
+    # A transient dialog is drawn over its app and takes focus; closing it
+    # returns focus to the app window (not the home screen).
+    add_test(NAME shell.nested_dialog
+             COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
+                     --client "$<TARGET_FILE:tessera-testclient> --dialog"
+                     --expect-log "focus window 2 \\(app window 1\\)" --expect-log "dialog closed"
+                     --expect-final-focus "focus window 1 \\(app window 1\\)"
+                     "${CMAKE_BINARY_DIR}/test-shots/nested-dialog.png")
+    set_tests_properties(shell.nested_client shell.nested_client_hidpi shell.nested_maximized
+                         shell.nested_fullscreen shell.nested_dialog PROPERTIES
         LABELS "shell;compositor"
-        ENVIRONMENT "BUILD=${CMAKE_BINARY_DIR};DELAY=2000"
-        PASS_REGULAR_EXPRESSION "window [0-9]+ added app_id=org.tessera.TestClient"
+        ENVIRONMENT "${_nested_env};BUILD=${CMAKE_BINARY_DIR};DELAY=2000"
+        FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}|screenshot failed"
         TIMEOUT 60)
 endif()

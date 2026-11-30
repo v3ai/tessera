@@ -13,7 +13,7 @@ Item {
         objectName: "statusBar"
         width: parent.width
         height: Theme.statusBarHeight
-        visible: !ShellState.ccOpen
+        visible: !ShellState.ccOpen && !ShellState.appFullscreen
 
         ShellText {
             id: clock

@@ -10,7 +10,9 @@ everyone conflict-free. Read ARCHITECTURE.md first, then your module's README.
    Branch names: `<module>/<topic>`, e.g. `homescreen/paging`. Each worktree
    has its own `build/`; never share build directories between worktrees.
 2. Touch only:
-   - `modules/<module>/**` - your QML, C++, assets, tests, screenshots, README
+   - `modules/<module>/**` - your QML, C++, assets, tests, screenshots, README,
+     including your own `modules/<module>/CMakeLists.txt` (DEPENDS, LIBS, QT,
+     SINGLETONS) - see "Module dependencies" below
    - `docs/core-requests/<module>.md` - what you need from core/shell/others
    Nothing else: not `modules/core`, not `shell/`, not `cmake/`, not other
    modules, not the root CMakeLists.txt. If you need a change there, write it
@@ -25,6 +27,26 @@ everyone conflict-free. Read ARCHITECTURE.md first, then your module's README.
    `build/bin/tessera-shot`, scale 2). Look at them before committing; they are
    how reviewers see your work. Name them as listed in your README.
 5. Rebase on `trunk` before handing in; resolve nothing outside your module.
+6. Stage files by path (`git add modules/<module>`), never `git add -A` /
+   `git commit -a`: tools write PNGs and logs elsewhere in the tree (e.g.
+   `docs/screens/*.png` is tracked and owned by the architect).
+
+## Module dependencies
+
+`DEPENDS Tessera.X` in your CMakeLists both orders the build and **links** X's
+C++ library (`tessera_x`, with its include dir), so `#include "flashlight.h"`
+works after `DEPENDS Tessera.Services`. Adding a DEPENDS edge yourself is fine
+when it follows this DAG (lower layers never depend on higher ones):
+
+```
+core  <-  services  <-  { wallpaper, widgets, applibrary, notifications, statusbar,
+                          controlcenter, osd, power, search, keyboard, setup, appswitcher }
+      <-  { homescreen (applibrary, widgets), lockscreen (wallpaper, notifications) }
+      <-  shell
+```
+
+A sibling edge inside the middle row, anything that would create a cycle, or
+any change to `shell/`, `cmake/` or core needs a core-request.
 
 ## Commit style
 
@@ -46,9 +68,14 @@ everyone conflict-free. Read ARCHITECTURE.md first, then your module's README.
   `image://tessera/icon/<name>` / `Icon { name }`, or SVGs you draw yourself
   in `modules/<module>/assets/` (state "original work" in the commit body).
 - ctest `legal.names` (`scripts/check-names.sh`) fails if such a name appears
-  anywhere outside Markdown files.
+  anywhere outside Markdown files. It also catches feature trademarks people
+  type while copying the reference UI: AirDrop, AirPlay, FaceTime, iCloud,
+  App Store, macOS, watchOS, AirPods, Memoji, Animoji, Liquid Glass.
 - Feature names: our own words. Control Center, Notification Center, App
-  Library, Home Screen, Lock Screen, Widgets are generic and fine.
+  Library, Home Screen, Lock Screen, Widgets are generic and fine. Neutral
+  replacements: wireless file sharing -> "Send to device" / "Nearby share";
+  media output picker -> "Cast" / "Play on"; app store -> "Software";
+  cloud sync -> "Sync"; video call -> "Video call"; frosted glass -> "Material".
 
 ## Code rules
 
@@ -61,7 +88,14 @@ everyone conflict-free. Read ARCHITECTURE.md first, then your module's README.
   linear/eased durations, for anything that moves. Interactive gestures follow
   the finger 1:1 and hand their release velocity to the spring.
 - Respect `ShellState.reduceMotion` (Motion durations already do).
-- Write only the ShellState properties your README lists.
+- Write only the ShellState properties your README lists (its `Writes:` line
+  is the contract; ctest `legal.shellstate_writes` checks `ShellState.x = ...`
+  and `Binding { target: ShellState; property: "x" }` in your qml/). Closing an
+  overlay (`ShellState.xxxOpen = false`), `dismissOverlays()`, `goHome()` and
+  `lock()` are allowed everywhere.
+- Never write `Wallpaper.dim`/`zoom` or `Backdrops.wallpaper.*` from another
+  module: the wallpaper derives them from ShellState (folderOpen,
+  appLibraryOpen, search, appVisible, lockProgress).
 - Only public components (named in your README) are API. Keep their names,
   properties and the `objectName`s tests use stable.
 - Every visual element that tests or tools must find gets an `objectName`.
@@ -81,7 +115,11 @@ everyone conflict-free. Read ARCHITECTURE.md first, then your module's README.
 - Call `ShellState.reset()` in `init()`; close windows you open
   (`AppWindowModel.closeAll()`); restore singletons you change.
 - Tests run on the software renderer: Material shows its fallback tint, no
-  blur. Use `tessera-shot` (Xvfb, real GL) to see the blur.
+  blur. Use `tessera-shot` (Xvfb, real GL) to see the blur; `shot.*_gl` ctests
+  guard the GL path. Code gated on `Material.effectsAvailable` must also be
+  correct when it is true.
+- End-to-end UI checks: `tessera-shot --script` with `{"expect": {...}}`
+  steps (exit 6 on mismatch) - see docs/TESTING.md.
 - Drag in tests with `mousePress` + several `mouseMove` + `mouseRelease` on the
   test root; edge gestures start inside the edge strip (bottom 24 pt, top
   `Theme.statusBarHeight`).
@@ -116,6 +154,16 @@ build/bin/tessera-shot --help                                    # everything el
   with `QT_QUICK_CONTROLS_STYLE=Basic`.
 - Time-dependent UI: use `Clock` (frozen in tests), never `new Date()` directly
   for displayed time.
+- **"X is not a type" / "undefined reference to vtable for X" after adding a
+  C++ class or rebasing** onto a trunk where another module gained one: the
+  build heals itself on the next `scripts/build.sh` (cmake/Tessera.cmake
+  re-runs moc when a module's file list changes). If it ever does not:
+  `touch modules/<m>/CMakeLists.txt` or `rm -rf build`.
+- App windows are configured in surface units, not points: on the FP4 a
+  393x807 pt window is 360x740 (`AppWindowModel.surfaceScale` = 3/2.75).
+  Compare sizes in points (`Theme.appArea`), never hard-code client sizes.
+- `scripts/run-nested.sh` writes to `build/screens/` by default; pass a path
+  to write elsewhere. Do not regenerate `docs/screens/*` on module branches.
 
 ## Reviews
 

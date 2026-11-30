@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-PATTERN='\biOS\b|iPhone|iPad|\bApple\b|SpringBoard|\bSiri\b|SF Pro|SF Symbols|San Francisco|Dynamic Island'
+PATTERN='\biOS\b|iPhone|iPad|\bApple\b|SpringBoard|\bSiri\b|SF Pro|SF Symbols|San Francisco|Dynamic Island|AirDrop|AirPlay|FaceTime|iCloud|App Store|\bmacOS\b|watchOS|AirPods|Memoji|Animoji|Liquid Glass'
 if grep -rnE "$PATTERN" modules shell tools packaging scripts cmake CMakeLists.txt \
         --exclude='*.md' --exclude='check-names.sh' --exclude-dir=screens; then
     echo "legal.names: forbidden name found (see AGENTS.md, Legal)" >&2

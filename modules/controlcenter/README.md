@@ -25,7 +25,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 Reads: ccOpen, ccProgress, locked, rotationLocked, doNotDisturb, darkMode; Services: Network, Bluetooth, Audio, Display, Media, Flashlight, Rotation
 
-Writes: ccOpen, ccProgress; rotationLocked, doNotDisturb, darkMode, lowPowerMode (toggle tiles); Service properties (wifiEnabled, brightness, volume, ...)
+Writes: ccOpen, ccProgress; rotationLocked, doNotDisturb, darkMode, lowPowerMode (toggle tiles); launchOrigin, launchingAppId right before AppModel.launch from an app tile (timer, calculator, camera); app tiles are hidden on the lock screen; Service properties (exactly these): Network.airplaneMode, wifiEnabled, cellularEnabled, hotspotEnabled; Bluetooth.enabled; Display.brightness, nightShift; Audio.volume, muted, silentMode; Flashlight.on; calls Media.playPause/next/previous; never write `Wallpaper.dim`/`zoom` or `Backdrops.wallpaper.*`: write your own ShellState properties and the wallpaper reacts
 
 Rules: write only the properties listed here; anything else -> core-request. Progress values (`*Progress`) are 0..1 while a finger drags and are reset to 0 on release; the matching `*Open` bool is the settled state.
 
@@ -38,7 +38,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Screens: `cc.png`, `cc-dark.png`, `cc-pull-mid.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L controlcenter` passes with no QML warnings
 - Existing tests in `modules/controlcenter/tests/` keep passing (extend them, do not delete assertions without a core-request)
-- Screenshots committed to `modules/controlcenter/screens/` (light + dark where relevant), made with `tessera-shot`
+- Screenshots committed to `modules/controlcenter/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
 
 ## iOS behaviors TODO
 
@@ -55,6 +55,8 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 
 ```sh
 scripts/build.sh && ctest --test-dir build -L controlcenter --output-on-failure
-build/bin/tessera-shot --component Tessera.ControlCenter/ControlCenter --state '{"ccOpen":true}' --out modules/controlcenter/screens/controlcenter.png
+build/bin/tessera-shot --state '{"ccOpen":true}' --out modules/controlcenter/screens/cc.png
+build/bin/tessera-shot --state '{"ccOpen":true}' --dark --out modules/controlcenter/screens/cc-dark.png
+build/bin/tessera-shot --script '[{"drag":{"from":[350,4],"to":[350,300],"ms":250,"release":false}}]' --out modules/controlcenter/screens/cc-pull-mid.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

@@ -58,7 +58,8 @@ public:
     bool loadDevice(const QString &name);
 
     Q_INVOKABLE bool slotEnabled(const QString &name) const { return !m_disabledSlots.contains(name); }
-    // A free socket name in $XDG_RUNTIME_DIR of the form "<prefix>-N".
+    // A free socket name in $XDG_RUNTIME_DIR of the form "<prefix>-N" (stale
+    // sockets of dead compositors count as free, like libwayland's own check).
     static QString findFreeSocketName(const QString &prefix = QStringLiteral("tessera"));
 
 Q_SIGNALS:

@@ -3,14 +3,16 @@
 #   tessera_module(<name>
 #       URI Tessera.<Name>                 # QML module URI (required)
 #       [SINGLETONS Foo.qml Bar.qml]       # QML files that start with `pragma Singleton`
-#       [DEPENDS Tessera.Services ...]     # QML modules imported (tooling hint for qmllint/qmlcachegen)
-#       [LIBS Qt6::DBus tessera_services]  # extra C++ link libraries
+#       [DEPENDS Tessera.Services ...]     # QML modules imported. Tessera.* entries also LINK that
+#                                          # module's C++ library (tessera_services) and its include dir
+#       [LIBS Qt6::DBus]                   # extra C++ link libraries
 #       [QT DBus Svg]                      # extra Qt6 components to find_package
 #       [PLUGIN_SOURCE plugin/x.cpp PLUGIN_CLASS XPlugin]  # custom QQmlEngineExtensionPlugin (core only)
 #   )
 #
-# Files are discovered automatically, so agents rarely need to touch their
-# CMakeLists.txt at all:
+# Files are discovered automatically. A module owner MAY edit their own
+# modules/<m>/CMakeLists.txt (DEPENDS/LIBS/QT/SINGLETONS); DEPENDS must follow
+# the module DAG in AGENTS.md ("Module dependencies").
 #   qml/*.qml, qml/*.js, *.qml  -> QML_FILES (always aliased to the module root,
 #                                  so `qml/Foo.qml` is type `Foo`)
 #   src/*.cpp, src/*.h          -> C++ backing library (use QML_ELEMENT etc.)
@@ -88,6 +90,22 @@ function(tessera_module name)
         target_link_libraries(${target}plugin PRIVATE Qt6::Qml Qt6::Quick)
     endif()
 
+    # Globbed sources + AUTOMOC: when the C++ file list changes (a new class, or a
+    # rebase that brought one in), CMake re-runs but the AUTOGEN step only depends
+    # on the files moc scanned last time, so a new Q_OBJECT header would never be
+    # moc'ed ("X is not a type", "undefined reference to vtable"). Force AUTOGEN
+    # to re-scan whenever the list differs from the previous configure.
+    # (AUTOGEN_TARGET_DEPENDS does not help: it is only an order-only dependency.)
+    set(_srcstamp "${CMAKE_CURRENT_BINARY_DIR}/${target}_sources.stamp")
+    set(_oldlist "")
+    if(EXISTS "${_srcstamp}")
+        file(READ "${_srcstamp}" _oldlist)
+    endif()
+    if(NOT _oldlist STREQUAL "${cpp_files}")
+        file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/${target}_autogen/timestamp")
+        file(WRITE "${_srcstamp}" "${cpp_files}")
+    endif()
+
     target_include_directories(${target} PUBLIC "$<BUILD_INTERFACE:${src}/src>")
     target_link_libraries(${target} PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick)
     if(NOT name STREQUAL "core")
@@ -96,12 +114,16 @@ function(tessera_module name)
     if(ARG_LIBS)
         target_link_libraries(${target} PUBLIC ${ARG_LIBS})
     endif()
-    # Build imported Tessera modules first so qmlcachegen/qmllint see their types.
+    # Build imported Tessera modules first so qmlcachegen/qmllint see their types,
+    # and link their C++ library so `#include "flashlight.h"` etc. just works.
     foreach(dep IN LISTS ARG_DEPENDS)
         if(dep MATCHES "^Tessera\\.(.+)$")
             string(TOLOWER "${CMAKE_MATCH_1}" dep_name)
             if(NOT dep_name STREQUAL name)
                 add_dependencies(${target} tessera_${dep_name})
+                if(NOT dep_name STREQUAL "core")
+                    target_link_libraries(${target} PUBLIC tessera_${dep_name})
+                endif()
             endif()
         endif()
     endforeach()
@@ -137,6 +159,11 @@ function(tessera_register_tests name target)
         add_executable(${exe} "${t}")
         set_target_properties(${exe} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
         target_link_libraries(${exe} PRIVATE Qt6::Test ${target})
+        # QFINDTESTDATA must not depend on __FILE__ (relative under ccache's
+        # BASEDIR): point Qt's test source dir at tests/ (fixtures live there).
+        set_target_properties(${exe} PROPERTIES QT_SKIP_DEFAULT_TESTCASE_DIRS TRUE)
+        target_compile_definitions(${exe} PRIVATE
+            QT_TESTCASE_SOURCEDIR="${src}/tests" QT_TESTCASE_BUILDDIR="${CMAKE_CURRENT_BINARY_DIR}")
         add_test(NAME "${name}.${tname}" COMMAND ${exe})
         set_tests_properties("${name}.${tname}" PROPERTIES
             LABELS "${name};cpp"

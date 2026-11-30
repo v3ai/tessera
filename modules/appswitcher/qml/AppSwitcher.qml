@@ -10,7 +10,7 @@ Item {
     Rectangle {
         id: homeIndicator
         objectName: "homeIndicator"
-        visible: ShellState.appVisible && !ShellState.locked
+        visible: ShellState.appVisible && !ShellState.locked && !ShellState.appFullscreen
         width: 134
         height: 5
         radius: 2.5

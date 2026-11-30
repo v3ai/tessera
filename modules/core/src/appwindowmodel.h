@@ -8,6 +8,7 @@
 
 class QQmlEngine;
 class QJSEngine;
+class QWaylandCompositor;
 class QWaylandXdgSurface;
 class QWaylandXdgToplevel;
 class QWaylandSurface;
@@ -17,18 +18,46 @@ class QWaylandSurface;
 // Mock windows (no surface; drawn as placeholders by AppSurfaceView) exist so
 // the switcher/launch flows work in tests and screenshots.
 //
+// App windows vs dialogs: a toplevel with an xdg parent (file chooser, About,
+// preferences) is a *child*. activeWindowId is always a root (parentless)
+// window - the app on screen; its children are drawn above it and the newest
+// one gets keyboard focus (focusWindowId). Switchers show roots only
+// (parentWindowId < 0). Closing a dialog returns to its parent, closing an app
+// window falls back to another window of the same app, then home.
+//
+// Sizes: windowSize / fullscreenSize are in shell logical points. Clients are
+// configured in surface units = points / surfaceScale (Compositor.qml sets
+// surfaceScale = output.scaleFactor / devicePixelRatio; FP4: 3 / 2.75).
+//
+// Keyboard focus: the focus window gets the seat's keyboard focus unless the
+// shell is locked or a shell text overlay (search) is open. Qt focus/text-input
+// focus is moved by AppWindowLayer (ShellSurfaceItem.takeFocus()).
+//
 // Roles: windowId, appId (desktop id when resolvable), waylandAppId, title, name,
-//        pid, surface, shellSurface (XdgSurface), toplevel, active, mock, color
+//        pid, surface, shellSurface (XdgSurface), toplevel, active (root on screen),
+//        focused, parentWindowId (-1 = app window), rootWindowId, fullscreen,
+//        mock, color
 class AppWindowModel : public QAbstractListModel
 {
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    // Root window on screen, -1 = home.
     Q_PROPERTY(int activeWindowId READ activeWindowId NOTIFY activeChanged)
     Q_PROPERTY(QString activeAppId READ activeAppId NOTIFY activeChanged)
-    // Size (logical px) sent to clients in configure events. W: appswitcher (AppWindowLayer)
+    // Window with keyboard focus: the active root or its newest dialog, -1 = none.
+    Q_PROPERTY(int focusWindowId READ focusWindowId NOTIFY focusChanged)
+    // The active root window is fullscreen (client request).
+    Q_PROPERTY(bool activeFullscreen READ activeFullscreen NOTIFY activeChanged)
+    // Size (logical points) of normal app windows. W: appswitcher (AppWindowLayer)
     Q_PROPERTY(QSizeF windowSize READ windowSize WRITE setWindowSize NOTIFY windowSizeChanged)
+    // Size (logical points) of fullscreen windows. W: appswitcher (AppWindowLayer)
+    Q_PROPERTY(QSizeF fullscreenSize READ fullscreenSize WRITE setFullscreenSize NOTIFY fullscreenSizeChanged)
+    // Item units per client surface unit. W: core (Compositor.qml)
+    Q_PROPERTY(qreal surfaceScale READ surfaceScale WRITE setSurfaceScale NOTIFY surfaceScaleChanged)
+    // ms to wait after close() before SIGTERM/SIGKILL of an unresponsive client.
+    Q_PROPERTY(int killTimeoutMs READ killTimeoutMs WRITE setKillTimeoutMs NOTIFY killTimeoutMsChanged)
 
 public:
     enum Roles {
@@ -44,6 +73,10 @@ public:
         ActiveRole,
         MockRole,
         ColorRole,
+        FocusedRole,
+        ParentWindowIdRole,
+        RootWindowIdRole,
+        FullscreenRole,
     };
     Q_ENUM(Roles)
 
@@ -57,31 +90,49 @@ public:
     int count() const { return int(m_windows.size()); }
     int activeWindowId() const { return m_activeId; }
     QString activeAppId() const;
+    int focusWindowId() const { return m_focusId; }
+    bool activeFullscreen() const;
     QSizeF windowSize() const { return m_windowSize; }
     void setWindowSize(const QSizeF &size);
+    QSizeF fullscreenSize() const { return m_fullscreenSize; }
+    void setFullscreenSize(const QSizeF &size);
+    qreal surfaceScale() const { return m_surfaceScale; }
+    void setSurfaceScale(qreal scale);
+    int killTimeoutMs() const { return m_killTimeoutMs; }
+    void setKillTimeoutMs(int ms);
 
     // Called by the compositor (Compositor.qml) for each new xdg toplevel.
     Q_INVOKABLE void addXdgToplevel(QObject *xdgSurface, QObject *toplevel);
     // Adds and activates a placeholder window. Returns its windowId.
     Q_INVOKABLE int addMockWindow(const QString &appId, const QString &title = QString(), const QString &color = QString());
 
+    // Bring a window (or, for a dialog, its app window) to the front.
     Q_INVOKABLE void activate(int windowId);
     Q_INVOKABLE void minimize(int windowId);
     // Go home: nothing active, windows stay alive in MRU order.
     Q_INVOKABLE void minimizeAll();
-    // Politely ask the client to close (mock windows are removed at once).
+    // Politely ask the client to close (mock windows are removed at once). If the
+    // window is still there after killTimeoutMs and shows no dialog, the client
+    // process gets SIGTERM, then SIGKILL.
     Q_INVOKABLE void close(int windowId);
     Q_INVOKABLE void closeAll();
 
     Q_INVOKABLE int rowOf(int windowId) const;
-    Q_INVOKABLE int findByAppId(const QString &appId) const; // windowId or -1
+    // Root (app) window of appId or -1.
+    Q_INVOKABLE int findByAppId(const QString &appId) const;
     Q_INVOKABLE QVariantMap get(int row) const;
     Q_INVOKABLE QVariantMap window(int windowId) const { return get(rowOf(windowId)); }
+    // Root window of windowId (itself for app windows), -1 if unknown.
+    Q_INVOKABLE int rootOf(int windowId) const;
 
 Q_SIGNALS:
     void countChanged();
     void activeChanged();
+    void focusChanged();
     void windowSizeChanged();
+    void fullscreenSizeChanged();
+    void surfaceScaleChanged();
+    void killTimeoutMsChanged();
     void windowAdded(int windowId);
     void windowRemoved(int windowId);
 
@@ -89,11 +140,13 @@ private:
     explicit AppWindowModel(QObject *parent = nullptr);
     struct Window {
         int id = 0;
+        int parentId = -1;
         QString appId;
         QString waylandAppId;
         QString title;
         qint64 pid = 0;
         bool mock = false;
+        bool fullscreen = false;
         QString color;
         QPointer<QWaylandXdgSurface> xdgSurface;
         QPointer<QWaylandXdgToplevel> toplevel;
@@ -101,12 +154,29 @@ private:
     };
     void insertFront(const Window &w);
     void removeWindow(int windowId);
+    // Make windowId's root the active window and focus windowId (or, for a root,
+    // its newest child). -1 = home.
     void setActive(int windowId);
     void configure(const Window &w);
+    void configureAll();
     void touch(int windowId);
+    void emitRowChanged(int windowId, const QList<int> &roles);
+    void updateSeatFocus();
+    void updateForeground();
+    void setParent(int windowId, QWaylandXdgToplevel *parentToplevel);
+    int windowIdOf(const QWaylandXdgToplevel *toplevel) const;
+    int newestChildOf(int windowId) const;
+    bool focusAllowed() const;
 
     QList<Window> m_windows;
     int m_nextId = 1;
     int m_activeId = -1;
+    int m_focusId = -1;
+    // Window that appeared while locked; activated on unlock.
+    int m_pendingId = -1;
     QSizeF m_windowSize;
+    QSizeF m_fullscreenSize;
+    qreal m_surfaceScale = 1.0;
+    int m_killTimeoutMs = 3000;
+    QPointer<QWaylandCompositor> m_compositor;
 };

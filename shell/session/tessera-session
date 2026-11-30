@@ -2,6 +2,12 @@
 # Start Tessera as the graphical session on a phone (DRM/KMS, libinput).
 # Installed to /usr/bin; referenced by /usr/share/wayland-sessions/tessera.desktop.
 # Override anything by exporting it before, or in /etc/tessera/session.conf (sourced).
+#
+# The eglfs/KMS variables are given to the tessera process only: the session
+# dbus-daemon (and so every D-Bus-activated app) must not inherit them, or Qt
+# apps would try to grab the display themselves. tessera tells the bus the
+# right values (WAYLAND_DISPLAY, QT_QPA_PLATFORM=wayland, ...) once its socket
+# is up.
 
 if [ -r /etc/tessera/session.conf ]; then
     set -a
@@ -9,10 +15,18 @@ if [ -r /etc/tessera/session.conf ]; then
     set +a
 fi
 
-export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-eglfs}"
-export QT_QPA_EGLFS_INTEGRATION="${QT_QPA_EGLFS_INTEGRATION:-eglfs_kms}"
-export QT_QPA_EGLFS_KMS_ATOMIC="${QT_QPA_EGLFS_KMS_ATOMIC:-1}"
-[ -r /etc/tessera/kms.json ] && export QT_QPA_EGLFS_KMS_CONFIG="${QT_QPA_EGLFS_KMS_CONFIG:-/etc/tessera/kms.json}"
+# The Wayland socket needs a private runtime dir.
+if [ -z "$XDG_RUNTIME_DIR" ] || [ ! -w "$XDG_RUNTIME_DIR" ]; then
+    if [ -d "/run/user/$(id -u)" ] && [ -w "/run/user/$(id -u)" ]; then
+        XDG_RUNTIME_DIR="/run/user/$(id -u)"
+    else
+        XDG_RUNTIME_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tessera-runtime-XXXXXX")"
+    fi
+    export XDG_RUNTIME_DIR
+fi
+# We are the compositor: never connect to (or name our socket after) another one.
+unset WAYLAND_DISPLAY DISPLAY
+
 export XDG_CURRENT_DESKTOP=Tessera
 export XDG_SESSION_TYPE=wayland
 
@@ -25,7 +39,19 @@ elif [ -z "$TESSERA_DEVICE" ] && [ -r /usr/share/deviceinfo/deviceinfo ]; then
 fi
 [ -n "$TESSERA_DEVICE" ] && export TESSERA_DEVICE
 
+# Platform settings for tessera itself (passed through env(1) below).
+QPA="${QT_QPA_PLATFORM:-eglfs}"
+EGLFS_INTEGRATION="${QT_QPA_EGLFS_INTEGRATION:-eglfs_kms}"
+EGLFS_ATOMIC="${QT_QPA_EGLFS_KMS_ATOMIC:-1}"
+EGLFS_CONFIG="${QT_QPA_EGLFS_KMS_CONFIG:-}"
+[ -z "$EGLFS_CONFIG" ] && [ -r /etc/tessera/kms.json ] && EGLFS_CONFIG=/etc/tessera/kms.json
+unset QT_QPA_PLATFORM QT_QPA_EGLFS_INTEGRATION QT_QPA_EGLFS_KMS_ATOMIC QT_QPA_EGLFS_KMS_CONFIG
+
+set -- env QT_QPA_PLATFORM="$QPA" QT_QPA_EGLFS_INTEGRATION="$EGLFS_INTEGRATION" \
+    QT_QPA_EGLFS_KMS_ATOMIC="$EGLFS_ATOMIC" ${EGLFS_CONFIG:+QT_QPA_EGLFS_KMS_CONFIG="$EGLFS_CONFIG"} \
+    TESSERA_SESSION=1 tessera "$@"
+
 if command -v dbus-run-session >/dev/null 2>&1 && [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
-    exec dbus-run-session -- tessera "$@"
+    exec dbus-run-session -- "$@"
 fi
-exec tessera "$@"
+exec "$@"

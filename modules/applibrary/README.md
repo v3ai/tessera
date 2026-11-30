@@ -35,7 +35,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Screens: `applibrary.png`, `applibrary-search.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L applibrary` passes with no QML warnings
 - Existing tests in `modules/applibrary/tests/` keep passing (extend them, do not delete assertions without a core-request)
-- Screenshots committed to `modules/applibrary/screens/` (light + dark where relevant), made with `tessera-shot`
+- Screenshots committed to `modules/applibrary/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
 
 ## iOS behaviors TODO
 
@@ -50,6 +50,7 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 
 ```sh
 scripts/build.sh && ctest --test-dir build -L applibrary --output-on-failure
-build/bin/tessera-shot --component Tessera.AppLibrary/AppLibrary --out modules/applibrary/screens/applibrary.png
+build/bin/tessera-shot --state '{"appLibraryOpen":true}' --out modules/applibrary/screens/applibrary.png
+build/bin/tessera-shot --state '{"appLibraryOpen":true}' --script '[{"tap":[196,90]},{"wait":500}]' --out modules/applibrary/screens/applibrary-search.png   # tap your search field
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

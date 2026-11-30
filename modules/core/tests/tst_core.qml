@@ -104,7 +104,9 @@ Item {
         }
 
         function test_materialFallsBackInSoftware() {
-            // Tests run on the software renderer: no shaders, opaque-ish fallback tint.
+            // ctest runs on the software renderer: no shaders, opaque-ish fallback tint.
+            if (GraphicsInfo.api !== GraphicsInfo.Software)
+                skip("GL renderer: Material uses real blur here")
             compare(material.effectsAvailable, false)
             verify(material.visible)
         }

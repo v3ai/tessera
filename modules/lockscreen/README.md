@@ -36,7 +36,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Screens: `lock.png`, `lock-passcode.png`, `lock-charging.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L lockscreen` passes with no QML warnings
 - Existing tests in `modules/lockscreen/tests/` keep passing (extend them, do not delete assertions without a core-request)
-- Screenshots committed to `modules/lockscreen/screens/` (light + dark where relevant), made with `tessera-shot`
+- Screenshots committed to `modules/lockscreen/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
 
 ## iOS behaviors TODO
 
@@ -53,6 +53,8 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 
 ```sh
 scripts/build.sh && ctest --test-dir build -L lockscreen --output-on-failure
-build/bin/tessera-shot --component Tessera.LockScreen/LockScreen --state '{"locked":true}' --out modules/lockscreen/screens/lockscreen.png
+build/bin/tessera-shot --state '{"locked":true}' --out modules/lockscreen/screens/lock.png
+build/bin/tessera-shot --state '{"locked":true}' --script '[{"drag":{"from":[196,845],"to":[196,300],"ms":250}},{"wait":500}]' --out modules/lockscreen/screens/lock-passcode.png   # with a mock passcode set
+build/bin/tessera-shot --state '{"locked":true}' --set '{"Battery":{"charging":true}}' --out modules/lockscreen/screens/lock-charging.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

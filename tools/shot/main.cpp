@@ -36,14 +36,15 @@
 
 namespace {
 
-const char *kUsage = R"(Usage: tessera-shot [options]
+const char *kUsage = R"USAGE(Usage: tessera-shot [options]
 
 Render the whole shell or a single module component to PNG without a display.
 
   --component <c>     "shell" (default), "Tessera.<Module>/<Type>", or a .qml file
   --out <file.png>    output path (default /tmp/tessera-shot.png)
   --size <WxH>        logical size in points (default: device profile, 393x851)
-  --scale <s>         device pixel ratio of the PNG (default 2; FP4 is 2.75)
+  --scale <s>         device pixel ratio of the PNG (default 2). The device's own
+                      scale (FP4: 2.75) gives exactly its panel size (1080x2340)
   --dark | --light    appearance (ShellState.darkMode)
   --state <json>      ShellState overrides, e.g. '{"ccOpen":true,"locked":false}'
   --set <json>        singleton overrides: '{"Battery":{"level":0.15}}' (bare names
@@ -58,9 +59,14 @@ Render the whole shell or a single module component to PNG without a display.
   --show-touches      draw touch points
   --device <name>     device profile (fairphone-fp4, generic-phone, or .json)
   --backend <b>       auto (default) | xvfb | software | native
-                        xvfb:     private Xvfb + GLX (llvmpipe) - real shaders/blur
-                        software: offscreen QPA + Qt Quick software renderer (no blur)
-                        native:   whatever QT_QPA_PLATFORM says
+                        auto:     xvfb if Xvfb is installed, else software
+                                  (QT_QPA_PLATFORM is ignored; the choice is printed)
+                        xvfb:     private Xvfb + GLX (llvmpipe) - real shaders/blur.
+                                  Not pixel-deterministic: compare with a fuzz
+                                  (compare -metric AE -fuzz 2%) or use software
+                        software: offscreen QPA + Qt Quick software renderer (no
+                                  blur; deterministic, use it for golden images)
+                        native:   whatever QT_QPA_PLATFORM says (opt-in only)
   --real              do not force TESSERA_MOCK=1 / fake time
   --strict            exit 4 if any warning was printed
   --help
@@ -74,9 +80,16 @@ Script: a JSON array of steps (coordinates in logical points):
   {"state": {"ccOpen": false}}
   {"launch": "org.tessera.mock.notes"}
   {"shot": "/tmp/step.png"}
+  {"js": "NotificationStore.notify('Mail', 'Hi', 'Lunch?', 'mail-unread', '')",
+   "imports": ["Tessera.Notifications"]}     run JS (Tessera.Core/Services are imported)
+  {"expect": {"foregroundAppId": "", "appVisible": false}}   ShellState values
+  {"expectSingleton": {"Battery": {"level": 0.82}}}          like --set keys
+  {"expectWindows": 0}                                       AppWindowModel.count
   Add "mouse": true to a pointer step to use the mouse instead of touch.
-Exit codes: 0 ok, 2 bad arguments, 3 QML load error, 4 warnings with --strict, 5 capture failed.
-)";
+  A failed expect writes --out (for debugging) and exits 6.
+Exit codes: 0 ok, 2 bad arguments, 3 QML load error, 4 warnings with --strict,
+5 capture failed, 6 expect failed.
+)USAGE";
 
 struct Options {
     QString component = QStringLiteral("shell");
@@ -96,6 +109,9 @@ struct Options {
 
 pid_t g_xvfb = 0;
 int g_warnings = 0;
+// When rendering at the device's own scale, crop to its panel size (393 pt *
+// 2.75 rounds to 1081 px; the FP4 panel is 1080 px, exactly like on hardware).
+QSize g_cropTo;
 QtMessageHandler g_prevHandler = nullptr;
 
 void killXvfb()
@@ -131,6 +147,14 @@ void messageHandler(QtMsgType type, const QMessageLogContext &ctx, const QString
 {
     fprintf(stderr, "tessera-shot: %s\n", qPrintable(msg));
     terminate(code);
+}
+
+QImage grab(QQuickWindow *window)
+{
+    QImage img = window->grabWindow();
+    if (g_cropTo.isValid() && !img.isNull() && (img.width() > g_cropTo.width() || img.height() > g_cropTo.height()))
+        img = img.copy(0, 0, qMin(img.width(), g_cropTo.width()), qMin(img.height(), g_cropTo.height()));
+    return img;
 }
 
 bool saveImage(const QImage &img, const QString &path)
@@ -287,7 +311,7 @@ QObject *resolveSingleton(QQmlEngine &engine, const QString &key)
     }
     QQmlComponent c(&engine);
     c.setData(QStringLiteral("import QtQuick\nimport %1\nQtObject { property QtObject target: %2 }\n").arg(uri, type).toUtf8(),
-              QUrl(QStringLiteral("shot:singleton")));
+              QUrl(QStringLiteral("qrc:/tessera-shot/singleton.qml")));
     QObject *holder = c.create();
     if (!holder)
         fail(2, QStringLiteral("cannot resolve singleton %1: %2").arg(key, c.errorString()));
@@ -311,14 +335,53 @@ void applyObject(QObject *obj, const QJsonObject &values, const QString &what)
 class ScriptRunner : public QObject
 {
 public:
-    ScriptRunner(QQuickWindow *window, const QJsonArray &steps, std::function<void(int)> done)
-        : m_window(window), m_steps(steps), m_done(std::move(done))
+    ScriptRunner(QQuickWindow *window, const QJsonArray &steps, std::function<void(int)> done,
+                 std::function<QObject *(const QString &)> singleton, std::function<void()> onExpectFailed,
+                 std::function<void(const QString &, const QStringList &)> evalJs)
+        : m_window(window), m_steps(steps), m_done(std::move(done)), m_singleton(std::move(singleton)),
+          m_expectFailed(std::move(onExpectFailed)), m_evalJs(std::move(evalJs))
     {
         m_touch = QTest::createTouchDevice();
     }
     void start() { QTimer::singleShot(0, this, [this] { next(); }); }
 
 private:
+    static bool matches(const QVariant &actual, const QJsonValue &expected)
+    {
+        if (expected.isDouble())
+            return actual.canConvert<double>() && qAbs(actual.toDouble() - expected.toDouble()) < 1e-6;
+        if (expected.isBool())
+            return actual.typeId() == QMetaType::Bool && actual.toBool() == expected.toBool();
+        if (expected.isString())
+            return actual.toString() == expected.toString();
+        return QJsonValue::fromVariant(actual) == expected;
+    }
+    static QString show(const QVariant &v)
+    {
+        const QJsonValue j = QJsonValue::fromVariant(v);
+        return j.isString() ? QStringLiteral("\"%1\"").arg(j.toString())
+                            : QString::fromUtf8(QJsonDocument(QJsonArray{j}).toJson(QJsonDocument::Compact)).mid(1).chopped(1);
+    }
+    // Compare `values` against obj's properties; on mismatch print all and exit 6.
+    void expectProps(QObject *obj, const QJsonObject &values, const QString &what)
+    {
+        QStringList errors;
+        for (auto it = values.begin(); it != values.end(); ++it) {
+            const QByteArray name = it.key().toUtf8();
+            if (obj->metaObject()->indexOfProperty(name.constData()) < 0)
+                fail(2, QStringLiteral("expect: %1 has no property '%2'").arg(what, it.key()));
+            const QVariant actual = obj->property(name.constData());
+            if (!matches(actual, it.value()))
+                errors << QStringLiteral("%1.%2 is %3, expected %4")
+                              .arg(what, it.key(), show(actual), show(it.value().toVariant()));
+        }
+        if (!errors.isEmpty()) {
+            if (m_expectFailed)
+                m_expectFailed();
+            fail(6, QStringLiteral("expect failed (step %1): %2").arg(m_index).arg(errors.join(QStringLiteral("; "))));
+        }
+    }
+
     QPoint pt(const QJsonValue &v) const
     {
         const QJsonArray a = v.toArray();
@@ -424,9 +487,28 @@ private:
         } else if (s.contains(QStringLiteral("launch"))) {
             AppModel::instance()->launch(s.value(QStringLiteral("launch")).toString());
             cont();
+        } else if (s.contains(QStringLiteral("js"))) {
+            QStringList imports;
+            for (const QJsonValue &v : s.value(QStringLiteral("imports")).toArray())
+                imports << v.toString();
+            m_evalJs(s.value(QStringLiteral("js")).toString(), imports);
+            cont();
+        } else if (s.contains(QStringLiteral("expect"))) {
+            expectProps(ShellState::instance(), s.value(QStringLiteral("expect")).toObject(), QStringLiteral("ShellState"));
+            cont();
+        } else if (s.contains(QStringLiteral("expectSingleton"))) {
+            const QJsonObject all = s.value(QStringLiteral("expectSingleton")).toObject();
+            for (auto it = all.begin(); it != all.end(); ++it)
+                expectProps(m_singleton(it.key()), it.value().toObject(), it.key());
+            cont();
+        } else if (s.contains(QStringLiteral("expectWindows"))) {
+            QJsonObject count;
+            count.insert(QStringLiteral("count"), s.value(QStringLiteral("expectWindows")));
+            expectProps(AppWindowModel::instance(), count, QStringLiteral("AppWindowModel"));
+            cont();
         } else if (s.contains(QStringLiteral("shot"))) {
             const QString path = s.value(QStringLiteral("shot")).toString();
-            const QImage img = m_window->grabWindow();
+            const QImage img = grab(m_window);
             if (!saveImage(img, path))
                 fail(5, QStringLiteral("could not capture %1").arg(path));
             printf("tessera-shot: wrote %s (%dx%d)\n", qPrintable(path), img.width(), img.height());
@@ -440,6 +522,9 @@ private:
     QPointer<QQuickWindow> m_window;
     QJsonArray m_steps;
     std::function<void(int)> m_done;
+    std::function<QObject *(const QString &)> m_singleton;
+    std::function<void()> m_expectFailed;
+    std::function<void(const QString &, const QStringList &)> m_evalJs;
     QPointingDevice *m_touch = nullptr;
     QPoint m_last;
     int m_index = 0;
@@ -473,14 +558,29 @@ int main(int argc, char **argv)
         size = QSize(dev.value(QStringLiteral("logicalWidth"), 393).toInt(), dev.value(QStringLiteral("logicalHeight"), 851).toInt());
     }
 
+    // Device-exact output: at the profile's own scale, crop to the panel size.
+    {
+        const QVariantMap dev = Session::instance()->device();
+        const double devScale = dev.value(QStringLiteral("scale")).toDouble();
+        const QSize panel(dev.value(QStringLiteral("physicalWidth")).toInt(), dev.value(QStringLiteral("physicalHeight")).toInt());
+        if (!o.size.isValid() && devScale > 0 && qAbs(devScale - o.scale) < 1e-6 && !panel.isEmpty())
+            g_cropTo = panel;
+    }
+
+    // auto never follows QT_QPA_PLATFORM (test.sh exports offscreen, phones
+    // often export wayland globally): native is opt-in only.
     QString backend = o.backend;
-    if (backend == QLatin1String("auto")) {
-        if (!qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
-            backend = QStringLiteral("native");
-        else if (!QStandardPaths::findExecutable(QStringLiteral("Xvfb")).isEmpty())
-            backend = QStringLiteral("xvfb");
-        else
-            backend = QStringLiteral("software");
+    if (backend == QLatin1String("auto"))
+        backend = QStandardPaths::findExecutable(QStringLiteral("Xvfb")).isEmpty() ? QStringLiteral("software")
+                                                                                   : QStringLiteral("xvfb");
+    if (backend == QLatin1String("native")) {
+        const QByteArray qpa = qgetenv("QT_QPA_PLATFORM");
+        if ((qpa.startsWith("wayland") && qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY"))
+            || (qpa.startsWith("xcb") && qEnvironmentVariableIsEmpty("DISPLAY"))
+            || (qpa.isEmpty() && qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY") && qEnvironmentVariableIsEmpty("DISPLAY")))
+            fail(2, QStringLiteral("--backend native: QT_QPA_PLATFORM=%1 has no display to connect to; "
+                                   "use --backend xvfb or --backend software")
+                        .arg(qpa.isEmpty() ? QStringLiteral("(unset)") : QString::fromLocal8Bit(qpa)));
     }
     if (backend == QLatin1String("xvfb")) {
         const int pw = qMax(1024, int(std::ceil(size.width() * o.scale)) + 64);
@@ -501,6 +601,7 @@ int main(int argc, char **argv)
     } else if (backend != QLatin1String("xvfb") && backend != QLatin1String("native")) {
         fail(2, QStringLiteral("unknown backend %1").arg(backend));
     }
+    fprintf(stderr, "tessera-shot: backend %s\n", qPrintable(backend));
 
     g_prevHandler = qInstallMessageHandler(messageHandler);
     QGuiApplication app(argc, argv);
@@ -590,7 +691,7 @@ int main(int argc, char **argv)
         steps = parseJsonArg(o.script, "--script").array();
 
     auto finish = [&](int) {
-        const QImage img = window->grabWindow();
+        const QImage img = grab(window);
         if (!saveImage(img, o.out))
             fail(5, QStringLiteral("could not capture %1").arg(o.out));
         const auto api = window->rendererInterface()->graphicsApi();
@@ -605,7 +706,25 @@ int main(int argc, char **argv)
         QCoreApplication::exit(0);
     };
 
-    auto *runner = new ScriptRunner(window, steps, finish);
+    auto singleton = [&engine](const QString &key) { return resolveSingleton(engine, key); };
+    auto saveForDebugging = [&] {
+        if (saveImage(grab(window), o.out))
+            fprintf(stderr, "tessera-shot: wrote %s (state at the failed expect)\n", qPrintable(o.out));
+    };
+    auto evalJs = [&engine](const QString &js, const QStringList &imports) {
+        QString src = QStringLiteral("import QtQuick\nimport Tessera.Core\nimport Tessera.Services\n");
+        for (const QString &uri : imports)
+            src += QStringLiteral("import %1\n").arg(uri);
+        src += QStringLiteral("QtObject { function run() {\n%1\n} }\n").arg(js);
+        QQmlComponent c(&engine);
+        c.setData(src.toUtf8(), QUrl(QStringLiteral("qrc:/tessera-shot/js-step.qml")));
+        QObject *obj = c.create();
+        if (!obj)
+            fail(2, QStringLiteral("js step failed to compile: %1").arg(c.errorString()));
+        QMetaObject::invokeMethod(obj, "run");
+        obj->deleteLater();
+    };
+    auto *runner = new ScriptRunner(window, steps, finish, singleton, saveForDebugging, evalJs);
     bool started = false;
     QObject::connect(window, &QQuickWindow::frameSwapped, &app, [&] {
         if (started)

@@ -32,5 +32,14 @@ Item {
             compare(ShellState.launchingAppId, "org.tessera.mock.phone")
             verify(ShellState.launchOrigin.width > 0)
         }
+
+        function test_iconRectForCloseZoom() {
+            compare(Registry.object("homescreen"), home)
+            mouseClick(root, 16 + (root.width - 32) / 8, Theme.safeArea.top + 12 + 35)
+            const r = home.iconRect("org.tessera.mock.phone")
+            verify(r.width > 0)
+            compare(r, ShellState.launchOrigin)
+            compare(home.iconRect("org.example.not-installed").width, 0)
+        }
     }
 }

@@ -23,10 +23,13 @@ Ubuntu 26.04; minimum Qt 6.8). Nothing is vendored or downloaded at build time.
 | `weston` | `scripts/run-nested.sh` default mode (`weston --backend=headless --renderer=gl`) | was already present |
 | `libgl1-mesa-dri` | llvmpipe for Xvfb/weston GL | was already present |
 | `adwaita-icon-theme` (breeze also supported) | freedesktop icons used by status bar and mock app tiles | was already present |
+| `ccache` | `scripts/build.sh` uses it automatically (`CCACHE_BASEDIR`=worktree root, so all worktrees share one cache); `TESSERA_CCACHE=0` disables | was already present |
 
 Tests themselves need none of the optional packages: they run on the
 offscreen platform with the software renderer (`ctest` labels `shot` use
-`--backend software`). Without Inter the font-family test still passes (it
+`--backend software`). Exception: `shot.shell_gl` / `shot.cc_gl` (label `gl`)
+exercise the GL path through Xvfb and are only registered when `Xvfb` is found
+at configure time. Without Inter the font-family test still passes (it
 expects the fallback) but screenshots will not match the reference look.
 
 ## Notes

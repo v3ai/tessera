@@ -3,17 +3,26 @@
 // that app surfaces composite inside tessera. Draws a recognisable pattern,
 // counts taps and prints its window size.
 //   WAYLAND_DISPLAY=tessera-0 QT_QPA_PLATFORM=wayland tessera-testclient
+//       [--maximized | --fullscreen] [--dialog]
+// --maximized / --fullscreen  request that state (xdg set_maximized / set_fullscreen)
+// --dialog                    after 500 ms open a transient child window (xdg
+//                             set_parent), print "dialog size WxH", close it after 1 s
 #include <QGuiApplication>
 #include <QLinearGradient>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QRasterWindow>
+#include <QTimer>
 #include <QTouchEvent>
 
 class TestWindow : public QRasterWindow
 {
 public:
-    TestWindow() { setTitle(QStringLiteral("Tessera Test Client")); }
+    explicit TestWindow(const char *tag = "size")
+        : m_tag(tag)
+    {
+        setTitle(QStringLiteral("Tessera Test Client"));
+    }
 
 protected:
     void paintEvent(QPaintEvent *) override
@@ -55,11 +64,12 @@ protected:
     }
     void resizeEvent(QResizeEvent *) override
     {
-        fprintf(stdout, "tessera-testclient: size %dx%d\n", width(), height());
+        fprintf(stdout, "tessera-testclient: %s %dx%d\n", m_tag, width(), height());
         fflush(stdout);
     }
 
 private:
+    const char *m_tag;
     int m_taps = 0;
 };
 
@@ -67,8 +77,27 @@ int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     QGuiApplication::setDesktopFileName(QStringLiteral("org.tessera.TestClient"));
+    const QStringList args = app.arguments();
     TestWindow w;
     w.resize(360, 640);
-    w.show();
+    if (args.contains(QStringLiteral("--fullscreen")))
+        w.showFullScreen();
+    else if (args.contains(QStringLiteral("--maximized")))
+        w.showMaximized();
+    else
+        w.show();
+
+    TestWindow dialog("dialog size");
+    if (args.contains(QStringLiteral("--dialog"))) {
+        dialog.setTitle(QStringLiteral("Tessera Test Dialog"));
+        dialog.setTransientParent(&w);
+        dialog.resize(280, 200);
+        QTimer::singleShot(500, &dialog, [&dialog] { dialog.show(); });
+        QTimer::singleShot(1500, &dialog, [&dialog] {
+            dialog.close();
+            fprintf(stdout, "tessera-testclient: dialog closed\n");
+            fflush(stdout);
+        });
+    }
     return app.exec();
 }

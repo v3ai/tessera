@@ -33,7 +33,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 Reads: locked, ncOpen, ncProgress, doNotDisturb, foregroundAppId
 
-Writes: ncOpen, ncProgress
+Writes: ncOpen, ncProgress; launchOrigin, launchingAppId right before AppModel.launch when a tapped notification opens its app
 
 Rules: write only the properties listed here; anything else -> core-request. Progress values (`*Progress`) are 0..1 while a finger drags and are reset to 0 on release; the matching `*Open` bool is the settled state.
 
@@ -46,7 +46,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Screens: `banner.png`, `nc.png`, `lock-notifications.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L notifications` passes with no QML warnings
 - Existing tests in `modules/notifications/tests/` keep passing (extend them, do not delete assertions without a core-request)
-- Screenshots committed to `modules/notifications/screens/` (light + dark where relevant), made with `tessera-shot`
+- Screenshots committed to `modules/notifications/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
 
 ## iOS behaviors TODO
 
@@ -62,6 +62,8 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 
 ```sh
 scripts/build.sh && ctest --test-dir build -L notifications --output-on-failure
+build/bin/tessera-shot --script '[{"js":"NotificationStore.notify(\"Messages\",\"Alex\",\"See you at 8?\",\"mail-unread\",\"\")","imports":["Tessera.Notifications"]},{"wait":500}]' --out modules/notifications/screens/banner.png
 build/bin/tessera-shot --state '{"ncOpen":true}' --out modules/notifications/screens/nc.png
+build/bin/tessera-shot --state '{"locked":true}' --script '[{"js":"NotificationStore.notify(\"Messages\",\"Alex\",\"See you at 8?\",\"mail-unread\",\"\")","imports":["Tessera.Notifications"]},{"wait":500}]' --out modules/notifications/screens/lock-notifications.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

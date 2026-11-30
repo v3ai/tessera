@@ -9,6 +9,23 @@ Item {
     // Emitted after an app launch was requested (for tests).
     signal launchRequested(string appId)
 
+    // Scene rect of appId's icon if it is visible on the current page or the
+    // dock, else an empty rect. The app close zoom (appswitcher) targets it via
+    // Registry.object("homescreen").iconRect(appId).
+    function iconRect(appId) {
+        for (let i = 0; i < grid.count; ++i) {
+            const cell = grid.itemAtIndex(i)
+            if (cell && cell.appId === appId)
+                return cell.iconItem.mapToItem(null, 0, 0, cell.iconItem.width, cell.iconItem.height)
+        }
+        return Qt.rect(0, 0, 0, 0)
+    }
+    Component.onCompleted: Registry.registerObject("homescreen", root)
+    Component.onDestruction: {
+        if (Registry.object("homescreen") === root)
+            Registry.unregisterObject("homescreen")
+    }
+
     GridView {
         id: grid
         anchors {
@@ -27,6 +44,7 @@ Item {
             id: cell
             required property string appId
             required property string name
+            readonly property Item iconItem: icon
             width: grid.cellWidth
             height: grid.cellHeight
 

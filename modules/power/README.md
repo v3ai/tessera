@@ -22,9 +22,9 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 ## ShellState
 
-Reads: locked, screenOn
+Reads: locked, screenOn, lowPowerMode
 
-Writes: locked, screenOn, powerMenuOpen
+Writes: locked, screenOn, powerMenuOpen; lowPowerMode (battery-low prompt; controlcenter writes it too)
 
 Rules: write only the properties listed here; anything else -> core-request. Progress values (`*Progress`) are 0..1 while a finger drags and are reset to 0 on release; the matching `*Open` bool is the settled state.
 
@@ -36,7 +36,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Screens: `power-sheet.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L power` passes with no QML warnings
 - Existing tests in `modules/power/tests/` keep passing (extend them, do not delete assertions without a core-request)
-- Screenshots committed to `modules/power/screens/` (light + dark where relevant), made with `tessera-shot`
+- Screenshots committed to `modules/power/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
 
 ## iOS behaviors TODO
 
@@ -51,6 +51,6 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 
 ```sh
 scripts/build.sh && ctest --test-dir build -L power --output-on-failure
-build/bin/tessera-shot --component Tessera.Power/PowerLayer --state '{"powerMenuOpen":true}' --out modules/power/screens/power.png
+build/bin/tessera-shot --state '{"powerMenuOpen":true}' --out modules/power/screens/power-sheet.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

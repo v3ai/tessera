@@ -42,7 +42,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Screens: `widgets-small.png`, `widgets-medium.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L widgets` passes with no QML warnings
 - Existing tests in `modules/widgets/tests/` keep passing (extend them, do not delete assertions without a core-request)
-- Screenshots committed to `modules/widgets/screens/` (light + dark where relevant), made with `tessera-shot`
+- Screenshots committed to `modules/widgets/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
 
 ## iOS behaviors TODO
 
@@ -57,6 +57,7 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 
 ```sh
 scripts/build.sh && ctest --test-dir build -L widgets --output-on-failure
-build/bin/tessera-shot --component Tessera.Widgets/WidgetFrame --out modules/widgets/screens/widgets.png
+build/bin/tessera-shot --component Tessera.Widgets/ClockWidget --props '{"size":"small"}' --implicit --out modules/widgets/screens/widgets-small.png
+build/bin/tessera-shot --component Tessera.Widgets/WeatherWidget --props '{"size":"medium"}' --implicit --out modules/widgets/screens/widgets-medium.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

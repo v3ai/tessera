@@ -40,7 +40,9 @@ if(TESSERA_BUILD_TESTS)
     enable_testing()
     # No trademarked names of the reference platform in code/assets (AGENTS.md, Legal).
     add_test(NAME legal.names COMMAND "${CMAKE_SOURCE_DIR}/scripts/check-names.sh")
-    set_tests_properties(legal.names PROPERTIES LABELS "legal")
+    # Modules write only the ShellState properties their README "Writes:" line lists.
+    add_test(NAME legal.shellstate_writes COMMAND "${CMAKE_SOURCE_DIR}/scripts/check-shellstate-writes.sh")
+    set_tests_properties(legal.names legal.shellstate_writes PROPERTIES LABELS "legal")
 endif()
 
 include(cmake/Tessera.cmake)

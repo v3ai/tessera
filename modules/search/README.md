@@ -36,7 +36,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Screens: `search.png`, `search-results.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L search` passes with no QML warnings
 - Existing tests in `modules/search/tests/` keep passing (extend them, do not delete assertions without a core-request)
-- Screenshots committed to `modules/search/screens/` (light + dark where relevant), made with `tessera-shot`
+- Screenshots committed to `modules/search/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
 
 ## iOS behaviors TODO
 
@@ -51,6 +51,7 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 
 ```sh
 scripts/build.sh && ctest --test-dir build -L search --output-on-failure
-build/bin/tessera-shot --component Tessera.Search/SearchOverlay --state '{"searchOpen":true}' --out modules/search/screens/search.png
+build/bin/tessera-shot --state '{"searchOpen":true}' --out modules/search/screens/search.png
+build/bin/tessera-shot --state '{"searchOpen":true}' --script '[{"tap":[196,90]},{"wait":300}]' --out modules/search/screens/search-results.png   # then tap keys to type a query
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

@@ -18,5 +18,9 @@ Template:
 
 Examples of things that belong here: a new `Theme` token, a new ShellState
 property or a second writer for an existing one, a gesture arbitration change,
-a new device-profile field, a new `DEPENDS` on another module, a bug in an
+a new device-profile field, a `DEPENDS` edge that is not in the module DAG
+(AGENTS.md, "Module dependencies") or would create a cycle, a bug in an
 EdgeSwipeArea/Material/SpringValue, a new mock app, a slot z-order change.
+
+Not a core-request: editing your own `modules/<m>/CMakeLists.txt` (DEPENDS on
+a lower layer of the DAG, LIBS, QT, SINGLETONS) - just do it on your branch.

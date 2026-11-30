@@ -5,12 +5,15 @@
 #include "shellstate.h"
 
 #include <QJSEngine>
+#include <QTimer>
 #include <QtWaylandCompositor/QWaylandClient>
 #include <QtWaylandCompositor/QWaylandCompositor>
 #include <QtWaylandCompositor/QWaylandSeat>
 #include <QtWaylandCompositor/QWaylandSurface>
 #include <QtWaylandCompositor/QWaylandXdgSurface>
 #include <QtWaylandCompositor/QWaylandXdgToplevel>
+
+#include <csignal>
 
 AppWindowModel *AppWindowModel::instance()
 {
@@ -28,6 +31,16 @@ AppWindowModel *AppWindowModel::create(QQmlEngine *, QJSEngine *)
 AppWindowModel::AppWindowModel(QObject *parent)
     : QAbstractListModel(parent)
 {
+    ShellState *st = ShellState::instance();
+    connect(st, &ShellState::lockedChanged, this, [this] {
+        if (!ShellState::instance()->property("locked").toBool() && m_pendingId >= 0) {
+            const int id = m_pendingId;
+            m_pendingId = -1;
+            activate(id);
+        }
+        updateSeatFocus();
+    });
+    connect(st, &ShellState::searchOpenChanged, this, &AppWindowModel::updateSeatFocus);
 }
 
 int AppWindowModel::rowCount(const QModelIndex &parent) const
@@ -50,6 +63,10 @@ QHash<int, QByteArray> AppWindowModel::roleNames() const
         {ActiveRole, "active"},
         {MockRole, "mock"},
         {ColorRole, "color"},
+        {FocusedRole, "focused"},
+        {ParentWindowIdRole, "parentWindowId"},
+        {RootWindowIdRole, "rootWindowId"},
+        {FullscreenRole, "fullscreen"},
     };
 }
 
@@ -75,6 +92,10 @@ QVariant AppWindowModel::data(const QModelIndex &index, int role) const
     case ActiveRole: return w.id == m_activeId;
     case MockRole: return w.mock;
     case ColorRole: return w.color;
+    case FocusedRole: return w.id == m_focusId;
+    case ParentWindowIdRole: return w.parentId;
+    case RootWindowIdRole: return rootOf(w.id);
+    case FullscreenRole: return w.fullscreen;
     default: return {};
     }
 }
@@ -96,20 +117,68 @@ QString AppWindowModel::activeAppId() const
     return row < 0 ? QString() : m_windows.at(row).appId;
 }
 
+bool AppWindowModel::activeFullscreen() const
+{
+    const int row = rowOf(m_activeId);
+    return row >= 0 && m_windows.at(row).fullscreen;
+}
+
 int AppWindowModel::rowOf(int windowId) const
 {
+    if (windowId < 0)
+        return -1;
     for (int i = 0; i < m_windows.size(); ++i)
         if (m_windows.at(i).id == windowId)
             return i;
     return -1;
 }
 
+int AppWindowModel::rootOf(int windowId) const
+{
+    int row = rowOf(windowId);
+    // Bounded walk: parent links come from clients and must not loop us forever.
+    for (int guard = 0; row >= 0 && guard < 64; ++guard) {
+        const int parent = m_windows.at(row).parentId;
+        const int parentRow = rowOf(parent);
+        if (parentRow < 0)
+            return m_windows.at(row).id;
+        row = parentRow;
+    }
+    return -1;
+}
+
 int AppWindowModel::findByAppId(const QString &appId) const
 {
     for (const Window &w : m_windows)
-        if (w.appId == appId || (!w.waylandAppId.isEmpty() && w.waylandAppId == appId))
+        if (w.parentId < 0 && (w.appId == appId || (!w.waylandAppId.isEmpty() && w.waylandAppId == appId)))
             return w.id;
     return -1;
+}
+
+int AppWindowModel::windowIdOf(const QWaylandXdgToplevel *toplevel) const
+{
+    if (!toplevel)
+        return -1;
+    for (const Window &w : m_windows)
+        if (w.toplevel == toplevel)
+            return w.id;
+    return -1;
+}
+
+int AppWindowModel::newestChildOf(int windowId) const
+{
+    // MRU order: the first descendant found is the newest/most recently focused.
+    for (const Window &w : m_windows)
+        if (w.id != windowId && rootOf(w.id) == windowId)
+            return w.id;
+    return -1;
+}
+
+void AppWindowModel::emitRowChanged(int windowId, const QList<int> &roles)
+{
+    const int row = rowOf(windowId);
+    if (row >= 0)
+        Q_EMIT dataChanged(index(row), index(row), roles);
 }
 
 void AppWindowModel::setWindowSize(const QSizeF &size)
@@ -118,18 +187,59 @@ void AppWindowModel::setWindowSize(const QSizeF &size)
         return;
     m_windowSize = size;
     Q_EMIT windowSizeChanged();
+    configureAll();
+}
+
+void AppWindowModel::setFullscreenSize(const QSizeF &size)
+{
+    if (m_fullscreenSize == size)
+        return;
+    m_fullscreenSize = size;
+    Q_EMIT fullscreenSizeChanged();
+    configureAll();
+}
+
+void AppWindowModel::setSurfaceScale(qreal scale)
+{
+    if (scale <= 0 || qFuzzyCompare(m_surfaceScale, scale))
+        return;
+    m_surfaceScale = scale;
+    Q_EMIT surfaceScaleChanged();
+    configureAll();
+}
+
+void AppWindowModel::setKillTimeoutMs(int ms)
+{
+    if (m_killTimeoutMs == ms)
+        return;
+    m_killTimeoutMs = ms;
+    Q_EMIT killTimeoutMsChanged();
+}
+
+void AppWindowModel::configureAll()
+{
     for (const Window &w : std::as_const(m_windows))
         configure(w);
 }
 
 void AppWindowModel::configure(const Window &w)
 {
-    if (!w.toplevel || m_windowSize.isEmpty())
+    if (!w.toplevel)
         return;
-    QList<QWaylandXdgToplevel::State> states{QWaylandXdgToplevel::MaximizedState};
-    if (w.id == m_activeId)
+    QList<QWaylandXdgToplevel::State> states;
+    if (w.id == m_focusId)
         states << QWaylandXdgToplevel::ActivatedState;
-    w.toplevel->sendConfigure(m_windowSize.toSize(), states);
+    if (w.parentId >= 0) {
+        // Dialogs choose their own size; AppWindowLayer centres them over the parent.
+        w.toplevel->sendConfigure(QSize(0, 0), states);
+        return;
+    }
+    const QSizeF logical = w.fullscreen ? m_fullscreenSize : m_windowSize;
+    if (logical.isEmpty())
+        return;
+    states << (w.fullscreen ? QWaylandXdgToplevel::FullscreenState : QWaylandXdgToplevel::MaximizedState);
+    // Points -> surface units: the item shows one surface unit as surfaceScale points.
+    w.toplevel->sendConfigure((logical / m_surfaceScale).toSize(), states);
 }
 
 void AppWindowModel::insertFront(const Window &w)
@@ -139,6 +249,35 @@ void AppWindowModel::insertFront(const Window &w)
     endInsertRows();
     Q_EMIT countChanged();
     Q_EMIT windowAdded(w.id);
+}
+
+void AppWindowModel::setParent(int windowId, QWaylandXdgToplevel *parentToplevel)
+{
+    const int row = rowOf(windowId);
+    if (row < 0)
+        return;
+    int parentId = windowIdOf(parentToplevel);
+    // Ignore parent links that would create a cycle.
+    for (int p = parentId, guard = 0; p >= 0 && guard < 64; ++guard) {
+        if (p == windowId) {
+            parentId = -1;
+            break;
+        }
+        const int prow = rowOf(p);
+        p = prow < 0 ? -1 : m_windows.at(prow).parentId;
+    }
+    if (m_windows.at(row).parentId == parentId)
+        return;
+    m_windows[row].parentId = parentId;
+    emitRowChanged(windowId, {ParentWindowIdRole, RootWindowIdRole});
+    // Children of this window changed root too.
+    for (const Window &w : std::as_const(m_windows))
+        if (w.id != windowId && w.parentId >= 0)
+            emitRowChanged(w.id, {RootWindowIdRole});
+    configure(m_windows.at(row));
+    // A window that turned into a dialog must not stay "the app on screen".
+    if (windowId == m_activeId || windowId == m_focusId)
+        setActive(windowId);
 }
 
 void AppWindowModel::addXdgToplevel(QObject *xdgSurfaceObj, QObject *toplevelObj)
@@ -156,8 +295,13 @@ void AppWindowModel::addXdgToplevel(QObject *xdgSurfaceObj, QObject *toplevelObj
     w.surface = xdgSurface->surface();
     w.waylandAppId = toplevel->appId();
     w.title = toplevel->title();
-    if (w.surface && w.surface->client())
-        w.pid = w.surface->client()->processId();
+    w.parentId = windowIdOf(toplevel->parentToplevel());
+    if (w.surface) {
+        if (w.surface->client())
+            w.pid = w.surface->client()->processId();
+        if (!m_compositor)
+            m_compositor = w.surface->compositor();
+    }
     w.appId = AppModel::instance()->resolveAppId(w.pid, w.waylandAppId);
     const int id = w.id;
 
@@ -178,14 +322,57 @@ void AppWindowModel::addXdgToplevel(QObject *xdgSurfaceObj, QObject *toplevelObj
         Q_EMIT dataChanged(index(row), index(row), {AppIdRole, WaylandAppIdRole, NameRole});
         if (id == m_activeId)
             Q_EMIT activeChanged();
-        ShellState::instance()->setForegroundAppId(activeAppId());
+        updateForeground();
     });
+    // Clients send set_parent right after get_toplevel, i.e. after this call.
+    connect(toplevel, &QWaylandXdgToplevel::parentToplevelChanged, this,
+            [this, id, toplevel] { setParent(id, toplevel->parentToplevel()); });
+
+    // Maximize/fullscreen requests. ShellSurfaceItem's built-in integration
+    // answers them itself (with the output's availableGeometry/geometry, which
+    // Compositor.qml keeps equal to our sizes); the queued re-configure makes
+    // sure our state and size are the last word.
+    auto setFullscreen = [this, id](bool on) {
+        const int row = rowOf(id);
+        if (row < 0)
+            return;
+        if (m_windows.at(row).fullscreen != on && m_windows.at(row).parentId < 0) {
+            m_windows[row].fullscreen = on;
+            emitRowChanged(id, {FullscreenRole});
+            if (id == m_activeId) {
+                Q_EMIT activeChanged();
+                updateForeground();
+            }
+        }
+        configure(m_windows.at(row));
+    };
+    connect(toplevel, &QWaylandXdgToplevel::setFullscreen, this, [setFullscreen] { setFullscreen(true); },
+            Qt::QueuedConnection);
+    connect(toplevel, &QWaylandXdgToplevel::unsetFullscreen, this, [setFullscreen] { setFullscreen(false); },
+            Qt::QueuedConnection);
+    auto reconfigure = [this, id] {
+        const int row = rowOf(id);
+        if (row >= 0)
+            configure(m_windows.at(row));
+    };
+    connect(toplevel, &QWaylandXdgToplevel::setMaximized, this, reconfigure, Qt::QueuedConnection);
+    connect(toplevel, &QWaylandXdgToplevel::unsetMaximized, this, reconfigure, Qt::QueuedConnection);
+    connect(toplevel, &QWaylandXdgToplevel::setMinimized, this, [this, id] { minimize(id); });
+
     if (w.surface)
         connect(w.surface, &QWaylandSurface::surfaceDestroyed, this, [this, id] { removeWindow(id); });
     connect(xdgSurface, &QObject::destroyed, this, [this, id] { removeWindow(id); });
+    // A client may destroy only the role object (xdg_toplevel) and keep the surface.
+    connect(toplevel, &QObject::destroyed, this, [this, id] { removeWindow(id); });
 
     insertFront(w);
-    setActive(id);
+    if (ShellState::instance()->property("locked").toBool()) {
+        // Never take focus or the foreground behind the lock screen; show it on unlock.
+        m_pendingId = id;
+        configure(m_windows.at(rowOf(id)));
+    } else {
+        setActive(id);
+    }
 }
 
 int AppWindowModel::addMockWindow(const QString &appId, const QString &title, const QString &color)
@@ -212,41 +399,85 @@ void AppWindowModel::touch(int windowId)
     endMoveRows();
 }
 
+bool AppWindowModel::focusAllowed() const
+{
+    const ShellState *st = ShellState::instance();
+    return !st->property("locked").toBool() && !st->property("searchOpen").toBool();
+}
+
+void AppWindowModel::updateSeatFocus()
+{
+    if (!m_compositor || !m_compositor->defaultSeat())
+        return;
+    QWaylandSurface *target = nullptr;
+    const int row = rowOf(m_focusId);
+    if (row >= 0 && focusAllowed())
+        target = m_windows.at(row).surface;
+    QWaylandSeat *seat = m_compositor->defaultSeat();
+    if (seat->keyboardFocus() != target)
+        seat->setKeyboardFocus(target);
+}
+
+void AppWindowModel::updateForeground()
+{
+    QString appId;
+    const int row = rowOf(m_activeId);
+    if (row >= 0) {
+        const Window &w = m_windows.at(row);
+        appId = !w.appId.isEmpty() ? w.appId
+              : !w.waylandAppId.isEmpty() ? w.waylandAppId
+              : QStringLiteral("window:%1").arg(w.id);
+    }
+    ShellState::instance()->setForeground(appId, row >= 0, activeFullscreen());
+}
+
 void AppWindowModel::setActive(int windowId)
 {
-    if (windowId >= 0 && rowOf(windowId) < 0)
-        windowId = -1;
-    const int old = m_activeId;
-    if (old == windowId)
+    int root = windowId >= 0 ? rootOf(windowId) : -1;
+    int focus = -1;
+    if (root >= 0) {
+        // A root brings its newest dialog along; a dialog is focused itself.
+        focus = windowId != root ? windowId : newestChildOf(root);
+        if (focus < 0)
+            focus = root;
+    }
+    const int oldRoot = m_activeId;
+    const int oldFocus = m_focusId;
+    if (oldRoot == root && oldFocus == focus)
         return;
-    m_activeId = windowId;
-    for (int id : {old, windowId}) {
+    m_activeId = root;
+    m_focusId = focus;
+    if (m_pendingId >= 0 && root >= 0)
+        m_pendingId = -1;
+    for (int id : {oldRoot, root, oldFocus, focus}) {
         const int row = rowOf(id);
         if (row >= 0) {
-            Q_EMIT dataChanged(index(row), index(row), {ActiveRole});
+            Q_EMIT dataChanged(index(row), index(row), {ActiveRole, FocusedRole});
             configure(m_windows.at(row));
         }
     }
-    if (windowId >= 0) {
-        const Window &w = m_windows.at(rowOf(windowId));
-        if (w.surface && w.surface->compositor() && w.surface->compositor()->defaultSeat())
-            w.surface->compositor()->defaultSeat()->setKeyboardFocus(w.surface);
-    }
-    Q_EMIT activeChanged();
-    ShellState::instance()->setForegroundAppId(activeAppId());
+    updateSeatFocus();
+    if (oldRoot != root)
+        Q_EMIT activeChanged();
+    if (oldFocus != focus)
+        Q_EMIT focusChanged();
+    updateForeground();
 }
 
 void AppWindowModel::activate(int windowId)
 {
     if (rowOf(windowId) < 0)
         return;
-    touch(windowId);
+    const int root = rootOf(windowId);
+    touch(root);
+    if (windowId != root)
+        touch(windowId); // newest child = the one being activated
     setActive(windowId);
 }
 
 void AppWindowModel::minimize(int windowId)
 {
-    if (windowId == m_activeId)
+    if (rootOf(windowId) == m_activeId)
         setActive(-1);
 }
 
@@ -266,6 +497,22 @@ void AppWindowModel::close(int windowId)
         return;
     }
     w.toplevel->sendClose();
+    if (m_killTimeoutMs <= 0 || !w.surface || !w.surface->client())
+        return;
+    QPointer<QWaylandClient> client = w.surface->client();
+    QTimer::singleShot(m_killTimeoutMs, this, [this, windowId, client] {
+        // Gone, or it answered with a dialog ("Save changes?"): leave it alone.
+        if (rowOf(windowId) < 0 || newestChildOf(windowId) >= 0 || !client)
+            return;
+        qInfo("tessera: window %d ignored close, sending SIGTERM to pid %lld", windowId, client->processId());
+        client->kill(SIGTERM);
+        QTimer::singleShot(m_killTimeoutMs, this, [this, windowId, client] {
+            if (rowOf(windowId) >= 0 && client) {
+                qInfo("tessera: pid %lld still alive, sending SIGKILL", client->processId());
+                client->kill(SIGKILL);
+            }
+        });
+    });
 }
 
 void AppWindowModel::closeAll()
@@ -280,11 +527,48 @@ void AppWindowModel::removeWindow(int windowId)
     const int row = rowOf(windowId);
     if (row < 0)
         return;
+    const Window removed = m_windows.at(row);
     beginRemoveRows({}, row, row);
     m_windows.removeAt(row);
     endRemoveRows();
+    if (m_pendingId == windowId)
+        m_pendingId = -1;
+    // Orphaned dialogs move up to the removed window's parent (or become app windows).
+    QList<int> promoted;
+    for (Window &w : m_windows) {
+        if (w.parentId == windowId) {
+            w.parentId = removed.parentId;
+            if (w.parentId < 0)
+                promoted << w.id;
+            emitRowChanged(w.id, {ParentWindowIdRole, RootWindowIdRole});
+            configure(w);
+        }
+    }
+    if (removed.pid > 0) {
+        bool pidInUse = false;
+        for (const Window &w : std::as_const(m_windows))
+            pidInUse = pidInUse || w.pid == removed.pid;
+        if (!pidInUse)
+            AppModel::instance()->forgetPid(removed.pid);
+    }
     Q_EMIT countChanged();
     Q_EMIT windowRemoved(windowId);
-    if (windowId == m_activeId)
-        setActive(-1); // closing the foreground app returns home
+
+    if (windowId != m_activeId && windowId != m_focusId)
+        return;
+    int next = -1;
+    if (removed.parentId >= 0) {
+        next = removed.parentId; // dialog closed: back to its parent
+    } else if (!promoted.isEmpty()) {
+        next = promoted.first();
+    } else if (!removed.appId.isEmpty()) {
+        // App window closed: another window of the same app (MRU), else home.
+        for (const Window &w : std::as_const(m_windows)) {
+            if (w.parentId < 0 && w.appId == removed.appId) {
+                next = w.id;
+                break;
+            }
+        }
+    }
+    setActive(next);
 }

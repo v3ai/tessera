@@ -31,12 +31,12 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 ## Acceptance criteria
 
 - Hidden until an input field focuses (test exists)
-- Typing into a Wayland client works (text-input-v3) - verify with `gnome-text-editor` or foot nested
+- Typing into a Wayland client works (text-input-v3/v2/qt). UNPROVEN TODAY: the keyboard never came up for a client in the architect's probe even with the surface focused. Own an end-to-end ctest: a tiny Qt Quick client with a focused TextInput launched via scripts/run-nested.sh, keys injected with `InputContext.inputEngine.virtualKeyClick`, assert the client prints the text. Focus routing itself lives in AppWindowLayer (appswitcher) + AppWindowModel (core); file a core-request if they need changes
 - Custom style: rounded key caps, Inter labels, no borrowed fonts or sounds
 - Screens: `keyboard.png`, `keyboard-dark.png`, `keyboard-numbers.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L keyboard` passes with no QML warnings
 - Existing tests in `modules/keyboard/tests/` keep passing (extend them, do not delete assertions without a core-request)
-- Screenshots committed to `modules/keyboard/screens/` (light + dark where relevant), made with `tessera-shot`
+- Screenshots committed to `modules/keyboard/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
 
 ## iOS behaviors TODO
 
@@ -52,6 +52,8 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 
 ```sh
 scripts/build.sh && ctest --test-dir build -L keyboard --output-on-failure
-build/bin/tessera-shot --component Tessera.Keyboard/Keyboard --out modules/keyboard/screens/keyboard.png
+build/bin/tessera-shot --state '{"searchOpen":true}' --script '[{"tap":[196,90]},{"wait":500}]' --out modules/keyboard/screens/keyboard.png   # focus a text field
+build/bin/tessera-shot --dark --state '{"searchOpen":true}' --script '[{"tap":[196,90]},{"wait":500}]' --out modules/keyboard/screens/keyboard-dark.png
+build/bin/tessera-shot --state '{"searchOpen":true}' --script '[{"tap":[196,90]},{"wait":500}]' --out modules/keyboard/screens/keyboard-numbers.png   # then tap the ?123 key
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

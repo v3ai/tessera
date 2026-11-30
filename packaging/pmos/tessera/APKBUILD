@@ -27,8 +27,13 @@ makedepends="
 	qt6-qtvirtualkeyboard-dev
 	qt6-qtwayland-dev
 	"
+# bash: ctest runs scripts/check-names.sh, check-shellstate-writes.sh and
+# run-nested.sh (bash arrays/PIPESTATUS). grep: check-names.sh relies on GNU
+# grep (--exclude-dir, \b in -E patterns); do not depend on busybox for that.
 checkdepends="
+	bash
 	font-inter
+	grep
 	mesa-dri-gallium
 	"
 subpackages="$pkgname-tools"

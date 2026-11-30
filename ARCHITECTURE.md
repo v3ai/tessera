@@ -30,7 +30,9 @@ Target device: Fairphone 4 (1080x2340, 2.75x scale, 393x851 logical points).
 Dependencies point downwards only. A module may import `Tessera.Core` and
 `Tessera.Services`; importing another feature module is allowed only where the
 module's CMake lists it in `DEPENDS` (today: homescreen -> applibrary, widgets;
-lockscreen -> wallpaper, notifications). Never import `Tessera.Shell`.
+lockscreen -> wallpaper, notifications). A `DEPENDS Tessera.X` also links X's
+C++ library. The allowed DAG is in AGENTS.md ("Module dependencies"). Never
+import `Tessera.Shell`.
 
 ## Process model
 
@@ -57,6 +59,35 @@ Platform plugins:
 | Screenshots       | private Xvfb + GLX (llvmpipe) or offscreen | `tessera-shot` |
 
 Clients render at integer scale `ceil(dpr)` (FP4: 3) and are downscaled to 2.75.
+QWaylandQuickItem draws one surface unit as `output.scaleFactor / dpr` points
+(FP4: 3/2.75), so `AppWindowModel` configures clients in surface units:
+`points / surfaceScale` (393x807 pt -> 360x740). Their 1080 px buffers then map
+1:1 to panel pixels. `WaylandOutput.availableGeometry` is the app area in
+output pixels, so Qt's built-in maximize answer matches our size.
+
+### App windows
+
+- **Geometry (decided):** app windows get the area below the status bar
+  (`Theme.appArea`, 393x807 pt on the FP4) and extend under the home
+  indicator; the status bar band behind them is black. They are *not* drawn
+  edge-to-edge under a translucent status bar: xdg-shell has no safe-area
+  protocol, so GTK/Qt apps would put their header bar under the clock. A
+  client that asks for **fullscreen** (video, games, browsers) gets the whole
+  screen; the status bar and home indicator hide (`ShellState.appFullscreen`),
+  the home gesture still works. Maximize requests keep the app-area size.
+- **Dialogs:** a toplevel with an xdg parent is a child window: drawn centred
+  over its app with a dim, not a switcher card, focused while open; closing it
+  returns to the parent. Closing an app window falls back to another window of
+  the same app, then home.
+- **Focus:** the focused window gets the seat keyboard focus and Qt/text-input
+  focus (`ShellSurfaceItem.takeFocus()`, needed for the on-screen keyboard)
+  only while unlocked and search is closed; locking, going home or opening
+  search moves focus off app surfaces. A window that maps while locked is
+  queued and shown on unlock.
+- **Keyboard:** while the on-screen keyboard serves an app, the app is
+  reconfigured `keyboardHeight` shorter, so focused fields stay visible.
+- **Close:** `AppWindowModel.close()` sends xdg close; a client that still has
+  the window after 3 s and shows no dialog gets SIGTERM, then SIGKILL.
 
 ## The module contract
 
@@ -122,8 +153,10 @@ Core is owned by the architect. Modules request changes in
 
 ## ShellState
 
-One C++ singleton, the only shared mutable UI state. Every property has exactly
-one writer module (listed in each module README); everyone may read.
+One C++ singleton, the only shared mutable UI state. Every property has a
+fixed set of writer modules; everyone may read. The source of truth is the
+`Writes:` line of each module README; this table and the `W:` comments in
+`shellstate.h` mirror it, and ctest `legal.shellstate_writes` enforces it.
 
 | Property | Writer | Meaning |
 |----------|--------|---------|
@@ -135,10 +168,13 @@ one writer module (listed in each module README); everyone may read.
 | `switcherOpen`, `switcherProgress` | appswitcher | app switcher |
 | `searchOpen`, `searchProgress` | homescreen opens, search closes | search overlay |
 | `editMode`, `homePage`, `folderOpen`, `appLibraryOpen` | homescreen | home screen state |
-| `launchOrigin`, `launchingAppId` | homescreen/applibrary/search | icon rect for the launch zoom |
-| `foregroundAppId`, `appVisible` | core (AppWindowModel), read only | the app on screen |
+| `launchOrigin`, `launchingAppId` | homescreen, applibrary, search, notifications, controlcenter (whoever launches) | icon rect for the launch zoom |
+| `foregroundAppId`, `appVisible`, `appFullscreen` | core (AppWindowModel), read only | the app on screen (`appVisible` = a window is active, even before it sets an app_id) |
 | `keyboardVisible`, `keyboardHeight` | keyboard | OSK geometry |
-| `darkMode`, `doNotDisturb`, `rotationLocked`, `lowPowerMode`, `reduceMotion` | controlcenter (setup for darkMode) | preferences |
+| `darkMode` | controlcenter, setup | preference |
+| `doNotDisturb`, `rotationLocked` | controlcenter | preferences |
+| `lowPowerMode` | controlcenter, power | preference |
+| `reduceMotion` | setup (later a settings app) | preference |
 | `setupComplete` | setup | first-boot assistant done (persisted) |
 | `orientation` | services (Rotation) | 0/90/180/270 |
 | `activeGesture` | core (EdgeSwipeArea) | name of the gesture that owns the finger |
@@ -222,6 +258,7 @@ sysfs LEDs, feedbackd (haptics, already real), org.freedesktop.Notifications.
   touch sequence if needed. Default backend is a private Xvfb with real GL so
   blur is visible; `--backend software` for no-X environments.
 - `scripts/run-nested.sh` proves the compositor path end to end with a real
-  Wayland client (ctest `shell.nested_client` runs the offscreen variant).
+  Wayland client (ctest `shell.nested_*` run the offscreen variant at 1x and
+  2.75x, plus maximize/fullscreen/dialog clients).
 
 See docs/TESTING.md.

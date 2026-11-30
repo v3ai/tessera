@@ -44,7 +44,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 Reads: lowPowerMode, rotationLocked
 
-Writes: orientation (Rotation, when not rotationLocked)
+Writes: orientation (Rotation; not while the rotation lock is on)
 
 Rules: write only the properties listed here; anything else -> core-request. Progress values (`*Progress`) are 0..1 while a finger drags and are reset to 0 on release; the matching `*Open` bool is the settled state.
 
@@ -56,7 +56,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - API additions are fine; renames/removals need a core-request
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L services` passes with no QML warnings
 - Existing tests in `modules/services/tests/` keep passing (extend them, do not delete assertions without a core-request)
-- Screenshots committed to `modules/services/screens/` (light + dark where relevant), made with `tessera-shot`
+- Screenshots committed to `modules/services/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
 
 ## iOS behaviors TODO
 

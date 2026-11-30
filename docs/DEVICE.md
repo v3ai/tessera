@@ -11,7 +11,7 @@ and fed back into `modules/core/assets/devices/fairphone-fp4.json`.
 | postmarketOS device | `fairphone-fp4` (SoC SM7225 / Snapdragon 750G, Adreno 619, mainline kernel with msm DRM + freedreno) |
 | Panel | 1080 x 2340, ~410 ppi, 60 Hz |
 | Shell scale | 2.75 -> 393 x 851 logical points (profile `fairphone-fp4`) |
-| Client buffer scale | `wl_output.scale = 3` (clients render 3x, we downsample to 2.75) |
+| Client buffer scale | `wl_output.scale = 3` (clients render 3x, we downsample to 2.75). App windows are configured in surface units: 393 x 807 pt * 2.75 / 3 = **360 x 740** (fullscreen 360 x 780), so their 1080 px wide buffers map 1:1 to the panel (ctest `shell.nested_client_hidpi`) |
 | Buttons | power, volume up, volume down (right side). No home button, no ringer switch |
 | Cutout | waterdrop, top centre. Profile estimate: x 172, y 0, 49 x 26 pt - VERIFY |
 | Display corners | radius estimate 36 pt - VERIFY |
@@ -34,7 +34,18 @@ tessera
   `QT_SCALE_FACTOR_ROUNDING_POLICY=PassThrough`
 - `QT_QPA_EGLFS_HIDECURSOR=1`
 - `QT_IM_MODULE=qtvirtualkeyboard` (keyboard runs in-process)
-- a Wayland socket `wayland-0` (first free `wayland-N`), exported to apps it launches
+- a Wayland socket `wayland-0` (first free `wayland-N`; stale sockets of a
+  crashed run are reused, as libwayland does), exported to apps it launches
+- with `TESSERA_SESSION=1` (set by `tessera-session`) or on eglfs/linuxfb
+  without `--mock`: `UpdateActivationEnvironment` on the session bus
+  (`WAYLAND_DISPLAY`, `QT_QPA_PLATFORM=wayland`, `GDK_BACKEND=wayland`,
+  `XDG_CURRENT_DESKTOP=Tessera`, `XDG_SESSION_TYPE=wayland`; also systemd
+  `SetEnvironment` when a user manager exists), and a logind
+  `handle-power-key:handle-suspend-key` block inhibitor held for the whole run
+
+`tessera-session` passes the eglfs variables to tessera only (via `env`), so
+the session dbus-daemon and D-Bus-activated apps never inherit
+`QT_QPA_PLATFORM=eglfs`. It also creates `XDG_RUNTIME_DIR` if it is missing.
 
 Input comes from libinput (eglfs default): touchscreen, `gpio-keys` (power,
 volume). Keys arrive as `Qt::Key_PowerOff`/`Key_PowerDown`,
@@ -61,6 +72,13 @@ volume). Keys arrive as `Qt::Key_PowerOff`/`Key_PowerDown`,
 6. **Keys**: `QT_LOGGING_RULES="tessera.keys.debug=true" tessera`, press each
    button; confirm power short press locks, long press (600 ms) opens the
    power sheet, volume shows the HUD.
+   **Power key vs logind (VERIFY first, before pressing power):** the log must
+   say `logind power key handling inhibited`. Check
+   `systemd-inhibit --list` / `elogind-inhibit --list` shows Tessera
+   `handle-power-key` `block`, and look at `HandlePowerKey=` in
+   `/etc/elogind/logind.conf` (and `logind.conf.d/`). If the inhibitor failed
+   (polkit) and HandlePowerKey is `poweroff`/`suspend`, set it to `ignore` in
+   the UI package until fixed.
 7. **Cutout and corners**: take a photo/screenshot with
    `tessera --screenshot /tmp/fp4.png` and compare the status bar with the
    physical notch. Adjust `cutout` and `cornerRadius` in the profile.
@@ -72,7 +90,14 @@ volume). Keys arrive as `Qt::Key_PowerOff`/`Key_PowerDown`,
    `TriggerFeedback` events (`button-pressed` etc.).
 10. **Apps**: launch from the home screen. Apps see `WAYLAND_DISPLAY`,
     `QT_QPA_PLATFORM=wayland`, `GDK_BACKEND=wayland`, `SDL_VIDEODRIVER=wayland`,
-    `MOZ_ENABLE_WAYLAND=1`, `XDG_CURRENT_DESKTOP=Tessera`.
+    `MOZ_ENABLE_WAYLAND=1`, `XDG_CURRENT_DESKTOP=Tessera`. Also start one app
+    through D-Bus activation (e.g. `gdbus call --session --dest org.gnome.Calculator ...`
+    or a portal file chooser) and confirm it opens inside Tessera, not on a
+    blank VT. Check a GL client (EGL buffer sharing, untested headless) and
+    `--fullscreen` video.
+11. **Text input**: focus a text field in a GTK and a Qt app; the on-screen
+    keyboard must come up and type into the app (unproven: see the keyboard
+    module README).
 
 ## Session permissions
 

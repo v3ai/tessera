@@ -23,7 +23,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 ## ShellState
 
-Reads: ccOpen, ccProgress, locked, appVisible, darkMode, foregroundAppId; Services: Battery, Network, Telephony, Bluetooth, Audio
+Reads: ccOpen, ccProgress, locked, appVisible, appFullscreen, darkMode, foregroundAppId; Services: Battery, Network, Telephony, Bluetooth, Audio
 
 Writes: - (read only)
 
@@ -33,10 +33,11 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 - Left: clock; right: cellular bars, wifi, battery glyph + percent; nothing under the cutout (Theme.cutout)
 - Foreground adapts: light text on wallpaper/dark apps, dark text on light apps
+- Hidden while `appFullscreen` (test it)
 - Screens: `statusbar-home.png`, `statusbar-app-light.png`, `statusbar-lowbattery.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L statusbar` passes with no QML warnings
 - Existing tests in `modules/statusbar/tests/` keep passing (extend them, do not delete assertions without a core-request)
-- Screenshots committed to `modules/statusbar/screens/` (light + dark where relevant), made with `tessera-shot`
+- Screenshots committed to `modules/statusbar/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
 
 ## iOS behaviors TODO
 
@@ -53,6 +54,8 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 
 ```sh
 scripts/build.sh && ctest --test-dir build -L statusbar --output-on-failure
-build/bin/tessera-shot --component Tessera.StatusBar/StatusBar --out modules/statusbar/screens/statusbar.png
+build/bin/tessera-shot --out modules/statusbar/screens/statusbar-home.png
+build/bin/tessera-shot --windows notes --out modules/statusbar/screens/statusbar-app-light.png
+build/bin/tessera-shot --set '{"Battery":{"level":0.08}}' --out modules/statusbar/screens/statusbar-lowbattery.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

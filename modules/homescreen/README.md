@@ -19,12 +19,14 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 - **HomeScreen**
   - signal `launchRequested(string appId)`
+  - registers itself as `Registry.object("homescreen")`
+  - `function iconRect(appId): rect` - scene rect of the app's icon if it is on the current page or in the dock, else an empty rect (the app close zoom lands there; keep it correct after paging/editing)
 
 ## ShellState
 
 Reads: locked, appVisible, foregroundAppId, editMode, homePage, folderOpen, appLibraryOpen, searchProgress, reduceMotion
 
-Writes: launchOrigin, launchingAppId (before AppModel.launch); editMode, homePage, folderOpen; appLibraryOpen (swipe past last page); searchOpen/searchProgress (pull down on the grid)
+Writes: launchOrigin, launchingAppId (before AppModel.launch); editMode, homePage, folderOpen; appLibraryOpen (swipe past last page); searchOpen/searchProgress (pull down on the grid); never write `Wallpaper.dim`/`zoom` or `Backdrops.wallpaper.*`: write your own ShellState properties and the wallpaper reacts
 
 Rules: write only the properties listed here; anything else -> core-request. Progress values (`*Progress`) are 0..1 while a finger drags and are reset to 0 on release; the matching `*Open` bool is the settled state.
 
@@ -36,7 +38,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Screens: `home.png`, `home-page2.png`, `home-edit.png`, `home-folder.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L homescreen` passes with no QML warnings
 - Existing tests in `modules/homescreen/tests/` keep passing (extend them, do not delete assertions without a core-request)
-- Screenshots committed to `modules/homescreen/screens/` (light + dark where relevant), made with `tessera-shot`
+- Screenshots committed to `modules/homescreen/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
 
 ## iOS behaviors TODO
 
@@ -56,6 +58,9 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 
 ```sh
 scripts/build.sh && ctest --test-dir build -L homescreen --output-on-failure
-build/bin/tessera-shot --component Tessera.HomeScreen/HomeScreen --out modules/homescreen/screens/homescreen.png
+build/bin/tessera-shot --out modules/homescreen/screens/home.png
+build/bin/tessera-shot --state '{"homePage":1}' --out modules/homescreen/screens/home-page2.png
+build/bin/tessera-shot --state '{"editMode":true}' --out modules/homescreen/screens/home-edit.png
+build/bin/tessera-shot --state '{"folderOpen":true}' --out modules/homescreen/screens/home-folder.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

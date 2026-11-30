@@ -16,6 +16,12 @@ WaylandCompositor {
         // Clients render at an integer scale >= our fractional device scale and
         // are downsampled (FP4: 3x buffers shown at 2.75x).
         scaleFactor: Math.max(1, Math.ceil(win.dpr))
+        // Output pixels apps may cover (status bar excluded). ShellSurfaceItem's
+        // built-in maximize handling configures clients to this / scaleFactor,
+        // which then equals AppWindowModel's own configure size.
+        readonly property int appTop: Math.min(geometry.height, Math.round(Theme.appArea.y * win.dpr))
+        availableGeometry: Qt.rect(0, appTop, geometry.width,
+                                   Math.min(geometry.height - appTop, Math.round(Theme.appArea.height * win.dpr)))
         window: Window {
             id: win
             objectName: "outputWindow"
@@ -28,6 +34,16 @@ WaylandCompositor {
 
             Main {
                 anchors.fill: parent
+            }
+
+            // Item units per client surface unit (QWaylandQuickItem draws a surface
+            // unit as output.scaleFactor / dpr points). AppWindowModel divides its
+            // configure sizes by this, so FP4 clients get 360x740 surface units and
+            // render 1080 px wide buffers that map 1:1 to the panel.
+            Binding {
+                target: AppWindowModel
+                property: "surfaceScale"
+                value: output.scaleFactor / win.dpr
             }
         }
     }

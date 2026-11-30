@@ -57,12 +57,21 @@ void ShellState::persist()
         m_settings->setValue(QLatin1String(name), property(name));
 }
 
-void ShellState::setForegroundAppId(const QString &id)
+void ShellState::setForeground(const QString &appId, bool visible, bool fullscreen)
 {
-    if (m_foregroundAppId == id)
-        return;
-    m_foregroundAppId = id;
-    Q_EMIT foregroundAppIdChanged();
+    fullscreen = fullscreen && visible;
+    const bool idChanged = m_foregroundAppId != appId;
+    const bool visibleChanged = m_appVisible != visible;
+    const bool fullscreenChanged = m_appFullscreen != fullscreen;
+    m_foregroundAppId = appId;
+    m_appVisible = visible;
+    m_appFullscreen = fullscreen;
+    if (idChanged)
+        Q_EMIT foregroundAppIdChanged();
+    if (visibleChanged)
+        Q_EMIT appVisibleChanged();
+    if (fullscreenChanged)
+        Q_EMIT appFullscreenChanged();
 }
 
 void ShellState::dismissOverlays()

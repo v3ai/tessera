@@ -5,6 +5,9 @@
 //
 // Several views of one window may exist at once (app layer + switcher card);
 // set `interactive: false` on all but the one that should receive input.
+// takeFocus() gives the live surface Qt focus, the seat's keyboard focus and
+// text-input focus (needed for the on-screen keyboard); only call it on the
+// interactive view.
 import QtQuick
 import QtWayland.Compositor
 
@@ -16,6 +19,14 @@ Item {
     readonly property var shellSurface: window && window.shellSurface ? window.shellSurface : null
     readonly property bool isMock: shellSurface === null
     readonly property int windowId: window && window.windowId !== undefined ? window.windowId : -1
+    // Size the client's current buffer covers, in points (0 for mock windows).
+    readonly property real surfaceWidth: isMock ? 0 : surfaceItem.width
+    readonly property real surfaceHeight: isMock ? 0 : surfaceItem.height
+
+    function takeFocus() {
+        if (!isMock && interactive)
+            surfaceItem.takeFocus()
+    }
 
     clip: true
 
@@ -24,6 +35,9 @@ Item {
         visible: !root.isMock
         shellSurface: root.shellSurface
         autoCreatePopupItems: true
+        // The built-in xdg integration repositions moveItem on maximize/move
+        // requests; layout belongs to the shell, so give it a dummy.
+        moveItem: Item {}
         inputEventsEnabled: root.interactive
         touchEventsEnabled: root.interactive
     }

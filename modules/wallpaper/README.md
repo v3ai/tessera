@@ -19,12 +19,13 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 - **Wallpaper**
   - `variant: string` - "home" | "lock"
-  - `dim: real` 0..1 - darkening veil (folders, app library, CC)
-  - `zoom: real` - scale used by the app-launch and unlock zoom (1.0 = rest)
+  - `dim: real` 0..1 - darkening veil. The home wallpaper computes it itself: `max(folderOpen || appLibraryOpen ? 0.35 : 0, 0.3 * searchShown)` with searchShown = searchOpen ? 1 : searchProgress (CC/NC/switcher use their own Material tint; no wallpaper dim)
+  - `zoom: real` - 1.0 = rest. Home computes it itself: springs to 1.1 while `appVisible`, and is `1 + 0.1 * (1 - lockProgress)` while locked (unlock zoom)
+  - `dim`/`zoom` stay assignable only as overrides for tests/screenshots; no other module writes them or `Backdrops.wallpaper.*`
 
 ## ShellState
 
-Reads: darkMode (dark appearance variant); lockProgress, ccProgress, switcherProgress (to drive zoom/dim, optional)
+Reads: darkMode (dark appearance variant); folderOpen, appLibraryOpen, searchOpen, searchProgress (dim); appVisible, locked, lockProgress (zoom)
 
 Writes: - (read only)
 
@@ -33,11 +34,12 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 ## Acceptance criteria
 
 - Default wallpapers are original art (generated gradients/shapes or SVG made in-repo); light and dark variants
-- `zoom` and `dim` animate without re-rendering the image (GPU transform only)
+- `zoom` and `dim` animate without re-rendering the image (GPU transform only); bool-driven parts spring, finger-driven parts (search pull, unlock drag) follow 1:1
+- Automatic dim/zoom rules above keep working (tests exist); changing a rule is a contract change: update this README and tell the homescreen/appswitcher owners
 - Screens: `wallpaper-home.png`, `wallpaper-lock.png`, `wallpaper-dark.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L wallpaper` passes with no QML warnings
 - Existing tests in `modules/wallpaper/tests/` keep passing (extend them, do not delete assertions without a core-request)
-- Screenshots committed to `modules/wallpaper/screens/` (light + dark where relevant), made with `tessera-shot`
+- Screenshots committed to `modules/wallpaper/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
 
 ## iOS behaviors TODO
 
@@ -52,6 +54,8 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 
 ```sh
 scripts/build.sh && ctest --test-dir build -L wallpaper --output-on-failure
-build/bin/tessera-shot --component Tessera.Wallpaper/Wallpaper --out modules/wallpaper/screens/wallpaper.png
+build/bin/tessera-shot --component Tessera.Wallpaper/Wallpaper --out modules/wallpaper/screens/wallpaper-home.png
+build/bin/tessera-shot --component Tessera.Wallpaper/Wallpaper --props '{"variant":"lock"}' --out modules/wallpaper/screens/wallpaper-lock.png
+build/bin/tessera-shot --component Tessera.Wallpaper/Wallpaper --dark --out modules/wallpaper/screens/wallpaper-dark.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```
