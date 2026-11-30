@@ -1,0 +1,520 @@
+#include "filesbackend.h"
+
+#include "fileops.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPainter>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <QStandardPaths>
+#include <QUrl>
+#include <QTimeZone>
+
+#ifdef FILES_HAVE_PDF
+#include <QPdfDocument>
+#endif
+
+using namespace filesapp;
+
+namespace {
+constexpr int kMaxRecents = 40;
+
+void writeFile(const QString &path, const QByteArray &data, const QDateTime &mtime)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    if (f.open(QIODevice::WriteOnly)) {
+        f.write(data);
+        f.setFileTime(mtime, QFileDevice::FileModificationTime);
+        f.close();
+    }
+}
+
+void writePicture(const QString &path, int hue, const QDateTime &mtime)
+{
+    QImage img(600, 420, QImage::Format_RGB32);
+    QPainter p(&img);
+    QLinearGradient g(0, 0, 0, img.height());
+    g.setColorAt(0, QColor::fromHsv(hue % 360, 140, 250));
+    g.setColorAt(1, QColor::fromHsv((hue + 50) % 360, 220, 150));
+    p.fillRect(img.rect(), g);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor::fromHsv((hue + 180) % 360, 60, 255, 200));
+    p.drawEllipse(QPointF(img.width() * 0.68, img.height() * 0.3), 52, 52);
+    p.setBrush(QColor::fromHsv((hue + 20) % 360, 230, 90, 230));
+    QPolygonF hills;
+    hills << QPointF(0, 420) << QPointF(0, 300) << QPointF(160, 230) << QPointF(300, 310) << QPointF(450, 210)
+          << QPointF(600, 300) << QPointF(600, 420);
+    p.drawPolygon(hills);
+    p.end();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    img.save(path, "PNG");
+    QFile f(path);
+    if (f.open(QIODevice::ReadWrite)) {
+        f.setFileTime(mtime, QFileDevice::FileModificationTime);
+        f.close();
+    }
+}
+
+QByteArray miniPdf(const QString &title)
+{
+    const QByteArray stream = "BT /F1 24 Tf 72 700 Td (" + title.toLatin1() + ") Tj ET";
+    QList<QByteArray> objs;
+    objs << "<< /Type /Catalog /Pages 2 0 R >>"
+         << "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"
+         << "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>"
+         << "<< /Length " + QByteArray::number(stream.size()) + " >>\nstream\n" + stream + "\nendstream"
+         << "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+    QByteArray out = "%PDF-1.4\n";
+    QList<int> offs;
+    for (int i = 0; i < objs.size(); ++i) {
+        offs << out.size();
+        out += QByteArray::number(i + 1) + " 0 obj\n" + objs[i] + "\nendobj\n";
+    }
+    const int xref = out.size();
+    out += "xref\n0 " + QByteArray::number(objs.size() + 1) + "\n0000000000 65535 f \n";
+    for (int o : offs)
+        out += QByteArray::number(o).rightJustified(10, '0') + " 00000 n \n";
+    out += "trailer\n<< /Size " + QByteArray::number(objs.size() + 1) + " /Root 1 0 R >>\nstartxref\n"
+           + QByteArray::number(xref) + "\n%%EOF\n";
+    return out;
+}
+
+QVariantMap place(const QString &id, const QString &name, const QString &path, const QString &icon, const QString &color)
+{
+    return {{"id", id}, {"name", name}, {"path", path}, {"icon", icon}, {"color", color}};
+}
+} // namespace
+
+FilesBackend::FilesBackend(QObject *parent)
+    : QObject(parent)
+{
+    m_mock = qEnvironmentVariable("TESSERA_MOCK") == QLatin1String("1") || qEnvironmentVariableIsSet("TESSERA_APP_SHOT");
+    if (m_mock) {
+        m_tmp = std::make_unique<QTemporaryDir>();
+        init(m_tmp->path() + QStringLiteral("/Phone"), QString(), QString());
+    } else {
+        init(QDir::homePath(), QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), QString());
+    }
+}
+
+FilesBackend::FilesBackend(const QString &home, const QString &stateDir, const QString &trashDir, QObject *parent)
+    : QObject(parent)
+{
+    init(home, stateDir, trashDir);
+}
+
+void FilesBackend::init(const QString &home, const QString &stateDir, const QString &trashDir)
+{
+    m_home = QDir::cleanPath(home);
+    m_stateDir = stateDir;
+    m_trashDir = trashDir;
+    if (m_mock) {
+        seedMock();
+        m_trashDir = QFileInfo(m_home).absolutePath() + QStringLiteral("/Trash");
+        QDir().mkpath(m_trashDir);
+        m_externalRoots = {QFileInfo(m_home).absolutePath() + QStringLiteral("/media")};
+    } else {
+        m_externalRoots = {QStringLiteral("/run/media/") + qEnvironmentVariable("USER"), QStringLiteral("/media/") + qEnvironmentVariable("USER"),
+                           QStringLiteral("/run/media")};
+        load();
+    }
+    m_cacheDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/pdf");
+}
+
+void FilesBackend::seedMock()
+{
+    const QDateTime base(QDate(2026, 3, 14), QTime(9, 30), QTimeZone::UTC);
+    auto t = [&](int days, int hour = 0) { return base.addDays(-days).addSecs(hour * 3600); };
+    const QString h = m_home;
+    auto text = [](const QString &s) { return s.toUtf8(); };
+
+    writeFile(h + "/Documents/Trip plan.txt",
+              text("Coast trip, April\n\nDay 1  Train to the harbour, check in, walk the old pier.\nDay 2  Ferry across, cycle the "
+                   "dunes, dinner at the fish stall.\nDay 3  Lighthouse in the morning, back by the evening train.\n\nPack: rain jacket, "
+                   "chargers, the small camera, a book.\n"), t(2));
+    writeFile(h + "/Documents/Reading list.md",
+              text("# Reading list\n\n- The Quiet Orchard\n- Maps of Small Rivers\n- A Field Guide to Clouds\n- Slow Machines\n\n"
+                   "## Done\n\n- Winter Lanterns\n"), t(9));
+    writeFile(h + "/Documents/Budget 2026.csv", text("month,income,spend\njan,2400,1910\nfeb,2400,2050\nmar,2450,1880\n"), t(5));
+    writeFile(h + "/Documents/Handbook.pdf", miniPdf("Device handbook"), t(30));
+    writeFile(h + "/Documents/Invoice March.pdf", miniPdf("Invoice March"), t(4));
+    writeFile(h + "/Documents/Projects/Garden/plan.txt", text("Beds: north 3x1 m, south 2x2 m.\nPlant after the last frost.\n"), t(12));
+    writeFile(h + "/Documents/Projects/Garden/seeds.csv", text("seed,qty\nbeans,40\nkale,25\nchives,10\n"), t(13));
+    writeFile(h + "/Documents/Projects/notes.txt", text("Ideas to revisit next week.\n"), t(6));
+    writeFile(h + "/Documents/Receipts/placeholder.txt", text("scan receipts here\n"), t(40));
+    writeFile(h + "/Downloads/setup-guide.pdf", miniPdf("Setup guide"), t(1));
+    writeFile(h + "/Downloads/photo-export.zip", QByteArray(48 * 1024, 'z'), t(3));
+    writeFile(h + "/Downloads/episode-12.mp3", QByteArray(3 * 1024 * 1024, 'm'), t(7));
+    writeFile(h + "/Downloads/firmware-notes.txt", text("Release notes\n- faster resume\n- battery fixes\n"), t(0, 2));
+    writePicture(h + "/Pictures/Sunset.png", 20, t(3));
+    writePicture(h + "/Pictures/Harbour.png", 200, t(8));
+    writePicture(h + "/Pictures/Forest.png", 120, t(15));
+    writePicture(h + "/Pictures/Dunes.png", 45, t(22));
+    writePicture(h + "/Pictures/Screenshots/Screenshot 1.png", 280, t(1));
+    writePicture(h + "/Pictures/Screenshots/Screenshot 2.png", 330, t(0, 5));
+    writeFile(h + "/Music/mixtape.ogg", QByteArray(2 * 1024 * 1024, 'o'), t(60));
+    writeFile(h + "/Music/Podcasts/.keep", QByteArray(), t(60));
+    QDir().mkpath(h + "/Videos");
+    writeFile(h + "/Videos/clip.mp4", QByteArray(5 * 1024 * 1024, 'v'), t(18));
+
+    const QString sd = QFileInfo(h).absolutePath() + QStringLiteral("/media/SD Card");
+    writeFile(sd + "/DCIM/IMG_0001.txt", text("placeholder\n"), t(50));
+    writeFile(sd + "/Backups/backup.tar.gz", QByteArray(900 * 1024, 'b'), t(35));
+    writePicture(sd + "/DCIM/Trip.png", 260, t(33));
+
+    m_recents = {h + "/Documents/Trip plan.txt", h + "/Pictures/Sunset.png", h + "/Downloads/setup-guide.pdf",
+                 h + "/Documents/Budget 2026.csv", h + "/Pictures/Harbour.png", h + "/Documents/Reading list.md"};
+    m_favorites = {h + "/Documents/Projects", h + "/Pictures/Sunset.png", h + "/Documents/Trip plan.txt"};
+}
+
+QString FilesBackend::trashPath() const
+{
+    if (!m_trashDir.isEmpty())
+        return m_trashDir;
+    QString base = qEnvironmentVariable("XDG_DATA_HOME");
+    if (base.isEmpty())
+        base = QDir::homePath() + QStringLiteral("/.local/share");
+    return base + QStringLiteral("/Trash/files");
+}
+
+bool FilesBackend::pdfSupported() const
+{
+#ifdef FILES_HAVE_PDF
+    return true;
+#else
+    return false;
+#endif
+}
+
+// ----------------------------------------------------------------------------- places
+
+QVariantList FilesBackend::places() const
+{
+    QVariantList out;
+    out.append(place("home", QStringLiteral("On This Phone"), m_home, "home", "blue"));
+    struct P { const char *id, *dir, *name, *icon, *color; };
+    static const P dirs[] = {
+        {"downloads", "Downloads", "Downloads", "arrow-down", "blue"},
+        {"documents", "Documents", "Documents", "copy", "orange"},
+        {"pictures", "Pictures", "Pictures", "camera", "green"},
+        {"music", "Music", "Music", "bell", "pink"},
+        {"videos", "Videos", "Videos", "calendar", "purple"},
+    };
+    for (const P &p : dirs) {
+        const QString path = m_home + QLatin1Char('/') + QLatin1String(p.dir);
+        if (QFileInfo(path).isDir())
+            out.append(place(p.id, QLatin1String(p.name), path, p.icon, p.color));
+    }
+    return out;
+}
+
+QVariantList FilesBackend::externalLocations() const
+{
+    QVariantList out;
+    QSet<QString> seen;
+    for (const QString &root : m_externalRoots) {
+        const auto dirs = QDir(root).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+        for (const QFileInfo &d : dirs) {
+            const QString p = d.canonicalFilePath();
+            if (seen.contains(p) || !d.isReadable())
+                continue;
+            seen.insert(p);
+            out.append(place("ext:" + d.fileName(), d.fileName(), d.absoluteFilePath(), "tray", "gray"));
+        }
+    }
+    return out;
+}
+
+// ----------------------------------------------------------------------------- recents, favorites
+
+static QVariantMap describe(const QString &path)
+{
+    const QFileInfo fi(path);
+    const QString kind = kindOf(path, fi.isDir());
+    QVariantMap m;
+    m["name"] = fi.fileName();
+    m["path"] = path;
+    m["isDir"] = fi.isDir();
+    m["parentName"] = fi.dir().dirName();
+    m["kind"] = kind;
+    m["icon"] = iconForKind(kind);
+    m["color"] = colorForKind(kind);
+    m["detail"] = fi.isDir() ? fi.dir().dirName() : (fi.dir().dirName() + QStringLiteral(" · ") + formatSize(fi.size()));
+    m["modifiedText"] = formatDate(fi.lastModified());
+    return m;
+}
+
+QVariantList FilesBackend::recents() const
+{
+    QVariantList out;
+    for (const QString &p : m_recents) {
+        if (QFileInfo::exists(p))
+            out.append(describe(p));
+    }
+    return out;
+}
+
+QVariantList FilesBackend::favorites() const
+{
+    QVariantList out;
+    for (const QString &p : m_favorites) {
+        if (QFileInfo::exists(p))
+            out.append(describe(p));
+    }
+    return out;
+}
+
+bool FilesBackend::isFavorite(const QString &path) const
+{
+    return m_favorites.contains(QDir::cleanPath(path));
+}
+
+void FilesBackend::addRecent(const QString &path)
+{
+    const QString p = QDir::cleanPath(path);
+    if (QFileInfo(p).isDir())
+        return;
+    m_recents.removeAll(p);
+    m_recents.prepend(p);
+    while (m_recents.size() > kMaxRecents)
+        m_recents.removeLast();
+    save();
+    bump();
+}
+
+void FilesBackend::clearRecents()
+{
+    m_recents.clear();
+    save();
+    bump();
+}
+
+void FilesBackend::setFavorite(const QString &path, bool on)
+{
+    const QString p = QDir::cleanPath(path);
+    if (on == m_favorites.contains(p))
+        return;
+    if (on)
+        m_favorites.append(p);
+    else
+        m_favorites.removeAll(p);
+    save();
+    bump();
+}
+
+void FilesBackend::load()
+{
+    if (m_stateDir.isEmpty())
+        return;
+    QFile f(m_stateDir + QStringLiteral("/state.json"));
+    if (!f.open(QIODevice::ReadOnly))
+        return;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    for (const QJsonValue &v : o.value("recents").toArray())
+        m_recents.append(v.toString());
+    for (const QJsonValue &v : o.value("favorites").toArray())
+        m_favorites.append(v.toString());
+}
+
+void FilesBackend::save() const
+{
+    if (m_stateDir.isEmpty() || m_mock)
+        return;
+    QDir().mkpath(m_stateDir);
+    QFile f(m_stateDir + QStringLiteral("/state.json"));
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return;
+    f.write(QJsonDocument(QJsonObject{{"recents", QJsonArray::fromStringList(m_recents)},
+                                      {"favorites", QJsonArray::fromStringList(m_favorites)}}).toJson(QJsonDocument::Compact));
+}
+
+void FilesBackend::bump()
+{
+    ++m_revision;
+    emit changed();
+}
+
+void FilesBackend::remap(const QString &from, const QString &to)
+{
+    auto fix = [&](QStringList &list) {
+        QStringList out;
+        for (const QString &p : std::as_const(list)) {
+            if (p == from || p.startsWith(from + QLatin1Char('/'))) {
+                if (!to.isEmpty())
+                    out.append(to + p.mid(from.size()));
+            } else {
+                out.append(p);
+            }
+        }
+        list = out;
+    };
+    fix(m_recents);
+    fix(m_favorites);
+}
+
+// ----------------------------------------------------------------------------- operations
+
+QString FilesBackend::finishOps(const QStringList &errors)
+{
+    save();
+    bump();
+    return errors.isEmpty() ? QString() : errors.first();
+}
+
+QString FilesBackend::makeFolder(const QString &parentDir, const QString &name)
+{
+    const OpResult r = filesapp::makeFolder(parentDir, name);
+    return finishOps(r.ok ? QStringList() : QStringList{r.error});
+}
+
+QString FilesBackend::rename(const QString &path, const QString &newName)
+{
+    const OpResult r = filesapp::rename(QDir::cleanPath(path), newName);
+    if (r.ok && r.path != QDir::cleanPath(path))
+        remap(QDir::cleanPath(path), r.path);
+    return finishOps(r.ok ? QStringList() : QStringList{r.error});
+}
+
+QString FilesBackend::duplicate(const QStringList &paths)
+{
+    QStringList errs;
+    for (const QString &p : paths) {
+        const OpResult r = filesapp::duplicate(p);
+        if (!r.ok)
+            errs << r.error;
+    }
+    return finishOps(errs);
+}
+
+QString FilesBackend::copy(const QStringList &paths, const QString &destDir)
+{
+    QStringList errs;
+    for (const QString &p : paths) {
+        const OpResult r = filesapp::copyTo(p, destDir);
+        if (!r.ok)
+            errs << r.error;
+    }
+    return finishOps(errs);
+}
+
+QString FilesBackend::move(const QStringList &paths, const QString &destDir)
+{
+    QStringList errs;
+    for (const QString &p : paths) {
+        const OpResult r = filesapp::moveTo(p, destDir);
+        if (!r.ok)
+            errs << r.error;
+        else if (r.path != p)
+            remap(QDir::cleanPath(p), r.path);
+    }
+    return finishOps(errs);
+}
+
+QString FilesBackend::trash(const QStringList &paths)
+{
+    QStringList errs;
+    for (const QString &p : paths) {
+        OpResult r;
+        if (m_trashDir.isEmpty()) {
+            r = filesapp::trash(p);
+            if (!r.ok && QFileInfo(p).exists() && QFileInfo(p).isWritable())
+                r = filesapp::removePermanently(p);      // no trash on this mount: delete outright (the UI said so)
+        } else {
+            QDir().mkpath(m_trashDir);
+            r = filesapp::moveTo(p, m_trashDir);
+        }
+        if (!r.ok)
+            errs << r.error;
+        else
+            remap(QDir::cleanPath(p), QString());
+    }
+    return finishOps(errs);
+}
+
+// ----------------------------------------------------------------------------- queries
+
+QVariantMap FilesBackend::fileInfo(const QString &path) const { return filesapp::info(path); }
+QString FilesBackend::kindOf(const QString &path) const { return filesapp::kindOf(path, QFileInfo(path).isDir()); }
+QString FilesBackend::baseName(const QString &path) const
+{
+    return path == m_home ? QStringLiteral("On This Phone") : QFileInfo(path).fileName();
+}
+QString FilesBackend::parentOf(const QString &path) const { return QFileInfo(path).absolutePath(); }
+QUrl FilesBackend::fileUrl(const QString &path) const { return QUrl::fromLocalFile(path); }
+bool FilesBackend::exists(const QString &path) const { return QFileInfo::exists(path); }
+
+QString FilesBackend::displayPath(const QString &path) const
+{
+    if (path == m_home)
+        return QStringLiteral("On This Phone");
+    if (path.startsWith(m_home + QLatin1Char('/')))
+        return QStringLiteral("On This Phone") + path.mid(m_home.size());
+    return path;
+}
+
+QVariantMap FilesBackend::readText(const QString &path, int maxBytes) const
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return {{"ok", false}, {"text", QString()}, {"truncated", false}};
+    const QByteArray data = f.read(maxBytes + 1);
+    const bool truncated = data.size() > maxBytes;
+    return {{"ok", true}, {"text", QString::fromUtf8(data.left(maxBytes))}, {"truncated", truncated}};
+}
+
+bool FilesBackend::openExternally(const QString &path)
+{
+    m_lastOpened = path;
+    emit opened(path);
+    if (m_mock || m_dryRunOpen)
+        return true;
+    return QProcess::startDetached(QStringLiteral("xdg-open"), {path});
+}
+
+// ----------------------------------------------------------------------------- PDF
+
+int FilesBackend::pdfPageCount(const QString &path) const
+{
+#ifdef FILES_HAVE_PDF
+    QPdfDocument doc;
+    if (doc.load(path) != QPdfDocument::Error::None)
+        return 0;
+    return doc.pageCount();
+#else
+    Q_UNUSED(path)
+    return 0;
+#endif
+}
+
+QUrl FilesBackend::pdfPage(const QString &path, int page, int width) const
+{
+#ifdef FILES_HAVE_PDF
+    QPdfDocument doc;
+    if (doc.load(path) != QPdfDocument::Error::None || page < 0 || page >= doc.pageCount())
+        return {};
+    const QFileInfo fi(path);
+    const QString key = QString::fromLatin1(QCryptographicHash::hash((path + QString::number(fi.lastModified().toSecsSinceEpoch())
+                                                                       + QString::number(width)).toUtf8(), QCryptographicHash::Sha1).toHex());
+    const QString out = m_cacheDir + QLatin1Char('/') + key + QLatin1Char('-') + QString::number(page) + QStringLiteral(".png");
+    if (!QFileInfo::exists(out)) {
+        const QSizeF sz = doc.pagePointSize(page);
+        const int w = qMax(100, width);
+        const QImage img = doc.render(page, QSize(w, int(w * sz.height() / qMax(1.0, sz.width()))));
+        QDir().mkpath(m_cacheDir);
+        if (img.isNull() || !img.save(out, "PNG"))
+            return {};
+    }
+    return QUrl::fromLocalFile(out);
+#else
+    Q_UNUSED(path) Q_UNUSED(page) Q_UNUSED(width)
+    return {};
+#endif
+}
