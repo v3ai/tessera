@@ -14,15 +14,34 @@ Item {
     signal appActivated(string appId, Item iconItem)
     signal closeRequested()
 
+    // Motion constants (zoom + pull-to-dismiss).
+    readonly property real startScale: 0.18        // panel scale at progress 0
+    readonly property real panelFadeRate: 1.6      // panel opacity ramps faster than the zoom
+    readonly property real panelNudge: 20          // panel sits slightly above centre
+    readonly property real dismissDistance: 140    // drag (pt) that counts as dismissing
+    readonly property real dismissVelocity: 900    // pt/s fling that dismisses
+    readonly property real dragFadeDistance: 360   // drag (pt) at which the dimmer is gone
+    readonly property real dragShrink: 0.12        // scale lost over dragFadeDistance
+    // Finger-tracked pull-down offset of the panel (pt); spring-returns on release.
+    readonly property real dragOffset: dragSpring.value
+    readonly property bool dragging: pull.active
+
     visible: spring.value > 0.002 || opened
 
     SpringValue { id: spring; preset: Motion.smooth }
+    SpringValue { id: dragSpring; preset: Motion.smooth }
+    readonly property real _dragFrac: Motion.clamp(dragSpring.value / dragFadeDistance, 0, 1)
+    function _closeFromDrag(velocity) {
+        // Continue the finger's motion: the folder leaves downwards while shrinking.
+        opened = false
+        dragSpring.animateTo(0, velocity)
+    }
     onOpenedChanged: spring.animateTo(opened ? 1 : 0)
 
     Rectangle {
         anchors.fill: parent
         color: Theme.dimmer
-        opacity: Motion.clamp(spring.value, 0, 1)
+        opacity: Motion.clamp(spring.value, 0, 1) * (1 - root._dragFrac * 0.8)
         MouseArea { anchors.fill: parent; onClicked: root.closeRequested() }
     }
 
@@ -35,16 +54,43 @@ Item {
         width: root.width - 2 * side
         height: Math.min(root.height - Theme.safeArea.top - Theme.safeArea.bottom - 2 * Theme.spacing.xxl,
                          header.height + header.y + gridView.contentHeight + 2 * Theme.spacing.m)
-        y: Math.max(Theme.safeArea.top + Theme.spacing.xxl, (root.height - height) / 2 - 20)
-        opacity: Motion.clamp(spring.value * 1.6, 0, 1)
-        transform: Scale {
+        y: Math.max(Theme.safeArea.top + Theme.spacing.xxl, (root.height - height) / 2 - root.panelNudge)
+        opacity: Motion.clamp(spring.value * root.panelFadeRate, 0, 1)
+        transform: [Translate { y: Math.max(0, root.dragOffset) }, Scale {
             origin.x: root.origin.x - panel.x
             origin.y: root.origin.y - panel.y
-            xScale: Motion.mix(0.18, 1, spring.value)
+            xScale: Motion.mix(root.startScale, 1, spring.value) * (1 - root._dragFrac * root.dragShrink)
             yScale: xScale
-        }
+        }]
 
         MouseArea { anchors.fill: parent }   // taps on the panel background do not close
+        // Pull down to dismiss, 1:1 with the finger. Only starts when the grid
+        // is scrolled to its top so scrolling inside the folder still works.
+        DragHandler {
+            id: pull
+            objectName: "folderPull"
+            target: null
+            xAxis.enabled: false
+            enabled: root.opened && gridView.atYBeginning
+            onActiveChanged: {
+                if (active) {
+                    dragSpring.snapTo(Math.max(0, dragSpring.value))
+                } else {
+                    const v = dragSpring.velocity
+                    if (dragSpring.value > root.dismissDistance || v > root.dismissVelocity) {
+                        Haptics.impact(0)
+                        root._closeFromDrag(v)
+                        root.closeRequested()
+                    } else {
+                        dragSpring.animateTo(0)
+                    }
+                }
+            }
+            onTranslationChanged: {
+                if (active)
+                    dragSpring.snapTo(Math.max(0, translation.y))
+            }
+        }
         Material {
             anchors.fill: parent
             kind: "overlay"

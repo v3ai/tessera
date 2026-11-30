@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import Tessera.Core
 import Tessera.AppLibrary
+import "../qml/Library.js" as Lib
 
 Item {
     id: top
@@ -217,11 +218,99 @@ Item {
             // letter with no apps resolves to the next one that has some
             const e = scrub.mapToItem(top, x, yFor("A"))
             mouseMove(top, e.x, e.y)
-            compare(scrub.current, "A")
+            const firstLetter = library.sortedApps[0].name.charAt(0).toUpperCase()
+            compare(scrub.current, scrub.resolve("A"))
+            compare(scrub.current, firstLetter)
             tryVerify(() => list.contentY < 5)
+            compare(Haptics.lastEvent, "selection")
             mouseRelease(top, e.x, e.y)
             compare(scrub.current, "")
             verify(Haptics.eventCount - before >= 3)
+        }
+
+        function test_scrubberResolvesToNextAvailableLetter() {
+            library.beginSearch()
+            waitSettled("searchProgress", 1)
+            const scrub = find(library, "scrubber")
+            const avail = {}
+            library.sortedApps.forEach(a => { avail[a.name.charAt(0).toUpperCase()] = true })
+            const letters = scrub.letters
+            // every letter resolves to itself or the next one with apps
+            for (const l of letters) {
+                const r = scrub.resolve(l)
+                verify(avail[r] === true, l + " -> " + r)
+                verify(letters.indexOf(r) >= letters.indexOf(l) || r === letters.filter(x => avail[x]).pop())
+                if (avail[l])
+                    compare(r, l)
+            }
+            // a gap letter jumps to the same row as its resolved letter
+            const gap = letters.find(l => !avail[l] && l !== "#" && scrub.resolve(l) !== "")
+            if (gap) {
+                const rows = library.sortedApps
+                compare(Lib.rowForLetter(rows, gap), Lib.rowForLetter(rows, scrub.resolve(gap)))
+            }
+            // tick only when the resolved letter changes
+            const x = scrub.width / 2
+            const yFor = l => (letters.indexOf(l) + 0.5) / letters.length * scrub.height
+            const p = scrub.mapToItem(top, x, yFor("A"))
+            mousePress(top, p.x, p.y)
+            const n = Haptics.eventCount
+            const sameResolved = letters.filter(l => scrub.resolve(l) === scrub.current)
+            for (const l of sameResolved) {
+                const q = scrub.mapToItem(top, x, yFor(l))
+                mouseMove(top, q.x, q.y)
+            }
+            compare(Haptics.eventCount, n)
+            mouseRelease(top, p.x, p.y)
+        }
+
+        function test_launchFromFolderResetsBaseState() {
+            library.openFolder("utilities", null)
+            tryVerify(() => library.folderProgress > 0.99, 3000)
+            const c = centerIn(find(library, "folderApp0"))
+            mouseClick(top, c.x, c.y)
+            compare(spy.count, 1)
+            compare(library.openFolderId, "")
+            tryVerify(() => library.folderProgress < 0.01, 3000)
+        }
+
+        function test_launchFromSearchResetsBaseState() {
+            library.beginSearch()
+            waitSettled("searchProgress", 1)
+            const list = find(library, "alphaList")
+            tryVerify(() => list.itemAtIndex(0) !== null)
+            const c = centerIn(list.itemAtIndex(0))
+            mouseClick(top, c.x, c.y)
+            compare(spy.count, 1)
+            verify(!library.searching)
+            compare(library.query, "")
+            waitSettled("searchProgress", 0)
+        }
+
+        function test_folderPullDownDismisses() {
+            library.openFolder("utilities", null)
+            tryVerify(() => library.folderProgress > 0.99, 3000)
+            const folder = find(library, "categoryFolder")
+            const title = centerIn(find(library, "folderTitle"))
+            mousePress(top, title.x, title.y)
+            mouseMove(top, title.x, title.y + 20)
+            mouseMove(top, title.x, title.y + 60)
+            mouseMove(top, title.x, title.y + 100)
+            // 1:1 tracking while the finger is down
+            tryVerify(() => folder.dragOffset > 60)
+            verify(folder.dragging)
+            mouseRelease(top, title.x, title.y + 100)
+            // short drag: springs back, stays open
+            tryVerify(() => folder.dragOffset < 1, 3000)
+            compare(library.openFolderId, "utilities")
+            // long drag dismisses
+            mousePress(top, title.x, title.y)
+            mouseMove(top, title.x, title.y + 40)
+            mouseMove(top, title.x, title.y + 120)
+            mouseMove(top, title.x, title.y + 220)
+            mouseRelease(top, title.x, title.y + 220)
+            compare(library.openFolderId, "")
+            tryVerify(() => library.folderProgress < 0.01, 3000)
         }
 
         function test_closingLibraryResets() {

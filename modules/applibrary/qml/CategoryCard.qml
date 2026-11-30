@@ -14,8 +14,9 @@ Item {
     signal appActivated(string appId, Item iconItem)
     signal folderRequested(string cardId, Item miniItem)
 
-    readonly property real pad: 14
-    readonly property real gap: 14
+    readonly property real pad: 14        // inner padding of the card
+    readonly property real gap: 14        // gap between big icons
+    readonly property real miniSlop: 10   // extra tap margin around the mini cluster
     readonly property real bigSize: (width - 2 * pad - gap) / 2
     readonly property real miniGap: 6
     readonly property real miniSize: (bigSize - miniGap) / 2
@@ -75,8 +76,17 @@ Item {
                     onActivated: (id, item) => root.appActivated(id, item)
                 }
             }
+        }
+        // Whole bottom-right cell plus slop opens the folder (mini icons are
+        // not individually tappable in category cards).
+        Item {
+            id: miniHit
+            x: mini.x - root.miniSlop
+            y: mini.y - root.miniSlop
+            width: mini.width + 2 * root.miniSlop
+            height: mini.height + 2 * root.miniSlop
+            enabled: !root.launchOnly && root.rest.length > 0
             TapHandler {
-                enabled: !root.launchOnly
                 gesturePolicy: TapHandler.ReleaseWithinBounds
                 onTapped: root.folderRequested(root.cardId, mini)
             }

@@ -1,6 +1,6 @@
 # Tessera.AppLibrary (applibrary)
 
-Automatic category folders plus an alphabetical list with search.
+Automatic category folders (pull down to dismiss) plus an alphabetical list with search.
 
 Status: **implemented** - search field, automatic category cards with zoom-in folders, alphabetical list with A-Z scrubber.
 

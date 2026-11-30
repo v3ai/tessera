@@ -24,6 +24,10 @@ Item {
     // App ids launched from here, newest first (feeds Suggestions).
     property var recents: []
 
+    // Layout / motion constants.
+    readonly property real searchBarHeight: 36
+    readonly property real clearButtonWidth: 32
+
     property var _apps: []
     property var _cards: []
     property var _sorted: []
@@ -61,6 +65,9 @@ Item {
         ShellState.launchingAppId = appId
         launchRequested(appId)
         AppModel.launch(appId)
+        // Leave the library at its base state for when the user comes back.
+        closeFolder()
+        endSearch()
         Qt.callLater(() => {
             root.recents = [appId].concat(root.recents.filter(r => r !== appId)).slice(0, 8)
             root._rebuild()
@@ -159,10 +166,16 @@ Item {
         visible: searchSpring.value > 0.01
         opacity: Motion.clamp(searchSpring.value, 0, 1)
 
+        Material {
+            anchors.fill: parent
+            kind: "overlay"
+            source: Backdrops.wallpaper
+            radius: 0
+        }
         Rectangle {
             anchors.fill: parent
             color: Theme.background
-            opacity: 0.96
+            opacity: 0.72
             MouseArea { anchors.fill: parent; enabled: root.searching }   // keep taps off the cards below
         }
         AlphaList {
@@ -193,7 +206,7 @@ Item {
         x: Theme.margin
         y: Theme.safeArea.top + Theme.spacing.xs
         width: parent.width - 2 * Theme.margin
-        height: 36
+        height: searchBarHeight
 
         readonly property real p: Motion.clamp(searchSpring.value, 0, 1)
         function mixColor(a, b, t) { return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t) }
@@ -233,7 +246,7 @@ Item {
                 anchors.leftMargin: Theme.spacing.s
                 anchors.verticalCenter: parent.verticalCenter
                 visible: searchField.text.length === 0
-                text: "App Library"
+                text: "Search apps"
                 font: Theme.body
                 color: searchBar.hintColor
             }
@@ -266,7 +279,7 @@ Item {
                 objectName: "clearButton"
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                width: searchField.text.length > 0 ? 32 : 4
+                width: searchField.text.length > 0 ? root.clearButtonWidth : 4
                 height: parent.height
                 Icon {
                     visible: searchField.text.length > 0

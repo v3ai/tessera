@@ -1,5 +1,5 @@
 // SectionScrubber — A-Z index on the right edge. Dragging along it selects
-// letters (selection haptic per change); letters without apps are dimmed and
+// letters (selection haptic only when the resolved letter changes); letters without apps are dimmed and
 // resolve to the next available letter via `resolve`.
 import QtQuick
 import Tessera.Core
@@ -14,7 +14,11 @@ Item {
     readonly property bool scrubbing: area.pressed
     signal letterSelected(string letter)
 
-    implicitWidth: 28
+    // Layout constants.
+    readonly property real columnWidth: 28
+    readonly property real bubbleSize: 56
+
+    implicitWidth: columnWidth
 
     function letterAt(y) {
         if (letters.length === 0)
@@ -22,8 +26,22 @@ Item {
         const i = Math.floor(Motion.clamp(y / height, 0, 0.9999) * letters.length)
         return letters[i]
     }
+    // The letter itself if it has apps, else the next one that does (the last
+    // available one past the end); "" when nothing is available.
+    function resolve(letter) {
+        const i = letters.indexOf(letter)
+        if (i < 0)
+            return ""
+        for (let j = i; j < letters.length; ++j)
+            if (available[letters[j]])
+                return letters[j]
+        for (let j = letters.length - 1; j >= 0; --j)
+            if (available[letters[j]])
+                return letters[j]
+        return ""
+    }
     function _select(y) {
-        const l = letterAt(y)
+        const l = resolve(letterAt(y))
         if (l === "" || l === current)
             return
         current = l
@@ -54,9 +72,9 @@ Item {
         id: bubble
         objectName: "scrubBubble"
         visible: area.pressed && root.current !== ""
-        width: 56
-        height: 56
-        radius: 28
+        width: root.bubbleSize
+        height: root.bubbleSize
+        radius: root.bubbleSize / 2
         x: -width - Theme.spacing.m
         y: Motion.clamp(area.mouseY - height / 2, 0, root.height - height)
         color: Theme.accent
