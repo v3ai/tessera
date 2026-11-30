@@ -179,6 +179,34 @@ Item {
             tryVerify(function() { return !ShellState.locked })
         }
 
+        // PAM: the code is the account password, length unknown. No auto-submit
+        // at 6 digits; an OK key submits whatever was typed.
+        function test_variableLengthNeedsOk() {
+            LockAuth.variableLength = true
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            typeCode("123456")
+            wait(100)
+            verify(ShellState.locked)
+            compare(LockAuth.failedAttempts, 0)
+            compare(pad.entered, "123456")
+            typeCode("78")
+            compare(pad.entered, "12345678") // beyond 6 digits
+            var ok = center(findChild(lock, "passcodeOk"))
+            mouseClick(root, ok.x, ok.y)
+            tryCompare(LockAuth, "failedAttempts", 1) // mock code is 123456: 8 digits wrong
+            LockAuth.variableLength = false
+        }
+        function test_variableLengthOkSubmitsCorrectCode() {
+            LockAuth.variableLength = true
+            openPad()
+            typeCode("123456")
+            var ok = center(findChild(lock, "passcodeOk"))
+            mouseClick(root, ok.x, ok.y)
+            tryVerify(function() { return !ShellState.locked })
+            LockAuth.variableLength = false
+        }
+
         function test_deleteKeyAndDots() {
             openPad()
             var pad = findChild(lock, "passcodePad")

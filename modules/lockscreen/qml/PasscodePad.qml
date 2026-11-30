@@ -1,4 +1,4 @@
-// PasscodePad - six dots and a round translucent keypad.
+// PasscodePad - dots and a round translucent keypad.
 //
 // It only collects digits; the owner verifies `completed(code)` and answers
 // with `reject()` (shake + clear) or just goes away. Keys fire on touch-down.
@@ -12,6 +12,10 @@ Item {
     // Dimmed subtitle line under the title (lockout countdown, ...).
     property string message: ""
     property int digits: 6
+    // Variable-length entry (PAM backend: the code is the account password, whose
+    // length we do not know). No auto-submit; an OK key submits, dots grow with input.
+    property bool variableLength: false
+    property int maxDigits: 32
     property bool keysEnabled: true
     property string entered: ""
     readonly property real keySize: 76
@@ -28,12 +32,18 @@ Item {
     implicitHeight: header.height + keypad.height + footer.height
 
     function press(digit) {
-        if (!keysEnabled || entered.length >= digits)
+        if (!keysEnabled || entered.length >= (variableLength ? maxDigits : digits))
             return
         Haptics.selection()
         entered += digit
-        if (entered.length === digits)
+        if (!variableLength && entered.length === digits)
             completed(entered)
+    }
+    function submit() {
+        if (!keysEnabled || !variableLength || entered.length === 0)
+            return
+        Haptics.selection()
+        completed(entered)
     }
     function backspace() {
         if (entered.length === 0 || !keysEnabled)
@@ -75,7 +85,7 @@ Item {
             anchors.horizontalCenterOffset: root.shakeOffset
             spacing: 18
             Repeater {
-                model: root.digits
+                model: root.variableLength ? Math.max(root.entered.length, 4) : root.digits
                 Rectangle {
                     required property int index
                     width: 13
@@ -175,6 +185,23 @@ Item {
         width: parent.width
         height: 44
 
+        ShellText {
+            objectName: "passcodeOk"
+            visible: root.variableLength
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: 6
+            text: qsTr("OK")
+            font: Theme.body
+            color: Theme.onWallpaper
+            opacity: root.entered.length === 0 ? 0.3 : (okTap.pressed ? 0.5 : 1)
+            TapHandler {
+                id: okTap
+                margin: 14
+                enabled: root.variableLength && root.entered.length > 0 && root.keysEnabled
+                onTapped: root.submit()
+            }
+        }
         ShellText {
             objectName: "passcodeCancel"
             anchors.right: parent.right
