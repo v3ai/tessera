@@ -2,6 +2,7 @@
 #include "imageprovider.h"
 
 #include "iconresolver.h"
+#include "safefile.h"
 
 #include <QFile>
 #include <QFont>
@@ -22,10 +23,7 @@ TesseraImageProvider::TesseraImageProvider()
 
 static QByteArray loadSvg(const QString &path)
 {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly))
-        return {};
-    QByteArray data = f.readAll();
+    QByteArray data = SafeFile::readRegular(path);
     if (path.endsWith(QLatin1String(".svgz")))
         return {}; // compressed symbolic icons are rare; QSvgRenderer(path) handles the normal case
     return data;
@@ -44,7 +42,7 @@ QImage TesseraImageProvider::renderSymbolic(const QString &name, const QColor &c
     QPainter p(&img);
     p.setRenderHint(QPainter::Antialiasing);
     if (path.endsWith(QLatin1String(".png"))) {
-        QImage src(path);
+        QImage src = SafeFile::loadImage(path);
         p.drawImage(QRect(QPoint(), size), src);
         p.setCompositionMode(QPainter::CompositionMode_SourceIn);
         p.fillRect(img.rect(), color);
@@ -139,10 +137,10 @@ QImage TesseraImageProvider::renderAppIcon(const QString &icon, const QColor &ti
         QPainter sp(&src);
         sp.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
         if (path.endsWith(QLatin1String(".svg")) || path.endsWith(QLatin1String(".svgz"))) {
-            QSvgRenderer r(path);
+            QSvgRenderer r(SafeFile::readRegular(path));
             r.render(&sp, QRectF(0, 0, size, size));
         } else {
-            sp.drawImage(QRect(0, 0, size, size), QImage(path));
+            sp.drawImage(QRect(0, 0, size, size), SafeFile::loadImage(path));
         }
     }
     if (!src.isNull()) {
@@ -214,6 +212,13 @@ QImage TesseraImageProvider::requestImage(const QString &id, QSize *size, const 
             c = Qt::black;
         const QSize s = requestedSize.isValid() && !requestedSize.isEmpty() ? requestedSize : QSize(64, 64);
         out = renderSymbolic(rest, c, s);
+    } else if (kind == QLatin1String("file")) {
+        // Plain picture from a client-supplied local path (e.g. MPRIS artUrl):
+        // regular files only, size and dimensions capped.
+        out = SafeFile::loadImage(param("path"));
+        if (requestedSize.isValid() && !requestedSize.isEmpty() && !out.isNull()
+            && (out.width() > requestedSize.width() || out.height() > requestedSize.height()))
+            out = out.scaled(requestedSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     } else if (kind == QLatin1String("appicon")) {
         int s = qMax(requestedSize.width(), requestedSize.height());
         if (s <= 0)

@@ -41,7 +41,7 @@ Item {
         source: root.appIconSource.length === 0 ? root.colourSource : ""
         sourceSize: Qt.size(Math.ceil(root.size * Screen.devicePixelRatio), Math.ceil(root.size * Screen.devicePixelRatio))
         smooth: true
-        asynchronous: false
+        asynchronous: true
     }
 
     Rectangle {

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "iconresolver.h"
 
+#include "safefile.h"
+
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
@@ -83,7 +85,7 @@ QString IconResolver::find(const QString &name)
     if (name.isEmpty())
         return {};
     if (QFileInfo(name).isAbsolute())
-        return QFileInfo::exists(name) ? name : QString();
+        return SafeFile::isRegular(name) ? name : QString();
 
     QMutexLocker lock(&m_mutex);
     for (const QString &theme : std::as_const(m_themes)) {

@@ -26,7 +26,14 @@ Item {
         Image {
             id: artImage
             anchors.fill: parent
-            source: root.active ? Media.artUrl : ""
+            // Local art goes through the shell's image provider (regular files only, size capped,
+            // loaded off the GUI thread). Remote art (http/https) is fetched by Qt asynchronously.
+            asynchronous: true
+            source: !root.active || Media.artUrl.length === 0 ? ""
+                    : Media.artUrl.indexOf("file://") === 0
+                      ? "image://tessera/file/art?path=" + encodeURIComponent(Media.artUrl.substring(7))
+                      : (/^https?:\/\//.test(Media.artUrl) ? Media.artUrl : "")
+            sourceSize: Qt.size(88, 88)
             fillMode: Image.PreserveAspectCrop
             visible: status === Image.Ready
         }
