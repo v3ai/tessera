@@ -13,6 +13,7 @@ Item {
     property int underClicks: 0
     MouseArea { anchors.fill: parent; onClicked: top.underClicks++ }
 
+    EdgeSwipeArea { id: edgeArea; name: "t-edge"; edge: EdgeSwipeArea.TopEdge; travel: 300 }
     PowerLayer { id: power; anchors.fill: parent }
 
     SignalSpy { id: offSpy; target: PowerController; signalName: "powerOffRequested" }
@@ -178,6 +179,21 @@ Item {
             verify(ShellState.screenOn)
             verify(ShellState.locked)
             compare(top.underClicks, 0)
+        }
+        function test_blankMidGestureReleasesGesture() {
+            ShellState.activeGesture = ""
+            mousePress(top, 80, 4)
+            mouseMove(top, 80, 100)
+            mouseMove(top, 80, 200)
+            verify(edgeArea.active)
+            compare(ShellState.activeGesture, "t-edge")
+            PowerController.sleepNow()
+            verify(!ShellState.screenOn)
+            mouseMove(top, 80, 300)
+            mouseRelease(top, 80, 300)
+            verify(!edgeArea.active)
+            compare(ShellState.activeGesture, "")
+            verify(!ShellState.screenOn)                      // the lift is not a wake tap
         }
         function test_dragOnBlankedScreenDoesNotWake() {
             PowerController.sleepNow()

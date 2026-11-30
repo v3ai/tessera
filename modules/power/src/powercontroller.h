@@ -156,6 +156,8 @@ private:
     bool m_proxWanted = false;
     bool m_proxConnected = false;
     bool m_tapActive = false;
+    bool m_liveTouch = false; // sequence began while the screen was on
+    bool m_liveMouse = false;
     QPointF m_tapPos;
     qint64 m_tapTime = 0;
     qint64 m_lastPowerPress = 0;
