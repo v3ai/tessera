@@ -119,6 +119,8 @@ public:
     Q_INVOKABLE bool simulateRemoteHangup();   // the other side ends the current call
     Q_INVOKABLE bool simulateSms(const QString &number, const QString &text);
     Q_INVOKABLE bool simulateSignal(qreal quality);
+    Q_INVOKABLE bool simulateModemPresent(bool present); // false = no modem (available:false)
+    Q_INVOKABLE bool simulateSimPresent(bool present); // false = empty SIM slot
     Q_INVOKABLE bool simulateSim(const QString &lock, int pinRetries = 3, int pukRetries = 10);
     Q_INVOKABLE bool advanceClock(int ms);     // call duration clock
     Q_INVOKABLE QString dtmfSent() const;      // tones sent on the mock call, concatenated

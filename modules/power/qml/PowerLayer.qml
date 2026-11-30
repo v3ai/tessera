@@ -103,7 +103,10 @@ Item {
                             TapHandler {
                                 onTapped: {
                                     Haptics.impact(Haptics.Medium)
-                                    Telephony.callState = btn.modelData.accept ? "active" : "idle"
+                                    if (btn.modelData.accept)
+                                        Telephony.accept()
+                                    else
+                                        Telephony.hangup()
                                 }
                             }
                         }

@@ -19,16 +19,14 @@ Item {
         function init() {
             ShellState.reset()
             saved = { level: Battery.level, charging: Battery.charging, present: Battery.present,
-                      callState: Telephony.callState, airplane: Network.airplaneMode,
-                      wifiC: Network.wifiConnected, wifiE: Network.wifiEnabled,
-                      avail: Telephony.available, sim: Telephony.simPresent, sig: Telephony.signalStrength }
+                      airplane: Network.airplaneMode,
+                      wifiC: Network.wifiConnected, wifiE: Network.wifiEnabled }
+            Telephony.resetMock()
         }
         function cleanup() {
             Battery.level = saved.level; Battery.charging = saved.charging; Battery.present = saved.present
-            Telephony.callState = saved.callState; Network.airplaneMode = saved.airplane
+            Telephony.resetMock(); Network.airplaneMode = saved.airplane
             Network.wifiConnected = saved.wifiC; Network.wifiEnabled = saved.wifiE
-            Telephony.available = saved.avail; Telephony.simPresent = saved.sim
-            Telephony.signalStrength = saved.sig
             bar.cameraActive = false; bar.microphoneActive = false
         }
 
@@ -119,20 +117,25 @@ Item {
             verify(!findChild(bar, "battery").visible)
         }
         function test_cellularBarsAndAirplane() {
-            Telephony.available = true
-            Telephony.simPresent = true
-            Telephony.signalStrength = 1.0
+            Telephony.simulateSimPresent(true)
+            Telephony.simulateSignal(1.0)
             compare(bar.signalLevel, 4)
-            Telephony.signalStrength = 0.5
+            Telephony.simulateSignal(0.5)
             compare(bar.signalLevel, 2)
             verify(findChild(bar, "cellular").visible)
             Network.airplaneMode = true
             verify(!findChild(bar, "cellular").visible)
             verify(findChild(bar, "airplaneIndicator").visible)
         }
+        function test_noModemHidesCellular() {
+            Telephony.simulateModemPresent(false)
+            verify(!Telephony.available)
+            verify(!findChild(bar, "cellular").visible)
+            Telephony.simulateModemPresent(true)
+            verify(findChild(bar, "cellular").visible)
+        }
         function test_noSim() {
-            Telephony.available = true
-            Telephony.simPresent = false
+            Telephony.simulateSimPresent(false)
             compare(bar.signalLevel, 0)
             compare(findChild(bar, "technology").text, "No SIM")
         }
@@ -155,14 +158,16 @@ Item {
         }
         function test_callPill() {
             var pill = findChild(bar, "callPill"), clock = findChild(bar, "clock")
-            Telephony.callState = "idle"
             tryVerify(function() { return !pill.visible })
-            Telephony.callState = "active"
+            Telephony.simulateIncomingCall("+15551234", "Sam")
+            Telephony.accept()
+            compare(Telephony.callState, "active")
             tryVerify(function() { return pill.visible && pill.opacity === 1 })
             tryVerify(function() { return clock.opacity === 0 })
             var l = findChild(bar, "leftZone")
             verify(pill.x >= 0 && pill.x + pill.width <= l.width)
-            Telephony.callState = "idle"
+            Telephony.simulateRemoteHangup()
+            compare(Telephony.callState, "idle")
             tryVerify(function() { return !pill.visible && clock.opacity === 1 })
         }
         function test_indicators() {

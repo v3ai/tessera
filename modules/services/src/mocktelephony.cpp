@@ -259,6 +259,18 @@ void MockTelephony::setSignal(qreal quality)
     publish();
 }
 
+void MockTelephony::setModemPresent(bool present)
+{
+    m_status.available = present;
+    publish();
+}
+
+void MockTelephony::setSimPresent(bool present)
+{
+    m_status.simPresent = present;
+    publish();
+}
+
 void MockTelephony::setSim(const QString &lock, int pinRetries, int pukRetries)
 {
     m_status.lock = lock;

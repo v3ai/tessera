@@ -71,6 +71,18 @@ Item {
             }
         }
 
+        function test_modemAndSimPresenceHooks() {
+            const avail = Telephony.simulateModemPresent(false)
+            verify(avail)
+            verify(!Telephony.available)
+            Telephony.simulateModemPresent(true)
+            verify(Telephony.available)
+            Telephony.simulateSimPresent(false)
+            verify(!Telephony.simPresent)
+            Telephony.simulateSimPresent(true)
+            verify(Telephony.simPresent)
+        }
+
         // ---- call state machine ---------------------------------------------------
 
         function test_incomingAcceptActiveHangup() {

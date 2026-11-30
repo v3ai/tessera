@@ -41,7 +41,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - threads (ThreadModel), messages (MessageModel), unreadMessages, conversation(number)
   - dial, accept, hangup, hold, sendDtmf, setSpeaker, setMuted, unlockPin(pin, cb), unlockPuk(puk, newPin, cb), sendSms, deleteMessage, deleteThread, markThreadRead
   - signals incomingCall, callEnded, messageReceived, unlockFinished
-  - mock only: simulateIncomingCall/RemoteAnswer/RemoteHangup/Sms/Signal/Sim, advanceClock, resetMock
+  - mock only: simulateIncomingCall/RemoteAnswer/RemoteHangup/Sms/Signal/Sim/ModemPresent/SimPresent, advanceClock, resetMock
   - QML (module Tessera.Services): `CallOverlay` (the shell layer: IncomingCall with slide-to-answer, InCallScreen), `SlideToAnswer`
 - **Flashlight**
   - available, on, intensity
