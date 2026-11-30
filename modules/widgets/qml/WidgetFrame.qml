@@ -1,5 +1,11 @@
-// STUB — Tessera.Widgets / WidgetFrame. See ../README.md for the contract.
-// The rounded material tile every widget sits in. Sizes in home-grid cells.
+// WidgetFrame — the material tile every widget sits in. Sizes in home-grid cells:
+// small 2x2, medium 4x2, large 4x4 (WidgetCatalog.cells(size)).
+//
+//   WidgetFrame { size: "medium"; onTapped: ... ShellText { text: "Hi" } }
+//
+// Press feedback: the tile scales down on a spring while a finger is on it and
+// springs back (interruptible) on release. The tap handler is passive, so a
+// parent Flickable/pager still scrolls when a drag starts on a widget.
 import QtQuick
 import Tessera.Core
 
@@ -10,21 +16,59 @@ Item {
     // Backdrop to blur. Widgets on the home screen live inside the underlay,
     // so they must blur the wallpaper only.
     property Item backdrop: Backdrops.wallpaper
+    // false: draw no tile (content only). Used by WidgetStack, which owns one tile for its pages.
+    property bool framed: true
+    // false: no press feedback / taps (edit mode, gallery previews).
+    property bool interactive: true
+    // Padding between the tile edge and the content.
+    property real contentMargin: Theme.spacing.l
     default property alias content: inner.data
 
+    readonly property bool pressed: interactive && tap.pressed
+    readonly property real pressScale: pressSpring.value
+    signal tapped()
+
     readonly property real cell: (Theme.screenWidth - 2 * Theme.spacing.xl) / Theme.grid.columns
+    readonly property bool isSmall: size === "small"
+    readonly property bool isMedium: size === "medium"
+    readonly property bool isLarge: size === "large"
     implicitWidth: size === "small" ? 2 * cell - Theme.spacing.l : 4 * cell - Theme.spacing.l
     implicitHeight: size === "large" ? 4 * cell - Theme.spacing.l : 2 * cell - Theme.spacing.l
 
+    // Content area (inside the margins), for children that need absolute sizes.
+    readonly property real innerWidth: width - 2 * contentMargin
+    readonly property real innerHeight: height - 2 * contentMargin
+
+    scale: pressSpring.value
+    SpringValue {
+        id: pressSpring
+        preset: Motion.interactive
+        Component.onCompleted: snapTo(1)
+    }
+    onPressedChanged: pressSpring.animateTo(pressed ? 0.965 : 1)
+
     Material {
         anchors.fill: parent
+        visible: frame.framed
         kind: "thin"
         source: frame.backdrop
         radius: Theme.radius.widget
     }
+    ContinuousRect {
+        anchors.fill: parent
+        visible: frame.framed
+        radius: Theme.radius.widget
+        strokeWidth: 0.5
+        strokeColor: ShellState.darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.45)
+    }
     Item {
         id: inner
         anchors.fill: parent
-        anchors.margins: Theme.spacing.l
+        anchors.margins: frame.contentMargin
+    }
+    TapHandler {
+        id: tap
+        enabled: frame.interactive
+        onTapped: frame.tapped()
     }
 }
