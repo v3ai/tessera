@@ -1,0 +1,275 @@
+#include <QtTest>
+
+#include "contactstore.h"
+
+class TstStore : public QObject
+{
+    Q_OBJECT
+    static QVariantMap person(const QString &given, const QString &family, const QString &phone = {})
+    {
+        QVariantMap m;
+        m.insert(QStringLiteral("given"), given);
+        m.insert(QStringLiteral("family"), family);
+        if (!phone.isEmpty())
+            m.insert(QStringLiteral("phones"), QVariantList{QVariantMap{{QStringLiteral("type"), QStringLiteral("mobile")}, {QStringLiteral("value"), phone}}});
+        return m;
+    }
+    static QString nameAt(ContactStore &s, int row) { return s.data(s.index(row), ContactStore::NameRole).toString(); }
+
+private slots:
+    void mockDataIsSortedAndSectioned()
+    {
+        ContactStore s;
+        s.loadMock();
+        QVERIFY(s.memoryOnly());
+        QVERIFY(s.rowCount() >= 30);
+        QCOMPARE(s.sections().first(), QStringLiteral("A"));
+        QVERIFY(s.hasMe());
+        // Sorted by family name: Abernathy before Alvarez before Berg.
+        QCOMPARE(nameAt(s, 0), QStringLiteral("Zoe Abernathy"));
+        const int a = s.indexOfSection(QStringLiteral("A")), b = s.indexOfSection(QStringLiteral("B"));
+        QVERIFY(a == 0 && b > a);
+        QCOMPARE(s.indexOfSection(QStringLiteral("#")), -1);
+        // Every row's section is the first letter of its bold (family) part, and sections ascend.
+        QString prev;
+        for (int i = 0; i < s.rowCount(); ++i) {
+            const QString sec = s.data(s.index(i), ContactStore::SectionRole).toString();
+            QVERIFY(prev <= sec);
+            prev = sec;
+        }
+    }
+
+    void saveCreatesFileAndReloads()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString dir = tmp.path() + QStringLiteral("/tessera/contacts");
+        {
+            ContactStore s;
+            s.setDirectory(dir);
+            QCOMPARE(s.rowCount(), 0);
+            const QString uid = s.save(person(QStringLiteral("Ada"), QStringLiteral("Brandt"), QStringLiteral("+1 555 0100")));
+            QVERIFY(!uid.isEmpty());
+            QVERIFY(QFile::exists(dir + QLatin1Char('/') + uid + QStringLiteral(".vcf")));
+            QCOMPARE(s.rowCount(), 1);
+            QCOMPARE(s.contact(uid).value(QStringLiteral("name")).toString(), QStringLiteral("Ada Brandt"));
+            QVERIFY(!s.contact(uid).value(QStringLiteral("rev")).toString().isEmpty());
+        }
+        ContactStore s2;       // a fresh process reads the same file
+        s2.setDirectory(dir);
+        QCOMPARE(s2.rowCount(), 1);
+        QCOMPARE(nameAt(s2, 0), QStringLiteral("Ada Brandt"));
+        QCOMPARE(s2.contact(s2.data(s2.index(0), ContactStore::UidRole).toString()).value(QStringLiteral("phones")).toList().size(), 1);
+    }
+
+    void editKeepsUidAndFile()
+    {
+        QTemporaryDir tmp;
+        ContactStore s;
+        s.setDirectory(tmp.path() + QStringLiteral("/c"));
+        const QString uid = s.save(person(QStringLiteral("Bao"), QStringLiteral("Nguyen")));
+        QVariantMap m = s.contact(uid);
+        m.insert(QStringLiteral("given"), QStringLiteral("Bao Minh"));
+        QCOMPARE(s.save(m), uid);
+        QCOMPARE(s.rowCount(), 1);
+        QCOMPARE(nameAt(s, 0), QStringLiteral("Bao Minh Nguyen"));
+        QCOMPARE(QDir(tmp.path() + QStringLiteral("/c")).entryList({QStringLiteral("*.vcf")}).size(), 1);
+    }
+
+    void emptyContactIsRejected()
+    {
+        ContactStore s;
+        s.loadMock();
+        const int n = s.rowCount();
+        QVERIFY(s.save(s.blank()).isEmpty());
+        QCOMPARE(s.rowCount(), n);
+    }
+
+    void removeDeletesFileAndRow()
+    {
+        QTemporaryDir tmp;
+        const QString dir = tmp.path() + QStringLiteral("/c");
+        ContactStore s;
+        s.setDirectory(dir);
+        const QString a = s.save(person(QStringLiteral("A"), QStringLiteral("One")));
+        s.save(person(QStringLiteral("B"), QStringLiteral("Two")));
+        QSignalSpy removed(&s, &QAbstractItemModel::rowsRemoved);
+        QSignalSpy reset(&s, &QAbstractItemModel::modelReset);
+        QVERIFY(s.remove(a));
+        QCOMPARE(removed.size(), 1);        // a plain row removal, not a reset (keeps the scroll position)
+        QCOMPARE(reset.size(), 0);
+        QCOMPARE(s.rowCount(), 1);
+        QVERIFY(!QFile::exists(dir + QLatin1Char('/') + a + QStringLiteral(".vcf")));
+        QVERIFY(!s.remove(a));
+    }
+
+    void filterMatchesNameOrgPhoneEmail()
+    {
+        ContactStore s;
+        s.loadMock();
+        const int all = s.rowCount();
+        s.setFilter(QStringLiteral("haddad"));
+        QCOMPARE(s.rowCount(), 2);              // Amir and Yara
+        s.setFilter(QStringLiteral("HOLM"));
+        QCOMPARE(s.rowCount(), 1);              // name and org both hit the same contact
+        s.setFilter(QStringLiteral("tulip"));   // organisation only
+        QCOMPARE(nameAt(s, 0), QStringLiteral("Anouk de Vries"));
+        s.setFilter(QStringLiteral("555 0126"));    // phone number
+        QCOMPARE(s.rowCount(), 1);
+        s.setFilter(QStringLiteral("5550126"));     // digits without the spaces
+        QCOMPARE(s.rowCount(), 1);
+        s.setFilter(QStringLiteral("@karimi"));     // email
+        QCOMPARE(nameAt(s, 0), QStringLiteral("Leila Karimi"));
+        s.setFilter(QStringLiteral("zzzz"));
+        QCOMPARE(s.rowCount(), 0);
+        QVERIFY(s.sections().isEmpty());
+        s.setFilter(QString());
+        QCOMPARE(s.rowCount(), all);
+    }
+
+    void sectionsHashForNonLetters()
+    {
+        ContactStore s;
+        s.loadMock();
+        s.save(person(QStringLiteral("Zed"), QStringLiteral("42nd")));      // family starts with a digit -> "#"
+        QCOMPARE(s.sections().last(), QStringLiteral("#"));
+        QVERIFY(s.indexOfSection(QStringLiteral("#")) == s.rowCount() - 1);
+        s.save(person(QStringLiteral("Ana"), QStringLiteral("Ångström")));  // accented letter sorts under A
+        QVERIFY(s.indexOfSection(QStringLiteral("A")) == 0);
+    }
+
+    void meCardIsSeparateFromContacts()
+    {
+        QTemporaryDir tmp;
+        const QString dir = tmp.path() + QStringLiteral("/tessera/contacts");
+        ContactStore s;
+        s.setDirectory(dir);
+        QVERIFY(!s.hasMe());
+        s.saveMe(person(QStringLiteral("Sam"), QStringLiteral("Rivera"), QStringLiteral("+1 555 0199")));
+        QVERIFY(s.hasMe());
+        QCOMPARE(s.rowCount(), 0);      // not listed among the contacts
+        QVERIFY(QFile::exists(tmp.path() + QStringLiteral("/tessera/contacts-me.vcf")));
+        QCOMPARE(QDir(dir).entryList({QStringLiteral("*.vcf")}).size(), 0);
+        ContactStore s2;
+        s2.setDirectory(dir);
+        QCOMPARE(s2.me().value(QStringLiteral("name")).toString(), QStringLiteral("Sam Rivera"));
+        s2.saveMe(QVariantMap());       // clearing removes the file
+        QVERIFY(!s2.hasMe());
+        QVERIFY(!QFile::exists(tmp.path() + QStringLiteral("/tessera/contacts-me.vcf")));
+    }
+
+    void foreignFilesAreReadAndKeepTheirName()
+    {
+        QTemporaryDir tmp;
+        const QString dir = tmp.path() + QStringLiteral("/c");
+        QDir().mkpath(dir);
+        QFile f(dir + QStringLiteral("/legacy-card.vcf"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("BEGIN:VCARD\nVERSION:3.0\nFN:Legacy Person\nN:Person;Legacy;;;\nTEL;TYPE=CELL:123\nEND:VCARD\n");
+        f.close();
+        QFile junk(dir + QStringLiteral("/broken.vcf"));
+        QVERIFY(junk.open(QIODevice::WriteOnly));
+        junk.write("garbage");
+        junk.close();
+        ContactStore s;
+        s.setDirectory(dir);
+        QCOMPARE(s.rowCount(), 1);
+        const QString uid = s.data(s.index(0), ContactStore::UidRole).toString();
+        QCOMPARE(uid, QStringLiteral("legacy-card"));       // no UID: file name stands in
+        QVariantMap m = s.contact(uid);
+        m.insert(QStringLiteral("org"), QStringLiteral("Acme"));
+        QCOMPARE(s.save(m), uid);
+        QCOMPARE(QDir(dir).entryList({QStringLiteral("legacy-card.vcf")}).size(), 1);   // rewritten in place
+        QCOMPARE(QDir(dir).entryList({QStringLiteral("*.vcf")}).size(), 2);             // the junk file is left alone
+    }
+
+    void externalChangesAreWatched()
+    {
+        QTemporaryDir tmp;
+        const QString dir = tmp.path() + QStringLiteral("/c");
+        QDir().mkpath(dir);
+        ContactStore s;
+        s.setDirectory(dir);
+        QCOMPARE(s.rowCount(), 0);
+        QFile f(dir + QStringLiteral("/ext.vcf"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("BEGIN:VCARD\r\nVERSION:4.0\r\nUID:ext\r\nFN:Outside Writer\r\nEND:VCARD\r\n");
+        f.close();
+        QTRY_COMPARE_WITH_TIMEOUT(s.rowCount(), 1, 3000);
+        // Our own save does not make the model reset.
+        QSignalSpy reset(&s, &QAbstractItemModel::modelReset);
+        s.save(person(QStringLiteral("Self"), QStringLiteral("Writer")));
+        QTest::qWait(500);
+        QCOMPARE(reset.size(), 0);
+        QCOMPARE(s.rowCount(), 2);
+    }
+
+    void importExportRoundTrip()
+    {
+        ContactStore s;
+        s.loadMock();                       // memory only; export goes to the temp dir
+        const QString all = s.exportAll();
+        QVERIFY(!all.isEmpty());
+        QVERIFY(QFile::exists(all));
+        QFile f(all);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray data = f.readAll();
+        QCOMPARE(data.count("BEGIN:VCARD"), s.totalCount());
+        ContactStore t;
+        t.setDirectory(QString());          // empty store
+        t.loadMock();
+        const int before = t.totalCount();
+        QCOMPARE(t.importFile(all), before);        // same uids: replaces instead of duplicating
+        QCOMPARE(t.totalCount(), before);
+
+        const QString one = s.exportContact(QStringLiteral("mock-01"));
+        QVERIFY(one.endsWith(QStringLiteral("Ada_Brandt.vcf")));
+        QCOMPARE(t.importFile(QStringLiteral("/nonexistent/file.vcf")), -1);
+
+        // The sample import offered in mock mode.
+        const QVariantList cands = s.importCandidates();
+        QVERIFY(!cands.isEmpty());
+        QString sample;
+        for (const QVariant &c : cands)
+            if (c.toMap().value(QStringLiteral("name")).toString() == QStringLiteral("Sample contacts.vcf"))
+                sample = c.toMap().value(QStringLiteral("path")).toString();
+        QVERIFY(!sample.isEmpty());
+        const int n = t.importFile(sample);
+        QCOMPARE(n, 2);
+        QCOMPARE(t.totalCount(), before + 2);
+    }
+
+    void importWithoutUidGetsOne()
+    {
+        QTemporaryDir tmp;
+        QFile f(tmp.path() + QStringLiteral("/in.vcf"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:No Uid\r\nEND:VCARD\r\nBEGIN:VCARD\r\nVERSION:3.0\r\nFN:No Uid\r\nEND:VCARD\r\n");
+        f.close();
+        ContactStore s;
+        s.setDirectory(tmp.path() + QStringLiteral("/c"));
+        QCOMPARE(s.importFile(f.fileName()), 2);
+        QCOMPARE(s.rowCount(), 2);          // two cards, two distinct generated uids
+    }
+
+    void birthdayFormatting()
+    {
+        ContactStore s;
+        QCOMPARE(s.formatBirthday(QStringLiteral("1988-03-15")), QStringLiteral("March 15, 1988"));
+        QCOMPARE(s.formatBirthday(QStringLiteral("--12-01")), QStringLiteral("December 1"));
+        QCOMPARE(s.formatBirthday(QString()), QString());
+    }
+
+    void sideEffectsAreRecordedInMock()
+    {
+        ContactStore s;
+        s.loadMock();
+        s.openUri(QStringLiteral("tel:+15550100"));
+        QCOMPARE(s.lastOpened(), QStringLiteral("tel:+15550100"));
+        s.copyText(QStringLiteral("hello"));
+        QCOMPARE(s.lastOpened(), QStringLiteral("copy:hello"));
+    }
+};
+
+QTEST_MAIN(TstStore)
+#include "tst_store.moc"
