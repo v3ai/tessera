@@ -59,8 +59,47 @@ DisplayService::DisplayService(QObject *parent)
         if (m_sensor && m_autoBrightness)
             sensorChanged();
     });
+    connect(ShellState::instance(), &ShellState::screenOnChanged, this, &DisplayService::activeChanged);
     if (!Session::instance()->mock())
         startReal();
+}
+
+bool DisplayService::active() const
+{
+    return !m_blanked && ShellState::instance()->property("screenOn").toBool();
+}
+
+void DisplayService::setPanelBlanked(bool blanked)
+{
+    if (blanked == m_blanked)
+        return;
+    m_blanked = blanked;
+    if (blanked && m_dev.valid()) {
+        // Take the panel dark ourselves; m_brightness stays as the level to restore.
+        m_writeTimer->stop();
+        m_glideTimer->stop();
+        SysfsLed::writeBrightness(m_dev, 0);
+    }
+    activeChanged();
+}
+
+void DisplayService::activeChanged()
+{
+    const bool now = active();
+    if (now == m_wasActive)
+        return;
+    m_wasActive = now;
+    if (!now) {
+        m_writeTimer->stop();
+        m_glideTimer->stop();
+        return;
+    }
+    // Wake: put our own level back, then look at the light again (it may have changed in the pocket).
+    if (m_dev.valid())
+        SysfsLed::writeBrightness(m_dev, qMax(1, qRound(m_brightness * m_dev.max)));
+    m_sensorTarget = -1;
+    if (m_sensor && m_autoBrightness)
+        sensorChanged();
 }
 
 qreal DisplayService::brightnessForLux(qreal lux)
@@ -71,8 +110,8 @@ qreal DisplayService::brightnessForLux(qreal lux)
 
 void DisplayService::rereadBrightness()
 {
-    // Ignore while we are writing or gliding ourselves.
-    if (!m_dev.valid() || m_writeTimer->isActive() || m_glideTimer->isActive())
+    // Ignore while we are writing or gliding ourselves, or while the panel is off (it reads 0 then).
+    if (!m_dev.valid() || !active() || m_writeTimer->isActive() || m_glideTimer->isActive())
         return;
     const int raw = SysfsLed::readBrightness(m_dev);
     if (raw < 0)
@@ -134,7 +173,7 @@ void DisplayService::apply(qreal b, bool fromUser)
     if (!qFuzzyCompare(1 + b, 1 + m_brightness)) {
         m_brightness = b;
         Q_EMIT brightnessChanged();
-        if (m_backend == QLatin1String("sysfs"))
+        if (m_backend == QLatin1String("sysfs") && active())
             m_writeTimer->start();
     }
     Q_UNUSED(fromUser)
@@ -191,7 +230,7 @@ void DisplayService::sensorChanged()
         m_lux = level;
         Q_EMIT ambientLuxChanged();
     }
-    if (m_autoBrightness && m_lightSensor && m_claimed) {
+    if (m_autoBrightness && m_lightSensor && m_claimed && active()) {
         const bool lux = m_sensor->value(QStringLiteral("LightLevelUnit")).toString() != QLatin1String("vendor");
         qreal target = lux ? brightnessForLux(level) : qBound<qreal>(0.08, level / 100.0, 1.0);
         // Low Power Mode: the automatic curve runs 20 % dimmer.
