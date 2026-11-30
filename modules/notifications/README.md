@@ -19,16 +19,29 @@ Shell slot: `notificationcenter` (z 50) and `banners` (z 65); LockScreenNotifica
 `org.freedesktop.Notifications` on the session bus (spec 1.3: `Notify` with `replaces_id`, actions,
 hints; `CloseNotification`; `GetCapabilities`; `GetServerInformation`; `NotificationClosed` with
 reasons 1 expired / 2 dismissed / 3 closed by call / 4 history limit; `ActionInvoked`;
-`ActivationToken`). If the bus is missing or another daemon owns the name it logs a warning and
-keeps working in-process (QML and tests still work, only outside apps cannot reach it). In mock mode
-nothing touches the bus.
+`ActivationToken`). The name is requested with REPLACE_EXISTING and without DO_NOT_QUEUE: an
+activatable daemon (mako, dunst, xfce4-notifyd) that got there first is replaced when it allows it,
+otherwise Tessera waits in the queue and `backend` flips from "local" to "dbus" the moment the name
+is ours (and back if it is lost). If the bus is missing it logs a warning and keeps working
+in-process (QML and tests still work, only outside apps cannot reach it). In mock mode nothing
+touches the bus. `CloseNotification` of an unknown id returns a D-Bus error, as the spec asks.
+`ActivationToken` is a placeholder (random UUID) until the compositor implements xdg_activation_v1
+(see docs/core-requests/notifications.md).
 
 - Non-transient notifications persist to `$XDG_STATE_HOME/tessera/notifications.json`
   (default `~/.local/state/tessera/`), also the muted apps. Not written when ephemeral or mock.
 - Transient notifications are banner-only: not listed, not persisted, removed after 8 s.
 - `expire_timeout > 0` removes the notification after that time (reason 1). Critical
   notifications never expire. The default (-1) keeps it in the list until the user clears it.
-- Markup in `body` is stripped (we render plain text); `desktop-entry` becomes `appId`.
+- Bodies are plain text (no "body-markup" capability): `<3`, `x > y` and `&amp;` stay as typed. The old
+  markup subset (`<b> <i> <u> <a> <img>`) is still stripped when a client sends it, and only then are
+  its entities decoded. The summary is never touched. `desktop-entry` becomes `appId`.
+- Pictures: `image-data` / `image_data` / `icon_data` (raw `(iiibiiay)` pixels) are decoded, scaled to at
+  most 192 px and written to `$XDG_RUNTIME_DIR/tessera/notif-<id>-<n>.png` (removed with the
+  notification); `image-path` and `file://` URIs (also in `app_icon`) become plain paths. The picture is
+  drawn as a rounded thumbnail on the right of the card, never as the app icon. Theme icon names and
+  picture files in `app_icon` are drawn in full colour on a tile (letter tile when they do not resolve);
+  only `*-symbolic` names get the white glyph.
 - Do Not Disturb (`ShellState.doNotDisturb`) and muted apps keep the notification in the list but
   emit no `banner`; critical urgency always passes; low urgency never bannerises.
 - The list is capped at 200 entries; the oldest is closed with reason 4.
@@ -42,7 +55,8 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
     urgency (0..2), actions [{key,label}], transient, resident, silent}; `model.get(i)`; `model.count`
   - `lockModel` (= `groups`): history grouped by app, newest group first, transient left out.
     Roles key, appId, appName, iconName, count, latestTime, latestSummary, latestBody, urgency, items
-  - `count`, `badges` ({appId: n}), `totalBadge`, `badgeCount(appId)`, `doNotDisturb`, `backend` ("dbus"|"local")
+  - `count`, `badges` ({appId: n}), `totalBadge`, `badgeCount(appId)`, `backend` ("dbus"|"local"),
+    `doNotDisturb` (read-only mirror of `ShellState.doNotDisturb`), `mutedApps` (list, notifies)
   - `notify(appName, summary, body, iconName, appId) -> id`
   - `post({appName, appId, summary, body, iconName, imagePath, category, urgency, actions, transient,
     resident, silent, expireTimeout, replacesId}) -> id`
@@ -56,7 +70,9 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
     from the bottom edge), `ncSheet`, `ncClearAll`, `ncEmpty`, `ncHandle`
 - **NotificationBanners**
   - `dwell` (ms, default 5000), `active`, `current`, `expanded`, `restY`; child objectName `banner`
-- **LockScreenNotifications** (ListView, `style: "material" | "dark"`)
+- **LockScreenNotifications** (ListView, `style: "material" | "dark"`); long press a card to open it
+  on a dimmed backdrop with its full text and all actions (`expandedOpen`, `expandedCardItem`,
+  `expandedScrimItem`; tap the backdrop to close, actions go to `NotificationStore.invokeAction`)
 - Building blocks: `NotificationCard`, `NotificationRow` (swipe left: Mute / Clear), `NotificationGroup`
   (stack, tap to expand, Show Less / Clear All), `NotificationIcon`, `NotificationActions` (singleton:
   `open(notification, originItem)`, `relativeTime(date)`, `weighted(font, weight)`)
@@ -73,9 +89,16 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 - Banner: drops in on a material with a spring, follows the finger 1:1, swipe up (or fling) dismisses,
   pull down opens the full text and action buttons, tap opens the app, auto-leaves after `dwell`
-  (not while touched/open, never when critical). A newer banner pushes the old one out; a replaced
+  (not while touched; an opened banner stays 2x, a critical one 3x). A pulled-open banner dims the screen
+  behind it: tap outside to send it away. A newer banner collapses and replaces the old one; a replaced
   notification updates the banner in place. Not shown while locked, while the center is open or being
-  pulled, or for the app that is already in front. A haptic tick plays unless `suppress-sound`.
+  pulled, or for the app that is already in front; banners that were queued meanwhile are dropped (they
+  are in the lists). The arrival haptic plays unless `suppress-sound`, also while locked or with the
+  center open (a screen wake needs power, see the core-requests).
+- Lists: a notification of a new app lands below the existing groups (heights are known as soon as a
+  group exists); rows are keyed by notification id so a new arrival never rebuilds them: a swipe in
+  flight completes and a swiped-open row stays open. Long press opens the expanded card (see above).
+  Actions are full-width rows, any number.
 - Center: pull from the top-left, the sheet tracks the finger 1:1 (travel = screen height), release hands the
   finger velocity to a spring; open or close with a flick or past 25 %. Swipe up from the bottom edge closes it
   the same way. Disabled while locked.
@@ -88,7 +111,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - [x] `notify-send` shows a banner that auto-dismisses; swipe up dismisses; tap launches the app
 - [x] Pull from top-left opens the center; disabled while locked (tests exist)
 - [x] Grouping by app, clear all
-- [x] Screens: `banner.png`, `nc.png`, `lock-notifications.png` (+ `-dark`, `banner-pulled.png`, `nc-mid.png`)
+- [x] Screens: `banner.png`, `nc.png`, `lock-notifications.png` (+ `-dark`, `banner-pulled.png`, `banner-pulled-dark.png`, `nc-mid.png`, `lock-live-arrival.png`, `nc-live-arrival-dark.png`, `lock-expanded.png`)
 - [x] `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L notifications` passes with no QML warnings
 - [x] Existing tests keep passing; new ones: private-bus D-Bus round trip (`tst_notifications_dbus.cpp`), gestures and lists (`tst_notifications.qml`)
 

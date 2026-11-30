@@ -4,12 +4,14 @@
 //  * the card follows the finger 1:1; swipe up (or fling) dismisses it,
 //  * pull down to open the full text and the action buttons,
 //  * tap opens the app behind the notification,
-//  * it leaves by itself after `dwell` ms (not while touched or open, never for
-//    critical notifications), and a newer banner pushes the old one out.
+//  * it leaves by itself after `dwell` ms (not while touched; critical ones stay 3x
+//    longer, an opened one 2x), and a newer banner pushes the old one out,
+//  * an opened banner sits on a dimmed backdrop: tap outside to dismiss it.
 //
 // Banners are not shown while locked (the lock screen lists them), for the app
-// that is already in the foreground, or while the Notification Center is open.
-// Do Not Disturb is applied by NotificationStore (critical urgency passes).
+// that is already in the foreground, or while the Notification Center is open;
+// the arrival haptic still plays in those cases (unless the sender asked for
+// silence). Do Not Disturb is applied by NotificationStore (critical urgency passes).
 import QtQuick
 import Tessera.Core
 
@@ -30,11 +32,11 @@ Item {
     readonly property real restY: Theme.safeArea.top + Theme.spacing.xs
     readonly property real hiddenY: -(card.height + Theme.spacing.xl)
 
+    readonly property bool _canShow: !ShellState.locked && !ShellState.ncOpen && ShellState.ncProgress === 0
+
     function _show(id) {
         var d = NotificationStore.get(id)
         if (!d.id)
-            return
-        if (ShellState.locked || ShellState.ncOpen)
             return
         if (d.appId.length > 0 && d.appId === ShellState.foregroundAppId)
             return
@@ -44,10 +46,16 @@ Item {
             hold.restart()
             return
         }
+        // The phone buzzes when something arrives, also when it is locked or the center is
+        // open and the visual banner is left to the lists.
+        if (!d.silent)
+            Haptics.notification(Haptics.Success)
+        if (!_canShow)
+            return
         if (_current) {
-            // Newer banner: queue it and let the old card leave unless it is being used.
+            // Newer banner: queue it and let the old card leave unless a finger is on it.
             _queue = _queue.concat([d])
-            if (!drag.active && !_expanded)
+            if (!drag.active)
                 _leave(0)
             return
         }
@@ -61,8 +69,6 @@ Item {
         grow.snapTo(0)
         slide.snapTo(hiddenY)
         slide.animateTo(restY)
-        if (!d.silent)
-            Haptics.notification(Haptics.Success)
         hold.restart()
     }
 
@@ -70,6 +76,10 @@ Item {
         if (!_current || _leaving)
             return
         _leaving = true
+        if (_expanded) {
+            _expanded = false
+            grow.animateTo(0)
+        }
         hold.stop()
         slide.animateTo(hiddenY, velocity)
         // Already out of sight (a banner replaced before it finished dropping in): no spring to wait for.
@@ -81,6 +91,8 @@ Item {
         _current = null
         _expanded = false
         _leaving = false
+        if (!_canShow)
+            _queue = [] // those are in the lists already
         while (_queue.length > 0) {
             var d = _queue[0]
             _queue = _queue.slice(1)
@@ -90,6 +102,11 @@ Item {
                 return
             }
         }
+    }
+
+    function _dropAll() {
+        _queue = []
+        _leave(0)
     }
 
     function _open() {
@@ -105,12 +122,9 @@ Item {
             return
         _expanded = on
         grow.animateTo(on ? 1 : 0)
-        if (on) {
-            hold.stop()
+        if (on)
             Haptics.selection()
-        } else {
-            hold.restart()
-        }
+        hold.restart()
     }
 
     Connections {
@@ -128,21 +142,22 @@ Item {
     }
     Connections {
         target: ShellState
-        function onLockedChanged() { if (ShellState.locked) root._leave(0) }
-        function onNcOpenChanged() { if (ShellState.ncOpen) root._leave(0) }
+        function onLockedChanged() { if (ShellState.locked) root._dropAll() }
+        function onNcOpenChanged() { if (ShellState.ncOpen) root._dropAll() }
         // The center is being pulled down over the banner.
-        function onNcProgressChanged() { if (ShellState.ncProgress > 0.02) root._leave(0) }
+        function onNcProgressChanged() { if (ShellState.ncProgress > 0.02) root._dropAll() }
     }
 
     Timer {
         id: hold
-        interval: root.dwell
+        // Longer for banners that matter or that the user opened, but never forever.
+        interval: root.dwell * (root._current && root._current.urgency >= 2 ? 3 : root._expanded ? 2 : 1)
         running: false
         onTriggered: {
-            if (root._current && root._current.urgency < 2 && !drag.active && !tap.pressed && !root._expanded)
-                root._leave(0)
-            else
+            if (drag.active || tap.pressed)
                 restart()
+            else
+                root._leave(0)
         }
     }
 
@@ -152,6 +167,24 @@ Item {
         onSettled: if (root._leaving && value <= root.hiddenY + 1) root._next()
     }
     SpringValue { id: grow; preset: Motion.snappy }
+
+    // Backdrop while a banner is opened: tap outside the card to send it away.
+    Rectangle {
+        id: scrim
+        objectName: "bannerScrim"
+        anchors.fill: parent
+        color: Theme.dimmer
+        opacity: grow.value
+        visible: root._current !== null && (root._expanded || grow.value > 0.01)
+        TapHandler {
+            gesturePolicy: TapHandler.ReleaseWithinBounds
+            enabled: root._expanded
+            onTapped: {
+                root._setExpanded(false)
+                root._leave(0)
+            }
+        }
+    }
 
     Item {
         id: card
@@ -209,8 +242,7 @@ Item {
                         grow.animateTo(0)
                 }
                 slide.animateTo(root.restY, v)
-                if (!root._expanded)
-                    hold.restart()
+                hold.restart() // an opened banner leaves later too
             }
             onTranslationChanged: {
                 if (!active)

@@ -17,3 +17,23 @@
 ## Slot ordering of banners above the status bar
 - Status: open
 - Need: none now; banners (z 65) already sit above the status bar (z 60). Listed so the status bar owner knows the banner covers it while visible.
+
+## Wake the screen when a notification arrives while locked
+- Status: open
+- Need: when the phone is locked and the screen is off, a notification that is allowed to alert (`NotificationStore.banner(id)`: DND, mute and low urgency already applied) should light the screen briefly, like a call does.
+- Why: today a message on a locked Fairphone is silent and the screen stays dark. The haptic now plays (NotificationBanners plays it on `banner` even while locked), but only power can wake the display (`PowerController.wakeForEvent()` is used for calls and touches only).
+- Proposed API: power looks up `Registry` object "NotificationStore" and connects `banner(int)`; when `ShellState.locked` it calls `wakeForEvent()`. Alternative: a `ShellState`/Registry `wakeRequested(reason)` hook that notifications may emit.
+- Workaround meanwhile: haptic only.
+
+## xdg_activation_v1 in the compositor
+- Status: open
+- Need: the compositor implements `xdg_activation_v1` and offers an API to mint a token (e.g. `Compositor.activationToken(appId) -> string`) that is valid for the app a notification belongs to.
+- Why: the notification server must send a real `ActivationToken` before `ActionInvoked` so the client can raise its window. We currently send a random UUID that no compositor will honour; clients that try to use it get nothing (placeholder, see the module README).
+- Workaround meanwhile: `ActivationToken` carries a random placeholder; tapping a notification still launches/raises the app through `AppModel.launch`.
+
+## Theme tokens for notification cards
+- Status: open
+- Need: Theme tokens for a translucent card on the dark veil (white at 0.16 / 0.20 / 0.12 alpha), the grabber (white 0.55) and the on-accent label colour; sizes for app tile (38), picture thumbnail (44) and pill height (30).
+- Why: the module keeps them as local tokens in `NotificationActions` (singleton) to satisfy the "no hard-coded colours" rule; they belong in Theme so other overlays can share them.
+- Workaround meanwhile: `NotificationActions.glass*`, `.tileSize`, `.thumbSize`, `.pillHeight`.
+

@@ -156,10 +156,10 @@ Item {
                     anchors.right: parent.right
                     anchors.verticalCenter: titleText.verticalCenter
                     visible: NotificationStore.lockModel.count > 0
-                    height: 30
+                    height: NotificationActions.pillHeight
                     width: clearAllLabel.implicitWidth + 2 * Theme.spacing.l
                     radius: height / 2
-                    color: Qt.rgba(1, 1, 1, 0.2)
+                    color: NotificationActions.glassButton
                     ShellText {
                         id: clearAllLabel
                         anchors.centerIn: parent
@@ -183,7 +183,7 @@ Item {
             x: 0
             y: head.y + head.height + Theme.spacing.s
             width: sheet.width
-            height: sheet.height - y - 56
+            height: sheet.height - y - NotificationActions.ncFooter
             style: "dark"
             // Taps on the empty part of the list close the sheet like taps on the veil.
             TapHandler { parent: list; onTapped: ShellState.ncOpen = false }
@@ -205,10 +205,10 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Theme.spacing.l
-            width: 36
-            height: 5
+            width: Theme.spacing.xxxl + Theme.spacing.xs
+            height: Theme.spacing.xs + 1
             radius: height / 2
-            color: Qt.rgba(1, 1, 1, 0.55)
+            color: NotificationActions.grabber
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: ShellState.ncOpen = false }
         }
     }

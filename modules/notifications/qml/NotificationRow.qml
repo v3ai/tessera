@@ -15,15 +15,19 @@ Item {
     property bool swipeEnabled: true
 
     readonly property real revealWidth: 2 * buttonWidth + Theme.spacing.s
-    readonly property real buttonWidth: 76
+    readonly property real buttonWidth: NotificationActions.swipeButtonWidth
     readonly property real offset: slide.value
     readonly property bool revealed: slide.target <= -revealWidth + 1
-    readonly property bool muted: NotificationStore.isMuted(notification.group || "")
+    readonly property bool muted: NotificationStore.mutedApps.indexOf(notification.group || "") >= 0
+    // True while the card slides out; the row stays alive until the clear is reported.
+    property bool clearing: false
     readonly property Item cardItem: card
     readonly property Item icon: card.iconItem
 
     signal tapped()
     signal cleared()
+    // Long press (or the pull-down handled by the list): open the expanded card with its actions.
+    signal expandRequested()
 
     implicitHeight: card.implicitHeight
     height: implicitHeight
@@ -52,7 +56,7 @@ Item {
                 anchors.centerIn: parent
                 text: root.muted ? qsTr("Unmute") : qsTr("Mute")
                 font: NotificationActions.weighted(Theme.subheadline, Font.DemiBold)
-                color: "#FFFFFF"
+                color: NotificationActions.onAccent
             }
             TapHandler {
             gesturePolicy: TapHandler.ReleaseWithinBounds
@@ -73,14 +77,15 @@ Item {
                 anchors.centerIn: parent
                 text: qsTr("Clear")
                 font: NotificationActions.weighted(Theme.subheadline, Font.DemiBold)
-                color: "#FFFFFF"
+                color: NotificationActions.onAccent
             }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.clearNow() }
         }
     }
 
     function clearNow() {
-        slide.animateTo(-root.width - 24)
+        clearing = true
+        slide.animateTo(-root.width - Theme.spacing.xxl)
         Haptics.impact(Haptics.Light)
         clearTimer.restart()
     }
@@ -88,7 +93,10 @@ Item {
     Timer {
         id: clearTimer
         interval: Motion.normal
-        onTriggered: root.cleared()
+        onTriggered: {
+            root.clearing = false
+            root.cleared()
+        }
     }
 
     NotificationCard {
@@ -100,8 +108,17 @@ Item {
         style: root.style
 
         TapHandler {
+            id: cardTap
             gesturePolicy: TapHandler.ReleaseWithinBounds
+            onLongPressed: {
+                if (!root.revealed && !root.clearing) {
+                    Haptics.impact(Haptics.Medium)
+                    root.expandRequested()
+                }
+            }
             onTapped: {
+                if (root.clearing)
+                    return
                 if (root.revealed)
                     root.close()
                 else
