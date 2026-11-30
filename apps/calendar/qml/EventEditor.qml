@@ -114,7 +114,7 @@ Sheet {
         endDt = d
     }
     function _dateText(d) {
-        return allDay ? H.shortDate(d) : H.shortDate(d) + "  " + H.timeText(d)
+        return allDay ? H.shortDate(d) : H.compactDate(d) + ", " + H.timeText(d)
     }
     function _calendarName() {
         const c = CalendarStore.calendarData(calendarId)

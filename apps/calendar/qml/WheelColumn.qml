@@ -20,14 +20,15 @@ Item {
 
     readonly property int _repeats: modulo > 0 ? 80 : 1
     readonly property int _total: modulo > 0 ? modulo * _repeats : count
+    readonly property int current: lv.currentIndex >= 0 ? _valueFor(lv.currentIndex) : value
     property bool _internal: false
     property int _lastIndex: -1
 
     function _indexFor(v) { return modulo > 0 ? modulo * (_repeats / 2) + v : v }
     function _valueFor(i) { return modulo > 0 ? i % modulo : i }
-    function _apply() {
+    function _apply(force) {
         const idx = _indexFor(value)
-        if (lv.currentIndex === idx)
+        if (lv.count === 0 || (!force && lv.currentIndex === idx))
             return
         _internal = true
         lv.positionViewAtIndex(idx, ListView.Center)
@@ -36,7 +37,7 @@ Item {
     }
     onValueChanged: if (!lv.moving && !lv.dragging) _apply()
     onModuloChanged: _apply()
-    Component.onCompleted: _apply()
+    Component.onCompleted: Qt.callLater(_apply, true)
 
     Rectangle {
         anchors.verticalCenter: parent.verticalCenter
@@ -55,6 +56,7 @@ Item {
         highlightRangeMode: ListView.StrictlyEnforceRange
         preferredHighlightBegin: (height - root.itemHeight) / 2
         preferredHighlightEnd: (height + root.itemHeight) / 2
+        onCountChanged: Qt.callLater(root._apply, true)
         highlightMoveDuration: KitMotion.normal
         flickDeceleration: 2600
         maximumFlickVelocity: 3500

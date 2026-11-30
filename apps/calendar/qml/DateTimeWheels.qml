@@ -23,7 +23,7 @@ Item {
         return new Date(a.getFullYear(), a.getMonth(), a.getDate() + dayOff, hour, minute)
     }
     function _emit() {
-        const d = _compose(dateWheel.value - _span, hourWheel.value, minuteWheel.value * 5)
+        const d = _compose(dateWheel.current - _span, hourWheel.current, minuteWheel.current * 5)
         root._selfEdit = true
         root.edited(d)
         root._selfEdit = false

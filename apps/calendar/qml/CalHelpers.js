@@ -50,6 +50,7 @@ function hourText(h) {
 }
 function longDate(d) { return Qt.locale().dayName(d.getDay(), 0) + ", " + d.getDate() + " " + monthName(d.getMonth(), false) }
 function shortDate(d) { return dayShort(d.getDay()) + ", " + d.getDate() + " " + monthName(d.getMonth(), true) }
+function compactDate(d) { return d.getDate() + " " + monthName(d.getMonth(), true) }
 function fullDate(d) { return longDate(d) + " " + d.getFullYear() }
 
 // "09:30 - 10:30", "all-day", "09:30 - Dec 2, 10:30" for the occurrence shown on `day`.
