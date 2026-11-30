@@ -47,7 +47,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 - Sizes match the home grid (tests exist)
 - Weather uses mock data in TESSERA_MOCK; real data source optional (no network in tests)
-- Screens: `widgets-small.png`, `widgets-medium.png`, plus `<widget>-light/dark.png`, `stack-dark.png`, `gallery-light/dark.png`
+- Screens: `widgets-small.png`, `widgets-medium.png`, plus `<widget>-light/dark.png`, `stack-light.png`, `stack-dark.png`, `stack-mid-dark.png` (mid-drag), `gallery-light/dark.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L widgets` passes with no QML warnings
 - Existing tests in `modules/widgets/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/widgets/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -61,7 +61,7 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 - [x] Analog/digital clock
 - [x] Stack (swipe between widgets)
 - [x] Widget gallery data + sheet for edit mode
-- [ ] Stack auto-rotation by relevance (later)
+- [x] Stack time-of-day rotation (`smartRotate`, `suggestedIndex`); per-event relevance later
 
 ## Commands
 

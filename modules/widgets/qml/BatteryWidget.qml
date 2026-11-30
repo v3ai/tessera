@@ -186,7 +186,7 @@ WidgetFrame {
                 required property var modelData
                 required property int index
                 width: root.innerWidth
-                height: (root.innerHeight - 26) / 5
+                height: (root.innerHeight - 26) / Math.max(4, root.shownEntries.length)
                 Rectangle {
                     visible: index > 0
                     width: parent.width; height: 0.5

@@ -26,6 +26,10 @@ Item {
     }
     Component.onCompleted: _ready = true
 
+    function _near(a, b, tol) {
+        var d = Math.abs(((a - b) % 360 + 540) % 360 - 180)
+        return d < tol
+    }
     implicitWidth: 120
     implicitHeight: 120
     readonly property real d: Math.min(width, height)
@@ -66,6 +70,9 @@ Item {
             x: root.width / 2 + Math.sin(modelData.a * Math.PI / 180) * r - width / 2
             y: root.height / 2 - Math.cos(modelData.a * Math.PI / 180) * r - height / 2
             text: modelData.n
+            // hide the numeral while a hand sweeps over it
+            opacity: (root._near(root.minuteAngle, modelData.a, 16) || root._near(root.hourAngle, modelData.a, 12)) ? 0 : 1
+            Behavior on opacity { NumberAnimation { duration: 150 } }
             font: WidgetStyle.font(Math.round(root.d * 0.15), Font.DemiBold)
             color: Theme.label
             horizontalAlignment: Text.AlignHCenter
@@ -101,7 +108,7 @@ Item {
         visible: root.showSeconds
         Rectangle {
             x: -width / 2; y: -root.d * 0.40
-            width: Math.max(1.5, root.d * 0.014); height: root.d * 0.40 + root.d * 0.08
+            width: Math.max(1.5, root.d * 0.014); height: root.d * 0.40 + root.d * 0.05
             radius: width / 2
             color: root.secondColor
         }

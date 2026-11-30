@@ -25,6 +25,7 @@ Item {
     }
     WidgetGallery { id: gallery; anchors.fill: parent }
     SignalSpy { id: addSpy; target: gallery; signalName: "addRequested" }
+    SignalSpy { id: pageSpy; target: stack; signalName: "pageTapped" }
     SignalSpy { id: tapSpy; target: medium; signalName: "tapped" }
 
     TestCase {
@@ -168,6 +169,41 @@ Item {
             // a drag the other way goes back
             dragTo(stack, 40, 20, 140)
             tryCompare(stack, "currentIndex", 0)
+            tryVerify(function() { return Math.abs(stack.position) < 0.01 }, 3000)
+        }
+        function test_stackTap() {
+            pageSpy.clear()
+            mouseClick(stack, 40, 40)
+            compare(pageSpy.count, 1)
+            compare(pageSpy.signalArguments[0][0], "weather")
+            stack.goTo(1)
+            tryVerify(function() { return Math.abs(stack.position - 1) < 0.01 }, 3000)
+            mouseClick(stack, 40, 40)
+            compare(pageSpy.signalArguments[1][0], "calendar")
+            stack.goTo(0)
+            tryVerify(function() { return Math.abs(stack.position) < 0.01 }, 3000)
+        }
+        function test_stackGestureActive() {
+            verify(!stack.gestureActive)
+            dragTo(stack, 40, 80, 40, false)
+            verify(stack.gestureActive)
+            mouseRelease(stack, 40, 40)
+            tryVerify(function() { return !stack.gestureActive })
+            stack.goTo(0)
+            tryVerify(function() { return Math.abs(stack.position) < 0.01 }, 3000)
+        }
+        function test_stackSuggestion() {
+            compare(stack.relevanceIndex(7), 0)   // weather in the morning
+            compare(stack.relevanceIndex(12), 1)  // calendar mid-day
+            compare(stack.relevanceIndex(19), 2)  // clock in the evening
+            stack.suggestedIndex = 2              // applied when untouched
+            tryCompare(stack, "currentIndex", 2)
+            mousePress(stack, 40, 80)             // deferred while a finger is down
+            stack.suggestedIndex = 0
+            compare(stack.currentIndex, 2)
+            mouseRelease(stack, 40, 80)
+            tryCompare(stack, "currentIndex", 0)
+            stack.suggestedIndex = -1
             tryVerify(function() { return Math.abs(stack.position) < 0.01 }, 3000)
         }
         function test_stackRubberBand() {

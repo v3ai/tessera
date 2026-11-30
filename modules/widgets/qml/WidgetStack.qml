@@ -4,6 +4,7 @@
 //
 //   WidgetStack { size: "medium"; widgetIds: ["weather", "calendar", "clock"] }
 import QtQuick
+import QtQuick.Effects
 import Tessera.Core
 
 WidgetFrame {
@@ -16,8 +17,45 @@ WidgetFrame {
     readonly property real position: pos.value
     readonly property int count: widgetIds.length
     readonly property bool dragging: drag.active
+    // True from the first vertical move until the release; the home screen binds
+    // its own pull-down handler's `enabled` to !stack.gestureActive.
+    readonly property bool gestureActive: drag.active
     // Taps go to the widget on top (a stack itself has no action).
     signal pageTapped(string widgetId)
+    onTapped: if (count > 0) pageTapped(widgetIds[Math.max(0, Math.min(count - 1, currentIndex))])
+
+    // Smart rotation: when `smartRotate` is on, the stack shows the most relevant
+    // widget for the time of day while nobody is touching it. `suggestedIndex`
+    // can also be set from outside (e.g. an event is about to start).
+    property bool smartRotate: false
+    property int suggestedIndex: -1
+    readonly property int _hour: Clock.now.getHours()
+    function relevanceIndex(hour) {
+        // weather in the morning, calendar through the working day, battery late
+        // at night, clock in the evening.
+        var best = -1, bestScore = -1
+        for (var i = 0; i < widgetIds.length; ++i) {
+            var id = widgetIds[i], sc = 0
+            if (id === "weather") sc = (hour >= 5 && hour < 10) ? 3 : 1
+            else if (id === "calendar") sc = (hour >= 10 && hour < 18) ? 3 : 1.5
+            else if (id === "battery") sc = (hour >= 22 || hour < 5) ? 3 : 0.5
+            else if (id === "clock") sc = (hour >= 18 && hour < 22) ? 3 : 1
+            if (sc > bestScore) { bestScore = sc; best = i }
+        }
+        return best
+    }
+    property int _pending: -1
+    function _applySuggestion(i) {
+        if (i < 0 || i >= count || i === currentIndex)
+            return
+        if (drag.active || pressed) { _pending = i; return }
+        goTo(i)
+    }
+    on_HourChanged: if (smartRotate) suggestedIndex = relevanceIndex(_hour)
+    onSmartRotateChanged: if (smartRotate) suggestedIndex = relevanceIndex(_hour)
+    onSuggestedIndexChanged: _applySuggestion(suggestedIndex)
+    onPressedChanged: if (!pressed && !gestureActive && _pending >= 0) { var q = _pending; _pending = -1; _applySuggestion(q) }
+    onGestureActiveChanged: if (!gestureActive && _pending >= 0 && !pressed) { var p = _pending; _pending = -1; _applySuggestion(p) }
 
     function componentFor(id) {
         switch (id) {
@@ -53,7 +91,12 @@ WidgetFrame {
     Item {
         id: viewport
         anchors.fill: parent
-        clip: true
+        // Clipped to the tile's continuous-corner outline, not a square.
+        layer.enabled: true
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: clipMask
+        }
 
         Repeater {
             model: root.widgetIds
@@ -66,8 +109,16 @@ WidgetFrame {
                 height: viewport.height
                 y: d * viewport.height
                 visible: Math.abs(d) < 1.0
-                opacity: 1 - 0.7 * Math.min(1, Math.abs(d))
+                // quadratic: a page coming in is mostly opaque early in the drag
+                opacity: 1 - 0.75 * Math.pow(Math.min(1, Math.abs(d)), 2)
                 scale: 1 - 0.05 * Math.min(1, Math.abs(d))
+                layer.enabled: Math.abs(d) > 0.01 && Math.abs(d) < 1
+                layer.effect: MultiEffect {
+                    blurEnabled: true
+                    blurMax: 24
+                    blur: Math.min(1, Math.abs(page.d)) * 0.55
+                    autoPaddingEnabled: false
+                }
                 Loader {
                     id: loader
                     objectName: "stackPage_" + page.modelData
@@ -81,6 +132,19 @@ WidgetFrame {
                 Binding { target: loader.item; property: "width"; value: viewport.width; when: loader.item }
                 Binding { target: loader.item; property: "height"; value: viewport.height; when: loader.item }
             }
+        }
+    }
+
+    Item {
+        id: clipMask
+        visible: false
+        layer.enabled: true
+        width: root.width
+        height: root.height
+        ContinuousRect {
+            anchors.fill: parent
+            radius: Theme.radius.widget
+            fillColor: "black"
         }
     }
 
@@ -109,6 +173,9 @@ WidgetFrame {
         target: null
         xAxis.enabled: false
         yAxis.enabled: true
+        // Take over from any other handler (the home pager's drag) and refuse to
+        // be taken over once active, so a stack swipe never opens search.
+        grabPermissions: PointerHandler.CanTakeOverFromAnything
         property real startPos: 0
         onActiveChanged: {
             if (active) {

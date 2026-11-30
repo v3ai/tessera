@@ -9,5 +9,6 @@
 - Status: open
 - Need: homescreen should place widgets so that a vertical DragHandler on a WidgetStack wins over pull-down-for-search when the drag starts on the stack.
 - Why: swiping a stack must not open search.
-- Proposed API: none; homescreen can check `WidgetStack.dragging`.
+- Proposed API: `WidgetStack.gestureActive` (true while a stack swipe is in progress). The stack's vertical DragHandler uses `grabPermissions: PointerHandler.CanTakeOverFromAnything`, so it wins once the drag starts on it. Homescreen must NOT give its pull-down handler `CanTakeOverFromAnything`, and should bind that handler's `enabled` to `!stack.gestureActive` (or leave the default permissions).
+- Also: set `smartRotate: true` on home-screen stacks to rotate by time of day when untouched; `pageTapped(widgetId)` fires on tap.
 - Workaround meanwhile: none.
