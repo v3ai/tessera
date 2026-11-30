@@ -6,19 +6,54 @@
 #include "shellstate.h"
 #include "telephony.h"
 
+#ifdef TESSERA_HAVE_QPA
+#include <qpa/qplatformscreen.h>
+#endif
+
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDBusConnection>
+#include <QDBusServiceWatcher>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QEvent>
+#include <QDir>
 #include <QFile>
+#include <QGuiApplication>
+#include <QMouseEvent>
+#include <QScreen>
+#include <QTouchEvent>
 #include <QJSEngine>
 #include <QKeyEvent>
 
 namespace {
 bool flag(const char *name) { return ShellState::instance()->property(name).toBool(); }
+
+const QString kLogin = QStringLiteral("org.freedesktop.login1");
+const QString kSensorSvc = QStringLiteral("net.hadess.SensorProxy");
+const QString kSensorPath = QStringLiteral("/net/hadess/SensorProxy");
+constexpr int kTapMaxMs = 300;
+constexpr qreal kTapSlop = 10;
+constexpr int kDpmsDelayMs = 400; // lets the QML fade-to-black finish before the panel goes
+
+QString firstBacklight()
+{
+    const QDir d(QStringLiteral("/sys/class/backlight"));
+    const auto names = d.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    return names.isEmpty() ? QString() : names.first();
+}
+
+int readInt(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return -1;
+    bool ok = false;
+    const int v = f.readAll().trimmed().toInt(&ok);
+    return ok ? v : -1;
+}
 }
 
 PowerController *PowerController::instance()
@@ -43,16 +78,34 @@ PowerController::PowerController(QObject *parent)
     m_suspend.setSingleShot(true);
     connect(&m_suspend, &QTimer::timeout, this, &PowerController::doSuspend);
     m_suspendEnabled = qgetenv("TESSERA_SUSPEND") == "1";
+    m_dim.setSingleShot(true);
+    connect(&m_dim, &QTimer::timeout, this, &PowerController::onDim);
+    m_dpms.setSingleShot(true);
+    m_dpms.setInterval(kDpmsDelayMs);
+    connect(&m_dpms, &QTimer::timeout, this, [this] { applyHardware(false); });
 
-    // DPMS: fbdev-style blank file. Anything else (KMS without it, offscreen,
-    // nested) degrades to a no-op; the shell paints black itself.
+    // Display power backends, best first (reported honestly in dpmsBackend):
+    //  kms       eglfs_kms connector DPMS through the QPA screen
+    //  backlight logind Session.SetBrightness (works unprivileged on elogind)
+    //  fbdev     /sys/class/graphics/fb0/blank when we can write it
+    //  none      nothing; the QML layer paints black
     if (!Session::instance()->mock()) {
+#ifdef TESSERA_HAVE_QPA
+        m_kms = QGuiApplication::platformName() == QLatin1String("eglfs");
+#endif
+        m_backlightDev = firstBacklight();
+        if (!QDBusConnection::systemBus().isConnected())
+            m_backlightDev.clear();
         const QString p = QStringLiteral("/sys/class/graphics/fb0/blank");
         QFile f(p);
-        if (f.exists() && f.open(QIODevice::WriteOnly)) {
+        if (f.exists() && f.open(QIODevice::WriteOnly))
             m_dpmsPath = p;
+        if (m_kms)
+            m_dpmsBackend = QStringLiteral("kms");
+        else if (!m_backlightDev.isEmpty())
+            m_dpmsBackend = QStringLiteral("backlight");
+        else if (!m_dpmsPath.isEmpty())
             m_dpmsBackend = QStringLiteral("fbdev");
-        }
     }
 }
 
@@ -64,7 +117,12 @@ int PowerController::currentTimeoutMs() const
 bool PowerController::callActive() const
 {
     const QString s = Telephony::instance()->property("callState").toString();
-    return s == QLatin1String("active") || s == QLatin1String("dialing");
+    return s == QLatin1String("active") || s == QLatin1String("dialing") || s == QLatin1String("held");
+}
+
+bool PowerController::callBusy() const
+{
+    return Telephony::instance()->property("callState").toString() != QLatin1String("idle");
 }
 
 bool PowerController::incomingCall() const
@@ -84,6 +142,7 @@ void PowerController::start()
         // Wake on press (not release); the matching short press must then
         // not blank again.
         m_wokeOnPress = false;
+        m_lastPowerPress = QDateTime::currentMSecsSinceEpoch();
         if (!flag("screenOn")) {
             m_wokeOnPress = true;
             wake();
@@ -92,6 +151,16 @@ void PowerController::start()
     connect(keys, &HardwareKeys::powerShortPress, this, [this] {
         if (m_wokeOnPress) {
             m_wokeOnPress = false;
+            return;
+        }
+        if (incomingCall()) {
+            // First press silences the ringer, the second declines.
+            if (!m_ringSilenced) {
+                silenceRinger();
+                userActivity();
+            } else {
+                Telephony::instance()->hangup();
+            }
             return;
         }
         sleepNow();
@@ -116,7 +185,8 @@ void PowerController::start()
 
     if (auto *app = QCoreApplication::instance())
         app->installEventFilter(this);
-    startProximitySensor();
+    connectLogind();
+    onCallStateChanged();
     armIdle();
 }
 
@@ -135,9 +205,29 @@ void PowerController::setIdleInhibitors(int n)
 void PowerController::armIdle()
 {
     m_idle.stop();
+    m_dim.stop();
+    setDimmed(false);
     if (!flag("screenOn"))
         return;
-    m_idle.start(currentTimeoutMs());
+    const int t = currentTimeoutMs();
+    m_idle.start(t);
+    if (m_dimLeadMs > 0 && t > m_dimLeadMs + 1000)
+        m_dim.start(t - m_dimLeadMs);
+}
+
+void PowerController::setDimmed(bool on)
+{
+    if (on == m_dimmed)
+        return;
+    m_dimmed = on;
+    Q_EMIT dimmedChanged();
+}
+
+void PowerController::onDim()
+{
+    if (m_inhibitors > 0 || callBusy() || flag("powerMenuOpen") || !flag("screenOn"))
+        return;
+    setDimmed(true);
 }
 
 void PowerController::userActivity()
@@ -149,8 +239,9 @@ void PowerController::userActivity()
 void PowerController::onIdle()
 {
     // Inhibitors (video, calls, the power sheet) hold the screen on; look again later.
-    if (m_inhibitors > 0 || callActive() || flag("powerMenuOpen")) {
+    if (m_inhibitors > 0 || callBusy() || flag("powerMenuOpen")) {
         m_idle.start(currentTimeoutMs());
+        setDimmed(false);
         return;
     }
     sleepNow();
@@ -183,24 +274,179 @@ void PowerController::applyScreen(bool on)
         return;
     if (flag("screenOn") != on)
         state->setProperty("screenOn", on);
-    if (!m_dpmsPath.isEmpty()) {
-        QFile f(m_dpmsPath);
-        if (f.open(QIODevice::WriteOnly))
-            f.write(on ? "0" : "4"); // FB_BLANK_UNBLANK / FB_BLANK_POWERDOWN
-    }
     if (on) {
+        m_dpms.stop();
+        applyHardware(true);
         m_suspend.stop();
         armIdle();
     } else {
         m_idle.stop();
-        if (m_suspendEnabled && !callActive() && m_inhibitors == 0)
+        m_dim.stop();
+        setDimmed(false);
+        // The QML cover fades to black first; the panel follows shortly after.
+        if (m_proximityBlanked)
+            applyHardware(false);
+        else
+            m_dpms.start();
+        if (m_suspendEnabled && !callBusy() && m_inhibitors == 0)
+            m_suspend.start(m_suspendDelayMs);
+    }
+}
+
+void PowerController::setSuspendEnabled(bool on)
+{
+    if (on == m_suspendEnabled)
+        return;
+    m_suspendEnabled = on;
+    Q_EMIT suspendEnabledChanged();
+    if (!on)
+        m_suspend.stop();
+    else if (!flag("screenOn") && !callBusy() && m_inhibitors == 0)
+        m_suspend.start(m_suspendDelayMs);
+}
+
+// Switch the physical panel. Never touches ShellState.
+void PowerController::applyHardware(bool on)
+{
+#ifdef TESSERA_HAVE_QPA
+    if (m_kms) {
+        if (QScreen *s = QGuiApplication::primaryScreen()) {
+            if (auto *h = s->handle())
+                h->setPowerState(on ? QPlatformScreen::PowerStateOn : QPlatformScreen::PowerStateOff);
+        }
+    }
+#endif
+    if (!m_backlightDev.isEmpty()) {
+        if (!on) {
+            const int cur = readInt(QStringLiteral("/sys/class/backlight/%1/brightness").arg(m_backlightDev));
+            if (m_backlightSaved < 0 && cur > 0)
+                m_backlightSaved = cur;
+            setBacklight(0);
+        } else if (m_backlightSaved >= 0) {
+            setBacklight(m_backlightSaved);
+            m_backlightSaved = -1;
+        }
+    }
+    if (m_dpmsBackend == QLatin1String("fbdev") && !m_dpmsPath.isEmpty()) {
+        QFile f(m_dpmsPath);
+        if (f.open(QIODevice::WriteOnly))
+            f.write(on ? "0" : "4"); // FB_BLANK_UNBLANK / FB_BLANK_POWERDOWN
+    }
+}
+
+void PowerController::setBacklight(int value)
+{
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        kLogin, QStringLiteral("/org/freedesktop/login1/session/auto"),
+        QStringLiteral("org.freedesktop.login1.Session"), QStringLiteral("SetBrightness"));
+    msg << QStringLiteral("backlight") << m_backlightDev << static_cast<uint>(qMax(0, value));
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(msg), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [](QDBusPendingCallWatcher *watcher) {
+        QDBusPendingReply<> r = *watcher;
+        if (r.isError())
+            qWarning("tessera: logind SetBrightness failed: %s", qPrintable(r.error().message()));
+        watcher->deleteLater();
+    });
+}
+
+void PowerController::logindAction(const char *method)
+{
+    QDBusConnection bus = QDBusConnection::systemBus();
+    if (Session::instance()->mock() || !bus.isConnected()) {
+        qInfo("tessera: %s requested (no system bus / mock: not executed)", method);
+        return;
+    }
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        kLogin, QStringLiteral("/org/freedesktop/login1"),
+        QStringLiteral("org.freedesktop.login1.Manager"), QString::fromLatin1(method));
+    msg << false; // not interactive
+    auto *w = new QDBusPendingCallWatcher(bus.asyncCall(msg), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [method](QDBusPendingCallWatcher *watcher) {
+        QDBusPendingReply<> r = *watcher;
+        if (r.isError())
+            qWarning("tessera: logind %s failed: %s", method, qPrintable(r.error().message()));
+        watcher->deleteLater();
+    });
+}
+
+void PowerController::powerOff()
+{
+    Q_EMIT powerOffRequested();
+    logindAction("PowerOff");
+}
+
+void PowerController::reboot()
+{
+    Q_EMIT rebootRequested();
+    logindAction("Reboot");
+}
+
+void PowerController::requestEmergency() { Q_EMIT emergencyRequested(); }
+
+void PowerController::silenceRinger()
+{
+    if (m_ringSilenced || !incomingCall())
+        return;
+    m_ringSilenced = true;
+    Q_EMIT ringSilencedChanged();
+}
+
+void PowerController::connectLogind()
+{
+    QDBusConnection bus = QDBusConnection::systemBus();
+    if (Session::instance()->mock() || !bus.isConnected())
+        return;
+    bus.connect(kLogin, QStringLiteral("/org/freedesktop/login1"), QStringLiteral("org.freedesktop.login1.Manager"),
+                QStringLiteral("PrepareForSleep"), this, SLOT(onPrepareForSleep(bool)));
+    takeSleepInhibitor();
+}
+
+// A "delay" inhibitor gives us the time to lock + blank before the kernel sleeps.
+void PowerController::takeSleepInhibitor()
+{
+    if (m_sleepFd.isValid())
+        return;
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        kLogin, QStringLiteral("/org/freedesktop/login1"), QStringLiteral("org.freedesktop.login1.Manager"),
+        QStringLiteral("Inhibit"));
+    msg << QStringLiteral("sleep") << QStringLiteral("Tessera") << QStringLiteral("Lock and blank before sleep")
+        << QStringLiteral("delay");
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(msg), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *watcher) {
+        QDBusPendingReply<QDBusUnixFileDescriptor> r = *watcher;
+        if (!r.isError() && !m_sleeping)
+            m_sleepFd = r.value();
+        watcher->deleteLater();
+    });
+}
+
+void PowerController::onPrepareForSleep(bool starting)
+{
+    m_sleeping = starting;
+    if (starting) {
+        // Settle lock + blank, then let the system go.
+        if (flag("screenOn") || !flag("locked"))
+            sleepNow();
+        m_dpms.stop();
+        applyHardware(false);
+        m_sleepFd = QDBusUnixFileDescriptor();
+        return;
+    }
+    // Resumed. A power-key wake is a wake for the user too; any other source
+    // (RTC, modem, SMS) leaves the screen off and goes back to sleep soon.
+    takeSleepInhibitor();
+    if (QDateTime::currentMSecsSinceEpoch() - m_lastPowerPress < 1500) {
+        wake();
+    } else if (!flag("screenOn")) {
+        applyHardware(false);
+        if (m_suspendEnabled && !callBusy() && m_inhibitors == 0)
             m_suspend.start(m_suspendDelayMs);
     }
 }
 
 void PowerController::doSuspend()
 {
-    if (flag("screenOn") || callActive() || m_inhibitors > 0)
+    if (flag("screenOn") || callBusy() || m_inhibitors > 0)
         return;
     QDBusConnection bus = QDBusConnection::systemBus();
     if (Session::instance()->mock() || !bus.isConnected()) {
@@ -208,7 +454,7 @@ void PowerController::doSuspend()
         return;
     }
     QDBusMessage msg = QDBusMessage::createMethodCall(
-        QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1"),
+        kLogin, QStringLiteral("/org/freedesktop/login1"),
         QStringLiteral("org.freedesktop.login1.Manager"), QStringLiteral("Suspend"));
     msg << false; // not interactive
     auto *w = new QDBusPendingCallWatcher(bus.asyncCall(msg), this);
@@ -226,9 +472,22 @@ void PowerController::onCallStateChanged()
     if (incoming != m_wasIncoming) {
         m_wasIncoming = incoming;
         Q_EMIT incomingCallChanged();
+        if (m_ringSilenced) {
+            m_ringSilenced = false;
+            Q_EMIT ringSilencedChanged();
+        }
         if (incoming)
             wakeForEvent();
     }
+    if (callBusy())
+        setDimmed(false);
+    else
+        userActivity(); // a call that ends starts the idle clock afresh
+    m_proxWanted = callBusy();
+    if (m_proxWanted)
+        claimProximity();
+    else
+        releaseProximity();
     updateProximityBlank();
 }
 
@@ -252,28 +511,65 @@ void PowerController::updateProximityBlank()
     applyScreen(!blank);
 }
 
-void PowerController::startProximitySensor()
+// iio-sensor-proxy; absent on most desktops and in tests: silently skipped.
+// Claimed only while a call exists so the sensor can power down otherwise.
+void PowerController::claimProximity()
 {
-    // iio-sensor-proxy; absent on most desktops and in tests: silently skipped.
     if (Session::instance()->mock())
         return;
     QDBusConnection bus = QDBusConnection::systemBus();
     if (!bus.isConnected())
         return;
-    const QString svc = QStringLiteral("net.hadess.SensorProxy");
-    const QString path = QStringLiteral("/net/hadess/SensorProxy");
-    QDBusMessage claim = QDBusMessage::createMethodCall(svc, path, svc, QStringLiteral("ClaimProximity"));
+    if (!m_proxConnected) {
+        m_proxConnected = true;
+        bus.connect(kSensorSvc, kSensorPath, QStringLiteral("org.freedesktop.DBus.Properties"),
+                    QStringLiteral("PropertiesChanged"), this,
+                    SLOT(onSensorProps(QString, QVariantMap, QStringList)));
+        // The proxy forgets claims when it restarts: claim again if a call is up.
+        auto *watcher = new QDBusServiceWatcher(kSensorSvc, bus, QDBusServiceWatcher::WatchForOwnerChange, this);
+        connect(watcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
+                [this](const QString &, const QString &, const QString &newOwner) {
+                    if (!newOwner.isEmpty() && m_proxWanted)
+                        claimProximity();
+                });
+    }
+    QDBusMessage claim = QDBusMessage::createMethodCall(kSensorSvc, kSensorPath, kSensorSvc, QStringLiteral("ClaimProximity"));
     claim.setAutoStartService(false);
     auto *w = new QDBusPendingCallWatcher(bus.asyncCall(claim), this);
-    connect(w, &QDBusPendingCallWatcher::finished, this, [this, svc, path](QDBusPendingCallWatcher *watcher) {
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *watcher) {
         QDBusPendingReply<> r = *watcher;
         watcher->deleteLater();
-        if (r.isError())
-            return;
-        QDBusConnection::systemBus().connect(
-            svc, path, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"),
-            this, SLOT(onSensorProps(QString, QVariantMap, QStringList)));
+        if (!r.isError() && m_proxWanted)
+            seedProximity();
     });
+}
+
+void PowerController::seedProximity()
+{
+    QDBusMessage get = QDBusMessage::createMethodCall(kSensorSvc, kSensorPath, QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                      QStringLiteral("GetAll"));
+    get.setAutoStartService(false);
+    get << kSensorSvc;
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(get), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *watcher) {
+        QDBusPendingReply<QVariantMap> r = *watcher;
+        watcher->deleteLater();
+        if (r.isError() || !m_proxWanted)
+            return;
+        const QVariantMap m = r.value();
+        if (m.value(QStringLiteral("HasProximity")).toBool())
+            setProximityNear(m.value(QStringLiteral("ProximityNear")).toBool());
+    });
+}
+
+void PowerController::releaseProximity()
+{
+    setProximityNear(false);
+    if (Session::instance()->mock() || !m_proxConnected)
+        return;
+    QDBusMessage rel = QDBusMessage::createMethodCall(kSensorSvc, kSensorPath, kSensorSvc, QStringLiteral("ReleaseProximity"));
+    rel.setAutoStartService(false);
+    QDBusConnection::systemBus().asyncCall(rel);
 }
 
 void PowerController::onSensorProps(const QString &iface, const QVariantMap &changed, const QStringList &)
@@ -285,7 +581,8 @@ void PowerController::onSensorProps(const QString &iface, const QVariantMap &cha
 bool PowerController::eventFilter(QObject *watched, QEvent *event)
 {
     Q_UNUSED(watched)
-    switch (event->type()) {
+    const auto t = event->type();
+    switch (t) {
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonRelease:
     case QEvent::MouseMove:
@@ -294,11 +591,30 @@ bool PowerController::eventFilter(QObject *watched, QEvent *event)
     case QEvent::TouchEnd:
     case QEvent::TouchCancel: {
         if (!flag("screenOn")) {
-            // Touching a blanked screen wakes it (not at an ear); the touch
-            // itself must not reach the UI.
-            const auto t = event->type();
-            if (t == QEvent::MouseButtonPress || t == QEvent::TouchBegin)
-                wakeForEvent();
+            // A blanked panel wakes on a tap (press and release close together
+            // in time and place), not on every touch: a pocket must not light
+            // it up. Nothing reaches the UI either way.
+            QPointF pos;
+            if (auto *me = dynamic_cast<QMouseEvent *>(event))
+                pos = me->globalPosition();
+            else if (auto *te = dynamic_cast<QTouchEvent *>(event); te && !te->points().isEmpty())
+                pos = te->points().first().globalPosition();
+            if (t == QEvent::MouseButtonPress || t == QEvent::TouchBegin) {
+                m_tapActive = true;
+                m_tapPos = pos;
+                m_tapTime = QDateTime::currentMSecsSinceEpoch();
+            } else if (t == QEvent::MouseMove || t == QEvent::TouchUpdate) {
+                if ((pos - m_tapPos).manhattanLength() > kTapSlop)
+                    m_tapActive = false;
+            } else if (t == QEvent::MouseButtonRelease || t == QEvent::TouchEnd) {
+                const bool tap = m_tapActive && QDateTime::currentMSecsSinceEpoch() - m_tapTime <= kTapMaxMs
+                                 && (pos - m_tapPos).manhattanLength() <= kTapSlop;
+                m_tapActive = false;
+                if (tap && m_tapToWake && !m_proximityNear)
+                    wakeForEvent();
+            } else {
+                m_tapActive = false;
+            }
             return true;
         }
         userActivity();
