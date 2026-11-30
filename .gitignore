@@ -1,0 +1,4 @@
+build/
+build-*/
+.claude/worktrees/
+*.png.tmp
