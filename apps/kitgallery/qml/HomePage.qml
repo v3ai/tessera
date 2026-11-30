@@ -20,6 +20,7 @@ Page {
             ListRow { objectName: "open_presentation"; iconName: "tray"; iconColor: KitTheme.purple; title: "Presentation"; subtitle: "Sheet, alert, action sheet, menu"; chevron: true; onClicked: page.open("presentation") }
             ListRow { objectName: "open_content"; iconName: "person"; iconColor: KitTheme.pink; title: "Content"; subtitle: "Avatar, badge, empty state, icons"; chevron: true; onClicked: page.open("content") }
             ListRow { objectName: "open_tabs"; iconName: "home"; iconColor: KitTheme.teal; title: "Tab bar"; chevron: true; onClicked: page.open("tabs") }
+            ListRow { objectName: "open_biglist"; iconName: "list"; iconColor: KitTheme.green; title: "Big list"; subtitle: "1000 rows, sections, virtualized"; chevron: true; onClicked: page.open("biglist") }
             ListRow { objectName: "open_motion"; iconName: "refresh"; iconColor: KitTheme.indigo; title: "Motion"; subtitle: "Spring presets"; chevron: true; onClicked: page.open("motion") }
         }
         ListSection {

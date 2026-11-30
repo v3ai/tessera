@@ -7,6 +7,7 @@ import "KitIcons.js" as Icons
 Item {
     id: root
     property string name: "info"
+    property string path          // raw 24x24 SVG path data; wins over name (app-local glyphs)
     property real size: 24
     property color color: KitTheme.label
     property real strokeWidth: 2          // in the 24 unit grid
@@ -26,7 +27,7 @@ Item {
             fillColor: root.filled ? root.color : "transparent"
             capStyle: ShapePath.RoundCap
             joinStyle: ShapePath.RoundJoin
-            PathSvg { path: Icons.path(root.name) }
+            PathSvg { path: root.path !== "" ? root.path : Icons.path(root.name) }
         }
     }
 }

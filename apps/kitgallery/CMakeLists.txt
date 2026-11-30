@@ -6,4 +6,5 @@ tessera_add_app(
     CATEGORIES "Development;Utility;"
     COMMENT "Every Tessera Kit component, live"
     KEYWORDS kit components gallery widgets controls
+    DEV
 )

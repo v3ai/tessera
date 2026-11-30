@@ -13,6 +13,10 @@ KitSettings::KitSettings(QObject *parent)
     if (qEnvironmentVariableIsSet("TESSERA_KIT_DARK"))
         m_envDark = qEnvironmentVariableIntValue("TESSERA_KIT_DARK") ? 1 : 0;
 
+    // Screenshots and ephemeral runs are hermetic: they must not depend on the developer's own
+    // shell.conf. TESSERA_KIT_FOLLOW_SHELL=1 opts back in.
+    m_ignoreFile = qEnvironmentVariableIsSet("TESSERA_APP_SHOT") && qEnvironmentVariable("TESSERA_KIT_FOLLOW_SHELL") != QLatin1String("1");
+
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/tessera");
     m_file = dir + QStringLiteral("/shell.conf");
 
@@ -56,7 +60,7 @@ void KitSettings::setDarkOverride(int v)
 
 void KitSettings::reload()
 {
-    if (!QFileInfo::exists(m_file))
+    if (m_ignoreFile || !QFileInfo::exists(m_file))
         return;
     QSettings s(m_file, QSettings::IniFormat);
     const bool beforeDark = dark();

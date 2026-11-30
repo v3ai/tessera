@@ -46,7 +46,7 @@ TestCase {
 
     function test_everyPageOpensAndGoesBack() {
         const g = make()
-        for (const name of ["navigation", "lists", "controls", "presentation", "content", "tabs", "motion"]) {
+        for (const name of ["navigation", "lists", "controls", "presentation", "content", "tabs", "motion", "biglist"]) {
             const p = open(g, name)
             verify(p.title !== "", name)
             g.stack.pop()
@@ -84,30 +84,69 @@ TestCase {
     function test_presentationPageDrivesOverlays() {
         const g = make()
         const p = open(g, "presentation")
+        const sheet = find(p, "sheet")
+        const actionSheet = find(p, "actionSheet")
+        const alert = find(p, "alert")
+        const menu = find(p, "menu")
         // sheet
         mouseClick(find(p, "showSheet"))
-        tryVerify(() => g.sheet.presented && Math.abs(g.sheet.position - g.sheet.mediumY) < 1, 3000)
-        g.sheet.dismiss()
-        tryVerify(() => !g.sheet.visible, 3000)
+        tryVerify(() => sheet.presented && Math.abs(sheet.position - sheet.mediumY) < 1, 3000)
+        sheet.dismiss()
+        tryVerify(() => !sheet.visible, 3000)
         // action sheet
         mouseClick(find(p, "showActionSheet"))
         wait(600)
-        mouseClick(find(g.actionSheet, "action0"))
-        compare(g.lastAction, "Action sheet: Delete")
+        mouseClick(find(actionSheet, "action0"))
+        compare(p.lastAction, "Action sheet: Delete")
         compare(find(p, "lastAction").value, "Action sheet: Delete")
         // alert
         mouseClick(find(p, "showAlert"))
         wait(600)
-        mouseClick(find(g.alert, "alertAction1"))
-        compare(g.lastAction, "Alert: Empty")
+        mouseClick(find(alert, "alertAction1"))
+        compare(p.lastAction, "Alert: Empty")
         // context menu via long press
         const row = find(p, "menuRow")
         mousePress(row, 60, 20)
         wait(900)
         mouseRelease(row, 60, 20)
-        verify(g.menu.presented)
-        mouseClick(find(g.menu, "menuItem0"))
-        compare(g.lastAction, "Menu: Copy")
+        verify(menu.presented)
+        mouseClick(find(menu, "menuItem0"))
+        compare(p.lastAction, "Menu: Copy")
+    }
+
+    function test_bigListScrollsAndRoundsSectionEnds() {
+        const g = make()
+        const p = open(g, "biglist")
+        const list = find(p, "bigList")
+        compare(list.count, 1000)
+        function cells() {
+            const out = []
+            for (let i = 0; i < list.contentItem.children.length; ++i) {
+                const c = list.contentItem.children[i]
+                if (c.objectName === "groupedCell")
+                    out.push(c)
+            }
+            return out
+        }
+        // Far fewer cells than rows exist: the list is virtualized.
+        tryVerify(() => cells().length > 5 && cells().length < 60, 3000)
+        // Section A has 40 rows; scroll until its last row is on screen.
+        list.positionViewAtIndex(39, ListView.Center)
+        wait(100)
+        const byIndex = (i) => cells().find(c => c.index === i)
+        const last = byIndex(39)
+        const next = byIndex(40)
+        verify(last && next)
+        verify(last.isLast && !last.isFirst)
+        verify(next.isFirst && !next.isLast)
+        compare(find(last, "cellCard").bottomLeftRadius, last.radius)
+        compare(find(last, "cellCard").topLeftRadius, 0)
+        compare(find(next, "cellCard").topLeftRadius, next.radius)
+        verify(last.rowItem.isLast)
+        verify(!byIndex(38).isLast)
+        // Jump deep into the list and make sure rows are still created.
+        list.positionViewAtIndex(900, ListView.Beginning)
+        tryVerify(() => cells().some(c => c.index === 900), 3000)
     }
 
     function test_listsPageSwipeAndRefresh() {

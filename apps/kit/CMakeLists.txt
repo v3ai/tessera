@@ -50,7 +50,6 @@ add_library(tessera_apprunner STATIC runner/apprunner.cpp)
 target_include_directories(tessera_apprunner PUBLIC "${src}/runner")
 target_link_libraries(tessera_apprunner PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick PRIVATE Qt6::Test)
 target_compile_definitions(tessera_apprunner PRIVATE
-    TESSERA_APP_BUILD_QML_DIR="${TESSERA_QML_DIR}"
     TESSERA_APP_INSTALL_QML_REL="${TESSERA_INSTALL_QMLDIR}")
 add_dependencies(tessera_apprunner tessera_kit)
 
@@ -58,4 +57,13 @@ if(TESSERA_BUILD_TESTS)
     tessera_register_tests(kit tessera_kit)
     add_test(NAME kit.token_sync COMMAND "${src}/tests/check-tokens.sh" "${CMAKE_SOURCE_DIR}")
     set_tests_properties(kit.token_sync PROPERTIES LABELS "kit")
+    add_test(NAME apps.imports COMMAND "${src}/tests/check-imports.sh" "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(apps.imports PROPERTIES LABELS "kit")
+    # Hermetic: never read the developer's real shell.conf (dark mode / reduce motion).
+    get_directory_property(_kit_tests TESTS)
+    foreach(t IN LISTS _kit_tests)
+        if(t MATCHES "^kit\\.")
+            set_property(TEST "${t}" APPEND PROPERTY ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config")
+        endif()
+    endforeach()
 endif()

@@ -7,4 +7,5 @@ tessera_add_app(
     COMMENT "Starting point for a new Tessera app"
     KEYWORDS template example
     NODISPLAY
+    DEV
 )

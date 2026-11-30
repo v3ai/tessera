@@ -19,7 +19,6 @@ Item {
     property bool checked: false
     property bool destructive: false
     property bool checkmark: false          // trailing check (selection lists)
-    property bool enabled: true
     property bool selectable: true          // false: no pressed highlight / click
     property bool isLast: false             // set by ListSection
     property bool isFirst: false            // set by ListSection

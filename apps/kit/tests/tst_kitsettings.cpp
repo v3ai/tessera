@@ -140,6 +140,24 @@ private Q_SLOTS:
         QCOMPARE(settled.count(), 2);
     }
 
+    void springFinalSnapIsInvisibleWithSmallEpsilon()
+    {
+        // 0..1 values (navigation slide): the last jump must stay below 0.5 pt on a 393 pt screen.
+        KitSpring sp;
+        sp.setPreset(QVariantMap{{QStringLiteral("response"), 0.42}, {QStringLiteral("dampingFraction"), 1.0}});
+        sp.setEpsilon(0.0005);
+        sp.snapTo(0);
+        QSignalSpy settled(&sp, &KitSpring::settled);
+        sp.animateTo(1, 0);
+        qreal prev = 0;
+        for (int i = 0; i < 600 && settled.isEmpty(); ++i) {
+            prev = sp.value();
+            sp.advance(1.0 / 120);
+        }
+        QCOMPARE(sp.value(), 1.0);
+        QVERIFY2((1.0 - prev) * 393 < 0.5, qPrintable(QString::number((1.0 - prev) * 393)));
+    }
+
     void springKeepsReleaseVelocity()
     {
         KitSpring sp;

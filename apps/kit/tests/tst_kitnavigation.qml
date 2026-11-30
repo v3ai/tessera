@@ -94,6 +94,19 @@ TestCase {
         verify(!root.visible)
     }
 
+    function test_pushDuringPopIsNotDropped() {
+        const nav = createTemporaryObject(stackComp, tc)
+        nav.push(plainPage, {})
+        tryCompare(nav, "progress", 1, 3000)
+        nav.pop()
+        const p = nav.push(plainPage, { "title": "Again" })
+        verify(p !== null)
+        compare(nav.depth, 2)
+        tryCompare(nav, "progress", 1, 3000)
+        compare(nav.currentPage.title, "Again")
+        compare(nav.depth, 2)
+    }
+
     function test_edgeSwipeBackFollowsFingerAndPops() {
         const nav = createTemporaryObject(stackComp, tc)
         nav.push(plainPage, {})

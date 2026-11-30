@@ -27,7 +27,8 @@ tests/              tst_kitcontrols / tst_kitnavigation / tst_kitoverlays (QML),
 | `NavigationStack` | `initialItem` (Component), `push(componentOrUrl, props)`, `pop()`, `popToRoot()`, `depth`, `currentPage`, `progress` (1 = settled), `busy`, `backGesture`. Pages slide in from the right, the page below moves back at 30% and dims; **edge swipe back** (left 22 pt) follows the finger and hands the release velocity to a spring. |
 | `Page` | `title`, `largeTitle` (true), `backTitle`, `leading` / `trailing` (bar buttons), `flickable` (auto-detected), `stack`, `headerHeight`, `collapse` (0..1), `scrollOffset`, `scrollToTop()`. Large title collapses into the inline title while its Flickable scrolls, stretches when pulled down. |
 | `NavButton` | Bar button: `text`, `iconName`, `bold`, `destructive`, `onClicked`. |
-| `GroupedList` / `InsetGroupedList` | Flickable of `ListSection`s. Inset = rounded cards. `topPadding`, `bottomPadding` (home indicator aware). |
+| `GroupedList` / `InsetGroupedList` | Flickable of `ListSection`s. Inset = rounded cards. `topPadding`, `bottomPadding` (home indicator aware). Short, static lists. |
+| `GroupedListView` | Virtualized `ListView` with `model`, `sectionProperty`, `rowDelegate: Component { ListRow { required property var model; required property int index; ... } }`. Draws inset cards, section headers and sets `isFirst`/`isLast` per section. Section footers are not supported (ListView has no section footer). |
 | `ListSection` | `header`, `footer`; children are rows (or any Item). Marks `isFirst`/`isLast` so separators and corners are right; hide rows with `visible: false`. |
 | `ListRow` | `title`, `subtitle` (detail line), `value`, `chevron`, `showSwitch` + `checked` + `onToggled(on)`, `checkmark`, `iconName` + `iconColor` (colour tile), `destructive`, `enabled`, `onClicked`, `onLongPressed(x, y)`, `trailingContent` (default property). |
 | `SwipeActions` | Wraps a row: `actions: [{name, text, color}]`, `onTriggered(name)`; reveal by dragging left, long swipe runs the first action; `open()`, `close()`, `trigger(name)`. |
@@ -38,10 +39,10 @@ tests/              tst_kitcontrols / tst_kitnavigation / tst_kitoverlays (QML),
 | `Stepper` | `from`, `to`, `value`, `step`, `onValueModified`. |
 | `SearchField` | `text`, `placeholder`, `active`, `onTextEdited(t)`, `onAccepted`, `onCancelled`; Cancel slides in while active. |
 | `TabBar` | `model: [{title, icon, badge}]`, `currentIndex`, `onSelected(i)`; includes the home-indicator inset. |
-| `Sheet` | `present("medium"\|"large")`, `dismiss()`, `detents`, `title`, `onDismissed`; drag the header between detents or down to dismiss; dim tap dismisses. Content = children. |
+| `Sheet` | `present("medium"\|"large")`, `dismiss()`, `detents`, `title`, `leading` / `trailing` (header slot items, e.g. `NavButton`), `onDismissed`; drag the header between detents or down to dismiss; dim tap dismisses. Content = children. Stays on its detent when the window resizes. |
 | `ActionSheet` | `title`, `message`, `actions: [{text, destructive}]`, `present()`, `onTriggered(i)`, `onCancelled`. |
 | `Alert` | `title`, `message`, `actions: [{text, destructive, bold}]` (2 side by side, more stacked), `present()`, `onTriggered(i)`. |
-| `ContextMenu` | `items: [{text, icon, destructive}]`, `popupAt(x, y)` / `popupFrom(item, x, y)` (use from `onLongPressed`), `backdropSource` (sibling item to blur), `onTriggered(i)`. Blur needs the GL renderer; software shows a dim. |
+| `ContextMenu` | `items: [{text, icon, destructive}]`, `popupAt(x, y, rows?)` / `popupFrom(item, x, y, rows?)` (use from `onLongPressed`; `rows` replaces `items` for that popup), `backdropSource` (defaults to the window content), `onTriggered(i)`. Blur needs the GL renderer; software shows a dim. |
 | `EmptyState` | `iconName`, `title`, `message`, `actionText`, `onAction`. |
 | `Avatar` | `name` (initials + stable colour), `source`, `size`. |
 | `Badge` | `count` (99+), `dot`, `showZero`, `tint`. |
@@ -60,16 +61,27 @@ The gallery (`apps/kitgallery`) shows every one of them; its screenshots are in
 `@shared-tokens end` markers: verbatim lines of `modules/core/qml/Theme.qml` (colours incl. the
 accent palette, Inter type ramp, radii, spacing) and `Motion.qml` (spring presets). ctest
 **`kit.token_sync`** (`tests/check-tokens.sh`) fails if any of those lines no longer exists
-verbatim in the core file. When core changes a token: copy the new line into the Kit block. Kit-only
+verbatim and in order in the core file, or if the core file has a property line inside that span
+that the Kit block lacks. When core changes a token: copy the new line into the Kit block. Kit-only
 metrics (nav bar height, row height, safe inset, ...) live outside the block.
+
+## Overlays
+
+`Sheet`, `ActionSheet`, `Alert` and `ContextMenu` derive from `Overlay`. Declare them inside the
+Page that opens them: on `present()` they reparent into `AppWindow.overlay` (z above the content
+layer, so they cover the nav bar and tab bar) and fill it; the QObject parent is unchanged, so
+they are destroyed with their page. Outside an `AppWindow` (unit tests in a plain Item) they stay
+where declared. `hosted: false` opts out.
 
 ## Light / dark, reduce motion
 
 `KitSettings` reads `$XDG_CONFIG_HOME/tessera/shell.conf` (`darkMode`, `reduceMotion`; the file the
 shell persists its preferences to) and watches it, so every running app flips when the user toggles
 dark mode in Control Center. Overrides: `KitSettings.darkOverride` (0/1, -1 = follow) and the
-environment variable `TESSERA_KIT_DARK=0|1`. `KitMotion.reduced` collapses durations; components
-snap instead of springing.
+environment variable `TESSERA_KIT_DARK=0|1`. `KitMotion.reduced` collapses durations. `KitSpring.animateTo()` jumps straight to the target and
+`KitSpringBehavior` becomes very stiff when reduce motion is on, so components need no
+branches of their own. In screenshot mode (`TESSERA_APP_SHOT`) `shell.conf` is ignored unless
+`TESSERA_KIT_FOLLOW_SHELL=1`; ctest runs use `XDG_CONFIG_HOME=<build>/test-config`.
 
 ## Haptics
 
@@ -88,7 +100,8 @@ to the gallery and this table. Icons: add a path (24 x 24 grid, stroke 2) to `qm
 * Keyboard: no keyboard-aware inset helper yet (the compositor shrinks the window, fields stay visible).
 * Navigation bar is a translucent solid, not blurred (blur per frame is costly on the phone GPU).
 * No tab page container (`TabBar` only draws the bar; switch pages with a `Loader`/`StackLayout`).
-* `Sheet` drags by its header only; no scroll-to-drag hand-off for scrolling sheet content.
+* `Sheet` drags by its header only; no scroll-to-drag hand-off for scrolling sheet content (it
+  would fight the content's own Flickable; the grabber and title strip is the drag area).
 * Haptic patterns are copied from the shell's tuning and untested on a real device.
 * Text editing controls (multi-line editor, date/time pickers, menus anchored to bar buttons) are not built.
 * Qt Test is linked into every app binary for the screenshot mode.

@@ -9,7 +9,7 @@
 // "action<i>", the cancel row "cancel".
 import QtQuick
 
-Item {
+Overlay {
     id: root
     property string title
     property string message
@@ -26,25 +26,21 @@ Item {
     KitSpring {
         id: spring
         value: 0
+        epsilon: 0.0005
         preset: KitMotion.snappy
     }
 
     function present() {
+        _attach()
         _shown = true
         KitHaptics.impact(KitHaptics.Light)
-        if (KitMotion.reduced)
-            spring.snapTo(1)
-        else
-            spring.animateTo(1, 0)
+        spring.animateTo(1, 0)
     }
     function dismiss() {
         if (!_shown)
             return
         _shown = false
-        if (KitMotion.reduced)
-            spring.snapTo(0)
-        else
-            spring.animateTo(0, 0)
+        spring.animateTo(0, 0)
     }
     function _pick(i) {
         dismiss()

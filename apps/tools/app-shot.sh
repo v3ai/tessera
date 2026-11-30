@@ -47,13 +47,17 @@ BIN="$BUILD/bin/tessera-app-$APP"
 mkdir -p "$(dirname "$OUT")"
 export TESSERA_APP_SHOT="$OUT"
 export TESSERA_MOCK=1
+# Hermetic: never pick up the developer's real shell.conf (dark mode, reduce motion).
+XDG_CONFIG_HOME="$(mktemp -d)"; export XDG_CONFIG_HOME
+trap 'rm -rf "${XDG_CONFIG_HOME:?}"' EXIT
 export QML_IMPORT_PATH="$BUILD/qml"
 export TESSERA_QML_DIR="$BUILD/qml"
 export QT_QUICK_CONTROLS_STYLE=Basic
 unset WAYLAND_DISPLAY
 
 if [ "$GL" = 1 ]; then
-    exec xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" \
+    xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" \
         env QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 "$BIN"
+    exit 0
 fi
-exec env QT_QPA_PLATFORM=offscreen "$BIN"
+env QT_QPA_PLATFORM=offscreen "$BIN"

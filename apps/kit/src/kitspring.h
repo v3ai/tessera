@@ -43,6 +43,10 @@ class KitSpring : public QObject
     Q_PROPERTY(qreal dampingFraction READ dampingFraction WRITE setDampingFraction NOTIFY dampingFractionChanged)
     Q_PROPERTY(QVariant preset READ preset WRITE setPreset NOTIFY presetChanged)
     Q_PROPERTY(bool running READ running NOTIFY runningChanged)
+    // Rest threshold in value units (velocity threshold = 60 * epsilon). Use ~0.0005 for 0..1 values.
+    Q_PROPERTY(qreal epsilon READ epsilon WRITE setEpsilon NOTIFY epsilonChanged)
+    // When true (default) animateTo() jumps to the target if the shell asks for reduced motion.
+    Q_PROPERTY(bool honorReduceMotion READ honorReduceMotion WRITE setHonorReduceMotion NOTIFY honorReduceMotionChanged)
 
 public:
     explicit KitSpring(QObject *parent = nullptr);
@@ -54,6 +58,10 @@ public:
     qreal dampingFraction() const { return m_damping; }
     QVariant preset() const { return m_preset; }
     bool running() const;
+    qreal epsilon() const { return m_epsilon; }
+    bool honorReduceMotion() const { return m_honorReduce; }
+    void setEpsilon(qreal e);
+    void setHonorReduceMotion(bool b);
 
     void setVelocity(qreal v);
     void setResponse(qreal r);
@@ -75,12 +83,15 @@ Q_SIGNALS:
     void dampingFractionChanged();
     void presetChanged();
     void runningChanged();
+    void epsilonChanged();
+    void honorReduceMotionChanged();
     void settled();
 
 private:
     friend class KitPrivate::SpringTicker;
     void step(qreal dt);
     void setValueInternal(qreal v);
+    bool reduceMotion() const;
     qreal trackedVelocity() const;
 
     qreal m_value = 0;
@@ -88,6 +99,8 @@ private:
     qreal m_velocity = 0;
     qreal m_response = 0.5;
     qreal m_damping = 0.825;
+    qreal m_epsilon = 0.01;
+    bool m_honorReduce = true;
     QVariant m_preset;
     KitPrivate::SpringTicker *m_ticker;
     struct Sample {

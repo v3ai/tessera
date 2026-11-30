@@ -60,6 +60,43 @@ TestCase {
         }
     }
 
+    // An AppWindow with a stack whose pushed page declares its own Sheet and ContextMenu.
+    Component {
+        id: winComp
+        AppWindow {
+            width: 393
+            height: 807
+            property alias nav: nav
+            NavigationStack {
+                id: nav
+                anchors.fill: parent
+                initialItem: Component { Page { title: "Root" } }
+            }
+        }
+    }
+    Component {
+        id: sheetPage
+        Page {
+            title: "Compose"
+            property alias sheet: s
+            property alias menu: m
+            Sheet {
+                id: s
+                objectName: "pageSheet"
+                anchors.fill: parent
+                title: "New"
+                leading: NavButton { objectName: "cancelBtn"; text: "Cancel"; onClicked: s.dismiss() }
+                trailing: NavButton { objectName: "doneBtn"; text: "Done"; bold: true }
+            }
+            ContextMenu {
+                id: m
+                objectName: "pageMenu"
+                anchors.fill: parent
+                items: [{ text: "Default" }]
+            }
+        }
+    }
+
     function drag(item, x0, y0, x1, y1) {
         mousePress(item, x0, y0)
         for (let i = 1; i <= 10; ++i)
@@ -213,5 +250,70 @@ TestCase {
         const b = find(h.menu, "contextMenuCard")
         verify(b !== null)
         h.menu.dismiss()
+    }
+
+    // ------------------------------------------------------------------ window overlay layer
+    function test_sheetDeclaredInPushedPageCoversNavBarAndSurvivesResize() {
+        const w = createTemporaryObject(winComp, tc)
+        verify(w)
+        wait(200)
+        const page = w.nav.push(sheetPage, {})
+        tryVerify(() => w.nav.depth === 2 && w.nav.progress === 1, 3000)
+        const s = page.sheet
+        verify(s.parent !== w.overlay)
+        s.present("medium")
+        tryVerify(() => s.presented && Math.abs(s.position - s.mediumY) < 1, 3000)
+        // lifted into the window overlay layer: covers the whole window, nav bar included
+        compare(s.parent, w.overlay)
+        compare(s.height, w.height)
+        compare(s.mapToItem(null, 0, 0).y, 0)
+        // header slots
+        const cancel = find(s, "cancelBtn")
+        const done = find(s, "doneBtn")
+        verify(cancel && done)
+        verify(cancel.mapToItem(s, 0, 0).x < done.mapToItem(s, 0, 0).x)
+        // the on-screen keyboard / rotation shrinks the window: the sheet stays on its detent
+        w.height = 700
+        tryVerify(() => s.height === 700, 2000)
+        wait(100)
+        verify(s.presented)
+        compare(s.detent, "medium")
+        verify(Math.abs(s.position - s.mediumY) < 1)
+        compare(s.mediumY, 350)
+        verify(s.visible)
+        mouseClick(cancel)
+        tryVerify(() => !s.visible, 3000)
+        verify(!s.presented)
+    }
+
+    function test_sheetStaysHiddenAcrossResizeWhenNotPresented() {
+        const h = createTemporaryObject(hostComp, tc)
+        h.height = 600
+        wait(50)
+        compare(h.sheet.position, h.sheet.hiddenY)
+        verify(!h.sheet.visible)
+    }
+
+    function test_contextMenuPopupWithPerCallRows() {
+        const w = createTemporaryObject(winComp, tc)
+        wait(200)
+        const page = w.nav.push(sheetPage, {})
+        tryVerify(() => w.nav.depth === 2 && w.nav.progress === 1, 3000)
+        const m = page.menu
+        let picked = -1
+        m.triggered.connect((i) => picked = i)
+        m.popupAt(150, 300, [{ text: "Reply" }, { text: "Forward" }, { text: "Delete", destructive: true }])
+        wait(500)
+        compare(m.parent, w.overlay)
+        verify(find(m, "menuItem2"))
+        compare(find(m, "menuItem3"), null)
+        mouseClick(find(m, "menuItem1"))
+        compare(picked, 1)
+        // the next plain popup uses `items` again
+        m.popupAt(150, 300)
+        wait(500)
+        verify(find(m, "menuItem0"))
+        compare(find(m, "menuItem1"), null)
+        m.dismiss()
     }
 }

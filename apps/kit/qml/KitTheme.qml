@@ -95,4 +95,3 @@ QtObject {
     readonly property color pressedFill: dark ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.07)
     readonly property real hairline: 0.5
 }
-

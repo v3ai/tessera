@@ -2,18 +2,23 @@
 //
 //   Item { id: appContent  /* the whole app UI */
 //       ListRow { onLongPressed: (x, y) => menu.popupFrom(this, x, y) } }
-//   ContextMenu { id: menu; anchors.fill: parent; backdropSource: appContent
+//   ContextMenu { id: menu; anchors.fill: parent
 //       items: [{ text: "Copy", icon: "copy" }, { text: "Delete", icon: "trash", destructive: true }]
 //       onTriggered: (index) => ... }
 //
-// The menu must be a SIBLING of the content it blurs (never its ancestor). Without
-// `backdropSource` (or on the software renderer) a plain dim is used. Rows are "menuItem<i>".
+// Inside an AppWindow the menu moves into the overlay layer and blurs the window content by
+// itself; set `backdropSource` (a sibling, never an ancestor) to blur something else. Without
+// a source (or on the software renderer) a plain dim is used. Rows are "menuItem<i>".
+// Per-row menus: menu.popupFrom(item, x, y, [{ text: "Reply" }, ...]).
 import QtQuick
 
-Item {
+Overlay {
     id: root
     property var items: []
     property Item backdropSource: null
+    // Rows of the menu that is open now: the `items` property, or the list given to popupFrom().
+    property var _active: items
+    readonly property Item _blurSource: backdropSource ? backdropSource : windowContent
     readonly property bool presented: _shown
     signal triggered(int index)
     signal dismissed()
@@ -26,34 +31,33 @@ Item {
     KitSpring {
         id: spring
         value: 0
+        epsilon: 0.0005
         response: 0.32
         dampingFraction: 0.78
     }
 
     // Pop up at (x, y) given in `item` coordinates (e.g. the touch point of a long press).
-    function popupFrom(item, x, y) {
+    // `rows` (optional) replaces `items` for this popup: [{text, icon, destructive}].
+    function popupFrom(item, x, y, rows) {
+        _attach()
         const p = item.mapToItem(root, x, y)
-        popupAt(p.x, p.y)
+        popupAt(p.x, p.y, rows)
     }
-    function popupAt(x, y) {
+    function popupAt(x, y, rows) {
+        _attach()
+        _active = rows !== undefined ? rows : items
         _px = x
         _py = y
         _shown = true
         KitHaptics.impact(KitHaptics.Medium)
         spring.snapTo(0)
-        if (KitMotion.reduced)
-            spring.snapTo(1)
-        else
-            spring.animateTo(1, 0)
+        spring.animateTo(1, 0)
     }
     function dismiss() {
         if (!_shown)
             return
         _shown = false
-        if (KitMotion.reduced)
-            spring.snapTo(0)
-        else
-            spring.animateTo(0, 0)
+        spring.animateTo(0, 0)
         dismissed()
     }
 
@@ -62,7 +66,7 @@ Item {
         opacity: KitMotion.clamp(spring.value, 0, 1)
         Backdrop {
             anchors.fill: parent
-            source: root.backdropSource
+            source: root._blurSource
         }
         MouseArea {
             anchors.fill: parent
@@ -77,7 +81,7 @@ Item {
         width: 250
         height: col.height
         radius: 14
-        color: KitTheme.dark ? "#2C2C2E" : "#F6F6F8"
+        color: KitTheme.tertiaryBackground
         clip: true
         // Open below the touch point when there is room, else above; keep inside the window.
         readonly property bool below: root._py + height + 16 < root.height - KitTheme.safeBottom
@@ -91,7 +95,7 @@ Item {
             id: col
             width: parent.width
             Repeater {
-                model: root.items
+                model: root._active
                 delegate: Item {
                     id: entry
                     required property int index

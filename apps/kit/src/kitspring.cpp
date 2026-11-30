@@ -2,6 +2,9 @@
 #include "kitspring.h"
 
 #include <QJSValue>
+#include <QQmlEngine>
+
+#include "kitsettings.h"
 #include <QtMath>
 #include <cmath>
 
@@ -68,6 +71,34 @@ void KitSpring::setDampingFraction(qreal d)
     Q_EMIT dampingFractionChanged();
 }
 
+void KitSpring::setEpsilon(qreal e)
+{
+    e = qMax<qreal>(1e-6, e);
+    if (m_epsilon == e)
+        return;
+    m_epsilon = e;
+    Q_EMIT epsilonChanged();
+}
+
+void KitSpring::setHonorReduceMotion(bool b)
+{
+    if (m_honorReduce == b)
+        return;
+    m_honorReduce = b;
+    Q_EMIT honorReduceMotionChanged();
+}
+
+bool KitSpring::reduceMotion() const
+{
+    if (!m_honorReduce)
+        return false;
+    QQmlEngine *e = qmlEngine(this);
+    if (!e)
+        return false;
+    auto *s = e->singletonInstance<KitSettings *>(QStringLiteral("Tessera.Kit"), QStringLiteral("KitSettings"));
+    return s && s->reduceMotion();
+}
+
 void KitSpring::setPreset(const QVariant &preset)
 {
     m_preset = preset;
@@ -124,7 +155,7 @@ void KitSpring::animateTo(qreal target, const QVariant &velocity)
         m_target = target;
         Q_EMIT targetChanged();
     }
-    if (qAbs(m_value - m_target) < 0.01 && qAbs(m_velocity) < 0.6) {
+    if (reduceMotion() || (qAbs(m_value - m_target) < m_epsilon && qAbs(m_velocity) < m_epsilon * 60)) {
         setValueInternal(m_target);
         setVelocity(0);
         m_ticker->stop();
@@ -162,7 +193,7 @@ void KitSpring::step(qreal dt)
         v += (-k * x - c * v) * h;
         x += v * h;
     }
-    if (qAbs(x) < 0.01 && qAbs(v) < 0.6) {
+    if (qAbs(x) < m_epsilon && qAbs(v) < m_epsilon * 60) {
         setVelocity(0);
         setValueInternal(m_target);
         if (running())

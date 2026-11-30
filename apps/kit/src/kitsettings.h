@@ -14,7 +14,7 @@
 // Overrides, strongest first:
 //   darkOverride property (tests, gallery toggle)   -1 follow / 0 light / 1 dark
 //   TESSERA_KIT_DARK=0|1 environment
-//   shell.conf
+//   shell.conf (ignored in TESSERA_APP_SHOT mode unless TESSERA_KIT_FOLLOW_SHELL=1)
 class KitSettings : public QObject
 {
     Q_OBJECT
@@ -49,6 +49,7 @@ private:
     bool m_fileDark = false;
     bool m_reduceMotion = false;
     bool m_mock = false;
+    bool m_ignoreFile = false;
     int m_darkOverride = -1;
     int m_envDark = -1;
     QFileSystemWatcher m_watcher;

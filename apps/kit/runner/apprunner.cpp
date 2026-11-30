@@ -263,18 +263,15 @@ int runApp(int argc, char **argv, const AppInfo &info)
     app.setDesktopFileName(info.desktopId);
 
     QQmlApplicationEngine engine;
-    // Import paths: explicit override, the build tree, then the installed prefix.
-    const QString envDir = qEnvironmentVariable("TESSERA_QML_DIR");
-    if (!envDir.isEmpty())
-        engine.addImportPath(envDir);
-#ifdef TESSERA_APP_BUILD_QML_DIR
-    if (QFileInfo(QStringLiteral(TESSERA_APP_BUILD_QML_DIR)).isDir())
-        engine.addImportPath(QStringLiteral(TESSERA_APP_BUILD_QML_DIR));
-#endif
+    // Import paths. addImportPath() prepends, so add in reverse priority: the build tree
+    // (applicationDirPath()/../qml), the installed prefix, then the explicit override last so it wins.
+    engine.addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/../qml"));
 #ifdef TESSERA_APP_INSTALL_QML_REL
     engine.addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/../" TESSERA_APP_INSTALL_QML_REL));
 #endif
-    engine.addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/../qml"));
+    const QString envDir = qEnvironmentVariable("TESSERA_QML_DIR");
+    if (!envDir.isEmpty())
+        engine.addImportPath(envDir);
 
     int loadFailed = 0;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [&] {

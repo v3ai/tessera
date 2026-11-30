@@ -9,7 +9,7 @@
 // more are stacked.
 import QtQuick
 
-Item {
+Overlay {
     id: root
     property string title
     property string message
@@ -23,25 +23,21 @@ Item {
     KitSpring {
         id: spring
         value: 0
+        epsilon: 0.0005
         response: 0.38
         dampingFraction: 0.78
     }
 
     function present() {
+        _attach()
         _shown = true
         KitHaptics.notification(KitHaptics.Warning)
         spring.snapTo(0)
-        if (KitMotion.reduced)
-            spring.snapTo(1)
-        else
-            spring.animateTo(1, 0)
+        spring.animateTo(1, 0)
     }
     function dismiss() {
         _shown = false
-        if (KitMotion.reduced)
-            spring.snapTo(0)
-        else
-            spring.animateTo(0, 0)
+        spring.animateTo(0, 0)
     }
     function _pick(i) {
         dismiss()

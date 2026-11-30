@@ -36,6 +36,7 @@ Item {
         value: 1
         response: 0.42
         dampingFraction: 1.0
+        epsilon: 0.0005
         onSettled: nav._finish()
     }
 
@@ -60,8 +61,11 @@ Item {
     }
 
     function push(source, props) {
-        if (_popping)
-            return null
+        // A pop is still animating: complete it now so the tap is not lost.
+        if (_popping) {
+            slide.snapTo(0)
+            _finish()
+        }
         const item = _create(source, props)
         if (!item)
             return null
@@ -75,12 +79,7 @@ Item {
         } else {
             slide.snapTo(0)
             _layout()
-            if (KitMotion.reduced) {
-                slide.snapTo(1)
-                _finish()
-            } else {
-                slide.animateTo(1, 0)
-            }
+            slide.animateTo(1, 0)
         }
         pushed(item)
         return item
@@ -90,12 +89,7 @@ Item {
         if (_pages.length < 2 || _popping)
             return
         _popping = true
-        if (KitMotion.reduced) {
-            slide.snapTo(0)
-            _finish()
-        } else {
-            slide.animateTo(0, 0)
-        }
+        slide.animateTo(0, 0)
     }
 
     function popToRoot() {

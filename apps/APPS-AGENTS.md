@@ -42,8 +42,9 @@ commit style, pitfalls), `apps/README.md` and `apps/kit/README.md` first. These 
     App names are generic and original ("Notes", "Clock", "Files", "Calculator").
 12. No Apple icons/assets/screenshots, not even as placeholders. The app icon is an SVG you drew
     (`assets/icon.svg`, full-bleed square, the shell rounds it); state "original work" in the commit
-    body. Glyphs inside the UI come from `KitIcon` (add a missing one to **your app** as a Shape
-    path, or request it in `docs/core-requests`).
+    body. Glyphs inside the UI come from `KitIcon`; for one the Kit lacks use
+    `KitIcon { path: "M ..." }` (24 x 24 grid SVG path data) in **your app**, or request it in
+    `docs/core-requests`.
 13. Behaviour may be inspired by the reference platform; implementation, art and copy are ours.
 
 ## Tests and screenshots
@@ -64,9 +65,22 @@ commit style, pitfalls), `apps/README.md` and `apps/kit/README.md` first. These 
 
 * Create a `Page`'s flickable as a direct child (`InsetGroupedList { anchors.fill: parent }`):
   Page finds it, sets its `topMargin`, drives the large-title collapse.
-* Overlays (`Sheet`, `ActionSheet`, `Alert`, `ContextMenu`) are siblings of your content, last in
-  the window, `anchors.fill: parent`. `ContextMenu.backdropSource` must be a sibling item, never an
-  ancestor (a blur source that contains the effect recurses).
+* Overlays (`Sheet`, `ActionSheet`, `Alert`, `ContextMenu`) are declared inside the Page that uses
+  them, with `anchors.fill: parent`. While presented they move into `AppWindow.overlay` (above the
+  pages and the nav bar) and fill the window; ids of the declaring file keep working and they die
+  with the page. Do not thread an "app object" through `push()` just to reach them. A
+  `ContextMenu` blurs the window content by itself; an explicit `backdropSource` must be a sibling
+  item, never an ancestor. Sheet header buttons: `leading:` / `trailing:` (e.g. Cancel / Done).
+* Long or model-backed lists (hundreds of rows) use `GroupedListView` (virtualized, sections, inset
+  cards); `InsetGroupedList` + `ListSection` is for short static screens. Never put a `Repeater`
+  of hundreds of rows into a `Column`.
+* Imports: only `Tessera.Kit` and your own `TesseraApp.<Name>`. ctest `apps.imports` fails on
+  `Tessera.Core`, `Tessera.Services` and other shell modules (they would drag the compositor into
+  your process).
+* Springs: `KitSpring` and `KitSpringBehavior` honour reduce motion by themselves. For 0..1 values set
+  `epsilon: 0.0005` or the last frame jumps by 1% of the range.
+* Tests and screenshots are hermetic: they never read your real `shell.conf`
+  (`TESSERA_KIT_FOLLOW_SHELL=1` makes a screenshot follow the shell again).
 * `Toggle`/`ListRow { showSwitch }` set `checked` themselves; keep your own state in `onToggled`.
 * Fast double taps arrive as a double-click event: use Kit buttons, or handle `onDoubleClicked`
   in your own `MouseArea`s the same as `onClicked`.
