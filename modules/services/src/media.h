@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QHash>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
@@ -59,6 +60,7 @@ Q_SIGNALS:
     void canGoPreviousChanged();
 
 private Q_SLOTS:
+    void onSeeked();
     void onNameOwner(const QString &name, const QString &oldOwner, const QString &newOwner);
 
 private:
@@ -69,6 +71,9 @@ private:
     void pickActive();
     void showActive();
     void pollPosition();
+    void tickPosition();
+    QElapsedTimer m_clock;
+    int m_ticks = 0;
     template<class T> void setIf(T &member, const T &v, void (Media::*sig)());
     QHash<QString, Player *> m_players;
     QString m_active;

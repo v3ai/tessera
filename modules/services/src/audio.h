@@ -59,6 +59,8 @@ public:
     // Pure parsers (tested).
     static bool parseWpctlVolume(const QString &text, qreal *volume, bool *muted);
     static QVariantList parseWpctlSinks(const QString &status);
+    // `pactl list short sinks` + the default sink name; id and name are the sink name.
+    static QVariantList parsePactlSinks(const QString &shortList, const QString &defaultSink);
 
 Q_SIGNALS:
     void backendChanged();

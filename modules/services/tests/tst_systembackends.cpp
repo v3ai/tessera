@@ -279,11 +279,24 @@ private Q_SLOTS:
         QTRY_VERIFY(d->brightness() > 0.95);
         sensor.setProps(kSensor, {{"LightLevel", 0.0}});
         QTRY_VERIFY(d->brightness() < 0.15);   // and down in the dark
-        d->setAutoBrightness(false);
-        QTRY_COMPARE(sensor.count(QStringLiteral("ReleaseLight")), 1);
+        // A manual change sticks through small light flicker, and the sensor resumes after a big change.
+        d->setBrightness(0.7);
+        sensor.setProps(kSensor, {{"LightLevel", 2.0}});
+        QTest::qWait(300);
+        QCOMPARE(d->brightness(), 0.7);
         sensor.setProps(kSensor, {{"LightLevel", 3000.0}});
+        QTRY_VERIFY(d->brightness() > 0.95);
+        sensor.setProps(kSensor, {{"LightLevel", 0.0}});
+        QTRY_VERIFY(d->brightness() < 0.15);
+        // External brightness changes are picked up (file watcher / poll).
+        d->setAutoBrightness(false);
+        QTest::qWait(1500);   // let in-flight logind writes land first
+        writeFile(bl, "200");
+        QTRY_COMPARE_WITH_TIMEOUT(d->brightness(), 1.0, 7000);
+        QTRY_COMPARE(sensor.count(QStringLiteral("ReleaseLight")), 1);
+        sensor.setProps(kSensor, {{"LightLevel", 0.0}});
         QTest::qWait(200);
-        QVERIFY(d->brightness() < 0.15);       // manual again: sensor ignored
+        QCOMPARE(d->brightness(), 1.0);       // manual again: sensor ignored
     }
 
     void luxCurveIsMonotonic()
@@ -493,6 +506,19 @@ private Q_SLOTS:
         QVERIFY(sinks[0].toMap().value("active").toBool());
         QCOMPARE(sinks[1].toMap().value("name").toString(), QStringLiteral("Headset"));
         QVERIFY(!sinks[1].toMap().value("active").toBool());
+    }
+
+    void pactlSinksParse()
+    {
+        const QString list = QStringLiteral(
+            "47\talsa_output.platform-sound.stereo\tPipeWire\ts32le 2ch 48000Hz\tRUNNING\n"
+            "52\tbluez_output.AA.1\tPipeWire\ts16le 2ch 44100Hz\tSUSPENDED\n");
+        const QVariantList o = Audio::parsePactlSinks(list, QStringLiteral("bluez_output.AA.1\n"));
+        QCOMPARE(o.size(), 2);
+        QVERIFY(!o[0].toMap().value("active").toBool());
+        QVERIFY(o[1].toMap().value("active").toBool());
+        QCOMPARE(o[1].toMap().value("id").toString(), QStringLiteral("bluez_output.AA.1"));
+        QVERIFY(Audio::parsePactlSinks(QString(), QString()).isEmpty());
     }
 
     void audioWithoutToolsIsGraceful()

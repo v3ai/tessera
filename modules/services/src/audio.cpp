@@ -132,6 +132,22 @@ QVariantList Audio::parseWpctlSinks(const QString &status)
     return out;
 }
 
+QVariantList Audio::parsePactlSinks(const QString &shortList, const QString &defaultSink)
+{
+    // "47\talsa_output.platform-sound.stereo\tPipeWire\ts32le 2ch 48000Hz\tRUNNING"
+    QVariantList out;
+    const QString def = defaultSink.trimmed();
+    for (const QString &line : shortList.split(u'\n')) {
+        const QStringList f = line.split(u'\t');
+        if (f.size() < 2 || f.at(1).isEmpty())
+            continue;
+        out.append(QVariantMap{{QStringLiteral("id"), f.at(1)},
+                               {QStringLiteral("name"), f.at(1)},
+                               {QStringLiteral("active"), f.at(1) == def}});
+    }
+    return out;
+}
+
 void Audio::runTool(const QStringList &args, const std::function<void(const QString &)> &done)
 {
     auto *p = new QProcess(this);
@@ -249,6 +265,10 @@ void Audio::refresh()
             if (t.contains(QLatin1String("yes")) || t.contains(QLatin1String("no")))
                 applyState(m_volume, t.contains(QLatin1String("yes")));
         });
+        runTool({QStringLiteral("get-default-sink")}, [this](const QString &def) {
+            runTool({QStringLiteral("list"), QStringLiteral("short"), QStringLiteral("sinks")},
+                    [this, def](const QString &t) { applyOutputs(parsePactlSinks(t, def)); });
+        });
     }
 }
 
@@ -265,7 +285,10 @@ void Audio::pushVolume()
 
 void Audio::setOutput(const QString &id)
 {
-    if (m_backend != QLatin1String("wpctl") || id.isEmpty())
+    if (id.isEmpty())
         return;
-    runTool({QStringLiteral("set-default"), id}, [this](const QString &) { refresh(); });
+    if (m_backend == QLatin1String("wpctl"))
+        runTool({QStringLiteral("set-default"), id}, [this](const QString &) { refresh(); });
+    else if (m_backend == QLatin1String("pactl"))
+        runTool({QStringLiteral("set-default-sink"), id}, [this](const QString &) { refresh(); });
 }

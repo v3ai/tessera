@@ -28,7 +28,9 @@ Capping the animation frame rate (e.g. `QSGRenderLoop`/`ShellState.lowPowerMode`
 
 `Audio.silentMode` is the shell-level ringer switch (the FP4 has no hardware
 switch); the Control Center toggles it. Ringtone and notification-sound code
-should read it, and `Haptics` should keep vibrating for calls when it is on.
+should read it, and `Haptics` should keep vibrating for calls when it is on. Owners: modules/notifications
+(banner and message sounds) and modules/telephony/call overlay (ringtone) must
+honour `Audio.silentMode`; services does not (and cannot) mute PipeWire for it.
 
 ## 5. Permissions on device (packaging)
 

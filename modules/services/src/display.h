@@ -9,6 +9,7 @@
 class PropWatcher;
 class QQmlEngine;
 class QJSEngine;
+class QFileSystemWatcher;
 class QTimer;
 
 // Backlight: logind SetBrightness on /sys/class/backlight/* (direct sysfs write
@@ -60,6 +61,7 @@ private:
     void sensorChanged();
     void updateClaim();
     void glide();
+    void rereadBrightness();
     QString m_backend = QStringLiteral("mock");
     qreal m_brightness;
     bool m_autoBrightness;
@@ -68,6 +70,11 @@ private:
     bool m_lightSensor = false;
     qreal m_lux = 0;
     qreal m_target = 0;
+    qreal m_sensorTarget = -1; // last target the light sensor produced
+    bool m_manual = false; // user override active while auto-brightness is on
+    qreal m_manualLux = 0;
+    QFileSystemWatcher *m_watcher = nullptr;
+    QTimer *m_pollTimer = nullptr;
     bool m_claimed = false;
     SysfsLed::Device m_dev;
     PropWatcher *m_sensor = nullptr;

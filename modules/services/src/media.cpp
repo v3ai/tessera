@@ -60,8 +60,9 @@ Media::Media(QObject *parent)
 {
     Registry::instance()->registerObject(QStringLiteral("Media"), this);
     m_positionTimer = new QTimer(this);
-    m_positionTimer->setInterval(1000);
-    connect(m_positionTimer, &QTimer::timeout, this, &Media::pollPosition);
+    // Local clock between D-Bus polls: advance every 250 ms, re-sync every 5 s and on Seeked.
+    m_positionTimer->setInterval(250);
+    connect(m_positionTimer, &QTimer::timeout, this, &Media::tickPosition);
     if (!Session::instance()->mock())
         startReal();
 }
@@ -146,6 +147,7 @@ void Media::startReal()
     QDBusConnection bus = SysBus::connection(SysBus::Session, QStringLiteral("media"));
     if (!bus.isConnected() || !bus.interface())
         return;
+    bus.connect(QString(), kPath, kIPlayer, QStringLiteral("Seeked"), this, SLOT(onSeeked()));
     bus.connect(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
                 QStringLiteral("org.freedesktop.DBus"), QStringLiteral("NameOwnerChanged"), this,
                 SLOT(onNameOwner(QString, QString, QString)));
@@ -280,10 +282,28 @@ void Media::showActive()
     if (p->player->properties().contains(QStringLiteral("Position")))
         setIf(m_position, p->player->value(QStringLiteral("Position")).toLongLong() / 1e6, &Media::positionChanged);
     pollPosition();
-    if (m_playing)
+    if (m_playing) {
+        if (!m_positionTimer->isActive())
+            m_clock.restart();
         m_positionTimer->start();
-    else
+    } else
         m_positionTimer->stop();
+}
+
+void Media::tickPosition()
+{
+    const qreal dt = m_clock.restart() / 1000.0;
+    if (++m_ticks % 20 == 0) {
+        pollPosition();
+        return;
+    }
+    if (m_playing)
+        setIf(m_position, m_length > 0 ? qMin(m_length, m_position + dt) : m_position + dt, &Media::positionChanged);
+}
+
+void Media::onSeeked()
+{
+    pollPosition();
 }
 
 void Media::pollPosition()
@@ -302,6 +322,7 @@ void Media::pollPosition()
         QDBusPendingReply<QDBusVariant> r = *w;
         if (r.isError() || name != m_active)
             return;
+        m_clock.restart();
         setIf(m_position, r.value().variant().toLongLong() / 1e6, &Media::positionChanged);
     });
 }

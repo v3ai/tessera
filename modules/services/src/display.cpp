@@ -8,6 +8,7 @@
 #include "shellstate.h"
 #include "sysbus.h"
 
+#include <QFileSystemWatcher>
 #include <QJSEngine>
 #include <QTimer>
 #include <QtMath>
@@ -49,6 +50,10 @@ DisplayService::DisplayService(QObject *parent)
     m_glideTimer = new QTimer(this);
     m_glideTimer->setInterval(40);
     connect(m_glideTimer, &QTimer::timeout, this, &DisplayService::glide);
+    // External changes (power button menu, other tools): sysfs rarely notifies, so watch and poll slowly.
+    m_pollTimer = new QTimer(this);
+    m_pollTimer->setInterval(5000);
+    connect(m_pollTimer, &QTimer::timeout, this, &DisplayService::rereadBrightness);
 
     connect(ShellState::instance(), &ShellState::lowPowerModeChanged, this, [this] {
         if (m_sensor && m_autoBrightness)
@@ -64,9 +69,29 @@ qreal DisplayService::brightnessForLux(qreal lux)
     return qBound<qreal>(0.08, 0.08 + 0.92 * t, 1.0);
 }
 
+void DisplayService::rereadBrightness()
+{
+    // Ignore while we are writing or gliding ourselves.
+    if (!m_dev.valid() || m_writeTimer->isActive() || m_glideTimer->isActive())
+        return;
+    const int raw = SysfsLed::readBrightness(m_dev);
+    if (raw < 0)
+        return;
+    const qreal b = qBound<qreal>(0, qreal(raw) / m_dev.max, 1);
+    // Within one raw step of what we last wrote is our own echo.
+    if (qAbs(b - m_brightness) * m_dev.max < 1.5)
+        return;
+    m_brightness = m_target = b;
+    Q_EMIT brightnessChanged();
+}
+
 void DisplayService::startReal()
 {
     m_glideTimer->stop();
+    m_pollTimer->stop();
+    delete m_watcher;
+    m_watcher = nullptr;
+    m_manual = false;
     delete m_sensor;
     m_sensor = nullptr;
     m_claimed = false;
@@ -76,6 +101,16 @@ void DisplayService::startReal()
     if (m_dev.valid()) {
         const int raw = SysfsLed::readBrightness(m_dev);
         m_brightness = raw >= 0 ? qBound<qreal>(0, qreal(raw) / m_dev.max, 1) : 0.6;
+    }
+    if (m_dev.valid()) {
+        m_target = m_brightness;
+        m_watcher = new QFileSystemWatcher({m_dev.dir + QStringLiteral("/brightness")}, this);
+        connect(m_watcher, &QFileSystemWatcher::fileChanged, this, [this](const QString &f) {
+            if (m_watcher && !m_watcher->files().contains(f))
+                m_watcher->addPath(f);
+            rereadBrightness();
+        });
+        m_pollTimer->start();
     }
     m_lightSensor = false;
     m_lux = 0;
@@ -110,6 +145,9 @@ void DisplayService::setBrightness(qreal b)
     // The user takes the wheel: the sensor curve resumes on the next big light change.
     m_target = qBound<qreal>(0, b, 1);
     m_glideTimer->stop();
+    // The manual level sticks until the light changes substantially.
+    m_manual = m_autoBrightness;
+    m_manualLux = m_lux;
     apply(b, true);
 }
 
@@ -118,6 +156,8 @@ void DisplayService::setAutoBrightness(bool a)
     if (a == m_autoBrightness)
         return;
     m_autoBrightness = a;
+    m_manual = false;
+    m_sensorTarget = -1;
     Q_EMIT autoBrightnessChanged();
     updateClaim();
     if (a && m_lightSensor)
@@ -157,8 +197,16 @@ void DisplayService::sensorChanged()
         // Low Power Mode: the automatic curve runs 20 % dimmer.
         if (ShellState::instance()->property("lowPowerMode").toBool())
             target *= 0.8;
-        // Hysteresis: ignore flicker below 4 %.
-        if (qAbs(target - m_target) > 0.04 || !m_glideTimer->isActive()) {
+        if (m_manual) {
+            // Resume the sensor curve only after a >30 % ambient light change.
+            if (qAbs(level - m_manualLux) <= 0.3 * qMax<qreal>(m_manualLux, 10.0))
+                return;
+            m_manual = false;
+            m_sensorTarget = -1;
+        }
+        // Hysteresis against the last sensor target (not the current, possibly user-set, level).
+        if (m_sensorTarget < 0 || qAbs(target - m_sensorTarget) > 0.04) {
+            m_sensorTarget = target;
             if (qAbs(target - m_brightness) > 0.02) {
                 m_target = target;
                 m_glideTimer->start();
