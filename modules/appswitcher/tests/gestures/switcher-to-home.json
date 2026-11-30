@@ -1,0 +1,9 @@
+[
+  {"wait": 700},
+  {"state": {"switcherOpen": true}},
+  {"wait": 800},
+  {"drag": {"from": [196, 846], "to": [196, 600], "ms": 120}},
+  {"wait": 1000},
+  {"expect": {"switcherOpen": false, "appVisible": false, "foregroundAppId": ""}},
+  {"expectWindows": 2}
+]

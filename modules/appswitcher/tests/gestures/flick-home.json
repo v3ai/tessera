@@ -1,0 +1,9 @@
+[
+  {"wait": 700},
+  {"expect": {"appVisible": true, "foregroundAppId": "org.tessera.mock.notes", "switcherOpen": false}},
+  {"drag": {"from": [196, 846], "to": [196, 640], "ms": 90}},
+  {"expect": {"appVisible": false, "foregroundAppId": "", "switcherOpen": false}},
+  {"wait": 900},
+  {"expectWindows": 1},
+  {"expect": {"appVisible": false, "switcherOpen": false}}
+]

@@ -2,7 +2,7 @@
 
 Hosts client surfaces, the home indicator and the swipe-up-to-home / swipe-and-hold switcher / horizontal app flick gestures, and the app open/close zoom.
 
-Status: **stub** - renders a placeholder and satisfies the minimal contract below.
+Status: **implemented** - home gesture, card switcher, quick switch, launch/close zooms, interruptible springs. See "How it works".
 
 ## Owner scope
 
@@ -45,15 +45,42 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Existing tests in `modules/appswitcher/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/appswitcher/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
 
-## iOS behaviors TODO
+## iOS behaviors
 
-Reference behaviors to reproduce in spirit (own art, own code, no Apple names or assets in code/UI):
+- [x] Window follows finger (scale + translate + corner radius) during the home gesture; sideways 1:1
+- [x] Pause detection (~150 ms rest, haptic) -> switcher cards with spring layout
+- [x] Fling velocity decides home vs switcher vs back (`Motion.project`)
+- [x] Indicator auto-dims after 3 s in an app, light/dark follows the content
+- [x] Quick app switching along the bottom edge (rubber band without a neighbour)
+- [x] Flick a card up to close, tap a card to zoom it open, tap the background / swipe up to go home
+- [x] Launch zoom from the icon rect, close zoom into the icon (centred fade when no icon rect)
+- [x] Every spring interruptible: grab the card/row mid-flight and it continues from where it is
+- [x] `reduceMotion`: all transitions snap
 
-- [ ] Window follows finger (scale + translate) during home gesture, rubber-banded
-- [ ] Pause detection -> switcher cards with spring layout
-- [ ] Fling velocity decides home vs switcher (Motion.project)
-- [ ] Indicator auto-dims over static content
-- [ ] Quick app switching along the bottom edge
+## How it works
+
+`AppSwitcher` (z 30) draws the app as a **card** (`SwitcherCard`: the window at its own size, only
+scaled/translated, so clients never relayout) whenever anything but `idle` happens, and sets
+`SwitcherState.overlay`; `AppWindowLayer` (z 20) then hides its live window and only shows the app at rest.
+
+- State: `mode` = `idle | drag | quick | switcher | opening | closing | resuming`.
+- One **hero** (centre x/y, scale, radius, alpha = five `SpringValue`s) is the card under the finger or
+  zooming. While dragging the springs are `snapTo`-ed (1:1); on release they `animateTo` with the finger
+  velocity. In the switcher the hero flies to its row slot, then hands over to the row layout.
+- The row: cards positioned from one scroll spring (`slots`, `layoutX/Y/S`), per-card vertical spring for
+  the close flick, neighbours compress with parallax beyond one card away; labels are not scaled.
+- Quick switch: the neighbour is derived from the hero spring (no extra springs); app activation is
+  deferred to the settle so a grab mid-flight can still change its mind.
+- Launch/close from outside (`AppWindowModel.activeChanged`, `ShellState.goHome()`, `switcherOpen = true`)
+  go through the same card, so every route into or out of an app animates.
+- `ShellState` writes: `switcherOpen` (settled), `switcherProgress` (0..1 while dragging, 0 on release).
+
+## Tests
+
+- `tests/tst_appswitcher.qml`: 28 behavior tests (drags with timing, flick vs pause vs cancel, switcher
+  scroll/close/tap, quick switch, interrupt mid-flight, launch origin, reduceMotion, lock).
+- `tests/gestures/*.json`: scripted end-to-end gestures with `expect` steps through the whole shell
+  (`appswitcher.gesture_*` ctests, run with `tessera-shot --backend software --strict`).
 
 ## Commands
 
@@ -62,5 +89,6 @@ scripts/build.sh && ctest --test-dir build -L appswitcher --output-on-failure
 build/bin/tessera-shot --windows browser,notes --state '{"switcherOpen":true}' --out modules/appswitcher/screens/switcher.png
 build/bin/tessera-shot --windows notes --out modules/appswitcher/screens/app-open.png
 build/bin/tessera-shot --windows notes --script '[{"drag":{"from":[196,848],"to":[196,600],"ms":300,"release":false}}]' --out modules/appswitcher/screens/home-gesture-mid.png
+build/bin/tessera-shot --windows browser,notes --script modules/appswitcher/tests/gestures/pause-switcher.json --out /tmp/x.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

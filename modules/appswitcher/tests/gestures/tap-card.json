@@ -1,0 +1,10 @@
+[
+  {"wait": 700},
+  {"state": {"switcherOpen": true}},
+  {"wait": 800},
+  {"expect": {"foregroundAppId": "org.tessera.mock.notes"}},
+  {"tap": [370, 480]},
+  {"wait": 1200},
+  {"expect": {"switcherOpen": false, "foregroundAppId": "org.tessera.mock.browser", "appVisible": true}},
+  {"expectWindows": 2}
+]
