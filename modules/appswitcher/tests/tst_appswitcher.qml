@@ -241,12 +241,12 @@ Item {
             compare(ShellState.switcherProgress, 0)
             compare(AppWindowModel.count, 2)
             tryCompare(switcher, "heroId", -1, 3000)
-            // The front card sits in the middle, the other peeks in from the right.
+            // The front card sits in the middle, the older one peeks out on the left.
             var cs = cards()
             compare(cs.length, 2)
             fuzzyCompare(cs[0].cx, Theme.screenWidth / 2, 1)
             fuzzyCompare(cs[0].s, switcher.cardScale, 0.01)
-            verify(cs[1].cx > Theme.screenWidth / 2 + switcher.step * 0.9)
+            verify(cs[1].cx < Theme.screenWidth / 2 - switcher.step * 0.9)
         }
 
         function test_switcherOpenedByState() {
@@ -264,13 +264,13 @@ Item {
         function test_scrollSnapsToCards() {
             openSwitcher(3)
             compare(switcher.liveCount, 3)
-            swipe(250, 400, 120, 400, 8, 10)
+            swipe(120, 400, 250, 400, 8, 10)
             tryVerify(function () { return !switcher.panning }, 1000)
             // Settles exactly on a card.
             tryVerify(function () { return Math.abs(switcher.scrollPos / switcher.step - Math.round(switcher.scrollPos / switcher.step)) < 0.01 }, 3000)
             verify(switcher.scrollPos >= switcher.step - 1, "moved at least one card: " + switcher.scrollPos)
             // Cannot scroll past the last card.
-            swipe(300, 400, 20, 400, 6, 8)
+            swipe(20, 400, 300, 400, 6, 8)
             tryVerify(function () { return switcher.scrollPos <= 2 * switcher.step + 0.5 && !cards()[0].dy.running }, 3000)
             tryVerify(function () { return Math.abs(switcher.scrollPos - 2 * switcher.step) < 1 }, 3000)
         }
@@ -306,10 +306,10 @@ Item {
 
         function test_tapCardOpensItWithZoom() {
             openSwitcher(3)
-            // MRU: phone (front), browser, notes. Tap the one peeking on the right.
+            // MRU: phone (front), browser, notes. Tap the one peeking on the left.
             var second = cards()[1]
             var wid = second.windowId
-            mouseClick(root, Theme.screenWidth - 25, second.cy)
+            mouseClick(root, 25, second.cy)
             compare(switcher.mode, "opening")
             compare(AppWindowModel.activeWindowId, wid)
             verify(!ShellState.switcherOpen)
@@ -395,6 +395,186 @@ Item {
             verify(!SwitcherState.overlay)
         }
 
+        // ---- review fixes
+        function launchThree() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            launchAndSettle(phone)
+        }
+        function idOf(appId) {
+            for (var i = 0; i < AppWindowModel.count; ++i)
+                if (AppWindowModel.get(i).appId === appId)
+                    return AppWindowModel.get(i).windowId
+            return -1
+        }
+
+        function test_quickSwitchWalksTheStack() {
+            launchThree()
+            var ids = [idOf(phone), idOf(browser), idOf(notes)]
+            swipe(60, 845, 330, 845, 8, 10)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.activeWindowId, ids[1])
+            swipe(60, 845, 330, 845, 8, 10)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.activeWindowId, ids[2])
+            // Left once: back to the one in between, not the last used.
+            swipe(330, 845, 60, 845, 8, 10)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.activeWindowId, ids[1])
+            // Past the newest app there is nothing: rubber band, stay.
+            swipe(330, 845, 60, 845, 8, 10)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.activeWindowId, ids[0])
+            swipe(330, 845, 60, 845, 8, 10)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.activeWindowId, ids[0])
+        }
+
+        function test_stackIsDroppedByAHomeGesture() {
+            launchThree()
+            swipe(60, 845, 330, 845, 8, 10)
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(switcher.quickStack.length === 3)
+            swipe(196, 845, 196, 700, 4, 6)
+            compare(switcher.quickStack.length, 0)
+            tryCompare(switcher, "mode", "idle", 3000)
+        }
+
+        function test_pausedCardFollowsFingerAndLandsInApp() {
+            launchAndSettle(notes)
+            var id = AppWindowModel.activeWindowId
+            swipe(196, 845, 196, 600, 12, 12, false)
+            tryVerify(function () { return switcher.paused }, 2000)
+            wait(300)
+            var cyPaused = switcher.heroCy
+            // Drag sideways: the card goes along.
+            mouseMove(root, 300, 600); wait(150)
+            verify(switcher.heroCx > Theme.screenWidth / 2 + 60, "follows sideways " + switcher.heroCx)
+            // And back down to the bottom edge: back into the app.
+            mouseMove(root, 300, 700); wait(60)
+            mouseMove(root, 200, 800); wait(60)
+            verify(switcher.heroCy > cyPaused + 40, "follows down " + switcher.heroCy)
+            mouseMove(root, 196, 840); wait(100)
+            mouseRelease(root, 196, 840)
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(!ShellState.switcherOpen)
+            compare(AppWindowModel.activeWindowId, id)
+            verify(ShellState.appVisible)
+        }
+
+        function test_mediumSpeedSwipeGoesHome() {
+            launchAndSettle(notes)
+            // 146 pt in 260 ms without resting: home, not the switcher.
+            swipe(196, 846, 196, 700, 20, 13)
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(!ShellState.switcherOpen)
+            verify(!ShellState.appVisible)
+        }
+
+        function test_launchWhileClosingZoomsTheNewApp() {
+            Registry.registerObject("homescreen", fakeHome)
+            launchAndSettle(notes)
+            swipe(196, 845, 196, 640, 4, 6)
+            compare(switcher.mode, "closing")
+            wait(40)
+            AppModel.launch(phone)
+            compare(switcher.mode, "opening")
+            compare(switcher.heroId, AppWindowModel.activeWindowId)
+            verify(switcher.heroS < 0.9, "zoom starts small " + switcher.heroS)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.window(AppWindowModel.activeWindowId).appId, phone)
+        }
+
+        function test_grabbingASettlingQuickSwitchTakesTheIncomingApp() {
+            launchThree()
+            var browserId = idOf(browser)
+            swipe(60, 845, 300, 845, 5, 10)
+            compare(switcher.mode, "quick")
+            wait(30)
+            mousePress(root, 196, 845)
+            mouseMove(root, 196, 830); wait(8)
+            mouseMove(root, 196, 800); wait(8)
+            mouseMove(root, 196, 760); wait(8)
+            compare(switcher.mode, "drag")
+            compare(switcher.heroId, browserId)
+            compare(AppWindowModel.activeWindowId, browserId)
+            mouseMove(root, 196, 760); wait(150)
+            mouseMove(root, 196, 840); wait(100)
+            mouseRelease(root, 196, 840)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.activeWindowId, browserId)
+        }
+
+        function test_touchOnAMovingRowOnlyStopsIt() {
+            openSwitcher(3)
+            swipe(120, 500, 330, 500, 6, 8)
+            wait(20)
+            var pos = switcher.scrollPos
+            mouseClick(root, 196, 500)
+            compare(switcher.mode, "switcher")
+            verify(ShellState.switcherOpen)
+            verify(Math.abs(switcher.scrollPos - pos) < 30, "row stopped near " + pos + " now " + switcher.scrollPos)
+            // A tap on the resting row opens the card.
+            wait(400)
+            mouseClick(root, 196, 500)
+            compare(switcher.mode, "opening")
+        }
+
+        function test_cardThatIgnoresCloseComesBack() {
+            openSwitcher(2)
+            switcher.undismissMs = 300
+            var id = cards()[0].windowId
+            cardModelDismiss(0)
+            switcher.scheduleUndismiss(id)
+            tryVerify(function () { return !switcher.cards.get(0).dismissed }, 3000)
+            switcher.undismissMs = 3500
+        }
+        function cardModelDismiss(i) {
+            switcher.cards.setProperty(i, "dismissed", true)
+            switcher.relayout()
+        }
+
+        function test_splashZoomsBeforeTheWindowExists() {
+            Registry.registerObject("homescreen", fakeHome)
+            ShellState.launchOrigin = Qt.rect(40, 120, 62, 62)
+            ShellState.launchingAppId = notes
+            tryCompare(switcher, "mode", "opening", 1000)
+            compare(switcher.heroId, -2)
+            compare(switcher.splashAppId, notes)
+            wait(500)
+            compare(switcher.mode, "opening")      // still waiting for the app
+            AppModel.launch(notes)
+            tryVerify(function () { return switcher.heroId >= 0 }, 1000)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(switcher.splashAppId, "")
+            compare(AppWindowModel.window(AppWindowModel.activeWindowId).appId, notes)
+        }
+
+        function test_switcherOpenedFromOutsideAnimatesTheFrontApp() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            ShellState.switcherOpen = true
+            compare(switcher.mode, "switcher")
+            verify(switcher.heroId >= 0, "front app is the hero")
+            verify(switcher.heroS > 0.9, "starts at full size")
+            tryCompare(switcher, "heroId", -1, 3000)
+            fuzzyCompare(cards()[0].s, switcher.cardScale, 0.01)
+        }
+
+        function test_appKeepsInputDuringADragButNotInTheSwitcher() {
+            launchAndSettle(notes)
+            mousePress(root, 196, 845)
+            mouseMove(root, 196, 820); wait(10)
+            mouseMove(root, 196, 780); wait(10)
+            verify(SwitcherState.overlay)
+            verify(!SwitcherState.inputDropped, "drag keeps keyboard focus")
+            mouseMove(root, 196, 835); wait(100)
+            mouseRelease(root, 196, 835)
+            tryCompare(switcher, "mode", "idle", 3000)
+            openSwitcher(1)
+            verify(SwitcherState.inputDropped, "switcher drops it")
+        }
+
         function test_windowLayerHidesWhileOverlay() {
             launchAndSettle(notes)
             var black = layer.children[0]
@@ -403,6 +583,12 @@ Item {
             mouseMove(root, 196, 820); wait(10)
             mouseMove(root, 196, 780); wait(10)
             verify(!black.visible, "layer steps aside while the card is drawn")
+            // Clients keep their geometry while the card is drawn.
+            var ws = AppWindowModel.windowSize
+            ShellState.keyboardVisible = true
+            ShellState.keyboardHeight = 300
+            compare(AppWindowModel.windowSize, ws)
+            ShellState.keyboardVisible = false
             mouseMove(root, 196, 835)
             wait(120) // finger rests: no flick on release
             mouseRelease(root, 196, 835)

@@ -1,0 +1,6 @@
+[
+  {"wait": 700},
+  {"drag": {"from": [196, 846], "to": [196, 700], "ms": 260, "steps": 20}},
+  {"wait": 900},
+  {"expect": {"appVisible": false, "switcherOpen": false}}
+]

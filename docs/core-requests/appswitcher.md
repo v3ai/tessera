@@ -9,6 +9,9 @@
 - Proposed API: `AppWindowModel` (or `ShellState`) clears `launchOrigin` and `launchingAppId` when the
   window of that app becomes active (`activeChanged` with a matching appId), or `ShellState.launchSerial`
   (int, incremented by every launcher write) so readers can tell a fresh request from a stale one.
+- Also needed for the splash: the launch splash starts from `launchingAppId` / `launchOrigin` changes. Writing
+  the same app and rect twice emits no signal, so a second launch of the same icon only zooms once the
+  window exists (no splash). `ShellState.launchSerial` would fix that.
 - Workaround meanwhile: the zoom is used only when `launchingAppId` equals the new window's appId and
   the rect is non-empty; otherwise a centred zoom is played.
 

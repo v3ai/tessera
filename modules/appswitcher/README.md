@@ -49,7 +49,15 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 - [x] Window follows finger (scale + translate + corner radius) during the home gesture; sideways 1:1
 - [x] Pause detection (~150 ms rest, haptic) -> switcher cards with spring layout
-- [x] Fling velocity decides home vs switcher vs back (`Motion.project`)
+- [x] Velocity decides on release: moving up -> home, moving down -> back into the app, a nearly still
+  finger (or the 150 ms pause) -> switcher; after the pause the card keeps following the finger and can be
+  dragged back down into the app
+- [x] Quick switch walks a frozen stack (snapshot at the first swipe, dropped after 3 s or by a home/switcher gesture)
+- [x] A touch on a moving switcher row only stops it (no accidental tap)
+- [x] Tapping an icon during the close zoom launches with a zoom; a splash (window colour + icon) zooms
+  from the tap until the client maps its first buffer (5 s timeout shrinks back)
+- [x] The app keeps keyboard focus and its size during drags and quick switches
+- [x] Switcher row: older apps to the left (overlapping, parallax on the right), newer on top
 - [x] Indicator auto-dims after 3 s in an app, light/dark follows the content
 - [x] Quick app switching along the bottom edge (rubber band without a neighbour)
 - [x] Flick a card up to close, tap a card to zoom it open, tap the background / swipe up to go home
@@ -69,15 +77,18 @@ scaled/translated, so clients never relayout) whenever anything but `idle` happe
   velocity. In the switcher the hero flies to its row slot, then hands over to the row layout.
 - The row: cards positioned from one scroll spring (`slots`, `layoutX/Y/S`), per-card vertical spring for
   the close flick, neighbours compress with parallax beyond one card away; labels are not scaled.
-- Quick switch: the neighbour is derived from the hero spring (no extra springs); app activation is
-  deferred to the settle so a grab mid-flight can still change its mind.
+- Quick switch: the neighbour is derived from the hero spring (no extra springs) and from a frozen
+  `quickStack`; app activation is deferred to the settle. Grabbing while a committed switch settles hands
+  the hero over to the incoming app.
+- Offscreen layers (rounded mask) exist only for the hero and cards within 1.5 slots, at on-screen
+  resolution, with the mask radius quantised so scrolling does not re-render the masks.
 - Launch/close from outside (`AppWindowModel.activeChanged`, `ShellState.goHome()`, `switcherOpen = true`)
   go through the same card, so every route into or out of an app animates.
 - `ShellState` writes: `switcherOpen` (settled), `switcherProgress` (0..1 while dragging, 0 on release).
 
 ## Tests
 
-- `tests/tst_appswitcher.qml`: 28 behavior tests (drags with timing, flick vs pause vs cancel, switcher
+- `tests/tst_appswitcher.qml`: 39 behavior tests (drags with timing, flick vs pause vs cancel, switcher
   scroll/close/tap, quick switch, interrupt mid-flight, launch origin, reduceMotion, lock).
 - `tests/gestures/*.json`: scripted end-to-end gestures with `expect` steps through the whole shell
   (`appswitcher.gesture_*` ctests, run with `tessera-shot --backend software --strict`).

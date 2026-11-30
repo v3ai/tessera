@@ -24,6 +24,8 @@ Item {
     readonly property bool fullscreenWindow: !!win.fullscreen
     readonly property real cardW: fullscreenWindow ? Theme.screenWidth : Theme.appArea.width
     readonly property real cardH: fullscreenWindow ? Theme.screenHeight : Theme.appArea.height
+    // The client has put its first buffer on screen (mock windows always are).
+    readonly property bool ready: surfaceView.isMock || surfaceView.surfaceWidth > 0
     readonly property string label: win.name || win.title || ""
 
     // Vertical offset while the card is dragged up/down to close it.
@@ -52,11 +54,12 @@ Item {
                               : isNeighbor ? 1
                               : sw.cardsAlpha * (1 - Motion.clamp(-dyValue.value / (cardH * 0.7), 0, 1) * 0.6)
 
-    readonly property bool shown: !dismissed && (isHero || isNeighbor || (sw.cardsShown && absT < 3))
+    readonly property bool shown: !dismissed && (isHero || isNeighbor || (sw.cardsShown && absT < 2.6))
     visible: shown && a > 0.001
     width: parent ? parent.width : 0      // container only; the body carries the pixels
     height: parent ? parent.height : 0
-    z: isHero ? 50 : (isNeighbor ? 40 : -absT)
+    // Newer cards (right) are drawn over older ones (left).
+    z: isHero ? 50 : (isNeighbor ? 40 : -t)
     enabled: false
 
     Item {
@@ -70,8 +73,23 @@ Item {
         opacity: card.a
         transformOrigin: Item.Center
 
-        readonly property real localRadius: card.r / Math.max(card.s, 0.05)
-        readonly property bool rounded: localRadius > 0.5 && GraphicsInfo.api !== GraphicsInfo.Software
+        // Radius in card space, quantised so the mask only re-renders when it
+        // really changes (not on every scroll frame).
+        readonly property real localRadius: Math.round(card.r / Math.max(card.s, 0.05) / 2) * 2
+        // While the hero shrinks into / grows out of an icon the visible area
+        // morphs from the tall window into the icon's square.
+        readonly property real morph: card.isHero && sw.heroIconSize > 0
+                                      ? Motion.clamp((0.45 - card.s) / Math.max(0.45 - sw.iconS0, 0.05), 0, 1) : 0
+        readonly property real visH: Motion.mix(card.cardH, card.cardW, morph)
+        // Offscreen layers only where corners can show and the card is near
+        // the middle of the row (or it is the hero).
+        readonly property bool rounded: (localRadius > 0.5 || morph > 0)
+                                        && (card.isHero || card.isNeighbor || card.absT < 1.5)
+                                        && GraphicsInfo.api !== GraphicsInfo.Software
+        // Texture at on-screen resolution, bucketed so it is not reallocated per frame.
+        readonly property real texScale: Math.min(1, Math.ceil(card.s * 8) / 8)
+        readonly property size texSize: Qt.size(Math.max(16, Math.round(card.cardW * texScale * Screen.devicePixelRatio)),
+                                                Math.max(16, Math.round(card.cardH * texScale * Screen.devicePixelRatio)))
 
         // The window pixels, clipped to rounded corners with a mask while the
         // card is small enough for corners to show.
@@ -80,11 +98,13 @@ Item {
             anchors.fill: parent
             layer.enabled: body.rounded
             layer.smooth: true
+            layer.textureSize: body.texSize
             layer.effect: MultiEffect {
                 maskEnabled: true
                 maskSource: maskItem
             }
             AppSurfaceView {
+                id: surfaceView
                 anchors.fill: parent
                 window: card.win
                 interactive: false
@@ -95,17 +115,23 @@ Item {
             anchors.fill: parent
             visible: false
             layer.enabled: body.rounded
+            layer.textureSize: body.texSize
             Rectangle {
-                anchors.fill: parent
+                width: parent.width
+                height: body.visH
+                anchors.verticalCenter: parent.verticalCenter
                 radius: body.localRadius
                 color: "black"
             }
         }
         // Hairline edge so cards read against each other and the veil.
         Rectangle {
-            anchors.fill: parent
+            width: parent.width
+            height: body.visH
+            anchors.verticalCenter: parent.verticalCenter
             radius: body.localRadius
             color: "transparent"
+            visible: card.s >= 0.3
             border.width: card.s < 0.98 ? 1 / Math.max(card.s, 0.2) : 0
             border.color: Qt.rgba(1, 1, 1, Theme.dark ? 0.16 : 0.28)
         }

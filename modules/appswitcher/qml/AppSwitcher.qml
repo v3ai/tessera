@@ -29,7 +29,10 @@ Item {
     // Quick switch: +1 = dragging right (previous app comes in from the left).
     property int quickDir: 0
     property int quickNeighborId: -1
-    property int quickBackId: -1
+    // Frozen quick-switch stack (window ids, MRU order at the first quick
+    // switch) and the position of the foreground app in it.
+    property var quickStack: []
+    property int quickIndex: 0
     // The finger rested long enough: cards are shown (switcher while dragging).
     property bool paused: false
     readonly property bool cardsShown: mode === "switcher" || paused || aCards.value > 0.01
@@ -42,13 +45,16 @@ Item {
     readonly property real cardScale: 0.62
     readonly property real cardGap: 20
     readonly property real restW: Theme.appArea.width
-    readonly property real step: restW * cardScale + cardGap
+    // Cards overlap: older apps sit to the left (behind), newer ones to the right.
+    readonly property real step: restW * cardScale * 0.78
     readonly property real cardCenterY: Theme.screenHeight * 0.5 + 6
     readonly property real scrollPos: scroll.value
     function layoutX(t) {
         const a = Math.abs(t)
-        const off = a <= 1 ? t * step : (t < 0 ? -1 : 1) * (step + (a - 1) * step * 0.55)
-        return width / 2 + off
+        let off = a <= 1 ? a * step : step + (a - 1) * step * 0.55
+        if (t < 0)
+            off *= 1.3          // parallax: cards right of centre travel faster
+        return width / 2 + (t < 0 ? off : -off)
     }
     function layoutY(t) { return cardCenterY + 6 * Math.min(Math.abs(t), 2) }
     function layoutS(t) { return cardScale * (1 - 0.04 * Math.min(Math.abs(t), 2)) }
@@ -72,13 +78,14 @@ Item {
 
     // Test hooks
     readonly property real veilValue: veil.value
-    readonly property bool heroMoving: sCx.running || sCy.running || sS.running || sR.running || sA.running
+    readonly property bool heroMoving: sCx.running || sCy.running || sS.running || sR.running || sA.running || sSplash.running
 
     SpringValue { id: sCx; preset: Motion.appLaunch; epsilon: 0.05; onSettled: root.checkSettled() }
     SpringValue { id: sCy; preset: Motion.appLaunch; epsilon: 0.05; onSettled: root.checkSettled() }
     SpringValue { id: sS; preset: Motion.appLaunch; epsilon: 0.0004; onSettled: root.checkSettled() }
     SpringValue { id: sR; preset: Motion.appLaunch; epsilon: 0.05; onSettled: root.checkSettled() }
     SpringValue { id: sA; preset: Motion.smooth; epsilon: 0.002; value: 1; onSettled: root.checkSettled() }
+    SpringValue { id: sSplash; preset: Motion.smooth; epsilon: 0.002; value: 1; onSettled: root.checkSettled() }
     SpringValue { id: veil; preset: Motion.smooth; epsilon: 0.002 }
     SpringValue { id: aCards; preset: Motion.snappy; epsilon: 0.002 }
     SpringValue { id: scroll; preset: Motion.snappy; epsilon: 0.05 }
@@ -109,7 +116,9 @@ Item {
     // the order is frozen (only additions at the end / removals) so cards do not
     // jump under a finger.
     function syncCards() {
-        const ids = rootIds()
+        let ids = rootIds()
+        if (quickStack.length > 0)
+            ids = quickStack.filter(id => ids.indexOf(id) >= 0).concat(ids.filter(id => quickStack.indexOf(id) < 0))
         for (let i = cardModel.count - 1; i >= 0; --i)
             if (ids.indexOf(cardModel.get(i).windowId) < 0)
                 cardModel.remove(i)
@@ -146,6 +155,34 @@ Item {
         function onActiveChanged() { root.onActiveWindowChanged() }
         function onWindowRemoved() { Qt.callLater(root.syncCards) }
     }
+
+    // ------------------------------------------------------------ quick stack
+    function dropStack() {
+        stackTimer.stop()
+        if (quickStack.length > 0) {
+            quickStack = []
+            quickIndex = 0
+            if (!busy)
+                Qt.callLater(syncCards)
+        }
+    }
+    // Build (or keep) the stack so that it matches the open apps and the
+    // foreground app sits at quickIndex.
+    function ensureStack() {
+        const act = AppWindowModel.activeWindowId
+        const ids = rootIds()
+        const ok = quickStack.length === ids.length && quickStack.every(id => ids.indexOf(id) >= 0)
+                   && quickStack[quickIndex] === act
+        if (ok)
+            return
+        const order = []
+        for (let i = 0; i < cardModel.count; ++i)
+            if (ids.indexOf(cardModel.get(i).windowId) >= 0)
+                order.push(cardModel.get(i).windowId)
+        quickStack = order
+        quickIndex = Math.max(0, order.indexOf(act))
+    }
+    Timer { id: stackTimer; interval: 3000; onTriggered: root.dropStack() }
 
     // ----------------------------------------------------------- geometry utils
     function restOf(id) {
@@ -238,6 +275,8 @@ Item {
         heroId = -1
         mode = "idle"
         paused = false
+        splashAppId = ""
+        sSplash.snapTo(1)
         quickNeighborId = -1
         quickDir = 0
         settleAction = ""
@@ -289,13 +328,21 @@ Item {
             setSwitcherOpen(false)
             return
         }
-        const id = cardModel.get(0).windowId
+        dropStack()
+        const act = AppWindowModel.activeWindowId
+        if (act >= 0 && indexOfCard(act) >= 0 && !Motion.reduced) {
+            // An app is in front: its window becomes the first card.
+            begin(act)
+            const rest = restOf(act)
+            snapHero({ cx: rest.cx, cy: rest.cy, s: 1, r: 0 })
+            toSwitcher({})
+            return
+        }
         heroId = -1
         scroll.snapTo(0)
         veil.snapTo(1)
         aCards.snapTo(1)
         mode = "switcher"
-        void id
     }
     // Switcher closed from outside: goHome()/dismissOverlays() ran already.
     function leaveExternal() {
@@ -386,6 +433,7 @@ Item {
     }
     // Card row settles (finger lifted while paused, or a flick that is too slow for home).
     function toSwitcher(vel) {
+        dropStack()
         mode = "switcher"
         paused = true
         scroll.snapTo(0)
@@ -404,10 +452,22 @@ Item {
         const prev = lastActiveId
         const cur = AppWindowModel.activeWindowId
         lastActiveId = cur
-        if (mode !== "idle" || ShellState.locked || Motion.reduced)
+        if (ShellState.locked || Motion.reduced)
             return
+        // A splash waiting for its window: attach the window that arrived.
+        if (mode === "opening" && heroId === -2 && cur >= 0 && AppWindowModel.window(cur).appId === splashAppId) {
+            syncCards()
+            heroId = cur
+            return
+        }
+        // Another app was activated while the previous zoom is still flying
+        // (go home, tap an icon at once): drop the old zoom and launch.
+        if ((mode === "closing" || mode === "opening" || mode === "resuming") && cur >= 0 && cur !== heroId)
+            finishIdle()
+        if (mode !== "idle")
+            return
+        dropStack()
         syncCards()
-        quickBackId = -1
         if (cur >= 0 && prev < 0)
             startLaunch(cur)
         else if (cur < 0 && prev >= 0 && indexOfCard(prev) >= 0)
@@ -447,6 +507,84 @@ Item {
         flyHero({ cx: rest.cx, cy: rest.cy, s: 1, r: 0 }, Motion.appLaunch)
         settleAction = "idle"
         Qt.callLater(checkSettled)
+    }
+
+    // --------------------------------------------------------------- splash
+    // The icon was tapped but the app has no window yet: zoom a splash (window
+    // colour + icon) right away; the window attaches to it when it appears.
+    property string splashAppId: ""
+    Connections {
+        target: ShellState
+        function onLaunchingAppIdChanged() { Qt.callLater(root.maybeSplash) }
+        function onLaunchOriginChanged() { Qt.callLater(root.maybeSplash) }
+    }
+    function maybeSplash() {
+        const appId = ShellState.launchingAppId
+        const o = ShellState.launchOrigin
+        if (appId === "" || !(o.width > 0) || ShellState.locked || Motion.reduced)
+            return
+        if (mode !== "idle" && mode !== "closing")
+            return
+        if (mode === "idle" && AppWindowModel.window(AppWindowModel.activeWindowId).appId === appId)
+            return
+        if (mode === "closing")
+            finishIdle()
+        // The window may have appeared in between (mock apps map at once).
+        if (AppWindowModel.activeWindowId >= 0 && AppWindowModel.window(AppWindowModel.activeWindowId).appId === appId)
+            return
+        startSplash(appId, o)
+    }
+    function startSplash(appId, o) {
+        const rest = { cx: Theme.appArea.x + Theme.appArea.width / 2, cy: Theme.appArea.y + Theme.appArea.height / 2, w: Theme.appArea.width }
+        const p = root.mapFromItem(null, o.x, o.y)
+        const s0 = o.width / rest.w
+        begin(-2)
+        splashAppId = appId
+        sSplash.snapTo(1)
+        mode = "opening"
+        heroIconId = appId
+        heroIconSize = o.width
+        iconS0 = s0
+        splashIcon = { cx: p.x + o.width / 2, cy: p.y + o.height / 2, s: s0, r: Theme.radius.icon(o.width) }
+        snapHero(splashIcon)
+        flyHero({ cx: rest.cx, cy: rest.cy, s: 1, r: 0 }, Motion.appLaunch)
+        settleAction = ""
+        splashTimeout.restart()
+    }
+    property var splashIcon: ({ cx: 0, cy: 0, s: 0.2, r: 12 })
+    // The window is mapped: fade the splash out (mock windows are ready at once).
+    Timer {
+        id: splashReady
+        interval: 40
+        repeat: true
+        running: root.splashAppId !== "" && root.heroId >= 0 && root.settleAction === ""
+        onTriggered: {
+            const c = root.cardOfWindow(root.heroId)
+            if (!c || !c.ready)
+                return
+            splashTimeout.stop()
+            root.animate(sSplash, 0)
+            root.settleAction = "idle"
+            Qt.callLater(root.checkSettled)
+        }
+    }
+    // An app that never maps: shrink back into its icon.
+    Timer {
+        id: splashTimeout
+        interval: 5000
+        onTriggered: {
+            if (root.splashAppId === "" || root.heroId !== -2)
+                return
+            root.setHeroPreset(Motion.appClose)
+            root.flyHero(root.splashIcon, Motion.appClose)
+            root.animate(sSplash, 1)
+            root.settleAction = "idle"
+            Qt.callLater(root.checkSettled)
+        }
+    }
+    function cardOfWindow(id) {
+        const i = indexOfCard(id)
+        return i >= 0 ? repeater.itemAt(i) : null
     }
 
     // ------------------------------------------------------------ the stage
@@ -490,7 +628,7 @@ Item {
             objectName: "switcherPan"
             target: null
             enabled: root.mode === "switcher"
-            dragThreshold: 8
+            dragThreshold: 5
             property string axis: ""
             property var grabbed: null
             property real scroll0: 0
@@ -536,7 +674,7 @@ Item {
                 const d = delta()
                 stage.trackAdd(root.mapFromItem(null, centroid.scenePosition.x, centroid.scenePosition.y))
                 if (axis === "x")
-                    root.panMove(scroll0 - d.x)
+                    root.panMove(scroll0 + d.x)
                 else if (axis === "y" && grabbed)
                     root.cardDragMove(grabbed, dy0 + d.y)
             }
@@ -549,7 +687,17 @@ Item {
             objectName: "switcherTap"
             anchors.fill: parent
             enabled: root.mode === "switcher"
+            property bool swallowTap: false
+            // A touch that lands on a moving row only stops it.
+            onPressed: {
+                swallowTap = root.stopMotion()
+            }
+            onCanceled: swallowTap = false
             onClicked: (mouse) => {
+                if (swallowTap) {
+                    swallowTap = false
+                    return
+                }
                 const c = root.cardAt(Qt.point(mouse.x, mouse.y))
                 if (c)
                     root.zoomOpen(c.windowId)
@@ -568,11 +716,36 @@ Item {
             }
         }
 
+        // Splash card (window colour + icon) while the app has no pixels yet.
+        Item {
+            id: splash
+            objectName: "splash"
+            readonly property real localRadius: root.heroR / Math.max(root.heroS, 0.05)
+            visible: root.splashAppId !== "" && root.mode !== "idle" && opacity > 0.01
+            opacity: root.heroAlpha * sSplash.value
+            width: Theme.appArea.width
+            height: Theme.appArea.height
+            x: root.heroCx - width / 2
+            y: root.heroCy - height / 2
+            scale: root.heroS
+            z: 45
+            Rectangle {
+                anchors.fill: parent
+                radius: splash.localRadius
+                color: Theme.background
+            }
+            AppIcon {
+                anchors.centerIn: parent
+                appId: root.splashAppId
+                size: 88
+            }
+        }
+
         // The icon the card grows out of / shrinks into.
         AppIcon {
             id: heroIcon
             objectName: "heroIcon"
-            visible: opacity > 0.01 && root.heroId >= 0
+            visible: opacity > 0.01 && root.heroId !== -1
             opacity: root.heroIconAlpha
             appId: root.heroIconId
             size: root.heroIconSize > 0 ? root.heroIconSize : Theme.iconSize.app
@@ -583,6 +756,22 @@ Item {
     }
 
     property bool panning: false
+    // Freeze the row and any card in flight where they are; true if something moved.
+    function stopMotion() {
+        let moving = false
+        if (scroll.running) {
+            scroll.snapTo(scroll.value)
+            moving = true
+        }
+        for (let i = 0; i < repeater.count; ++i) {
+            const c = repeater.itemAt(i)
+            if (c && c.dy.running) {
+                c.dy.snapTo(c.dy.value)
+                moving = true
+            }
+        }
+        return moving
+    }
     // Test hook: the delegate of card `i` (model order = MRU order at open).
     function cardItem(i) { return repeater.itemAt(i) }
     function frontCardId() {
@@ -623,10 +812,8 @@ Item {
     }
     function panEnd(vx) {
         const max = scrollMax()
-        const idx = Motion.clamp(Math.round(Motion.project(scroll.value, -vx) / step), 0, Math.max(0, liveCount - 1))
-        animate(scroll, Math.min(max, idx * step), -vx)
-        if (idx !== 0 || scroll.value !== 0)
-            Haptics.selection()
+        const idx = Motion.clamp(Math.round(Motion.project(scroll.value, vx) / step), 0, Math.max(0, liveCount - 1))
+        animate(scroll, Math.min(max, idx * step), vx)
     }
     // Keep a still-settling hero on its slot while the row scrolls.
     onScrollPosChanged: if (heroId >= 0 && mode === "switcher") aimHero()
@@ -662,7 +849,7 @@ Item {
         const id = c.windowId
         AppWindowModel.close(id)
         if (AppWindowModel.rowOf(id) >= 0)
-            undismissTimer.ids.push(id)
+            scheduleUndismiss(id)
         if (liveCount === 0) {
             Qt.callLater(function () { if (root.mode === "switcher") root.zoomHome(-1, true) })
         } else if (heroId < 0) {
@@ -670,10 +857,15 @@ Item {
         }
     }
     // A client that ignores close (unsaved-changes dialog): bring its card back.
+    property int undismissMs: 3500
+    function scheduleUndismiss(id) {
+        undismissTimer.ids = undismissTimer.ids.concat([id])
+        undismissTimer.restart()
+    }
     Timer {
         id: undismissTimer
         property var ids: []
-        interval: 3500
+        interval: root.undismissMs
         running: ids.length > 0
         repeat: true
         onTriggered: {
@@ -717,21 +909,36 @@ Item {
         return 0.55 * Motion.clamp((dd - 20) / 180, 0, 1) * (1 - Motion.clamp((dd - 330) / 200, 0, 1))
     }
 
-    function prevCardId() { return cardModel.count > 1 ? cardModel.get(1).windowId : -1 }
+    // dir > 0 (finger right): the next older app of the frozen stack; dir < 0: the newer one.
     function neighborFor(dir) {
-        if (dir > 0)
-            return prevCardId()
-        if (quickBackId >= 0 && indexOfCard(quickBackId) >= 0 && quickBackId !== heroId)
-            return quickBackId
-        return -1
+        const i = quickIndex + (dir > 0 ? 1 : -1)
+        return i >= 0 && i < quickStack.length && indexOfCard(quickStack[i]) >= 0 ? quickStack[i] : -1
     }
 
     function gestureStarted() {
         syncCards()
         const wasQuickSettling = mode === "quick"
         if (mode === "switcher") {
+            dropStack()
             gKind = "exit"
             return
+        }
+        // Grabbed while a committed quick switch settles: the app sliding in is
+        // the one under the finger now.
+        if (mode === "quick" && quickNeighborId >= 0 && heroId >= 0) {
+            const rest0 = restOf(heroId)
+            if (Math.abs(neighborCx - rest0.cx) < Math.abs(sCx.value - rest0.cx)) {
+                const nb = quickNeighborId
+                const pose = { cx: neighborCx, cy: sCy.value, s: neighborS, r: neighborR }
+                stopHero()
+                quickIndex = Math.max(0, quickStack.indexOf(nb))
+                quickNeighborId = -1
+                quickDir = 0
+                heroId = nb
+                snapHero(pose)
+                lastActiveId = nb
+                AppWindowModel.activate(nb)
+            }
         }
         let id = heroId
         if (mode === "idle")
@@ -748,6 +955,7 @@ Item {
         veil.snapTo(veil.value)
         settleAction = ""
         if (mode === "idle") {
+            ensureStack()
             begin(id)
             const rest = restOf(id)
             snapHero({ cx: rest.cx, cy: rest.cy, s: 1, r: 0 })
@@ -787,6 +995,7 @@ Item {
                 heroIconSize = 0
             } else {
                 gKind = "home"
+                dropStack()
             }
         }
         if (gKind === "quick") {
@@ -802,6 +1011,7 @@ Item {
                 gOrigin = heroNow()
                 gOrigin2 = { dd: d, lat: lat }
             } else {
+                trackPaused(d, lat)
                 return
             }
         }
@@ -816,6 +1026,23 @@ Item {
         }
     }
     property var gOrigin2: null
+    property real pauseLat: 0
+
+    // After the pause the card keeps following the finger: it hovers around its
+    // switcher slot, and drags back toward full size as the finger returns down.
+    function trackPaused(d, lat) {
+        const slot = slotOfHero()
+        const up = d - pauseD
+        const k = Motion.clamp(-up / 140, 0, 1)
+        const cy = slot.cy - (up > 0 ? Motion.rubberBand(up, 260) : up * 0.9)
+        sCx.animateTo(slot.cx + (lat - pauseLat) * 0.95, sCx.velocity)
+        sCy.animateTo(cy, sCy.velocity)
+        sS.animateTo(slot.s * (1 + 0.4 * k), sS.velocity)
+        sR.animateTo(slot.r * (1 - 0.5 * k), sR.velocity)
+        veil.snapTo(1 - k)
+        aCards.snapTo(1 - k)
+        ShellState.switcherProgress = 1 - k
+    }
 
     function moveQuick(off) {
         const dir = off > 0 ? 1 : off < 0 ? -1 : quickDir
@@ -833,6 +1060,7 @@ Item {
         pauseTimer.stop()
         const kind = gKind
         gKind = ""
+        const base = gOrigin2 || { dd: 0, lat: 0 }
         gOrigin2 = null
         ShellState.switcherProgress = 0
         const id = heroId
@@ -856,24 +1084,29 @@ Item {
         // home gesture
         const dd = Math.max(0, gesture.distance)
         if (paused) {
-            toSwitcher({ cx: sCx.velocity, cy: sCy.velocity, s: sS.velocity })
+            const pv = { cx: sCx.velocity, cy: sCy.velocity, s: sS.velocity }
+            if (dd < pauseD - 60 || v < -250)
+                resume(id, pv)               // dragged back down: land in the app
+            else if (v > 900)
+                zoomHome(id, true, pv)
+            else
+                toSwitcher(pv)
             return
         }
-        const proj = Motion.project(dd, v)
         const eps = 1
-        const p0 = poseAt(dd, gesture.lateral), p1 = poseAt(dd + eps, gesture.lateral)
+        const p0 = poseAt(dd - base.dd, gesture.lateral - base.lat)
+        const p1 = poseAt(dd - base.dd + eps, gesture.lateral - base.lat)
         const vel = { cx: gesture.lateralVelocity * 0.95, cy: (p1.cy - p0.cy) * v, s: (p1.s - p0.s) * v, r: 0 }
-        if (v < -250 || (dd < 40 && v < 350)) {
+        // Decide by velocity first: a moving finger goes home or back, only a
+        // nearly still finger (without having paused yet) opens the switcher.
+        if (v < -250)
             resume(id, vel)
-        } else if (v > 900 || proj > 560) {
-            Haptics.impact(Haptics.Light)
+        else if (v > 250 && dd > 40)
             zoomHome(id, true, vel)
-        } else if (dd >= 110 || proj >= 260) {
+        else if (Math.abs(v) <= 250 && dd >= 110)
             toSwitcher(vel)
-            Haptics.selection()
-        } else {
+        else
             resume(id, vel)
-        }
     }
     function releaseQuick(id) {
         const rest = restOf(id)
@@ -898,12 +1131,13 @@ Item {
     }
     function finishQuick() {
         const nb = quickNeighborId
-        const old = heroId
-        const dir = quickDir
         if (quickCommit && nb >= 0) {
-            quickBackId = dir > 0 ? old : -1
+            quickIndex = Math.max(0, quickStack.indexOf(nb))
             lastActiveId = nb
             AppWindowModel.activate(nb)
+            stackTimer.restart()
+        } else if (quickStack.length > 0) {
+            stackTimer.restart()
         }
         quickCommit = false
         finishIdle()
@@ -920,7 +1154,8 @@ Item {
                 return
             root.paused = true
             root.pauseD = dd
-            Haptics.selection()
+            root.pauseLat = gesture.lateral
+            Haptics.impact(Haptics.Light)
             scroll.snapTo(0)
             setHeroPreset(Motion.snappy)
             flyHero(slotOfHero(), Motion.snappy, { cx: sCx.velocity, cy: sCy.velocity, s: sS.velocity })
@@ -1011,5 +1246,12 @@ Item {
         target: SwitcherState
         property: "overlay"
         value: root.mode !== "idle"
+    }
+
+    // The app keeps keyboard focus until a gesture commits to leaving it.
+    Binding {
+        target: SwitcherState
+        property: "inputDropped"
+        value: root.mode === "switcher" || root.mode === "closing" || root.paused
     }
 }

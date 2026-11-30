@@ -1,0 +1,9 @@
+[
+  {"wait": 700},
+  {"drag": {"from": [196, 846], "to": [196, 600], "ms": 300, "hold": 400, "release": false}},
+  {"move": [120, 840], "ms": 250},
+  {"wait": 120},
+  {"release": [120, 840]},
+  {"wait": 900},
+  {"expect": {"switcherOpen": false, "appVisible": true, "foregroundAppId": "org.tessera.mock.notes"}}
+]

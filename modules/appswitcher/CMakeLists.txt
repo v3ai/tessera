@@ -16,7 +16,13 @@ if(TESSERA_BUILD_TESTS)
         "tap-card|browser,notes"
         "quick-switch|browser,notes"
         "cancel-drag|browser,notes"
-        "switcher-to-home|browser,notes")
+        "switcher-to-home|browser,notes"
+        "quick-stack|phone,browser,notes"
+        "pause-back|notes"
+        "medium-flick|notes"
+        "relaunch|notes"
+        "quick-grab|phone,browser,notes"
+        "tap-stop|browser,notes,phone,mail")
     foreach(_g IN LISTS _gestures)
         string(REPLACE "|" ";" _parts "${_g}")
         list(GET _parts 0 _gname)
