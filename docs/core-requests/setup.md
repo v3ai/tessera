@@ -61,3 +61,11 @@
 - Need: nothing now. The password sheet is pinned to the top of the page so the
   on-screen keyboard (`ShellState.keyboardHeight`) cannot cover it; noted here in case
   the keyboard slot ever draws below the setup slot (z 95).
+
+## Core status (core/requests wave)
+
+- Shared passcode store: **done.** `Passcode` singleton in Tessera.Core (core is below services in the DAG, so both setup and lockscreen may use it): `isSet`, `length`, `set(code)`, `verify(code)`, `clear()`, `failedAttempts`, `lockedUntil`, `retryAfter`, static `verifyAt(path, code)`. Storage is the format setup already writes (`settings.json`, key `passcode`, pbkdf2-sha256, 100000 iterations, legacy `sha256-iter` still verifies, mode 0600, other keys kept) through the new `SettingsStore`. Codes are 4 to 12 digits. Back-off: 5 consecutive wrong codes lock attempts for 30 s, then 60 s, then 300 s (the right code is refused while locked); in memory, cleared by a restart or `set()`. Setup should call `Passcode.set()` and then set `passcodeStepEnabled: true`; lockscreen should call `Passcode.verify()` and show `retryAfter`.
+- Locale and region: **done (core side).** `Session.locale` (BCP-47, writable): applies `QLocale::setDefault`, persists as `SettingsStore` key `locale`; `Session.restoreLocale()` runs at startup (falls back to `setup.language` + `setup.region`). `Clock.use24h` follows. Translators are not loaded (no translation catalogs exist yet). Setup should write `Session.locale` on selection.
+- Appearance "Auto": **done.** `ShellState.appearanceMode` ("light" | "dark" | "auto", persisted). Setting it applies `darkMode` at once; "auto" re-evaluates every minute (dark 19:00 to 07:00, `Session.fakeTime` honoured) and flips `darkMode` only at a day/night switch, so a manual Control Center toggle holds until the next switch. Sunrise/sunset is future work. Setup should write `appearanceMode` instead of `darkMode`.
+- Wi-Fi join result: **declined for core** (services).
+- Keyboard avoidance: informational.

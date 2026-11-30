@@ -30,3 +30,10 @@
 - Contacts: search re-reads the vCard directories each time it opens (mtime/size check); switch to `Contacts.search()` once it exists.
 - Settings rows (and the idle "Settings" shortcuts) are hidden when `xdg-mime query default x-scheme-handler/tessera-settings` reports no handler, so they never fail on a real device. Landing the handler (above) makes them appear.
 - Suggested apps: launched apps first, then a dock-like default order (phone, messages, browser, camera). `AppModel.launchCount` would make this cover home-screen launches too.
+
+## Core status (core/requests wave)
+
+- Settings URI scheme: **done (API); handler registration still packaging.** New `SettingsLinks` singleton: `panels`, `url(panel)`, `panelOf(url)`, `open(panelOrUrl)`, signal `panelRequested(panel)`, `lastPanel`. Panels: wifi bluetooth mobile display wallpaper sound notifications battery privacy storage language datetime about. `open()` delivers to an in-process listener (a Settings UI in the shell) if there is one, otherwise `QDesktopServices::openUrl("tessera-settings:<panel>")`; mock mode only records. Installing a Settings app and its `x-scheme-handler/tessera-settings` .desktop entry is outside core.
+- Contacts service: **declined for core** (services).
+- Launch counts / usage store: **done.** `AppModel.launchCount/lastLaunched/recentApps` (see applibrary.md). Search can drop its own counts.
+- Pull-down hand-off contract: **confirmed as documented**; core did not change `searchProgress` semantics.

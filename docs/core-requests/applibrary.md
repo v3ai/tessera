@@ -11,3 +11,8 @@
 - Why: Suggestions should survive restarts and reflect real usage, including launches from the dock and search.
 - Proposed API: `Q_INVOKABLE QStringList AppModel::recentApps(int limit)`.
 - Workaround meanwhile: AppLibrary keeps an in-session list of apps launched from the library and pads with the first model entries.
+
+## Core status (core/requests wave)
+
+- App install time in AppModel: **done.** `AppModel` role `addedAt` (ms since epoch, the .desktop file's birth time, else mtime; 0 for mock apps) is in `get()`/`app()` too. The library can drop its fallback once it sorts on the role.
+- Launch history for Suggestions: **done.** `AppModel.launchCount(appId)`, `lastLaunched(appId)`, `recentApps(limit)`, roles `lastLaunched` / `launchCount`, signal `launchCountChanged(appId)`. Every `AppModel.launch()` (dock, library, search, notifications) is counted and persisted in `SettingsStore` key `usage`. `AppModel.clearUsage()` resets. Modules adopt in their own code.

@@ -12,3 +12,9 @@
 - Proposed API: `WidgetStack.gestureActive` (true while a stack swipe is in progress). The stack's vertical DragHandler uses `grabPermissions: PointerHandler.CanTakeOverFromAnything`, so it wins once the drag starts on it. Homescreen must NOT give its pull-down handler `CanTakeOverFromAnything`, and should bind that handler's `enabled` to `!stack.gestureActive` (or leave the default permissions).
 - Also: set `smartRotate: true` on home-screen stacks to rotate by time of day when untouched; `pageTapped(widgetId)` fires on tap.
 - Workaround meanwhile: none.
+
+## Core status (core/requests wave)
+
+- Bluetooth device battery level: **declined for core** (services).
+- Home screen vertical drag vs. WidgetStack: **no core change** (homescreen/widgets agree on `WidgetStack.gestureActive`).
+- Shared cell/gap: `Theme.grid.cellGap` and `Theme.grid.cellWidth` exist now (see homescreen.md).

@@ -9,3 +9,7 @@ Telephony.callState and Telephony.available are read-only (ModemManager model).
 - PowerLayer.qml assigned Telephony.callState from the incoming-call card; it
   now calls Telephony.accept() / Telephony.hangup().
 - No other production QML assigns the read-only properties.
+
+## Core status (core/requests wave)
+
+- Informational: nothing for core to do. The shell now mounts the call overlay (see services.md section 1), and `Telephony` is driven through `simulate*` in tests.

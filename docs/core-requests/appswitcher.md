@@ -34,3 +34,9 @@
 - Proposed API: `AppWindowModel.activeBottomLuminance` (0..1, sampled at low rate via a 1x1 downscaled
   ShaderEffectSource of the surface) or a `ShellState.foregroundIsDark` property written by core.
 - Workaround meanwhile: pill follows `ShellState.darkMode` for real clients, window tint for mocks.
+
+## Core status (core/requests wave)
+
+- Consume-once launch origin: **done (serial variant).** `ShellState.launchSerial` (int, read-only) is bumped by every write to `launchOrigin` or `launchingAppId`, including writes of the same value, and `launchSerialChanged()` fires every time. Use it to tell a fresh request from a stale one and to restart the splash for a second launch of the same icon. The clear-on-activate variant was not done: it would race with readers that need the origin after the window appeared.
+- Rounded clipping for client surfaces: **deferred.** Needs a custom scene-graph item with a clip shader; not safe without a device to measure on.
+- Content-aware home indicator colour: **deferred.** Needs a sampled readback of the client texture; revisit with the rounded-clip work.
