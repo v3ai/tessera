@@ -682,6 +682,27 @@ private Q_SLOTS:
         QTRY_COMPARE(r->smsGone->count(), 1);
     }
 
+    void storedSmsReplayedWhileEnablingIsNotFresh()
+    {
+        auto r = makeRig();
+        waitAvailable(*r);
+        // Modem was disabled at Tessera's sync; NM now enables it and MM replays storage.
+        r->mm->change(kModem, kIModem, {{QStringLiteral("State"), 5}});
+        r->sms->clear();
+        r->mm->addSms(QStringLiteral("/org/freedesktop/ModemManager1/SMS/20"),
+                      {{QStringLiteral("State"), uint(3)}, {QStringLiteral("PduType"), uint(1)},
+                       {QStringLiteral("Number"), QStringLiteral("+49151555")}, {QStringLiteral("Text"), QStringLiteral("stored")}});
+        r->mm->change(kModem, kIModem, {{QStringLiteral("State"), 8}});
+        QTRY_COMPARE(r->sms->count(), 1);
+        QVERIFY(!r->sms->last().at(0).value<SmsInfo>().fresh);
+        r->sms->clear();
+        r->mm->addSms(QStringLiteral("/org/freedesktop/ModemManager1/SMS/21"),
+                      {{QStringLiteral("State"), uint(3)}, {QStringLiteral("PduType"), uint(1)},
+                       {QStringLiteral("Number"), QStringLiteral("+49151555")}, {QStringLiteral("Text"), QStringLiteral("live")}});
+        QTRY_COMPARE(r->sms->count(), 1);
+        QVERIFY(r->sms->last().at(0).value<SmsInfo>().fresh);
+    }
+
     void callsEndWhenServiceVanishes()
     {
         auto r = makeRig();
