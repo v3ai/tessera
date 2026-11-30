@@ -16,6 +16,10 @@ QVariant plainArg(const QDBusArgument &a)
 {
     switch (a.currentType()) {
     case QDBusArgument::MapType: {
+        // Only a{sv} is understood; extracting a QDBusVariant from any other
+        // element type makes QtDBus recurse into a basic type and crash.
+        if (a.currentSignature() != QLatin1String("a{sv}"))
+            return {};
         QVariantMap m;
         a.beginMap();
         while (!a.atEnd()) {
@@ -30,6 +34,8 @@ QVariant plainArg(const QDBusArgument &a)
         return m;
     }
     case QDBusArgument::ArrayType: {
+        if (a.currentSignature() != QLatin1String("as"))
+            return {};
         QVariantList l;
         a.beginArray();
         while (!a.atEnd()) {
