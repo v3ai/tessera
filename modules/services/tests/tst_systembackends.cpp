@@ -37,6 +37,17 @@ const QString kMprisPath = QStringLiteral("/org/mpris/MediaPlayer2");
 const QString kMprisPlayer = QStringLiteral("org.mpris.MediaPlayer2.Player");
 const QString kMprisRoot = QStringLiteral("org.mpris.MediaPlayer2");
 
+QtMessageHandler g_prevHandler = nullptr;
+// Qt D-Bus name-owner cache can log a benign race when a fake service vanishes
+// while a watcher is notified; drop only that message.
+void filterHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &msg)
+{
+    if (msg.contains(QLatin1String("had owner")) && msg.contains(QLatin1String("but we thought it was")))
+        return;
+    if (g_prevHandler)
+        g_prevHandler(type, ctx, msg);
+}
+
 void writeFile(const QString &path, const QByteArray &data)
 {
     QDir().mkpath(QFileInfo(path).absolutePath());
@@ -136,6 +147,7 @@ class TestSystemBackends : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
+        g_prevHandler = qInstallMessageHandler(filterHandler);
         m_daemon.start(QStringLiteral("dbus-daemon"),
                        {QStringLiteral("--session"), QStringLiteral("--nofork"), QStringLiteral("--print-address=1"),
                         QStringLiteral("--address=unix:tmpdir=/tmp")});
