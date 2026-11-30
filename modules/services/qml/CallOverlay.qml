@@ -1,5 +1,5 @@
 // CallOverlay - the shell layer for phone calls. One instance fills the screen and
-// sits ABOVE the lock screen (see docs/core-requests/telephony.md for the slot):
+// sits ABOVE the lock screen (see docs/core-requests/services.md for the slot):
 //
 //   ShellSlot { name: "call"; z: 55; sourceComponent: Component { CallOverlay {} } }
 //
@@ -27,7 +27,6 @@ Item {
         preset: Motion.smooth
     }
     onShownChanged: present.animateTo(shown ? 1 : 0)
-    Component.onCompleted: present.snapTo(shown ? 1 : 0)
 
     Material {
         anchors.fill: parent
@@ -46,12 +45,26 @@ Item {
         onPressed: mouse => mouse.accepted = true
     }
 
+    // The two screens never overlap: ringing fades out (and shrinks a little) first, the
+    // in-call screen builds up behind it with its own staggered reveal. While the overlay
+    // is not showing (presence 0) they jump, so a new call never ghosts the other screen.
     InCallScreen {
+        id: inCall
         anchors.fill: parent
-        opacity: root.ringing ? 0 : 1
+        opacity: root.shown && !root.ringing ? 1 : 0
         visible: opacity > 0.001
-        Behavior on opacity { SpringBehavior { preset: Motion.smooth } }
     }
+
+    // Ringing screen presence: it appears at once with a new call (nothing under it to
+    // blend with) and springs away when the call is answered or ends.
+    SpringValue { id: ringShow; preset: Motion.snappy }
+    onRingingChanged: {
+        if (ringing)
+            ringShow.snapTo(1)
+        else
+            ringShow.animateTo(0)
+    }
+    Component.onCompleted: { present.snapTo(shown ? 1 : 0); ringShow.snapTo(ringing ? 1 : 0) }
 
     IncomingCall {
         id: incoming
@@ -59,16 +72,32 @@ Item {
         number: Telephony.currentNumber
         name: Telephony.currentName
         ringing: root.ringing
-        opacity: root.ringing ? 1 : 0
+        opacity: ringShow.value
+        scale: Motion.mix(0.94, 1.0, ringShow.value)
         visible: opacity > 0.001
         enabled: root.ringing
-        Behavior on opacity { SpringBehavior { preset: Motion.smooth } }
         onAccepted: Telephony.accept()
+        onAcceptedEnding: Telephony.acceptWaiting(true)
         onDeclined: Telephony.hangup()
+    }
+
+    // Latched while it fades out, so the layout does not flip back to the slider.
+    Binding {
+        target: incoming
+        property: "waiting"
+        value: Telephony.callWaiting
+        when: root.ringing
     }
 
     Connections {
         target: Telephony
         function onIncomingCall() { incoming.reset() }
+        // The modem refused to answer: give the slider back.
+        function onCallActionFailed(action) {
+            if (action === "accept") {
+                incoming.springBack()
+                Haptics.notification(Haptics.Error)
+            }
+        }
     }
 }

@@ -17,6 +17,7 @@ endif()
 tessera_module(services
     URI Tessera.Services
     DEPENDS Tessera.Core
+    SINGLETONS CallStyle.qml
     QT DBus
     LIBS Qt6::DBus ${_services_kf6_libs}
 )

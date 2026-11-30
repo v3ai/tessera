@@ -22,7 +22,10 @@ Q_DECLARE_METATYPE(MmObjectMap)
 //
 // Talks to the first modem. Everything is optional: when the service or a modem
 // is missing, `available` is false and actions do nothing. Calls/messages are
-// tracked through ObjectManager signals and PropertiesChanged.
+// tracked the way ModemManager announces them: the ObjectManager only exports
+// modems, so calls come from Voice.CallAdded/CallDeleted (+ ListCalls at start)
+// and messages from Messaging.Added/Deleted (+ List); each object is read with
+// Properties.GetAll and then followed through PropertiesChanged.
 //
 // Limits (ModemManager): there is no hold for a single call; hold() uses
 // Voice.HoldAndAccept, i.e. it works while a second call is waiting or held (swap).
@@ -40,6 +43,7 @@ public:
     void accept(const QString &callId) override;
     void hangup(const QString &callId) override;
     bool hold(const QString &callId, bool on) override;
+    void acceptWaiting(const QString &callId, bool endActive) override;
     void sendDtmf(const QString &callId, const QString &tones) override;
     void sendSms(const QString &number, const QString &text) override;
     void deleteSms(const QString &id) override;
@@ -51,6 +55,10 @@ private Q_SLOTS:
     void onPropertiesChanged(const QDBusMessage &msg);
     void onInterfacesAdded(const QDBusMessage &msg);
     void onInterfacesRemoved(const QDBusMessage &msg);
+    void onCallAdded(const QDBusMessage &msg);
+    void onCallDeleted(const QDBusMessage &msg);
+    void onSmsAdded(const QDBusMessage &msg);
+    void onSmsDeleted(const QDBusMessage &msg);
 
 private:
     void load();
@@ -59,6 +67,11 @@ private:
     void merge(const QString &path, const QString &iface, const QVariantMap &props);
     void refreshAfterMerge(const QString &path, const QString &iface);
     void publishStatus();
+    void syncModem();
+    void fetchObject(const QString &path, const QString &iface, std::function<void()> done = {});
+    void fetchSim();
+    void removeCall(const QString &path);
+    void removeSms(const QString &path);
     void publishCall(const QString &path);
     void publishSms(const QString &path);
     void asyncCall(const QString &path, const QString &iface, const QString &method,
@@ -78,5 +91,9 @@ private:
     QHash<QString, MmIfaceMap> m_objects;
     QSet<QString> m_endedCalls;
     QSet<QString> m_knownSms;
+    QSet<QString> m_sendingSms;  // created by sendSms, Send in flight
+    QSet<QString> m_failedSms;   // Send was refused
+    QString m_simFetched;        // SIM path whose properties were read
+    int m_pending = 0;           // outstanding reads of the initial sync
     ModemStatus m_status;
 };

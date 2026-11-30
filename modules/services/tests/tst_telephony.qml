@@ -13,6 +13,7 @@ Item {
     SignalSpy { id: unlockSpy; target: Telephony; signalName: "unlockFinished" }
     SignalSpy { id: incomingSpy; target: Telephony; signalName: "incomingCall" }
     SignalSpy { id: endedSpy; target: Telephony; signalName: "callEnded" }
+    SignalSpy { id: failSpy; target: Telephony; signalName: "callActionFailed" }
     SignalSpy { id: smsSpy; target: Telephony; signalName: "messageReceived" }
 
     TestCase {
@@ -22,7 +23,7 @@ Item {
         function init() {
             ShellState.reset()
             Telephony.resetMock()
-            unlockSpy.clear(); incomingSpy.clear(); endedSpy.clear(); smsSpy.clear()
+            unlockSpy.clear(); failSpy.clear(); incomingSpy.clear(); endedSpy.clear(); smsSpy.clear()
         }
         function cleanup() { Telephony.resetMock() }
 
@@ -152,13 +153,68 @@ Item {
             Telephony.dial("111"); Telephony.simulateRemoteAnswer()
             Telephony.simulateIncomingCall("222")
             compare(Telephony.callState, "ringing")  // waiting call is the one to answer
+            verify(Telephony.callWaiting)
             compare(Telephony.calls.count, 2)
-            Telephony.accept()
+            Telephony.accept()                       // Hold & Accept
             compare(Telephony.callState, "active")
+            verify(!Telephony.callWaiting)
             compare(Telephony.currentNumber, "222")
+            verify(Telephony.swapAvailable)
             Telephony.hangup()                       // the held one resumes
             compare(Telephony.callState, "active")
             compare(Telephony.currentNumber, "111")
+        }
+
+        function test_waitingCallEndAndAccept() {
+            Telephony.dial("111"); Telephony.simulateRemoteAnswer()
+            Telephony.simulateIncomingCall("222")
+            Telephony.acceptWaiting(true)            // End & Accept
+            compare(Telephony.callState, "active")
+            compare(Telephony.currentNumber, "222")
+            compare(Telephony.calls.count, 1)
+            compare(endedSpy.count, 1)
+            compare(endedSpy.signalArguments[0][0], "111")
+        }
+
+        function test_plainAcceptIsRefusedForWaitingCall() {
+            // Like ModemManager: Call.Accept is only valid for RINGING_IN.
+            Telephony.dial("111"); Telephony.simulateRemoteAnswer()
+            Telephony.simulateIncomingCall("222")
+            failSpy.clear()
+            verify(Telephony.simulateIncomingCall("333") === true)
+            Telephony.callActionFailed("accept")
+            compare(failSpy.count, 1)
+        }
+
+        function test_swapSwitchesBetweenCalls() {
+            Telephony.dial("111"); Telephony.simulateRemoteAnswer()
+            Telephony.simulateIncomingCall("222"); Telephony.accept()
+            verify(Telephony.canHold)
+            verify(Telephony.hold(true))             // swap back to 111
+            compare(Telephony.currentNumber, "111")
+            verify(Telephony.swapAvailable)
+        }
+
+        function test_canHoldFollowsCalls() {
+            verify(!Telephony.canHold)
+            Telephony.dial("1"); Telephony.simulateRemoteAnswer()
+            verify(Telephony.canHold)                // the mock can hold a single call
+            Telephony.hold(true)
+            verify(Telephony.canHold)                // resume
+        }
+
+        function test_simulateModemDrivesStatus() {
+            verify(Telephony.simulateModem({available: false, simPresent: false}))
+            verify(!Telephony.available)
+            verify(!Telephony.simPresent)
+            verify(Telephony.simulateModem({available: true, simPresent: true, operatorName: "Net",
+                                            technology: "5G", roaming: true}))
+            compare(Telephony.operatorName, "Net")
+            compare(Telephony.technology, "5G")
+            verify(Telephony.roaming)
+            Telephony.resetMock()
+            compare(Telephony.operatorName, "Carrier")
+            verify(!Telephony.roaming)
         }
 
         function test_audioRoutingFlags() {
@@ -488,6 +544,72 @@ Item {
             tapObject("endCallButton")
             compare(Telephony.callState, "idle")
             tryVerify(function () { return !overlay.visible })
+        }
+
+        function test_waitingOverlayOffersThreeChoices() {
+            Telephony.dial("111"); Telephony.simulateRemoteAnswer()
+            Telephony.simulateIncomingCall("222", "Maya")
+            tryVerify(function () { return findChild(overlay, "incomingCall").visible })
+            verify(findChild(overlay, "waitingChoices").visible)
+            verify(!findChild(overlay, "slideToAnswer").visible)
+            compare(findChild(overlay, "callKind").text, "call waiting")
+            tapObject("holdAndAcceptButton")
+            compare(Telephony.callState, "active")
+            compare(Telephony.currentNumber, "222")
+            tryVerify(function () { return !findChild(overlay, "incomingCall").visible })
+            tapObject("holdButton")                  // swap
+            compare(Telephony.currentNumber, "111")
+        }
+
+        function test_waitingOverlayEndAndAccept() {
+            Telephony.dial("111"); Telephony.simulateRemoteAnswer()
+            Telephony.simulateIncomingCall("222")
+            tryVerify(function () { return findChild(overlay, "waitingChoices").visible })
+            tapObject("endAndAcceptButton")
+            compare(Telephony.currentNumber, "222")
+            compare(Telephony.calls.count, 1)
+        }
+
+        function test_waitingOverlayDeclineKeepsActiveCall() {
+            Telephony.dial("111"); Telephony.simulateRemoteAnswer()
+            Telephony.simulateIncomingCall("222")
+            tryVerify(function () { return findChild(overlay, "waitingChoices").visible })
+            tapObject("waitingDeclineButton")
+            compare(Telephony.callState, "active")
+            compare(Telephony.currentNumber, "111")
+        }
+
+        function test_refusedAnswerGivesTheSliderBack() {
+            Telephony.simulateIncomingCall("1", "A")
+            tryVerify(function () { return overlay.presence > 0.99 })
+            const slider = findChild(overlay, "slideToAnswer")
+            drag(slider.travel, 8)
+            tryVerify(function () { return slider.committedState })
+            Telephony.callActionFailed("accept")     // the modem said no
+            tryVerify(function () { return !slider.committedState && slider.progress < 0.02 }, 3000)
+        }
+
+        function test_unknownCallerHasNoMadeUpSubtitle() {
+            Telephony.simulateIncomingCall("+49 151 111")
+            tryVerify(function () { return overlay.presence > 0.99 })
+            verify(!findChild(overlay, "callerSubtitle").visible)
+            Telephony.resetMock()
+            Telephony.simulateIncomingCall("+49 151 111", "Maya")
+            verify(findChild(overlay, "callerSubtitle").visible)
+            compare(findChild(overlay, "callerSubtitle").text, "+49 151 111")
+        }
+
+        function test_ringingAndInCallScreensNeverOverlap() {
+            Telephony.simulateIncomingCall("1", "A")
+            tryVerify(function () { return overlay.presence > 0.99 })
+            verify(!findChild(overlay, "inCallScreen").visible)
+            Telephony.accept()
+            // Right after answering the ringing screen is already leaving; the in-call
+            // controls have not started to appear yet.
+            const grid = findChild(overlay, "callControls")
+            verify(grid.opacity < 0.5)
+            tryVerify(function () { return grid.opacity > 0.95 }, 3000)
+            tryVerify(function () { return !findChild(overlay, "incomingCall").visible }, 3000)
         }
 
         function test_overlayBlocksTouchesWhileInCall() {

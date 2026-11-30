@@ -5,6 +5,7 @@
 
 #include <QList>
 #include <QStringList>
+#include <QVariantMap>
 
 // Scriptable in-memory telephony (TESSERA_MOCK=1, tests, screenshots).
 // SIM secrets: PIN "1234", PUK "12345678".
@@ -19,6 +20,8 @@ public:
     void accept(const QString &callId) override;
     void hangup(const QString &callId) override;
     bool hold(const QString &callId, bool on) override;
+    bool singleCallHold() const override { return true; }
+    void acceptWaiting(const QString &callId, bool endActive) override;
     void sendDtmf(const QString &callId, const QString &tones) override;
     void sendSms(const QString &number, const QString &text) override;
     void deleteSms(const QString &id) override;
@@ -33,6 +36,8 @@ public:
     void setModemPresent(bool present);
     void setSimPresent(bool present);
     void setSim(const QString &lock, int pinRetries, int pukRetries);
+    // {available, simPresent, operatorName, technology, roaming}: any subset.
+    void setModem(const QVariantMap &state);
     void reset();
     QString dtmfLog() const { return m_dtmf.join(QString()); }
     ModemStatus status() const { return m_status; }

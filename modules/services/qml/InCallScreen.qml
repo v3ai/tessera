@@ -8,6 +8,41 @@ Item {
     objectName: "inCallScreen"
 
     property bool keypadOpen: false
+    // The call is connected / being placed (not ringing): the controls rise in, staggered
+    // behind the ringing screen fading out, instead of cross-fading on top of it.
+    readonly property bool live: Telephony.callState !== "idle" && Telephony.callState !== "ringing"
+    readonly property real headerReveal: headerSpring.value
+    readonly property real controlsReveal: controlsSpring.value
+
+    SpringValue { id: headerSpring; preset: Motion.smooth }
+    SpringValue { id: controlsSpring; preset: Motion.standard }
+    Timer {
+        id: headerDelay
+        interval: Motion.instant
+        onTriggered: headerSpring.animateTo(1)
+    }
+    Timer {
+        id: controlsDelay
+        interval: Motion.fast
+        onTriggered: controlsSpring.animateTo(1)
+    }
+    onLiveChanged: {
+        if (live) {
+            headerDelay.restart()
+            controlsDelay.restart()
+        } else {
+            headerDelay.stop()
+            controlsDelay.stop()
+            headerSpring.snapTo(0)
+            controlsSpring.snapTo(0)
+        }
+    }
+    Component.onCompleted: {
+        if (live) {
+            headerSpring.snapTo(1)
+            controlsSpring.snapTo(1)
+        }
+    }
     readonly property string caller: Telephony.currentName.length > 0 ? Telephony.currentName
         : (Telephony.currentNumber.length > 0 ? Telephony.currentNumber : qsTr("Unknown caller"))
     readonly property string status: {
@@ -31,9 +66,12 @@ Item {
         id: header
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        anchors.topMargin: Theme.safeArea.top + 40
+        anchors.topMargin: Theme.safeArea.top + Theme.spacing.xxxl + Theme.spacing.s
         width: parent.width - 2 * Theme.margin * 2
         spacing: Theme.spacing.xs
+        opacity: root.headerReveal
+        // Settles upward into place from the lower ringing-screen position.
+        transform: Translate { y: (1 - root.headerReveal) * Theme.spacing.xxl }
 
         ShellText {
             objectName: "inCallName"
@@ -62,9 +100,11 @@ Item {
         anchors.top: header.bottom
         anchors.topMargin: Theme.spacing.xxxl * 2
         columns: 2
-        columnSpacing: 48
-        rowSpacing: 16
+        columnSpacing: CallStyle.gridColumnSpacing
+        rowSpacing: CallStyle.gridRowSpacing
         visible: !root.keypadOpen
+        opacity: root.controlsReveal
+        transform: Translate { y: (1 - root.controlsReveal) * Theme.spacing.xxxl }
 
         CallButton {
             objectName: "muteButton"
@@ -89,11 +129,15 @@ Item {
         }
         CallButton {
             objectName: "holdButton"
-            icon: "media-playback-pause-symbolic"
-            text: qsTr("hold")
-            checked: Telephony.onHold
-            enabled: Telephony.callState === "active" || Telephony.callState === "held"
-            onClicked: Telephony.hold(!Telephony.onHold)
+            icon: Telephony.swapAvailable ? "view-refresh-symbolic" : "media-playback-pause-symbolic"
+            text: Telephony.swapAvailable ? qsTr("swap") : qsTr("hold")
+            checked: Telephony.onHold && !Telephony.swapAvailable
+            // ModemManager cannot hold a single call: only offer it when it can work.
+            enabled: Telephony.canHold
+            onClicked: {
+                if (!Telephony.hold(!Telephony.onHold))
+                    Haptics.notification(Haptics.Error)
+            }
         }
     }
 
@@ -122,17 +166,17 @@ Item {
             anchors.top: typed.bottom
             anchors.topMargin: Theme.spacing.l
             columns: 3
-            columnSpacing: 20
-            rowSpacing: 12
+            columnSpacing: CallStyle.keypadColumnSpacing
+            rowSpacing: CallStyle.keypadRowSpacing
             Repeater {
                 model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"]
                 delegate: Item {
                     required property string modelData
-                    width: 72
-                    height: 72
+                    width: CallStyle.buttonSize
+                    height: CallStyle.buttonSize
                     Rectangle {
                         anchors.fill: parent
-                        radius: 36
+                        radius: CallStyle.buttonSize / 2
                         color: key.pressed ? Theme.tileOn : Theme.tileOff
                         opacity: key.pressed ? 0.9 : 1
                     }
@@ -149,7 +193,7 @@ Item {
                         onPressed: {
                             Haptics.selection()
                             Telephony.sendDtmf(parent.modelData)
-                            typed.text = (typed.text + parent.modelData).slice(-16)
+                            typed.text = (typed.text + parent.modelData).slice(-CallStyle.maxTyped)
                         }
                     }
                 }
@@ -170,7 +214,7 @@ Item {
         color: Theme.onWallpaper
         MouseArea {
             anchors.fill: parent
-            anchors.margins: -12
+            anchors.margins: -Theme.spacing.m
             onClicked: root.keypadOpen = false
         }
     }
@@ -180,10 +224,10 @@ Item {
         objectName: "endCallButton"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: Theme.safeArea.bottom + 36
-        width: 72
-        height: 72
-        radius: 36
+        anchors.bottomMargin: Theme.safeArea.bottom + Theme.spacing.xxxl + Theme.spacing.xs
+        width: CallStyle.buttonSize
+        height: CallStyle.buttonSize
+        radius: CallStyle.buttonSize / 2
         color: Theme.red
         scale: endArea.pressed ? 0.92 : 1.0
         Behavior on scale { SpringBehavior { preset: Motion.snappy } }
@@ -191,12 +235,12 @@ Item {
             anchors.centerIn: parent
             name: "call-stop-symbolic"
             size: Theme.iconSize.medium
-            color: "#FFFFFF"
+            color: CallStyle.glyphOnTint
         }
         MouseArea {
             id: endArea
             anchors.fill: parent
-            anchors.margins: -8
+            anchors.margins: -Theme.spacing.s
             onClicked: {
                 Haptics.impact(Haptics.Medium)
                 Telephony.hangup()

@@ -24,7 +24,7 @@ const QString kIProps = QStringLiteral("org.freedesktop.DBus.Properties");
 
 // MMModemLock
 constexpr uint kLockSimPin = 2;
-constexpr uint kLockSimPuk = 3;
+constexpr uint kLockSimPuk = 4;   // 3 is SIM_PIN2: not a prompt the user can answer
 
 qreal parseQuality(const QVariant &v)
 {
@@ -51,7 +51,8 @@ QString callState(uint s)
 {
     switch (s) {
     case 1: case 2: return QStringLiteral("dialing");
-    case 3: case 6: return QStringLiteral("ringing");
+    case 3: return QStringLiteral("ringing");
+    case 6: return QStringLiteral("waiting");
     case 4: return QStringLiteral("active");
     case 5: return QStringLiteral("held");
     case 7: return QStringLiteral("ended");
@@ -69,6 +70,7 @@ MmTelephony::MmTelephony(const QString &busAddress, QObject *parent)
         qDBusRegisterMetaType<MmIfaceMap>();
         qDBusRegisterMetaType<MmObjectMap>();
         qDBusRegisterMetaType<QMap<uint, uint>>();
+        qDBusRegisterMetaType<QList<QDBusObjectPath>>();
         return true;
     }();
     Q_UNUSED(registered);
@@ -110,12 +112,16 @@ void MmTelephony::load()
 {
     if (!m_subscribed) {
         const QString svc = QString::fromLatin1(kService);
+        const QString objMgr = QStringLiteral("org.freedesktop.DBus.ObjectManager");
         m_bus.connect(svc, QString(), kIProps, QStringLiteral("PropertiesChanged"),
                       this, SLOT(onPropertiesChanged(QDBusMessage)));
-        m_bus.connect(svc, kRoot, QStringLiteral("org.freedesktop.DBus.ObjectManager"),
-                      QStringLiteral("InterfacesAdded"), this, SLOT(onInterfacesAdded(QDBusMessage)));
-        m_bus.connect(svc, kRoot, QStringLiteral("org.freedesktop.DBus.ObjectManager"),
-                      QStringLiteral("InterfacesRemoved"), this, SLOT(onInterfacesRemoved(QDBusMessage)));
+        m_bus.connect(svc, kRoot, objMgr, QStringLiteral("InterfacesAdded"), this, SLOT(onInterfacesAdded(QDBusMessage)));
+        m_bus.connect(svc, kRoot, objMgr, QStringLiteral("InterfacesRemoved"), this, SLOT(onInterfacesRemoved(QDBusMessage)));
+        // The ObjectManager only exports modems; calls and messages are announced on the modem.
+        m_bus.connect(svc, QString(), kIVoice, QStringLiteral("CallAdded"), this, SLOT(onCallAdded(QDBusMessage)));
+        m_bus.connect(svc, QString(), kIVoice, QStringLiteral("CallDeleted"), this, SLOT(onCallDeleted(QDBusMessage)));
+        m_bus.connect(svc, QString(), kIMessaging, QStringLiteral("Added"), this, SLOT(onSmsAdded(QDBusMessage)));
+        m_bus.connect(svc, QString(), kIMessaging, QStringLiteral("Deleted"), this, SLOT(onSmsDeleted(QDBusMessage)));
         m_subscribed = true;
     }
     m_loaded = false;
@@ -128,9 +134,79 @@ void MmTelephony::load()
         const MmObjectMap objs = qdbus_cast<MmObjectMap>(reply.arguments().value(0).value<QDBusArgument>());
         for (auto it = objs.begin(); it != objs.end(); ++it)
             ingest(it.key().path(), it.value());
+        if (m_modem.isEmpty())
+            m_modem = pickModem();
+        syncModem();
+    });
+}
+
+// Read what is already there (calls, stored messages, SIM) once the modem is known,
+// then publish. Everything found here is "old": no fresh flag, no ring.
+void MmTelephony::syncModem()
+{
+    if (m_modem.isEmpty()) {
         m_loaded = true;
         publishStatus();
+        return;
+    }
+    ++m_pending;
+    auto finish = [this] {
+        if (--m_pending == 0) {
+            m_loaded = true;
+            publishStatus();
+        }
+    };
+    fetchSim();
+    const MmIfaceMap ifaces = m_objects.value(m_modem);
+    auto list = [this, finish](const QString &iface, const QString &method, const QString &objIface) {
+        ++m_pending;
+        asyncCall(m_modem, iface, method, {}, [this, finish, objIface](const QDBusMessage &r) {
+            if (r.type() != QDBusMessage::ErrorMessage) {
+                const QList<QDBusObjectPath> paths =
+                    qdbus_cast<QList<QDBusObjectPath>>(r.arguments().value(0).value<QDBusArgument>());
+                for (const QDBusObjectPath &p : paths) {
+                    ++m_pending;
+                    fetchObject(p.path(), objIface, finish);
+                }
+            } else {
+                qWarning().noquote() << "telephony: listing" << objIface << "failed:" << r.errorMessage();
+            }
+            finish();
+        });
+    };
+    if (ifaces.contains(kIVoice))
+        list(kIVoice, QStringLiteral("ListCalls"), kICall);
+    if (ifaces.contains(kIMessaging))
+        list(kIMessaging, QStringLiteral("List"), kISms);
+    finish();
+}
+
+void MmTelephony::fetchObject(const QString &path, const QString &iface, std::function<void()> done)
+{
+    asyncCall(path, kIProps, QStringLiteral("GetAll"), {iface}, [this, path, iface, done](const QDBusMessage &r) {
+        if (r.type() != QDBusMessage::ErrorMessage) {
+            const QVariantMap props = qdbus_cast<QVariantMap>(r.arguments().value(0).value<QDBusArgument>());
+            merge(path, iface, props);
+        } else {
+            qWarning().noquote() << "telephony: reading" << path << "failed:" << r.errorMessage();
+        }
+        if (done)
+            done();
     });
+}
+
+void MmTelephony::fetchSim()
+{
+    const QString simPath = m_objects.value(m_modem).value(kIModem).value(QStringLiteral("Sim"))
+                                .value<QDBusObjectPath>().path();
+    if (simPath.isEmpty() || simPath == QLatin1String("/")) {
+        m_simFetched.clear();
+        return;
+    }
+    if (simPath == m_simFetched)
+        return;
+    m_simFetched = simPath;
+    fetchObject(simPath, kISim, [this] { if (m_loaded) publishStatus(); });
 }
 
 void MmTelephony::unload()
@@ -143,7 +219,12 @@ void MmTelephony::unload()
     }
     m_objects.clear();
     m_endedCalls.clear();
+    m_knownSms.clear();
+    m_sendingSms.clear();
+    m_failedSms.clear();
+    m_simFetched.clear();
     m_modem.clear();
+    m_pending = 0;
     m_loaded = false;
     publishStatus();
 }
@@ -176,6 +257,8 @@ void MmTelephony::merge(const QString &path, const QString &iface, const QVarian
         cur.insert(it.key(), it.value());
     if (iface == kIModem && m_modem.isEmpty())
         m_modem = pickModem();
+    if (iface == kIModem && path == m_modem && props.contains(QStringLiteral("Sim")))
+        fetchSim();
     refreshAfterMerge(path, iface);
 }
 
@@ -212,8 +295,14 @@ void MmTelephony::onInterfacesAdded(const QDBusMessage &msg)
     const QString path = a.at(0).value<QDBusObjectPath>().path();
     ingest(path, qdbus_cast<MmIfaceMap>(a.at(1).value<QDBusArgument>()));
     // A modem that appeared after startup (hot-plug, MM restart).
-    if (m_modem.isEmpty())
+    if (m_modem.isEmpty()) {
         m_modem = pickModem();
+        if (!m_modem.isEmpty()) {
+            m_loaded = false;
+            syncModem();
+            return;
+        }
+    }
     publishStatus();
 }
 
@@ -224,35 +313,91 @@ void MmTelephony::onInterfacesRemoved(const QDBusMessage &msg)
         return;
     const QString path = a.at(0).value<QDBusObjectPath>().path();
     const QStringList gone = a.at(1).toStringList();
-    MmIfaceMap &m = m_objects[path];
     for (const QString &i : gone) {
-        if (i == kICall && !m_endedCalls.contains(path))
-            Q_EMIT callEnded(path);
-        if (i == kISms) {
-            m_knownSms.remove(path);
-            Q_EMIT smsDeleted(path);
-        }
-        m.remove(i);
+        if (i == kICall)
+            removeCall(path);
+        else if (i == kISms)
+            removeSms(path);
+        else if (m_objects.contains(path))
+            m_objects[path].remove(i);
     }
-    if (m.isEmpty())
+    if (m_objects.contains(path) && m_objects[path].isEmpty())
         m_objects.remove(path);
-    m_endedCalls.remove(path);
-    if (path == m_modem) {
+    if (path == m_modem && !m_objects.contains(path)) {
         m_modem = pickModem();
         publishStatus();
     }
+}
+
+void MmTelephony::onCallAdded(const QDBusMessage &msg)
+{
+    if (msg.path() != m_modem)
+        return;
+    fetchObject(msg.arguments().value(0).value<QDBusObjectPath>().path(), kICall);
+}
+
+void MmTelephony::onCallDeleted(const QDBusMessage &msg)
+{
+    if (msg.path() != m_modem)
+        return;
+    removeCall(msg.arguments().value(0).value<QDBusObjectPath>().path());
+}
+
+void MmTelephony::onSmsAdded(const QDBusMessage &msg)
+{
+    if (msg.path() != m_modem)
+        return;
+    fetchObject(msg.arguments().value(0).value<QDBusObjectPath>().path(), kISms);
+}
+
+void MmTelephony::onSmsDeleted(const QDBusMessage &msg)
+{
+    if (msg.path() != m_modem)
+        return;
+    removeSms(msg.arguments().value(0).value<QDBusObjectPath>().path());
+}
+
+void MmTelephony::removeCall(const QString &path)
+{
+    const auto it = m_objects.find(path);
+    if (it == m_objects.end() || !it->contains(kICall))
+        return;
+    if (!m_endedCalls.contains(path))
+        Q_EMIT callEnded(path);
+    m_endedCalls.remove(path);
+    m_objects.erase(it);
+}
+
+void MmTelephony::removeSms(const QString &path)
+{
+    const bool known = m_knownSms.remove(path) || m_objects.value(path).contains(kISms);
+    m_sendingSms.remove(path);
+    m_failedSms.remove(path);
+    m_objects.remove(path);
+    if (known)
+        Q_EMIT smsDeleted(path);
 }
 
 // ---------------------------------------------------------------------- state
 
 QString MmTelephony::technologyFor(uint m)
 {
-    if (m & (1u << 15)) return QStringLiteral("5G");
-    if (m & (1u << 14)) return QStringLiteral("LTE");
-    if (m & ((1u << 4) | (1u << 5) | (1u << 6) | (1u << 7) | (1u << 8) | (1u << 10) | (1u << 11) | (1u << 12)))
-        return QStringLiteral("3G");
-    if (m & (1u << 3)) return QStringLiteral("E");
-    if (m & ((1u << 1) | (1u << 2) | (1u << 9))) return QStringLiteral("2G");
+    // MMModemAccessTechnology bits: GSM 1<<1, GSM_COMPACT 2, GPRS 3, EDGE 4, UMTS 5,
+    // HSDPA 6, HSUPA 7, HSPA 8, HSPA_PLUS 9, 1XRTT 10, EVDO0/A/B 11..13, LTE 14,
+    // 5GNR 15, LTE_CAT_M 16, LTE_NB_IOT 17.
+    auto any = [m](std::initializer_list<int> bits) {
+        for (int b : bits)
+            if (m & (1u << b))
+                return true;
+        return false;
+    };
+    if (any({15})) return QStringLiteral("5G");
+    if (any({14, 16, 17})) return QStringLiteral("LTE");
+    if (any({9})) return QStringLiteral("H+");
+    if (any({5, 6, 7, 8, 11, 12, 13})) return QStringLiteral("3G");
+    if (any({4})) return QStringLiteral("E");
+    if (any({3})) return QStringLiteral("G");
+    if (any({1, 2, 10})) return QStringLiteral("2G");
     return QString();
 }
 
@@ -274,6 +419,7 @@ void MmTelephony::publishStatus()
         const QMap<uint, uint> retries = parseRetries(modem.value(QStringLiteral("UnlockRetries")));
         s.pinRetries = retries.contains(kLockSimPin) ? int(retries.value(kLockSimPin)) : -1;
         s.pukRetries = retries.contains(kLockSimPuk) ? int(retries.value(kLockSimPuk)) : -1;
+        // Other locks (PIN2, PUK2, PH-*) are not something the user can answer here.
         if (req == kLockSimPin)
             s.lock = QStringLiteral("pin");
         else if (req == kLockSimPuk)
@@ -322,23 +468,40 @@ void MmTelephony::publishCall(const QString &path)
 void MmTelephony::publishSms(const QString &path)
 {
     const QVariantMap p = m_objects.value(path).value(kISms);
-    const uint state = p.value(QStringLiteral("State")).toUInt();
+    const uint state = p.value(QStringLiteral("State")).toUInt(); // 1 stored, 3 received, 4 sending, 5 sent
     const uint pdu = p.value(QStringLiteral("PduType")).toUInt(); // 1 deliver, 2 submit
+    const bool submit = pdu != 1 && !(pdu == 0 && state == 3);
     SmsInfo s;
     s.id = path;
     s.number = p.value(QStringLiteral("Number")).toString();
     s.text = p.value(QStringLiteral("Text")).toString();
-    s.incoming = pdu == 1 || (pdu == 0 && state == 3);
-    switch (state) {
-    case 3: s.state = QStringLiteral("received"); s.incoming = true; break;
-    case 4: s.state = QStringLiteral("sending"); s.incoming = false; break;
-    case 5: s.state = QStringLiteral("sent"); s.incoming = false; break;
-    case 1:
-        if (pdu != 1 && pdu != 0) { s.state = QStringLiteral("sent"); s.incoming = false; break; }
-        s.state = QStringLiteral("received");
-        s.incoming = true;
-        break;
-    default: return; // unknown / still receiving / draft
+    s.incoming = !submit;
+    if (m_failedSms.contains(path) && state != 5) {
+        s.state = QStringLiteral("failed");
+        s.incoming = false;
+    } else {
+        switch (state) {
+        case 3: s.state = QStringLiteral("received"); s.incoming = true; break;
+        case 4: s.state = QStringLiteral("sending"); s.incoming = false; break;
+        case 5: s.state = QStringLiteral("sent"); s.incoming = false; break;
+        case 0:
+        case 1:
+            if (submit) {
+                // Created but not (yet) sent: ours while Send runs; otherwise an unsent
+                // draft that is not shown.
+                if (!m_sendingSms.contains(path))
+                    return;
+                s.state = QStringLiteral("sending");
+                s.incoming = false;
+            } else if (state == 1) {
+                s.state = QStringLiteral("received");
+                s.incoming = true;
+            } else {
+                return;
+            }
+            break;
+        default: return; // still receiving
+        }
     }
     if (s.number.isEmpty() && s.text.isEmpty())
         return;
@@ -389,7 +552,28 @@ void MmTelephony::dial(const QString &number)
 
 void MmTelephony::accept(const QString &callId)
 {
-    asyncCall(callId, kICall, QStringLiteral("Accept"), {});
+    asyncCall(callId, kICall, QStringLiteral("Accept"), {}, [this, callId](const QDBusMessage &r) {
+        if (r.type() == QDBusMessage::ErrorMessage) {
+            qWarning().noquote() << "telephony: Accept failed:" << r.errorMessage();
+            Q_EMIT callActionFailed(QStringLiteral("accept"), callId);
+        }
+    });
+}
+
+void MmTelephony::acceptWaiting(const QString &callId, bool endActive)
+{
+    const QString voice = voicePath();
+    if (voice.isEmpty()) {
+        Q_EMIT callActionFailed(QStringLiteral("accept"), callId);
+        return;
+    }
+    asyncCall(voice, kIVoice, endActive ? QStringLiteral("HangupAndAccept") : QStringLiteral("HoldAndAccept"), {},
+              [this, callId](const QDBusMessage &r) {
+        if (r.type() == QDBusMessage::ErrorMessage) {
+            qWarning().noquote() << "telephony: accepting the waiting call failed:" << r.errorMessage();
+            Q_EMIT callActionFailed(QStringLiteral("accept"), callId);
+        }
+    });
 }
 
 void MmTelephony::hangup(const QString &callId)
@@ -399,22 +583,25 @@ void MmTelephony::hangup(const QString &callId)
 
 bool MmTelephony::hold(const QString &callId, bool on)
 {
-    Q_UNUSED(callId);
     const QString voice = voicePath();
     if (voice.isEmpty())
         return false;
-    // HoldAndAccept parks the active call and activates the waiting/held one.
-    bool waiting = false, held = false;
+    // ModemManager has no hold for one call. HoldAndAccept swaps the active call with a
+    // held one (on), or resumes the held call when nothing is active (off).
+    bool active = false, held = false;
     for (auto it = m_objects.begin(); it != m_objects.end(); ++it) {
         if (!it.value().contains(kICall) || m_endedCalls.contains(it.key()))
             continue;
         const QString st = callState(it.value().value(kICall).value(QStringLiteral("State")).toUInt());
-        waiting |= st == QLatin1String("ringing");
+        active |= st == QLatin1String("active");
         held |= st == QLatin1String("held");
     }
-    if (on ? !waiting : !held)
+    if (!held || (on && !active) || (!on && active))
         return false;
-    asyncCall(voice, kIVoice, QStringLiteral("HoldAndAccept"), {});
+    asyncCall(voice, kIVoice, QStringLiteral("HoldAndAccept"), {}, [this, callId](const QDBusMessage &r) {
+        if (r.type() == QDBusMessage::ErrorMessage)
+            Q_EMIT callActionFailed(QStringLiteral("hold"), callId);
+    });
     return true;
 }
 
@@ -436,7 +623,20 @@ void MmTelephony::sendSms(const QString &number, const QString &text)
             qWarning().noquote() << "telephony: Messaging.Create failed:" << r.errorMessage();
             return;
         }
-        asyncCall(r.arguments().value(0).value<QDBusObjectPath>().path(), kISms, QStringLiteral("Send"), {});
+        const QString path = r.arguments().value(0).value<QDBusObjectPath>().path();
+        m_sendingSms.insert(path);
+        fetchObject(path, kISms, [this, path] {
+            asyncCall(path, kISms, QStringLiteral("Send"), {}, [this, path](const QDBusMessage &sr) {
+                m_sendingSms.remove(path);
+                if (sr.type() == QDBusMessage::ErrorMessage) {
+                    qWarning().noquote() << "telephony: Sms.Send failed:" << sr.errorMessage();
+                    m_failedSms.insert(path);
+                    publishSms(path);
+                } else {
+                    fetchObject(path, kISms); // the state is SENT by now
+                }
+            });
+        });
     });
 }
 
@@ -445,6 +645,7 @@ void MmTelephony::deleteSms(const QString &id)
     if (m_modem.isEmpty())
         return;
     m_knownSms.remove(id);
+    m_failedSms.remove(id);
     asyncCall(m_modem, kIMessaging, QStringLiteral("Delete"), {QVariant::fromValue(QDBusObjectPath(id))});
 }
 

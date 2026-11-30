@@ -1,6 +1,9 @@
 // IncomingCall - full-screen ringing call: caller, Decline, and slide-to-answer.
+// While another call is live (`waiting`) the slider is replaced by the choices the
+// network offers: Hold & Accept, End & Accept, Decline.
 //
-// Pure view: `CallOverlay` binds it to Telephony. Signals: accepted(), declined().
+// Pure view: `CallOverlay` binds it to Telephony. Signals: accepted() (waiting: hold the
+// live call), acceptedEnding() (waiting: end the live call), declined().
 // While `ringing` it taps a repeating haptic pattern.
 import QtQuick
 import Tessera.Core
@@ -12,28 +15,34 @@ Item {
     property string number
     property string name
     property bool ringing: true
+    property bool waiting: false
     readonly property string caller: name.length > 0 ? name : (number.length > 0 ? number : qsTr("Unknown caller"))
-    readonly property string subtitle: name.length > 0 ? number : qsTr("mobile")
+    // The number under a known name; nothing is invented for a bare number.
+    readonly property string subtitle: name.length > 0 ? number : ""
 
     signal accepted()
+    signal acceptedEnding()
     signal declined()
 
-    // Spring the slider back and re-arm it (next call).
+    // Spring the slider back and re-arm it (next call, or the modem refused the answer).
     function reset() { slider.reset() }
+    // Visible, animated variant for a refused answer.
+    function springBack() { slider.springBack() }
 
     Column {
         id: header
         objectName: "callHeader"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        anchors.topMargin: Theme.safeArea.top + 56
+        anchors.topMargin: Theme.safeArea.top + Theme.spacing.xxxl + Theme.spacing.xxl
         width: parent.width - 2 * Theme.margin * 2
         spacing: Theme.spacing.xs
 
         ShellText {
+            objectName: "callKind"
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
-            text: qsTr("incoming call")
+            text: root.waiting ? qsTr("call waiting") : qsTr("incoming call")
             font: Theme.callout
             color: Theme.onWallpaperSecondary
         }
@@ -63,7 +72,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: header.bottom
         anchors.topMargin: Theme.spacing.xxxl
-        width: 120
+        width: CallStyle.avatarSize
         height: width
         radius: width / 2
         color: Theme.tileOff
@@ -78,26 +87,27 @@ Item {
             anchors.centerIn: parent
             visible: root.name.length === 0
             name: "avatar-default-symbolic"
-            size: 56
+            size: CallStyle.avatarGlyph
             color: Theme.onWallpaperSecondary
         }
     }
 
-    // Decline: a round red button with its caption.
+    // Decline: a round red button with its caption (single incoming call).
     Item {
         id: decline
         objectName: "declineButton"
+        visible: !root.waiting
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: slider.top
         anchors.bottomMargin: Theme.spacing.xxxl
-        width: 76
-        height: 76 + 24
+        width: CallStyle.buttonSize + Theme.spacing.s
+        height: CallStyle.buttonSize + Theme.spacing.s + CallStyle.captionHeight
 
         Rectangle {
             id: declineDisc
-            width: 68
-            height: 68
-            radius: 34
+            width: CallStyle.buttonSize
+            height: width
+            radius: width / 2
             anchors.horizontalCenter: parent.horizontalCenter
             color: Theme.red
             scale: declineArea.pressed ? 0.92 : 1.0
@@ -107,12 +117,12 @@ Item {
                 anchors.centerIn: parent
                 name: "call-stop-symbolic"
                 size: Theme.iconSize.medium
-                color: "#FFFFFF"
+                color: CallStyle.glyphOnTint
             }
         }
         ShellText {
             anchors.top: declineDisc.bottom
-            anchors.topMargin: Theme.spacing.xs
+            anchors.topMargin: CallStyle.captionGap
             anchors.horizontalCenter: parent.horizontalCenter
             text: qsTr("Decline")
             font: Theme.footnote
@@ -122,7 +132,7 @@ Item {
             id: declineArea
             objectName: "declineArea"
             anchors.fill: parent
-            anchors.margins: -8
+            anchors.margins: -Theme.spacing.s
             onClicked: {
                 Haptics.notification(Haptics.Warning)
                 root.declined()
@@ -133,14 +143,69 @@ Item {
     SlideToAnswer {
         id: slider
         objectName: "slideToAnswer"
+        visible: !root.waiting
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: Theme.safeArea.bottom + 36
+        anchors.bottomMargin: Theme.safeArea.bottom + Theme.spacing.xxxl + Theme.spacing.xs
         width: parent.width - 2 * Theme.margin * 2
         text: qsTr("slide to answer")
         onCommitted: {
             Haptics.notification(Haptics.Success)
             root.accepted()
+        }
+    }
+
+    // Call waiting: the three things the network lets you do.
+    Column {
+        id: choices
+        objectName: "waitingChoices"
+        visible: root.waiting
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Theme.safeArea.bottom + Theme.spacing.xxxl + Theme.spacing.xs
+        width: parent.width - 2 * Theme.margin * 2
+        spacing: Theme.spacing.m
+
+        Repeater {
+            model: [
+                { name: "holdAndAcceptButton", label: qsTr("Hold & Accept"), color: Theme.green, action: 0 },
+                { name: "endAndAcceptButton", label: qsTr("End & Accept"), color: Theme.green, action: 1 },
+                { name: "waitingDeclineButton", label: qsTr("Decline"), color: Theme.red, action: 2 }
+            ]
+            delegate: Rectangle {
+                id: pill
+                required property var modelData
+                objectName: modelData.name
+                width: parent.width
+                height: CallStyle.pillHeight
+                radius: height / 2
+                color: modelData.color
+                scale: pillArea.pressed ? 0.97 : 1.0
+                opacity: pillArea.pressed ? 0.85 : 1.0
+                Behavior on scale { SpringBehavior { preset: Motion.snappy } }
+                ShellText {
+                    anchors.centerIn: parent
+                    text: pill.modelData.label
+                    font: Theme.headline
+                    color: CallStyle.glyphOnTint
+                }
+                MouseArea {
+                    id: pillArea
+                    anchors.fill: parent
+                    onClicked: {
+                        if (pill.modelData.action === 2) {
+                            Haptics.notification(Haptics.Warning)
+                            root.declined()
+                        } else {
+                            Haptics.notification(Haptics.Success)
+                            if (pill.modelData.action === 0)
+                                root.accepted()
+                            else
+                                root.acceptedEnding()
+                        }
+                    }
+                }
+            }
         }
     }
 

@@ -46,6 +46,12 @@ class Telephony : public QObject
     Q_PROPERTY(QString currentName READ currentName NOTIFY currentCallChanged)
     Q_PROPERTY(int callDuration READ callDuration NOTIFY callDurationChanged) // s, current call
     Q_PROPERTY(bool onHold READ onHold NOTIFY callStateChanged)
+    // The connected call can be put on hold (ModemManager: only with a second call to swap to).
+    Q_PROPERTY(bool canHold READ canHold NOTIFY callsChanged)
+    // An active and a held call exist: the hold button swaps them.
+    Q_PROPERTY(bool swapAvailable READ swapAvailable NOTIFY callsChanged)
+    // The ringing call arrived while another one is live (call waiting): answering needs a choice.
+    Q_PROPERTY(bool callWaiting READ callWaiting NOTIFY callsChanged)
     Q_PROPERTY(bool speaker READ speaker NOTIFY audioChanged)
     Q_PROPERTY(bool muted READ muted NOTIFY audioChanged)
     Q_PROPERTY(bool callAudioAvailable READ callAudioAvailable NOTIFY audioChanged) // callaudiod is running
@@ -77,6 +83,9 @@ public:
     QString currentName() const;
     int callDuration() const;
     bool onHold() const { return m_callState == QLatin1String("held"); }
+    bool canHold() const;
+    bool swapAvailable() const;
+    bool callWaiting() const;
     bool speaker() const;
     bool muted() const;
     bool callAudioAvailable() const;
@@ -89,8 +98,10 @@ public:
 
     // ---- calls
     Q_INVOKABLE void dial(const QString &number);
-    // Answer the ringing call.
+    // Answer the ringing call. A waiting call parks the live call (Hold & Accept).
     Q_INVOKABLE void accept();
+    // Answer a waiting call by ending the live one (End & Accept) or parking it.
+    Q_INVOKABLE void acceptWaiting(bool endActive);
     // End the current call: reject when ringing, cancel when dialing, hang up when active.
     Q_INVOKABLE void hangup();
     Q_INVOKABLE void hangupCall(const QString &callId);
@@ -122,6 +133,8 @@ public:
     Q_INVOKABLE bool simulateModemPresent(bool present); // false = no modem (available:false)
     Q_INVOKABLE bool simulateSimPresent(bool present); // false = empty SIM slot
     Q_INVOKABLE bool simulateSim(const QString &lock, int pinRetries = 3, int pukRetries = 10);
+    // Any of {available, simPresent, operatorName, technology, roaming}.
+    Q_INVOKABLE bool simulateModem(const QVariantMap &state);
     Q_INVOKABLE bool advanceClock(int ms);     // call duration clock
     Q_INVOKABLE QString dtmfSent() const;      // tones sent on the mock call, concatenated
     Q_INVOKABLE bool resetMock();              // back to the defaults (tests)
@@ -140,6 +153,9 @@ Q_SIGNALS:
     void technologyChanged();
     void roamingChanged();
     void callStateChanged();
+    void callsChanged();       // any change to the set of calls or their states
+    // A call action was refused by the modem (action: "accept" | "hold"): reset the UI.
+    void callActionFailed(const QString &action);
     void currentCallChanged();
     void callDurationChanged();
     void audioChanged();
