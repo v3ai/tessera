@@ -8,7 +8,7 @@
 // items:
 //   { id: "app:<appId>",  type: "app",    appId }
 //   { id: "folder:<n>",   type: "folder", name, apps: [appId, ...] }          // up to FOLDER_MAX
-//   { id: "widget:<n>",   type: "widget", widget: "ClockWidget", size: "small"|"medium"|"large" }
+//   { id: "widget:<n>",   type: "widget", widget: "clock", size: "small"|"medium"|"large" }
 // Items flow first-fit into the 4 x 6 grid of their page (widgets span 2x2, 4x2, 4x4);
 // what does not fit spills to the next page. Every mutator returns a NEW layout.
 .pragma library

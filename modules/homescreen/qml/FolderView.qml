@@ -105,7 +105,7 @@ Item {
 
         TextInput {
             id: titleField
-            objectName: "folderTitle"
+            objectName: "homeFolderTitle"
             anchors.bottom: parent.top
             anchors.bottomMargin: Theme.spacing.m
             width: parent.width

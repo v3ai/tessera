@@ -1,7 +1,7 @@
 # homescreen core requests
 
 ## Notification badge counts without a sibling DEPENDS edge
-- Status: open
+- Status: open (badges are read through the Registry and work with the real store)
 - Need: homescreen draws `NotificationStore.badges` ({appId: n}) on icons. A direct `DEPENDS Tessera.Notifications`
   is a sibling edge in the middle row of the module DAG (AGENTS.md), so it needs approval.
 - Why: typed access and no reliance on the registry name; today the badge source is looked up lazily.
@@ -12,13 +12,7 @@
   fake; with no store there are simply no badges.
 
 ## Widget catalog from the widgets module
-- Status: open
-- Need: a list of the widgets the widgets module offers, with the sizes each supports.
-- Why: the edit-mode picker sheet (`WidgetPicker.qml`) and the Today page hard-code `ClockWidget`, `BatteryWidget`,
-  `WeatherWidget`, `CalendarWidget` and the sizes `small|medium|large`.
-- Proposed API: `WidgetCatalog` singleton in Tessera.Widgets: `entries: [{type: "ClockWidget", title, sizes: ["small", ...]}]`.
-- Workaround meanwhile: static list in `WidgetPicker.qml`; `WidgetHost` creates widgets with
-  `Qt.createComponent("Tessera.Widgets", type)` and shows an empty material tile when a type is missing.
+- Status: done (Tessera.Widgets WidgetCatalog / WidgetGallery are used; legacy "ClockWidget" names in saved layouts are mapped to ids).
 
 ## Home gesture returns to the first page
 - Status: open

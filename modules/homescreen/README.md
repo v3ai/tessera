@@ -30,7 +30,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - `property notificationStore` - object with a `badges` map; defaults to `Registry.object("NotificationStore")`
   - `readonly layoutModel` - the `HomeLayoutModel` (layout JSON, mutators, persistence)
   - objectNames: `dock`, `pageDots`, `searchPill`, `editBar`, `doneButton`, `addWidgetButton`, `contextMenu`
-    (`menuAction_edit`, `menuAction_remove`), `removeConfirm`, `folderView` (`folderTitle`), `widgetPicker`, `todayPage`,
+    (`menuAction_edit`, `menuAction_remove`), `removeConfirm`, `folderView` (`homeFolderTitle`), `widgetPicker`, `todayPage`,
     `appLibraryPage`, `homeIcon`, `minusBadge`, `appBadge`
 
 ## ShellState
@@ -93,7 +93,7 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 ## Known gaps
 
 - Folders hold one page (9 apps); no multi-page folders. Folders cannot live in the dock.
-- The widget picker and Today page list a fixed set of widgets (see docs/core-requests/homescreen.md).
+- The Today page shows a fixed set of widgets (the edit-mode picker is Tessera.Widgets' WidgetGallery, `widgetPicker`).
 - The long-press menu has no per-app quick actions (needs AppModel desktop actions, core-request).
 - Page dots count only the home pages (no Today dot); dock, dots and pill fade out towards Today and the App Library.
 - Widgets are inert on the Home Screen (the touch layer owns all input); no widget interaction yet.

@@ -498,7 +498,7 @@ Item {
             compare(home.layoutModel.item(key).name, "Work")
             home.openFolder(key)
             tryVerify(() => find(home, "folderView").shown > 0.95, 3000)
-            compare(find(home, "folderTitle").text, "Work")
+            compare(find(home, "homeFolderTitle").text, "Work")
             home.closeFolder()
         }
 
@@ -691,14 +691,14 @@ Item {
             mouseClick(root, plus.x, plus.y)
             const picker = find(home, "widgetPicker")
             verify(picker.open)
-            tryVerify(() => picker.shown > 0.97, 3000)
-            const card = find(picker, "widgetCard_ClockWidget_small")
-            const c = card.mapToItem(root, 60, 50)
+            tryVerify(() => picker.progress > 0.97, 3000)
+            const card = find(picker, "galleryAdd_clock")
+            const c = card.mapToItem(root, 60, 20)
             mouseClick(root, c.x, c.y)
             compare(picker.open, false)
             const widgets = home.slotList.filter(s => s.item.type === "widget")
             compare(widgets.length, 1)
-            compare(widgets[0].item.widget, "ClockWidget")
+            compare(widgets[0].item.widget, "clock")
         }
 
         function test_widgetRemovedByMinus() {
