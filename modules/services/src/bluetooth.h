@@ -5,6 +5,7 @@
 
 #include <QJSValue>
 #include <QObject>
+#include <QTimer>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
@@ -93,6 +94,8 @@ private:
     bool m_connected = false;
     bool m_discovering = false;
     bool m_wantDiscovery = false;
+    int m_resumeBudget = 1;
+    QTimer m_discoveryTimeout; // auto-stops a scan the UI forgot to stop
     QVariantList m_deviceList;
     QString m_pairAddress, m_pairName, m_pairPasskey;
     QString m_lastError;

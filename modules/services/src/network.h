@@ -88,6 +88,11 @@ public:
     // Request a Wi-Fi rescan.
     Q_INVOKABLE void scan();
 
+    // Re-read the persisted airplane-mode state (connectivity.conf in Session::configDir())
+    // and re-assert it: the radios are switched off again if they came up. Called once at
+    // startup; public for tests.
+    void reloadPersisted();
+
     // Replace the backend (tests); the facade does not take ownership beyond QObject parenting.
     void setBackend(NetworkBackend *backend);
     NetworkBackend *backendObject() const { return m_backend; }
@@ -118,6 +123,7 @@ Q_SIGNALS:
 private:
     explicit Network(QObject *parent = nullptr);
     void applySnapshot();
+    void persist();
     void onConnectFinished(const QString &ssid, bool ok, const QString &error);
     template<class T> void assign(T &field, const T &value, void (Network::*sig)());
 
@@ -147,6 +153,7 @@ private:
     // Radios as they were when airplane mode went on.
     struct Saved { bool wifi = false, wwan = false, bluetooth = false; } m_saved;
     bool m_wwanRadio = true;
+    bool m_enforceBtOff = false; // airplane mode restored at startup; Bluetooth may not be up yet
     QList<QJSValue> m_callbacks; // pending connectToNetwork callbacks (FIFO per ssid below)
     QList<QString> m_callbackSsids;
 };

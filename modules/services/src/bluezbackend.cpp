@@ -26,7 +26,7 @@ public:
 
     void requestConfirmation(DevicePtr device, const QString &passkey, const Request<> &request) override
     {
-        if (!m_b->m_busy.contains(device->address())) { // someone else started pairing: not without the user
+        if (!m_b->m_pairing.contains(device->address())) { // someone else started pairing: not without the user
             request.reject();
             return;
         }
@@ -36,7 +36,7 @@ public:
     void requestAuthorization(DevicePtr device, const Request<> &request) override
     {
         // "Just works" pairing the user started needs no code; anything else is rejected.
-        m_b->m_busy.contains(device->address()) ? request.accept() : request.reject();
+        m_b->m_pairing.contains(device->address()) ? request.accept() : request.reject();
     }
     void authorizeService(DevicePtr device, const QString &, const Request<> &request) override
     {
@@ -44,8 +44,9 @@ public:
     }
     void requestPinCode(DevicePtr device, const Request<QString> &request) override
     {
-        // Legacy devices (older headsets, car kits) conventionally use 0000.
-        m_b->m_busy.contains(device->address()) ? request.accept(QStringLiteral("0000")) : request.reject();
+        // Legacy devices (older headsets, car kits) conventionally use 0000. Only for a pairing
+        // the user started in the shell; remote-initiated requests are rejected.
+        m_b->m_pairing.contains(device->address()) ? request.accept(QStringLiteral("0000")) : request.reject();
     }
     void cancel() override { m_b->m_answer = nullptr; }
 
@@ -206,10 +207,12 @@ void BluezBackend::pair(const QString &address)
         Q_EMIT pairFinished(address, false, QStringLiteral("Device not found"));
         return;
     }
+    m_pairing.insert(address);
     m_busy.insert(address);
     m_debounce.start();
     auto *c = d->pair();
     connect(c, &PendingCall::finished, this, [this, address, d](PendingCall *call) {
+        m_pairing.remove(address);
         m_busy.remove(address);
         m_answer = nullptr;
         const bool ok = call->error() == 0;

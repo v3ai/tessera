@@ -41,10 +41,18 @@ the CI image: `networkmanager-qt-dev` (KF6) and `bluez-qt-dev` (KF6), and to
   `Bluetooth.pairingAddress !== ""` showing `pairingName` and `pairingPasskey`
   and answer with `confirmPairing(true|false)`.
 
-## 4. Optional: persistence of airplane mode across restarts
+## 4. Persistence (done locally; optional follow-up)
 
-Airplane mode is session state in the facade (the previous radio states are
-kept in memory). If the shell restarts while airplane mode is on, the radios
-stay off but the flag is lost. A `Session`-level key/value store (or a
-documented `QSettings` organisation/application name for the shell) would let
-the facade persist it; today the hotspot password uses the default `QSettings`.
+Airplane mode and the radios' previous state are persisted by the facade in
+`<Session::configDir()>/connectivity.conf` (mode 0600) and re-applied at startup
+(mock/ephemeral sessions skip it). The hotspot PSK is cached in
+`hotspot.conf` next to it (0600) and recovered from the NM profile's secrets when
+the cache is missing. If core later offers a shared key/value store, these two
+files could move into it; no action needed now.
+
+## 5. Real-device smoke test (before merge)
+
+The NM and BlueZ backends have only been compile-checked and unit-tested on their pure
+logic (`classifyActivation`). Please run on a Fairphone 4: join WPA2 with a wrong then a
+right password, toggle the hotspot, pair a phone and a headset, restart the shell in
+airplane mode.

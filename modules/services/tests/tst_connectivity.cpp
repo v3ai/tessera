@@ -3,7 +3,9 @@
 // airplane mode restore, join with password, forget, scan, pairing flow).
 #include <QAbstractItemModelTester>
 #include <QJSEngine>
+#include <QSettings>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTest>
 
 #include "accesspointmodel.h"
@@ -12,6 +14,11 @@
 #include "devicemodel.h"
 #include "network.h"
 #include "networkbackend.h"
+#include "nmnetwork.h"
+#include "session.h"
+#ifdef TESSERA_HAVE_NETWORKMANAGERQT
+#include <NetworkManagerQt/ActiveConnection>
+#endif
 
 namespace {
 AccessPointInfo ap(const QString &ssid, qreal strength, bool secured = true, bool known = false, bool connected = false)
@@ -48,7 +55,11 @@ class TstConnectivity : public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
-    void initTestCase() { qputenv("TESSERA_MOCK", "1"); }
+    void initTestCase()
+    {
+        qputenv("TESSERA_MOCK", "1");
+        QStandardPaths::setTestModeEnabled(true); // airplane state is written under a throwaway config dir
+    }
 
     // ---------------------------------------------------------------- models
     void accessPointModelSortsAndDedups()
@@ -310,6 +321,136 @@ private Q_SLOTS:
         QVERIFY(!b->discovering());
         QCOMPARE(b->deviceModel()->indexOf("AA:BB:CC:00:00:03"), -1);
     }
+
+    // ------------------------------------------------- persistence / robustness
+    void airplaneModeSurvivesRestart()
+    {
+        const QString conf = Session::instance()->configDir() + QStringLiteral("/connectivity.conf");
+        QFile::remove(conf);
+        auto *be = new MockNetworkBackend;
+        auto *bt = new MockBluetoothBackend;
+        Network *n = Network::instance();
+        Bluetooth *b = Bluetooth::instance();
+        n->setBackend(be);
+        b->setBackend(bt);
+        n->setAirplaneMode(false);
+        QVERIFY(n->wifiEnabled() && n->cellularEnabled() && b->enabled());
+
+        n->setAirplaneMode(true);
+        QVERIFY(QFile::exists(conf));
+        const auto perm = QFile::permissions(conf);
+        QVERIFY(perm & QFileDevice::ReadOwner);
+        QVERIFY(!(perm & (QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ReadOther | QFileDevice::WriteOther)));
+
+        // "Restart": a fresh backend whose radios came up, and the flag lost from memory.
+        n->setAirplaneMode(false); // clears the file too, so write the on-state by hand below
+        {
+            QSettings st(conf, QSettings::IniFormat);
+            st.setValue("airplane/on", true);
+            st.setValue("airplane/wifi", true);
+            st.setValue("airplane/wwan", true);
+            st.setValue("airplane/bluetooth", true);
+        }
+        n->setBackend(new MockNetworkBackend);
+        b->setBackend(new MockBluetoothBackend);
+        QVERIFY(!n->airplaneMode());
+        n->reloadPersisted();
+        QVERIFY(n->airplaneMode());
+        QVERIFY(!n->wifiEnabled() && !n->cellularEnabled() && !b->enabled()); // radios forced off again
+        QCOMPARE(n->accessPointModel()->count(), 0);
+
+        // Leaving airplane mode brings back what was on before the restart.
+        n->setAirplaneMode(false);
+        QVERIFY(n->wifiEnabled() && n->wifiConnected() && n->cellularEnabled() && b->enabled());
+        QSettings after(conf, QSettings::IniFormat);
+        QVERIFY(!after.value("airplane/on").toBool());
+        QFile::remove(conf);
+    }
+
+    void wifiConnectedPicksStrongestKnown()
+    {
+        auto *be = new MockNetworkBackend;
+        Network *n = Network::instance();
+        n->setBackend(be);
+        n->setAirplaneMode(false);
+        n->setWifiEnabled(true);
+        n->disconnectWifi();
+        QVERIFY(!n->wifiConnected());
+        // Mock list: connected-first/strongest-first model; the join must land on the strongest
+        // known-or-open entry that is not secured-unknown.
+        qreal best = -1;
+        QString want;
+        for (const AccessPointInfo &a : n->accessPointModel()->all())
+            if ((a.known || !a.secured) && a.strength > best) {
+                best = a.strength;
+                want = a.ssid;
+            }
+        QVERIFY(!want.isEmpty());
+        n->setWifiConnected(true);
+        QTRY_VERIFY(n->wifiConnected());
+        QCOMPARE(n->wifiSsid(), want);
+    }
+
+    void secondPairIsRefusedNotDropped()
+    {
+        auto *be = new MockBluetoothBackend;
+        Bluetooth *b = Bluetooth::instance();
+        b->setBackend(be);
+        b->startDiscovery();
+        QTRY_VERIFY(b->deviceModel()->count() >= 5);
+        QJSEngine js;
+        QJSValue first = js.evaluate("(function(ok, err) { r1 = [ok, err]; })");
+        QJSValue second = js.evaluate("(function(ok, err) { r2 = [ok, err]; })");
+        b->pair("AA:BB:CC:00:00:01", first);
+        b->pair("AA:BB:CC:00:00:02", second); // while the first is awaiting confirmation
+        QCOMPARE(js.globalObject().property("r2").property(0).toBool(), false);
+        QVERIFY(!js.globalObject().property("r2").property(1).toString().isEmpty());
+        QVERIFY(js.globalObject().property("r1").isUndefined()); // first still pending
+        QCOMPARE(b->pairingAddress(), QString("AA:BB:CC:00:00:01"));
+        b->confirmPairing(true);
+        QCOMPARE(js.globalObject().property("r1").property(0).toBool(), true);
+        b->stopDiscovery();
+    }
+
+    void discoveryRetriesOnceThenStops()
+    {
+        class Stubborn : public MockBluetoothBackend
+        {
+        public:
+            using MockBluetoothBackend::MockBluetoothBackend;
+            int starts = 0;
+            void startDiscovery() override { ++starts; } // never starts: adapter busy
+            void poke() { Q_EMIT changed(); }
+        };
+        auto *be = new Stubborn;
+        Bluetooth *b = Bluetooth::instance();
+        b->setBackend(be);
+        QVERIFY(b->enabled());
+        b->startDiscovery();
+        QCOMPARE(be->starts, 1);
+        for (int i = 0; i < 5; ++i)
+            be->poke(); // snapshots keep arriving
+        QCOMPARE(be->starts, 2); // exactly one retry
+        b->stopDiscovery();
+        b->setBackend(new MockBluetoothBackend);
+    }
+
+#ifdef TESSERA_HAVE_NETWORKMANAGERQT
+    void activationOutcomeClassification()
+    {
+        using AC = NetworkManager::ActiveConnection;
+        QVERIFY(NmNetworkBackend::classifyActivation(AC::Activated, AC::None).ok);
+        QVERIFY(!NmNetworkBackend::classifyActivation(AC::Activating, AC::None).finished);
+        const auto pw = NmNetworkBackend::classifyActivation(AC::Deactivated, AC::NoSecrets);
+        QVERIFY(pw.finished && !pw.ok);
+        QCOMPARE(pw.error, QString("Incorrect password"));
+        const auto gone = NmNetworkBackend::classifyActivation(AC::Deactivating, AC::ConnectTimeout);
+        QVERIFY(gone.finished && !gone.ok);
+        QCOMPARE(gone.error, QString("Could not connect"));
+        // Already failed when we first look (no reason known): finishes at once, not after 45 s.
+        QVERIFY(NmNetworkBackend::classifyActivation(AC::Deactivated, AC::UknownReason).finished);
+    }
+#endif
 
     void bluetoothUnavailable()
     {

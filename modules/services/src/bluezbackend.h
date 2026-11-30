@@ -40,7 +40,8 @@ private:
     void rebuild();
     BluetoothSnapshot m_snap;
     QTimer m_debounce;
-    QSet<QString> m_busy; // addresses with a connect/pair in flight
+    QSet<QString> m_busy;    // addresses with a connect/pair in flight (UI "connecting" state)
+    QSet<QString> m_pairing; // addresses whose pair() the user started: the only ones the agent answers
 #ifdef TESSERA_HAVE_BLUEZQT
     friend class TesseraAgent;
     BluezQt::Manager *m_manager = nullptr;

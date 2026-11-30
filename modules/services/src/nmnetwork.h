@@ -7,7 +7,22 @@
 #include "networkbackend.h"
 
 #include <QSet>
+#include <QSharedPointer>
 #include <QTimer>
+
+#ifdef TESSERA_HAVE_NETWORKMANAGERQT
+namespace NetworkManager {
+class Connection; // not included here: its headers clash with MmIfaceMap's metatype
+}
+#endif
+
+// Verdict on an NM activation state: `finished` once it is Activated (ok) or has failed.
+struct ActivationOutcome
+{
+    bool finished = false;
+    bool ok = false;
+    QString error;
+};
 
 class NmNetworkBackend : public NetworkBackend
 {
@@ -27,7 +42,14 @@ public:
     void forgetWifi(const QString &ssid) override;
     void setHotspot(bool on) override;
 
+    // Pure mapping of an ActiveConnection state/reason (ints of the NM enums) to a verdict.
+    static ActivationOutcome classifyActivation(int state, int reason);
+
 private:
+#ifdef TESSERA_HAVE_NETWORKMANAGERQT
+    void recoverHotspotPsk(const QSharedPointer<NetworkManager::Connection> &c);
+    bool m_pskRecovering = false;
+#endif
     void rebuild();
     void scheduleRebuild() { m_debounce.start(); }
     void wireDevices();

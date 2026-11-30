@@ -8,7 +8,25 @@
 #include "session.h"
 #include "telephony.h"
 
+#include <QDir>
+#include <QFile>
 #include <QJSEngine>
+#include <QSettings>
+#include <QStandardPaths>
+
+namespace {
+// Mock/ephemeral sessions (dev runs, screenshots) leave no state behind; unit tests opt in
+// through QStandardPaths test mode, which redirects the directory away from the real home.
+bool persistent()
+{
+    return !Session::instance()->ephemeral() || QStandardPaths::isTestModeEnabled();
+}
+
+QString confPath()
+{
+    return Session::instance()->configDir() + QStringLiteral("/connectivity.conf");
+}
+} // namespace
 
 Network *Network::instance()
 {
@@ -42,6 +60,63 @@ Network::Network(QObject *parent)
         connect(t, &Telephony::technologyChanged, this, sync);
         sync();
     }
+    reloadPersisted();
+    // Bluetooth comes up asynchronously (bluetoothd); finish the airplane restore when it does.
+    Bluetooth *bt = Bluetooth::instance();
+    connect(bt, &Bluetooth::availableChanged, this, [this, bt] {
+        if (m_airplaneMode && m_enforceBtOff && bt->available()) {
+            m_enforceBtOff = false;
+            bt->setEnabled(false);
+        }
+    });
+}
+
+// Airplane mode survives a restart: the flag and the radios' previous state live in
+// connectivity.conf. On startup the flag is trusted and the radios are forced off again.
+void Network::persist()
+{
+    if (!persistent())
+        return;
+    QDir().mkpath(Session::instance()->configDir());
+    QSettings st(confPath(), QSettings::IniFormat);
+    st.setValue(QStringLiteral("airplane/on"), m_airplaneMode);
+    st.setValue(QStringLiteral("airplane/wifi"), m_saved.wifi);
+    st.setValue(QStringLiteral("airplane/wwan"), m_saved.wwan);
+    st.setValue(QStringLiteral("airplane/bluetooth"), m_saved.bluetooth);
+    st.sync();
+    QFile::setPermissions(confPath(), QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+}
+
+void Network::reloadPersisted()
+{
+    if (!persistent())
+        return;
+    QSettings st(confPath(), QSettings::IniFormat);
+    const bool on = st.value(QStringLiteral("airplane/on"), false).toBool();
+    m_saved.wifi = st.value(QStringLiteral("airplane/wifi"), false).toBool();
+    m_saved.wwan = st.value(QStringLiteral("airplane/wwan"), false).toBool();
+    m_saved.bluetooth = st.value(QStringLiteral("airplane/bluetooth"), false).toBool();
+    if (!on) {
+        if (m_airplaneMode) {
+            m_airplaneMode = false;
+            Q_EMIT airplaneModeChanged();
+        }
+        return;
+    }
+    Bluetooth *bt = Bluetooth::instance();
+    if (m_backend) {
+        m_backend->setWifiEnabled(false);
+        m_backend->setWwanRadio(false);
+    }
+    if (bt->available())
+        bt->setEnabled(false);
+    else
+        m_enforceBtOff = true;
+    if (!m_airplaneMode) {
+        m_airplaneMode = true;
+        Q_EMIT airplaneModeChanged();
+    }
+    applySnapshot();
 }
 
 template<class T>
@@ -153,6 +228,8 @@ void Network::setAirplaneMode(bool on)
         if (m_saved.bluetooth)
             bt->setEnabled(true);
     }
+    m_enforceBtOff = false;
+    persist();
     Q_EMIT airplaneModeChanged();
     applySnapshot();
 }
@@ -163,8 +240,10 @@ void Network::setWifiEnabled(bool on)
         return;
     assign(m_wifiEnabled, on, &Network::wifiEnabledChanged);
     m_backend->setWifiEnabled(on);
-    if (on && m_airplaneMode)
+    if (on && m_airplaneMode) {
         m_saved.wifi = true; // keeps its meaning if airplane mode ends later
+        persist();
+    }
 }
 
 void Network::setWifiConnected(bool on)
@@ -177,12 +256,13 @@ void Network::setWifiConnected(bool on)
     }
     if (m_wifiConnected)
         return;
-    for (const AccessPointInfo &a : m_model->all()) {
-        if (a.known || !a.secured) {
-            connectToNetwork(a.ssid);
-            return;
-        }
-    }
+    // Strongest known or open network in range.
+    const AccessPointInfo *best = nullptr;
+    for (const AccessPointInfo &a : m_model->all())
+        if ((a.known || !a.secured) && (!best || a.strength > best->strength))
+            best = &a;
+    if (best)
+        connectToNetwork(best->ssid);
 }
 
 void Network::setCellularEnabled(bool on)

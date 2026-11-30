@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "nmnetwork.h"
 
+#include "session.h"
+
 #include <QDBusConnection>
+#include <QDir>
+#include <QFile>
 #include <QDBusConnectionInterface>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
@@ -80,6 +84,24 @@ bool apSecured(const AccessPoint::Ptr &ap)
     return ap && ((ap->capabilities() & AccessPoint::Privacy) || ap->wpaFlags() || ap->rsnFlags());
 }
 
+// The hotspot PSK also lives in the NM profile; this is a 0600 cache so the UI can show it
+// without a secrets round trip (and so the profile can be told apart from a lost cache).
+QSettings pskStore()
+{
+    QDir().mkpath(Session::instance()->configDir());
+    return QSettings(Session::instance()->configDir() + QStringLiteral("/hotspot.conf"), QSettings::IniFormat);
+}
+
+void storePsk(const QString &psk)
+{
+    {
+        QSettings st = pskStore();
+        st.setValue(QStringLiteral("hotspot/psk"), psk);
+        st.sync();
+    }
+    QFile::setPermissions(Session::instance()->configDir() + QStringLiteral("/hotspot.conf"), QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+}
+
 QString randomString(int n, const QString &alphabet)
 {
     QString s;
@@ -150,13 +172,16 @@ void NmNetworkBackend::rebuild()
         QSet<QString> known;
         bool anyGsm = false, gsmAuto = false;
         QString hotspotSsid;
+        Connection::Ptr hotspotConn;
         const Connection::List conns = listConnections();
         for (const Connection::Ptr &c : conns) {
             ConnectionSettings::Ptr cs = c->settings();
             if (cs->connectionType() == ConnectionSettings::Wireless) {
                 if (isAp(c)) {
-                    if (cs->id() == kHotspotId)
+                    if (cs->id() == kHotspotId) {
                         hotspotSsid = ssidOf(c);
+                        hotspotConn = c;
+                    }
                 } else {
                     known.insert(ssidOf(c));
                 }
@@ -167,7 +192,9 @@ void NmNetworkBackend::rebuild()
         }
         s.cellularData = anyGsm ? gsmAuto : true;
         s.hotspotSsid = hotspotSsid;
-        s.hotspotPassword = QSettings().value(QStringLiteral("network/hotspotPsk")).toString();
+        s.hotspotPassword = pskStore().value(QStringLiteral("hotspot/psk")).toString();
+        if (hotspotConn && s.hotspotPassword.isEmpty())
+            recoverHotspotPsk(hotspotConn);
         s.cellularAvailable = bool(modemDevice());
 
         const ActiveConnection::List actives = activeConnections();
@@ -324,6 +351,18 @@ void NmNetworkBackend::connectWifi(const QString &ssid, const QString &password)
     });
 }
 
+ActivationOutcome NmNetworkBackend::classifyActivation(int state, int reason)
+{
+    using AC = ActiveConnection;
+    if (state == AC::Activated)
+        return {true, true, QString()};
+    if (state == AC::Deactivated || state == AC::Deactivating) {
+        const bool pw = reason == AC::NoSecrets || reason == AC::LoginFailed;
+        return {true, false, pw ? QStringLiteral("Incorrect password") : QStringLiteral("Could not connect")};
+    }
+    return {};
+}
+
 void NmNetworkBackend::trackActivation(const QString &ssid, const QString &activePath, const QString &createdConnection)
 {
     auto ac = QSharedPointer<ActiveConnection>::create(activePath);
@@ -338,18 +377,49 @@ void NmNetworkBackend::trackActivation(const QString &ssid, const QString &activ
         Q_EMIT connectFinished(ssid, ok, err);
         scheduleRebuild();
     };
-    connect(ac.data(), &ActiveConnection::stateChangedReason, this,
-            [finish](ActiveConnection::State st, ActiveConnection::Reason reason) {
-                if (st == ActiveConnection::Activated)
-                    finish(true, QString());
-                else if (st == ActiveConnection::Deactivated || st == ActiveConnection::Deactivating) {
-                    const bool pw = reason == ActiveConnection::NoSecrets || reason == ActiveConnection::LoginFailed;
-                    finish(false, pw ? QStringLiteral("Incorrect password") : QStringLiteral("Could not connect"));
-                }
-            });
-    if (ac->state() == ActiveConnection::Activated)
-        finish(true, QString());
+    connect(ac.data(), &ActiveConnection::stateChangedReason, this, [finish](ActiveConnection::State st, ActiveConnection::Reason reason) {
+        const ActivationOutcome o = classifyActivation(st, reason);
+        if (o.finished)
+            finish(o.ok, o.error);
+    });
+    // The state may already have moved on before we subscribed (a fast failure such as a
+    // wrong password on a cached secret): look at it now instead of waiting for the timeout.
+    // The reason is unknown here, so a failure at this point reads as a generic one.
+    const ActivationOutcome now = classifyActivation(ac->state(), ActiveConnection::UknownReason);
+    if (now.finished)
+        finish(now.ok, now.error);
     QTimer::singleShot(45000, this, [finish] { finish(false, QStringLiteral("Connection timed out")); });
+}
+
+// The hotspot profile exists but its PSK is not cached (cache lost, or profile from an
+// earlier install): ask NM for the secret, and if that fails give the profile a new one.
+void NmNetworkBackend::recoverHotspotPsk(const Connection::Ptr &c)
+{
+    if (m_pskRecovering)
+        return;
+    m_pskRecovering = true;
+    const QString sec = QStringLiteral("802-11-wireless-security");
+    auto *w = new QDBusPendingCallWatcher(c->secrets(sec), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, c, sec] {
+        w->deleteLater();
+        QString psk;
+        if (!w->isError()) {
+            const NMVariantMapMap m = QDBusPendingReply<NMVariantMapMap>(*w).value();
+            psk = m.value(sec).value(QStringLiteral("psk")).toString();
+        }
+        if (psk.isEmpty()) {
+            psk = randomString(12, QStringLiteral("abcdefghjkmnpqrstuvwxyz23456789"));
+            ConnectionSettings::Ptr cs = c->settings();
+            auto ws = cs->setting(Setting::WirelessSecurity).staticCast<WirelessSecuritySetting>();
+            ws->setInitialized(true);
+            ws->setKeyMgmt(WirelessSecuritySetting::WpaPsk);
+            ws->setPsk(psk);
+            ws->setPskFlags(Setting::None);
+            c->update(cs->toMap());
+        }
+        storePsk(psk);
+        scheduleRebuild(); // m_pskRecovering stays set: one attempt per run, no retry loop
+    });
 }
 
 void NmNetworkBackend::disconnectWifi()
@@ -396,10 +466,9 @@ void NmNetworkBackend::setHotspot(bool on)
         return;
     }
     if (!hot) {
-        QSettings st;
         const QString ssid = QStringLiteral("Tessera-") + randomString(4, QStringLiteral("0123456789ABCDEF"));
         const QString psk = randomString(12, QStringLiteral("abcdefghjkmnpqrstuvwxyz23456789"));
-        st.setValue(QStringLiteral("network/hotspotPsk"), psk);
+        storePsk(psk);
         ConnectionSettings cs(ConnectionSettings::Wireless);
         cs.setId(kHotspotId);
         cs.setUuid(ConnectionSettings::createNewUuid());
@@ -441,5 +510,6 @@ void NmNetworkBackend::disconnectWifi() {}
 void NmNetworkBackend::forgetWifi(const QString &) {}
 void NmNetworkBackend::setHotspot(bool) {}
 void NmNetworkBackend::trackActivation(const QString &, const QString &, const QString &) {}
+ActivationOutcome NmNetworkBackend::classifyActivation(int, int) { return {}; }
 
 #endif

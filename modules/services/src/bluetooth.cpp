@@ -25,6 +25,9 @@ Bluetooth::Bluetooth(QObject *parent)
     : QObject(parent)
     , m_model(new DeviceModel(this))
 {
+    m_discoveryTimeout.setSingleShot(true);
+    m_discoveryTimeout.setInterval(120000);
+    connect(&m_discoveryTimeout, &QTimer::timeout, this, &Bluetooth::stopDiscovery);
     Registry::instance()->registerObject(QStringLiteral("Bluetooth"), this);
     if (Session::instance()->mock())
         setBackend(new MockBluetoothBackend(this));
@@ -113,8 +116,13 @@ void Bluetooth::applySnapshot()
         Q_EMIT devicesChanged();
     }
     // A scan the UI asked for resumes after the adapter was switched off and on.
-    if (m_wantDiscovery && s.powered && !s.discovering)
+    // One retry per scan request: a failing startDiscovery (adapter busy) must not loop.
+    if (s.discovering)
+        m_resumeBudget = 1;
+    else if (m_wantDiscovery && s.powered && m_resumeBudget > 0) {
+        --m_resumeBudget;
         m_backend->startDiscovery();
+    }
 }
 
 void Bluetooth::setEnabled(bool on)
@@ -143,6 +151,8 @@ void Bluetooth::disconnectDevice(const QString &address)
 void Bluetooth::startDiscovery()
 {
     m_wantDiscovery = true;
+    m_resumeBudget = 1;
+    m_discoveryTimeout.start(); // a scan left on drains the battery
     if (m_backend && m_enabled)
         m_backend->startDiscovery();
 }
@@ -150,6 +160,7 @@ void Bluetooth::startDiscovery()
 void Bluetooth::stopDiscovery()
 {
     m_wantDiscovery = false;
+    m_discoveryTimeout.stop();
     if (m_backend)
         m_backend->stopDiscovery();
 }
@@ -159,6 +170,11 @@ void Bluetooth::pair(const QString &address, const QJSValue &callback)
     if (!m_backend || !m_enabled) {
         if (callback.isCallable())
             QJSValue(callback).call({QJSValue(false), QJSValue(QStringLiteral("Bluetooth is off"))});
+        return;
+    }
+    if (!m_pairingTarget.isEmpty()) { // one pairing at a time; never drop the first caller's callback
+        if (callback.isCallable())
+            QJSValue(callback).call({QJSValue(false), QJSValue(QStringLiteral("Another pairing is in progress"))});
         return;
     }
     m_pairCallback = callback;
