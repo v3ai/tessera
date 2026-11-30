@@ -4,6 +4,7 @@
 #include <QAbstractListModel>
 #include <QFileSystemWatcher>
 #include <QHash>
+#include <QSet>
 #include <QStringList>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
@@ -92,8 +93,8 @@ private:
     QString mePath() const;
     QString pathFor(const QString &uid) const;
     bool writeContact(const vcard::Contact &c);
-    void rebuildAll(bool keepModel = false);
-    void applyView();
+    void rebuildAll(const QString &touched = {});
+    void applyView(const QString &touched = {});
     void scheduleRescan();
     void rescan();
     QString signature() const;

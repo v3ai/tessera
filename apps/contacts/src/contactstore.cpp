@@ -198,7 +198,7 @@ bool ContactStore::matches(const Entry &e, const QString &needle, const QString 
     return false;
 }
 
-void ContactStore::rebuildAll(bool keepModel)
+void ContactStore::rebuildAll(const QString &touched)
 {
     // Sort every contact: letter sections A-Z first, "#" last, then locale-aware by key.
     QCollator coll;
@@ -219,16 +219,11 @@ void ContactStore::rebuildAll(bool keepModel)
         const int r = coll.compare(x.sortKey, y.sortKey);
         return r != 0 ? r < 0 : a < b;
     });
-    if (!keepModel) {
-        beginResetModel();
-        m_view.clear();
-        endResetModel();
-    }
-    applyView();
+    applyView(touched);
     emit totalCountChanged();
 }
 
-void ContactStore::applyView()
+void ContactStore::applyView(const QString &touched)
 {
     const QString needle = m_filter.trimmed();
     QString digits;
@@ -244,47 +239,40 @@ void ContactStore::applyView()
 
     QStringList next;
     for (const QString &uid : std::as_const(m_order))
-        if (matches(m_all[uid], m_filter.trimmed(), digits))
+        if (matches(m_all[uid], needle, digits))
             next << uid;
 
     const int oldCount = m_view.size();
-    if (next != m_view) {
-        // Cheap diffs keep the ListView position stable on delete / add; anything else resets.
-        if (next.size() == m_view.size() - 1) {
-            int i = 0;
-            while (i < next.size() && next.at(i) == m_view.at(i))
-                ++i;
-            QStringList probe = m_view;
-            probe.removeAt(i);
-            if (probe == next) {
-                beginRemoveRows({}, i, i);
-                m_view = next;
-                endRemoveRows();
-            } else {
-                beginResetModel();
-                m_view = next;
-                endResetModel();
-            }
-        } else if (next.size() == m_view.size() + 1) {
-            int i = 0;
-            while (i < m_view.size() && next.at(i) == m_view.at(i))
-                ++i;
-            QStringList probe = next;
-            probe.removeAt(i);
-            if (probe == m_view) {
-                beginInsertRows({}, i, i);
-                m_view = next;
-                endInsertRows();
-            } else {
-                beginResetModel();
-                m_view = next;
-                endResetModel();
-            }
-        } else {
-            beginResetModel();
-            m_view = next;
-            endResetModel();
+    // Never reset the model: the list keeps its header (search field with focus) and scroll
+    // position. Remove what is gone (or moved), then insert what is new, in runs.
+    const QSet<QString> keep(next.cbegin(), next.cend());
+    for (int i = m_view.size() - 1; i >= 0;) {
+        if (keep.contains(m_view.at(i)) && m_view.at(i) != touched) {
+            --i;
+            continue;
         }
+        int first = i;
+        while (first > 0 && (!keep.contains(m_view.at(first - 1)) || m_view.at(first - 1) == touched))
+            --first;
+        beginRemoveRows({}, first, i);
+        m_view.erase(m_view.begin() + first, m_view.begin() + i + 1);
+        endRemoveRows();
+        i = first - 1;
+    }
+    const QSet<QString> have(m_view.cbegin(), m_view.cend());
+    for (int i = 0; i < next.size();) {
+        if (have.contains(next.at(i))) {
+            ++i;
+            continue;
+        }
+        int last = i;
+        while (last + 1 < next.size() && !have.contains(next.at(last + 1)))
+            ++last;
+        beginInsertRows({}, i, last);
+        for (int k = i; k <= last; ++k)
+            m_view.insert(k, next.at(k));
+        endInsertRows();
+        i = last + 1;
     }
     if (!m_view.isEmpty())
         emit dataChanged(index(0), index(m_view.size() - 1));
@@ -506,7 +494,7 @@ QString ContactStore::save(const QVariantMap &map)
     m_all.insert(c.uid, {c, {}, {}});
     if (!m_dir.isEmpty())
         m_signature = signature();
-    rebuildAll(true);
+    rebuildAll(c.uid);
     return c.uid;
 }
 
@@ -523,7 +511,7 @@ bool ContactStore::remove(const QString &uid)
     m_paths.remove(uid);
     if (!m_dir.isEmpty())
         m_signature = signature();
-    rebuildAll(true);
+    rebuildAll();
     return true;
 }
 

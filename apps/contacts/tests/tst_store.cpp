@@ -76,6 +76,34 @@ private slots:
         QCOMPARE(QDir(tmp.path() + QStringLiteral("/c")).entryList({QStringLiteral("*.vcf")}).size(), 1);
     }
 
+    void filteringAndRenamingNeverResetTheModel()
+    {
+        ContactStore s;
+        s.loadMock();
+        QSignalSpy reset(&s, &QAbstractItemModel::modelReset);
+        s.setFilter(QStringLiteral("h"));
+        const int hits = s.rowCount();
+        QVERIFY(hits > 1 && hits < s.totalCount());
+        s.setFilter(QStringLiteral("ha"));
+        QVERIFY(s.rowCount() < hits);
+        s.setFilter(QString());
+        QCOMPARE(s.rowCount(), s.totalCount());
+        // Renaming a contact moves its row to the new sorted place.
+        const QString uid = QStringLiteral("mock-01");      // Ada Brandt, section B
+        QVariantMap m = s.contact(uid);
+        m.insert(QStringLiteral("family"), QStringLiteral("Zimmer"));
+        QCOMPARE(s.save(m), uid);
+        QCOMPARE(s.rowCount(), s.totalCount());
+        QCOMPARE(nameAt(s, s.rowCount() - 1), QStringLiteral("Ada Zimmer"));
+        QCOMPARE(s.data(s.index(s.rowCount() - 1), ContactStore::SectionRole).toString(), QStringLiteral("Z"));
+        // The list stays sorted and free of duplicates.
+        QStringList seen;
+        for (int i = 0; i < s.rowCount(); ++i)
+            seen << s.data(s.index(i), ContactStore::UidRole).toString();
+        QCOMPARE(QSet<QString>(seen.begin(), seen.end()).size(), seen.size());
+        QCOMPARE(reset.size(), 0);
+    }
+
     void emptyContactIsRejected()
     {
         ContactStore s;

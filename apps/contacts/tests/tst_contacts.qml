@@ -3,7 +3,7 @@ import QtTest
 import Tessera.Kit
 import TesseraApp.Contacts
 
-// Tests exercise behaviour: simulate touches, assert state. Warnings fail the test.
+// Behaviour tests: touches in, store and screen state out. Mock data, memory-only store.
 TestCase {
     id: tc
     name: "Contacts"
@@ -17,7 +17,7 @@ TestCase {
         NavigationStack {
             width: 393
             height: 807
-            initialItem: Component { HomePage { } }
+            initialItem: Component { ListPage { } }
         }
     }
 
@@ -31,22 +31,326 @@ TestCase {
         }
         return null
     }
-
-    function test_plusButtonCountsAndDetailPushes() {
+    function findAll(item, name, out) {
+        out = out || []
+        if (item.objectName === name)
+            out.push(item)
+        for (let i = 0; i < item.children.length; ++i)
+            findAll(item.children[i], name, out)
+        return out
+    }
+    function init() {
+        ContactStore.loadMock()
+        ContactStore.filter = ""
+    }
+    function start() {
         const nav = createTemporaryObject(stackComp, tc)
         verify(nav)
-        wait(200)               // first polish pass
-        compare(nav.depth, 1)
-        const plus = findChild(nav, "addButton")
-        verify(plus)
-        mouseClick(plus)
-        mouseClick(plus)
-        compare(findChild(nav, "tapsRow").value, "2")
-
-        mouseClick(findChild(nav, "detailRow"))
-        compare(nav.depth, 2)
+        wait(250)           // first polish pass and the list header layout
+        return nav
+    }
+    function firstRow(nav) {
+        const rows = findAll(findChild(nav, "contactList"), "contactRow")
+        verify(rows.length > 0)
+        rows.sort((a, b) => a.mapToItem(nav, 0, 0).y - b.mapToItem(nav, 0, 0).y)
+        return rows.filter(r => r.mapToItem(nav, 0, 0).y > 120)[0]
+    }
+    function typeText(text) {
+        for (const ch of text)
+            keyClick(ch)
+    }
+    function typeInto(field, text) {
+        field.input.forceActiveFocus()
+        wait(50)
+        typeText(text)
+    }
+    // Scroll the edit form so `item` is on screen.
+    function reveal(sheet, item) {
+        const f = findChild(sheet, "editForm")
+        f.contentY = Math.max(0, item.mapToItem(f.contentItem, 0, 0).y - 200)
+        wait(50)
+    }
+    function openDetail(nav) {
+        mouseClick(firstRow(nav))
+        tryCompare(nav, "depth", 2, 3000)
         tryCompare(nav, "progress", 1, 3000)
+        return nav.currentPage
+    }
+
+    function test_listIsSortedAndStartsAtTheTop() {
+        const nav = start()
+        const list = findChild(nav, "contactList")
+        compare(list.count, ContactStore.count)
+        verify(list.count >= 30)
+        // The large title and search field are visible at rest (header not scrolled away).
+        tryVerify(() => findChild(nav, "searchField").mapToItem(nav, 0, 0).y > 90, 3000)
+        verify(findChild(nav, "myCard").mapToItem(nav, 0, 0).y > 90)
+        compare(findChild(nav, "myCardName").text, "Sam Rivera")
+        compare(firstRow(nav).parent.parent.parent.model.bold, "Abernathy")
+    }
+
+    function test_searchFiltersAndClears() {
+        const nav = start()
+        const input = findChild(nav, "searchInput")
+        input.forceActiveFocus()
+        wait(50)
+        typeText("haddad")
+        compare(ContactStore.filter, "haddad")
+        compare(ContactStore.count, 2)
+        compare(findChild(nav, "myCard").visible, false)     // My Card hides while searching
+        compare(findChild(nav, "scrubber").visible, false)
+        typeText("x")
+        compare(ContactStore.count, 0)
+        tryCompare(findChild(nav, "emptyState"), "visible", true)
+        compare(findChild(nav, "emptyState").title, "No results")
+        mouseClick(findChild(nav, "searchCancel"))
+        compare(ContactStore.filter, "")
+        compare(ContactStore.count, ContactStore.totalCount)
+        compare(findChild(nav, "emptyState").visible, false)
+    }
+
+    function test_sectionIndexJumps() {
+        const nav = start()
+        const list = findChild(nav, "contactList")
+        const scr = findChild(nav, "scrubber")
+        verify(scr.visible)
+        const m = ContactStore.indexOfSection("M")
+        verify(m > 0)
+        const startY = list.contentY
+        // Press on the "M" cell (13th letter), then drag up to "H".
+        mousePress(scr, scr.width / 2, scr.cellHeight * 12.5)
+        compare(scr.current, "M")
+        verify(list.contentY > startY)
+        compare(list.indexAt(40, list.contentY + list.topMargin + 50), m)
+        mouseMove(scr, scr.width / 2, scr.cellHeight * 7.5, 100)
+        compare(scr.current, "H")
+        mouseRelease(scr, scr.width / 2, scr.cellHeight * 7.5)
+        compare(scr.current, "")
+        // A letter without rows jumps to the next one that has rows (E has none, F follows).
+        verify(ContactStore.indexOfSection("E") < 0)
+        mousePress(scr, scr.width / 2, scr.cellHeight * 4.5)
+        compare(scr.current, "F")
+        mouseRelease(scr, scr.width / 2, scr.cellHeight * 4.5)
+    }
+
+    function test_detailShowsContactAndQuickActionsOpenUris() {
+        const nav = start()
+        const page = openDetail(nav)
+        compare(findChild(page, "detailName").text, "Zoe Abernathy")
+        compare(findChild(page, "detailAvatar").name, "Zoe Abernathy")
+        compare(findAll(page, "phoneRow").length, 1)
+        compare(findAll(page, "emailRow").length, 1)
+        compare(findChild(page, "birthdayRow").visible, false)
+        mouseClick(findChild(page, "actionCall"))
+        compare(ContactStore.lastOpened, "tel:+15550136")
+        mouseClick(findChild(page, "actionMessage"))
+        compare(ContactStore.lastOpened, "sms:+15550136")
+        mouseClick(findChild(page, "actionMail"))
+        compare(ContactStore.lastOpened, "mailto:zoe@example.org")
         nav.pop()
         tryCompare(nav, "depth", 1, 3000)
+    }
+
+    function test_severalNumbersAskWhichOneToCall() {
+        const nav = start()
+        ContactStore.filter = "brandt"
+        wait(100)
+        const page = openDetail(nav)
+        compare(findChild(page, "detailName").text, "Ada Brandt")
+        compare(findAll(page, "phoneRow").length, 2)
+        verify(findChild(page, "birthdayRow").visible)
+        compare(findChild(page, "birthdayRow").value, "March 15, 1988")
+        mouseClick(findChild(page, "actionCall"))
+        tryCompare(findChild(page, "numberChooser"), "presented", true, 2000)
+        wait(300)
+        mouseClick(findChild(page, "action1"))
+        compare(ContactStore.lastOpened, "tel:+15550190")      // the work number
+    }
+
+    function test_createContactWithPhoneAndEmail() {
+        const nav = start()
+        const before = ContactStore.totalCount
+        mouseClick(findChild(nav, "addButton"))
+        const sheet = findChild(nav, "listEdit")
+        tryCompare(sheet, "presented", true, 2000)
+        tryCompare(sheet, "position", sheet.largeY, 3000)
+        compare(sheet.title, "New Contact")
+        compare(findChild(sheet, "editDone").enabled, false)     // nothing to save yet
+        typeInto(findChild(sheet, "fieldGiven"), "Nia")
+        compare(findChild(sheet, "editDone").enabled, true)
+        typeInto(findChild(sheet, "fieldFamily"), "Quill")
+        mouseClick(findChild(sheet, "addPhone"))
+        verify(findAll(sheet, "typeButton").filter(b => b.visible).length >= 1)
+        typeInto(findChild(sheet, "phoneField0"), "5551234")
+        mouseClick(findChild(sheet, "addEmail"))
+        typeInto(findChild(sheet, "emailField0"), "nia@quill.example")
+        mouseClick(findChild(sheet, "editDone"))
+        compare(ContactStore.totalCount, before + 1)
+        ContactStore.filter = "quill"
+        compare(ContactStore.count, 1)
+        const uid = ContactStore.data(ContactStore.index(0, 0), ContactStore.UidRole)
+        const c = ContactStore.contact(uid)
+        compare(c.name, "Nia Quill")
+        compare(c.phones.length, 1)
+        compare(c.phones[0].type, "mobile")
+        compare(c.phones[0].value, "5551234")
+        compare(c.emails[0].value, "nia@quill.example")
+        tryCompare(sheet, "presented", false, 2000)
+    }
+
+    function test_editChangesLabelAddressAndBirthday() {
+        const nav = start()
+        ContactStore.filter = "brandt"
+        wait(100)
+        const page = openDetail(nav)
+        const uid = page.uid
+        mouseClick(findChild(page, "editButton"))
+        const sheet = findChild(page, "editSheet")
+        tryCompare(sheet, "position", sheet.largeY, 3000)
+        compare(sheet.title, "Edit Contact")
+        // The form is exactly as tall as its content (no phantom space below the last row).
+        const form = findChild(sheet, "editForm")
+        const del = findChild(sheet, "editDelete")
+        const bottom = del.mapToItem(form.contentItem, 0, del.height).y
+        verify(form.contentHeight - bottom < form.bottomPadding + KitTheme.spacing.xxl + 40, "contentHeight " + form.contentHeight + " bottom " + bottom)
+        // Relabel the first phone through the label picker.
+        mouseClick(findAll(sheet, "typeButton").filter(b => b.visible)[0])
+        tryCompare(findChild(sheet, "typePicker"), "presented", true, 2000)
+        wait(500)
+        mouseClick(findChild(sheet, "action2"))          // mobile, home, work, ...
+        // Drop the second number and bump the birthday month.
+        mouseClick(findAll(sheet, "removeButton").filter(b => b.visible)[1])
+        typeInto(findChild(sheet, "fieldCompany"), " Ltd")
+        const plus = findChild(findChild(sheet, "bdMonthStepper"), "stepperPlus")
+        reveal(sheet, plus)
+        mouseClick(plus)
+        mouseClick(findChild(sheet, "editDone"))
+        const c = ContactStore.contact(uid)
+        compare(c.phones.length, 1)
+        compare(c.phones[0].type, "work")
+        compare(c.birthday, "1988-04-15")
+        compare(c.org.indexOf("Ltd") > 0, true)
+        compare(c.addresses.length, 1)                  // untouched
+        compare(c.note.length > 0, true)
+        compare(c.extra.length, 0)
+        tryCompare(sheet, "presented", false, 2000)
+        // The detail page shows the new data.
+        compare(findAll(page, "phoneRow").length, 1)
+    }
+
+    function test_swipeDeleteAsksFirst() {
+        const nav = start()
+        const total = ContactStore.totalCount
+        const row = firstRow(nav)
+        const swipe = row.parent.parent.parent       // row -> holder -> sliding face -> SwipeActions
+        compare(swipe.actions.length, 2)
+        swipe.trigger("delete")
+        const confirm = findChild(nav, "confirmDelete")
+        tryCompare(confirm, "presented", true, 2000)
+        compare(ContactStore.totalCount, total)           // not yet
+        wait(300)
+        mouseClick(findChild(confirm, "action0"))
+        compare(ContactStore.totalCount, total - 1)
+        compare(findChild(nav, "contactList").count, total - 1)
+    }
+
+    function test_deleteFromDetailGoesBack() {
+        const nav = start()
+        const total = ContactStore.totalCount
+        const page = openDetail(nav)
+        const list = findChild(page, "detailList")
+        list.contentY = list.contentHeight - list.height + list.bottomPadding     // bring the delete row into view
+        wait(100)
+        mouseClick(findChild(page, "deleteRow"))
+        const confirm = findChild(page, "confirmDelete")
+        tryCompare(confirm, "presented", true, 2000)
+        wait(300)
+        mouseClick(findChild(confirm, "action0"))
+        compare(ContactStore.totalCount, total - 1)
+        tryCompare(nav, "depth", 1, 3000)
+    }
+
+    function test_myCardCanBeEdited() {
+        const nav = start()
+        mouseClick(findChild(nav, "myCard"))
+        tryCompare(nav, "depth", 2, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const page = nav.currentPage
+        compare(findChild(page, "detailName").text, "Sam Rivera")
+        compare(findChild(page, "deleteRow").visible, false)
+        mouseClick(findChild(page, "editButton"))
+        const sheet = findChild(page, "editSheet")
+        tryCompare(sheet, "position", sheet.largeY, 3000)
+        compare(sheet.title, "My Card")
+        typeInto(findChild(sheet, "fieldJobTitle"), "Cartographer")
+        mouseClick(findChild(sheet, "editDone"))
+        compare(ContactStore.me.title, "Cartographer")
+        compare(ContactStore.me.name, "Sam Rivera")
+        compare(findChild(page, "detailSubtitle").text, "Cartographer")
+    }
+
+    function test_emptyMyCardOffersToAddOne() {
+        ContactStore.saveMe({})
+        const nav = start()
+        compare(findChild(nav, "myCardName").text, "Add My Card")
+        mouseClick(findChild(nav, "myCard"))
+        const sheet = findChild(nav, "listEdit")
+        tryCompare(sheet, "presented", true, 2000)
+        compare(sheet.title, "My Card")
+        compare(nav.depth, 1)
+    }
+
+    function test_importAndExport() {
+        const nav = start()
+        const before = ContactStore.totalCount
+        mouseClick(findChild(nav, "moreButton"))
+        const more = findChild(nav, "moreSheet")
+        tryCompare(more, "presented", true, 2000)
+        wait(300)
+        mouseClick(findChild(more, "action0"))           // Import
+        const imp = findChild(nav, "importSheet")
+        tryCompare(imp, "position", imp.mediumY, 3000)
+        const rows = findAll(imp, "importFile")
+        verify(rows.length >= 1)
+        let sample = null
+        for (const r of rows)
+            if (r.title === "Sample contacts.vcf")
+                sample = r
+        verify(sample)
+        mouseClick(sample)
+        compare(ContactStore.totalCount, before + 2)
+        const notice = findChild(nav, "notice")
+        tryCompare(notice, "title", "Imported 2 contacts", 2000)
+        wait(500)
+        tryCompare(imp, "presented", false, 2000)
+
+        mouseClick(findChild(notice, "alertAction0"))     // dismiss the result alert
+        tryCompare(notice, "presented", false, 2000)
+        mouseClick(findChild(nav, "moreButton"))
+        tryCompare(more, "presented", true, 2000)
+        wait(300)
+        mouseClick(findChild(more, "action1"))           // Export all
+        tryCompare(notice, "title", "Exported " + (before + 2) + " contacts", 2000)
+        verify(notice.message.endsWith("Contacts.vcf"))
+    }
+
+    function test_longPressOffersContextMenu() {
+        const nav = start()
+        const row = firstRow(nav)
+        mousePress(row, 100, 20)
+        wait(900)
+        mouseRelease(row, 100, 20)
+        const menu = findChild(nav, "rowMenu")
+        tryCompare(menu, "presented", true, 2000)
+        compare(menu._active.map(r => r.text).join(","), "Call,Message,Share,Delete")
+    }
+
+    function test_noContactsShowsEmptyState() {
+        ContactStore.setDirectory("")        // an empty, memory-only store
+        const nav = start()
+        compare(ContactStore.count, 0)
+        tryCompare(findChild(nav, "emptyState"), "visible", true)
+        compare(findChild(nav, "emptyState").title, "No contacts yet")
+        compare(findChild(nav, "scrubber").visible, false)
     }
 }

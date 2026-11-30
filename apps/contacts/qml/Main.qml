@@ -9,6 +9,6 @@ AppWindow {
         id: nav
         objectName: "nav"
         anchors.fill: parent
-        initialItem: Component { HomePage { } }
+        initialItem: Component { ListPage { } }
     }
 }
