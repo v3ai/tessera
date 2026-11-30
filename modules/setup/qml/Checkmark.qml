@@ -1,9 +1,8 @@
-// Checkmark — stroked tick drawn by us (original work).
+// Checkmark — tick drawn by us (original work).
 import QtQuick
-import QtQuick.Shapes
 import Tessera.Core
 
-Shape {
+Item {
     id: root
     property color color: Theme.accent
     property real thickness: 2.6
@@ -12,17 +11,7 @@ Shape {
     implicitHeight: 14
     width: implicitWidth
     height: implicitHeight
-    antialiasing: true
 
-    ShapePath {
-        strokeColor: root.color
-        strokeWidth: root.thickness
-        fillColor: "transparent"
-        capStyle: ShapePath.RoundCap
-        joinStyle: ShapePath.RoundJoin
-        startX: 2
-        startY: root.height * 0.55
-        PathLine { x: root.width * 0.38; y: root.height - 2 }
-        PathLine { x: root.width - 2; y: 2 }
-    }
+    Stroke { x1: 2; y1: root.height * 0.55; x2: root.width * 0.38; y2: root.height - 2; thickness: root.thickness; color: root.color }
+    Stroke { x1: root.width * 0.38; y1: root.height - 2; x2: root.width - 2; y2: 2; thickness: root.thickness; color: root.color }
 }

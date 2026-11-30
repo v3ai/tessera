@@ -153,7 +153,7 @@ SetupPage {
             id: card
             x: Theme.margin
             width: parent.width - Theme.margin * 2
-            y: Theme.safeArea.top + 70 - (1 - sheetValue.value) * 60
+            y: Theme.safeArea.top + 150 - (1 - sheetValue.value) * 60
             height: cardColumn.height + Theme.spacing.xl * 2
             radius: Theme.radius.xlarge - 8
             color: Theme.dark ? Theme.tertiaryBackground : Theme.background

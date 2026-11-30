@@ -66,8 +66,6 @@ SetupPage {
             text: qsTr("Tap to try")
             font: Theme.subheadline
             color: Theme.secondaryLabel
-            opacity: 0.8
-            z: -1
         }
         TapHandler {
             id: demoTap

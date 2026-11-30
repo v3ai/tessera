@@ -29,14 +29,15 @@ SetupPage {
             color: Theme.dark ? "#101014" : "#E9EDF5"
             border.width: 4
             border.color: Theme.dark ? "#2C2C2E" : "#D1D1D6"
-            clip: true
             Rectangle {
                 anchors.fill: parent
+                anchors.margins: 4
+                radius: 18
                 gradient: Gradient {
                     GradientStop { position: 0; color: Theme.dark ? "#1B2150" : "#9CC3FF" }
                     GradientStop { position: 1; color: Theme.dark ? "#2A1240" : "#FFC9E3" }
                 }
-                opacity: 0.9
+                opacity: 0.95
             }
             ShellText {
                 anchors.horizontalCenter: parent.horizontalCenter

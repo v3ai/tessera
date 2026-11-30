@@ -136,7 +136,8 @@ SetupPage {
                     objectName: modelData === "<" ? "keyDelete" : (modelData === "" ? "keyBlank" : "key" + modelData)
                     width: 74
                     height: 74
-                    visible: modelData !== ""
+                    opacity: modelData === "" ? 0 : 1
+                    enabled: modelData !== ""
                     scale: tap.pressed ? 0.94 : 1
                     Behavior on scale { SpringBehavior { preset: Motion.snappy } }
                     Rectangle {
