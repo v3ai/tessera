@@ -46,6 +46,7 @@ Page {
                     iconColor: page.tint(modelData.color)
                     onClicked: opener.open(modelData.path)
                     onLongPressed: (x, y) => { menu.target = modelData.path; menu.popupFrom(row, x, y) }
+                    FileTile { row: row; kind: modelData.kind; path: modelData.path; tint: row.iconColor }
                 }
             }
         }

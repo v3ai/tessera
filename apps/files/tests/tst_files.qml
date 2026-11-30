@@ -219,6 +219,26 @@ TestCase {
         verify(rowNamed(nav, "Holiday").model.isDir)
     }
 
+    function test_destinationPickerNewFolder() {
+        const nav = openFolderPage(FilesBackend.home + "/Downloads")
+        const page = nav.currentPage
+        page.askDestination("copy", [FilesBackend.home + "/Downloads/firmware-notes.txt"])
+        const sheet = find(page, "destinationSheet")
+        tryCompare(sheet, "presented", true, 2000)
+        wait(600)
+        const btn = find(sheet, "destNewFolder")
+        verify(btn)
+        mouseClick(btn)
+        const name = find(page, "nameSheet")
+        tryCompare(name, "presented", true, 2000)
+        name.text = "Fresh"
+        name.submitted("Fresh")
+        tryCompare(sheet, "cwd", FilesBackend.home + "/Downloads/Fresh", 2000)
+        verify(FilesBackend.exists(FilesBackend.home + "/Downloads/Fresh"))
+        sheet.dismiss()
+        wait(400)
+    }
+
     function test_moveThroughTheDestinationPicker() {
         FilesBackend.makeFolder(FilesBackend.home + "/Downloads", "Target")
         const src = FilesBackend.home + "/Downloads/firmware-notes.txt"

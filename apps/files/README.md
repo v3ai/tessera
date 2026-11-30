@@ -76,5 +76,5 @@ screens/            light and dark screenshots made with apps/tools/app-shot.sh
 * Real device: removable media is looked up in `/run/media/$USER`, `/media/$USER`, `/run/media`;
   no mount/eject handling. Trash has no "Put Back" and no restore.
 * Text files over 200 kB are truncated in the preview. No editing.
-* Share uses `xdg-open` only (no share sheet yet).
+* "Open With…" uses `xdg-open` only (no share sheet yet). Deleting from storage without a trash asks for a second, explicit "Delete Permanently" confirmation; nothing is ever deleted silently.
 * Haptics follow the Kit patterns; untested on a device.

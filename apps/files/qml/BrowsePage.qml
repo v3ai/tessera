@@ -67,6 +67,7 @@ Page {
                 model: page.favorites
                 delegate: ListRow {
                     required property var modelData
+                    id: favRow
                     objectName: "favorite"
                     title: modelData.name
                     subtitle: modelData.parentName
@@ -75,6 +76,7 @@ Page {
                     chevron: modelData.isDir
                     onClicked: opener.open(modelData.path)
                     onLongPressed: (x, y) => { favMenu.target = modelData.path; favMenu.popupFrom(this, x, y) }
+                    FileTile { row: favRow; kind: modelData.kind; path: modelData.path; tint: favRow.iconColor }
                 }
             }
         }
@@ -85,12 +87,19 @@ Page {
                 model: page.places.slice(1)
                 delegate: ListRow {
                     required property var modelData
+                    id: placeRow
                     objectName: "place_" + modelData.id
                     title: modelData.name
                     iconName: modelData.icon
                     iconColor: page.tint(modelData.color)
                     chevron: true
                     onClicked: page.openFolder(modelData.path)
+                    FileTile {
+                        visible: modelData.id === "documents" || modelData.id === "music" || modelData.id === "videos"
+                        row: placeRow
+                        kind: modelData.id === "music" ? "audio" : (modelData.id === "videos" ? "video" : "text")
+                        tint: placeRow.iconColor
+                    }
                 }
             }
         }

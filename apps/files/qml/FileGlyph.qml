@@ -1,5 +1,6 @@
 import QtQuick
 import Tessera.Kit
+import "FileIcons.js" as FileIcons
 
 // Large file tile for the icon view and the preview fallback: a thumbnail for images,
 // otherwise a tinted rounded square (folders get a folder body) with the kind's glyph.
@@ -23,6 +24,7 @@ Item {
         KitIcon {
             anchors.centerIn: parent
             name: root.iconName
+            path: root.kind === "folder" ? "" : FileIcons.glyph(root.kind)
             size: root.glyphSize
             strokeWidth: 1.8
             color: root.tint

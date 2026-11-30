@@ -51,11 +51,32 @@ Page {
         deleteSheet.present()
     }
     function runDelete() {
-        const ok = result(isTrash ? FilesBackend.deletePermanently(_target) : FilesBackend.trash(_target))
-        if (ok) {
+        if (isTrash) {
+            finishDelete(FilesBackend.deletePermanently(_target))
+            return
+        }
+        const err = FilesBackend.trash(_target)
+        const left = _target.filter(p => FilesBackend.exists(p))
+        if (err !== "" && left.length > 0) {
+            // The trash is unavailable here (e.g. removable media): never delete behind the user's back.
+            folder.reload()
+            _target = left
+            Qt.callLater(askPermanent)
+            return
+        }
+        finishDelete(err)
+    }
+    function finishDelete(err) {
+        if (result(err)) {
             KitHaptics.notification(KitHaptics.Success)
             setSelecting(false)
         }
+    }
+    function askPermanent() {
+        permanentSheet.title = _target.length === 1 ? "Can’t move “" + FilesBackend.baseName(_target[0]) + "” to the trash"
+                                                    : "Can’t move " + _target.length + " items to the trash"
+        permanentSheet.message = "There is no trash on this storage. Delete permanently? This cannot be undone."
+        permanentSheet.present()
     }
     function askRename(p) {
         _target = [p]
@@ -207,6 +228,12 @@ Page {
                     opacity: swipe.model.hidden ? 0.6 : 1
                     onClicked: page.activate(swipe.index, swipe.model.path)
                     onLongPressed: (x, y) => page.showMenu(row, x, y, swipe.index)
+                    FileTile {
+                        row: row
+                        kind: swipe.model.kind
+                        path: swipe.model.path
+                        tint: row.iconColor
+                    }
                     SelectionCheck {
                         visible: page.selecting
                         checked: !!swipe.model && swipe.model.selected === true
@@ -350,12 +377,17 @@ Page {
     ViewSheet { id: viewSheet; anchors.fill: parent }
     NameSheet {
         id: nameSheet
+        z: 10
         anchors.fill: parent
         property string mode: "rename"
         onSubmitted: (text) => {
             if (mode === "rename")
                 page.result(FilesBackend.rename(page._target[0], text))
-            else
+            else if (mode === "destfolder") {
+                const parentDir = destSheet.cwd
+                if (page.result(FilesBackend.makeFolder(parentDir, text)) && FilesBackend.exists(parentDir + "/" + text))
+                    destSheet.cwd = parentDir + "/" + text
+            } else
                 page.result(FilesBackend.makeFolder(page.path, text))
         }
     }
@@ -363,6 +395,12 @@ Page {
     DestinationSheet {
         id: destSheet
         anchors.fill: parent
+        onNewFolderRequested: (dir) => {
+            nameSheet.mode = "destfolder"
+            nameSheet.footerText = ""
+            nameSheet.placeholder = "Folder name"
+            nameSheet.open("New Folder", "", "Create", true)
+        }
         onChosen: (dest, mode) => {
             const err = mode === "copy" ? FilesBackend.copy(page._target, dest) : FilesBackend.move(page._target, dest)
             if (page.result(err)) {
@@ -378,6 +416,13 @@ Page {
         anchors.fill: parent
         actions: [{ text: "Delete", destructive: true }]
         onTriggered: (i) => page.runDelete()
+    }
+    ActionSheet {
+        id: permanentSheet
+        objectName: "permanentSheet"
+        anchors.fill: parent
+        actions: [{ text: "Delete Permanently", destructive: true }]
+        onTriggered: (i) => page.finishDelete(FilesBackend.deletePermanently(page._target))
     }
     Alert {
         id: errorAlert

@@ -177,10 +177,19 @@ Page {
                 text: (page.meta.kindLabel !== undefined ? page.meta.kindLabel : "") + (page.meta.sizeText !== undefined ? " · " + page.meta.sizeText : "")
                 color: KitTheme.secondaryLabel
             }
+            KitText {
+                visible: page.kind === "pdf"
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: "Previews of PDF files are not available here. Use Open With… to read it in another app."
+                color: KitTheme.secondaryLabel
+                font: KitTheme.footnote
+                wrapMode: Text.WordWrap
+            }
             KitButton {
                 anchors.horizontalCenter: parent.horizontalCenter
                 objectName: "openButton"
-                text: "Open"
+                text: "Open With…"
                 onClicked: { FilesBackend.openExternally(page.path); toast.show("Opening in another app") }
             }
         }

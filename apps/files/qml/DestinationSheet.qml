@@ -13,6 +13,7 @@ Sheet {
     readonly property bool canChoose: cwd !== "" && !_isSourceDir(cwd)
     readonly property string verb: mode === "copy" ? "Copy" : "Move"
     signal chosen(string destination, string mode)
+    signal newFolderRequested(string parentDir)
 
     function choose(modeName, paths, startAt) {
         mode = modeName
@@ -95,14 +96,27 @@ Sheet {
         topMargin: KitTheme.spacing.s
         header: Item {
             width: list.width
-            height: KitTheme.rowHeight + KitTheme.spacing.l
+            height: 2 * KitTheme.rowHeight + KitTheme.spacing.l
             Rectangle {
                 x: KitTheme.insetMargin
                 y: KitTheme.spacing.s
                 width: parent.width - 2 * KitTheme.insetMargin
-                height: upRow.height
+                height: 2 * upRow.height
                 radius: KitTheme.radius.medium + 2
                 color: KitTheme.groupedRowBackground
+            }
+            ListRow {
+                objectName: "destNewFolder"
+                x: KitTheme.insetMargin
+                y: KitTheme.spacing.s + upRow.height
+                width: parent.width - 2 * KitTheme.insetMargin
+                title: "New Folder"
+                iconName: "plus"
+                iconColor: KitTheme.green
+                isFirst: false
+                isLast: true
+                cornerRadius: KitTheme.radius.medium + 2
+                onClicked: sheet.newFolderRequested(sheet.cwd)
             }
             ListRow {
                 id: upRow
@@ -114,7 +128,7 @@ Sheet {
                 iconName: "chevron-left"
                 iconColor: KitTheme.gray
                 isFirst: true
-                isLast: true
+                isLast: false
                 cornerRadius: KitTheme.radius.medium + 2
                 onClicked: sheet.up()
             }

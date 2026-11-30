@@ -128,6 +128,21 @@ private slots:
         QVERIFY(QFileInfo::exists(t.path));
     }
 
+    void trashFailureNeverDeletes()
+    {
+        QTemporaryDir d;
+        put(d.filePath("blocker"));                                       // a file where the trash dir would be
+        qputenv("XDG_DATA_HOME", d.filePath("blocker/share").toUtf8());
+        put(d.filePath("keep.txt"));
+        FilesBackend b(d.filePath("home"), QString(), QString());
+        const QString err = b.trash({d.filePath("keep.txt")});
+        // Either the system found some trash, or it reported an error and left the file alone.
+        if (!err.isEmpty())
+            QVERIFY(QFileInfo::exists(d.filePath("keep.txt")));
+        else
+            QVERIFY(!QFileInfo::exists(d.filePath("keep.txt")));
+    }
+
     void infoAndFormat()
     {
         QTemporaryDir d;

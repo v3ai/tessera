@@ -478,9 +478,7 @@ QString FilesBackend::trash(const QStringList &paths)
     for (const QString &p : paths) {
         OpResult r;
         if (m_trashDir.isEmpty()) {
-            r = filesapp::trash(p);
-            if (!r.ok && QFileInfo(p).exists() && QFileInfo(p).isWritable())
-                r = filesapp::removePermanently(p);      // no trash on this mount: delete outright (the UI said so)
+            r = filesapp::trash(p);          // never falls back to deleting: the UI asks first (deletePermanently)
         } else {
             QDir().mkpath(m_trashDir);
             r = filesapp::moveTo(p, m_trashDir);
