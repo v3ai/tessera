@@ -20,7 +20,6 @@ Item {
     property color knobColor: Theme.green
     // Where the knob must be released, 0..1 of its travel.
     property real threshold: 0.8
-    property bool enabled: true
     // 0..1 position of the knob, live.
     readonly property real progress: travel > 0 ? Motion.clamp(spring.value / travel, 0, 1) : 0
     readonly property bool dragging: drag.active
@@ -50,7 +49,14 @@ Item {
         spring.snapTo(0)
     }
 
-    implicitHeight: 72
+    // The answer did not go through: the knob returns by itself.
+    function springBack() {
+        _committed = false
+        _armed = false
+        spring.animateTo(0, 0)
+    }
+
+    implicitHeight: CallStyle.sliderHeight
     implicitWidth: 320
     opacity: enabled ? 1 : 0.4
 
@@ -102,7 +108,7 @@ Item {
             anchors.centerIn: parent
             name: root.icon
             size: Theme.iconSize.medium
-            color: "#FFFFFF"
+            color: CallStyle.glyphOnTint
         }
     }
 

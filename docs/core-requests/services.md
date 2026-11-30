@@ -1,9 +1,10 @@
-# Core request: telephony (services-telephony)
+# Core requests: services (telephony)
 
 Owner: `services-telephony` (Telephony facade, call and SMS models, call UI).
 Everything below needs a change outside `modules/services/**` (shell, core,
-other modules). The telephony side is complete and tested; until these land the
-call UI exists but is not mounted.
+other modules). The telephony side is complete and tested; until the shell slot
+(section 1) lands the call UI exists but is not mounted, so a real phone cannot
+show a call yet. **Section 1 is the one that blocks the device.**
 
 ## 1. Mount the call layer above the lock screen (shell, required)
 
@@ -23,8 +24,7 @@ ShellSlot { name: "call"; z: 55; sourceComponent: Component { CallOverlay {} } }
 ```
 
 and list `call` in the z-order comment and in the ShellSlot `disabledSlots`
-vocabulary. A complete example with the other call-related hooks is in
-`docs/core-requests/telephony-incoming-call.qml`.
+vocabulary. The overlay needs nothing else from the shell.
 
 Behaviour contract (tested in `modules/services/tests/tst_telephony.qml`):
 
@@ -36,9 +36,45 @@ Behaviour contract (tested in `modules/services/tests/tst_telephony.qml`):
   110 % of the travel after at least 35 %), answers; otherwise the knob springs back
   carrying the release velocity.
 - While ringing a double haptic tap repeats every 1.6 s.
+- Call waiting (`Telephony.callWaiting`): the slider is replaced by Hold & Accept,
+  End & Accept and Decline. A refused answer (`Telephony.callActionFailed("accept")`)
+  springs the slider back.
 - Hardware: the power key should decline a ringing call (`Telephony.hangup()`),
   volume keys should silence the ring pattern (not implemented: needs HardwareKeys
   routing through the shell).
+
+## 1b. Drive telephony through `simulate*`, not by assignment (power, statusbar)
+
+`Telephony` properties are read-only facade state (they come from the modem, or from
+the mock). Two modules still assign them and fail (`Cannot assign to read-only
+property "callState"` / `"available"`):
+
+- `modules/power/qml/PowerLayer.qml` (`Telephony.callState = ...` in its Accept/Decline
+  buttons) and `modules/power/tests/tst_power.qml`
+- `modules/statusbar/tests/tst_statusbar.qml` (`Telephony.available`, `.simPresent`,
+  `.signalStrength`, `.callState`)
+
+Replacement, all mock-only (they return false on a real backend):
+
+```qml
+Telephony.simulateModem({available: true, simPresent: false, operatorName: "Net",
+                         technology: "LTE", roaming: false})   // any subset
+Telephony.simulateSignal(1.0)
+Telephony.simulateIncomingCall("+49 151 111", "Maya")           // callState "ringing"
+Telephony.dial("1"); Telephony.simulateRemoteAnswer()           // callState "active"
+Telephony.resetMock()                                           // in init() / cleanup()
+```
+
+Power's own incoming-call card duplicates `CallOverlay`; please drop it. With the call
+slot mounted (section 1) the overlay answers and declines through `Telephony.accept()` /
+`Telephony.hangup()`; power only needs to read `Telephony.callState` to keep the screen
+on during a call.
+
+## 1c. Call tokens (core, optional)
+
+The call UI keeps a few sizes in the local singleton `modules/services/qml/CallStyle.qml`
+(round button 72, avatar 120, pill 56, glyph colour on a saturated disc). If core adds
+matching `Theme` tokens, CallStyle can be deleted.
 
 ## 2. ShellState additions (core)
 
@@ -116,9 +152,18 @@ backends. A contacts provider should set it; the model already prefers it.
   which the OS does at boot).
 - callaudiod must be installed and running in the user session for call audio.
 - Known ModemManager limits, documented in `mmtelephony.h`: no hold for a single
-  call (`hold()` uses `Voice.HoldAndAccept`, so it works with a waiting/held call and
-  returns false otherwise); no read flag for SMS (stored messages count as read at
+  call (`hold()` uses `Voice.HoldAndAccept`: it swaps with a held call and returns false
+  otherwise; `Telephony.canHold` tells the UI); a waiting call (state 6) cannot be
+  answered with `Call.Accept`, so `Telephony.accept()` uses `Voice.HoldAndAccept` and
+  `acceptWaiting(true)` uses `Voice.HangupAndAccept`; no read flag for SMS (stored messages count as read at
   startup, new ones are unread until `markThreadRead`); message order within one
   second follows arrival.
 - Environment overrides for tests: `TESSERA_MM_BUS`, `TESSERA_CALLAUDIO_BUS` (bus
   addresses).
+
+## 9. Follow-ups, not done in services
+
+- Compact banner (accept / decline buttons) for an incoming call while the phone is
+  unlocked and in use; needs the notification/banner presenter and `ShellState.locked`.
+- Ringtone (section 6), call pill in the status bar to return to a call (section 3),
+  contact names (section 7).

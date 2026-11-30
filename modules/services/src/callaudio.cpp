@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "callaudio.h"
 
+#include <QDBusArgument>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
@@ -32,6 +33,8 @@ CallAudio::CallAudio(bool mock, const QString &busAddress, QObject *parent)
     m_watcher = new QDBusServiceWatcher(kService, m_bus, QDBusServiceWatcher::WatchForOwnerChange, this);
     connect(m_watcher, &QDBusServiceWatcher::serviceRegistered, this, [this] { setAvailable(true); refresh(); });
     connect(m_watcher, &QDBusServiceWatcher::serviceUnregistered, this, [this] { setAvailable(false); });
+    m_bus.connect(kService, kPath, QStringLiteral("org.freedesktop.DBus.Properties"),
+                  QStringLiteral("PropertiesChanged"), this, SLOT(onPropertiesChanged(QDBusMessage)));
     if (m_bus.interface() && m_bus.interface()->isServiceRegistered(kService)) {
         setAvailable(true);
         refresh();
@@ -76,19 +79,40 @@ void CallAudio::refresh()
         self->deleteLater();
         if (r.isError())
             return;
-        const QVariantMap p = r.value();
-        bool ch = false;
-        // SpeakerState / MicState: only trust the daemon when no call is ours to control.
-        if (!m_inCall) {
-            if (p.contains(QStringLiteral("SpeakerState"))) {
-                const bool s = p.value(QStringLiteral("SpeakerState")).toBool();
-                ch |= s != m_speaker;
-                m_speaker = s;
-            }
-        }
-        if (ch)
-            Q_EMIT changed();
+        applyState(r.value());
     });
+}
+
+// SpeakerState / MicState are enums (0 off, 1 on, 255 unknown), not booleans.
+void CallAudio::applyState(const QVariantMap &p)
+{
+    bool ch = false;
+    auto known = [&p](const char *key, uint &out) {
+        const QVariant v = p.value(QLatin1String(key));
+        if (!v.isValid())
+            return false;
+        out = v.toUInt();
+        return out <= 1;
+    };
+    uint v = 0;
+    if (known("SpeakerState", v)) {
+        ch |= (v == 1) != m_speaker;
+        m_speaker = v == 1;
+    }
+    if (m_inCall && known("MicState", v)) {   // MicState 1: microphone on
+        ch |= (v == 0) != m_muted;
+        m_muted = v == 0;
+    }
+    if (ch)
+        Q_EMIT changed();
+}
+
+void CallAudio::onPropertiesChanged(const QDBusMessage &msg)
+{
+    const QList<QVariant> a = msg.arguments();
+    if (a.size() < 2 || a.at(0).toString() != kIface)
+        return;
+    applyState(qdbus_cast<QVariantMap>(a.at(1).value<QDBusArgument>()));
 }
 
 void CallAudio::setInCall(bool on)
@@ -96,6 +120,13 @@ void CallAudio::setInCall(bool on)
     if (m_inCall == on)
         return;
     m_inCall = on;
+    if (!on) {
+        // The daemon keeps these across calls: undo them before leaving call mode.
+        if (m_muted)
+            call(QStringLiteral("MuteMic"), false);
+        if (m_speaker)
+            call(QStringLiteral("EnableSpeaker"), false);
+    }
     call(QStringLiteral("SelectMode"), on ? kModeCall : kModeDefault);
     if (!on) {
         // Back to the earpiece/unmuted defaults for the next call.

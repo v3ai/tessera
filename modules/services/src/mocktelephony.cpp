@@ -63,11 +63,16 @@ void MockTelephony::dial(const QString &number)
 
 void MockTelephony::incoming(const QString &number, const QString &name)
 {
+    // Like the network: a call arriving while another one is live is "waiting".
+    bool live = false;
+    for (const CallInfo &o : std::as_const(m_calls))
+        live |= o.state == QLatin1String("active") || o.state == QLatin1String("held")
+                || o.state == QLatin1String("dialing");
     CallInfo c;
     c.id = QStringLiteral("mock-call-%1").arg(m_nextCall++);
     c.number = number;
     c.name = name;
-    c.state = QStringLiteral("ringing");
+    c.state = live ? QStringLiteral("waiting") : QStringLiteral("ringing");
     c.direction = QStringLiteral("incoming");
     c.startedAt = QDateTime::currentDateTime();
     m_calls.append(c);
@@ -77,15 +82,45 @@ void MockTelephony::incoming(const QString &number, const QString &name)
 void MockTelephony::accept(const QString &callId)
 {
     CallInfo *c = find(callId);
-    if (!c || c->state != QLatin1String("ringing"))
+    if (!c)
         return;
-    // Accepting a waiting call parks the active one, as the network does.
+    // ModemManager only lets Call.Accept answer a call that is RINGING_IN; a waiting
+    // call has to go through HoldAndAccept / HangupAndAccept.
+    if (c->state != QLatin1String("ringing")) {
+        Q_EMIT callActionFailed(QStringLiteral("accept"), callId);
+        return;
+    }
+    c->state = QStringLiteral("active");
+    Q_EMIT callChanged(*c);
+}
+
+void MockTelephony::acceptWaiting(const QString &callId, bool endActive)
+{
+    CallInfo *c = find(callId);
+    if (!c || c->state != QLatin1String("waiting")) {
+        Q_EMIT callActionFailed(QStringLiteral("accept"), callId);
+        return;
+    }
+    QStringList toEnd;
     for (CallInfo &o : m_calls) {
-        if (o.state == QLatin1String("active")) {
+        if (o.state != QLatin1String("active") && o.state != QLatin1String("dialing"))
+            continue;
+        if (endActive)
+            toEnd << o.id;
+        else {
             o.state = QStringLiteral("held");
             Q_EMIT callChanged(o);
         }
     }
+    for (const QString &id : std::as_const(toEnd)) {
+        for (int i = 0; i < m_calls.size(); ++i)
+            if (m_calls.at(i).id == id) {
+                m_calls.removeAt(i);
+                Q_EMIT callEnded(id);
+                break;
+            }
+    }
+    c = find(callId);
     c->state = QStringLiteral("active");
     Q_EMIT callChanged(*c);
 }
@@ -104,6 +139,15 @@ void MockTelephony::endCall(const QString &id)
     for (const CallInfo &c : std::as_const(m_calls))
         anyLive |= c.state == QLatin1String("active") || c.state == QLatin1String("dialing")
                    || c.state == QLatin1String("ringing");
+    if (!anyLive) {
+        // A waiting call starts ringing for real once the line is free.
+        for (CallInfo &c : m_calls)
+            if (c.state == QLatin1String("waiting")) {
+                c.state = QStringLiteral("ringing");
+                Q_EMIT callChanged(c);
+                return;
+            }
+    }
     if (!anyLive)
         for (CallInfo &c : m_calls)
             if (c.state == QLatin1String("held")) {
@@ -123,9 +167,16 @@ bool MockTelephony::hold(const QString &callId, bool on)
     CallInfo *c = find(callId);
     if (!c)
         return false;
-    if (on && c->state == QLatin1String("active"))
+    if (on && c->state == QLatin1String("active")) {
         c->state = QStringLiteral("held");
-    else if (!on && c->state == QLatin1String("held"))
+        // Swap: a call that was already parked comes back.
+        for (CallInfo &o : m_calls)
+            if (o.id != callId && o.state == QLatin1String("held")) {
+                o.state = QStringLiteral("active");
+                Q_EMIT callChanged(o);
+                break;
+            }
+    } else if (!on && c->state == QLatin1String("held"))
         c->state = QStringLiteral("active");
     else
         return false;
@@ -264,6 +315,22 @@ void MockTelephony::setSim(const QString &lock, int pinRetries, int pukRetries)
     m_status.lock = lock;
     m_status.pinRetries = pinRetries;
     m_status.pukRetries = pukRetries;
+    publish();
+}
+
+void MockTelephony::setModem(const QVariantMap &state)
+{
+    auto has = [&](const char *k) { return state.contains(QLatin1String(k)); };
+    if (has("available"))
+        m_status.available = state.value(QStringLiteral("available")).toBool();
+    if (has("simPresent"))
+        m_status.simPresent = state.value(QStringLiteral("simPresent")).toBool();
+    if (has("operatorName"))
+        m_status.operatorName = state.value(QStringLiteral("operatorName")).toString();
+    if (has("technology"))
+        m_status.technology = state.value(QStringLiteral("technology")).toString();
+    if (has("roaming"))
+        m_status.roaming = state.value(QStringLiteral("roaming")).toBool();
     publish();
 }
 

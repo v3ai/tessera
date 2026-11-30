@@ -8,18 +8,17 @@ Item {
     property string icon
     property string text
     property bool checked: false
-    property bool enabled: true
     property color checkedColor: Theme.tileOn
     signal clicked()
 
-    implicitWidth: 76
-    implicitHeight: 76 + 24
+    implicitWidth: CallStyle.buttonSize + Theme.spacing.s
+    implicitHeight: CallStyle.buttonSize + Theme.spacing.s + CallStyle.captionHeight
 
     Rectangle {
         id: disc
-        width: 72
-        height: 72
-        radius: 36
+        width: CallStyle.buttonSize
+        height: CallStyle.buttonSize
+        radius: CallStyle.buttonSize / 2
         anchors.horizontalCenter: parent.horizontalCenter
         color: root.checked ? root.checkedColor : Theme.tileOff
         scale: area.pressed ? 0.92 : 1.0
@@ -36,7 +35,7 @@ Item {
     }
     ShellText {
         anchors.top: disc.bottom
-        anchors.topMargin: Theme.spacing.xs
+        anchors.topMargin: CallStyle.captionGap
         anchors.horizontalCenter: parent.horizontalCenter
         text: root.text
         font: Theme.footnote

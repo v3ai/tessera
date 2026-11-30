@@ -3,8 +3,10 @@
 
 #include <QDBusConnection>
 #include <QObject>
+#include <QVariantMap>
 
 class QDBusServiceWatcher;
+class QDBusMessage;
 
 // Audio routing during calls through callaudiod (org.mobian_project.CallAudio,
 // session bus). Optional: while the service is absent `available` is false and
@@ -31,9 +33,13 @@ public:
 Q_SIGNALS:
     void changed();
 
+private Q_SLOTS:
+    void onPropertiesChanged(const QDBusMessage &msg);
+
 private:
     void setAvailable(bool on);
     void refresh();
+    void applyState(const QVariantMap &p);
     void call(const QString &method, const QVariant &arg);
 
     bool m_mock;

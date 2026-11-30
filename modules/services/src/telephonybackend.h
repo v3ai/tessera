@@ -11,7 +11,7 @@ struct ModemStatus
 {
     bool available = false;      // a modem object exists
     bool simPresent = false;
-    QString lock = QStringLiteral("none"); // "none" | "pin" | "puk" | "blocked"
+    QString lock = QStringLiteral("none"); // "none" | "pin" | "puk" | "blocked" ("network": other lock, not user-fixable)
     int pinRetries = -1;         // -1 unknown
     int pukRetries = -1;
     QString operatorName;
@@ -25,7 +25,8 @@ struct CallInfo
     QString id;
     QString number;
     QString name;
-    QString state = QStringLiteral("dialing"); // dialing | ringing | active | held | ended
+    // dialing | ringing | waiting (rings while another call is live) | active | held | ended
+    QString state = QStringLiteral("dialing");
     QString direction = QStringLiteral("outgoing"); // incoming | outgoing
     QDateTime startedAt;
 };
@@ -54,6 +55,11 @@ public:
     virtual void hangup(const QString &callId) = 0;
     // Put the (active) call on hold / resume it. Returns false when unsupported.
     virtual bool hold(const QString &callId, bool on) = 0;
+    // True when one call alone can be put on hold (ModemManager: only with a second call).
+    virtual bool singleCallHold() const { return false; }
+    // Answer a *waiting* call (another call is live): park the live one (endActive=false)
+    // or end it. Plain accept() is refused for waiting calls by ModemManager.
+    virtual void acceptWaiting(const QString &callId, bool endActive) = 0;
     virtual void sendDtmf(const QString &callId, const QString &tones) = 0;
     virtual void sendSms(const QString &number, const QString &text) = 0;
     virtual void deleteSms(const QString &id) = 0;
@@ -68,4 +74,6 @@ Q_SIGNALS:
     void smsChanged(const SmsInfo &sms);
     void smsDeleted(const QString &id);
     void unlockFinished(quint64 request, bool ok, const QString &lock, int retries);
+    // A call action (accept / acceptWaiting / hold / hangup / dial) was refused.
+    void callActionFailed(const QString &action, const QString &callId);
 };

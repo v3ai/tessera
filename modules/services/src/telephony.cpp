@@ -85,6 +85,8 @@ void Telephony::setBackend(TelephonyBackend *backend)
     connect(backend, &TelephonyBackend::smsChanged, this, &Telephony::onSms);
     connect(backend, &TelephonyBackend::smsDeleted, m_messages, &MessageModel::remove);
     connect(backend, &TelephonyBackend::unlockFinished, this, &Telephony::onUnlock);
+    connect(backend, &TelephonyBackend::callActionFailed, this,
+            [this](const QString &action) { Q_EMIT callActionFailed(action); });
     Q_EMIT backendChanged();
     backend->start();
 }
@@ -120,7 +122,7 @@ void Telephony::onStatus(const ModemStatus &s)
 
 static int priority(const QString &state)
 {
-    if (state == QLatin1String("ringing")) return 4;
+    if (state == QLatin1String("ringing") || state == QLatin1String("waiting")) return 4;
     if (state == QLatin1String("dialing")) return 3;
     if (state == QLatin1String("active")) return 2;
     if (state == QLatin1String("held")) return 1;
@@ -143,7 +145,9 @@ int Telephony::currentRow() const
 void Telephony::recomputeCallState()
 {
     const int row = currentRow();
-    const QString state = row < 0 ? QStringLiteral("idle") : m_calls->info(row).state;
+    QString state = row < 0 ? QStringLiteral("idle") : m_calls->info(row).state;
+    if (state == QLatin1String("waiting"))
+        state = QStringLiteral("ringing"); // consumers see one ringing call; callWaiting tells them apart
     const QString id = row < 0 ? QString() : m_calls->info(row).id;
     const bool idChanged = id != m_currentId;
     m_currentId = id;
@@ -154,6 +158,7 @@ void Telephony::recomputeCallState()
     if (idChanged)
         Q_EMIT currentCallChanged();
     Q_EMIT callDurationChanged();
+    Q_EMIT callsChanged();
     // Route audio for the call while one is established or being placed.
     bool inCall = false;
     for (int i = 0; i < m_calls->rowCount(); ++i) {
@@ -170,7 +175,7 @@ void Telephony::onCall(const CallInfo &c)
         m_answered.insert(c.id, true);
     m_calls->upsert(c);
     recomputeCallState();
-    if (isNew && c.state == QLatin1String("ringing"))
+    if (isNew && (c.state == QLatin1String("ringing") || c.state == QLatin1String("waiting")))
         Q_EMIT incomingCall(c.number, c.name);
 }
 
@@ -211,13 +216,61 @@ void Telephony::dial(const QString &number)
         m_backend->dial(number.trimmed());
 }
 
-void Telephony::accept()
+bool Telephony::canHold() const
+{
+    bool active = false, held = false;
+    for (int i = 0; i < m_calls->rowCount(); ++i) {
+        const QString st = m_calls->info(i).state;
+        active |= st == QLatin1String("active");
+        held |= st == QLatin1String("held");
+    }
+    return held || (active && m_backend && m_backend->singleCallHold());
+}
+
+bool Telephony::swapAvailable() const
+{
+    bool active = false, held = false;
+    for (int i = 0; i < m_calls->rowCount(); ++i) {
+        const QString st = m_calls->info(i).state;
+        active |= st == QLatin1String("active");
+        held |= st == QLatin1String("held");
+    }
+    return active && held;
+}
+
+bool Telephony::callWaiting() const
 {
     for (int i = 0; i < m_calls->rowCount(); ++i)
-        if (m_calls->info(i).state == QLatin1String("ringing")) {
-            m_backend->accept(m_calls->info(i).id);
+        if (m_calls->info(i).state == QLatin1String("waiting"))
+            return true;
+    return false;
+}
+
+void Telephony::accept()
+{
+    for (int i = 0; i < m_calls->rowCount(); ++i) {
+        const CallInfo c = m_calls->info(i);
+        if (c.state == QLatin1String("ringing")) {
+            m_backend->accept(c.id);
             return;
         }
+        if (c.state == QLatin1String("waiting")) {
+            m_backend->acceptWaiting(c.id, false);
+            return;
+        }
+    }
+}
+
+void Telephony::acceptWaiting(bool endActive)
+{
+    for (int i = 0; i < m_calls->rowCount(); ++i) {
+        const CallInfo c = m_calls->info(i);
+        if (c.state == QLatin1String("waiting")) {
+            m_backend->acceptWaiting(c.id, endActive);
+            return;
+        }
+    }
+    accept();
 }
 
 void Telephony::hangup()
@@ -381,6 +434,12 @@ bool Telephony::simulateSignal(qreal quality)
 bool Telephony::simulateSim(const QString &lock, int pinRetries, int pukRetries)
 {
     if (auto *m = mock()) { m->setSim(lock, pinRetries, pukRetries); return true; }
+    return false;
+}
+
+bool Telephony::simulateModem(const QVariantMap &state)
+{
+    if (auto *m = mock()) { m->setModem(state); return true; }
     return false;
 }
 
