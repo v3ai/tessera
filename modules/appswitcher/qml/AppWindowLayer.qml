@@ -18,11 +18,16 @@ Item {
     Binding {
         target: AppWindowModel
         property: "windowSize"
+        // Clients keep their size while AppSwitcher animates the app as a card.
+        when: !SwitcherState.overlay
+        restoreMode: Binding.RestoreNone
         value: Qt.size(Theme.appArea.width, Math.max(0, Theme.appArea.height - root.keyboardOverlap))
     }
     Binding {
         target: AppWindowModel
         property: "fullscreenSize"
+        when: !SwitcherState.overlay
+        restoreMode: Binding.RestoreNone
         value: Qt.size(Theme.screenWidth, Math.max(0, Theme.screenHeight - root.keyboardOverlap))
     }
 
@@ -30,7 +35,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: "black"
-        visible: AppWindowModel.activeWindowId >= 0
+        visible: AppWindowModel.activeWindowId >= 0 && !SwitcherState.overlay
     }
 
     Repeater {
@@ -45,10 +50,17 @@ Item {
             required property int parentWindowId
             required property int rootWindowId
             readonly property bool isDialog: parentWindowId >= 0
-            readonly property bool shown: active || (isDialog && rootWindowId === AppWindowModel.activeWindowId)
+            // While AppSwitcher animates the app as a card it owns the pixels.
+            readonly property bool shown: !SwitcherState.overlay
+                                          && (active || (isDialog && rootWindowId === AppWindowModel.activeWindowId))
+            // During a gesture the live surface stays in the scene, invisible,
+            // while it holds keyboard focus (AppSwitcher draws the card).
+            readonly property bool holdsInput: shown || (SwitcherState.overlay && !SwitcherState.inputDropped
+                                                          && (active || (isDialog && rootWindowId === AppWindowModel.activeWindowId)))
 
             window: model
-            visible: shown
+            visible: holdsInput
+            opacity: shown ? 1 : 0
             interactive: shown
             z: isDialog ? 2 : 0
             // App windows fill the app area (or the screen); dialogs keep their
@@ -64,6 +76,7 @@ Item {
 
             onFocusedChanged: focusSync.restart()
             onShownChanged: focusSync.restart()
+            onHoldsInputChanged: focusSync.restart()
         }
     }
 
@@ -73,7 +86,8 @@ Item {
         z: 1
         color: Theme.dimmer
         // Focus sits on a dialog exactly when a dialog of the active app is up.
-        visible: AppWindowModel.focusWindowId >= 0 && AppWindowModel.focusWindowId !== AppWindowModel.activeWindowId
+        visible: !SwitcherState.overlay && AppWindowModel.focusWindowId >= 0
+                 && AppWindowModel.focusWindowId !== AppWindowModel.activeWindowId
     }
 
     // --- keyboard / text-input focus -------------------------------------------
@@ -81,7 +95,7 @@ Item {
     // keyboard serves it) only while the shell is unlocked and no shell text
     // overlay is up. Otherwise focus leaves the app surfaces, so nothing typed on
     // the lock screen or home screen reaches a hidden app.
-    readonly property bool appInputAllowed: !ShellState.locked && !ShellState.searchOpen
+    readonly property bool appInputAllowed: !ShellState.locked && !ShellState.searchOpen && !SwitcherState.inputDropped
     onAppInputAllowedChanged: focusSync.restart()
     Connections {
         target: AppWindowModel
@@ -105,7 +119,7 @@ Item {
         if (appInputAllowed) {
             for (let i = 0; i < windows.count; ++i) {
                 const v = windows.itemAt(i)
-                if (v && v.focused && v.shown && !v.isMock) {
+                if (v && v.focused && v.holdsInput && !v.isMock) {
                     v.takeFocus()
                     return
                 }
@@ -118,6 +132,6 @@ Item {
             root.Window.window.contentItem.forceActiveFocus()
         }
     }
-    // TODO(appswitcher): launch zoom from ShellState.launchOrigin, close-to-icon,
-    // interactive scaling while the home gesture is in progress.
+    // Launch zoom, close-to-icon and gesture scaling are drawn by AppSwitcher
+    // (z 30) while SwitcherState.overlay is set; this layer shows the app at rest.
 }

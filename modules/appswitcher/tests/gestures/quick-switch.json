@@ -1,0 +1,10 @@
+[
+  {"wait": 700},
+  {"drag": {"from": [60, 846], "to": [340, 846], "ms": 220}},
+  {"wait": 900},
+  {"expect": {"foregroundAppId": "org.tessera.mock.browser", "appVisible": true, "switcherOpen": false}},
+  {"drag": {"from": [340, 846], "to": [60, 846], "ms": 220}},
+  {"wait": 900},
+  {"expect": {"foregroundAppId": "org.tessera.mock.notes", "appVisible": true}},
+  {"expectWindows": 2}
+]

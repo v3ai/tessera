@@ -1,0 +1,11 @@
+[
+  {"wait": 700},
+  {"state": {"switcherOpen": true}},
+  {"wait": 800},
+  {"expect": {"switcherOpen": true}},
+  {"expectWindows": 2},
+  {"drag": {"from": [196, 600], "to": [196, 330], "ms": 90}},
+  {"wait": 900},
+  {"expectWindows": 1},
+  {"expect": {"switcherOpen": true}}
+]

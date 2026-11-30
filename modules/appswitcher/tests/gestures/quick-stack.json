@@ -1,0 +1,14 @@
+[
+  {"wait": 700},
+  {"expect": {"foregroundAppId": "org.tessera.mock.notes"}},
+  {"drag": {"from": [60, 846], "to": [340, 846], "ms": 220}},
+  {"wait": 900},
+  {"expect": {"foregroundAppId": "org.tessera.mock.browser"}},
+  {"drag": {"from": [60, 846], "to": [340, 846], "ms": 220}},
+  {"wait": 900},
+  {"expect": {"foregroundAppId": "org.tessera.mock.phone"}},
+  {"drag": {"from": [340, 846], "to": [60, 846], "ms": 220}},
+  {"wait": 900},
+  {"expect": {"foregroundAppId": "org.tessera.mock.browser", "appVisible": true}},
+  {"expectWindows": 3}
+]

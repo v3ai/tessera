@@ -1,0 +1,8 @@
+[
+  {"wait": 700},
+  {"drag": {"from": [196, 846], "to": [196, 600], "ms": 300, "hold": 450}},
+  {"expect": {"switcherOpen": true, "appVisible": true, "switcherProgress": 0}},
+  {"expectWindows": 2},
+  {"wait": 700},
+  {"shot": "/tmp/tessera-gesture-switcher.png"}
+]

@@ -1,0 +1,8 @@
+[
+  {"wait": 700},
+  {"drag": {"from": [196, 846], "to": [196, 640], "ms": 90}},
+  {"wait": 60},
+  {"tap": [61, 90]},
+  {"wait": 1200},
+  {"expect": {"appVisible": true, "foregroundAppId": "org.tessera.mock.phone"}}
+]
