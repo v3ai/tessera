@@ -91,6 +91,7 @@ public:
     Q_INVOKABLE bool removeIfEmpty(const QString &id);      // drops a note nobody typed into
     Q_INVOKABLE void emptyTrash();
     Q_INVOKABLE int totalCount() const;                     // live notes in all folders
+    Q_INVOKABLE QString nowLong() const;                    // "15 June 2026 at 12:00", for a note not saved yet
 
     // ---- folders
     Q_INVOKABLE QString createFolder(const QString &name);
@@ -148,7 +149,8 @@ private:
     QString m_search;
     QList<Note> m_notes;
     QList<Folder> m_folders;
-    QList<int> m_view; // indices into m_notes
+    QStringList m_view;            // ids of the notes shown, in order
+    QHash<QString, int> m_index;   // id -> index in m_notes (rebuilt by rebuild())
     NoteOps m_ops;
     bool m_mock = false;
     qint64 m_fixedNow = 0;

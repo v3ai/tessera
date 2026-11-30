@@ -90,6 +90,9 @@ void MarkdownHighlighter::highlightBlock(const QString &text)
     } else if (kind == QLatin1String("check") || kind == QLatin1String("checked")) {
         QTextCharFormat hidden;
         hidden.setForeground(QColor(Qt::transparent)); // the QML checkbox sits here
+        hidden.setFontFamilies({ QStringLiteral("monospace") }); // " " and "x" must be equally wide
+        hidden.setFontFixedPitch(true);
+        hidden.setProperty(QTextFormat::FontPixelSize, m_base * 0.62); // keeps the gap to the text small
         merge(0, plen, hidden);
         if (kind == QLatin1String("checked")) {
             QTextCharFormat done;

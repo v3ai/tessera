@@ -86,7 +86,10 @@ QVariant NoteStore::data(const QModelIndex &index, int role) const
 {
     if (!index.isValid() || index.row() < 0 || index.row() >= m_view.size())
         return {};
-    const Note &n = m_notes.at(m_view.at(index.row()));
+    const int at = m_index.value(m_view.at(index.row()), -1);
+    if (at < 0)
+        return {};
+    const Note &n = m_notes.at(at);
     switch (role) {
     case IdRole: return n.id;
     case TitleRole: return n.title;
@@ -169,10 +172,42 @@ void NoteStore::rebuild()
             return x.pinned;
         return x.modified > y.modified;
     });
+    QStringList next;
+    next.reserve(view.size());
+    for (int i : view)
+        next << m_notes.at(i).id;
+
+    // Apply the difference as row removals / moves / insertions instead of a model reset:
+    // a reset makes the ListView throw away its header (the search field would lose focus
+    // on every keystroke) and its scroll position.
     const int before = int(m_view.size());
-    beginResetModel();
-    m_view = view;
-    endResetModel();
+    m_index.clear();
+    for (int i = 0; i < m_notes.size(); ++i)
+        m_index.insert(m_notes.at(i).id, i);
+    const QSet<QString> keep(next.begin(), next.end());
+    for (int i = int(m_view.size()) - 1; i >= 0; --i) {
+        if (keep.contains(m_view.at(i)))
+            continue;
+        beginRemoveRows({}, i, i);
+        m_view.removeAt(i);
+        endRemoveRows();
+    }
+    for (int i = 0; i < next.size(); ++i) {
+        if (i < m_view.size() && m_view.at(i) == next.at(i))
+            continue;
+        const int j = i < m_view.size() ? int(m_view.indexOf(next.at(i), i)) : -1;
+        if (j > i) {
+            beginMoveRows({}, j, j, {}, i);
+            m_view.move(j, i);
+            endMoveRows();
+        } else {
+            beginInsertRows({}, i, i);
+            m_view.insert(i, next.at(i));
+            endInsertRows();
+        }
+    }
+    if (!m_view.isEmpty())
+        emit dataChanged(index(0), index(int(m_view.size()) - 1));
     if (before != m_view.size())
         emit countChanged();
     emit foldersChanged();
@@ -236,6 +271,11 @@ int NoteStore::totalCount() const
     for (const Note &n : m_notes)
         c += n.deleted ? 0 : 1;
     return c;
+}
+
+QString NoteStore::nowLong() const
+{
+    return loc().toString(QDateTime::fromMSecsSinceEpoch(now()), QStringLiteral("d MMMM yyyy 'at' HH:mm"));
 }
 
 int NoteStore::notesIn(const QString &folderId) const
