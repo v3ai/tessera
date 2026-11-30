@@ -53,9 +53,11 @@ class ShellState : public QObject
     // Scene rect of the icon/row that launched the current app (zoom origin). R: appswitcher.
     // W: whoever launches, right before AppModel.launch: homescreen, applibrary, search,
     //    notifications, controlcenter
-    // Every write to launchOrigin or launchingAppId bumps launchSerial (even when the value is the
-    // same), so readers can tell a fresh launch request from a stale one and can restart a splash
-    // for a second launch of the same icon.
+    // launchSerial bumps once per launch request: on every write of a non-empty launchingAppId (even
+    // when the value is the same), so readers can tell a fresh request from a stale one and can restart a
+    // splash for a second launch of the same icon. Writing launchOrigin alone does not bump, and clearing
+    // launchingAppId does not either. Launchers should call beginLaunch(appId, rect), which sets the origin
+    // first and then the id, so both are consistent when launchSerialChanged is emitted.
     Q_PROPERTY(QRectF launchOrigin MEMBER m_launchOrigin WRITE setLaunchOrigin NOTIFY launchOriginChanged)
     Q_PROPERTY(QString launchingAppId MEMBER m_launchingAppId WRITE setLaunchingAppId NOTIFY launchingAppIdChanged) // W: as launchOrigin
     Q_PROPERTY(int launchSerial READ launchSerial NOTIFY launchSerialChanged) // R: appswitcher; W: core
@@ -125,9 +127,15 @@ public:
     // Light the screen for an event (notification, call). Power listens (shell wires it).
     Q_INVOKABLE void requestWake(const QString &reason = QString());
 
+    // Atomic launch request: sets launchOrigin (when `origin` is a valid rect), then launchingAppId; bumps
+    // launchSerial exactly once.
+    Q_INVOKABLE void beginLaunch(const QString &appId, const QRectF &origin = QRectF());
+
     // Close CC, NC, search, switcher, folders, app library, power menu.
     Q_INVOKABLE void dismissOverlays();
-    // dismissOverlays() + leave edit mode + minimize all app windows.
+    // dismissOverlays() + leave edit mode + minimize all app windows. The home page only resets to the first
+    // one when this press dismissed nothing (no app, overlay, folder, edit mode or switcher): the first press
+    // closes what is open, the second goes to the first page.
     Q_INVOKABLE void goHome();
     // Lock the device (also dismisses overlays).
     Q_INVOKABLE void lock();

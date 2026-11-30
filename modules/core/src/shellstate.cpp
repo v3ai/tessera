@@ -84,20 +84,27 @@ void ShellState::setLaunchOrigin(const QRectF &r)
 {
     const bool changed = m_launchOrigin != r;
     m_launchOrigin = r;
-    ++m_launchSerial;
     if (changed)
         Q_EMIT launchOriginChanged();
-    Q_EMIT launchSerialChanged();
 }
 
 void ShellState::setLaunchingAppId(const QString &id)
 {
     const bool changed = m_launchingAppId != id;
     m_launchingAppId = id;
-    ++m_launchSerial;
+    if (!id.isEmpty())
+        ++m_launchSerial;
     if (changed)
         Q_EMIT launchingAppIdChanged();
-    Q_EMIT launchSerialChanged();
+    if (!id.isEmpty())
+        Q_EMIT launchSerialChanged();
+}
+
+void ShellState::beginLaunch(const QString &appId, const QRectF &origin)
+{
+    if (origin.isValid())
+        setLaunchOrigin(origin);
+    setLaunchingAppId(appId);
 }
 
 bool ShellState::isNight(const QTime &t)
@@ -161,11 +168,12 @@ void ShellState::dismissOverlays()
 
 void ShellState::goHome()
 {
-    const bool appInFront = m_appVisible;
+    const bool dismissed = m_appVisible || m_ccOpen || m_ncOpen || m_searchOpen || m_switcherOpen || m_folderOpen
+        || m_appLibraryOpen || m_powerMenuOpen || m_editMode;
     dismissOverlays();
     setProperty("editMode", false);
     AppWindowModel::instance()->minimizeAll();
-    if (!appInFront) {
+    if (!dismissed) {
         setProperty("homePage", 0);
         Q_EMIT homeRequested();
     }

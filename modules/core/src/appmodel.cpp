@@ -379,7 +379,7 @@ void AppModel::recordLaunch(const QString &appId)
     for (auto it = m_usage.cbegin(); it != m_usage.cend(); ++it)
         all.insert(it.key(), QVariantMap{{QStringLiteral("count"), it.value().count},
                                          {QStringLiteral("last"), it.value().last}});
-    SettingsStore::instance()->setValue(QStringLiteral("usage"), all);
+    SettingsStore::instance()->setValue(QStringLiteral("usage"), all, true);
     const int row = indexOf(appId);
     if (row >= 0)
         Q_EMIT dataChanged(index(row), index(row), {LastLaunchedRole, LaunchCountRole});
@@ -412,6 +412,39 @@ bool AppModel::launch(const QString &appId)
         const QString term = qEnvironmentVariable("TERMINAL", QStringLiteral("foot"));
         argv = QStringList{term, QStringLiteral("-e")} + argv;
     }
+    if (!startProcess(argv, appId))
+        return false;
+    recordLaunch(appId);
+    Q_EMIT launched(appId);
+    return true;
+}
+
+QString AppModel::handlerFor(const QString &mimeType) const
+{
+    for (const App &a : m_apps)
+        if (a.entry.mimeTypes.contains(mimeType, Qt::CaseInsensitive))
+            return a.entry.id;
+    return {};
+}
+
+bool AppModel::launchWithUrl(const QString &appId, const QString &url)
+{
+    const App *a = find(appId);
+    if (!a) {
+        Q_EMIT launchFailed(appId, QStringLiteral("unknown app"));
+        return false;
+    }
+    if (m_mock)
+        return launch(appId);
+    QStringList argv = a->entry.commandLine({url});
+    if (a->entry.terminal) {
+        const QString term = qEnvironmentVariable("TERMINAL", QStringLiteral("foot"));
+        argv = QStringList{term, QStringLiteral("-e")} + argv;
+    }
+    const int existing = AppWindowModel::instance()->findByAppId(appId);
+    if (existing >= 0)
+        AppWindowModel::instance()->activate(existing);
+    // A running single-instance app forwards the URL itself; the new process exits quickly.
     if (!startProcess(argv, appId))
         return false;
     recordLaunch(appId);

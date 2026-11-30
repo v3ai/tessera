@@ -11,6 +11,8 @@
 #include <QPasswordDigestor>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QThreadPool>
+#include <QPointer>
 
 namespace {
 constexpr int kIterations = 100000;
@@ -75,16 +77,37 @@ Passcode::Passcode(QObject *parent)
     : QObject(parent)
 {
     m_wasSet = isSet();
-    // The file may be edited by SetupStore or another process: follow it.
+    m_lastLength = length();
+    m_tick.setInterval(1000);
+    connect(&m_tick, &QTimer::timeout, this, [this] {
+        if (m_deadline.hasExpired()) {
+            m_tick.stop();
+            m_deadline = QDeadlineTimer(QDeadlineTimer::Forever);
+        }
+        Q_EMIT retryAfterChanged();
+    });
+    // The file may be edited by SetupStore or another process (SettingsStore watches it): follow it.
     connect(SettingsStore::instance(), &SettingsStore::changed, this, [this](const QString &key) {
         if (!key.isEmpty() && key != QLatin1String("passcode"))
             return;
         const bool now = isSet();
+        const int len = length();
+        if (len != m_lastLength) {
+            m_lastLength = len;
+            Q_EMIT lengthChanged();
+        }
         if (now != m_wasSet) {
             m_wasSet = now;
             Q_EMIT isSetChanged();
         }
     });
+}
+
+QDateTime Passcode::lockedUntil() const
+{
+    if (m_deadline.isForever())
+        return {};
+    return QDateTime::currentDateTime().addMSecs(m_deadline.remainingTime());
 }
 
 bool Passcode::isSet() const
@@ -99,19 +122,21 @@ int Passcode::length() const
 
 int Passcode::retryAfter() const
 {
-    if (!m_lockedUntil.isValid())
+    if (m_deadline.isForever())
         return 0;
-    const qint64 ms = QDateTime::currentDateTime().msecsTo(m_lockedUntil);
+    const qint64 ms = m_deadline.remainingTime();
     return ms <= 0 ? 0 : int((ms + 999) / 1000);
 }
 
 void Passcode::resetAttempts()
 {
-    if (m_failed == 0 && !m_lockedUntil.isValid())
+    if (m_failed == 0 && m_deadline.isForever())
         return;
     m_failed = 0;
-    m_lockedUntil = QDateTime();
+    m_deadline = QDeadlineTimer(QDeadlineTimer::Forever);
+    m_tick.stop();
     Q_EMIT failedAttemptsChanged();
+    Q_EMIT retryAfterChanged();
 }
 
 bool Passcode::set(const QString &code)
@@ -138,14 +163,57 @@ bool Passcode::verify(const QString &code)
         return false;
     const QJsonObject pc = SettingsStore::instance()->document().value(QStringLiteral("passcode")).toObject();
     if (verifyObject(pc, code)) {
-        resetAttempts();
+        applyResult(true);
         return true;
     }
-    ++m_failed;
-    const int wait = backoffSeconds(m_failed);
-    m_lockedUntil = wait > 0 ? QDateTime::currentDateTime().addSecs(wait) : QDateTime();
-    Q_EMIT failedAttemptsChanged();
+    applyResult(false);
     return false;
+}
+
+void Passcode::startLockout(int seconds)
+{
+    if (seconds <= 0)
+        return;
+    m_deadline = QDeadlineTimer(qint64(seconds) * 1000);
+    m_tick.start();
+}
+
+void Passcode::applyResult(bool ok)
+{
+    if (ok) {
+        resetAttempts();
+        return;
+    }
+    ++m_failed;
+    startLockout(backoffSeconds(m_failed));
+    Q_EMIT failedAttemptsChanged();
+    Q_EMIT retryAfterChanged();
+}
+
+void Passcode::verifyAsync(const QString &code)
+{
+    if (!isSet() || retryAfter() > 0 || m_verifying) {
+        QMetaObject::invokeMethod(this, [this] { Q_EMIT verified(false); }, Qt::QueuedConnection);
+        return;
+    }
+    m_verifying = true;
+    const QJsonObject pc = SettingsStore::instance()->document().value(QStringLiteral("passcode")).toObject();
+    QPointer<Passcode> self(this);
+    QThreadPool::globalInstance()->start([self, pc, code] {
+        const bool ok = verifyObject(pc, code);
+        if (!self)
+            return;
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, ok] {
+                if (!self)
+                    return;
+                self->m_verifying = false;
+                self->applyResult(ok);
+                Q_EMIT self->verified(ok);
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void Passcode::clear()

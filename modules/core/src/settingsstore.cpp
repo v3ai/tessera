@@ -3,6 +3,7 @@
 
 #include "session.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -60,35 +61,139 @@ SettingsStore *SettingsStore::create(QQmlEngine *, QJSEngine *)
 SettingsStore::SettingsStore(QObject *parent)
     : QObject(parent)
 {
+    m_flushTimer = new QTimer(this);
+    m_flushTimer->setSingleShot(true);
+    m_flushTimer->setInterval(2000);
+    connect(m_flushTimer, &QTimer::timeout, this, &SettingsStore::flush);
+    m_watcher = new QFileSystemWatcher(this);
+    connect(m_watcher, &QFileSystemWatcher::fileChanged, this, &SettingsStore::onExternalChange);
+    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, &SettingsStore::onExternalChange);
+    if (QCoreApplication::instance())
+        connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, &SettingsStore::flush);
     if (!Session::instance()->ephemeral())
         setPath(Session::instance()->configDir() + QStringLiteral("/settings.json"));
+}
+
+void SettingsStore::bump()
+{
+    ++m_revision;
+    Q_EMIT revisionChanged();
 }
 
 void SettingsStore::setPath(const QString &path)
 {
     if (m_path == path)
         return;
+    flush();
+    m_pending.clear();
     m_path = path;
     m_root = QJsonObject();
+    m_corrupt = false;
+    rewatch();
     reload();
     Q_EMIT pathChanged();
+}
+
+void SettingsStore::rewatch()
+{
+    if (!m_watcher->files().isEmpty())
+        m_watcher->removePaths(m_watcher->files());
+    if (!m_watcher->directories().isEmpty())
+        m_watcher->removePaths(m_watcher->directories());
+    if (m_path.isEmpty())
+        return;
+    const QString dir = QFileInfo(m_path).absolutePath();
+    if (QFileInfo::exists(dir))
+        m_watcher->addPath(dir);
+    if (QFileInfo::exists(m_path))
+        m_watcher->addPath(m_path);
+}
+
+QJsonObject SettingsStore::readFile(bool *ok) const
+{
+    *ok = true;
+    QFile f(m_path);
+    if (!f.exists())
+        return {};
+    if (!f.open(QIODevice::ReadOnly)) {
+        *ok = false;
+        return {};
+    }
+    const QByteArray data = f.readAll();
+    if (data.trimmed().isEmpty())
+        return {};
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(data, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
+        *ok = false;
+        return {};
+    }
+    return doc.object();
 }
 
 void SettingsStore::reload()
 {
     if (!m_path.isEmpty()) {
-        QFile f(m_path);
-        if (f.open(QIODevice::ReadOnly))
-            m_root = QJsonDocument::fromJson(f.readAll()).object();
-        else
-            m_root = QJsonObject();
+        bool ok = false;
+        const QJsonObject fresh = readFile(&ok);
+        if (ok) {
+            m_corrupt = false;
+            m_root = fresh;
+            // Deferred writes not yet on disk stay visible.
+            for (const Pending &p : std::as_const(m_pending))
+                m_root = putPath(m_root, p.parts, 0, p.value);
+        } else {
+            if (!m_corrupt)
+                qWarning("SettingsStore: %s does not parse; keeping it untouched, running memory-only",
+                         qPrintable(m_path));
+            m_corrupt = true;
+        }
+        rewatch();
     }
+    bump();
     Q_EMIT changed(QString());
+}
+
+void SettingsStore::onExternalChange()
+{
+    const QJsonObject before = m_root;
+    bool ok = false;
+    const QJsonObject fresh = readFile(&ok);
+    rewatch();
+    if (!ok) {
+        if (!m_corrupt)
+            qWarning("SettingsStore: %s does not parse; keeping it untouched, running memory-only",
+                     qPrintable(m_path));
+        m_corrupt = true;
+        return;
+    }
+    m_corrupt = false;
+    QJsonObject merged = fresh;
+    for (const Pending &p : std::as_const(m_pending))
+        merged = putPath(merged, p.parts, 0, p.value);
+    if (merged == before)
+        return;
+    m_root = merged;
+    QStringList changedKeys;
+    for (const QString &k : merged.keys())
+        if (before.value(k) != merged.value(k))
+            changedKeys << k;
+    for (const QString &k : before.keys())
+        if (!merged.contains(k))
+            changedKeys << k;
+    bump();
+    for (const QString &k : std::as_const(changedKeys))
+        Q_EMIT changed(k);
 }
 
 QVariant SettingsStore::value(const QString &key, const QVariant &defaultValue) const
 {
-    const QJsonValue v = getPath(m_root, split(key));
+    return valueAt(split(key), defaultValue);
+}
+
+QVariant SettingsStore::valueAt(const QStringList &path, const QVariant &defaultValue) const
+{
+    const QJsonValue v = getPath(m_root, path);
     if (v.isUndefined() || v.isNull())
         return defaultValue;
     return v.toVariant();
@@ -99,18 +204,34 @@ bool SettingsStore::contains(const QString &key) const
     return !getPath(m_root, split(key)).isUndefined();
 }
 
-bool SettingsStore::setValue(const QString &key, const QVariant &value)
+bool SettingsStore::write(const QStringList &parts, const QJsonValue &jv, bool deferred)
 {
-    const QStringList parts = split(key);
     if (parts.isEmpty())
         return false;
-    const QJsonValue jv = QJsonValue::fromVariant(value);
     if (getPath(m_root, parts) == jv)
         return true;
     m_root = putPath(m_root, parts, 0, jv);
-    const bool ok = save();
-    Q_EMIT changed(key);
+    bool ok = true;
+    if (!m_path.isEmpty()) {
+        m_pending.append({parts, jv});
+        if (deferred)
+            m_flushTimer->start();
+        else
+            ok = persist();
+    }
+    bump();
+    Q_EMIT changed(parts.join(QLatin1Char('.')));
     return ok;
+}
+
+bool SettingsStore::setValue(const QString &key, const QVariant &value, bool deferred)
+{
+    return write(split(key), QJsonValue::fromVariant(value), deferred);
+}
+
+bool SettingsStore::setValueAt(const QStringList &path, const QVariant &value, bool deferred)
+{
+    return write(path, QJsonValue::fromVariant(value), deferred);
 }
 
 void SettingsStore::remove(const QString &key)
@@ -118,9 +239,7 @@ void SettingsStore::remove(const QString &key)
     const QStringList parts = split(key);
     if (parts.isEmpty() || !contains(key))
         return;
-    m_root = putPath(m_root, parts, 0, QJsonValue::Undefined);
-    save();
-    Q_EMIT changed(key);
+    write(parts, QJsonValue::Undefined, false);
 }
 
 QStringList SettingsStore::keys(const QString &group) const
@@ -129,15 +248,41 @@ QStringList SettingsStore::keys(const QString &group) const
     return v.isObject() ? v.toObject().keys() : QStringList();
 }
 
-bool SettingsStore::save()
+void SettingsStore::flush()
 {
-    if (m_path.isEmpty())
+    m_flushTimer->stop();
+    if (!m_pending.isEmpty())
+        persist();
+}
+
+// Read-modify-write: apply only our pending key paths onto the file as it is now.
+bool SettingsStore::persist()
+{
+    if (m_path.isEmpty()) {
+        m_pending.clear();
         return true;
+    }
+    bool ok = false;
+    QJsonObject disk = readFile(&ok);
+    if (!ok) {
+        if (!m_corrupt)
+            qWarning("SettingsStore: %s does not parse; not overwriting it (memory-only)", qPrintable(m_path));
+        m_corrupt = true;
+        return false; // pending writes are kept; a later good read applies them
+    }
+    m_corrupt = false;
+    for (const Pending &p : std::as_const(m_pending))
+        disk = putPath(disk, p.parts, 0, p.value);
     QDir().mkpath(QFileInfo(m_path).absolutePath());
     QSaveFile f(m_path);
     if (!f.open(QIODevice::WriteOnly))
         return false;
     f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-    f.write(QJsonDocument(m_root).toJson(QJsonDocument::Indented));
-    return f.commit();
+    f.write(QJsonDocument(disk).toJson(QJsonDocument::Indented));
+    if (!f.commit())
+        return false;
+    m_pending.clear();
+    m_root = disk;
+    rewatch();
+    return true;
 }

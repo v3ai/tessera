@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // APIs added for the module core-requests: SettingsStore, Passcode, Badges,
 // SettingsLinks, AppModel usage data, ShellState additions, Session.locale.
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -136,6 +139,26 @@ private Q_SLOTS:
         QVERIFY(p->verify(QStringLiteral("135790")));
     }
 
+    static void writeJson(const QString &path, const QJsonObject &o)
+    {
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(o).toJson());
+    }
+
+    static QJsonObject legacyRecord(const QString &code, int iterations)
+    {
+        const QByteArray salt = QByteArray::fromHex("0102030405060708090a0b0c0d0e0f10");
+        QByteArray h = salt + code.toUtf8();
+        for (int i = 0; i < iterations; ++i)
+            h = QCryptographicHash::hash(h + salt, QCryptographicHash::Sha256);
+        return QJsonObject{{"algo", "sha256-iter"},
+                           {"iterations", iterations},
+                           {"salt", QString::fromLatin1(salt.toHex())},
+                           {"hash", QString::fromLatin1(h.toHex())},
+                           {"length", int(code.size())}};
+    }
+
     void passcodeReadsLegacyAndFileVerify()
     {
         QTemporaryDir dir;
@@ -145,10 +168,159 @@ private Q_SLOTS:
         QVERIFY(Passcode::verifyAt(path, QStringLiteral("112233")));
         QVERIFY(!Passcode::verifyAt(path, QStringLiteral("112234")));
         QVERIFY(!Passcode::verifyAt(dir.filePath(QStringLiteral("missing.json")), QStringLiteral("112233")));
-        // A second process (the setup assistant) wrote the file: reload makes isSet follow.
-        Passcode::instance()->clear();
-        QVERIFY(!Passcode::instance()->isSet());
+
+        // A legacy sha256-iter record (written by an old setup assistant) verifies.
+        const QString legacyPath = dir.filePath(QStringLiteral("legacy.json"));
+        writeJson(legacyPath, QJsonObject{{"passcode", legacyRecord(QStringLiteral("482915"), 50)}});
+        QVERIFY(Passcode::verifyAt(legacyPath, QStringLiteral("482915")));
+        QVERIFY(!Passcode::verifyAt(legacyPath, QStringLiteral("482916")));
+        SettingsStore::instance()->setPath(legacyPath);
+        QVERIFY(Passcode::instance()->isSet());
+        QVERIFY(Passcode::instance()->verify(QStringLiteral("482915")));
         SettingsStore::instance()->setPath(QString());
+    }
+
+    void passcodeFollowsExternalWriter()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("settings.json"));
+        SettingsStore::instance()->setPath(path);
+        Passcode *p = Passcode::instance();
+        QVERIFY(!p->isSet());
+        QSignalSpy isSet(p, &Passcode::isSetChanged);
+        QSignalSpy len(p, &Passcode::lengthChanged);
+        // The setup assistant writes the file behind our back (explicit reload).
+        writeJson(path, QJsonObject{{"passcode", legacyRecord(QStringLiteral("123456"), 10)}});
+        SettingsStore::instance()->reload();
+        QVERIFY(p->isSet());
+        QCOMPARE(isSet.count(), 1);
+        // And once more, picked up by the file watcher alone.
+        writeJson(path, QJsonObject{});
+        QTRY_VERIFY(!p->isSet());
+        QCOMPARE(isSet.count(), 2);
+        writeJson(path, QJsonObject{{"passcode", legacyRecord(QStringLiteral("12345678"), 10)}});
+        QTRY_VERIFY(p->isSet());
+        QCOMPARE(p->length(), 8);
+        QVERIFY(len.count() >= 1);
+        SettingsStore::instance()->setPath(QString());
+    }
+
+    void passcodeLengthAndRetryNotify()
+    {
+        Passcode *p = Passcode::instance();
+        QSignalSpy len(p, &Passcode::lengthChanged);
+        QVERIFY(p->set(QStringLiteral("1234")));
+        QCOMPARE(p->length(), 4);
+        QVERIFY(p->set(QStringLiteral("12345678"))); // already set, different length
+        QCOMPARE(p->length(), 8);
+        QVERIFY(len.count() >= 2);
+        QSignalSpy retry(p, &Passcode::retryAfterChanged);
+        for (int i = 0; i < 5; ++i)
+            p->verify(QStringLiteral("00000000"));
+        QVERIFY(p->retryAfter() > 0);
+        QVERIFY(retry.count() >= 1);
+        const int before = retry.count();
+        QTRY_VERIFY_WITH_TIMEOUT(retry.count() > before, 2500); // ticks while locked
+        QVERIFY(p->lockedUntil().isValid());
+        p->clear();
+        QCOMPARE(p->retryAfter(), 0);
+    }
+
+    void passcodeVerifyAsync()
+    {
+        Passcode *p = Passcode::instance();
+        QVERIFY(p->set(QStringLiteral("246810")));
+        QSignalSpy done(p, &Passcode::verified);
+        p->verifyAsync(QStringLiteral("246810"));
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 5000);
+        QVERIFY(done.last().first().toBool());
+        p->verifyAsync(QStringLiteral("000000"));
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 2, 5000);
+        QVERIFY(!done.last().first().toBool());
+        QCOMPARE(p->failedAttempts(), 1);
+    }
+
+    // --- SettingsStore with other writers -----------------------------------
+    void settingsKeepsOtherWritersSections()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("settings.json"));
+        SettingsStore *s = SettingsStore::instance();
+        s->setPath(path);
+        QVERIFY(s->setValue(QStringLiteral("locale"), QStringLiteral("fr")));
+        // SetupStore-style read-merge-write of its own sections.
+        QJsonObject doc = readJson(path);
+        doc[QStringLiteral("passcode")] = legacyRecord(QStringLiteral("123456"), 10);
+        doc[QStringLiteral("setup")] = QJsonObject{{"complete", true}};
+        writeJson(path, doc);
+        // Our next write must not drop them, even before the watcher has fired.
+        QVERIFY(s->setValue(QStringLiteral("usage"), QVariantMap{{"a", 1}}));
+        const QJsonObject after = readJson(path);
+        QVERIFY(after.contains(QStringLiteral("passcode")));
+        QVERIFY(after.value(QStringLiteral("setup")).toObject().value(QStringLiteral("complete")).toBool());
+        QCOMPARE(after.value(QStringLiteral("locale")).toString(), QStringLiteral("fr"));
+        QVERIFY(after.contains(QStringLiteral("usage")));
+        QVERIFY(Passcode::verifyAt(path, QStringLiteral("123456")));
+        QVERIFY(Passcode::instance()->isSet());
+        s->setPath(QString());
+    }
+
+    void settingsCorruptFileIsNotOverwritten()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("settings.json"));
+        const QByteArray bad = "{\"passcode\":{\"hash\":\"ab\"}, oops";
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(bad);
+        }
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("does not parse")));
+        SettingsStore *s = SettingsStore::instance();
+        s->setPath(path); // warns once; later failed saves stay quiet
+        s->setValue(QStringLiteral("usage.x"), 1);
+        QCOMPARE(s->value(QStringLiteral("usage.x")).toInt(), 1); // memory-only
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), bad);
+        f.close();
+        // Once the file is fixed, the next write lands and keeps the fixed content.
+        writeJson(path, QJsonObject{{"setup", QJsonObject{{"complete", true}}}});
+        QVERIFY(s->setValue(QStringLiteral("usage.y"), 2));
+        const QJsonObject after = readJson(path);
+        QVERIFY(after.contains(QStringLiteral("setup")));
+        QCOMPARE(after.value(QStringLiteral("usage")).toObject().value(QStringLiteral("y")).toInt(), 2);
+        QCOMPARE(after.value(QStringLiteral("usage")).toObject().value(QStringLiteral("x")).toInt(), 1);
+        s->setPath(QString());
+    }
+
+    void settingsRevisionAndPathApi()
+    {
+        SettingsStore *s = SettingsStore::instance();
+        QSignalSpy rev(s, &SettingsStore::revisionChanged);
+        const int r0 = s->revision();
+        s->setValue(QStringLiteral("a.b"), 1);
+        QCOMPARE(s->revision(), r0 + 1);
+        QCOMPARE(rev.count(), 1);
+        // Dots inside a segment stay literal with the path-list API.
+        QVERIFY(s->setValueAt({QStringLiteral("usage"), QStringLiteral("org.example.app")}, 3));
+        QCOMPARE(s->valueAt({QStringLiteral("usage"), QStringLiteral("org.example.app")}).toInt(), 3);
+        QCOMPARE(s->keys(QStringLiteral("usage")), QStringList{QStringLiteral("org.example.app")});
+        s->remove(QStringLiteral("usage"));
+    }
+
+    void settingsDeferredWriteFlushes()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("settings.json"));
+        SettingsStore *s = SettingsStore::instance();
+        s->setPath(path);
+        s->setValue(QStringLiteral("usage"), QVariantMap{{"a", 1}}, true);
+        QCOMPARE(s->value(QStringLiteral("usage.a")).toInt(), 1);
+        QVERIFY(!readJson(path).contains(QStringLiteral("usage"))); // not on disk yet
+        s->flush();
+        QVERIFY(readJson(path).contains(QStringLiteral("usage")));
+        s->setPath(QString());
     }
 
     // --- Badges --------------------------------------------------------------
@@ -201,6 +373,20 @@ private Q_SLOTS:
         QCOMPARE(spy.last().first().toString(), QStringLiteral("privacy"));
     }
 
+    void settingsLinksObservingLastPanelDoesNotChangeRouting()
+    {
+        SettingsLinks *l = SettingsLinks::instance();
+        // A QML binding / Connections on lastPanel (its own signal now) is not a handler.
+        QSignalSpy last(l, &SettingsLinks::lastPanelChanged);
+        QVERIFY(l->open(QStringLiteral("wifi")));
+        QVERIFY(l->open(QStringLiteral("battery")));
+        QCOMPARE(last.count(), 2);
+        QVERIFY(l->available()); // mock list: recorded only
+        l->registerHandler();
+        QVERIFY(l->open(QStringLiteral("about")));
+        l->unregisterHandler();
+    }
+
     // --- AppModel usage ------------------------------------------------------
     void appUsageAndAddedAt()
     {
@@ -234,21 +420,52 @@ private Q_SLOTS:
     }
 
     // --- ShellState ----------------------------------------------------------
-    void launchSerialBumpsOnEveryWrite()
+    void launchSerialBumpsOncePerLaunch()
     {
         ShellState *st = ShellState::instance();
         QCOMPARE(st->property("launchSerial").toInt(), 0);
         QSignalSpy serial(st, &ShellState::launchSerialChanged);
         QSignalSpy origin(st, &ShellState::launchOriginChanged);
         const QRectF r(10, 20, 60, 60);
+        // Origin first, then id (what every launcher does): one bump, state consistent at emission.
+        QString idAtEmit;
+        QRectF originAtEmit;
+        connect(st, &ShellState::launchSerialChanged, this, [&] {
+            idAtEmit = st->property("launchingAppId").toString();
+            originAtEmit = st->property("launchOrigin").toRectF();
+        });
+        st->setProperty("launchOrigin", r);
         st->setProperty("launchingAppId", QStringLiteral("x"));
-        st->setProperty("launchOrigin", r);
-        const int first = st->property("launchSerial").toInt();
-        st->setProperty("launchingAppId", QStringLiteral("x")); // same app, same rect again
-        st->setProperty("launchOrigin", r);
-        QCOMPARE(st->property("launchSerial").toInt(), first + 2);
+        QCOMPARE(st->property("launchSerial").toInt(), 1);
+        QCOMPARE(idAtEmit, QStringLiteral("x"));
+        QCOMPARE(originAtEmit, r);
+        // Same app, same rect again via the atomic entry point: still exactly one bump.
+        st->beginLaunch(QStringLiteral("x"), r);
+        QCOMPARE(st->property("launchSerial").toInt(), 2);
+        // Clearing does not bump.
+        st->setProperty("launchingAppId", QString());
+        QCOMPARE(st->property("launchSerial").toInt(), 2);
         QCOMPARE(origin.count(), 1); // value signal only on change
-        QCOMPARE(serial.count(), 4);
+        QCOMPARE(serial.count(), 2);
+        st->disconnect(this);
+    }
+
+    void goHomeDismissesBeforeResettingPage()
+    {
+        ShellState *st = ShellState::instance();
+        st->setProperty("homePage", 2);
+        st->setProperty("folderOpen", true);
+        st->goHome();
+        QVERIFY(!st->property("folderOpen").toBool());
+        QCOMPARE(st->property("homePage").toInt(), 2);
+        st->setProperty("switcherOpen", true);
+        st->goHome();
+        QCOMPARE(st->property("homePage").toInt(), 2);
+        st->setProperty("editMode", true);
+        st->goHome();
+        QCOMPARE(st->property("homePage").toInt(), 2);
+        st->goHome();
+        QCOMPARE(st->property("homePage").toInt(), 0);
     }
 
     void homeRequestedResetsPage()
@@ -342,6 +559,51 @@ private Q_SLOTS:
         QCOMPARE(s->locale(), QStringLiteral("fr-CA"));
         QLocale::setDefault(oldDefault);
         s->setLocale(oldTag);
+    }
+
+    // Keep this the LAST test: setApplicationDirs() leaves AppModel in real (non-mock) mode.
+    void zzSettingsLinksHandlerResolution()
+    {
+        QTemporaryDir apps;
+        QDir(apps.path()).mkpath(QStringLiteral("."));
+        AppModel *m = AppModel::instance();
+        SettingsLinks *l = SettingsLinks::instance();
+        m->setApplicationDirs({apps.path()});
+        QSignalSpy requested(l, &SettingsLinks::panelRequested);
+        // No handler anywhere: open() fails (the request is still observable).
+        QVERIFY(!l->available());
+        QVERIFY(!l->open(QStringLiteral("wifi")));
+        QCOMPARE(requested.count(), 1);
+        // In-process handler.
+        l->registerHandler();
+        QVERIFY(l->available());
+        QVERIFY(l->open(QStringLiteral("wifi")));
+        l->unregisterHandler();
+        QVERIFY(!l->available());
+        // A desktop entry that claims the scheme: launched through AppModel with the URL.
+        const QString marker = apps.filePath(QStringLiteral("arg.txt"));
+        QFile d(apps.filePath(QStringLiteral("org.example.settings.desktop")));
+        QVERIFY(d.open(QIODevice::WriteOnly));
+        const QString script = apps.filePath(QStringLiteral("rec.sh"));
+        QFile sh(script);
+        QVERIFY(sh.open(QIODevice::WriteOnly));
+        sh.write(QStringLiteral("echo \"$1\" > %1\n").arg(marker).toUtf8());
+        sh.close();
+        d.write(QStringLiteral("[Desktop Entry]\nType=Application\nName=Prefs\n"
+                               "MimeType=x-scheme-handler/tessera-settings;\n"
+                               "Exec=/bin/sh %1 %u\n").arg(script).toUtf8());
+        d.close();
+        m->reload();
+        QCOMPARE(m->handlerFor(QStringLiteral("x-scheme-handler/tessera-settings")),
+                 QStringLiteral("org.example.settings"));
+        QVERIFY(l->available());
+        QSignalSpy launched(m, &AppModel::launched);
+        QVERIFY(l->open(QStringLiteral("bluetooth")));
+        QCOMPARE(launched.count(), 1);
+        QTRY_VERIFY(QFileInfo(marker).size() > 0);
+        QFile f(marker);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(f.readAll()).trimmed(), QStringLiteral("tessera-settings:bluetooth"));
     }
 };
 

@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "settingslinks.h"
 
-#include "session.h"
+#include "appmodel.h"
 
-#include <QDesktopServices>
 #include <QJSEngine>
-#include <QMetaMethod>
 #include <QRegularExpression>
+
+namespace {
+QString handlerMime()
+{
+    return QStringLiteral("x-scheme-handler/tessera-settings");
+}
+} // namespace
 
 SettingsLinks *SettingsLinks::instance()
 {
@@ -57,18 +62,47 @@ QString SettingsLinks::panelOf(const QString &url) const
     return isPanel(p) ? p : QString();
 }
 
+bool SettingsLinks::available() const
+{
+    AppModel *apps = AppModel::instance();
+    return m_handlers > 0 || apps->mock() || !apps->handlerFor(handlerMime()).isEmpty();
+}
+
+void SettingsLinks::registerHandler()
+{
+    const bool was = available();
+    ++m_handlers;
+    if (available() != was)
+        Q_EMIT availableChanged();
+}
+
+void SettingsLinks::unregisterHandler()
+{
+    if (m_handlers <= 0)
+        return;
+    const bool was = available();
+    --m_handlers;
+    if (available() != was)
+        Q_EMIT availableChanged();
+}
+
 bool SettingsLinks::open(const QString &panelOrUrl)
 {
     const QString panel = isPanel(panelOrUrl) ? panelOrUrl : panelOf(panelOrUrl);
     if (panel.isEmpty())
         return false;
-    m_lastPanel = panel;
-    if (isSignalConnected(QMetaMethod::fromSignal(&SettingsLinks::panelRequested))) {
-        Q_EMIT panelRequested(panel);
-        return true;
+    if (m_lastPanel != panel) {
+        m_lastPanel = panel;
+        Q_EMIT lastPanelChanged();
     }
     Q_EMIT panelRequested(panel);
-    if (Session::instance()->mock())
+    if (m_handlers > 0)
         return true;
-    return QDesktopServices::openUrl(QUrl(url(panel)));
+    AppModel *apps = AppModel::instance();
+    if (apps->mock())
+        return true;
+    const QString appId = apps->handlerFor(handlerMime());
+    if (appId.isEmpty())
+        return false;
+    return apps->launchWithUrl(appId, url(panel));
 }

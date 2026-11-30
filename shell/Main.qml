@@ -71,7 +71,7 @@ Item {
     readonly property bool callBannerUp: {
         Registry.names
         const p = Registry.object("slot.power")
-        return p && p.item ? !!p.item.useBanner : false
+        return p ? !!p.useBanner : false
     }
     ShellSlot { name: "call"; z: 55; visible: !shell.callBannerUp; sourceComponent: Component { CallOverlay {} } }
     ShellSlot { name: "statusbar"; z: 60; sourceComponent: Component { StatusBar {} } }

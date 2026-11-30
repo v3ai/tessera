@@ -72,6 +72,12 @@ public:
     Q_INVOKABLE QVariantList search(const QString &query, int limit = 20) const;
     // Activate a running window of this app, or start it. Mock: opens a mock window.
     Q_INVOKABLE bool launch(const QString &appId);
+    // Desktop id of the app whose .desktop file lists `mimeType` (e.g. "x-scheme-handler/tessera-settings"
+    // for a URL scheme), "" if none. Mock mode has no such apps.
+    Q_INVOKABLE QString handlerFor(const QString &mimeType) const;
+    // Start `appId` with `url` substituted for %u/%U in its Exec line, in the compositor's session
+    // environment, tracked like launch() (launch animation, switcher card). Mock: same as launch().
+    Q_INVOKABLE bool launchWithUrl(const QString &appId, const QString &url);
     // Start an arbitrary command line inside our session (dev/tests).
     Q_INVOKABLE bool launchCommand(const QString &commandLine);
     Q_INVOKABLE void reload();

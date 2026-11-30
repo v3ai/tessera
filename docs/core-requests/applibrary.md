@@ -15,4 +15,4 @@
 ## Core status (core/requests wave)
 
 - App install time in AppModel: **done.** `AppModel` role `addedAt` (ms since epoch, the .desktop file's birth time, else mtime; 0 for mock apps) is in `get()`/`app()` too. The library can drop its fallback once it sorts on the role.
-- Launch history for Suggestions: **done.** `AppModel.launchCount(appId)`, `lastLaunched(appId)`, `recentApps(limit)`, roles `lastLaunched` / `launchCount`, signal `launchCountChanged(appId)`. Every `AppModel.launch()` (dock, library, search, notifications) is counted and persisted in `SettingsStore` key `usage`. `AppModel.clearUsage()` resets. Modules adopt in their own code.
+- Launch history for Suggestions: **done.** `AppModel.launchCount(appId)`, `lastLaunched(appId)`, `recentApps(limit)`, roles `lastLaunched` / `launchCount`, signal `launchCountChanged(appId)`. Every `AppModel.launch()` (dock, library, search, notifications) is counted and persisted in `SettingsStore` key `usage` (stored whole under one key because app ids contain dots; written deferred, 2 s debounce, flushed on exit). `AppModel.clearUsage()` resets. Modules adopt in their own code.

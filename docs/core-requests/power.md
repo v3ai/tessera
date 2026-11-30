@@ -51,6 +51,6 @@
 - Home key on a blanked screen: **done.** `shell/Main.qml` ignores the home key while `!ShellState.screenOn` (or locked).
 - Top-most blank slot: **deferred.** Power's cover on the window content item works; moving it into a z 120 slot needs a power change in the same commit. Not done to avoid a half-move.
 - Stop rendering while the screen is off: **deferred** (needs a device to verify).
-- Mount the call UI in the shell: **done.** Slot `call` at z 55 in `shell/Main.qml` (see services.md). `PowerLayer` now instantiates its own `CallOverlay` only when no `slot.call` exists (module tests, tessera-shot --component); in the shell it uses the shared overlay for the ring-silencing binding and `useBanner` hides the shared overlay while the compact banner is up.
+- Mount the call UI in the shell: **done.** Slot `call` at z 55 in `shell/Main.qml` (see services.md). `PowerLayer` now instantiates its own `CallOverlay` only when no `slot.call` exists (module tests, tessera-shot --component); in the shell it uses the shared overlay for the ring-silencing binding and `useBanner` hides the shared overlay while the compact banner is up (the shell reads `Registry.object("slot.power").useBanner`; test in `shell/tests/tst_shell.qml`).
 - Display backlight backend: **declined for core** (services).
 - Silence ringer hook: **deferred** (services: `CallOverlay`/`Telephony.silenceRinger()`); the Binding workaround keeps working with the shared overlay.

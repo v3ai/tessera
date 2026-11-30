@@ -55,3 +55,12 @@ ranges, arbitration, touch), tst_springvalue (physics), tst_appmodel (.desktop
 parsing, localization, filtering, precedence, Exec quoting, search, launch,
 child env, icon rendering), tst_shellcore (ShellState, AppWindowModel MRU,
 Haptics, HardwareKeys, Registry, Session).
+
+## SettingsStore notes
+
+- Keys are dotted paths, so ids with dots (app ids, desktop ids) must not be used as a segment of a dotted key. Store such maps whole under one key, or use `valueAt(path[])` / `setValueAt(path[], v)`.
+- Every save is a read-modify-write of the changed key path onto the current file, so sections written by other writers (setup) survive; the file is watched and external edits emit `changed(topLevelKey)`. An unparsable file is left untouched (memory-only until it parses again).
+- Bind to `SettingsStore.revision` to refresh QML bindings: `text: (SettingsStore.revision, SettingsStore.value("a.b"))`.
+- `setValue(key, v, true)` defers the disk write by 2 s (flushed on exit) for frequent, non-critical data.
+- `Passcode.verify()` blocks for the key derivation; UI code uses `verifyAsync()` and `verified(ok)`.
+- Launchers call `ShellState.beginLaunch(appId, rect)`; `launchSerial` bumps once per launch.

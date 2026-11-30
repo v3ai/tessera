@@ -116,6 +116,7 @@ DesktopEntry DesktopEntry::parse(const QString &path, const QString &id, const Q
     e.startupWmClass = get("StartupWMClass");
     e.categories = getList("Categories");
     e.keywords = getList("Keywords");
+    e.mimeTypes = getList("MimeType");
     e.onlyShowIn = getList("OnlyShowIn");
     e.notShowIn = getList("NotShowIn");
     e.noDisplay = getBool("NoDisplay");
@@ -147,7 +148,7 @@ bool DesktopEntry::shouldShow(const QStringList &desktops) const
     return true;
 }
 
-QStringList DesktopEntry::commandLine() const
+QStringList DesktopEntry::commandLine(const QStringList &uris) const
 {
     // First the general string unescape (\\s etc.), then quoting rules of the Exec key.
     const QString s = unescapeValue(exec);
@@ -181,8 +182,14 @@ QStringList DesktopEntry::commandLine() const
 
     QStringList out;
     for (QString a : std::as_const(args)) {
-        if (a.size() == 2 && a.at(0) == QLatin1Char('%'))
-            continue; // %f %F %u %U %i %c %k ...
+        if (a.size() == 2 && a.at(0) == QLatin1Char('%')) {
+            const QChar code = a.at(1);
+            if (!uris.isEmpty() && (code == QLatin1Char('u') || code == QLatin1Char('f')))
+                out << uris.first();
+            else if (!uris.isEmpty() && (code == QLatin1Char('U') || code == QLatin1Char('F')))
+                out << uris;
+            continue; // %i %c %k ... are dropped
+        }
         a.replace(QLatin1String("%%"), QLatin1String("%"));
         out << a;
     }

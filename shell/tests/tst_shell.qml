@@ -106,6 +106,48 @@ Item {
             ShellState.requestWake("notification")
             compare(spy.count, 1)
             compare(spy.lastReason, "notification")
+            // And power obeys: a blanked screen lights up.
+            ShellState.screenOn = false
+            ShellState.requestWake("test")
+            tryCompare(ShellState, "screenOn", true)
+        }
+
+        function test_notificationBannerWakesLockedBlankedScreen() {
+            var store = Registry.object("NotificationStore")
+            verify(store, "NotificationStore not registered")
+            ShellState.lock()
+            ShellState.screenOn = false
+            store.notify("Mail", "Hello", "body")
+            tryCompare(ShellState, "screenOn", true)
+            store.clear()
+        }
+
+        function test_incomingCallWakesBlankedScreen() {
+            ShellState.lock()
+            ShellState.screenOn = false
+            Telephony.simulateIncomingCall("+4915123456", "Camille")
+            tryCompare(ShellState, "screenOn", true)
+            Telephony.hangup()
+            Telephony.resetMock()
+        }
+
+        function test_unlockedCallShowsBannerNotFullScreenOverlay() {
+            var call = findChild(shell, "slot.call")
+            var power = Registry.object("slot.power")
+            verify(call && power, "slots missing")
+            ShellState.locked = false
+            Telephony.simulateIncomingCall("+4915123456", "Camille")
+            tryCompare(ShellState, "callActive", true)
+            tryCompare(power, "useBanner", true)
+            compare(call.visible, false)       // the compact banner is the only call UI
+            power.bannerExpanded = true
+            tryCompare(power, "useBanner", false)
+            compare(call.visible, true)        // expanded: the full-screen view takes over
+            power.bannerExpanded = false
+            Telephony.hangup()
+            tryCompare(ShellState, "callActive", false)
+            Telephony.resetMock()
+            compare(call.visible, true)
         }
 
         function test_homeKeyOnLaterPageReturnsToFirst() {
@@ -118,6 +160,10 @@ Item {
             var tint = findChild(shell, "nightShift")
             verify(tint)
             verify(!tint.visible)
+            Display.nightShift = true
+            tryVerify(function () { return tint.visible && tint.opacity > 0.99 }, 2000)
+            Display.nightShift = false
+            tryVerify(function () { return !tint.visible }, 2000)
         }
 
         function test_homeKey() {
