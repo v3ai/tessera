@@ -8,3 +8,10 @@
 ## Brightness/volume slider drags vs. the close swipe
 - Status: open (informational)
 - Need: nothing. Slider `DragHandler`s refuse takeover (`grabPermissions` without `ApprovesTakeOverByAnything`), which keeps the panel's swipe-up-to-close from stealing them. If core changes default grab policy, re-run `controlcenter.tst_controlcenter`.
+
+## Write access to Network.vpnActive (or a connect/disconnect API)
+- Status: open
+- Need: the VPN cell in the expanded connectivity module is display-only; it cannot connect or disconnect.
+- Why: iOS lets the user toggle VPN from Control Center.
+- Proposed API: `Network.setVpnActive(bool)` (or make `vpnActive` writable) backed by NetworkManager's active VPN connection, degrading to a no-op when no VPN profile exists.
+- Workaround meanwhile: the cell shows state only and is dimmed.

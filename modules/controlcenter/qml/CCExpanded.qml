@@ -169,7 +169,7 @@ Item {
                 width: mainPage.cw
                 title: "VPN"; status: Network.vpnActive ? "Connected" : "Not Connected"
                 icon: "network-vpn-symbolic"; on: Network.vpnActive
-                dimmed: true
+                dimmed: true   // display-only until core allows writing vpnActive (docs/core-requests/controlcenter.md)
             }
         }
 

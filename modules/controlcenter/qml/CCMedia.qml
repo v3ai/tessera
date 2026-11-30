@@ -46,12 +46,31 @@ Item {
         anchors.rightMargin: root._pad
         anchors.verticalCenter: art.verticalCenter
         spacing: 1
-        ShellText {
-            objectName: "mediaTitle"
+        // Title: marquee when it does not fit.
+        Item {
+            id: titleBox
             width: parent.width
-            text: root.active ? Media.title : "Not Playing"
-            font: Theme.subheadline
-            color: Theme.onWallpaper
+            height: titleText.implicitHeight
+            clip: true
+            readonly property real overflow: Math.max(0, titleText.implicitWidth - width)
+            ShellText {
+                id: titleText
+                objectName: "mediaTitle"
+                width: titleBox.overflow > 0 ? implicitWidth : titleBox.width
+                text: root.active ? Media.title : "Not Playing"
+                font: Theme.subheadline
+                color: Theme.onWallpaper
+                elide: Text.ElideNone
+                SequentialAnimation on x {
+                    running: titleBox.overflow > 0 && root.visible && ShellState.ccOpen
+                    loops: Animation.Infinite
+                    onRunningChanged: if (!running) titleText.x = 0
+                    PauseAnimation { duration: 1200 }
+                    NumberAnimation { to: -titleBox.overflow; duration: Math.max(600, titleBox.overflow * 30); easing.type: Easing.InOutSine }
+                    PauseAnimation { duration: 1200 }
+                    NumberAnimation { to: 0; duration: Math.max(600, titleBox.overflow * 30); easing.type: Easing.InOutSine }
+                }
+            }
         }
         ShellText {
             objectName: "mediaArtist"

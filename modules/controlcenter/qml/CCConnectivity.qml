@@ -9,6 +9,29 @@ Item {
 
     signal expandRequested()
 
+    // Radios that were on when airplane mode went on; restored when it goes off.
+    property bool _hadWifi: false
+    property bool _hadBluetooth: false
+
+    function setAirplane(on) {
+        if (on === Network.airplaneMode)
+            return
+        if (on) {
+            _hadWifi = Network.wifiEnabled
+            _hadBluetooth = Bluetooth.enabled
+            Network.airplaneMode = true
+            Network.wifiEnabled = false
+            Bluetooth.enabled = false
+        } else {
+            Network.airplaneMode = false
+            if (_hadWifi)
+                Network.wifiEnabled = true
+            if (_hadBluetooth)
+                Bluetooth.enabled = true
+            _hadWifi = _hadBluetooth = false
+        }
+    }
+
     readonly property real _pad: Theme.spacing.m
     readonly property real _btn: (width - 3 * _pad) / 2
     scale: press.pressed ? 1.03 : 1
@@ -42,7 +65,7 @@ Item {
             active: Network.airplaneMode
             activeColor: Theme.orange; activeGlyph: Theme.onWallpaper
             inactiveColor: Theme.dimmer
-            onClicked: Network.airplaneMode = !Network.airplaneMode
+            onClicked: root.setAirplane(!Network.airplaneMode)
             onLongPressed: root.expandRequested()
         }
         CCTile {

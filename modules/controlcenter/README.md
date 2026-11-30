@@ -55,9 +55,9 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 ## Behavior
 
 - One interruptible spring (`SpringValue`) drives the panel. Opening: `EdgeSwipeArea` (top edge, right 45%) feeds it 1:1, release projects velocity. Closing: swipe up on empty space (sliders and tiles keep their own drags) or tap empty space. Past fully open the pull rubber-bands (`overshoot`).
-- Veil (`Material` overlay) strength and the content's fade/scale-from-top-right grow with progress.
+- Content is composited as one layer while fading/scaling (group opacity). Airplane mode turns wifi and bluetooth off and restores them when it ends. Veil (`Material` overlay) blur and strength and the content's fade/scale-from-top-right grow with progress.
 - Layout (393 pt): connectivity 2x2 + now-playing, 2x2 toggles (rotation lock, do-not-disturb, appearance, night shift) + brightness/volume sliders, small row (flashlight, timer, calculator, camera, low power).
-- Tiles scale on press with a spring and tick `Haptics.selection()`. Sliders: relative drag anywhere, fill from the bottom, `Haptics.impact(Rigid)` on reaching min/max, volume icon follows the level, brightness glyph grows.
+- Tiles scale on press with a spring and tick `Haptics.selection()`. Sliders: press-to-expand (grow + percent readout), light haptic detents every quarter, relative drag anywhere, fill from the bottom, `Haptics.impact(Rigid)` on reaching min/max, volume icon follows the level, brightness glyph grows.
 - Long-press anything in the connectivity module: it zooms into a full-width module with Airplane/Mobile Data/Wi-Fi/Bluetooth/Hotspot/VPN (read-only) switches; tapping the Wi-Fi/Bluetooth label drills into the network / device list from the services. Tap outside collapses, then closes.
 - Timer/calculator/camera resolve to the mock app ids or to `AppModel.search`; they are hidden while `ShellState.locked` (and when no such app exists).
 - Own glyphs (original work) in `assets/`: flashlight, timer, appearance, moon, sun.

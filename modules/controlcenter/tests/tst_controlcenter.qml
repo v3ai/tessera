@@ -157,6 +157,54 @@ Item {
             tapItem("bluetoothButton"); compare(Bluetooth.enabled, !b)
             verify(ShellState.ccOpen)
         }
+        function test_airplaneCascadesAndRestores() {
+            openCC()
+            Network.airplaneMode = false
+            Network.wifiEnabled = true; Bluetooth.enabled = true
+            tapItem("airplaneButton")
+            compare(Network.airplaneMode, true)
+            compare(Network.wifiEnabled, false)
+            compare(Bluetooth.enabled, false)
+            // the user may re-enable wifi while airplane is on
+            tapItem("wifiButton"); compare(Network.wifiEnabled, true)
+            tapItem("airplaneButton")
+            compare(Network.airplaneMode, false)
+            compare(Network.wifiEnabled, true)
+            compare(Bluetooth.enabled, true)
+        }
+        function test_airplaneKeepsOffRadiosOff() {
+            openCC()
+            Network.airplaneMode = false
+            Network.wifiEnabled = false; Bluetooth.enabled = true
+            tapItem("airplaneButton"); tapItem("airplaneButton")
+            compare(Network.wifiEnabled, false)
+            compare(Bluetooth.enabled, true)
+        }
+        function test_contentIsGroupedWhileFading() {
+            ShellState.ccOpen = false
+            var c = item("ccContent")
+            mousePress(root, 330, 2)
+            mouseMove(root, 330, 60); wait(30)
+            mouseMove(root, 330, 120); wait(30)
+            verify(cc.shown > 0.1 && cc.shown < 0.9)
+            compare(c.layer.enabled, true)
+            mouseRelease(root, 330, 120)
+            tryVerify(function () { return !cc.animating })
+        }
+        function test_sliderReadoutOnPress() {
+            openCC()
+            var s = item("brightnessSlider")
+            var r = findChild(s, "sliderReadout")
+            compare(r.opacity, 0)
+            var p = center(s)
+            mousePress(root, p.x, p.y)
+            mouseMove(root, p.x, p.y - 20); wait(20)
+            mouseMove(root, p.x, p.y - 40)
+            tryVerify(function () { return r.opacity > 0.9 })
+            verify(s.scale > 1.04)
+            mouseRelease(root, p.x, p.y - 40)
+            tryVerify(function () { return r.opacity === 0 })
+        }
         function test_stateTiles() {
             openCC()
             var r = ShellState.rotationLocked

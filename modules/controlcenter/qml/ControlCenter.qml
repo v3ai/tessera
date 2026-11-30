@@ -40,6 +40,7 @@ Item {
     property bool _expanded: false
     property bool _dragging: false
     property real _base: 0
+    property real _closeDy: 0
 
     SpringValue {
         id: anim
@@ -129,7 +130,10 @@ Item {
             id: veil
             anchors.fill: parent
             kind: "overlay"
-            strength: root.shown
+            // Blur and dim ramp together with the finger so the home screen
+            // visibly softens under the sheet instead of cross-fading.
+            strength: Motion.map(root.shown, 0, 0.45, 0, 1)
+            blur: spec.blur * Motion.map(root.shown, 0, 0.5, 0.55, 1)
         }
 
         // Close by tapping empty space...
@@ -199,6 +203,10 @@ Item {
             readonly property real p: root.shown
             readonly property real over: Math.max(0, anim.value - 1) * root.travel
             opacity: Motion.map(p, 0, 0.7, 0, 1)
+            // Group opacity: composite the modules as one sheet so they do not
+            // bleed through each other mid-gesture.
+            layer.enabled: opacity < 1 || scale !== 1
+            layer.smooth: true
             scale: 0.9 + 0.1 * p + Math.max(0, anim.value - 1) * 0.25
             y: (p - 1) * Theme.spacing.xxxl * 2 + over
 
@@ -366,8 +374,6 @@ Item {
             }
         }
     }
-
-    property real _closeDy: 0
 
     // ---------------------------------------------------------------- apps
     function _resolve(mockId, query) {

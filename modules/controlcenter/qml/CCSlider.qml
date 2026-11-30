@@ -16,7 +16,8 @@ Item {
 
     signal moved(real value)
 
-    scale: drag.active ? 1.04 : 1
+    // Press-to-expand: the whole slider grows and a level readout appears.
+    scale: drag.active ? 1.06 : 1
     Behavior on scale { SpringBehavior { preset: Motion.snappy } }
 
     Rectangle {
@@ -25,6 +26,8 @@ Item {
         anchors.fill: parent
         radius: root._r
         color: Theme.tileOff
+        border.width: 0.5
+        border.color: Qt.rgba(1, 1, 1, 0.14)
     }
 
     // Fill: flat top, rounded bottom; the top corners round off as it nears full.
@@ -48,11 +51,24 @@ Item {
         anchors.bottomMargin: Theme.spacing.l
         name: root.icon
         size: root.glyphSize
-        color: fill.height > Theme.spacing.l + root.glyphSize / 2 ? Theme.tileGlyphOn : Theme.tileGlyphOff
+        color: fill.height > Theme.spacing.l + root.glyphSize / 2 ? Qt.rgba(0.3, 0.3, 0.33, 1) : Theme.tileGlyphOff
+    }
+
+    ShellText {
+        objectName: "sliderReadout"
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.topMargin: Theme.spacing.l
+        text: Math.round(root.value * 100) + "%"
+        font: Theme.caption1
+        color: fill.height > root._h - Theme.spacing.xxxl ? Qt.rgba(0.3, 0.3, 0.33, 1) : Theme.onWallpaper
+        opacity: drag.active ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 120 } }
     }
 
     property real _start: 0
     property bool _atEnd: false
+    property int _detent: 0
 
     DragHandler {
         id: drag
@@ -65,6 +81,7 @@ Item {
             if (active) {
                 root._start = root.value
                 root._atEnd = root.value <= 0 || root.value >= 1
+                root._detent = Math.round(root.value * 4)
             }
         }
         onActiveTranslationChanged: {
@@ -73,6 +90,10 @@ Item {
             if (end && !root._atEnd)
                 Haptics.impact(Haptics.Rigid)
             root._atEnd = end
+            var d = Math.round(v * 4)
+            if (d !== root._detent && !end)
+                Haptics.impact(Haptics.Light)
+            root._detent = d
             if (v !== root.value)
                 root.moved(v)
         }
