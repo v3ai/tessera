@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "notificationmodel.h"
+
+#include <QDBusConnection>
+#include <QObject>
+#include <QSet>
+#include <QTimer>
+#include <QtQml/qqmlregistration.h>
+
+class QQmlEngine;
+class QJSEngine;
+class NotificationsAdaptor;
+
+// The notification server. One instance is the QML singleton `NotificationStore`
+// and, outside mock mode, the owner of org.freedesktop.Notifications on the
+// session bus. Without a bus (or when another daemon owns the name) it works
+// as an in-process store: QML and tests can still post and dismiss.
+class NotificationStore : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    // Every live notification (including transient ones), newest first.
+    Q_PROPERTY(NotificationModel *model READ model CONSTANT)
+    // History grouped by app (no transient entries): lock screen + Notification Center.
+    Q_PROPERTY(NotificationGroupModel *lockModel READ groups CONSTANT)
+    Q_PROPERTY(NotificationGroupModel *groups READ groups CONSTANT)
+    Q_PROPERTY(int count READ count NOTIFY countChanged)
+    // Notifications per appId (history only): {appId: n}. Drives app icon badges.
+    Q_PROPERTY(QVariantMap badges READ badges NOTIFY badgesChanged)
+    Q_PROPERTY(int totalBadge READ totalBadge NOTIFY badgesChanged)
+    Q_PROPERTY(bool doNotDisturb READ doNotDisturb WRITE setDoNotDisturb NOTIFY doNotDisturbChanged)
+    // "dbus" when we own org.freedesktop.Notifications, else "local".
+    Q_PROPERTY(QString backend READ backend NOTIFY backendChanged)
+
+public:
+    enum CloseReason { Expired = 1, Dismissed = 2, Closed = 3, Undefined = 4 };
+    Q_ENUM(CloseReason)
+
+    explicit NotificationStore(QObject *parent); // no default: QML must go through create()
+    ~NotificationStore() override;
+    static NotificationStore *instance();
+    static NotificationStore *create(QQmlEngine *, QJSEngine *);
+
+    NotificationModel *model() const { return m_model; }
+    NotificationGroupModel *groups() const { return m_groups; }
+    int count() const { return m_model->count(); }
+    QVariantMap badges() const { return m_badges; }
+    int totalBadge() const;
+    bool doNotDisturb() const { return m_dnd; }
+    void setDoNotDisturb(bool on);
+    QString backend() const { return m_onBus ? QStringLiteral("dbus") : QStringLiteral("local"); }
+
+    // ---- QML / in-process API
+    // Returns the id. Shows a banner unless DND / muted (critical always passes).
+    Q_INVOKABLE int notify(const QString &appName, const QString &summary, const QString &body = {},
+                           const QString &iconName = {}, const QString &appId = {});
+    // Full form. Keys: appName, appId, summary, body, iconName, imagePath, category, urgency (0..2),
+    // actions [{key,label}], transient, resident, silent, expireTimeout (ms), replacesId.
+    Q_INVOKABLE int post(const QVariantMap &fields);
+    Q_INVOKABLE void dismiss(int id) { close(uint(id), Dismissed); }
+    Q_INVOKABLE void close(uint id, int reason = Dismissed);
+    Q_INVOKABLE void clear();
+    Q_INVOKABLE void clearGroup(const QString &key);
+    // Run an action: ActivationToken + ActionInvoked go out on the bus, then the notification
+    // closes (reason Dismissed) unless it is resident.
+    Q_INVOKABLE void invokeAction(int id, const QString &key);
+    // The user tapped the notification itself: its "default" action, then dismiss.
+    Q_INVOKABLE void activate(int id);
+    Q_INVOKABLE QVariantMap get(int id) const;
+    Q_INVOKABLE int badgeCount(const QString &appId) const;
+    Q_INVOKABLE bool isMuted(const QString &appId) const { return m_muted.contains(appId); }
+    Q_INVOKABLE void setMuted(const QString &appId, bool muted);
+
+    // ---- D-Bus server
+    // Claims org.freedesktop.Notifications + /org/freedesktop/Notifications on `bus`.
+    // Returns false (and keeps working in-process) when that is not possible.
+    bool registerOnBus(const QDBusConnection &bus);
+    // Entry points used by the adaptor.
+    uint dbusNotify(const QString &appName, uint replacesId, const QString &appIcon, const QString &summary,
+                    const QString &body, const QStringList &actions, const QVariantMap &hints, int expireTimeout);
+    QStringList capabilities() const;
+
+    // ---- persistence
+    // Where non-transient notifications are kept; "" disables it. Loading happens in setStoragePath.
+    void setStoragePath(const QString &path);
+    QString storagePath() const { return m_path; }
+    void saveNow();
+    static QString defaultStoragePath();
+
+    // ---- test hooks
+    void seedMock();
+
+Q_SIGNALS:
+    void countChanged();
+    void badgesChanged();
+    void doNotDisturbChanged();
+    void backendChanged();
+    // A new notification arrived (always, also when DND hides the banner).
+    void posted(int id);
+    // An existing one was replaced (replaces_id).
+    void updated(int id);
+    // The UI should pop a banner for this one (DND / mute already applied).
+    void banner(int id);
+    // Mirrors of the D-Bus signals.
+    void closed(uint id, uint reason);
+    void actionInvoked(uint id, const QString &key);
+    void activationToken(uint id, const QString &token);
+
+private:
+    uint nextId();
+    QDateTime now() const;
+    void refreshBadges();
+    void rescheduleExpiry();
+    void scheduleSave();
+    void load();
+    QString sanitize(const QString &text) const;
+
+    NotificationModel *m_model;
+    NotificationGroupModel *m_groups;
+    QVariantMap m_badges;
+    QSet<QString> m_muted;
+    bool m_dnd = false;
+    bool m_onBus = false;
+    uint m_nextId = 1;
+    QString m_path;
+    QTimer m_expiry;
+    QTimer m_saveTimer;
+    NotificationsAdaptor *m_adaptor = nullptr;
+    QDBusConnection m_bus{QString()};
+};

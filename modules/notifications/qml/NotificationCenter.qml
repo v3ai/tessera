@@ -1,43 +1,215 @@
-// STUB — Tessera.Notifications / NotificationCenter. See ../README.md for the contract.
-// Minimal: pull down from the left part of the top edge toggles a panel.
+// NotificationCenter - the sheet that comes down from the top-left of the
+// screen: clock, date, and every notification grouped by app.
+//
+//  * pull from the top-left edge: the sheet follows the finger 1:1, release
+//    hands the finger velocity to a spring (open or back),
+//  * open: swipe up from the bottom edge (or tap the handle) to close,
+//  * disabled while locked.
 import QtQuick
 import Tessera.Core
 
 Item {
     id: root
 
-    readonly property real shown: ShellState.ncOpen ? 1 : Math.max(0, Math.min(1, ShellState.ncProgress))
+    // 0..1 how far the sheet is down (follows the finger, then the spring).
+    readonly property real shown: Math.max(0, Math.min(1, pos.value))
+    // Distance the finger moves for the sheet to travel its full height.
+    readonly property real travel: Math.max(1, height)
+
+    SpringValue { id: pos; preset: Motion.snappy }
+
+    function _settle(open, velocity) {
+        // velocity is px/s along the pull; the spring wants units of `shown` per second.
+        pos.animateTo(open ? 1 : 0, velocity / root.travel)
+    }
+
+    Connections {
+        target: ShellState
+        function onNcOpenChanged() {
+            if (!openGesture.active && !closeGesture.active)
+                root._settle(ShellState.ncOpen, 0)
+        }
+        function onLockedChanged() {
+            if (ShellState.locked)
+                ShellState.ncOpen = false
+        }
+    }
+    Component.onCompleted: pos.snapTo(ShellState.ncOpen ? 1 : 0)
 
     EdgeSwipeArea {
+        id: openGesture
         objectName: "ncGesture"
         name: "notificationcenter"
         edge: EdgeSwipeArea.TopEdge
         rangeStart: 0.0
         rangeEnd: 0.55
-        travel: 300
+        travel: root.travel
         enabled: !ShellState.ncOpen && !ShellState.locked && ShellState.setupComplete
-        onMoved: ShellState.ncProgress = Math.max(0, progress)
-        onReleased: (velocity) => {
-            ShellState.ncOpen = progress > 0.35 || velocity > 500
-            ShellState.ncProgress = 0
+        onMoved: {
+            pos.snapTo(Motion.clamp(progress, 0, 1))
+            ShellState.ncProgress = Math.max(0, progress)
         }
-        onCanceled: ShellState.ncProgress = 0
+        onReleased: (velocity) => {
+            var open = distance > 0.25 * travel || Motion.project(distance, velocity) > 0.4 * travel
+            ShellState.ncProgress = 0
+            ShellState.ncOpen = open
+            if (open && root.shown < 1)
+                Haptics.impact(Haptics.Light)
+            root._settle(open, velocity)
+        }
+        onCanceled: {
+            ShellState.ncProgress = 0
+            root._settle(ShellState.ncOpen, 0)
+        }
+    }
+
+    // Swipe up from the bottom edge closes it, the sheet again follows 1:1.
+    EdgeSwipeArea {
+        id: closeGesture
+        objectName: "ncCloseGesture"
+        name: "notificationcenter-close"
+        edge: EdgeSwipeArea.BottomEdge
+        travel: root.travel
+        enabled: ShellState.ncOpen && !ShellState.locked
+        onMoved: {
+            var p = Motion.clamp(1 - progress, 0, 1)
+            pos.snapTo(p)
+            ShellState.ncProgress = p
+        }
+        onReleased: (velocity) => {
+            var close = distance > 0.25 * travel || Motion.project(distance, velocity) > 0.4 * travel
+            ShellState.ncProgress = 0
+            ShellState.ncOpen = !close
+            root._settle(!close, -velocity)
+        }
+        onCanceled: {
+            ShellState.ncProgress = 0
+            root._settle(ShellState.ncOpen, 0)
+        }
     }
 
     Item {
-        anchors.fill: parent
-        visible: root.shown > 0
-        opacity: root.shown
+        id: sheet
+        objectName: "ncSheet"
+        width: root.width
+        height: root.height
+        y: -height * (1 - root.shown)
+        visible: root.shown > 0.002
 
         Material {
             anchors.fill: parent
             kind: "overlay"
+            strength: Motion.map(root.shown, 0, 0.25, 0, 1)
         }
+
+        // Taps outside the cards close the sheet.
         TapHandler { onTapped: ShellState.ncOpen = false }
 
+        // The content trails the curtain a little (parallax) so it is readable while pulling.
+        Item {
+            id: content
+            width: sheet.width
+            height: sheet.height
+            y: (1 - root.shown) * root.height * 0.7
+            opacity: Motion.map(root.shown, 0.1, 0.6, 0, 1)
+
+        Column {
+            id: head
+            x: Theme.margin
+            y: Theme.safeArea.top + Theme.spacing.s
+            width: sheet.width - 2 * Theme.margin
+            spacing: 0
+
+            Item {
+                width: parent.width
+                height: dateText.implicitHeight + Theme.spacing.xs
+                ShellText {
+                    id: dateText
+                    objectName: "ncDate"
+                    anchors.left: parent.left
+                    text: Clock.longDate
+                    font: Theme.lockDate
+                    color: Theme.onWallpaper
+                }
+                ShellText {
+                    anchors.right: parent.right
+                    anchors.verticalCenter: dateText.verticalCenter
+                    visible: ShellState.doNotDisturb
+                    text: qsTr("Do Not Disturb")
+                    font: NotificationActions.weighted(Theme.footnote, Font.Medium)
+                    color: Theme.onWallpaperSecondary
+                }
+            }
+            Item {
+                width: parent.width
+                height: titleText.implicitHeight + Theme.spacing.m
+                ShellText {
+                    id: titleText
+                    anchors.left: parent.left
+                    text: qsTr("Notifications")
+                    font: Theme.title1
+                    color: Theme.onWallpaper
+                }
+                Rectangle {
+                    id: clearAll
+                    objectName: "ncClearAll"
+                    anchors.right: parent.right
+                    anchors.verticalCenter: titleText.verticalCenter
+                    visible: NotificationStore.lockModel.count > 0
+                    height: 30
+                    width: clearAllLabel.implicitWidth + 2 * Theme.spacing.l
+                    radius: height / 2
+                    color: Qt.rgba(1, 1, 1, 0.2)
+                    ShellText {
+                        id: clearAllLabel
+                        anchors.centerIn: parent
+                        text: qsTr("Clear All")
+                        font: NotificationActions.weighted(Theme.footnote, Font.DemiBold)
+                        color: Theme.onWallpaper
+                    }
+                    TapHandler {
+                        gesturePolicy: TapHandler.ReleaseWithinBounds
+                        onTapped: {
+                            Haptics.impact(Haptics.Light)
+                            NotificationStore.clear()
+                        }
+                    }
+                }
+            }
+        }
+
         LockScreenNotifications {
-            anchors.fill: parent
-            anchors.topMargin: Theme.safeArea.top + 120
+            id: list
+            x: 0
+            y: head.y + head.height + Theme.spacing.s
+            width: sheet.width
+            height: sheet.height - y - 56
+            style: "dark"
+            // Taps on the empty part of the list close the sheet like taps on the veil.
+            TapHandler { parent: list; onTapped: ShellState.ncOpen = false }
+        }
+
+        ShellText {
+            objectName: "ncEmpty"
+            anchors.centerIn: parent
+            visible: NotificationStore.lockModel.count === 0
+            text: qsTr("No Notifications")
+            font: Theme.title3
+            color: Theme.onWallpaperSecondary
+        }
+        }
+
+        // Grabber: tap to close, drag from the bottom edge to follow with the finger.
+        Rectangle {
+            objectName: "ncHandle"
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: Theme.spacing.l
+            width: 36
+            height: 5
+            radius: height / 2
+            color: Qt.rgba(1, 1, 1, 0.55)
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: ShellState.ncOpen = false }
         }
     }
 }

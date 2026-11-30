@@ -1,0 +1,453 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Full org.freedesktop.Notifications round trip on a private dbus-daemon:
+// Notify (replaces_id, actions, hints), GetCapabilities, GetServerInformation,
+// ActionInvoked + ActivationToken, CloseNotification and every
+// NotificationClosed reason, DND gating, persistence and the group model.
+#include "notificationstore.h"
+
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusReply>
+#include <QDir>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+namespace {
+const QString kService = QStringLiteral("org.freedesktop.Notifications");
+const QString kPath = QStringLiteral("/org/freedesktop/Notifications");
+const QString kIface = QStringLiteral("org.freedesktop.Notifications");
+
+// Collects the signals a client sees on the bus.
+class Recorder : public QObject
+{
+    Q_OBJECT
+public:
+    struct Closed { uint id; uint reason; };
+    QList<Closed> closed;
+    QList<QPair<uint, QString>> actions;
+    QList<QPair<uint, QString>> tokens;
+public Q_SLOTS:
+    void onClosed(uint id, uint reason) { closed.append({id, reason}); Q_EMIT changed(); }
+    void onAction(uint id, const QString &key) { actions.append({id, key}); Q_EMIT changed(); }
+    void onToken(uint id, const QString &token) { tokens.append({id, token}); Q_EMIT changed(); }
+Q_SIGNALS:
+    void changed();
+};
+} // namespace
+
+class TstNotificationsDBus : public QObject
+{
+    Q_OBJECT
+
+private:
+    QProcess m_daemon;
+    QString m_address;
+    QDBusConnection m_server{QString()};
+    QDBusConnection m_client{QString()};
+    NotificationStore *m_store = nullptr;
+    Recorder *m_rec = nullptr;
+    bool m_haveBus = false;
+
+    QDBusMessage call(const QString &method, const QVariantList &args)
+    {
+        QDBusMessage m = QDBusMessage::createMethodCall(kService, kPath, kIface, method);
+        m.setArguments(args);
+        // The server lives in this very thread: spin the event loop while waiting.
+        return m_client.call(m, QDBus::BlockWithGui, 5000);
+    }
+    uint notify(const QString &app, uint replaces, const QString &summary, const QString &body = {},
+                const QStringList &actions = {}, const QVariantMap &hints = {}, int timeout = -1,
+                const QString &icon = {})
+    {
+        const QDBusMessage r = call(QStringLiteral("Notify"),
+                                    {app, replaces, icon, summary, body, actions, hints, timeout});
+        if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) {
+            qWarning() << "Notify failed" << r.errorName() << r.errorMessage();
+            return 0;
+        }
+        return r.arguments().at(0).toUInt();
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        m_daemon.setProgram(QStringLiteral("dbus-daemon"));
+        m_daemon.setArguments({QStringLiteral("--session"), QStringLiteral("--nofork"), QStringLiteral("--print-address=1")});
+        m_daemon.start();
+        if (!m_daemon.waitForStarted(3000) || !m_daemon.waitForReadyRead(3000))
+            QSKIP("dbus-daemon is not available");
+        m_address = QString::fromUtf8(m_daemon.readLine()).trimmed();
+        if (m_address.isEmpty())
+            QSKIP("dbus-daemon printed no address");
+
+        m_server = QDBusConnection::connectToBus(m_address, QStringLiteral("tessera-notif-server"));
+        m_client = QDBusConnection::connectToBus(m_address, QStringLiteral("tessera-notif-client"));
+        QVERIFY(m_server.isConnected());
+        QVERIFY(m_client.isConnected());
+        m_haveBus = true;
+
+        m_store = new NotificationStore(nullptr);
+        QVERIFY(m_store->registerOnBus(m_server));
+        QCOMPARE(m_store->backend(), QStringLiteral("dbus"));
+
+        m_rec = new Recorder;
+        QVERIFY(m_client.connect(kService, kPath, kIface, QStringLiteral("NotificationClosed"), m_rec,
+                                 SLOT(onClosed(uint, uint))));
+        QVERIFY(m_client.connect(kService, kPath, kIface, QStringLiteral("ActionInvoked"), m_rec,
+                                 SLOT(onAction(uint, QString))));
+        QVERIFY(m_client.connect(kService, kPath, kIface, QStringLiteral("ActivationToken"), m_rec,
+                                 SLOT(onToken(uint, QString))));
+    }
+
+    void cleanupTestCase()
+    {
+        delete m_rec;
+        delete m_store;
+        m_store = nullptr;
+        if (m_haveBus) {
+            QDBusConnection::disconnectFromBus(QStringLiteral("tessera-notif-server"));
+            QDBusConnection::disconnectFromBus(QStringLiteral("tessera-notif-client"));
+        }
+        m_daemon.terminate();
+        m_daemon.waitForFinished(2000);
+    }
+
+    void init()
+    {
+        m_store->setDoNotDisturb(false);
+        m_store->clear();
+        QTRY_VERIFY(m_store->count() == 0);
+        // A round trip flushes the close signals of the previous test (D-Bus keeps order).
+        call(QStringLiteral("GetCapabilities"), {});
+        QTest::qWait(20);
+        m_rec->closed.clear();
+        m_rec->actions.clear();
+        m_rec->tokens.clear();
+    }
+
+    void serverInformationAndCapabilities()
+    {
+        const QDBusMessage info = call(QStringLiteral("GetServerInformation"), {});
+        QCOMPARE(info.type(), QDBusMessage::ReplyMessage);
+        QCOMPARE(info.arguments().size(), 4);
+        QCOMPARE(info.arguments().at(0).toString(), QStringLiteral("Tessera"));
+        QCOMPARE(info.arguments().at(3).toString(), QStringLiteral("1.3"));
+
+        const QDBusMessage caps = call(QStringLiteral("GetCapabilities"), {});
+        QCOMPARE(caps.type(), QDBusMessage::ReplyMessage);
+        const QStringList list = caps.arguments().at(0).toStringList();
+        QVERIFY(list.contains(QStringLiteral("actions")));
+        QVERIFY(list.contains(QStringLiteral("body")));
+        QVERIFY(list.contains(QStringLiteral("persistence")));
+    }
+
+    void notifyStoresEverythingTheClientSent()
+    {
+        QSignalSpy posted(m_store, &NotificationStore::posted);
+        QSignalSpy banner(m_store, &NotificationStore::banner);
+        const QVariantMap hints{{QStringLiteral("urgency"), QVariant::fromValue<uchar>(1)},
+                                {QStringLiteral("desktop-entry"), QStringLiteral("org.example.Chat.desktop")},
+                                {QStringLiteral("category"), QStringLiteral("im.received")},
+                                {QStringLiteral("suppress-sound"), true}};
+        const uint id = notify(QStringLiteral("Chat"), 0, QStringLiteral("Alex"),
+                               QStringLiteral("<b>Lunch</b> &amp; coffee?"),
+                               {QStringLiteral("default"), QStringLiteral("Open"), QStringLiteral("reply"),
+                                QStringLiteral("Reply")},
+                               hints, -1, QStringLiteral("mail-unread"));
+        QVERIFY(id > 0);
+        QCOMPARE(posted.count(), 1);
+        QCOMPARE(banner.count(), 1);
+        QCOMPARE(m_store->count(), 1);
+
+        const QVariantMap n = m_store->get(int(id));
+        QCOMPARE(n.value("appName").toString(), QStringLiteral("Chat"));
+        QCOMPARE(n.value("appId").toString(), QStringLiteral("org.example.Chat"));
+        QCOMPARE(n.value("summary").toString(), QStringLiteral("Alex"));
+        QCOMPARE(n.value("body").toString(), QStringLiteral("Lunch & coffee?")); // markup stripped
+        QCOMPARE(n.value("iconName").toString(), QStringLiteral("mail-unread"));
+        QCOMPARE(n.value("category").toString(), QStringLiteral("im.received"));
+        QCOMPARE(n.value("urgency").toInt(), 1);
+        QVERIFY(n.value("silent").toBool());
+        const QVariantList actions = n.value("actions").toList();
+        QCOMPARE(actions.size(), 2);
+        QCOMPARE(actions.at(1).toMap().value("key").toString(), QStringLiteral("reply"));
+        QCOMPARE(actions.at(1).toMap().value("label").toString(), QStringLiteral("Reply"));
+    }
+
+    void replacesIdUpdatesInPlace()
+    {
+        const uint a = notify(QStringLiteral("Player"), 0, QStringLiteral("Track 1"));
+        const uint other = notify(QStringLiteral("Mail"), 0, QStringLiteral("Hello"));
+        QSignalSpy updated(m_store, &NotificationStore::updated);
+        QSignalSpy posted(m_store, &NotificationStore::posted);
+        QSignalSpy banner(m_store, &NotificationStore::banner);
+
+        const uint b = notify(QStringLiteral("Player"), a, QStringLiteral("Track 2"));
+        QCOMPARE(b, a);
+        QCOMPARE(m_store->count(), 2);
+        QCOMPARE(updated.count(), 1);
+        QCOMPARE(posted.count(), 0);
+        QCOMPARE(m_store->get(int(a)).value("summary").toString(), QStringLiteral("Track 2"));
+        // The updated one moves to the top of the list.
+        QCOMPARE(m_store->model()->get(0).value("id").toUInt(), a);
+        QCOMPARE(m_store->model()->get(1).value("id").toUInt(), other);
+        QCOMPARE(banner.count(), 1); // the text changed, so it is news
+
+        // Same text again: no second banner.
+        notify(QStringLiteral("Player"), a, QStringLiteral("Track 2"));
+        QCOMPARE(banner.count(), 1);
+
+        // replaces_id of a notification that is gone starts a new one.
+        const uint c = notify(QStringLiteral("Player"), 9999, QStringLiteral("Fresh"));
+        QVERIFY(c != 9999 || m_store->count() == 3);
+        QCOMPARE(m_store->count(), 3);
+    }
+
+    void actionInvokedSendsTokenActionAndClosesWithDismissed()
+    {
+        const uint id = notify(QStringLiteral("Chat"), 0, QStringLiteral("Alex"), QStringLiteral("Hi"),
+                               {QStringLiteral("reply"), QStringLiteral("Reply")});
+        m_store->invokeAction(int(id), QStringLiteral("reply"));
+        QTRY_COMPARE(m_rec->closed.size(), 1);
+        QCOMPARE(m_rec->tokens.size(), 1);
+        QCOMPARE(m_rec->tokens.first().first, id);
+        QVERIFY(!m_rec->tokens.first().second.isEmpty());
+        QCOMPARE(m_rec->actions.size(), 1);
+        QCOMPARE(m_rec->actions.first().first, id);
+        QCOMPARE(m_rec->actions.first().second, QStringLiteral("reply"));
+        QCOMPARE(m_rec->closed.first().id, id);
+        QCOMPARE(m_rec->closed.first().reason, 2u); // dismissed by the user
+        QCOMPARE(m_store->count(), 0);
+    }
+
+    void residentNotificationSurvivesAnAction()
+    {
+        const uint id = notify(QStringLiteral("Player"), 0, QStringLiteral("Playing"), {},
+                               {QStringLiteral("pause"), QStringLiteral("Pause")},
+                               {{QStringLiteral("resident"), true}});
+        m_store->invokeAction(int(id), QStringLiteral("pause"));
+        QTRY_COMPARE(m_rec->actions.size(), 1);
+        QCOMPARE(m_rec->closed.size(), 0);
+        QCOMPARE(m_store->count(), 1);
+    }
+
+    void tapOnNotificationRunsTheDefaultAction()
+    {
+        const uint id = notify(QStringLiteral("Chat"), 0, QStringLiteral("Alex"), {},
+                               {QStringLiteral("default"), QStringLiteral("Open")});
+        m_store->activate(int(id));
+        QTRY_COMPARE(m_rec->actions.size(), 1);
+        QCOMPARE(m_rec->actions.first().second, QStringLiteral("default"));
+        QTRY_COMPARE(m_rec->closed.size(), 1);
+        QCOMPARE(m_rec->closed.first().reason, 2u);
+    }
+
+    void closeNotificationReportsReason3()
+    {
+        const uint id = notify(QStringLiteral("Chat"), 0, QStringLiteral("Alex"));
+        const QDBusMessage r = call(QStringLiteral("CloseNotification"), {id});
+        QCOMPARE(r.type(), QDBusMessage::ReplyMessage);
+        QTRY_COMPARE(m_rec->closed.size(), 1);
+        QCOMPARE(m_rec->closed.first().id, id);
+        QCOMPARE(m_rec->closed.first().reason, 3u);
+        QCOMPARE(m_store->count(), 0);
+        // Closing something that does not exist is harmless and silent.
+        call(QStringLiteral("CloseNotification"), {uint(424242)});
+        QTest::qWait(50);
+        QCOMPARE(m_rec->closed.size(), 1);
+    }
+
+    void userDismissReportsReason2()
+    {
+        const uint id = notify(QStringLiteral("Chat"), 0, QStringLiteral("Alex"));
+        m_store->dismiss(int(id));
+        QTRY_COMPARE(m_rec->closed.size(), 1);
+        QCOMPARE(m_rec->closed.first().reason, 2u);
+    }
+
+    void expireTimeoutReportsReason1()
+    {
+        const uint id = notify(QStringLiteral("Timer"), 0, QStringLiteral("Done"), {}, {}, {}, 60);
+        QTRY_COMPARE_WITH_TIMEOUT(m_rec->closed.size(), 1, 3000);
+        QCOMPARE(m_rec->closed.first().id, id);
+        QCOMPARE(m_rec->closed.first().reason, 1u);
+        QCOMPARE(m_store->count(), 0);
+    }
+
+    void criticalNeverExpires()
+    {
+        const uint id = notify(QStringLiteral("Battery"), 0, QStringLiteral("Critically low"), {}, {},
+                               {{QStringLiteral("urgency"), QVariant::fromValue<uchar>(2)}}, 60);
+        QTest::qWait(250);
+        QCOMPARE(m_rec->closed.size(), 0);
+        QCOMPARE(m_store->get(int(id)).value("urgency").toInt(), 2);
+    }
+
+    void transientIsBannerOnly()
+    {
+        QSignalSpy banner(m_store, &NotificationStore::banner);
+        const uint id = notify(QStringLiteral("Volume"), 0, QStringLiteral("Volume"), {}, {},
+                               {{QStringLiteral("transient"), true}});
+        QCOMPARE(banner.count(), 1);
+        QVERIFY(m_store->get(int(id)).value("transient").toBool());
+        QCOMPARE(m_store->groups()->count(), 0); // not listed in the center / lock screen
+    }
+
+    void historyOverflowReportsReason4()
+    {
+        const uint first = notify(QStringLiteral("Spam"), 0, QStringLiteral("0"));
+        for (int i = 1; i <= 200; ++i)
+            m_store->notify(QStringLiteral("Spam"), QString::number(i));
+        QCOMPARE(m_store->count(), 200);
+        QTRY_VERIFY(!m_rec->closed.isEmpty());
+        QCOMPARE(m_rec->closed.first().id, first);
+        QCOMPARE(m_rec->closed.first().reason, 4u); // undefined: evicted by the history limit
+    }
+
+    void doNotDisturbSuppressesBannersButNotCritical()
+    {
+        QSignalSpy banner(m_store, &NotificationStore::banner);
+        QSignalSpy posted(m_store, &NotificationStore::posted);
+        m_store->setDoNotDisturb(true);
+
+        notify(QStringLiteral("Chat"), 0, QStringLiteral("Quiet one"));
+        QCOMPARE(posted.count(), 1); // still arrives in the list
+        QCOMPARE(banner.count(), 0);
+        QCOMPARE(m_store->count(), 1);
+
+        notify(QStringLiteral("Battery"), 0, QStringLiteral("Dying"), {}, {},
+               {{QStringLiteral("urgency"), QVariant::fromValue<uchar>(2)}});
+        QCOMPARE(banner.count(), 1); // critical always passes
+
+        m_store->setDoNotDisturb(false);
+        notify(QStringLiteral("Chat"), 0, QStringLiteral("Loud one"));
+        QCOMPARE(banner.count(), 2);
+    }
+
+    void mutedAppsAndLowUrgencyDoNotBanner()
+    {
+        QSignalSpy banner(m_store, &NotificationStore::banner);
+        m_store->setMuted(QStringLiteral("org.example.Noisy"), true);
+        notify(QStringLiteral("Noisy"), 0, QStringLiteral("x"), {}, {},
+               {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.Noisy")}});
+        QCOMPARE(banner.count(), 0);
+        notify(QStringLiteral("Low"), 0, QStringLiteral("y"), {}, {},
+               {{QStringLiteral("urgency"), QVariant::fromValue<uchar>(0)}});
+        QCOMPARE(banner.count(), 0);
+        QCOMPARE(m_store->count(), 2);
+        m_store->setMuted(QStringLiteral("org.example.Noisy"), false);
+    }
+
+    void badgesAndGroups()
+    {
+        QSignalSpy badges(m_store, &NotificationStore::badgesChanged);
+        const QVariantMap chat{{QStringLiteral("desktop-entry"), QStringLiteral("org.example.Chat")}};
+        const QVariantMap mail{{QStringLiteral("desktop-entry"), QStringLiteral("org.example.Mail")}};
+        const uint c1 = notify(QStringLiteral("Chat"), 0, QStringLiteral("one"), {}, {}, chat);
+        notify(QStringLiteral("Chat"), 0, QStringLiteral("two"), {}, {}, chat);
+        notify(QStringLiteral("Mail"), 0, QStringLiteral("three"), {}, {}, mail);
+        notify(QStringLiteral("Chat"), 0, QStringLiteral("four"), {}, {}, chat);
+
+        QCOMPARE(m_store->badgeCount(QStringLiteral("org.example.Chat")), 3);
+        QCOMPARE(m_store->badgeCount(QStringLiteral("org.example.Mail")), 1);
+        QCOMPARE(m_store->badgeCount(QStringLiteral("org.example.None")), 0);
+        QCOMPARE(m_store->totalBadge(), 4);
+        QVERIFY(badges.count() >= 1);
+
+        // Newest group first; Chat's latest ("four") is newer than Mail's.
+        NotificationGroupModel *groups = m_store->groups();
+        QCOMPARE(groups->count(), 2);
+        QCOMPARE(groups->get(0).value("key").toString(), QStringLiteral("org.example.Chat"));
+        QCOMPARE(groups->get(0).value("count").toInt(), 3);
+        QCOMPARE(groups->get(0).value("latestSummary").toString(), QStringLiteral("four"));
+        QCOMPARE(groups->get(1).value("key").toString(), QStringLiteral("org.example.Mail"));
+
+        // A new Mail moves its group to the top.
+        notify(QStringLiteral("Mail"), 0, QStringLiteral("five"), {}, {}, mail);
+        QCOMPARE(groups->get(0).value("key").toString(), QStringLiteral("org.example.Mail"));
+        QCOMPARE(groups->get(0).value("count").toInt(), 2);
+
+        m_store->dismiss(int(c1));
+        QCOMPARE(m_store->badgeCount(QStringLiteral("org.example.Chat")), 2);
+        m_store->clearGroup(QStringLiteral("org.example.Chat"));
+        QCOMPARE(groups->count(), 1);
+        QCOMPARE(m_store->badgeCount(QStringLiteral("org.example.Chat")), 0);
+        m_store->clear();
+        QCOMPARE(groups->count(), 0);
+        QCOMPARE(m_store->totalBadge(), 0);
+    }
+
+    void persistenceKeepsHistoryAcrossRestarts()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("state/notifications.json"));
+        uint keep = 0;
+        {
+            NotificationStore a(nullptr);
+            a.setStoragePath(path);
+            keep = uint(a.post({{QStringLiteral("appName"), QStringLiteral("Chat")},
+                                {QStringLiteral("appId"), QStringLiteral("org.example.Chat")},
+                                {QStringLiteral("summary"), QStringLiteral("Persist me")},
+                                {QStringLiteral("actions"), QVariantList{QVariantMap{{"key", "default"}, {"label", "Open"}}}},
+                                {QStringLiteral("urgency"), 2}}));
+            a.post({{QStringLiteral("appName"), QStringLiteral("Volume")},
+                    {QStringLiteral("summary"), QStringLiteral("Transient")},
+                    {QStringLiteral("transient"), true}});
+            a.setMuted(QStringLiteral("org.example.Muted"), true);
+            QCOMPARE(a.count(), 2);
+            a.saveNow();
+        }
+        QVERIFY(QFile::exists(path));
+
+        NotificationStore b(nullptr);
+        b.setStoragePath(path);
+        QCOMPARE(b.count(), 1); // the transient one was not kept
+        const QVariantMap n = b.get(int(keep));
+        QCOMPARE(n.value("summary").toString(), QStringLiteral("Persist me"));
+        QCOMPARE(n.value("urgency").toInt(), 2);
+        QCOMPARE(n.value("actions").toList().size(), 1);
+        QVERIFY(n.value("time").toDateTime().isValid());
+        QVERIFY(b.isMuted(QStringLiteral("org.example.Muted")));
+        QCOMPARE(b.badgeCount(QStringLiteral("org.example.Chat")), 1);
+        // New ids continue after the stored ones.
+        const int next = b.notify(QStringLiteral("x"), QStringLiteral("y"));
+        QVERIFY(uint(next) > keep);
+    }
+
+    void unreadableStateFileIsIgnored()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("notifications.json"));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("{ not json");
+        f.close();
+        NotificationStore s(nullptr);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("ignoring unreadable")));
+        s.setStoragePath(path);
+        QCOMPARE(s.count(), 0);
+        s.notify(QStringLiteral("a"), QStringLiteral("b"));
+        QCOMPARE(s.count(), 1);
+    }
+
+    void secondDaemonFallsBackToLocal()
+    {
+        // Another daemon (here: m_store) already owns the name.
+        QDBusConnection third = QDBusConnection::connectToBus(m_address, QStringLiteral("tessera-notif-other"));
+        QVERIFY(third.isConnected());
+        NotificationStore other(nullptr);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("cannot own")));
+        QVERIFY(!other.registerOnBus(third));
+        QCOMPARE(other.backend(), QStringLiteral("local"));
+        // Still usable in-process.
+        QVERIFY(other.notify(QStringLiteral("a"), QStringLiteral("b")) > 0);
+        QCOMPARE(other.count(), 1);
+    }
+};
+
+QTEST_MAIN(TstNotificationsDBus)
+#include "tst_notifications_dbus.moc"
