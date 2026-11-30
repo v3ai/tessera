@@ -20,7 +20,7 @@ Item {
         case CallEngine.Ringing: return "ringing…"
         case CallEngine.Active: return Fmt.clock(engine.duration)
         case CallEngine.Held: return "on hold · " + Fmt.clock(engine.duration)
-        case CallEngine.Ended: return engine.duration > 0 ? "call ended · " + Fmt.clock(engine.duration) : "call ended"
+        case CallEngine.Ended: return engine.failure !== "" ? engine.failure : engine.duration > 0 ? "call ended · " + Fmt.clock(engine.duration) : "call ended"
         }
         return ""
     }
@@ -76,9 +76,7 @@ Item {
             width: Math.min(implicitWidth, screen.width - 2 * KitTheme.margin)
             text: screen.who
             color: screen.ink
-            font.family: KitTheme.displayFontFamily
-            font.pixelSize: 34
-            font.weight: Font.DemiBold
+            font: KitTheme.largeTitle
             horizontalAlignment: Text.AlignHCenter
         }
         KitText {
@@ -95,7 +93,7 @@ Item {
         id: controls
         objectName: "callControls"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: 330
+        y: Math.round(screen.height * 0.41)
         width: 76 * 3 + 2 * 28
         height: 2 * (76 + 26) + 24
         opacity: screen.showKeypad ? 0 : 1
@@ -110,6 +108,7 @@ Item {
                 objectName: "muteButton"
                 glyph: Glyphs.micOff
                 text: "mute"
+                enabled: screen.engine && screen.engine.audioAvailable
                 active: screen.engine && screen.engine.muted
                 onClicked: screen.engine.muted = !screen.engine.muted
             }
@@ -118,12 +117,14 @@ Item {
                 glyph: Glyphs.keypad
                 glyphStrokeWidth: 3.4
                 text: "keypad"
+                enabled: screen.engine && screen.engine.state === CallEngine.Active
                 onClicked: screen.showKeypad = true
             }
             CallControl {
                 objectName: "speakerButton"
                 glyph: Glyphs.speaker
                 text: "speaker"
+                enabled: screen.engine && screen.engine.audioAvailable
                 active: screen.engine && screen.engine.speaker
                 onClicked: screen.engine.speaker = !screen.engine.speaker
             }
@@ -144,7 +145,7 @@ Item {
         id: dtmfPad
         objectName: "dtmfPad"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: 160
+        y: Math.round(screen.height * 0.2)
         width: parent.width
         height: 480
         opacity: screen.showKeypad ? 1 : 0
@@ -162,7 +163,7 @@ Item {
             text: screen.engine ? screen.engine.dtmf : ""
             color: screen.ink
             font.family: KitTheme.displayFontFamily
-            font.pixelSize: 32
+            font.pixelSize: KitTheme.title1.pixelSize + 4
             font.weight: Font.Light
             elide: Text.ElideLeft
         }
@@ -186,7 +187,6 @@ Item {
                             pressFill: Qt.rgba(1, 1, 1, 0.30)
                             ink: screen.ink
                             letterInk: screen.ink
-                            alt: modelData === "0" ? "+" : ""
                             onPressedDown: if (screen.engine) screen.engine.sendDtmf(modelData)
                         }
                     }

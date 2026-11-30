@@ -329,6 +329,89 @@ TestCase {
         r.engine.hangup()
     }
 
+    // The delegate currently showing the call / favorite with this key (row indexes go stale).
+    function rowFor(page, prefix, key, value) {
+        const out = []
+        const walk = (it) => {
+            if (it.objectName && it.objectName.indexOf(prefix) === 0 && it.objectName !== prefix + "Content" && it.model && it.model[key] === value)
+                out.push(it)
+            for (let i = 0; i < it.children.length; ++i)
+                walk(it.children[i])
+        }
+        walk(page)
+        return out.length ? out[0] : null
+    }
+
+    function test_recentsDeletingTwiceRemovesTheRightCalls() {
+        const r = make()
+        openTab(r, 1)
+        const page = find(r, "recentsPage")
+        const a = r.callLog.get(0).id, b = r.callLog.get(1).id, c = r.callLog.get(2).id
+        const n = r.callLog.count
+        rowFor(page, "recentRow", "id", a).trigger("delete")
+        wait(50)
+        rowFor(page, "recentRow", "id", b).trigger("delete")     // the old index of this row is stale now
+        compare(r.callLog.count, n - 2)
+        compare(r.callLog.getById(a).id, undefined)
+        compare(r.callLog.getById(b).id, undefined)
+        compare(r.callLog.getById(c).id, c)
+        compare(r.callLog.get(0).id, c)
+    }
+
+    function test_recentsDeleteAfterANewCallWasLogged() {
+        const r = make()
+        openTab(r, 1)
+        const page = find(r, "recentsPage")
+        const victim = r.callLog.get(3).id
+        const n = r.callLog.count
+        r.callLog.add("+1 555 0777", "", "out", 3)             // prepends: every row moves down
+        wait(50)
+        rowFor(page, "recentRow", "id", victim).trigger("delete")
+        compare(r.callLog.count, n)                            // +1 -1
+        compare(r.callLog.getById(victim).id, undefined)
+        compare(r.callLog.get(0).number, "+1 555 0777")
+    }
+
+    function test_recentsDeleteUnderTheMissedFilter() {
+        const r = make()
+        openTab(r, 1)
+        const page = find(r, "recentsPage")
+        mouseClick(find(page, "segment1"))
+        wait(50)
+        const first = page.filter.get(0).id, second = page.filter.get(1).id
+        const missed = r.callLog.missedCount
+        rowFor(page, "recentRow", "id", first).trigger("delete")
+        wait(50)
+        rowFor(page, "recentRow", "id", second).trigger("delete")
+        compare(r.callLog.missedCount, missed - 2)
+        compare(r.callLog.getById(first).id, undefined)
+        compare(r.callLog.getById(second).id, undefined)
+    }
+
+    function test_favoritesDeletingTwiceRemovesTheRightOnes() {
+        const r = make()
+        const page = find(r, "favoritesPage")
+        const n0 = r.favorites.get(0).number, n1 = r.favorites.get(1).number, n2 = r.favorites.get(2).number
+        const n = r.favorites.count
+        rowFor(page, "favoriteRow", "number", n0).trigger("remove")
+        wait(50)
+        rowFor(page, "favoriteRow", "number", n1).trigger("remove")
+        compare(r.favorites.count, n - 2)
+        verify(!r.favorites.contains(n0))
+        verify(!r.favorites.contains(n1))
+        verify(r.favorites.contains(n2))
+    }
+
+    function test_unavailablePhoneShowsAReasonInsteadOfCalling() {
+        const r = make()
+        compare(r.engine.available, true)
+        compare(r.engine.audioAvailable, true)
+        verify(!r.call("*#06#"))                               // service codes are not voice calls
+        compare(r.engine.failure !== "", true)
+        compare(find(find(r, "callScreen"), "callStatus").text, r.engine.failure)
+        tryCompare(r.engine, "state", CallEngine.Idle, 4000)
+    }
+
     function test_favoriteSwipeRemoves() {
         const r = make()
         const n = r.favorites.count

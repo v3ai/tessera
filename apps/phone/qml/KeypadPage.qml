@@ -63,9 +63,10 @@ Item {
             width: parent.width - 2 * 64
             horizontalAlignment: Text.AlignHCenter
             height: 20
-            text: page.contactName
+            readonly property bool offline: page.app && !page.app.engine.available
+            text: page.contactName !== "" ? page.contactName : (offline ? "No cellular service" : "")
             font: KitTheme.callout
-            color: KitTheme.secondaryLabel
+            color: page.contactName === "" && offline ? KitTheme.red : KitTheme.secondaryLabel
         }
     }
 

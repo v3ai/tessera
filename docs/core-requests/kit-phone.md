@@ -36,3 +36,18 @@
    keypad (Phone would then handle it in `PhoneRoot`).
 10. **Audio routing.** Mute and speaker call callaudiod directly (`MuteMic`, `EnableSpeaker`); the shell already
     owns `SelectMode`. If the shell prefers to be the single caller, expose these two as settings-store keys.
+11. **Call screen vs. the shell's call overlay (blocker for the device).** The shell's `CallOverlay` (slot z 55) shows
+    `InCallScreen` whenever `Telephony.callState` is not idle, which includes outgoing and held calls the app placed
+    itself. App windows sit at z 20, so on a real phone Phone's own call screen is hidden under the shell's and there are
+    two in-call UIs with independent mute / speaker / hold state. Proposed: while `org.tessera.Phone` is focused and owns
+    the call, the shell shows only its pill (or hands the in-call UI to the app), or the app drops its call screen on a
+    device and keeps it for mock mode. Until then Phone keeps its screen for mock mode and as a fallback; mute and speaker
+    follow callaudiod's `MicState` / `SpeakerState`, so both UIs show the same state.
+12. **Call waiting.** Phone shows only the call in progress (active > held > dialing); a waiting or second incoming call
+    never replaces it and is left to the shell, which implements hold-and-accept / hang-up-and-accept. Phone does not log a
+    waiting call that is rejected without ever becoming current.
+13. **SwipeActions: action row at rest.** The action buttons are drawn under the row face even when it is not swiped, which
+    leaves a coloured fringe on rounded section corners. Phone's `PhoneSwipe` hides the row while `revealed < 0.5`; the Kit
+    version should do the same.
+14. **Service codes (`*#06#`, `*100#`).** Phone refuses them ("Service codes are not supported") instead of placing a voice
+    call; routing them to ModemManager's `Modem3gpp.Ussd` needs a small UI for the session (reply / cancel).

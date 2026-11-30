@@ -85,3 +85,17 @@ Mock helpers: `TESSERA_PHONE_MOCK_CALL=<number>` starts the app with a call in p
 * Missed badge counts only calls seen while the app runs on a device (it does not persist "seen").
 * Favorites cannot be reordered in the UI (`Favorites.move` exists).
 * Contacts have no alphabet index strip.
+
+## Device behaviour (ModemManager backend)
+
+* Calls are tracked per ModemManager call object; the current one is chosen by priority (active, held, dialing,
+  ringing) and a waiting call never takes over. Each call is logged once, with its own start time.
+* A new outgoing call (state UNKNOWN until `Start`) counts as dialing. A failed `CreateCall` / `Start` shows a short
+  reason on the call screen ("No SIM", "No service", "Call failed") and is not logged; End before the modem answers
+  deletes the call instead of starting it.
+* Modems that disappear or reappear (reprobe, ModemManager restart) are followed; `CallEngine.available` tells the keypad
+  to show "No cellular service".
+* Numbers are normalised to `0-9 * #` and a leading `+` before dialling; service codes are refused.
+* Mute / speaker go through callaudiod and the buttons follow its `MicState` / `SpeakerState`; without callaudiod they are
+  disabled. The shell's own call overlay is not suppressed yet, see `docs/core-requests/kit-phone.md` (11).
+* Recents keep at most 500 rows; an unreadable `recents.json` / `favorites.json` is moved to `*.bad` instead of overwritten.

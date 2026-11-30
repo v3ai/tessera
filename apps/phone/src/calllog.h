@@ -22,6 +22,10 @@ public:
     // Calls with this number (digits compared from the right), newest first.
     Q_INVOKABLE QVariantList forNumber(const QString &number) const;
     Q_INVOKABLE void removeNumber(const QString &number);
+    // Rows are addressed by their stable id: row indexes shift when calls come and go.
+    Q_INVOKABLE void removeId(qint64 id);
+    Q_INVOKABLE QVariantMap getById(qint64 id) const;
+    static constexpr int kMaxRows = 500;
 
 private:
     void seedMock();
@@ -47,6 +51,7 @@ public:
 
     Q_INVOKABLE QVariantMap get(int row) const;
     Q_INVOKABLE void removeAt(int row);
+    Q_INVOKABLE void removeId(qint64 id) { if (m_source) m_source->removeId(id); }
 
 signals:
     void sourceChanged();

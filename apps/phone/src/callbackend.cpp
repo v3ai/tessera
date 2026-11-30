@@ -20,6 +20,8 @@ void MockCallBackend::dial(const QString &number)
     m_number = number;
     m_incoming = false;
     m_sent.clear();
+    setMuted(false);
+    setSpeaker(false);
     const int gen = ++m_gen;
     set(Dialing);
     QTimer::singleShot(m_delay, this, [this, gen] {

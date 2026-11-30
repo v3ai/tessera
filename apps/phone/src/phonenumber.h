@@ -15,6 +15,26 @@ inline QString digitsOnly(const QString &s)
     return out;
 }
 
+// What the modem gets: only 0-9 * # and a leading +. "(555) 123-4567" -> "5551234567".
+inline QString dialable(const QString &s)
+{
+    QString out;
+    for (const QChar c : s) {
+        if (c.isDigit() || c == QLatin1Char('*') || c == QLatin1Char('#'))
+            out += c;
+        else if (c == QLatin1Char('+') && out.isEmpty())
+            out += c;
+    }
+    return out;
+}
+
+// MMI / USSD style input ("*#06#", "*100#"): not a voice call.
+inline bool isServiceCode(const QString &s)
+{
+    const QString d = dialable(s);
+    return d.size() > 1 && (d.startsWith(QLatin1Char('*')) || d.startsWith(QLatin1Char('#'))) && d.endsWith(QLatin1Char('#'));
+}
+
 inline bool sameNumber(const QString &a, const QString &b)
 {
     const QString da = digitsOnly(a), db = digitsOnly(b);

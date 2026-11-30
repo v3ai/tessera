@@ -30,10 +30,10 @@ Item {
     Favorites { id: favs }
     CallEngine {
         id: callEngine
-        onCallFinished: (number, incoming, answered, duration) => {
+        onCallFinished: (number, incoming, answered, duration, start) => {
             // Calls the shell placed or answered end up in the log from here; a ring that was never
             // answered is a missed call.
-            log.add(number, contactStore.nameFor(number), incoming ? (answered ? "in" : "missed") : "out", duration)
+            log.add(number, contactStore.nameFor(number), incoming ? (answered ? "in" : "missed") : "out", duration, start)
         }
     }
 

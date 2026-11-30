@@ -64,6 +64,7 @@ Item {
     Row {
         anchors.right: parent.right
         height: parent.height
+        visible: root.revealed > 0.5    // not drawn at rest: no coloured fringe on the rounded corners
         Repeater {
             model: root.actions
             delegate: Rectangle {

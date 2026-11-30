@@ -1,7 +1,10 @@
 #include "callengine.h"
 
+#include <QDateTime>
+
 #include "callbackend.h"
 #include "modemcallbackend.h"
+#include "phonenumber.h"
 
 CallEngine::CallEngine(QObject *parent)
     : QObject(parent)
@@ -13,7 +16,7 @@ CallEngine::CallEngine(QObject *parent)
         m_mock = new MockCallBackend(this);
         m_backend = m_mock;
     }
-    connect(m_backend, &CallBackend::callChanged, this, &CallEngine::onCall);
+    useBackend(m_backend);
 
     m_ticker.setInterval(250);
     connect(&m_ticker, &QTimer::timeout, this, &CallEngine::tick);
@@ -27,6 +30,16 @@ CallEngine::CallEngine(QObject *parent)
         m_answered = false;
         m_duration = 0;
         m_dtmf.clear();
+        // The audio daemon resets mute / speaker with the call; follow it.
+        if (m_muted || m_speaker) {
+            m_muted = m_speaker = false;
+            emit mutedChanged();
+            emit speakerChanged();
+        }
+        if (!m_failure.isEmpty()) {
+            m_failure.clear();
+            emit failureChanged();
+        }
         emit dtmfChanged();
         emit numberChanged();
         emit durationChanged();
@@ -41,8 +54,52 @@ CallEngine::CallEngine(QObject *parent)
 
 CallEngine::~CallEngine() = default;
 
+void CallEngine::useBackend(CallBackend *b)
+{
+    if (m_backend && m_backend != b)
+        m_backend->disconnect(this);
+    m_backend = b;
+    m_mock = qobject_cast<MockCallBackend *>(b);
+    connect(b, &CallBackend::callChanged, this, &CallEngine::onCall);
+    connect(b, &CallBackend::failed, this, &CallEngine::showFailure);
+    connect(b, &CallBackend::availableChanged, this, &CallEngine::availableChanged);
+    connect(b, &CallBackend::micChanged, this, [this](bool on) {
+        if (on != m_muted) {
+            m_muted = on;
+            emit mutedChanged();
+        }
+    });
+    connect(b, &CallBackend::speakerChanged, this, [this](bool on) {
+        if (on != m_speaker) {
+            m_speaker = on;
+            emit speakerChanged();
+        }
+    });
+}
+
+// A dial that never became a call (no SIM, no service, unsupported code): show why, do not log.
+void CallEngine::showFailure(const QString &number, const QString &reason)
+{
+    m_resetTimer.stop();
+    m_ticker.stop();
+    m_answered = false;
+    m_duration = 0;
+    m_dtmf.clear();
+    emit dtmfChanged();
+    emit durationChanged();
+    m_number = number;
+    m_incoming = false;
+    m_failure = reason.isEmpty() ? QStringLiteral("Call failed") : reason;
+    emit numberChanged();
+    emit failureChanged();
+    m_state = Ended;
+    emit stateChanged();
+    m_resetTimer.start(2200);
+}
+
 bool CallEngine::available() const { return m_backend->available(); }
 bool CallEngine::canHold() const { return m_backend->canHold(); }
+bool CallEngine::audioAvailable() const { return m_backend->audioAvailable(); }
 
 bool CallEngine::present() const
 {
@@ -66,14 +123,20 @@ void CallEngine::setMockDelay(int ms)
 bool CallEngine::dial(const QString &number)
 {
     const QString n = number.trimmed();
-    if (n.isEmpty() || (m_state != Idle && m_state != Ended) || !m_backend->available())
+    const QString clean = phone::dialable(n);
+    if (clean.isEmpty() || (m_state != Idle && m_state != Ended))
         return false;
+    if (!m_backend->available()) {
+        showFailure(n, QStringLiteral("No cellular service"));
+        return false;
+    }
+    if (phone::isServiceCode(clean)) {
+        showFailure(n, QStringLiteral("Service codes are not supported"));
+        return false;
+    }
     m_resetTimer.stop();
-    m_muted = m_speaker = false;
-    emit mutedChanged();
-    emit speakerChanged();
     onCall(Dialing, n, false);   // show the call screen at once; the service confirms later
-    m_backend->dial(n);
+    m_backend->dial(clean);
     return true;
 }
 
@@ -96,18 +159,18 @@ void CallEngine::setMuted(bool on)
 {
     if (on == m_muted)
         return;
-    m_muted = on;
-    m_backend->setMuted(on);
-    emit mutedChanged();
+    if (!m_backend->audioAvailable())
+        return;
+    m_backend->setMuted(on);   // the backend reports the real state back (micChanged)
 }
 
 void CallEngine::setSpeaker(bool on)
 {
     if (on == m_speaker)
         return;
-    m_speaker = on;
-    m_backend->setSpeaker(on);
-    emit speakerChanged();
+    if (!m_backend->audioAvailable())
+        return;
+    m_backend->setSpeaker(on);   // the backend reports the real state back (speakerChanged)
 }
 
 void CallEngine::playTone(const QString &digit)
@@ -121,7 +184,7 @@ void CallEngine::sendDtmf(const QString &digit)
     if (digit.size() != 1 || !QStringLiteral("0123456789*#").contains(digit))
         return;
     playTone(digit);
-    if (m_state != Active && m_state != Held)
+    if (m_state != Active)   // the modem refuses tones on a held call
         return;
     m_backend->sendDtmf(digit);
     m_dtmf += digit;
@@ -160,11 +223,19 @@ void CallEngine::onCall(int s, const QString &number, bool incoming)
         m_answered = false;
         m_duration = 0;
         m_dtmf.clear();
+        m_startMs = QDateTime::currentMSecsSinceEpoch();
+        if (!m_failure.isEmpty()) {
+            m_failure.clear();
+            emit failureChanged();
+        }
         emit dtmfChanged();
         emit durationChanged();
     }
-    if (number != m_number || incoming != m_incoming) {
-        m_number = number;
+    // The service reports the normalised number; keep what the user typed while they match.
+    const bool same = !m_number.isEmpty() && phone::dialable(number) == phone::dialable(m_number);
+    const QString shown = same ? m_number : number;
+    if (shown != m_number || incoming != m_incoming) {
+        m_number = shown;
         m_incoming = incoming;
         emit numberChanged();
     }
@@ -181,7 +252,8 @@ void CallEngine::onCall(int s, const QString &number, bool incoming)
         m_ticker.stop();
         m_state = Ended;
         emit stateChanged();
-        emit callFinished(m_number, m_incoming, m_answered, m_duration);
+        if (!m_number.isEmpty())
+            emit callFinished(m_number, m_incoming, m_answered, m_duration, m_startMs);
         m_resetTimer.start();
         return;
     }

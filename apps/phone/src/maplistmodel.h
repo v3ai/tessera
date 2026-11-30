@@ -34,6 +34,8 @@ protected:
     void append(const QVariantMap &row);
     void prepend(const QVariantMap &row);
     void setRows(const QVariantList &rows);
+    // Keep only the first `n` rows (the newest, for a log).
+    void truncate(int n);
     const QVariantList &rows() const { return m_rows; }
     // Default location below QStandardPaths::AppDataLocation; empty in mock mode (memory only).
     static QString defaultPath(const QString &fileName);

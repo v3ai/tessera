@@ -55,7 +55,7 @@ Page {
                 readonly property var contact: page.app ? page.app.contacts.contactFor(number) : ({})
                 objectName: "recentRow" + index
                 actions: [{ name: "delete", text: "Delete", color: KitTheme.red }]
-                onTriggered: (name) => { KitHaptics.notification(KitHaptics.Success); log.removeAt(index) }
+                onTriggered: (name) => { KitHaptics.notification(KitHaptics.Success); log.removeId(swipe.model.id) }
                 PhoneRow {
                     id: pr
                     objectName: "recentRowContent"
@@ -67,7 +67,7 @@ Page {
                     showInfo: true
                     onClicked: page.app.call(swipe.number)
                     onInfoClicked: page.openInfo(swipe.number, swipe.shown === swipe.number ? "" : swipe.shown)
-                    onLongPressed: (x, y) => page.openMenu(pr, x, y, swipe.index)
+                    onLongPressed: (x, y) => page.openMenu(pr, x, y, swipe.model.id)
                 }
             }
         }
@@ -85,13 +85,13 @@ Page {
         message: log.missedOnly ? "Calls you did not answer show up here." : "Calls you make and receive show up here."
     }
 
-    property int _menuIndex: -1
+    property real _menuId: -1   // the call's stable id, never a row index
     function openInfo(number, name) {
         app.openDetail(stack, number, name, "", "Recents")
     }
-    function openMenu(item, x, y, index) {
-        _menuIndex = index
-        const c = log.get(index)
+    function openMenu(item, x, y, id) {
+        _menuId = id
+        const c = page.app.callLog.getById(id)
         const fav = app.favorites.contains(c.number)
         menu.popupFrom(item, x, y, [{ text: "Call" },
                                     { text: fav ? "Remove from Favorites" : "Add to Favorites", icon: "star" },
@@ -103,7 +103,7 @@ Page {
         objectName: "recentsMenu"
         anchors.fill: parent
         onTriggered: (i) => {
-            const c = log.get(page._menuIndex)
+            const c = page.app.callLog.getById(page._menuId)
             if (i === 0) {
                 page.app.call(c.number)
             } else if (i === 1) {
@@ -112,7 +112,7 @@ Page {
                 else
                     page.app.favorites.add(page.app.contacts.contactFor(c.number).uid || "", page.app.nameFor(c.number) || c.name || c.number, c.number, "phone")
             } else if (i === 2) {
-                log.removeAt(page._menuIndex)
+                page.app.callLog.removeId(page._menuId)
             }
         }
     }

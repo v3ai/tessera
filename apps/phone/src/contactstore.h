@@ -57,5 +57,6 @@ private:
     int m_rev = 0;
     QString m_dir;
     bool m_mock = false;
+    void updateWatch();
     QFileSystemWatcher m_watcher;
 };

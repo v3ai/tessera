@@ -37,6 +37,25 @@ void CallLog::add(const QString &number, const QString &name, const QString &dir
               { "direction", direction },
               { "time", time > 0 ? time : QDateTime::currentMSecsSinceEpoch() },
               { "duration", duration } });
+    truncate(kMaxRows);
+}
+
+void CallLog::removeId(qint64 id)
+{
+    for (int i = 0; i < count(); ++i) {
+        if (get(i).value("id").toLongLong() == id) {
+            removeAt(i);
+            return;
+        }
+    }
+}
+
+QVariantMap CallLog::getById(qint64 id) const
+{
+    for (const QVariant &v : rows())
+        if (v.toMap().value("id").toLongLong() == id)
+            return v.toMap();
+    return {};
 }
 
 QVariantList CallLog::forNumber(const QString &number) const

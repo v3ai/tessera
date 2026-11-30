@@ -22,7 +22,9 @@ class CallEngine : public QObject
     Q_PROPERTY(bool speaker READ speaker WRITE setSpeaker NOTIFY speakerChanged)
     Q_PROPERTY(bool held READ held NOTIFY stateChanged)
     Q_PROPERTY(bool canHold READ canHold NOTIFY stateChanged)
-    Q_PROPERTY(bool available READ available CONSTANT)
+    Q_PROPERTY(bool available READ available NOTIFY availableChanged)
+    Q_PROPERTY(bool audioAvailable READ audioAvailable NOTIFY availableChanged)
+    Q_PROPERTY(QString failure READ failure NOTIFY failureChanged)
     Q_PROPERTY(bool present READ present NOTIFY stateChanged)
     Q_PROPERTY(QString dtmf READ dtmf NOTIFY dtmfChanged)
     Q_PROPERTY(QString lastTone READ lastTone NOTIFY toneRequested)
@@ -43,6 +45,10 @@ public:
     bool held() const { return m_state == Held; }
     bool canHold() const;
     bool available() const;
+    bool audioAvailable() const;
+    QString failure() const { return m_failure; }
+    // Tests: run the engine on another backend (not owned).
+    void useBackend(CallBackend *b);
     // The call screen is up: any call that is dialing, active, held or just ended. An incoming
     // call that still rings is the shell's business, not ours.
     bool present() const;
@@ -74,11 +80,14 @@ signals:
     void dtmfChanged();
     void toneRequested(const QString &digit);
     void mockDelayChanged();
-    // A call is over. answered = it reached Active; duration in seconds.
-    void callFinished(const QString &number, bool incoming, bool answered, int duration);
+    void availableChanged();
+    void failureChanged();
+    // A call is over. answered = it reached Active; duration in seconds; start in ms since epoch.
+    void callFinished(const QString &number, bool incoming, bool answered, int duration, qint64 start);
 
 private:
     void onCall(int state, const QString &number, bool incoming);
+    void showFailure(const QString &number, const QString &reason);
     void tick();
     CallBackend *m_backend = nullptr;
     MockCallBackend *m_mock = nullptr;
@@ -90,6 +99,8 @@ private:
     bool m_muted = false;
     bool m_speaker = false;
     QString m_dtmf;
+    QString m_failure;
+    qint64 m_startMs = 0;
     QString m_lastTone;
     int m_mockDelay = 900;
     QElapsedTimer m_clock;

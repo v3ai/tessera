@@ -82,6 +82,17 @@ void MapListModel::clear()
     save();
 }
 
+void MapListModel::truncate(int n)
+{
+    if (n < 0 || m_rows.size() <= n)
+        return;
+    beginRemoveRows({}, n, int(m_rows.size()) - 1);
+    m_rows.erase(m_rows.begin() + n, m_rows.end());
+    endRemoveRows();
+    emit countChanged();
+    save();
+}
+
 void MapListModel::setRows(const QVariantList &rows)
 {
     beginResetModel();
@@ -100,7 +111,12 @@ void MapListModel::setStoragePath(const QString &path)
         QFile f(path);
         if (f.open(QIODevice::ReadOnly)) {
             const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-            if (doc.isArray()) {
+            if (!doc.isArray()) {
+                // Unreadable: keep the bytes for the user instead of overwriting them on the next save.
+                f.close();
+                QFile::remove(path + QStringLiteral(".bad"));
+                QFile::rename(path, path + QStringLiteral(".bad"));
+            } else {
                 beginResetModel();
                 m_rows.clear();
                 for (const QJsonValue &v : doc.array())

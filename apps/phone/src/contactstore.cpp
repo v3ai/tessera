@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QStandardPaths>
 #include <QTimer>
 #include <algorithm>
@@ -69,19 +70,9 @@ void ContactStore::setDirectory(const QString &dir)
     if (dir == m_dir && !m_mock)
         return;
     m_mock = false;
-    if (!m_dir.isEmpty())
-        m_watcher.removePath(m_dir);
+    if (!m_watcher.directories().isEmpty())
+        m_watcher.removePaths(m_watcher.directories());
     m_dir = dir;
-    if (!dir.isEmpty()) {
-        if (!QDir(dir).exists()) {
-            // The Contacts app creates it later; watch the parent so we notice.
-            const QString parent = QDir(dir).absolutePath() + "/..";
-            if (QDir(parent).exists())
-                m_watcher.addPath(QDir(parent).canonicalPath());
-        } else {
-            m_watcher.addPath(dir);
-        }
-    }
     reload();
     emit directoryChanged();
 }
@@ -122,6 +113,24 @@ void ContactStore::reload()
         }
     }
     setCards(cards);
+    updateWatch();
+}
+
+// Watch the contacts directory, or the nearest ancestor that exists until it is created; the
+// watch moves down to the directory itself as soon as it appears.
+void ContactStore::updateWatch()
+{
+    if (m_mock || m_dir.isEmpty())
+        return;
+    QString p = QDir::cleanPath(QDir(m_dir).absolutePath());
+    while (!QDir(p).exists() && p != QLatin1String("/"))
+        p = QFileInfo(p).path();
+    const QString want = QDir(p).canonicalPath();
+    if (m_watcher.directories() == QStringList { want })
+        return;
+    if (!m_watcher.directories().isEmpty())
+        m_watcher.removePaths(m_watcher.directories());
+    m_watcher.addPath(want);
 }
 
 void ContactStore::setCards(QList<VCard> cards)

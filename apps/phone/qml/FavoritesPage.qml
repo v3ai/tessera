@@ -28,7 +28,7 @@ Page {
                 required property int index
                 objectName: "favoriteRow" + index
                 actions: [{ name: "remove", text: "Remove", color: KitTheme.red }]
-                onTriggered: (name) => { KitHaptics.notification(KitHaptics.Success); page.app.favorites.removeAt(index) }
+                onTriggered: (name) => { KitHaptics.notification(KitHaptics.Success); page.app.favorites.removeNumber(swipe.model.number) }
                 PhoneRow {
                     id: pr
                     objectName: "favoriteRowContent"
@@ -43,7 +43,7 @@ Page {
                     }
                     onClicked: page.app.call(swipe.model.number)
                     onInfoClicked: page.app.openDetail(page.stack, swipe.model.number, swipe.model.name, swipe.model.uid, "Favorites")
-                    onLongPressed: (x, y) => { page._menuIndex = swipe.index; menu.popupFrom(pr, x, y) }
+                    onLongPressed: (x, y) => { page._menuNumber = swipe.model.number; menu.popupFrom(pr, x, y) }
                 }
             }
         }
@@ -63,18 +63,17 @@ Page {
         onAction: picker.present("large")
     }
 
-    property int _menuIndex: -1
+    property string _menuNumber: ""   // numbers are unique in the list; row indexes go stale
     ContextMenu {
         id: menu
         objectName: "favoritesMenu"
         anchors.fill: parent
         items: [{ text: "Call" }, { text: "Remove from Favorites", icon: "trash", destructive: true }]
         onTriggered: (i) => {
-            const f = page.app.favorites.get(page._menuIndex)
             if (i === 0)
-                page.app.call(f.number)
+                page.app.call(page._menuNumber)
             else
-                page.app.favorites.removeAt(page._menuIndex)
+                page.app.favorites.removeNumber(page._menuNumber)
         }
     }
 

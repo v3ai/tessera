@@ -3,12 +3,27 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include "callbackend.h"
 #include "calllog.h"
 #include "callengine.h"
 #include "contactstore.h"
 #include "favorites.h"
 #include "phonenumber.h"
 #include "vcard.h"
+
+// A scripted backend: the tests emit what ModemManager would.
+class FakeBackend : public CallBackend
+{
+    Q_OBJECT
+public:
+    bool up = true;
+    QStringList dialed;
+    bool available() const override { return up; }
+    void dial(const QString &n) override { dialed << n; }
+    void hangup() override {}
+    void sendDtmf(const QString &) override {}
+    void report(int st, const QString &n, bool in = false) { emit callChanged(st, n, in); }
+};
 
 class TstStores : public QObject
 {
@@ -229,6 +244,153 @@ private slots:
         QCOMPARE(finished.at(0).at(1).toBool(), true);   // incoming
         QCOMPARE(finished.at(0).at(2).toBool(), true);   // it had been answered
         QTRY_COMPARE_WITH_TIMEOUT(e.state(), CallEngine::Idle, 3000);
+    }
+    void dialableNormalisesNumbers()
+    {
+        QCOMPARE(phone::dialable("+1 555 0142"), QString("+15550142"));
+        QCOMPARE(phone::dialable("(555) 123-4567"), QString("5551234567"));
+        QCOMPARE(phone::dialable("0151-2345678"), QString("01512345678"));
+        QCOMPARE(phone::dialable("12+3"), QString("123"));      // + only at the start
+        QCOMPARE(phone::dialable("*#06#"), QString("*#06#"));
+        QVERIFY(phone::isServiceCode("*#06#"));
+        QVERIFY(phone::isServiceCode("*100#"));
+        QVERIFY(!phone::isServiceCode("112"));
+        QVERIFY(!phone::isServiceCode("#"));
+    }
+
+    void engineSendsNormalisedNumbersAndRejectsServiceCodes()
+    {
+        CallEngine e;
+        auto *b = new FakeBackend;
+        e.useBackend(b);
+        QVERIFY(e.dial("+1 (555) 014-2"));
+        QCOMPARE(b->dialed, QStringList { "+15550142" });
+        b->report(CallBackend::Dialing, "+15550142");
+        QCOMPARE(e.number(), QString("+1 (555) 014-2"));   // what the user typed stays on screen
+        b->report(CallBackend::Ended, "+15550142");
+        QTRY_COMPARE_WITH_TIMEOUT(e.state(), CallEngine::Idle, 3000);
+        QVERIFY(!e.dial("*#06#"));
+        QCOMPARE(b->dialed.size(), 1);
+        QCOMPARE(e.state(), CallEngine::Ended);
+        QVERIFY(!e.failure().isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(e.state(), CallEngine::Idle, 4000);
+        delete b;
+    }
+
+    // ModemManager's order for an outgoing call: the backend maps UNKNOWN to dialing, so the engine
+    // sees Dialing -> Dialing -> Ringing -> Active -> Ended and logs the call exactly once.
+    void engineLogsAnOutgoingCallOnce()
+    {
+        CallEngine e;
+        auto *b = new FakeBackend;
+        e.useBackend(b);
+        QSignalSpy finished(&e, &CallEngine::callFinished);
+        QVERIFY(e.dial("5550100"));
+        b->report(CallBackend::Dialing, "5550100");   // UNKNOWN (new outgoing)
+        b->report(CallBackend::Dialing, "5550100");   // DIALING
+        b->report(CallBackend::Ringing, "5550100");
+        b->report(CallBackend::Active, "5550100");
+        QCOMPARE(finished.size(), 0);
+        b->report(CallBackend::Ended, "5550100");
+        QCOMPARE(finished.size(), 1);
+        QVERIFY(finished.at(0).at(4).toLongLong() > 0);   // start time
+        QTRY_COMPARE_WITH_TIMEOUT(e.state(), CallEngine::Idle, 3000);
+        delete b;
+    }
+
+    void engineShowsAFailedDialWithoutLogging()
+    {
+        CallEngine e;
+        auto *b = new FakeBackend;
+        e.useBackend(b);
+        QSignalSpy finished(&e, &CallEngine::callFinished);
+        QVERIFY(e.dial("5550100"));
+        emit b->failed("5550100", "No SIM");
+        QCOMPARE(e.state(), CallEngine::Ended);
+        QCOMPARE(e.failure(), QString("No SIM"));
+        QCOMPARE(e.number(), QString("5550100"));
+        QCOMPARE(finished.size(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(e.state(), CallEngine::Idle, 4000);
+        QVERIFY(e.failure().isEmpty());
+        b->up = false;   // no modem at all
+        QVERIFY(!e.available());
+        QVERIFY(!e.dial("5550100"));
+        QCOMPARE(e.failure(), QString("No cellular service"));
+        QCOMPARE(b->dialed.size(), 1);
+        delete b;
+    }
+
+    void engineFollowsTheAudioDaemonNotItsOwnGuess()
+    {
+        CallEngine e;
+        auto *b = new FakeBackend;
+        e.useBackend(b);
+        QVERIFY(e.dial("5550100"));
+        b->report(CallBackend::Active, "5550100");
+        emit b->micChanged(true);          // muted by someone else (the shell)
+        QVERIFY(e.muted());
+        e.setMuted(false);                 // our request alone changes nothing
+        QVERIFY(e.muted());
+        emit b->micChanged(false);
+        QVERIFY(!e.muted());
+        emit b->speakerChanged(true);
+        QVERIFY(e.speaker());
+        b->report(CallBackend::Ended, "5550100");
+        QTRY_VERIFY_WITH_TIMEOUT(!e.speaker(), 3000);   // reset with the call
+        delete b;
+    }
+
+    void callLogDeletesByIdAndCaps()
+    {
+        CallLog log;   // mock seed
+        const qint64 first = log.get(0).value("id").toLongLong();
+        const qint64 second = log.get(1).value("id").toLongLong();
+        log.removeId(first);
+        log.add("5550999", "", "out", 5);          // a new call shifts every row
+        log.removeId(second);                      // still removes the intended row
+        QVERIFY(log.getById(second).isEmpty());
+        QCOMPARE(log.get(0).value("number").toString(), QString("5550999"));
+        for (int i = 0; i < CallLog::kMaxRows + 20; ++i)
+            log.add("5550999", "", "out", 1);
+        QCOMPARE(log.count(), int(CallLog::kMaxRows));
+    }
+
+    void callLogKeepsAnUnreadableFile()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("recents.json");
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("{ not json");
+        }
+        CallLog log;
+        log.setStoragePath(path);
+        log.add("5550100", "", "out", 1);
+        QVERIFY(QFile::exists(path + ".bad"));
+        QFile bad(path + ".bad");
+        QVERIFY(bad.open(QIODevice::ReadOnly));
+        QCOMPARE(bad.readAll(), QByteArray("{ not json"));
+    }
+
+    void contactStoreFollowsADirectoryCreatedLater()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString dirPath = root.filePath("tessera/contacts");   // neither level exists
+        ContactStore store;
+        store.setDirectory(dirPath);
+        QCOMPARE(store.rowCount(), 0);
+        QVERIFY(QDir().mkpath(dirPath));
+        auto write = [&](const QString &name, const QString &uid, const QString &fn) {
+            QFile f(dirPath + "/" + name);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QString("BEGIN:VCARD\nVERSION:4.0\nUID:%1\nFN:%2\nTEL:+1 555 0300\nEND:VCARD\n").arg(uid, fn).toUtf8());
+        };
+        write("a.vcf", "a", "Ada One");
+        QTRY_COMPARE_WITH_TIMEOUT(store.rowCount(), 1, 3000);
+        write("b.vcf", "b", "Bo Two");   // the watch must now be on the directory itself
+        QTRY_COMPARE_WITH_TIMEOUT(store.rowCount(), 2, 3000);
     }
 };
 

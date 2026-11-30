@@ -20,10 +20,18 @@ public:
     virtual void setMuted(bool) {}
     virtual void setSpeaker(bool) {}
     virtual void setHeld(bool) {}
+    // Mute / speaker are owned by the audio daemon; without it the buttons are disabled.
+    virtual bool audioAvailable() const { return true; }
 
 signals:
     // The one current call changed (state Idle: nothing is going on).
     void callChanged(int state, const QString &number, bool incoming);
+    // A dial attempt did not work out (no SIM, no service, modem error). No call exists.
+    void failed(const QString &number, const QString &reason);
+    void availableChanged();
+    // The real microphone / speaker state, reported by the audio daemon (or the mock).
+    void micChanged(bool muted);
+    void speakerChanged(bool on);
 };
 
 // Simulated telephony: dialing -> ringing -> active after `delay` ms per stage.
@@ -38,8 +46,8 @@ public:
     void hangup() override;
     void sendDtmf(const QString &digit) override { m_sent += digit; }
     void setHeld(bool held) override;
-    void setMuted(bool m) override { m_muted = m; }
-    void setSpeaker(bool s) override { m_speaker = s; }
+    void setMuted(bool m) override { m_muted = m; emit micChanged(m); }
+    void setSpeaker(bool s) override { m_speaker = s; emit speakerChanged(s); }
 
     void setDelay(int ms) { m_delay = ms; }
     // A call that was started (or answered) elsewhere, e.g. by the shell: reflect it as active.
