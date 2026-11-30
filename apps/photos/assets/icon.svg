@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Original work for Tessera: Photos app icon (a small landscape: sun, ridge and meadow). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3A4FD0"/>
+      <stop offset="0.55" stop-color="#E2679B"/>
+      <stop offset="1" stop-color="#FFB268"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFF3C9" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#FFF3C9" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="128" height="128" fill="url(#sky)"/>
+  <circle cx="86" cy="62" r="34" fill="url(#glow)"/>
+  <circle cx="86" cy="62" r="13" fill="#FFF6DA"/>
+  <path d="M0 92 L30 58 L50 80 L72 50 L104 90 L128 74 V128 H0 Z" fill="#5A3E8E"/>
+  <path d="M0 104 C24 88 44 90 64 100 C86 110 108 98 128 90 V128 H0 Z" fill="#2E8C7A"/>
+  <path d="M0 116 C28 104 56 112 82 118 C100 122 116 118 128 112 V128 H0 Z" fill="#1F6A5E"/>
+</svg>
