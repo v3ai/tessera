@@ -629,6 +629,10 @@ Item {
             target: null
             enabled: root.mode === "switcher"
             dragThreshold: 5
+            // The row pan is exclusive: without this, handlers/items of the
+            // home screen under the stage (different type) steal the grab
+            // right after activation and the drag dies mid-gesture.
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
             property string axis: ""
             property var grabbed: null
             property real scroll0: 0
