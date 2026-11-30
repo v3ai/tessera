@@ -42,9 +42,20 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 ## Passcode backend
 
 Mock (`TESSERA_MOCK=1`): code `123456`; passcode off unless `TESSERA_MOCK_PASSCODE=1` (tests/shots set `LockAuth.passcodeSet`).
-Real: PAM service `tessera` (`/etc/pam.d/tessera`), the typed digits are the account password, authenticated on a worker
-thread. Enable with `[lock] passcode=true` in `~/.config/tessera/lockscreen.conf`. If libpam or the service file is missing the
-backend is "unavailable" and the passcode is never enforced (so a bad install cannot lock you out). Example service:
+Real: PAM service `tessera` (`/etc/pam.d/tessera`, shipped as `packaging/pam.d/tessera` and installed by the build), the typed
+digits are the account password, authenticated on a worker thread (the conversation answers password prompts, ignores
+info/error text, fails on anything else; unit-tested in `tests/tst_lockauth.cpp`). Enable with `[lock] passcode=true` in
+`~/.config/tessera/lockscreen.conf`.
+
+Failure counters and the lockout end are persisted in the same file (`[state]`) and are cleared only by a correct code, never
+by locking the screen.
+
+Degraded mode: if libpam or the service file is missing, `LockAuth.backend` is `"unavailable"` and the passcode is NOT
+enforced (a bad install cannot brick the phone). `LockAuth.unavailable` / `LockAuth.degraded` (passcode requested but not
+enforceable) are exposed so a settings UI can warn, and a startup warning is logged.
+
+Recovery: if the service exists but authentication always fails, switch to a text console / ssh and set `passcode=false` under
+`[lock]` in `~/.config/tessera/lockscreen.conf` (and remove `[state]`), then restart the shell. Example service:
 
 ```
 auth     required pam_unix.so

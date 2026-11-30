@@ -10,7 +10,8 @@
 ## Pending launch after unlock (notifications, camera)
 - Status: open
 - Need: shared `ShellState.pendingLaunchAppId` (see docs/core-requests/notifications.md). The lock screen already does this privately for its camera button (`pendingAppId`).
-- Workaround meanwhile: tapping a notification on the lock screen still does nothing.
+- Workaround meanwhile: tapping a notification on the lock screen still does nothing. The camera button now prefers an exact camera appId/name over the first search hit.
+- Priority: high.
 
 ## Flashlight backend and camera app
 - Status: open

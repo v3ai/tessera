@@ -3,13 +3,12 @@
 // nothing): the circle grows under the finger, ticks when the hold completes
 // and pops. A plain tap just nudges the button.
 import QtQuick
-import QtQuick.Shapes
 import Tessera.Core
 
 Item {
     id: root
 
-    // freedesktop symbolic icon name, or "flashlight" for the drawn glyph.
+    // freedesktop symbolic icon name, or "flashlight" for the bundled torch SVG.
     property string glyph: "camera-photo-symbolic"
     // Filled (white circle, dark glyph), e.g. flashlight on.
     property bool active: false
@@ -65,38 +64,14 @@ Item {
             size: 22
             color: root.active ? "#1C1C1E" : Theme.onWallpaper
         }
-        Shape {
-            id: torch
+        Image {
             visible: root.glyph === "flashlight"
             anchors.centerIn: parent
-            width: 22
-            height: 22
-            preferredRendererType: Shape.CurveRenderer
-            scale: 1.2
-            ShapePath {
-                fillColor: root.active ? "#1C1C1E" : Theme.onWallpaper
-                strokeColor: "transparent"
-                // head (wide) tapering into the body, with a gap before the switch
-                startX: 6.5; startY: 1.5
-                PathLine { x: 15.5; y: 1.5 }
-                PathLine { x: 15.5; y: 6 }
-                PathLine { x: 13.5; y: 8.5 }
-                PathLine { x: 13.5; y: 20.5 }
-                PathLine { x: 8.5; y: 20.5 }
-                PathLine { x: 8.5; y: 8.5 }
-                PathLine { x: 6.5; y: 6 }
-                PathLine { x: 6.5; y: 1.5 }
-            }
-            ShapePath {
-                // switch notch
-                fillColor: root.active ? "#FFFFFF" : Qt.rgba(0.12, 0.12, 0.14, 1)
-                strokeColor: "transparent"
-                startX: 10.2; startY: 11
-                PathLine { x: 11.8; y: 11 }
-                PathLine { x: 11.8; y: 14 }
-                PathLine { x: 10.2; y: 14 }
-                PathLine { x: 10.2; y: 11 }
-            }
+            width: 24
+            height: 24
+            sourceSize: Qt.size(48, 48)
+            smooth: true
+            source: "qrc:/qt/qml/Tessera/LockScreen/assets/flashlight-" + (root.active ? "dark" : "white") + ".svg"
         }
     }
 

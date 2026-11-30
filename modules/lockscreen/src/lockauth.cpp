@@ -8,6 +8,7 @@
 #include <QJSEngine>
 #include <QPointer>
 #include <QSettings>
+#include <QTimeZone>
 
 #include <cstdlib>
 #include <cstring>
@@ -63,8 +64,14 @@ LockAuth::LockAuth(QObject *parent)
         if (m_backend == QLatin1String("pam")) {
             QSettings conf(configPath(), QSettings::IniFormat);
             m_passcodeSet = conf.value(QStringLiteral("lock/passcode"), false).toBool();
+            loadState();
         } else {
-            qWarning("lockscreen: PAM service \"%s\" unavailable, passcode is not enforced", kService);
+            const bool wanted = QSettings(configPath(), QSettings::IniFormat)
+                                    .value(QStringLiteral("lock/passcode"), false).toBool();
+            m_passcodeSet = wanted;
+            qWarning("lockscreen: PAM service \"%s\" unavailable (install packaging/pam.d/tessera "
+                     "to /etc/pam.d); %s", kService,
+                     wanted ? "passcode requested but NOT enforced" : "passcode is not enforced");
         }
     }
     m_tick.setInterval(500);
@@ -113,11 +120,35 @@ int LockAuth::lockoutRemaining() const
     return int(QDateTime::currentDateTimeUtc().msecsTo(m_lockoutEnd) / 1000) + 1;
 }
 
+void LockAuth::loadState()
+{
+    if (Session::instance()->ephemeral())
+        return;
+    QSettings conf(configPath(), QSettings::IniFormat);
+    m_failed = qMax(0, conf.value(QStringLiteral("state/failed"), 0).toInt());
+    const qint64 end = conf.value(QStringLiteral("state/lockoutEnd"), 0).toLongLong();
+    if (end > 0)
+        m_lockoutEnd = QDateTime::fromMSecsSinceEpoch(end, QTimeZone::UTC);
+    if (lockedOut())
+        m_tick.start();
+}
+
+void LockAuth::saveState() const
+{
+    if (m_backend != QLatin1String("pam") || Session::instance()->ephemeral())
+        return;
+    QSettings conf(configPath(), QSettings::IniFormat);
+    conf.setValue(QStringLiteral("state/failed"), m_failed);
+    conf.setValue(QStringLiteral("state/lockoutEnd"),
+                  m_lockoutEnd.isValid() ? m_lockoutEnd.toMSecsSinceEpoch() : qint64(0));
+}
+
 void LockAuth::reset()
 {
     m_failed = 0;
     m_lockoutEnd = QDateTime();
     m_tick.stop();
+    saveState();
     Q_EMIT failedAttemptsChanged();
     Q_EMIT lockoutChanged();
 }
@@ -135,6 +166,7 @@ void LockAuth::finish(bool ok)
             m_lockoutEnd = QDateTime::currentDateTimeUtc().addMSecs(qint64(secs * 1000));
             m_tick.start();
         }
+        saveState();
         Q_EMIT failedAttemptsChanged();
         Q_EMIT lockoutChanged();
     }
@@ -172,28 +204,46 @@ void LockAuth::verify(const QString &code)
 }
 
 #ifdef TESSERA_HAVE_PAM
-namespace {
-int conversation(int n, const struct pam_message **msg, struct pam_response **resp, void *data)
+int LockAuth::pamConverse(int n, const struct pam_message **msg, struct pam_response **resp, void *data)
 {
+    if (n <= 0 || !msg || !resp || !data)
+        return PAM_CONV_ERR;
     auto *reply = static_cast<struct pam_response *>(calloc(size_t(n), sizeof(struct pam_response)));
     if (!reply)
         return PAM_BUF_ERR;
     const QByteArray *code = static_cast<const QByteArray *>(data);
     for (int i = 0; i < n; ++i) {
-        if (msg[i]->msg_style == PAM_PROMPT_ECHO_OFF || msg[i]->msg_style == PAM_PROMPT_ECHO_ON)
+        switch (msg[i]->msg_style) {
+        case PAM_PROMPT_ECHO_OFF:
+        case PAM_PROMPT_ECHO_ON:
             reply[i].resp = strdup(code->constData());
+            if (!reply[i].resp) {
+                for (int k = 0; k < i; ++k)
+                    free(reply[k].resp);
+                free(reply);
+                return PAM_BUF_ERR;
+            }
+            break;
+        case PAM_TEXT_INFO:
+        case PAM_ERROR_MSG:
+            break; // nothing to answer
+        default:
+            for (int k = 0; k < i; ++k)
+                free(reply[k].resp);
+            free(reply);
+            return PAM_CONV_ERR;
+        }
     }
     *resp = reply;
     return PAM_SUCCESS;
 }
-} // namespace
 
 bool LockAuth::pamCheck(const QString &user, const QString &code)
 {
     if (user.isEmpty())
         return false;
     QByteArray secret = code.toLocal8Bit();
-    struct pam_conv conv = { conversation, &secret };
+    struct pam_conv conv = { &LockAuth::pamConverse, &secret };
     pam_handle_t *h = nullptr;
     const QByteArray u = user.toLocal8Bit();
     if (pam_start(kService, u.constData(), &conv, &h) != PAM_SUCCESS)
@@ -206,5 +256,6 @@ bool LockAuth::pamCheck(const QString &user, const QString &code)
     return rc == PAM_SUCCESS;
 }
 #else
+int LockAuth::pamConverse(int, const struct pam_message **, struct pam_response **, void *) { return -1; }
 bool LockAuth::pamCheck(const QString &, const QString &) { return false; }
 #endif

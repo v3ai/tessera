@@ -145,6 +145,7 @@ Item {
             openPad()
             verify(ShellState.locked)
             verify(findChild(lock, "passcodePad").visible)
+            tryCompare(lock, "lift", 0, 3000)
             compare(findChild(lock, "lockLayer").y, 0)
         }
 
@@ -231,6 +232,70 @@ Item {
             LockAuth.reset()
             verify(!LockAuth.lockedOut)
             verify(pad.keysEnabled)
+        }
+
+        function test_failuresSurviveRelock() {
+            openPad()
+            typeCode("000000")
+            tryCompare(LockAuth, "failedAttempts", 1)
+            tryCompare(findChild(lock, "passcodePad"), "entered", "", 3000)
+            // screen off, lock again, unlock request again: counters stay
+            ShellState.screenOn = false
+            ShellState.locked = false
+            ShellState.locked = true
+            ShellState.screenOn = true
+            compare(LockAuth.failedAttempts, 1)
+            LockAuth.passcodeSet = true
+            swipeUp(700, 300, 10)
+            mouseRelease(root, 196, 300)
+            tryVerify(function() { return lock.padOpen })
+            compare(LockAuth.failedAttempts, 1)
+            typeCode("123456")
+            tryVerify(function() { return !ShellState.locked })
+            compare(LockAuth.failedAttempts, 0)
+        }
+
+        function test_passcodeSwipeLiftsLayerAndFadesPad() {
+            LockAuth.passcodeSet = true
+            var layer = findChild(lock, "lockLayer")
+            mousePress(root, 196, 700)
+            mouseMove(root, 196, 680); wait(10)
+            mouseMove(root, 196, 600); wait(10)
+            mouseMove(root, 196, 500); wait(10)
+            // layer follows, but only a little (rubber band, < 15% of height)
+            verify(layer.y < -10)
+            verify(layer.y > -lock.height * 0.15)
+            verify(lock.padShown > 0.1 && lock.padShown < 1)
+            mouseRelease(root, 196, 500)
+            wait(100)
+            tryVerify(function() { return lock.padOpen && lock.padShown > 0.99 })
+            tryCompare(lock, "lift", 0, 3000)
+        }
+
+        function test_dragDownClosesPad() {
+            openPad()
+            // pull down on empty space between header and keys
+            mousePress(root, 196, 60)
+            for (var i = 1; i <= 12; ++i) { mouseMove(root, 196, 60 + i * 30); wait(5) }
+            mouseRelease(root, 196, 420)
+            tryVerify(function() { return !lock.padOpen })
+            tryCompare(lock, "padShown", 0, 3000)
+            verify(ShellState.locked)
+        }
+
+        function test_smallDownDragKeepsPad() {
+            openPad()
+            mousePress(root, 196, 60)
+            for (var i = 1; i <= 4; ++i) { mouseMove(root, 196, 60 + i * 8); wait(60) }
+            wait(200)
+            mouseRelease(root, 196, 92)
+            wait(100)
+            verify(lock.padOpen)
+            tryVerify(function() { return lock.padShown > 0.99 })
+        }
+
+        function test_cameraPicksExactApp() {
+            compare(lock._cameraAppId(), "org.tessera.mock.camera")
         }
 
         function test_screenOffClosesPad() {

@@ -54,18 +54,20 @@ Item {
         layerLift.snapTo(0)
         pad.snapTo(0)
         keypad.clear()
-        LockAuth.reset()
+        // Failures and lockout deliberately survive a re-lock; only a correct code clears them.
     }
 
     function openPad(velocity) {
         padOpen = true
         pad.animateTo(1, velocity === undefined ? 0 : velocity / travel)
+        layerLift.animateTo(0)
     }
     function closePad() {
         padOpen = false
         keypad.clear()
         pendingAppId = ""
         pad.animateTo(0)
+        layerLift.animateTo(0)
     }
 
     // Unlock now: the layer leaves on a spring, then `locked` turns false.
@@ -98,8 +100,18 @@ Item {
     }
 
     function _cameraAppId() {
-        const hits = AppModel.search("camera", 1)
-        return hits.length > 0 ? hits[0].appId : ""
+        // Exact id / name first, then a Camera-named app; never an arbitrary search hit.
+        const hits = AppModel.search("camera", 12)
+        let best = ""
+        for (let i = 0; i < hits.length; ++i) {
+            const id = String(hits[i].appId).toLowerCase()
+            const name = String(hits[i].name).toLowerCase()
+            if (id === "camera" || id.endsWith(".camera") || name === "camera")
+                return hits[i].appId
+            if (best === "" && (name.indexOf("camera") >= 0 || id.indexOf("camera") >= 0))
+                best = hits[i].appId
+        }
+        return best
     }
     function openCamera() {
         Haptics.impact(Haptics.Medium)
@@ -184,6 +196,45 @@ Item {
 
         // Swallow touches so nothing underneath reacts while locked.
         MouseArea { anchors.fill: parent }
+
+        // With the keypad up, a downward drag anywhere (keys keep their taps) hands
+        // the screen back: the pad follows the finger and either leaves or springs back.
+        // Sits above the touch swallower but below the keys.
+        Item {
+            anchors.fill: parent
+            DragHandler {
+                id: dismissDrag
+                objectName: "padDismissDrag"
+                target: null
+                xAxis.enabled: false
+                enabled: root.padOpen && !root.exiting
+                dragThreshold: Theme.edge.dragThreshold
+                property real _dy: 0
+                onTranslationChanged: {
+                    if (!active)
+                        return
+                    const d = Math.max(0, translation.y)
+                    _dy = d
+                    pad.snapTo(1 - Motion.clamp(d / (root.travel * 0.9), 0, 1))
+                    layerLift.snapTo(-Motion.rubberBand(d, root.height * 0.08))
+                }
+                onActiveChanged: {
+                    if (active) {
+                        pad.stop()
+                        layerLift.stop()
+                        return
+                    }
+                    const d = _dy
+                    const v = centroid.velocity.y
+                    if (Motion.project(d, v) > root.travel * 0.5 && d > 48) {
+                        root.closePad()
+                    } else {
+                        pad.animateTo(1, -v / root.travel)
+                        layerLift.animateTo(0)
+                    }
+                }
+            }
+        }
 
         // ---- date + clock
         Column {
@@ -379,7 +430,11 @@ Item {
         }
         onMoved: {
             if (LockAuth.passcodeSet) {
-                pad.snapTo(Motion.clamp(distance / (root.travel * 0.9), 0, 1))
+                // The layer follows the finger a little (rubber-banded)
+                // while the keypad and its veil arrive underneath.
+                const d = Math.max(0, distance)
+                layerLift.snapTo(Motion.rubberBand(d, root.height * 0.15))
+                pad.snapTo(Motion.clamp(d / (root.travel * 0.9), 0, 1))
             } else {
                 const raw = _base + distance
                 // Pulling down rubber-bands; pulling up is 1:1.
