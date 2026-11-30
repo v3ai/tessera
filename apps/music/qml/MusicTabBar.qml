@@ -16,7 +16,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: KitTheme.chromeFill
+        color: KitTheme.dark ? "#1C1C1E" : "#F9F9FB"  // opaque: content must not show through the labels
     }
     Rectangle {
         width: parent.width

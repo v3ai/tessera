@@ -18,21 +18,26 @@ Item {
     readonly property real _hue: Art.hue(seed)
     readonly property real _r: round ? Math.min(width, height) / 2 : radius
 
+    // MultiEffect masking needs the GL/RHI scene graph; on the software backend the picture is
+    // instead covered by a rounded "frame" (see below) so corners still look rounded.
+    readonly property bool _gl: GraphicsInfo.api !== GraphicsInfo.Software
     implicitWidth: 44
     implicitHeight: 44
 
-    // Soft shadow: stacked translucent rounded rects (no shader effect, works on every renderer).
+    // Soft shadow: many faint concentric rounded rects (no shader effect, works on every
+    // renderer). Offset downward and shrunk at the sides so it hugs the rounded corners.
     Repeater {
-        model: root.raised ? 8 : 0
+        model: root.raised ? 20 : 0
         Rectangle {
             required property int index
-            anchors.fill: parent
-            anchors.margins: -index * 2.5
-            anchors.topMargin: -index * 2.5 + 10
-            anchors.bottomMargin: -index * 2.5 - 10
-            radius: root._r + index * 2.5
+            readonly property real grow: index * 1.1
+            x: -grow * 0.8
+            width: parent.width + grow * 1.6
+            y: -grow + 8
+            height: parent.height + grow * 2 - 4
+            radius: root._r + grow
             color: "#000000"
-            opacity: (KitTheme.dark ? 0.10 : 0.035) * (1 - index / 9)
+            opacity: (KitTheme.dark ? 0.045 : 0.016) * Math.pow(1 - index / 21, 1.5)
         }
     }
 
@@ -67,7 +72,7 @@ Item {
             cache: true
             opacity: status === Image.Ready ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: KitMotion.normal } }
-            layer.enabled: status === Image.Ready
+            layer.enabled: status === Image.Ready && root._gl
             layer.effect: MultiEffect {
                 maskEnabled: true
                 maskSource: maskItem
@@ -82,6 +87,7 @@ Item {
         layer.enabled: true
     }
 
+    // Hairline edge (also tidies the border on software-rendered covers).
     Rectangle {
         anchors.fill: parent
         radius: root._r

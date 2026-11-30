@@ -5,6 +5,7 @@
 
 #include <QAudioOutput>
 #include <QMediaPlayer>
+#include <QSettings>
 #include <QUrl>
 #include <algorithm>
 
@@ -18,8 +19,11 @@ MusicPlayer::MusicPlayer(QObject *parent)
     m_mock = qEnvironmentVariable("TESSERA_MOCK") == QLatin1String("1") || qEnvironmentVariableIsSet("TESSERA_APP_SHOT");
     m_tick.setInterval(kTickMs);
     connect(&m_tick, &QTimer::timeout, this, [this] { advance(kTickMs); });
-    if (!m_mock)
+    if (!m_mock) {
+        QSettings st(QStringLiteral("tessera"), QStringLiteral("music"));
+        m_volume = std::clamp(st.value(QStringLiteral("volume"), m_volume).toDouble(), 0.0, 1.0);
         startMpris();
+    }
 }
 
 MusicPlayer::~MusicPlayer() = default;
@@ -280,7 +284,7 @@ void MusicPlayer::failed(const QString &message)
     Q_EMIT errorChanged();
     setPlaying(false);
     // Skip unplayable files, but not forever.
-    if (++m_failures < m_queue.size() && hasNext() && m_playing == false)
+    if (++m_failures < m_queue.size() && hasNext())
         QTimer::singleShot(0, this, [this] { next(); });
 }
 
@@ -425,6 +429,8 @@ void MusicPlayer::setVolume(qreal v)
     if (m_audio)
         m_audio->setVolume(float(v));
     Q_EMIT volumeChanged();
+    if (!m_mock)
+        QSettings(QStringLiteral("tessera"), QStringLiteral("music")).setValue(QStringLiteral("volume"), v);
 }
 
 void MusicPlayer::ended()
