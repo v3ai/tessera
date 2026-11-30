@@ -89,7 +89,7 @@ Item {
         color: KitTheme.background       // opaque base: page text must not shimmer through the chrome
         Rectangle {
             anchors.fill: parent
-            color: bar.isPrivate ? Qt.tint(KitTheme.chromeFill, Qt.rgba(KitTheme.indigo.r, KitTheme.indigo.g, KitTheme.indigo.b, 0.30)) : KitTheme.chromeFill
+            color: bar.isPrivate ? Qt.darker(KitTheme.indigo, KitTheme.dark ? 5 : 3) : KitTheme.chromeFill
         }
         Rectangle {
             width: parent.width
@@ -122,7 +122,7 @@ Item {
         Rectangle {
             anchors.fill: parent
             radius: 12 - 2 * bar.c
-            color: bar.isPrivate ? Qt.rgba(1, 1, 1, KitTheme.dark ? 0.12 : 0.55) : KitTheme.tertiaryFill
+            color: bar.isPrivate ? Qt.rgba(1, 1, 1, 0.16) : KitTheme.tertiaryFill
         }
 
         // Everything that slides with the swipe is clipped to the pill.
@@ -145,6 +145,7 @@ Item {
                     secure: bar.tab ? UrlUtil.isSecure(bar.tab.url) : false
                     placeholder: bar.isPrivate ? "Private search" : "Search or enter website"
                     collapse: bar.c
+                    onDark: bar.isPrivate
                 }
                 PillLabel {
                     objectName: "pillPrev"
@@ -154,6 +155,7 @@ Item {
                     visible: bar.hasPrev && swipe.value > 1
                     host: bar.prevHost
                     secure: false
+                    onDark: bar.isPrivate
                 }
                 PillLabel {
                     objectName: "pillNext"
@@ -165,6 +167,7 @@ Item {
                     placeholder: bar.hasNext ? "Start Page" : "New Tab"
                     iconName: bar.hasNext ? "" : "plus"
                     secure: false
+                    onDark: bar.isPrivate
                 }
             }
 
@@ -176,7 +179,7 @@ Item {
                 path: Glyphs.reader
                 size: 18
                 strokeWidth: 2
-                color: KitTheme.secondaryLabel
+                color: bar.isPrivate ? Qt.rgba(1, 1, 1, 0.7) : KitTheme.secondaryLabel
                 opacity: bar.tab && !bar.tab.showsStart ? (1 - bar.c * 2) * (1 - Math.abs(swipe.value) / 40) : 0
                 visible: opacity > 0.01
             }
@@ -187,7 +190,7 @@ Item {
                 name: bar.tab && bar.tab.loading ? "xmark" : "refresh"
                 size: 18
                 strokeWidth: 2
-                color: KitTheme.secondaryLabel
+                color: bar.isPrivate ? Qt.rgba(1, 1, 1, 0.7) : KitTheme.secondaryLabel
                 opacity: bar.tab && !bar.tab.showsStart ? (1 - bar.c * 2) * (1 - Math.abs(swipe.value) / 40) : 0
                 visible: opacity > 0.01
             }
@@ -204,7 +207,7 @@ Item {
                 name: "search"
                 size: 16
                 strokeWidth: 2.4
-                color: KitTheme.secondaryLabel
+                color: bar.isPrivate ? Qt.rgba(1, 1, 1, 0.7) : KitTheme.secondaryLabel
             }
             TextInput {
                 id: field
@@ -212,7 +215,7 @@ Item {
                 x: 34
                 width: parent.width - 34 - (clearButton.visible ? 36 : 10)
                 anchors.verticalCenter: parent.verticalCenter
-                color: KitTheme.label
+                color: bar.isPrivate ? "#FFFFFF" : KitTheme.label
                 font: KitTheme.body
                 selectionColor: KitTheme.accent
                 selectedTextColor: "#FFFFFF"
@@ -337,6 +340,7 @@ Item {
             width: toolbar.slot
             height: 44
             iconName: "chevron-left"
+            onDark: bar.isPrivate
             enabled: bar.tab !== null && bar.tab.canGoBack
             onClicked: bar.backClicked()
         }
@@ -345,6 +349,7 @@ Item {
             width: toolbar.slot
             height: 44
             iconName: "chevron-right"
+            onDark: bar.isPrivate
             enabled: bar.tab !== null && bar.tab.canGoForward
             onClicked: bar.forwardClicked()
         }
@@ -353,6 +358,7 @@ Item {
             width: toolbar.slot
             height: 44
             iconName: "share"
+            onDark: bar.isPrivate
             enabled: bar.tab !== null && !bar.tab.showsStart
             onClicked: bar.shareClicked()
         }
@@ -361,12 +367,14 @@ Item {
             width: toolbar.slot
             height: 44
             path: Glyphs.book
+            onDark: bar.isPrivate
             onClicked: bar.libraryClicked()
         }
         ToolButton {
             objectName: "tabsButton"
             width: toolbar.slot
             height: 44
+            onDark: bar.isPrivate
             onClicked: bar.tabsClicked()
             content: Rectangle {
                 anchors.centerIn: parent
@@ -375,12 +383,12 @@ Item {
                 radius: 6
                 color: "transparent"
                 border.width: 1.9
-                border.color: KitTheme.accent
+                border.color: bar.isPrivate ? "#FFFFFF" : KitTheme.accent
                 KitText {
                     objectName: "tabCount"
                     anchors.centerIn: parent
                     text: String(bar.tabCount)
-                    color: KitTheme.accent
+                    color: bar.isPrivate ? "#FFFFFF" : KitTheme.accent
                     font.family: KitTheme.fontFamily
                     font.pixelSize: 12
                     font.weight: Font.DemiBold

@@ -7,7 +7,6 @@ import Tessera.Kit
 Item {
     id: tab
 
-    property int tabId: 0
     property bool isPrivate: false
     property string initialUrl: ""
     property var profiles: null

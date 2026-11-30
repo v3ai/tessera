@@ -54,6 +54,8 @@ TestCase {
     function loaded(r) { tryVerify(() => r.currentTab && !r.currentTab.loading, 4000) }
 
     function init() { KitHaptics.reset() }
+    // Let running springs and loads finish before the root is destroyed (avoids Qt animation-driver races under load).
+    function cleanup() { wait(120) }
 
     // ---------------------------------------------------------------- basics
     function test_opensTabsAndShowsTheDomain() {

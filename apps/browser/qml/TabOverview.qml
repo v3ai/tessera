@@ -8,7 +8,7 @@ import "Glyphs.js" as Glyphs
 Item {
     id: ov
 
-    property var tabsModel: null              // ListModel {tabId, isPrivate}
+    property var tabsModel: null              // ListModel {tabId, privateTab}
     property var tabItems: []                 // BrowserTab per model row
     property int currentIndex: 0
     property bool privateGroup: false
@@ -31,7 +31,7 @@ Item {
         if (!tabsModel)
             return 0
         for (let i = 0; i < tabsModel.count; ++i)
-            if (tabsModel.get(i).isPrivate === priv)
+            if (tabsModel.get(i).privateTab === priv)
                 ++n
         return n
     }
@@ -72,9 +72,10 @@ Item {
                 delegate: TabCard {
                     id: cardItem
                     required property int index
-                    required property bool isPrivate
+                    required property bool privateTab
                     objectName: "tabCard" + index
-                    visible: isPrivate === ov.privateGroup
+                    isPrivate: privateTab
+                    visible: privateTab === ov.privateGroup
                     width: visible ? grid.cardW : 0
                     height: visible ? 34 + thumbHeight + 6 : 0
                     thumbHeight: Math.round(grid.cardW * 1.2)

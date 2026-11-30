@@ -6,6 +6,7 @@ Item {
     id: root
     property string iconName
     property string path
+    property bool onDark: false             // white glyphs on the dark private chrome
     property bool active: false             // tinted with the accent (e.g. bookmarked)
     property color tint: KitTheme.accent
     property alias content: extra.data      // custom glyph instead of the icon (tabs counter)
@@ -23,7 +24,7 @@ Item {
         path: root.path
         size: 24
         strokeWidth: 1.9
-        color: root.active ? root.tint : KitTheme.accent
+        color: root.active ? root.tint : (root.onDark ? "#FFFFFF" : KitTheme.accent)
     }
     Item {
         id: extra

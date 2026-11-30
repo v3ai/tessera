@@ -1,7 +1,7 @@
 // BrowserRoot - the whole browser: tabs (one engine each), the bottom address bar, suggestions,
 // the tab overview, the library / share / reader sheets and toasts.
 //
-// Tabs are rows of `tabsModel` ({tabId, isPrivate, startUrl}); a Repeater builds one BrowserTab per
+// Tabs are rows of `tabsModel` ({tabId, privateTab, startUrl}); a Repeater builds one BrowserTab per
 // row and `tabItems` mirrors them. A tab is "private" when its row says so: such tabs use the
 // off-the-record profile and never reach the history.
 import QtQuick
@@ -24,6 +24,7 @@ Item {
     readonly property bool currentPrivate: currentTab ? currentTab.isPrivate : false
     readonly property int tabCount: tabsModel.count
     property bool editing: false
+    property bool typed: false                // the user changed the address text (else suggestions show favorites)
     readonly property bool overviewOpen: _overviewOpen
     readonly property real barCollapse: collapse
     readonly property real barHeight: bar.height
@@ -42,7 +43,7 @@ Item {
 
     // ------------------------------------------------------------------ public API
     function newTab(url, isPrivate, select) {
-        tabsModel.append({ tabId: _nextId++, isPrivate: !!isPrivate, startUrl: url || "" })
+        tabsModel.append({ tabId: _nextId++, privateTab: !!isPrivate, startUrl: url || "" })
         if (select === undefined || select)
             selectTab(tabsModel.count - 1)
         return tabsModel.count - 1
@@ -60,7 +61,7 @@ Item {
     function groupIndices(priv) {
         const out = []
         for (let i = 0; i < tabsModel.count; ++i)
-            if (tabsModel.get(i).isPrivate === priv)
+            if (tabsModel.get(i).privateTab === priv)
                 out.push(i)
         return out
     }
@@ -72,7 +73,7 @@ Item {
     function closeTab(i) {
         if (i < 0 || i >= tabsModel.count)
             return
-        const priv = tabsModel.get(i).isPrivate
+        const priv = tabsModel.get(i).privateTab
         const wasCurrent = i === currentIndex
         const group = groupIndices(priv)
         const pos = group.indexOf(i)
@@ -107,6 +108,7 @@ Item {
         if (!currentTab || overviewOpen)
             return
         collapseRaw = 0
+        typed = false
         editing = true
         bar.beginEdit(currentTab.showsStart ? "" : currentTab.url)
     }
@@ -119,13 +121,19 @@ Item {
         if (editing)
             endEditing()
         overview.privateGroup = currentPrivate
-        overview.refreshThumbnails()
         _overviewOpen = true
+        Qt.callLater(overview.refreshThumbnails)
+        thumbTimer.restart()
     }
     function hideOverview() { _overviewOpen = false }
     function showToast(text) { toast.show(text) }
 
     // ------------------------------------------------------------------ plumbing
+    Timer {
+        id: thumbTimer
+        interval: 300
+        onTriggered: if (root.overviewOpen) overview.refreshThumbnails()
+    }
     BrowserStore { id: dataStore }
     Component.onCompleted: {
         if (BrowserEnv.mock)
@@ -187,12 +195,13 @@ Item {
             delegate: BrowserTab {
                 id: tabItem
                 required property int index
-                required property int tabId
-                required property bool isPrivate
+                required property bool privateTab
                 required property string startUrl
                 objectName: "tab" + index
                 anchors.fill: parent
-                visible: index === root.currentIndex
+                // While the overview is open every tab is shown (behind it) so thumbnails can be captured.
+                visible: index === root.currentIndex || root.overviewOpen
+                isPrivate: privateTab
                 initialUrl: startUrl
                 profiles: profileLoader.item
                 store: root.store
@@ -223,7 +232,7 @@ Item {
         anchors.top: parent.top
         anchors.bottom: bar.top
         store: root.store
-        query: bar.text
+        query: root.typed ? bar.text : ""
         isPrivate: root.currentPrivate
         opacity: bar.editMix
         visible: opacity > 0.01
@@ -250,6 +259,7 @@ Item {
 
         onEditRequested: root.beginEditing()
         onEditCancelled: root.endEditing()
+        onTextEdited: root.typed = true
         onSubmitted: (t) => { root.endEditing(); root.openUrl(t) }
         onExpandRequested: root.collapseRaw = 0
         onBackClicked: if (root.currentTab) root.currentTab.goBack()
