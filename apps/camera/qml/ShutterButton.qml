@@ -9,7 +9,6 @@ Item {
     property bool video: false
     property bool recording: false
     property bool counting: false          // timer countdown running: tap cancels
-    property bool enabled: true
     readonly property bool pressed: touch.pressed
     signal clicked()
 

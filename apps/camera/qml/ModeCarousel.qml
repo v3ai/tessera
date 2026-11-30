@@ -13,9 +13,8 @@ Item {
         { id: "square", label: "SQUARE" }
     ]
     property int currentIndex: 0
-    property bool enabled: true
     readonly property real position: spring.value
-    readonly property real spacing: 84
+    readonly property real spacing: 76
     signal selected(int index)
 
     implicitHeight: 40
@@ -69,13 +68,13 @@ Item {
             width: 80
             height: root.height
             x: root.width / 2 + (index - root.position) * root.spacing - width / 2
-            opacity: root.enabled ? 1 - Math.min(1, dist) * 0.35 : 0.0
+            opacity: root.enabled ? Math.max(0, 1 - Math.min(1, dist) * 0.35 - Math.max(0, dist - 1) * 0.5) : 0.0
 
             Text {
                 anchors.centerIn: parent
                 text: cell.modelData.label
                 font.family: KitTheme.fontFamily
-                font.pixelSize: 13
+                font.pixelSize: KitTheme.footnote.pixelSize
                 font.weight: Font.DemiBold
                 font.letterSpacing: 0.8
                 color: Qt.tint("white", Qt.rgba(KitTheme.yellow.r, KitTheme.yellow.g, KitTheme.yellow.b, 1 - Math.min(1, cell.dist)))

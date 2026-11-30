@@ -10,26 +10,45 @@ Item {
     readonly property bool front: ctl ? ctl.front : false
     readonly property real zoom: ctl ? ctl.zoom : 1
     readonly property bool available: true
-    readonly property bool canFlip: true
-    readonly property bool flashSupported: true
-    readonly property bool focusSupported: true
     readonly property real minZoom: 1
-    readonly property real maxZoom: 8
+    readonly property real maxZoom: videoMode ? hwMaxZoom : (hwMaxZoom >= 2 ? hwMaxZoom : (digitalCapable ? 4 : hwMaxZoom))
+    readonly property real digitalZoom: digitalCapable ? zoom / Math.min(zoom, hwMaxZoom) : 1
+    readonly property bool focusSupported: true
+    readonly property bool videoMode: ctl ? ctl.mode === "video" : false
     property bool recording: false
 
+    // Degraded-device knobs for tests: no flash, one camera, no hardware zoom, failing captures.
+    property bool flashSupported: true
+    property bool canFlip: true
+    property real hwMaxZoom: 8
+    property bool digitalCapable: false      // emulate a backend without zoom: preview scaled, stills cropped
+    property bool failCapture: false
+    property bool failRecording: false       // the recording fails when it is stopped (or at start, see failStart)
+    property bool failStart: false
+
     signal photoSaved(string path)
+    signal photoFailed(string path, string message)
     signal recordingSaved(string path)
     signal failed(string message)
+    signal notice(string message)
 
     function capturePhoto(path) {
+        if (failCapture) {
+            photoFailed(path, "The camera is not ready")
+            return
+        }
         pattern.grabToImage(function (result) {
             if (result && result.saveToFile(path))
                 root.photoSaved(path)
             else
-                root.failed("Could not save the photo")
-        })
+                root.photoFailed(path, "Could not save the photo")
+        }, Qt.size(480, 640))          // a fixed 3:4 "sensor" image, whatever the frame shape
     }
     function startRecording(path) {
+        if (failStart) {
+            failed("Could not start the recording")
+            return
+        }
         _recPath = path
         recording = true
     }
@@ -37,7 +56,10 @@ Item {
         if (!recording)
             return
         recording = false
-        root.recordingSaved(_recPath)
+        if (failRecording)
+            root.failed("The video could not be saved")
+        else
+            root.recordingSaved(_recPath)
     }
     function focusAt(x, y) { }
 
@@ -48,7 +70,7 @@ Item {
     Item {
         id: pattern
         anchors.fill: parent
-        scale: root.zoom
+        scale: root.digitalCapable ? root.digitalZoom : root.zoom
         transformOrigin: Item.Center
 
         property real phase: 0
@@ -139,7 +161,7 @@ Item {
             y: pattern.height * 0.33
             text: root.front ? "TEST PATTERN  FRONT" : "TEST PATTERN  BACK"
             font.family: KitTheme.fontFamily
-            font.pixelSize: 13
+            font.pixelSize: KitTheme.footnote.pixelSize
             font.weight: Font.DemiBold
             font.letterSpacing: 1.5
             color: "white"

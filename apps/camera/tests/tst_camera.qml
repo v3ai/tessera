@@ -42,7 +42,7 @@ TestCase {
     function make() {
         const s = createTemporaryObject(screenComp, tc)
         verify(s)
-        s.store.rootDir = "/tmp/tessera-camera-qmltest-" + Math.floor(Math.random() * 1e9)
+        s.store.useTemporaryRoot()          // removed together with the screen
         wait(200)               // first polish pass
         return s
     }
@@ -235,5 +235,151 @@ TestCase {
         const before = KitHaptics.eventCount
         mouseClick(find(s, "shutter"))
         tryVerify(function () { return KitHaptics.eventCount > before }, 2000)
+    }
+
+    // ---- data integrity ----
+
+    function test_twoQuickShuttersGiveTwoFiles() {
+        const s = make()
+        mouseClick(find(s, "shutter"))
+        mouseClick(find(s, "shutter"))
+        tryVerify(function () { return s.store.photos().length === 2 }, 5000)
+        const names = s.store.photos()
+        verify(names[0] !== names[1])
+    }
+
+    function test_squareThenPhotoKeepsEachModesCrop() {
+        const s = make()
+        mouseClick(find(s, "mode_square"))
+        tryCompare(s, "mode", "square", 2000)
+        tryVerify(function () { return Math.abs(find(s, "frame").height - 393) < 1 }, 3000)
+        s.takePhoto()                                  // square, tracked per request
+        s.setMode(0)
+        compare(s.mode, "photo")
+        s.takePhoto()                                  // 3:4, right behind it: must not turn the crop off
+        tryVerify(function () { return s.store.photos().length === 2 }, 5000)
+        wait(600)
+        const dir = s.store.photoDir
+        let squares = 0, others = 0
+        const names = s.store.photos()
+        for (let i = 0; i < names.length; ++i) {
+            const im = imageProbe.createObject(tc, { source: "file://" + dir + "/" + names[i] })
+            tryCompare(im, "status", Image.Ready, 3000)
+            if (im.implicitWidth === im.implicitHeight) squares++; else others++
+            im.destroy()
+        }
+        compare(squares, 1)
+        compare(others, 1)
+    }
+    Component { id: imageProbe; Image { asynchronous: false; cache: false } }
+
+    function test_failedCaptureDoesNotTouchOthersAndShowsError() {
+        const s = make()
+        s.vf.failCapture = true
+        mouseClick(find(s, "shutter"))
+        tryCompare(s, "message", "The camera is not ready", 2000)
+        compare(s.store.photos().length, 0)
+        verify(Object.keys(s.pending).length === 0)
+        s.vf.failCapture = false
+        mouseClick(find(s, "shutter"))
+        tryVerify(function () { return s.store.photos().length === 1 }, 5000)
+    }
+
+    // ---- video ----
+
+    function test_failedRecordingShowsErrorNotSaved() {
+        const s = make()
+        mouseClick(find(s, "mode_video"))
+        tryCompare(s, "mode", "video", 2000)
+        s.vf.failStart = true
+        mouseClick(find(s, "shutter"))
+        tryCompare(s, "message", "Could not start the recording", 2000)
+        verify(!s.recording)
+        s.vf.failStart = false
+        s.vf.failRecording = true
+        mouseClick(find(s, "shutter"))
+        tryCompare(s, "recording", true, 2000)
+        mouseClick(find(s, "shutter"))
+        tryCompare(s, "recording", false, 2000)
+        tryCompare(s, "message", "The video could not be saved", 2000)
+        compare(s.store.videos().length, 0)
+    }
+
+    function test_backgroundFinalizesRecordingAndCancelsTimer() {
+        const s = make()
+        mouseClick(find(s, "mode_video"))
+        tryCompare(s, "mode", "video", 2000)
+        mouseClick(find(s, "shutter"))
+        tryCompare(s, "recording", true, 2000)
+        s.backgrounded = true
+        tryCompare(s, "recording", false, 2000)
+        verify(!s.running)
+        tryVerify(function () { return s.store.videos().length === 1 }, 3000)
+        s.backgrounded = false
+        mouseClick(find(s, "mode_photo"))
+        tryCompare(s, "mode", "photo", 2000)
+        mouseClick(find(s, "timerButton"))
+        mouseClick(find(s, "shutter"))
+        compare(s.countdown, 3)
+        s.backgrounded = true
+        compare(s.countdown, 0)
+    }
+
+    function test_destroyWhileRecordingSavesTheVideo() {
+        const s = make()
+        mouseClick(find(s, "mode_video"))
+        tryCompare(s, "mode", "video", 2000)
+        mouseClick(find(s, "shutter"))
+        tryCompare(s, "recording", true, 2000)
+        s.finalizeRecording()
+        verify(!s.recording)
+        compare(s.store.videos().length, 1)
+    }
+
+    // ---- degraded devices ----
+
+    function test_noHardwareZoomUsesDigitalZoomAndCropsStills() {
+        const s = make()
+        s.vf.hwMaxZoom = 1
+        s.vf.digitalCapable = true
+        verify(s.canZoom)
+        compare(s.vf.maxZoom, 4)
+        s.setZoom(2)
+        tryCompare(s, "zoom", 2, 3000)
+        compare(s.vf.digitalZoom, 2)
+        s.takePhoto()
+        tryVerify(function () { return s.store.photos().length === 1 }, 5000)
+        wait(500)
+        const im = imageProbe.createObject(tc, { source: "file://" + s.store.photoDir + "/" + s.store.photos()[0] })
+        tryCompare(im, "status", Image.Ready, 3000)
+        compare(im.implicitWidth, 240)     // 480 x 640 sensor image, centred half
+        // Video has no digital zoom: the pill goes away and the zoom falls back to 1.
+        mouseClick(find(s, "mode_video"))
+        tryCompare(s, "mode", "video", 2000)
+        verify(!s.canZoom)
+        tryVerify(function () { return Math.abs(s.zoom - 1) < 0.01 }, 3000)
+        im.destroy()
+    }
+
+    function test_noZoomAtAllHidesThePill() {
+        const s = make()
+        s.vf.hwMaxZoom = 1
+        verify(!s.canZoom)
+        verify(!find(s, "zoomPill").visible)
+        s.setZoom(3)
+        tryVerify(function () { return Math.abs(s.zoom - 1) < 0.01 }, 3000)
+    }
+
+    function test_singleCameraNoFlashDimsControls() {
+        const s = make()
+        s.vf.canFlip = false
+        s.vf.flashSupported = false
+        tryCompare(find(s, "flipButton"), "opacity", 0.35, 1000)
+        tryCompare(find(s, "flashButton"), "opacity", 0.35, 1000)
+        mouseClick(find(s, "flipButton"))
+        wait(300)
+        verify(!s.front)
+        mouseClick(find(s, "flashButton"))
+        compare(s.flash, "off")
     }
 }

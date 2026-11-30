@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <QBuffer>
 #include <QFile>
+#include <QImageReader>
+#include <QImageWriter>
 #include <QImage>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -33,6 +36,79 @@ private Q_SLOTS:
         // A path that is already taken is never handed out again.
         QVERIFY(QFile(p).open(QIODevice::WriteOnly));
         QVERIFY(p != (video ? s.newVideoPath() : s.newPhotoPath()));
+    }
+
+    void namesAreReservedUntilWritten()
+    {
+        QTemporaryDir dir;
+        MediaStore s;
+        s.setRootDir(dir.path());
+        // Nothing is written between the two calls (the backend saves later): still two names.
+        const QString a = s.newPhotoPath();
+        const QString b = s.newPhotoPath();
+        QVERIFY(a != b);
+        QVERIFY(!QFileInfo::exists(a));
+        s.release(a);
+        QCOMPARE(s.newPhotoPath(), a); // a failed capture gives its name back
+    }
+
+    void emptyFilesAreNotTheLatestCapture()
+    {
+        QTemporaryDir dir;
+        MediaStore s;
+        s.setRootDir(dir.path());
+        const QString p = s.newPhotoPath();
+        QVERIFY(QFile(p).open(QIODevice::WriteOnly)); // 0 bytes: still being written
+        s.refresh();
+        QVERIFY(s.latest().isEmpty());
+    }
+
+    void processCaptureCropsZoomsAndRotatesAtomically()
+    {
+        QTemporaryDir dir;
+        MediaStore s;
+        s.setRootDir(dir.path());
+        QSignalSpy done(&s, &MediaStore::captureProcessed);
+
+        const QString sq = s.newPhotoPath();
+        QImage img(80, 60, QImage::Format_RGB32);
+        img.fill(Qt::blue);
+        QVERIFY(img.save(sq, "JPEG"));
+        s.processCapture(sq, true, 1.0);
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(done.last().at(1).toBool(), true);
+        QCOMPARE(QImage(sq).size(), QSize(60, 60));
+
+        const QString zm = s.newPhotoPath();
+        QVERIFY(img.save(zm, "JPEG"));
+        s.processCapture(zm, false, 2.0);
+        QTRY_COMPARE(done.count(), 2);
+        QCOMPARE(QImage(zm).size(), QSize(40, 30));
+
+        const QString both = s.newPhotoPath();
+        QVERIFY(img.save(both, "JPEG"));
+        s.processCapture(both, true, 2.0);
+        QTRY_COMPARE(done.count(), 3);
+        QCOMPARE(QImage(both).size(), QSize(30, 30));
+
+        const QString plain = s.newPhotoPath();
+        QVERIFY(img.save(plain, "JPEG"));
+        QFile rf(plain);
+        QVERIFY(rf.open(QIODevice::ReadOnly));
+        const QByteArray before = rf.readAll();
+        rf.close();
+        s.processCapture(plain, false, 1.0); // nothing to do: bytes untouched
+        QTRY_COMPARE(done.count(), 4);
+        QFile f(plain);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), before);
+
+        // No temp files are left behind.
+        QCOMPARE(QDir(s.photoDir()).entryList(QDir::Files).size(), 4);
+
+        s.processCapture(dir.path() + "/missing.jpg", true, 1.0);
+        QTRY_COMPARE(done.count(), 5);
+        QCOMPARE(done.last().at(1).toBool(), false);
     }
 
     void latestTracksNewestCapture()

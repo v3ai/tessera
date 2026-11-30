@@ -63,4 +63,22 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
 * Pinch zoom is wired (`PinchHandler`) but untested (no pinch simulation in Qt Quick Test).
 * No exposure slider, no video flash toggle UI beyond torch, no photo library of burst/live shots.
 * Opening Photos goes through `xdg-open`; see `docs/core-requests/kit-camera.md`.
-* Captures are not geotagged; EXIF orientation relies on the backend.
+* Captures are not geotagged; Qt cannot write EXIF, so rewritten photos lose their tags (core request 9).
+
+## Capture pipeline and lifecycle
+
+* File names are reserved when handed out (`MediaStore::newPhotoPath`), so captures started in the
+  same second never collide. A failed capture gives its name back.
+* What to do with a photo (square crop, digital zoom) is tracked per request (path -> job), never in a
+  single flag. After saving, `MediaStore::processCapture` bakes the EXIF orientation into the pixels,
+  crops, and replaces the file atomically on a worker thread; the thumbnail updates when it is done.
+* Zoom: hardware zoom when the backend offers it; otherwise stills use digital zoom (preview scaled,
+  saved photo cropped to the zoomed region, not upscaled). Video has no digital zoom, and the zoom pill
+  is hidden when 2x is not possible.
+* Video: audio from the default microphone (a notice when there is none), MPEG-4 / H.264 / AAC at
+  1080p30. "Video saved" is only shown for a non-empty file the backend really wrote.
+* Lifecycle: the sensor is off when the window is hidden or `backgrounded`; the self-timer is
+  cancelled and a running recording is stopped and finalised when the app leaves the foreground, is
+  quit or is destroyed. See core requests 6 and 7.
+* Mock viewfinder knobs for tests: `flashSupported`, `canFlip`, `hwMaxZoom`, `digitalCapable`,
+  `failCapture`, `failStart`, `failRecording`.

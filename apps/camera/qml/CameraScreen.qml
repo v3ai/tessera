@@ -22,8 +22,14 @@ Item {
     property int countdown: 0              // > 0 while the self-timer runs
     readonly property bool recording: vf ? vf.recording : false
     property int recSeconds: 0
-    // Pause the camera while the app is suspended.
-    readonly property bool running: Qt.application.state !== Qt.ApplicationSuspended && Qt.application.state !== Qt.ApplicationHidden
+    // The sensor only streams while the app is in the foreground. The compositor does not send
+    // activated / suspended states yet (core request), so the window being visible counts too; the
+    // shell (or a test) can also set `backgrounded` itself.
+    property bool backgrounded: false
+    readonly property bool running: !backgrounded
+                                     && Qt.application.state !== Qt.ApplicationSuspended
+                                     && Qt.application.state !== Qt.ApplicationHidden
+                                     && (!Window.window || (Window.window.visible && Window.window.visibility !== Window.Minimized && Window.window.visibility !== Window.Hidden))
     readonly property var vf: viewfinderLoader.item
     readonly property bool cameraReady: vf ? vf.available : false
     readonly property string message: toast.text
@@ -37,10 +43,40 @@ Item {
 
     function setMode(i) { carousel.select(i) }
     function setZoom(z) {
-        const hi = vf ? vf.maxZoom : 8
+        const hi = vf ? vf.maxZoom : 1
         const lo = vf ? vf.minZoom : 1
         zoom = Math.max(lo, Math.min(hi, z))
     }
+    // Zoom is only offered when the backend can do at least 2x (hardware, or digital for stills).
+    readonly property bool canZoom: cameraReady && vf.maxZoom >= 2
+    // Video has no digital zoom: when the limit drops, pull back into range.
+    Connections {
+        target: root.vf
+        function onMaxZoomChanged() { root.setZoom(root.zoom) }
+    }
+    onRunningChanged: if (!running) enterBackground()
+    // Leaving the foreground: cancel the self-timer and finalise a running recording, so the file
+    // is playable and the sensor is released.
+    function enterBackground() {
+        cancelCountdown()
+        if (recording)
+            stopVideo()
+    }
+    // Quit / destroy: stop the recorder and give it a moment to write the container index.
+    function finalizeRecording() {
+        cancelCountdown()
+        if (!vf || !recording)
+            return
+        stopVideo()
+        const t = Date.now()
+        while (vf.recording && Date.now() - t < 1500)
+            store.pump(20)
+    }
+    Connections {
+        target: Qt.application
+        function onAboutToQuit() { root.finalizeRecording() }
+    }
+    Component.onDestruction: finalizeRecording()
     function cycleFlash() {
         flash = flash === "off" ? "auto" : (flash === "auto" ? "on" : "off")
         KitHaptics.selection()
@@ -54,10 +90,18 @@ Item {
         KitHaptics.selection()
     }
     function flip() {
-        if (flipAnim.running || recording)
+        if (flipping || recording)
             return
         KitHaptics.impact()
-        flipAnim.restart()
+        flipSign = 1
+        flipping = true
+        flipSpring.animateTo(0)
+    }
+    function tick() { recSeconds += 1 }
+    function popFocusSquare() {
+        focusSquare.opacity = 1
+        focusSpring.snapTo(1.4)
+        focusSpring.animateTo(1)
     }
     function showMessage(text) {
         toast.text = text
@@ -102,7 +146,8 @@ Item {
         }
         KitHaptics.impact()
         shutterFeedback.restart()
-        pendingSquare = mode === "square"
+        // Per request: what to do with this file once it is saved.
+        pending[path] = { square: mode === "square", zoom: vf.digitalZoom }
         vf.capturePhoto(path)
     }
     function startVideo() {
@@ -111,7 +156,7 @@ Item {
             showMessage("Cannot save to the Videos folder")
             return
         }
-        KitHaptics.impact(2)
+        KitHaptics.impact(KitHaptics.Heavy)
         recSeconds = 0
         vf.startRecording(path)
         recTick.restart()
@@ -122,7 +167,7 @@ Item {
         vf.stopRecording()
     }
 
-    property bool pendingSquare: false
+    property var pending: ({})             // path -> { square, zoom } of captures in flight
 
     clip: true
 
@@ -149,13 +194,22 @@ Item {
             objectName: "viewfinder"
             anchors.fill: parent
             source: root.store.useMockCamera ? "MockViewfinder.qml" : "RealViewfinder.qml"
-            opacity: 0.5 + 0.5 * flipX
-            transform: Scale {
+            transform: Rotation {
                 origin.x: viewfinderLoader.width / 2
-                xScale: Math.max(0.001, flipX)
+                origin.y: viewfinderLoader.height / 2
+                axis { x: 0; y: 1; z: 0 }
+                angle: root.flipSign * (1 - root.flipX) * 90
             }
             onLoaded: item.ctl = root
             onStatusChanged: if (status === Loader.Error) root.loadFailed = true
+        }
+
+        // Stands in for the blur of a built-in camera's flip.
+        Rectangle {
+            anchors.fill: parent
+            color: "black"
+            opacity: (1 - root.flipX) * 0.7
+            visible: opacity > 0.01
         }
 
         // Grid: rule of thirds.
@@ -216,21 +270,15 @@ Item {
                 border.color: KitTheme.yellow
             }
             // Mid-edge ticks.
-            Repeater {
-                model: 4
-                Rectangle {
-                    required property int index
-                    color: KitTheme.yellow
-                    width: index % 2 === 0 ? 1.5 : 7
-                    height: index % 2 === 0 ? 7 : 1.5
-                    x: index === 0 || index === 1 ? (index === 0 ? (parent.width - width) / 2 : 0) : (index === 2 ? (parent.width - width) / 2 : parent.width - width)
-                    y: index === 0 ? 0 : (index === 1 ? (parent.height - height) / 2 : (index === 2 ? parent.height - height : (parent.height - height) / 2))
-                }
-            }
+            Rectangle { color: KitTheme.yellow; width: 1.5; height: 7; anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top }
+            Rectangle { color: KitTheme.yellow; width: 1.5; height: 7; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom }
+            Rectangle { color: KitTheme.yellow; width: 7; height: 1.5; anchors.verticalCenter: parent.verticalCenter; anchors.left: parent.left }
+            Rectangle { color: KitTheme.yellow; width: 7; height: 1.5; anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right }
             SequentialAnimation {
                 id: focusAnim
-                ScriptAction { script: { focusSquare.opacity = 1; focusSpring.snapTo(1.4); focusSpring.animateTo(1) } }
-                PauseAnimation { duration: 1400 }
+                onStarted: root.popFocusSquare()
+
+                PauseAnimation { duration: KitMotion.slow * 4 }
                 NumberAnimation { target: focusSquare; property: "opacity"; to: 0; duration: KitMotion.slow }
             }
         }
@@ -245,7 +293,7 @@ Item {
         }
         SequentialAnimation {
             id: shutterFeedback
-            NumberAnimation { target: whiteout; property: "opacity"; to: root.flash === "on" ? 1.0 : 0.85; duration: 40 }
+            NumberAnimation { target: whiteout; property: "opacity"; to: root.flash === "on" ? 1.0 : 0.85; duration: Math.round(KitMotion.fast / 4) }
             NumberAnimation { target: whiteout; property: "opacity"; to: 0; duration: KitMotion.slow }
         }
 
@@ -257,13 +305,13 @@ Item {
             visible: root.countdown > 0
             text: root.countdown
             font.family: KitTheme.displayFontFamily
-            font.pixelSize: 120
+            font.pixelSize: KitTheme.title3.pixelSize * 6
             font.weight: Font.Bold
             color: "white"
             style: Text.Outline
             styleColor: Qt.rgba(0, 0, 0, 0.35)
             scale: countSpring.value
-            opacity: Math.min(1, 1.6 - countSpring.value * 0.6 + 0.4)
+            opacity: Math.min(1, 1.6 - countSpring.value * 0.6)
             KitSpring { id: countSpring; preset: KitMotion.bouncy; epsilon: 0.0005 }
         }
 
@@ -271,7 +319,7 @@ Item {
         TapHandler {
             id: tapHandler
             onTapped: (point) => {
-                if (!root.cameraReady || root.recording && false)
+                if (!root.cameraReady)
                     return
                 focusSquare.x = point.position.x - focusSquare.width / 2
                 focusSquare.y = point.position.y - focusSquare.height / 2
@@ -370,13 +418,30 @@ Item {
     property bool loadFailed: false
     // Geometry springs only after the first frame, so the screen does not grow in at launch.
     property bool settled: false
-    Component.onCompleted: settled = true
-    property real flipX: 1
-    SequentialAnimation {
-        id: flipAnim
-        NumberAnimation { target: root; property: "flipX"; to: 0; duration: KitMotion.fast; easing.type: Easing.InQuad }
-        ScriptAction { script: root.front = !root.front }
-        NumberAnimation { target: root; property: "flipX"; to: 1; duration: KitMotion.fast; easing.type: Easing.OutQuad }
+
+    // Camera flip: the preview turns edge-on and darkens (spring), swaps cameras, then turns back.
+    property bool flipping: false
+    property int flipSign: 1
+    readonly property real flipX: Math.max(0, Math.min(1, flipSpring.value))
+    KitSpring { id: flipSpring; preset: KitMotion.smooth; epsilon: 0.0005 }
+    Component.onCompleted: { root.settled = true; flipSpring.snapTo(1) }
+    Connections {
+        target: flipSpring
+        function onValueChanged() {
+            if (!root.flipping)
+                return
+            if (flipSpring.target === 0 && flipSpring.value < 0.05) {
+                root.front = !root.front
+                root.flipSign = -1
+                flipSpring.animateTo(1)
+            } else if (flipSpring.target === 1 && flipSpring.value > 0.995 && !flipSpring.running) {
+                root.flipping = false
+            }
+        }
+        function onRunningChanged() {
+            if (root.flipping && flipSpring.target === 1 && !flipSpring.running)
+                root.flipping = false
+        }
     }
     Behavior on zoom {
         enabled: !pinch.active
@@ -458,7 +523,7 @@ Item {
                     objectName: "recTimer"
                     text: root.store.formatDuration(root.recSeconds)
                     font.family: KitTheme.fontFamily
-                    font.pixelSize: 15
+                    font.pixelSize: KitTheme.subheadline.pixelSize
                     font.weight: Font.DemiBold
                     font.features: { "tnum": 1 }
                     color: "white"
@@ -487,7 +552,7 @@ Item {
             font: KitTheme.footnote
             color: "white"
         }
-        Timer { id: toastHide; interval: 2600; onTriggered: toast.text = "" }
+        Timer { id: toastHide; interval: KitMotion.slow * 7; onTriggered: toast.text = "" }
     }
 
     // ---- zoom pill ----
@@ -500,7 +565,7 @@ Item {
         height: 42
         radius: height / 2
         color: Qt.rgba(0, 0, 0, 0.42)
-        visible: root.cameraReady
+        visible: root.canZoom
         opacity: root.countdown > 0 ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
 
@@ -531,7 +596,7 @@ Item {
                         anchors.centerIn: parent
                         text: zb.selected ? zoomPill.fmt(root.zoom) : zb.modelData + "x"
                         font.family: KitTheme.fontFamily
-                        font.pixelSize: zb.selected ? 13 : 12
+                        font.pixelSize: zb.selected ? KitTheme.footnote.pixelSize : KitTheme.caption1.pixelSize
                         font.weight: Font.DemiBold
                         color: zb.selected ? KitTheme.yellow : "white"
                     }
@@ -583,7 +648,7 @@ Item {
         Behavior on scale { KitSpringBehavior { preset: KitMotion.snappy } }
         Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
         KitSpring { id: thumbBump; preset: KitMotion.bouncy; epsilon: 0.0005 }
-        Component.onCompleted: thumbBump.snapTo(1)
+        Component.onCompleted: { thumbBump.snapTo(1) }
 
         Rectangle {
             anchors.fill: parent
@@ -668,7 +733,7 @@ Item {
         height: 52
         x: parent.width - 28 - width
         y: root.shutterCenterY - height / 2
-        opacity: root.recording ? 0.0 : (root.vf && !root.vf.canFlip && root.cameraReady ? 0.35 : 1)
+        opacity: root.recording ? 0.0 : (root.cameraReady && root.vf.canFlip ? 1 : 0.35)
         visible: opacity > 0.01
         scale: flipTouch.pressed ? 0.9 : 1
         Behavior on scale { KitSpringBehavior { preset: KitMotion.snappy } }
@@ -692,7 +757,7 @@ Item {
             id: flipTouch
             anchors.fill: parent
             anchors.margins: -4
-            enabled: !root.vf || root.vf.canFlip
+            enabled: root.cameraReady && root.vf.canFlip
             onClicked: { flipButton.turns += 1; root.flip() }
             onDoubleClicked: { flipButton.turns += 1; root.flip() }
         }
@@ -702,25 +767,42 @@ Item {
     Connections {
         target: root.vf
         function onPhotoSaved(path) {
-            if (root.pendingSquare && !root.store.useMockCamera)
-                root.store.cropToSquare(path)
-            root.pendingSquare = false
-            root.store.refresh()
-            thumbBump.snapTo(1.3)
-            thumbBump.animateTo(1)
+            const job = root.pending[path] || { square: false, zoom: 1 }
+            delete root.pending[path]
+            root.store.processCapture(path, job.square, job.zoom)
+        }
+        function onPhotoFailed(path, message) {
+            if (path !== "") {
+                delete root.pending[path]
+                root.store.release(path)
+            }
+            root.fail(message)
         }
         function onRecordingSaved(path) {
             if (root.store.useMockCamera)
                 root.store.writePlaceholder(path)
+            root.store.release(path)
             root.store.refresh()
             root.showMessage("Video saved")
             thumbBump.snapTo(1.3)
             thumbBump.animateTo(1)
         }
-        function onFailed(message) {
-            root.pendingSquare = false
-            root.showMessage(message)
-            KitHaptics.notification(2)
+        function onFailed(message) { root.fail(message) }
+        function onNotice(message) { root.showMessage(message) }
+    }
+    function fail(message) {
+        showMessage(message)
+        KitHaptics.notification(KitHaptics.Error)
+    }
+    // A capture is finished once the worker thread has rotated / cropped it.
+    Connections {
+        target: root.store
+        function onCaptureProcessed(path, ok) {
+            if (!ok)
+                root.showMessage("The photo could not be processed")
+            root.store.refresh()
+            thumbBump.snapTo(1.3)
+            thumbBump.animateTo(1)
         }
     }
 
@@ -739,14 +821,19 @@ Item {
             }
         }
     }
-    onCountdownChanged: if (countdown > 0) { countSpring.snapTo(1.5); countSpring.animateTo(1) }
+    onCountdownChanged: {
+        if (root.countdown > 0) {
+            countSpring.snapTo(1.5)
+            countSpring.animateTo(1)
+        }
+    }
 
     Timer {
         id: recTick
         interval: 1000
         repeat: true
-        onTriggered: root.recSeconds++
+        onTriggered: root.tick()
     }
     // A recording that ends by itself (error, storage full) must stop the clock too.
-    onRecordingChanged: if (!recording) recTick.stop()
+    onRecordingChanged: { if (!recording) recTick.stop() }
 }

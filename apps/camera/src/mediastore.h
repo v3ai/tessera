@@ -2,8 +2,12 @@
 #pragma once
 
 #include <QObject>
+#include <QSet>
+#include <QTemporaryDir>
+#include <memory>
 #include <QString>
 #include <QUrl>
+#include <QFileInfo>
 #include <QtQml/qqmlregistration.h>
 
 // Where the Camera app keeps what it captures, plus the few file operations the QML side needs.
@@ -46,8 +50,26 @@ public:
     Q_INVOKABLE QString newVideoPath(const QString &extension = QStringLiteral("mp4"));
     // Re-scan the folders for the newest capture.
     Q_INVOKABLE void refresh();
-    // Crops a saved image to its centred square in place. False on failure.
+    // Crops a saved image to its centred square in place (synchronous; see processCapture). False on failure.
     Q_INVOKABLE bool cropToSquare(const QString &path);
+    // Post-processes a freshly captured photo on a worker thread: bakes the EXIF orientation into the
+    // pixels, applies the digital zoom (centred crop by 1/zoom) and the square crop, and replaces the
+    // file atomically (temp file + rename). Emits captureProcessed(path, ok) on the GUI thread when
+    // done; a photo that needs nothing is left untouched.
+    Q_INVOKABLE void processCapture(const QString &path, bool square, qreal digitalZoom = 1.0);
+    // Gives a reserved name back (failed capture): removes an empty placeholder file, if any.
+    Q_INVOKABLE void release(const QString &path);
+    // Uses a private temporary folder as rootDir (removed with this object): tests.
+    Q_INVOKABLE void useTemporaryRoot();
+    // File names (not paths) in the photo / video folder, sorted.
+    Q_INVOKABLE QStringList photos() const;
+    Q_INVOKABLE QStringList videos() const;
+    // Plain helpers so QML never builds file URLs by string concatenation.
+    Q_INVOKABLE QUrl fileUrl(const QString &path) const { return QUrl::fromLocalFile(path); }
+    Q_INVOKABLE QString localPath(const QUrl &url) const { return url.toLocalFile(); }
+    Q_INVOKABLE qint64 fileSize(const QString &path) const { return QFileInfo(path).size(); }
+    // Runs the event loop for up to `ms` (used to let a recording finalise while the app quits).
+    Q_INVOKABLE void pump(int ms) const;
     // Mock recordings: writes a small placeholder so the library has an entry.
     Q_INVOKABLE bool writePlaceholder(const QString &path);
     // Opens the capture (or the folder) in the default viewer, normally Photos.
@@ -59,12 +81,17 @@ signals:
     void rootDirChanged();
     void latestChanged();
     void lastOpenedChanged();
+    void captureProcessed(const QString &path, bool ok);
 
 private:
     QString uniquePath(const QString &dir, const QString &prefix, const QString &ext);
     static QString newest(const QString &dir, const QStringList &filters, qint64 *mtime);
 
+    static bool processImage(const QString &path, bool square, qreal zoom);
+
     QString m_root;
+    QSet<QString> m_reserved;           // names handed out, whether or not the backend wrote them yet
+    std::unique_ptr<QTemporaryDir> m_tmp;
     bool m_mock = false;
     QUrl m_latest;
     bool m_latestIsVideo = false;

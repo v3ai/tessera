@@ -9,7 +9,6 @@ Item {
     property string iconPath
     property string label                  // small caption next to the glyph ("3s", "A")
     property bool active: false
-    property bool enabled: true
     readonly property bool pressed: touch.pressed
     signal clicked()
 
@@ -37,7 +36,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: root.label
             font.family: KitTheme.fontFamily
-            font.pixelSize: 13
+            font.pixelSize: KitTheme.footnote.pixelSize
             font.weight: Font.DemiBold
             color: root.active ? KitTheme.yellow : "white"
         }

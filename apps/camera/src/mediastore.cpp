@@ -6,12 +6,39 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QEventLoop>
 #include <QImage>
+#include <QImageReader>
+#include <QLibraryInfo>
+#include <QPointer>
+#include <QSaveFile>
+#include <QThreadPool>
+#include <QTimer>
+#include <QCoreApplication>
 #include <QStandardPaths>
+
+// Qt Multimedia defaults to FFmpeg, which only sees plain V4L2 nodes. On the phone the cameras are
+// behind libcamera, reached through GStreamer (or PipeWire), so prefer the GStreamer plugin whenever it
+// is installed. Never overrides QT_MEDIA_BACKEND, and does nothing when the plugin is absent (no
+// "backend not found" warnings on machines without it). Runs before the first QtMultimedia import.
+static void preferGStreamerBackend()
+{
+    if (qEnvironmentVariableIsSet("QT_MEDIA_BACKEND"))
+        return;
+    const QStringList dirs = QCoreApplication::libraryPaths();
+    for (const QString &d : dirs) {
+        const QDir md(d + QStringLiteral("/multimedia"));
+        if (!md.entryList({QStringLiteral("*gstreamer*")}, QDir::Files).isEmpty()) {
+            qputenv("QT_MEDIA_BACKEND", "gstreamer");
+            return;
+        }
+    }
+}
 
 MediaStore::MediaStore(QObject *parent)
     : QObject(parent)
 {
+    preferGStreamerBackend();
     m_mock = qEnvironmentVariable("TESSERA_MOCK") == QLatin1String("1") || qEnvironmentVariableIsSet("TESSERA_APP_SHOT");
     m_root = qEnvironmentVariable("TESSERA_CAMERA_ROOT");
     if (m_root.isEmpty() && m_mock)
@@ -52,10 +79,12 @@ QString MediaStore::uniquePath(const QString &dir, const QString &prefix, const 
 {
     if (!QDir().mkpath(dir))
         return {};
+    // The backend writes the file later, so a name is also taken while it is only reserved here.
     const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss"));
     QString path = QStringLiteral("%1/%2_%3.%4").arg(dir, prefix, stamp, ext);
-    for (int n = 1; QFileInfo::exists(path); ++n)
+    for (int n = 1; QFileInfo::exists(path) || m_reserved.contains(path); ++n)
         path = QStringLiteral("%1/%2_%3_%4.%5").arg(dir, prefix, stamp, QString::number(n), ext);
+    m_reserved.insert(path);
     return path;
 }
 
@@ -72,10 +101,13 @@ QString MediaStore::newVideoPath(const QString &extension)
 QString MediaStore::newest(const QString &dir, const QStringList &filters, qint64 *mtime)
 {
     const QFileInfoList list = QDir(dir).entryInfoList(filters, QDir::Files, QDir::Time);
-    if (list.isEmpty())
-        return {};
-    *mtime = list.first().lastModified().toMSecsSinceEpoch();
-    return list.first().absoluteFilePath();
+    for (const QFileInfo &fi : list) {
+        if (fi.size() <= 0 || fi.fileName().startsWith(QLatin1Char('.')))
+            continue;       // half-written or placeholder files are not captures yet
+        *mtime = fi.lastModified().toMSecsSinceEpoch();
+        return fi.absoluteFilePath();
+    }
+    return {};
 }
 
 void MediaStore::refresh()
@@ -98,16 +130,91 @@ void MediaStore::refresh()
     }
 }
 
-bool MediaStore::cropToSquare(const QString &path)
+// Orientation baked in, digital zoom + square crop applied, written next to the original and renamed
+// over it, so a crash never leaves a truncated photo. (Qt cannot write EXIF, so the other tags go; the
+// orientation is applied to the pixels instead of being lost.)
+bool MediaStore::processImage(const QString &path, bool square, qreal zoom)
 {
-    QImage img(path);
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    const QByteArray fmt = reader.format();
+    const bool rotated = reader.transformation() != QImageIOHandler::TransformationNone;
+    const bool zoomed = zoom > 1.01;
+    if (!reader.canRead())
+        return false;
+    QImage img = reader.read();
     if (img.isNull())
         return false;
-    if (img.width() == img.height())
-        return true;
-    const int s = qMin(img.width(), img.height());
-    const QImage out = img.copy((img.width() - s) / 2, (img.height() - s) / 2, s, s);
-    return out.save(path, nullptr, 92);
+    QRect r(QPoint(0, 0), img.size());
+    if (zoomed) {
+        const int w = qMax(1, qRound(r.width() / zoom)), h = qMax(1, qRound(r.height() / zoom));
+        r = QRect(r.x() + (r.width() - w) / 2, r.y() + (r.height() - h) / 2, w, h);
+    }
+    if (square && r.width() != r.height()) {
+        const int s = qMin(r.width(), r.height());
+        r = QRect(r.x() + (r.width() - s) / 2, r.y() + (r.height() - s) / 2, s, s);
+    }
+    if (r.size() == img.size() && !rotated)
+        return true;                       // nothing to do
+    const QImage out = r.size() == img.size() ? img : img.copy(r);
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly))
+        return false;
+    if (!out.save(&f, fmt.isEmpty() ? "JPEG" : fmt.constData(), 92))
+        return false;
+    return f.commit();
+}
+
+bool MediaStore::cropToSquare(const QString &path)
+{
+    return processImage(path, true, 1.0);
+}
+
+void MediaStore::processCapture(const QString &path, bool square, qreal digitalZoom)
+{
+    QPointer<MediaStore> self(this);
+    QThreadPool::globalInstance()->start([self, path, square, digitalZoom] {
+        const bool ok = processImage(path, square, digitalZoom);
+        if (self)
+            QMetaObject::invokeMethod(self.data(), [self, path, ok] {
+                if (!self)
+                    return;
+                self->m_reserved.remove(path);
+                emit self->captureProcessed(path, ok);
+            }, Qt::QueuedConnection);
+    });
+}
+
+void MediaStore::release(const QString &path)
+{
+    m_reserved.remove(path);
+    const QFileInfo fi(path);
+    if (fi.exists() && fi.size() == 0)
+        QFile::remove(path);
+}
+
+void MediaStore::useTemporaryRoot()
+{
+    m_tmp = std::make_unique<QTemporaryDir>();
+    if (m_tmp->isValid())
+        setRootDir(m_tmp->path());
+}
+
+QStringList MediaStore::photos() const
+{
+    return QDir(photoDir()).entryList({QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"), QStringLiteral("*.png")}, QDir::Files, QDir::Name);
+}
+
+QStringList MediaStore::videos() const
+{
+    return QDir(videoDir()).entryList({QStringLiteral("*.mp4"), QStringLiteral("*.mkv"), QStringLiteral("*.webm")}, QDir::Files, QDir::Name);
+}
+
+void MediaStore::pump(int ms) const
+{
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
 }
 
 bool MediaStore::writePlaceholder(const QString &path)
