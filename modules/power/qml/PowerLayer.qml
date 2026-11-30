@@ -1,5 +1,6 @@
-// Tessera.Power / PowerLayer: power key, auto-lock, blanking, proximity and the
-// incoming-call card. Logic lives in PowerController (C++); this is its view.
+// Tessera.Power / PowerLayer: power key, auto-lock, blanking, the power sheet,
+// low-battery alerts and the incoming-call UI. Logic lives in PowerController
+// (C++); this is its view.
 import QtQuick
 import Tessera.Core
 import Tessera.Services
@@ -9,8 +10,30 @@ Item {
 
     readonly property bool blanked: !ShellState.screenOn
     readonly property bool ringing: PowerController.incomingCall
+    // Unlocked and ringing: a compact banner instead of the full-screen call view,
+    // until the banner is tapped.
+    property bool bannerExpanded: false
+    property bool bannerDismissed: false
+    readonly property bool useBanner: ringing && !ShellState.locked && !bannerExpanded
 
-    Component.onCompleted: PowerController.start()
+    // The slot z (90) sits below setup, keyboard and touches; the black cover
+    // lives on the window's content item instead so a blanked screen is black
+    // whatever the shell shows (core-request: dedicated top-most blank slot).
+    readonly property Item coverParent: Window.window ? Window.window.contentItem : root
+
+    Component.onCompleted: {
+        PowerController.start()
+        _lastLevel = Battery.level
+        coverSpring.snapTo(blanked ? 1 : 0)
+        for (let i = 0; i < callOverlay.children.length; ++i) {
+            if (callOverlay.children[i].objectName === "incomingCall")
+                ringView = callOverlay.children[i]
+        }
+    }
+    onRingingChanged: {
+        bannerExpanded = false
+        bannerDismissed = false
+    }
 
     Connections {
         target: HardwareKeys
@@ -22,107 +45,162 @@ Item {
         }
     }
 
-    // Power sheet.
-    Item {
-        anchors.fill: parent
-        visible: ShellState.powerMenuOpen
-        Rectangle { anchors.fill: parent; color: Theme.dimmer }
-        TapHandler { onTapped: ShellState.powerMenuOpen = false }
-        Placeholder {
-            objectName: "powerSheet"
-            anchors.centerIn: parent
-            width: parent.width - 2 * Theme.margin
-            height: 140
-            title: "Slide to power off"
-            note: "TODO(power): slider, emergency call, cancel; low-battery alerts"
-        }
-    }
-
-    // Incoming call: sits above the lock screen (slot z 90) and stays usable
-    // while the phone is locked.
-    Item {
-        id: call
-        objectName: "incomingCall"
-        anchors.fill: parent
-        visible: root.ringing && !root.blanked
-        Rectangle { anchors.fill: parent; color: Theme.dimmer }
-        MouseArea { anchors.fill: parent }
-
-        Rectangle {
-            id: card
-            anchors {
-                top: parent.top
-                topMargin: Theme.statusBarHeight + Theme.spacing.m
-                horizontalCenter: parent.horizontalCenter
-            }
-            width: parent.width - 2 * Theme.margin
-            height: column.implicitHeight + 2 * Theme.spacing.l
-            radius: Theme.radius.large
-            color: Theme.secondaryBackground
-
-            Column {
-                id: column
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: Theme.spacing.l }
-                spacing: Theme.spacing.m
-                ShellText {
-                    objectName: "callTitle"
-                    width: parent.width
-                    text: "Incoming call"
-                    font: Theme.title2
-                    color: Theme.label
-                    horizontalAlignment: Text.AlignHCenter
-                }
-                ShellText {
-                    width: parent.width
-                    text: Telephony.operatorName
-                    font: Theme.subheadline
-                    color: Theme.secondaryLabel
-                    horizontalAlignment: Text.AlignHCenter
-                }
-                Row {
-                    spacing: Theme.spacing.m
-                    Repeater {
-                        model: [
-                            { name: "declineCall", label: "Decline", accept: false },
-                            { name: "acceptCall", label: "Accept", accept: true }
-                        ]
-                        delegate: Rectangle {
-                            id: btn
-                            required property var modelData
-                            objectName: modelData.name
-                            width: (column.width - Theme.spacing.m) / 2
-                            height: 50
-                            radius: height / 2
-                            color: modelData.accept ? Theme.green : Theme.red
-                            ShellText {
-                                anchors.centerIn: parent
-                                text: btn.modelData.label
-                                font: Theme.headline
-                                color: Theme.onWallpaper
-                            }
-                            TapHandler {
-                                onTapped: {
-                                    Haptics.impact(Haptics.Medium)
-                                    if (btn.modelData.accept)
-                                        Telephony.accept()
-                                    else
-                                        Telephony.hangup()
-                                }
-                            }
-                        }
-                    }
+    // ---- low battery: 20 % and 10 %, while discharging
+    property real _lastLevel: 1
+    Connections {
+        target: Battery
+        function onLevelChanged() {
+            const l = Battery.level
+            const prev = root._lastLevel
+            root._lastLevel = l
+            if (Battery.charging || Battery.pluggedIn || !Battery.present)
+                return
+            const marks = [0.2, 0.1]
+            for (let i = 0; i < marks.length; ++i) {
+                if (prev > marks[i] && l <= marks[i]) {
+                    lowBattery.percent = Math.round(marks[i] * 100)
+                    lowBattery.shown = true
+                    Haptics.notification(Haptics.Warning)
+                    return
                 }
             }
         }
+        function onChargingChanged() { if (Battery.charging) lowBattery.shown = false }
     }
 
-    // Blanked display: solid black that swallows input. Real DPMS (when the
-    // device offers it) is switched by PowerController; this covers the rest.
+    // ---- incoming call
+    // Full-screen call UI from services (ringing: slide to answer; calls: in-call
+    // view). Until the shell mounts a "call" slot itself this is the only call UI.
+    Item {
+        id: callHost
+        anchors.fill: parent
+        visible: Telephony.callState !== "idle" && !root.useBanner
+        CallOverlay { id: callOverlay; anchors.fill: parent }
+    }
+
+    // The first power-key press silences the ring pattern.
+    property Item ringView: null
+    Binding {
+        target: root.ringView
+        property: "ringing"
+        value: false
+        when: PowerController.ringSilenced
+        restoreMode: Binding.RestoreBindingOrValue
+    }
+
+    CallBanner {
+        id: banner
+        z: 2
+        ringing: root.useBanner && !root.bannerDismissed
+        name: Telephony.currentName
+        number: Telephony.currentNumber
+        onAccepted: Telephony.accept()
+        onDeclined: Telephony.hangup()
+        onDismissed: root.bannerDismissed = true
+        onExpand: root.bannerExpanded = true
+    }
+
+    // Ring pattern for the banner (the full-screen view has its own).
+    Timer {
+        interval: 1600
+        repeat: true
+        triggeredOnStart: true
+        running: root.useBanner && !PowerController.ringSilenced
+        onTriggered: {
+            Haptics.impact(Haptics.Heavy)
+            ringPause.restart()
+        }
+    }
+    Timer { id: ringPause; interval: 180; onTriggered: Haptics.impact(Haptics.Medium) }
+
+    // ---- dim stage: a few seconds before auto-lock; any input brings it back
     Rectangle {
-        objectName: "blankCover"
+        objectName: "dimScrim"
         anchors.fill: parent
-        color: Qt.rgba(0, 0, 0, 1)
+        color: "black"
+        opacity: 0.6 * dimSpring.value
+        visible: opacity > 0.001
+        SpringValue { id: dimSpring; preset: Motion.smooth }
+    }
+    Connections {
+        target: PowerController
+        function onDimmedChanged() {
+            const to = PowerController.dimmed ? 1 : 0
+            if (ShellState.reduceMotion || to === 0)
+                dimSpring.snapTo(0)
+            else
+                dimSpring.animateTo(1)
+        }
+    }
+
+    // ---- power sheet
+    PowerSheet {
+        id: sheet
+        anchors.fill: parent
+        z: 3
+    }
+
+    // ---- low battery alert
+    LowBatteryAlert {
+        id: lowBattery
+        objectName: "lowBatteryAlert"
+        anchors.fill: parent
+        z: 4
+        lowPowerOn: ShellState.lowPowerMode
+        onEnableLowPower: {
+            ShellState.lowPowerMode = true
+            shown = false
+        }
+        onDismissed: shown = false
+    }
+
+    // ---- blanked display
+    // Black, fades in as the screen goes off, swallows input. PowerController
+    // switches the panel itself (KMS DPMS / backlight) once the fade is done.
+    Rectangle {
+        id: blankCover
+        objectName: "blankCover"
+        parent: root.coverParent
+        z: 100000
+        anchors.fill: parent
+        color: "black"
         visible: root.blanked
+        opacity: Motion.clamp(coverSpring.value, 0, 1)
         MouseArea { anchors.fill: parent }
+        SpringValue { id: coverSpring; preset: Motion.snappy }
+    }
+    // After waking: black fades out instead of a hard cut.
+    Rectangle {
+        id: wakeFade
+        objectName: "wakeFade"
+        parent: root.coverParent
+        z: 100001
+        anchors.fill: parent
+        color: "black"
+        opacity: Motion.clamp(wakeSpring.value, 0, 1)
+        visible: opacity > 0.001
+        SpringValue { id: wakeSpring; preset: Motion.smooth }
+    }
+    Connections {
+        target: ShellState
+        function onScreenOnChanged() {
+            if (ShellState.screenOn) {
+                coverSpring.snapTo(1)
+                if (ShellState.reduceMotion) {
+                    wakeSpring.snapTo(0)
+                } else {
+                    wakeSpring.snapTo(1)
+                    wakeSpring.animateTo(0)
+                }
+            } else {
+                wakeSpring.snapTo(0)
+                if (ShellState.reduceMotion) {
+                    coverSpring.snapTo(1)
+                } else {
+                    coverSpring.snapTo(0)
+                    coverSpring.animateTo(1)
+                }
+            }
+        }
     }
 }

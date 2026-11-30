@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QDBusUnixFileDescriptor>
 #include <QObject>
+#include <QPointF>
 #include <QTimer>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
@@ -18,10 +20,21 @@ class QJSEngine;
 //  - touching a blanked screen wakes it (the touch is swallowed)
 //  - proximity: while a call is dialing/active and the sensor reports "near"
 //    the screen is blanked and touches are ignored
-//  - DPMS: sysfs blank file when writable, otherwise a no-op (the QML layer
-//    paints black either way)
+//  - DPMS (dpmsBackend): "kms" = QPlatformScreen::setPowerState on eglfs_kms
+//    (+ backlight to 0 when logind allows), "backlight" = logind
+//    Session.SetBrightness only, "fbdev" = sysfs blank file, "none" = the QML
+//    layer paints black and nothing else happens
+//  - dim stage: `dimmed` goes true dimLeadMs before the idle blank; any input
+//    clears it
+//  - any call state but idle (ringing, dialing, active, held) holds the screen
+//    on; the power key silences a ringing call, a second press declines it
+//  - proximity sensor: claimed only while a call exists, state seeded from
+//    HasProximity/ProximityNear, re-claimed when iio-sensor-proxy restarts
 //  - suspend (opt-in, TESSERA_SUSPEND=1 or suspendEnabled): logind Suspend a
-//    while after blanking; skipped while inhibited or on a call
+//    while after blanking; skipped while inhibited or on a call. A "sleep"
+//    delay inhibitor is held so lock+blank settle first (PrepareForSleep);
+//    after resume the suspend timer is re-armed
+//  - tap to wake: a blanked panel wakes on a tap, not on any touch (pocket)
 class PowerController : public QObject
 {
     Q_OBJECT
@@ -33,7 +46,11 @@ class PowerController : public QObject
     Q_PROPERTY(int idleInhibitors READ idleInhibitors WRITE setIdleInhibitors NOTIFY idleInhibitorsChanged)
     Q_PROPERTY(bool proximityNear READ proximityNear WRITE setProximityNear NOTIFY proximityNearChanged)
     Q_PROPERTY(bool proximityBlanked READ proximityBlanked NOTIFY proximityBlankedChanged)
-    Q_PROPERTY(bool suspendEnabled MEMBER m_suspendEnabled NOTIFY suspendEnabledChanged)
+    Q_PROPERTY(bool suspendEnabled READ suspendEnabled WRITE setSuspendEnabled NOTIFY suspendEnabledChanged)
+    Q_PROPERTY(bool tapToWake MEMBER m_tapToWake NOTIFY tapToWakeChanged)
+    Q_PROPERTY(bool dimmed READ dimmed NOTIFY dimmedChanged)
+    Q_PROPERTY(int dimLeadMs MEMBER m_dimLeadMs NOTIFY timeoutsChanged)
+    Q_PROPERTY(bool ringSilenced READ ringSilenced NOTIFY ringSilencedChanged)
     Q_PROPERTY(int suspendDelayMs MEMBER m_suspendDelayMs NOTIFY suspendEnabledChanged)
     Q_PROPERTY(bool incomingCall READ incomingCall NOTIFY incomingCallChanged)
     Q_PROPERTY(QString dpmsBackend READ dpmsBackend CONSTANT)
@@ -50,6 +67,10 @@ public:
     bool proximityBlanked() const { return m_proximityBlanked; }
     bool incomingCall() const;
     QString dpmsBackend() const { return m_dpmsBackend; }
+    bool suspendEnabled() const { return m_suspendEnabled; }
+    void setSuspendEnabled(bool on);
+    bool dimmed() const { return m_dimmed; }
+    bool ringSilenced() const { return m_ringSilenced; }
 
     // Hook up keys, input filter, telephony and the proximity sensor
     // (idempotent). Called by PowerLayer.
@@ -65,9 +86,18 @@ public:
     Q_INVOKABLE void wake();
     // Incoming notification / call: wake when blanked.
     Q_INVOKABLE void wakeForEvent();
+    // Power sheet actions: logind PowerOff / Reboot. Always emit the signal;
+    // without a bus (mock, tests) that is all that happens (plus a log line).
+    Q_INVOKABLE void powerOff();
+    Q_INVOKABLE void reboot();
+    // Emergency slider on the power sheet (stub: signal only).
+    Q_INVOKABLE void requestEmergency();
+    // Stop the ring pattern of the current incoming call (power key, first press).
+    Q_INVOKABLE void silenceRinger();
 
 public Q_SLOTS:
     void onSensorProps(const QString &iface, const QVariantMap &changed, const QStringList &invalidated);
+    void onPrepareForSleep(bool starting);
 
 Q_SIGNALS:
     void timeoutsChanged();
@@ -76,6 +106,12 @@ Q_SIGNALS:
     void proximityBlankedChanged();
     void suspendEnabledChanged();
     void incomingCallChanged();
+    void tapToWakeChanged();
+    void dimmedChanged();
+    void ringSilencedChanged();
+    void powerOffRequested();
+    void rebootRequested();
+    void emergencyRequested();
     void suspendRequested(); // emitted instead of calling logind when there is no bus (mock)
 
 protected:
@@ -88,9 +124,19 @@ private:
     void applyScreen(bool on);
     void onCallStateChanged();
     void updateProximityBlank();
-    void startProximitySensor();
+    void claimProximity();
+    void releaseProximity();
+    void seedProximity();
+    void connectLogind();
+    void takeSleepInhibitor();
+    void onDim();
+    void setDimmed(bool on);
+    void applyHardware(bool on);
+    void setBacklight(int value);
+    void logindAction(const char *method);
     void doSuspend();
-    bool callActive() const;
+    bool callActive() const; // dialing, active or held (an ear may be on the phone)
+    bool callBusy() const;   // anything but idle
 
     bool m_started = false;
     int m_unlockedTimeoutMs = 30000;
@@ -102,8 +148,25 @@ private:
     int m_suspendDelayMs = 15000;
     bool m_wokeOnPress = false;
     bool m_wasIncoming = false;
+    bool m_tapToWake = true;
+    bool m_dimmed = false;
+    int m_dimLeadMs = 5000;
+    bool m_ringSilenced = false;
+    bool m_sleeping = false;
+    bool m_proxWanted = false;
+    bool m_proxConnected = false;
+    bool m_tapActive = false;
+    QPointF m_tapPos;
+    qint64 m_tapTime = 0;
+    qint64 m_lastPowerPress = 0;
     QTimer m_idle;
+    QTimer m_dim;
     QTimer m_suspend;
+    QTimer m_dpms;
     QString m_dpmsBackend;
     QString m_dpmsPath;
+    bool m_kms = false;
+    QString m_backlightDev;
+    int m_backlightSaved = -1;
+    QDBusUnixFileDescriptor m_sleepFd;
 };
