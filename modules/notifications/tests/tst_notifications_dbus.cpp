@@ -486,6 +486,65 @@ private Q_SLOTS:
         QVERIFY(!QFileInfo::exists(path));
     }
 
+    void wrongSignatureImageDataDoesNotAbort()
+    {
+        // Used to abort() the whole process inside libdbus.
+        for (const char *key : {"image-data", "image_data", "icon_data"}) {
+            QDBusArgument bad;
+            bad.beginStructure();
+            bad << 1 << 2;
+            bad.endStructure();
+            const uint id = notify(QStringLiteral("Evil"), 0, QStringLiteral("x"), {}, {},
+                                   {{QLatin1String(key), QVariant::fromValue(bad)}});
+            QVERIFY(id > 0);
+            QVERIFY(m_store->get(int(id)).value(QStringLiteral("imagePath")).toString().isEmpty());
+            QDBusArgument strs;
+            strs.beginStructure();
+            strs << QStringLiteral("x") << QStringLiteral("y");
+            strs.endStructure();
+            QVERIFY(notify(QStringLiteral("Evil"), 0, QStringLiteral("y"), {}, {},
+                           {{QLatin1String(key), QVariant::fromValue(strs)}}) > 0);
+        }
+    }
+
+    void oversizedFieldsAreClamped()
+    {
+        QStringList acts;
+        for (int i = 0; i < 30000; ++i)
+            acts << QString::number(i) << QStringLiteral("L");
+        const uint id = notify(QString(1000, 'a'), 0, QString(100000, 's'), QString(5000000, 'b'), acts);
+        QVERIFY(id > 0);
+        const QVariantMap n = m_store->get(int(id));
+        QVERIFY(n.value("actions").toList().size() <= 8);
+        QVERIFY(n.value("summary").toString().size() <= 256);
+        QVERIFY(n.value("body").toString().size() <= 4096);
+        QVERIFY(n.value("appName").toString().size() <= 64);
+        // Direct post() and long labels are clamped too.
+        const int id2 = m_store->post({{"summary", "s"},
+                                       {"actions", QVariantList{QVariantMap{{"key", QString(500, 'k')}, {"label", QString(500, 'l')}}}}});
+        const QVariantMap a = m_store->get(id2).value("actions").toList().at(0).toMap();
+        QVERIFY(a.value("key").toString().size() <= 64);
+        QVERIFY(a.value("label").toString().size() <= 64);
+    }
+
+    void stateFileIsOwnerOnly()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("state/notifications.json"));
+        NotificationStore a(nullptr);
+        a.setStoragePath(path);
+        a.notify(QStringLiteral("Bank"), QStringLiteral("Code 482913"));
+        a.saveNow();
+        QVERIFY(QFile::exists(path));
+        const auto perms = QFile::permissions(path);
+        QVERIFY(perms & QFileDevice::WriteOwner);
+        QVERIFY(!(perms & (QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ExeGroup
+                           | QFileDevice::ReadOther | QFileDevice::WriteOther | QFileDevice::ExeOther)));
+        QCOMPARE(QFileInfo(path).dir().exists(), true);
+        QVERIFY(!(QFile::permissions(QFileInfo(path).absolutePath()) & (QFileDevice::ReadGroup | QFileDevice::ReadOther | QFileDevice::ExeGroup | QFileDevice::ExeOther)));
+    }
+
     void fileUrisBecomePaths()
     {
         const uint id = notify(QStringLiteral("Chat"), 0, QStringLiteral("Alex"), {}, {},
