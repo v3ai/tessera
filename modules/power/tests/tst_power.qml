@@ -98,6 +98,23 @@ Item {
             // Mock mode / test host: no KMS, no backlight, nothing writable.
             compare(PowerController.dpmsBackend, "none")
         }
+        function test_dpmsOffStopsRenderingWindows() {
+            // Rendering must stop before the panel goes off: a flip event on an
+            // inactive CRTC is rejected by the kernel (-EINVAL).
+            const win = Qt.createQmlObject('import QtQuick; import QtQuick.Window; Window { width: 50; height: 50 }', top)
+            win.visible = true
+            tryVerify(function () { return win.visible }, 2000)
+            PowerController.renderGateEnabled = true
+            compare(PowerController.renderGated, false)
+            PowerController.sleepNow()
+            tryCompare(PowerController, "renderGated", true, 3000)
+            verify(!win.visible)
+            PowerController.wake()
+            tryCompare(PowerController, "renderGated", false, 3000)
+            verify(win.visible)
+            PowerController.renderGateEnabled = false
+            win.destroy()
+        }
         function test_powerKeyWakesOnPressAndStaysLocked() {
             HardwareKeys.click("power")
             verify(!ShellState.screenOn)
