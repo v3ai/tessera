@@ -193,6 +193,7 @@ int main(int argc, char *argv[])
     parser.process(app);
 
     Session *session = Session::instance();
+    session->restoreLocale();
     QString socket = parser.value(socketOpt);
     if (socket.isEmpty())
         socket = qEnvironmentVariable("TESSERA_SOCKET");
