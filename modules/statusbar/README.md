@@ -2,7 +2,7 @@
 
 Clock, connectivity, battery; respects the cutout; hidden while Control Center is open.
 
-Status: **stub** - renders a placeholder and satisfies the minimal contract below.
+Status: implemented. Own-drawn glyphs (no icon-theme dependency for signal, wifi, battery), cutout-aware layout, call pill, privacy dots, indicators, Control Center fade.
 
 ## Owner scope
 
@@ -19,7 +19,10 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 - **StatusBar**
   - `foreground: color` - icon/text color (default Theme.onWallpaper)
-  - child objectNames: `statusBar`, `clock`, `batteryPercent`
+  - `lightBackdrop: bool` - content turns dark (cross-faded) for a light surface behind the bar
+  - `cameraActive`, `microphoneActive`, `alarmSet`, `locationActive: bool` - privacy dots / indicators with no service yet (core-request)
+  - child objectNames: `statusBar`, `clock`, `batteryPercent`, `batteryGlyph`, `batteryFill`, `batteryBolt`, `signalBars`, `wifiGlyph`, `technology`, `callPill`, `privacyDots`, `dndIndicator`, `rotationLockIndicator`, `alarmIndicator`, `locationIndicator`, `airplaneIndicator`, `leftZone`, `rightZone`
+  - also `BatteryGlyph`, `SignalBars`, `WifiGlyph` (reusable glyphs)
 
 ## ShellState
 
@@ -32,9 +35,9 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 ## Acceptance criteria
 
 - Left: clock; right: cellular bars, wifi, battery glyph + percent; nothing under the cutout (Theme.cutout)
-- Foreground adapts: light text on wallpaper/dark apps, dark text on light apps
+- Foreground: the band behind apps is black, so content is light on wallpaper and apps; `lightBackdrop` flips it dark
 - Hidden while `appFullscreen` (test it)
-- Screens: `statusbar-home.png`, `statusbar-app-light.png`, `statusbar-lowbattery.png`
+- Screens: `statusbar-home.png`, `statusbar-app-light.png`, `statusbar-lowbattery.png` (+ `-app-dark`, `-charging-dark`)
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L statusbar` passes with no QML warnings
 - Existing tests in `modules/statusbar/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/statusbar/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -43,12 +46,12 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 Reference behaviors to reproduce in spirit (own art, own code, no Apple names or assets in code/UI):
 
-- [ ] Battery glyph with fill level, charging bolt, low-power yellow, low-battery red
-- [ ] Cellular signal bars + technology label
-- [ ] Wifi strength arcs
-- [ ] Indicators: DND moon, rotation lock, alarm, location
+- [x] Battery glyph with fill level, charging bolt, low-power yellow, low-battery red
+- [x] Cellular signal bars + technology label
+- [x] Wifi strength arcs
+- [x] Indicators: DND moon, rotation lock, alarm, location
 - [ ] Tap status bar -> scroll-to-top (later)
-- [ ] Fade out as CC is pulled
+- [x] Fade out as CC is pulled
 
 ## Commands
 
