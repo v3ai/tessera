@@ -21,24 +21,24 @@ Item {
         objectName: "todayWidget"
         x: root.x0; y: home.gridY0
         width: home.widgetWidth(2); height: home.widgetHeight(2)
-        widget: "ClockWidget"; size: "small"; enabled: false
+        widget: "clock"; size: "small"; enabled: false
     }
     WidgetHost {
         objectName: "todayWidget"
         x: root.x0 + 2 * home.cellW; y: home.gridY0
         width: home.widgetWidth(2); height: home.widgetHeight(2)
-        widget: "BatteryWidget"; size: "small"; enabled: false
+        widget: "battery"; size: "small"; enabled: false
     }
     WidgetHost {
         objectName: "todayWidget"
         x: root.x0; y: home.gridY0 + 2 * home.rowH
         width: home.widgetWidth(4); height: home.widgetHeight(2)
-        widget: "WeatherWidget"; size: "medium"; enabled: false
+        widget: "weather"; size: "medium"; enabled: false
     }
     WidgetHost {
         objectName: "todayWidget"
         x: root.x0; y: home.gridY0 + 4 * home.rowH
         width: home.widgetWidth(4); height: home.widgetHeight(2)
-        widget: "CalendarWidget"; size: "medium"; enabled: false
+        widget: "calendar"; size: "medium"; enabled: false
     }
 }

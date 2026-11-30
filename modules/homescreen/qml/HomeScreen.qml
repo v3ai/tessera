@@ -8,6 +8,7 @@ import QtQuick
 import QtQml
 import QtQuick.Effects
 import Tessera.Core
+import Tessera.Widgets as W
 import Tessera.AppLibrary
 import "HomeLayout.js" as L
 
@@ -684,19 +685,15 @@ Item {
     }
 
     // ---------------------------------------------------------------- widget picker
-    WidgetPicker {
+    W.WidgetGallery {
         id: picker
         objectName: "widgetPicker"
         z: 40
         anchors.fill: parent
-        open: root.pickerOpen
-        onClosed: root.pickerOpen = false
-        onPicked: (widget, size) => {
-            root.addWidget(widget, size)
-            root.pickerOpen = false
-            Haptics.notification(Haptics.Success)
-        }
+        onOpenChanged: root.pickerOpen = open
+        onAddRequested: (widget, size) => root.addWidget(widget, size)
     }
+    Binding { target: picker; property: "open"; value: root.pickerOpen }
 
     // ---------------------------------------------------------------- dragging items (edit mode)
     property string dragKey: ""

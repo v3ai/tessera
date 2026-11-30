@@ -1,13 +1,13 @@
-// WidgetHost - instantiates a widget of Tessera.Widgets by type name ("ClockWidget", ...)
-// at a size ("small" 2x2, "medium" 4x2, "large" 4x4 home cells). The widgets module is built
-// separately: a type that cannot be created degrades to an empty material tile instead of
+// WidgetHost - instantiates a widget of Tessera.Widgets by catalog id ("clock", ...; legacy "ClockWidget" names still work)
+// at a size ("small" 2x2, "medium" 4x2, "large" 4x4 home cells). A type that cannot be created degrades to an empty material tile instead of
 // breaking the home screen.
 import QtQuick
 import Tessera.Core
+import Tessera.Widgets as W
 
 Item {
     id: root
-    property string widget: "ClockWidget"
+    property string widget: "clock"
     property string size: "small"
     property bool live: true
     readonly property bool failed: loader.status === Loader.Error || (loader.status === Loader.Null && _tried)
@@ -15,16 +15,14 @@ Item {
 
     property Component _component: null
 
+    // Legacy layouts stored type names ("ClockWidget"); the catalog uses ids ("clock").
+    readonly property string widgetId: root.widget.endsWith("Widget") ? root.widget.slice(0, -6).toLowerCase() : root.widget
+
     function _create() {
         _tried = true
-        let comp = null
-        try {
-            comp = Qt.createComponent("Tessera.Widgets", root.widget, Component.PreferSynchronous)
-        } catch (e) {
-            comp = null
-        }
-        _component = comp && comp.status === Component.Ready ? comp : null
+        _component = W.WidgetCatalog.supports(root.widgetId, root.size) ? W.WidgetCatalog.component(root.widgetId) : null
     }
+    onSizeChanged: _create()
     onWidgetChanged: _create()
     Component.onCompleted: _create()
 
