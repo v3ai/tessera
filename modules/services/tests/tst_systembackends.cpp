@@ -591,6 +591,48 @@ private Q_SLOTS:
         a->setSilentMode(false);
         qputenv("TESSERA_WPCTL", "");
     }
+
+    void audioRestartsPactlSubscribe()
+    {
+        const QString state = sys(QStringLiteral("rs-state"));
+        const QString starts = sys(QStringLiteral("rs-starts"));
+        writeFile(state, "0.40 0\n");
+        writeFile(starts, "");
+        const QString wp = sys(QStringLiteral("rs-wpctl"));
+        writeFile(wp, QStringLiteral(
+            "#!/bin/sh\nS=%1\n"
+            "case \"$1\" in\n"
+            "get-volume)\n  read v m < \"$S\"\n  echo \"Volume: $v\"\n  ;;\n"
+            "status)\n  echo 'Audio'\n  echo ' ├─ Sinks:'\n  echo ' │  *   47. Speaker   [vol: 0.40]'\n  echo ' ├─ Sources:'\n  ;;\n"
+            "esac\n").arg(state).toUtf8());
+        QFile::setPermissions(wp, QFile::permissions(wp) | QFile::ExeUser);
+        // Fake `pactl subscribe`: exits at once on its first run (as when
+        // pipewire-pulse restarts), stays up afterwards.
+        const QString pa = sys(QStringLiteral("rs-pactl"));
+        writeFile(pa, QStringLiteral(
+            "#!/bin/sh\necho x >> %1\n"
+            "[ \"$(wc -l < %1)\" -le 1 ] && exit 0\n"
+            "sleep 30\n").arg(starts).toUtf8());
+        QFile::setPermissions(pa, QFile::permissions(pa) | QFile::ExeUser);
+        qputenv("TESSERA_WPCTL", wp.toUtf8());
+        qputenv("TESSERA_PACTL", pa.toUtf8());
+
+        const QByteArray oldPath = qgetenv("PATH");
+        Audio *a = Audio::instance();
+        a->startReal();
+        QTRY_COMPARE(a->volume(), 0.4);
+        // The volume changes while the watcher is dead (before its 1 s restart)...
+        writeFile(state, "0.10 0\n");
+        // ...the watcher is relaunched...
+        QTRY_VERIFY_WITH_TIMEOUT(readFile(starts).count('x') >= 2, 4000);
+        // ...and a refresh follows the reconnect.
+        QTRY_COMPARE_WITH_TIMEOUT(a->volume(), 0.1, 4000);
+        qputenv("TESSERA_WPCTL", "");
+        qputenv("TESSERA_PACTL", "");
+        qputenv("PATH", "/nonexistent");
+        a->startReal();   // backend none: tears the fake watcher down
+        qputenv("PATH", oldPath);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestSystemBackends)

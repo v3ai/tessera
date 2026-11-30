@@ -89,5 +89,8 @@ private:
     QTimer *m_pushTimer = nullptr;
     QTimer *m_refreshTimer = nullptr;
     QProcess *m_subscribe = nullptr;
+    QTimer *m_subscribeRestart = nullptr;
+    QString m_pactl;
+    int m_subscribeFailures = 0;
     bool m_pushing = false;
 };

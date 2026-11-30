@@ -171,7 +171,8 @@ void Audio::startReal()
     if (m_subscribe) {
         m_subscribe->disconnect(this);
         m_subscribe->kill();
-        m_subscribe->deleteLater();
+        m_subscribe->waitForFinished(500);
+        delete m_subscribe;
         m_subscribe = nullptr;
     }
     QString wpctl = qEnvironmentVariable("TESSERA_WPCTL");
@@ -199,6 +200,7 @@ void Audio::startReal()
         return;
     }
     refresh();
+    m_subscribeFailures = 0;
     watchChanges(pactl);
 }
 
@@ -208,8 +210,39 @@ void Audio::watchChanges(const QString &pactl)
     // changes (other apps, headset buttons) without polling.
     if (pactl.isEmpty())
         return;
+    m_pactl = pactl;
+    if (!m_subscribeRestart) {
+        m_subscribeRestart = new QTimer(this);
+        m_subscribeRestart->setSingleShot(true);
+        connect(m_subscribeRestart, &QTimer::timeout, this, [this] {
+            watchChanges(m_pactl);
+            refresh();   // pick up whatever changed while we were blind
+        });
+    }
+    m_subscribeRestart->stop();
+    if (m_subscribe) {
+        m_subscribe->disconnect(this);
+        m_subscribe->kill();
+        m_subscribe->waitForFinished(500);
+        delete m_subscribe;
+        m_subscribe = nullptr;
+    }
     m_subscribe = new QProcess(this);
+    // pipewire-pulse restarting (or crashing) ends `pactl subscribe`; restart
+    // it with backoff (1 s, then 5 s) so external changes keep syncing.
+    auto scheduleRestart = [this] {
+        if (m_subscribeRestart->isActive())
+            return;
+        m_subscribeRestart->start(m_subscribeFailures == 0 ? 1000 : 5000);
+        ++m_subscribeFailures;
+    };
+    connect(m_subscribe, &QProcess::finished, this, scheduleRestart);
+    connect(m_subscribe, &QProcess::errorOccurred, this, [scheduleRestart](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            scheduleRestart();
+    });
     connect(m_subscribe, &QProcess::readyReadStandardOutput, this, [this] {
+        m_subscribeFailures = 0;
         const QString s = QString::fromUtf8(m_subscribe->readAllStandardOutput());
         if (!m_pushing && (s.contains(QLatin1String("sink")) || s.contains(QLatin1String("server"))))
             m_refreshTimer->start();
