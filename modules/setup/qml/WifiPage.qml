@@ -1,0 +1,254 @@
+// WifiPage — pick a Wi-Fi network (Network service), password sheet for secured ones.
+import QtQuick
+import Tessera.Core
+import Tessera.Services
+
+SetupPage {
+    id: page
+    objectName: "page_wifi"
+    title: qsTr("Wi-Fi")
+    subtitle: qsTr("Connect to a network to download updates and sign in to services.")
+    primaryText: Network.wifiConnected ? qsTr("Continue") : ""
+    secondaryText: Network.wifiConnected ? "" : qsTr("Set Up Later")
+    primaryEnabled: !joining
+
+    property bool joining: false
+    property string errorText
+    property string pendingSsid
+    readonly property bool sheetOpen: sheetValue.target > 0.5
+    readonly property bool sheetSettled: Math.abs(sheetValue.value - sheetValue.target) < 0.001
+    readonly property alias passwordField: field
+
+    function select(ap) {
+        errorText = ""
+        if (ap.connected)
+            return
+        if (ap.secured) {
+            pendingSsid = ap.ssid
+            field.text = ""
+            sheetValue.animateTo(1)
+            field.forceActiveFocus()
+        } else {
+            join(ap.ssid, "")
+        }
+    }
+    function join(ssid, password) {
+        joining = true
+        const ok = Network.connectToNetwork(ssid, password)
+        joining = false
+        if (ok) {
+            Haptics.notification(Haptics.Success)
+            errorText = ""
+            closeSheet()
+        } else {
+            Haptics.notification(Haptics.Error)
+            errorText = qsTr("Unable to join \"%1\". Check the password and try again.").arg(ssid)
+            shake.snapTo(12)
+            shake.animateTo(0)
+        }
+    }
+    function closeSheet() {
+        field.focus = false
+        field.text = ""
+        sheetValue.animateTo(0)
+    }
+    onCurrentChanged: if (current && Network.wifiEnabled) Network.scan()
+    onPrimaryClicked: assistant.next()
+    onSecondaryClicked: assistant.next()
+
+    SpringValue { id: sheetValue; preset: Motion.standard }
+    SpringValue { id: shake; preset: Motion.bouncy }
+
+    Flickable {
+        id: flick
+        objectName: "wifiList"
+        anchors.fill: parent // the page's content area
+        contentWidth: width
+        contentHeight: column.height + Theme.spacing.l
+        clip: true
+        boundsBehavior: Flickable.DragAndOvershootBounds
+        flickableDirection: Flickable.VerticalFlick
+        interactive: !page.sheetOpen
+
+        Column {
+            id: column
+            x: Theme.margin + Theme.spacing.s
+            width: flick.width - x * 2
+            spacing: Theme.spacing.xl
+
+            SetupGroup {
+                width: parent.width
+                SetupRow {
+                    objectName: "wifiToggle"
+                    text: qsTr("Wi-Fi")
+                    interactive: false
+                    last: true
+                    SetupSwitch {
+                        checked: Network.wifiEnabled
+                        onToggled: (on) => {
+                            Network.wifiEnabled = on
+                            if (on)
+                                Network.scan()
+                        }
+                    }
+                }
+            }
+            SetupGroup {
+                id: networks
+                header: qsTr("Choose a Network")
+                width: parent.width
+                visible: Network.wifiEnabled
+                Repeater {
+                    model: Network.wifiEnabled ? Network.accessPoints : []
+                    SetupRow {
+                        required property var modelData
+                        required property int index
+                        objectName: "ap_" + modelData.ssid
+                        text: modelData.ssid
+                        checked: modelData.connected
+                        showLock: modelData.secured
+                        strength: modelData.strength
+                        last: index === Network.accessPoints.length - 1
+                        onClicked: page.select(modelData)
+                    }
+                }
+                SetupRow {
+                    visible: Network.accessPoints.length === 0
+                    height: visible ? 52 : 0
+                    objectName: "wifiEmpty"
+                    text: qsTr("Searching for networks…")
+                    interactive: false
+                    last: true
+                }
+            }
+            ShellText {
+                visible: !Network.wifiEnabled
+                width: parent.width
+                text: qsTr("Turn on Wi-Fi to see networks in range. You can also set this up later in Settings.")
+                font: Theme.footnote
+                color: Theme.secondaryLabel
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+                horizontalAlignment: Text.AlignHCenter
+            }
+        }
+    }
+
+    // Password sheet. Pinned to the top so the on-screen keyboard never covers it.
+    Item {
+        id: sheet
+        objectName: "passwordSheet"
+        parent: page
+        z: 10
+        anchors.fill: parent
+        visible: sheetValue.value > 0.01
+        opacity: Math.min(1, sheetValue.value)
+
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.dimmer
+            TapHandler { onTapped: page.closeSheet() }
+        }
+        Rectangle {
+            id: card
+            x: Theme.margin
+            width: parent.width - Theme.margin * 2
+            y: Theme.safeArea.top + 70 - (1 - sheetValue.value) * 60
+            height: cardColumn.height + Theme.spacing.xl * 2
+            radius: Theme.radius.xlarge - 8
+            color: Theme.dark ? Theme.tertiaryBackground : Theme.background
+            border.width: 0.5
+            border.color: Theme.separator
+
+            Column {
+                id: cardColumn
+                x: Theme.spacing.xl
+                y: Theme.spacing.xl
+                width: parent.width - Theme.spacing.xl * 2
+                spacing: Theme.spacing.m
+                ShellText {
+                    width: parent.width
+                    text: qsTr("Enter the password for \"%1\"").arg(page.pendingSsid)
+                    font: Theme.headline
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    elide: Text.ElideNone
+                }
+                Rectangle {
+                    width: parent.width
+                    height: 46
+                    radius: Theme.radius.medium
+                    color: Theme.secondaryBackground
+                    x: shake.value
+                    TextInput {
+                        id: field
+                        objectName: "passwordField"
+                        anchors.left: parent.left
+                        anchors.right: reveal.left
+                        anchors.leftMargin: Theme.spacing.m
+                        anchors.verticalCenter: parent.verticalCenter
+                        font: Theme.body
+                        color: Theme.label
+                        selectionColor: Theme.accent
+                        echoMode: reveal.shown ? TextInput.Normal : TextInput.Password
+                        passwordCharacter: "•"
+                        inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                        clip: true
+                        onTextChanged: page.errorText = ""
+                        Keys.onReturnPressed: if (joinButton.enabled) page.join(page.pendingSsid, text)
+                        Keys.onEnterPressed: if (joinButton.enabled) page.join(page.pendingSsid, text)
+                        ShellText {
+                            visible: field.text.length === 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Password")
+                            color: Theme.tertiaryLabel
+                        }
+                    }
+                    Item {
+                        id: reveal
+                        objectName: "showPassword"
+                        property bool shown: false
+                        anchors.right: parent.right
+                        width: 64
+                        height: parent.height
+                        ShellText {
+                            anchors.centerIn: parent
+                            text: reveal.shown ? qsTr("Hide") : qsTr("Show")
+                            font: Theme.subheadline
+                            color: Theme.accent
+                        }
+                        TapHandler { onTapped: reveal.shown = !reveal.shown }
+                    }
+                }
+                ShellText {
+                    visible: page.errorText.length > 0
+                    width: parent.width
+                    text: page.errorText
+                    font: Theme.footnote
+                    color: Theme.red
+                    wrapMode: Text.Wrap
+                    elide: Text.ElideNone
+                }
+                Row {
+                    spacing: Theme.spacing.m
+                    width: parent.width
+                    SetupButton {
+                        objectName: "cancel"
+                        width: (parent.width - parent.spacing) / 2
+                        prominent: false
+                        text: qsTr("Cancel")
+                        onClicked: page.closeSheet()
+                    }
+                    SetupButton {
+                        id: joinButton
+                        objectName: "join"
+                        width: (parent.width - parent.spacing) / 2
+                        text: qsTr("Join")
+                        enabled: field.text.length >= 8 && !page.joining
+                        onClicked: page.join(page.pendingSsid, field.text)
+                    }
+                }
+            }
+        }
+    }
+}
