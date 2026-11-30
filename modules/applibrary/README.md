@@ -2,7 +2,7 @@
 
 Automatic category folders plus an alphabetical list with search.
 
-Status: **stub** - renders a placeholder and satisfies the minimal contract below.
+Status: **implemented** - search field, automatic category cards with zoom-in folders, alphabetical list with A-Z scrubber.
 
 ## Owner scope
 
@@ -19,6 +19,11 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 - **AppLibrary**
   - signal `launchRequested(string appId)`
+  - read-only `cards`, `sortedApps`, `openFolderId`, `query`, `searchProgress`, `folderProgress`; `searching` (bool)
+  - functions `launch(appId, iconItem)` (writes `ShellState.launchOrigin`/`launchingAppId`, emits `launchRequested`, calls `AppModel.launch`), `openFolder(cardId, fromItem)`, `closeFolder()`, `beginSearch()`, `endSearch()`
+- Private parts: `CategoryCard`, `CategoryFolder`, `AlphaList`, `SectionScrubber`, `AppTile`, `Library.js` (category mapping, card building, A-Z index; pure functions)
+
+Cards: Suggestions (recently launched here, padded with the first apps), Recently Added (newest first by the optional `addedAt` app field, else reverse model order), then Social, Productivity, Utilities, Entertainment, Creativity, Information & Reading, Other from the .desktop `Categories` (specific categories such as Telephony or Photography win over main ones; empty cards are hidden). Suggestions/Recently Added launch from their small icons; category mini 2x2 (or title) opens the folder.
 
 ## ShellState
 
@@ -32,7 +37,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 - Categories from AppModel `categories` role (freedesktop main categories) mapped to a small set of folders
 - Search field filters via AppModel.search(); list view grouped A-Z with section index
-- Screens: `applibrary.png`, `applibrary-search.png`
+- Screens: `applibrary.png`, `applibrary-search.png` (+ `-dark`, `applibrary-folder[-dark].png`, `applibrary-scrub.png`)
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L applibrary` passes with no QML warnings
 - Existing tests in `modules/applibrary/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/applibrary/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -41,16 +46,18 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 Reference behaviors to reproduce in spirit (own art, own code, no Apple names or assets in code/UI):
 
-- [ ] Category tiles: 3 big icons + 4 small
-- [ ] Suggestions / recently added
-- [ ] Search field at top, alphabetical list on focus
-- [ ] Scrub section index on the right edge
+- [x] Category tiles: 3 big icons + 4 small
+- [x] Suggestions / recently added
+- [x] Search field at top, alphabetical list on focus
+- [x] Scrub section index on the right edge
 
 ## Commands
 
 ```sh
 scripts/build.sh && ctest --test-dir build -L applibrary --output-on-failure
-build/bin/tessera-shot --state '{"appLibraryOpen":true}' --out modules/applibrary/screens/applibrary.png
-build/bin/tessera-shot --state '{"appLibraryOpen":true}' --script '[{"tap":[196,90]},{"wait":500}]' --out modules/applibrary/screens/applibrary-search.png   # tap your search field
+C="build/bin/tessera-shot --component Tessera.AppLibrary/AppLibrary"
+$C --out modules/applibrary/screens/applibrary.png
+$C --script '[{"tap":[196,66]},{"wait":900}]' --out modules/applibrary/screens/applibrary-search.png   # tap the search field
+$C --script '[{"tap":[142,652]},{"wait":1000}]' --out modules/applibrary/screens/applibrary-folder.png   # Utilities mini cluster
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

@@ -1,18 +1,307 @@
-// STUB — Tessera.AppLibrary / AppLibrary. See ../README.md for the contract.
-// Embedded by the home screen as its last page.
+// AppLibrary — the page after the last home page: search field, automatic
+// category cards (2x2 clusters) and, while searching, an alphabetical list with
+// an A-Z scrubber. Embedded by the home screen; see ../README.md.
 import QtQuick
 import Tessera.Core
+import "Library.js" as Lib
 
 Item {
     id: root
     // Emitted when the user picks an app (the library also calls AppModel.launch()).
     signal launchRequested(string appId)
 
-    Placeholder {
-        anchors.centerIn: parent
+    // [{id, title, apps: [{appId, name, ...}], launchOnly}] in display order.
+    readonly property var cards: _cards
+    // All apps sorted A-Z (what the list shows without a query).
+    readonly property var sortedApps: _sorted
+    // Search mode (field focused or query typed): the alphabetical list is shown.
+    property bool searching: false
+    readonly property string query: searchField.text
+    // Id of the open category folder, "" when none.
+    readonly property string openFolderId: folder.opened ? _folderId : ""
+    readonly property real searchProgress: searchSpring.value
+    readonly property real folderProgress: folder.progress
+    // App ids launched from here, newest first (feeds Suggestions).
+    property var recents: []
+
+    property var _apps: []
+    property var _cards: []
+    property var _sorted: []
+    property string _folderId: ""
+
+    function openFolder(cardId, fromItem) {
+        const card = _cards.find(c => c.id === cardId)
+        if (!card)
+            return
+        _folderId = cardId
+        folder.title = card.title
+        folder.apps = card.apps
+        const from = fromItem || null
+        folder.origin = from ? root.mapFromItem(from, from.width / 2, from.height / 2)
+                             : Qt.point(width / 2, height / 2)
+        folder.opened = true
+        Haptics.impact(0)
+    }
+    function closeFolder() { folder.opened = false }
+
+    function beginSearch() {
+        searching = true
+        searchField.forceActiveFocus()
+    }
+    function endSearch() {
+        searchField.text = ""
+        searchField.focus = false
+        searching = false
+    }
+
+    // Launch with the origin contract: icon rect + id before AppModel.launch().
+    function launch(appId, iconItem) {
+        ShellState.launchOrigin = iconItem ? iconItem.mapToItem(null, 0, 0, iconItem.width, iconItem.height)
+                                           : Qt.rect(0, 0, 0, 0)
+        ShellState.launchingAppId = appId
+        launchRequested(appId)
+        AppModel.launch(appId)
+        Qt.callLater(() => {
+            root.recents = [appId].concat(root.recents.filter(r => r !== appId)).slice(0, 8)
+            root._rebuild()
+        })
+    }
+
+    function _rebuild() {
+        const apps = []
+        for (let i = 0; i < AppModel.count; ++i)
+            apps.push(AppModel.get(i))
+        _apps = apps
+        _sorted = Lib.sortedByName(apps)
+        _cards = Lib.buildCards(apps, recents)
+        _updateRows()
+    }
+    function _updateRows() {
+        let rows = _sorted
+        const q = searchField.text.trim()
+        if (q.length > 0) {
+            const hits = {}
+            AppModel.search(q, 200).forEach(h => { hits[h.appId] = true })
+            rows = rows.filter(r => hits[r.appId])
+        }
+        alpha.rows = rows
+    }
+
+    Component.onCompleted: _rebuild()
+    Connections {
+        target: AppModel
+        function onModelReset() { Qt.callLater(root._rebuild) }
+        function onCountChanged() { Qt.callLater(root._rebuild) }
+    }
+    Connections {
+        target: ShellState
+        function onAppLibraryOpenChanged() {
+            if (!ShellState.appLibraryOpen) {
+                root.closeFolder()
+                root.endSearch()
+            }
+        }
+    }
+    onSearchingChanged: {
+        if (searching)
+            alpha.list.positionViewAtBeginning()
+        searchSpring.animateTo(searching ? 1 : 0)
+    }
+
+    SpringValue { id: searchSpring; preset: Motion.smooth }
+
+    // ---------------------------------------------------------------- cards
+    Flickable {
+        id: cardsFlick
+        objectName: "cardsFlick"
+        anchors {
+            fill: parent
+            topMargin: searchBar.y + searchBar.height + Theme.spacing.s
+        }
+        clip: true
+        contentWidth: width
+        contentHeight: grid.height + Theme.safeArea.bottom + Theme.spacing.xxxl
+        boundsBehavior: Flickable.DragAndOvershootBounds
+        opacity: 1 - Motion.clamp(searchSpring.value * 1.5, 0, 1)
+        visible: opacity > 0.01
+        interactive: !root.searching && !folder.opened
+
+        Grid {
+            id: grid
+            objectName: "cardGrid"
+            x: Theme.margin
+            y: Theme.spacing.s
+            columns: 2
+            spacing: Theme.spacing.l
+            readonly property real cardWidth: (cardsFlick.width - 2 * Theme.margin - spacing) / 2
+            Repeater {
+                model: root.cards
+                delegate: CategoryCard {
+                    required property var modelData
+                    objectName: "card_" + modelData.id
+                    width: grid.cardWidth
+                    height: implicitHeight
+                    cardId: modelData.id
+                    title: modelData.title
+                    apps: modelData.apps
+                    launchOnly: modelData.launchOnly
+                    onAppActivated: (id, item) => root.launch(id, item)
+                    onFolderRequested: (cid, item) => root.openFolder(cid, item)
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- search layer
+    Item {
+        id: searchLayer
+        anchors.fill: parent
+        visible: searchSpring.value > 0.01
+        opacity: Motion.clamp(searchSpring.value, 0, 1)
+
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.background
+            opacity: 0.96
+            MouseArea { anchors.fill: parent; enabled: root.searching }   // keep taps off the cards below
+        }
+        AlphaList {
+            id: alpha
+            objectName: "alphaListView"
+            anchors {
+                fill: parent
+                topMargin: searchBar.y + searchBar.height + Theme.spacing.s
+            }
+            showScrubber: root.query.trim().length === 0
+            onAppActivated: (id, item) => root.launch(id, item)
+        }
+        ShellText {
+            objectName: "noResults"
+            visible: root.query.trim().length > 0 && alpha.rows.length === 0
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: searchBar.y + searchBar.height + 80
+            text: "No results"
+            font: Theme.title3
+            color: Theme.secondaryLabel
+        }
+    }
+
+    // ---------------------------------------------------------------- search bar
+    Item {
+        id: searchBar
+        objectName: "searchBar"
+        x: Theme.margin
+        y: Theme.safeArea.top + Theme.spacing.xs
         width: parent.width - 2 * Theme.margin
-        height: 160
-        title: "App Library"
-        note: "TODO(applibrary): search field, category folders, alphabetical list"
+        height: 36
+
+        readonly property real p: Motion.clamp(searchSpring.value, 0, 1)
+        function mixColor(a, b, t) { return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t) }
+        readonly property color textColor: mixColor(Theme.onWallpaper, Theme.label, p)
+        readonly property color hintColor: mixColor(Theme.onWallpaperSecondary, Theme.secondaryLabel, p)
+
+        Item {
+            id: field
+            width: parent.width - (cancel.width + Theme.spacing.m) * searchBar.p
+            height: parent.height
+
+            Material {
+                anchors.fill: parent
+                kind: "thin"
+                source: Backdrops.wallpaper
+                radius: Theme.radius.medium - 2
+                opacity: 1 - searchBar.p
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: Theme.radius.medium - 2
+                color: Theme.secondaryFill
+                opacity: searchBar.p
+            }
+            Icon {
+                id: glass
+                objectName: "searchGlyph"
+                x: Theme.spacing.m
+                anchors.verticalCenter: parent.verticalCenter
+                name: "system-search-symbolic"
+                size: 16
+                color: searchBar.hintColor
+            }
+            ShellText {
+                id: hint
+                anchors.left: glass.right
+                anchors.leftMargin: Theme.spacing.s
+                anchors.verticalCenter: parent.verticalCenter
+                visible: searchField.text.length === 0
+                text: "App Library"
+                font: Theme.body
+                color: searchBar.hintColor
+            }
+            TextInput {
+                id: searchField
+                objectName: "searchField"
+                anchors {
+                    left: glass.right
+                    leftMargin: Theme.spacing.s
+                    right: clear.left
+                    rightMargin: Theme.spacing.xs
+                    verticalCenter: parent.verticalCenter
+                }
+                font: Theme.body
+                color: searchBar.textColor
+                selectionColor: Theme.accent
+                clip: true
+                inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                onActiveFocusChanged: if (activeFocus && !root.searching) root.searching = true
+                onTextChanged: root._updateRows()
+                Keys.onEscapePressed: root.endSearch()
+            }
+            // Tapping anywhere on the bar starts searching.
+            TapHandler {
+                objectName: "searchTap"
+                onTapped: root.beginSearch()
+            }
+            Item {
+                id: clear
+                objectName: "clearButton"
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: searchField.text.length > 0 ? 32 : 4
+                height: parent.height
+                Icon {
+                    visible: searchField.text.length > 0
+                    anchors.centerIn: parent
+                    name: "edit-clear-symbolic"
+                    size: 16
+                    color: searchBar.hintColor
+                }
+                TapHandler {
+                    enabled: searchField.text.length > 0
+                    onTapped: searchField.text = ""
+                }
+            }
+        }
+        ShellText {
+            id: cancel
+            objectName: "cancelButton"
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Cancel"
+            font: Theme.body
+            color: Theme.accent
+            opacity: searchBar.p
+            visible: searchBar.p > 0.01
+            width: implicitWidth
+            TapHandler { onTapped: root.endSearch() }
+        }
+    }
+
+    // ---------------------------------------------------------------- folder
+    CategoryFolder {
+        id: folder
+        objectName: "categoryFolder"
+        anchors.fill: parent
+        onAppActivated: (id, item) => root.launch(id, item)
+        onCloseRequested: root.closeFolder()
     }
 }
