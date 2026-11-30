@@ -4,6 +4,7 @@ import Tessera.Kit
 
 Item {
     id: row
+    readonly property color onAccent: Qt.rgba(1, 1, 1, 1) // no KitTheme token yet
     property alias text: edit.text
     property string placeholder
     property bool multiline: false
@@ -28,7 +29,7 @@ Item {
         height: row.multiline ? Math.max(72, contentHeight) : contentHeight
         color: KitTheme.label
         selectionColor: KitTheme.accent
-        selectedTextColor: "#FFFFFF"
+        selectedTextColor: onAccent
         font: KitTheme.body
         wrapMode: row.multiline ? TextEdit.Wrap : TextEdit.NoWrap
         clip: true

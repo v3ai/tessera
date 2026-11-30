@@ -82,3 +82,12 @@ Path: `$XDG_DATA_HOME/tessera/calendar/upcoming.json` (UTF-8, pretty printed). N
   not. Not seen with the GL renderer.
 - Why: screenshots and software-rendered hosts show stray icons during transitions.
 - Workaround meanwhile: the calendar uses a text glyph for the repeat marker in list rows.
+
+## Kit: on-accent text colour token
+- Status: open
+- Need: `KitTheme.onAccent` (white in both modes) for text on accent/tint fills (today marker, selected day).
+- Workaround meanwhile: MiniMonth/WeekStrip/MonthView/FieldRow each define a local `onAccent`.
+
+## Widgets: hidden calendars in upcoming.json
+- Status: note
+- `upcoming.json` lists only calendars switched on in the app (hidden ones, `X-TESSERA-HIDDEN:1`, are omitted, so a reader cannot tell hidden from missing). If the widgets owner wants hidden events too, the app can add a per-event `"hidden": true` flag; a one-line change on request.

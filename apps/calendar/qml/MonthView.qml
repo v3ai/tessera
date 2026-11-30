@@ -6,6 +6,7 @@ import "CalHelpers.js" as H
 
 Item {
     id: root
+    readonly property color onAccent: Qt.rgba(1, 1, 1, 1) // no KitTheme token yet
     objectName: "monthView"
     property var selected: new Date()
     signal selectRequested(var date)          // user picked / swiped to a date
@@ -181,7 +182,7 @@ Item {
                         font.family: KitTheme.fontFamily
                         font.pixelSize: KitTheme.title3.pixelSize
                         font.weight: (cell.isToday || cell.isSel) ? Font.DemiBold : Font.Normal
-                        color: cell.isSel ? (cell.isToday ? "#FFFFFF" : KitTheme.background)
+                        color: cell.isSel ? (cell.isToday ? onAccent : KitTheme.background)
                                : cell.isToday ? KitTheme.red
                                : cell.inMonth ? ((cell.day.getDay() === 0 || cell.day.getDay() === 6) ? KitTheme.secondaryLabel : KitTheme.label)
                                : KitTheme.tertiaryLabel

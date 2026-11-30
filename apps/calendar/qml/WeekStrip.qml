@@ -5,6 +5,7 @@ import "CalHelpers.js" as H
 
 Item {
     id: root
+    readonly property color onAccent: Qt.rgba(1, 1, 1, 1) // no KitTheme token yet
     objectName: "weekStrip"
     property var selected: new Date()
     signal selectRequested(var date)
@@ -108,7 +109,7 @@ Item {
                         font.family: KitTheme.fontFamily
                         font.pixelSize: KitTheme.title3.pixelSize
                         font.weight: (dcell.isSel || dcell.isToday) ? Font.DemiBold : Font.Normal
-                        color: dcell.isSel ? (dcell.isToday ? "#FFFFFF" : KitTheme.background)
+                        color: dcell.isSel ? (dcell.isToday ? onAccent : KitTheme.background)
                                : dcell.isToday ? KitTheme.red : KitTheme.label
                         elide: Text.ElideNone
                     }

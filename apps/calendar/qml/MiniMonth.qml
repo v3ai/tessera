@@ -5,6 +5,7 @@ import "CalHelpers.js" as H
 
 Item {
     id: mini
+    readonly property color onAccent: Qt.rgba(1, 1, 1, 1) // no KitTheme token yet
     property int year: 2026
     property int month: 0
     readonly property bool isCurrentMonth: CalendarStore.now.getFullYear() === year && CalendarStore.now.getMonth() === month
@@ -53,7 +54,7 @@ Item {
                 verticalAlignment: Text.AlignVCenter
                 text: index + 1
                 font: KitTheme.caption2
-                color: parent.isToday ? "#FFFFFF" : KitTheme.label
+                color: parent.isToday ? onAccent : KitTheme.label
                 elide: Text.ElideNone
             }
         }
