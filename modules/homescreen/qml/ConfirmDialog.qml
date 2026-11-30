@@ -1,0 +1,108 @@
+// ConfirmDialog - small centered alert on a dimmed home screen (remove app / folder).
+import QtQuick
+import Tessera.Core
+
+Item {
+    id: root
+    property bool open: false
+    property string title: ""
+    property string message: ""
+    property string confirmText: qsTr("Remove")
+    property string cancelText: qsTr("Cancel")
+    readonly property real shown: prog.value
+
+    signal confirmed()
+    signal canceled()
+
+    visible: prog.value > 0.002 || open
+    enabled: open
+
+    onOpenChanged: {
+        if (ShellState.reduceMotion) prog.snapTo(open ? 1 : 0)
+        else prog.animateTo(open ? 1 : 0)
+    }
+    SpringValue { id: prog; preset: Motion.snappy }
+
+    Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.32); opacity: root.shown }
+    TapHandler {
+        gesturePolicy: TapHandler.WithinBounds
+        onTapped: (point) => {
+            const p = point.position
+            if (p.x < card.x || p.x > card.x + card.width || p.y < card.y || p.y > card.y + card.height) {
+                root.open = false
+                root.canceled()
+            }
+        }
+    }
+
+    Item {
+        id: card
+        objectName: "confirmCard"
+        anchors.centerIn: parent
+        width: 280
+        height: col.implicitHeight + 2 * Theme.spacing.xl
+        opacity: Math.min(1, root.shown * 1.8)
+        scale: 1.12 - 0.12 * root.shown
+
+        Material { anchors.fill: parent; kind: "thick"; source: Backdrops.wallpaper; radius: Theme.radius.xlarge }
+        Column {
+            id: col
+            x: Theme.spacing.l
+            y: Theme.spacing.xl
+            width: parent.width - 2 * Theme.spacing.l
+            spacing: Theme.spacing.xs
+            ShellText {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: root.title
+                font: Theme.headline
+                maximumLineCount: 2
+            }
+            ShellText {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: root.message
+                font: Theme.footnote
+                color: Theme.secondaryLabel
+                maximumLineCount: 3
+            }
+            Item { width: 1; height: Theme.spacing.m }
+            Repeater {
+                model: [
+                    { id: "confirm", label: root.confirmText, color: Theme.red },
+                    { id: "cancel", label: root.cancelText, color: Theme.accent }
+                ]
+                Item {
+                    id: btn
+                    required property var modelData
+                    objectName: "confirm_" + modelData.id
+                    width: col.width
+                    height: 44
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: Theme.radius.medium
+                        color: Theme.fill
+                        opacity: tap.pressed ? 1 : 0.55
+                        Behavior on opacity { NumberAnimation { duration: Motion.instant } }
+                    }
+                    ShellText {
+                        anchors.centerIn: parent
+                        text: btn.modelData.label
+                        font: btn.modelData.id === "cancel" ? Theme.headline : Theme.body
+                        color: btn.modelData.color
+                    }
+                    TapHandler {
+                        id: tap
+                        onTapped: {
+                            root.open = false
+                            if (btn.modelData.id === "confirm") root.confirmed()
+                            else root.canceled()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
