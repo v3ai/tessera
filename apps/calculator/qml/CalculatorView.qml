@@ -1,4 +1,5 @@
 import QtQuick
+import QtCore
 import Tessera.Kit
 
 // The whole calculator: display, keypad, scientific panel and history sheet.
@@ -10,8 +11,16 @@ Item {
     readonly property real gap: KitTheme.spacing.m
     readonly property real keyW: (width - 2 * KitTheme.margin - 3 * gap) / 4
     // the keys shrink from circles to stadiums when the scientific panel opens
-    readonly property real keyH: sciOpen ? 54 : keyW
-    readonly property real sciKeyH: 40
+    readonly property real keyH: sciOpen ? compactKeyH : keyW
+    readonly property real compactKeyH: 54
+    readonly property real touchMin: 44                 // minimum touch target
+    readonly property real sciKeyH: touchMin
+    readonly property real displayHeight: 140
+    readonly property real valueHeight: 96
+    readonly property real valueSize: sciOpen ? 68 : 88
+    readonly property real valueSizeMin: 30
+    readonly property real toastHeight: 32
+    readonly property color accent: KitTheme.indigo
     readonly property real sciGap: KitTheme.spacing.s
     readonly property real sciFullH: 4 * sciKeyH + 3 * sciGap
     property real kh: keyH
@@ -24,6 +33,33 @@ Item {
     readonly property real sciTop: keypadTop - sh - gap * sciProgress
 
     CalcEngine { id: engine }
+
+    // History survives restarts: a small ini under AppDataLocation (tests point it at a temp file).
+    property string historyFile: StandardPaths.writableLocation(StandardPaths.AppDataLocation) + "/calculator-history.ini"
+    property bool _restored: false
+    Settings {
+        id: store
+        location: "file://" + root.historyFile.toString().replace(/^file:\/\//, "")
+        property string history: "[]"
+    }
+    function _restoreHistory() {
+        try {
+            engine.setHistory(JSON.parse(store.history))
+        } catch (e) {
+            engine.setHistory([])
+        }
+        _restored = true
+    }
+    Component.onCompleted: _restoreHistory()
+    Connections {
+        target: engine
+        function onHistoryChanged() {
+            if (root._restored) {
+                store.setValue("history", JSON.stringify(engine.history))
+                store.sync()
+            }
+        }
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -66,19 +102,19 @@ Item {
         spacing: KitTheme.spacing.s
         Rectangle {
             objectName: "sciToggle"
-            width: 44
-            height: 44
-            radius: 22
-            color: root.sciOpen ? KitTheme.orange : KitTheme.fill
+            width: root.touchMin
+            height: root.touchMin
+            radius: root.touchMin / 2
+            color: root.sciOpen ? root.accent : KitTheme.fill
             Behavior on color { ColorAnimation { duration: KitMotion.fast } }
             KitText {
                 anchors.centerIn: parent
                 text: "fx"
-                font.family: KitTheme.fontFamily
-                font.pixelSize: 18
+                font.family: KitTheme.headline.family
+                font.pixelSize: KitTheme.headline.pixelSize
+                font.weight: KitTheme.headline.weight
                 font.italic: true
-                font.weight: Font.DemiBold
-                color: root.sciOpen ? "#FFFFFF" : KitTheme.label
+                color: root.sciOpen ? KitTheme.background : KitTheme.label
             }
             MouseArea {
                 anchors.fill: parent
@@ -103,14 +139,14 @@ Item {
         objectName: "historyButton"
         x: parent.width - KitTheme.margin - width
         y: KitTheme.spacing.m
-        width: 44
-        height: 44
-        radius: 22
+        width: root.touchMin
+        height: root.touchMin
+        radius: root.touchMin / 2
         color: KitTheme.fill
         KitIcon {
             anchors.centerIn: parent
             name: "clock"
-            size: 22
+            size: KitTheme.iconTile - 7
             color: KitTheme.label
         }
         MouseArea {
@@ -128,7 +164,7 @@ Item {
         objectName: "displayArea"
         x: KitTheme.margin
         width: parent.width - 2 * KitTheme.margin
-        height: 140
+        height: root.displayHeight
         y: root.sciTop - KitTheme.spacing.s - height
 
         KitSpring { id: dragSpring; preset: KitMotion.interactive }
@@ -169,16 +205,16 @@ Item {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                height: 96
+                height: root.valueHeight
                 horizontalAlignment: Text.AlignRight
                 verticalAlignment: Text.AlignBottom
                 text: engine.display
                 color: KitTheme.label
                 font.family: KitTheme.displayFontFamily
-                font.pixelSize: root.sciOpen ? 68 : 88
+                font.pixelSize: root.valueSize
                 font.weight: Font.Light
                 fontSizeMode: Text.Fit
-                minimumPixelSize: 30
+                minimumPixelSize: root.valueSizeMin
                 maximumLineCount: 1
                 wrapMode: Text.NoWrap
                 textFormat: Text.PlainText
@@ -225,8 +261,8 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 0
             width: toastLabel.implicitWidth + 2 * KitTheme.spacing.l
-            height: 32
-            radius: 16
+            height: root.toastHeight
+            radius: height / 2
             color: KitTheme.fill
             opacity: shown ? 1 : 0
             property bool shown: false
@@ -265,7 +301,7 @@ Item {
             [ { l: "(", k: "(" }, { l: ")", k: ")" }, { l: "x²", k: "sq" }, { l: "x³", k: "cube" }, { l: "x^y", k: "^" } ],
             [ { l: "1/x", k: "inv" }, { l: "√x", k: "sqrt" }, { l: "3√x", k: "cbrt" }, { l: "y√x", k: "root" }, { l: "x!", k: "fact" } ],
             [ { l: second ? "asin" : "sin", k: second ? "asin" : "sin" }, { l: second ? "acos" : "cos", k: second ? "acos" : "cos" },
-              { l: second ? "atan" : "tan", k: second ? "atan" : "tan" }, { l: second ? "e^x" : "ln", k: second ? "exp" : "ln" },
+              { l: second ? "atan" : "tan", k: second ? "atan" : "tan" }, { l: second ? "e^x" : "ℓn", k: second ? "exp" : "ln" },
               { l: second ? "10^x" : "log", k: second ? "tenpow" : "log" } ],
             [ { l: "2nd", k: "second" }, { l: "π", k: "π" }, { l: "e", k: "e" }, { l: "Rand", k: "rand" }, { l: engine.deg ? "Deg" : "Rad", k: "angle" } ]
         ]
@@ -283,6 +319,7 @@ Item {
                 width: sciPanel.colW
                 height: root.sciKeyH
                 kind: (def.k === "second" && engine.second) ? "op" : "sci"
+                accent: root.accent
                 fontScale: 0.42
                 label: def.l
                 onActivated: {
@@ -322,6 +359,7 @@ Item {
             width: span * root.keyW + (span - 1) * root.gap
             height: root.kh
             kind: modelData.kind || "digit"
+            accent: root.accent
             alignLeft: span > 1
             label: modelData.id === "clear" ? engine.clearLabel : modelData.l
             selected: kind === "op" && modelData.k !== "=" && engine.pendingOp === modelData.k

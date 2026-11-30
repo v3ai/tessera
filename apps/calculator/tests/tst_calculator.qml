@@ -1,4 +1,6 @@
 import QtQuick
+import QtQuick
+import QtCore
 import QtTest
 import Tessera.Kit
 import TesseraApp.Calculator
@@ -17,6 +19,7 @@ TestCase {
         CalculatorView {
             width: 393
             height: 807
+            historyFile: tc.tmpHistory
         }
     }
 
@@ -29,6 +32,16 @@ TestCase {
                 return r
         }
         return null
+    }
+
+    property string tmpHistory: StandardPaths.writableLocation(StandardPaths.TempLocation) + "/tessera-calc-test-history.ini"
+
+    function init() { clearFile() }
+    function clearFile() {
+        const s = Qt.createQmlObject('import QtCore; Settings { location: "file://' + tmpHistory.toString().replace(/^file:\/\//, "") + '" }', tc)
+        s.setValue("history", "[]")
+        s.sync()
+        s.destroy()
     }
 
     function makeView() {
@@ -144,7 +157,7 @@ TestCase {
         mouseClick(findChild(v, "sciToggle"))
         tryCompare(panel, "visible", true, 2000)
         tryVerify(function () { return panel.height > panel.parent.height * 0.2 - 1 }, 2000)
-        tryVerify(function () { return findChild(v, "sci_sqrt").height === 40 })
+        tryVerify(function () { return findChild(v, "sci_sqrt").height === 44 })
         wait(600)
         tapKeys(v, ["8", "1"])
         mouseClick(findChild(v, "sci_sqrt"))
@@ -248,5 +261,38 @@ TestCase {
         mouseRelease(touch, 200, 100)
         tryCompare(menu, "presented", true, 1000)
         menu.dismiss()
+    }
+
+    function test_dragOffKeyEntersNothing() {
+        const v = makeView()
+        const k = findChild(v, "key_7")
+        mousePress(k, k.width / 2, k.height / 2)
+        mouseMove(k, k.width / 2, k.height * 3, 50)
+        mouseRelease(k, k.width / 2, k.height * 3)
+        compare(shown(v), "0")
+        mouseClick(k)
+        compare(shown(v), "7")
+    }
+
+    function test_touchTargetsAtLeast44() {
+        const v = makeView()
+        mouseClick(findChild(v, "sciToggle"))
+        tryVerify(function () { return findChild(v, "sci_sqrt").height >= 44 })
+        verify(findChild(v, "key_7").height >= 44)
+        verify(findChild(v, "historyButton").height >= 44)
+    }
+
+    function test_historyPersists() {
+        const v = makeView()
+        tapKeys(v, ["6", "mul", "7", "equals"])
+        compare(v.engine.history.length, 1)
+        v.destroy()
+        wait(50)
+        const v2 = makeView()
+        compare(v2.engine.history.length, 1)
+        compare(v2.engine.history[0].result, "42")
+        v2.engine.clearHistory()
+        const v3 = makeView()
+        compare(v3.engine.history.length, 0)
     }
 }

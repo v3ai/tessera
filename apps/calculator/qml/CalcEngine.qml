@@ -43,6 +43,7 @@ QtObject {
     function backspace() { const r = _calc.backspace(); _sync(); return r }
     function setText(t) { const r = _calc.setText(t); _sync(); return r }
     function useValue(v) { _calc.useValue(v); _sync() }
+    function setHistory(list) { _calc.setHistory(list); _sync() }
     function clearHistory() { _calc.clearHistory(); _sync() }
     function setDeg(on) { _calc.setDeg(on); deg = on }
     function plainText() { return _calc.plainText() }

@@ -33,3 +33,9 @@ grid. The calculator currently borrows `tray` for Paste.
 decimals in plain JS because Qt's JS engine has no `BigInt`. Other apps (a unit converter, a
 tip/split helper in Notes or Wallet) could reuse it. If the Kit owner wants it, it can move to
 `apps/kit` as `KitDecimal.js` unchanged; the calculator would then import it from there.
+
+## 5. Theme tokens for key fills and an app accent
+
+The calculator derives dark-gray digit and light-gray function fills from `KitTheme.gray` with
+`Qt.darker/lighter`, and uses `KitTheme.indigo` as its accent. Tokens like `KitTheme.keyFill`
+and a per-app `accent` would remove those local derivations.

@@ -689,6 +689,10 @@ Calc.prototype.useValue = function (plainValue) {
 }
 
 Calc.prototype.setDeg = function (on) { this.deg = on }
+Calc.prototype.setHistory = function (list) {
+    this.history = (list || []).filter(h => h && typeof h.expression === "string"
+        && typeof h.result === "string" && typeof h.plain === "string").slice(-200)
+}
 Calc.prototype.clearHistory = function () { this.history = [] }
 
 function create() { return new Calc() }

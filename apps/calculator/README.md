@@ -5,7 +5,7 @@ amber accent), exact decimal arithmetic, phone-style operator precedence, a scie
 and a history sheet. Original icon (`assets/icon.svg`), original copy.
 
 Works with `TESSERA_MOCK=1` and on a device alike: it needs no service, no network and
-stores nothing (history lives for the session).
+stores only its history, in `calculator-history.ini` under AppDataLocation.
 
 ## Behaviour
 
@@ -51,7 +51,7 @@ screens/                  light + dark screenshots (apps/tools/app-shot.sh)
 
 ## Data
 
-None persisted. No contacts, no shell settings, no system services.
+Only the calculation history is persisted. No contacts, no shell settings, no system services.
 
 ## Tests
 
@@ -59,7 +59,6 @@ None persisted. No contacts, no shell settings, no system services.
 
 ## TODO / known gaps
 
-* History is not persisted between launches (would need a small C++ store under `AppDataLocation`).
 * No landscape layout (the shell is portrait only); no memory keys (mc, m+, m-, mr).
 * Trig/log/exp go through doubles (15 digits); only + - x / roots and integer powers are exact.
 * Paste goes through a hidden `TextEdit` until Kit gets a clipboard type (docs/core-requests/kit-calculator.md).

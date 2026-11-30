@@ -2,7 +2,7 @@ import QtQuick
 import Tessera.Kit
 
 // One calculator key. kind: "digit" (dark gray), "func" (light gray), "op" (accent),
-// "sci" (scientific panel, translucent). It fires on touch down, like a hardware key.
+// "sci" (scientific panel, translucent). It fires when the finger lifts inside the key; sliding off cancels.
 Item {
     id: root
     property string label
@@ -13,20 +13,28 @@ Item {
     readonly property bool pressed: area.pressed
     signal activated()
 
+    property color accent: KitTheme.indigo    // the calculator's own accent (operators, fx, 2nd)
     readonly property bool _dark: KitTheme.dark
+    // dark-gray digits in both schemes, light-gray functions, translucent scientific keys; all
+    // derived from theme tokens
+    readonly property color _digitFill: Qt.darker(KitTheme.gray, _dark ? 2.6 : 2.2)
+    readonly property color _funcFill: Qt.lighter(KitTheme.gray, _dark ? 1.17 : 1.4)
+    readonly property color _onDark: _dark ? KitTheme.label : KitTheme.background       // white
+    readonly property color _onLight: _dark ? KitTheme.background : KitTheme.label      // black
     readonly property color fillColor: {
         switch (kind) {
-        case "op": return selected ? (_dark ? "#FFFFFF" : KitTheme.groupedRowBackground) : KitTheme.orange
-        case "func": return _dark ? "#A6A6AB" : "#D2D2D8"
-        case "sci": return _dark ? "#262628" : "#E4E4E9"
-        default: return _dark ? "#333336" : KitTheme.groupedRowBackground
+        case "op": return selected ? _onDark : accent
+        case "func": return _funcFill
+        case "sci": return KitTheme.fill
+        default: return _digitFill
         }
     }
     readonly property color textColor: {
         switch (kind) {
-        case "op": return selected ? KitTheme.orange : "#FFFFFF"
-        case "func": return "#000000"
-        default: return KitTheme.label
+        case "op": return selected ? accent : _onDark
+        case "func": return _onLight
+        case "sci": return KitTheme.label
+        default: return _onDark
         }
     }
 
@@ -41,7 +49,7 @@ Item {
         Rectangle {
             anchors.fill: parent
             radius: parent.radius
-            color: root.kind === "op" ? Qt.rgba(1, 1, 1, 0.28) : (root._dark ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.12))
+            color: Qt.alpha(root.textColor, 0.22)
             opacity: wash
             property real wash: root.pressed ? 1 : 0
             Behavior on wash { KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.0005 } }
@@ -62,9 +70,7 @@ Item {
     MouseArea {
         id: area
         anchors.fill: parent
-        onPressed: {
-            KitHaptics.selection()
-            root.activated()
-        }
+        onPressed: KitHaptics.selection()
+        onClicked: root.activated()
     }
 }
