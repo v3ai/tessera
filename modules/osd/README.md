@@ -2,7 +2,7 @@
 
 Volume/brightness HUD shown on hardware keys.
 
-Status: **stub** - renders a placeholder and satisfies the minimal contract below.
+Status: implemented (volume/brightness pill, ringer and top toasts).
 
 ## Owner scope
 
@@ -19,14 +19,16 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 - **Osd**
   - `kind: string` "volume" | "brightness" | ""
-  - `show(kind)`
-  - child objectName `osdHud`
+  - `show(kind)`; `hide()`
+  - `toast(text, iconName)`, `toastText`, `toastShown` (small capsule under the status bar; also fired by silent-mode and orientation-lock changes)
+  - `hideDelay` (1500 ms), `toastDelay` (2000 ms), `keySide` ("right" unless the device profile sets `volumeKeysSide`)
+  - child objectNames `osdHud` (pill), `osdFill`, `osdIcon`, `osdPillTouch`, `osdToast`, `osdToastText`
 
 ## ShellState
 
 Reads: Services: Audio (volume, muted, silentMode), Display (brightness)
 
-Writes: - (read only)
+Writes: - (ShellState: none; drags the pill write Audio.volume / Display.brightness)
 
 Rules: write only the properties listed here; anything else -> core-request. Progress values (`*Progress`) are 0..1 while a finger drags and are reset to 0 on release; the matching `*Open` bool is the settled state.
 
@@ -34,7 +36,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 - Volume keys show the HUD and it hides after ~1.5 s (test exists)
 - Slim vertical pill at the left edge next to the volume buttons (FP4: right edge; read Session.device)
-- Screens: `osd-volume.png`
+- Screens: `osd-volume.png`, `osd-volume-dark.png`, `osd-toast.png`, `osd-toast-dark.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L osd` passes with no QML warnings
 - Existing tests in `modules/osd/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/osd/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -43,9 +45,9 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 Reference behaviors to reproduce in spirit (own art, own code, no Apple names or assets in code/UI):
 
-- [ ] Pill grows when pressed repeatedly
-- [ ] Drag the pill to change volume
-- [ ] Silent-mode indicator
+- [x] Pill grows when pressed repeatedly
+- [x] Drag the pill to change volume
+- [x] Silent-mode indicator
 
 ## Commands
 
