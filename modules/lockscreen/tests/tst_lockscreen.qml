@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import Tessera.Core
+import Tessera.Services
 import Tessera.LockScreen
 
 Item {
@@ -14,13 +15,52 @@ Item {
         name: "LockScreen"
         when: windowShown
 
-        function init() { ShellState.reset() }
+        function init() {
+            ShellState.reset()
+            LockAuth.reset()
+            LockAuth.passcodeSet = false
+            Flashlight.on = false
+            AppWindowModel.closeAll()
+            lock._resetState()
+            ShellState.locked = true
+        }
+        function cleanup() {
+            LockAuth.reset()
+            LockAuth.passcodeSet = false
+            Flashlight.on = false
+            AppWindowModel.closeAll()
+        }
+
+        function swipeUp(fromY, toY, steps) {
+            mousePress(root, 196, fromY)
+            for (var i = 1; i <= steps; ++i) {
+                mouseMove(root, 196, fromY + (toY - fromY) * i / steps)
+                wait(5)
+            }
+        }
+        function center(item) { return item.mapToItem(root, item.width / 2, item.height / 2) }
+        function tapKey(digit) {
+            var p = center(findChild(lock, "key" + digit))
+            mouseClick(root, p.x, p.y)
+        }
+        function typeCode(code) {
+            for (var i = 0; i < code.length; ++i)
+                tapKey(code[i])
+        }
+        function openPad() {
+            LockAuth.passcodeSet = true
+            swipeUp(700, 300, 10)
+            mouseRelease(root, 196, 300)
+            tryVerify(function() { return lock.padOpen && lock.padShown > 0.99 })
+        }
 
         function test_visibleOnlyWhenLocked() {
+            ShellState.locked = false
             verify(!lock.visible)
             ShellState.locked = true
             verify(lock.visible)
             compare(findChild(lock, "lockClock").text, Clock.time)
+            compare(findChild(lock, "lockDate").text, Clock.longDate)
         }
 
         function test_swipeUpUnlocks() {
@@ -31,7 +71,16 @@ Item {
                 wait(5)
             }
             mouseRelease(root, 196, 640)
-            verify(!ShellState.locked)
+            // the layer flies off first; `locked` turns false once it has left
+            tryVerify(function() { return !ShellState.locked })
+            verify(!lock.visible)
+            compare(ShellState.lockProgress, 0)
+        }
+
+        function test_swipeFromMiddleUnlocks() {
+            swipeUp(500, 150, 10)
+            mouseRelease(root, 196, 150)
+            tryVerify(function() { return !ShellState.locked })
         }
 
         function test_shortSwipeStaysLocked() {
@@ -44,6 +93,284 @@ Item {
             wait(100)
             mouseRelease(root, 196, 815)
             verify(ShellState.locked)
+            tryCompare(lock, "lift", 0, 3000)
+        }
+
+        function test_followsFingerAndProgress() {
+            var layer = findChild(lock, "lockLayer")
+            mousePress(root, 196, 700)
+            mouseMove(root, 196, 660); wait(10)
+            mouseMove(root, 196, 600); wait(10)
+            mouseMove(root, 196, 500); wait(10)
+            // 1:1: 200 px of finger travel is exactly 200 px of layer travel
+            fuzzyCompare(layer.y, -200, 2)
+            fuzzyCompare(ShellState.lockProgress, 200 / root.height, 0.01)
+            verify(ShellState.locked)
+            // follows back down, too
+            mouseMove(root, 196, 650); wait(10)
+            fuzzyCompare(layer.y, -50, 2)
+            mouseRelease(root, 196, 650)
+            wait(150) // let the release velocity die: the fling must not unlock
+            tryCompare(lock, "lift", 0, 3000)
+            compare(ShellState.lockProgress, 0)
+            verify(ShellState.locked)
+        }
+
+        function test_rubberBandWhenPulledDown() {
+            var layer = findChild(lock, "lockLayer")
+            mousePress(root, 196, 400)
+            mouseMove(root, 196, 420); wait(10)
+            mouseMove(root, 196, 480); wait(10)
+            mouseMove(root, 196, 700); wait(10)
+            // pulled 300 px down: moves, but far less than the finger
+            verify(layer.y > 20)
+            verify(layer.y < 150)
+            compare(ShellState.lockProgress, 0)
+            mouseRelease(root, 196, 700)
+            tryCompare(lock, "lift", 0, 3000)
+            verify(ShellState.locked)
+        }
+
+        function test_lockProgressReachesOneOnUnlock() {
+            var seen = 0
+            swipeUp(800, 300, 8)
+            mouseRelease(root, 196, 300)
+            // wallpaper zoom follows lockProgress while the layer leaves
+            tryVerify(function() { seen = Math.max(seen, ShellState.lockProgress); return !ShellState.locked })
+            verify(seen > 0.5)
+        }
+
+        // ---------------------------------------------------- passcode ---
+        function test_passcodeSwipeShowsPadNotUnlock() {
+            openPad()
+            verify(ShellState.locked)
+            verify(findChild(lock, "passcodePad").visible)
+            tryCompare(lock, "lift", 0, 3000)
+            compare(findChild(lock, "lockLayer").y, 0)
+        }
+
+        function test_correctCodeUnlocks() {
+            openPad()
+            typeCode("123456")
+            tryVerify(function() { return !ShellState.locked })
+            compare(Haptics.lastEvent, "notification-success")
+            compare(LockAuth.failedAttempts, 0)
+        }
+
+        function test_wrongCodeShakesAndClears() {
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            typeCode("111111")
+            tryCompare(LockAuth, "failedAttempts", 1)
+            compare(Haptics.lastEvent, "notification-error")
+            verify(ShellState.locked)
+            // the dots shake...
+            var moved = false
+            for (var i = 0; i < 20 && !moved; ++i) {
+                moved = Math.abs(pad.shakeOffset) > 1
+                wait(10)
+            }
+            verify(moved)
+            // ...then the entry clears and the pad settles
+            tryCompare(pad, "entered", "")
+            tryVerify(function() { return Math.abs(pad.shakeOffset) < 0.5 }, 3000)
+            // and a right code still works afterwards
+            typeCode("123456")
+            tryVerify(function() { return !ShellState.locked })
+        }
+
+        function test_deleteKeyAndDots() {
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            tapKey(1); tapKey(2); tapKey(3)
+            compare(pad.entered, "123")
+            var cancel = findChild(lock, "passcodeCancel")
+            compare(cancel.text, qsTr("Delete"))
+            var p = center(cancel)
+            mouseClick(root, p.x, p.y)
+            compare(pad.entered, "12")
+        }
+
+        function test_cancelReturnsToLock() {
+            openPad()
+            var p = center(findChild(lock, "passcodeCancel"))
+            mouseClick(root, p.x, p.y)
+            verify(!lock.padOpen)
+            tryCompare(lock, "padShown", 0, 3000)
+            verify(ShellState.locked)
+            // swiping works again
+            swipeUp(700, 300, 10)
+            mouseRelease(root, 196, 300)
+            tryVerify(function() { return lock.padOpen })
+        }
+
+        function test_escalatingLockout() {
+            compare(LockAuth.lockoutSecondsFor(4), 0)
+            compare(LockAuth.lockoutSecondsFor(5), 30)
+            compare(LockAuth.lockoutSecondsFor(6), 60)
+            compare(LockAuth.lockoutSecondsFor(7), 300)
+            compare(LockAuth.lockoutSecondsFor(8), 900)
+            compare(LockAuth.lockoutSecondsFor(9), 3600)
+            compare(LockAuth.lockoutSecondsFor(40), 3600)
+
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            for (var n = 1; n <= 5; ++n) {
+                typeCode("000000")
+                tryCompare(LockAuth, "failedAttempts", n)
+                tryCompare(pad, "entered", "", 3000)
+            }
+            verify(LockAuth.lockedOut)
+            verify(LockAuth.lockoutRemaining > 0)
+            verify(!pad.keysEnabled)
+            // keys are dead, even with the right code
+            tapKey(1)
+            compare(pad.entered, "")
+            LockAuth.verify("123456")
+            wait(50)
+            verify(ShellState.locked)
+            LockAuth.reset()
+            verify(!LockAuth.lockedOut)
+            verify(pad.keysEnabled)
+        }
+
+        function test_failuresSurviveRelock() {
+            openPad()
+            typeCode("000000")
+            tryCompare(LockAuth, "failedAttempts", 1)
+            tryCompare(findChild(lock, "passcodePad"), "entered", "", 3000)
+            // screen off, lock again, unlock request again: counters stay
+            ShellState.screenOn = false
+            ShellState.locked = false
+            ShellState.locked = true
+            ShellState.screenOn = true
+            compare(LockAuth.failedAttempts, 1)
+            LockAuth.passcodeSet = true
+            swipeUp(700, 300, 10)
+            mouseRelease(root, 196, 300)
+            tryVerify(function() { return lock.padOpen })
+            compare(LockAuth.failedAttempts, 1)
+            typeCode("123456")
+            tryVerify(function() { return !ShellState.locked })
+            compare(LockAuth.failedAttempts, 0)
+        }
+
+        function test_passcodeSwipeLiftsLayerAndFadesPad() {
+            LockAuth.passcodeSet = true
+            var layer = findChild(lock, "lockLayer")
+            mousePress(root, 196, 700)
+            mouseMove(root, 196, 680); wait(10)
+            mouseMove(root, 196, 600); wait(10)
+            mouseMove(root, 196, 500); wait(10)
+            // layer follows, but only a little (rubber band, < 15% of height)
+            verify(layer.y < -10)
+            verify(layer.y > -lock.height * 0.15)
+            verify(lock.padShown > 0.1 && lock.padShown < 1)
+            mouseRelease(root, 196, 500)
+            wait(100)
+            tryVerify(function() { return lock.padOpen && lock.padShown > 0.99 })
+            tryCompare(lock, "lift", 0, 3000)
+        }
+
+        function test_dragDownClosesPad() {
+            openPad()
+            // pull down on empty space between header and keys
+            mousePress(root, 196, 60)
+            for (var i = 1; i <= 12; ++i) { mouseMove(root, 196, 60 + i * 30); wait(5) }
+            mouseRelease(root, 196, 420)
+            tryVerify(function() { return !lock.padOpen })
+            tryCompare(lock, "padShown", 0, 3000)
+            verify(ShellState.locked)
+        }
+
+        function test_smallDownDragKeepsPad() {
+            openPad()
+            mousePress(root, 196, 60)
+            for (var i = 1; i <= 4; ++i) { mouseMove(root, 196, 60 + i * 8); wait(60) }
+            wait(200)
+            mouseRelease(root, 196, 92)
+            wait(100)
+            verify(lock.padOpen)
+            tryVerify(function() { return lock.padShown > 0.99 })
+        }
+
+        function test_cameraPicksExactApp() {
+            compare(lock._cameraAppId(), "org.tessera.mock.camera")
+        }
+
+        function test_screenOffClosesPad() {
+            openPad()
+            tapKey(4)
+            ShellState.screenOn = false
+            verify(!lock.padOpen)
+            compare(findChild(lock, "passcodePad").entered, "")
+            ShellState.screenOn = true
+        }
+
+        // ---------------------------------------------- quick buttons ---
+        function test_flashlightNeedsHold() {
+            var b = findChild(lock, "flashlightButton")
+            var p = center(b)
+            // a tap does nothing
+            mouseClick(root, p.x, p.y)
+            compare(Flashlight.on, false)
+            // press and hold: grows under the finger, fires after the hold
+            mousePress(root, p.x, p.y)
+            tryVerify(function() { return b.scaleValue > 1.05 })
+            verify(!Flashlight.on)
+            tryVerify(function() { return Flashlight.on }, 2000)
+            compare(Haptics.lastEvent, "impact-heavy")
+            mouseRelease(root, p.x, p.y)
+            verify(ShellState.locked)
+            // hold again turns it off
+            mousePress(root, p.x, p.y)
+            tryVerify(function() { return !Flashlight.on }, 2000)
+            mouseRelease(root, p.x, p.y)
+        }
+
+        function test_cameraHoldUnlocksAndLaunches() {
+            var p = center(findChild(lock, "cameraButton"))
+            mousePress(root, p.x, p.y)
+            wait(700)
+            mouseRelease(root, p.x, p.y)
+            tryVerify(function() { return !ShellState.locked })
+            tryVerify(function() { return AppWindowModel.count > 0 })
+        }
+
+        function test_cameraWithPasscodeAsksFirst() {
+            LockAuth.passcodeSet = true
+            var p = center(findChild(lock, "cameraButton"))
+            mousePress(root, p.x, p.y)
+            wait(700)
+            mouseRelease(root, p.x, p.y)
+            tryVerify(function() { return lock.padOpen })
+            verify(ShellState.locked)
+            compare(AppWindowModel.count, 0)
+            typeCode("123456")
+            tryVerify(function() { return !ShellState.locked })
+            tryVerify(function() { return AppWindowModel.count > 0 })
+        }
+
+        function test_nowPlayingCard() {
+            var card = findChild(lock, "lockMedia")
+            verify(card.visible)
+            compare(findChild(lock, "lockMediaTitle").text, Media.title)
+            var before = Media.playing
+            var p = center(findChild(lock, "lockMediaPlay"))
+            mouseClick(root, p.x, p.y)
+            compare(Media.playing, !before)
+            mouseClick(root, p.x, p.y)
+            compare(Media.playing, before)
+            // sits above the notification list, never over the buttons
+            var list = findChild(lock, "lockNotifications")
+            verify(card.y + card.height <= list.y)
+            verify(card.y > findChild(lock, "lockClock").y + findChild(lock, "lockClock").height)
+        }
+
+        function test_notificationsListPresent() {
+            var list = findChild(lock, "lockNotifications")
+            verify(list !== null)
+            verify(list.y + list.height <= root.height - 100)
         }
     }
 }
