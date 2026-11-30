@@ -28,14 +28,14 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 Reads: Services: Audio (volume, muted, silentMode), Display (brightness)
 
-Writes: - (ShellState: none; drags the pill write Audio.volume / Display.brightness)
+Writes: - (ShellState: none; drags the pill write Audio.volume, Audio.muted (cleared when dragged above 0) and Display.brightness)
 
 Rules: write only the properties listed here; anything else -> core-request. Progress values (`*Progress`) are 0..1 while a finger drags and are reset to 0 on release; the matching `*Open` bool is the settled state.
 
 ## Acceptance criteria
 
 - Volume keys show the HUD and it hides after ~1.5 s (test exists)
-- Slim vertical pill at the left edge next to the volume buttons (FP4: right edge; read Session.device)
+- Slim vertical pill, vertically centred, at the screen edge next to the volume buttons (`Session.device.volumeKeysSide`, FP4: right); shows a silent badge while the ringer is off; brightness changes show the brightness HUD; dragging past the ends rubber-bands; grow is horizontal only so finger mapping is exact; toasts dismiss on tap or swipe up
 - Screens: `osd-volume.png`, `osd-volume-dark.png`, `osd-toast.png`, `osd-toast-dark.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L osd` passes with no QML warnings
 - Existing tests in `modules/osd/tests/` keep passing (extend them, do not delete assertions without a core-request)
@@ -53,6 +53,6 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 
 ```sh
 scripts/build.sh && ctest --test-dir build -L osd --output-on-failure
-build/bin/tessera-shot --script '[{"key":"volumeUp"},{"wait":150}]' --out modules/osd/screens/osd-volume.png
+build/bin/tessera-shot --script '[{"key":"volumeUp"},{"wait":600}]' --out modules/osd/screens/osd-volume.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

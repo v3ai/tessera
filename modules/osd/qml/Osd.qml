@@ -16,7 +16,7 @@ Item {
     property int hideDelay: 1500
     property int toastDelay: 2000
     // side of the screen next to the volume keys (FP4: right)
-    readonly property string keySide: (Session.device && Session.device.volumeKeysSide) ? Session.device.volumeKeysSide : "right"
+    property string keySide: (Session.device && Session.device.volumeKeysSide) ? Session.device.volumeKeysSide : "right"
 
     property bool _shown: false
     property bool _held: false
@@ -34,7 +34,13 @@ Item {
         _shown = false
         appear.animateTo(0)
     }
+    function dismissToast() {
+        toastTimer.stop()
+        toastShown = false
+        toastAppear.animateTo(0)
+    }
     function toast(text, icon) {
+        if (toastShown) { toastPulse.snapTo(0.06); toastPulse.animateTo(0) }
         toastText = text
         _toastIcon = icon || ""
         toastShown = true
@@ -58,8 +64,8 @@ Item {
 
     Connections {
         target: HardwareKeys
-        function onVolumeUp() { root.show("volume") }
-        function onVolumeDown() { root.show("volume") }
+        function onVolumeUp() { root.show("volume"); Haptics.selection() }
+        function onVolumeDown() { root.show("volume"); Haptics.selection() }
         function onKeyEvent(key, pressed) {
             if (key === "volumeUp" || key === "volumeDown") {
                 root._held = pressed
@@ -73,6 +79,10 @@ Item {
             root.toast(Audio.silentMode ? qsTr("Silent mode") : qsTr("Ringer on"),
                        Audio.silentMode ? "notifications-disabled-symbolic" : "notification-symbolic")
         }
+    }
+    Connections {
+        target: Display
+        function onBrightnessChanged() { if (!root._dragging) root.show("brightness") }
     }
     Connections {
         target: ShellState
@@ -95,25 +105,31 @@ Item {
         onRunningChanged: if (!running && value < 0.005 && !root._shown) root.kind = ""
     }
     SpringValue { id: toastAppear; preset: Motion.bouncy }
+    SpringValue { id: toastPulse; preset: Motion.bouncy; value: 0 }
 
     OsdPill {
         id: pill
         objectName: "osdHud"
         visible: root.kind !== "" || appear.value > 0.005
         readonly property real edgeGap: Theme.spacing.m
-        y: Math.round(root.height * 0.27)
+        y: Math.round((root.height - height) / 2)
         x: root.keySide === "left" ? edgeGap - (1 - appear.value) * (width + edgeGap)
                                    : root.width - width - edgeGap + (1 - appear.value) * (width + edgeGap)
         opacity: Math.min(1, appear.value * 1.5)
         level: root._level
         iconName: root._icon
+        silent: root.kind === "volume" && Audio.silentMode
         onUserLevel: (v) => {
             if (root.kind === "brightness") Display.brightness = v
             else { Audio.volume = v; if (v > 0) Audio.muted = false }
         }
         onInteracting: (active) => {
             root._dragging = active
-            if (active) hideTimer.stop(); else hideTimer.restart()
+            if (active) {
+                hideTimer.stop()
+                // grabbing a pill that is sliding away brings it back
+                if (!root._shown) { root._shown = true; appear.animateTo(1) }
+            } else hideTimer.restart()
         }
     }
 
@@ -126,6 +142,15 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         y: Theme.statusBarHeight + Theme.spacing.s - (1 - toastAppear.value) * (height + Theme.statusBarHeight)
         opacity: Math.min(1, toastAppear.value * 1.5)
-        scale: 0.9 + 0.1 * Math.min(1, toastAppear.value)
+        scale: 0.9 + 0.1 * Math.min(1, toastAppear.value) + toastPulse.value
+
+        MouseArea {
+            objectName: "osdToastTouch"
+            anchors.fill: parent
+            anchors.margins: -Theme.spacing.s
+            property real startY: 0
+            onPressed: (m) => startY = m.y
+            onReleased: (m) => { if (m.y - startY < -12 || Math.abs(m.y - startY) < 6) root.dismissToast() }
+        }
     }
 }

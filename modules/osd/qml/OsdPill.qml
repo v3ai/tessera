@@ -10,6 +10,7 @@ Item {
     property real level: 0           // 0..1 displayed value
     property string iconName: ""
     property bool grown: false
+    property bool silent: false      // ringer is silenced: shows a small badge at the top
     readonly property bool dragging: touch.pressed
     // user dragged the pill to this level
     signal userLevel(real value)
@@ -25,19 +26,35 @@ Item {
     SpringValue { id: lvl; preset: Motion.interactive; value: root.level }
     SpringValue { id: grow; preset: Motion.bouncy; value: 1 }
     onLevelChanged: if (!touch.pressed) lvl.animateTo(level)
+    // rubber-band stretch when the finger is past either end (fraction of height)
+    SpringValue { id: stretch; preset: Motion.interactive; value: 0 }
+    property bool _stretchFromBottom: true
     onGrownChanged: grow.animateTo(grown || touch.pressed ? 1.12 : 1.0)
 
-    transform: Scale {
-        origin.x: root.width / 2
-        origin.y: root.height / 2
-        xScale: grow.value
-        yScale: 1 + (grow.value - 1) * 0.5
-    }
+    // Grow only horizontally so the vertical finger mapping stays exact.
+    transform: [
+        Scale {
+            origin.x: root.width / 2
+            origin.y: root.height / 2
+            xScale: grow.value
+        },
+        Scale {
+            origin.x: root.width / 2
+            origin.y: root._stretchFromBottom ? root.height : 0
+            yScale: 1 + Math.abs(stretch.value)
+        }
+    ]
 
     Material {
         anchors.fill: parent
         kind: "thick"
         radius: root.pillRadius
+    }
+    // neutral track tint so the specular wash of the material reads as a calm track
+    Rectangle {
+        anchors.fill: parent
+        radius: root.pillRadius
+        color: ShellState.darkMode ? Qt.rgba(0, 0, 0, 0.12) : Qt.rgba(0.45, 0.45, 0.5, 0.28)
     }
     Rectangle {
         anchors.fill: parent
@@ -60,6 +77,17 @@ Item {
     }
 
     Icon {
+        objectName: "osdSilentBadge"
+        visible: root.silent
+        name: "notifications-disabled-symbolic"
+        size: 14
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.topMargin: Theme.spacing.m
+        color: Theme.secondaryLabel
+    }
+
+    Icon {
         objectName: "osdIcon"
         name: root.iconName
         size: 20
@@ -78,7 +106,11 @@ Item {
         anchors.rightMargin: -Theme.spacing.l
         property bool atEnd: false
         function setFrom(y) {
-            var v = Math.max(0, Math.min(1, 1 - y / root.height))
+            var raw = 1 - y / root.height
+            var over = raw > 1 ? raw - 1 : (raw < 0 ? raw : 0)
+            if (over !== 0) root._stretchFromBottom = over < 0
+            stretch.snapTo(over === 0 ? 0 : Math.min(0.08, Math.abs(over) * 0.25))
+            var v = Math.max(0, Math.min(1, raw))
             lvl.snapTo(v)
             root.userLevel(v)
             var end = v <= 0 || v >= 1
@@ -87,6 +119,7 @@ Item {
         }
         function finish() {
             atEnd = false
+            stretch.animateTo(0)
             grow.animateTo(root.grown ? 1.12 : 1.0)
             lvl.animateTo(root.level)
             root.interacting(false)

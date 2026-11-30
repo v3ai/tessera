@@ -20,7 +20,8 @@ Item {
             Audio.silentMode = false
             osd.hideDelay = 300
             osd.toastDelay = 300
-            wait(50)
+            osd.hide(); osd.dismissToast()
+            tryVerify(function() { return !findChild(osd, "osdToast").visible && !findChild(osd, "osdHud").visible }, 4000)
         }
         function cleanup() {
             osd.hideDelay = 1500
@@ -132,6 +133,82 @@ Item {
             compare(osd.kind, "brightness")
             verify(hud.visible)
             tryCompare(hud, "visible", false, 3000)
+        }
+
+        function test_keySideLeft() {
+            var hud = findChild(osd, "osdHud")
+            osd.keySide = "left"
+            tryVerify(function() { return !hud.visible }, 3000)
+            HardwareKeys.click("volumeUp")
+            tryVerify(function() { return hud.opacity >= 0.99 }, 2000)
+            verify(hud.x < osd.width / 2)
+            verify(hud.x >= 0)
+            osd.keySide = "right"
+            tryVerify(function() { return !hud.visible }, 3000)
+        }
+
+        function test_grabDuringHideReturnsPill() {
+            var hud = findChild(osd, "osdHud")
+            osd.hideDelay = 400
+            osd.show("volume")
+            tryVerify(function() { return hud.opacity >= 0.99 }, 2000)
+            tryVerify(function() { return hud.opacity < 0.8 && hud.opacity > 0.1 }, 2000)
+            var cx = hud.x + hud.width / 2
+            mousePress(osd, cx, hud.y + hud.height * 0.5)
+            tryVerify(function() { return hud.opacity >= 0.99 }, 2000)
+            wait(400)
+            verify(hud.visible, "stays while held")
+            mouseRelease(osd, cx, hud.y + hud.height * 0.5)
+            Audio.volume = 0.5
+        }
+
+        function test_growDoesNotScaleVertically() {
+            var hud = findChild(osd, "osdHud")
+            osd.hideDelay = 3000
+            HardwareKeys.simulate("volumeUp", true)
+            tryVerify(function() { return hud.grown }, 500)
+            wait(300)
+            var p0 = hud.mapToItem(osd, 0, 0), p1 = hud.mapToItem(osd, 0, hud.height)
+            fuzzyCompare(p1.y - p0.y, hud.height, 0.5)
+            HardwareKeys.simulate("volumeUp", false)
+            Audio.volume = 0.5
+        }
+
+        function test_overdragStretchesAndSettles() {
+            var hud = findChild(osd, "osdHud")
+            HardwareKeys.click("volumeUp")
+            tryVerify(function() { return hud.opacity >= 0.99 }, 2000)
+            var cx = hud.x + hud.width / 2
+            mousePress(osd, cx, hud.y + hud.height * 0.5)
+            mouseMove(osd, cx, hud.y - 80)
+            compare(Audio.volume, 1.0)
+            var p0 = hud.mapToItem(osd, 0, 0), p1 = hud.mapToItem(osd, 0, hud.height)
+            verify(p1.y - p0.y > hud.height + 2, "stretched past limit")
+            mouseRelease(osd, cx, hud.y - 80)
+            tryVerify(function() {
+                var a = hud.mapToItem(osd, 0, 0), b = hud.mapToItem(osd, 0, hud.height)
+                return Math.abs((b.y - a.y) - hud.height) < 0.5 }, 2000)
+            Audio.volume = 0.5
+        }
+
+        function test_toastTapDismisses() {
+            var toast = findChild(osd, "osdToast")
+            osd.toastDelay = 5000
+            osd.toast("Hello", "")
+            tryVerify(function() { return toast.y >= Theme.statusBarHeight - 1 }, 2000)
+            mouseClick(osd, toast.x + toast.width / 2, toast.y + toast.height / 2)
+            compare(osd.toastShown, false)
+            tryCompare(toast, "visible", false, 3000)
+        }
+
+        function test_silentBadgeOnPill() {
+            var badge = findChild(osd, "osdSilentBadge")
+            Audio.silentMode = true
+            osd.show("volume")
+            verify(badge.visible)
+            osd.show("brightness")
+            verify(!badge.visible)
+            Audio.silentMode = false
         }
     }
 }
