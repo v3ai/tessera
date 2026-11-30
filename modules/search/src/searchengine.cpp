@@ -4,10 +4,10 @@
 #include "appmodel.h"
 #include "calculator.h"
 #include "registry.h"
+#include "settingslinks.h"
 #include "session.h"
 
 #include <QClipboard>
-#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -421,6 +421,22 @@ QVariantList SearchEngine::suggestions(int limit)
     return apps;
 }
 
+// Never QDesktopServices: on eglfs it runs xdg-open with the compositor's own
+// environment (eglfs QPA, scale factor, in-process OSK, no WAYLAND_DISPLAY), so the
+// handler would start as a KMS client. Use the same sanitised environment as app launches.
+bool SearchEngine::openExternal(const QUrl &url)
+{
+    if (!url.isValid() || url.isEmpty())
+        return false;
+    QProcess p;
+    p.setProgram(qEnvironmentVariable("TESSERA_XDG_OPEN", QStringLiteral("xdg-open")));
+    p.setArguments({url.toString(QUrl::FullyEncoded)});
+    p.setEnvironment(AppModel::childEnvironment());
+    p.setWorkingDirectory(QDir::homePath());
+    p.setStandardInputFile(QProcess::nullDevice());
+    return p.startDetached();
+}
+
 bool SearchEngine::activate(const QVariantMap &r)
 {
     const QString kind = r.value(QStringLiteral("kind")).toString();
@@ -439,12 +455,12 @@ bool SearchEngine::activate(const QVariantMap &r)
     if (kind == u"setting") {
         const QString uri = r.value(QStringLiteral("uri")).toString();
         setLastAction(QStringLiteral("setting:") + uri);
-        return mock || QDesktopServices::openUrl(QUrl(uri)); // false when no handler is installed
+        return SettingsLinks::instance()->open(uri); // false when no handler is installed
     }
     if (kind == u"contact") {
         const QString number = r.value(QStringLiteral("number")).toString();
         setLastAction(QStringLiteral("contact:") + number);
-        return mock || QDesktopServices::openUrl(QUrl(QStringLiteral("tel:") + QString(number).remove(u' ')));
+        return mock || openExternal(QUrl(QStringLiteral("tel:") + QString(number).remove(u' ')));
     }
     if (kind == u"calc") {
         const QString text = r.value(QStringLiteral("result")).toString();
@@ -456,7 +472,7 @@ bool SearchEngine::activate(const QVariantMap &r)
     if (kind == u"web") {
         const QString url = r.value(QStringLiteral("url")).toString();
         setLastAction(QStringLiteral("web:") + url);
-        return mock || QDesktopServices::openUrl(QUrl(url));
+        return mock || openExternal(QUrl(url));
     }
     return false;
 }
