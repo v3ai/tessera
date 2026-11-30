@@ -37,6 +37,12 @@ private slots:
     void managerSnooze();
     void managerWritesAndRemovesUnits();
     void timerRingSharesTheAlert();
+    void collidingAlertsAreQueued();
+    void unitStartedAlarmDoesTheBookkeeping();
+    void snoozeIsPersistedAndScheduled();
+    void repeatingUnitDoesNotDependOnTheLastLaunch();
+    void timersPersistAndGetUnits();
+    void staleInstanceDoesNotOverwrite();
 };
 
 void TstClockLogic::cityListIsSortedAndAllZonesExist()
@@ -107,7 +113,7 @@ void TstClockLogic::nextFireAcrossDstChange()
 
 void TstClockLogic::repeatLabels()
 {
-    QCOMPARE(repeatLabel({}), QStringLiteral("Never"));
+    QCOMPARE(repeatLabel({}), QStringLiteral("Once"));
     QCOMPARE(repeatLabel({1, 2, 3, 4, 5, 6, 7}), QStringLiteral("Every day"));
     QCOMPARE(repeatLabel({5, 4, 3, 2, 1}), QStringLiteral("Weekdays"));
     QCOMPARE(repeatLabel({7, 6}), QStringLiteral("Weekends"));
@@ -122,7 +128,19 @@ void TstClockLogic::unitFiles()
     QVERIFY(timer.contains("Unit=tessera-clock-alarm-a1.service"));
     QVERIFY(timer.contains("WantedBy=timers.target"));
     const QByteArray svc = serviceUnit(QStringLiteral("a1"), QStringLiteral("/usr/bin/tessera-app-clock"));
-    QVERIFY(svc.contains("ExecStart=\"/usr/bin/tessera-app-clock\" --alarm=a1\n"));
+    // The unit finds the session itself: runtime dir, Wayland socket, platform.
+    QVERIFY(svc.contains("ExecStart=/bin/sh -c '"));
+    QVERIFY(svc.contains("XDG_RUNTIME_DIR"));
+    QVERIFY(svc.contains("WAYLAND_DISPLAY"));
+    QVERIFY(svc.contains("QT_QPA_PLATFORM=wayland"));
+    QVERIFY(svc.contains("exec \"/usr/bin/tessera-app-clock\" --alarm=a1'\n"));
+    QVERIFY(serviceUnit(QStringLiteral("t9"), QStringLiteral("/x"), QStringLiteral("timer")).contains("--timer=t9"));
+    QCOMPARE(unitBaseName(QStringLiteral("t9"), QStringLiteral("timer")), QStringLiteral("tessera-clock-timer-t9"));
+    // Repeating: weekday lines that do not depend on the previous launch; snoozes are extra absolute lines.
+    const QByteArray rep = timerUnit(QStringLiteral("a1"), t, QStringLiteral("Europe/Berlin"), QStringLiteral("alarm"), 6, 45,
+                                     {5, 1, 3}, {t + 9 * 60000});
+    QVERIFY(rep.contains("OnCalendar=Mon,Wed,Fri *-*-* 06:45:00 Europe/Berlin\n"));
+    QVERIFY(rep.contains("OnCalendar=2026-03-15 06:54:00 Europe/Berlin\n"));
     QCOMPARE(unitBaseName(QStringLiteral("a/b c")), QStringLiteral("tessera-clock-alarm-a-b-c"));
 }
 
@@ -285,10 +303,127 @@ void TstClockLogic::timerRingSharesTheAlert()
     QCOMPARE(m.ring().value("kind").toString(), QStringLiteral("timer"));
     QVERIFY(!m.ring().value("canSnooze").toBool());
     QVERIFY(m.events().contains(QStringLiteral("notify:Pasta")));
-    m.ringTimer(QStringLiteral("Second"));      // one alert at a time
+    m.ringTimer(QStringLiteral("Second"));      // one alert at a time, the next one waits
     QCOMPARE(m.ring().value("title").toString(), QStringLiteral("Pasta"));
     m.stopRinging();
+    QCOMPARE(m.ring().value("title").toString(), QStringLiteral("Second"));
+    m.stopRinging();
     QVERIFY(!m.ringing());
+}
+
+void TstClockLogic::collidingAlertsAreQueued()
+{
+    QTemporaryDir dir;
+    AlarmManager m(opts(dir.path()));
+    const QString a = m.addAlarm(alarmMap(22, 0, {}, QStringLiteral("First")));
+    const QString b = m.addAlarm(alarmMap(22, 0, {}, QStringLiteral("Second")));
+    m.ringTimer(QStringLiteral("Pasta"));
+    m.checkAt(at("2026-03-14T22:00:01", "Europe/Berlin"));   // both come due while a timer rings
+    QCOMPARE(m.ring().value("title").toString(), QStringLiteral("Pasta"));
+    QCOMPARE(m.alarm(a).value("enabled").toBool(), false);   // one-time: off, but it still rings
+    m.stopRinging();
+    QVERIFY(m.ringing());
+    const QString t1 = m.ring().value("title").toString();
+    m.stopRinging();
+    QVERIFY(m.ringing());
+    const QString t2 = m.ring().value("title").toString();
+    QVERIFY(t1 != t2);
+    QVERIFY((t1 == QLatin1String("First") && t2 == QLatin1String("Second")) || (t2 == QLatin1String("First") && t1 == QLatin1String("Second")));
+    m.stopRinging();
+    QVERIFY(!m.ringing());
+    Q_UNUSED(b)
+}
+
+void TstClockLogic::unitStartedAlarmDoesTheBookkeeping()
+{
+    QTemporaryDir dir;
+    AlarmManager m(opts(dir.path()));
+    const QString once = m.addAlarm(alarmMap(22, 0, {}, QStringLiteral("Once")));
+    const QString rep = m.addAlarm(alarmMap(23, 0, {1, 2, 3, 4, 5, 6, 7}, QStringLiteral("Daily")));
+    m.fireAlarm(once);
+    QVERIFY(m.ringing());
+    QCOMPARE(m.alarm(once).value("enabled").toBool(), false);
+    QCOMPARE(m.nextFireOf(once), qint64(0));
+    QVERIFY(!QFile::exists(dir.path() + "/units/" + unitBaseName(once) + ".timer"));
+    m.stopRinging();
+    m.fireAlarm(once);                          // the same wake-up twice (checkAt and the unit): once
+    QVERIFY(!m.ringing());
+    m.fireAlarm(rep);
+    QVERIFY(m.ringing());
+    QCOMPARE(m.alarm(rep).value("enabled").toBool(), true);
+    QVERIFY(m.nextFireOf(rep) > m.nowMs());
+}
+
+void TstClockLogic::snoozeIsPersistedAndScheduled()
+{
+    QTemporaryDir dir;
+    QString id;
+    qint64 until = 0;
+    {
+        AlarmManager m(opts(dir.path()));
+        id = m.addAlarm(alarmMap(22, 0, {}, QStringLiteral("Nap")));
+        m.checkAt(at("2026-03-14T22:00:01", "Europe/Berlin"));
+        m.snoozeRinging();
+        until = m.nowMs() + 9 * 60000;
+        QCOMPARE(m.nextFireMs(), until);
+        // The one-time alarm is off, yet its snooze has a unit.
+        QFile f(dir.path() + "/units/" + unitBaseName(id) + ".timer");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(f.readAll().contains("OnCalendar=2026-03-14 21:50:12 Europe/Berlin"));
+    }
+    AlarmManager again(opts(dir.path()));      // the app was closed and reopened
+    QCOMPARE(again.nextFireMs(), until);
+    again.checkAt(until + 1000);
+    QVERIFY(again.ringing());
+    QCOMPARE(again.ring().value("title").toString(), QStringLiteral("Nap"));
+}
+
+void TstClockLogic::repeatingUnitDoesNotDependOnTheLastLaunch()
+{
+    QTemporaryDir dir;
+    AlarmManager m(opts(dir.path()));
+    const QString id = m.addAlarm(alarmMap(6, 45, {1, 2, 3, 4, 5}, QStringLiteral("Work")));
+    QFile f(dir.path() + "/units/" + unitBaseName(id) + ".timer");
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    const QByteArray t = f.readAll();
+    QVERIFY(t.contains("OnCalendar=Mon,Tue,Wed,Thu,Fri *-*-* 06:45:00 Europe/Berlin\n"));
+    QVERIFY(!t.contains("OnCalendar=2026"));
+}
+
+void TstClockLogic::timersPersistAndGetUnits()
+{
+    QTemporaryDir dir;
+    const qint64 end = AlarmManager(opts(dir.path())).nowMs() + 5 * 60000;
+    QVariantList list{QVariantMap{{"id", "tx1"}, {"total", 300000}, {"label", "Tea"}, {"running", true}, {"endAt", end}, {"remaining", 300000}},
+                      QVariantMap{{"id", "tx2"}, {"total", 60000}, {"label", "Paused"}, {"running", false}, {"endAt", 0}, {"remaining", 30000}}};
+    {
+        AlarmManager m(opts(dir.path()));
+        m.setTimers(list);
+        QVERIFY(QFile::exists(dir.path() + "/units/" + unitBaseName(QStringLiteral("tx1"), QStringLiteral("timer")) + ".timer"));
+        QVERIFY(!QFile::exists(dir.path() + "/units/" + unitBaseName(QStringLiteral("tx2"), QStringLiteral("timer")) + ".timer"));
+    }
+    AlarmManager again(opts(dir.path()));
+    QCOMPARE(again.timers().size(), 2);
+    again.fireTimer(QStringLiteral("tx1"));      // --timer=tx1
+    QVERIFY(again.ringing());
+    QCOMPARE(again.ring().value("title").toString(), QStringLiteral("Tea"));
+    QCOMPARE(again.timers().size(), 1);
+    QVERIFY(!QFile::exists(dir.path() + "/units/" + unitBaseName(QStringLiteral("tx1"), QStringLiteral("timer")) + ".timer"));
+}
+
+void TstClockLogic::staleInstanceDoesNotOverwrite()
+{
+    QTemporaryDir dir;
+    AlarmManager first(opts(dir.path()));
+    const QString id = first.addAlarm(alarmMap(22, 0, {}, QStringLiteral("Once")));
+    AlarmManager second(opts(dir.path()));      // a second process with its own copy
+    QTest::qWait(20);
+    second.fireAlarm(id);                       // switches the one-time alarm off and saves
+    QTest::qWait(20);
+    first.addAlarm(alarmMap(9, 0, {1}, QStringLiteral("Other")));   // must not resurrect "Once" as enabled
+    AlarmManager third(opts(dir.path()));
+    QCOMPARE(third.alarms().size(), 2);
+    QCOMPARE(third.alarm(id).value("enabled").toBool(), false);
 }
 
 QTEST_GUILESS_MAIN(TstClockLogic)

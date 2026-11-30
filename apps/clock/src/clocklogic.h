@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QList>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
@@ -29,13 +30,16 @@ QVariantMap zoneInfo(const QString &zone, qint64 ms, const QString &localZone = 
 // Qt day-of-week numbers 1 (Mon) .. 7 (Sun); empty = once (the next occurrence of the time).
 qint64 nextFire(int hour, int minute, const QVariantList &days, qint64 fromMs, const QString &zone = QString());
 
-// "Never", "Every day", "Weekdays", "Weekends", "Mon, Wed" ...
+// "Once", "Every day", "Weekdays", "Weekends", "Mon, Wed" ...
 QString repeatLabel(const QVariantList &days);
 
 // systemd --user units for a one-shot wake-up at an absolute time.
-QByteArray timerUnit(const QString &id, qint64 fireMs, const QString &zone);
-QByteArray serviceUnit(const QString &id, const QString &exe);
-QString unitBaseName(const QString &id);
+// `kind` is "alarm" or "timer". A repeating alarm (days + hour/minute given) gets one weekday
+// OnCalendar line; a one-time one an absolute `fireMs`; every `extraMs` (a snooze) one more.
+QByteArray timerUnit(const QString &id, qint64 fireMs, const QString &zone, const QString &kind = QStringLiteral("alarm"),
+                     int hour = -1, int minute = -1, const QVariantList &days = {}, const QList<qint64> &extraMs = {});
+QByteArray serviceUnit(const QString &id, const QString &exe, const QString &kind = QStringLiteral("alarm"));
+QString unitBaseName(const QString &id, const QString &kind = QStringLiteral("alarm"));
 
 // Short alarm tone as a 16-bit mono WAV.
 QByteArray alarmToneWav();

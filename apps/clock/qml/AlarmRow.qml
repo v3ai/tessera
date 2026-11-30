@@ -73,7 +73,7 @@ Item {
         width: row.width - 76 - x
         text: row.label !== "" ? row.label + ", " + row.repeat : row.repeat
         font: KitTheme.subheadline
-        color: row.checked ? KitTheme.label : KitTheme.secondaryLabel
+        color: KitTheme.secondaryLabel
     }
 
     Toggle {

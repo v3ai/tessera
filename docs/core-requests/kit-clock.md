@@ -41,3 +41,6 @@ Local workarounds exist for everything below, so nothing blocks.
    persistent notification until acted upon.
 4. **Timers in the background.** Same mechanism as alarms: a shell-owned timer service so countdowns survive
    the app being closed or killed under memory pressure.
+5. **SwipeActions corner bleed.** The action colour behind a swipe row (red for Delete) shows as a faint pixel
+   at the rounded outer corners of an inset grouped card (visible in the Alarms and Timers screenshots).
+   Proposed: clip the action layer to the row's corner radius or reveal it only while the row is offset.

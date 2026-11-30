@@ -167,7 +167,7 @@ QString repeatLabel(const QVariantList &days)
             d.append(v.toInt());
     std::sort(d.begin(), d.end());
     if (d.isEmpty())
-        return QStringLiteral("Never");
+        return QStringLiteral("Once");
     if (d.size() == 7)
         return QStringLiteral("Every day");
     if (d == QList<int>{1, 2, 3, 4, 5})
@@ -182,33 +182,76 @@ QString repeatLabel(const QVariantList &days)
     return parts.join(QStringLiteral(", "));
 }
 
-QString unitBaseName(const QString &id)
+QString unitBaseName(const QString &id, const QString &kind)
 {
     QString safe;
     for (const QChar c : id)
         safe += (c.isLetterOrNumber() ? c : QChar('-'));
-    return QStringLiteral("tessera-clock-alarm-") + safe;
+    return QStringLiteral("tessera-clock-") + kind + QLatin1Char('-') + safe;
 }
 
-QByteArray timerUnit(const QString &id, qint64 fireMs, const QString &zone)
+static QString calendarLine(qint64 ms, const QString &zone)
 {
-    const QTimeZone tz = zoneOf(zone);
-    const QDateTime t = QDateTime::fromMSecsSinceEpoch(fireMs, tz);
+    const QDateTime t = QDateTime::fromMSecsSinceEpoch(ms, zoneOf(zone));
     QString cal = t.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
     if (!zone.isEmpty())
         cal += QLatin1Char(' ') + zone;
-    return QStringLiteral("[Unit]\nDescription=Tessera Clock alarm %1\n\n"
-                          "[Timer]\nOnCalendar=%2\nAccuracySec=1s\nRemainAfterElapse=no\nUnit=%3.service\n\n"
-                          "[Install]\nWantedBy=timers.target\n")
-        .arg(id, cal, unitBaseName(id))
-        .toUtf8();
+    return cal;
 }
 
-QByteArray serviceUnit(const QString &id, const QString &exe)
+QByteArray timerUnit(const QString &id, qint64 fireMs, const QString &zone, const QString &kind, int hour, int minute,
+                     const QVariantList &days, const QList<qint64> &extraMs)
 {
-    return QStringLiteral("[Unit]\nDescription=Tessera Clock alarm %1\n\n"
-                          "[Service]\nType=exec\nExecStart=\"%2\" --alarm=%1\n")
-        .arg(id, exe)
+    // Every wake-up is its own OnCalendar line, so the schedule never depends on the app
+    // having started successfully the time before: a repeating alarm keeps its weekdays,
+    // a one-time alarm and each snooze are absolute dates.
+    QStringList lines;
+    static const char *names[] = {"", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+    QStringList dn;
+    QList<int> d;
+    for (const QVariant &v : days)
+        if (v.toInt() >= 1 && v.toInt() <= 7 && !d.contains(v.toInt()))
+            d.append(v.toInt());
+    std::sort(d.begin(), d.end());
+    for (int x : d)
+        dn << QLatin1String(names[x]);
+    if (!dn.isEmpty() && hour >= 0 && minute >= 0) {
+        QString l = dn.join(QLatin1Char(',')) + QStringLiteral(" *-*-* %1:%2:00")
+                        .arg(hour, 2, 10, QLatin1Char('0')).arg(minute, 2, 10, QLatin1Char('0'));
+        if (!zone.isEmpty())
+            l += QLatin1Char(' ') + zone;
+        lines << l;
+    } else if (fireMs > 0) {
+        lines << calendarLine(fireMs, zone);
+    }
+    for (qint64 e : extraMs)
+        if (e > 0)
+            lines << calendarLine(e, zone);
+    QString out = QStringLiteral("[Unit]\nDescription=Tessera Clock %1 %2\n\n[Timer]\n").arg(kind, id);
+    for (const QString &l : std::as_const(lines))
+        out += QStringLiteral("OnCalendar=") + l + QLatin1Char('\n');
+    out += QStringLiteral("AccuracySec=1s\nRemainAfterElapse=no\nUnit=%1.service\n\n[Install]\nWantedBy=timers.target\n")
+               .arg(unitBaseName(id, kind));
+    return out.toUtf8();
+}
+
+QByteArray serviceUnit(const QString &id, const QString &exe, const QString &kind)
+{
+    // A user unit does not inherit the compositor's environment. The wrapper finds the session
+    // runtime dir and the Wayland socket by itself, so the window can open on a locked screen.
+    // `$$` and `%%` are systemd's escapes for a literal `$` and `%`.
+    QString e = exe;
+    e.replace(QLatin1Char('%'), QStringLiteral("%%")).replace(QLatin1Char('$'), QStringLiteral("$$"));
+    const QString script =
+        QStringLiteral("XDG_RUNTIME_DIR=\"$${XDG_RUNTIME_DIR:-/run/user/$$(id -u)}\"; export XDG_RUNTIME_DIR; "
+                       "if [ -z \"$$WAYLAND_DISPLAY\" ]; then for s in \"$$XDG_RUNTIME_DIR\"/wayland-*; do "
+                       "case \"$$s\" in *.lock) ;; *) [ -S \"$$s\" ] && WAYLAND_DISPLAY=$${s##*/} && break;; esac; done; fi; "
+                       "export WAYLAND_DISPLAY QT_QPA_PLATFORM=wayland; "
+                       "exec \"%1\" --%2=%3")
+            .arg(e, kind, id);
+    return QStringLiteral("[Unit]\nDescription=Tessera Clock %1 %2\n\n"
+                          "[Service]\nType=exec\nExecStart=/bin/sh -c '%3'\n")
+        .arg(kind, id, script)
         .toUtf8();
 }
 

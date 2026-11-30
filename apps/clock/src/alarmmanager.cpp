@@ -6,10 +6,12 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -28,6 +30,7 @@ static AlarmManager::Options defaultOptions()
     o.seed = o.mock;
     o.systemctl = !o.mock;
     o.autoTick = !o.mock;
+    o.dbus = !o.mock;
     if (!o.mock) {
         o.storePath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/clock.json");
         o.unitDir = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/systemd/user");
@@ -108,6 +111,14 @@ AlarmManager::AlarmManager(const Options &opts, QObject *parent)
 {
     if (m_opts.exe.isEmpty())
         m_opts.exe = QCoreApplication::applicationFilePath();
+    if (m_opts.dbus) {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (bus.isConnected()) {
+            m_primary = bus.registerService(QStringLiteral("org.tessera.Clock"));
+            if (m_primary)
+                bus.registerObject(QStringLiteral("/Clock"), this, QDBusConnection::ExportScriptableSlots);
+        }
+    }
     load();
     if (m_alarms.isEmpty() && m_opts.seed) {
         auto mk = [](const char *id, int h, int m, QVariantList d, const char *label, bool on, bool snooze) {
@@ -190,6 +201,7 @@ qint64 AlarmManager::nextFireMs() const
 
 QString AlarmManager::addAlarm(const QVariantMap &in)
 {
+    reloadIfStale();
     QVariantMap a = in;
     QString id = a.value(QStringLiteral("id")).toString();
     if (id.isEmpty() || indexOf(id) >= 0)
@@ -209,6 +221,7 @@ QString AlarmManager::addAlarm(const QVariantMap &in)
 
 void AlarmManager::updateAlarm(const QVariantMap &a)
 {
+    reloadIfStale();
     const QString id = a.value(QStringLiteral("id")).toString();
     const int i = indexOf(id);
     if (i < 0)
@@ -224,6 +237,7 @@ void AlarmManager::updateAlarm(const QVariantMap &a)
 
 void AlarmManager::removeAlarm(const QString &id)
 {
+    reloadIfStale();
     const int i = indexOf(id);
     if (i < 0)
         return;
@@ -252,14 +266,36 @@ void AlarmManager::changed()
     emit alarmsChanged();
 }
 
-void AlarmManager::load()
+void AlarmManager::load(bool all)
 {
     if (m_opts.storePath.isEmpty())
         return;
     QFile f(m_opts.storePath);
     if (!f.open(QIODevice::ReadOnly))
         return;
-    m_alarms = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("alarms")).toArray().toVariantList();
+    const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+    m_stamp = QFileInfo(m_opts.storePath).lastModified();
+    m_alarms = root.value(QStringLiteral("alarms")).toArray().toVariantList();
+    m_snoozed.clear();
+    const QVariantMap sn = root.value(QStringLiteral("snoozed")).toObject().toVariantMap();
+    for (auto it = sn.cbegin(); it != sn.cend(); ++it)
+        m_snoozed.insert(it.key(), it.value().toLongLong());
+    if (all)
+        m_timers = root.value(QStringLiteral("timers")).toArray().toVariantList();
+}
+
+// Another Clock process (a unit-started one that could not hand off) may have written the file
+// since we read it. Re-read before changing anything so its changes are not overwritten.
+void AlarmManager::reloadIfStale()
+{
+    if (m_opts.storePath.isEmpty())
+        return;
+    const QFileInfo fi(m_opts.storePath);
+    if (!fi.exists() || fi.lastModified() == m_stamp)
+        return;
+    load(false);
+    for (const QVariant &v : std::as_const(m_alarms))
+        recomputeNext(v.toMap().value(QStringLiteral("id")).toString(), nowMs());
 }
 
 void AlarmManager::save()
@@ -272,9 +308,17 @@ void AlarmManager::save()
         root = QJsonDocument::fromJson(f.readAll()).object(); // keep the cities key
     f.close();
     root.insert(QStringLiteral("alarms"), QJsonArray::fromVariantList(m_alarms));
+    QJsonObject sn;
+    for (auto it = m_snoozed.cbegin(); it != m_snoozed.cend(); ++it)
+        sn.insert(it.key(), double(it.value()));
+    root.insert(QStringLiteral("snoozed"), sn);
+    root.insert(QStringLiteral("timers"), QJsonArray::fromVariantList(m_timers));
     QDir().mkpath(QFileInfo(m_opts.storePath).absolutePath());
-    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         f.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+        f.close();
+        m_stamp = QFileInfo(m_opts.storePath).lastModified();
+    }
 }
 
 void AlarmManager::reschedule()
@@ -282,28 +326,55 @@ void AlarmManager::reschedule()
     if (m_opts.unitDir.isEmpty())
         return;
     QDir().mkpath(m_opts.unitDir);
-    QStringList enable, disable, wanted;
+    struct Unit { QString base; QByteArray timer, service; };
+    QList<Unit> units;
     for (const QVariant &v : std::as_const(m_alarms)) {
-        const QString id = v.toMap().value(QStringLiteral("id")).toString();
+        const QVariantMap a = v.toMap();
+        const QString id = a.value(QStringLiteral("id")).toString();
         const qint64 next = m_next.value(id, 0);
-        const QString base = ClockLogic::unitBaseName(id);
-        if (next <= 0)
+        const qint64 snooze = m_snoozed.value(id, 0);
+        if (next <= 0 && snooze <= 0)
             continue;
-        QFile t(m_opts.unitDir + QLatin1Char('/') + base + QStringLiteral(".timer"));
-        if (t.open(QIODevice::WriteOnly | QIODevice::Truncate))
-            t.write(ClockLogic::timerUnit(id, next, m_opts.zone));
-        QFile s(m_opts.unitDir + QLatin1Char('/') + base + QStringLiteral(".service"));
-        if (s.open(QIODevice::WriteOnly | QIODevice::Truncate))
-            s.write(ClockLogic::serviceUnit(id, m_opts.exe));
-        wanted << id;
-        enable << base + QStringLiteral(".timer");
+        const bool on = next > 0;
+        units.append({ClockLogic::unitBaseName(id),
+                      ClockLogic::timerUnit(id, next, m_opts.zone, QStringLiteral("alarm"),
+                                            on ? a.value(QStringLiteral("hour")).toInt() : -1,
+                                            on ? a.value(QStringLiteral("minute")).toInt() : -1,
+                                            on ? a.value(QStringLiteral("days")).toList() : QVariantList(),
+                                            snooze > 0 ? QList<qint64>{snooze} : QList<qint64>{}),
+                      ClockLogic::serviceUnit(id, m_opts.exe, QStringLiteral("alarm"))});
     }
-    for (const QString &id : std::as_const(m_scheduled)) {
-        if (wanted.contains(id))
+    for (const QVariant &v : std::as_const(m_timers)) {
+        const QVariantMap t = v.toMap();
+        const QString id = t.value(QStringLiteral("id")).toString();
+        const qint64 end = t.value(QStringLiteral("endAt")).toLongLong();
+        if (!t.value(QStringLiteral("running")).toBool() || end <= nowMs())
             continue;
-        const QString base = ClockLogic::unitBaseName(id);
+        units.append({ClockLogic::unitBaseName(id, QStringLiteral("timer")),
+                      ClockLogic::timerUnit(id, end, m_opts.zone, QStringLiteral("timer")),
+                      ClockLogic::serviceUnit(id, m_opts.exe, QStringLiteral("timer"))});
+    }
+    QStringList enable, disable, wanted;
+    for (const Unit &u : std::as_const(units)) {
+        wanted << u.base;
+        const QByteArray text = u.timer + '\0' + u.service;
+        if (m_unitText.value(u.base) == text)
+            continue; // unchanged: leave the running timer alone
+        m_unitText.insert(u.base, text);
+        QFile t(m_opts.unitDir + QLatin1Char('/') + u.base + QStringLiteral(".timer"));
+        if (t.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            t.write(u.timer);
+        QFile s(m_opts.unitDir + QLatin1Char('/') + u.base + QStringLiteral(".service"));
+        if (s.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            s.write(u.service);
+        enable << u.base + QStringLiteral(".timer");
+    }
+    for (const QString &base : std::as_const(m_scheduled)) {
+        if (wanted.contains(base))
+            continue;
         QFile::remove(m_opts.unitDir + QLatin1Char('/') + base + QStringLiteral(".timer"));
         QFile::remove(m_opts.unitDir + QLatin1Char('/') + base + QStringLiteral(".service"));
+        m_unitText.remove(base);
         disable << base + QStringLiteral(".timer");
     }
     m_scheduled = wanted;
@@ -320,14 +391,39 @@ void AlarmManager::reschedule()
     QProcess::startDetached(QStringLiteral("/bin/sh"), {QStringLiteral("-c"), cmd.join(QStringLiteral(" ; "))});
 }
 
+bool AlarmManager::recentlyFired(const QString &key, qint64 ms)
+{
+    const auto it = m_lastFired.constFind(key);
+    return it != m_lastFired.constEnd() && qAbs(ms - it.value()) < 90000;
+}
+
+// An alarm went off: a one-time alarm switches itself off, a repeating one moves to its next
+// day, a pending snooze is void. Returns true when something changed.
+bool AlarmManager::consume(const QString &id, qint64 ms)
+{
+    const int i = indexOf(id);
+    if (i < 0)
+        return false;
+    m_snoozed.remove(id);
+    recomputeNext(id, ms);
+    if (m_alarms.at(i).toMap().value(QStringLiteral("days")).toList().isEmpty()) {
+        QVariantMap off = m_alarms.at(i).toMap();
+        off.insert(QStringLiteral("enabled"), false);
+        m_alarms[i] = off;
+        m_next.remove(id);
+    }
+    return true;
+}
+
 void AlarmManager::checkAt(qint64 ms)
 {
     bool dirty = false;
-    QString due;
-    QString dueSnooze;
+    QStringList due;
     for (auto it = m_snoozed.begin(); it != m_snoozed.end();) {
-        if (ms >= it.value() && dueSnooze.isEmpty()) {
-            dueSnooze = it.key();
+        if (ms >= it.value()) {
+            // Late by more than two minutes (app was suspended): drop silently.
+            if (ms - it.value() < 120000 && !due.contains(it.key()))
+                due << it.key();
             it = m_snoozed.erase(it);
             dirty = true;
         } else {
@@ -339,19 +435,9 @@ void AlarmManager::checkAt(qint64 ms)
         const qint64 next = m_next.value(id);
         if (next <= 0 || ms < next)
             continue;
-        if (ms - next < 120000 && due.isEmpty())
-            due = id;           // fires now
-        // Late by more than two minutes (app was suspended): skip silently.
-        recomputeNext(id, ms);
-        const QVariantMap a = alarm(id);
-        if (a.value(QStringLiteral("days")).toList().isEmpty()) {
-            // A one-time alarm switches itself off after it went off.
-            const int i = indexOf(id);
-            QVariantMap off = m_alarms.at(i).toMap();
-            off.insert(QStringLiteral("enabled"), false);
-            m_alarms[i] = off;
-            m_next.remove(id);
-        }
+        if (ms - next < 120000 && !due.contains(id) && !recentlyFired(id, ms))
+            due << id;
+        consume(id, ms);
         dirty = true;
     }
     if (dirty) {
@@ -359,34 +445,117 @@ void AlarmManager::checkAt(qint64 ms)
         reschedule();
         emit alarmsChanged();
     }
-    if (!due.isEmpty())
-        ringAlarm(due);
-    else if (!dueSnooze.isEmpty())
-        ringAlarm(dueSnooze);
+    // Everything due rings: the first now, the rest queued behind it.
+    for (const QString &id : std::as_const(due)) {
+        m_lastFired[id] = ms;
+        ringAlarm(id);
+    }
+}
+
+void AlarmManager::fireAlarm(const QString &id)
+{
+    const qint64 now = nowMs();
+    if (alarm(id).isEmpty() || recentlyFired(id, now))
+        return;
+    m_lastFired[id] = now;
+    if (consume(id, now)) {
+        save();
+        reschedule();
+        emit alarmsChanged();
+    }
+    ringAlarm(id);
 }
 
 void AlarmManager::ringAlarm(const QString &id)
 {
     const QVariantMap a = alarm(id);
-    if (a.isEmpty() || ringing())
+    if (a.isEmpty())
         return;
     const QString label = a.value(QStringLiteral("label")).toString();
-    startRing({{QStringLiteral("kind"), QStringLiteral("alarm")},
-               {QStringLiteral("id"), id},
-               {QStringLiteral("title"), label.isEmpty() ? QStringLiteral("Alarm") : label},
-               {QStringLiteral("hour"), a.value(QStringLiteral("hour"))},
-               {QStringLiteral("minute"), a.value(QStringLiteral("minute"))},
-               {QStringLiteral("canSnooze"), a.value(QStringLiteral("snooze"))}});
+    enqueue({{QStringLiteral("kind"), QStringLiteral("alarm")},
+             {QStringLiteral("id"), id},
+             {QStringLiteral("title"), label.isEmpty() ? QStringLiteral("Alarm") : label},
+             {QStringLiteral("hour"), a.value(QStringLiteral("hour"))},
+             {QStringLiteral("minute"), a.value(QStringLiteral("minute"))},
+             {QStringLiteral("canSnooze"), a.value(QStringLiteral("snooze"))}});
 }
 
 void AlarmManager::ringTimer(const QString &title)
 {
-    if (ringing())
+    enqueue({{QStringLiteral("kind"), QStringLiteral("timer")},
+             {QStringLiteral("id"), QString()},
+             {QStringLiteral("title"), title.isEmpty() ? QStringLiteral("Timer") : title},
+             {QStringLiteral("canSnooze"), false}});
+}
+
+void AlarmManager::enqueue(const QVariantMap &r)
+{
+    if (!ringing()) {
+        startRing(r);
         return;
-    startRing({{QStringLiteral("kind"), QStringLiteral("timer")},
-               {QStringLiteral("id"), QString()},
-               {QStringLiteral("title"), title.isEmpty() ? QStringLiteral("Timer") : title},
-               {QStringLiteral("canSnooze"), false}});
+    }
+    // Same alarm already showing or waiting: once is enough.
+    const QString id = r.value(QStringLiteral("id")).toString();
+    if (!id.isEmpty()) {
+        if (m_ring.value(QStringLiteral("id")).toString() == id)
+            return;
+        for (const QVariantMap &p : std::as_const(m_pending))
+            if (p.value(QStringLiteral("id")).toString() == id)
+                return;
+    }
+    m_pending.append(r);
+    record(QStringLiteral("queued:") + r.value(QStringLiteral("title")).toString());
+    notify(r.value(QStringLiteral("kind")).toString() == QLatin1String("timer") ? QStringLiteral("Timer done") : QStringLiteral("Alarm"),
+           r.value(QStringLiteral("title")).toString());
+}
+
+void AlarmManager::setTimers(const QVariantList &timers)
+{
+    m_timers = timers;
+    save();
+    reschedule();
+}
+
+void AlarmManager::timerDone(const QString &id, const QString &label)
+{
+    const qint64 now = nowMs();
+    const QString key = QStringLiteral("timer:") + id;
+    if (!id.isEmpty() && recentlyFired(key, now))
+        return;
+    m_lastFired[key] = now;
+    for (int i = 0; i < m_timers.size(); ++i) {
+        if (m_timers.at(i).toMap().value(QStringLiteral("id")).toString() == id) {
+            m_timers.removeAt(i);
+            save();
+            reschedule();
+            break;
+        }
+    }
+    ringTimer(label);
+}
+
+void AlarmManager::fireTimer(const QString &id)
+{
+    for (const QVariant &v : std::as_const(m_timers)) {
+        const QVariantMap t = v.toMap();
+        if (t.value(QStringLiteral("id")).toString() == id) {
+            timerDone(id, t.value(QStringLiteral("label")).toString());
+            emit timersChanged();
+            return;
+        }
+    }
+    // Not in the list: the running app already handled it.
+}
+
+bool AlarmManager::handOff(const QString &kind, const QString &id)
+{
+    if (m_mock || m_primary)
+        return false;
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.tessera.Clock"), QStringLiteral("/Clock"),
+                                                    QStringLiteral("org.tessera.Clock"),
+                                                    kind == QLatin1String("timer") ? QStringLiteral("RingTimer") : QStringLiteral("RingAlarm"));
+    m << id;
+    return QDBusConnection::sessionBus().call(m, QDBus::Block, 2000).type() == QDBusMessage::ReplyMessage;
 }
 
 void AlarmManager::startRing(const QVariantMap &r)
@@ -407,6 +576,8 @@ void AlarmManager::stopRinging()
     m_sound.stop();
     record(QStringLiteral("sound:stop"));
     emit ringChanged();
+    if (!m_pending.isEmpty())
+        startRing(m_pending.takeFirst());   // an alert that came due meanwhile
 }
 
 void AlarmManager::snoozeRinging()
@@ -417,6 +588,8 @@ void AlarmManager::snoozeRinging()
     if (m_ring.value(QStringLiteral("canSnooze")).toBool() && !id.isEmpty()) {
         m_snoozed[id] = nowMs() + qint64(snoozeMinutes()) * 60000;
         record(QStringLiteral("snooze:") + id);
+        save();
+        reschedule();   // the snooze is a unit too, so it survives the app
         emit alarmsChanged();
     }
     stopRinging();

@@ -28,17 +28,19 @@ Item {
         color: KitTheme.tertiaryFill
     }
 
+    // Equal columns across the picker; the AM / PM column sits at the right like on the hardware dials.
+    readonly property real _colW: (width - 2 * KitTheme.spacing.l) / (use24h ? 2 : 3)
+
     Row {
-        anchors.centerIn: parent
+        x: KitTheme.spacing.l
         height: parent.height
-        spacing: KitTheme.spacing.s
         WheelPicker {
             id: hours
             objectName: "hourWheel"
-            width: 82
+            width: root._colW
             height: parent.height
             fontSize: 26
-            alignment: Text.AlignRight
+            alignment: Text.AlignHCenter
             model: root.use24h ? root._hours24 : root._hours12
             wrap: true
             Binding { target: hours; property: "value"; value: root.use24h ? root.hour : (root.hour + 11) % 12 }
@@ -53,10 +55,10 @@ Item {
         WheelPicker {
             id: minutes
             objectName: "minuteWheel"
-            width: 82
+            width: root._colW
             height: parent.height
             fontSize: 26
-            alignment: Text.AlignLeft
+            alignment: Text.AlignHCenter
             model: root._minutes
             wrap: true
             Binding { target: minutes; property: "value"; value: root.minute }
@@ -66,7 +68,7 @@ Item {
             id: ampm
             objectName: "ampmWheel"
             visible: !root.use24h
-            width: visible ? 70 : 0
+            width: visible ? root._colW : 0
             height: parent.height
             fontSize: 22
             wrap: false

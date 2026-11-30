@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QDateTime>
 #include <QHash>
+#include <QList>
 #include <QObject>
 #include <QProcess>
 #include <QStringList>
@@ -48,6 +50,8 @@ class AlarmManager : public QObject
     Q_PROPERTY(qint64 nextFireMs READ nextFireMs NOTIFY alarmsChanged)
     Q_PROPERTY(QStringList events READ events NOTIFY eventsChanged)
     Q_PROPERTY(int snoozeMinutes READ snoozeMinutes CONSTANT)
+    Q_PROPERTY(bool primary READ primary CONSTANT)
+    Q_CLASSINFO("D-Bus Interface", "org.tessera.Clock")
 
 public:
     struct Options {
@@ -59,6 +63,7 @@ public:
         bool systemctl = true;
         bool seed = false;   // seed the mock alarms
         bool autoTick = true;
+        bool dbus = false;   // own the session bus name (single instance, hand-off from a second one)
     };
 
     explicit AlarmManager(QObject *parent = nullptr);
@@ -71,6 +76,8 @@ public:
     QStringList events() const { return m_events; }
     int snoozeMinutes() const { return 9; }
     bool soundPlaying() const { return m_sound.playing(); }
+    // False when another Clock process already owns the session bus name.
+    bool primary() const { return m_primary; }
 
     // Alarm maps: {id, hour, minute, days:[1..7], label, enabled, snooze}.
     Q_INVOKABLE QString addAlarm(const QVariantMap &alarm);
@@ -83,7 +90,18 @@ public:
 
     // Fire everything due at `ms` (the app calls it every second with the wall clock).
     Q_INVOKABLE void checkAt(qint64 ms);
-    Q_INVOKABLE void ringAlarm(const QString &id);              // e.g. started by --alarm=<id>
+    // Ring now, or queue behind the alert that is already showing.
+    Q_INVOKABLE void ringAlarm(const QString &id);
+    // The unit-started path (--alarm=<id>): ring and run the same bookkeeping as checkAt
+    // (one-time alarm off, next fire recomputed, snooze cleared). Ignored if it just fired.
+    Q_INVOKABLE void fireAlarm(const QString &id);
+    // Timers (countdowns): persisted so they survive the app. The page owns the list and hands it over.
+    Q_INVOKABLE QVariantList timers() const { return m_timers; }
+    Q_INVOKABLE void setTimers(const QVariantList &timers);
+    Q_INVOKABLE void fireTimer(const QString &id);              // started by --timer=<id>
+    Q_INVOKABLE void timerDone(const QString &id, const QString &label);
+    // Second instance: tell the running one (kind "alarm" / "timer") and let the caller exit.
+    Q_INVOKABLE bool handOff(const QString &kind, const QString &id);
     Q_INVOKABLE void ringTimer(const QString &title);
     Q_INVOKABLE void stopRinging();
     Q_INVOKABLE void snoozeRinging();
@@ -94,14 +112,23 @@ public:
     void reschedule();
     QString unitDir() const { return m_opts.unitDir; }
 
+public slots:
+    Q_SCRIPTABLE void RingAlarm(const QString &id) { fireAlarm(id); }
+    Q_SCRIPTABLE void RingTimer(const QString &id) { fireTimer(id); }
+
 signals:
+    void timersChanged();   // changed from outside the page (a unit-started timer)
     void alarmsChanged();
     void ringChanged();
     void eventsChanged();
 
 private:
-    void load();
+    void load(bool all = true);
+    void reloadIfStale();
     void save();
+    bool consume(const QString &id, qint64 ms);   // bookkeeping after an alarm went off
+    bool recentlyFired(const QString &key, qint64 ms);
+    void enqueue(const QVariantMap &ring);
     void changed();
     int indexOf(const QString &id) const;
     void recomputeNext(const QString &id, qint64 from);
@@ -118,5 +145,11 @@ private:
     QStringList m_events;
     AlarmSound m_sound;
     QTimer m_timer;
+    QVariantList m_timers;
+    QHash<QString, qint64> m_lastFired;
+    QList<QVariantMap> m_pending;
+    bool m_primary = true;
+    QDateTime m_stamp;
+    QHash<QString, QByteArray> m_unitText; // base name -> timer + service text last written
     QStringList m_scheduled; // ids that currently have a unit on disk
 };

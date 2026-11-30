@@ -9,7 +9,7 @@ Page {
 
     property var timers: []                // [{ id, total, label, running, endAt, remaining }]
     property real tnow: Date.now()
-    property int _seq: 0
+    property string pickLabel: ""
     property int pickHours: 0
     property int pickMinutes: 5
     property int pickSeconds: 0
@@ -27,13 +27,16 @@ Page {
     function startTimer(ms, label) {
         if (ms <= 0)
             return ""
-        const id = "t" + (++_seq)
+        const id = "t" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36)
         const next = timers.slice()
         next.unshift({ id: id, total: ms, label: label || Fmt.spokenDuration(ms / 1000), running: true, endAt: _clock() + ms, remaining: ms })
         timers = next
         tnow = _clock()
         return id
     }
+    // Every change is handed to the manager: it persists the list and keeps a systemd unit per
+    // running countdown, so a timer survives the app and still wakes the user.
+    onTimersChanged: { if (!ClockCore.mock) AlarmManager.setTimers(timers) }
     function _patch(id, fn) {
         timers = timers.map(t => t.id === id ? fn(Object.assign({}, t)) : t)
     }
@@ -55,14 +58,27 @@ Page {
             return
         timers = timers.filter(t => !(t.running && t.endAt <= tnow))
         KitHaptics.notification(KitHaptics.Success)
-        AlarmManager.ringTimer(done[0].label)
+        for (const t of done)
+            AlarmManager.timerDone(t.id, t.label)
     }
 
     Component.onCompleted: {
-        if (ClockCore.mock) {
+        if (!ClockCore.mock) {
+            timers = AlarmManager.timers()   // survivors of a previous run; finished ones ring on the next tick
+            tnow = _clock()
+        } else {
             // Deterministic demo content (mock mode only): one paused and one almost finished timer.
             timers = [{ id: "m1", total: 300000, label: "Tea", running: false, endAt: 0, remaining: 192000 },
                       { id: "m2", total: 1500000, label: "Focus", running: false, endAt: 0, remaining: 1311000 }]
+        }
+    }
+
+    Connections {
+        target: AlarmManager
+        // A unit-started instance handed us a finished countdown (the manager already removed it).
+        function onTimersChanged() {
+            const keep = AlarmManager.timers().map(t => t.id)
+            page.timers = page.timers.filter(t => keep.indexOf(t.id) >= 0)
         }
     }
 
@@ -133,6 +149,36 @@ Page {
             }
             Item {
                 width: parent.width
+                height: KitTheme.rowHeight
+                KitText {
+                    x: KitTheme.margin
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Label"
+                }
+                TextInput {
+                    id: labelInput
+                    objectName: "timerLabelInput"
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: 110
+                    width: parent.width - x - KitTheme.margin
+                    horizontalAlignment: TextInput.AlignRight
+                    font: KitTheme.body
+                    color: KitTheme.secondaryLabel
+                    selectionColor: KitTheme.accent
+                    clip: true
+                    maximumLength: 40
+                    onTextEdited: page.pickLabel = text
+                    KitText {
+                        visible: !labelInput.text && !labelInput.activeFocus
+                        anchors.fill: parent
+                        horizontalAlignment: Text.AlignRight
+                        text: "Timer"
+                        color: KitTheme.tertiaryLabel
+                    }
+                }
+            }
+            Item {
+                width: parent.width
                 height: 108
                 RoundButton {
                     objectName: "startTimer"
@@ -140,7 +186,7 @@ Page {
                     text: "Start"
                     tint: KitTheme.green
                     enabled: page.pickedMs > 0
-                    onClicked: page.startTimer(page.pickedMs)
+                    onClicked: { labelInput.focus = false; page.startTimer(page.pickedMs, page.pickLabel); page.pickLabel = ""; labelInput.text = "" }
                 }
             }
         }

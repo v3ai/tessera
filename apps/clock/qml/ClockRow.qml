@@ -121,7 +121,7 @@ Item {
         hours: row.info.hour || 0
         minutes: row.info.minute || 0
         seconds: row.info.second || 0
-        faceColor: KitTheme.dark ? "#000000" : "#F2F2F7"
+        faceColor: KitTheme.groupedBackground
         opacity: 1 - row._shift / 100
     }
 

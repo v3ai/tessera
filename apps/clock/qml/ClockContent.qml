@@ -62,12 +62,27 @@ Item {
         anchors.fill: parent
     }
 
-    // `--alarm=<id>` is how the systemd user timer starts the app for an alarm that went off while it was closed.
+    // `--alarm=<id>` / `--timer=<id>` is how a systemd user timer starts the app for an alarm or
+    // countdown that went off while it was closed. When a Clock is already open, the second
+    // process hands the event over (D-Bus) and exits, so only one instance ever rings or writes.
     Component.onCompleted: {
         for (const a of Qt.application.arguments) {
-            if (a.indexOf("--alarm=") === 0) {
+            const isAlarm = a.indexOf("--alarm=") === 0
+            const isTimer = a.indexOf("--timer=") === 0
+            if (!isAlarm && !isTimer)
+                continue
+            const kind = isAlarm ? "alarm" : "timer"
+            const id = a.substring(8)
+            if (!AlarmManager.primary && AlarmManager.handOff(kind, id)) {
+                Qt.callLater(Qt.quit)
+                return
+            }
+            if (isAlarm) {
                 currentTab = 1
-                AlarmManager.ringAlarm(a.substring(8))
+                AlarmManager.fireAlarm(id)
+            } else {
+                currentTab = 3
+                AlarmManager.fireTimer(id)
             }
         }
     }

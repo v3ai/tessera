@@ -11,7 +11,7 @@ writes, no sound process, no D-Bus, no systemd).
 | World Clock | Large analog face for this device, then a list of cities (digital time, day and offset against local time). Tap a city to flip its row to an analog face. `+` opens a searchable sheet over a bundled list of ~75 cities (name, IANA zone, country); Edit shows remove buttons, rows also swipe to delete. Cities persist in `$XDG_DATA_HOME/tessera-app-clock/clock.json` (`AppDataLocation`). |
 | Alarms | Inset list with big times, repeat summary and a switch per alarm, "Next alarm in ..." line, swipe to delete, long press for Edit / Duplicate / Delete. The edit sheet has wheel time pickers (12 or 24 h by locale), weekday chips, label and snooze. |
 | Stopwatch | Fixed-width big digits (no jitter), Lap / Reset and Start / Stop round buttons, lap list with best (green) and worst (red) lap and the running lap on top. Swipe the face sideways (or tap it) for the analog dial with a 30-minute sub-dial. |
-| Timers | Hour / minute / second wheels, Start, several timers at once, each with a progress ring, pause / resume on tap, swipe to delete. At zero the shared alert fires. |
+| Timers | Hour / minute / second wheels, optional label, Start, several timers at once, each with a progress ring, pause / resume on tap, swipe to delete. At zero the shared alert fires. |
 
 ## Alerts: alarm and timer end
 
@@ -27,15 +27,29 @@ writes, no sound process, no D-Bus, no systemd).
 
 ### Alarms while the app is closed (systemd --user timers)
 
-Every enabled alarm's *next* occurrence is written as `tessera-clock-alarm-<id>.timer` / `.service` in
-`~/.config/systemd/user/` and enabled with `systemctl --user` (best effort, rewritten on every change).
-The service runs `tessera-app-clock --alarm=<id>`, and the app rings that alarm right after start
-(`ClockContent.qml`). While the app runs, a 1 s in-app timer fires the alarms itself.
+Each enabled alarm gets `tessera-clock-alarm-<id>.timer` / `.service` in `~/.config/systemd/user/`, enabled with
+`systemctl --user` (best effort; only changed units are rewritten). The schedule does not depend on a successful
+launch: a repeating alarm has one weekday `OnCalendar=Mon,Tue,... *-*-* HH:MM:00 <zone>` line that keeps firing
+every week, a one-time alarm an absolute date, a pending snooze an extra absolute line. Every running countdown
+timer gets `tessera-clock-timer-<id>` the same way (`--timer=<id>`).
 
-Limitations (see `docs/core-requests/kit-clock.md`): the systemd user manager must be running and have
-`WAYLAND_DISPLAY` imported so the app can map a window; a suspended phone is not woken (a user manager
-cannot arm an RTC wake alarm); if the app is already running, the unit starts a second instance (the
-alarm rings there as well); timers (countdowns) are in-app only and are lost when the app exits.
+The service is `/bin/sh -c '...; exec tessera-app-clock --alarm=<id>'`; the wrapper sets `XDG_RUNTIME_DIR`
+(`/run/user/<uid>` if unset), picks the first `wayland-*` socket when `WAYLAND_DISPLAY` is not imported and sets
+`QT_QPA_PLATFORM=wayland`, so a unit started outside the compositor's session still finds the display.
+
+Single instance: the app owns the session bus name `org.tessera.Clock`. A unit-started process that does not get it
+hands the alarm / timer to the running one over D-Bus and exits. The same wake-up reaching the app twice (in-app
+tick and unit) rings once. Both paths run the same bookkeeping (one-time alarm off, next fire recomputed, snooze
+cleared). Before changing alarms the store is re-read if another process wrote it.
+
+Alerts that come due while one is already ringing are queued and shown one after the other. A snooze is saved in
+`clock.json` and has its own unit line, so closing the app does not cancel it. Timers are saved with their end
+time and re-armed on start; one that ended while the app was closed rings on the next start (or from its unit).
+
+Limitations (see `docs/core-requests/kit-clock.md`): the systemd user manager must be running and the compositor's
+Wayland socket must be reachable under the runtime dir; nothing was run on a real device yet; a suspended phone
+is not woken (a user manager cannot arm an RTC wake alarm); an alarm missed while the phone was off is not
+replayed (no `Persistent=`: ringing hours late is worse than not ringing).
 
 ## Structure
 
@@ -78,8 +92,7 @@ Days are Qt day-of-week numbers (1 = Monday). Each writer re-reads the file and 
 ## TODO / known gaps
 
 * Alarm sound is the generated tone only (no picker); no per-alarm sound or volume ramp.
-* Timers do not survive an app restart and cannot start the app (no systemd unit for them yet); no timer labels
-  in the UI, no "when timer ends" choice.
+* No "when timer ends" choice (the alert is always the shared ring).
 * The world clock list cannot be reordered; the Edit mode removes only.
 * Stopwatch: laps are not persisted.
 * Wheel pickers are local (`WheelPicker`, `TimePicker`), see the core request for Kit components.
