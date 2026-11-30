@@ -2,7 +2,7 @@
 
 Date and big clock, notifications, swipe-up to unlock, passcode pad, quick buttons.
 
-Status: **stub** - renders a placeholder and satisfies the minimal contract below.
+Status: **implemented** - finger-following unlock, passcode pad (PAM / mock), quick buttons, now playing.
 
 ## Owner scope
 
@@ -18,11 +18,42 @@ Shell slot: `lockscreen` (z 40).
 Keep these names stable; other modules, `shell/Main.qml` and tests use them. Adding API is fine.
 
 - **LockScreen**
-  - child objectNames: `lockDate`, `lockClock`, `unlockGesture`
+  - child objectNames: `lockDate`, `lockClock`, `unlockGesture`, `lockLayer`, `lockNotifications`, `lockMedia`,
+    `flashlightButton`, `cameraButton`, `passcodePad` (`key0`..`key9`, `passcodeCancel`, `passcodeDots`), `lockHomeIndicator`
+  - `padOpen`, `padShown`, `lift`, `exiting`; `unlock(velocity)`, `requestUnlock(velocity)`, `openPad()`, `closePad()`
+- **LockAuth (C++ singleton)**: `passcodeSet`, `backend` ("mock" | "pam" | "unavailable"), `verify(code)` -> `verified(ok)`,
+  `failedAttempts`, `lockedOut`, `lockoutRemaining`, `lockoutSecondsFor(n)`, `reset()`, `mockCode` (123456)
+- `PasscodePad`, `LockQuickButton`: building blocks
+
+## How it works
+
+- The whole layer (wallpaper, clock, cards, buttons) follows an upward drag 1:1 from anywhere (a full-height `EdgeSwipeArea`
+  named `unlock`, so the control center still wins at the top). Pulling down rubber-bands. On release
+  `Motion.project(distance, velocity) > travel/2` unlocks (spring inherits the finger velocity) else springs back.
+- `ShellState.lockProgress` = lift / height. `locked` turns false only after the layer has left, so the wallpaper's unlock zoom
+  (1.1 -> 1.0, keyed on `locked && lockProgress`) is not cut short.
+- Passcode set: the same drag cross-fades to the six-digit pad instead (lock content fades, veil darkens). Wrong code: error
+  haptic, dots shake on a spring, entry clears. 5 failures lock the pad for 30 s, then 1 min, 5 min, 15 min, 60 min.
+- Flashlight / camera: press-and-hold 0.4 s (circle grows under the finger, heavy haptic on completion). The camera button
+  unlocks (asking for the passcode first when one is set) and then launches the camera app.
+- Auto-lock and blanking belong to the power module; a blanked screen closes the pad.
+- Now playing card from `Media` (mock: always present).
+
+## Passcode backend
+
+Mock (`TESSERA_MOCK=1`): code `123456`; passcode off unless `TESSERA_MOCK_PASSCODE=1` (tests/shots set `LockAuth.passcodeSet`).
+Real: PAM service `tessera` (`/etc/pam.d/tessera`), the typed digits are the account password, authenticated on a worker
+thread. Enable with `[lock] passcode=true` in `~/.config/tessera/lockscreen.conf`. If libpam or the service file is missing the
+backend is "unavailable" and the passcode is never enforced (so a bad install cannot lock you out). Example service:
+
+```
+auth     required pam_unix.so
+account  required pam_unix.so
+```
 
 ## ShellState
 
-Reads: locked, screenOn, darkMode, reduceMotion; Services: Media, Flashlight, Battery (charging)
+Reads: locked, screenOn, darkMode, reduceMotion; Services: Media, Flashlight, Battery (charging); AppModel (camera)
 
 Writes: locked (false on successful unlock); lockProgress
 
@@ -31,9 +62,9 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 ## Acceptance criteria
 
 - Visible only when locked; swipe up unlocks, short slow swipe stays locked (tests exist)
-- Optional passcode (PAM via a small helper; mock accepts 1234) before unlocking
+- Optional passcode (PAM service `tessera`; mock accepts 123456) before unlocking
 - lockProgress drives the lock layer up and the home wallpaper zoom
-- Screens: `lock.png`, `lock-passcode.png`, `lock-charging.png`
+- Screens: `lock.png`, `lock-passcode.png`, `lock-charging.png` (+ `-light`/`-dark` variants, `lock-dragging.png`)
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L lockscreen` passes with no QML warnings
 - Existing tests in `modules/lockscreen/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/lockscreen/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -42,12 +73,12 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 Reference behaviors to reproduce in spirit (own art, own code, no Apple names or assets in code/UI):
 
-- [ ] Big thin clock with date above
-- [ ] Lock follows finger, spring finish
-- [ ] Passcode pad with dots and shake on error
-- [ ] Flashlight/camera buttons (long press)
-- [ ] Wake on power button (Power module flips screenOn)
-- [ ] Now playing on lock
+- [x] Big thin clock with date above
+- [x] Lock follows finger, spring finish
+- [x] Passcode pad with dots and shake on error
+- [x] Flashlight/camera buttons (long press)
+- [x] Wake on power button (Power module flips screenOn)
+- [x] Now playing on lock
 
 ## Commands
 

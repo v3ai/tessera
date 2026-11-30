@@ -286,6 +286,22 @@ Item {
             tryVerify(function() { return AppWindowModel.count > 0 })
         }
 
+        function test_nowPlayingCard() {
+            var card = findChild(lock, "lockMedia")
+            verify(card.visible)
+            compare(findChild(lock, "lockMediaTitle").text, Media.title)
+            var before = Media.playing
+            var p = center(findChild(lock, "lockMediaPlay"))
+            mouseClick(root, p.x, p.y)
+            compare(Media.playing, !before)
+            mouseClick(root, p.x, p.y)
+            compare(Media.playing, before)
+            // sits above the notification list, never over the buttons
+            var list = findChild(lock, "lockNotifications")
+            verify(card.y + card.height <= list.y)
+            verify(card.y > findChild(lock, "lockClock").y + findChild(lock, "lockClock").height)
+        }
+
         function test_notificationsListPresent() {
             var list = findChild(lock, "lockNotifications")
             verify(list !== null)

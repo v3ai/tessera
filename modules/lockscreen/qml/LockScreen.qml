@@ -216,12 +216,86 @@ Item {
             x: 0
             width: parent.width
             readonly property real listTop: clockBlock.y + clockBlock.height + Theme.spacing.m
-            readonly property real avail: layer.height - 128 - listTop
+            readonly property real avail: layer.height - 128 - listTop - (mediaCard.visible ? mediaCard.height + Theme.spacing.m : 0)
             height: Math.min(contentHeight, avail)
             y: layer.height - 128 - height
             opacity: 1 - root.padShown
             visible: opacity > 0.01 && count > 0
             interactive: contentHeight > avail
+        }
+
+        // ---- now playing, sits on top of the notification stack
+        Rectangle {
+            id: mediaCard
+            objectName: "lockMedia"
+            x: Theme.margin
+            width: layer.width - 2 * Theme.margin
+            height: 72
+            y: (notifications.visible ? notifications.y - Theme.spacing.m : layer.height - 128) - height
+            radius: Theme.radius.large
+            color: Qt.rgba(0.1, 0.1, 0.12, ShellState.darkMode ? 0.55 : 0.4)
+            border.width: 0.5
+            border.color: Qt.rgba(1, 1, 1, 0.16)
+            opacity: 1 - root.padShown
+            visible: Media.hasPlayer && opacity > 0.01
+
+            Rectangle {
+                id: art
+                x: Theme.spacing.m
+                anchors.verticalCenter: parent.verticalCenter
+                width: 46
+                height: 46
+                radius: Theme.radius.small
+                color: Qt.rgba(1, 1, 1, 0.18)
+                Icon {
+                    anchors.centerIn: parent
+                    name: "audio-x-generic-symbolic"
+                    size: 22
+                    color: Theme.onWallpaper
+                }
+            }
+            Column {
+                anchors.left: art.right
+                anchors.leftMargin: Theme.spacing.m
+                anchors.right: playButton.left
+                anchors.rightMargin: Theme.spacing.s
+                anchors.verticalCenter: parent.verticalCenter
+                ShellText {
+                    objectName: "lockMediaTitle"
+                    width: parent.width
+                    text: Media.title
+                    elide: Text.ElideRight
+                    font: Theme.headline
+                    color: Theme.onWallpaper
+                }
+                ShellText {
+                    width: parent.width
+                    text: Media.artist
+                    elide: Text.ElideRight
+                    font: Theme.subheadline
+                    color: Theme.onWallpaperSecondary
+                }
+            }
+            Item {
+                id: playButton
+                objectName: "lockMediaPlay"
+                anchors.right: parent.right
+                anchors.rightMargin: Theme.spacing.s
+                anchors.verticalCenter: parent.verticalCenter
+                width: 48
+                height: 48
+                opacity: playTap.pressed ? 0.5 : 1
+                Icon {
+                    anchors.centerIn: parent
+                    name: Media.playing ? "media-playback-pause-symbolic" : "media-playback-start-symbolic"
+                    size: 24
+                    color: Theme.onWallpaper
+                }
+                TapHandler {
+                    id: playTap
+                    onTapped: { Haptics.selection(); Media.playPause() }
+                }
+            }
         }
 
         // ---- quick buttons
