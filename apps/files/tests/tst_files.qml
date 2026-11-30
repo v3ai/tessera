@@ -1,0 +1,368 @@
+import QtQuick
+import QtTest
+import Tessera.Kit
+import TesseraApp.Files
+
+// UI behaviour of Files on the mock tree (TESSERA_MOCK=1): navigation, search, selection,
+// rename, move through the destination sheet, delete with confirmation, preview, views.
+TestCase {
+    id: tc
+    name: "Files"
+    width: 393
+    height: 807
+    visible: true
+    when: windowShown
+
+    Component {
+        id: stackComp
+        NavigationStack {
+            width: 393
+            height: 807
+            initialItem: Component { BrowsePage { } }
+        }
+    }
+    Component {
+        id: recentsComp
+        NavigationStack {
+            width: 393
+            height: 807
+            initialItem: Component { RecentsPage { } }
+        }
+    }
+
+    Component { id: folderPageComp; FolderPage { } }
+    Component { id: mainComp; FilesApp { width: 393; height: 807 } }
+
+    function find(item, name) {
+        if (item.objectName === name)
+            return item
+        if (item.currentPage)                      // a NavigationStack: look at the page on top
+            item = item.currentPage
+        for (let i = 0; i < item.children.length; ++i) {
+            const r = find(item.children[i], name)
+            if (r)
+                return r
+        }
+        return null
+    }
+    function findAll(item, name, out) {
+        if (item.currentPage)
+            item = item.currentPage
+        out = out || []
+        if (item.objectName === name)
+            out.push(item)
+        for (let i = 0; i < item.children.length; ++i)
+            findAll(item.children[i], name, out)
+        return out
+    }
+    function rowsOf(root) {
+        const list = find(root, "folderList")
+        const rows = findAll(list.contentItem, "fileRow")
+        rows.sort((a, b) => a.mapToItem(list.contentItem, 0, 0).y - b.mapToItem(list.contentItem, 0, 0).y)
+        return rows
+    }
+    function rowNamed(root, name) {
+        return rowsOf(root).find(r => r.model.name === name)
+    }
+    function names(root) {
+        return rowsOf(root).map(r => r.model.name)
+    }
+    function settle(stack) {
+        tryCompare(stack, "progress", 1, 3000)
+        wait(300)
+    }
+    function openFolderPage(path) {
+        const nav = createTemporaryObject(stackComp, tc)
+        verify(nav)
+        wait(200)
+        nav.push(folderPageComp, { "path": path })
+        settle(nav)
+        return nav
+    }
+
+    function init() {
+        FilesBackend.viewMode = "list"
+        FilesBackend.sortKey = "name"
+        FilesBackend.ascending = true
+        FilesBackend.showHidden = false
+    }
+
+    function test_browseListsLocationsAndOpensTheHome() {
+        const nav = createTemporaryObject(stackComp, tc)
+        verify(nav)
+        wait(250)
+        verify(find(nav, "locPhone"))
+        verify(find(nav, "locExternal"), "mock SD card is listed")
+        verify(find(nav, "locTrash"))
+        verify(find(nav, "place_downloads"))
+        verify(find(nav, "place_pictures"))
+        verify(find(nav, "favorite"), "mock favourites")
+        verify(find(nav, "tag_red"), "tags placeholder")
+        mouseClick(find(nav, "locPhone"))
+        compare(nav.depth, 2)
+        settle(nav)
+        compare(nav.currentPage.title, "On This Phone")
+        compare(names(nav), ["Documents", "Downloads", "Music", "Pictures", "Videos"])
+    }
+
+    function test_folderRowPushesAndBackPops() {
+        const nav = openFolderPage(FilesBackend.home)
+        mouseClick(rowNamed(nav, "Documents"))
+        compare(nav.depth, 3)
+        settle(nav)
+        compare(nav.currentPage.title, "Documents")
+        verify(rowNamed(nav, "Projects"))
+        nav.pop()
+        tryCompare(nav, "depth", 2, 3000)
+    }
+
+    function test_searchFiltersRecursively() {
+        const nav = openFolderPage(FilesBackend.home + "/Documents")
+        verify(names(nav).indexOf("Trip plan.txt") >= 0)
+        const search = find(nav, "searchField")
+        verify(search)
+        search.textEdited("seeds")                    // only inside Projects/Garden
+        search.text = "seeds"
+        wait(200)
+        compare(names(nav), ["seeds.csv"])
+        verify(rowNamed(nav, "seeds.csv").model.detail.indexOf("Garden") >= 0, "shows where it was found")
+        search.textEdited("zzzz")
+        wait(200)
+        compare(names(nav).length, 0)
+        verify(find(nav, "emptyState").visible)
+        search.textEdited("")
+        wait(200)
+        verify(names(nav).length > 3)
+    }
+
+    function test_selectionAndDeleteWithConfirmation() {
+        FilesBackend.makeFolder(FilesBackend.home + "/Downloads", "Scratch")
+        const nav = openFolderPage(FilesBackend.home + "/Downloads/Scratch")
+        const page = nav.currentPage
+        FilesBackend.makeFolder(page.path, "One")
+        FilesBackend.makeFolder(page.path, "Two")
+        FilesBackend.makeFolder(page.path, "Three")
+        page.result("")
+        wait(200)
+        compare(names(nav), ["One", "Three", "Two"])
+
+        mouseClick(find(nav, "moreButton"))
+        wait(500)
+        const menu = find(page, "moreMenu")
+        verify(menu.presented)
+        mouseClick(find(menu, "menuItem0"))           // Select
+        tryCompare(page, "selecting", true, 2000)
+        compare(page.title, "Select Items")
+        wait(500)                                      // the menu fades out
+        mouseClick(rowNamed(nav, "One"))
+        mouseClick(rowNamed(nav, "Two"))
+        compare(page.selectedCount, 2)
+        compare(page.title, "2 Selected")
+        compare(nav.depth, 2, "selecting does not navigate")
+        mouseClick(rowNamed(nav, "Two"))
+        compare(page.selectedCount, 1)
+        mouseClick(rowNamed(nav, "Three"))
+        wait(400)
+
+        mouseClick(find(nav, "barDelete"))
+        const sheet = find(page, "deleteSheet")
+        tryCompare(sheet, "presented", true, 2000)
+        wait(500)
+        mouseClick(find(sheet, "action0"))
+        tryCompare(page, "selecting", false, 3000)
+        wait(300)
+        compare(names(nav), ["Two"])
+        verify(!FilesBackend.exists(page.path + "/One"))
+        verify(FilesBackend.exists(page.path + "/Two"))
+        verify(FilesBackend.exists(FilesBackend.trashPath + "/One"), "went to the (mock) trash")
+    }
+
+    function test_renameThroughTheSheet() {
+        FilesBackend.makeFolder(FilesBackend.home + "/Downloads", "RenameMe")
+        const nav = openFolderPage(FilesBackend.home + "/Downloads")
+        const page = nav.currentPage
+        page.askRename(FilesBackend.home + "/Downloads/RenameMe")
+        const sheet = find(page, "nameSheet")
+        tryCompare(sheet, "presented", true, 2000)
+        wait(500)
+        compare(sheet.text, "RenameMe")
+        sheet.text = "Renamed"
+        mouseClick(find(sheet, "nameDone"))
+        wait(400)
+        verify(FilesBackend.exists(FilesBackend.home + "/Downloads/Renamed"))
+        verify(!FilesBackend.exists(FilesBackend.home + "/Downloads/RenameMe"))
+        verify(rowNamed(nav, "Renamed"))
+        // A clash is reported, nothing changes.
+        page.askRename(FilesBackend.home + "/Downloads/Renamed")
+        tryCompare(sheet, "presented", true, 2000)
+        wait(500)
+        sheet.text = "setup-guide.pdf"
+        mouseClick(find(sheet, "nameDone"))
+        wait(400)
+        verify(find(page, "errorAlert").presented)
+        verify(FilesBackend.exists(FilesBackend.home + "/Downloads/Renamed"))
+    }
+
+    function test_newFolderThroughTheMenu() {
+        const nav = openFolderPage(FilesBackend.home + "/Videos")
+        const page = nav.currentPage
+        page.askNewFolder()
+        const sheet = find(page, "nameSheet")
+        tryCompare(sheet, "presented", true, 2000)
+        wait(500)
+        compare(sheet.title, "New Folder")
+        compare(find(sheet, "nameDone").enabled, false, "empty name cannot be submitted")
+        sheet.text = "Holiday"
+        mouseClick(find(sheet, "nameDone"))
+        wait(400)
+        verify(rowNamed(nav, "Holiday"))
+        verify(rowNamed(nav, "Holiday").model.isDir)
+    }
+
+    function test_moveThroughTheDestinationPicker() {
+        FilesBackend.makeFolder(FilesBackend.home + "/Downloads", "Target")
+        const src = FilesBackend.home + "/Downloads/firmware-notes.txt"
+        const nav = openFolderPage(FilesBackend.home + "/Downloads")
+        const page = nav.currentPage
+        verify(rowNamed(nav, "firmware-notes.txt"))
+        page.askDestination("move", [src])
+        const sheet = find(page, "destinationSheet")
+        tryCompare(sheet, "presented", true, 2000)
+        wait(600)
+        compare(sheet.cwd, FilesBackend.home + "/Downloads")
+        compare(sheet.title, "Downloads")
+        const target = findAll(find(sheet, "destList").contentItem, "destRow").find(r => r.model.name === "Target")
+        verify(target)
+        mouseClick(target)
+        compare(sheet.cwd, FilesBackend.home + "/Downloads/Target")
+        compare(find(sheet, "destConfirm").text, "Move Here")
+        mouseClick(find(sheet, "destConfirm"))
+        wait(500)
+        verify(FilesBackend.exists(FilesBackend.home + "/Downloads/Target/firmware-notes.txt"))
+        verify(!FilesBackend.exists(src))
+        verify(!rowNamed(nav, "firmware-notes.txt"))
+
+        // The sheet can go up to the locations (phone and SD card) and cannot choose the root.
+        page.askDestination("copy", [FilesBackend.home + "/Downloads/Target"])
+        tryCompare(sheet, "presented", true, 2000)
+        wait(600)
+        sheet.cwd = ""
+        compare(find(sheet, "destConfirm").enabled, false)
+        sheet.cwd = FilesBackend.home + "/Downloads/Target"
+        compare(find(sheet, "destConfirm").enabled, false, "cannot copy a folder into itself")
+        sheet.up()
+        compare(sheet.cwd, FilesBackend.home + "/Downloads")
+        sheet.dismiss()
+    }
+
+    function test_textFilePreviews() {
+        const nav = openFolderPage(FilesBackend.home + "/Documents")
+        mouseClick(rowNamed(nav, "Trip plan.txt"))
+        compare(nav.depth, 3)
+        settle(nav)
+        const page = nav.currentPage
+        compare(page.objectName, "previewPage")
+        compare(page.mode, "text")
+        verify(find(page, "previewText").text.indexOf("Coast trip") === 0)
+        verify(FilesBackend.recents()[0].path.endsWith("Trip plan.txt"))
+        mouseClick(find(nav, "navBack"))
+        tryCompare(nav, "depth", 2, 3000)
+    }
+
+    function test_imageOpensTheViewer() {
+        const nav = openFolderPage(FilesBackend.home + "/Pictures")
+        mouseClick(rowNamed(nav, "Sunset.png"))
+        settle(nav)
+        const page = nav.currentPage
+        compare(page.mode, "image")
+        const img = find(page, "previewImage")
+        verify(img)
+        tryCompare(img, "status", 1, 3000)   // Image.Ready
+        compare(img.scale, 1)
+    }
+
+    function test_unknownFilesGoToTheOpener() {
+        const nav = openFolderPage(FilesBackend.home + "/Downloads")
+        const depth = nav.depth
+        mouseClick(rowNamed(nav, "episode-12.mp3"))
+        compare(nav.depth, depth, "no preview page for audio")
+        compare(FilesBackend.lastOpened, FilesBackend.home + "/Downloads/episode-12.mp3")
+        verify(find(nav.currentPage, "toastText").text !== "")
+    }
+
+    function test_iconViewAndSort() {
+        const nav = openFolderPage(FilesBackend.home + "/Pictures")
+        const page = nav.currentPage
+        verify(find(nav, "folderList").visible)
+        FilesBackend.viewMode = "icons"
+        wait(200)
+        verify(find(nav, "folderGrid").visible)
+        verify(!find(nav, "folderList").visible)
+        compare(page.flickable, find(nav, "folderGrid"))
+        const cells = findAll(find(nav, "folderGrid").contentItem, "fileCell")
+        verify(cells.length >= 5)
+        FilesBackend.viewMode = "list"
+        FilesBackend.sortKey = "size"
+        FilesBackend.ascending = false
+        wait(200)
+        const n = names(nav)
+        compare(n[0], "Screenshots", "folders first")
+        verify(n.length >= 5)
+        FilesBackend.showHidden = true
+        FilesBackend.showHidden = false
+    }
+
+    function test_contextMenuHasTheDocumentedActions() {
+        const nav = openFolderPage(FilesBackend.home + "/Documents")
+        const page = nav.currentPage
+        const row = rowNamed(nav, "Reading list.md")
+        page.showMenu(row, 20, 20, row.index)
+        const menu = find(page, "itemMenu")
+        wait(500)
+        verify(menu.presented)
+        compare(menu.keys, ["open", "select", "rename", "duplicate", "copy", "move", "favorite", "info", "delete"])
+        mouseClick(find(menu, "menuItem7"))           // Get Info
+        const info = find(page, "infoSheet")
+        tryCompare(info, "presented", true, 2000)
+        compare(info.info.name, "Reading list.md")
+        compare(find(info, "infoKind").value, "Text document")
+        info.dismiss()
+    }
+
+    function test_recentsTabShowsOpenedFilesAndFavoritesToggle() {
+        const nav = createTemporaryObject(recentsComp, tc)
+        verify(nav)
+        wait(250)
+        verify(find(nav, "recentRow"))
+        const before = nav.currentPage.items.length
+        verify(before >= 4)
+        compare(findAll(nav, "recentRow").length, before)
+        const p = FilesBackend.home + "/Documents/Reading list.md"
+        FilesBackend.setFavorite(p, true)
+        verify(FilesBackend.isFavorite(p))
+        FilesBackend.setFavorite(p, false)
+        verify(!FilesBackend.isFavorite(p))
+        FilesBackend.removeRecent(p)
+        compare(nav.currentPage.items.length, before - 1)
+        tryVerify(() => findAll(nav, "recentRow").filter(r => r.visible).length === before - 1, 2000)
+    }
+
+    function test_mainWindowSwitchesTabsAndHidesTheTabBarInFolders() {
+        const win = createTemporaryObject(mainComp, tc)
+        verify(win)
+        wait(300)
+        const bar = find(win, "tabBar")
+        verify(bar)
+        compare(win.tab, 1)
+        mouseClick(find(bar, "tab0"))
+        compare(win.tab, 0)
+        mouseClick(find(bar, "tab1"))
+        compare(win.tab, 1)
+        const stack = find(win, "browseStack")
+        mouseClick(find(stack, "place_downloads"))
+        tryCompare(stack, "depth", 2, 3000)
+        tryVerify(() => bar.y >= win.height - 1, 3000)
+        stack.pop()
+        tryVerify(() => bar.y < win.height - bar.height + 2, 3000)
+    }
+}

@@ -24,6 +24,10 @@ class FilesBackend : public QObject
     Q_PROPERTY(QString trashPath READ trashPath CONSTANT)
     Q_PROPERTY(bool pdfSupported READ pdfSupported CONSTANT)
     Q_PROPERTY(QString lastOpened READ lastOpened NOTIFY opened)
+    Q_PROPERTY(QString viewMode READ viewMode WRITE setViewMode NOTIFY prefsChanged)       // "list" | "icons"
+    Q_PROPERTY(QString sortKey READ sortKey WRITE setSortKey NOTIFY prefsChanged)           // name | date | size | kind
+    Q_PROPERTY(bool ascending READ ascending WRITE setAscending NOTIFY prefsChanged)
+    Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY prefsChanged)
     Q_PROPERTY(int revision READ revision NOTIFY changed)   // bumps on every mutation (re-evaluate bindings)
 
 public:
@@ -38,6 +42,14 @@ public:
     bool pdfSupported() const;
     QString lastOpened() const { return m_lastOpened; }
     int revision() const { return m_revision; }
+    QString viewMode() const { return m_viewMode; }
+    void setViewMode(const QString &v);
+    QString sortKey() const { return m_sortKey; }
+    void setSortKey(const QString &v);
+    bool ascending() const { return m_ascending; }
+    void setAscending(bool v);
+    bool showHidden() const { return m_showHidden; }
+    void setShowHidden(bool v);
 
     // [{id, name, path, icon, color}] user directories that exist, then removable media.
     Q_INVOKABLE QVariantList places() const;
@@ -46,6 +58,7 @@ public:
     Q_INVOKABLE QVariantList recents() const;                 // [{name, path, parentName, kind, icon, color, detail}]
     Q_INVOKABLE void addRecent(const QString &path);
     Q_INVOKABLE void clearRecents();
+    Q_INVOKABLE void removeRecent(const QString &path);
     Q_INVOKABLE QVariantList favorites() const;
     Q_INVOKABLE bool isFavorite(const QString &path) const;
     Q_INVOKABLE void setFavorite(const QString &path, bool on);
@@ -57,6 +70,7 @@ public:
     Q_INVOKABLE QString copy(const QStringList &paths, const QString &destDir);
     Q_INVOKABLE QString move(const QStringList &paths, const QString &destDir);
     Q_INVOKABLE QString trash(const QStringList &paths);
+    Q_INVOKABLE QString deletePermanently(const QStringList &paths);
 
     Q_INVOKABLE QVariantMap fileInfo(const QString &path) const;
     Q_INVOKABLE QString kindOf(const QString &path) const;
@@ -80,6 +94,7 @@ public:
 
 signals:
     void changed();
+    void prefsChanged();
     void opened(const QString &path);
 
 private:
@@ -96,4 +111,6 @@ private:
     QString m_home, m_stateDir, m_trashDir, m_lastOpened, m_cacheDir;
     QStringList m_recents, m_favorites, m_externalRoots;
     int m_revision = 0;
+    QString m_viewMode = QStringLiteral("list"), m_sortKey = QStringLiteral("name");
+    bool m_ascending = true, m_showHidden = false;
 };

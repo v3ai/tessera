@@ -267,6 +267,13 @@ private slots:
             b.addRecent(home + "/Documents/Proj");                // folders are not recents
             QCOMPARE(b.recents().size(), 2);
             QCOMPARE(b.recents().first().toMap()["name"].toString(), QString("a.txt"));
+            b.addRecent(home + "/Downloads/tmp-recent.txt");       // not existing: ignored in the list
+            put(home + "/Downloads/tmp-recent.txt");
+            b.addRecent(home + "/Downloads/tmp-recent.txt");
+            QCOMPARE(b.recents().size(), 3);
+            b.removeRecent(home + "/Downloads/tmp-recent.txt");
+            QCOMPARE(b.recents().size(), 2);
+            QFile::remove(home + "/Downloads/tmp-recent.txt");
             b.setFavorite(home + "/Documents/Proj", true);
             QVERIFY(b.isFavorite(home + "/Documents/Proj"));
 
@@ -342,6 +349,7 @@ private slots:
         QVERIFY(b.mock());
         QVERIFY(QFileInfo(b.home() + "/Documents/Trip plan.txt").isFile());
         QVERIFY(QFileInfo(b.home() + "/Pictures/Sunset.png").size() > 1000);
+        QCOMPARE(QFileInfo(b.home() + "/Documents/Trip plan.txt").lastModified().toUTC().date(), QDate(2026, 3, 12));
         QVERIFY(b.recents().size() >= 4);
         QVERIFY(b.favorites().size() >= 2);
         QCOMPARE(b.externalLocations().size(), 1);

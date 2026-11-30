@@ -29,9 +29,13 @@ constexpr int kMaxRecents = 40;
 void writeFile(const QString &path, const QByteArray &data, const QDateTime &mtime)
 {
     QDir().mkpath(QFileInfo(path).absolutePath());
-    QFile f(path);
-    if (f.open(QIODevice::WriteOnly)) {
-        f.write(data);
+    {
+        QFile f(path);
+        if (f.open(QIODevice::WriteOnly))
+            f.write(data);
+    }
+    QFile f(path);                                  // set the time after the data is flushed and closed
+    if (f.open(QIODevice::ReadWrite)) {
         f.setFileTime(mtime, QFileDevice::FileModificationTime);
         f.close();
     }
@@ -290,6 +294,14 @@ void FilesBackend::addRecent(const QString &path)
     bump();
 }
 
+void FilesBackend::removeRecent(const QString &path)
+{
+    if (m_recents.removeAll(QDir::cleanPath(path)) > 0) {
+        save();
+        bump();
+    }
+}
+
 void FilesBackend::clearRecents()
 {
     m_recents.clear();
@@ -322,6 +334,10 @@ void FilesBackend::load()
         m_recents.append(v.toString());
     for (const QJsonValue &v : o.value("favorites").toArray())
         m_favorites.append(v.toString());
+    m_viewMode = o.value("viewMode").toString(m_viewMode);
+    m_sortKey = o.value("sortKey").toString(m_sortKey);
+    m_ascending = o.value("ascending").toBool(m_ascending);
+    m_showHidden = o.value("showHidden").toBool(m_showHidden);
 }
 
 void FilesBackend::save() const
@@ -333,7 +349,45 @@ void FilesBackend::save() const
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
         return;
     f.write(QJsonDocument(QJsonObject{{"recents", QJsonArray::fromStringList(m_recents)},
-                                      {"favorites", QJsonArray::fromStringList(m_favorites)}}).toJson(QJsonDocument::Compact));
+                                      {"favorites", QJsonArray::fromStringList(m_favorites)},
+                                      {"viewMode", m_viewMode}, {"sortKey", m_sortKey}, {"ascending", m_ascending},
+                                      {"showHidden", m_showHidden}}).toJson(QJsonDocument::Compact));
+}
+
+void FilesBackend::setViewMode(const QString &v)
+{
+    if (v == m_viewMode || (v != QLatin1String("list") && v != QLatin1String("icons")))
+        return;
+    m_viewMode = v;
+    save();
+    emit prefsChanged();
+}
+
+void FilesBackend::setSortKey(const QString &v)
+{
+    if (v == m_sortKey)
+        return;
+    m_sortKey = v;
+    save();
+    emit prefsChanged();
+}
+
+void FilesBackend::setAscending(bool v)
+{
+    if (v == m_ascending)
+        return;
+    m_ascending = v;
+    save();
+    emit prefsChanged();
+}
+
+void FilesBackend::setShowHidden(bool v)
+{
+    if (v == m_showHidden)
+        return;
+    m_showHidden = v;
+    save();
+    emit prefsChanged();
 }
 
 void FilesBackend::bump()
@@ -431,6 +485,19 @@ QString FilesBackend::trash(const QStringList &paths)
             QDir().mkpath(m_trashDir);
             r = filesapp::moveTo(p, m_trashDir);
         }
+        if (!r.ok)
+            errs << r.error;
+        else
+            remap(QDir::cleanPath(p), QString());
+    }
+    return finishOps(errs);
+}
+
+QString FilesBackend::deletePermanently(const QStringList &paths)
+{
+    QStringList errs;
+    for (const QString &p : paths) {
+        const OpResult r = filesapp::removePermanently(p);
         if (!r.ok)
             errs << r.error;
         else
