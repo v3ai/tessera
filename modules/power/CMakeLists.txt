@@ -3,4 +3,6 @@
 tessera_module(power
     URI Tessera.Power
     DEPENDS Tessera.Core Tessera.Services
+    QT DBus
+    LIBS Qt6::DBus
 )

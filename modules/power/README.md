@@ -2,7 +2,7 @@
 
 Power key handling: short press locks/blanks, long press opens the power sheet (power off, restart, emergency).
 
-Status: **stub** - renders a placeholder and satisfies the minimal contract below.
+Status: **display power implemented** (PowerController); power sheet slider still a placeholder.
 
 ## Owner scope
 
@@ -18,7 +18,13 @@ Shell slot: `power` (z 90).
 Keep these names stable; other modules, `shell/Main.qml` and tests use them. Adding API is fine.
 
 - **PowerLayer**
-  - child objectName `powerSheet`
+  - child objectNames `powerSheet`, `blankCover`, `incomingCall` (`declineCall`, `acceptCall`)
+- **PowerController (singleton, C++)**: sole writer of `ShellState.screenOn`.
+  `unlockedTimeoutMs` (30000), `lockedTimeoutMs` (10000), `currentTimeoutMs`,
+  `idleInhibitors` + `inhibitIdle()/uninhibitIdle()`, `userActivity()`, `sleepNow()`,
+  `wake()`, `wakeForEvent()` (notifications call this), `proximityNear`,
+  `proximityBlanked`, `suspendEnabled` (opt-in, also `TESSERA_SUSPEND=1`),
+  `incomingCall`, `dpmsBackend` ("fbdev" or "none")
 
 ## ShellState
 
@@ -30,6 +36,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 ## Acceptance criteria
 
+- Short press blanks + locks (wakes when blanked, on press); idle: blank after 30 s (locks) / 10 s on the lock screen; touch wakes; inhibitors, calls and the power sheet hold the screen on; proximity blanks during calls; incoming call card above the lock screen; suspend opt-in
 - Short press locks; long press opens the sheet with a haptic (tests exist)
 - Slide-to-power-off control; calls logind PowerOff/Reboot (mock: logs only)
 - Screen off via Display service when locking
