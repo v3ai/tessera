@@ -12,6 +12,10 @@ namespace {
 constexpr qreal kFullTilt = 4.0;   // m/s^2 away from rest that gives +-1 (about 24 degrees)
 constexpr qreal kBaseTauMs = 2500; // rest-pose adaptation
 constexpr qreal kSmoothTauMs = 90; // output low-pass
+constexpr int kActiveHz = 20;
+constexpr int kIdleHz = 5;         // after kIdleMs without movement
+constexpr qint64 kIdleMs = 4000;
+constexpr qreal kMoveThreshold = 0.25; // m/s^2 between samples that counts as movement
 }
 
 Parallax *Parallax::instance()
@@ -62,8 +66,10 @@ void Parallax::setEnabled(bool on)
     if (on) {
         startSensor();
     } else {
+        // Output holds its last value (the wallpaper springs its gain to 0
+        // rather than snapping); the rest pose re-learns on the next start.
         stopSensor();
-        recenter();
+        m_haveBase = false;
     }
 }
 
@@ -75,12 +81,13 @@ void Parallax::startSensor()
     if (!m_sensor) {
         m_sensor = new QAccelerometer(this);
         m_sensor->setAccelerationMode(QAccelerometer::Combined);
-        m_sensor->setDataRate(30);
+        m_sensor->setDataRate(kActiveHz);
         connect(m_sensor, &QAccelerometer::readingChanged, this, [this] {
             auto *r = m_sensor->reading();
             const qint64 us = qint64(r->timestamp());
             const qreal dt = m_lastUs ? qreal(us - m_lastUs) / 1000.0 : 33.0;
             m_lastUs = us;
+            noteActivity(r->x(), r->y(), us);
             feed(r->x(), r->y(), qBound<qreal>(1, dt, 500));
         });
     }
@@ -90,7 +97,28 @@ void Parallax::startSensor()
         return;
     }
     m_lastUs = 0;
+    m_idle = false;
+    m_sensor->setDataRate(kActiveHz);
     setAvailable(m_sensor->start());
+}
+
+// Drop to a trickle when the phone lies still, back to full rate on movement.
+void Parallax::noteActivity(qreal ax, qreal ay, qint64 us)
+{
+    const bool moved = m_haveLast && (qAbs(ax - m_lastAx) > kMoveThreshold || qAbs(ay - m_lastAy) > kMoveThreshold);
+    m_lastAx = ax;
+    m_lastAy = ay;
+    m_haveLast = true;
+    if (moved)
+        m_lastMoveUs = us;
+    const bool idle = us - m_lastMoveUs > kIdleMs * 1000;
+    if (idle == m_idle || !m_sensor)
+        return;
+    m_idle = idle;
+    m_sensor->stop();
+    m_sensor->setDataRate(idle ? kIdleHz : kActiveHz);
+    m_sensor->start();
+    m_lastUs = 0;
 }
 
 void Parallax::stopSensor()

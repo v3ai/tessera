@@ -13,8 +13,9 @@ Item {
     property color c2: "black"
     property color c3: "black"
 
+    // Only a known software renderer takes the fallback; Unknown (not yet
+    // resolved at first evaluation) stays on the shader path.
     readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
-                                     || GraphicsInfo.api === GraphicsInfo.Unknown
 
     ShaderEffect {
         anchors.fill: parent

@@ -41,11 +41,29 @@ Item {
 
     // --- art ------------------------------------------------------------------
     readonly property var entry: WallpaperStore.entry(wallpaperId)
+    // Selection change dissolves from the previous art (the overlay below).
+    property var _prevEntry: null
+    property real _prevFade: 0
+    property bool _ready: false
+    onEntryChanged: {
+        var old = _lastEntry
+        _lastEntry = entry
+        if (!_ready || !old || !visible || width <= 0)
+            return
+        _prevEntry = old
+        _fadeAnim.stop()
+        _prevFade = 1
+        _fadeAnim.start()
+    }
+    property var _lastEntry: null
+    NumberAnimation { id: _fadeAnim; target: root; property: "_prevFade"; to: 0
+                      duration: 450; easing.type: Easing.InOutQuad }
     // 0 = light palette, 1 = dark; springs so a mode switch is a crossfade.
     property real _mode: dark ? 1 : 0
     Behavior on _mode { SpringBehavior { preset: Motion.smooth } }
-    function _mix(i) {
-        var a = entry.light[i], b = entry.dark[i], t = Math.max(0, Math.min(1, _mode))
+    function _mix(i, e) {
+        e = e || entry
+        var a = e.light[i], b = e.dark[i], t = Math.max(0, Math.min(1, _mode))
         return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1)
     }
 
@@ -55,7 +73,7 @@ Item {
     readonly property bool parallaxWanted: parallax && !ShellState.reduceMotion && visible
                                            && (variant === "lock" ? ShellState.locked : !ShellState.appVisible && !ShellState.locked)
     onParallaxWantedChanged: _syncParallax()
-    Component.onCompleted: _syncParallax()
+    Component.onCompleted: { _lastEntry = entry; _ready = true; _syncParallax() }
     Component.onDestruction: _syncParallax(true)
     property bool _holding: false
     function _syncParallax(destroying) {
@@ -68,8 +86,12 @@ Item {
         else
             Parallax.release()
     }
-    readonly property real tiltX: parallaxWanted ? -Parallax.x : 0
-    readonly property real tiltY: parallaxWanted ? -Parallax.y : 0
+    // The tilt gain springs to 0 when parallax stops being wanted (app launch,
+    // lock, reduceMotion) so the art glides back instead of snapping.
+    property real _tiltGain: parallaxWanted ? 1 : 0
+    Behavior on _tiltGain { SpringBehavior { preset: Motion.smooth } }
+    readonly property real tiltX: -Parallax.x * _tiltGain
+    readonly property real tiltY: -Parallax.y * _tiltGain
 
     clip: true
 
@@ -88,6 +110,21 @@ Item {
         c1: root._mix(1)
         c2: root._mix(2)
         c3: root._mix(3)
+    }
+
+    // Previous art, fading out over the new one after a selection change.
+    WallpaperArt {
+        x: art.x; y: art.y; width: art.width; height: art.height
+        transformOrigin: Item.Center
+        scale: root.zoom
+        visible: opacity > 0
+        opacity: root._prevFade
+        style: root._prevEntry ? root._prevEntry.style : "mesh"
+        seed: root._prevEntry ? root._prevEntry.seed : 0
+        c0: root._prevEntry ? root._mix(0, root._prevEntry) : "black"
+        c1: root._prevEntry ? root._mix(1, root._prevEntry) : "black"
+        c2: root._prevEntry ? root._mix(2, root._prevEntry) : "black"
+        c3: root._prevEntry ? root._mix(3, root._prevEntry) : "black"
     }
 
     // Keep last: the veil (tests and docs address it as the final child).

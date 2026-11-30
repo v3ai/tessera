@@ -11,5 +11,5 @@
    `WallpaperStore.setHome/setLock/setBoth`. Nothing is needed from core.
 3. **Screen-off**: parallax stops while the wallpaper is hidden (app in front,
    lock screen not shown). When the display is off but nothing is hidden the
-   sensor keeps running at 30 Hz; if core exposes a `ShellState.screenOn` (or
+   sensor keeps running (20 Hz, dropping to 5 Hz after 4 s of stillness); if core exposes a `ShellState.screenOn` (or
    similar), the wallpaper will release the sensor on it.

@@ -160,8 +160,8 @@ Item {
             settleTilt(3.5, 0, 12)
             verify(Parallax.x > 0.4)
             ShellState.reduceMotion = true
-            compare(home.tiltX, 0)
-            compare(home.children[0].x, -home.range)
+            tryVerify(() => Math.abs(home.tiltX) < 0.01, 3000)
+            tryVerify(() => Math.abs(home.children[0].x + home.range) < 0.1, 3000)
             tryVerify(() => !Parallax.enabled, 1000) // sensor released
             ShellState.reduceMotion = false
         }
@@ -174,6 +174,29 @@ Item {
             tryVerify(() => !Parallax.enabled, 1000) // home hidden: no sensor; lock is not shown
             AppWindowModel.closeAll()
             tryVerify(() => Parallax.enabled, 2000)
+        }
+        function test_parallaxSpringsBackOnLaunch() {
+            var art = home.children[0]
+            Parallax.simulate(true)
+            Parallax.feed(0, 0, 33)
+            settleTilt(3.5, 0, 15)
+            tryVerify(() => Math.abs(home.tiltX) > 0.4, 2000)
+            ShellState.locked = false
+            AppWindowModel.addMockWindow("org.tessera.mock.notes")
+            tryVerify(() => ShellState.appVisible, 2000)
+            wait(50)
+            verify(Math.abs(home.tiltX) > 0.05, "no snap: " + home.tiltX)
+            verify(art.x < -home.range - 0.5)
+            tryVerify(() => Math.abs(home.tiltX) < 0.01, 3000)
+            AppWindowModel.closeAll()
+        }
+        function test_selectionCrossfades() {
+            home.wallpaperId = "tides"
+            var prev = home.children[1]
+            home.wallpaperId = "orchid"
+            verify(prev.opacity > 0.5, "overlay starts opaque: " + prev.opacity)
+            tryVerify(() => prev.opacity === 0, 2000)
+            home.wallpaperId = Qt.binding(() => WallpaperStore.homeId)
         }
         function test_thumbnailIsStatic() {
             var t = createTemporaryObject(thumb, null)

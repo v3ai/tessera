@@ -52,11 +52,14 @@ private:
     explicit Parallax(QObject *parent = nullptr);
     void startSensor();
     void stopSensor();
+    void noteActivity(qreal ax, qreal ay, qint64 us);
     void setAvailable(bool on);
     void setEnabled(bool on);
 
     QAccelerometer *m_sensor = nullptr;
-    qint64 m_lastUs = 0;
+    qint64 m_lastUs = 0, m_lastMoveUs = 0;
+    qreal m_lastAx = 0, m_lastAy = 0;
+    bool m_haveLast = false, m_idle = false;
     bool m_available = false;
     bool m_simulated = false;
     int m_users = 0;
