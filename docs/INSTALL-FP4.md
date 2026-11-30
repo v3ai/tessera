@@ -136,6 +136,15 @@ physical VT; see `docs/DEVICE.md` for the bring-up checklist.
 - Tessera itself: first hardware boot, so cutout/corner values, power-key
   handling and the on-screen keyboard are unverified (`docs/DEVICE.md` VERIFY items).
 
+## Untested on aarch64
+
+The package build runs the test suite under QEMU, where 10 of 53 tests are
+skipped, so these have no aarch64 coverage yet: applibrary.tst_applibrary,
+search.tst_search, osd.tst_osd, setup.tst_setup, homescreen.tst_homescreen and
+appswitcher.gesture_{flick-home,medium-flick,close-card,relaunch,tap-stop}.
+Keyboard focus in search, setup and overlays in particular may misbehave on the
+phone; please report it. See `packaging/pmos/README.md`.
+
 ## Built images (this repository state)
 
 `/home/rhett/projects/cld/tessera-fp4-image/` (symlinks made by `pmbootstrap export`

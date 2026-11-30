@@ -47,6 +47,28 @@ pmbootstrap export                    # symlinks to boot.img / rootfs in /tmp/po
 `pmbootstrap install` finds the locally built packages; `postmarketos-ui-tessera`
 carries `pmb:default-systemd`. See `docs/INSTALL-FP4.md` for flashing.
 
+## Tests not run on aarch64
+
+`check()` skips 10 of 53 tests (the `_skip_tests` regex in the APKBUILD), so the
+package build gives no aarch64 coverage of them. The cause under QEMU is not
+known (emulation timing, Alpine Qt/musl, or a real bug); keyboard-focus failures
+(`activeFocus` staying false) could also appear on the phone.
+
+- applibrary.tst_applibrary
+- search.tst_search
+- osd.tst_osd
+- setup.tst_setup
+- homescreen.tst_homescreen
+- appswitcher.gesture_flick-home
+- appswitcher.gesture_medium-flick
+- appswitcher.gesture_close-card
+- appswitcher.gesture_relaunch
+- appswitcher.gesture_tap-stop
+
+TODO: the module owners should reproduce these on the device or a native
+aarch64 runner. Drop the last three appswitcher entries from the regex once the
+trunk fixes for them are merged.
+
 ## Notes
 
 - The URL and maintainer e-mail are placeholders (`example.invalid`).
