@@ -21,6 +21,7 @@ class CalendarStore : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
+    QML_SINGLETON
 
     Q_PROPERTY(QString dataDir READ dataDir WRITE setDataDir NOTIFY dataDirChanged)
     Q_PROPERTY(bool persist READ persist WRITE setPersist NOTIFY persistChanged)
