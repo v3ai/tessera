@@ -1,0 +1,27 @@
+## Settings URI scheme for deep links
+- Status: open
+- Need: a registered handler for the `tessera-settings:<panel>` URI scheme (xdg `x-scheme-handler/tessera-settings`), implemented by the Settings app or the shell, opening the named panel.
+- Why: search lists settings panels ("Bluetooth", "Display & Brightness", ...) and opens them directly.
+- Proposed API: `tessera-settings:<panel>` with panels `wifi bluetooth mobile display wallpaper sound notifications battery privacy storage language datetime about`. Search calls `QDesktopServices::openUrl(QUrl("tessera-settings:bluetooth"))`; if no handler is installed it signals failure with an error haptic and stays open.
+- Workaround meanwhile: the URL is passed to QDesktopServices; in mock mode the action is only recorded (`SearchEngine.lastAction`).
+
+## Contacts service
+- Status: open
+- Need: a contacts provider in Tessera.Services (e.g. `Contacts { model; search(query) }`, backed by Evolution Data Server or a vCard store).
+- Why: search shows contacts and dials them (`tel:` URL).
+- Proposed API: `Contacts.search(query, limit) -> [{name, number}]`, `Contacts.available`.
+- Workaround meanwhile: `SearchEngine` has a small provider of its own: mock list under TESSERA_MOCK, otherwise `*.vcf` files in `<dataDir>/contacts` and `~/.local/share/contacts` (FN and first TEL). No contacts means no section.
+
+## Launch counts / usage store
+- Status: open
+- Need: `AppModel.launchCount(appId)` / `lastLaunched(appId)` maintained by `AppModel.launch()`, so the home screen, app library and search share usage data.
+- Why: ranking and suggested apps use how often an app is launched, regardless of which surface launched it.
+- Proposed API: `Q_INVOKABLE int launchCount(const QString &appId)` plus a `launchCountChanged` signal.
+- Workaround meanwhile: search keeps its own counts (`<configDir>/search.ini`, not persisted when ephemeral) for launches that go through search.
+
+## Pull-down hand-off contract (homescreen)
+- Status: open
+- Need: confirmation that the home screen drives `ShellState.searchProgress` 1:1 with the finger during the pull and, on release, resets it to 0 and sets `searchOpen` (in either order).
+- Why: search renders from `searchProgress` while pulled and springs from that value on release (no snap).
+- Proposed API: none (documented contract).
+- Workaround meanwhile: search defers settling one event-loop turn so either order works.
