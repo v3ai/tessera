@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "session.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJSEngine>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QStandardPaths>
+
+static bool envFlag(const char *name)
+{
+    const QByteArray v = qgetenv(name).toLower();
+    return !v.isEmpty() && v != "0" && v != "false" && v != "no";
+}
+
+Session *Session::instance()
+{
+    static Session *s = new Session;
+    return s;
+}
+
+Session *Session::create(QQmlEngine *, QJSEngine *)
+{
+    auto *s = instance();
+    QJSEngine::setObjectOwnership(s, QJSEngine::CppOwnership);
+    return s;
+}
+
+Session::Session(QObject *parent)
+    : QObject(parent)
+{
+    m_mock = envFlag("TESSERA_MOCK");
+    m_ephemeral = m_mock || envFlag("TESSERA_EPHEMERAL");
+    const QString slotList = qEnvironmentVariable("TESSERA_DISABLE_SLOTS");
+    if (!slotList.isEmpty())
+        m_disabledSlots = slotList.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    m_showTouches = envFlag("TESSERA_SHOW_TOUCHES");
+    m_fakeTime = qEnvironmentVariable("TESSERA_FAKE_TIME");
+    const QString dev = qEnvironmentVariable("TESSERA_DEVICE");
+    loadDevice(dev.isEmpty() ? QStringLiteral("fairphone-fp4") : dev);
+}
+
+QString Session::version() const
+{
+    return QStringLiteral("0.1.0");
+}
+
+QString Session::configDir() const
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/tessera");
+}
+
+QString Session::dataDir() const
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/tessera");
+}
+
+void Session::setCompositor(bool on)
+{
+    if (m_compositor == on)
+        return;
+    m_compositor = on;
+    Q_EMIT compositorChanged();
+}
+
+void Session::setSocketName(const QString &name)
+{
+    if (m_socketName == name)
+        return;
+    m_socketName = name;
+    Q_EMIT socketNameChanged();
+}
+
+void Session::setDisabledSlots(const QStringList &slotNames)
+{
+    if (m_disabledSlots == slotNames)
+        return;
+    m_disabledSlots = slotNames;
+    Q_EMIT disabledSlotsChanged();
+}
+
+void Session::setShowTouches(bool on)
+{
+    if (m_showTouches == on)
+        return;
+    m_showTouches = on;
+    Q_EMIT showTouchesChanged();
+}
+
+void Session::setFakeTime(const QString &t)
+{
+    if (m_fakeTime == t)
+        return;
+    m_fakeTime = t;
+    Q_EMIT fakeTimeChanged();
+}
+
+bool Session::loadDevice(const QString &name)
+{
+    // Lookup: explicit .json path, /etc/tessera/devices/<name>.json (local
+    // tweaks on a device), then the profiles bundled in Tessera.Core.
+    QString path = QStringLiteral(":/qt/qml/Tessera/Core/assets/devices/%1.json").arg(name);
+    const QString local = QStringLiteral("/etc/tessera/devices/%1.json").arg(name);
+    if (name.endsWith(QLatin1String(".json")) || QFileInfo(name).isAbsolute())
+        path = name;
+    else if (QFileInfo::exists(local))
+        path = local;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        qWarning("tessera: unknown device profile '%s', using fairphone-fp4", qPrintable(name));
+        f.setFileName(QStringLiteral(":/qt/qml/Tessera/Core/assets/devices/fairphone-fp4.json"));
+        if (!f.open(QIODevice::ReadOnly))
+            return false;
+    }
+    const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
+    m_device = obj.toVariantMap();
+    m_deviceName = obj.value(QStringLiteral("name")).toString();
+    Q_EMIT deviceChanged();
+    return true;
+}
+
+QString Session::findFreeSocketName(const QString &prefix)
+{
+    QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (runtime.isEmpty())
+        runtime = QDir::tempPath();
+    for (int i = 0; i < 64; ++i) {
+        const QString name = QStringLiteral("%1-%2").arg(prefix).arg(i);
+        if (!QFileInfo::exists(runtime + QLatin1Char('/') + name)
+            && !QFileInfo::exists(runtime + QLatin1Char('/') + name + QStringLiteral(".lock")))
+            return name;
+    }
+    return QStringLiteral("%1-%2").arg(prefix).arg(QCoreApplication::applicationPid());
+}

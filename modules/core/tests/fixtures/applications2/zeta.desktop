@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Zeta Browser
+GenericName=Web Browser
+Exec=zeta %u
+Keywords=internet;web;

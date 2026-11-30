@@ -1,3 +1,56 @@
 # Tessera
 
-A FOSS, iOS-inspired mobile shell for postmarketOS.
+A FOSS, iOS-inspired mobile shell for postmarketOS: a single Qt 6 process that
+is both the Wayland compositor and the phone UI. First target: Fairphone 4.
+
+![Real Wayland client composited inside Tessera](docs/screens/nested-compositing.png)
+
+## Quick start
+
+```sh
+scripts/build.sh                 # cmake + ninja -> build/
+scripts/test.sh                  # all tests, headless
+build/bin/tessera-shot --out /tmp/shell.png   # screenshot of the shell
+scripts/run-nested.sh            # real client inside tessera inside headless weston
+scripts/run-dev.sh               # run in a window on your desktop
+```
+
+Host packages: docs/HOST-DEPS.md.
+
+## Layout
+
+```
+modules/core/        Tessera.Core: theme, motion, state, apps, windows, gestures (architect)
+modules/<feature>/   one QML module per feature, one owner each
+shell/               tessera executable: compositor + Main.qml (slot composition)
+tools/               tessera-shot (screenshots), tessera-qmltest, tessera-testclient
+scripts/             build, test, run-nested, run-dev
+packaging/pmos/      APKBUILD drafts
+docs/                device notes, testing, host deps, core requests
+```
+
+| Module | QML module | What |
+|--------|-----------|------|
+| core | Tessera.Core | Theme, Motion, ShellState, AppModel, AppWindowModel, gestures, Material |
+| services | Tessera.Services | Battery, Network, Bluetooth, Audio, Display, Rotation, Media, Telephony, Flashlight |
+| wallpaper | Tessera.Wallpaper | home/lock wallpaper |
+| homescreen | Tessera.HomeScreen | icon grid, dock, pages, folders, edit mode |
+| applibrary | Tessera.AppLibrary | categorized app list |
+| appswitcher | Tessera.AppSwitcher | app windows, home indicator, home/switcher gestures |
+| statusbar | Tessera.StatusBar | clock, signal, battery |
+| controlcenter | Tessera.ControlCenter | toggles and sliders |
+| notifications | Tessera.Notifications | server, banners, center |
+| lockscreen | Tessera.LockScreen | clock, unlock, passcode |
+| search | Tessera.Search | app search |
+| keyboard | Tessera.Keyboard | on-screen keyboard |
+| widgets | Tessera.Widgets | widget frame and widgets |
+| osd | Tessera.Osd | volume/brightness HUD |
+| power | Tessera.Power | power key, power sheet |
+| setup | Tessera.Setup | first-boot assistant |
+
+Read ARCHITECTURE.md for the design and AGENTS.md before contributing.
+
+## License
+
+GPL-3.0-or-later. Fonts: Inter (SIL OFL), loaded from the system. Icons:
+freedesktop icon themes from the system plus original artwork in this repo.

@@ -1,0 +1,15 @@
+{
+    "name": "fairphone-fp4",
+    "displayName": "Fairphone 4",
+    "physicalWidth": 1080,
+    "physicalHeight": 2340,
+    "scale": 2.75,
+    "logicalWidth": 393,
+    "logicalHeight": 851,
+    "outputScale": 3,
+    "cornerRadius": 36,
+    "cutout": { "shape": "waterdrop", "x": 172, "y": 0, "width": 49, "height": 26 },
+    "statusBarHeight": 44,
+    "homeIndicatorHeight": 21,
+    "notes": "Corner radius and cutout are estimates from the 1080x2340 panel; verify on hardware (docs/DEVICE.md)."
+}

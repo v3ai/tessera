@@ -1,0 +1,57 @@
+# Tessera.Keyboard (keyboard)
+
+On-screen keyboard (Qt Virtual Keyboard in the compositor process) for shell text fields and Wayland clients via text-input.
+
+Status: **stub** - renders a placeholder and satisfies the minimal contract below.
+
+## Owner scope
+
+The agent owning this module may edit only:
+
+- `modules/keyboard/**` (QML in `qml/`, C++ in `src/`, assets in `assets/`, tests in `tests/`, screenshots in `screens/`)
+- `docs/core-requests/keyboard.md` (requests for changes in core, the shell or other modules)
+
+Shell slot: `keyboard` (z 100).
+
+## Public QML API (`import Tessera.Keyboard`)
+
+Keep these names stable; other modules, `shell/Main.qml` and tests use them. Adding API is fine.
+
+- **Keyboard**
+  - child objectName: `inputPanel`
+
+## ShellState
+
+Reads: locked, darkMode
+
+Writes: keyboardVisible, keyboardHeight
+
+Rules: write only the properties listed here; anything else -> core-request. Progress values (`*Progress`) are 0..1 while a finger drags and are reset to 0 on release; the matching `*Open` bool is the settled state.
+
+## Acceptance criteria
+
+- Hidden until an input field focuses (test exists)
+- Typing into a Wayland client works (text-input-v3) - verify with `gnome-text-editor` or foot nested
+- Custom style: rounded key caps, Inter labels, no borrowed fonts or sounds
+- Screens: `keyboard.png`, `keyboard-dark.png`, `keyboard-numbers.png`
+- `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L keyboard` passes with no QML warnings
+- Existing tests in `modules/keyboard/tests/` keep passing (extend them, do not delete assertions without a core-request)
+- Screenshots committed to `modules/keyboard/screens/` (light + dark where relevant), made with `tessera-shot`
+
+## iOS behaviors TODO
+
+Reference behaviors to reproduce in spirit (own art, own code, no Apple names or assets in code/UI):
+
+- [ ] Key pop-up preview
+- [ ] Shift/caps double-tap
+- [ ] Long-press accents
+- [ ] Space-bar trackpad (later)
+- [ ] Haptics on key press (Haptics.selection)
+
+## Commands
+
+```sh
+scripts/build.sh && ctest --test-dir build -L keyboard --output-on-failure
+build/bin/tessera-shot --component Tessera.Keyboard/Keyboard --out modules/keyboard/screens/keyboard.png
+build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
+```

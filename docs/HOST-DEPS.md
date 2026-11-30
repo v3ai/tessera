@@ -1,0 +1,38 @@
+# Host dependencies (development machine)
+
+Tessera builds against the distribution's Qt 6 (developed with Qt 6.10.2 on
+Ubuntu 26.04; minimum Qt 6.8). Nothing is vendored or downloaded at build time.
+
+## Required to build
+
+| Package (Debian/Ubuntu) | Why |
+|-------------------------|-----|
+| `cmake`, `ninja-build`, `g++` (>= 13) | build |
+| `qt6-base-dev`, `qt6-declarative-dev` | Core, Gui, Qml, Quick, QuickTest, DBus |
+| `qt6-wayland-dev`, `qt6-wayland` | QtWaylandCompositor, wayland QPA for nested runs |
+| `qt6-svg-dev` | SVG icons |
+| `qt6-virtualkeyboard-dev`, `qml6-module-qtquick-virtualkeyboard` | on-screen keyboard |
+| `qml6-module-qtquick-effects`, `qml6-module-qtquick-shapes`, `qml6-module-qtquick-controls`, `qml6-module-qttest`, `qml6-module-qtwayland-compositor` | QML runtime modules used by the shell and tests |
+
+## Required for the full experience / tests
+
+| Package | Why | Status on the dev box |
+|---------|-----|------------------------|
+| `fonts-inter` | Theme font (Inter). Without it Qt falls back to the default sans and screenshots differ | **installed for this project** with `sudo apt-get install -y fonts-inter` |
+| `xvfb` (`Xvfb`, `xvfb-run`) | `tessera-shot` default backend (real GL via llvmpipe -> blur visible); `scripts/run-nested.sh --mode xvfb` | was already present |
+| `weston` | `scripts/run-nested.sh` default mode (`weston --backend=headless --renderer=gl`) | was already present |
+| `libgl1-mesa-dri` | llvmpipe for Xvfb/weston GL | was already present |
+| `adwaita-icon-theme` (breeze also supported) | freedesktop icons used by status bar and mock app tiles | was already present |
+
+Tests themselves need none of the optional packages: they run on the
+offscreen platform with the software renderer (`ctest` labels `shot` use
+`--backend software`). Without Inter the font-family test still passes (it
+expects the fallback) but screenshots will not match the reference look.
+
+## Notes
+
+- `libxcb-cursor0` is needed only to run on the xcb platform plugin
+  (`scripts/run-dev.sh` under X11).
+- No Qt private headers are required (Qt6::GuiPrivate is not used).
+- The `qml` runtime tool is not required; `tessera-qmltest` and `tessera-shot`
+  replace it.

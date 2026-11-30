@@ -1,0 +1,47 @@
+# Maintainer: Tessera developers
+# DRAFT: postmarketOS UI meta package for the Tessera shell.
+# Copy this directory to pmaports/main/postmarketos-ui-tessera/ and run
+#   pmbootstrap init   (choose UI "tessera")
+pkgname=postmarketos-ui-tessera
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="(Wayland) Tessera, a touch-first phone shell (experimental)"
+url="https://example.invalid/tessera"  # TODO
+arch="noarch"
+license="GPL-3.0-or-later"
+depends="
+	postmarketos-base-ui
+	tessera
+	tinydm
+	elogind
+	feedbackd
+	iio-sensor-proxy
+	modemmanager
+	networkmanager
+	networkmanager-wifi
+	upower
+	bluez
+	pipewire
+	wireplumber
+	pipewire-pulse
+	xdg-desktop-portal
+	"
+install="$pkgname.post-install $pkgname.post-upgrade"
+_pmb_recommends="
+	foot
+	gnome-text-editor
+	"
+source="
+	$pkgname.post-install
+	session.conf
+	"
+options="!check" # meta package
+
+package() {
+	install -Dm644 "$srcdir"/session.conf "$pkgdir"/etc/tessera/session.conf
+}
+
+sha512sums="
+SKIP
+SKIP
+"

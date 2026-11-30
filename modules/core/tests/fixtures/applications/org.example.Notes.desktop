@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Notes
+Name[de]=Notizen
+Name[de_CH]=Notize
+GenericName=Note Taker
+Comment=Write things down
+Icon=accessories-text-editor
+Exec=example-notes --new-window %U
+Categories=Office;Utility;
+Keywords=memo;text;jot\;down;
+StartupWMClass=ExampleNotes
+
+[Desktop Action New]
+Name=Should not override
+Exec=other

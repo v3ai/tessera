@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <QImage>
+#include <QSignalSpy>
+#include <QTest>
+
+#include "appmodel.h"
+#include "appwindowmodel.h"
+#include "desktopentry.h"
+#include "imageprovider.h"
+#include "session.h"
+
+class TestAppModel : public QObject
+{
+    Q_OBJECT
+
+    QString fixture(const QString &rel) { return QFINDTESTDATA(QStringLiteral("fixtures/") + rel); }
+
+private Q_SLOTS:
+    void parsesLocalizedEntry()
+    {
+        const QString path = fixture(QStringLiteral("applications/org.example.Notes.desktop"));
+        QVERIFY(!path.isEmpty());
+        DesktopEntry e = DesktopEntry::parse(path, QStringLiteral("org.example.Notes"), QStringLiteral("de_DE"));
+        QVERIFY(e.valid);
+        QCOMPARE(e.name, QStringLiteral("Notizen"));
+        e = DesktopEntry::parse(path, QStringLiteral("org.example.Notes"), QStringLiteral("de_CH"));
+        QCOMPARE(e.name, QStringLiteral("Notize"));
+        e = DesktopEntry::parse(path, QStringLiteral("org.example.Notes"), QStringLiteral("fr_FR"));
+        QCOMPARE(e.name, QStringLiteral("Notes"));
+        QCOMPARE(e.genericName, QStringLiteral("Note Taker"));
+        QCOMPARE(e.icon, QStringLiteral("accessories-text-editor"));
+        QCOMPARE(e.categories, (QStringList{QStringLiteral("Office"), QStringLiteral("Utility")}));
+        QCOMPARE(e.keywords, (QStringList{QStringLiteral("memo"), QStringLiteral("text"), QStringLiteral("jot;down")}));
+        QCOMPARE(e.startupWmClass, QStringLiteral("ExampleNotes"));
+        // [Desktop Action] groups must not leak into the main entry
+        QCOMPARE(e.commandLine(), (QStringList{QStringLiteral("example-notes"), QStringLiteral("--new-window")}));
+        QVERIFY(e.shouldShow({QStringLiteral("Tessera")}));
+    }
+
+    void execQuoting()
+    {
+        const DesktopEntry e = DesktopEntry::parse(fixture(QStringLiteral("applications/sub/calc.desktop")), QStringLiteral("sub-calc"));
+        QCOMPARE(e.commandLine(), (QStringList{QStringLiteral("/opt/my apps/abacus"), QStringLiteral("--mode"), QStringLiteral("a b")}));
+    }
+
+    void filtering()
+    {
+        const DesktopEntry hidden = DesktopEntry::parse(fixture(QStringLiteral("applications/hidden.desktop")), QStringLiteral("hidden"));
+        QVERIFY(!hidden.shouldShow({QStringLiteral("Tessera")}));
+        const DesktopEntry other = DesktopEntry::parse(fixture(QStringLiteral("applications/other-desktop-only.desktop")), QStringLiteral("o"));
+        QVERIFY(!other.shouldShow({QStringLiteral("Tessera")}));
+        QVERIFY(other.shouldShow({QStringLiteral("SomeOtherDesktop")}));
+    }
+
+    void mockListInMockMode()
+    {
+        QVERIFY(Session::instance()->mock());
+        AppModel *m = AppModel::instance();
+        QVERIFY(m->mock());
+        QVERIFY(m->count() >= 20);
+        const QVariantMap phone = m->app(QStringLiteral("org.tessera.mock.phone"));
+        QCOMPARE(phone.value(QStringLiteral("name")).toString(), QStringLiteral("Phone"));
+        QVERIFY(phone.value(QStringLiteral("iconSource")).toString().startsWith(QLatin1String("image://tessera/appicon/")));
+    }
+
+    void mockLaunchOpensWindow()
+    {
+        AppModel *m = AppModel::instance();
+        AppWindowModel *w = AppWindowModel::instance();
+        w->closeAll();
+        QSignalSpy launched(m, &AppModel::launched);
+        QVERIFY(m->launch(QStringLiteral("org.tessera.mock.notes")));
+        QCOMPARE(launched.count(), 1);
+        QCOMPARE(w->count(), 1);
+        QCOMPARE(w->activeAppId(), QStringLiteral("org.tessera.mock.notes"));
+        // launching again re-activates instead of opening a second window
+        w->minimizeAll();
+        QVERIFY(m->launch(QStringLiteral("org.tessera.mock.notes")));
+        QCOMPARE(w->count(), 1);
+        QCOMPARE(w->activeAppId(), QStringLiteral("org.tessera.mock.notes"));
+        QVERIFY(!m->launch(QStringLiteral("does.not.exist")));
+        w->closeAll();
+    }
+
+    void scansDirectoriesWithPrecedence()
+    {
+        AppModel *m = AppModel::instance();
+        QSignalSpy reset(m, &QAbstractItemModel::modelReset);
+        m->setApplicationDirs({fixture(QStringLiteral("applications")), fixture(QStringLiteral("applications2"))});
+        QCOMPARE(reset.count(), 1);
+        QVERIFY(!m->mock());
+        QStringList ids;
+        for (int i = 0; i < m->count(); ++i)
+            ids << m->get(i).value(QStringLiteral("appId")).toString();
+        // hidden + other-desktop filtered; subdir id uses '-'; first dir wins for duplicates; sorted by name
+        QCOMPARE(ids, (QStringList{QStringLiteral("sub-calc"), QStringLiteral("org.example.Notes"), QStringLiteral("zeta")}));
+        QCOMPARE(m->get(1).value(QStringLiteral("desktopFile")).toString(), fixture(QStringLiteral("applications/org.example.Notes.desktop")));
+
+        const QVariantList hits = m->search(QStringLiteral("web"));
+        QCOMPARE(hits.size(), 1);
+        QCOMPARE(hits.first().toMap().value(QStringLiteral("appId")).toString(), QStringLiteral("zeta"));
+        QCOMPARE(m->search(QStringLiteral("ab")).first().toMap().value(QStringLiteral("appId")).toString(), QStringLiteral("sub-calc"));
+
+        QCOMPARE(m->resolveAppId(0, QStringLiteral("ExampleNotes")), QStringLiteral("org.example.Notes"));
+        QCOMPARE(m->resolveAppId(0, QStringLiteral("Notes")), QStringLiteral("org.example.Notes"));
+        QCOMPARE(m->resolveAppId(0, QStringLiteral("unknown.app")), QStringLiteral("unknown.app"));
+    }
+
+    void childEnvironmentPointsAtOurSocket()
+    {
+        Session::instance()->setSocketName(QStringLiteral("tessera-test-7"));
+        qputenv("QT_SCALE_FACTOR", "2.75");
+        const QStringList env = AppModel::childEnvironment();
+        QVERIFY(env.contains(QStringLiteral("WAYLAND_DISPLAY=tessera-test-7")));
+        QVERIFY(env.contains(QStringLiteral("QT_QPA_PLATFORM=wayland")));
+        for (const QString &kv : env)
+            QVERIFY2(!kv.startsWith(QLatin1String("QT_SCALE_FACTOR=")), "compositor scale must not leak into apps");
+        qunsetenv("QT_SCALE_FACTOR");
+    }
+
+    void appIconRendering()
+    {
+        // Generated (mock) tile: opaque centre, transparent corner (continuous-corner mask).
+        const QImage img = TesseraImageProvider::renderAppIcon(QString(), QColor(QStringLiteral("#34C26A")),
+                                                               QStringLiteral("call-start-symbolic"), QStringLiteral("Phone"), 120);
+        QCOMPARE(img.size(), QSize(120, 120));
+        QCOMPARE(qAlpha(img.pixel(1, 1)), 0);
+        QCOMPARE(qAlpha(img.pixel(60, 8)), 255);
+        // Unknown icon: letter tile, still a valid image.
+        const QImage letter = TesseraImageProvider::renderAppIcon(QStringLiteral("no-such-icon-xyz"), QColor(), QString(),
+                                                                  QStringLiteral("Zeta"), 64);
+        QCOMPARE(qAlpha(letter.pixel(32, 32)), 255);
+        // URL round trip through the provider.
+        const QString url = TesseraImageProvider::appIconUrl(QStringLiteral("a.b"), QString(), QStringLiteral("#112233"),
+                                                             QString(), QStringLiteral("Text Editor"));
+        TesseraImageProvider provider;
+        QSize size;
+        const QImage viaProvider = provider.requestImage(url.mid(int(qstrlen("image://tessera/"))), &size, QSize(48, 48));
+        QCOMPARE(size, QSize(48, 48));
+        const QColor c(viaProvider.pixel(24, 4)); // tint #112233: dark and blue-ish
+        QVERIFY2(c.lightness() < 90 && c.blue() > c.red(), qPrintable(c.name()));
+    }
+};
+
+QTEST_MAIN(TestAppModel)
+#include "tst_appmodel.moc"

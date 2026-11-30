@@ -1,0 +1,366 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "appmodel.h"
+
+#include "appwindowmodel.h"
+#include "imageprovider.h"
+#include "session.h"
+
+#include <QCollator>
+#include <QDir>
+#include <QDirIterator>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
+#include <QJSEngine>
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QStandardPaths>
+#include <algorithm>
+
+namespace {
+struct MockApp {
+    const char *id, *name, *generic, *color, *glyph, *categories, *keywords;
+};
+// Generic, original placeholder apps for TESSERA_MOCK (no real product names).
+const MockApp kMockApps[] = {
+    {"phone", "Phone", "Dialer", "#34C26A", "call-start-symbolic", "Telephony", "call;dial"},
+    {"messages", "Messages", "SMS", "#38D06A", "mail-send-symbolic", "Telephony", "sms;chat;text"},
+    {"camera", "Camera", "Camera", "#6B6F78", "camera-photo-symbolic", "Graphics", "photo;video"},
+    {"photos", "Photos", "Image Viewer", "#F2A93B", "image-x-generic-symbolic", "Graphics", "gallery;pictures"},
+    {"settings", "Settings", "System Settings", "#8A8F98", "preferences-system-symbolic", "Settings", "preferences;config"},
+    {"clock", "Clock", "Alarms", "#2B2D33", "alarm-symbolic", "Utility", "alarm;timer;stopwatch"},
+    {"calendar", "Calendar", "Calendar", "#F0544F", "x-office-calendar-symbolic", "Office", "events;agenda"},
+    {"weather", "Weather", "Forecast", "#3C8DF0", "weather-few-clouds-symbolic", "Utility", "forecast;rain"},
+    {"maps", "Maps", "Maps", "#4FB477", "find-location-symbolic", "Utility", "navigation;directions"},
+    {"music", "Music", "Music Player", "#F05A78", "audio-x-generic-symbolic", "AudioVideo", "songs;player"},
+    {"notes", "Notes", "Notes", "#F5C542", "document-edit-symbolic", "Office", "memo;text"},
+    {"calculator", "Calculator", "Calculator", "#FF9F2E", "accessories-calculator-symbolic", "Utility", "math"},
+    {"files", "Files", "File Manager", "#4A90E2", "folder-symbolic", "System", "documents;folders"},
+    {"browser", "Browser", "Web Browser", "#2F7BF6", "web-browser-symbolic", "Network", "web;internet"},
+    {"mail", "Mail", "Email", "#3A7BF7", "mail-unread-symbolic", "Network", "email;inbox"},
+    {"contacts", "Contacts", "Address Book", "#9AA0A8", "x-office-address-book-symbolic", "Office", "people;address"},
+    {"terminal", "Terminal", "Terminal", "#1F2024", "utilities-terminal-symbolic", "System", "shell;console"},
+    {"podcasts", "Podcasts", "Podcasts", "#9B5DE5", "media-playback-start-symbolic", "AudioVideo", "audio;episodes"},
+    {"games", "Games", "Games", "#E0567A", "applications-games-symbolic", "Game", "play"},
+    {"store", "Software", "Software Center", "#3E8BFF", "starred-symbolic", "System", "apps;install"},
+    {"wallpapers", "Wallpapers", "Backgrounds", "#5BC0BE", "preferences-desktop-wallpaper-symbolic", "Settings", "background"},
+    {"editor", "Text Editor", "Editor", "#5D6D7E", "accessories-text-editor-symbolic", "Utility", "text;code"},
+};
+} // namespace
+
+AppModel *AppModel::instance()
+{
+    static AppModel *m = new AppModel;
+    return m;
+}
+
+AppModel *AppModel::create(QQmlEngine *, QJSEngine *)
+{
+    auto *m = instance();
+    QJSEngine::setObjectOwnership(m, QJSEngine::CppOwnership);
+    return m;
+}
+
+AppModel::AppModel(QObject *parent)
+    : QAbstractListModel(parent)
+    , m_mock(Session::instance()->mock() && qEnvironmentVariableIsEmpty("TESSERA_APPLICATIONS_DIRS"))
+{
+    m_reloadTimer.setSingleShot(true);
+    m_reloadTimer.setInterval(500);
+    connect(&m_reloadTimer, &QTimer::timeout, this, &AppModel::reload);
+    reload();
+}
+
+int AppModel::rowCount(const QModelIndex &parent) const
+{
+    return parent.isValid() ? 0 : int(m_apps.size());
+}
+
+QHash<int, QByteArray> AppModel::roleNames() const
+{
+    return {
+        {AppIdRole, "appId"},
+        {NameRole, "name"},
+        {GenericNameRole, "genericName"},
+        {CommentRole, "comment"},
+        {IconRole, "icon"},
+        {IconSourceRole, "iconSource"},
+        {CategoriesRole, "categories"},
+        {KeywordsRole, "keywords"},
+        {DesktopFileRole, "desktopFile"},
+        {TerminalRole, "terminal"},
+        {ColorRole, "color"},
+        {GlyphRole, "glyph"},
+    };
+}
+
+QVariant AppModel::data(const QModelIndex &index, int role) const
+{
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_apps.size())
+        return {};
+    const App &a = m_apps.at(index.row());
+    switch (role) {
+    case Qt::DisplayRole:
+    case NameRole: return a.entry.name;
+    case AppIdRole: return a.entry.id;
+    case GenericNameRole: return a.entry.genericName;
+    case CommentRole: return a.entry.comment;
+    case IconRole: return a.entry.icon;
+    case IconSourceRole:
+        return TesseraImageProvider::appIconUrl(a.entry.id, a.entry.icon, a.color, a.glyph, a.entry.name);
+    case CategoriesRole: return a.entry.categories;
+    case KeywordsRole: return a.entry.keywords;
+    case DesktopFileRole: return a.entry.path;
+    case TerminalRole: return a.entry.terminal;
+    case ColorRole: return a.color;
+    case GlyphRole: return a.glyph;
+    default: return {};
+    }
+}
+
+QVariantMap AppModel::get(int row) const
+{
+    QVariantMap m;
+    if (row < 0 || row >= m_apps.size())
+        return m;
+    const auto roles = roleNames();
+    for (auto it = roles.cbegin(); it != roles.cend(); ++it)
+        m.insert(QString::fromUtf8(it.value()), data(index(row), it.key()));
+    return m;
+}
+
+QVariantMap AppModel::app(const QString &appId) const
+{
+    return get(indexOf(appId));
+}
+
+int AppModel::indexOf(const QString &appId) const
+{
+    for (int i = 0; i < m_apps.size(); ++i)
+        if (m_apps.at(i).entry.id == appId)
+            return i;
+    return -1;
+}
+
+const AppModel::App *AppModel::find(const QString &appId) const
+{
+    const int i = indexOf(appId);
+    return i < 0 ? nullptr : &m_apps.at(i);
+}
+
+QVariantList AppModel::search(const QString &query, int limit) const
+{
+    const QString q = query.trimmed();
+    QList<QPair<int, int>> scored; // score, row
+    for (int i = 0; i < m_apps.size(); ++i) {
+        const DesktopEntry &e = m_apps.at(i).entry;
+        int score = 0;
+        if (q.isEmpty())
+            score = 1;
+        else if (e.name.startsWith(q, Qt::CaseInsensitive))
+            score = 100;
+        else if (e.name.contains(QLatin1Char(' ') + q, Qt::CaseInsensitive))
+            score = 80;
+        else if (e.name.contains(q, Qt::CaseInsensitive))
+            score = 60;
+        else if (e.genericName.contains(q, Qt::CaseInsensitive))
+            score = 40;
+        else if (std::any_of(e.keywords.cbegin(), e.keywords.cend(),
+                             [&](const QString &k) { return k.startsWith(q, Qt::CaseInsensitive); }))
+            score = 30;
+        else if (e.id.contains(q, Qt::CaseInsensitive))
+            score = 10;
+        if (score > 0)
+            scored.append({score, i});
+    }
+    std::stable_sort(scored.begin(), scored.end(), [](auto a, auto b) { return a.first > b.first; });
+    QVariantList out;
+    for (const auto &s : std::as_const(scored)) {
+        if (limit > 0 && out.size() >= limit)
+            break;
+        QVariantMap m = get(s.second);
+        m.insert(QStringLiteral("score"), s.first);
+        out << m;
+    }
+    return out;
+}
+
+QStringList AppModel::applicationDirs() const
+{
+    if (!m_dirsOverride.isEmpty())
+        return m_dirsOverride;
+    const QString env = qEnvironmentVariable("TESSERA_APPLICATIONS_DIRS");
+    if (!env.isEmpty())
+        return env.split(QLatin1Char(':'), Qt::SkipEmptyParts);
+    return QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
+}
+
+void AppModel::setApplicationDirs(const QStringList &dirs)
+{
+    m_dirsOverride = dirs;
+    m_mock = false;
+    reload();
+}
+
+void AppModel::reload()
+{
+    beginResetModel();
+    m_apps.clear();
+    if (m_mock)
+        loadMock();
+    else
+        loadDesktopFiles();
+    endResetModel();
+    Q_EMIT countChanged();
+}
+
+void AppModel::loadMock()
+{
+    for (const MockApp &m : kMockApps) {
+        App a;
+        a.entry.id = QStringLiteral("org.tessera.mock.") + QLatin1String(m.id);
+        a.entry.name = QString::fromUtf8(m.name);
+        a.entry.genericName = QString::fromUtf8(m.generic);
+        a.entry.type = QStringLiteral("Application");
+        a.entry.exec = QStringLiteral("true");
+        a.entry.categories = QString::fromUtf8(m.categories).split(QLatin1Char(';'));
+        a.entry.keywords = QString::fromUtf8(m.keywords).split(QLatin1Char(';'));
+        a.entry.valid = true;
+        a.color = QString::fromUtf8(m.color);
+        a.glyph = QString::fromUtf8(m.glyph);
+        m_apps << a;
+    }
+    // Mock list keeps its curated order (home screen layout), not alphabetical.
+}
+
+void AppModel::loadDesktopFiles()
+{
+    const QStringList dirs = applicationDirs();
+    QHash<QString, bool> seen;
+    const QStringList desktops = {QStringLiteral("Tessera")};
+
+    if (!m_watcher) {
+        m_watcher = new QFileSystemWatcher(this);
+        connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_reloadTimer.start(); });
+    }
+    if (!m_watcher->directories().isEmpty())
+        m_watcher->removePaths(m_watcher->directories());
+
+    for (const QString &dir : dirs) {
+        if (!QFileInfo(dir).isDir())
+            continue;
+        m_watcher->addPath(dir);
+        QDirIterator it(dir, {QStringLiteral("*.desktop")}, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString path = it.next();
+            // desktop file id: relative path with '/' -> '-', minus ".desktop"
+            QString id = QDir(dir).relativeFilePath(path);
+            id.chop(int(qstrlen(".desktop")));
+            id.replace(QLatin1Char('/'), QLatin1Char('-'));
+            if (seen.contains(id))
+                continue; // earlier dirs take precedence (XDG_DATA_HOME first)
+            seen.insert(id, true);
+            DesktopEntry e = DesktopEntry::parse(path, id);
+            if (!e.shouldShow(desktops))
+                continue;
+            m_apps << App{e, QString(), QString()};
+        }
+    }
+    QCollator coll;
+    coll.setCaseSensitivity(Qt::CaseInsensitive);
+    std::sort(m_apps.begin(), m_apps.end(),
+              [&](const App &a, const App &b) { return coll.compare(a.entry.name, b.entry.name) < 0; });
+}
+
+QStringList AppModel::childEnvironment()
+{
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    for (const char *k : {"QT_SCALE_FACTOR", "QT_SCREEN_SCALE_FACTORS", "QT_SCALE_FACTOR_ROUNDING_POLICY",
+                          "QT_QPA_EGLFS_INTEGRATION", "QT_QPA_EGLFS_KMS_CONFIG", "QT_QPA_EGLFS_HIDECURSOR",
+                          "QT_QPA_EGLFS_ALWAYS_SET_MODE", "QT_QPA_GENERIC_PLUGINS", "QT_QUICK_BACKEND",
+                          "QT_IM_MODULE", "QT_IM_MODULES", "QSG_RENDER_LOOP", "QT_WAYLAND_SHELL_INTEGRATION", "DISPLAY"})
+        env.remove(QLatin1String(k));
+    const QString socket = Session::instance()->socketName();
+    if (!socket.isEmpty())
+        env.insert(QStringLiteral("WAYLAND_DISPLAY"), socket);
+    env.insert(QStringLiteral("XDG_SESSION_TYPE"), QStringLiteral("wayland"));
+    env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("wayland"));
+    env.insert(QStringLiteral("GDK_BACKEND"), QStringLiteral("wayland"));
+    env.insert(QStringLiteral("SDL_VIDEODRIVER"), QStringLiteral("wayland"));
+    env.insert(QStringLiteral("MOZ_ENABLE_WAYLAND"), QStringLiteral("1"));
+    env.insert(QStringLiteral("CLUTTER_BACKEND"), QStringLiteral("wayland"));
+    if (!env.contains(QStringLiteral("XDG_CURRENT_DESKTOP")))
+        env.insert(QStringLiteral("XDG_CURRENT_DESKTOP"), QStringLiteral("Tessera"));
+    return env.toStringList();
+}
+
+bool AppModel::startProcess(const QStringList &argv, const QString &appId)
+{
+    if (argv.isEmpty())
+        return false;
+    QProcess p;
+    p.setProgram(argv.first());
+    p.setArguments(argv.mid(1));
+    p.setEnvironment(childEnvironment());
+    p.setWorkingDirectory(QDir::homePath());
+    p.setStandardInputFile(QProcess::nullDevice());
+    qint64 pid = 0;
+    if (!p.startDetached(&pid)) {
+        Q_EMIT launchFailed(appId, QStringLiteral("could not start %1").arg(argv.first()));
+        return false;
+    }
+    if (!appId.isEmpty())
+        m_pidToApp.insert(pid, appId);
+    return true;
+}
+
+bool AppModel::launch(const QString &appId)
+{
+    AppWindowModel *windows = AppWindowModel::instance();
+    const int existing = windows->findByAppId(appId);
+    if (existing >= 0) {
+        windows->activate(existing);
+        Q_EMIT launched(appId);
+        return true;
+    }
+    const App *a = find(appId);
+    if (!a) {
+        Q_EMIT launchFailed(appId, QStringLiteral("unknown app"));
+        return false;
+    }
+    if (m_mock) {
+        windows->addMockWindow(appId, a->entry.name, a->color);
+        Q_EMIT launched(appId);
+        return true;
+    }
+    QStringList argv = a->entry.commandLine();
+    if (a->entry.terminal) {
+        const QString term = qEnvironmentVariable("TERMINAL", QStringLiteral("foot"));
+        argv = QStringList{term, QStringLiteral("-e")} + argv;
+    }
+    if (!startProcess(argv, appId))
+        return false;
+    Q_EMIT launched(appId);
+    return true;
+}
+
+bool AppModel::launchCommand(const QString &commandLine)
+{
+    return startProcess(QProcess::splitCommand(commandLine), QString());
+}
+
+QString AppModel::resolveAppId(qint64 pid, const QString &waylandAppId) const
+{
+    if (!waylandAppId.isEmpty()) {
+        if (indexOf(waylandAppId) >= 0)
+            return waylandAppId;
+        for (const App &a : m_apps) {
+            if (a.entry.startupWmClass.compare(waylandAppId, Qt::CaseInsensitive) == 0
+                || a.entry.id.compare(waylandAppId, Qt::CaseInsensitive) == 0
+                || a.entry.id.endsWith(QLatin1Char('.') + waylandAppId, Qt::CaseInsensitive))
+                return a.entry.id;
+        }
+    }
+    if (m_pidToApp.contains(pid))
+        return m_pidToApp.value(pid);
+    return waylandAppId;
+}

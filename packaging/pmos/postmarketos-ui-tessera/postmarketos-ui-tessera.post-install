@@ -1,0 +1,4 @@
+#!/bin/sh
+# Make Tessera the session tinydm starts.
+tinydm-set-session -f -s /usr/share/wayland-sessions/tessera.desktop
+exit 0

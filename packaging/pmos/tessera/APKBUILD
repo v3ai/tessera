@@ -1,0 +1,64 @@
+# Maintainer: Tessera developers
+# DRAFT: no release tarball exists yet. Build from a checkout with
+#   pmbootstrap build tessera --src=/path/to/tessera
+pkgname=tessera
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="Touch-first phone shell and Wayland compositor (Qt 6)"
+url="https://example.invalid/tessera"  # TODO: project URL once published
+arch="all"
+license="GPL-3.0-or-later"
+depends="
+	adwaita-icon-theme
+	dbus
+	feedbackd
+	font-inter
+	qt6-qtdeclarative
+	qt6-qtsvg
+	qt6-qtvirtualkeyboard
+	qt6-qtwayland
+	"
+makedepends="
+	cmake
+	samurai
+	qt6-qtbase-dev
+	qt6-qtdeclarative-dev
+	qt6-qtsvg-dev
+	qt6-qtvirtualkeyboard-dev
+	qt6-qtwayland-dev
+	"
+checkdepends="
+	font-inter
+	mesa-dri-gallium
+	"
+subpackages="$pkgname-tools"
+source="$pkgname-$pkgver.tar.gz::https://example.invalid/tessera/archive/v$pkgver.tar.gz"  # TODO
+
+build() {
+	cmake -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=RelWithDebInfo \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DCMAKE_INSTALL_LIBDIR=lib \
+		-DTESSERA_BUILD_TESTS=ON
+	cmake --build build
+}
+
+check() {
+	# Headless: offscreen QPA, mock backends. The Xvfb screenshot backend is
+	# not needed (ctest uses --backend software).
+	XDG_RUNTIME_DIR="$(mktemp -d)" QT_QPA_PLATFORM=offscreen \
+		ctest --test-dir build --output-on-failure
+}
+
+package() {
+	DESTDIR="$pkgdir" cmake --install build
+}
+
+tools() {
+	pkgdesc="$pkgdesc (screenshot and test tools)"
+	amove usr/bin/tessera-shot usr/bin/tessera-testclient
+}
+
+sha512sums="
+SKIP
+"

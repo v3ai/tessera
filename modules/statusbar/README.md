@@ -1,0 +1,58 @@
+# Tessera.StatusBar (statusbar)
+
+Clock, connectivity, battery; respects the cutout; hidden while Control Center is open.
+
+Status: **stub** - renders a placeholder and satisfies the minimal contract below.
+
+## Owner scope
+
+The agent owning this module may edit only:
+
+- `modules/statusbar/**` (QML in `qml/`, C++ in `src/`, assets in `assets/`, tests in `tests/`, screenshots in `screens/`)
+- `docs/core-requests/statusbar.md` (requests for changes in core, the shell or other modules)
+
+Shell slot: `statusbar` (z 60).
+
+## Public QML API (`import Tessera.StatusBar`)
+
+Keep these names stable; other modules, `shell/Main.qml` and tests use them. Adding API is fine.
+
+- **StatusBar**
+  - `foreground: color` - icon/text color (default Theme.onWallpaper)
+  - child objectNames: `statusBar`, `clock`, `batteryPercent`
+
+## ShellState
+
+Reads: ccOpen, ccProgress, locked, appVisible, darkMode, foregroundAppId; Services: Battery, Network, Telephony, Bluetooth, Audio
+
+Writes: - (read only)
+
+Rules: write only the properties listed here; anything else -> core-request. Progress values (`*Progress`) are 0..1 while a finger drags and are reset to 0 on release; the matching `*Open` bool is the settled state.
+
+## Acceptance criteria
+
+- Left: clock; right: cellular bars, wifi, battery glyph + percent; nothing under the cutout (Theme.cutout)
+- Foreground adapts: light text on wallpaper/dark apps, dark text on light apps
+- Screens: `statusbar-home.png`, `statusbar-app-light.png`, `statusbar-lowbattery.png`
+- `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L statusbar` passes with no QML warnings
+- Existing tests in `modules/statusbar/tests/` keep passing (extend them, do not delete assertions without a core-request)
+- Screenshots committed to `modules/statusbar/screens/` (light + dark where relevant), made with `tessera-shot`
+
+## iOS behaviors TODO
+
+Reference behaviors to reproduce in spirit (own art, own code, no Apple names or assets in code/UI):
+
+- [ ] Battery glyph with fill level, charging bolt, low-power yellow, low-battery red
+- [ ] Cellular signal bars + technology label
+- [ ] Wifi strength arcs
+- [ ] Indicators: DND moon, rotation lock, alarm, location
+- [ ] Tap status bar -> scroll-to-top (later)
+- [ ] Fade out as CC is pulled
+
+## Commands
+
+```sh
+scripts/build.sh && ctest --test-dir build -L statusbar --output-on-failure
+build/bin/tessera-shot --component Tessera.StatusBar/StatusBar --out modules/statusbar/screens/statusbar.png
+build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
+```

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Abacus
+Exec="/opt/my apps/abacus" --mode "a b" %f
+Icon=accessories-calculator
+Terminal=false

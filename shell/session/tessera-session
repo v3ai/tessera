@@ -1,0 +1,31 @@
+#!/bin/sh
+# Start Tessera as the graphical session on a phone (DRM/KMS, libinput).
+# Installed to /usr/bin; referenced by /usr/share/wayland-sessions/tessera.desktop.
+# Override anything by exporting it before, or in /etc/tessera/session.conf (sourced).
+
+if [ -r /etc/tessera/session.conf ]; then
+    set -a
+    . /etc/tessera/session.conf
+    set +a
+fi
+
+export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-eglfs}"
+export QT_QPA_EGLFS_INTEGRATION="${QT_QPA_EGLFS_INTEGRATION:-eglfs_kms}"
+export QT_QPA_EGLFS_KMS_ATOMIC="${QT_QPA_EGLFS_KMS_ATOMIC:-1}"
+[ -r /etc/tessera/kms.json ] && export QT_QPA_EGLFS_KMS_CONFIG="${QT_QPA_EGLFS_KMS_CONFIG:-/etc/tessera/kms.json}"
+export XDG_CURRENT_DESKTOP=Tessera
+export XDG_SESSION_TYPE=wayland
+
+# Device profile: /etc/tessera/device (one word, e.g. fairphone-fp4), else the
+# postmarketOS deviceinfo codename (profiles are named after pmOS codenames).
+if [ -z "$TESSERA_DEVICE" ] && [ -r /etc/tessera/device ]; then
+    TESSERA_DEVICE="$(cat /etc/tessera/device)"
+elif [ -z "$TESSERA_DEVICE" ] && [ -r /usr/share/deviceinfo/deviceinfo ]; then
+    TESSERA_DEVICE="$(. /usr/share/deviceinfo/deviceinfo; echo "${deviceinfo_codename:-}")"
+fi
+[ -n "$TESSERA_DEVICE" ] && export TESSERA_DEVICE
+
+if command -v dbus-run-session >/dev/null 2>&1 && [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
+    exec dbus-run-session -- tessera "$@"
+fi
+exec tessera "$@"

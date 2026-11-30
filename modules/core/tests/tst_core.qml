@@ -1,0 +1,150 @@
+import QtQuick
+import QtTest
+import Tessera.Core
+
+Item {
+    id: root
+    width: 393
+    height: 851
+
+    Rectangle {
+        id: backdrop
+        anchors.fill: parent
+        color: "red"
+    }
+    Material {
+        id: material
+        x: 20
+        y: 30
+        width: 200
+        height: 100
+        radius: 20
+        source: backdrop
+    }
+    SpringValue {
+        id: spring
+        preset: Motion.snappy
+    }
+    Rectangle {
+        id: behaved
+        width: 10
+        height: 10
+        Behavior on x { SpringBehavior { preset: Motion.snappy } }
+    }
+    Item {
+        id: slotHost
+        anchors.fill: parent
+        ShellSlot {
+            id: slot
+            name: "test-slot"
+            sourceComponent: Component { Item { objectName: "slotted" } }
+        }
+    }
+    AppIcon {
+        id: icon
+        appId: "org.tessera.mock.phone"
+    }
+    Icon {
+        id: glyph
+        name: "call-start-symbolic"
+        color: "white"
+    }
+
+    TestCase {
+        name: "Core"
+        when: windowShown
+
+        function init() { ShellState.reset() }
+
+        function test_themeFollowsDarkMode() {
+            ShellState.darkMode = false
+            compare(Theme.label, "#000000")
+            ShellState.darkMode = true
+            compare(Theme.label, "#ffffff")
+            verify(Theme.background !== undefined)
+            ShellState.darkMode = false
+        }
+
+        function test_themeDevice() {
+            compare(Theme.screenWidth, 393)
+            compare(Theme.screenHeight, 851)
+            compare(Theme.safeArea.top, Theme.statusBarHeight)
+            verify(Theme.cutout.width > 0)
+            compare(Theme.appArea.y, Theme.statusBarHeight)
+            compare(Theme.body.pixelSize, 17)
+            compare(Theme.fontFamily, Qt.fontFamilies().indexOf("Inter") >= 0 ? "Inter" : "sans-serif")
+            fuzzyCompare(Theme.radius.icon(60), 13.5, 0.01)
+        }
+
+        function test_motionHelpers() {
+            compare(Motion.clamp(5, 0, 1), 1)
+            compare(Motion.mix(0, 10, 0.5), 5)
+            compare(Motion.map(15, 10, 20, 0, 100), 50)
+            verify(Motion.project(0, 1000) > 100)
+            var rb = Motion.rubberBand(1000, 100)
+            verify(rb > 0 && rb < 100)
+            var q = Motion.qtSpring(Motion.standard)
+            verify(q.spring > 0.5 && q.spring < 5)
+            verify(q.damping > 0 && q.damping < 1)
+        }
+
+        function test_springValueFromQml() {
+            compare(spring.response, Motion.snappy.response)
+            compare(spring.dampingFraction, Motion.snappy.dampingFraction)
+            spring.snapTo(0)
+            spring.animateTo(100)
+            verify(spring.running)
+            tryCompare(spring, "value", 100, 3000)
+            verify(!spring.running)
+        }
+
+        function test_springBehavior() {
+            behaved.x = 100
+            tryCompare(behaved, "x", 100, 3000)
+        }
+
+        function test_materialFallsBackInSoftware() {
+            // Tests run on the software renderer: no shaders, opaque-ish fallback tint.
+            compare(material.effectsAvailable, false)
+            verify(material.visible)
+        }
+
+        function test_shellSlot() {
+            verify(slot.item !== null)
+            compare(slot.item.objectName, "slotted")
+            compare(slot.item.width, root.width)
+            compare(Registry.object("slot.test-slot"), slot.item)
+            Session.disabledSlots = ["test-slot"]
+            compare(slot.item, null)
+            Session.disabledSlots = []
+            verify(slot.item !== null)
+        }
+
+        function test_icons() {
+            verify(icon.source.indexOf("image://tessera/appicon/org.tessera.mock.phone") === 0)
+            compare(icon.width, Theme.iconSize.app)
+            var img = icon.children[0]
+            tryCompare(img, "status", Image.Ready)
+            var g = glyph.children[0]
+            tryCompare(g, "status", Image.Ready)
+        }
+
+        function test_clockIsFrozenInTests() {
+            verify(Clock.frozen)
+            compare(Clock.time, "10:30")
+        }
+
+        function test_haptics() {
+            var before = Haptics.eventCount
+            Haptics.impact(Haptics.Light)
+            compare(Haptics.eventCount, before + 1)
+            compare(Haptics.lastEvent, "impact-light")
+        }
+
+        function test_backdropsSingleton() {
+            Backdrops.underlay = backdrop
+            compare(Backdrops.underlay, backdrop)
+            Backdrops.underlay = null
+        }
+    }
+}

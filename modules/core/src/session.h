@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <QObject>
+#include <QStringList>
+#include <QVariantMap>
+#include <QtQml/qqmlregistration.h>
+
+class QQmlEngine;
+class QJSEngine;
+
+// Process-wide facts about the running session: mock mode, the Wayland socket
+// we serve, the device profile (logical size, scale, cutout, corner radius).
+// Written only by core (main.cpp / tessera-shot / test runner). Read-only for modules.
+class Session : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+
+    Q_PROPERTY(bool mock READ mock CONSTANT)
+    Q_PROPERTY(bool ephemeral READ ephemeral CONSTANT)
+    Q_PROPERTY(bool compositor READ compositor NOTIFY compositorChanged)
+    Q_PROPERTY(QString socketName READ socketName NOTIFY socketNameChanged)
+    Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceChanged)
+    Q_PROPERTY(QVariantMap device READ device NOTIFY deviceChanged)
+    Q_PROPERTY(QStringList disabledSlots READ disabledSlots WRITE setDisabledSlots NOTIFY disabledSlotsChanged)
+    Q_PROPERTY(bool showTouches READ showTouches WRITE setShowTouches NOTIFY showTouchesChanged)
+    // ISO date-time the Clock singleton freezes at (TESSERA_FAKE_TIME), "" = real time.
+    Q_PROPERTY(QString fakeTime READ fakeTime WRITE setFakeTime NOTIFY fakeTimeChanged)
+    Q_PROPERTY(QString version READ version CONSTANT)
+    Q_PROPERTY(QString configDir READ configDir CONSTANT)
+    Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
+
+public:
+    static Session *instance();
+    static Session *create(QQmlEngine *, QJSEngine *);
+
+    bool mock() const { return m_mock; }
+    bool ephemeral() const { return m_ephemeral; }
+    bool compositor() const { return m_compositor; }
+    QString socketName() const { return m_socketName; }
+    QString deviceName() const { return m_deviceName; }
+    QVariantMap device() const { return m_device; }
+    QStringList disabledSlots() const { return m_disabledSlots; }
+    bool showTouches() const { return m_showTouches; }
+    void setShowTouches(bool on);
+    QString fakeTime() const { return m_fakeTime; }
+    void setFakeTime(const QString &t);
+    QString version() const;
+    QString configDir() const;
+    QString dataDir() const;
+
+    void setCompositor(bool on);
+    void setSocketName(const QString &name);
+    void setDisabledSlots(const QStringList &slotNames);
+    // Loads assets/devices/<name>.json (falls back to fairphone-fp4).
+    bool loadDevice(const QString &name);
+
+    Q_INVOKABLE bool slotEnabled(const QString &name) const { return !m_disabledSlots.contains(name); }
+    // A free socket name in $XDG_RUNTIME_DIR of the form "<prefix>-N".
+    static QString findFreeSocketName(const QString &prefix = QStringLiteral("tessera"));
+
+Q_SIGNALS:
+    void compositorChanged();
+    void socketNameChanged();
+    void deviceChanged();
+    void disabledSlotsChanged();
+    void showTouchesChanged();
+    void fakeTimeChanged();
+
+private:
+    explicit Session(QObject *parent = nullptr);
+    bool m_mock = false;
+    bool m_ephemeral = false;
+    bool m_compositor = false;
+    QString m_socketName;
+    QString m_deviceName;
+    QVariantMap m_device;
+    QStringList m_disabledSlots;
+    bool m_showTouches = false;
+    QString m_fakeTime;
+};

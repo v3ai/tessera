@@ -1,0 +1,22 @@
+# Core requests
+
+Modules never edit `modules/core`, `shell/`, `cmake/` or another module.
+When you need something there, append to `docs/core-requests/<your-module>.md`
+(create it on your branch; it is the only file outside your module you may
+touch). The architect batches requests into core changes on `trunk`.
+
+Template:
+
+```markdown
+## <short title>
+- Status: open
+- Need: what you need (token, API, ShellState property, slot change, CMake DEPENDS, fix)
+- Why: the user-visible behavior it enables
+- Proposed API: exact names/types/signals
+- Workaround meanwhile: what you did locally (so it can be removed later)
+```
+
+Examples of things that belong here: a new `Theme` token, a new ShellState
+property or a second writer for an existing one, a gesture arbitration change,
+a new device-profile field, a new `DEPENDS` on another module, a bug in an
+EdgeSwipeArea/Material/SpringValue, a new mock app, a slot z-order change.
