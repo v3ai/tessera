@@ -26,6 +26,7 @@ SetupPage {
         { text: "नमस्ते", tint: Theme.orange },
         { text: "Merhaba", tint: Theme.teal },
         { text: "Hej", tint: Theme.purple },
+        { text: "مرحبا", tint: Theme.green },
     ]
 
     backdrop: [

@@ -16,6 +16,7 @@ Item {
     property bool primaryEnabled: true
     property string secondaryText
     property bool showBack: true
+    property bool fadeBottom: true
     // True while this is the settled, visible step.
     readonly property bool current: assistant && assistant.step === index
     readonly property real offset: assistant ? index - assistant.position : 0
@@ -121,6 +122,18 @@ Item {
         y: (subtitleText.visible ? subtitleText.y + subtitleText.height : titleText.y + titleText.height) + Theme.spacing.l
         width: page.width
         height: buttons.y - y - Theme.spacing.s
+    }
+    // Scrolling lists fade out above the buttons instead of ending abruptly.
+    Rectangle {
+        visible: page.fadeBottom
+        x: 0
+        width: page.width
+        height: 28
+        y: area.y + area.height - height
+        gradient: Gradient {
+            GradientStop { position: 0; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0) }
+            GradientStop { position: 1; color: Theme.background }
+        }
     }
 
     Column {

@@ -24,6 +24,8 @@ Item {
             Network.wifiSsid = "Home Network"
             Network.wifiConnected = true
             ShellState.setupComplete = false
+            setup.passcodeStepEnabled = true
+            setup.store.complete = false
             setup.store.clearPasscode()
             setup.store.appearance = "light"
             tryCompare(setup, "position", 0)
@@ -84,15 +86,43 @@ Item {
         function test_greetingCyclesLanguages() {
             var g = findChild(setup, "greeting")
             compare(g.currentText, "Hello")
-            tryVerify(function() { return g.currentText !== "Hello" }, 8000)
+            g.hold = 100
+            tryVerify(function() { return g.currentText !== "Hello" }, 3000)
             verify(g.currentText.length > 0)
+            g.hold = 1900
+        }
+
+        function test_passcodeStepSkippedUntilEnforced() {
+            setup.passcodeStepEnabled = false
+            goTo(setup.stepWifi)
+            setup.next()
+            tryCompare(setup, "step", setup.stepAppearance)
+            setup.back()
+            tryCompare(setup, "step", setup.stepWifi)
+        }
+
+        function test_storeCompleteRestoresShellState() {
+            setup.store.complete = true
+            ShellState.setupComplete = false
+            setup.syncFromStore()
+            verify(ShellState.setupComplete)
+        }
+
+        function test_autoAppearanceFollowsScheduleAfterSetup() {
+            setup.store.complete = true
+            setup.store.appearance = "auto"
+            ShellState.setupComplete = true
+            verify(setup.autoTimer.running)
+            setup.store.complete = false
         }
 
         function test_greetingStopsOffPage() {
             goTo(setup.stepLanguage)
             var g = findChild(setup, "greeting")
             var t = g.currentText
-            wait(g.hold + 1500)
+            g.hold = 100
+            wait(1500)
+            g.hold = 1900
             compare(g.currentText, t)
         }
 
@@ -218,6 +248,9 @@ Item {
             verify(setup.store.passcodeSet)
             verify(setup.store.verifyPasscode("482913"))
             verify(!setup.store.verifyPasscode("482914"))
+            var cont = findChild(pp, "primary")
+            tryVerify(function() { return cont.visible && cont.height > 0 })
+            wait(50)
             tapIn("page_passcode", "primary") // Continue
             compare(setup.step, 4)
         }

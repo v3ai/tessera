@@ -131,8 +131,10 @@ SetupPage {
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: swatch.height + Theme.spacing.s
                     text: option.modelData.name
-                    font: option.on ? Theme.headline : Theme.subheadline
+                    font: Theme.subheadline
                     color: option.on ? Theme.accent : Theme.label
+                    Component.onCompleted: weightFix.target = this
+                    Binding { id: weightFix; property: "font.weight"; value: option.on ? Font.DemiBold : Font.Normal }
                 }
                 TapHandler {
                     id: tap

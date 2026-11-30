@@ -31,7 +31,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   `region`, `appearance`, `complete`, `passcodeSet`, `setPasscode(code)`,
   `verifyPasscode(code)`, `clearPasscode()`, static `verifyAt(path, code)`. File:
   `~/.config/tessera/settings.json` (keys `setup`, `passcode`; other keys preserved; memory
-  only when `TESSERA_EPHEMERAL`). The passcode is salted + iterated SHA-256 hashed, never
+  only when `TESSERA_EPHEMERAL`). The passcode is salted PBKDF2-HMAC-SHA256 hashed (100k iterations; legacy `sha256-iter` files still verify). A 6 digit PIN only protects against casual access unless the lock screen adds back-off, never
   stored in clear. A shared service is requested in `docs/core-requests/setup.md`.
 
 Steps: Hello (original glyph-by-glyph greeting in 13 languages) -> Language & Region ->
@@ -48,7 +48,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 ## Acceptance criteria
 
-- Shown only while setupComplete is false; finishing sets it (test exists; persisted via QSettings unless ephemeral)
+- Shown only while setupComplete is false; finishing sets it (test exists). Completion is also stored in `settings.json` (`setup.complete`); at startup the store restores `ShellState.setupComplete` if shell.conf lost it and re-applies the stored appearance once (Auto keeps following the schedule while the shell runs)
 - Steps are pages with spring transitions; Back works
 - Screens: `setup-hello.png`, `setup-wifi.png` (+ `setup-language`, `setup-wifi-password`, `setup-passcode`, `setup-appearance`, `setup-motion`, `setup-done`, each also as `-dark`)
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L setup` passes with no QML warnings
@@ -61,7 +61,7 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 
 - [x] Animated multilingual "Hello"
 - [x] Wifi page using Network service
-- [x] Passcode creation
+- [x] Passcode creation (step is skipped while `SetupAssistant.passcodeStepEnabled` is false: nothing enforces the code until the shared Passcode service lands, see core-requests; flip it to true then)
 - [x] Light/dark choice
 - [x] Reduce Motion choice
 

@@ -39,15 +39,22 @@ Item {
         step = Motion.clamp(n, 0, stepCount - 1)
         track.animateTo(step, velocity)
     }
+    // The passcode step is skipped until a shared Passcode service lets the lock screen
+    // enforce the code (docs/core-requests/setup.md, blocking). A code that locks nothing
+    // would be a false promise.
+    property bool passcodeStepEnabled: false
     function next() {
         if (step < stepCount - 1) {
             Haptics.selection()
-            goTo(step + 1)
+            const n = step + 1
+            goTo(n === stepPasscode && !passcodeStepEnabled ? n + 1 : n)
         }
     }
     function back() {
-        if (step > 0)
-            goTo(step - 1)
+        if (step > 0) {
+            const n = step - 1
+            goTo(n === stepPasscode && !passcodeStepEnabled ? n - 1 : n)
+        }
     }
 
     // Appearance: "light" | "dark" | "auto". Writes ShellState.darkMode.
@@ -60,13 +67,27 @@ Item {
         const m = store.appearance
         ShellState.darkMode = m === "dark" || (m === "auto" && isNight(Clock.now.getHours()))
     }
+    readonly property alias autoTimer: autoTimer
     Timer {
+        id: autoTimer
         interval: 60000
         repeat: true
-        running: store.appearance === "auto" && root.visible
+        // Also runs after setup: Auto keeps following the schedule while the shell is up.
+        running: store.appearance === "auto" && (root.visible || store.complete)
         onTriggered: root.applyAppearance()
     }
 
+    // The store (settings.json) and ShellState.setupComplete (shell.conf) are two copies of
+    // one fact. If the shell state was lost, the store restores it; the stored appearance is
+    // re-applied once so Auto/Dark survive a restart.
+    function syncFromStore() {
+        if (store.complete) {
+            if (!ShellState.setupComplete)
+                ShellState.setupComplete = true
+            applyAppearance()
+        }
+    }
+    Component.onCompleted: syncFromStore()
     function finish() {
         store.complete = true
         ShellState.setupComplete = true

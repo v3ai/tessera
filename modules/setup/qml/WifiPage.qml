@@ -147,7 +147,11 @@ SetupPage {
         Rectangle {
             anchors.fill: parent
             color: Theme.dimmer
-            TapHandler { onTapped: page.closeSheet() }
+            MouseArea { // modal: nothing below (Back, Continue, rows) is reachable
+                anchors.fill: parent
+                enabled: page.sheetOpen
+                onClicked: page.closeSheet()
+            }
         }
         Rectangle {
             id: card

@@ -4,6 +4,7 @@
 #include "session.h"
 
 #include <QCryptographicHash>
+#include <QPasswordDigestor>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -14,14 +15,21 @@
 #include <QSaveFile>
 
 namespace {
-constexpr int kIterations = 20000;
+constexpr int kIterations = 100000;
+const QString kAlgo = QStringLiteral("pbkdf2-sha256");
+const QString kLegacyAlgo = QStringLiteral("sha256-iter");
 
-QByteArray derive(const QByteArray &salt, const QString &code, int iterations)
+// PBKDF2-HMAC-SHA256. A 6 digit PIN has only 10^6 values, so this protects against casual
+// access to settings.json only; the lock screen must add back-off for online guessing.
+QByteArray derive(const QByteArray &salt, const QString &code, int iterations, const QString &algo = kAlgo)
 {
-    QByteArray h = salt + code.toUtf8();
-    for (int i = 0; i < iterations; ++i)
-        h = QCryptographicHash::hash(h + salt, QCryptographicHash::Sha256);
-    return h;
+    if (algo == kLegacyAlgo) { // files written by the first version
+        QByteArray h = salt + code.toUtf8();
+        for (int i = 0; i < iterations; ++i)
+            h = QCryptographicHash::hash(h + salt, QCryptographicHash::Sha256);
+        return h;
+    }
+    return QPasswordDigestor::deriveKeyPbkdf2(QCryptographicHash::Sha256, code.toUtf8(), salt, iterations, 32);
 }
 
 bool validCode(const QString &code)
@@ -45,7 +53,8 @@ bool verifyObject(const QJsonObject &pc, const QString &code)
     const QByteArray salt = QByteArray::fromHex(pc.value(QStringLiteral("salt")).toString().toLatin1());
     const QByteArray hash = QByteArray::fromHex(pc.value(QStringLiteral("hash")).toString().toLatin1());
     const int it = pc.value(QStringLiteral("iterations")).toInt();
-    return !hash.isEmpty() && it > 0 && derive(salt, code, it) == hash;
+    const QString algo = pc.value(QStringLiteral("algo")).toString(kLegacyAlgo);
+    return !hash.isEmpty() && it > 0 && derive(salt, code, it, algo) == hash;
 }
 } // namespace
 
@@ -92,6 +101,7 @@ void SetupStore::reload()
         m_salt = QByteArray::fromHex(pc.value(QStringLiteral("salt")).toString().toLatin1());
         m_hash = QByteArray::fromHex(pc.value(QStringLiteral("hash")).toString().toLatin1());
         m_iterations = pc.value(QStringLiteral("iterations")).toInt();
+        m_algo = pc.value(QStringLiteral("algo")).toString(kLegacyAlgo);
     }
     if (has != m_passcodeSet) {
         m_passcodeSet = has;
@@ -112,7 +122,7 @@ void SetupStore::save()
     root[QStringLiteral("setup")] = s;
     if (m_passcodeSet) {
         QJsonObject pc;
-        pc[QStringLiteral("algo")] = QStringLiteral("sha256-iter");
+        pc[QStringLiteral("algo")] = m_algo;
         pc[QStringLiteral("iterations")] = m_iterations;
         pc[QStringLiteral("salt")] = QString::fromLatin1(m_salt.toHex());
         pc[QStringLiteral("hash")] = QString::fromLatin1(m_hash.toHex());
@@ -171,10 +181,12 @@ bool SetupStore::setPasscode(const QString &code)
     if (!validCode(code))
         return false;
     QByteArray salt(16, 0);
-    QRandomGenerator::system()->fillRange(reinterpret_cast<quint32 *>(salt.data()), salt.size() / 4);
+    for (int i = 0; i < salt.size(); ++i)
+        salt[i] = char(QRandomGenerator::system()->bounded(256));
     m_salt = salt;
     m_iterations = kIterations;
-    m_hash = derive(m_salt, code, m_iterations);
+    m_algo = kAlgo;
+    m_hash = derive(m_salt, code, m_iterations, m_algo);
     const bool changed = !m_passcodeSet;
     m_passcodeSet = true;
     if (changed)
@@ -185,7 +197,7 @@ bool SetupStore::setPasscode(const QString &code)
 
 bool SetupStore::verifyPasscode(const QString &code) const
 {
-    return m_passcodeSet && validCode(code) && derive(m_salt, code, m_iterations) == m_hash;
+    return m_passcodeSet && validCode(code) && derive(m_salt, code, m_iterations, m_algo) == m_hash;
 }
 
 void SetupStore::clearPasscode()

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "setupstore.h"
 
+#include <QCryptographicHash>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -60,6 +61,32 @@ private Q_SLOTS:
         QVERIFY(t.verifyPasscode("482913"));
         t.clearPasscode();
         QVERIFY(!SetupStore::verifyAt(path, "482913"));
+    }
+    void usesPbkdf2AndReadsLegacy()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("settings.json");
+        SetupStore s;
+        s.setPath(path);
+        QVERIFY(s.setPasscode("135790"));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const auto pc = QJsonDocument::fromJson(f.readAll()).object()["passcode"].toObject();
+        QCOMPARE(pc["algo"].toString(), QString("pbkdf2-sha256"));
+        QVERIFY(pc["iterations"].toInt() >= 100000);
+        // First-version file (iterated SHA-256, 20000 rounds) still verifies.
+        const QByteArray salt = QByteArray::fromHex("00112233445566778899aabbccddeeff");
+        QByteArray h = salt + QByteArray("246810");
+        for (int i = 0; i < 20000; ++i)
+            h = QCryptographicHash::hash(h + salt, QCryptographicHash::Sha256);
+        const QString legacy = dir.filePath("legacy.json");
+        QFile l(legacy);
+        QVERIFY(l.open(QIODevice::WriteOnly));
+        l.write(QJsonDocument(QJsonObject{{"passcode", QJsonObject{{"algo", "sha256-iter"}, {"iterations", 20000},
+            {"salt", QString::fromLatin1(salt.toHex())}, {"hash", QString::fromLatin1(h.toHex())}}}}).toJson());
+        l.close();
+        QVERIFY(SetupStore::verifyAt(legacy, "246810"));
+        QVERIFY(!SetupStore::verifyAt(legacy, "246811"));
     }
     void keepsForeignKeys()
     {

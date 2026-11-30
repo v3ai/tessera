@@ -12,7 +12,7 @@
 // (keys of other writers in that file are preserved).
 //
 //   { "setup":    { "language": "en", "region": "DE", "appearance": "auto", "complete": true },
-//     "passcode": { "algo": "sha256-iter", "iterations": N, "salt": hex, "hash": hex, "length": 6 } }
+//     "passcode": { "algo": "pbkdf2-sha256", "iterations": N, "salt": hex, "hash": hex, "length": 6 } }
 //
 // The passcode is only ever stored salted and iterated-hashed. Lock screens
 // verify with SetupStore::verifyAt(path, code) until a shared service exists
@@ -77,4 +77,5 @@ private:
     bool m_passcodeSet = false;
     QByteArray m_salt, m_hash;
     int m_iterations = 0;
+    QString m_algo = QStringLiteral("pbkdf2-sha256");
 };

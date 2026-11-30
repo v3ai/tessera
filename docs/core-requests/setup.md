@@ -1,7 +1,7 @@
 # Core requests: setup
 
 ## Shared passcode store for the lock screen
-- Status: open
+- Status: open (BLOCKING: the setup assistant hides its Passcode step until this lands; then set `SetupAssistant.passcodeStepEnabled: true`)
 - Need: one place that owns the device passcode, used by setup (writer) and
   the lock screen (verifier). Neither module may depend on the other
   (siblings in the middle row of the module DAG), so it has to live in
@@ -14,8 +14,8 @@
   `void clear()`, `int length` (6), `int failedAttempts`, `QDateTime lockedUntil`
   (back-off). Storage format = what setup already writes to
   `~/.config/tessera/settings.json`, key `"passcode"`:
-  `{"algo":"sha256-iter","iterations":20000,"salt":"<hex>","hash":"<hex>","length":6}`
-  (hash = iterated SHA-256 over `salt + code`, see `modules/setup/src/setupstore.cpp`,
+  `{"algo":"pbkdf2-sha256","iterations":100000,"salt":"<hex>","hash":"<hex>","length":6}`
+  (hash = PBKDF2-HMAC-SHA256(code, salt, 32 bytes); legacy `sha256-iter` still verifies; see `modules/setup/src/setupstore.cpp`,
   `derive()`); the file is mode 0600 and other keys in it are preserved.
   The services owner can move `SetupStore::setPasscode/verifyPasscode/verifyAt`
   as is.
