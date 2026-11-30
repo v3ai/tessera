@@ -1,0 +1,5 @@
+# Tessera runs as the logged-in user. logind's SetBrightness (used first)
+# needs no rules; these make the brightness files group-writable by "video" as
+# a fallback for the display backlight and the torch/flash LED (flashlight).
+SUBSYSTEM=="backlight", ACTION=="add|change", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod g+w /sys/class/backlight/%k/brightness"
+SUBSYSTEM=="leds", KERNEL=="*flash*|*torch*", ACTION=="add|change", RUN+="/bin/chgrp video /sys/class/leds/%k/brightness", RUN+="/bin/chmod g+w /sys/class/leds/%k/brightness"

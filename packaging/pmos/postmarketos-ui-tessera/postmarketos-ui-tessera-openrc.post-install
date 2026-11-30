@@ -1,0 +1,8 @@
+#!/bin/sh
+
+rc-update add elogind default
+rc-update add networkmanager default
+rc-update add modemmanager default
+rc-update add tinydm default
+
+exit 0

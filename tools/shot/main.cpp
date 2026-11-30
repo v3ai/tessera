@@ -125,7 +125,12 @@ void killXvfb()
 
 void messageHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &msg)
 {
-    if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)
+    // Alpine's Qt prints this once per ComboBox popup from its own Controls
+    // (upstream, not ours); it must not fail --strict there. Nothing else is
+    // allow-listed.
+    const bool upstreamNoise = type == QtWarningMsg
+        && msg.contains(QLatin1String("Member contentWidth of the object PopupList_QMLTYPE"));
+    if (!upstreamNoise && (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg))
         ++g_warnings;
     if (g_prevHandler)
         g_prevHandler(type, ctx, msg);
