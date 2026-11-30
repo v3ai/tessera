@@ -12,12 +12,14 @@ Item {
     // Untouched instance: dim/zoom keep their automatic ShellState bindings.
     Wallpaper { id: auto; anchors.fill: parent }
 
+    Component { id: thumb; WallpaperThumbnail { width: 96; height: 208 } }
+
     TestCase {
         name: "Wallpaper"
         when: windowShown
 
-        function init() { ShellState.reset() }
-        function cleanup() { ShellState.reset() }
+        function init() { ShellState.reset(); WallpaperStore.reset(); Parallax.simulate(false) }
+        function cleanup() { ShellState.reset(); WallpaperStore.reset(); Parallax.simulate(false) }
 
         function test_api() {
             compare(home.variant, "home")
@@ -58,6 +60,128 @@ Item {
             tryVerify(() => Math.abs(auto.zoom - 1.1) < 0.01, 3000)
             AppWindowModel.closeAll()
             tryVerify(() => Math.abs(auto.zoom - 1.0) < 0.01, 3000)
+        }
+
+        // --- catalog / selection ------------------------------------------
+        function test_catalogModel() {
+            var m = WallpaperStore.model
+            verify(m.rowCount() >= 6)
+            compare(WallpaperStore.count, m.rowCount())
+            compare(m.data(m.index(0, 0), Qt.UserRole + 1), WallpaperStore.defaultId)
+            for (var i = 0; i < m.rowCount(); ++i) {
+                var e = WallpaperStore.entry(WallpaperStore.ids()[i])
+                compare(e.light.length, 4)
+                compare(e.dark.length, 4)
+                verify(["mesh", "waves", "orbs"].indexOf(e.style) >= 0)
+            }
+        }
+        function test_separateLockAndHome() {
+            compare(WallpaperStore.homeId, "dusk")
+            verify(WallpaperStore.setHome("tides"))
+            compare(WallpaperStore.idFor("home"), "tides")
+            compare(WallpaperStore.idFor("lock"), "dusk")
+            verify(WallpaperStore.setLock("glow"))
+            compare(WallpaperStore.idFor("lock"), "glow")
+            compare(home.wallpaperId, "tides")      // bound to the store
+            compare(lock.wallpaperId, "glow")
+            compare(home.entry.style, "waves")
+            compare(lock.entry.style, "orbs")
+            verify(WallpaperStore.setBoth("dunes"))
+            compare(home.wallpaperId, "dunes")
+            compare(lock.wallpaperId, "dunes")
+        }
+        function test_unknownIdIgnored() {
+            verify(!WallpaperStore.setHome("nope"))
+            compare(WallpaperStore.homeId, "dusk")
+            compare(WallpaperStore.entry("nope").id, "dusk") // falls back to default
+        }
+        function test_modelFlagsFollowSelection() {
+            var m = WallpaperStore.model
+            WallpaperStore.setHome("meadow")
+            var row = WallpaperStore.ids().indexOf("meadow")
+            compare(m.data(m.index(row, 0), Qt.UserRole + 8), false) // isLock
+            compare(m.data(m.index(row, 0), Qt.UserRole + 7), true)          // isHome
+        }
+        function test_explicitWallpaperIdOverrides() {
+            home.wallpaperId = "orchid"
+            compare(home.entry.id, "orchid")
+            home.wallpaperId = Qt.binding(() => WallpaperStore.homeId)
+            compare(home.entry.id, WallpaperStore.homeId)
+        }
+
+        // --- light / dark ----------------------------------------------------
+        function test_darkPalette() {
+            var art = home.children[0]
+            home.dark = false
+            tryVerify(() => Math.abs(art.c0.r - home.entry.light[0].r) < 0.01, 3000)
+            home.dark = true
+            tryVerify(() => Math.abs(art.c0.r - home.entry.dark[0].r) < 0.01
+                            && Math.abs(art.c0.b - home.entry.dark[0].b) < 0.01, 3000)
+            home.dark = Qt.binding(() => ShellState.darkMode)
+            ShellState.darkMode = true
+            compare(home.dark, true)
+            tryVerify(() => Math.abs(art.c0.b - home.entry.dark[0].b) < 0.01, 3000)
+        }
+
+        // --- parallax ----------------------------------------------------------
+        function settleTilt(ax, ay, steps) {
+            for (var i = 0; i < steps; ++i)
+                Parallax.feed(ax, ay, 33)
+        }
+        function test_parallaxUnavailableIsInert() {
+            verify(!Parallax.available)
+            Parallax.feed(5, 5, 33)
+            compare(Parallax.x, 0)
+            compare(home.children[0].x, -home.range)
+        }
+        function test_parallaxTilt() {
+            var art = home.children[0]
+            Parallax.simulate(true)
+            verify(Parallax.enabled) // retained by the visible home wallpapers
+            Parallax.feed(0, 0, 33)  // rest pose
+            settleTilt(3.5, 0, 12)
+            verify(Parallax.x > 0.4, "x " + Parallax.x)
+            verify(art.x < -home.range, "art moves against the tilt")
+            verify(art.x >= -2 * home.range - 0.001, "never leaves the oversize margin")
+            settleTilt(-4, 3, 30)
+            verify(Parallax.x < 0)
+        }
+        function test_parallaxRestPoseAdapts() {
+            Parallax.simulate(true)
+            Parallax.feed(0, 0, 33)
+            settleTilt(3, 3, 5)
+            verify(Math.abs(Parallax.x) > 0.2)
+            settleTilt(3, 3, 600) // ~20 s holding the new angle
+            verify(Math.abs(Parallax.x) < 0.05, "x " + Parallax.x)
+        }
+        function test_parallaxOffUnderReduceMotion() {
+            Parallax.simulate(true)
+            Parallax.feed(0, 0, 33)
+            settleTilt(3.5, 0, 12)
+            verify(Parallax.x > 0.4)
+            ShellState.reduceMotion = true
+            compare(home.tiltX, 0)
+            compare(home.children[0].x, -home.range)
+            tryVerify(() => !Parallax.enabled, 1000) // sensor released
+            ShellState.reduceMotion = false
+        }
+        function test_parallaxReleasedWhileAppInFront() {
+            Parallax.simulate(true)
+            verify(Parallax.enabled)
+            ShellState.locked = false
+            AppWindowModel.addMockWindow("org.tessera.mock.notes")
+            tryVerify(() => ShellState.appVisible, 2000)
+            tryVerify(() => !Parallax.enabled, 1000) // home hidden: no sensor; lock is not shown
+            AppWindowModel.closeAll()
+            tryVerify(() => Parallax.enabled, 2000)
+        }
+        function test_thumbnailIsStatic() {
+            var t = createTemporaryObject(thumb, null)
+            verify(t)
+            t.wallpaperId = "tides"
+            compare(t.children[0].entry.id, "tides")
+            compare(t.children[0].parallaxWanted, false)
+            compare(t.children[0].zoom, 1)
         }
     }
 }
