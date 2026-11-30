@@ -63,7 +63,7 @@ LockAuth::LockAuth(QObject *parent)
 #endif
         if (m_backend == QLatin1String("pam")) {
             QSettings conf(configPath(), QSettings::IniFormat);
-            m_passcodeSet = conf.value(QStringLiteral("lock/passcode"), false).toBool();
+            m_passcodeSet = initialPasscodeSet(m_backend, conf.value(QStringLiteral("lock/passcode")));
             loadState();
         } else {
             const bool wanted = QSettings(configPath(), QSettings::IniFormat)
@@ -98,6 +98,15 @@ void LockAuth::setPasscodeSet(bool on)
         conf.setValue(QStringLiteral("lock/passcode"), on);
     }
     Q_EMIT passcodeSetChanged();
+}
+
+bool LockAuth::initialPasscodeSet(const QString &backend, const QVariant &configured)
+{
+    // An explicit [lock] passcode= always wins; with nothing configured a usable PAM
+    // backend means the device is protected by default (fail closed).
+    if (configured.isValid())
+        return configured.toBool();
+    return backend == QLatin1String("pam");
 }
 
 int LockAuth::lockoutSecondsFor(int failures)
