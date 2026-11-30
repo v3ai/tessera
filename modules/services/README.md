@@ -2,7 +2,7 @@
 
 Facades over system services. Every facade has `backend` ("mock" now) and mock values in TESSERA_MOCK=1.
 
-Status: **stub** - renders a placeholder and satisfies the minimal contract below.
+Status: Network and Bluetooth are implemented (real backends + mocks + tests); the other facades are covered by their own work.
 
 ## Owner scope
 
@@ -19,12 +19,15 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 - **Battery** (backend "mock", "upower" or "none")
   - level, charging, pluggedIn, timeToEmpty, timeToFull, present
-- **Network**
-  - airplaneMode, wifiEnabled, wifiConnected, wifiSsid, wifiStrength, cellularEnabled, cellularConnected, cellularStrength, cellularTechnology, hotspotEnabled, vpnActive, accessPoints
-  - connectToNetwork(ssid, password), scan()
-- **Bluetooth**
-  - available, enabled, connected, devices
-  - connectDevice(address), disconnectDevice(address)
+- **Network** (backend "mock" or "networkmanager"; KF6 NetworkManagerQt)
+  - available, wifiAvailable, cellularAvailable, airplaneMode, wifiEnabled, wifiConnected, wifiSsid, wifiStrength, cellularEnabled, cellularConnected, cellularStrength, cellularTechnology, hotspotEnabled, hotspotSsid, hotspotPassword, vpnActive, scanning, connectingSsid, lastError
+  - accessPoints (list of maps) and accessPointModel (AccessPointModel: ssid, strength, secured, known, connected, connecting; connected first, then strongest)
+  - airplaneMode, wifiEnabled, cellularEnabled, hotspotEnabled and wifiConnected are writable. Airplane mode turns Wi-Fi, the modem radio and Bluetooth off and restores what was on when it ends. cellularEnabled is the mobile data switch (the modem stays up for calls and SMS)
+  - connectToNetwork(ssid, password, callback(ok, error)), disconnectWifi(), forget(ssid), scan(); signal connectFinished(ssid, ok, error)
+- **Bluetooth** (backend "mock" or "bluez"; KF6 BluezQt)
+  - available, enabled (writable), connected, discovering, devices (list of maps) and deviceModel (DeviceModel: name, address, type, paired, connected, connecting, rssi; connected, then paired, then nearby by signal)
+  - connectDevice(address), disconnectDevice(address), startDiscovery(), stopDiscovery(), forget(address)
+  - pairing: pair(address, callback(ok, error)); when the remote shows a passkey, pairingAddress/pairingName/pairingPasskey are set and pairingRequested(address, name, passkey) fires; answer with confirmPairing(true|false); cancelPairing(). A freshly paired device is connected right away. lastError
 - **Audio** (backend "mock", "wpctl", "pactl" or "none")
   - volume, muted, silentMode (shell-level ringer silence; FP4 has no switch), outputName, step, available, outputs ([{id, name, active}])
   - volumeUp(), volumeDown() - wired to HardwareKeys; setOutput(id), refresh()
