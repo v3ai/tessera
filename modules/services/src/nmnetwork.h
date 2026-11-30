@@ -45,6 +45,12 @@ public:
     // Pure mapping of an ActiveConnection state/reason (ints of the NM enums) to a verdict.
     static ActivationOutcome classifyActivation(int state, int reason);
 
+    // Bookkeeping of objects whose signals we follow, keyed on object identity (NetworkManagerQt
+    // recreates Device/WirelessNetwork objects with the same path/ssid after an NM restart or a
+    // network reappearing). Returns true the first time a live object is seen; the entry is
+    // dropped when the object is destroyed.
+    bool claimWired(QObject *o);
+
 private:
 #ifdef TESSERA_HAVE_NETWORKMANAGERQT
     void recoverHotspotPsk(const QSharedPointer<NetworkManager::Connection> &c);
@@ -58,5 +64,5 @@ private:
     bool m_available = false;
     NetworkSnapshot m_snap;
     QTimer m_debounce;
-    QSet<QString> m_wired; // device/network objects whose signals we already follow
+    QSet<QObject *> m_wired; // device/network objects whose signals we already follow
 };

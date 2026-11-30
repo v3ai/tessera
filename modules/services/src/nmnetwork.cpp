@@ -134,14 +134,22 @@ NmNetworkBackend::NmNetworkBackend(QObject *parent)
 #endif
 }
 
+bool NmNetworkBackend::claimWired(QObject *o)
+{
+    if (!o || m_wired.contains(o))
+        return false;
+    m_wired.insert(o);
+    connect(o, &QObject::destroyed, this, [this](QObject *gone) { m_wired.remove(gone); });
+    return true;
+}
+
 #ifdef TESSERA_HAVE_NETWORKMANAGERQT
 
 void NmNetworkBackend::wireDevices()
 {
     if (!serviceRunning())
         return;
-    if (auto dev = wifiDevice(); dev && !m_wired.contains(dev->uni())) {
-        m_wired.insert(dev->uni());
+    if (auto dev = wifiDevice(); dev && claimWired(dev.data())) {
         connect(dev.data(), &WirelessDevice::networkAppeared, this, [this] { wireDevices(); scheduleRebuild(); });
         connect(dev.data(), &WirelessDevice::networkDisappeared, this, [this] { scheduleRebuild(); });
         connect(dev.data(), &WirelessDevice::activeAccessPointChanged, this, [this] { scheduleRebuild(); });
@@ -151,10 +159,8 @@ void NmNetworkBackend::wireDevices()
     if (auto dev = wifiDevice()) {
         const auto nets = dev->networks();
         for (const WirelessNetwork::Ptr &net : nets) {
-            const QString key = dev->uni() + QLatin1Char('|') + net->ssid();
-            if (m_wired.contains(key))
+            if (!claimWired(net.data()))
                 continue;
-            m_wired.insert(key);
             connect(net.data(), &WirelessNetwork::signalStrengthChanged, this, [this] { scheduleRebuild(); });
             connect(net.data(), &WirelessNetwork::referenceAccessPointChanged, this, [this] { scheduleRebuild(); });
         }

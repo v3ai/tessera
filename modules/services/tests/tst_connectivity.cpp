@@ -452,6 +452,21 @@ private Q_SLOTS:
     }
 #endif
 
+    void wiredBookkeepingSurvivesObjectRecreation()
+    {
+        // NM restart / network reappearing: a new object (possibly at the same address) must be wired again.
+        NmNetworkBackend be;
+        auto *a = new QObject;
+        QVERIFY(be.claimWired(a));
+        QVERIFY(!be.claimWired(a));
+        delete a;
+        for (int i = 0; i < 20; ++i) {
+            auto *b = new QObject;
+            QVERIFY(be.claimWired(b));
+            delete b;
+        }
+    }
+
     void bluetoothUnavailable()
     {
         auto *be = new MockBluetoothBackend;
