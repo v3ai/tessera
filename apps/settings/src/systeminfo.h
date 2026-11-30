@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <QDateTime>
+#include <QMap>
+#include <QObject>
+#include <QString>
+#include <QTimer>
+#include <QtQml/qqmlregistration.h>
+
+// Read-only facts about the device, for About, Battery, Date & Time and Software Update.
+// Mock mode returns fixed values (the clock follows TESSERA_FAKE_TIME when set).
+class SystemInfo : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    Q_PROPERTY(QString deviceName READ deviceName CONSTANT)
+    Q_PROPERTY(QString model READ model CONSTANT)
+    Q_PROPERTY(QString osName READ osName CONSTANT)
+    Q_PROPERTY(QString osVersion READ osVersion CONSTANT)
+    Q_PROPERTY(QString kernel READ kernel CONSTANT)
+    Q_PROPERTY(QString serial READ serial CONSTANT)
+    Q_PROPERTY(qint64 storageTotal READ storageTotal NOTIFY storageChanged)
+    Q_PROPERTY(qint64 storageFree READ storageFree NOTIFY storageChanged)
+    Q_PROPERTY(bool batteryPresent READ batteryPresent NOTIFY batteryChanged)
+    Q_PROPERTY(int batteryLevel READ batteryLevel NOTIFY batteryChanged)
+    Q_PROPERTY(bool charging READ charging NOTIFY batteryChanged)
+    Q_PROPERTY(QDateTime now READ now NOTIFY nowChanged)
+    Q_PROPERTY(QString timeZone READ timeZone CONSTANT)
+
+public:
+    explicit SystemInfo(QObject *parent = nullptr);
+
+    QString deviceName() const { return m_deviceName; }
+    QString model() const { return m_model; }
+    QString osName() const { return m_osName; }
+    QString osVersion() const { return m_osVersion; }
+    QString kernel() const { return m_kernel; }
+    QString serial() const { return m_serial; }
+    qint64 storageTotal() const { return m_total; }
+    qint64 storageFree() const { return m_free; }
+    bool batteryPresent() const { return m_batPresent; }
+    int batteryLevel() const { return m_batLevel; }
+    bool charging() const { return m_charging; }
+    QDateTime now() const;
+    QString timeZone() const { return m_tz; }
+
+    // "63.4 GB" style (decimal units, like the storage numbers people compare with the box).
+    Q_INVOKABLE QString formatBytes(qint64 bytes) const;
+    Q_INVOKABLE void refresh();
+
+    // KEY=value lines of /etc/os-release (quotes removed).
+    static QMap<QString, QString> parseOsRelease(const QString &text);
+    // First power_supply of type Battery under `root`: capacity, charging, present.
+    static void readBattery(const QString &root, bool *present, int *level, bool *charging);
+
+Q_SIGNALS:
+    void storageChanged();
+    void batteryChanged();
+    void nowChanged();
+
+private:
+    QString m_deviceName, m_model, m_osName, m_osVersion, m_kernel, m_serial, m_tz;
+    qint64 m_total = 0, m_free = 0;
+    bool m_batPresent = false;
+    int m_batLevel = 0;
+    bool m_charging = false;
+    QTimer m_tick;
+    QDateTime m_mockNow;
+};

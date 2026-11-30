@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "prefsstore.h"
+
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+class TstPrefsStore : public QObject
+{
+    Q_OBJECT
+
+    static QJsonObject readJson(const QString &path)
+    {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+    }
+
+private Q_SLOTS:
+    void dottedKeysAreNested()
+    {
+        QTemporaryDir dir;
+        PrefsStore p{PrefsStore::Standalone{}};
+        p.setMemoryOnly(false);
+        p.setConfigDir(dir.path());
+        QVERIFY(p.setValue("display.autoLock", 120));
+        QVERIFY(p.setValue("display.textSize", 4));
+        const QJsonObject root = readJson(p.settingsPath());
+        QCOMPARE(root.value("display").toObject().value("autoLock").toInt(), 120);
+        QCOMPARE(p.value("display.textSize").toInt(), 4);
+        QCOMPARE(p.value("display.missing", 7).toInt(), 7);
+        p.remove("display.autoLock");
+        QVERIFY(!p.value("display.autoLock").isValid());
+        QCOMPARE(p.value("display.textSize").toInt(), 4);
+    }
+
+    void fileIsPrivate()
+    {
+        QTemporaryDir dir;
+        PrefsStore p{PrefsStore::Standalone{}};
+        p.setMemoryOnly(false);
+        p.setConfigDir(dir.path());
+        p.setValue("a.b", true);
+        const auto perms = QFile::permissions(p.settingsPath());
+        QVERIFY(perms & QFileDevice::ReadOwner);
+        QVERIFY(perms & QFileDevice::WriteOwner);
+        QVERIFY(!(perms & (QFileDevice::ReadGroup | QFileDevice::ReadOther | QFileDevice::WriteGroup | QFileDevice::WriteOther)));
+    }
+
+    // The shell and the setup assistant write the same file: our write must re-read it and keep their keys.
+    void writesPatchOnlyOurKey()
+    {
+        QTemporaryDir dir;
+        PrefsStore p{PrefsStore::Standalone{}};
+        p.setMemoryOnly(false);
+        p.setConfigDir(dir.path());
+        p.setValue("sound.volume", 0.5);
+        // Another process adds a section behind our back.
+        QJsonObject root = readJson(p.settingsPath());
+        root["setup"] = QJsonObject{{"language", "nl"}, {"complete", true}};
+        root["usage"] = QJsonObject{{"org.tessera.Phone", 3}};
+        QFile f(p.settingsPath());
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(root).toJson());
+        f.close();
+
+        p.setValue("sound.haptics", false);
+        const QJsonObject after = readJson(p.settingsPath());
+        QCOMPARE(after.value("setup").toObject().value("language").toString(), QString("nl"));
+        QCOMPARE(after.value("usage").toObject().value("org.tessera.Phone").toInt(), 3);
+        QCOMPARE(after.value("sound").toObject().value("volume").toDouble(), 0.5);
+        QCOMPARE(after.value("sound").toObject().value("haptics").toBool(), false);
+    }
+
+    void externalEditsBumpRevision()
+    {
+        QTemporaryDir dir;
+        PrefsStore p{PrefsStore::Standalone{}};
+        p.setMemoryOnly(false);
+        p.setConfigDir(dir.path());
+        p.setValue("x.y", 1);
+        QSignalSpy spy(&p, &PrefsStore::changed);
+        QJsonObject root = readJson(p.settingsPath());
+        root["x"] = QJsonObject{{"y", 2}};
+        QFile f(p.settingsPath());
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(root).toJson());
+        f.close();
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() > 0, 3000);
+        QCOMPARE(p.value("x.y").toInt(), 2);
+    }
+
+    void memoryOnlyNeverTouchesDisk()
+    {
+        QTemporaryDir dir;
+        PrefsStore p{PrefsStore::Standalone{}};
+        p.setConfigDir(dir.path());
+        p.setMemoryOnly(true);
+        p.setValue("a.b", 1);
+        p.setShellValue("darkMode", true);
+        p.setWallpaper("both", "tides");
+        QCOMPARE(p.value("a.b").toInt(), 1);
+        QVERIFY(p.shellBool("darkMode"));
+        QCOMPARE(p.wallpaperId("lock"), QString("tides"));
+        QVERIFY(QDir(dir.path()).isEmpty());
+    }
+
+    void shellConfIsPlainIni()
+    {
+        QTemporaryDir dir;
+        PrefsStore p{PrefsStore::Standalone{}};
+        p.setMemoryOnly(false);
+        p.setConfigDir(dir.path());
+        p.setShellValue("appearanceMode", "auto");
+        p.setShellValue("reduceMotion", true);
+        p.setShellValue("doNotDisturb", false);
+        QSettings s(p.shellConfPath(), QSettings::IniFormat);
+        QCOMPARE(s.value("appearanceMode").toString(), QString("auto"));
+        QCOMPARE(s.value("reduceMotion").toString(), QString("true"));
+        QVERIFY(p.shellBool("reduceMotion"));
+        QVERIFY(!p.shellBool("doNotDisturb", true));
+        QVERIFY(p.shellBool("neverWritten", true));
+    }
+
+    // Wallpaper selection reaches both the shell's wallpaper.ini and the shared store.
+    void wallpaperSelection()
+    {
+        QTemporaryDir dir;
+        PrefsStore p{PrefsStore::Standalone{}};
+        p.setMemoryOnly(false);
+        p.setConfigDir(dir.path());
+        QCOMPARE(p.wallpaperId("home"), QString("dusk")); // default
+        p.setWallpaper("home", "orchid");
+        QCOMPARE(p.wallpaperId("home"), QString("orchid"));
+        QCOMPARE(p.wallpaperId("lock"), QString("dusk"));
+        p.setWallpaper("both", "glow");
+        QSettings ini(p.wallpaperIniPath(), QSettings::IniFormat);
+        QCOMPARE(ini.value("home").toString(), QString("glow"));
+        QCOMPARE(ini.value("lock").toString(), QString("glow"));
+        QCOMPARE(p.value("wallpaper.lock").toString(), QString("glow"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TstPrefsStore)
+#include "tst_prefsstore.moc"
