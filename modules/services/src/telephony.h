@@ -1,60 +1,178 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// STUB (services module): mock values only. Keep the property names; replace
-// MEMBER with READ/WRITE backed by the real backend when Session.mock is false.
 #pragma once
 
+#include "callmodel.h"
+#include "messagemodel.h"
+#include "telephonybackend.h"
+
+#include <QHash>
+#include <QJSValue>
 #include <QObject>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
 class QQmlEngine;
 class QJSEngine;
+class CallAudio;
+class MockTelephony;
 
-// Modem / SIM / calls / SMS counters (real backend: ModemManagerQt).
-// Registered in Registry as "Telephony".
+// Modem / SIM / calls / SMS. Registered in Registry as "Telephony".
+//
+// Backends: "mock" (TESSERA_MOCK=1, scriptable with simulate*) or "modemmanager"
+// (org.freedesktop.ModemManager1 on the system bus). Without a modem the real
+// backend reports available:false and every action is a no-op.
 class Telephony : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
-    Q_PROPERTY(QString backend READ backend CONSTANT)
-    Q_PROPERTY(bool available MEMBER m_available NOTIFY availableChanged) // a modem is present
-    Q_PROPERTY(bool simPresent MEMBER m_simPresent NOTIFY simPresentChanged)
-    Q_PROPERTY(bool simLocked MEMBER m_simLocked NOTIFY simLockedChanged) // SIM PIN required
-    Q_PROPERTY(QString operatorName MEMBER m_operatorName NOTIFY operatorNameChanged)
-    Q_PROPERTY(qreal signalStrength MEMBER m_signalStrength NOTIFY signalStrengthChanged) // 0..1
-    Q_PROPERTY(QString technology MEMBER m_technology NOTIFY technologyChanged)
-    Q_PROPERTY(bool roaming MEMBER m_roaming NOTIFY roamingChanged)
-    Q_PROPERTY(QString callState MEMBER m_callState NOTIFY callStateChanged) // "idle" | "ringing" | "dialing" | "active"
-    Q_PROPERTY(int unreadMessages MEMBER m_unreadMessages NOTIFY unreadMessagesChanged)
+    Q_PROPERTY(QString backend READ backend NOTIFY backendChanged)
+    // --- modem / SIM
+    Q_PROPERTY(bool available READ available NOTIFY availableChanged) // a modem is present
+    Q_PROPERTY(bool simPresent READ simPresent NOTIFY simPresentChanged)
+    Q_PROPERTY(bool simLocked READ simLocked NOTIFY lockStateChanged) // PIN or PUK required
+    Q_PROPERTY(QString lockState READ lockState NOTIFY lockStateChanged) // "none" | "pin" | "puk" | "blocked"
+    Q_PROPERTY(int pinRetries READ pinRetries NOTIFY lockStateChanged) // -1 unknown
+    Q_PROPERTY(int pukRetries READ pukRetries NOTIFY lockStateChanged)
+    Q_PROPERTY(QString operatorName READ operatorName NOTIFY operatorNameChanged)
+    Q_PROPERTY(qreal signalStrength READ signalStrength NOTIFY signalStrengthChanged) // 0..1
+    Q_PROPERTY(int signalBars READ signalBars NOTIFY signalStrengthChanged)           // 0..4
+    Q_PROPERTY(QString technology READ technology NOTIFY technologyChanged)
+    Q_PROPERTY(bool roaming READ roaming NOTIFY roamingChanged)
+    // --- calls
+    Q_PROPERTY(QString callState READ callState NOTIFY callStateChanged) // "idle" | "ringing" | "dialing" | "active" | "held"
+    Q_PROPERTY(CallModel *calls READ calls CONSTANT)
+    Q_PROPERTY(QString currentNumber READ currentNumber NOTIFY currentCallChanged) // number of the call the UI shows
+    Q_PROPERTY(QString currentName READ currentName NOTIFY currentCallChanged)
+    Q_PROPERTY(int callDuration READ callDuration NOTIFY callDurationChanged) // s, current call
+    Q_PROPERTY(bool onHold READ onHold NOTIFY callStateChanged)
+    Q_PROPERTY(bool speaker READ speaker NOTIFY audioChanged)
+    Q_PROPERTY(bool muted READ muted NOTIFY audioChanged)
+    Q_PROPERTY(bool callAudioAvailable READ callAudioAvailable NOTIFY audioChanged) // callaudiod is running
+    // --- SMS
+    Q_PROPERTY(MessageModel *messages READ messages CONSTANT)
+    Q_PROPERTY(ThreadModel *threads READ threads CONSTANT)
+    Q_PROPERTY(int unreadMessages READ unreadMessages NOTIFY unreadMessagesChanged)
 
 public:
     static Telephony *instance();
     static Telephony *create(QQmlEngine *, QJSEngine *);
-    // "mock" or the real backend in use (e.g. "upower").
-    QString backend() const { return m_backend; }
+    ~Telephony() override;
+
+    QString backend() const { return m_backendName; }
+    bool available() const { return m_status.available; }
+    bool simPresent() const { return m_status.simPresent; }
+    bool simLocked() const { return m_status.lock != QLatin1String("none"); }
+    QString lockState() const { return m_status.lock; }
+    int pinRetries() const { return m_status.pinRetries; }
+    int pukRetries() const { return m_status.pukRetries; }
+    QString operatorName() const { return m_status.operatorName; }
+    qreal signalStrength() const { return m_status.signal; }
+    int signalBars() const { return barsFor(m_status.signal); }
+    QString technology() const { return m_status.technology; }
+    bool roaming() const { return m_status.roaming; }
+    QString callState() const { return m_callState; }
+    CallModel *calls() const { return m_calls; }
+    QString currentNumber() const;
+    QString currentName() const;
+    int callDuration() const;
+    bool onHold() const { return m_callState == QLatin1String("held"); }
+    bool speaker() const;
+    bool muted() const;
+    bool callAudioAvailable() const;
+    MessageModel *messages() const { return m_messages; }
+    ThreadModel *threads() const { return m_threads; }
+    int unreadMessages() const { return m_messages->unread(); }
+
+    // Signal bars (0..4) for a 0..1 quality.
+    static int barsFor(qreal quality);
+
+    // ---- calls
+    Q_INVOKABLE void dial(const QString &number);
+    // Answer the ringing call.
+    Q_INVOKABLE void accept();
+    // End the current call: reject when ringing, cancel when dialing, hang up when active.
+    Q_INVOKABLE void hangup();
+    Q_INVOKABLE void hangupCall(const QString &callId);
+    // Hold / resume the connected call. Returns false when the modem cannot hold.
+    Q_INVOKABLE bool hold(bool on = true);
+    Q_INVOKABLE void sendDtmf(const QString &tones);
+    Q_INVOKABLE void setSpeaker(bool on);
+    Q_INVOKABLE void setMuted(bool on);
+
+    // ---- SIM. Both deliver {ok, lock, retries} to `callback` (optional) and
+    // through unlockFinished. `retries` is what is left for the lock still asked.
+    Q_INVOKABLE void unlockPin(const QString &pin, const QJSValue &callback = QJSValue());
+    Q_INVOKABLE void unlockPuk(const QString &puk, const QString &newPin, const QJSValue &callback = QJSValue());
+
+    // ---- SMS
+    Q_INVOKABLE void sendSms(const QString &number, const QString &text);
+    Q_INVOKABLE void deleteMessage(const QString &id);
+    Q_INVOKABLE void deleteThread(const QString &number);
+    Q_INVOKABLE void markThreadRead(const QString &number);
+    // Messages (oldest first) of the conversation with `number`. Live; owned by Telephony.
+    Q_INVOKABLE QAbstractItemModel *conversation(const QString &number);
+
+    // ---- mock only (return false on a real backend). Drive state in tests / screenshots.
+    Q_INVOKABLE bool simulateIncomingCall(const QString &number, const QString &name = QString());
+    Q_INVOKABLE bool simulateRemoteAnswer();   // the party we are dialing picks up
+    Q_INVOKABLE bool simulateRemoteHangup();   // the other side ends the current call
+    Q_INVOKABLE bool simulateSms(const QString &number, const QString &text);
+    Q_INVOKABLE bool simulateSignal(qreal quality);
+    Q_INVOKABLE bool simulateSim(const QString &lock, int pinRetries = 3, int pukRetries = 10);
+    Q_INVOKABLE bool advanceClock(int ms);     // call duration clock
+    Q_INVOKABLE QString dtmfSent() const;      // tones sent on the mock call, concatenated
+    Q_INVOKABLE bool resetMock();              // back to the defaults (tests)
+
+    // Run the facade on another backend (tests: a MmTelephony on a private bus).
+    // Resets all state; the previous backend is deleted.
+    void setBackend(TelephonyBackend *backend);
 
 Q_SIGNALS:
+    void backendChanged();
     void availableChanged();
     void simPresentChanged();
-    void simLockedChanged();
+    void lockStateChanged();
     void operatorNameChanged();
     void signalStrengthChanged();
     void technologyChanged();
     void roamingChanged();
     void callStateChanged();
+    void currentCallChanged();
+    void callDurationChanged();
+    void audioChanged();
     void unreadMessagesChanged();
+    void unlockFinished(const QVariantMap &result);
+    // A call started ringing / a message arrived: for banners, ringtones, haptics.
+    void incomingCall(const QString &number, const QString &name);
+    void messageReceived(const QString &number, const QString &text);
+    void callEnded(const QString &number, int duration, bool incoming, bool answered);
 
 private:
     explicit Telephony(QObject *parent = nullptr);
-    QString m_backend = QStringLiteral("mock");
-    bool m_available;
-    bool m_simPresent;
-    bool m_simLocked;
-    QString m_operatorName;
-    qreal m_signalStrength;
-    QString m_technology;
-    bool m_roaming;
-    QString m_callState;
-    int m_unreadMessages;
+    void onStatus(const ModemStatus &s);
+    void onCall(const CallInfo &c);
+    void onCallEnded(const QString &id);
+    void onSms(const SmsInfo &s);
+    void onUnlock(quint64 req, bool ok, const QString &lock, int retries);
+    void recomputeCallState();
+    int currentRow() const;
+    MockTelephony *mock() const;
+    void unlock(bool puk, const QString &code, const QString &pin, const QJSValue &cb);
+    void syncAudioToCall();
+
+    TelephonyBackend *m_backend = nullptr;
+    QString m_backendName;
+    ModemStatus m_status;
+    QString m_callState = QStringLiteral("idle");
+    QString m_currentId;
+    int m_lastDuration = 0;
+    CallModel *m_calls;
+    MessageModel *m_messages;
+    ThreadModel *m_threads;
+    CallAudio *m_audio;
+    QHash<QString, ConversationModel *> m_conversations;
+    QHash<quint64, QJSValue> m_unlockCallbacks;
+    QHash<QString, bool> m_answered; // call id -> was ever connected
+    quint64 m_nextRequest = 1;
 };

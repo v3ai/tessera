@@ -35,8 +35,14 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 - **Media**
   - hasPlayer, playing, title, artist, album, artUrl, playerName, position, length, canGoNext, canGoPrevious
   - playPause(), next(), previous()
-- **Telephony**
-  - available, simPresent, simLocked, operatorName, signalStrength, technology, roaming, callState, unreadMessages
+- **Telephony** (backend "mock" or "modemmanager"; details in `docs/core-requests/telephony.md`)
+  - available, simPresent, simLocked, lockState ("none"|"pin"|"puk"|"blocked"), pinRetries, pukRetries, operatorName, signalStrength (0..1), signalBars (0..4), technology, roaming
+  - callState ("idle"|"ringing"|"dialing"|"active"|"held"), calls (CallModel), currentNumber, currentName, callDuration, onHold, speaker, muted, callAudioAvailable
+  - threads (ThreadModel), messages (MessageModel), unreadMessages, conversation(number)
+  - dial, accept, hangup, hold, sendDtmf, setSpeaker, setMuted, unlockPin(pin, cb), unlockPuk(puk, newPin, cb), sendSms, deleteMessage, deleteThread, markThreadRead
+  - signals incomingCall, callEnded, messageReceived, unlockFinished
+  - mock only: simulateIncomingCall/RemoteAnswer/RemoteHangup/Sms/Signal/Sim, advanceClock, resetMock
+  - QML (module Tessera.Services): `CallOverlay` (the shell layer: IncomingCall with slide-to-answer, InCallScreen), `SlideToAnswer`
 - **Flashlight**
   - available, on, intensity
 
