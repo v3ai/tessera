@@ -1,45 +1,76 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// STUB (services module): mock values only. Keep the property names; replace
-// MEMBER with READ/WRITE backed by the real backend when Session.mock is false.
 #pragma once
 
 #include <QObject>
-#include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
+#include "sysfsled.h"
+
+class PropWatcher;
 class QQmlEngine;
 class QJSEngine;
+class QTimer;
 
-// Backlight (real backend: logind SetBrightness on /sys/class/backlight/*), night shift.
+// Backlight: logind SetBrightness on /sys/class/backlight/* (direct sysfs write
+// as fallback), optional auto-brightness from iio-sensor-proxy's ambient light
+// sensor, night shift flag. `backend` is "mock", "sysfs" or "none".
 // Registered in Registry as "Display".
-class Display : public QObject
+class DisplayService : public QObject
 {
     Q_OBJECT
-    QML_ELEMENT
+    QML_NAMED_ELEMENT(Display)
     QML_SINGLETON
-    Q_PROPERTY(QString backend READ backend CONSTANT)
-    Q_PROPERTY(qreal brightness MEMBER m_brightness NOTIFY brightnessChanged) // 0..1
-    Q_PROPERTY(bool autoBrightness MEMBER m_autoBrightness NOTIFY autoBrightnessChanged)
+    Q_PROPERTY(QString backend READ backend NOTIFY backendChanged)
+    Q_PROPERTY(qreal brightness READ brightness WRITE setBrightness NOTIFY brightnessChanged) // 0..1
+    Q_PROPERTY(bool autoBrightness READ autoBrightness WRITE setAutoBrightness NOTIFY autoBrightnessChanged)
     Q_PROPERTY(bool nightShift MEMBER m_nightShift NOTIFY nightShiftChanged)
     Q_PROPERTY(bool available MEMBER m_available NOTIFY availableChanged) // a backlight device exists
+    Q_PROPERTY(bool lightSensor READ lightSensor NOTIFY lightSensorChanged) // auto-brightness can work
+    Q_PROPERTY(qreal ambientLux READ ambientLux NOTIFY ambientLuxChanged) // last sensor reading, 0 if none
 
 public:
-    static Display *instance();
-    static Display *create(QQmlEngine *, QJSEngine *);
-    // "mock" or the real backend in use (e.g. "upower").
+    static DisplayService *instance();
+    static DisplayService *create(QQmlEngine *, QJSEngine *);
     QString backend() const { return m_backend; }
+    qreal brightness() const { return m_brightness; }
+    bool autoBrightness() const { return m_autoBrightness; }
+    bool lightSensor() const { return m_lightSensor; }
+    qreal ambientLux() const { return m_lux; }
+    void setBrightness(qreal b);
+    void setAutoBrightness(bool a);
+
+    // (Re)select the real backend (sysfs + sensor proxy); mock values are dropped.
+    void startReal();
+
+    // Ambient light (lux) -> target brightness 0..1 (logarithmic, like the eye).
+    static qreal brightnessForLux(qreal lux);
 
 Q_SIGNALS:
+    void backendChanged();
     void brightnessChanged();
     void autoBrightnessChanged();
     void nightShiftChanged();
     void availableChanged();
+    void lightSensorChanged();
+    void ambientLuxChanged();
 
 private:
-    explicit Display(QObject *parent = nullptr);
+    explicit DisplayService(QObject *parent = nullptr);
+    void apply(qreal b, bool fromUser);
+    void sensorChanged();
+    void updateClaim();
+    void glide();
     QString m_backend = QStringLiteral("mock");
     qreal m_brightness;
     bool m_autoBrightness;
     bool m_nightShift;
     bool m_available;
+    bool m_lightSensor = false;
+    qreal m_lux = 0;
+    qreal m_target = 0;
+    bool m_claimed = false;
+    SysfsLed::Device m_dev;
+    PropWatcher *m_sensor = nullptr;
+    QTimer *m_writeTimer = nullptr;
+    QTimer *m_glideTimer = nullptr;
 };

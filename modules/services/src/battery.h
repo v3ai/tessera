@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// STUB (services module): mock values only. Keep the property names; replace
-// MEMBER with READ/WRITE backed by the real backend when Session.mock is false.
 #pragma once
 
 #include <QObject>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
+class PropWatcher;
 class QQmlEngine;
 class QJSEngine;
 
@@ -17,7 +16,7 @@ class Battery : public QObject
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
-    Q_PROPERTY(QString backend READ backend CONSTANT)
+    Q_PROPERTY(QString backend READ backend NOTIFY backendChanged) // "mock", "upower", or "none" (no UPower)
     Q_PROPERTY(qreal level MEMBER m_level NOTIFY levelChanged) // 0..1
     Q_PROPERTY(bool charging MEMBER m_charging NOTIFY chargingChanged)
     Q_PROPERTY(bool pluggedIn MEMBER m_pluggedIn NOTIFY pluggedInChanged)
@@ -28,10 +27,13 @@ class Battery : public QObject
 public:
     static Battery *instance();
     static Battery *create(QQmlEngine *, QJSEngine *);
-    // "mock" or the real backend in use (e.g. "upower").
+    // "mock", "upower" or "none".
     QString backend() const { return m_backend; }
+    // (Re)connect to UPower on the bus selected by sysbus.h; mock values are dropped.
+    void startReal();
 
 Q_SIGNALS:
+    void backendChanged();
     void levelChanged();
     void chargingChanged();
     void pluggedInChanged();
@@ -41,6 +43,8 @@ Q_SIGNALS:
 
 private:
     explicit Battery(QObject *parent = nullptr);
+    void apply(const QVariantMap &p);
+    PropWatcher *m_watcher = nullptr;
     QString m_backend = QStringLiteral("mock");
     qreal m_level;
     bool m_charging;

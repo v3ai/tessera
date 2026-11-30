@@ -45,4 +45,43 @@ TestCase {
         compare(Media.playing, !playing)
         Media.playPause()
     }
+
+    function test_mockSettersClampAndNotify() {
+        var oldV = Audio.volume
+        Audio.volume = 1.7
+        compare(Audio.volume, 1.0)
+        Audio.volume = -3
+        compare(Audio.volume, 0.0)
+        Audio.volume = oldV
+        Audio.silentMode = true
+        verify(Audio.silentMode)
+        Audio.silentMode = false
+        verify(Audio.available)
+
+        Display.brightness = 0.25
+        compare(Display.brightness, 0.25)
+        Display.brightness = 0.6
+        Display.autoBrightness = true
+        verify(Display.autoBrightness)
+        Display.autoBrightness = false
+
+        verify(Flashlight.available)
+        Flashlight.on = true
+        verify(Flashlight.on)
+        Flashlight.intensity = 0.5
+        compare(Flashlight.intensity, 0.5)
+        Flashlight.intensity = 1.0
+        Flashlight.on = false
+        verify(!Flashlight.on)
+    }
+
+    function test_mockMediaSeekAndRotationUntouched() {
+        Media.seek(100)
+        compare(Media.position, 100)
+        Media.seek(9999)
+        compare(Media.position, Media.length)
+        Media.seek(42)
+        compare(Rotation.orientation, 0)
+        verify(Rotation.available)
+    }
 }

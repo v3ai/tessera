@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "rotation.h"
 
-#include "hardwarekeys.h"
+#include "propwatcher.h"
 #include "registry.h"
+#include "session.h"
+#include "shellstate.h"
+#include "sysbus.h"
 
 #include <QJSEngine>
+
+namespace {
+const QString kService = QStringLiteral("net.hadess.SensorProxy");
+const QString kPath = QStringLiteral("/net/hadess/SensorProxy");
+} // namespace
 
 Rotation *Rotation::instance()
 {
@@ -25,5 +33,73 @@ Rotation::Rotation(QObject *parent)
     , m_orientation(0)
 {
     Registry::instance()->registerObject(QStringLiteral("Rotation"), this);
-    // TODO(services): if (!Session::instance()->mock()) start the real backend.
+    if (!Session::instance()->mock())
+        startReal();
+}
+
+int Rotation::degreesFor(const QString &o)
+{
+    if (o == QLatin1String("normal"))
+        return 0;
+    if (o == QLatin1String("right-up"))
+        return 90;
+    if (o == QLatin1String("bottom-up"))
+        return 180;
+    if (o == QLatin1String("left-up"))
+        return 270;
+    return -1;
+}
+
+void Rotation::startReal()
+{
+    delete m_sensor;
+    m_claimed = false;
+    m_backend = QStringLiteral("none");
+    m_available = false;
+    m_orientation = 0;
+    m_sensor = new PropWatcher(SysBus::connection(SysBus::System, QStringLiteral("rotation")), kService, kPath, kService, this);
+    connect(m_sensor, &PropWatcher::changed, this, [this] { sync(); });
+    connect(m_sensor, &PropWatcher::availableChanged, this, [this] {
+        m_claimed = false; // a restarted proxy has forgotten our claim
+        sync();
+    });
+    // The orientation lock releases / reclaims the sensor.
+    connect(ShellState::instance(), &ShellState::rotationLockedChanged, this, [this] { sync(); });
+    Q_EMIT backendChanged();
+    Q_EMIT availableChanged();
+    Q_EMIT orientationChanged();
+}
+
+void Rotation::sync()
+{
+    const bool has = m_sensor->available() && m_sensor->value(QStringLiteral("HasAccelerometer")).toBool();
+    const QString backend = has ? QStringLiteral("sensorproxy") : QStringLiteral("none");
+    if (backend != m_backend) {
+        m_backend = backend;
+        Q_EMIT backendChanged();
+    }
+    if (has != m_available) {
+        m_available = has;
+        Q_EMIT availableChanged();
+    }
+    const bool locked = ShellState::instance()->property("rotationLocked").toBool();
+    const bool want = has && !locked;
+    if (want && !m_claimed) {
+        m_sensor->call(QStringLiteral("ClaimAccelerometer"));
+        m_claimed = true;
+    } else if (!want && m_claimed) {
+        m_sensor->call(QStringLiteral("ReleaseAccelerometer"));
+        m_claimed = false;
+    }
+    if (!has || locked)
+        return;
+    const int deg = degreesFor(m_sensor->value(QStringLiteral("AccelerometerOrientation")).toString());
+    if (deg < 0)
+        return;
+    if (deg != m_orientation) {
+        m_orientation = deg;
+        Q_EMIT orientationChanged();
+    }
+    if (ShellState::instance()->property("orientation").toInt() != deg)
+        ShellState::instance()->setProperty("orientation", deg);
 }

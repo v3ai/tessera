@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// STUB (services module): mock values only. Keep the property names; replace
-// MEMBER with READ/WRITE backed by the real backend when Session.mock is false.
 #pragma once
 
+#include <QHash>
 #include <QObject>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
+class PropWatcher;
 class QQmlEngine;
+class QTimer;
 class QJSEngine;
 
 // Now-playing for the active MPRIS player (real backend: org.mpris.MediaPlayer2.* on the session bus).
@@ -17,7 +18,7 @@ class Media : public QObject
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
-    Q_PROPERTY(QString backend READ backend CONSTANT)
+    Q_PROPERTY(QString backend READ backend NOTIFY backendChanged) // "mock" or "mpris"
     Q_PROPERTY(bool hasPlayer MEMBER m_hasPlayer NOTIFY hasPlayerChanged)
     Q_PROPERTY(bool playing MEMBER m_playing NOTIFY playingChanged)
     Q_PROPERTY(QString title MEMBER m_title NOTIFY titleChanged)
@@ -33,13 +34,18 @@ class Media : public QObject
 public:
     static Media *instance();
     static Media *create(QQmlEngine *, QJSEngine *);
-    // "mock" or the real backend in use (e.g. "upower").
+    // "mock" or "mpris".
     QString backend() const { return m_backend; }
     Q_INVOKABLE void playPause();
     Q_INVOKABLE void next();
     Q_INVOKABLE void previous();
+    // Seek the active player to `seconds` (needs a player that exposes a track id).
+    Q_INVOKABLE void seek(qreal seconds);
+    // (Re)connect to MPRIS players on the session bus; mock values are dropped.
+    void startReal();
 
 Q_SIGNALS:
+    void backendChanged();
     void hasPlayerChanged();
     void playingChanged();
     void titleChanged();
@@ -52,7 +58,22 @@ Q_SIGNALS:
     void canGoNextChanged();
     void canGoPreviousChanged();
 
+private Q_SLOTS:
+    void onNameOwner(const QString &name, const QString &oldOwner, const QString &newOwner);
+
 private:
+    struct Player;
+    void addPlayer(const QString &name);
+    void removePlayer(const QString &name);
+    void playerChanged(const QString &name);
+    void pickActive();
+    void showActive();
+    void pollPosition();
+    template<class T> void setIf(T &member, const T &v, void (Media::*sig)());
+    QHash<QString, Player *> m_players;
+    QString m_active;
+    QString m_trackId;
+    QTimer *m_positionTimer = nullptr;
     explicit Media(QObject *parent = nullptr);
     QString m_backend = QStringLiteral("mock");
     bool m_hasPlayer;
