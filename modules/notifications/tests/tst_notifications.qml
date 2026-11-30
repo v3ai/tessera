@@ -8,8 +8,10 @@ Item {
     width: 393
     height: 851
 
+    // The list as the lock screen uses it, below the banner area.
+    LockScreenNotifications { id: lockList; x: 0; y: 120; width: root.width; height: 700 }
     NotificationCenter { id: nc; anchors.fill: parent }
-    NotificationBanners { anchors.fill: parent }
+    NotificationBanners { id: banners; anchors.fill: parent }
     SignalSpy { id: postedSpy; target: NotificationStore; signalName: "posted" }
 
     TestCase {
@@ -19,6 +21,7 @@ Item {
         function init() { ShellState.reset() }
 
         function test_storeApi() {
+            postedSpy.clear()
             verify(NotificationStore.count >= 2) // mock seed
             var before = NotificationStore.count
             var id = NotificationStore.notify("Tests", "Hello", "World", "", "org.example.Test")
@@ -48,6 +51,444 @@ Item {
             }
             mouseRelease(root, 60, 260)
             verify(!ShellState.ncOpen)
+        }
+    }
+
+    TestCase {
+        name: "NotificationsUI"
+        when: windowShown
+
+        SignalSpy { id: bannerSpy; target: NotificationStore; signalName: "banner" }
+        SignalSpy { id: actionSpy; target: NotificationStore; signalName: "actionInvoked" }
+        SignalSpy { id: closedSpy; target: NotificationStore; signalName: "closed" }
+
+        readonly property string chatApp: "org.tessera.mock.messages"
+        readonly property string calApp: "org.tessera.mock.calendar"
+
+        function init() {
+            ShellState.reset()
+            NotificationStore.clear()
+            wait(200) // let the list finish its remove transitions
+            NotificationStore.setMuted(chatApp, false)
+            NotificationStore.setMuted(calApp, false)
+            banners.dwell = 60000
+            bannerSpy.clear()
+            actionSpy.clear()
+            closedSpy.clear()
+            tryVerify(function () { return !banners.active }, 3000)
+        }
+        function cleanup() {
+            AppWindowModel.closeAll()
+            ShellState.reset()
+            NotificationStore.clear()
+            tryVerify(function () { return !banners.active }, 3000)
+            tryVerify(function () { return nc.shown < 0.001 }, 3000)
+        }
+        function cleanupTestCase() {
+            // leave the mock seed behind for whatever runs next
+            NotificationStore.setMuted(chatApp, false)
+            NotificationStore.setMuted(calApp, false)
+            NotificationStore.notify("Messages", "Alex", "Running 5 min late, save me a seat!", "mail-send-symbolic", chatApp)
+            NotificationStore.notify("Calendar", "Team sync", "In 15 minutes - Room 2", "x-office-calendar-symbolic", calApp)
+        }
+
+        function banner() { return findChild(root, "banner") }
+        function centerOf(item) { return item.mapToItem(root, item.width / 2, item.height / 2) }
+        function clickItem(item) {
+            var p = centerOf(item)
+            mouseClick(root, p.x, p.y)
+        }
+        function dragTo(x0, y0, x1, y1, steps) {
+            mousePress(root, x0, y0)
+            for (var i = 1; i <= steps; ++i) {
+                mouseMove(root, x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps)
+                wait(4)
+            }
+        }
+        function showBanner(fields) {
+            var id = NotificationStore.post(fields)
+            tryVerify(function () { return banners.active && Math.abs(banner().y - banners.restY) < 1.5 }, 3000)
+            return id
+        }
+        function chat(summary, body) {
+            return NotificationStore.post({ appName: "Messages", appId: chatApp, summary: summary, body: body || "",
+                                            iconName: "mail-unread" })
+        }
+        function groupItem(i) {
+            tryVerify(function () { return lockList.itemAtIndex(i) !== null }, 3000)
+            return lockList.itemAtIndex(i).children[0]
+        }
+
+        // ------------------------------------------------------------ store
+
+        function test_storePostFieldsAndCloseReasons() {
+            var id = NotificationStore.post({ appName: "Chat", appId: chatApp, summary: "Alex", body: "<b>Hi</b> &amp; bye",
+                                              urgency: 2, transient: false,
+                                              actions: [{ key: "default", label: "Open" }, { key: "reply", label: "Reply" }] })
+            var n = NotificationStore.get(id)
+            compare(n.summary, "Alex")
+            compare(n.body, "Hi & bye")
+            compare(n.urgency, 2)
+            compare(n.actions.length, 2)
+            compare(NotificationStore.badgeCount(chatApp), 1)
+            compare(NotificationStore.badges[chatApp], 1)
+
+            NotificationStore.invokeAction(id, "reply")
+            compare(actionSpy.count, 1)
+            compare(actionSpy.signalArguments[0][1], "reply")
+            compare(closedSpy.count, 1)
+            compare(closedSpy.signalArguments[0][1], 2) // dismissed
+            compare(NotificationStore.badgeCount(chatApp), 0)
+
+            var id2 = chat("again")
+            NotificationStore.close(id2, 3)
+            compare(closedSpy.signalArguments[1][1], 3)
+        }
+
+        function test_groupsByAppNewestFirst() {
+            chat("one"); chat("two"); chat("three")
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            compare(NotificationStore.lockModel.count, 2)
+            compare(NotificationStore.lockModel.get(0).key, calApp)
+            var g = NotificationStore.lockModel.get(1)
+            compare(g.key, chatApp)
+            compare(g.count, 3)
+            compare(g.items[0].summary, "three")
+            NotificationStore.clearGroup(chatApp)
+            compare(NotificationStore.lockModel.count, 1)
+        }
+
+        // ----------------------------------------------------------- banners
+
+        function test_bannerDropsInOnMaterialAndLeavesByItself() {
+            banners.dwell = 1500
+            var ticks = Haptics.eventCount
+            var id = showBanner({ appName: "Messages", appId: chatApp, summary: "Alex", body: "See you at 8?" })
+            compare(findChild(banner(), "cardTitle").text, "Alex")
+            compare(findChild(banner(), "cardBody").text, "See you at 8?")
+            verify(Haptics.eventCount > ticks)
+            // The banner arrives above its rest position and settles there.
+            tryVerify(function () { return !banners.active }, 4000)
+            // Leaving the screen does not remove it from the list.
+            compare(NotificationStore.get(id).summary, "Alex")
+        }
+
+        function test_silentBannerHasNoHaptic() {
+            var ticks = Haptics.eventCount
+            showBanner({ appName: "Messages", appId: chatApp, summary: "Quiet", silent: true })
+            compare(Haptics.eventCount, ticks)
+        }
+
+        function test_bannerFollowsFingerOneToOneAndSwipeUpDismisses() {
+            var id = showBanner({ appName: "Messages", appId: chatApp, summary: "Alex", body: "Hello" })
+            var rest = banners.restY
+            dragTo(196, rest + 25, 196, rest + 25 - 40, 8)
+            verify(Math.abs(banner().y - rest + 40) <= 2) // tracks the finger
+            mouseMove(root, 196, rest + 25 - 55)
+            wait(4)
+            verify(Math.abs(banner().y - rest + 55) <= 2)
+            wait(120)
+            mouseRelease(root, 196, rest + 25 - 55)
+            tryVerify(function () { return !banners.active }, 3000)
+            // swipe-dismiss leaves the notification in the list
+            compare(NotificationStore.get(id).summary, "Alex")
+        }
+
+        function test_shortSlowDragSpringsBack() {
+            showBanner({ appName: "Messages", appId: chatApp, summary: "Alex", body: "Hello" })
+            var rest = banners.restY
+            dragTo(196, rest + 25, 196, rest + 5, 5)
+            wait(150)
+            mouseRelease(root, 196, rest + 5)
+            tryVerify(function () { return Math.abs(banner().y - rest) < 1.5 }, 3000)
+            verify(banners.active)
+        }
+
+        function test_bannerCanBeGrabbedWhileSpringingBack() {
+            showBanner({ appName: "Messages", appId: chatApp, summary: "Alex", body: "Hello" })
+            var rest = banners.restY
+            dragTo(196, rest + 25, 196, rest + 5, 6)
+            wait(150)
+            mouseRelease(root, 196, rest + 5)
+            wait(60) // mid-flight
+            var y1 = banner().y
+            verify(y1 >= rest - 20.5 && y1 < rest + 3)
+            dragTo(196, y1 + 25, 196, y1 + 25 - 16, 4)
+            // the spring stopped under the finger: no jump back to rest
+            verify(banner().y < y1 - 8 && banner().y > y1 - 24)
+            wait(150)
+            mouseRelease(root, 196, y1 + 25 - 16)
+            tryVerify(function () { return Math.abs(banner().y - rest) < 1.5 }, 3000)
+        }
+
+        function test_pullDownOpensBannerAndShowsActions() {
+            var id = showBanner({ appName: "Messages", appId: chatApp, summary: "Alex",
+                                  body: "Are you coming tonight? We are meeting at the old bridge at eight and then walking over.",
+                                  actions: [{ key: "reply", label: "Reply" }] })
+            var rest = banners.restY
+            var closedHeight = banner().height
+            verify(!banners.expanded)
+            dragTo(196, rest + 25, 196, rest + 25 + 90, 9)
+            wait(150)
+            mouseRelease(root, 196, rest + 25 + 90)
+            tryVerify(function () { return banners.expanded }, 2000)
+            tryVerify(function () { return banner().height > closedHeight + 30 }, 2000)
+            tryVerify(function () { return Math.abs(banner().y - rest) < 1.5 }, 3000)
+
+            var btn = findChild(banner(), "action.reply")
+            verify(btn)
+            tryVerify(function () { return btn.parent.parent.opacity > 0.95 }, 2000)
+            clickItem(btn)
+            compare(actionSpy.count, 1)
+            compare(actionSpy.signalArguments[0][0], id)
+            compare(actionSpy.signalArguments[0][1], "reply")
+            tryVerify(function () { return !banners.active }, 3000)
+        }
+
+        function test_tapOpensTheAppAndHidesBannerForForegroundApp() {
+            var id = showBanner({ appName: "Notes", appId: "org.tessera.mock.notes", summary: "Reminder", body: "Buy milk" })
+            mouseClick(root, 196, banners.restY + 30)
+            compare(ShellState.launchingAppId, "org.tessera.mock.notes")
+            tryCompare(AppWindowModel, "count", 1)
+            compare(NotificationStore.get(id).summary, undefined) // opened = handled
+            tryVerify(function () { return !banners.active }, 3000)
+
+            // The app is in front now: its own notifications do not pop up over it.
+            tryCompare(ShellState, "foregroundAppId", "org.tessera.mock.notes")
+            NotificationStore.post({ appName: "Notes", appId: "org.tessera.mock.notes", summary: "Another" })
+            wait(300)
+            verify(!banners.active)
+        }
+
+        function test_doNotDisturbSuppressesBannersButCriticalPasses() {
+            ShellState.doNotDisturb = true
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Shh" })
+            wait(300)
+            verify(!banners.active)
+            compare(bannerSpy.count, 0)
+            compare(NotificationStore.lockModel.count, 1) // still listed
+
+            showBanner({ appName: "Battery", summary: "Critically low", urgency: 2 })
+            verify(banners.active)
+            // Critical banners stay until the user deals with them.
+            banners.dwell = 100
+            wait(500)
+            verify(banners.active)
+        }
+
+        function test_nothingPopsUpWhileLockedOrCenterOpen() {
+            ShellState.locked = true
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Locked" })
+            wait(300)
+            verify(!banners.active)
+            ShellState.locked = false
+            ShellState.ncOpen = true
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Open" })
+            wait(300)
+            verify(!banners.active)
+        }
+
+        function test_newerBannerPushesTheOldOneOut() {
+            showBanner({ appName: "Messages", appId: chatApp, summary: "First" })
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Second" })
+            tryVerify(function () {
+                return banners.active && banners.current.summary === "Second" && Math.abs(banner().y - banners.restY) < 1.5
+            }, 4000)
+        }
+
+        function test_replacedNotificationUpdatesBannerInPlace() {
+            var id = showBanner({ appName: "Messages", appId: chatApp, summary: "Typing" })
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Typing...", replacesId: id })
+            tryCompare(findChild(banner(), "cardTitle"), "text", "Typing...")
+            compare(NotificationStore.count, 1)
+            verify(Math.abs(banner().y - banners.restY) < 1.5)
+        }
+
+        // ------------------------------------------------- Notification Center
+
+        function test_centerFollowsFingerThenSpringsOpen() {
+            mousePress(root, 60, 10)
+            for (var i = 1; i <= 12; ++i) {
+                mouseMove(root, 60, 10 + i * 25)
+                wait(4)
+            }
+            // 300 pt of finger travel = 300 / travel of the sheet, 1:1
+            verify(Math.abs(nc.shown - 300 / nc.height) < 0.02)
+            verify(Math.abs(ShellState.ncProgress - nc.shown) < 0.02)
+            var sheet = findChild(nc, "ncSheet")
+            verify(Math.abs(sheet.y - (-nc.height + 300)) < 8)
+            wait(120)
+            mouseRelease(root, 60, 310)
+            verify(ShellState.ncOpen)
+            tryVerify(function () { return nc.shown > 0.995 }, 3000)
+            compare(ShellState.ncProgress, 0)
+        }
+
+        function test_shortPullFallsBack() {
+            mousePress(root, 60, 10)
+            for (var i = 1; i <= 4; ++i) {
+                mouseMove(root, 60, 10 + i * 25)
+                wait(4)
+            }
+            verify(nc.shown > 0.08)
+            wait(120)
+            mouseRelease(root, 60, 110)
+            verify(!ShellState.ncOpen)
+            tryVerify(function () { return nc.shown < 0.002 }, 3000)
+        }
+
+        function test_flickOpensEvenWhenShort() {
+            mousePress(root, 60, 10)
+            for (var i = 1; i <= 4; ++i) {
+                mouseMove(root, 60, 10 + i * 25)
+                wait(2)
+            }
+            mouseRelease(root, 60, 110) // no pause: finger velocity counts
+            verify(ShellState.ncOpen)
+            tryVerify(function () { return nc.shown > 0.995 }, 3000)
+        }
+
+        function test_pullFromTopRightIsNotTheCenter() {
+            mousePress(root, 360, 10)
+            for (var i = 1; i <= 10; ++i) {
+                mouseMove(root, 360, 10 + i * 25)
+                wait(4)
+            }
+            mouseRelease(root, 360, 260)
+            verify(!ShellState.ncOpen)
+        }
+
+        function test_swipeUpFromBottomClosesTheCenterFollowingTheFinger() {
+            ShellState.ncOpen = true
+            tryVerify(function () { return nc.shown > 0.995 }, 3000)
+            dragTo(196, 845, 196, 445, 10)
+            verify(Math.abs(nc.shown - (1 - 400 / nc.height)) < 0.03)
+            wait(120)
+            mouseRelease(root, 196, 445)
+            verify(!ShellState.ncOpen)
+            tryVerify(function () { return nc.shown < 0.002 }, 3000)
+        }
+
+        function test_centerListsGroupsAndClearAllEmptiesIt() {
+            chat("one", "first"); chat("two", "second")
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            ShellState.ncOpen = true
+            tryVerify(function () { return nc.shown > 0.995 }, 3000)
+            verify(findChild(nc, "ncClearAll").visible)
+            verify(!findChild(nc, "ncEmpty").visible)
+            clickItem(findChild(nc, "ncClearAll"))
+            compare(NotificationStore.count, 0)
+            verify(findChild(nc, "ncEmpty").visible)
+            verify(ShellState.ncOpen) // the tap on the button did not close the sheet
+        }
+
+        function test_tapOutsideTheCardsClosesTheCenter() {
+            ShellState.ncOpen = true
+            tryVerify(function () { return nc.shown > 0.995 }, 3000)
+            mouseClick(root, 196, 700)
+            verify(!ShellState.ncOpen)
+            tryVerify(function () { return nc.shown < 0.002 }, 3000)
+        }
+
+        // ------------------------------------------------------- list behavior
+
+        function test_stackExpandsOnTapAndCollapsesAgain() {
+            chat("one", "first"); chat("two", "second"); chat("three", "third")
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            tryCompare(lockList, "count", 2)
+            var stack = groupItem(1)
+            compare(stack.count, 3)
+            verify(!stack.expanded)
+            tryVerify(function () { return stack.height > 20 }, 3000)
+            var collapsedHeight = stack.height
+            verify(findChild(stack, "stackPeek1"))
+
+            var p = stack.mapToItem(root, 60, 30)
+            mouseClick(root, p.x, p.y)
+            tryVerify(function () { return stack.expanded && stack.progress > 0.99 }, 3000)
+            verify(stack.height > collapsedHeight + 100)
+            compare(ShellState.launchingAppId, "") // expanding did not open the app
+
+            clickItem(findChild(stack, "showLess"))
+            tryVerify(function () { return !stack.expanded && stack.progress < 0.01 }, 3000)
+            verify(Math.abs(stack.height - collapsedHeight) < 3)
+        }
+
+        function test_tapOnSingleNotificationOpensItsApp() {
+            NotificationStore.post({ appName: "Notes", appId: "org.tessera.mock.notes", summary: "Reminder" })
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            clickItem(row.cardItem)
+            tryCompare(AppWindowModel, "count", 1)
+            compare(ShellState.launchingAppId, "org.tessera.mock.notes")
+            compare(NotificationStore.count, 0)
+        }
+
+        function test_swipeLeftRevealsMuteAndClear() {
+            var id = NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var p = row.mapToItem(root, 300, row.height / 2)
+            dragTo(p.x, p.y, p.x - 110, p.y, 8)
+            // follows the finger 1:1
+            verify(Math.abs(row.offset + 110) < 4)
+            wait(120)
+            mouseRelease(root, p.x - 110, p.y)
+            tryVerify(function () { return row.revealed && Math.abs(row.offset + row.revealWidth) < 1 }, 3000)
+
+            clickItem(findChild(row, "muteButton"))
+            verify(NotificationStore.isMuted(calApp))
+            tryVerify(function () { return Math.abs(row.offset) < 1 }, 3000)
+
+            // muted apps stay in the list but no longer pop up
+            bannerSpy.clear()
+            NotificationStore.notify("Calendar", "Later", "", "", calApp)
+            compare(bannerSpy.count, 0)
+
+            // reveal again and clear (the new notification rebuilt the rows)
+            tryVerify(function () { return findChild(groupItem(0), "notificationRow") !== null }, 3000)
+            row = findChild(groupItem(0), "notificationRow")
+            p = row.mapToItem(root, 300, row.height / 2)
+            dragTo(p.x, p.y, p.x - 110, p.y, 8)
+            wait(120)
+            mouseRelease(root, p.x - 110, p.y)
+            tryVerify(function () { return row.revealed }, 3000)
+            var before = NotificationStore.count
+            clickItem(findChild(row, "clearButton"))
+            tryVerify(function () { return NotificationStore.count < before }, 3000)
+        }
+
+        function test_fastLongSwipeClearsTheNotification() {
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var p = row.mapToItem(root, 350, row.height / 2)
+            dragTo(p.x, p.y, 20, p.y, 5)
+            mouseRelease(root, 20, p.y)
+            tryCompare(NotificationStore, "count", 0, 3000)
+        }
+
+        function test_swipeOnCollapsedStackClearsTheWholeGroup() {
+            chat("one"); chat("two"); chat("three")
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var p = row.mapToItem(root, 350, row.height / 2)
+            dragTo(p.x, p.y, 20, p.y, 5)
+            mouseRelease(root, 20, p.y)
+            tryCompare(NotificationStore, "count", 0, 3000)
+        }
+
+        function test_partialSwipeSpringsBack() {
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var p = row.mapToItem(root, 300, row.height / 2)
+            dragTo(p.x, p.y, p.x - 25, p.y, 5)
+            wait(150)
+            mouseRelease(root, p.x - 25, p.y)
+            tryVerify(function () { return Math.abs(row.offset) < 1 }, 3000)
+            verify(!row.revealed)
+            compare(NotificationStore.count, 1)
         }
     }
 }

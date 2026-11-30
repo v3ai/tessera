@@ -1,0 +1,51 @@
+// NotificationActions (singleton) - what happens when the user taps a
+// notification, shared by banners, the Notification Center and the lock screen.
+pragma Singleton
+import QtQuick
+import Tessera.Core
+
+QtObject {
+    id: actions
+
+    // A theme text style with another weight (the ramp only has one weight per style).
+    function weighted(f, weight) {
+        return Qt.font({ family: f.family, pixelSize: f.pixelSize, weight: weight, letterSpacing: f.letterSpacing })
+    }
+
+    // "5m ago" style label for a notification time, relative to the shell clock.
+    function relativeTime(time) {
+        if (!time)
+            return ""
+        var secs = Math.floor((Clock.now.getTime() - time.getTime()) / 1000)
+        if (secs < 60)
+            return qsTr("now")
+        var mins = Math.floor(secs / 60)
+        if (mins < 60)
+            return qsTr("%1m ago").arg(mins)
+        var hours = Math.floor(mins / 60)
+        if (hours < 24)
+            return qsTr("%1h ago").arg(hours)
+        var days = Math.floor(hours / 24)
+        return days === 1 ? qsTr("Yesterday") : qsTr("%1d ago").arg(days)
+    }
+
+    // Open the app behind a notification. `origin` is the icon item the launch
+    // zoom starts from (any Item, may be null). Returns true when an app started.
+    // While locked nothing opens: the lock screen has to be unlocked first.
+    function open(notification, origin) {
+        if (!notification || !notification.id)
+            return false
+        if (ShellState.locked)
+            return false
+        var launched = false
+        if (notification.appId.length > 0) {
+            if (origin)
+                ShellState.launchOrigin = origin.mapToItem(null, 0, 0, origin.width, origin.height)
+            ShellState.launchingAppId = notification.appId
+            launched = AppModel.launch(notification.appId)
+        }
+        NotificationStore.activate(notification.id)
+        ShellState.ncOpen = false
+        return launched
+    }
+}
