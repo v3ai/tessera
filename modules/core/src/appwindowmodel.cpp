@@ -366,13 +366,21 @@ void AppWindowModel::addXdgToplevel(QObject *xdgSurfaceObj, QObject *toplevelObj
     connect(toplevel, &QObject::destroyed, this, [this, id] { removeWindow(id); });
 
     insertFront(w);
-    if (ShellState::instance()->property("locked").toBool()) {
-        // Never take focus or the foreground behind the lock screen; show it on unlock.
-        m_pendingId = id;
-        configure(m_windows.at(rowOf(id)));
-    } else {
-        setActive(id);
-    }
+    // get_toplevel and set_parent normally arrive in one request batch, i.e.
+    // after this call. Activate and configure only once the batch has been
+    // processed, so a dialog is never briefly activated as a root app window.
+    QMetaObject::invokeMethod(this, [this, id] {
+        const int row = rowOf(id);
+        if (row < 0)
+            return;
+        if (ShellState::instance()->property("locked").toBool()) {
+            // Never take focus or the foreground behind the lock screen; show it on unlock.
+            m_pendingId = id;
+            configure(m_windows.at(row));
+        } else {
+            setActive(id);
+        }
+    }, Qt::QueuedConnection);
 }
 
 int AppWindowModel::addMockWindow(const QString &appId, const QString &title, const QString &color)

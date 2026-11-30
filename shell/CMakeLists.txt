@@ -52,6 +52,7 @@ if(TESSERA_BUILD_TESTS)
              COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
                      --client "$<TARGET_FILE:tessera-testclient> --dialog"
                      --expect-log "focus window 2 \\(app window 1\\)" --expect-log "dialog closed"
+                     --forbid-log "app window 2\\)"
                      --expect-final-focus "focus window 1 \\(app window 1\\)"
                      "${CMAKE_BINARY_DIR}/test-shots/nested-dialog.png")
     set_tests_properties(shell.nested_client shell.nested_client_hidpi shell.nested_maximized
