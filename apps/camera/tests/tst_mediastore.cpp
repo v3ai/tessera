@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <QFile>
+#include <QImage>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include "mediastore.h"
+
+class TestMediaStore : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void paths_data()
+    {
+        QTest::addColumn<bool>("video");
+        QTest::newRow("photo") << false;
+        QTest::newRow("video") << true;
+    }
+
+    void paths()
+    {
+        QFETCH(bool, video);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MediaStore s;
+        s.setRootDir(dir.path());
+        const QString p = video ? s.newVideoPath() : s.newPhotoPath();
+        QVERIFY(p.startsWith(video ? dir.path() + "/Videos/Camera/VID_" : dir.path() + "/Pictures/Camera/IMG_"));
+        QVERIFY(p.endsWith(video ? ".mp4" : ".jpg"));
+        QVERIFY(QFileInfo(p).dir().exists());
+        // A path that is already taken is never handed out again.
+        QVERIFY(QFile(p).open(QIODevice::WriteOnly));
+        QVERIFY(p != (video ? s.newVideoPath() : s.newPhotoPath()));
+    }
+
+    void latestTracksNewestCapture()
+    {
+        QTemporaryDir dir;
+        MediaStore s;
+        s.setRootDir(dir.path());
+        QVERIFY(s.latest().isEmpty());
+        QSignalSpy spy(&s, &MediaStore::latestChanged);
+
+        const QString photo = s.newPhotoPath();
+        QImage img(8, 8, QImage::Format_RGB32);
+        img.fill(Qt::red);
+        QVERIFY(img.save(photo));
+        s.refresh();
+        QCOMPARE(s.latest(), QUrl::fromLocalFile(photo));
+        QVERIFY(!s.latestIsVideo());
+        QCOMPARE(spy.count(), 1);
+
+        QTest::qSleep(30);
+        const QString vid = s.newVideoPath();
+        QVERIFY(s.writePlaceholder(vid));
+        QCOMPARE(s.latest(), QUrl::fromLocalFile(vid));
+        QVERIFY(s.latestIsVideo());
+
+        s.refresh(); // nothing changed: no extra signal
+        QCOMPARE(spy.count(), 2);
+    }
+
+    void cropToSquareCentres()
+    {
+        QTemporaryDir dir;
+        MediaStore s;
+        s.setRootDir(dir.path());
+        const QString p = s.newPhotoPath(QStringLiteral("png"));
+        QImage img(40, 30, QImage::Format_RGB32);
+        img.fill(Qt::black);
+        QVERIFY(img.save(p));
+        QVERIFY(s.cropToSquare(p));
+        const QImage out(p);
+        QCOMPARE(out.width(), 30);
+        QCOMPARE(out.height(), 30);
+        QVERIFY(s.cropToSquare(p)); // already square: untouched, still ok
+        QVERIFY(!s.cropToSquare(dir.path() + "/missing.png"));
+    }
+
+    void openInPhotosIsRecordedInMock()
+    {
+        qputenv("TESSERA_MOCK", "1");
+        QTemporaryDir dir;
+        MediaStore s;
+        QVERIFY(s.mock());
+        s.setRootDir(dir.path());
+        QSignalSpy spy(&s, &MediaStore::lastOpenedChanged);
+        s.openInPhotos(); // empty library: the folder
+        QCOMPARE(s.lastOpened(), QUrl::fromLocalFile(s.photoDir()));
+        const QUrl f = QUrl::fromLocalFile(dir.path() + "/x.jpg");
+        s.openInPhotos(f);
+        QCOMPARE(s.lastOpened(), f);
+        QCOMPARE(spy.count(), 2);
+    }
+
+    void formatDuration()
+    {
+        MediaStore s;
+        QCOMPARE(s.formatDuration(0), QStringLiteral("0:00"));
+        QCOMPARE(s.formatDuration(7), QStringLiteral("0:07"));
+        QCOMPARE(s.formatDuration(65), QStringLiteral("1:05"));
+        QCOMPARE(s.formatDuration(3723), QStringLiteral("1:02:03"));
+        QCOMPARE(s.formatDuration(-4), QStringLiteral("0:00"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestMediaStore)
+#include "tst_mediastore.moc"
