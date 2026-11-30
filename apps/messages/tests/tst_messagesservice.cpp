@@ -1,0 +1,233 @@
+#include "messagesservice.h"
+
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+class TstMessagesService : public QObject
+{
+    Q_OBJECT
+private:
+    static constexpr qint64 kNow = 1'700'000'000'000LL;   // fixed clock
+
+    static std::unique_ptr<MessagesService> make(const QString &dataDir = QString(), bool seed = false)
+    {
+        auto s = std::make_unique<MessagesService>();
+        s->setMock(true);
+        s->setSeedMock(seed);
+        s->setNowMs(kNow);
+        if (!dataDir.isEmpty())
+            s->setDataDir(dataDir);
+        s->componentComplete();
+        s->mockBackend()->sendDelayMs = 5;
+        s->mockBackend()->deliveryDelayMs = 5;
+        return s;
+    }
+
+    static QVariant role(QAbstractItemModel *m, int row, const char *name)
+    {
+        const auto roles = m->roleNames();
+        for (auto it = roles.begin(); it != roles.end(); ++it)
+            if (it.value() == name)
+                return m->data(m->index(row, 0), it.key());
+        return {};
+    }
+
+private slots:
+    void seededMockHasConversationsPinnedFirst()
+    {
+        auto s = make(QString(), true);
+        auto *m = qobject_cast<QAbstractItemModel *>(s->conversations());
+        QVERIFY(m->rowCount() >= 6);
+        QVERIFY(role(m, 0, "pinned").toBool());
+        QVERIFY(role(m, 1, "pinned").toBool());
+        QVERIFY(!role(m, 2, "pinned").toBool());
+        QCOMPARE(role(m, 0, "group").toString(), QStringLiteral("Pinned"));
+        QVERIFY(s->unreadTotal() >= 3);
+        QCOMPARE(role(m, 0, "name").toString(), QStringLiteral("Maya Chen"));   // contact resolved
+    }
+
+    void sendWalksThroughSentAndDelivered()
+    {
+        auto s = make();
+        QVERIFY(!s->send(QStringLiteral("+15550100"), QStringLiteral("   ")));
+        QVERIFY(s->send(QStringLiteral("+1 555 0100"), QStringLiteral(" hello ")));
+        const QString key = s->keyFor(QStringLiteral("+15550100"));
+        auto th = s->store().thread(key);
+        QCOMPARE(th.size(), 1);
+        QCOMPARE(th[0].text, QStringLiteral("hello"));
+        QCOMPARE(th[0].status, int(SmsMessage::Sending));
+        QTRY_COMPARE(s->store().thread(key)[0].status, int(SmsMessage::Delivered));
+        QVERIFY(!s->store().thread(key)[0].modemPath.isEmpty());
+    }
+
+    void failedSendCanBeRetried()
+    {
+        auto s = make();
+        QVERIFY(s->send(QStringLiteral("+15550000"), QStringLiteral("nope")));   // numbers ending 0000 fail
+        const QString key = s->keyFor(QStringLiteral("+15550000"));
+        QTRY_COMPARE(s->store().thread(key)[0].status, int(SmsMessage::Failed));
+        ThreadModel tm;
+        tm.setService(s.get());
+        tm.setKey(key);
+        QVERIFY(role(&tm, 0, "statusLabel").toString().contains(QStringLiteral("Not delivered")));
+        const QString id = s->store().thread(key)[0].id;
+        s->retry(id);
+        QCOMPARE(s->store().thread(key)[0].status, int(SmsMessage::Sending));
+    }
+
+    void incomingMessageNotifiesOnlyWhenNotFocused()
+    {
+        auto s = make();
+        QSignalSpy got(s.get(), &MessagesService::messageReceived);
+        s->setAppActive(true);
+        s->simulateIncoming(QStringLiteral("+15550101"), QStringLiteral("while focused"));
+        QCOMPARE(got.count(), 1);
+        QCOMPARE(s->notificationCount(), 0);
+        QCOMPARE(s->unreadTotal(), 1);
+
+        s->setAppActive(false);
+        s->simulateIncoming(QStringLiteral("+15550101"), QStringLiteral("while away"));
+        QCOMPARE(s->notificationCount(), 1);
+        const QVariantMap n = s->lastNotification();
+        QCOMPARE(n.value(QStringLiteral("body")).toString(), QStringLiteral("while away"));
+        QCOMPARE(n.value(QStringLiteral("desktopEntry")).toString(), QStringLiteral("org.tessera.Messages"));
+        QCOMPARE(s->unreadTotal(), 2);
+    }
+
+    void openConversationReceivesAsRead()
+    {
+        auto s = make();
+        s->simulateIncoming(QStringLiteral("+15550101"), QStringLiteral("first"));
+        const QString key = s->keyFor(QStringLiteral("+15550101"));
+        QCOMPARE(s->unreadTotal(), 1);
+        s->setOpenConversation(key);               // opening marks read
+        QCOMPARE(s->unreadTotal(), 0);
+        s->simulateIncoming(QStringLiteral("+15550101"), QStringLiteral("second"));
+        QCOMPARE(s->unreadTotal(), 0);             // arrives into the open thread
+        QCOMPARE(s->notificationCount(), 0);
+    }
+
+    void modelsFilterPinAndDelete()
+    {
+        auto s = make(QString(), true);
+        auto *m = qobject_cast<QAbstractItemModel *>(s->conversations());
+        const int all = m->rowCount();
+        s->setFilter(QStringLiteral("lemon"));
+        QCOMPARE(m->rowCount(), 1);
+        QCOMPARE(role(m, 0, "name").toString(), QStringLiteral("Grandma Rose"));
+        s->setFilter(QStringLiteral("jonas"));
+        QCOMPARE(m->rowCount(), 1);
+        s->setFilter(QString());
+        QCOMPARE(m->rowCount(), all);
+
+        const QString leo = s->keyFor(QStringLiteral("+15550104"));
+        s->setPinned(leo, true);
+        QCOMPARE(role(m, 0, "name").toString(), QStringLiteral("Leo Martins"));   // newest pinned first
+        QVERIFY(role(m, 0, "pinned").toBool());
+        QVERIFY(role(m, 2, "pinned").toBool());
+        QVERIFY(!role(m, 3, "pinned").toBool());
+        s->deleteConversation(leo);
+        QCOMPARE(m->rowCount(), all - 1);
+    }
+
+    void threadModelGroupsAndHeaders()
+    {
+        auto s = make();
+        const qint64 min = 60'000;
+        s->mockBackend()->simulateIncoming(QStringLiteral("+15550100"), QStringLiteral("a"), kNow - 200 * min);
+        s->mockBackend()->simulateIncoming(QStringLiteral("+15550100"), QStringLiteral("b"), kNow - 199 * min);
+        s->mockBackend()->simulateIncoming(QStringLiteral("+15550100"), QStringLiteral("c"), kNow - 10 * min);
+        const QString key = s->keyFor(QStringLiteral("+15550100"));
+        ThreadModel tm;
+        tm.setService(s.get());
+        tm.setKey(key);
+        QCOMPARE(tm.rowCount(), 3);
+        QVERIFY(!role(&tm, 0, "header").toString().isEmpty());     // first message
+        QVERIFY(role(&tm, 1, "header").toString().isEmpty());      // a minute later
+        QVERIFY(!role(&tm, 2, "header").toString().isEmpty());     // > 1 h gap
+        QVERIFY(role(&tm, 0, "startsRun").toBool());
+        QVERIFY(!role(&tm, 0, "endsRun").toBool());
+        QVERIFY(!role(&tm, 1, "startsRun").toBool());
+        QVERIFY(role(&tm, 1, "endsRun").toBool());
+
+        // New rows are appended, not a reset.
+        QSignalSpy inserted(&tm, &QAbstractItemModel::rowsInserted);
+        QSignalSpy reset(&tm, &QAbstractItemModel::modelReset);
+        s->mockBackend()->simulateIncoming(QStringLiteral("+15550100"), QStringLiteral("d"), kNow - 5 * min);
+        QCOMPARE(inserted.count(), 1);
+        QCOMPARE(reset.count(), 0);
+        QCOMPARE(tm.rowCount(), 4);
+    }
+
+    void deletingOneMessageKeepsTheRest()
+    {
+        auto s = make();
+        s->mockBackend()->simulateIncoming(QStringLiteral("+15550100"), QStringLiteral("a"), kNow - 3000);
+        s->mockBackend()->simulateIncoming(QStringLiteral("+15550100"), QStringLiteral("b"), kNow - 2000);
+        const QString key = s->keyFor(QStringLiteral("+15550100"));
+        const QString id = s->store().thread(key)[0].id;
+        s->deleteMessage(id);
+        QCOMPARE(s->threadSize(key), 1);
+        QCOMPARE(s->store().thread(key)[0].text, QStringLiteral("b"));
+    }
+
+    void historySurvivesRestart()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QString key;
+        {
+            auto s = make(dir.path());
+            s->simulateIncoming(QStringLiteral("+15550101"), QStringLiteral("kept"));
+            key = s->keyFor(QStringLiteral("+15550101"));
+            s->setPinned(key, true);
+        }
+        auto s2 = make(dir.path());
+        QCOMPARE(s2->threadSize(key), 1);
+        QVERIFY(s2->isPinned(key));
+        QCOMPARE(s2->unreadTotal(), 1);
+    }
+
+    void markUnreadAndRead()
+    {
+        auto s = make();
+        s->simulateIncoming(QStringLiteral("+15550101"), QStringLiteral("x"));
+        const QString key = s->keyFor(QStringLiteral("+15550101"));
+        s->markRead(key);
+        QCOMPARE(s->unreadTotal(), 0);
+        s->markUnread(key);
+        QCOMPARE(s->unreadTotal(), 1);
+    }
+
+    void contactsFromDirectoryResolveNames()
+    {
+        QTemporaryDir dir;
+        QFile f(dir.filePath(QStringLiteral("a.vcf")));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("BEGIN:VCARD\nVERSION:4.0\nFN:Zed Zimmer\nTEL:+15550142\nEND:VCARD\n");
+        f.close();
+        auto s = std::make_unique<MessagesService>();
+        s->setMock(true);
+        s->setSeedMock(false);
+        s->setContactsDir(dir.path());
+        s->componentComplete();
+        QCOMPARE(s->displayName(QStringLiteral("+19998887777")), QStringLiteral("+19998887777"));   // unknown: the number
+        QCOMPARE(s->displayName(QStringLiteral("+15550142")), QStringLiteral("Zed Zimmer"));
+        QCOMPARE(s->suggest(QStringLiteral("zim")).size(), 1);
+    }
+
+    void formatsTimes()
+    {
+        const qint64 now = QDateTime(QDate(2026, 3, 18), QTime(15, 0)).toMSecsSinceEpoch();
+        auto at = [](int d, int h) { return QDateTime(QDate(2026, 3, d), QTime(h, 5)).toMSecsSinceEpoch(); };
+        QCOMPARE(MessageFormat::listTime(at(18, 9), now), QStringLiteral("09:05"));
+        QCOMPARE(MessageFormat::listTime(at(17, 23), now), QStringLiteral("Yesterday"));
+        QCOMPARE(MessageFormat::headerTime(at(18, 9), now), QStringLiteral("Today 09:05"));
+        QCOMPARE(MessageFormat::headerTime(at(17, 23), now), QStringLiteral("Yesterday 23:05"));
+        QVERIFY(MessageFormat::listTime(at(2, 8), now).contains(QStringLiteral("Mar")));
+    }
+};
+
+QTEST_GUILESS_MAIN(TstMessagesService)
+#include "tst_messagesservice.moc"
