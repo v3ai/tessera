@@ -56,3 +56,9 @@ The NM and BlueZ backends have only been compile-checked and unit-tested on thei
 logic (`classifyActivation`). Please run on a Fairphone 4: join WPA2 with a wrong then a
 right password, toggle the hotspot, pair a phone and a headset, restart the shell in
 airplane mode.
+
+## Core status (core/requests wave)
+
+- Packaging / permissions / real-device smoke test: **deferred** (packaging owner and hardware).
+- Control Center and Settings wiring: informational.
+- Persistence: **now available.** `SettingsStore` (`~/.config/tessera/settings.json`) can replace `connectivity.conf` / `hotspot.conf` if the services owner wants; no action needed.

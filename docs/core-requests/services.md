@@ -167,3 +167,12 @@ backends. A contacts provider should set it; the model already prefers it.
   unlocked and in use; needs the notification/banner presenter and `ShellState.locked`.
 - Ringtone (section 6), call pill in the status bar to return to a call (section 3),
   contact names (section 7).
+
+
+## Core status (core/requests wave)
+
+- 1. Mount the call layer: **done.** `ShellSlot { name: "call"; z: 55 }` with `CallOverlay`, between notificationcenter and statusbar; `call` is in the z-order comment and in `shell/tests/tst_shell.qml`. While power's compact banner is showing (`PowerLayer.useBanner`), the slot is hidden so ringing is not drawn twice (fixed after review: `Main.qml` read `slot.power.item.useBanner`, but the registry holds the PowerLayer itself, so the slot was never hidden; now `slot.power.useBanner`, covered by `test_unlockedCallShowsBannerNotFullScreenOverlay`). Hardware key routing (power key declines, volume silences) is not done.
+- 1b. `simulate*` instead of assignment: **already done** by the integration pass.
+- 1c. Call tokens: **done.** `Theme.call.{buttonSize, avatarSize, avatarGlyph, pillHeight, sliderHeight}`; `CallStyle.qml` can forward to them or be removed.
+- 2. ShellState additions: **done.** `ShellState.callActive` (bool) is bound by the shell to `Telephony.callState !== "idle"`. Calls also wake the screen (`requestWake("call")`).
+- 3. to 9.: other owners (statusbar, lockscreen/setup, notifications, audio, apps, packaging); **no core change.**

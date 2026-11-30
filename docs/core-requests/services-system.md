@@ -39,3 +39,11 @@ session); the torch LED needs the same, which logind supports for the `leds`
 subsystem. `iio-sensor-proxy` and `upower` must be running (postmarketOS
 packages `iio-sensor-proxy`, `upower`, `wireplumber`, `pipewire-tools` for
 `wpctl`).
+
+## Core status (core/requests wave)
+
+- Apply `ShellState.orientation`: **deferred.** Rotating the UI root also needs compositor output and client configure rotation; too large to do safely without a device.
+- Night shift tint: **done.** `shell/Main.qml` draws a warm full-screen wash (`Theme.nightShiftTint`, objectName `nightShift`, z 105, touch-transparent) that fades in with `Display.nightShift`.
+- Low Power Mode frame rate cap: **deferred** (needs render-loop work on device).
+- Silent mode consumers: **declined for core** (notifications and call overlay owners).
+- Permissions on device: packaging.

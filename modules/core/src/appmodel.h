@@ -18,7 +18,8 @@ class QFileSystemWatcher;
 //
 // Roles: appId, name, genericName, comment, icon (theme name or path),
 //        iconSource ("image://tessera/appicon/<appId>"), categories, keywords,
-//        desktopFile, terminal, color (mock tint), glyph (mock symbolic icon)
+//        desktopFile, terminal, color (mock tint), glyph (mock symbolic icon),
+//        addedAt, lastLaunched, launchCount
 class AppModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -41,6 +42,9 @@ public:
         TerminalRole,
         ColorRole,
         GlyphRole,
+        AddedAtRole,      // qint64 ms since epoch (.desktop file birth/modification time), 0 if unknown
+        LastLaunchedRole, // qint64 ms since epoch of the last launch(), 0 = never
+        LaunchCountRole,  // launches through launch() (all surfaces), persisted in SettingsStore "usage"
     };
     Q_ENUM(Roles)
 
@@ -48,6 +52,7 @@ public:
         DesktopEntry entry;
         QString color;
         QString glyph;
+        qint64 addedAt = 0;
     };
 
     static AppModel *instance();
@@ -67,9 +72,22 @@ public:
     Q_INVOKABLE QVariantList search(const QString &query, int limit = 20) const;
     // Activate a running window of this app, or start it. Mock: opens a mock window.
     Q_INVOKABLE bool launch(const QString &appId);
+    // Desktop id of the app whose .desktop file lists `mimeType` (e.g. "x-scheme-handler/tessera-settings"
+    // for a URL scheme), "" if none. Mock mode has no such apps.
+    Q_INVOKABLE QString handlerFor(const QString &mimeType) const;
+    // Start `appId` with `url` substituted for %u/%U in its Exec line, in the compositor's session
+    // environment, tracked like launch() (launch animation, switcher card). Mock: same as launch().
+    Q_INVOKABLE bool launchWithUrl(const QString &appId, const QString &url);
     // Start an arbitrary command line inside our session (dev/tests).
     Q_INVOKABLE bool launchCommand(const QString &commandLine);
     Q_INVOKABLE void reload();
+    // Usage data shared by home screen, app library and search.
+    Q_INVOKABLE int launchCount(const QString &appId) const;
+    Q_INVOKABLE qint64 lastLaunched(const QString &appId) const;
+    // Most recently launched apps first (installed ones only).
+    Q_INVOKABLE QStringList recentApps(int limit = 8) const;
+    // Forget all usage data (tests, privacy reset).
+    Q_INVOKABLE void clearUsage();
 
     // Drop the pid -> app mapping (its windows are gone; pids get recycled).
     void forgetPid(qint64 pid) { m_pidToApp.remove(pid); }
@@ -84,6 +102,7 @@ public:
 Q_SIGNALS:
     void countChanged();
     void launched(const QString &appId);
+    void launchCountChanged(const QString &appId);
     void launchFailed(const QString &appId, const QString &reason);
 
 private:
@@ -91,6 +110,8 @@ private:
     QStringList applicationDirs() const;
     void loadMock();
     void loadDesktopFiles();
+    void recordLaunch(const QString &appId);
+    void loadUsage();
     bool startProcess(const QStringList &argv, const QString &appId);
 
     bool m_mock = false;
@@ -99,4 +120,9 @@ private:
     QHash<qint64, QString> m_pidToApp;
     QFileSystemWatcher *m_watcher = nullptr;
     QTimer m_reloadTimer;
+    struct Usage {
+        int count = 0;
+        qint64 last = 0;
+    };
+    QHash<QString, Usage> m_usage;
 };

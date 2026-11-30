@@ -37,3 +37,11 @@
 - Why: the module keeps them as local tokens in `NotificationActions` (singleton) to satisfy the "no hard-coded colours" rule; they belong in Theme so other overlays can share them.
 - Workaround meanwhile: `NotificationActions.glass*`, `.tileSize`, `.thumbSize`, `.pillHeight`.
 
+## Core status (core/requests wave)
+
+- Unlock and open from the lock screen: **done.** `ShellState.pendingLaunchAppId` (see lockscreen.md).
+- Badge counts on app icons: **done.** `Badges` singleton (see homescreen.md).
+- Banner slot ordering: informational.
+- Wake the screen when a notification arrives while locked: **done in the shell.** `shell/Main.qml` listens to `NotificationStore.banner(id)` (found through the Registry) and, when the phone is locked or blanked, calls `ShellState.requestWake("notification")`. Core also added `ShellState.requestWake(reason)` / `wakeRequested(reason)`, which the shell forwards to `PowerController.wakeForEvent()`. Notifications need no change.
+- xdg_activation_v1: **deferred.** Qt 6.10's compositor module has no activation extension; needs a hand-written protocol extension.
+- Theme tokens for notification cards: **done.** `Theme.veil.{card, cardEdge, cardPeek, cardPeekEdge, pill, grabber, onAccent, appTile, thumbnail, pillHeight}` and `Theme.badge.*`. `NotificationActions.glass*` etc. can forward to them.

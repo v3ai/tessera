@@ -30,3 +30,12 @@ ShellSlot { name: "statusbar"; z: 60; sourceComponent: Component { StatusBar {
    (e.g. `CallOverlay.present()`), used from `onCallPillTapped`.
 8. Mock telephony cannot simulate a missing SIM (`simulateSim` only sets the lock state); a
    `simulateSimPresent(bool)` would let statusbar test the "No SIM" path through the service.
+
+## Core status (core/requests wave)
+
+- 1. Privacy sensors, 2. alarm and location state: **declined for core** (services).
+- 3 / 6. `ShellState.statusBarLuminance` / per-window luminance: **deferred** with the content-aware indicator work (appswitcher.md).
+- 4. Tap to scroll to top: **deferred** (client protocol).
+- Shell integration: the `call` slot is mounted (services.md). Wiring `backdropLuminance` and `onTapped` is deferred.
+- 7. `CallOverlay.present()`: **declined for core** (services).
+- 8. `simulateSimPresent(bool)`: **already done** by the integration pass.

@@ -13,3 +13,9 @@
    lock screen not shown). When the display is off but nothing is hidden the
    sensor keeps running (20 Hz, dropping to 5 Hz after 4 s of stillness); if core exposes a `ShellState.screenOn` (or
    similar), the wallpaper will release the sensor on it.
+
+## Core status (core/requests wave)
+
+- Packaging dependency: packaging owner.
+- Settings app: informational.
+- Screen-off: `ShellState.screenOn` already exists (writer: power); the wallpaper can bind to it today. No core change needed.

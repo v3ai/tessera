@@ -25,11 +25,19 @@ Item {
         PowerController.start()
         _lastLevel = Battery.level
         coverSpring.snapTo(blanked ? 1 : 0)
-        for (let i = 0; i < callOverlay.children.length; ++i) {
-            if (callOverlay.children[i].objectName === "incomingCall")
-                ringView = callOverlay.children[i]
+        findRingView()
+    }
+    function findRingView() {
+        ringView = null
+        const host = callView
+        if (!host)
+            return
+        for (let i = 0; i < host.children.length; ++i) {
+            if (host.children[i].objectName === "incomingCall")
+                ringView = host.children[i]
         }
     }
+    onCallViewChanged: findRingView()
     onRingingChanged: {
         bannerExpanded = false
         bannerDismissed = false
@@ -69,13 +77,18 @@ Item {
     }
 
     // ---- incoming call
-    // Full-screen call UI from services (ringing: slide to answer; calls: in-call
-    // view). Until the shell mounts a "call" slot itself this is the only call UI.
-    Item {
+    // The full-screen call UI (ringing: slide to answer; calls: in-call view) is mounted by the
+    // shell in its "call" slot. Only when there is no such slot (module tests, tessera-shot
+    // --component) does power instantiate one itself.
+    readonly property var sharedCall: { Registry.names; return Registry.object("slot.call") }
+    // `useBanner` is read by the shell to hide the shared overlay while the compact banner is up.
+    readonly property Item callView: sharedCall ? sharedCall : callHost.item
+    Loader {
         id: callHost
         anchors.fill: parent
+        active: root.sharedCall === null
         visible: Telephony.callState !== "idle" && !root.useBanner
-        CallOverlay { id: callOverlay; anchors.fill: parent }
+        sourceComponent: Component { CallOverlay { anchors.fill: parent } }
     }
 
     // The first power-key press silences the ring pattern.

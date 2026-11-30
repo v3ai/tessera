@@ -38,3 +38,9 @@ The end-to-end test needs to press keys inside the compositor process. The
 keyboard module will read `TESSERA_KEYBOARD_SELFTYPE=<text>` and type it through
 `InputContext.inputEngine.virtualKeyClick` once the panel is active. It is inert
 unless the variable is set.
+
+## Core status (core/requests wave)
+
+- Platform input context plugin on the dev host / package lists: **deferred (packaging).** `packaging/` and CI package lists are not owned by core. Needs `qt6-virtualkeyboard-plugin` (Debian/Ubuntu) and `qt6-qtvirtualkeyboard` + `hunspell` (postmarketOS) added by the packaging owner.
+- Startup warning when `QT_IM_MODULE=qtvirtualkeyboard` cannot load: **deferred.** Requires private QtGui API (`QPlatformInputContextFactory`); no stable public equivalent.
+- Test hook: informational.

@@ -15,3 +15,9 @@
 - Why: iOS lets the user toggle VPN from Control Center.
 - Proposed API: `Network.setVpnActive(bool)` (or make `vpnActive` writable) backed by NetworkManager's active VPN connection, degrading to a no-op when no VPN profile exists.
 - Workaround meanwhile: the cell shows state only and is dimmed.
+
+## Core status (core/requests wave)
+
+- Timer and flashlight icons: **declined (no core change).** The module-local SVGs are the intended solution.
+- Slider drags vs. close swipe: **informational.** Core did not change the default grab policy.
+- Network.vpnActive write access: **declined for core.** Belongs to the services-connectivity owner (`modules/services`).

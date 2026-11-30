@@ -3,6 +3,8 @@
 
 #include <QObject>
 #include <QRectF>
+#include <QTime>
+#include <QTimer>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
@@ -51,8 +53,21 @@ class ShellState : public QObject
     // Scene rect of the icon/row that launched the current app (zoom origin). R: appswitcher.
     // W: whoever launches, right before AppModel.launch: homescreen, applibrary, search,
     //    notifications, controlcenter
-    Q_PROPERTY(QRectF launchOrigin MEMBER m_launchOrigin NOTIFY launchOriginChanged)
-    Q_PROPERTY(QString launchingAppId MEMBER m_launchingAppId NOTIFY launchingAppIdChanged) // W: as launchOrigin
+    // launchSerial bumps once per launch request: on every write of a non-empty launchingAppId (even
+    // when the value is the same), so readers can tell a fresh request from a stale one and can restart a
+    // splash for a second launch of the same icon. Writing launchOrigin alone does not bump, and clearing
+    // launchingAppId does not either. Launchers should call beginLaunch(appId, rect), which sets the origin
+    // first and then the id, so both are consistent when launchSerialChanged is emitted.
+    Q_PROPERTY(QRectF launchOrigin MEMBER m_launchOrigin WRITE setLaunchOrigin NOTIFY launchOriginChanged)
+    Q_PROPERTY(QString launchingAppId MEMBER m_launchingAppId WRITE setLaunchingAppId NOTIFY launchingAppIdChanged) // W: as launchOrigin
+    Q_PROPERTY(int launchSerial READ launchSerial NOTIFY launchSerialChanged) // R: appswitcher; W: core
+    // App to open once the device is unlocked ("" = none). W: notifications, lockscreen (set by the one
+    // that asks to unlock, cleared by lockscreen after it launched the app or when the unlock is cancelled).
+    Q_PROPERTY(QString pendingLaunchAppId MEMBER m_pendingLaunchAppId NOTIFY pendingLaunchAppIdChanged)
+
+    // --- calls ------------------------------------------------------------------
+    // A phone call exists (ringing, dialing, active, held). W: shell (bound to Telephony.callState).
+    Q_PROPERTY(bool callActive MEMBER m_callActive NOTIFY callActiveChanged)
 
     // --- apps (mirrors AppWindowModel; read-only, W: core) ---------------------
     // App id of the foreground window: its desktop id when known, else its
@@ -69,6 +84,10 @@ class ShellState : public QObject
 
     // --- preferences (persisted unless Session.ephemeral) --------------------
     Q_PROPERTY(bool darkMode MEMBER m_darkMode NOTIFY darkModeChanged)           // W: controlcenter, setup
+    // "light" | "dark" | "auto". Setting it applies darkMode at once; "auto" then follows the
+    // day/night schedule (dark 19:00-07:00) by flipping darkMode at each switch, so a manual
+    // toggle in between holds until the next switch. W: setup (later: settings)
+    Q_PROPERTY(QString appearanceMode MEMBER m_appearanceMode WRITE setAppearanceMode NOTIFY appearanceModeChanged)
     Q_PROPERTY(bool doNotDisturb MEMBER m_doNotDisturb NOTIFY doNotDisturbChanged) // W: controlcenter
     Q_PROPERTY(bool rotationLocked MEMBER m_rotationLocked NOTIFY rotationLockedChanged) // W: controlcenter
     Q_PROPERTY(bool lowPowerMode MEMBER m_lowPowerMode NOTIFY lowPowerModeChanged) // W: controlcenter, power
@@ -94,9 +113,29 @@ public:
     // Called by AppWindowModel only.
     void setForeground(const QString &appId, bool visible, bool fullscreen);
 
+    QRectF launchOrigin() const { return m_launchOrigin; }
+    void setLaunchOrigin(const QRectF &r);
+    QString launchingAppId() const { return m_launchingAppId; }
+    void setLaunchingAppId(const QString &id);
+    int launchSerial() const { return m_launchSerial; }
+    QString appearanceMode() const { return m_appearanceMode; }
+    void setAppearanceMode(const QString &mode);
+    // True between 19:00 and 07:00 (Session.fakeTime when set).
+    static bool isNight(const QTime &t);
+    // Re-evaluate the "auto" schedule now (also runs every minute).
+    Q_INVOKABLE void evaluateAppearance();
+    // Light the screen for an event (notification, call). Power listens (shell wires it).
+    Q_INVOKABLE void requestWake(const QString &reason = QString());
+
+    // Atomic launch request: sets launchOrigin (when `origin` is a valid rect), then launchingAppId; bumps
+    // launchSerial exactly once.
+    Q_INVOKABLE void beginLaunch(const QString &appId, const QRectF &origin = QRectF());
+
     // Close CC, NC, search, switcher, folders, app library, power menu.
     Q_INVOKABLE void dismissOverlays();
-    // dismissOverlays() + leave edit mode + minimize all app windows.
+    // dismissOverlays() + leave edit mode + minimize all app windows. The home page only resets to the first
+    // one when this press dismissed nothing (no app, overlay, folder, edit mode or switcher): the first press
+    // closes what is open, the second goes to the first page.
     Q_INVOKABLE void goHome();
     // Lock the device (also dismisses overlays).
     Q_INVOKABLE void lock();
@@ -124,6 +163,14 @@ Q_SIGNALS:
     void appLibraryOpenChanged();
     void launchOriginChanged();
     void launchingAppIdChanged();
+    void launchSerialChanged();
+    void pendingLaunchAppIdChanged();
+    void callActiveChanged();
+    void appearanceModeChanged();
+    // Something wants the display on (reason: "notification", "call", ...). W: any, R: power.
+    void wakeRequested(const QString &reason);
+    // goHome() with no app in front: the home screen should show its first page.
+    void homeRequested();
     void foregroundAppIdChanged();
     void appVisibleChanged();
     void appFullscreenChanged();
@@ -161,6 +208,13 @@ private:
     bool m_appLibraryOpen = false;
     QRectF m_launchOrigin;
     QString m_launchingAppId;
+    int m_launchSerial = 0;
+    QString m_pendingLaunchAppId;
+    bool m_callActive = false;
+    QString m_appearanceMode = QStringLiteral("light");
+    int m_lastNight = -1;
+    bool m_loading = false;
+    QTimer *m_appearanceTimer = nullptr;
     QString m_foregroundAppId;
     bool m_appVisible = false;
     bool m_appFullscreen = false;

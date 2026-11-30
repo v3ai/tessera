@@ -18,6 +18,7 @@ struct DesktopEntry {
     QString startupWmClass;
     QStringList categories;
     QStringList keywords;
+    QStringList mimeTypes;
     QStringList onlyShowIn;
     QStringList notShowIn;
     bool noDisplay = false;
@@ -30,5 +31,6 @@ struct DesktopEntry {
     // Should be shown in the launcher for desktop names `desktops` (e.g. {"Tessera"}).
     bool shouldShow(const QStringList &desktops) const;
     // Exec line split into program + args with field codes (%f %U ...) removed.
-    QStringList commandLine() const;
+    // `uris` fill %u/%f (first) and %U/%F (all); without them those codes are dropped.
+    QStringList commandLine(const QStringList &uris = QStringList()) const;
 };

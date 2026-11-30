@@ -54,3 +54,13 @@
 - Why: AGENTS.md forbids hard-coded sizes; homescreen currently derives these from `Theme.iconSize`/`Theme.spacing` locally
   (`HomeScreen.qml`: rowH, gridY0, dockH, dockInset, widgetGap, edgeZone; `FolderView.qml`: cellW, cellH, pads).
 - Workaround meanwhile: the local readonly tokens above, all in one place per file.
+
+## Core status (core/requests wave)
+
+- Notification badge counts without a sibling edge: **done.** New core singleton `Badges` (`counts` map, `count(appId)`, `total`, `set`, `setAll`, `clear`). The notification store fills it, homescreen/applibrary read it, no DAG edge needed. Adoption by notifications and homescreen is in their own code; the Registry workaround keeps working meanwhile.
+- Widget catalog: **declined for core.** It is a widgets-module API (`WidgetCatalog` in Tessera.Widgets); homescreen already depends on widgets in the DAG.
+- Home gesture returns to the first page: **done.** `ShellState.goHome()` with no app in front sets `homePage = 0` and emits `homeRequested()`. With an app in front it only minimizes. The hardware home key goes through the same path.
+- App actions in the long-press menu: **deferred.** Needs `[Desktop Action]` parsing in `DesktopEntry` plus `AppModel.launchAction`; not started.
+- Folder / edit state backdrop: **informational, no change.**
+- App Library "Add to Home Screen": **no core change.** Applibrary can call `Registry.object("homescreen").addApp(appId)` itself.
+- Layout tokens: **done.** `Theme.grid.{cellGap, top, rowHeight, dockHeight, dockInset, cellWidth, edgeZone}` and `Theme.folder.{columns, cellWidth, cellHeight, padding, paddingX, paddingTop, paddingBottom}`. Values equal what homescreen derived locally, so switching is a pure rename. WidgetFrame can read `Theme.grid.cellGap`.
