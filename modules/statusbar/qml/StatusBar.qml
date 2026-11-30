@@ -15,7 +15,11 @@ Item {
     // so it is light on the wallpaper, lock screen and apps alike. A surface
     // that puts the bar over a light backdrop (a sheet, a future edge-to-edge
     // app) sets `lightBackdrop` and the content turns dark with a cross-fade.
-    property bool lightBackdrop: false
+    // `backdropLuminance` (0 black .. 1 white) is the real source: the shell
+    // binds it to whatever sits behind the bar (see docs/core-requests/statusbar.md);
+    // `lightBackdrop` follows it unless a surface sets it explicitly.
+    property real backdropLuminance: 0
+    property bool lightBackdrop: backdropLuminance > 0.6
     property color foreground: lightBackdrop ? "#000000" : Theme.onWallpaper
     Behavior on foreground { ColorAnimation { duration: Motion.normal } }
     // Privacy indicators and extra glyphs the services do not provide yet
@@ -25,13 +29,33 @@ Item {
     property bool alarmSet: false
     property bool locationActive: false
 
+    // Emitted when the bar is tapped (shell: scroll the foreground app to top).
+    signal tapped()
+    // Emitted when the call pill is tapped (shell: bring the in-call screen back).
+    signal callPillTapped()
+
     readonly property bool inCall: Telephony.callState === "active" || Telephony.callState === "dialing"
+                                   || Telephony.callState === "held"
+    function durationText(seconds) {
+        const m = Math.floor(seconds / 60), s = seconds % 60
+        return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s
+    }
+    readonly property string callText: Telephony.callState === "dialing" ? qsTr("Calling")
+        : Telephony.callState === "held" ? qsTr("On hold") : durationText(Telephony.callDuration)
+    // 0 = clock, 1 = call pill; a spring so a call that ends mid-fade reverses smoothly.
+    readonly property real callPresence: callSpring.value
+    SpringValue { id: callSpring; preset: Motion.snappy; epsilon: 0.002 }
+    onInCallChanged: callSpring.animateTo(inCall ? 1 : 0)
+    Component.onCompleted: callSpring.snapTo(inCall ? 1 : 0)
     readonly property bool hasCutout: Theme.cutout.width > 0
     readonly property real leftZoneWidth: hasCutout ? Theme.cutout.x : width / 2
     readonly property real rightZoneX: hasCutout ? Theme.cutout.x + Theme.cutout.width : width / 2
     readonly property bool privacyActive: cameraActive || microphoneActive
-    readonly property bool cellularShown: !Network.airplaneMode && Telephony.available
-    readonly property bool simMissing: Telephony.available && !Telephony.simPresent
+    // Mirrors of the telephony state (bindings; tests and previews may override them).
+    property bool telephonyAvailable: Telephony.available
+    property bool simPresent: Telephony.simPresent
+    readonly property bool cellularShown: !Network.airplaneMode && telephonyAvailable
+    readonly property bool simMissing: telephonyAvailable && !simPresent
     readonly property string technology: Telephony.technology.length > 0 ? Telephony.technology : Network.cellularTechnology
     readonly property int signalLevel: simMissing ? 0 : Math.max(0, Math.min(4, Math.ceil(Telephony.signalStrength * 4 - 0.05)))
     readonly property int wifiLevel: Math.max(1, Math.min(3, Math.ceil(Network.wifiStrength * 3 - 0.05)))
@@ -47,6 +71,13 @@ Item {
         height: Theme.statusBarHeight
         opacity: root.pullFade
         visible: !ShellState.ccOpen && !ShellState.appFullscreen && opacity > 0.001
+
+        TapHandler {
+            id: barTap
+            objectName: "barTap"
+            gesturePolicy: TapHandler.ReleaseWithinBounds
+            onTapped: root.tapped()
+        }
 
         // ------------------------------------------------------------ left zone
         Item {
@@ -64,22 +95,34 @@ Item {
                 text: Clock.time
                 font: Theme.statusBar
                 color: root.foreground
-                opacity: root.inCall ? 0 : 1
-                Behavior on opacity { NumberAnimation { duration: Motion.fast } }
+                opacity: 1 - root.callPresence
+                scale: Motion.mix(1, 0.9, root.callPresence)
             }
 
             Rectangle {
-                id: callPill
+                id: pill
                 objectName: "callPill"
+                property real pressedScale: 1
+                Behavior on pressedScale { SpringBehavior { preset: Motion.snappy } }
                 anchors.verticalCenter: parent.verticalCenter
                 x: root.hasCutout ? Math.max(8, (leftZone.width - width) / 2) : 14
                 height: 24
                 width: Math.min(pillRow.implicitWidth + 16, leftZone.width - 12)
                 radius: height / 2
                 color: Theme.green
-                opacity: root.inCall ? 1 : 0
-                visible: opacity > 0.001
-                Behavior on opacity { NumberAnimation { duration: Motion.fast } }
+                opacity: root.callPresence
+                scale: Motion.mix(0.9, 1, root.callPresence) * pressedScale
+                visible: root.inCall || opacity > 0.001
+
+                TapHandler {
+                    objectName: "callPillTap"
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
+                    onPressedChanged: if (pressed) pill.pressedScale = 0.94; else pill.pressedScale = 1
+                    onTapped: {
+                        Haptics.impact(Haptics.Light)
+                        root.callPillTapped()
+                    }
+                }
                 Row {
                     id: pillRow
                     anchors.centerIn: parent
@@ -92,7 +135,8 @@ Item {
                     }
                     ShellText {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: Telephony.callState === "dialing" ? qsTr("Calling") : qsTr("Call")
+                        objectName: "callText"
+                        text: root.callText
                         font: Theme.footnote
                         color: "#FFFFFF"
                     }
@@ -114,69 +158,59 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 // Centred in the zone, but never wider than it.
                 x: Math.max(4, (rightZone.width - width) / 2)
-                spacing: 6
+                spacing: 4
 
                 // Privacy dots: camera green, microphone orange.
                 Row {
                     objectName: "privacyDots"
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 3
-                    visible: root.privacyActive
-                    Rectangle {
+                    visible: cameraDot.active || microphoneDot.active
+                    Presence {
+                        id: cameraDot
                         objectName: "cameraDot"
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 7; height: 7; radius: 3.5
-                        color: Theme.green
-                        visible: root.cameraActive
+                        shown: root.cameraActive
+                        Rectangle { width: 7; height: 7; radius: 3.5; color: Theme.green }
                     }
-                    Rectangle {
+                    Presence {
+                        id: microphoneDot
                         objectName: "microphoneDot"
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 7; height: 7; radius: 3.5
-                        color: Theme.orange
-                        visible: root.microphoneActive
+                        shown: root.microphoneActive
+                        Rectangle { width: 7; height: 7; radius: 3.5; color: Theme.orange }
                     }
                 }
 
-                Icon {
+                Presence {
                     objectName: "dndIndicator"
                     anchors.verticalCenter: parent.verticalCenter
-                    name: "weather-clear-night-symbolic"
-                    size: 12
-                    color: root.foreground
-                    visible: ShellState.doNotDisturb
+                    shown: ShellState.doNotDisturb
+                    IndicatorGlyph { kind: "moon"; color: root.foreground }
                 }
-                Icon {
+                Presence {
                     objectName: "rotationLockIndicator"
                     anchors.verticalCenter: parent.verticalCenter
-                    name: "rotation-locked-symbolic"
-                    size: 12
-                    color: root.foreground
-                    visible: ShellState.rotationLocked
+                    shown: ShellState.rotationLocked
+                    IndicatorGlyph { kind: "rotationLock"; color: root.foreground }
                 }
-                Icon {
+                Presence {
                     objectName: "alarmIndicator"
                     anchors.verticalCenter: parent.verticalCenter
-                    name: "alarm-symbolic"
-                    size: 12
-                    color: root.foreground
-                    visible: root.alarmSet
+                    shown: root.alarmSet
+                    IndicatorGlyph { kind: "alarm"; color: root.foreground }
                 }
-                Icon {
+                Presence {
                     objectName: "locationIndicator"
                     anchors.verticalCenter: parent.verticalCenter
-                    name: "find-location-symbolic"
-                    size: 12
-                    color: root.foreground
-                    visible: root.locationActive
+                    shown: root.locationActive
+                    IndicatorGlyph { kind: "location"; color: root.foreground }
                 }
-                Icon {
+                Presence {
                     objectName: "airplaneIndicator"
                     anchors.verticalCenter: parent.verticalCenter
-                    name: "airplane-mode-symbolic"
-                    size: 14
-                    color: root.foreground
-                    visible: Network.airplaneMode
+                    shown: Network.airplaneMode
+                    IndicatorGlyph { kind: "airplane"; color: root.foreground }
                 }
 
                 // Cellular: bars + technology, or "No SIM".
