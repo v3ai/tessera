@@ -458,6 +458,7 @@ Item {
         if (mode === "opening" && heroId === -2 && cur >= 0 && AppWindowModel.window(cur).appId === splashAppId) {
             syncCards()
             heroId = cur
+            ShellState.launchingAppId = "" // launch resolved
             return
         }
         // Another app was activated while the previous zoom is still flying
@@ -481,7 +482,10 @@ Item {
         const o = ShellState.launchOrigin
         begin(id)
         mode = "opening"
-        if (ShellState.launchingAppId === win.appId && o.width > 0) {
+        const fromLauncher = ShellState.launchingAppId === win.appId && o.width > 0
+        if (ShellState.launchingAppId === win.appId)
+            ShellState.launchingAppId = "" // consumed: later activations must not zoom from this icon
+        if (fromLauncher) {
             const p = root.mapFromItem(null, o.x, o.y)
             const s0 = o.width / rest.w
             heroIconId = win.appId
@@ -515,8 +519,9 @@ Item {
     property string splashAppId: ""
     Connections {
         target: ShellState
-        function onLaunchingAppIdChanged() { Qt.callLater(root.maybeSplash) }
-        function onLaunchOriginChanged() { Qt.callLater(root.maybeSplash) }
+        // launchSerial bumps on every launch request, even an identical one
+        // (same icon again), which the value-change signals would miss.
+        function onLaunchSerialChanged() { Qt.callLater(root.maybeSplash) }
     }
     function maybeSplash() {
         const appId = ShellState.launchingAppId
@@ -575,6 +580,7 @@ Item {
         onTriggered: {
             if (root.splashAppId === "" || root.heroId !== -2)
                 return
+            ShellState.launchingAppId = "" // failed / timed out
             root.setHeroPreset(Motion.appClose)
             root.flyHero(root.splashIcon, Motion.appClose)
             root.animate(sSplash, 1)

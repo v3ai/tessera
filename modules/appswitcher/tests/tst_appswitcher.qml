@@ -550,6 +550,23 @@ Item {
             compare(AppWindowModel.window(AppWindowModel.activeWindowId).appId, notes)
         }
 
+        function test_splashRestartsForSameIconRelaunch() {
+            Registry.registerObject("homescreen", fakeHome)
+            const r = Qt.rect(40, 120, 62, 62)
+            ShellState.beginLaunch(notes, r)
+            tryCompare(switcher, "mode", "opening", 1000)
+            compare(switcher.splashAppId, notes)
+            AppModel.launch(notes)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(ShellState.launchingAppId, "", "launch resolved: stale id cleared")
+            AppWindowModel.closeAll()
+            tryCompare(switcher, "mode", "idle", 3000)
+            // Same icon, same app, identical origin: only launchSerial changes.
+            ShellState.beginLaunch(notes, r)
+            tryCompare(switcher, "mode", "opening", 1000)
+            compare(switcher.splashAppId, notes)
+        }
+
         function test_switcherOpenedFromOutsideAnimatesTheFrontApp() {
             launchAndSettle(notes)
             launchAndSettle(browser)

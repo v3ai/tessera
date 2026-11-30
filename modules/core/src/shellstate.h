@@ -50,7 +50,7 @@ class ShellState : public QObject
     Q_PROPERTY(int homePage MEMBER m_homePage NOTIFY homePageChanged)            // W: homescreen
     Q_PROPERTY(bool folderOpen MEMBER m_folderOpen NOTIFY folderOpenChanged)     // W: homescreen
     Q_PROPERTY(bool appLibraryOpen MEMBER m_appLibraryOpen NOTIFY appLibraryOpenChanged) // W: homescreen
-    // Scene rect of the icon/row that launched the current app (zoom origin). R: appswitcher.
+    // Scene rect of the icon/row that launched the current app (zoom origin). R: appswitcher (which also clears launchingAppId once the launch resolved).
     // W: whoever launches, right before AppModel.launch: homescreen, applibrary, search,
     //    notifications, controlcenter
     // launchSerial bumps once per launch request: on every write of a non-empty launchingAppId (even
