@@ -132,6 +132,10 @@ Item {
         relayout()
         if (heroId >= 0 && indexOfCard(heroId) < 0)
             abortToIdle()
+        // Every window went away without a card flick (crash, OOM kill,
+        // closeAll): nothing left to show, so leave the switcher.
+        if (mode === "switcher" && liveCount === 0 && cardModel.count === 0)
+            Qt.callLater(function () { if (root.mode === "switcher" && root.liveCount === 0) root.zoomHome(-1, true) })
     }
     function relayout() {
         const s = []

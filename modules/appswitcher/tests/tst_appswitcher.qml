@@ -304,6 +304,16 @@ Item {
             verify(!ShellState.switcherOpen)
         }
 
+        function test_windowsVanishingFromOutsideLeavesTheSwitcher() {
+            openSwitcher(2)
+            verify(ShellState.switcherOpen)
+            AppWindowModel.closeAll()
+            tryCompare(AppWindowModel, "count", 0, 3000)
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(!ShellState.switcherOpen)
+            compare(switcher.cardCount, 0)
+        }
+
         function test_tapCardOpensItWithZoom() {
             openSwitcher(3)
             // MRU: phone (front), browser, notes. Tap the one peeking on the left.
