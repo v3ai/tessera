@@ -38,7 +38,30 @@ CallAudio::CallAudio(bool mock, const QString &busAddress, QObject *parent)
     if (m_bus.interface() && m_bus.interface()->isServiceRegistered(kService)) {
         setAvailable(true);
         refresh();
+    } else {
+        startService();
     }
+}
+
+// callaudiod is D-Bus-activated only (no systemd unit, no autostart): nothing
+// else launches it, so ask the bus to. The watcher flips `available` once it
+// owns its name.
+void CallAudio::startService()
+{
+    if (m_mock || !m_bus.isConnected() || m_starting)
+        return;
+    m_starting = true;
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
+        QStringLiteral("org.freedesktop.DBus"), QStringLiteral("StartServiceByName"));
+    msg << kService << uint(0);
+    auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(msg), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *self) {
+        m_starting = false;
+        if (self->isError())
+            qWarning().noquote() << "callaudiod activation failed:" << self->error().message();
+        self->deleteLater();
+    });
 }
 
 void CallAudio::setAvailable(bool on)
@@ -54,8 +77,13 @@ void CallAudio::setAvailable(bool on)
 
 void CallAudio::call(const QString &method, const QVariant &arg)
 {
-    if (m_mock || !m_available)
+    if (m_mock)
         return;
+    if (!m_available) {
+        // Not running (yet): launch it; setAvailable() reasserts the mode.
+        startService();
+        return;
+    }
     QDBusMessage msg = QDBusMessage::createMethodCall(kService, kPath, kIface, method);
     msg << arg;
     auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(msg), this);
