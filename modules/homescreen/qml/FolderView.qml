@@ -96,6 +96,11 @@ Item {
             source: Backdrops.wallpaper
             radius: Theme.radius.folder
         }
+        Rectangle {   // keeps the white labels readable on light wallpapers
+            anchors.fill: parent
+            radius: Theme.radius.folder
+            color: Qt.rgba(0, 0, 0, Theme.dark ? 0.12 : 0.22)
+        }
 
         TextInput {
             id: titleField

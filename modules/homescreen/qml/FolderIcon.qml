@@ -20,6 +20,11 @@ Item {
         source: Backdrops.wallpaper
         radius: Theme.radius.icon(root.size)
     }
+    Rectangle {   // a little light so the glass reads on dark wallpapers
+        anchors.fill: parent
+        radius: Theme.radius.icon(root.size)
+        color: Qt.rgba(1, 1, 1, 0.14)
+    }
     Rectangle {   // soft rim, like the glass edge of the tile
         anchors.fill: parent
         radius: Theme.radius.icon(root.size)

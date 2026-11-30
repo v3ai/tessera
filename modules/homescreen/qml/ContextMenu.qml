@@ -92,6 +92,11 @@ Item {
             source: Backdrops.wallpaper
             radius: Theme.radius.large
         }
+        Rectangle {   // the Material only blurs the wallpaper: veil the (already blurred) home screen below
+            anchors.fill: parent
+            radius: Theme.radius.large
+            color: Theme.dark ? Qt.rgba(0.12, 0.12, 0.13, 0.6) : Qt.rgba(0.97, 0.97, 0.98, 0.6)
+        }
         Column {
             anchors.fill: parent
             Repeater {

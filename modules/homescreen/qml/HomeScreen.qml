@@ -200,7 +200,7 @@ Item {
         layer.effect: MultiEffect {
             blurEnabled: true
             blur: stage.focusProgress
-            blurMax: 40
+            blurMax: 28
             brightness: -0.08 * stage.focusProgress
         }
 

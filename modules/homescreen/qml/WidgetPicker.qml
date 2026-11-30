@@ -42,6 +42,11 @@ Item {
         y: parent.height - height * root.shown
 
         Material { anchors.fill: parent; kind: "thick"; source: Backdrops.wallpaper; radius: Theme.radius.xlarge }
+        Rectangle {   // the Material only blurs the wallpaper: veil the (already blurred) home screen below
+            anchors.fill: parent
+            radius: Theme.radius.xlarge
+            color: Theme.dark ? Qt.rgba(0.12, 0.12, 0.13, 0.6) : Qt.rgba(0.97, 0.97, 0.98, 0.6)
+        }
         Rectangle {   // grabber
             anchors.horizontalCenter: parent.horizontalCenter
             y: 8
