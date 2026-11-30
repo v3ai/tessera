@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <QAbstractAnimation>
+#include <QElapsedTimer>
+#include <QObject>
+#include <QVariant>
+#include <QtQml/qqmlregistration.h>
+
+class KitSpring;
+
+namespace KitPrivate {
+// Ticks in lock-step with the Qt Quick animation driver.
+class SpringTicker : public QAbstractAnimation
+{
+public:
+    explicit SpringTicker(KitSpring *owner);
+    int duration() const override { return -1; }
+
+protected:
+    void updateCurrentTime(int currentTime) override;
+
+private:
+    KitSpring *m_owner;
+    int m_last = 0;
+    friend class ::KitSpring;
+};
+} // namespace KitPrivate
+
+// Interruptible damped spring for gesture hand-off, parameterised by
+// `response` (seconds per period) and `dampingFraction` (1 = no overshoot).
+//   KitSpring { id: pos; preset: KitMotion.snappy }
+//   onDrag:    pos.snapTo(start + dy)          // follows the finger 1:1
+//   onRelease: pos.animateTo(target)           // keeps the tracked finger velocity
+class KitSpring : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(qreal value READ value WRITE snapTo NOTIFY valueChanged)
+    Q_PROPERTY(qreal target READ target NOTIFY targetChanged)
+    Q_PROPERTY(qreal velocity READ velocity WRITE setVelocity NOTIFY velocityChanged)
+    Q_PROPERTY(qreal response READ response WRITE setResponse NOTIFY responseChanged)
+    Q_PROPERTY(qreal dampingFraction READ dampingFraction WRITE setDampingFraction NOTIFY dampingFractionChanged)
+    Q_PROPERTY(QVariant preset READ preset WRITE setPreset NOTIFY presetChanged)
+    Q_PROPERTY(bool running READ running NOTIFY runningChanged)
+
+public:
+    explicit KitSpring(QObject *parent = nullptr);
+
+    qreal value() const { return m_value; }
+    qreal target() const { return m_target; }
+    qreal velocity() const { return m_velocity; }
+    qreal response() const { return m_response; }
+    qreal dampingFraction() const { return m_damping; }
+    QVariant preset() const { return m_preset; }
+    bool running() const;
+
+    void setVelocity(qreal v);
+    void setResponse(qreal r);
+    void setDampingFraction(qreal d);
+    void setPreset(const QVariant &preset);
+
+    Q_INVOKABLE void snapTo(qreal v);
+    // velocity (units/s): omit to use the tracked finger velocity of the last snapTo() calls.
+    Q_INVOKABLE void animateTo(qreal target, const QVariant &velocity = QVariant());
+    Q_INVOKABLE void stop();
+    // Manual stepping for deterministic tests.
+    Q_INVOKABLE void advance(qreal seconds);
+
+Q_SIGNALS:
+    void valueChanged();
+    void targetChanged();
+    void velocityChanged();
+    void responseChanged();
+    void dampingFractionChanged();
+    void presetChanged();
+    void runningChanged();
+    void settled();
+
+private:
+    friend class KitPrivate::SpringTicker;
+    void step(qreal dt);
+    void setValueInternal(qreal v);
+    qreal trackedVelocity() const;
+
+    qreal m_value = 0;
+    qreal m_target = 0;
+    qreal m_velocity = 0;
+    qreal m_response = 0.5;
+    qreal m_damping = 0.825;
+    QVariant m_preset;
+    KitPrivate::SpringTicker *m_ticker;
+    struct Sample {
+        qint64 t;
+        qreal v;
+    };
+    Sample m_samples[8];
+    int m_sampleCount = 0;
+    QElapsedTimer m_clock;
+};

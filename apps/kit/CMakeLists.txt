@@ -1,0 +1,61 @@
+# Tessera.Kit - UI toolkit for Tessera apps (original code, own tokens).
+# Deliberately does NOT link tessera_core: apps are separate processes that must not
+# pull the compositor in. Tokens are copied into KitTheme/KitMotion and a ctest keeps
+# them in sync (tests/check-tokens.sh).
+
+set(src "${CMAKE_CURRENT_SOURCE_DIR}")
+file(GLOB kit_qml CONFIGURE_DEPENDS RELATIVE "${src}" "${src}/qml/*.qml" "${src}/qml/*.js")
+file(GLOB kit_cpp CONFIGURE_DEPENDS RELATIVE "${src}" "${src}/src/*.cpp" "${src}/src/*.h")
+list(SORT kit_qml)
+list(SORT kit_cpp)
+
+foreach(f IN LISTS kit_qml)
+    get_filename_component(base "${f}" NAME)
+    set_source_files_properties("${f}" PROPERTIES QT_RESOURCE_ALIAS "${base}")
+    if(base STREQUAL "KitTheme.qml" OR base STREQUAL "KitMotion.qml")
+        set_source_files_properties("${f}" PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+    endif()
+endforeach()
+
+qt_add_library(tessera_kit SHARED)
+qt_add_qml_module(tessera_kit
+    URI Tessera.Kit
+    VERSION 1.0
+    OUTPUT_DIRECTORY "${TESSERA_QML_DIR}/Tessera/Kit"
+    QML_FILES ${kit_qml}
+    SOURCES ${kit_cpp}
+    DEPENDENCIES QtQuick QtQuick.Shapes QtQuick.Effects QtQuick.Window
+)
+# Same AUTOGEN re-scan trick as cmake/Tessera.cmake: a changed C++ file list must re-run moc.
+set(_srcstamp "${CMAKE_CURRENT_BINARY_DIR}/tessera_kit_sources.stamp")
+set(_oldlist "")
+if(EXISTS "${_srcstamp}")
+    file(READ "${_srcstamp}" _oldlist)
+endif()
+if(NOT _oldlist STREQUAL "${kit_cpp}")
+    file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/tessera_kit_autogen/timestamp")
+    file(WRITE "${_srcstamp}" "${kit_cpp}")
+endif()
+
+target_include_directories(tessera_kit PUBLIC "$<BUILD_INTERFACE:${src}/src>")
+target_link_libraries(tessera_kit PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
+
+install(TARGETS tessera_kit LIBRARY DESTINATION "${TESSERA_INSTALL_LIBDIR}")
+install(TARGETS tessera_kitplugin LIBRARY DESTINATION "${TESSERA_INSTALL_QMLDIR}/Tessera/Kit")
+install(DIRECTORY "${TESSERA_QML_DIR}/Tessera/Kit/" DESTINATION "${TESSERA_INSTALL_QMLDIR}/Tessera/Kit"
+        FILES_MATCHING PATTERN "qmldir" PATTERN "*.qmltypes")
+
+# App entry point: QGuiApplication + engine + the headless screenshot mode.
+add_library(tessera_apprunner STATIC runner/apprunner.cpp)
+target_include_directories(tessera_apprunner PUBLIC "${src}/runner")
+target_link_libraries(tessera_apprunner PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick PRIVATE Qt6::Test)
+target_compile_definitions(tessera_apprunner PRIVATE
+    TESSERA_APP_BUILD_QML_DIR="${TESSERA_QML_DIR}"
+    TESSERA_APP_INSTALL_QML_REL="${TESSERA_INSTALL_QMLDIR}")
+add_dependencies(tessera_apprunner tessera_kit)
+
+if(TESSERA_BUILD_TESTS)
+    tessera_register_tests(kit tessera_kit)
+    add_test(NAME kit.token_sync COMMAND "${src}/tests/check-tokens.sh" "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(kit.token_sync PROPERTIES LABELS "kit")
+endif()

@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <QtQml/qqmlregistration.h>
+
+// Haptic feedback for apps through feedbackd (org.sigxcpu.Feedback) on the
+// session bus. In mock mode (TESSERA_MOCK=1, screenshot mode, no session bus)
+// nothing is sent; events are still recorded so tests can assert on them.
+class KitHaptics : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+
+    Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
+    Q_PROPERTY(QString lastEvent READ lastEvent NOTIFY triggered)
+    Q_PROPERTY(int eventCount READ eventCount NOTIFY triggered)
+
+public:
+    enum ImpactStyle { Light, Medium, Heavy, Soft, Rigid };
+    Q_ENUM(ImpactStyle)
+    enum NotificationType { Success, Warning, Error };
+    Q_ENUM(NotificationType)
+
+    explicit KitHaptics(QObject *parent = nullptr);
+
+    bool enabled() const { return m_enabled; }
+    void setEnabled(bool on);
+    QString lastEvent() const { return m_lastEvent; }
+    int eventCount() const { return m_count; }
+
+    Q_INVOKABLE void selection();
+    Q_INVOKABLE void impact(int style = Medium);
+    Q_INVOKABLE void notification(int type = Success);
+    Q_INVOKABLE void trigger(const QString &event);
+    Q_INVOKABLE void reset();
+
+Q_SIGNALS:
+    void enabledChanged();
+    void triggered(const QString &event);
+
+private:
+    void sendToFeedbackd(const QString &event);
+
+    bool m_enabled = true;
+    bool m_mock = false;
+    bool m_vibrateUnsupported = false;
+    QString m_lastEvent;
+    int m_count = 0;
+};

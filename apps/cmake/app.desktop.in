@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=@APP_NAME_FIELD@
+Comment=@APP_COMMENT@
+Exec=@APP_EXEC@
+Icon=@APP_ICON@
+Terminal=false
+Categories=@APP_CATEGORIES@
+Keywords=@APP_KEYWORDS@
+StartupWMClass=@APP_DESKTOP_ID@
+StartupNotify=false
+NoDisplay=@APP_NODISPLAY@
+X-Tessera-App=true

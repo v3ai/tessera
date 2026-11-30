@@ -1,0 +1,198 @@
+# tessera_add_app() - one call per app, from apps/<name>/CMakeLists.txt.
+#
+#   tessera_add_app(
+#       NAME notes                         # lowercase [a-z0-9-], also the directory name
+#       TITLE "Notes"                      # launcher label
+#       DESKTOP_ID org.tessera.Notes       # .desktop file name == Wayland app_id
+#       ICON assets/icon.svg               # original SVG you drew (installed as the app icon)
+#       [QML qml/Main.qml qml/Foo.qml ...] # default: every *.qml/*.js below qml/ (flat or nested)
+#       [SOURCES src/store.cpp src/store.h]# optional C++ (QML_ELEMENT types), compiled into the app library
+#       [LIBS Qt6::Sql] [QT Sql]           # extra link libraries / Qt components
+#       [CATEGORIES "Office;Utility;"]     # freedesktop categories (default "Utility;")
+#       [COMMENT "Jot things down"] [KEYWORDS memo text note]
+#       [SHOT_SCRIPT "[...]"]              # JSON steps for the ctest smoke screenshot
+#       [NODISPLAY]                        # hide from the launcher (template, helpers)
+#   )
+#
+# Produces
+#   * QML module  TesseraApp.<Name>   (lib tessera_app_<name>, import it in tests)
+#   * executable  tessera-app-<name>   (build/bin), loads <module>/Main
+#   * build/share/applications/<DESKTOP_ID>.desktop   (Exec = build binary; point
+#     TESSERA_APPLICATIONS_DIRS at build/share/applications for the shell to list it)
+#   * install rules: bin, lib, share/applications/<id>.desktop (Exec = tessera-app-<name>),
+#     share/icons/hicolor/scalable/apps/<id>.svg
+#   * ctests (label app, app.<name>): app.<name>.shot (starts the app headless, renders,
+#     fails on any QML warning), app.<name>.tst_* for tests/tst_*.qml (tessera-qmltest) and
+#     tests/tst_*.cpp (QtTest, linked against the app library).
+
+set(TESSERA_APPS_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}")
+
+function(tessera_add_app)
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "NODISPLAY" "NAME;TITLE;DESKTOP_ID;ICON;COMMENT;CATEGORIES;SHOT_SCRIPT"
+        "QML;SOURCES;LIBS;QT;KEYWORDS")
+    if(NOT ARG_NAME OR NOT ARG_NAME MATCHES "^[a-z][a-z0-9-]*$")
+        message(FATAL_ERROR "tessera_add_app: NAME must match [a-z][a-z0-9-]* (got '${ARG_NAME}')")
+    endif()
+    get_filename_component(dir_name "${CMAKE_CURRENT_SOURCE_DIR}" NAME)
+    if(NOT dir_name STREQUAL ARG_NAME AND NOT dir_name STREQUAL "_template")
+        message(FATAL_ERROR "tessera_add_app: NAME '${ARG_NAME}' must equal the directory name '${dir_name}'")
+    endif()
+    # CamelCase module name: my-app -> MyApp
+    string(REPLACE "-" ";" parts "${ARG_NAME}")
+    set(camel "")
+    foreach(p IN LISTS parts)
+        string(SUBSTRING "${p}" 0 1 first)
+        string(SUBSTRING "${p}" 1 -1 rest)
+        string(TOUPPER "${first}" first)
+        string(APPEND camel "${first}${rest}")
+    endforeach()
+
+    if(NOT ARG_TITLE)
+        set(ARG_TITLE "${camel}")
+    endif()
+    if(NOT ARG_DESKTOP_ID)
+        set(ARG_DESKTOP_ID "org.tessera.${camel}")
+    endif()
+    if(NOT ARG_ICON)
+        set(ARG_ICON "assets/icon.svg")
+    endif()
+    if(NOT ARG_CATEGORIES)
+        set(ARG_CATEGORIES "Utility;")
+    endif()
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${ARG_ICON}")
+        message(FATAL_ERROR "tessera_add_app(${ARG_NAME}): icon ${ARG_ICON} not found (draw an original SVG)")
+    endif()
+    if(NOT ARG_ICON MATCHES "\\.svg$")
+        message(FATAL_ERROR "tessera_add_app(${ARG_NAME}): ICON must be an .svg")
+    endif()
+
+    set(src "${CMAKE_CURRENT_SOURCE_DIR}")
+    set(uri "TesseraApp.${camel}")
+    set(lib "tessera_app_${ARG_NAME}")
+    set(exe "tessera-app-${ARG_NAME}")
+
+    if(ARG_QT)
+        find_package(Qt6 REQUIRED COMPONENTS ${ARG_QT})
+    endif()
+
+    # QML files: aliased relative to qml/ so qml/Foo.qml is type Foo and qml/sub/Bar.qml is sub/Bar.qml.
+    if(NOT ARG_QML)
+        file(GLOB_RECURSE ARG_QML CONFIGURE_DEPENDS RELATIVE "${src}" "${src}/qml/*.qml" "${src}/qml/*.js")
+    endif()
+    list(SORT ARG_QML)
+    if(NOT "qml/Main.qml" IN_LIST ARG_QML)
+        message(FATAL_ERROR "tessera_add_app(${ARG_NAME}): qml/Main.qml is required (root: Kit AppWindow)")
+    endif()
+    foreach(f IN LISTS ARG_QML)
+        file(RELATIVE_PATH alias "${src}/qml" "${src}/${f}")
+        set_source_files_properties("${f}" PROPERTIES QT_RESOURCE_ALIAS "${alias}")
+    endforeach()
+
+    file(GLOB_RECURSE asset_files CONFIGURE_DEPENDS RELATIVE "${src}" "${src}/assets/*")
+    list(SORT asset_files)
+
+    if(NOT ARG_SOURCES)
+        file(GLOB ARG_SOURCES CONFIGURE_DEPENDS RELATIVE "${src}" "${src}/src/*.cpp" "${src}/src/*.h")
+        list(SORT ARG_SOURCES)
+    endif()
+
+    qt_add_library(${lib} SHARED)
+    qt_add_qml_module(${lib}
+        URI ${uri}
+        VERSION 1.0
+        OUTPUT_DIRECTORY "${TESSERA_QML_DIR}/TesseraApp/${camel}"
+        QML_FILES ${ARG_QML}
+        SOURCES ${ARG_SOURCES}
+        RESOURCES ${asset_files}
+        DEPENDENCIES QtQuick Tessera.Kit
+    )
+    add_dependencies(${lib} tessera_kit)
+    target_include_directories(${lib} PUBLIC "$<BUILD_INTERFACE:${src}/src>")
+    target_link_libraries(${lib} PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick tessera_kit ${ARG_LIBS})
+    install(TARGETS ${lib} LIBRARY DESTINATION "${TESSERA_INSTALL_LIBDIR}")
+    install(TARGETS ${lib}plugin LIBRARY DESTINATION "${TESSERA_INSTALL_QMLDIR}/TesseraApp/${camel}")
+    install(DIRECTORY "${TESSERA_QML_DIR}/TesseraApp/${camel}/" DESTINATION "${TESSERA_INSTALL_QMLDIR}/TesseraApp/${camel}"
+            FILES_MATCHING PATTERN "qmldir" PATTERN "*.qmltypes")
+
+    # Executable: a generated main() that hands over to tessera::runApp.
+    set(APP_DESKTOP_ID "${ARG_DESKTOP_ID}")
+    set(APP_TITLE "${ARG_TITLE}")
+    set(APP_MODULE "${uri}")
+    configure_file("${TESSERA_APPS_CMAKE_DIR}/app_main.cpp.in" "${CMAKE_CURRENT_BINARY_DIR}/${exe}_main.cpp" @ONLY)
+    add_executable(${exe} "${CMAKE_CURRENT_BINARY_DIR}/${exe}_main.cpp")
+    target_link_libraries(${exe} PRIVATE tessera_apprunner ${lib})
+    add_dependencies(${exe} ${lib}plugin tessera_kitplugin)
+    install(TARGETS ${exe} RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+
+    # .desktop files. Build tree: absolute Exec and Icon. Installed: PATH lookup and icon name.
+    set(APP_NAME_FIELD "${ARG_TITLE}")
+    set(APP_COMMENT "${ARG_COMMENT}")
+    set(APP_CATEGORIES "${ARG_CATEGORIES}")
+    set(APP_CATEGORIES "${ARG_CATEGORIES}")
+    set(_kw "")
+    foreach(k IN LISTS ARG_KEYWORDS)
+        string(APPEND _kw "${k};")
+    endforeach()
+    set(APP_KEYWORDS "${_kw}")
+    set(APP_NODISPLAY "false")
+    if(ARG_NODISPLAY)
+        set(APP_NODISPLAY "true")
+    endif()
+    set(APP_EXEC "${CMAKE_BINARY_DIR}/bin/${exe}")
+    set(APP_ICON "${src}/${ARG_ICON}")
+    set(_build_desktop "${CMAKE_BINARY_DIR}/share/applications/${ARG_DESKTOP_ID}.desktop")
+    configure_file("${TESSERA_APPS_CMAKE_DIR}/app.desktop.in" "${_build_desktop}" @ONLY)
+    set(APP_EXEC "${exe}")
+    set(APP_ICON "${ARG_DESKTOP_ID}")
+    set(_install_desktop "${CMAKE_CURRENT_BINARY_DIR}/${ARG_DESKTOP_ID}.desktop")
+    configure_file("${TESSERA_APPS_CMAKE_DIR}/app.desktop.in" "${_install_desktop}" @ONLY)
+    install(FILES "${_install_desktop}" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+    install(FILES "${src}/${ARG_ICON}" DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps"
+            RENAME "${ARG_DESKTOP_ID}.svg")
+
+    # ------------------------------------------------------------------ tests
+    if(TESSERA_BUILD_TESTS)
+        # Smoke: start the real executable headless, render a frame, write a PNG. Any QML
+        # warning fails it (FAIL_REGULAR_EXPRESSION), so it also guards bindings/typos.
+        set(shot_env ${TESSERA_TEST_ENV} "TESSERA_APP_SHOT=${CMAKE_BINARY_DIR}/test-shots/app-${ARG_NAME}.png")
+        if(ARG_SHOT_SCRIPT)
+            list(APPEND shot_env "TESSERA_APP_SHOT_SCRIPT=${ARG_SHOT_SCRIPT}")
+        endif()
+        add_test(NAME "app.${ARG_NAME}.shot" COMMAND ${exe})
+        set_tests_properties("app.${ARG_NAME}.shot" PROPERTIES
+            LABELS "app;app.${ARG_NAME}"
+            ENVIRONMENT "${shot_env}"
+            FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}"
+            TIMEOUT 120)
+
+        file(GLOB qml_tests CONFIGURE_DEPENDS "${src}/tests/tst_*.qml")
+        foreach(t IN LISTS qml_tests)
+            get_filename_component(tname "${t}" NAME_WE)
+            add_test(NAME "app.${ARG_NAME}.${tname}"
+                     COMMAND tessera-qmltest -input "${t}" -import "${TESSERA_QML_DIR}")
+            set_tests_properties("app.${ARG_NAME}.${tname}" PROPERTIES
+                LABELS "app;app.${ARG_NAME};qml"
+                ENVIRONMENT "${TESSERA_TEST_ENV}"
+                FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}"
+                TIMEOUT 120)
+        endforeach()
+
+        file(GLOB cpp_tests CONFIGURE_DEPENDS "${src}/tests/tst_*.cpp")
+        foreach(t IN LISTS cpp_tests)
+            get_filename_component(tname "${t}" NAME_WE)
+            set(texe "${lib}_${tname}")
+            add_executable(${texe} "${t}")
+            set_target_properties(${texe} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests"
+                                  QT_SKIP_DEFAULT_TESTCASE_DIRS TRUE)
+            target_link_libraries(${texe} PRIVATE Qt6::Test ${lib})
+            target_compile_definitions(${texe} PRIVATE
+                QT_TESTCASE_SOURCEDIR="${src}/tests" QT_TESTCASE_BUILDDIR="${CMAKE_CURRENT_BINARY_DIR}")
+            add_test(NAME "app.${ARG_NAME}.${tname}" COMMAND ${texe})
+            set_tests_properties("app.${ARG_NAME}.${tname}" PROPERTIES
+                LABELS "app;app.${ARG_NAME};cpp"
+                ENVIRONMENT "${TESSERA_TEST_ENV}"
+                FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}"
+                TIMEOUT 120)
+        endforeach()
+    endif()
+endfunction()
