@@ -2,7 +2,7 @@
 
 Home and lock wallpapers. Also the blur source for widgets and the dock (`Backdrops.wallpaper`).
 
-Status: **stub** - renders a placeholder and satisfies the minimal contract below.
+Status: **implemented** - six original procedural wallpapers (GLSL shaders, software-renderer fallback), light/dark palettes, separate lock/home selection with a picker model, tilt parallax.
 
 ## Owner scope
 
@@ -21,7 +21,21 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - `variant: string` - "home" | "lock"
   - `dim: real` 0..1 - darkening veil. The home wallpaper computes it itself: `max(folderOpen || appLibraryOpen ? 0.35 : 0, 0.3 * searchShown)` with searchShown = searchOpen ? 1 : searchProgress (CC/NC/switcher use their own Material tint; no wallpaper dim)
   - `zoom: real` - 1.0 = rest. Home computes it itself: springs to 1.1 while `appVisible`, and is `1 + 0.1 * (1 - lockProgress)` while locked (unlock zoom)
+  - `wallpaperId: string` - which wallpaper; follows `WallpaperStore.homeId/lockId` for this variant, assignable for previews
+  - `dark: bool` - appearance, follows `ShellState.darkMode` (palettes crossfade with a spring)
+  - `parallax: bool` - tilt parallax on/off (default on; auto-off under `ShellState.reduceMotion`, while an app covers home, or when no accelerometer exists)
   - `dim`/`zoom` stay assignable only as overrides for tests/screenshots; no other module writes them or `Backdrops.wallpaper.*`
+
+- **WallpaperThumbnail** `{ wallpaperId, dark }` - static preview for pickers
+- **WallpaperStore** (singleton, C++) - `homeId`, `lockId` (read/write), `setHome(id)`, `setLock(id)`, `setBoth(id)` (unknown ids are rejected, return false), `idFor("home"|"lock")`, `entry(id)`, `ids()`, `has(id)`, `defaultId`, `count`, and `model` (a list model with roles `id name style seed light dark isHome isLock`, ready for a Settings grid). Selection persists in `<configDir>/wallpaper.ini` unless `Session.ephemeral`.
+- **Parallax** (singleton, C++) - `available`, `enabled`, `x`, `y` (-1..1 smoothed tilt relative to a slowly adapting rest pose). Qt Sensors accelerometer (iio-sensor-proxy on the phone), started only while some wallpaper `retain()`s it; never touched in mock mode. `simulate(bool)` / `feed(ax, ay, dtMs)` are test hooks.
+
+## Rendering
+
+- Three fragment shaders in `shaders/` (`mesh`, `waves`, `orbs`), each a handful of ALU ops with no loops or texture reads, dithered against banding, compiled to `.qsb` by `qt_add_shaders`. Each catalog entry is a style, a seed and a 4-colour light and dark palette.
+- The shader output is cached in a layer: `zoom`, `dim` and parallax are GPU transforms of that texture, so animating them never re-runs the shader. Only a palette crossfade (dark-mode switch) or a resize re-renders it.
+- The art is oversized by `Theme.spacing.m` on every side so tilting never reveals an edge.
+- With the Qt Quick software renderer (or unknown graphics API) `WallpaperArt` falls back to a gradient with soft discs built from Rectangles.
 
 ## ShellState
 
@@ -45,17 +59,18 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 Reference behaviors to reproduce in spirit (own art, own code, no Apple names or assets in code/UI):
 
-- [ ] Wallpaper picker (user image from ~/Pictures, crop/position)
-- [ ] Perspective/parallax zoom on unlock and app launch
-- [ ] Dims in dark mode
-- [ ] Separate lock and home wallpaper with lock-style clock depth effect (later)
+- [x] Wallpaper picker model + thumbnails (`WallpaperStore.model`, `WallpaperThumbnail`); user images from ~/Pictures with crop/position are a later extension (needs a Settings UI)
+- [x] Zoom on unlock and app launch (existing rules) plus accelerometer tilt parallax
+- [x] Dark mode: darker palettes for every wallpaper, crossfaded
+- [x] Separate lock and home wallpaper selection
+- [ ] Clock depth effect (subject in front of the clock) - later; needs segmented art
 
 ## Commands
 
 ```sh
 scripts/build.sh && ctest --test-dir build -L wallpaper --output-on-failure
 build/bin/tessera-shot --component Tessera.Wallpaper/Wallpaper --out modules/wallpaper/screens/wallpaper-home.png
-build/bin/tessera-shot --component Tessera.Wallpaper/Wallpaper --props '{"variant":"lock"}' --out modules/wallpaper/screens/wallpaper-lock.png
-build/bin/tessera-shot --component Tessera.Wallpaper/Wallpaper --dark --out modules/wallpaper/screens/wallpaper-dark.png
+build/bin/tessera-shot --component Tessera.Wallpaper/Wallpaper --props '{"variant":"lock","wallpaperId":"tides"}' --out modules/wallpaper/screens/wallpaper-lock.png
+build/bin/tessera-shot --component Tessera.Wallpaper/Wallpaper --dark --props '{"wallpaperId":"orchid"}' --out modules/wallpaper/screens/wallpaper-dark.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```
