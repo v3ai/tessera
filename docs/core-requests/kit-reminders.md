@@ -53,3 +53,14 @@ start the app (or a small helper) when a reminder is due while the app is closed
 `tessera-alarm://` style scheduler in the shell reading `$XDG_DATA_HOME/tessera/reminders/reminders.json`
 (fields `due`, `hasTime`, `completed`, `notified`) or a generic "wake at" API for apps.
 Clicking the notification should launch the app with `--reminder <id>` (not implemented yet).
+
+## 8. Foreground-on-accent token
+
+`KitTheme.onAccent` (white in both schemes) for glyphs and numerals drawn on accent or list
+colour fills. Reminders currently uses the named colour `white` in CheckCircle, CalendarPicker,
+SmartTile and ListEditor because the Kit has no token.
+
+## 9. Undo toast
+
+A Kit `KitToast` / snackbar with an action ("Undo") so apps need not hand-roll the pill used
+after deleting a reminder.

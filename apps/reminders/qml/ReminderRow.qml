@@ -35,7 +35,7 @@ Item {
     }
     Timer {
         id: commit
-        interval: 480
+        interval: KitMotion.slow + KitMotion.fast   // lets the fill spring land first
         onTriggered: {
             Reminders.setCompleted(row.d.id, row._pending === 1)
             row._pending = -1
@@ -85,9 +85,7 @@ Item {
             width: parent.width
             text: (row.d.priority > 0 ? "!".repeat(row.d.priority) + " " : "") + row.d.title
             color: row.visualDone ? KitTheme.secondaryLabel : KitTheme.label
-            font.family: KitTheme.fontFamily
-            font.pixelSize: 17
-            font.letterSpacing: -0.3
+            font: KitTheme.body
             maximumLineCount: 2
             wrapMode: Text.Wrap
             Behavior on color { ColorAnimation { duration: KitMotion.fast } }

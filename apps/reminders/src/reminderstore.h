@@ -55,7 +55,8 @@ public:
     // hasTime, priority (0..3), flagged, completed, completedAt, subtasks [{id,title,done}], created.
     Q_INVOKABLE QString add(const QString &listId, const QString &title, const QVariantMap &extra = {});
     Q_INVOKABLE void update(const QString &id, const QVariantMap &patch);
-    Q_INVOKABLE void remove(const QString &id);
+    Q_INVOKABLE void remove(const QString &id);        // emits reminderRemoved(title)
+    Q_INVOKABLE bool restoreRemoved();                 // undo the last remove()
     Q_INVOKABLE void setCompleted(const QString &id, bool done);
     Q_INVOKABLE QVariantMap get(const QString &id) const;       // full record, {} if unknown
     Q_INVOKABLE int clearCompleted(const QString &listId = QString());
@@ -71,14 +72,18 @@ public:
     // Due text for the UI ("Today, 9:30 AM", "Tomorrow", "Mon 12 Oct").
     Q_INVOKABLE QString dueText(const QString &isoDue, bool hasTime) const;
 
-    // Reminders that came due and were not announced yet (marks them announced).
-    // Overdue by more than `maxAgeSecs` are marked without being returned.
+    // Reminders that came due and were not announced yet. Does NOT mark them: call
+    // markNotified(id) once delivery succeeded, so a failed delivery is retried.
+    // Overdue by more than `maxAgeSecs` are retired silently without being returned.
     QVariantList takeDue(int maxAgeSecs = 86400);
+    bool markNotified(const QString &id);
 
 signals:
     void changed();
+    void reminderRemoved(const QString &title);
 
 private:
+    QVariantMap m_lastRemoved;
     int reminderIndex(const QString &id) const;
     int listIndex(const QString &id) const;
     QVariantMap decorate(const QVariantMap &r, const QString &group) const;

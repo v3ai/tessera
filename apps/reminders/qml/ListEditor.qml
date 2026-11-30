@@ -69,7 +69,7 @@ Sheet {
                 radius: 38
                 color: KitTheme[sheet.color]
                 Behavior on color { ColorAnimation { duration: KitMotion.fast } }
-                KitIcon { anchors.centerIn: parent; name: sheet.icon; size: 38; strokeWidth: 2; color: "#FFFFFF" }
+                KitIcon { anchors.centerIn: parent; name: sheet.icon; size: 38; strokeWidth: 2; color: Qt.color("white") }
             }
         }
         ListSection {
@@ -147,7 +147,7 @@ Sheet {
                                     anchors.centerIn: parent
                                     name: parent.parent.modelData
                                     size: 22
-                                    color: sheet.icon === parent.parent.modelData ? "#FFFFFF" : KitTheme.secondaryLabel
+                                    color: sheet.icon === parent.parent.modelData ? Qt.color("white") : KitTheme.secondaryLabel
                                 }
                             }
                             MouseArea {

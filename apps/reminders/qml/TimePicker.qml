@@ -19,9 +19,7 @@ Item {
             objectName: "timeReadout"
             anchors.verticalCenter: parent.verticalCenter
             text: Dates.clock(root.hour, root.minute, false)
-            font.family: KitTheme.displayFontFamily
-            font.pixelSize: 34
-            font.weight: Font.DemiBold
+            font: KitTheme.largeTitle
             elide: Text.ElideNone
         }
     }

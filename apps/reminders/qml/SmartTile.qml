@@ -36,7 +36,7 @@ Item {
                 path: root.iconPath
                 size: 20
                 strokeWidth: 2.2
-                color: "#FFFFFF"
+                color: Qt.color("white")
             }
         }
         KitText {
@@ -46,9 +46,7 @@ Item {
             y: 8
             text: String(root.count)
             elide: Text.ElideNone
-            font.family: KitTheme.displayFontFamily
-            font.pixelSize: 30
-            font.weight: Font.Bold
+            font: KitTheme.title1
         }
         KitText {
             objectName: "tileTitle"
@@ -57,9 +55,7 @@ Item {
             anchors.bottomMargin: 8
             width: parent.width - 28
             text: root.title
-            font.family: KitTheme.fontFamily
-            font.pixelSize: 15
-            font.weight: Font.DemiBold
+            font: KitTheme.subheadline
             color: KitTheme.secondaryLabel
         }
     }

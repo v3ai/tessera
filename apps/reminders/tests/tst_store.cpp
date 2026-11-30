@@ -215,10 +215,40 @@ private slots:
         s.setNow(at(2026, 6, 10, 9, 0));
         const QString id = s.add(s.defaultListId(), "x", {{"due", iso(at(2026, 6, 10, 8, 0))}, {"hasTime", true}});
         QCOMPARE(s.takeDue().size(), 1);
+        QCOMPARE(s.takeDue().size(), 1);                 // not marked until confirmed
+        s.markNotified(id);
         s.update(id, {{"notes", "same due"}, {"due", iso(at(2026, 6, 10, 8, 0))}});
         QCOMPARE(s.takeDue().size(), 0);
         s.update(id, {{"due", iso(at(2026, 6, 10, 8, 30))}});
         QCOMPARE(s.takeDue().size(), 1);
+    }
+
+    void failedDeliveryIsRetried()
+    {
+        ReminderStore s{ReminderStore::Blank{}};
+        s.openMemory(false);
+        s.setNow(at(2026, 6, 10, 9, 0));
+        s.add(s.defaultListId(), "retry me", {{"due", iso(at(2026, 6, 10, 8, 0))}, {"hasTime", true}});
+        ReminderNotifier n;
+        n.setStore(&s);
+        bool up = false;
+        n.setSink([&](const QString &, const QString &, const QString &) { return up; });
+        QCOMPARE(n.check(), 0);
+        up = true;
+        QCOMPARE(n.check(), 1);
+        QCOMPARE(n.check(), 0);
+    }
+
+    void removeCanBeUndone()
+    {
+        ReminderStore s{ReminderStore::Blank{}};
+        s.openMemory(false);
+        const QString id = s.add(s.defaultListId(), "oops");
+        s.remove(id);
+        QVERIFY(s.get(id).isEmpty());
+        QVERIFY(s.restoreRemoved());
+        QCOMPARE(s.get(id).value("title").toString(), QStringLiteral("oops"));
+        QVERIFY(!s.restoreRemoved());
     }
 
     void mockNotifierRecords()

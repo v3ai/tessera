@@ -38,7 +38,7 @@ Item {
             name: "check"
             size: root.diameter * 0.62
             strokeWidth: 3
-            color: "#FFFFFF"
+            color: Qt.color("white")
             opacity: Math.min(1, Math.max(0, (root.fill - 0.4) / 0.6))
         }
     }

@@ -293,8 +293,22 @@ void ReminderStore::remove(const QString &id)
     const int i = reminderIndex(id);
     if (i < 0)
         return;
+    m_lastRemoved = m_reminders.at(i).toMap();
     m_reminders.removeAt(i);
     touch();
+    emit reminderRemoved(m_lastRemoved.value(S("title")).toString());
+}
+
+bool ReminderStore::restoreRemoved()
+{
+    if (m_lastRemoved.isEmpty() || reminderIndex(m_lastRemoved.value(S("id")).toString()) >= 0)
+        return false;
+    if (listIndex(m_lastRemoved.value(S("listId")).toString()) < 0)
+        m_lastRemoved[S("listId")] = defaultListId();
+    m_reminders.append(m_lastRemoved);
+    m_lastRemoved.clear();
+    touch();
+    return true;
 }
 
 void ReminderStore::setCompleted(const QString &id, bool done)
@@ -541,11 +555,14 @@ QVariantList ReminderStore::takeDue(int maxAgeSecs)
         const QDateTime at = r.value(S("hasTime")).toBool() ? due : QDateTime(due.date(), QTime(9, 0));
         if (at > t)
             continue;
-        r[S("notified")] = true;
+        if (at.secsTo(t) <= maxAgeSecs) {
+            // Recent: left unmarked until the notifier confirms delivery (markNotified).
+            out.append(decorate(r, QString()));
+            continue;
+        }
+        r[S("notified")] = true;        // too old to announce: retire silently
         m_reminders[i] = r;
         dirty = true;
-        if (at.secsTo(t) <= maxAgeSecs)
-            out.append(decorate(r, QString()));
     }
     if (dirty) {
         ++m_revision;
@@ -553,6 +570,22 @@ QVariantList ReminderStore::takeDue(int maxAgeSecs)
         emit changed();
     }
     return out;
+}
+
+bool ReminderStore::markNotified(const QString &id)
+{
+    const int i = reminderIndex(id);
+    if (i < 0)
+        return false;
+    QVariantMap r = m_reminders.at(i).toMap();
+    if (r.value(S("notified")).toBool())
+        return true;
+    r[S("notified")] = true;
+    m_reminders[i] = r;
+    ++m_revision;
+    save();
+    emit changed();
+    return true;
 }
 
 void ReminderStore::seed()

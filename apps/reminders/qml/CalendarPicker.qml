@@ -97,10 +97,8 @@ Item {
                     anchors.centerIn: parent
                     text: cell.modelData.getDate()
                     elide: Text.ElideNone
-                    font.family: KitTheme.fontFamily
-                    font.pixelSize: 17
-                    font.weight: cell.isSelected || cell.isToday ? Font.DemiBold : Font.Normal
-                    color: cell.isSelected ? "#FFFFFF" : (cell.isToday ? KitTheme.accent
+                    font: cell.isSelected || cell.isToday ? KitTheme.headline : KitTheme.body
+                    color: cell.isSelected ? Qt.color("white") : (cell.isToday ? KitTheme.accent
                            : (cell.inMonth ? KitTheme.label : KitTheme.tertiaryLabel))
                 }
             }

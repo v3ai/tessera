@@ -54,6 +54,12 @@ notification service on the bus nothing is posted.
   sheet edit and create with a date and time, search, list editor.
 * `app.reminders.shot`: smoke screenshot, fails on any QML warning.
 
+## Notifications and undo
+
+`ReminderStore::takeDue()` only peeks; the notifier calls `markNotified(id)` after a successful
+delivery, so a missing notification service or failed D-Bus call is retried on the next check.
+Deleting a reminder (swipe, menu, details) shows an Undo pill for 5 s (`restoreRemoved()`).
+
 ## Screenshots
 
 `screens/`: home, home-dark, today, today-dark, list-home, swipe, details, details-dark,

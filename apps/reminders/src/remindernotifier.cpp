@@ -73,8 +73,11 @@ int ReminderNotifier::check()
         const QString dueText = r.value(QStringLiteral("dueText")).toString();
         const QString body = dueText.isEmpty() ? r.value(QStringLiteral("listName")).toString()
                                                : dueText + QStringLiteral(" - ") + r.value(QStringLiteral("listName")).toString();
-        if (deliver(r.value(QStringLiteral("title")).toString(), body, r.value(QStringLiteral("id")).toString()))
+        const QString id = r.value(QStringLiteral("id")).toString();
+        if (deliver(r.value(QStringLiteral("title")).toString(), body, id)) {
+            m_store->markNotified(id);
             ++n;
+        }       // else: left unmarked, retried on the next check
     }
     return n;
 }
