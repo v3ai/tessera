@@ -22,8 +22,13 @@ Item {
             PowerController.idleInhibitors = 0
             PowerController.proximityNear = false
             PowerController.suspendEnabled = false
-            Telephony.callState = "idle"
+            Telephony.resetMock()
             PowerController.wake()
+        }
+        function activeCall() {
+            Telephony.simulateIncomingCall("+15551234", "Sam")
+            Telephony.accept()
+            compare(Telephony.callState, "active")
         }
         function init() {
             resetAll()
@@ -124,7 +129,7 @@ Item {
         function test_proximityBlanksDuringCallOnly() {
             PowerController.proximityNear = true
             verify(ShellState.screenOn)             // no call: ignored
-            Telephony.callState = "active"
+            activeCall()
             verify(!ShellState.screenOn)
             verify(PowerController.proximityBlanked)
             verify(!ShellState.locked)              // blank, do not lock
@@ -134,7 +139,7 @@ Item {
             verify(ShellState.screenOn)
         }
         function test_callKeepsScreenOnPastTimeout() {
-            Telephony.callState = "active"
+            activeCall()
             PowerController.unlockedTimeoutMs = 120
             wait(400)
             verify(ShellState.screenOn)
@@ -143,13 +148,13 @@ Item {
         function test_incomingCallWakesAndShowsCardOnLockScreen() {
             PowerController.sleepNow()
             verify(!ShellState.screenOn)
-            Telephony.callState = "ringing"
+            Telephony.simulateIncomingCall("+15551234", "Sam")
             verify(ShellState.screenOn)
             verify(ShellState.locked)
             verify(findChild(power, "incomingCall").visible)
         }
         function test_incomingCallDeclineAndAccept() {
-            Telephony.callState = "ringing"
+            Telephony.simulateIncomingCall("+15551234", "Sam")
             var call = findChild(power, "incomingCall")
             verify(call.visible)
             var decline = findChild(power, "declineCall")
@@ -157,11 +162,13 @@ Item {
             compare(Telephony.callState, "idle")
             verify(!call.visible)
 
-            Telephony.callState = "ringing"
+            Telephony.simulateIncomingCall("+15551234", "Sam")
             var accept = findChild(power, "acceptCall")
             mouseClick(accept, accept.width / 2, accept.height / 2)
             compare(Telephony.callState, "active")
             verify(!call.visible)
+            Telephony.simulateRemoteHangup()
+            compare(Telephony.callState, "idle")
         }
 
         SignalSpy { id: suspendSpy; target: PowerController; signalName: "suspendRequested" }

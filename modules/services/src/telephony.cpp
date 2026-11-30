@@ -378,6 +378,18 @@ bool Telephony::simulateSignal(qreal quality)
     return false;
 }
 
+bool Telephony::simulateModemPresent(bool present)
+{
+    if (auto *m = mock()) { m->setModemPresent(present); return true; }
+    return false;
+}
+
+bool Telephony::simulateSimPresent(bool present)
+{
+    if (auto *m = mock()) { m->setSimPresent(present); return true; }
+    return false;
+}
+
 bool Telephony::simulateSim(const QString &lock, int pinRetries, int pukRetries)
 {
     if (auto *m = mock()) { m->setSim(lock, pinRetries, pukRetries); return true; }

@@ -30,6 +30,8 @@ public:
     bool remoteHangup();
     void incomingSms(const QString &number, const QString &text);
     void setSignal(qreal quality);
+    void setModemPresent(bool present);
+    void setSimPresent(bool present);
     void setSim(const QString &lock, int pinRetries, int pukRetries);
     void reset();
     QString dtmfLog() const { return m_dtmf.join(QString()); }
