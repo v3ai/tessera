@@ -7,6 +7,24 @@ import Tessera.Core
 QtObject {
     id: actions
 
+    // Local tokens (Theme has no equivalent yet, see docs/core-requests/notifications.md).
+    readonly property color onAccent: Theme.onWallpaper
+    readonly property color glass: Qt.rgba(1, 1, 1, 0.16)        // card on the dark veil
+    readonly property color glassEdge: Qt.rgba(1, 1, 1, 0.12)
+    readonly property color glassButton: Qt.rgba(1, 1, 1, 0.20)  // pills on the dark veil
+    readonly property color glassPeek: Qt.rgba(1, 1, 1, 0.11)
+    readonly property color glassPeekEdge: Qt.rgba(1, 1, 1, 0.08)
+    readonly property color grabber: Qt.rgba(1, 1, 1, 0.55)
+    readonly property real tileSize: 38         // app tile on a card
+    readonly property real thumbSize: 44        // picture on the right of a card
+    readonly property real pillHeight: 30
+    readonly property real smallPillHeight: 26
+    readonly property real swipeButtonWidth: 76
+    readonly property real actionRowHeight: 44
+    readonly property real groupHeaderHeight: 34
+    readonly property real peekGap: 9
+    readonly property real ncFooter: 56
+
     // A theme text style with another weight (the ramp only has one weight per style).
     function weighted(f, weight) {
         return Qt.font({ family: f.family, pixelSize: f.pixelSize, weight: weight, letterSpacing: f.letterSpacing })

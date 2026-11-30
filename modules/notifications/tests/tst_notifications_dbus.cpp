@@ -5,10 +5,13 @@
 // NotificationClosed reason, DND gating, persistence and the group model.
 #include "notificationstore.h"
 
+#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusReply>
 #include <QDir>
+#include <QFileInfo>
+#include <QImage>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSignalSpy>
@@ -254,8 +257,8 @@ private Q_SLOTS:
         QCOMPARE(m_rec->closed.first().id, id);
         QCOMPARE(m_rec->closed.first().reason, 3u);
         QCOMPARE(m_store->count(), 0);
-        // Closing something that does not exist is harmless and silent.
-        call(QStringLiteral("CloseNotification"), {uint(424242)});
+        // Closing something that does not exist is an error reply and emits nothing.
+        QCOMPARE(call(QStringLiteral("CloseNotification"), {uint(424242)}).type(), QDBusMessage::ErrorMessage);
         QTest::qWait(50);
         QCOMPARE(m_rec->closed.size(), 1);
     }
@@ -434,18 +437,98 @@ private Q_SLOTS:
         QCOMPARE(s.count(), 1);
     }
 
-    void secondDaemonFallsBackToLocal()
+    void plainTextBodiesAreNotMangled()
+    {
+        const uint id = notify(QStringLiteral("Chat"), 0, QStringLiteral("a<b"),
+                               QStringLiteral("I <3 you, x > y & z &amp; q"));
+        QCOMPARE(m_store->get(int(id)).value(QStringLiteral("summary")).toString(), QStringLiteral("a<b"));
+        QCOMPARE(m_store->get(int(id)).value(QStringLiteral("body")).toString(),
+                 QStringLiteral("I <3 you, x > y & z &amp; q"));
+        // The markup subset that old clients still send is stripped (and only that).
+        const uint id2 = notify(QStringLiteral("Chat"), 0, QStringLiteral("Hi"),
+                                QStringLiteral("<b>Bold</b> &amp; <a href=\"x\">link</a>"));
+        QCOMPARE(m_store->get(int(id2)).value(QStringLiteral("body")).toString(), QStringLiteral("Bold & link"));
+    }
+
+    void imageDataHintBecomesAPictureFile()
+    {
+        QByteArray px(2 * 8, '\0'); // 2x2 RGBA, rowstride 8
+        for (int i = 0; i < px.size(); i += 4) {
+            px[i] = char(0xff);
+            px[i + 3] = char(0xff);
+        }
+        QDBusArgument arg;
+        arg.beginStructure();
+        arg << 2 << 2 << 8 << true << 8 << 4 << px;
+        arg.endStructure();
+        const uint id = notify(QStringLiteral("Chat"), 0, QStringLiteral("Alex"), QStringLiteral("hi"), {},
+                               {{QStringLiteral("image-data"), QVariant::fromValue(arg)}});
+        QVERIFY(id > 0);
+        const QString path = m_store->get(int(id)).value(QStringLiteral("imagePath")).toString();
+        QVERIFY(!path.isEmpty());
+        QVERIFY(QFileInfo::exists(path));
+        const QImage img(path);
+        QCOMPARE(img.size(), QSize(2, 2));
+        QCOMPARE(img.pixelColor(0, 0), QColor(255, 0, 0));
+        // The picture is not the app icon.
+        QVERIFY(m_store->get(int(id)).value(QStringLiteral("iconName")).toString().isEmpty());
+        // Broken data is ignored instead of crashing the daemon.
+        QDBusArgument bad;
+        bad.beginStructure();
+        bad << 2 << 2 << 8 << true << 8 << 4 << QByteArray(3, 'x');
+        bad.endStructure();
+        const uint id2 = notify(QStringLiteral("Chat"), 0, QStringLiteral("Bad"), {}, {},
+                                {{QStringLiteral("icon_data"), QVariant::fromValue(bad)}});
+        QVERIFY(id2 > 0);
+        QVERIFY(m_store->get(int(id2)).value(QStringLiteral("imagePath")).toString().isEmpty());
+        // The file goes away with the notification.
+        m_store->dismiss(int(id));
+        QVERIFY(!QFileInfo::exists(path));
+    }
+
+    void fileUrisBecomePaths()
+    {
+        const uint id = notify(QStringLiteral("Chat"), 0, QStringLiteral("Alex"), {}, {},
+                               {{QStringLiteral("image-path"), QStringLiteral("file:///usr/share/pixmaps/a%20b.png")}},
+                               -1, QStringLiteral("file:///usr/share/pixmaps/icon.png"));
+        const QVariantMap n = m_store->get(int(id));
+        QCOMPARE(n.value(QStringLiteral("imagePath")).toString(), QStringLiteral("/usr/share/pixmaps/a b.png"));
+        QCOMPARE(n.value(QStringLiteral("iconName")).toString(), QStringLiteral("/usr/share/pixmaps/icon.png"));
+    }
+
+    void mutedAppsNotifies()
+    {
+        QSignalSpy spy(m_store, &NotificationStore::mutedChanged);
+        m_store->setMuted(QStringLiteral("org.example.Chat"), true);
+        QCOMPARE(spy.count(), 1);
+        QVERIFY(m_store->mutedApps().contains(QStringLiteral("org.example.Chat")));
+        m_store->setMuted(QStringLiteral("org.example.Chat"), true); // no change, no signal
+        QCOMPARE(spy.count(), 1);
+        m_store->setMuted(QStringLiteral("org.example.Chat"), false);
+        QCOMPARE(spy.count(), 2);
+        QVERIFY(m_store->mutedApps().isEmpty());
+    }
+
+    // Keep these two last: they move the bus name around.
+    void secondDaemonWaitsInQueueAndTakesOverWhenTheNameIsFree()
     {
         // Another daemon (here: m_store) already owns the name.
         QDBusConnection third = QDBusConnection::connectToBus(m_address, QStringLiteral("tessera-notif-other"));
         QVERIFY(third.isConnected());
         NotificationStore other(nullptr);
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("cannot own")));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("owned by another daemon")));
         QVERIFY(!other.registerOnBus(third));
         QCOMPARE(other.backend(), QStringLiteral("local"));
         // Still usable in-process.
         QVERIFY(other.notify(QStringLiteral("a"), QStringLiteral("b")) > 0);
         QCOMPARE(other.count(), 1);
+
+        // The owner leaves: the queued store gets the name and the backend follows.
+        QSignalSpy backend(&other, &NotificationStore::backendChanged);
+        QVERIFY(m_server.unregisterService(kService));
+        QTRY_COMPARE(other.backend(), QStringLiteral("dbus"));
+        QVERIFY(backend.count() >= 1);
+        QTRY_COMPARE(m_store->backend(), QStringLiteral("local"));
     }
 };
 

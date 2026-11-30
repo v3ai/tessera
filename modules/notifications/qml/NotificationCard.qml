@@ -29,13 +29,18 @@ Item {
     readonly property real restBodyHeight: bodyText.lineCount > 0
                                            ? bodyText.contentHeight / bodyText.lineCount * Math.min(bodyText.lineCount, collapsedLines) : 0
     readonly property real fullBodyHeight: bodyText.contentHeight
-    readonly property real actionsHeight: buttons.length > 0 ? 40 : 0
+    readonly property real actionButtonHeight: 38
+    readonly property real actionsHeight: buttons.length > 0
+        ? buttons.length * actionButtonHeight + (buttons.length - 1) * Theme.spacing.xs : 0
+    readonly property string picture: notification.imagePath || ""
+    readonly property real thumbReserve: picture.length > 0 ? NotificationActions.thumbSize + Theme.spacing.m : 0
     readonly property Item iconItem: icon
 
     signal actionTriggered(string key)
 
     implicitWidth: 360
-    implicitHeight: pad * 2 + head.height + (bodyBox.height > 0 ? bodyBox.height + 1 : 0) + actionBox.height
+    implicitHeight: Math.max(pad * 2 + head.height + (bodyBox.height > 0 ? bodyBox.height + 1 : 0) + actionBox.height,
+                             picture.length > 0 ? pad * 2 + NotificationActions.thumbSize : 0)
 
     Material {
         anchors.fill: parent
@@ -47,7 +52,7 @@ Item {
         anchors.fill: parent
         visible: root.drawBackground && root.onDark
         radius: Theme.radius.banner
-        color: Qt.rgba(1, 1, 1, 0.16)
+        color: NotificationActions.glass
     }
     Rectangle {
         anchors.fill: parent
@@ -55,7 +60,7 @@ Item {
         radius: Theme.radius.banner
         color: "transparent"
         border.width: 0.5
-        border.color: root.onDark ? Qt.rgba(1, 1, 1, 0.12) : Theme.separator
+        border.color: root.onDark ? NotificationActions.glassEdge : Theme.separator
     }
 
     NotificationIcon {
@@ -65,14 +70,29 @@ Item {
         appId: root.notification.appId || ""
         iconName: root.notification.iconName || ""
         appName: root.notification.appName || ""
-        size: 38
+        size: NotificationActions.tileSize
+    }
+
+    // Contact photo / attached picture on the right (image-data, image-path).
+    Image {
+        id: thumb
+        objectName: "cardPicture"
+        x: root.width - root.pad - width
+        y: root.pad
+        width: NotificationActions.thumbSize
+        height: width
+        visible: root.picture.length > 0 && status === Image.Ready
+        source: root.picture.length > 0
+                ? "image://tessera/appicon/picture?icon=" + encodeURIComponent(root.picture) + "&name=" : ""
+        sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(width * Screen.devicePixelRatio))
+        smooth: true
     }
 
     Item {
         id: column
         x: root.pad + icon.width + Theme.spacing.m
         y: root.pad
-        width: root.width - x - root.pad
+        width: root.width - x - root.pad - (thumb.visible ? NotificationActions.thumbSize + Theme.spacing.m : 0)
 
         Item {
             id: head
@@ -131,26 +151,32 @@ Item {
         clip: true
         visible: root.buttons.length > 0
 
-        Row {
-            spacing: Theme.spacing.s
+        Column {
+            width: parent.width
+            spacing: Theme.spacing.xs
             Repeater {
                 model: root.buttons
                 delegate: Rectangle {
                     required property var modelData
                     objectName: "action." + modelData.key
-                    height: 32
-                    width: Math.max(72, label.implicitWidth + 2 * Theme.spacing.l)
-                    radius: height / 2
-                    color: root.onDark ? Qt.rgba(1, 1, 1, 0.2) : Theme.fill
+                    width: parent.width
+                    height: root.actionButtonHeight
+                    radius: Theme.radius.medium
+                    color: root.onDark ? NotificationActions.glassButton : Theme.fill
                     ShellText {
                         id: label
-                        anchors.centerIn: parent
+                        anchors.fill: parent
+                        anchors.leftMargin: Theme.spacing.m
+                        anchors.rightMargin: Theme.spacing.m
+                        horizontalAlignment: Text.AlignLeft
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
                         text: modelData.label
                         font: NotificationActions.weighted(Theme.subheadline, Font.Medium)
                         color: root.onDark ? Theme.onWallpaper : Theme.blue
                     }
                     TapHandler {
-            gesturePolicy: TapHandler.ReleaseWithinBounds
+                        gesturePolicy: TapHandler.ReleaseWithinBounds
                         enabled: root.expansion > 0.5
                         onTapped: root.actionTriggered(modelData.key)
                     }

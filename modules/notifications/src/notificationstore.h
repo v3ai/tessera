@@ -4,6 +4,10 @@
 #include "notificationmodel.h"
 
 #include <QDBusConnection>
+#include <QDBusContext>
+#include <QHash>
+#include <QImage>
+#include <QStringList>
 #include <QObject>
 #include <QSet>
 #include <QTimer>
@@ -17,7 +21,7 @@ class NotificationsAdaptor;
 // and, outside mock mode, the owner of org.freedesktop.Notifications on the
 // session bus. Without a bus (or when another daemon owns the name) it works
 // as an in-process store: QML and tests can still post and dismiss.
-class NotificationStore : public QObject
+class NotificationStore : public QObject, protected QDBusContext
 {
     Q_OBJECT
     QML_ELEMENT
@@ -31,7 +35,10 @@ class NotificationStore : public QObject
     // Notifications per appId (history only): {appId: n}. Drives app icon badges.
     Q_PROPERTY(QVariantMap badges READ badges NOTIFY badgesChanged)
     Q_PROPERTY(int totalBadge READ totalBadge NOTIFY badgesChanged)
-    Q_PROPERTY(bool doNotDisturb READ doNotDisturb WRITE setDoNotDisturb NOTIFY doNotDisturbChanged)
+    // Read-only mirror of ShellState.doNotDisturb (the single source of truth).
+    Q_PROPERTY(bool doNotDisturb READ doNotDisturb NOTIFY doNotDisturbChanged)
+    // appIds (group keys) the user muted; bind to this to show the state.
+    Q_PROPERTY(QStringList mutedApps READ mutedApps NOTIFY mutedChanged)
     // "dbus" when we own org.freedesktop.Notifications, else "local".
     Q_PROPERTY(QString backend READ backend NOTIFY backendChanged)
 
@@ -50,7 +57,9 @@ public:
     QVariantMap badges() const { return m_badges; }
     int totalBadge() const;
     bool doNotDisturb() const { return m_dnd; }
+    // Test hook: production code follows ShellState.doNotDisturb.
     void setDoNotDisturb(bool on);
+    QStringList mutedApps() const { return QStringList(m_muted.cbegin(), m_muted.cend()); }
     QString backend() const { return m_onBus ? QStringLiteral("dbus") : QStringLiteral("local"); }
 
     // ---- QML / in-process API
@@ -76,12 +85,15 @@ public:
 
     // ---- D-Bus server
     // Claims org.freedesktop.Notifications + /org/freedesktop/Notifications on `bus`.
-    // Returns false (and keeps working in-process) when that is not possible.
+    // Returns false (and keeps working in-process) when that is not possible. When another daemon
+    // owns the name we queue for it and `backend` flips to "dbus" once it is ours.
     bool registerOnBus(const QDBusConnection &bus);
     // Entry points used by the adaptor.
     uint dbusNotify(const QString &appName, uint replacesId, const QString &appIcon, const QString &summary,
                     const QString &body, const QStringList &actions, const QVariantMap &hints, int expireTimeout);
     QStringList capabilities() const;
+    // Answer the D-Bus call being handled with an error (CloseNotification of an unknown id).
+    void replyError(const QString &message) { sendErrorReply(QDBusError::InvalidArgs, message); }
 
     // ---- persistence
     // Where non-transient notifications are kept; "" disables it. Loading happens in setStoragePath.
@@ -97,6 +109,7 @@ Q_SIGNALS:
     void countChanged();
     void badgesChanged();
     void doNotDisturbChanged();
+    void mutedChanged();
     void backendChanged();
     // A new notification arrived (always, also when DND hides the banner).
     void posted(int id);
@@ -117,6 +130,16 @@ private:
     void scheduleSave();
     void load();
     QString sanitize(const QString &text) const;
+    QString storeImage(uint id, const QImage &img);
+    void dropImage(uint id);
+    void ownName();
+    void applyOwnership(bool owned);
+
+private Q_SLOTS:
+    void onOwnerChanged(const QString &name, const QString &oldOwner, const QString &newOwner);
+
+private:
+
 
     NotificationModel *m_model;
     NotificationGroupModel *m_groups;
@@ -125,6 +148,8 @@ private:
     bool m_dnd = false;
     bool m_onBus = false;
     uint m_nextId = 1;
+    QHash<uint, QString> m_imageFiles; // decoded image-data hints, removed with the notification
+    int m_imageSerial = 0;
     QString m_path;
     QTimer m_expiry;
     QTimer m_saveTimer;

@@ -27,6 +27,11 @@ uint NotificationsAdaptor::Notify(const QString &app_name, uint replaces_id, con
 
 void NotificationsAdaptor::CloseNotification(uint id)
 {
+    if (m_store->get(int(id)).isEmpty()) {
+        // The spec asks for an (empty) error when the notification is gone.
+        m_store->replyError(QStringLiteral("No such notification"));
+        return;
+    }
     m_store->close(id, NotificationStore::Closed);
 }
 

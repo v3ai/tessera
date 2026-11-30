@@ -7,7 +7,12 @@
 #include "shellstate.h"
 
 #include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QDBusArgument>
 #include <QDBusReply>
+#include <QCoreApplication>
+#include <QStandardPaths>
+#include <QUrl>
 #include <QDir>
 #include <QFileInfo>
 #include <QJSEngine>
@@ -22,6 +27,37 @@
 Q_LOGGING_CATEGORY(lcNotif, "tessera.notifications")
 
 namespace {
+// file:// URIs are allowed for app_icon and image-path; the rest of the shell wants plain paths.
+QString localPath(const QString &s)
+{
+    if (s.startsWith(QLatin1String("file://")))
+        return QUrl(s).toLocalFile();
+    return s;
+}
+
+// The image-data hint: (iiibiiay) width, height, rowstride, has_alpha, bits, channels, data.
+QImage decodeImageData(const QVariant &v)
+{
+    if (!v.canConvert<QDBusArgument>())
+        return {};
+    const QDBusArgument arg = qvariant_cast<QDBusArgument>(v);
+    int w = 0, h = 0, stride = 0, bits = 0, channels = 0;
+    bool alpha = false;
+    QByteArray data;
+    arg.beginStructure();
+    arg >> w >> h >> stride >> alpha >> bits >> channels >> data;
+    arg.endStructure();
+    if (w <= 0 || h <= 0 || w > 4096 || h > 4096 || bits != 8 || (channels != 3 && channels != 4)
+        || stride < w * channels || qint64(data.size()) < qint64(stride) * (h - 1) + qint64(w) * channels)
+        return {};
+    const QImage view(reinterpret_cast<const uchar *>(data.constData()), w, h, stride,
+                      channels == 4 ? QImage::Format_RGBA8888 : QImage::Format_RGB888);
+    QImage img = view.copy(); // detach from `data`
+    if (qMax(w, h) > 192)
+        img = img.scaled(192, 192, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    return img;
+}
+
 constexpr int kMaxNotifications = 200;
 constexpr int kTransientLifetimeMs = 8000;
 const char kBusName[] = "org.freedesktop.Notifications";
@@ -49,6 +85,9 @@ NotificationStore::NotificationStore(QObject *parent)
     connect(&m_saveTimer, &QTimer::timeout, this, &NotificationStore::saveNow);
 
     connect(m_model, &NotificationModel::countChanged, this, &NotificationStore::countChanged);
+    // The singleton is never destroyed: flush the debounced save on the way out.
+    if (QCoreApplication::instance())
+        connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, &NotificationStore::saveNow);
 
     auto *state = ShellState::instance();
     m_dnd = state->property("doNotDisturb").toBool();
@@ -109,15 +148,21 @@ uint NotificationStore::nextId()
 
 QString NotificationStore::sanitize(const QString &text) const
 {
-    // We render plain text; senders that still use the markup subset get it stripped.
+    // We advertise no "body-markup", so bodies are plain text ("<3" and "&amp;" stay as typed).
+    // Senders that use the markup subset anyway get exactly those tags removed; only then
+    // are the entities of that subset decoded.
+    static const QRegularExpression tags(QStringLiteral("</?(?:b|i|u|a|img)\\b[^>]*>"),
+                                         QRegularExpression::CaseInsensitiveOption);
     QString t = text;
-    t.remove(QRegularExpression(QStringLiteral("<[^>]*>")));
-    t.replace(QStringLiteral("&lt;"), QStringLiteral("<"));
-    t.replace(QStringLiteral("&gt;"), QStringLiteral(">"));
-    t.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
-    t.replace(QStringLiteral("&apos;"), QStringLiteral("'"));
-    t.replace(QStringLiteral("&#39;"), QStringLiteral("'"));
-    t.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+    if (t.contains(tags)) {
+        t.remove(tags);
+        t.replace(QStringLiteral("&lt;"), QStringLiteral("<"));
+        t.replace(QStringLiteral("&gt;"), QStringLiteral(">"));
+        t.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
+        t.replace(QStringLiteral("&apos;"), QStringLiteral("'"));
+        t.replace(QStringLiteral("&#39;"), QStringLiteral("'"));
+        t.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+    }
     return t.trimmed();
 }
 
@@ -170,6 +215,7 @@ void NotificationStore::setMuted(const QString &appId, bool muted)
         m_muted.insert(appId);
     else
         m_muted.remove(appId);
+    Q_EMIT mutedChanged();
     scheduleSave();
 }
 
@@ -192,12 +238,14 @@ int NotificationStore::post(const QVariantMap &f)
 
     Notification n;
     n.id = row >= 0 ? replaces : nextId();
+    dropImage(n.id); // a replaced notification may carry a new picture
     n.appName = f.value(QStringLiteral("appName")).toString();
     n.appId = f.value(QStringLiteral("appId")).toString();
-    n.summary = sanitize(f.value(QStringLiteral("summary")).toString());
+    n.summary = f.value(QStringLiteral("summary")).toString().trimmed(); // never markup
     n.body = sanitize(f.value(QStringLiteral("body")).toString());
-    n.iconName = f.value(QStringLiteral("iconName")).toString();
-    n.imagePath = f.value(QStringLiteral("imagePath")).toString();
+    n.iconName = localPath(f.value(QStringLiteral("iconName")).toString());
+    n.imagePath = localPath(f.value(QStringLiteral("imagePath")).toString());
+    const QImage raw = f.value(QStringLiteral("rawImage")).value<QImage>();
     n.category = f.value(QStringLiteral("category")).toString();
     n.urgency = qBound(0, f.value(QStringLiteral("urgency"), 1).toInt(), 2);
     n.actions = f.value(QStringLiteral("actions")).toList();
@@ -209,6 +257,8 @@ int NotificationStore::post(const QVariantMap &f)
         n.appName = n.appId.isEmpty() ? tr("Notification") : n.appId;
     n.group = n.appId.isEmpty() ? n.appName : n.appId;
     n.time = now();
+    if (!raw.isNull())
+        n.imagePath = storeImage(n.id, raw);
 
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     if (n.urgency == 2) {
@@ -263,10 +313,18 @@ uint NotificationStore::dbusNotify(const QString &appName, uint replacesId, cons
     f[QStringLiteral("appId")] = appId;
 
     f[QStringLiteral("iconName")] = appIcon;
-    f[QStringLiteral("imagePath")] = hints.value(QStringLiteral("image-path"),
-                                                 hints.value(QStringLiteral("image_path"))).toString();
-    if (appIcon.isEmpty() && !f[QStringLiteral("imagePath")].toString().isEmpty())
-        f[QStringLiteral("iconName")] = f[QStringLiteral("imagePath")];
+    // image-data (raw pixels) > image-path > deprecated icon_data; the picture is never the app icon.
+    f[QStringLiteral("imagePath")] = localPath(hints.value(QStringLiteral("image-path"),
+                                                           hints.value(QStringLiteral("image_path"))).toString());
+    for (const char *key : {"image-data", "image_data", "icon_data"}) {
+        if (!hints.contains(QLatin1String(key)))
+            continue;
+        const QImage raw = decodeImageData(hints.value(QLatin1String(key)));
+        if (!raw.isNull()) {
+            f[QStringLiteral("rawImage")] = raw;
+            break;
+        }
+    }
     f[QStringLiteral("category")] = hints.value(QStringLiteral("category")).toString();
     f[QStringLiteral("urgency")] = hints.value(QStringLiteral("urgency"), 1).toInt();
     f[QStringLiteral("transient")] = hints.value(QStringLiteral("transient")).toBool();
@@ -280,6 +338,32 @@ uint NotificationStore::dbusNotify(const QString &appName, uint replacesId, cons
     return uint(post(f));
 }
 
+// ------------------------------------------------------------------ images
+
+QString NotificationStore::storeImage(uint id, const QImage &img)
+{
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (dir.isEmpty())
+        dir = QDir::tempPath();
+    dir += QStringLiteral("/tessera");
+    QDir().mkpath(dir);
+    // A fresh name per picture: the QML image cache keys on the URL.
+    const QString path = QStringLiteral("%1/notif-%2-%3.png").arg(dir).arg(id).arg(++m_imageSerial);
+    if (!img.save(path, "PNG")) {
+        qCWarning(lcNotif) << "cannot write" << path;
+        return {};
+    }
+    m_imageFiles.insert(id, path);
+    return path;
+}
+
+void NotificationStore::dropImage(uint id)
+{
+    const QString path = m_imageFiles.take(id);
+    if (!path.isEmpty())
+        QFile::remove(path);
+}
+
 // ----------------------------------------------------------- close / actions
 
 void NotificationStore::close(uint id, int reason)
@@ -288,6 +372,7 @@ void NotificationStore::close(uint id, int reason)
     if (row < 0)
         return;
     m_model->removeAt(row);
+    dropImage(id);
     refreshBadges();
     rescheduleExpiry();
     scheduleSave();
@@ -300,6 +385,8 @@ void NotificationStore::clear()
     for (const Notification &n : m_model->items())
         ids.append(n.id);
     m_model->clearAll();
+    for (uint id : std::as_const(ids))
+        dropImage(id);
     refreshBadges();
     rescheduleExpiry();
     scheduleSave();
@@ -374,6 +461,8 @@ bool NotificationStore::registerOnBus(const QDBusConnection &bus)
         qCWarning(lcNotif) << "no D-Bus session bus; notifications stay in-process";
         return false;
     }
+    if (m_adaptor)
+        return false; // already waiting in the queue
     QDBusConnection conn = bus;
     auto *adaptor = new NotificationsAdaptor(this);
     if (!conn.registerObject(QString::fromLatin1(kBusPath), this)) {
@@ -381,21 +470,44 @@ bool NotificationStore::registerOnBus(const QDBusConnection &bus)
         delete adaptor;
         return false;
     }
-    const auto reply = conn.interface()->registerService(QString::fromLatin1(kBusName),
-                                                         QDBusConnectionInterface::DontQueueService,
-                                                         QDBusConnectionInterface::DontAllowReplacement);
-    if (!reply.isValid() || reply.value() != QDBusConnectionInterface::ServiceRegistered) {
-        qCWarning(lcNotif) << "cannot own" << kBusName << "(another notification daemon is running?);"
-                           << "notifications stay in-process";
-        conn.unregisterObject(QString::fromLatin1(kBusPath));
-        delete adaptor;
-        return false;
-    }
     m_adaptor = adaptor;
     m_bus = conn;
-    m_onBus = true;
+    // Know when the name becomes ours (or stops being ours) so `backend` follows.
+    conn.connect(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
+                 QStringLiteral("org.freedesktop.DBus"), QStringLiteral("NameOwnerChanged"), this,
+                 SLOT(onOwnerChanged(QString, QString, QString)));
+    // Take the name over from an activatable daemon that got there first (REPLACE_EXISTING),
+    // and queue behind one that refuses to leave (no DO_NOT_QUEUE; Qt's own call cannot do both).
+    QDBusMessage req = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"),
+                                                      QStringLiteral("/org/freedesktop/DBus"),
+                                                      QStringLiteral("org.freedesktop.DBus"),
+                                                      QStringLiteral("RequestName"));
+    req << QString::fromLatin1(kBusName) << 2u; // DBUS_NAME_FLAG_REPLACE_EXISTING
+    const QDBusMessage reply = conn.call(req);
+    const uint code = reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()
+        ? reply.arguments().first().toUInt() : 0;
+    if (code == 1 || code == 4) { // primary owner / already owner
+        applyOwnership(true);
+    } else if (code == 2) { // in queue
+        qCWarning(lcNotif) << kBusName << "is owned by another daemon; waiting for it (notifications stay in-process meanwhile)";
+    } else {
+        qCWarning(lcNotif) << "cannot ask for" << kBusName << reply.errorMessage();
+    }
+    return m_onBus;
+}
+
+void NotificationStore::onOwnerChanged(const QString &name, const QString &, const QString &newOwner)
+{
+    if (name == QLatin1String(kBusName))
+        applyOwnership(!newOwner.isEmpty() && newOwner == m_bus.baseService());
+}
+
+void NotificationStore::applyOwnership(bool owned)
+{
+    if (m_onBus == owned)
+        return;
+    m_onBus = owned;
     Q_EMIT backendChanged();
-    return true;
 }
 
 // -------------------------------------------------------------- persistence
@@ -463,6 +575,7 @@ void NotificationStore::load()
     m_muted.clear();
     for (const QJsonValue &v : root.value(QStringLiteral("muted")).toArray())
         m_muted.insert(v.toString());
+    Q_EMIT mutedChanged();
 
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     uint maxId = 0;
