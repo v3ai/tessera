@@ -414,6 +414,12 @@ void AppWindowModel::updateSeatFocus()
     if (row >= 0 && focusAllowed())
         target = m_windows.at(row).surface;
     QWaylandSeat *seat = m_compositor->defaultSeat();
+    // While input is not allowed (lock screen, search), nobody may re-grant
+    // the seat focus, e.g. a surface item reacting to a key press.
+    connect(seat, &QWaylandSeat::keyboardFocusChanged, this, [this] {
+        if (!focusAllowed())
+            updateSeatFocus();
+    }, Qt::UniqueConnection);
     if (seat->keyboardFocus() != target)
         seat->setKeyboardFocus(target);
 }
