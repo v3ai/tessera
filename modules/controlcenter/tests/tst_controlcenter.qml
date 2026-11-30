@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import Tessera.Core
+import Tessera.Services
 import Tessera.ControlCenter
 
 Item {
@@ -14,8 +15,51 @@ Item {
         name: "ControlCenter"
         when: windowShown
 
-        function init() { ShellState.reset() }
+        property var saved: ({})
 
+        function init() {
+            ShellState.reset()
+            ShellState.setupComplete = true
+            saved = {
+                airplane: Network.airplaneMode, cellular: Network.cellularEnabled, wifi: Network.wifiEnabled,
+                hotspot: Network.hotspotEnabled, bt: Bluetooth.enabled, brightness: Display.brightness,
+                night: Display.nightShift, volume: Audio.volume, muted: Audio.muted, flash: Flashlight.on,
+                playing: Media.playing
+            }
+        }
+        function cleanup() {
+            Network.airplaneMode = saved.airplane; Network.cellularEnabled = saved.cellular
+            Network.wifiEnabled = saved.wifi; Network.hotspotEnabled = saved.hotspot
+            Bluetooth.enabled = saved.bt; Display.brightness = saved.brightness
+            Display.nightShift = saved.night; Audio.volume = saved.volume; Audio.muted = saved.muted
+            Flashlight.on = saved.flash; Media.playing = saved.playing
+            ShellState.ccOpen = false
+            tryVerify(function () { return !cc.animating && cc.shown === 0 })
+        }
+
+        function openCC() {
+            ShellState.ccOpen = true
+            tryVerify(function () { return !cc.animating && cc.shown === 1 })
+        }
+        function item(name) {
+            var it = findChild(cc, name)
+            verify(it !== null, name + " exists")
+            return it
+        }
+        function center(it) { return it.mapToItem(root, it.width / 2, it.height / 2) }
+        function tapItem(name) {
+            var p = center(item(name))
+            mouseClick(root, p.x, p.y)
+        }
+        function drag(x, y0, y1, steps, pause) {
+            mousePress(root, x, y0)
+            for (var i = 1; i <= steps; ++i) {
+                mouseMove(root, x, y0 + (y1 - y0) * i / steps)
+                wait(pause === undefined ? 5 : pause)
+            }
+        }
+
+        // ------------------------------------------------------------- gesture
         function test_pullDownFromTopRightOpens() {
             mousePress(root, 340, 10)
             for (var i = 1; i <= 10; ++i) {
@@ -27,6 +71,7 @@ Item {
             mouseRelease(root, 340, 210)
             verify(ShellState.ccOpen)
             compare(ShellState.activeGesture, "")
+            tryVerify(function () { return cc.shown === 1 && !cc.animating })
         }
         function test_pullFromTopLeftIgnored() {
             mousePress(root, 40, 10)
@@ -41,6 +86,242 @@ Item {
             ShellState.ccOpen = true
             mouseClick(root, 196, 800)
             verify(!ShellState.ccOpen)
+        }
+        function test_followsFingerAndBlurGrowsWithProgress() {
+            mousePress(root, 340, 10)
+            mouseMove(root, 340, 40); wait(20)
+            mouseMove(root, 340, 70); wait(20)
+            var a = cc.shown
+            mouseMove(root, 340, 130); wait(20)
+            mouseMove(root, 340, 160); wait(20)
+            var b = cc.shown
+            verify(a > 0 && b > a, "shown grows with the finger: " + a + " -> " + b)
+            // 1:1: progress is distance / travel
+            fuzzyCompare(ShellState.ccProgress, 150 / cc.travel, 0.1)
+            var veil = findChild(cc, "ccOverlay")
+            verify(veil.visible)
+            mouseRelease(root, 340, 160)
+        }
+        function test_shortSlowPullSpringsBack() {
+            mousePress(root, 340, 10)
+            for (var i = 1; i <= 5; ++i) {
+                mouseMove(root, 340, 10 + i * 6)
+                wait(30)
+            }
+            wait(150) // finger rests: no flick
+            mouseRelease(root, 340, 40)
+            verify(!ShellState.ccOpen)
+            compare(ShellState.ccProgress, 0)
+            tryVerify(function () { return cc.shown === 0 })
+        }
+        function test_swipeUpCloses() {
+            openCC()
+            drag(300, 600, 300, 12)
+            mouseRelease(root, 300, 300)
+            verify(!ShellState.ccOpen)
+            tryVerify(function () { return cc.shown === 0 })
+        }
+        function test_smallSwipeUpStaysOpen() {
+            openCC()
+            drag(300, 600, 570, 6, 30)
+            wait(120)
+            mouseRelease(root, 300, 570)
+            verify(ShellState.ccOpen)
+            tryVerify(function () { return cc.shown === 1 })
+        }
+        function test_dragDownRubberBands() {
+            openCC()
+            drag(300, 600, 840, 12)
+            verify(cc.overshoot > 0, "overshoots while pulled down")
+            verify(cc.overshoot < 0.7, "but not 1:1: " + cc.overshoot)
+            mouseRelease(root, 300, 840)
+            verify(ShellState.ccOpen)
+            tryVerify(function () { return cc.overshoot < 0.001 && !cc.animating })
+        }
+        function test_tapOnTileDoesNotClose() {
+            openCC()
+            tapItem("dndTile")
+            verify(ShellState.ccOpen)
+        }
+
+        // ------------------------------------------------------------- toggles
+        function test_connectivityButtons() {
+            openCC()
+            var a = Network.airplaneMode
+            tapItem("airplaneButton"); compare(Network.airplaneMode, !a)
+            var c = Network.cellularEnabled
+            tapItem("cellularButton"); compare(Network.cellularEnabled, !c)
+            var w = Network.wifiEnabled
+            tapItem("wifiButton"); compare(Network.wifiEnabled, !w)
+            var b = Bluetooth.enabled
+            tapItem("bluetoothButton"); compare(Bluetooth.enabled, !b)
+            verify(ShellState.ccOpen)
+        }
+        function test_stateTiles() {
+            openCC()
+            var r = ShellState.rotationLocked
+            tapItem("rotationTile"); compare(ShellState.rotationLocked, !r)
+            var d = ShellState.doNotDisturb
+            tapItem("dndTile"); compare(ShellState.doNotDisturb, !d)
+            var n = Display.nightShift
+            tapItem("nightShiftTile"); compare(Display.nightShift, !n)
+            var l = ShellState.lowPowerMode
+            tapItem("lowPowerTile"); compare(ShellState.lowPowerMode, !l)
+            var f = Flashlight.on
+            tapItem("flashlightTile"); compare(Flashlight.on, !f)
+            var dk = ShellState.darkMode
+            tapItem("appearanceTile"); compare(ShellState.darkMode, !dk)
+            tapItem("appearanceTile"); compare(ShellState.darkMode, dk)
+        }
+        function test_tileGivesSelectionHaptic() {
+            openCC()
+            var n = Haptics.eventCount
+            tapItem("dndTile")
+            verify(Haptics.eventCount > n)
+        }
+        function test_tilePressScales() {
+            openCC()
+            var t = item("dndTile")
+            var p = center(t)
+            mousePress(root, p.x, p.y)
+            tryVerify(function () { return t.scale < 0.95 })
+            mouseRelease(root, p.x, p.y)
+            tryVerify(function () { return t.scale > 0.99 })
+        }
+        function test_mediaControls() {
+            openCC()
+            var playing = Media.playing
+            tapItem("mediaPlayPause")
+            compare(Media.playing, !playing)
+            verify(ShellState.ccOpen)
+        }
+
+        // ------------------------------------------------------------- sliders
+        function test_brightnessSliderDragsAnywhere() {
+            openCC()
+            Display.brightness = 0.3
+            var s = item("brightnessSlider")
+            var p = center(s)
+            // press near the top, drag up: relative, not a jump
+            mousePress(root, p.x, p.y)
+            for (var i = 1; i <= 8; ++i) { mouseMove(root, p.x, p.y - i * 10); wait(5) }
+            mouseRelease(root, p.x, p.y - 80)
+            fuzzyCompare(Display.brightness, 0.3 + 80 / s.height, 0.08)
+            verify(ShellState.ccOpen, "slider drag must not close the panel")
+            // down past the bottom clamps
+            mousePress(root, p.x, p.y)
+            for (i = 1; i <= 12; ++i) { mouseMove(root, p.x, p.y + i * 30); wait(5) }
+            mouseRelease(root, p.x, p.y + 360)
+            verify(Display.brightness <= 0.02)
+            verify(ShellState.ccOpen)
+        }
+        function test_volumeSliderAndIcon() {
+            openCC()
+            Audio.muted = false
+            Audio.volume = 0.1
+            var s = item("volumeSlider")
+            var icon = findChild(s, "sliderIcon")
+            compare(icon.name, "audio-volume-low-symbolic")
+            var p = center(s)
+            mousePress(root, p.x, p.y)
+            for (var i = 1; i <= 12; ++i) { mouseMove(root, p.x, p.y - i * 14); wait(5) }
+            mouseRelease(root, p.x, p.y - 168)
+            verify(Audio.volume > 0.9)
+            compare(icon.name, "audio-volume-high-symbolic")
+        }
+        function test_sliderHapticAtEnd() {
+            openCC()
+            Audio.volume = 0.9
+            var s = item("volumeSlider")
+            var p = center(s)
+            var n = Haptics.eventCount
+            mousePress(root, p.x, p.y)
+            for (var i = 1; i <= 10; ++i) { mouseMove(root, p.x, p.y - i * 12); wait(5) }
+            mouseRelease(root, p.x, p.y - 120)
+            verify(Audio.volume === 1)
+            verify(Haptics.eventCount > n)
+        }
+
+        // ------------------------------------------------------------- app tiles
+        function test_appTilesLaunch() {
+            openCC()
+            AppWindowModel.closeAll()
+            tapItem("calculatorTile")
+            compare(ShellState.launchingAppId, "org.tessera.mock.calculator")
+            verify(!ShellState.ccOpen)
+            AppWindowModel.closeAll()
+        }
+        function test_appTilesHiddenWhenLocked() {
+            ShellState.locked = true
+            openCC()
+            verify(!item("timerTile").visible)
+            verify(!item("calculatorTile").visible)
+            verify(!item("cameraTile").visible)
+            verify(item("flashlightTile").visible)
+            verify(item("lowPowerTile").visible)
+            ShellState.locked = false
+            verify(item("cameraTile").visible)
+        }
+        function test_worksOnLockScreen() {
+            ShellState.locked = true
+            mousePress(root, 340, 10)
+            for (var i = 1; i <= 10; ++i) { mouseMove(root, 340, 10 + i * 20); wait(5) }
+            mouseRelease(root, 340, 210)
+            verify(ShellState.ccOpen)
+            tryVerify(function () { return cc.shown === 1 })
+        }
+
+        // ------------------------------------------------------------- expansion
+        function expandConnectivity() {
+            var p = center(item("wifiButton"))
+            mousePress(root, p.x, p.y)
+            wait(650)
+            mouseRelease(root, p.x, p.y)
+            tryVerify(function () { return cc.expanded && !cc.animating })
+        }
+        function test_longPressExpandsWithoutToggling() {
+            openCC()
+            var w = Network.wifiEnabled
+            expandConnectivity()
+            compare(Network.wifiEnabled, w)
+            var e = item("ccExpanded")
+            verify(e.visible)
+            fuzzyCompare(e.contentOpacity, 1, 0.01)
+            verify(!item("ccConnectivity").enabled)
+        }
+        function test_expandedListsAndTapOutside() {
+            openCC()
+            expandConnectivity()
+            tapItem("expWifi") // label area opens the list
+            compare(item("ccExpanded").page, "wifi")
+            var list = item("expandedListView")
+            compare(list.count, Network.accessPoints.length)
+            // tap the second network
+            Network.wifiEnabled = true
+            list.positionViewAtBeginning()
+            tapItem("expBack")
+            compare(item("ccExpanded").page, "main")
+            tapItem("expBluetooth")
+            compare(item("ccExpanded").page, "bluetooth")
+            compare(list.count, Bluetooth.devices.length)
+            tapItem("expBack")
+            // toggles inside the zoomed module
+            var h = Network.hotspotEnabled
+            tapItem("expHotspot")
+            compare(Network.hotspotEnabled, !h)
+            // outside tap collapses first, then closes
+            mouseClick(root, 196, 800)
+            verify(ShellState.ccOpen)
+            tryVerify(function () { return !cc.expanded && !cc.animating })
+            verify(!item("ccExpanded").visible)
+            mouseClick(root, 196, 800)
+            verify(!ShellState.ccOpen)
+        }
+        function test_closingCollapsesExpansion() {
+            openCC()
+            expandConnectivity()
+            ShellState.ccOpen = false
+            verify(!cc.expanded)
         }
     }
 }

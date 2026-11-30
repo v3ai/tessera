@@ -1,13 +1,108 @@
-// STUB — Tessera.ControlCenter / ControlCenter. See ../README.md for the contract.
-// Minimal: pull down from the right part of the top edge opens a blurred panel.
+// Tessera.ControlCenter / ControlCenter. See ../README.md for the contract.
+//
+// Pull down from the right part of the top edge: a blurred veil fades in with
+// the finger, the modules scale up from the top-right corner. Everything runs
+// off one interruptible spring (`anim`, 0..1, > 1 while rubber-banding):
+//   * opening drag: EdgeSwipeArea feeds anim 1:1, release projects velocity
+//   * closing drag: swipe up on empty space; tap on empty space closes too
+//   * ShellState.ccOpen changes from elsewhere animate the same spring
 import QtQuick
 import Tessera.Core
+import Tessera.Services
 
 Item {
     id: root
 
-    readonly property real shown: ShellState.ccOpen ? 1 : Math.max(0, Math.min(1, ShellState.ccProgress))
+    // 0..1 visibility (what the other modules would read as "progress").
+    readonly property real shown: Motion.clamp(anim.value, 0, 1)
+    // > 0 while rubber-banding past fully open.
+    readonly property real overshoot: Math.max(0, anim.value - 1)
+    // True while the panel or the zoom spring is still moving.
+    readonly property bool animating: anim.running || zoom.running
+    // True while a module is blown up (long-press on connectivity).
+    readonly property bool expanded: _expanded
 
+    // ---------------------------------------------------------------- geometry
+    readonly property real travel: 300          // px of finger travel for progress 1
+    readonly property real _gap: Theme.spacing.m
+    readonly property real _w: width - 2 * Theme.spacing.xl
+    readonly property real _x0: Theme.spacing.xl
+    readonly property real _u: (_w - 3 * _gap) / 4
+    readonly property real _y0: Theme.safeArea.top + Theme.spacing.m
+    readonly property real _half: 2 * _u + _gap
+    readonly property real _y1: _y0 + _half + _gap
+    readonly property real _y2: _y1 + _half + _gap
+    readonly property real _small: (_w - 4 * _gap) / 5
+
+    readonly property string _assets: ":/qt/qml/Tessera/ControlCenter/assets/"
+
+    // ---------------------------------------------------------------- state
+    property bool _expanded: false
+    property bool _dragging: false
+    property real _base: 0
+
+    SpringValue {
+        id: anim
+        preset: Motion.snappy
+        Component.onCompleted: snapTo(ShellState.ccOpen ? 1 : 0)
+    }
+    SpringValue {
+        id: zoom
+        preset: Motion.snappy
+    }
+
+    Connections {
+        target: ShellState
+        function onCcOpenChanged() {
+            if (!ShellState.ccOpen)
+                root.collapse()
+            if (!root._dragging)
+                anim.animateTo(ShellState.ccOpen ? 1 : 0)
+        }
+    }
+
+    function expand() {
+        if (_expanded)
+            return
+        expandedView.reset()
+        _expanded = true
+        zoom.animateTo(1)
+    }
+    function collapse() {
+        if (!_expanded)
+            return
+        _expanded = false
+        zoom.animateTo(0)
+    }
+
+    // Finger progress -> visual progress, with a rubber band past fully open.
+    function _visual(p) {
+        if (p <= 0)
+            return 0
+        if (p <= 1)
+            return p
+        return 1 + Motion.rubberBand((p - 1) * travel, 160) / travel
+    }
+
+    function _beginDrag() {
+        _dragging = true
+        _base = anim.value
+        anim.stop()
+    }
+    function _track(p) {
+        anim.snapTo(_visual(p))
+        ShellState.ccProgress = Motion.clamp(p, 0, 1)
+    }
+    // pxPerSec: finger velocity in the direction of opening (down is positive).
+    function _endDrag(p, pxPerSec, threshold) {
+        var open = Motion.project(Motion.clamp(p, 0, 1.5) * travel, pxPerSec) > threshold * travel
+        ShellState.ccOpen = open
+        anim.animateTo(open ? 1 : 0, pxPerSec / travel)
+        _dragging = false
+        ShellState.ccProgress = 0
+    }
+
+    // ---------------------------------------------------------------- open gesture
     EdgeSwipeArea {
         id: pull
         objectName: "ccGesture"
@@ -15,34 +110,281 @@ Item {
         edge: EdgeSwipeArea.TopEdge
         rangeStart: 0.55
         rangeEnd: 1.0
-        travel: 260
+        travel: root.travel
         enabled: !ShellState.ccOpen && ShellState.setupComplete
-        onMoved: ShellState.ccProgress = Math.max(0, progress)
-        onReleased: (velocity) => {
-            ShellState.ccOpen = progress > 0.35 || velocity > 500
-            ShellState.ccProgress = 0
-        }
-        onCanceled: ShellState.ccProgress = 0
+        onStarted: root._beginDrag()
+        onMoved: root._track(root._base + distance / root.travel)
+        onReleased: (v) => root._endDrag(root._base + distance / root.travel, v, 0.5)
+        onCanceled: root._endDrag(0, 0, 2)
     }
 
+    // ---------------------------------------------------------------- overlay
     Item {
+        id: overlay
+        objectName: "ccOverlay"
         anchors.fill: parent
-        visible: root.shown > 0
-        opacity: root.shown
+        visible: ShellState.ccOpen || root.shown > 0.001
 
         Material {
+            id: veil
             anchors.fill: parent
             kind: "overlay"
+            strength: root.shown
         }
-        TapHandler { onTapped: ShellState.ccOpen = false }
 
-        Placeholder {
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: Theme.safeArea.top + 40
-            width: parent.width - 2 * Theme.margin
-            height: 340
-            title: "Control Center"
-            note: "TODO(controlcenter): connectivity tile, media, toggles, sliders, interactive spring pull"
+        // Close by tapping empty space...
+        TapHandler {
+            id: outsideTap
+            // A press that outlasts this is a long press (it may have just expanded a module), not a tap.
+            longPressThreshold: 0.3
+            onTapped: (point) => {
+                var p = overlay.mapToItem(content, point.position.x, point.position.y)
+                if (root._expanded) {
+                    if (!expandedView.contains(content.mapToItem(expandedView, p.x, p.y)))
+                        root.collapse()
+                    return
+                }
+                var modules = [connectivity, mediaModule, toggleGrid, brightnessSlider, volumeSlider, smallRow]
+                for (var i = 0; i < modules.length; ++i) {
+                    if (modules[i].visible && modules[i].contains(content.mapToItem(modules[i], p.x, p.y)))
+                        return
+                }
+                ShellState.ccOpen = false
+            }
         }
+
+        // ...or by swiping up (anywhere not owned by a slider or button).
+        DragHandler {
+            id: closeDrag
+            target: null
+            xAxis.enabled: false
+            enabled: ShellState.ccOpen
+            dragThreshold: Theme.edge.dragThreshold
+            grabPermissions: PointerHandler.CanTakeOverFromItems
+            property real vel: 0
+            property real lastY: 0
+            property real lastT: 0
+            onActiveChanged: {
+                if (active) {
+                    root._beginDrag()
+                    vel = 0; lastY = 0; lastT = Date.now()
+                } else {
+                    var rest = Date.now() - lastT > 80
+                    root._endDrag(root._base + root._closeDy / root.travel, rest ? 0 : vel, 0.62)
+                }
+            }
+            onActiveTranslationChanged: {
+                if (!active)
+                    return
+                root._closeDy = activeTranslation.y
+                var now = Date.now()
+                var dt = (now - lastT) / 1000
+                if (dt > 0.002) {
+                    var v = (activeTranslation.y - lastY) / dt
+                    vel = dt > 0.1 ? v : 0.6 * v + 0.4 * vel
+                    lastY = activeTranslation.y
+                    lastT = now
+                }
+                root._track(root._base + activeTranslation.y / root.travel)
+            }
+        }
+
+        // ------------------------------------------------------------ content
+        Item {
+            id: content
+            objectName: "ccContent"
+            width: parent.width
+            height: parent.height
+            transformOrigin: Item.TopRight
+            readonly property real p: root.shown
+            readonly property real over: Math.max(0, anim.value - 1) * root.travel
+            opacity: Motion.map(p, 0, 0.7, 0, 1)
+            scale: 0.9 + 0.1 * p + Math.max(0, anim.value - 1) * 0.25
+            y: (p - 1) * Theme.spacing.xxxl * 2 + over
+
+            // Everything except the connectivity module: dims while it is expanded.
+            Item {
+                id: others
+                width: parent.width
+                height: parent.height
+                opacity: 1 - 0.9 * zoom.value
+                scale: 1 - 0.04 * zoom.value
+                enabled: !root._expanded
+
+                CCMedia {
+                    id: mediaModule
+                    objectName: "ccMedia"
+                    x: root._x0 + root._half + root._gap; y: root._y0
+                    width: root._half; height: root._half
+                }
+
+                // Left-half toggles (2x2)
+                Grid {
+                    id: toggleGrid
+                    x: root._x0; y: root._y1
+                    columns: 2
+                    spacing: root._gap
+
+                    CCTile {
+                        objectName: "rotationTile"
+                        width: root._u; height: width
+                        icon: ShellState.rotationLocked ? "rotation-locked-symbolic" : "rotation-allowed-symbolic"
+                        active: ShellState.rotationLocked
+                        activeColor: Theme.red; activeGlyph: Theme.onWallpaper
+                        onClicked: ShellState.rotationLocked = !ShellState.rotationLocked
+                    }
+                    CCTile {
+                        objectName: "dndTile"
+                        width: root._u; height: width
+                        icon: root._assets + "moon.svg"
+                        active: ShellState.doNotDisturb
+                        activeColor: Theme.indigo; activeGlyph: Theme.onWallpaper
+                        onClicked: ShellState.doNotDisturb = !ShellState.doNotDisturb
+                    }
+                    CCTile {
+                        objectName: "appearanceTile"
+                        width: root._u; height: width
+                        icon: root._assets + "appearance.svg"
+                        active: ShellState.darkMode
+                        onClicked: ShellState.darkMode = !ShellState.darkMode
+                    }
+                    CCTile {
+                        objectName: "nightShiftTile"
+                        width: root._u; height: width
+                        icon: "night-light-symbolic"
+                        active: Display.nightShift
+                        activeColor: Theme.orange; activeGlyph: Theme.onWallpaper
+                        onClicked: Display.nightShift = !Display.nightShift
+                    }
+                }
+
+                CCSlider {
+                    id: brightnessSlider
+                    objectName: "brightnessSlider"
+                    x: root._x0 + root._half + root._gap; y: root._y1
+                    width: root._u; height: root._half
+                    value: Display.brightness
+                    icon: root._assets + "sun.svg"
+                    glyphSize: Motion.map(value, 0, 1, 20, 28)
+                    onMoved: (v) => Display.brightness = Math.max(0.01, v)
+                }
+                CCSlider {
+                    id: volumeSlider
+                    objectName: "volumeSlider"
+                    x: root._x0 + root._half + root._gap + root._u + root._gap; y: root._y1
+                    width: root._u; height: root._half
+                    value: Audio.muted ? 0 : Audio.volume
+                    icon: value <= 0 ? "audio-volume-muted-symbolic"
+                        : value < 0.34 ? "audio-volume-low-symbolic"
+                        : value < 0.67 ? "audio-volume-medium-symbolic"
+                        : "audio-volume-high-symbolic"
+                    onMoved: (v) => {
+                        if (v > 0 && Audio.muted)
+                            Audio.muted = false
+                        Audio.volume = v
+                    }
+                }
+
+                // Small tiles row
+                Row {
+                    id: smallRow
+                    x: root._x0 + (root._w - width) / 2; y: root._y2
+                    spacing: root._gap
+
+                    CCTile {
+                        objectName: "flashlightTile"
+                        width: root._small; height: width
+                        icon: root._assets + "flashlight.svg"
+                        active: Flashlight.on
+                        dimmed: !Flashlight.available
+                        onClicked: Flashlight.on = !Flashlight.on
+                    }
+                    CCTile {
+                        id: timerTile
+                        objectName: "timerTile"
+                        width: root._small; height: width
+                        icon: root._assets + "timer.svg"
+                        visible: !ShellState.locked && root._clockId !== ""
+                        onClicked: root._launch(root._clockId, timerTile)
+                    }
+                    CCTile {
+                        id: calculatorTile
+                        objectName: "calculatorTile"
+                        width: root._small; height: width
+                        icon: "accessories-calculator-symbolic"
+                        visible: !ShellState.locked && root._calculatorId !== ""
+                        onClicked: root._launch(root._calculatorId, calculatorTile)
+                    }
+                    CCTile {
+                        id: cameraTile
+                        objectName: "cameraTile"
+                        width: root._small; height: width
+                        icon: "camera-photo-symbolic"
+                        visible: !ShellState.locked && root._cameraId !== ""
+                        onClicked: root._launch(root._cameraId, cameraTile)
+                    }
+                    CCTile {
+                        objectName: "lowPowerTile"
+                        width: root._small; height: width
+                        icon: "battery-level-50-symbolic"
+                        active: ShellState.lowPowerMode
+                        activeColor: Theme.yellow
+                        onClicked: ShellState.lowPowerMode = !ShellState.lowPowerMode
+                    }
+                }
+            }
+
+            // Collapsed connectivity module (fades out as the zoom runs).
+            CCConnectivity {
+                id: connectivity
+                objectName: "ccConnectivity"
+                x: root._x0; y: root._y0
+                width: root._half; height: root._half
+                opacity: 1 - Motion.clamp(zoom.value * 3, 0, 1)
+                enabled: !root._expanded
+                onExpandRequested: root.expand()
+            }
+
+            // Zoomed module: laid out at its final size, scaled up from the small one.
+            CCExpanded {
+                id: expandedView
+                objectName: "ccExpanded"
+                readonly property real e: zoom.value
+                readonly property real tw: root._w
+                readonly property real th: Math.min(root.height - root._y0 - Theme.safeArea.bottom - Theme.spacing.xl, 320)
+                width: tw; height: th
+                visible: e > 0.001
+                enabled: root._expanded
+                x: Motion.mix(connectivity.x, root._x0, e)
+                y: Motion.mix(connectivity.y, root._y0, e)
+                transform: Scale {
+                    xScale: Motion.mix(connectivity.width / expandedView.tw, 1, expandedView.e)
+                    yScale: Motion.mix(connectivity.height / expandedView.th, 1, expandedView.e)
+                }
+                contentOpacity: Motion.map(e, 0.3, 0.8, 0, 1)
+                opacity: Motion.map(e, 0, 0.15, 0, 1)
+            }
+        }
+    }
+
+    property real _closeDy: 0
+
+    // ---------------------------------------------------------------- apps
+    function _resolve(mockId, query) {
+        var id = "org.tessera.mock." + mockId
+        if (AppModel.indexOf(id) >= 0)
+            return id
+        var r = AppModel.search(query, 1)
+        return r.length > 0 ? r[0].appId : ""
+    }
+    readonly property string _clockId: { AppModel.count; return _resolve("clock", "clock") }
+    readonly property string _calculatorId: { AppModel.count; return _resolve("calculator", "calculator") }
+    readonly property string _cameraId: { AppModel.count; return _resolve("camera", "camera") }
+
+    function _launch(appId, tile) {
+        ShellState.launchOrigin = tile.mapToItem(null, 0, 0, tile.width, tile.height)
+        ShellState.launchingAppId = appId
+        ShellState.ccOpen = false
+        AppModel.launch(appId)
     }
 }
