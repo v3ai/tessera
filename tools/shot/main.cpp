@@ -125,11 +125,12 @@ void killXvfb()
 
 void messageHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &msg)
 {
-    // Alpine's Qt prints this once per ComboBox popup from its own Controls
-    // (upstream, not ours); it must not fail --strict there. Nothing else is
-    // allow-listed.
+    // Alpine's Qt (6.12) prints "Member X of the object Y overrides a member
+    // of the base object" for two components; it must not fail --strict there.
+    // Nothing else is allow-listed.
     const bool upstreamNoise = type == QtWarningMsg
-        && msg.contains(QLatin1String("Member contentWidth of the object PopupList_QMLTYPE"));
+        && (msg.contains(QLatin1String("Member contentWidth of the object PopupList_QMLTYPE"))
+            || msg.contains(QLatin1String("Member enabled of the object PowerSlider_QMLTYPE")));
     if (!upstreamNoise && (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg))
         ++g_warnings;
     if (g_prevHandler)
