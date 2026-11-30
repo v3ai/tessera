@@ -244,6 +244,17 @@ private slots:
         m.insert(QStringLiteral("phones"), QVariantList{QVariantMap{{QStringLiteral("type"), QStringLiteral("home")}, {QStringLiteral("value"), QStringLiteral("  ")}}});
         QVERIFY(fromMap(m).phones.isEmpty());
     }
+
+    void quotedPrintableIsDecoded()
+    {
+        const QByteArray in = "BEGIN:VCARD\r\nVERSION:2.1\r\nN;ENCODING=QUOTED-PRINTABLE;CHARSET=UTF-8:M=C3=BCller;Jos=C3=A9;;;\r\n"
+                              "NOTE;QUOTED-PRINTABLE:one=0Atwo =\r\nthree=3Bfour\r\nEND:VCARD\r\n";
+        const auto cards = parse(in);
+        QCOMPARE(cards.size(), 1);
+        QCOMPARE(cards.first().family, QString::fromUtf8("M\xC3\xBCller"));
+        QCOMPARE(cards.first().given, QString::fromUtf8("Jos\xC3\xA9"));
+        QCOMPARE(cards.first().note, QStringLiteral("one\ntwo three;four"));
+    }
 };
 
 QTEST_APPLESS_MAIN(TstVcard)

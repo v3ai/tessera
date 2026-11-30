@@ -391,21 +391,46 @@ void ContactStore::reload()
         return;     // mock data is already in memory
     m_all.clear();
     m_paths.clear();
+    m_locked.clear();
     const QFileInfoList files = QDir(m_dir).entryInfoList({QStringLiteral("*.vcf")}, QDir::Files, QDir::Name);
     for (const QFileInfo &fi : files) {
         QFile f(fi.absoluteFilePath());
         if (!f.open(QIODevice::ReadOnly))
             continue;
-        const QList<Contact> cards = vcard::parse(f.readAll());
+        const QByteArray data = f.readAll();
+        f.close();
+        QList<Contact> cards = vcard::parse(data);
         if (cards.isEmpty())
             continue;
-        Contact c = cards.first();
-        if (c.uid.isEmpty())
-            c.uid = fi.completeBaseName();
-        if (m_all.contains(c.uid))
-            continue;       // duplicate uid in two files: the first (by name) wins
-        m_paths.insert(c.uid, fi.absoluteFilePath());
-        m_all.insert(c.uid, {c, {}, {}});
+        const bool multi = cards.size() > 1;
+        bool splitOk = multi;
+        for (int i = 0; i < cards.size(); ++i) {
+            Contact c = cards.at(i);
+            if (c.uid.isEmpty() || (multi && c.uid == QLatin1String("me")))
+                c.uid = multi ? fi.completeBaseName() + QLatin1Char('-') + QString::number(i + 1) : fi.completeBaseName();
+            if (m_all.contains(c.uid)) {
+                qWarning("contacts: %s: uid %s already used by %s, card skipped", qPrintable(fi.fileName()), qPrintable(c.uid),
+                         qPrintable(QFileInfo(m_paths.value(c.uid)).fileName()));
+                continue;       // duplicate uid in two files: the first (by name) wins
+            }
+            QString path = fi.absoluteFilePath();
+            if (multi) {
+                // One card per file: the writer rewrites a whole file, so a shared multi-card file
+                // is split on load (the original is kept as <name>.vcf.orig, never deleted).
+                path = pathFor(c.uid);
+                QSaveFile out(path);
+                if (QFile::exists(path) || !out.open(QIODevice::WriteOnly) || out.write(vcard::serialize(c)) < 0 || !out.commit()) {
+                    splitOk = false;
+                    path = fi.absoluteFilePath();
+                }
+            }
+            m_paths.insert(c.uid, path);
+            m_all.insert(c.uid, {c, {}, {}});
+            if (multi && path == fi.absoluteFilePath())
+                m_locked.insert(c.uid);     // could not split: read-only, so the other cards survive
+        }
+        if (multi && splitOk)
+            QFile::rename(fi.absoluteFilePath(), fi.absoluteFilePath() + QStringLiteral(".orig"));
     }
     m_meContact = Contact();
     QFile mf(mePath());
@@ -468,6 +493,8 @@ bool ContactStore::writeContact(const Contact &c)
         return true;        // memory only
     if (!QDir().mkpath(m_dir))
         return false;
+    if (m_locked.contains(c.uid))
+        return false;
     const QString path = m_paths.value(c.uid, pathFor(c.uid));
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly))
@@ -501,6 +528,8 @@ QString ContactStore::save(const QVariantMap &map)
 bool ContactStore::remove(const QString &uid)
 {
     if (!m_all.contains(uid))
+        return false;
+    if (m_locked.contains(uid))
         return false;
     if (!m_dir.isEmpty()) {
         const QString path = m_paths.value(uid, pathFor(uid));
@@ -546,8 +575,11 @@ void ContactStore::saveMe(const QVariantMap &map)
 
 QString ContactStore::exportDirectory() const
 {
-    if (m_mock)
-        return QDir::tempPath() + QStringLiteral("/tessera-contacts-mock");
+    if (m_mock) {
+        if (!m_mockTmp)
+            m_mockTmp = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/tessera-contacts-mock-XXXXXX"));
+        return m_mockTmp->path();
+    }
     QString d = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     if (d.isEmpty())
         d = QDir::homePath();
@@ -648,12 +680,15 @@ QString ContactStore::exportContact(const QString &uid)
 
 // ------------------------------------------------------------------------------------------------ side effects
 
-void ContactStore::openUri(const QString &uri)
+bool ContactStore::openUri(const QString &uri)
 {
     m_lastOpened = uri;
     emit lastOpenedChanged();
-    if (!m_mock)
-        QDesktopServices::openUrl(QUrl(uri));
+    // Mock mode records the request; TESSERA_CONTACTS_NOHANDLER=1 simulates a device without handlers.
+    const bool ok = m_mock ? !qEnvironmentVariableIsSet("TESSERA_CONTACTS_NOHANDLER") : QDesktopServices::openUrl(QUrl(uri));
+    if (!ok)
+        emit openFailed(uri);
+    return ok;
 }
 
 void ContactStore::copyText(const QString &text)

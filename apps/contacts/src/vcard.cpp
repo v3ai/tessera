@@ -220,6 +220,31 @@ QStringList splitQuoted(const QString &s, QChar sep)
     return out;
 }
 
+// vCard 2.1 quoted-printable value -> the escaped-text form the rest of the parser expects
+// (a decoded ; , backslash or newline is a literal, so it gets a backslash).
+QString decodeQuotedPrintable(const QString &v, bool latin1)
+{
+    const QByteArray in = v.toUtf8();
+    QByteArray out;
+    for (int i = 0; i < in.size(); ++i) {
+        const char ch = in.at(i);
+        if (ch == '=' && i + 2 < in.size() + 0 + 1) {
+            bool ok = false;
+            const int b = in.mid(i + 1, 2).toInt(&ok, 16);
+            if (ok && in.mid(i + 1, 2).size() == 2) {
+                i += 2;
+                if (b == ';' || b == ',' || b == '\\') { out += '\\'; out += char(b); }
+                else if (b == '\n') out += "\\n";
+                else if (b == '\r') {}
+                else out += char(b);
+                continue;
+            }
+        }
+        out += ch;
+    }
+    return latin1 ? QString::fromLatin1(out) : QString::fromUtf8(out);
+}
+
 bool parseLine(const QString &raw, Line &l)
 {
     // name[;params]:value, the first ':' outside quotes ends the head.
@@ -267,6 +292,11 @@ bool parseLine(const QString &raw, Line &l)
     }
     l.value = raw.mid(colon + 1);
     l.raw = raw;
+    if (l.bare.contains(QLatin1String("QUOTED-PRINTABLE"), Qt::CaseInsensitive)
+        || l.params.values(QStringLiteral("ENCODING")).contains(QLatin1String("QUOTED-PRINTABLE"), Qt::CaseInsensitive)) {
+        const QString cs = l.params.value(QStringLiteral("CHARSET")).toUpper();
+        l.value = decodeQuotedPrintable(l.value, cs.startsWith(QLatin1String("ISO-8859")) || cs == QLatin1String("LATIN1"));
+    }
     return !l.name.isEmpty();
 }
 
@@ -307,6 +337,20 @@ QList<Contact> parse(const QByteArray &data)
     // Unfold: a line break followed by one space or tab continues the previous line.
     static const QRegularExpression fold(QStringLiteral("\n[ \t]"));
     text.replace(fold, QString());
+    // Quoted-printable soft line breaks (a trailing '=') continue on the next line.
+    if (text.contains(QLatin1String("QUOTED-PRINTABLE"), Qt::CaseInsensitive)) {
+        const QStringList lines = text.split(QLatin1Char('\n'));
+        QStringList merged;
+        for (int i = 0; i < lines.size(); ++i) {
+            QString ln = lines.at(i);
+            if (ln.contains(QLatin1String("QUOTED-PRINTABLE"), Qt::CaseInsensitive)) {
+                while (ln.endsWith(QLatin1Char('=')) && i + 1 < lines.size())
+                    ln = ln.chopped(1) + lines.at(++i);
+            }
+            merged << ln;
+        }
+        text = merged.join(QLatin1Char('\n'));
+    }
 
     QList<Contact> out;
     bool inCard = false;

@@ -70,6 +70,7 @@ Page {
         objectName: "contactList"
         anchors.fill: parent
         model: ContactStore
+        trailingMargin: scrubber.visible ? scrubber.width + 2 : 0
         sectionProperty: "section"
         // A ListView hands keyboard focus to its current row whenever the model changes, which
         // would pull focus out of the search field while it filters the list. No current row.
@@ -92,7 +93,7 @@ Page {
                             objectName: "searchField"
                             x: KitTheme.margin
                             y: KitTheme.spacing.s
-                            width: parent.width - 2 * KitTheme.margin
+                            width: parent.width - 2 * KitTheme.margin - list.trailingMargin
                             text: ContactStore.filter
                             placeholder: "Search contacts"
                             onTextEdited: (t) => {
@@ -112,7 +113,7 @@ Page {
                             objectName: "myCard"
                             x: KitTheme.insetMargin
                             y: KitTheme.spacing.xs
-                            width: parent.width - 2 * x
+                            width: parent.width - 2 * x - list.trailingMargin
                             height: 76
                             radius: KitTheme.radius.medium + 2
                             color: cardArea.pressed ? KitTheme.pressedFill : KitTheme.groupedRowBackground

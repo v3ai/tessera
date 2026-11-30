@@ -297,6 +297,121 @@ private slots:
         s.copyText(QStringLiteral("hello"));
         QCOMPARE(s.lastOpened(), QStringLiteral("copy:hello"));
     }
+
+    static void writeFile(const QString &path, const QByteArray &data)
+    {
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(data);
+    }
+    static QByteArray card(const QString &uid, const QString &fn)
+    {
+        return "BEGIN:VCARD\r\nVERSION:4.0\r\n" + (uid.isEmpty() ? QByteArray() : "UID:" + uid.toUtf8() + "\r\n") + "FN:" + fn.toUtf8()
+               + "\r\nEND:VCARD\r\n";
+    }
+
+    void multiCardFileIsSplitNotTruncated()
+    {
+        QTemporaryDir tmp;
+        const QString dir = tmp.path() + QStringLiteral("/c");
+        writeFile(dir + QStringLiteral("/many.vcf"), card(QStringLiteral("u1"), QStringLiteral("Ann One")) + card(QStringLiteral("u2"), QStringLiteral("Bob Two"))
+                                                         + card(QString(), QStringLiteral("Cy Three")));
+        ContactStore s;
+        s.setDirectory(dir);
+        QCOMPARE(s.rowCount(), 3);
+        QVERIFY(QFile::exists(dir + QStringLiteral("/u1.vcf")));
+        QVERIFY(QFile::exists(dir + QStringLiteral("/u2.vcf")));
+        QVERIFY(QFile::exists(dir + QStringLiteral("/many.vcf.orig")));
+        QVERIFY(!QFile::exists(dir + QStringLiteral("/many.vcf")));
+        // Editing and deleting one card leaves the others.
+        QVariantMap m = s.contact(QStringLiteral("u1"));
+        m.insert(QStringLiteral("given"), QStringLiteral("Anna"));
+        QCOMPARE(s.save(m), QStringLiteral("u1"));
+        QVERIFY(s.remove(QStringLiteral("u2")));
+        ContactStore t;
+        t.setDirectory(dir);
+        QCOMPARE(t.rowCount(), 2);
+    }
+
+    void unsplittableMultiCardFileIsReadOnly()
+    {
+        QTemporaryDir tmp;
+        const QString dir = tmp.path() + QStringLiteral("/c");
+        // A file already sitting on the second card's split target makes the split impossible.
+        writeFile(dir + QStringLiteral("/b.vcf"), card(QStringLiteral("p1"), QStringLiteral("Pat")) + card(QStringLiteral("p2"), QStringLiteral("Quinn")));
+        QDir().mkpath(dir + QStringLiteral("/p2.vcf"));      // a directory: not a *.vcf file, but blocks the target
+        ContactStore s;
+        s.setDirectory(dir);
+        QCOMPARE(s.rowCount(), 2);
+        QVERIFY(!s.remove(QStringLiteral("p2")));
+        QVariantMap m = s.contact(QStringLiteral("p2"));
+        m.insert(QStringLiteral("given"), QStringLiteral("Changed"));
+        QVERIFY(s.save(m).isEmpty());
+        QVERIFY(QFile::exists(dir + QStringLiteral("/b.vcf")));     // original untouched
+        QFile f(dir + QStringLiteral("/b.vcf"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll().count("BEGIN:VCARD"), 2);
+    }
+
+    void emptyUidFallsBackToBasename()
+    {
+        QTemporaryDir tmp;
+        const QString dir = tmp.path() + QStringLiteral("/c");
+        writeFile(dir + QStringLiteral("/nouid.vcf"), card(QString(), QStringLiteral("No Uid")));
+        ContactStore s;
+        s.setDirectory(dir);
+        QCOMPARE(s.rowCount(), 1);
+        QCOMPARE(s.contact(QStringLiteral("nouid")).value(QStringLiteral("name")).toString(), QStringLiteral("No Uid"));
+    }
+
+    void duplicateUidIsSkippedAndUntouched()
+    {
+        QTemporaryDir tmp;
+        const QString dir = tmp.path() + QStringLiteral("/c");
+        writeFile(dir + QStringLiteral("/a.vcf"), card(QStringLiteral("same"), QStringLiteral("First")));
+        writeFile(dir + QStringLiteral("/b.vcf"), card(QStringLiteral("same"), QStringLiteral("Second")));
+        QTest::ignoreMessage(QtWarningMsg, "contacts: b.vcf: uid same already used by a.vcf, card skipped");
+        ContactStore s;
+        s.setDirectory(dir);
+        QCOMPARE(s.rowCount(), 1);
+        QCOMPARE(s.contact(QStringLiteral("same")).value(QStringLiteral("name")).toString(), QStringLiteral("First"));
+        QVERIFY(s.remove(QStringLiteral("same")));
+        QVERIFY(!QFile::exists(dir + QStringLiteral("/a.vcf")));
+        QVERIFY(QFile::exists(dir + QStringLiteral("/b.vcf")));     // the hidden twin is never removed or overwritten
+    }
+
+    void uidMeIsRenamedOnSave()
+    {
+        ContactStore s;
+        s.loadMock();
+        QVariantMap m = person(QStringLiteral("Mia"), QStringLiteral("Me"));
+        m.insert(QStringLiteral("uid"), QStringLiteral("me"));
+        const QString uid = s.save(m);
+        QVERIFY(!uid.isEmpty());
+        QVERIFY(uid != QStringLiteral("me"));
+    }
+
+    void openUriReportsMissingHandler()
+    {
+        ContactStore s;
+        s.loadMock();
+        QSignalSpy spy(&s, &ContactStore::openFailed);
+        QVERIFY(s.openUri(QStringLiteral("tel:+15550100")));
+        QCOMPARE(spy.count(), 0);
+        qputenv("TESSERA_CONTACTS_NOHANDLER", "1");
+        QVERIFY(!s.openUri(QStringLiteral("tel:+15550100")));
+        qunsetenv("TESSERA_CONTACTS_NOHANDLER");
+        QCOMPARE(spy.count(), 1);
+    }
+
+    void mockExportsUsePerProcessDirectory()
+    {
+        ContactStore a, b;
+        a.loadMock();
+        b.loadMock();
+        QVERIFY(a.exportDirectory() != b.exportDirectory());
+    }
 };
 
 QTEST_MAIN(TstStore)

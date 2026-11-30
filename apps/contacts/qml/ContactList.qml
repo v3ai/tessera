@@ -30,6 +30,7 @@ import Tessera.Kit
 ListView {
     id: view
     property bool inset: true
+    property real trailingMargin: 0      // extra room kept free on the right (the index scrubber's gutter)
     property string sectionProperty
     property Component rowDelegate: null
     property real bottomPadding: KitTheme.safeBottom + KitTheme.spacing.l
@@ -59,7 +60,7 @@ ListView {
             id: headText
             visible: head.sectionText !== ""
             x: view.inset ? KitTheme.margin + KitTheme.spacing.l : KitTheme.margin
-            width: head.width - x - KitTheme.margin
+            width: head.width - x - KitTheme.margin - view.trailingMargin
             anchors.bottom: parent.bottom
             anchors.bottomMargin: KitTheme.spacing.s - 2
             text: head.sectionText.toUpperCase()
@@ -86,7 +87,7 @@ ListView {
         Rectangle {
             objectName: "cellCard"
             x: cell.side
-            width: parent.width - 2 * cell.side
+            width: parent.width - 2 * cell.side - view.trailingMargin
             height: parent.height
             color: KitTheme.groupedRowBackground
             topLeftRadius: cell.isFirst ? cell.radius : 0
@@ -95,7 +96,7 @@ ListView {
             bottomRightRadius: cell.isLast ? cell.radius : 0
         }
         Binding { target: cell.rowItem; property: "x"; value: cell.side; when: cell.rowItem !== null }
-        Binding { target: cell.rowItem; property: "width"; value: cell.width - 2 * cell.side; when: cell.rowItem !== null }
+        Binding { target: cell.rowItem; property: "width"; value: cell.width - 2 * cell.side - view.trailingMargin; when: cell.rowItem !== null }
         Binding { target: cell.rowItem; property: "isFirst"; value: cell.isFirst; when: cell.rowItem !== null }
         Binding { target: cell.rowItem; property: "isLast"; value: cell.isLast; when: cell.rowItem !== null }
         Binding { target: cell.rowItem; property: "cornerRadius"; value: cell.radius; when: cell.rowItem !== null }

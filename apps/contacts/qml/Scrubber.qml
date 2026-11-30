@@ -13,7 +13,7 @@ Item {
     readonly property bool active: area.pressed
     signal scrubbed(string letter)
 
-    width: 28
+    width: 20
     height: letters.length * cellHeight
 
     function _target(i) {
@@ -47,7 +47,8 @@ Item {
                 width: root.width
                 height: root.cellHeight
                 KitText {
-                    anchors.centerIn: parent
+                    anchors.fill: parent
+                    verticalAlignment: Text.AlignVCenter
                     text: modelData
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideNone

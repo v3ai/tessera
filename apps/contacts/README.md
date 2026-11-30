@@ -70,9 +70,19 @@ END:VCARD
 * Unknown properties (`PHOTO`, `URL`, `X-...`, other groups) are kept verbatim and written back, so
   editing a contact never drops data another tool added. Property groups (`item1.TEL`) are read.
 * vCard 3.0 and 2.1-style input is read (bare `TEL;CELL;VOICE:` params, quoted `TYPE="a,b"`, BOM,
-  bare LF line endings). Quoted-printable (2.1) bodies are not decoded.
-* Several cards in one file are read by the importer (each becomes its own file); the store
-  itself reads only the first card of a file.
+  bare LF line endings). Quoted-printable (2.1) bodies, including soft line breaks and
+  `CHARSET=ISO-8859-x`, are decoded.
+* **Edge cases of the contract** (each has a test in `tests/tst_store.cpp`):
+  * *Several cards in one file*: on load the store splits the file into one `<uid>.vcf` per card
+    (a card without UID gets `<basename>-<n>`) and renames the original to `<name>.vcf.orig`, which
+    readers ignore. If the split cannot be written, those cards are shown read-only: editing or
+    deleting them fails and the file is never truncated. So readers can rely on one card per file
+    once Contacts has run, and must still tolerate several cards per file before.
+  * *Empty `UID`*: the file's base name is the uid.
+  * *Duplicate `UID` across files*: the first file by name wins; the later card is not shown, not
+    editable and never removed or overwritten (a warning is logged). Other readers may see it.
+  * *UID `me`* in the contacts directory is renamed to a random UUID when saved (it is reserved for
+    `contacts-me.vcf`).
 
 A minimal reader for another app needs: unfold lines (`\r?\n[ \t]` removed), split `name;params:value`
 at the first `:` outside quotes, handle `FN`, `N`, `TEL` (strip `tel:`), and unescape. Match numbers
@@ -116,21 +126,24 @@ sets `rev`.
 
 `TESSERA_MOCK=1` (also screenshot mode) loads 37 fictional contacts and a My Card into memory:
 nothing is read from or written to the data directory, `openUri` / `copyText` only record
-`lastOpened`, export and import use `$TMPDIR/tessera-contacts-mock/` (a "Sample contacts.vcf" is
-created there on demand). On a real device a missing or unreadable data directory simply gives an
+`lastOpened`, export and import use a per-process directory `$TMPDIR/tessera-contacts-mock-XXXXXX/` (a
+"Sample contacts.vcf" is created there on demand; runs never share state). `TESSERA_CONTACTS_NOHANDLER=1`
+makes `openUri` fail in mock mode, to exercise the "No app available" alert. On a real device a missing or unreadable data directory simply gives an
 empty list; saving creates it.
 
 ## Tests
 
-* `tst_vcard` (C++, 14): escaping, writer layout, round trip of every field, folding of long and
+* `tst_vcard` (C++, 15): escaping, writer layout, round trip of every field, folding of long and
   multi-byte lines, folded / mixed line ending input, several TEL / EMAIL with mixed param styles,
   several cards per file, structured names with escaped separators, ADR, birthday forms, unknown
   properties kept, FN-only cards, malformed input, map conversion.
-* `tst_store` (C++, 15): sorting and sections, create / reload from disk, edit keeps UID and file,
+* `tst_store` (C++, 22): sorting and sections, create / reload from disk, edit keeps UID and file,
   empty contact rejected, delete, filter (name, company, phone, digits, email), `#` section, My Card
   separate from the contacts, foreign files, external changes picked up by the watcher (own saves
   do not reload), import / export round trip, import without UID, birthday text, recorded side
-  effects, filtering and renaming never reset the model.
+  effects, filtering and renaming never reset the model, multi-card files split (and read-only
+  when unsplittable), empty / duplicate / `me` UIDs, missing URL handler, per-process mock dir.
+  The scrubber sits in its own 20 pt gutter: the list narrows while it is visible.
 * `tst_contacts.qml` (14): list header and start position, search typing / empty state / cancel,
   scrubber press, drag and "next letter" jump, detail content and quick actions, number chooser,
   create contact (typing into the sheet), edit (label picker, remove number, stepper, company),
@@ -142,10 +155,11 @@ empty list; saving creates it.
 
 * No photos (avatars are initials); `PHOTO` is preserved but not shown.
 * No groups, no duplicate merging, no linked / favourite contacts.
-* Quoted-printable (vCard 2.1) values and non-UTF-8 charsets are not decoded.
+* Charsets other than UTF-8 and ISO-8859-x (quoted-printable) are not decoded.
 * Import is a list of files in the usual folders; a real file picker needs a Kit / shell
   component (see docs/core-requests/kit-contacts.md). Export has no "send to" integration yet.
 * Birthday has no date picker (steppers + year field), see core request.
 * Call / Message / Mail go through `xdg-open` style URL handlers; the Phone and Messages apps
   must register `tel:` / `sms:` handlers (or the shell must route them) for the tiles to launch.
+  Until then the tiles show a "No app available" alert with a warning haptic.
 * Name order is "First Last" with sorting by last name; no per-user "sort by" / "display order" setting.

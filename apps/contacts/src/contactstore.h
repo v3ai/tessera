@@ -4,6 +4,8 @@
 #include <QAbstractListModel>
 #include <QFileSystemWatcher>
 #include <QHash>
+#include <QTemporaryDir>
+#include <memory>
 #include <QSet>
 #include <QStringList>
 #include <QTimer>
@@ -70,7 +72,7 @@ public:
     Q_INVOKABLE QString exportDirectory() const;
 
     // Side effects, recorded instead of performed in mock mode.
-    Q_INVOKABLE void openUri(const QString &uri);
+    Q_INVOKABLE bool openUri(const QString &uri);        // false (and openFailed) when no app handles it
     Q_INVOKABLE void copyText(const QString &text);
     Q_INVOKABLE QString formatBirthday(const QString &b) const;   // "March 15, 1990" / "March 15"
 
@@ -83,6 +85,7 @@ signals:
     void meChanged();
     void lastOpenedChanged();
     void changedExternally();
+    void openFailed(const QString &uri);
 
 private:
     struct Entry {
@@ -106,6 +109,8 @@ private:
     bool m_mock = false;
     QString m_filter;
     QHash<QString, Entry> m_all;
+    QSet<QString> m_locked;     // uids whose file could not be split: never overwritten or deleted
+    mutable std::unique_ptr<QTemporaryDir> m_mockTmp;   // per-process scratch dir for mock exports
     QHash<QString, QString> m_paths;   // uid -> file the contact was read from / written to
     QStringList m_order;        // all uids, sorted
     QStringList m_view;         // filtered uids

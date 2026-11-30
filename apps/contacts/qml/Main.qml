@@ -11,4 +11,19 @@ AppWindow {
         anchors.fill: parent
         initialItem: Component { ListPage { } }
     }
+
+    // A call / message / mail tile on a device where no app handles tel:, sms: or mailto:.
+    Alert {
+        id: noHandler
+        objectName: "noHandlerAlert"
+        anchors.fill: parent
+        title: "No app available"
+        message: "Nothing on this phone can open that yet."
+    }
+    Connections {
+        target: ContactStore
+        function onOpenFailed(uri) {
+            noHandler.present()       // Alert plays the warning haptic
+        }
+    }
 }
