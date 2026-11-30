@@ -22,11 +22,28 @@ Item {
         ids = next
         Qt.callLater(() => { pager.currentIndex = Math.max(0, Math.min(keep, ids.length - 1)); pager.positionViewAtIndex(pager.currentIndex, ListView.SnapPosition) })
     }
+    // Programmatic page change (dot tap, places list): the index jumps at once and the content
+    // springs in from where it was, instead of the ListView's fixed-duration highlight move.
+    property real slide: 0
+    property bool slideSpring: false
+    Behavior on slide {
+        enabled: home.slideSpring
+        KitSpringBehavior { preset: KitMotion.standard }
+    }
+    function jumpTo(index) {
+        if (index < 0 || index >= ids.length || index === pager.currentIndex)
+            return
+        const delta = index - pager.currentIndex
+        slideSpring = false
+        pager.highlightMoveDuration = 0
+        pager.currentIndex = index
+        slide = delta * pager.width
+        pager.highlightMoveDuration = Qt.binding(() => KitMotion.reduced ? 0 : 380)
+        slideSpring = true
+        slide = 0
+    }
     function goTo(index) {
-        Qt.callLater(() => {
-            if (index >= 0 && index < ids.length)
-                pager.currentIndex = index
-        })
+        Qt.callLater(() => home.jumpTo(index))
     }
     function openPlaces(focusSearch) {
         const page = stack.push(Qt.resolvedUrl("LocationsPage.qml"), { store: home.store, pick: home.goTo, current: pager.currentIndex })
@@ -58,6 +75,8 @@ Item {
         flickDeceleration: 4000
         cacheBuffer: width
         model: home.ids
+        Component.onCompleted: contentItem.transform = slideShift
+        Translate { id: slideShift; x: home.slide }
         onCurrentIndexChanged: if (count > 1) KitHaptics.selection()
         delegate: LocationView {
             required property string modelData
@@ -87,20 +106,21 @@ Item {
         objectName: "bottomBar"
         visible: home.ids.length > 0
         width: parent.width
-        height: 56 + KitTheme.safeBottom
+        height: 76 + KitTheme.safeBottom
         anchors.bottom: parent.bottom
         Rectangle {
             anchors.fill: parent
             gradient: Gradient {
                 GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, KitTheme.dark ? 0.45 : 0.30) }
+                GradientStop { position: 0.4; color: Qt.rgba(0.05, 0.1, 0.2, KitTheme.dark ? 0.8 : 0.75) }
+                GradientStop { position: 1.0; color: Qt.rgba(0.05, 0.1, 0.2, KitTheme.dark ? 0.95 : 0.9) }
             }
         }
         Row {
             id: dots
             objectName: "pageDots"
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 12
+            y: 32
             height: 24
             spacing: 4
             Repeater {
@@ -120,12 +140,12 @@ Item {
                         color: Sky.ink
                         opacity: dot.on ? 1 : 0.4
                         Behavior on width { KitSpringBehavior { preset: KitMotion.snappy } }
-                        Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
+                        Behavior on opacity { KitSpringBehavior { preset: KitMotion.snappy } }
                     }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: pager.currentIndex = dot.index
-                        onDoubleClicked: pager.currentIndex = dot.index
+                        onClicked: home.jumpTo(dot.index)
+                        onDoubleClicked: home.jumpTo(dot.index)
                     }
                 }
             }
@@ -135,7 +155,7 @@ Item {
             objectName: "placesButton"
             anchors.right: parent.right
             anchors.rightMargin: 6
-            y: 4
+            y: 24
             width: 48
             height: 48
             KitIcon {

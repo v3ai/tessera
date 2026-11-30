@@ -42,7 +42,7 @@ GlassCard {
                     anchors.verticalCenter: parent.verticalCenter
                     text: Fmt.dayName(row.modelData.t, card.nowLocal)
                     font.family: KitTheme.fontFamily
-                    font.pixelSize: 18
+                    font.pixelSize: KitTheme.title3.pixelSize
                     font.weight: Font.Medium
                     color: Sky.ink
                 }
@@ -61,7 +61,7 @@ GlassCard {
                     horizontalAlignment: Text.AlignHCenter
                     text: Math.round(row.modelData.pop) + "%"
                     font.family: KitTheme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: KitTheme.caption1.pixelSize
                     font.weight: Font.DemiBold
                     color: Sky.ink
                 }
@@ -72,7 +72,7 @@ GlassCard {
                     anchors.verticalCenter: parent.verticalCenter
                     text: Fmt.temp(row.modelData.min, card.imperial)
                     font.family: KitTheme.fontFamily
-                    font.pixelSize: 18
+                    font.pixelSize: KitTheme.title3.pixelSize
                     font.weight: Font.Medium
                     color: Sky.inkSecondary
                 }
@@ -93,7 +93,7 @@ GlassCard {
                     anchors.verticalCenter: parent.verticalCenter
                     text: Fmt.temp(row.modelData.max, card.imperial)
                     font.family: KitTheme.fontFamily
-                    font.pixelSize: 18
+                    font.pixelSize: KitTheme.title3.pixelSize
                     font.weight: Font.Medium
                     color: Sky.ink
                 }

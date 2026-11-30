@@ -40,7 +40,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: card.title.toUpperCase()
             font.family: KitTheme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: KitTheme.caption1.pixelSize
             font.weight: Font.Medium
             font.letterSpacing: 0.4
             color: Sky.inkSecondary

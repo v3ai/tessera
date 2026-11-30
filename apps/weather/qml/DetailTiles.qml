@@ -22,21 +22,21 @@ Item {
     component Big: KitText {
         width: parent.width - 28
         font.family: KitTheme.displayFontFamily
-        font.pixelSize: 34
+        font.pixelSize: KitTheme.largeTitle.pixelSize
         font.weight: Font.Medium
         color: Sky.ink
     }
     component Label: KitText {
         width: parent.width - 28
         font.family: KitTheme.fontFamily
-        font.pixelSize: 20
+        font.pixelSize: KitTheme.title3.pixelSize
         font.weight: Font.Medium
         color: Sky.ink
     }
     component Note: KitText {
         width: parent.width - 28
         font.family: KitTheme.fontFamily
-        font.pixelSize: 13
+        font.pixelSize: KitTheme.footnote.pixelSize
         color: Sky.ink
         wrapMode: Text.WordWrap
         elide: Text.ElideNone
@@ -199,7 +199,7 @@ Item {
                         y: dial.height / 2 - height / 2 + [-1, 0, 1, 0][index] * (dial.width / 2 - 11)
                         text: modelData
                         font.family: KitTheme.fontFamily
-                        font.pixelSize: 10
+                        font.pixelSize: KitTheme.caption2.pixelSize
                         font.weight: Font.DemiBold
                         color: index === 0 ? "#FF7A6B" : Sky.inkSecondary
                     }
@@ -237,7 +237,7 @@ Item {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: String(Fmt.speedValue(tiles.cur.windKmh, tiles.imperial))
                             font.family: KitTheme.fontFamily
-                            font.pixelSize: 19
+                            font.pixelSize: KitTheme.title3.pixelSize
                             font.weight: Font.DemiBold
                             color: Sky.ink
                         }
@@ -245,7 +245,7 @@ Item {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: Fmt.speedUnit(tiles.imperial)
                             font.family: KitTheme.fontFamily
-                            font.pixelSize: 10
+                            font.pixelSize: KitTheme.caption2.pixelSize
                             color: Sky.inkSecondary
                         }
                     }
@@ -268,7 +268,7 @@ Item {
             title: "Precipitation"
             iconName: "tray"
             Big { x: 14; text: tiles.today ? Fmt.precip(tiles.today.precipSum, tiles.imperial) : "--" }
-            Label { x: 14; y: 40; text: "Today"; font.pixelSize: 17 }
+            Label { x: 14; y: 40; text: "Today"; font.pixelSize: KitTheme.body.pixelSize }
             Note {
                 x: 14
                 y: 82
@@ -322,7 +322,7 @@ Item {
             title: "Pressure"
             iconName: "arrow-down"
             Big { x: 14; text: Fmt.pressure(tiles.cur.pressure, tiles.imperial); font.pixelSize: tiles.imperial ? 26 : 30 }
-            Label { x: 14; y: 40; text: Fmt.pressureLabel(tiles.cur.pressure); font.pixelSize: 17 }
+            Label { x: 14; y: 40; text: Fmt.pressureLabel(tiles.cur.pressure); font.pixelSize: KitTheme.body.pixelSize }
             Rectangle {
                 x: 14
                 y: 82

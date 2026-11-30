@@ -21,7 +21,7 @@ GlassCard {
         width: parent.width - 28
         text: Fmt.summary(card.fc, card.nowLocal, card.imperial)
         font.family: KitTheme.fontFamily
-        font.pixelSize: 15
+        font.pixelSize: KitTheme.subheadline.pixelSize
         color: Sky.ink
         wrapMode: Text.WordWrap
         elide: Text.ElideNone
@@ -58,7 +58,7 @@ GlassCard {
                 horizontalAlignment: Text.AlignHCenter
                 text: cell.modelData.label
                 font.family: KitTheme.fontFamily
-                font.pixelSize: 15
+                font.pixelSize: KitTheme.subheadline.pixelSize
                 font.weight: cell.index === 0 ? Font.DemiBold : Font.Medium
                 color: Sky.ink
             }
@@ -87,7 +87,7 @@ GlassCard {
                 horizontalAlignment: Text.AlignHCenter
                 text: Math.round(cell.modelData.pop) + "%"
                 font.family: KitTheme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: KitTheme.caption1.pixelSize
                 font.weight: Font.DemiBold
                 color: Sky.ink
             }

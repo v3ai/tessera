@@ -43,7 +43,7 @@ Item {
         objectName: "weatherScroll"
         anchors.fill: parent
         contentWidth: width
-        contentHeight: content.height + 36 + KitTheme.safeBottom + 56
+        contentHeight: content.height + 36 + KitTheme.safeBottom + 84
         boundsBehavior: Flickable.DragAndOvershootBounds
         flickableDirection: Flickable.VerticalFlick
         visible: view.fc !== null
@@ -83,7 +83,7 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                     text: view.fc ? view.fc.current.text : ""
                     font.family: KitTheme.fontFamily
-                    font.pixelSize: 22
+                    font.pixelSize: KitTheme.title2.pixelSize
                     font.weight: Font.Medium
                     color: Sky.ink
                     opacity: 1 - KitMotion.clamp((view.scrollY - 30) / 60, 0, 1)
@@ -96,7 +96,7 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                     text: view.fc && view.fc.daily.length > 0 ? "H:" + Fmt.temp(view.fc.daily[0].max, view.imperial) + "   L:" + Fmt.temp(view.fc.daily[0].min, view.imperial) : ""
                     font.family: KitTheme.fontFamily
-                    font.pixelSize: 20
+                    font.pixelSize: KitTheme.title3.pixelSize
                     font.weight: Font.Medium
                     color: Sky.ink
                     opacity: 1 - KitMotion.clamp(view.scrollY / 40, 0, 1)
@@ -115,7 +115,7 @@ Item {
                         anchors.centerIn: parent
                         text: "Can't refresh - showing saved forecast"
                         font.family: KitTheme.fontFamily
-                        font.pixelSize: 13
+                        font.pixelSize: KitTheme.footnote.pixelSize
                         color: Sky.ink
                     }
                 }
@@ -156,7 +156,7 @@ Item {
                         text: (view.store && view.store.mock ? "Sample data, no network" : "Weather data by Open-Meteo.com")
                               + (view.fc && view.fc.fetchedAt > 0 && view.store ? "  -  Updated " + Fmt.ago(view.store.nowMs() - view.fc.fetchedAt) : "")
                         font.family: KitTheme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: KitTheme.caption1.pixelSize
                         color: Sky.inkSecondary
                     }
                 }
@@ -203,7 +203,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             text: view.fc ? Fmt.temp(view.fc.current.temp, view.imperial) + "  |  " + view.fc.current.text : ""
             font.family: KitTheme.fontFamily
-            font.pixelSize: 15
+            font.pixelSize: KitTheme.subheadline.pixelSize
             font.weight: Font.Medium
             color: Sky.ink
             opacity: KitMotion.clamp((view.collapse - 0.7) / 0.3, 0, 1)
@@ -221,7 +221,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             text: view.loc.name
             font.family: KitTheme.displayFontFamily
-            font.pixelSize: 34
+            font.pixelSize: KitTheme.largeTitle.pixelSize
             font.weight: Font.DemiBold
             color: Sky.ink
         }
@@ -246,7 +246,7 @@ Item {
                 elide: Text.ElideNone
                 text: view.error
                 font.family: KitTheme.fontFamily
-                font.pixelSize: 17
+                font.pixelSize: KitTheme.body.pixelSize
                 color: Sky.ink
             }
             KitButton {

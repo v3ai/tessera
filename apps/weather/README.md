@@ -17,6 +17,9 @@ skies (sunny afternoon, snow, thunderstorm at night, rain at dusk).
 * Places: tap a card to show it, swipe it left to remove, long press for "Move to top" / "Remove".
   Type in the search field to find a city (Open-Meteo geocoding) and tap the result to add it.
   The **Units** row switches metric (C, km/h, mm, km, hPa) and imperial (F, mph, in, mi, inHg).
+  Default unit rule: on first run (no saved choice) a real device follows the system locale
+  (imperial only for the US measurement system, metric otherwise); with TESSERA_MOCK=1 and no
+  data dir it is always metric so screenshots and tests are deterministic. A saved choice wins.
 * Offline: the last forecast stays on screen with a "Can't refresh" notice; a place without any
   saved forecast shows the error and "Try again".
 

@@ -28,7 +28,7 @@ Item {
             GradientStop { position: 1.0; color: card.pal.bottom }
         }
         opacity: area.pressed ? 0.82 : 1
-        Behavior on opacity { NumberAnimation { duration: area.pressed ? 0 : KitMotion.normal } }
+        Behavior on opacity { KitSpringBehavior { preset: KitMotion.snappy } }
     }
     KitText {
         objectName: "cardName"
@@ -37,7 +37,7 @@ Item {
         width: parent.width - 130
         text: card.loc ? card.loc.name : ""
         font.family: KitTheme.displayFontFamily
-        font.pixelSize: 22
+        font.pixelSize: KitTheme.title2.pixelSize
         font.weight: Font.DemiBold
         color: Sky.ink
     }
@@ -47,7 +47,7 @@ Item {
         width: parent.width - 130
         text: card.fc ? Fmt.hhmm(card.nowLocal) : ""
         font.family: KitTheme.fontFamily
-        font.pixelSize: 14
+        font.pixelSize: KitTheme.subheadline.pixelSize
         color: Sky.inkSecondary
     }
     KitText {
@@ -56,7 +56,7 @@ Item {
         width: parent.width - 130
         text: card.fc ? card.fc.current.text : "Loading..."
         font.family: KitTheme.fontFamily
-        font.pixelSize: 15
+        font.pixelSize: KitTheme.subheadline.pixelSize
         font.weight: Font.Medium
         color: Sky.ink
     }
@@ -79,7 +79,7 @@ Item {
         horizontalAlignment: Text.AlignRight
         text: card.fc && card.fc.daily.length > 0 ? "H:" + Fmt.temp(card.fc.daily[0].max, card.imperial) + "  L:" + Fmt.temp(card.fc.daily[0].min, card.imperial) : ""
         font.family: KitTheme.fontFamily
-        font.pixelSize: 14
+        font.pixelSize: KitTheme.subheadline.pixelSize
         font.weight: Font.Medium
         color: Sky.ink
     }
