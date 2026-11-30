@@ -55,11 +55,11 @@ volume). Keys arrive as `Qt::Key_PowerOff`/`Key_PowerDown`,
 
 1. **Build and install**: `pmbootstrap` with `packaging/pmos/tessera` and
    `packaging/pmos/postmarketos-ui-tessera` copied into your pmaports checkout,
-   `pmbootstrap init` with UI `tessera`, `pmbootstrap install`, flash.
+   `packaging/pmos/build-local.sh`, then `pmbootstrap install --add postmarketos-ui-tessera`; see docs/INSTALL-FP4.md.
    Faster iteration: `pmbootstrap build tessera --src=<this repo>` then
    `pmbootstrap sideload tessera`.
 2. **Get a shell over USB** (`ssh user@172.16.42.1`), stop the session
-   (`sudo rc-service tinydm stop`), run tessera by hand from a VT with the
+   (`sudo systemctl stop tinydm`), run tessera by hand from a VT with the
    command above and watch the log.
 3. **DRM output**: if eglfs picks the wrong connector or mode, write
    `/etc/tessera/kms.json` with `{"device": "/dev/dri/card0", "outputs": [{"name": "DSI-1", "mode": "1080x2340"}]}`

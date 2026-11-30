@@ -18,6 +18,7 @@
 #                   (repeatable).
 # --expect-final-focus RE
 #                   fail unless the last "tessera: focus window ..." line matches RE.
+# TESSERA_TEST_TIMEOUT_SCALE=N multiplies the screenshot delay (default 1).
 # Exit status is non-zero if tessera fails, the client never maps, the
 # screenshot is missing, or the expected size was not seen.
 set -euo pipefail
@@ -28,6 +29,10 @@ MODE=weston
 CLIENT="$BUILD/bin/tessera-testclient"
 OUT="$BUILD/screens/nested-compositing.png"
 DELAY="${DELAY:-3000}"
+# Slow hosts (QEMU user-mode emulation in package builds): multiply the delay.
+TIMEOUT_SCALE="${TESSERA_TEST_TIMEOUT_SCALE:-1}"
+case "$TIMEOUT_SCALE" in ''|*[!0-9]*|0) TIMEOUT_SCALE=1 ;; esac
+DELAY=$((DELAY * TIMEOUT_SCALE))
 SCALE=""
 EXPECT_SIZE=""
 EXPECT_LOGS=()
@@ -41,7 +46,7 @@ while [ $# -gt 0 ]; do
         --expect-size) EXPECT_SIZE="$2"; shift 2 ;;
         --expect-log) EXPECT_LOGS+=("$2"); shift 2 ;;
         --expect-final-focus) EXPECT_FOCUS="$2"; shift 2 ;;
-        -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
         *) OUT="$1"; shift ;;
     esac
 done
