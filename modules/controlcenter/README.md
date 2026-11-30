@@ -2,7 +2,7 @@
 
 Pull down from the top-right: blurred overlay with connectivity, media, toggles, brightness and volume sliders.
 
-Status: **stub** - renders a placeholder and satisfies the minimal contract below.
+Status: **implemented** - see "Behavior" below.
 
 ## Owner scope
 
@@ -19,13 +19,14 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 - **ControlCenter**
   - `shown: real` (readonly 0..1)
+  - `overshoot: real` (readonly, > 0 while rubber-banding past fully open), `expanded: bool` (connectivity module zoomed), `animating: bool`
   - child objectName: `ccGesture`
 
 ## ShellState
 
 Reads: ccOpen, ccProgress, locked, rotationLocked, doNotDisturb, darkMode; Services: Network, Bluetooth, Audio, Display, Media, Flashlight, Rotation
 
-Writes: ccOpen, ccProgress; rotationLocked, doNotDisturb, darkMode, lowPowerMode (toggle tiles); launchOrigin, launchingAppId right before AppModel.launch from an app tile (timer, calculator, camera); app tiles are hidden on the lock screen; Service properties (exactly these): Network.airplaneMode, wifiEnabled, cellularEnabled, hotspotEnabled; Bluetooth.enabled; Display.brightness, nightShift; Audio.volume, muted, silentMode; Flashlight.on; calls Media.playPause/next/previous; never write `Wallpaper.dim`/`zoom` or `Backdrops.wallpaper.*`: write your own ShellState properties and the wallpaper reacts
+Writes: ccOpen, ccProgress; rotationLocked, doNotDisturb, darkMode, lowPowerMode (toggle tiles); launchOrigin, launchingAppId right before AppModel.launch from an app tile (timer, calculator, camera); app tiles are hidden on the lock screen; Service properties (exactly these): Network.airplaneMode, wifiEnabled, cellularEnabled, hotspotEnabled; Bluetooth.enabled; Display.brightness, nightShift; Audio.volume, muted, silentMode; Flashlight.on; calls Media.playPause/next/previous, Network.connectToNetwork/scan, Bluetooth.connectDevice/disconnectDevice (expanded lists); never write `Wallpaper.dim`/`zoom` or `Backdrops.wallpaper.*`: write your own ShellState properties and the wallpaper reacts
 
 Rules: write only the properties listed here; anything else -> core-request. Progress values (`*Progress`) are 0..1 while a finger drags and are reset to 0 on release; the matching `*Open` bool is the settled state.
 
@@ -44,12 +45,22 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 Reference behaviors to reproduce in spirit (own art, own code, no Apple names or assets in code/UI):
 
-- [ ] Connectivity platter (airplane, cellular, wifi, bluetooth) with long-press expansion
-- [ ] Now-playing platter
-- [ ] Rotation lock, focus/DND tiles
-- [ ] Vertical brightness/volume sliders, press-to-expand
-- [ ] Flashlight, timer, calculator, camera small tiles
-- [ ] Rubber-band past full open
+- [x] Connectivity platter (airplane, cellular, wifi, bluetooth) with long-press expansion
+- [x] Now-playing platter
+- [x] Rotation lock, focus/DND tiles
+- [x] Vertical brightness/volume sliders, press-to-expand
+- [x] Flashlight, timer, calculator, camera small tiles
+- [x] Rubber-band past full open
+
+## Behavior
+
+- One interruptible spring (`SpringValue`) drives the panel. Opening: `EdgeSwipeArea` (top edge, right 45%) feeds it 1:1, release projects velocity. Closing: swipe up on empty space (sliders and tiles keep their own drags) or tap empty space. Past fully open the pull rubber-bands (`overshoot`).
+- Content is composited as one layer while fading/scaling (group opacity). Airplane mode turns wifi and bluetooth off and restores them when it ends. Veil (`Material` overlay) blur and strength and the content's fade/scale-from-top-right grow with progress.
+- Layout (393 pt): connectivity 2x2 + now-playing, 2x2 toggles (rotation lock, do-not-disturb, appearance, night shift) + brightness/volume sliders, small row (flashlight, timer, calculator, camera, low power).
+- Tiles scale on press with a spring and tick `Haptics.selection()`. Sliders: press-to-expand (grow + percent readout), light haptic detents every quarter, relative drag anywhere, fill from the bottom, `Haptics.impact(Rigid)` on reaching min/max, volume icon follows the level, brightness glyph grows.
+- Long-press anything in the connectivity module: it zooms into a full-width module with Airplane/Mobile Data/Wi-Fi/Bluetooth/Hotspot/VPN (read-only) switches; tapping the Wi-Fi/Bluetooth label drills into the network / device list from the services. Tap outside collapses, then closes.
+- Timer/calculator/camera resolve to the mock app ids or to `AppModel.search`; they are hidden while `ShellState.locked` (and when no such app exists).
+- Own glyphs (original work) in `assets/`: flashlight, timer, appearance, moon, sun.
 
 ## Commands
 
