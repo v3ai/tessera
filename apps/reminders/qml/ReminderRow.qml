@@ -1,0 +1,168 @@
+import QtQuick
+import Tessera.Kit
+import "Dates.js" as Dates
+
+// One reminder: round checkbox, title, detail line (due date, list, subtasks), flag.
+// `model` is a flat row from ReminderStore.query().
+Item {
+    id: row
+    property var model
+    property bool showList: false
+    property bool isLast: false
+    property bool isFirst: false
+    property real cornerRadius: 0
+    // The list view hands in null while it tears a delegate down; read through `d`.
+    readonly property var d: model ? model : emptyRow
+    readonly property var emptyRow: ({ id: "", title: "", listColor: "", listName: "", completed: false, priority: 0,
+                                       dueText: "", overdue: false, hasNotes: false, subtaskCount: 0,
+                                       subtaskDone: 0, flagged: false })
+    readonly property color tint: KitTheme[d.listColor] !== undefined ? KitTheme[d.listColor] : KitTheme.accent
+    // Optimistic state: the box fills at once, the store follows once the spring has been seen.
+    property int _pending: -1
+    readonly property bool visualDone: _pending >= 0 ? _pending === 1 : !!d.completed
+    signal clicked()
+    signal longPressed(real x, real y)
+
+    implicitWidth: parent ? parent.width : 320
+    width: implicitWidth
+    implicitHeight: Math.max(56, textCol.implicitHeight + 22)
+    height: implicitHeight
+
+    function toggleDone() {
+        _pending = visualDone ? 0 : 1
+        KitHaptics.impact(KitHaptics.Light)
+        commit.restart()
+    }
+    Timer {
+        id: commit
+        interval: 480
+        onTriggered: {
+            Reminders.setCompleted(row.d.id, row._pending === 1)
+            row._pending = -1
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        topLeftRadius: row.isFirst ? row.cornerRadius : 0
+        topRightRadius: row.isFirst ? row.cornerRadius : 0
+        bottomLeftRadius: row.isLast ? row.cornerRadius : 0
+        bottomRightRadius: row.isLast ? row.cornerRadius : 0
+        color: KitTheme.pressedFill
+        opacity: area.pressed ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: area.pressed ? 0 : KitMotion.normal } }
+    }
+
+    MouseArea {
+        id: area
+        objectName: "rowArea"
+        anchors.fill: parent
+        onClicked: row.clicked()
+        onDoubleClicked: row.clicked()
+        onPressAndHold: (m) => { KitHaptics.impact(KitHaptics.Medium); row.longPressed(m.x, m.y) }
+    }
+
+    CheckCircle {
+        id: check
+        objectName: "check"
+        x: 6
+        y: 4
+        width: 44
+        height: 44
+        checked: row.visualDone
+        tint: row.tint
+        onToggled: row.toggleDone()
+    }
+
+    Column {
+        id: textCol
+        x: 52
+        y: 11
+        width: parent.width - x - (flag.visible ? 44 : KitTheme.margin)
+        spacing: 2
+        KitText {
+            objectName: "rowTitle"
+            width: parent.width
+            text: (row.d.priority > 0 ? "!".repeat(row.d.priority) + " " : "") + row.d.title
+            color: row.visualDone ? KitTheme.secondaryLabel : KitTheme.label
+            font.family: KitTheme.fontFamily
+            font.pixelSize: 17
+            font.letterSpacing: -0.3
+            maximumLineCount: 2
+            wrapMode: Text.Wrap
+            Behavior on color { ColorAnimation { duration: KitMotion.fast } }
+            Rectangle {
+                // Strike-through that draws itself across the title.
+                visible: width > 0.5
+                y: parent.implicitHeight / 2 - 1
+                height: 1.4
+                width: row.visualDone ? Math.min(parent.contentWidth, parent.width) : 0
+                color: KitTheme.secondaryLabel
+                Behavior on width { KitSpringBehavior { preset: KitMotion.snappy } }
+            }
+        }
+        Row {
+            objectName: "rowDetail"
+            width: parent.width
+            spacing: 6
+            visible: detailText.text !== "" || (row.d.subtaskCount > 0) || row.d.hasNotes
+            KitText {
+                id: detailText
+                text: {
+                    const parts = []
+                    if (row.d.dueText !== "")
+                        parts.push(row.d.dueText)
+                    if (row.showList)
+                        parts.push(row.d.listName)
+                    return parts.join("  ·  ")
+                }
+                font: KitTheme.footnote
+                color: row.d.overdue ? KitTheme.red : KitTheme.secondaryLabel
+                visible: text !== ""
+                width: Math.min(implicitWidth, parent.width - extras.width - (extras.visible ? 6 : 0))
+            }
+            Row {
+                id: extras
+                spacing: 8
+                visible: row.d.subtaskCount > 0 || row.d.hasNotes
+                KitIcon {
+                    visible: row.d.hasNotes
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "list"
+                    size: 12
+                    strokeWidth: 2.4
+                    color: KitTheme.secondaryLabel
+                }
+                KitText {
+                    visible: row.d.subtaskCount > 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: row.d.subtaskDone + "/" + row.d.subtaskCount
+                    font: KitTheme.footnote
+                    color: KitTheme.secondaryLabel
+                }
+            }
+        }
+    }
+
+    KitIcon {
+        id: flag
+        objectName: "rowFlag"
+        visible: row.d.flagged
+        anchors.verticalCenter: parent.verticalCenter
+        x: parent.width - width - KitTheme.margin
+        path: Dates.flagPath
+        size: 18
+        strokeWidth: 2.2
+        filled: true
+        color: KitTheme.orange
+    }
+
+    Rectangle {
+        visible: !row.isLast
+        anchors.bottom: parent.bottom
+        x: 52
+        width: parent.width - x
+        height: KitTheme.hairline
+        color: KitTheme.separator
+    }
+}
