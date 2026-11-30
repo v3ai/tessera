@@ -40,12 +40,16 @@ fi
 [ -n "$TESSERA_DEVICE" ] && export TESSERA_DEVICE
 
 # Platform settings for tessera itself (passed through env(1) below).
-QPA="${QT_QPA_PLATFORM:-eglfs}"
+# QT_QPA_PLATFORM=wayland* is the client-side value the postmarketOS profile
+# (/etc/profile.d/qt-wayland.sh) exports; the compositor must never use it.
+# TESSERA_QPA overrides explicitly.
+case "${QT_QPA_PLATFORM:-}" in wayland*) QT_QPA_PLATFORM= ;; esac
+QPA="${TESSERA_QPA:-${QT_QPA_PLATFORM:-eglfs}}"
 EGLFS_INTEGRATION="${QT_QPA_EGLFS_INTEGRATION:-eglfs_kms}"
 EGLFS_ATOMIC="${QT_QPA_EGLFS_KMS_ATOMIC:-1}"
 EGLFS_CONFIG="${QT_QPA_EGLFS_KMS_CONFIG:-}"
 [ -z "$EGLFS_CONFIG" ] && [ -r /etc/tessera/kms.json ] && EGLFS_CONFIG=/etc/tessera/kms.json
-unset QT_QPA_PLATFORM QT_QPA_EGLFS_INTEGRATION QT_QPA_EGLFS_KMS_ATOMIC QT_QPA_EGLFS_KMS_CONFIG
+unset TESSERA_QPA QT_QPA_PLATFORM QT_QPA_EGLFS_INTEGRATION QT_QPA_EGLFS_KMS_ATOMIC QT_QPA_EGLFS_KMS_CONFIG
 
 set -- env QT_QPA_PLATFORM="$QPA" QT_QPA_EGLFS_INTEGRATION="$EGLFS_INTEGRATION" \
     QT_QPA_EGLFS_KMS_ATOMIC="$EGLFS_ATOMIC" ${EGLFS_CONFIG:+QT_QPA_EGLFS_KMS_CONFIG="$EGLFS_CONFIG"} \

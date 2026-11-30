@@ -18,6 +18,11 @@ install(PROGRAMS session/tessera-session DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES session/tessera.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/wayland-sessions)
 
 if(TESSERA_BUILD_TESTS)
+    # tessera-session must pick eglfs even if the login profile exports
+    # QT_QPA_PLATFORM=wayland (postmarketos-base-ui-qt-wayland).
+    add_test(NAME shell.session_qpa
+             COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/session_qpa_test.sh"
+                     "${CMAKE_CURRENT_SOURCE_DIR}/session/tessera-session")
     # The compositor path: tessera (offscreen QPA) launches a real Wayland client
     # and must map it as an app window. run-nested.sh exits non-zero if tessera
     # fails, the client never maps, the screenshot is missing or the configured
