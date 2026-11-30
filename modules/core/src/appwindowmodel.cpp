@@ -359,13 +359,16 @@ void AppWindowModel::addXdgToplevel(QObject *xdgSurfaceObj, QObject *toplevelObj
     connect(toplevel, &QWaylandXdgToplevel::unsetMaximized, this, reconfigure, Qt::QueuedConnection);
     connect(toplevel, &QWaylandXdgToplevel::setMinimized, this, [this, id] { minimize(id); });
 
-    if (w.surface)
+    if (w.surface) {
         connect(w.surface, &QWaylandSurface::surfaceDestroyed, this, [this, id] { removeWindow(id); });
+        connect(w.surface, &QWaylandSurface::inhibitsIdleChanged, this, [this] { updateIdleInhibitors(); });
+    }
     connect(xdgSurface, &QObject::destroyed, this, [this, id] { removeWindow(id); });
     // A client may destroy only the role object (xdg_toplevel) and keep the surface.
     connect(toplevel, &QObject::destroyed, this, [this, id] { removeWindow(id); });
 
     insertFront(w);
+    updateIdleInhibitors();
     if (ShellState::instance()->property("locked").toBool()) {
         // Never take focus or the foreground behind the lock screen; show it on unlock.
         m_pendingId = id;
@@ -418,6 +421,33 @@ void AppWindowModel::updateSeatFocus()
         seat->setKeyboardFocus(target);
 }
 
+void AppWindowModel::setIdleInhibit(int windowId, bool inhibit)
+{
+    const int row = rowOf(windowId);
+    if (row < 0 || m_windows.at(row).mockInhibit == inhibit)
+        return;
+    m_windows[row].mockInhibit = inhibit;
+    updateIdleInhibitors();
+}
+
+// Only windows the user can see keep the screen awake: the active root and its
+// dialogs. A video app sent home or a client that is gone stops inhibiting.
+void AppWindowModel::updateIdleInhibitors()
+{
+    int n = 0;
+    for (const Window &w : std::as_const(m_windows)) {
+        if (m_activeId < 0 || rootOf(w.id) != m_activeId)
+            continue;
+        if (w.mockInhibit || (w.surface && w.surface->inhibitsIdle()))
+            ++n;
+    }
+    if (n == m_idleInhibitors)
+        return;
+    m_idleInhibitors = n;
+    qInfo("tessera: idle inhibitors %d", n);
+    Q_EMIT idleInhibitorsChanged();
+}
+
 void AppWindowModel::updateForeground()
 {
     QString appId;
@@ -457,6 +487,7 @@ void AppWindowModel::setActive(int windowId)
         }
     }
     updateSeatFocus();
+    updateIdleInhibitors();
     if (oldRoot != root)
         Q_EMIT activeChanged();
     if (oldFocus != focus)
@@ -553,6 +584,7 @@ void AppWindowModel::removeWindow(int windowId)
     }
     Q_EMIT countChanged();
     Q_EMIT windowRemoved(windowId);
+    updateIdleInhibitors();
 
     if (windowId != m_activeId && windowId != m_focusId)
         return;

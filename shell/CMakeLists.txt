@@ -54,8 +54,19 @@ if(TESSERA_BUILD_TESTS)
                      --expect-log "focus window 2 \\(app window 1\\)" --expect-log "dialog closed"
                      --expect-final-focus "focus window 1 \\(app window 1\\)"
                      "${CMAKE_BINARY_DIR}/test-shots/nested-dialog.png")
+    # A client holding a zwp_idle_inhibitor_v1 (video player) must reach the
+    # window model as an idle inhibitor (and so PowerController).
+    get_property(_have_inhibit GLOBAL PROPERTY TESSERA_HAVE_IDLECLIENT)
+    if(_have_inhibit)
+        add_test(NAME shell.nested_idle_inhibit
+                 COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
+                         --client "$<TARGET_FILE:tessera-idleclient>"
+                         --expect-log "tessera: idle inhibitors 1"
+                         "${CMAKE_BINARY_DIR}/test-shots/nested-idle-inhibit.png")
+        set(_inhibit_test shell.nested_idle_inhibit)
+    endif()
     set_tests_properties(shell.nested_client shell.nested_client_hidpi shell.nested_maximized
-                         shell.nested_fullscreen shell.nested_dialog PROPERTIES
+                         shell.nested_fullscreen shell.nested_dialog ${_inhibit_test} PROPERTIES
         LABELS "shell;compositor"
         ENVIRONMENT "${_nested_env};BUILD=${CMAKE_BINARY_DIR};DELAY=2000"
         FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}|screenshot failed"

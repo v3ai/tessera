@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import Tessera.Core
 import Tessera.Services
+import Tessera.Power
 import Tessera.Shell
 
 Item {
@@ -43,6 +44,24 @@ Item {
             verify(s.item !== null, "slot " + name + " did not load")
             // underlay slots are children of the underlay item (z 0)
             return s.parent.objectName === "underlay" ? s.z - 1000 : s.z
+        }
+
+        // A client on screen with an idle inhibitor (video) must hold PowerController's inhibit.
+        function test_windowIdleInhibitHoldsPower() {
+            PowerController.idleInhibitors = 0
+            const a = AppWindowModel.addMockWindow("org.example.video")
+            AppWindowModel.setIdleInhibit(a, true)
+            compare(AppWindowModel.idleInhibitors, 1)
+            compare(PowerController.idleInhibitors, 1)
+            // Sent home: no longer on screen, no longer inhibiting.
+            AppWindowModel.minimizeAll()
+            compare(PowerController.idleInhibitors, 0)
+            AppWindowModel.activate(a)
+            compare(PowerController.idleInhibitors, 1)
+            // Window destroyed while inhibiting.
+            AppWindowModel.close(a)
+            compare(AppWindowModel.idleInhibitors, 0)
+            compare(PowerController.idleInhibitors, 0)
         }
 
         function test_allSlotsLoadedInOrder() {

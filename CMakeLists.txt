@@ -60,8 +60,8 @@ foreach(module_list IN LISTS TESSERA_MODULE_LISTS)
     endif()
 endforeach()
 
+add_subdirectory(tools/testclient)  # before shell: sets TESSERA_HAVE_IDLECLIENT
 add_subdirectory(shell)
 add_subdirectory(tools/qmltest)
 add_subdirectory(tools/shot)
-add_subdirectory(tools/testclient)
 add_subdirectory(apps)
