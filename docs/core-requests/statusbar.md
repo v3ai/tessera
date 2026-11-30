@@ -9,3 +9,24 @@
    when an edge-to-edge surface with a light backdrop is behind it; today StatusBar has
    `lightBackdrop` for that.
 4. Tap on the status bar -> scroll-to-top needs a client protocol; not started.
+
+## Shell integration (needed, shell/Main.qml owner)
+
+Nothing in `shell/` currently writes the StatusBar inputs, so adaptive colour, privacy dots, alarm/location
+indicators and the two new signals are unreachable until the shell wires them. Proposed:
+
+```qml
+ShellSlot { name: "statusbar"; z: 60; sourceComponent: Component { StatusBar {
+    backdropLuminance: surfaceBehindBarLuminance     // luminance (0..1) of the surface behind the bar,
+                                                     // e.g. a light sheet / edge-to-edge light app => ~1
+    onTapped: ShellState.scrollToTopRequested()      // or the client protocol (item 4)
+    onCallPillTapped: { /* show CallOverlay / in-call screen */ }
+} } }
+```
+
+6. `ShellState.statusBarLuminance` (real 0..1, written by the shell from the topmost surface) so StatusBar can
+   bind itself; until then the shell sets `backdropLuminance` on the slot item.
+7. Call return: CallOverlay should expose a way to be re-presented while a call is active
+   (e.g. `CallOverlay.present()`), used from `onCallPillTapped`.
+8. Mock telephony cannot simulate a missing SIM (`simulateSim` only sets the lock state); a
+   `simulateSimPresent(bool)` would let statusbar test the "No SIM" path through the service.

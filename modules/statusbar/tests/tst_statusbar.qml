@@ -18,16 +18,21 @@ Item {
 
         function init() {
             ShellState.reset()
-            saved = { level: Battery.level, charging: Battery.charging, present: Battery.present,
-                      airplane: Network.airplaneMode,
-                      wifiC: Network.wifiConnected, wifiE: Network.wifiEnabled }
             Telephony.resetMock()
+            Telephony.simulateSignal(0.75)
+            saved = { level: Battery.level, charging: Battery.charging, present: Battery.present,
+                      airplane: Network.airplaneMode, wifiC: Network.wifiConnected, wifiE: Network.wifiEnabled }
         }
         function cleanup() {
             Battery.level = saved.level; Battery.charging = saved.charging; Battery.present = saved.present
-            Telephony.resetMock(); Network.airplaneMode = saved.airplane
+            Network.airplaneMode = saved.airplane
             Network.wifiConnected = saved.wifiC; Network.wifiEnabled = saved.wifiE
-            bar.cameraActive = false; bar.microphoneActive = false
+            Telephony.resetMock()
+            bar.cameraActive = false; bar.microphoneActive = false; bar.alarmSet = false
+            bar.locationActive = false; bar.lightBackdrop = Qt.binding(function() { return bar.backdropLuminance > 0.6 })
+            bar.backdropLuminance = 0
+            bar.simPresent = Qt.binding(function() { return Telephony.simPresent })
+            bar.telephonyAvailable = Qt.binding(function() { return Telephony.available })
         }
 
         function test_clockAndBattery() {
@@ -117,7 +122,7 @@ Item {
             verify(!findChild(bar, "battery").visible)
         }
         function test_cellularBarsAndAirplane() {
-            Telephony.simulateSimPresent(true)
+            verify(Telephony.available)
             Telephony.simulateSignal(1.0)
             compare(bar.signalLevel, 4)
             Telephony.simulateSignal(0.5)
@@ -126,18 +131,18 @@ Item {
             Network.airplaneMode = true
             verify(!findChild(bar, "cellular").visible)
             verify(findChild(bar, "airplaneIndicator").visible)
-        }
-        function test_noModemHidesCellular() {
-            Telephony.simulateModemPresent(false)
-            verify(!Telephony.available)
-            verify(!findChild(bar, "cellular").visible)
-            Telephony.simulateModemPresent(true)
-            verify(findChild(bar, "cellular").visible)
+            Network.airplaneMode = false
+            tryVerify(function() { return !findChild(bar, "airplaneIndicator").visible })
         }
         function test_noSim() {
-            Telephony.simulateSimPresent(false)
+            bar.telephonyAvailable = true
+            bar.simPresent = false
             compare(bar.signalLevel, 0)
             compare(findChild(bar, "technology").text, "No SIM")
+        }
+        function test_noModemHidesCellular() {
+            bar.telephonyAvailable = false
+            verify(!findChild(bar, "cellular").visible)
         }
         function test_wifiShownWhenConnected() {
             Network.wifiEnabled = true
@@ -155,33 +160,124 @@ Item {
             verify(!findChild(bar, "microphoneDot").visible)
             bar.microphoneActive = true
             verify(findChild(bar, "microphoneDot").visible)
+            bar.cameraActive = false; bar.microphoneActive = false
+            tryVerify(function() { return !d.visible })
         }
-        function test_callPill() {
-            var pill = findChild(bar, "callPill"), clock = findChild(bar, "clock")
-            tryVerify(function() { return !pill.visible })
-            Telephony.simulateIncomingCall("+15551234", "Sam")
+        function test_indicatorsSpringIn() {
+            var dnd = findChild(bar, "dndIndicator")
+            tryVerify(function() { return !dnd.visible })
+            ShellState.doNotDisturb = true
+            verify(dnd.visible)
+            verify(dnd.presence < 1)          // not popped in: it springs
+            tryVerify(function() { return dnd.presence > 0.99 })
+            fuzzyCompare(dnd.width, 14, 0.5)
+            ShellState.doNotDisturb = false
+            tryVerify(function() { return !dnd.visible })
+            compare(dnd.width, 0)
+        }
+        function test_indicatorsDoNotDependOnIconTheme() {
+            // glyphs are own-drawn: showing every indicator needs no icon provider
+            ShellState.doNotDisturb = true; ShellState.rotationLocked = true
+            bar.alarmSet = true; bar.locationActive = true; Network.airplaneMode = true
+            var names = ["dndIndicator", "rotationLockIndicator", "alarmIndicator", "locationIndicator", "airplaneIndicator"]
+            for (var i = 0; i < names.length; ++i) {
+                var p = findChild(bar, names[i])
+                tryVerify(function() { return p.presence > 0.99 })
+                verify(p.width >= 13 && p.height >= 13)
+                var found = false
+                for (var c = 0; c < p.children.length; ++c) found = found || String(p.children[c]).indexOf("Image") >= 0
+                verify(!found)
+            }
+        }
+        function test_callPillDurationAndSpring() {
+            var pill = findChild(bar, "callPill"), clock = findChild(bar, "clock"), txt = findChild(bar, "callText")
+            compare(Telephony.callState, "idle")
+            verify(!pill.visible)
+            compare(clock.opacity, 1)
+            verify(Telephony.simulateIncomingCall("+49 151 2345 6789", "Maya"))
             Telephony.accept()
             compare(Telephony.callState, "active")
-            tryVerify(function() { return pill.visible && pill.opacity === 1 })
-            tryVerify(function() { return clock.opacity === 0 })
+            verify(pill.visible)
+            verify(bar.callPresence < 1)      // spring in flight, not a fixed fade
+            tryVerify(function() { return bar.callPresence > 0.999 })
+            fuzzyCompare(pill.opacity, 1, 0.01)
+            fuzzyCompare(clock.opacity, 0, 0.01)
+            compare(txt.text, "00:00")
+            Telephony.advanceClock(65000)
+            tryCompare(txt, "text", "01:05")
             var l = findChild(bar, "leftZone")
             verify(pill.x >= 0 && pill.x + pill.width <= l.width)
-            Telephony.simulateRemoteHangup()
-            compare(Telephony.callState, "idle")
-            tryVerify(function() { return !pill.visible && clock.opacity === 1 })
+            Telephony.hangup()
+            tryVerify(function() { return !pill.visible && clock.opacity > 0.999 })
+        }
+        function test_callPillDialingAndHeld() {
+            var txt = findChild(bar, "callText")
+            Telephony.dial("111")
+            compare(Telephony.callState, "dialing")
+            compare(txt.text, "Calling")
+            Telephony.simulateRemoteAnswer()
+            Telephony.hold(true)
+            compare(Telephony.callState, "held")
+            verify(bar.inCall)
+            compare(txt.text, "On hold")
+            Telephony.hangup()
+        }
+        function test_callPillTapReturnsToCall() {
+            var tapped = 0, barTapped = 0
+            var h = function() { tapped++ }, hb = function() { barTapped++ }
+            bar.callPillTapped.connect(h); bar.tapped.connect(hb)
+            Telephony.dial("111"); Telephony.simulateRemoteAnswer()
+            var pill = findChild(bar, "callPill")
+            tryVerify(function() { return bar.callPresence > 0.999 })
+            var p = pill.mapToItem(bar, pill.width / 2, pill.height / 2)
+            mouseClick(bar, p.x, p.y)
+            compare(tapped, 1)
+            compare(barTapped, 0)
+            bar.callPillTapped.disconnect(h); bar.tapped.disconnect(hb)
+            Telephony.hangup()
+        }
+        function test_tapEmitsTapped() {
+            var n = 0
+            var h = function() { n++ }
+            bar.tapped.connect(h)
+            mouseClick(bar, 200, 10)
+            compare(n, 1)
+            ShellState.ccOpen = true
+            mouseClick(bar, 200, 10)
+            compare(n, 1)                     // hidden bar is not tappable
+            bar.tapped.disconnect(h)
+        }
+        function test_backdropLuminanceFlipsForeground() {
+            compare(bar.foreground, Theme.onWallpaper)
+            bar.backdropLuminance = 0.9       // e.g. a light sheet behind the bar
+            verify(bar.lightBackdrop)
+            tryCompare(bar, "foreground", Qt.color("#000000"))
+            bar.backdropLuminance = 0.1
+            tryCompare(bar, "foreground", Theme.onWallpaper)
         }
         function test_indicators() {
             ShellState.doNotDisturb = false
             ShellState.rotationLocked = false
-            verify(!findChild(bar, "dndIndicator").visible)
-            verify(!findChild(bar, "rotationLockIndicator").visible)
+            tryVerify(function() { return !findChild(bar, "dndIndicator").visible })
+            tryVerify(function() { return !findChild(bar, "rotationLockIndicator").visible })
             ShellState.doNotDisturb = true
             ShellState.rotationLocked = true
             verify(findChild(bar, "dndIndicator").visible)
             verify(findChild(bar, "rotationLockIndicator").visible)
             bar.alarmSet = true
             verify(findChild(bar, "alarmIndicator").visible)
-            bar.alarmSet = false
+        }
+        function test_batteryPrecedence() {
+            // charging beats low-power beats low-battery red (documented in the README)
+            var g = findChild(bar, "batteryGlyph")
+            Battery.level = 0.05
+            ShellState.lowPowerMode = true
+            Battery.charging = true
+            compare(g.fillColor, Theme.green)
+            Battery.charging = false
+            compare(g.fillColor, Theme.yellow)
+            ShellState.lowPowerMode = false
+            compare(g.fillColor, Theme.red)
         }
     }
 }

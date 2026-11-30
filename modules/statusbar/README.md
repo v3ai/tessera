@@ -2,7 +2,7 @@
 
 Clock, connectivity, battery; respects the cutout; hidden while Control Center is open.
 
-Status: implemented. Own-drawn glyphs (no icon-theme dependency for signal, wifi, battery), cutout-aware layout, call pill, privacy dots, indicators, Control Center fade.
+Status: implemented. Every glyph is own-drawn (signal, wifi, battery, DND, rotation lock, alarm, location, airplane): no icon-theme dependency. Indicators, privacy dots and the call pill spring in and out (scale + fade, the row reflows), cutout-aware layout, call pill, privacy dots, indicators, Control Center fade.
 
 ## Owner scope
 
@@ -19,7 +19,11 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 - **StatusBar**
   - `foreground: color` - icon/text color (default Theme.onWallpaper)
+  - `backdropLuminance: real` (0..1) - bind to the surface behind the bar; `lightBackdrop` follows it (> 0.6) unless set explicitly
   - `lightBackdrop: bool` - content turns dark (cross-faded) for a light surface behind the bar
+  - `tapped()` - signal: the bar was tapped (shell implements scroll-to-top); not emitted while the bar is hidden
+  - `callPillTapped()` - signal: the call pill was tapped (shell brings the in-call screen back); light haptic
+  - `telephonyAvailable`, `simPresent: bool` - bindings to Telephony, overridable by tests/previews
   - `cameraActive`, `microphoneActive`, `alarmSet`, `locationActive: bool` - privacy dots / indicators with no service yet (core-request)
   - child objectNames: `statusBar`, `clock`, `batteryPercent`, `batteryGlyph`, `batteryFill`, `batteryBolt`, `signalBars`, `wifiGlyph`, `technology`, `callPill`, `privacyDots`, `dndIndicator`, `rotationLockIndicator`, `alarmIndicator`, `locationIndicator`, `airplaneIndicator`, `leftZone`, `rightZone`
   - also `BatteryGlyph`, `SignalBars`, `WifiGlyph` (reusable glyphs)
@@ -50,7 +54,9 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 - [x] Cellular signal bars + technology label
 - [x] Wifi strength arcs
 - [x] Indicators: DND moon, rotation lock, alarm, location
-- [ ] Tap status bar -> scroll-to-top (later)
+- [x] Tap status bar -> `tapped()` signal (the shell/app protocol for scroll-to-top is a core-request)
+- [x] Call pill shows mm:ss ("Calling" while dialing, "On hold"), tappable, springs in/out against the clock
+- [ ] Battery percentage toggle / charging animation (later)
 - [x] Fade out as CC is pulled
 
 ## Commands
@@ -62,3 +68,14 @@ build/bin/tessera-shot --windows notes --out modules/statusbar/screens/statusbar
 build/bin/tessera-shot --set '{"Battery":{"level":0.08}}' --out modules/statusbar/screens/statusbar-lowbattery.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```
+
+## Battery colour precedence
+
+`BatteryGlyph.fillColor`: charging (green) > low-power mode (yellow) > level <= 20% (red) > `color`.
+Charging wins over red on purpose: a low battery that is charging is no longer a warning. Covered by `test_batteryPrecedence`.
+
+## Adaptive foreground
+
+The shell sets `backdropLuminance` (or `lightBackdrop`) from the surface behind the bar; the content colour cross-fades.
+Today nothing in `shell/Main.qml` writes it (it is not statusbar-owned): the exact bindings are filed in
+`docs/core-requests/statusbar.md`. The same applies to `cameraActive`, `microphoneActive`, `alarmSet`, `locationActive`.
