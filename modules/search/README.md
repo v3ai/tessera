@@ -2,7 +2,7 @@
 
 Pull down on home to search apps (and later settings/contacts).
 
-Status: **stub** - renders a placeholder and satisfies the minimal contract below.
+Status: implemented. Top Hit, ranked apps, settings deep links, contacts, safe calculator/unit conversion, web row, suggested apps, interruptible spring pull/dismiss.
 
 ## Owner scope
 
@@ -18,7 +18,11 @@ Shell slot: `search` (z 25).
 Keep these names stable; other modules, `shell/Main.qml` and tests use them. Adding API is fine.
 
 - **SearchOverlay**
-  - `shown: real` (readonly)
+  - `shown: real` (readonly): 0..1 spring value; blur, dim and content scrub with it
+  - `query: string`: field text (settable)
+  - `dragging: bool` (readonly)
+- **SearchEngine** (C++ singleton): `search(q)`, `suggestions(n)`, `activate(row)`, `launchCount(appId)`, `lastAction`
+- Pure C++ `Calculator` (hand-written recursive-descent parser, no script engine)
 
 ## ShellState
 
@@ -42,10 +46,10 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 Reference behaviors to reproduce in spirit (own art, own code, no Apple names or assets in code/UI):
 
-- [ ] Blurred wallpaper background
-- [ ] Suggestions row (recent apps)
-- [ ] Top hit, then apps list
-- [ ] Search field slides with the keyboard
+- [x] Blurred wallpaper background (scrubs with the gesture)
+- [x] Suggestions row
+- [x] Top hit, then apps list, settings, contacts, web
+- [x] Results list follows the keyboard inset (spring-smoothed); field focuses as the overlay starts opening
 
 ## Commands
 
@@ -55,3 +59,6 @@ build/bin/tessera-shot --state '{"searchOpen":true}' --out modules/search/screen
 build/bin/tessera-shot --state '{"searchOpen":true}' --script '[{"tap":[196,90]},{"wait":300}]' --out modules/search/screens/search-results.png   # then tap keys to type a query
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```
+
+
+See docs/core-requests/search.md for the settings URI scheme, contacts service and launch-count requests.
