@@ -5,6 +5,7 @@
 // projects to. All input of the page area is handled by the touch handlers of `stage` (hit
 // tested against the items' actual geometry), so any gesture can interrupt any animation.
 import QtQuick
+import QtQml
 import QtQuick.Effects
 import Tessera.Core
 import Tessera.AppLibrary
@@ -20,9 +21,11 @@ Item {
     // Scene rect of appId's icon if it is on the current page, in the dock, or in the open folder,
     // else an empty rect. The app close zoom targets it via Registry.object("homescreen").iconRect().
     function iconRect(appId) {
+        // Today and the App Library show no home icons: the caller falls back to its own rect.
+        if (pos.value < -0.5 || pos.value > pageCount - 0.5) return Qt.rect(0, 0, 0, 0)
         const key = "app:" + appId
         let d = delegateOf(key)
-        if (d && d.visible && (d.isDock || d.page === Math.round(pos.value)))
+        if (d && d.visible && ((d.isDock && dockOpacity > 0.5) || (!d.isDock && d.page === Math.round(pos.value))))
             return d.iconBox.mapToItem(null, 0, 0, d.iconBox.width, d.iconBox.height)
         const f = store.find(key)
         if (f && f.where === "folder") {
@@ -36,6 +39,12 @@ Item {
                 return d.iconBox.mapToItem(null, 0, 0, d.iconBox.width, d.iconBox.height)
         }
         return Qt.rect(0, 0, 0, 0)
+    }
+    // Put an app that was removed from the Home Screen (or never placed) back, on `page` (default: the
+    // current page). Returns false if the app is not installed.
+    function addApp(appId, page) {
+        const p = page === undefined ? Motion.clamp(Math.round(pos.value), 0, store.pageCount - 1) : page
+        return store.unhide(appId, p)
     }
     function addWidget(widget, size) { store.addWidget(widget, size, Math.max(0, Math.min(store.pageCount - 1, Math.round(pos.value)))) }
     readonly property alias layoutModel: store
@@ -59,16 +68,30 @@ Item {
     readonly property real iconSize: Theme.iconSize.app
     readonly property real gridX0: Theme.spacing.xl
     readonly property real cellW: (width - 2 * gridX0) / Theme.grid.columns
-    readonly property real rowH: 96
-    readonly property real gridY0: Theme.safeArea.top + 32
+    // Local layout tokens (a core-request asks for Theme.grid equivalents), all derived from Theme.
+    readonly property real rowH: iconSize + Theme.spacing.xxxl + Theme.spacing.xxs
+    readonly property real gridY0: Theme.safeArea.top + Theme.spacing.xxxl
     readonly property int dockSlots: Theme.grid.dockSlots
-    readonly property real dockH: iconSize + 28
-    readonly property real dockTop: height - 10 - dockH
+    readonly property real dockH: iconSize + Theme.spacing.xxl + Theme.spacing.xs
+    readonly property real dockInset: Theme.spacing.s
+    readonly property real dockTop: height - dockInset - dockH
+    readonly property real widgetGap: Theme.spacing.l                  // same as Tessera.Widgets' WidgetFrame
+    readonly property real edgeZone: cellW * 0.45                      // drag-to-flip zone at the screen edges
+    readonly property real editBarY: Theme.safeArea.top - Theme.spacing.xs
+    readonly property real editBarH: Theme.spacing.xxxl - Theme.spacing.xs
+    // Widget frames use square cells (cellW) like WidgetFrame; they sit at the top of their row span.
+    function widgetWidth(w) { return w * cellW - widgetGap }
+    function widgetHeight(h) { return h * cellW - widgetGap }
     readonly property real dockIconY: dockTop + (dockH - iconSize) / 2
     readonly property real dockX0: gridX0
     readonly property real pagerOffset: pos.value * width
-    readonly property real pillY: dockTop - 14 - 30
-    readonly property real dotsY: ShellState.editMode ? pillY + 11 : pillY - 22
+    readonly property real pillY: dockTop - Theme.spacing.m - pill.height
+    readonly property real dotsY: ShellState.editMode ? pillY + Theme.spacing.m : pillY - Theme.spacing.xxl
+    // Integer span of pages the pager currently shows (grid items off this span are culled).
+    readonly property int pageLo: Math.floor(pos.value + 1e-6)
+    readonly property int pageHi: Math.ceil(pos.value - 1e-6)
+    readonly property alias pageLayer: pageLayerItem
+    readonly property alias dockLayer: dockLayerItem
     readonly property bool editing: ShellState.editMode
 
     // ---------------------------------------------------------------- layout
@@ -96,7 +119,7 @@ Item {
     }
     function delegateOf(key) {
         for (let i = 0; i < items.count; ++i) {
-            const d = items.itemAt(i)
+            const d = items.objectAt(i)
             if (d && d.key === key) return d
         }
         return null
@@ -111,7 +134,9 @@ Item {
     }
 
     // ---------------------------------------------------------------- pager
-    SpringValue { id: pos; preset: Motion.smooth }
+    // Crisper than Motion.smooth (0.5 s): the page snaps in about a third of a second, without overshoot.
+    readonly property var pagerSpring: ({ response: 0.36, dampingFraction: 1.0 })
+    SpringValue { id: pos; preset: root.pagerSpring }
     // True while the pager is visibly travelling (not just in the spring's last sub-pixel tail).
     readonly property bool pagerMoving: pos.running && (Math.abs(pos.value - pos.target) > 0.01 || Math.abs(pos.velocity) > 0.05)
     readonly property bool pageAnimating: pos.running
@@ -181,7 +206,8 @@ Item {
     }
 
 
-    readonly property real dockOpacity: 1 - Motion.clamp(pos.value - (pageCount - 1), 0, 1)
+    // Dock, dots and pill fade out towards the App Library and towards Today.
+    readonly property real dockOpacity: (1 - Motion.clamp(pos.value - (pageCount - 1), 0, 1)) * (1 - Motion.clamp(-pos.value, 0, 1))
     property string pressKey: ""      // item key (or "pill") under the finger, for press feedback
     property string folderKey: ""     // open folder item id ("" = none)
     property var folderApps: []
@@ -237,7 +263,12 @@ Item {
             onLaunchRequested: (appId) => root.launchRequested(appId)
         }
 
-        Repeater {
+        Item { id: dockLayerItem; objectName: "dockLayer"; anchors.fill: parent; z: 1 }
+        // All grid items live here, so paging moves one node instead of rewriting every item's x.
+        Item { id: pageLayerItem; objectName: "pageLayer"; width: parent.width; height: parent.height; x: -root.pagerOffset; z: 2 }
+
+        // Not a Repeater: delegates are parented to the page or dock layer by HomeItem itself.
+        Instantiator {
             id: items
             model: keys
             delegate: HomeItem { home: root }
@@ -246,8 +277,8 @@ Item {
         PageDots {
             id: dots
             objectName: "pageDots"
-            count: root.editing ? root.pageCount : root.pageCount + 1
-            position: root.editing ? pos.value : pos.value + 1
+            count: root.pageCount
+            position: Motion.clamp(pos.value, 0, root.pageCount - 1)
             x: (root.width - width) / 2
             y: root.dotsY
             opacity: root.dockOpacity
@@ -269,8 +300,8 @@ Item {
             id: editBar
             objectName: "editBar"
             width: root.width
-            height: 28
-            y: Theme.safeArea.top + 4
+            height: root.editBarH
+            y: root.editBarY
             opacity: root.editing ? 1 : 0
             visible: opacity > 0.01
             Behavior on opacity { NumberAnimation { duration: Motion.normal } }
@@ -318,8 +349,9 @@ Item {
         }
         function regionAt(p) {   // chrome regions: "done", "plus", "pill", "dots" or ""
             if (root.editing) {
-                if (inRect(p, Qt.rect(doneButton.x, editBar.y, doneButton.width, editBar.height), 8)) return "done"
-                if (inRect(p, Qt.rect(plusButton.x, editBar.y, plusButton.width, editBar.height), 8)) return "plus"
+                if (root.minusAt(p) !== "") return ""      // a remove badge wins over the chrome above it
+                if (inRect(p, Qt.rect(doneButton.x, editBar.y, doneButton.width, editBar.height), 4)) return "done"
+                if (inRect(p, Qt.rect(plusButton.x, editBar.y, plusButton.width, editBar.height), 4)) return "plus"
             }
             if (root.dockOpacity > 0.5) {
                 if (!root.editing && inRect(p, Qt.rect(pill.x, pill.y, pill.width, pill.height), 10)) return "pill"
@@ -402,7 +434,8 @@ Item {
                 pageStart = pos.value
                 pos.stop()
                 lastMoveMs = Date.now()
-            } else if (dy > 0 && !root.editing && !ShellState.searchOpen && ShellState.searchProgress === 0) {
+            } else if (dy > 0 && !root.editing && !ShellState.searchOpen && ShellState.searchProgress === 0
+                       && pos.value > -0.5 && pos.value < root.pageCount - 0.5) {
                 dragMode = "search"
                 lastTy = 0
                 searchV = 0
@@ -430,8 +463,7 @@ Item {
             } else if (dragMode === "item") {
                 root.updateDrag(Qt.point(cur.x, cur.y))
             } else if (dragMode === "scrub") {
-                const idx = dots.indexAt(cur.x - dots.x)
-                const page = root.editing ? idx : idx - 1
+                const page = dots.indexAt(cur.x - dots.x)
                 if (page !== scrubPage) {
                     if (scrubPage !== -99) Haptics.selection()
                     scrubPage = page
@@ -467,36 +499,52 @@ Item {
     // Key of the item under p (scene coordinates), "" if none.
     function hit(p) {
         for (let i = 0; i < items.count; ++i) {
-            const d = items.itemAt(i)
+            const d = items.objectAt(i)
             if (!d || !d.visible || d.kind === "" || d.dragging) continue
             if (d.isDock && dockOpacity < 0.5) continue
             let h = d.kind === "widget" ? d.height : (d.isDock ? dockH : iconSize + 24)
             let y0 = d.kind === "widget" || !d.isDock ? d.y : dockTop
-            if (p.x >= d.x && p.x <= d.x + d.width && p.y >= y0 && p.y <= y0 + h)
+            const x0 = d.sceneX()
+            if (p.x >= x0 && p.x <= x0 + d.width && p.y >= y0 && p.y <= y0 + h)
                 return d.key
         }
         return ""
     }
+    // Key of the item whose remove badge is under p (edit mode), "".
+    function minusAt(p) {
+        for (let i = 0; i < items.count; ++i) {
+            const d = items.objectAt(i)
+            if (!d || !d.visible || d.kind === "" || d.dragging) continue
+            if (d.isDock ? dockOpacity < 0.5 : d.page !== Math.round(pos.value)) continue
+            const m = d.mapFromItem(root, p.x, p.y)
+            const mr = d.minusRect
+            if (m.x >= mr.x && m.x <= mr.x + mr.width && m.y >= mr.y && m.y <= mr.y + mr.height) return d.key
+        }
+        return ""
+    }
     function handleTap(p) {
+        if (editing) {
+            const mk = minusAt(p)
+            if (mk !== "") { requestRemove(mk); return }
+        }
         const r = stage.regionAt(p)
         if (r === "done") { Haptics.selection(); ShellState.editMode = false; return }
         if (r === "plus") { pickerOpen = true; return }
         if (r === "pill") { ShellState.searchOpen = true; return }
         if (r === "dots") {
-            const idx = dots.indexAt(p.x - dots.x)
-            goToPage(editing ? idx : idx - 1)
+            goToPage(dots.indexAt(p.x - dots.x))
             Haptics.selection()
             return
         }
         const key = hit(p)
-        if (key === "") return
+        if (key === "") {
+            if (editing) ShellState.editMode = false      // tap on empty wallpaper leaves edit mode
+            return
+        }
         const d = delegateOf(key)
         if (!d) return
         if (editing) {
-            const m = d.mapFromItem(root, p.x, p.y)
-            const mr = d.minusRect
-            if (m.x >= mr.x && m.x <= mr.x + mr.width && m.y >= mr.y && m.y <= mr.y + mr.height) requestRemove(key)
-            else if (d.kind === "folder") openFolder(key)
+            if (d.kind === "folder") openFolder(key)
             return
         }
         if (d.kind === "app") launch(d.appId, d.iconBox.mapToItem(null, 0, 0, d.iconBox.width, d.iconBox.height))
@@ -696,7 +744,7 @@ Item {
         if (dragKey === "") return
         _finger = finger
         dragOrigin = Qt.point(finger.x - grabOffset.x, finger.y - grabOffset.y)
-        const want = finger.x < 18 ? -1 : (finger.x > width - 18 ? 1 : 0)
+        const want = finger.x < edgeZone ? -1 : (finger.x > width - edgeZone ? 1 : 0)
         if (want !== _edgeWant) {
             _edgeWant = want
             edgeTimer.stop()
@@ -823,6 +871,7 @@ Item {
         }
         mergeTarget = ""
         store.commit(next)
+        store.reconcile()      // the app list may have changed while the finger was down
         dragKey = ""
         dragLayout = null
         const pg = store.find(key)

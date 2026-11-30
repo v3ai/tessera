@@ -27,11 +27,12 @@ Item {
     signal removeRequested(string appId)
     signal reordered(string appId, int index)
 
-    readonly property real cellW: 92
-    readonly property real cellH: 102
-    readonly property real padX: 18
-    readonly property real padTop: 20
-    readonly property real padBottom: 12
+    // Local metrics derived from Theme (a core-request asks for folder tokens).
+    readonly property real cellW: Theme.iconSize.app + Theme.spacing.xxxl - Theme.spacing.xxs
+    readonly property real cellH: Theme.iconSize.app + Theme.spacing.xxxl + Theme.spacing.s
+    readonly property real padX: Theme.spacing.xl
+    readonly property real padTop: Theme.spacing.xl
+    readonly property real padBottom: Theme.spacing.m
     readonly property int rows: Math.max(1, Math.ceil(order.length / 3))
     readonly property real panelW: 3 * cellW + 2 * padX
     readonly property real panelH: rows * cellH + padTop + padBottom
@@ -40,7 +41,7 @@ Item {
     readonly property real _s0: originRect.width > 0 ? originRect.width / panelW : 0.2
     readonly property rect panelRect: Qt.rect(panelX, panelY, panelW, panelH)
 
-    visible: active
+    visible: active || dragOutActive
     // stays enabled while a dragged app has left the panel (the finger is still ours)
     property bool dragOutActive: false
     enabled: open || dragOutActive
@@ -277,23 +278,24 @@ Item {
                     zoom.finishDrag()
                 }
             }
-            onTranslationChanged: if (active && root.dragApp !== "") zoom.moveDrag()
+            onTranslationChanged: if (active && (root.dragApp !== "" || root.dragOutActive)) zoom.moveDrag()
         }
         property point _grab: Qt.point(0, 0)
         function moveDrag() {
-            const c = zoom.cellItem(root.dragApp)
-            if (!c) return
-            const p = Qt.point(drag.centroid.position.x, drag.centroid.position.y)
+            // The finger in home coordinates: the panel itself is scaling and moving while it closes.
+            const sp = drag.centroid.scenePosition
+            const fp = root.home.mapFromItem(null, sp.x, sp.y)
             if (root.dragOutActive) {   // the item already belongs to the home grid drag
-                const fp = zoom.mapToItem(root, p.x, p.y)
                 root.home.updateDrag(Qt.point(fp.x, fp.y))
                 return
             }
+            const c = zoom.cellItem(root.dragApp)
+            if (!c) return
+            const p = Qt.point(drag.centroid.position.x, drag.centroid.position.y)
             c.dragPos = Qt.point(p.x - _grab.x, p.y - _grab.y)
             const inside = p.x >= -14 && p.x <= zoom.width + 14 && p.y >= -14 && p.y <= zoom.height + 14
             if (!inside) {
                 root.dragOutActive = true
-                const fp = zoom.mapToItem(root, p.x, p.y)
                 const app = root.dragApp
                 root.dragApp = ""
                 root.home.beginDragOut(app, Qt.point(fp.x, fp.y), Qt.point(root.home.cellW / 2, root.home.iconSize / 2))

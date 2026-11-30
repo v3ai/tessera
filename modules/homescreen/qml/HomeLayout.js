@@ -92,21 +92,64 @@ function allAppIds(l) {
     return ids
 }
 
-// Preferred dock apps for a first run: phone, messages, browser, camera (by id/name).
-var DOCK_WORDS = [["phone", "dialer"], ["message", "sms", "chat"], ["browser", "firefox", "epiphany", "web"], ["camera"]]
-function defaultLayout(apps) {   // apps: [{appId, name}]
+// Preferred dock apps for a first run: phone, messages, browser, camera. Each slot is matched by
+// desktop categories first, then by known postmarketOS app ids, then by words in the id, name,
+// generic name and keywords. `not` lists categories that disqualify a category match.
+var DOCK_SPECS = [
+    { cats: ["Telephony"], not: ["InstantMessaging", "Chat"],
+      ids: ["org.gnome.calls", "org.kde.plasma.dialer", "org.kde.phone.dialer", "sm.puri.calls"],
+      words: ["phone", "dialer", "calls"] },
+    { cats: ["InstantMessaging", "Chat"], not: [],
+      ids: ["sm.puri.chatty", "org.kde.spacebar", "org.gnome.chatty", "im.dino.dino"],
+      words: ["message", "sms", "chat"] },
+    { cats: ["WebBrowser"], not: [],
+      ids: ["org.mozilla.firefox", "firefox", "firefox-esr", "org.gnome.epiphany", "org.gnome.epiphany.webapp", "org.kde.angelfish"],
+      words: ["browser", "firefox", "epiphany", "web"] },
+    { cats: [], not: [],
+      ids: ["org.postmarketos.megapixels", "org.gnome.snapshot", "org.gnome.cheese", "org.kde.kamoso"],
+      words: ["camera"] }
+]
+function _has(list, wanted) {
+    for (var i = 0; list && i < list.length; ++i)
+        if (wanted.indexOf(list[i]) >= 0) return true
+    return false
+}
+function _matchDock(spec, a) {
+    var id = String(a.appId).toLowerCase()
+    var cats = a.categories || []
+    if (spec.cats.length && _has(cats, spec.cats) && !_has(cats, spec.not)) return 1
+    for (var i = 0; i < spec.ids.length; ++i)
+        if (id === spec.ids[i] || id === spec.ids[i] + ".desktop") return 2
+    var hay = (id + " " + (a.name || "") + " " + (a.genericName || "") + " " + (a.keywords || []).join(" ")).toLowerCase()
+    for (var w = 0; w < spec.words.length; ++w)
+        if (hay.indexOf(spec.words[w]) >= 0) return 3
+    return 0
+}
+function defaultLayout(apps) {   // apps: [{appId, name, genericName?, categories?, keywords?}]
     var l = empty(), used = {}
-    for (var d = 0; d < DOCK_WORDS.length; ++d) {
+    for (var d = 0; d < DOCK_SPECS.length; ++d) {
+        var best = -1, bestRank = 99
         for (var a = 0; a < apps.length; ++a) {
             if (used[apps[a].appId]) continue
-            var hay = (apps[a].appId + " " + apps[a].name).toLowerCase(), hit = false
-            for (var w = 0; w < DOCK_WORDS[d].length; ++w)
-                if (hay.indexOf(DOCK_WORDS[d][w]) >= 0) { hit = true; break }
-            if (hit) { l.dock.push(appItem(apps[a].appId)); used[apps[a].appId] = true; break }
+            var rank = _matchDock(DOCK_SPECS[d], apps[a])
+            if (rank > 0 && rank < bestRank) { best = a; bestRank = rank }
         }
+        if (best >= 0) { l.dock.push(appItem(apps[best].appId)); used[apps[best].appId] = true }
     }
     for (a = 0; a < apps.length; ++a)
         if (!used[apps[a].appId]) l.pages[0].push(appItem(apps[a].appId))
+    return normalize(l)
+}
+
+// Put an app back on the home screen: it leaves `hidden` and is appended to `page` (default: the
+// last page). Does nothing if the app is not installed (installedIds given) or already placed.
+function unhide(layout, appId, page, installedIds) {
+    var l = clone(layout)
+    if (installedIds && installedIds.indexOf(appId) < 0) return layout
+    if (find(l, "app:" + appId)) return layout
+    l.hidden = (l.hidden || []).filter(function (id) { return id !== appId })
+    var p = page === undefined ? l.pages.length - 1 : Math.max(0, Math.min(page, l.pages.length - 1))
+    l.pages[p].push(appItem(appId))
     return normalize(l)
 }
 

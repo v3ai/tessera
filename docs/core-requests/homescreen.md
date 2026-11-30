@@ -41,3 +41,22 @@
 - Need: nothing now. The wallpaper already dims for `folderOpen`/`appLibraryOpen`. If a blur of the *home screen itself*
   (not only the wallpaper) behind a folder should be shared with other modules, `Backdrops` would need a `homeContent`
   item that homescreen can name; today homescreen blurs its own page layer with a `MultiEffect` when GL is available.
+
+## App Library: "Add to Home Screen"
+- Status: open
+- Need: an App Library long-press action "Add to Home Screen" (and later drag-to-home) that calls
+  `Registry.object("homescreen").addApp(appId)`. Apps removed from the Home Screen are only reachable from the library, and
+  without this they can never be put back.
+- Why: removing an app from the Home Screen must be reversible.
+- Proposed API: `HomeScreen.addApp(appId, page)` exists (returns false if the app is not installed or the homescreen is not
+  registered); the applibrary module only needs to look the object up and call it from its context menu.
+- Workaround meanwhile: none in the UI; `layoutModel.unhide(appId)` works from scripts.
+
+## Layout tokens: Theme.grid row/top/dock and folder metrics
+- Status: open
+- Need: `Theme.grid.rowHeight`, `Theme.grid.top` (first row offset below the status bar), `Theme.grid.dockHeight`,
+  `Theme.grid.dockInset`, `Theme.grid.edgeZone`, and folder panel metrics (`Theme.folder.cellWidth/cellHeight/padding`).
+  `WidgetFrame` should also read its cell/gap from `Theme.grid` (today `cell` is duplicated in widgets and homescreen).
+- Why: AGENTS.md forbids hard-coded sizes; homescreen currently derives these from `Theme.iconSize`/`Theme.spacing` locally
+  (`HomeScreen.qml`: rowH, gridY0, dockH, dockInset, widgetGap, edgeZone; `FolderView.qml`: cellW, cellH, pads).
+- Workaround meanwhile: the local readonly tokens above, all in one place per file.

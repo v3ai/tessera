@@ -22,6 +22,9 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - signal `launchRequested(string appId)`
   - registers itself as `Registry.object("homescreen")`
   - `function iconRect(appId): rect` - scene rect of the app's icon if it is on the current page or in the dock, else an empty rect (the app close zoom lands there; keep it correct after paging/editing). An app inside a folder reports the open folder's icon, or the folder tile when it is closed.
+  - `function addApp(appId, page)` - put an app the user removed from the Home Screen (or that was never placed) back on `page`
+    (default: the current page); `false` if it is not installed. `layoutModel.unhide(appId, page)` is the same on the model.
+    Meant for the App Library's "Add to Home Screen" (see docs/core-requests/homescreen.md).
   - `function addWidget(widget, size)` - place a widget (`"ClockWidget"`, ... / `"small"|"medium"|"large"` = 2x2, 4x2, 4x4) at the top of the current page
   - `function goToPage(p)`, `readonly pagePosition` (fractional; -1 Today, 0..n-1 pages, n App Library), `currentPage`
   - `property notificationStore` - object with a `badges` map; defaults to `Registry.object("NotificationStore")`
@@ -54,18 +57,23 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
   apps (no labels) on a `dock` Material. Items flow first-fit; widgets span 2x2, 4x2, 4x4 and icons flow around them; overflow
   spills to the next page. Layout JSON (`HomeLayout.js`) is persisted to `Session.configDir/homescreen.json` (not in ephemeral
   sessions); new apps are appended, uninstalled apps dropped, apps removed by the user stay hidden (App Library only).
+- **Performance**: all grid items live in one page layer that scrolls with the pager (one node moves while paging); items and
+  their Materials/wiggle animations on pages that are not on screen are culled (`onScreen`); the dock is its own layer.
+- **Widget frames** use square cells (`cellW`, shared with `Tessera.Widgets`' `WidgetFrame`), top-aligned in their row span; the
+  Today page uses the same column grid, so all widget edges line up.
 - **Pager**: one spring over Today (-1), pages, App Library (n). 1:1 finger tracking, rubber band at the ends, flick projection
   (max one page per swipe), a moving page is caught by a new touch. Dots glide with the finger and can be scrubbed; the dock and
   dots fade out towards the App Library.
 - **Search**: a downward drag anywhere on the pages writes `searchProgress` (260 pt = 1) and, on release, `searchOpen`
-  (>= 20 % pulled and the projection passes half). The pill above the dock opens search too.
+  (>= 20 % pulled and the projection passes half). Only on the home pages: not on Today or the App Library. The pill above the dock opens search too.
 - **Long press** (0.5 s): haptic, home blurs, icon stays lifted, menu "Edit Home Screen" / "Remove App" (confirm sheet).
   Continuing to drag from the held icon enters edit mode and picks it up.
 - **Edit mode** (`ShellState.editMode`): +-1.5 deg wiggle, minus badges, Done / add-widget buttons. Dragging an icon reorders live
   (neighbours spring aside after a short hover), moves it to the dock, holds at the screen edge flip pages (a new page is created
   past the last one), and dwelling on another icon highlights it and drops into a new folder (or an existing one).
 - **Folders**: 3x3 preview tile, the panel zooms out of the tile over a blurred home screen (`folderOpen`), up to 9 apps, tap the
-  title to rename, drag to reorder, drag out of the panel to move the app back onto the grid.
+  title to rename, drag to reorder, drag out of the panel to move the app back onto the grid (the icon keeps following the finger, flips pages
+  at the screen edge and drops where it is released).
 - **Badges**: red count on icons from the notifications store (hidden in edit mode).
 
 ## iOS behaviors TODO
@@ -87,7 +95,9 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 - Folders hold one page (9 apps); no multi-page folders. Folders cannot live in the dock.
 - The widget picker and Today page list a fixed set of widgets (see docs/core-requests/homescreen.md).
 - The long-press menu has no per-app quick actions (needs AppModel desktop actions, core-request).
-- Page dots do not show a Today glyph; the first dot is the Today page.
+- Page dots count only the home pages (no Today dot); dock, dots and pill fade out towards Today and the App Library.
+- Widgets are inert on the Home Screen (the touch layer owns all input); no widget interaction yet.
+- Apps that disappear for a moment during an AppModel reload lose their slot immediately (no grace period yet).
 
 ## Commands
 

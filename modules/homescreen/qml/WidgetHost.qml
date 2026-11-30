@@ -9,6 +9,7 @@ Item {
     id: root
     property string widget: "ClockWidget"
     property string size: "small"
+    property bool live: true
     readonly property bool failed: loader.status === Loader.Error || (loader.status === Loader.Null && _tried)
     property bool _tried: false
 
@@ -44,6 +45,7 @@ Item {
         anchors.fill: parent
         visible: root._component === null
         kind: "thin"
+        live: root.live
         source: Backdrops.wallpaper
         radius: Theme.radius.widget
     }

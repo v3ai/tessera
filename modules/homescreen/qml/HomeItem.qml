@@ -24,19 +24,24 @@ Item {
     property alias iconBox: iconBox
     // Press feedback (the touch layer tells us which key is down).
     readonly property bool pressedDown: home.pressKey === key && !dragging
+    // Whether the item is (partly) visible: dock items always, grid items only while their page
+    // is within the pager's current span (integer bounds, so paging does not re-evaluate this).
+    readonly property bool onScreen: isDock || dragging || (page >= home.pageLo && page <= home.pageHi)
     readonly property real dockStart: home.dockX0 + (home.dockSlots - (slot ? slot.dockCount : 0)) * home.cellW / 2
 
-    // Target in page-relative coordinates (grid) or absolute (dock).
+    // Scene x of the item (grid items live in the moving page layer).
+    function sceneX() { return isDock ? x : x - home.pagerOffset }
+    // Target in page-layer coordinates (grid) or absolute (dock).
     readonly property real targetX: !slot ? 0 : (isDock ? dockStart + slot.col * home.cellW
                                                          : slot.page * home.width + home.gridX0 + slot.col * home.cellW)
     readonly property real targetY: !slot ? 0 : (isDock ? home.dockIconY : home.gridY0 + slot.row * home.rowH)
 
     width: slot ? slot.w * home.cellW : 0
     height: slot ? slot.h * home.rowH : 0
-    visible: slot !== null
+    visible: slot !== null && onScreen
     z: dragging ? 100 : (kind === "widget" ? 0 : 1)
-    // Grid items scroll with the pager; dock items do not.
-    x: dragging ? home.dragOrigin.x : sx.value - (isDock ? 0 : home.pagerOffset)
+    // Grid items sit in the page layer, which scrolls with the pager as one node; the dock does not.
+    x: dragging ? home.dragOrigin.x + (isDock ? 0 : home.pagerOffset) : sx.value
     y: dragging ? home.dragOrigin.y : sy.value
     scale: dragging ? 1.1 : 1.0
     opacity: dragging ? 0.94 : (isDock ? home.dockOpacity : 1.0)
@@ -52,10 +57,12 @@ Item {
     }
     onTargetXChanged: if (!dragging) _go(sx, targetX)
     onTargetYChanged: if (!dragging) _go(sy, targetY)
+    function _reparent() { parent = isDock ? home.dockLayer : home.pageLayer }
     onIsDockChanged: {
         // keep the on-screen position when the item changes coordinate system
         if (!_placed) return
         const vis = sx.value - (wasDock ? 0 : home.pagerOffset)
+        _reparent()
         sx.snapTo(vis + (isDock ? 0 : home.pagerOffset))
         wasDock = isDock
         _go(sx, targetX)
@@ -64,7 +71,7 @@ Item {
     // Hand the drop over to the springs: start where the finger left the item.
     onDraggingChanged: {
         if (dragging) return
-        sx.snapTo(x + (isDock ? 0 : home.pagerOffset))
+        sx.snapTo(x)
         sy.snapTo(y)
         sx.preset = Motion.bouncy
         sy.preset = Motion.bouncy
@@ -74,6 +81,7 @@ Item {
     }
     Timer { id: settleTimer; interval: 700; onTriggered: { sx.preset = Motion.snappy; sy.preset = Motion.snappy } }
     Component.onCompleted: {
+        _reparent()
         wasDock = isDock
         sx.snapTo(targetX)
         sy.snapTo(targetY)
@@ -86,12 +94,13 @@ Item {
         anchors.fill: parent
         visible: item.kind === "app" || item.kind === "folder"
         // Edit mode: a subtle wiggle (+-1.5 deg), each item on its own period.
-        property real jig: 0
         readonly property int seed: { let h = 0; for (let i = 0; i < item.key.length; ++i) h = (h * 31 + item.key.charCodeAt(i)) & 0xffff; return h }
+        // every item starts at its own point of the cycle, so the grid never rocks in unison
+        property real jig: ((seed >> 5) % 61 - 30) / 20
         rotation: item.editing && !item.dragging ? jig : 0
         Behavior on rotation { enabled: !item.editing; SpringBehavior { preset: Motion.snappy } }
         SequentialAnimation {
-            running: item.editing && !item.dragging && !ShellState.reduceMotion && item.visible
+            running: item.editing && !item.dragging && !ShellState.reduceMotion && item.onScreen && item.visible
             loops: Animation.Infinite
             NumberAnimation { target: content; property: "jig"; to: 1.5; duration: 100 + content.seed % 36; easing.type: Easing.InOutSine }
             NumberAnimation { target: content; property: "jig"; to: -1.5; duration: 100 + (content.seed >> 3) % 36; easing.type: Easing.InOutSine }
@@ -118,6 +127,7 @@ Item {
                 visible: item.kind === "folder"
                 apps: item.kind === "folder" ? item.itemData.apps : []
                 size: home.iconSize
+                live: item.onScreen
                 highlighted: item.mergeTarget
             }
             Rectangle {   // press feedback: the tile darkens
@@ -155,8 +165,12 @@ Item {
         id: widgetHost
         objectName: "widgetHost"
         visible: item.kind === "widget"
-        anchors.fill: parent
-        anchors.margins: Theme.spacing.xs + 2
+        // square cells shared with Tessera.Widgets (WidgetFrame.cell): the frame sits at the top of its span
+        x: (item.width - width) / 2
+        y: 0
+        width: item.kind === "widget" ? home.widgetWidth(item.slot.w) : 0
+        height: item.kind === "widget" ? home.widgetHeight(item.slot.h) : 0
+        live: item.onScreen
         widget: item.kind === "widget" ? item.itemData.widget : "ClockWidget"
         size: item.kind === "widget" ? item.itemData.size : "small"
         // keep widgets inert: the touch layer owns all input on the home screen
@@ -170,8 +184,8 @@ Item {
         id: minus
         objectName: "minusBadge"
         readonly property bool shown: item.editing && !item.dragging && item.visible
-        x: item.kind === "widget" ? 2 : iconBox.x - 6
-        y: item.kind === "widget" ? 2 : -6
+        x: item.kind === "widget" ? widgetHost.x + 2 : iconBox.x - 6
+        y: item.kind === "widget" ? widgetHost.y + 2 : -6
         width: 24
         height: 24
         radius: 12

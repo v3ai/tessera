@@ -31,7 +31,8 @@ QtObject {
         const out = []
         for (let i = 0; i < AppModel.count; ++i) {
             const a = AppModel.get(i)
-            out.push({ appId: a.appId, name: a.name })
+            out.push({ appId: a.appId, name: a.name, genericName: a.genericName,
+                       categories: a.categories, keywords: a.keywords })
         }
         return out
     }
@@ -110,6 +111,13 @@ QtObject {
     function reorderInFolder(folderId, appId, index) { commit(L.reorderInFolder(layout, folderId, appId, index)) }
     function renameFolder(folderId, name) { commit(L.renameFolder(layout, folderId, name)) }
     function remove(id) { commit(L.remove(layout, id)) }
+    // Put a removed (hidden) or unplaced installed app back on `page`. Returns false if not installed.
+    function unhide(appId, page) {
+        if (installedIds().indexOf(appId) < 0) return false
+        const next = L.unhide(layout, appId, page)
+        if (next !== layout) commit(next)
+        return true
+    }
     function addWidget(widget, size, page) { commit(L.addWidget(layout, widget, size, page)) }
     // Drop empty trailing pages left behind by an edit session.
     function tidy() { commit(L.normalize(JSON.parse(JSON.stringify(layout)))) }

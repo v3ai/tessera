@@ -7,6 +7,7 @@ Item {
     property var apps: []
     property real size: Theme.iconSize.app
     property bool highlighted: false
+    property bool live: true
     readonly property real pad: size * 0.1
     readonly property real mini: (size - 2 * pad - 2 * gap) / 3
     readonly property real gap: size * 0.045
@@ -17,6 +18,7 @@ Item {
     Material {
         anchors.fill: parent
         kind: "ultraThin"
+        live: root.live
         source: Backdrops.wallpaper
         radius: Theme.radius.icon(root.size)
     }
