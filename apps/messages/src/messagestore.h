@@ -58,9 +58,18 @@ public:
     int unread(const QString &key) const;
     int unreadTotal() const;
 
+    // Pins keep their order (oldest pin first, the order of the pinned grid).
     void setPinned(const QString &key, bool pinned);
     bool isPinned(const QString &key) const { return m_pinned.contains(key); }
-    QSet<QString> pinned() const { return m_pinned; }
+    QStringList pinned() const { return m_pinned; }
+
+    // "Hide alerts": no notifications for this conversation.
+    void setMuted(const QString &key, bool muted);
+    bool isMuted(const QString &key) const { return m_muted.contains(key); }
+
+    // Unsent text of a conversation ("" = none). Returns whether it changed.
+    bool setDraft(const QString &key, const QString &text);
+    QString draft(const QString &key) const { return m_drafts.value(key); }
 
     int count() const { return m_messages.size(); }
     QString path() const { return m_path; }
@@ -68,7 +77,9 @@ public:
 private:
     QString m_path;
     QList<SmsMessage> m_messages;
-    QSet<QString> m_pinned;
+    QStringList m_pinned;
+    QSet<QString> m_muted;
+    QHash<QString, QString> m_drafts;
     QString m_loadProblem;
     bool m_saveBlocked = false;
 };

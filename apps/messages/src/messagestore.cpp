@@ -142,7 +142,9 @@ QStringList MessageStore::removeConversation(const QString &key)
             m_messages.removeAt(i);
         }
     }
-    m_pinned.remove(key);
+    m_pinned.removeAll(key);
+    m_muted.remove(key);
+    m_drafts.remove(key);
     return paths;
 }
 
@@ -214,16 +216,40 @@ int MessageStore::unreadTotal() const
 
 void MessageStore::setPinned(const QString &key, bool pinned)
 {
-    if (pinned)
-        m_pinned.insert(key);
+    if (pinned) {
+        if (!m_pinned.contains(key))
+            m_pinned.append(key);
+    } else {
+        m_pinned.removeAll(key);
+    }
+}
+
+void MessageStore::setMuted(const QString &key, bool muted)
+{
+    if (muted)
+        m_muted.insert(key);
     else
-        m_pinned.remove(key);
+        m_muted.remove(key);
+}
+
+bool MessageStore::setDraft(const QString &key, const QString &text)
+{
+    const QString t = text.trimmed().isEmpty() ? QString() : text;
+    if (m_drafts.value(key) == t)
+        return false;
+    if (t.isEmpty())
+        m_drafts.remove(key);
+    else
+        m_drafts.insert(key, t);
+    return true;
 }
 
 bool MessageStore::load()
 {
     m_messages.clear();
     m_pinned.clear();
+    m_muted.clear();
+    m_drafts.clear();
     m_loadProblem.clear();
     m_saveBlocked = false;
     if (m_path.isEmpty())
@@ -268,7 +294,14 @@ bool MessageStore::load()
             m_messages.append(m);
     }
     for (const QJsonValue &v : root.value(QStringLiteral("pinned")).toArray())
-        m_pinned.insert(v.toString());
+        if (!m_pinned.contains(v.toString()))
+            m_pinned.append(v.toString());
+    for (const QJsonValue &v : root.value(QStringLiteral("muted")).toArray())
+        m_muted.insert(v.toString());
+    const QJsonObject drafts = root.value(QStringLiteral("drafts")).toObject();
+    for (auto it = drafts.begin(); it != drafts.end(); ++it)
+        if (!it.value().toString().trimmed().isEmpty())
+            m_drafts.insert(it.key(), it.value().toString());
     return true;
 }
 
@@ -297,10 +330,17 @@ bool MessageStore::save() const
     QJsonArray pins;
     for (const QString &p : m_pinned)
         pins.append(p);
+    QStringList mutedKeys(m_muted.begin(), m_muted.end());
+    mutedKeys.sort();
+    QJsonObject drafts;
+    for (auto it = m_drafts.cbegin(); it != m_drafts.cend(); ++it)
+        drafts[it.key()] = it.value();
     QJsonObject root;
     root[QStringLiteral("version")] = 1;
     root[QStringLiteral("messages")] = arr;
     root[QStringLiteral("pinned")] = pins;
+    root[QStringLiteral("muted")] = QJsonArray::fromStringList(mutedKeys);
+    root[QStringLiteral("drafts")] = drafts;
     QSaveFile f(m_path);
     if (!f.open(QIODevice::WriteOnly)) {
         qWarning().noquote() << "messages: cannot save history:" << f.errorString();

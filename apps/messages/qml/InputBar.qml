@@ -1,28 +1,46 @@
 import QtQuick
 import Tessera.Kit
 
-// Message input: a rounded field that grows with the text (up to 5 lines, then scrolls)
-// and a send button that appears once there is something to send.
+// Message input (spec 5.3): a rounded field that grows with the text (up to 6 lines, then
+// scrolls) with the send button inside it. The send button only exists while there is something
+// to send. The whole bar band focuses the field. Return inserts a newline, Ctrl+Return sends.
 Rectangle {
     id: bar
     property alias text: edit.text
     property bool enabledSend: true
     property string note                 // shown instead of the field when sending is impossible
     property int segments: 0             // SMS parts the current text needs (hint when > 1)
-    readonly property color onAccent: "white"
-    readonly property bool canSend: edit.text.trim().length > 0 && enabledSend
-    readonly property real maxFieldHeight: Math.max(edit.cursorRectangle.height, KitTheme.rowHeight / 2) * 5 + KitTheme.spacing.l
+    property string placeholder: qsTr("Text Message")
+    readonly property bool hasText: edit.text.trim().length > 0
+    readonly property bool canSend: hasText && enabledSend
+    readonly property alias field: field
+    readonly property real lineHeight: Math.max(1, fontMetrics.lineSpacing)
+    readonly property real maxFieldHeight: lineHeight * MessagesTokens.fieldMaxLines + 2 * MessagesTokens.bubblePadV + 2
     readonly property real bottomInset: Qt.inputMethod.visible ? 0 : KitTheme.safeBottom   // the keyboard covers the home indicator
+    readonly property real pad: KitTheme.spacing.s - 2
     property var service: null
     onTextChanged: segments = service ? service.smsSegments(text) : 0
     signal sendRequested(string text)
 
     function clear() { edit.text = "" }
-    function focusField() { edit.forceActiveFocus() }
+    function focusField() { edit.forceActiveFocus(); edit.cursorPosition = edit.length }
 
     color: KitTheme.chromeFill
-    height: (note !== "" ? KitTheme.rowHeight : field.height + KitTheme.spacing.l + (segments > 1 ? hint.implicitHeight : 0)) + bottomInset
+    height: (note !== "" ? KitTheme.rowHeight : field.height + 2 * pad + (hint.visible ? hint.implicitHeight + KitTheme.spacing.xs : 0)) + bottomInset
     implicitHeight: height
+
+    FontMetrics {
+        id: fontMetrics
+        font: KitTheme.body
+    }
+
+    // Taps anywhere in the band (also the padding around the field) focus the field (B9).
+    MouseArea {
+        objectName: "inputBand"
+        anchors.fill: parent
+        enabled: bar.note === ""
+        onClicked: bar.focusField()
+    }
 
     Rectangle {
         anchors.top: parent.top
@@ -31,27 +49,39 @@ Rectangle {
         color: KitTheme.separator
     }
 
+    KitText {
+        id: hint
+        objectName: "segmentHint"
+        visible: bar.segments > 1 && bar.note === ""
+        anchors.right: parent.right
+        anchors.rightMargin: KitTheme.margin
+        y: bar.pad
+        text: qsTr("%1 texts").arg(bar.segments)
+        font: KitTheme.caption2
+        color: KitTheme.secondaryLabel
+    }
+
     Rectangle {
         id: field
         objectName: "inputField"
-        x: KitTheme.margin - 4
-        y: KitTheme.spacing.s + (segments > 1 ? hint.implicitHeight : 0)
+        x: MessagesTokens.bubbleSideMargin
+        y: bar.pad + (hint.visible ? hint.implicitHeight + KitTheme.spacing.xs : 0)
         visible: bar.note === ""
-        width: parent.width - x - sendButton.width - KitTheme.spacing.l - KitTheme.spacing.s
-        height: Math.min(bar.maxFieldHeight, Math.max(KitTheme.rowHeight - KitTheme.spacing.s, edit.contentHeight + 2 * KitTheme.spacing.s - 2))
-        radius: Math.min(KitTheme.radius.large - 2, height / 2)
+        width: parent.width - 2 * x
+        height: Math.min(bar.maxFieldHeight, Math.max(MessagesTokens.fieldMinHeight, edit.contentHeight + 2 * MessagesTokens.bubblePadV + 2))
+        radius: MessagesTokens.fieldMinHeight / 2
         color: "transparent"
         border.width: 1
-        border.color: KitTheme.quaternaryLabel
+        border.color: KitTheme.separator
         Behavior on height { KitSpringBehavior { preset: KitMotion.snappy } }
 
         Flickable {
             id: flick
             anchors.fill: parent
-            anchors.leftMargin: 14
-            anchors.rightMargin: 10
-            anchors.topMargin: 7
-            anchors.bottomMargin: 7
+            anchors.leftMargin: MessagesTokens.bubblePadH
+            anchors.rightMargin: MessagesTokens.fieldTextRightPad
+            anchors.topMargin: MessagesTokens.bubblePadV + 1
+            anchors.bottomMargin: MessagesTokens.bubblePadV + 1
             contentWidth: width
             contentHeight: edit.contentHeight
             clip: true
@@ -72,7 +102,10 @@ Rectangle {
                 font: KitTheme.body
                 color: KitTheme.label
                 selectionColor: KitTheme.accent
+                selectedTextColor: MessagesTokens.onAccent
                 inputMethodHints: Qt.ImhMultiLine
+                Accessible.role: Accessible.EditableText
+                Accessible.name: bar.placeholder
                 onCursorRectangleChanged: flick.ensureVisible(cursorRectangle)
                 Keys.onPressed: (e) => {
                     if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && (e.modifiers & Qt.ControlModifier)) {
@@ -83,23 +116,48 @@ Rectangle {
             }
         }
         KitText {
+            objectName: "inputPlaceholder"
             visible: edit.text.length === 0 && !edit.preeditText
-            x: 14
+            x: MessagesTokens.bubblePadH
             anchors.verticalCenter: parent.verticalCenter
-            text: qsTr("Message")
+            text: bar.placeholder
             color: KitTheme.tertiaryLabel
         }
-    }
 
-    KitText {
-        id: hint
-        objectName: "segmentHint"
-        visible: bar.segments > 1 && bar.note === ""
-        x: KitTheme.margin
-        y: 2
-        text: qsTr("Long message: sent as %1 texts").arg(bar.segments)
-        font: KitTheme.caption1
-        color: KitTheme.secondaryLabel
+        // Send: inside the field, 4 pt from its trailing and bottom edges; only while there is text.
+        Rectangle {
+            id: sendButton
+            objectName: "sendButton"
+            readonly property real inset: (MessagesTokens.fieldMinHeight - MessagesTokens.sendButton) / 2
+            width: MessagesTokens.sendButton
+            height: width
+            radius: width / 2
+            x: parent.width - width - inset
+            y: parent.height - height - inset
+            color: bar.enabledSend ? MessagesTokens.outgoingBubble : KitTheme.fill
+            opacity: bar.hasText ? 1 : 0
+            visible: opacity > 0.01
+            scale: (bar.hasText ? 1 : 0.5) * (sendArea.pressed ? 0.9 : 1)
+            Behavior on opacity { KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.0005 } }
+            Behavior on scale { KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.0005 } }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Send")
+            KitIcon {
+                anchors.centerIn: parent
+                name: "arrow-up"
+                size: 16
+                strokeWidth: 3
+                color: MessagesTokens.onAccent
+            }
+            MouseArea {
+                id: sendArea
+                anchors.fill: parent
+                anchors.margins: -KitTheme.spacing.s
+                enabled: sendButton.visible
+                onClicked: bar.submit()
+                onDoubleClicked: bar.submit()
+            }
+        }
     }
 
     KitText {
@@ -117,35 +175,7 @@ Rectangle {
             return
         const t = edit.text.trim()
         edit.text = ""
+        KitHaptics.selection()
         bar.sendRequested(t)
-    }
-
-    Rectangle {
-        id: sendButton
-        objectName: "sendButton"
-        visible: bar.note === ""
-        width: KitTheme.rowHeight - KitTheme.spacing.s - 2
-        height: width
-        radius: width / 2
-        x: bar.width - width - KitTheme.spacing.m
-        y: field.y + field.height - height - 1
-        color: bar.canSend ? KitTheme.accent : KitTheme.fill
-        scale: sendArea.pressed ? 0.9 : 1
-        Behavior on scale { KitSpringBehavior { preset: KitMotion.snappy } }
-        Behavior on color { ColorAnimation { duration: KitMotion.fast } }
-        KitIcon {
-            anchors.centerIn: parent
-            name: "arrow-up"
-            size: 20
-            strokeWidth: 2.6
-            color: bar.canSend ? bar.onAccent : KitTheme.tertiaryLabel
-        }
-        MouseArea {
-            id: sendArea
-            anchors.fill: parent
-            anchors.margins: -6
-            onClicked: bar.submit()
-            onDoubleClicked: bar.submit()
-        }
     }
 }

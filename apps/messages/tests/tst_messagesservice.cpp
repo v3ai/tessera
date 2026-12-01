@@ -34,17 +34,21 @@ private:
     }
 
 private slots:
-    void seededMockHasConversationsPinnedFirst()
+    // M-6: pinned conversations live in the grid above the list, not in it.
+    void seededMockPinsLiveInTheGrid()
     {
         auto s = make(QString(), true);
         auto *m = qobject_cast<QAbstractItemModel *>(s->conversations());
-        QVERIFY(m->rowCount() >= 6);
-        QVERIFY(role(m, 0, "pinned").toBool());
-        QVERIFY(role(m, 1, "pinned").toBool());
-        QVERIFY(!role(m, 2, "pinned").toBool());
-        QCOMPARE(role(m, 0, "group").toString(), QStringLiteral("Pinned"));
+        QVERIFY(m->rowCount() >= 4);
+        for (int i = 0; i < m->rowCount(); ++i)
+            QVERIFY(!role(m, i, "pinned").toBool());
+        const QVariantList pins = s->pinnedConversations();
+        QCOMPARE(pins.size(), 2);
+        QCOMPARE(pins[0].toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Maya Chen"));   // contact resolved
         QVERIFY(s->unreadTotal() >= 3);
-        QCOMPARE(role(m, 0, "name").toString(), QStringLiteral("Maya Chen"));   // contact resolved
+        // newest first
+        for (int i = 1; i < m->rowCount(); ++i)
+            QVERIFY(role(m, i - 1, "ts").toLongLong() >= role(m, i, "ts").toLongLong());
     }
 
     // M-1: the mock threads are with people of the shared fictional address book, the same file
@@ -122,7 +126,7 @@ private slots:
         ThreadModel tm;
         tm.setService(s.get());
         tm.setKey(key);
-        QVERIFY(role(&tm, 0, "statusLabel").toString().contains(QStringLiteral("Not delivered")));
+        QVERIFY(role(&tm, 0, "statusLabel").toString().contains(QStringLiteral("Not Delivered")));
         const QString id = s->store().thread(key)[0].id;
         s->retry(id);
         QCOMPARE(s->store().thread(key)[0].status, int(SmsMessage::Sending));
@@ -160,27 +164,88 @@ private slots:
         QCOMPARE(s->notificationCount(), 0);
     }
 
+    // M-7: the conversation filter matches names and numbers; message text is found by
+    // searchMessages, with the match in bold.
     void modelsFilterPinAndDelete()
     {
         auto s = make(QString(), true);
         auto *m = qobject_cast<QAbstractItemModel *>(s->conversations());
         const int all = m->rowCount();
-        s->setFilter(QStringLiteral("lemon"));
-        QCOMPARE(m->rowCount(), 1);
-        QCOMPARE(role(m, 0, "name").toString(), QStringLiteral("Grandma Rose"));
         s->setFilter(QStringLiteral("jonas"));
         QCOMPARE(m->rowCount(), 1);
+        QCOMPARE(role(m, 0, "group").toString(), QStringLiteral("Conversations"));
+        s->setFilter(QStringLiteral("rose"));                     // pinned ones are found too
+        QCOMPARE(m->rowCount(), 1);
+        QCOMPARE(role(m, 0, "name").toString(), QStringLiteral("Grandma Rose"));
+        s->setFilter(QStringLiteral("lemon"));                    // only in a message
+        QCOMPARE(m->rowCount(), 0);
+        const QVariantList hits = s->searchMessages(QStringLiteral("lemon"));
+        QCOMPARE(hits.size(), 1);
+        const QVariantMap hit = hits[0].toMap();
+        QCOMPARE(hit.value(QStringLiteral("name")).toString(), QStringLiteral("Grandma Rose"));
+        QVERIFY(hit.value(QStringLiteral("snippet")).toString().contains(QStringLiteral("<b>lemon</b>"), Qt::CaseInsensitive));
         s->setFilter(QString());
         QCOMPARE(m->rowCount(), all);
 
         const QString leo = s->keyFor(QStringLiteral("+15550104"));
         s->setPinned(leo, true);
-        QCOMPARE(role(m, 0, "name").toString(), QStringLiteral("Leo Martins"));   // newest pinned first
-        QVERIFY(role(m, 0, "pinned").toBool());
-        QVERIFY(role(m, 2, "pinned").toBool());
-        QVERIFY(!role(m, 3, "pinned").toBool());
+        QCOMPARE(m->rowCount(), all - 1);                         // moved into the grid
+        const QVariantList pins = s->pinnedConversations();
+        QCOMPARE(pins.size(), 3);
+        QCOMPARE(pins.last().toMap().value(QStringLiteral("key")).toString(), leo);   // appended in pin order
         s->deleteConversation(leo);
+        QCOMPARE(s->pinnedConversations().size(), 2);
         QCOMPARE(m->rowCount(), all - 1);
+    }
+
+    // M-8: a muted conversation is marked in the list and never posts a notification.
+    void mutedConversationDoesNotNotify()
+    {
+        auto s = make();
+        s->setAppActive(false);
+        s->simulateIncoming(QStringLiteral("+15550101"), QStringLiteral("first"));
+        const QString key = s->keyFor(QStringLiteral("+15550101"));
+        const int before = s->notificationCount();
+        s->setMuted(key, true);
+        QVERIFY(s->isMuted(key));
+        s->simulateIncoming(QStringLiteral("+15550101"), QStringLiteral("quiet"));
+        QCOMPARE(s->notificationCount(), before);
+        QCOMPARE(s->unreadTotal(), 2);                            // still unread
+        auto *m = qobject_cast<QAbstractItemModel *>(s->conversations());
+        QVERIFY(role(m, 0, "muted").toBool());
+        s->setMuted(key, false);
+        s->simulateIncoming(QStringLiteral("+15550101"), QStringLiteral("loud"));
+        QCOMPARE(s->notificationCount(), before + 1);
+    }
+
+    // M-5: drafts are kept per conversation; empty text removes them.
+    void draftsAreKeptPerConversation()
+    {
+        auto s = make(QString(), true);
+        const QString key = s->keyFor(QStringLiteral("+15550101"));
+        s->setDraft(key, QStringLiteral("half a thought"));
+        QCOMPARE(s->draft(key), QStringLiteral("half a thought"));
+        auto *m = qobject_cast<QAbstractItemModel *>(s->conversations());
+        bool shown = false;
+        for (int i = 0; i < m->rowCount(); ++i)
+            if (role(m, i, "draft").toString() == QStringLiteral("half a thought"))
+                shown = true;
+        QVERIFY(shown);
+        s->setDraft(key, QStringLiteral("   "));
+        QVERIFY(s->draft(key).isEmpty());
+    }
+
+    // sms: URIs (spec 2.6): one or more numbers, an optional percent-encoded body.
+    void smsUrisAreParsed()
+    {
+        auto s = make();
+        QVariantMap r = s->parseSmsUri(QStringLiteral("sms:+15550100?body=Hi%20there"));
+        QCOMPARE(r.value(QStringLiteral("numbers")).toStringList(), QStringList { QStringLiteral("+15550100") });
+        QCOMPARE(r.value(QStringLiteral("body")).toString(), QStringLiteral("Hi there"));
+        r = s->parseSmsUri(QStringLiteral("smsto://+15550100,+15550101"));
+        QCOMPARE(r.value(QStringLiteral("numbers")).toStringList().size(), 2);
+        r = s->parseSmsUri(QStringLiteral("mailto:x@example.org"));
+        QVERIFY(r.value(QStringLiteral("numbers")).toStringList().isEmpty());
     }
 
     void threadModelGroupsAndHeaders()

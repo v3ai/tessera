@@ -12,6 +12,9 @@ if(KF6ModemManagerQt_FOUND)
     list(APPEND _msg_libs KF6::ModemManagerQt)
 endif()
 
+# Local tokens the Kit lacks (see qml/MessagesTokens.qml).
+set_source_files_properties(qml/MessagesTokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
 tessera_add_app(
     NAME messages
     TITLE "Messages"

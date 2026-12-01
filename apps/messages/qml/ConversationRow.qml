@@ -1,112 +1,129 @@
 import QtQuick
 import Tessera.Kit
+import "Glyphs.js" as Glyphs
 
-// One row of the conversation list: unread dot, avatar, name + time, two-line snippet.
-// Wrapped by SwipeActions, which forwards isFirst / isLast / cornerRadius.
+// One row of the conversation list (spec 5.2): unread dot, 44 pt avatar, name + time + chevron,
+// two-line preview ("Draft:" in red when there is unsent text), crossed bell when muted.
 Item {
     id: row
     property string name
     property string snippet
+    property string draft
     property string timeLabel
     property int unread: 0
     property bool known: false
+    property bool muted: false
     property bool lastOutgoing: false
     property int lastStatus: 0
     property bool isLast: false
     property bool isFirst: false
-    property real cornerRadius: 0
-    readonly property bool pressed: area.pressed
+    // Highlight only after a short hold that did not become a scroll (2.3).
+    readonly property bool pressed: area.pressed && pressDelay.elapsed
     signal clicked()
     signal longPressed(real x, real y)
 
-    implicitHeight: 78
+    implicitHeight: MessagesTokens.rowHeight
     implicitWidth: parent ? parent.width : 320
     width: implicitWidth
+
+    Accessible.role: Accessible.Button
+    Accessible.name: [row.name, row.unread > 0 ? qsTr("unread") : "", row.timeLabel, row.draft !== "" ? qsTr("Draft: %1").arg(row.draft) : row.snippet]
+                     .filter(s => s !== "").join(", ")
 
     Rectangle {
         anchors.fill: parent
         color: KitTheme.pressedFill
         opacity: row.pressed ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: row.pressed ? 0 : KitMotion.normal } }
+        Behavior on opacity { NumberAnimation { duration: row.pressed ? 0 : KitMotion.slow } }
     }
 
-    Badge {
+    Rectangle {
         objectName: "unreadDot"
-        dot: true
         visible: row.unread > 0
-        tint: KitTheme.accent
-        x: 9
+        width: MessagesTokens.unreadDot
+        height: width
+        radius: width / 2
+        color: KitTheme.accent
+        x: 10 - width / 2
         anchors.verticalCenter: parent.verticalCenter
     }
 
-    Item {
+    PersonAvatar {
         id: avatar
-        x: 28
+        x: 20
         anchors.verticalCenter: parent.verticalCenter
-        width: 48
-        height: 48
-        Avatar {
-            anchors.fill: parent
-            visible: row.known
-            name: row.name
-            size: 48
-        }
-        Rectangle {
-            anchors.fill: parent
-            visible: !row.known
-            radius: width / 2
-            color: KitTheme.gray
-            KitIcon {
-                anchors.centerIn: parent
-                name: "person"
-                size: 26
-                color: "white"   // on-accent label colour (token requested, see core-requests)
-            }
-        }
+        size: MessagesTokens.rowAvatar
+        name: row.name
+        known: row.known
     }
 
     Item {
         id: texts
-        x: 88
+        x: MessagesTokens.rowTextX
         width: row.width - x - KitTheme.margin
-        anchors.verticalCenter: parent.verticalCenter
-        height: nameText.implicitHeight + snippetText.implicitHeight + 2
+        y: 10
+        height: row.height - y
 
         KitText {
             id: nameText
             objectName: "convName"
-            width: parent.width - timeText.implicitWidth - 28
+            width: mutedIcon.x - KitTheme.spacing.s
             text: row.name
             font: KitTheme.headline
+            elide: Text.ElideRight
+        }
+        // Trailing: [crossed bell] time > , baseline-aligned with the name.
+        KitIcon {
+            id: chevron
+            anchors.right: parent.right
+            anchors.verticalCenter: timeText.verticalCenter
+            name: "chevron-right"
+            width: 7
+            height: 12
+            size: 13
+            strokeWidth: 2.6
+            color: KitTheme.tertiaryLabel
         }
         KitText {
             id: timeText
             objectName: "convTime"
             anchors.right: chevron.left
-            anchors.rightMargin: 4
+            anchors.rightMargin: KitTheme.spacing.xs + 2
             anchors.baseline: nameText.baseline
             text: row.timeLabel
             font: KitTheme.subheadline
-            color: row.unread > 0 ? KitTheme.accent : KitTheme.secondaryLabel
+            color: KitTheme.secondaryLabel          // never accent (5.2)
         }
         KitIcon {
-            id: chevron
-            anchors.right: parent.right
-            anchors.verticalCenter: nameText.verticalCenter
-            name: "chevron-right"
-            size: 14
-            strokeWidth: 2.6
+            id: mutedIcon
+            objectName: "mutedIcon"
+            visible: row.muted
+            anchors.right: timeText.left
+            anchors.rightMargin: visible ? KitTheme.spacing.xs : 0
+            anchors.verticalCenter: timeText.verticalCenter
+            width: visible ? 12 : 0
+            path: Glyphs.bellSlash
+            size: 12
+            strokeWidth: 2.4
             color: KitTheme.tertiaryLabel
         }
         KitText {
             id: snippetText
             objectName: "convSnippet"
             anchors.top: nameText.bottom
-            anchors.topMargin: 2
+            anchors.topMargin: 1
             width: parent.width
-            text: (row.lastOutgoing && row.lastStatus === 3 ? qsTr("Not delivered: ") : "") + row.snippet
+            textFormat: Text.StyledText
+            text: {
+                const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                if (row.draft !== "")
+                    return "<font color=\"" + KitTheme.red + "\">" + qsTr("Draft:") + "</font> " + esc(row.draft)
+                if (row.lastOutgoing && row.lastStatus === 3)
+                    return "<font color=\"" + KitTheme.red + "\">" + qsTr("Not Delivered:") + "</font> " + esc(row.snippet)
+                return esc(row.snippet)
+            }
             font: KitTheme.subheadline
-            color: row.lastOutgoing && row.lastStatus === 3 ? KitTheme.red : KitTheme.secondaryLabel
+            color: KitTheme.secondaryLabel
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
@@ -116,17 +133,26 @@ Item {
     Rectangle {
         visible: !row.isLast
         anchors.bottom: parent.bottom
-        x: 88
+        x: MessagesTokens.rowTextX
         width: parent.width - x
         height: KitTheme.hairline
         color: KitTheme.separator
     }
 
+    Timer {
+        id: pressDelay
+        property bool elapsed: false
+        interval: MessagesTokens.pressDelay
+        onTriggered: elapsed = true
+    }
     MouseArea {
         id: area
         anchors.fill: parent
+        onPressed: { pressDelay.elapsed = false; pressDelay.restart() }
+        onReleased: pressDelay.stop()
+        onCanceled: { pressDelay.stop(); pressDelay.elapsed = false }
         onClicked: row.clicked()
         onDoubleClicked: row.clicked()
-        onPressAndHold: (m) => { KitHaptics.impact(KitHaptics.Medium); row.longPressed(m.x, m.y) }
+        onPressAndHold: (m) => row.longPressed(m.x, m.y)
     }
 }

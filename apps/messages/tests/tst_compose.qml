@@ -3,7 +3,8 @@ import QtTest
 import Tessera.Kit
 import TesseraApp.Messages
 
-// Compose flow: recipient field resolving contacts, raw numbers, opening the new thread.
+// Compose flow (spec 5.4): recipient tokens from contacts or raw numbers, the existing thread,
+// sending from the sheet into the thread.
 TestCase {
     id: tc
     name: "Messages"
@@ -74,40 +75,107 @@ TestCase {
         return h.nav.currentPage
     }
 
-    function test_composeResolvesContactsAndOpensThread() {
-        const h = make()
+    function openCompose(h) {
         mouseClick(findChild(h, "composeButton"))
         const sheet = findChild(h, "composeSheet")
         tryVerify(() => sheet.presented, 2000)
         wait(600)
+        return sheet
+    }
+
+    // M-4: picking a suggestion makes a token; the existing thread shows below; Send lands there.
+    function test_composeResolvesContactsAndSendsIntoThread() {
+        const h = make()
+        const sheet = openCompose(h)
         const field = findChild(sheet, "toField")
-        verify(field)
+        verify(field.activeFocus)
         field.text = "weber"
         wait(150)
         const results = findAll(sheet, "recipientRow", [])
         compare(results.length, 2)              // Jonas Weber has two numbers; mobile first
         mouseClick(results[0])
+        compare(sheet.tokens.length, 1)
+        compare(sheet.tokens[0].name, "Jonas Weber")
+        verify(findChild(sheet, "token0").visible)
+        compare(field.text, "")
+        tryVerify(() => findChild(sheet, "composeThread").visible, 2000)     // the history with Jonas
+        verify(findChild(sheet, "composeThread").count > 0)
+        const before = h.service.threadSize("+15550101")
+        sheet.messageField.text = "on my way"
+        const send = findChild(sheet.messageField, "sendButton")
+        tryVerify(() => send.visible && send.opacity > 0.9, 2000)
+        mouseClick(send)
+        tryVerify(() => !sheet.presented, 2000)
         tryCompare(h.nav, "depth", 2, 3000)
         compare(h.nav.currentPage.key, "+15550101")
-        tryVerify(() => !sheet.presented, 2000)
+        compare(h.service.threadSize("+15550101"), before + 1)
     }
 
     function test_composeAcceptsRawNumber() {
         const h = make()
-        mouseClick(findChild(h, "composeButton"))
-        const sheet = findChild(h, "composeSheet")
-        tryVerify(() => sheet.presented, 2000)
-        wait(600)
+        const sheet = openCompose(h)
         const field = findChild(sheet, "toField")
         field.text = "+49 170 5550123"
         wait(150)
         const results = findAll(sheet, "recipientRow", [])
         compare(results.length, 1)
-        compare(results[0].modelData.number, "+49 170 5550123")
-        mouseClick(results[0])
+        verify(results[0].modelData.send)
+        compare(results[0].modelData.number, "+491705550123")
+        keyClick(Qt.Key_Return)                   // Return commits the typed number
+        compare(sheet.tokens.length, 1)
+        verify(sheet.tokens[0].valid)
+        compare(sheet.tokens[0].number, "+491705550123")
+        verify(!findChild(sheet, "composeThread").visible)            // nothing with them yet
+        sheet.messageField.text = "hello"
+        sheet.messageField.submit()
         tryCompare(h.nav, "depth", 2, 3000)
         compare(h.nav.currentPage.key, "+491705550123")
-        compare(h.nav.currentPage.messages.count, 0)
-        verify(findChild(h.nav.currentPage, "emptyThread").visible)
+        tryCompare(h.nav.currentPage.messages, "count", 1, 2000)
+    }
+
+    // "," and ";" commit too; Backspace on an empty field selects the last token, then removes it.
+    function test_tokensCommitAndBackspaceRemoves() {
+        const h = make()
+        const sheet = openCompose(h)
+        const field = findChild(sheet, "toField")
+        mouseClick(field)
+        for (const c of "nair,")
+            keyClick(c)
+        compare(sheet.tokens.length, 1)
+        compare(sheet.tokens[0].name, "Priya Nair")
+        field.forceActiveFocus()
+        for (const c of "+15550101;")
+            keyClick(c)
+        compare(sheet.tokens.length, 2)
+        verify(findChild(sheet, "groupNote").visible)               // groups are not supported yet
+        verify(!sheet.messageField.enabledSend)
+        field.forceActiveFocus()
+        keyClick(Qt.Key_Backspace)
+        compare(sheet.selectedToken, 1)
+        compare(sheet.tokens.length, 2)
+        keyClick(Qt.Key_Backspace)
+        compare(sheet.tokens.length, 1)
+        verify(!findChild(sheet, "groupNote").visible)
+        // a word that is no contact and no number becomes an invalid (red) token
+        field.forceActiveFocus()
+        for (const c of "zzqx;")
+            keyClick(c)
+        compare(sheet.tokens.length, 2)
+        verify(!sheet.tokens[1].valid)
+        sheet.dismiss()
+        tryVerify(() => !sheet.presented, 2000)
+        compare(sheet.tokens.length, 0)
+    }
+
+    function test_plusListsAllContacts() {
+        const h = make()
+        const sheet = openCompose(h)
+        compare(findAll(sheet, "recipientRow", []).length, 0)
+        mouseClick(findChild(sheet, "composeAddContact"))
+        tryVerify(() => findAll(sheet, "recipientRow", []).length >= 40, 2000)
+        const first = findAll(sheet, "recipientRow", [])[0]
+        mouseClick(first)
+        compare(sheet.tokens.length, 1)
+        compare(findAll(sheet, "recipientRow", []).length, 0)
     }
 }
