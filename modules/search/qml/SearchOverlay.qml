@@ -291,7 +291,7 @@ Item {
                         Column {
                             id: suggested
                             objectName: "suggestions"
-                            visible: idle.suggestionModel.length > 0
+                            visible: LiveSettings.homeSuggestions && idle.suggestionModel.length > 0   // Settings > Home Screen > Suggestions
                             readonly property var suggestionModel: idle.suggestionModel
                             width: parent.width
                             spacing: Theme.spacing.s

@@ -182,6 +182,16 @@ Item {
             verify(ShellState.launchOrigin.width > 0 && ShellState.launchOrigin.height > 0)
             verify(!ShellState.searchOpen)
         }
+        function test_settingsAppSuggestionsToggleApplyLive() {
+            verify(ExternalSettings.begin())
+            openSearch()
+            verify(allByName(search, "suggestions")[0].visible)
+            ExternalSettings.writeJson("home.suggestions", false)
+            tryVerify(function () { return !allByName(search, "suggestions")[0].visible }, 1000)
+            ExternalSettings.writeJson("home.suggestions", true)
+            tryVerify(function () { return allByName(search, "suggestions")[0].visible }, 1000)
+            ExternalSettings.end()
+        }
         function test_suggestionsAndTapLaunch() {
             openSearch()
             verify(allByName(search, "suggestions")[0].visible)

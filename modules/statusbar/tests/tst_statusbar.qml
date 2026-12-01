@@ -163,6 +163,25 @@ Item {
             bar.cameraActive = false; bar.microphoneActive = false
             tryVerify(function() { return !d.visible })
         }
+        // Settings > Focus writes shell.conf; the moon shows up and goes away with no restart.
+        function test_settingsAppDoNotDisturbShowsTheMoonLive() {
+            verify(ExternalSettings.begin())
+            var dnd = findChild(bar, "dndIndicator")
+            tryVerify(function() { return !dnd.visible })
+            ExternalSettings.writeShellConf("doNotDisturb", true)
+            tryVerify(function() { return dnd.visible && dnd.presence > 0.99 }, 1000)
+            ExternalSettings.writeShellConf("doNotDisturb", false)
+            tryVerify(function() { return !dnd.visible }, 1000)
+            // Low Power Mode recolours the battery.
+            var g = findChild(bar, "batteryGlyph")
+            Battery.level = 0.8
+            Battery.charging = false
+            ExternalSettings.writeShellConf("lowPowerMode", true)
+            tryVerify(function() { return g.fillColor == Theme.yellow }, 1000)
+            ExternalSettings.writeShellConf("lowPowerMode", false)
+            tryVerify(function() { return g.fillColor == bar.foreground }, 1000)
+            ExternalSettings.end()
+        }
         function test_indicatorsSpringIn() {
             var dnd = findChild(bar, "dndIndicator")
             tryVerify(function() { return !dnd.visible })

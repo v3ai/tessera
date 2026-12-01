@@ -155,7 +155,9 @@ function unhide(layout, appId, page, installedIds) {
 
 // Bring a stored layout in line with the installed apps: unknown apps are dropped,
 // new apps are appended, empty folders vanish. installedIds: [appId].
-function reconcile(stored, installedIds) {
+// newToHome=false (Settings > Home Screen > New Apps: App Library Only): apps that appeared since the layout
+// was saved are hidden from the pages instead of appended to the last one.
+function reconcile(stored, installedIds, newToHome) {
     var l = clone(stored), have = {}, i, p
     for (i = 0; i < installedIds.length; ++i) have[installedIds[i]] = true
     var seen = {}
@@ -178,7 +180,10 @@ function reconcile(stored, installedIds) {
     for (i = 0; i < l.hidden.length; ++i) hidden[l.hidden[i]] = true
     var last = l.pages.length - 1
     for (i = 0; i < installedIds.length; ++i)
-        if (!seen[installedIds[i]] && !hidden[installedIds[i]]) l.pages[last].push(appItem(installedIds[i]))
+        if (!seen[installedIds[i]] && !hidden[installedIds[i]]) {
+            if (newToHome === false) l.hidden.push(installedIds[i])
+            else l.pages[last].push(appItem(installedIds[i]))
+        }
     return normalize(l)
 }
 
