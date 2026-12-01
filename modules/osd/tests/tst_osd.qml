@@ -18,7 +18,8 @@ Item {
             ShellState.reset()
             Audio.muted = false
             Audio.silentMode = false
-            osd.hideDelay = 300
+            osd.hideDelay = 3000
+            osd.touchHideDelay = 300
             osd.toastDelay = 300
             osd.hide(); osd.dismissToast()
             tryVerify(function() { return !findChild(osd, "osdToast").visible && !findChild(osd, "osdHud").visible }, 4000)
@@ -27,15 +28,22 @@ Item {
             // a failing test must not leak its key side into the next one
             osd.keySide = "right"
             osd.hideDelay = 1500
+            osd.touchHideDelay = 2000
             osd.toastDelay = 2000
             ShellState.reset()
             Audio.silentMode = false
             Audio.muted = false
         }
 
+        // the HUD has slid in and stopped bouncing (touch mapping is exact only then)
+        function waitIn() {
+            tryVerify(function() { return osd.appearValue > 0.99 && !osd.appearing }, 3000)
+        }
+
         function test_volumeKeyShowsHud() {
             var hud = findChild(osd, "osdHud")
             tryVerify(function() { return !hud.visible }, 3000)
+            osd.hideDelay = 300
             var before = Audio.volume
             HardwareKeys.click("volumeUp")
             verify(Audio.volume > before)
@@ -52,43 +60,32 @@ Item {
             osd.hideDelay = 3000
             HardwareKeys.click("volumeDown")
             tryVerify(function() { return hud.x + hud.width <= osd.width }, 2000)
-            tryVerify(function() { return hud.opacity >= 0.99 }, 2000)
+            waitIn()
             verify(hud.x > osd.width / 2)
-        }
-
-        function test_pillGrowsWhileKeyHeldAndOnRepeat() {
-            var hud = findChild(osd, "osdHud")
-            osd.hideDelay = 3000
-            HardwareKeys.simulate("volumeUp", true)
-            tryVerify(function() { return hud.grown }, 500)
-            wait(400)
-            verify(hud.grown, "stays grown while held")
-            HardwareKeys.simulate("volumeUp", false)
-            tryVerify(function() { return !hud.grown }, 1000)
-            Audio.volume = 0.5
         }
 
         function test_dragPillChangesVolume() {
             var hud = findChild(osd, "osdHud")
-            var touch = findChild(osd, "osdPillTouch")
-            osd.hideDelay = 400
+            osd.touchHideDelay = 400
             Audio.volume = 0.2
             HardwareKeys.click("volumeUp")
-            tryVerify(function() { return hud.opacity >= 0.99 }, 2000)
+            var v0 = Audio.volume
+            waitIn()
             var cx = hud.x + hud.width / 2
             var top = hud.y
-            // press at the middle, drag to near the top (1:1)
+            // relative: pressing does not jump to the finger
             mousePress(osd, cx, top + hud.height * 0.5)
-            fuzzyCompare(Audio.volume, 0.5, 0.02)
-            mouseMove(osd, cx, top + hud.height * 0.25)
+            fuzzyCompare(Audio.volume, v0, 0.001)
+            // 1:1 over the expanded capsule height
+            mouseMove(osd, cx, top + hud.height * 0.4)
             mouseMove(osd, cx, top + hud.height * 0.2)
-            fuzzyCompare(Audio.volume, 0.8, 0.02)
-            // pill stays while held, beyond hideDelay
+            fuzzyCompare(Audio.volume, v0 + 0.3, 0.02)
+            // pill stays while held, beyond both hide delays
             wait(700)
             verify(hud.visible && osd.kind === "volume")
-            mouseMove(osd, cx, top - 50)
+            mouseMove(osd, cx, top - 150)
             compare(Audio.volume, 1.0)
-            mouseRelease(osd, cx, top - 50)
+            mouseRelease(osd, cx, top - 150)
             tryCompare(hud, "visible", false, 3000)
             Audio.volume = 0.5
         }
@@ -96,10 +93,14 @@ Item {
         function test_dragUnmutes() {
             var hud = findChild(osd, "osdHud")
             Audio.muted = true
-            HardwareKeys.click("volumeUp")
-            tryVerify(function() { return hud.opacity >= 0.99 }, 2000)
-            mousePress(osd, hud.x + hud.width / 2, hud.y + hud.height * 0.4)
+            osd.show("volume")
+            waitIn()
+            mousePress(osd, hud.x + hud.width / 2, hud.y + hud.height * 0.6)
+            verify(Audio.muted, "a press alone does not unmute")
+            mouseMove(osd, hud.x + hud.width / 2, hud.y + hud.height * 0.5)
+            mouseMove(osd, hud.x + hud.width / 2, hud.y + hud.height * 0.4)
             verify(!Audio.muted)
+            verify(Audio.volume > 0.1)
             mouseRelease(osd, hud.x + hud.width / 2, hud.y + hud.height * 0.4)
             Audio.volume = 0.5
         }
@@ -132,6 +133,7 @@ Item {
 
         function test_brightnessKind() {
             var hud = findChild(osd, "osdHud")
+            osd.hideDelay = 300
             osd.show("brightness")
             compare(osd.kind, "brightness")
             verify(hud.visible)
@@ -155,45 +157,36 @@ Item {
 
         function test_grabDuringHideReturnsPill() {
             var hud = findChild(osd, "osdHud")
-            osd.hideDelay = 400
+            osd.hideDelay = 1200
             osd.show("volume")
-            tryVerify(function() { return hud.opacity >= 0.99 }, 2000)
+            waitIn()
             tryVerify(function() { return hud.opacity < 0.8 && hud.opacity > 0.1 }, 2000)
             var cx = hud.x + hud.width / 2
             mousePress(osd, cx, hud.y + hud.height * 0.5)
-            tryVerify(function() { return hud.opacity >= 0.99 }, 2000)
+            waitIn()
             wait(400)
             verify(hud.visible, "stays while held")
             mouseRelease(osd, cx, hud.y + hud.height * 0.5)
             Audio.volume = 0.5
         }
 
-        function test_growDoesNotScaleVertically() {
-            var hud = findChild(osd, "osdHud")
-            osd.hideDelay = 3000
-            HardwareKeys.simulate("volumeUp", true)
-            tryVerify(function() { return hud.grown }, 500)
-            wait(300)
-            var p0 = hud.mapToItem(osd, 0, 0), p1 = hud.mapToItem(osd, 0, hud.height)
-            fuzzyCompare(p1.y - p0.y, hud.height, 0.5)
-            HardwareKeys.simulate("volumeUp", false)
-            Audio.volume = 0.5
-        }
-
         function test_overdragStretchesAndSettles() {
             var hud = findChild(osd, "osdHud")
+            osd.touchHideDelay = 3000
             HardwareKeys.click("volumeUp")
-            tryVerify(function() { return hud.opacity >= 0.99 }, 2000)
+            waitIn()
             var cx = hud.x + hud.width / 2
+            var cap = findChild(hud, "osdCapsule")
             mousePress(osd, cx, hud.y + hud.height * 0.5)
-            mouseMove(osd, cx, hud.y - 80)
+            mouseMove(osd, cx, hud.y + hud.height * 0.3)
+            mouseMove(osd, cx, hud.y - 200)
             compare(Audio.volume, 1.0)
-            var p0 = hud.mapToItem(osd, 0, 0), p1 = hud.mapToItem(osd, 0, hud.height)
-            verify(p1.y - p0.y > hud.height + 2, "stretched past limit")
-            mouseRelease(osd, cx, hud.y - 80)
+            var p0 = cap.mapToItem(osd, 0, 0), p1 = cap.mapToItem(osd, 0, cap.height)
+            verify(p1.y - p0.y > cap.height + 2, "stretched past limit " + (p1.y - p0.y) + " " + cap.height)
+            mouseRelease(osd, cx, hud.y - 200)
             tryVerify(function() {
-                var a = hud.mapToItem(osd, 0, 0), b = hud.mapToItem(osd, 0, hud.height)
-                return Math.abs((b.y - a.y) - hud.height) < 0.5 }, 2000)
+                var a = cap.mapToItem(osd, 0, 0), b = cap.mapToItem(osd, 0, cap.height)
+                return Math.abs((b.y - a.y) - cap.height) < 0.5 }, 2000)
             Audio.volume = 0.5
         }
 
@@ -205,6 +198,149 @@ Item {
             mouseClick(osd, toast.x + toast.width / 2, toast.y + toast.height / 2)
             compare(osd.toastShown, false)
             tryCompare(toast, "visible", false, 3000)
+        }
+
+        // ------------------------------------------------ triggers (spec 7.1)
+        function test_noHudWhileControlCenterOpen() {
+            var hud = findChild(osd, "osdHud")
+            ShellState.ccOpen = true
+            var b = Display.brightness
+            Display.brightness = 0.3
+            wait(50)
+            verify(!hud.visible, "CC brightness drag must not pop the HUD")
+            // a volume key while CC is open: the level changes, no HUD
+            Audio.volume = 0.5
+            HardwareKeys.click("volumeUp")
+            verify(Audio.volume > 0.5)
+            wait(50)
+            verify(!hud.visible)
+            ShellState.ccOpen = false
+            Display.brightness = b
+            Audio.volume = 0.5
+        }
+        function test_noHudForProgrammaticBrightness() {
+            var hud = findChild(osd, "osdHud")
+            var b = Display.brightness
+            Display.brightness = 0.42   // Settings, auto-brightness, CC: no HUD
+            wait(50)
+            verify(!hud.visible)
+            Display.brightness = b
+        }
+        function test_noHudWhilePowerSheetOpen() {
+            var hud = findChild(osd, "osdHud")
+            ShellState.powerMenuOpen = true
+            HardwareKeys.click("volumeDown")
+            wait(50)
+            verify(!hud.visible)
+            ShellState.powerMenuOpen = false
+            Audio.volume = 0.5
+        }
+        function test_brightnessKeysStepAndShowHud() {
+            var hud = findChild(osd, "osdHud")
+            var b = Display.brightness
+            Display.brightness = 0.5
+            osd.brightnessKey(true)
+            fuzzyCompare(Display.brightness, 0.5 + osd.brightnessStep, 0.001)
+            compare(osd.kind, "brightness")
+            verify(hud.visible)
+            osd.brightnessKey(false); osd.brightnessKey(false)
+            fuzzyCompare(Display.brightness, 0.5 - osd.brightnessStep, 0.001)
+            Display.brightness = b
+        }
+        function test_openingControlCenterHidesHud() {
+            var hud = findChild(osd, "osdHud")
+            osd.hideDelay = 5000
+            HardwareKeys.click("volumeUp")
+            verify(hud.visible)
+            ShellState.ccOpen = true
+            tryCompare(hud, "visible", false, 3000)
+            ShellState.ccOpen = false
+            Audio.volume = 0.5
+        }
+
+        // ------------------------------------------------ geometry (spec 7.2/7.3)
+        function test_compactOnKeysExpandedOnTouch() {
+            var hud = findChild(osd, "osdHud")
+            var cap = findChild(hud, "osdCapsule")
+            osd.hideDelay = 3000
+            HardwareKeys.click("volumeUp")
+            waitIn()
+            compare(cap.width, 10)
+            compare(cap.height, 148)
+            // outer edge 6 pt from the screen edge once it has slid in
+            var p
+            tryVerify(function() { p = cap.mapToItem(osd, cap.width, 0); return Math.abs(osd.width - p.x - 6) < 0.5 }, 3000)
+            // aligned with the volume keys
+            var c = cap.mapToItem(osd, 0, cap.height / 2)
+            fuzzyCompare(c.y, osd.keysCenterY, 1)
+            mousePress(osd, p.x - 5, c.y)
+            tryCompare(cap, "width", 48, 2000)
+            tryCompare(cap, "height", 180, 2000)
+            // grows toward the centre: outer edge now 12 pt in
+            p = cap.mapToItem(osd, cap.width, 0)
+            fuzzyCompare(osd.width - p.x, 12, 0.5)
+            mouseRelease(osd, p.x - 20, c.y)
+            tryCompare(cap, "width", 10, 2000)
+            Audio.volume = 0.5
+        }
+        function test_noKeyHapticsAndOneRigidAtLimit() {
+            osd.hideDelay = 3000
+            Audio.volume = 0.5
+            var n = Haptics.eventCount
+            HardwareKeys.click("volumeUp")
+            compare(Haptics.eventCount, n, "no haptic for a plain key press")
+            Audio.volume = 1.0
+            HardwareKeys.click("volumeUp")
+            compare(Haptics.eventCount, n + 1)
+            compare(Haptics.lastEvent, "impact-rigid")
+            HardwareKeys.click("volumeUp")
+            compare(Haptics.eventCount, n + 1, "one haptic per limit arrival")
+            HardwareKeys.click("volumeDown")
+            HardwareKeys.click("volumeUp")
+            HardwareKeys.click("volumeUp")
+            compare(Haptics.eventCount, n + 2, "leaving and coming back arms it again")
+            Audio.volume = 0.5
+        }
+        function test_limitPressStretches() {
+            var hud = findChild(osd, "osdHud")
+            var cap = findChild(hud, "osdCapsule")
+            osd.hideDelay = 3000
+            Audio.volume = 1.0
+            osd.show("volume")
+            waitIn()
+            HardwareKeys.click("volumeUp")
+            var a = cap.mapToItem(osd, 0, 0), b = cap.mapToItem(osd, 0, cap.height)
+            verify(b.y - a.y > cap.height * 1.03, "stretches along its length")
+            tryVerify(function() {
+                var a2 = cap.mapToItem(osd, 0, 0), b2 = cap.mapToItem(osd, 0, cap.height)
+                return Math.abs((b2.y - a2.y) - cap.height) < 0.5 }, 2000)
+            Audio.volume = 0.5
+        }
+        function test_touchHideDelayAfterLift() {
+            var hud = findChild(osd, "osdHud")
+            osd.hideDelay = 1200
+            osd.touchHideDelay = 900
+            HardwareKeys.click("volumeUp")
+            waitIn()
+            var cx = hud.x + hud.width - 20, cy = hud.y + hud.height / 2
+            mousePress(osd, cx, cy)
+            mouseRelease(osd, cx, cy)
+            wait(500)
+            verify(osd.kind === "volume" && hud.opacity > 0.9, "lingers after the finger lifts")
+            tryCompare(hud, "visible", false, 3000)
+            Audio.volume = 0.5
+        }
+        function test_flickTowardEdgeHides() {
+            var hud = findChild(osd, "osdHud")
+            osd.hideDelay = 5000
+            HardwareKeys.click("volumeUp")
+            waitIn()
+            var x = hud.x + 20, y = hud.y + hud.height / 2
+            mousePress(osd, x, y)
+            mouseMove(osd, x + 10, y, 10); mouseMove(osd, x + 25, y, 10); mouseMove(osd, x + 40, y, 10)
+            mouseRelease(osd, x + 40, y, Qt.LeftButton, Qt.NoModifier, 5)
+            tryCompare(hud, "visible", false, 3000)
+            Audio.volume = 0.5
         }
 
         function test_silentBadgeOnPill() {
