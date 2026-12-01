@@ -1,0 +1,29 @@
+# Tessera.Shell (shell) - composition, compositor, system wiring
+
+Owned by the architect. `Main.qml` stacks the module slots (z-order in its header
+comment), `Compositor.qml` is the Wayland server and output window, `main.cpp` the
+`tessera` executable. C++ helpers in `src/` are QML types of `Tessera.Shell`; they
+exist only to wire modules together and never form public API for modules
+(modules must not `import Tessera.Shell`).
+
+## Wiring done here
+
+| What | Where | Spec |
+|---|---|---|
+| Status bar content colour follows what is behind it: `BackdropSampler` composites every slot under the bar band (underlay, search, switcher, lock screen, NC, call) and binds `StatusBar.backdropLuminance`; `lightBackdrop` uses hysteresis (dark above 0.62, light below 0.48). Resampled on state changes (lock, app, NC, search, switcher, folder, App Library, appearance, wallpaper, screen on), once at once and once after transitions settle; nothing per frame. | `src/backdropsampler.*`, `Main.qml` | overlays 3.4 |
+| Status bar tap: `shell.scrollToTop()` springs the topmost shell list (Notification Center, else search results) to its top. Apps get nothing (no protocol). | `Main.qml` | overlays 3.8 |
+
+## Tests and screenshots
+
+- `tests/tst_shell.qml` (slots, wake, idle inhibit, calls, status bar backdrop and tap)
+- `tests/tst_shellparts.cpp` (pure C++ helpers)
+- nested compositor ctests (`shell.nested_*`, see CMakeLists.txt)
+- `screens/statusbar-light-wallpaper.png`: home screen over a light (test) wallpaper,
+  dark status bar content. None of the built-in wallpapers has a light top strip
+  (all sample 0.06 - 0.45), so the script paints one:
+
+```sh
+build/bin/tessera-shot --backend xvfb --state '{"locked":false,"setupComplete":true}' --script '[
+  {"js": "Qt.createQmlObject(\"import QtQuick; Rectangle { anchors.fill: parent; z: 1000; gradient: Gradient { GradientStop { position: 0; color: \\\"#F6F2EA\\\" } GradientStop { position: 1; color: \\\"#B9CCE0\\\" } } }\", Registry.object(\"slot.wallpaper\"), \"lightwall\")", "imports": ["Tessera.Core"]},
+  {"wait": 1500}]' --out shell/screens/statusbar-light-wallpaper.png
+```

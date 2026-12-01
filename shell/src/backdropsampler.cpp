@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "backdropsampler.h"
+
+#include <QImage>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QtMath>
+
+BackdropSampler::BackdropSampler(QObject *parent)
+    : QObject(parent)
+{
+    m_soon.setSingleShot(true);
+    m_soon.setInterval(40);
+    connect(&m_soon, &QTimer::timeout, this, &BackdropSampler::sample);
+    m_settle.setSingleShot(true);
+    m_settle.setInterval(700);
+    connect(&m_settle, &QTimer::timeout, this, &BackdropSampler::sample);
+}
+
+QVariantList BackdropSampler::sources() const
+{
+    QVariantList out;
+    for (const QPointer<QQuickItem> &s : m_sources)
+        out << QVariant::fromValue<QObject *>(s.data());
+    return out;
+}
+
+void BackdropSampler::setSources(const QVariantList &sources)
+{
+    QList<QPointer<QQuickItem>> next;
+    for (const QVariant &v : sources) {
+        if (auto *item = qobject_cast<QQuickItem *>(v.value<QObject *>()))
+            next << item;
+    }
+    if (next == m_sources)
+        return;
+    m_sources = next;
+    Q_EMIT sourcesChanged();
+    request();
+}
+
+void BackdropSampler::setRegion(const QRectF &r)
+{
+    if (r == m_region)
+        return;
+    m_region = r;
+    Q_EMIT regionChanged();
+    request();
+}
+
+void BackdropSampler::setSampleWidth(int w)
+{
+    w = qBound(4, w, 512);
+    if (w == m_sampleWidth)
+        return;
+    m_sampleWidth = w;
+    Q_EMIT sampleWidthChanged();
+}
+
+void BackdropSampler::setSettleDelay(int ms)
+{
+    if (ms == m_settle.interval())
+        return;
+    m_settle.setInterval(qMax(0, ms));
+    Q_EMIT settleDelayChanged();
+}
+
+void BackdropSampler::request()
+{
+    m_soon.start();
+    m_settle.start();
+}
+
+void BackdropSampler::sample()
+{
+    const quint64 gen = ++m_generation;
+    const bool wasBusy = busy();
+    m_grabs.clear();
+    m_pending = 0;
+
+    for (const QPointer<QQuickItem> &s : std::as_const(m_sources)) {
+        QQuickItem *item = s.data();
+        if (!item || !item->window() || !item->isVisible() || item->opacity() <= 0.001
+            || item->width() < 1 || item->height() < 1)
+            continue;
+        // The region in the item's own coordinates, clipped to the item.
+        const QRectF local = item->mapRectFromScene(m_region).intersected(QRectF(0, 0, item->width(), item->height()));
+        if (local.isEmpty())
+            continue;
+        const int w = m_sampleWidth;
+        const int h = qMax(4, qRound(w * item->height() / item->width()));
+        auto result = item->grabToImage(QSize(w, h));
+        if (!result)
+            continue;
+        const qreal sx = w / item->width(), sy = h / item->height();
+        Pending p;
+        p.result = result;
+        p.rect = QRectF(local.x() * sx, local.y() * sy, local.width() * sx, local.height() * sy);
+        m_grabs << p;
+        ++m_pending;
+        connect(result.data(), &QQuickItemGrabResult::ready, this, [this, gen] {
+            if (gen != m_generation)
+                return;
+            if (--m_pending == 0)
+                finish(gen);
+        });
+    }
+    if (m_pending == 0) {
+        // Nothing drawn behind the region: the black window shows through.
+        finish(gen);
+    }
+    if (wasBusy != busy())
+        Q_EMIT busyChanged();
+}
+
+void BackdropSampler::finish(quint64 generation)
+{
+    if (generation != m_generation)
+        return;
+    QList<QImage> layers;
+    QList<QRectF> rects;
+    for (const Pending &p : std::as_const(m_grabs)) {
+        layers << p.result->image();
+        rects << p.rect;
+    }
+    m_grabs.clear();
+    setLuminance(compositeLuminance(layers, rects));
+    ++m_count;
+    Q_EMIT busyChanged();
+    Q_EMIT sampled();
+}
+
+void BackdropSampler::setLuminance(qreal l)
+{
+    l = qBound<qreal>(0, l, 1);
+    if (qAbs(l - m_luminance) < 0.002)
+        return;
+    m_luminance = l;
+    Q_EMIT luminanceChanged();
+}
+
+qreal BackdropSampler::compositeLuminance(const QList<QImage> &layers, const QList<QRectF> &rects)
+{
+    if (layers.isEmpty())
+        return 0;
+    // A common grid: the region of the first layer (all grabs share the sample
+    // width, so cells line up closely enough for an average).
+    const QRectF base = rects.value(0);
+    const int cols = qMax(1, qRound(base.width()));
+    const int rows = qMax(1, qRound(base.height()));
+    QList<qreal> r(cols * rows, 0.0), g(cols * rows, 0.0), b(cols * rows, 0.0);
+    for (int li = 0; li < layers.size(); ++li) {
+        const QImage img = layers.at(li).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        const QRectF rect = rects.value(li);
+        if (img.isNull() || rect.isEmpty())
+            continue;
+        for (int y = 0; y < rows; ++y) {
+            const int py = qBound(0, int(rect.y() + (y + 0.5) * rect.height() / rows), img.height() - 1);
+            const QRgb *line = reinterpret_cast<const QRgb *>(img.constScanLine(py));
+            for (int x = 0; x < cols; ++x) {
+                const int px = qBound(0, int(rect.x() + (x + 0.5) * rect.width() / cols), img.width() - 1);
+                const QRgb c = line[px];
+                const qreal a = qAlpha(c) / 255.0;
+                const int i = y * cols + x;
+                r[i] = qRed(c) / 255.0 + (1 - a) * r[i];
+                g[i] = qGreen(c) / 255.0 + (1 - a) * g[i];
+                b[i] = qBlue(c) / 255.0 + (1 - a) * b[i];
+            }
+        }
+    }
+    qreal sum = 0;
+    for (int i = 0; i < r.size(); ++i)
+        sum += luma(r.at(i), g.at(i), b.at(i));
+    return sum / r.size();
+}

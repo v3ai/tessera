@@ -192,6 +192,122 @@ Item {
             tryVerify(function () { return !tint.visible }, 2000)
         }
 
+        // ---------------------------------------------- status bar backdrop (SH-1)
+        Component {
+            id: paint
+            Rectangle { anchors.fill: parent; z: 1000 }
+        }
+        function sampleNow() {
+            var sampler = findChild(shell, "barSampler")
+            verify(sampler, "barSampler missing")
+            var n = sampler.sampleCount
+            sampler.sample()
+            tryVerify(function () { return sampler.sampleCount > n }, 3000)
+            return sampler
+        }
+        // Resample until `pred(luminance)` holds (transitions of earlier steps settle first).
+        function sampleUntil(pred, what) {
+            var sampler = findChild(shell, "barSampler")
+            for (var t = 0; t < 40; ++t) {
+                sampleNow()
+                if (pred(sampler.luminance))
+                    return sampler
+                wait(100)
+            }
+            verify(false, what + ": luminance " + sampler.luminance)
+            return sampler
+        }
+        function unlockNow() {
+            ShellState.setupComplete = true
+            ShellState.locked = false
+            var lock = findChild(shell, "slot.lockscreen").item
+            tryVerify(function () { return !lock.visible }, 3000)
+        }
+        function statusBar() {
+            var bar = findChild(shell, "slot.statusbar").item
+            verify(bar, "status bar missing")
+            return bar
+        }
+
+        function test_statusBarTurnsDarkOverLightWallpaper() {
+            unlockNow()
+            var wall = findChild(shell, "slot.wallpaper").item
+            var white = createTemporaryObject(paint, wall, { color: "white" })
+            var sampler = sampleUntil(function (l) { return l > 0.95 }, "white wallpaper")
+            var bar = statusBar()
+            tryCompare(bar, "lightBackdrop", true)
+            compare(bar.backdropLuminance, sampler.luminance)
+            // The foreground cross-fades to dark content.
+            tryVerify(function () { return bar.foreground.r < 0.1 && bar.foreground.g < 0.1 }, 2000)
+            // Behind an app the band is black again, whatever the wallpaper.
+            AppModel.launch("org.tessera.mock.music")
+            verify(ShellState.appVisible)
+            sampleUntil(function (l) { return l < 0.05 }, "behind an app")
+            tryCompare(bar, "lightBackdrop", false)
+            white.destroy()
+        }
+
+        function test_statusBarLuminanceHysteresis() {
+            unlockNow()
+            var wall = findChild(shell, "slot.wallpaper").item
+            var bar = statusBar()
+            var cover = createTemporaryObject(paint, wall, { color: "black" })
+            sampleUntil(function (l) { return l < 0.02 }, "black wallpaper")
+            tryCompare(bar, "lightBackdrop", false)
+            // 0.55 is between the thresholds: stays light content coming from dark ...
+            cover.color = Qt.rgba(0.55, 0.55, 0.55, 1)
+            var sampler = sampleNow()
+            fuzzyCompare(sampler.luminance, 0.55, 0.02)
+            compare(bar.lightBackdrop, false)
+            // ... flips above 0.62 ...
+            cover.color = Qt.rgba(0.7, 0.7, 0.7, 1)
+            sampleNow()
+            compare(bar.lightBackdrop, true)
+            // ... and holds dark content at 0.55 coming from light.
+            cover.color = Qt.rgba(0.55, 0.55, 0.55, 1)
+            sampleNow()
+            compare(bar.lightBackdrop, true)
+            cover.color = Qt.rgba(0.4, 0.4, 0.4, 1)
+            sampleNow()
+            compare(bar.lightBackdrop, false)
+        }
+
+        function test_lockScreenScrimCountsBehindTheBar() {
+            // On the lock screen the lock layer (wallpaper + scrim) is what is sampled,
+            // not the home wallpaper underneath.
+            var wall = findChild(shell, "slot.wallpaper").item
+            var white = createTemporaryObject(paint, wall, { color: "white" })
+            unlockNow()
+            sampleUntil(function (l) { return l > 0.95 }, "white wallpaper")
+            ShellState.lock()
+            sampleUntil(function (l) { return l < 0.9 }, "lock layer")
+            white.destroy()
+        }
+
+        function test_statusBarTapScrollsNotificationCenterToTop() {
+            unlockNow()
+            var store = Registry.object("NotificationStore")
+            for (var i = 0; i < 14; ++i)
+                store.notify("App " + i, "Title " + i, "A body line that takes some room " + i, "", "org.example.app" + i)
+            ShellState.ncOpen = true
+            var nc = findChild(shell, "slot.notificationcenter").item
+            var list = findChild(nc, "notificationList")
+            verify(list)
+            tryVerify(function () { return list.contentHeight > list.height + 200 }, 3000)
+            list.contentY = list.originY + 200
+            verify(list.contentY > list.originY + 150)
+            // A tap on the bar (outside any pill) scrolls the list back with a spring.
+            mouseClick(root, 120, 14)
+            tryVerify(function () { return Math.abs(list.contentY - list.originY + list.topMargin) < 1 }, 3000)
+            ShellState.ncOpen = false
+            store.clear()
+        }
+
+        function test_statusBarTapWithNothingToScroll() {
+            unlockNow()
+            compare(shell.scrollToTop(), null)
+        }
+
         function test_homeKey() {
             AppModel.launch("org.tessera.mock.music")
             HardwareKeys.click("home")
