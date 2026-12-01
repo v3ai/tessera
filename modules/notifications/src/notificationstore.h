@@ -45,8 +45,12 @@ class NotificationStore : public QObject, protected QDBusContext
     // Settings > Notifications > Show Previews: "always", "whenUnlocked" (default) or "never"
     // (`notifications.previews`; true / false of older configs mean always / never).
     Q_PROPERTY(QString previewsMode READ previewsMode NOTIFY previewsChanged)
-    // True while cards must hide the message text (mode and ShellState.locked).
+    // True while cards must hide the message text (mode, ShellState.locked and lockAuthenticated).
     Q_PROPERTY(bool previewsHidden READ previewsHidden NOTIFY previewsChanged)
+    // The owner is known while still locked (a face match, docs/specs/biometrics.md 7.4): "When
+    // Unlocked" previews show. Follows ShellState.lockAuthenticated when core provides it; the lock
+    // screen writes it meanwhile (and tests). Turns false whenever the phone unlocks or re-locks.
+    Q_PROPERTY(bool lockAuthenticated READ lockAuthenticated WRITE setLockAuthenticated NOTIFY previewsChanged)
     // Notifications per appId (history only): {appId: n}. Drives app icon badges.
     Q_PROPERTY(QVariantMap badges READ badges NOTIFY badgesChanged)
     Q_PROPERTY(int totalBadge READ totalBadge NOTIFY badgesChanged)
@@ -81,6 +85,8 @@ public:
     int silencedCount() const;
     QString previewsMode() const { return m_previewsMode; }
     bool previewsHidden() const;
+    bool lockAuthenticated() const { return m_lockAuthenticated || m_stateAuthenticated; }
+    void setLockAuthenticated(bool on);
     QVariantMap badges() const { return m_badges; }
     int totalBadge() const;
     bool doNotDisturb() const { return m_dnd; }
@@ -198,6 +204,7 @@ private:
 
 private Q_SLOTS:
     void onOwnerChanged(const QString &name, const QString &oldOwner, const QString &newOwner);
+    void onStateAuthenticatedChanged();
 
 private:
 
@@ -213,6 +220,8 @@ private:
     QDateTime m_nowOverride;
     QString m_previewsMode = QStringLiteral("whenUnlocked");
     bool m_locked = false;
+    bool m_lockAuthenticated = false;  // written (lock screen, tests)
+    bool m_stateAuthenticated = false; // ShellState.lockAuthenticated, when core has it
     bool m_dnd = false;
     uint m_pendingId = 0;
     QString m_pendingKey;

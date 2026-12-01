@@ -69,7 +69,12 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
     Roles key, groupKey, history, appId, appName, appKey, iconName, count, latestTime, latestSummary, latestBody,
     urgency, items. `groups` (every group), `recentModel`, `historyModel` have the same roles.
   - `recentCount`, `historyCount`, `silencedCount`, `markSeen(id)`, `markAllSeen()`, `clearIds(ids)`
-  - `previewsMode` ("always" | "whenUnlocked" | "never"), `previewsHidden` (mode + `ShellState.locked`)
+  - `previewsMode` ("always" | "whenUnlocked" | "never"), `previewsHidden` (mode + `ShellState.locked` +
+    `lockAuthenticated`)
+  - `lockAuthenticated` (writable): the person at the locked phone was recognised (face match), so "When Unlocked"
+    previews show on the lock screen (docs/specs/biometrics.md 7.4). The lock screen sets it; it follows
+    `ShellState.lockAuthenticated` instead once core has that property (core-request CO-1) and resets on every lock
+    change. Revealing cross-fades the text and springs the card to its full height; hiding is instant.
   - `count`, `badges` ({appId: n}), `totalBadge`, `badgeCount(appId)`, `backend` ("dbus"|"local"),
     `doNotDisturb` (read-only mirror of `ShellState.doNotDisturb`), `mutedApps` (list, notifies)
   - `notify(appName, summary, body, iconName, appId) -> id`
