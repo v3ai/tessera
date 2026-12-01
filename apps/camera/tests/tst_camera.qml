@@ -193,7 +193,63 @@ TestCase {
         tryVerify(function () { return sq.opacity > 0.9 }, 1000)
         verify(Math.abs(sq.x + sq.width / 2 - 120) < 1)
         verify(Math.abs(sq.y + sq.height / 2 - 200) < 1)
-        tryCompare(sq, "opacity", 0, 4000)
+        // dims after 1.2 s, gone after 4 s
+        tryVerify(() => sq.dimmed, 2000)
+        tryCompare(sq, "opacity", 0, 6000)
+    }
+
+    // Tap, then a vertical drag anywhere in the frame sets the exposure: 56 pt up is +1 EV.
+    function test_exposureDrag() {
+        const s = make()
+        const frame = find(s, "frame")
+        mouseClick(frame, 120, 200)
+        tryVerify(() => s.focusShown, 1000)
+        compare(s.exposureBias, 0)
+        const sun = find(s, "exposureSun")
+        const sunY = sun.y
+        mousePress(frame, 250, 400)
+        for (let i = 1; i <= 8; ++i)
+            mouseMove(frame, 250, 400 - 7 * i, 20)
+        mouseRelease(frame, 250, 344)
+        verify(Math.abs(s.exposureBias - 1.0) < 0.05, "EV " + s.exposureBias)
+        compare(s.vf.exposureBias, s.exposureBias)
+        verify(Math.abs(sun.y - (sunY - 28)) < 2, "the sun moved 28 pt up")
+        // the square did not move
+        verify(Math.abs(find(s, "focusSquare").x + 36 - 120) < 1)
+        // clamped to +-2 EV
+        mousePress(frame, 250, 480)
+        for (let i = 1; i <= 10; ++i)
+            mouseMove(frame, 250, 480 - 40 * i, 20)
+        mouseRelease(frame, 250, 80)
+        compare(s.exposureBias, 2)
+        // a mode change resets it
+        s.setMode("video")
+        tryCompare(s, "mode", "video", 2000)
+        compare(s.exposureBias, 0)
+        compare(s.vf.exposureBias, 0)
+    }
+
+    // Long press locks focus and exposure (badge); a tap elsewhere unlocks.
+    function test_longPressLocks() {
+        const s = make()
+        const frame = find(s, "frame")
+        const badge = find(s, "lockBadge")
+        verify(!badge.visible)
+        mousePress(frame, 200, 300)
+        wait(700)
+        mouseRelease(frame, 200, 300)
+        compare(s.locked, true)
+        compare(s.vf.locked, true)
+        tryVerify(() => badge.visible && badge.opacity > 0.9, 1000)
+        // stays through a capture and after the focus timeout
+        mouseClick(find(s, "shutter"))
+        wait(4600)
+        compare(s.locked, true)
+        verify(find(s, "focusSquare").opacity > 0.4)
+        mouseClick(frame, 100, 150)
+        compare(s.locked, false)
+        compare(s.vf.locked, false)
+        tryVerify(() => !badge.visible, 1000)
     }
 
     function test_flipSwitchesCamera() {

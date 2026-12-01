@@ -65,6 +65,23 @@ Item {
         cam.customFocusPoint = Qt.point(x / width, y / height)
         cam.focusMode = Camera.FocusModeAuto
     }
+    // Exposure compensation in EV (-2 .. +2) and the focus / exposure lock.
+    property real exposureBias: 0
+    property bool locked: false
+    function setExposureBias(ev) {
+        exposureBias = ev
+        if (available)
+            cam.exposureCompensation = ev
+    }
+    function setLocked(on) {
+        locked = on
+        if (!available)
+            return
+        if (cam.isFocusModeSupported(Camera.FocusModeManual))
+            cam.focusMode = on ? Camera.FocusModeManual : Camera.FocusModeAuto
+        if (cam.isExposureModeSupported(Camera.ExposureManual))
+            cam.exposureMode = on ? Camera.ExposureManual : Camera.ExposureAuto
+    }
 
     property string _recPath
 

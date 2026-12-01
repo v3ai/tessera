@@ -160,11 +160,69 @@ Item {
         thumbPop.snapTo(0)
         thumbPop.animateTo(1, 0)
     }
-    function popFocusSquare() {
-        focusSquare.opacity = 1
-        focusSpring.snapTo(1.4)
-        focusSpring.animateTo(1)
+    // ---- focus / exposure ----
+    property real exposureBias: 0          // EV, -2 .. +2
+    property bool locked: false            // focus + exposure lock (long press)
+    readonly property bool focusShown: focusSquare.opacity > 0.01
+    function setExposure(ev) {
+        const c = KitMotion.clamp(ev, -2, 2)
+        if ((exposureBias < 0 && c >= 0) || (exposureBias > 0 && c <= 0))
+            KitHaptics.selection()
+        exposureBias = c
+        if (vf && vf.setExposureBias)
+            vf.setExposureBias(c)
     }
+    function setLocked(on) {
+        if (locked === on)
+            return
+        locked = on
+        if (vf && vf.setLocked)
+            vf.setLocked(on)
+    }
+    // Tap: focus + metering at (x, y) in frame coordinates; a new point resets EV and the lock.
+    function focusAtPoint(x, y) {
+        placeFocusSquare(x, y)
+        setLocked(false)
+        setExposure(0)
+        focusSpring.snapTo(1.4)
+        focusSpring.animateTo(1, 0)
+        KitHaptics.selection()
+        if (vf)
+            vf.focusAt(x, y)
+    }
+    function lockAtPoint(x, y) {
+        placeFocusSquare(x, y)
+        setExposure(0)
+        if (vf)
+            vf.focusAt(x, y)
+        setLocked(true)
+        // larger, then pulses back (bouncy overshoot)
+        focusSpring.snapTo(1.25)
+        focusSpring.animateTo(1, 3)
+        KitHaptics.impact()
+    }
+    function placeFocusSquare(x, y) {
+        focusSquare.x = KitMotion.clamp(x, 0, frame.width) - focusSquare.width / 2
+        focusSquare.y = KitMotion.clamp(y, 0, frame.height) - focusSquare.height / 2
+        focusSquare.opacity = 1
+        focusSquare.dimmed = false
+        focusDim.restart()
+        focusHide.restart()
+    }
+    // Interaction keeps the square up.
+    function touchFocus() {
+        focusSquare.dimmed = false
+        focusDim.restart()
+        focusHide.restart()
+    }
+    Timer { id: focusDim; interval: 1200; onTriggered: focusSquare.dimmed = true }
+    Timer {
+        id: focusHide
+        interval: 4000
+        onTriggered: if (!root.locked && !exposureDrag.active) focusSquare.opacity = 0
+    }
+    onModeChanged: { setExposure(0); setLocked(false) }
+    onFrontChanged: { setExposure(0); setLocked(false) }
     function showMessage(text) {
         toast.text = text
         toastHide.restart()
@@ -358,15 +416,22 @@ Item {
             }
         }
 
-        // Tap to focus / expose.
+        // Tap to focus / expose: the square dims after 1.2 s and goes after 4 s (stays while locked).
         Item {
             id: focusSquare
             objectName: "focusSquare"
-            width: 76
-            height: 76
+            width: 72
+            height: 72
             opacity: 0
+            property bool dimmed: false
+            Behavior on opacity { NumberAnimation { duration: KitMotion.slow } }
             scale: focusSpring.value
-            KitSpring { id: focusSpring; preset: KitMotion.snappy; epsilon: 0.0005 }
+            KitSpring { id: focusSpring; response: 0.30; dampingFraction: 0.75; epsilon: 0.0005 }
+            // the square itself dims; the exposure handle beside it stays bright
+            Item {
+                anchors.fill: parent
+                opacity: focusSquare.dimmed ? 0.5 : 1
+                Behavior on opacity { NumberAnimation { duration: KitMotion.slow } }
             Rectangle {
                 anchors.fill: parent
                 color: "transparent"
@@ -378,12 +443,42 @@ Item {
             Rectangle { color: KitTheme.yellow; width: 1.5; height: 7; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom }
             Rectangle { color: KitTheme.yellow; width: 7; height: 1.5; anchors.verticalCenter: parent.verticalCenter; anchors.left: parent.left }
             Rectangle { color: KitTheme.yellow; width: 7; height: 1.5; anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right }
-            SequentialAnimation {
-                id: focusAnim
-                onStarted: root.popFocusSquare()
-
-                PauseAnimation { duration: KitMotion.slow * 4 }
-                NumberAnimation { target: focusSquare; property: "opacity"; to: 0; duration: KitMotion.slow }
+            }
+            // Exposure handle: a sun on a 112 pt line, 10 pt beside the square (left near the right
+            // edge); 28 pt per EV. The line shows only while dragging.
+            Item {
+                id: exposureHandle
+                objectName: "exposureHandle"
+                readonly property bool leftSide: focusSquare.x + focusSquare.width + 10 + 24 > frame.width - 60
+                x: leftSide ? -10 - width : focusSquare.width + 10
+                y: (focusSquare.height - height) / 2
+                width: 24
+                height: 112
+                readonly property real sunY: height / 2 - root.exposureBias * 28
+                Rectangle {
+                    x: (parent.width - width) / 2
+                    width: 1
+                    height: Math.max(0, exposureHandle.sunY - 14)
+                    color: KitTheme.yellow
+                    visible: exposureDrag.active
+                }
+                Rectangle {
+                    x: (parent.width - width) / 2
+                    y: exposureHandle.sunY + 14
+                    width: 1
+                    height: Math.max(0, exposureHandle.height - y)
+                    color: KitTheme.yellow
+                    visible: exposureDrag.active
+                }
+                KitIcon {
+                    objectName: "exposureSun"
+                    x: (parent.width - width) / 2
+                    y: exposureHandle.sunY - height / 2
+                    name: "sun"
+                    size: 20
+                    strokeWidth: 2
+                    color: KitTheme.yellow
+                }
             }
         }
 
@@ -420,14 +515,36 @@ Item {
         // Gestures: tap focus, pinch zoom, horizontal swipe changes the mode.
         TapHandler {
             id: tapHandler
+            longPressThreshold: 0.6
             onTapped: (point) => {
-                if (!root.cameraReady)
+                if (root.cameraReady)
+                    root.focusAtPoint(point.position.x, point.position.y)
+            }
+            onLongPressed: {
+                if (root.cameraReady)
+                    root.lockAtPoint(point.position.x, point.position.y)
+            }
+        }
+        // Vertical drag anywhere in the frame while the square is up: exposure, 56 pt per EV.
+        DragHandler {
+            id: exposureDrag
+            objectName: "exposureDrag"
+            target: null
+            xAxis.enabled: false
+            yAxis.enabled: true
+            maximumPointCount: 1
+            enabled: root.focusShown && root.cameraReady
+            property real startEV: 0
+            onActiveChanged: {
+                if (active)
+                    startEV = root.exposureBias
+                root.touchFocus()
+            }
+            onTranslationChanged: {
+                if (!active)
                     return
-                focusSquare.x = point.position.x - focusSquare.width / 2
-                focusSquare.y = point.position.y - focusSquare.height / 2
-                focusAnim.restart()
-                KitHaptics.selection()
-                root.vf.focusAt(point.position.x, point.position.y)
+                root.setExposure(startEV - translation.y / 56)
+                root.touchFocus()
             }
         }
         PinchHandler {
@@ -470,6 +587,32 @@ Item {
                 }
                 carousel.dragBy(translation.x)
             }
+        }
+    }
+
+    // Focus / exposure lock: a yellow capsule 12 pt below the frame top.
+    Rectangle {
+        id: lockBadge
+        objectName: "lockBadge"
+        anchors.horizontalCenter: frame.horizontalCenter
+        y: frame.y + 12
+        z: 3
+        width: lockText.implicitWidth + 16
+        height: 22
+        radius: 6
+        color: KitTheme.yellow
+        opacity: root.locked ? 1 : 0
+        visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
+        Text {
+            id: lockText
+            anchors.centerIn: parent
+            text: "LOCKED"
+            font.family: KitTheme.fontFamily
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+            font.letterSpacing: 0.4
+            color: "black"
         }
     }
 

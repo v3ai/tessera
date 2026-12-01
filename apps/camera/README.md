@@ -30,7 +30,12 @@ of what was just captured. Original work; built on Tessera.Kit.
   placeholder. On the software renderer the preview stops while the review is open.
 * Front/back flip with a squeeze animation (disabled when the
   device has one camera), flash (off / auto / on; torch in video), zoom pill 1x / 2x plus pinch,
-  tap to focus (yellow square; custom focus point when the camera supports it), self-timer (off, 3 s,
+  tap to focus (72 pt yellow square that pops in, dims after 1.2 s and goes after 4 s; custom focus
+  point when the camera supports it), **exposure**: while the square is up a vertical drag anywhere
+  in the frame sets the bias (56 pt per EV, -2..+2, sun glyph on a 112 pt line beside the square,
+  haptic at 0; reset by a new tap, a mode change or a flip), **long press (600 ms) locks** focus and
+  exposure (`LOCKED` capsule, square pulses; a tap elsewhere unlocks; backends get
+  `setExposureBias` / `setLocked`), self-timer (off, 3 s,
   10 s; tap the shutter again to cancel), rule-of-thirds grid.
 * Saves photos to `$XDG_PICTURES_DIR/Camera/IMG_yyyyMMdd_HHmmss.jpg` and videos to
   `$XDG_VIDEOS_DIR/Camera/VID_....mp4`.
@@ -71,7 +76,8 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
 * `app.camera.tst_mediastore` (C++): paths and uniqueness, newest capture tracking, square crop,
   per-process mock root (`mockRootIsPerProcess`), capture list / posters / remove, open-in-Photos
   recording, duration format.
-* `app.camera.tst_camera` (QML): hold to record (records at the photo framing, release saves, a
+* `app.camera.tst_camera` (QML): exposure drag (+1 EV for 56 pt, clamp, reset on mode change),
+  long-press lock (badge, survives a capture and the focus timeout, tap unlocks), hold to record (records at the photo framing, release saves, a
   short press is still a photo), slide to lock (keeps recording, still button, shutter stops),
   swipe and tap modes (order, content-sized labels), aspect cycling
   frame heights, frozen frame on a switch, settings persistence, option cycling, grid, zoom pill

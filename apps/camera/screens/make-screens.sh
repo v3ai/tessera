@@ -37,3 +37,5 @@ shot review-dark "$REVIEW" --dark
 shot review-drag "$REVIEW,{\"drag\":{\"from\":[196,360],\"to\":[230,560],\"ms\":500,\"release\":false}},{\"wait\":100}"
 shot photo-hold-record '{"drag":{"from":[196,730],"to":[236,730],"ms":1400,"release":false}},{"wait":100}'
 shot photo-hold-locked '{"drag":{"from":[196,730],"to":[338,730],"ms":1400,"release":true}},{"wait":1200}'
+shot photo-exposure '{"tap":[130,250]},{"wait":300},{"drag":{"from":[250,420],"to":[250,364],"ms":500,"release":false}},{"wait":100}'
+shot photo-locked '{"longpress":[200,300]},{"wait":900}'
