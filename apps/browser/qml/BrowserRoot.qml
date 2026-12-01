@@ -28,7 +28,7 @@ Item {
     property bool typed: false                // the user changed the address text (else suggestions show favorites)
     readonly property bool overviewOpen: _overviewOpen
     readonly property real barCollapse: collapse
-    readonly property real barHeight: bar.height
+    readonly property real barHeight: bar.stripHeight
     readonly property alias addressBar: bar
     // Bar layout (spec 5.1 / 5.11): "compact" (default) or "bottom"; kept in browser.json.
     property string barLayout: store.settingsRevision >= 0 ? store.setting("browser.layout", "compact") : "compact"
@@ -381,6 +381,7 @@ Item {
         id: tabLayer
         objectName: "tabLayer"
         anchors.fill: parent
+        anchors.topMargin: bar.topLayout ? bar.topStripHeight : 0
         readonly property real p: KitMotion.clamp(root.overviewProgress, 0, 1.05)
         readonly property real zoomScale: 1 + (root._zoomRect.width / Math.max(1, root.width) - 1) * p
         // Reduced motion (and the software renderer, whose partial repaints leave icon trails under
@@ -409,7 +410,7 @@ Item {
                 initialUrl: startUrl
                 profiles: profileLoader.item
                 store: root.store
-                bottomInset: root.collapsedBarHeight
+                bottomInset: bar.topLayout ? KitTheme.safeBottom : root.collapsedBarHeight
                 onLoadFinished: (u, t) => root._visited(u, t, tabItem.isPrivate)
                 onDownloadFinished: (n, p, s) => root._downloaded(n, p, s, tabItem.isPrivate)
                 onNewTabRequested: (u) => root.newTab(u, tabItem.isPrivate, true)
@@ -436,11 +437,12 @@ Item {
     SuggestionList {
         id: suggestions
         objectName: "suggestions"
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.bottom: bar.top
-        anchors.bottomMargin: -bar.topPad                 // ends at the capsule's top edge
+        // Bottom layouts: ends at the capsule's top edge and grows upward; top layout: hangs below
+        // the field.
+        width: parent.width
+        y: bar.topLayout ? bar.topStripHeight : 0
+        height: bar.topLayout ? parent.height - y : bar.y + bar.topPad
+        fromTop: bar.topLayout
         store: root.store
         query: root.typed ? bar.text : ""
         isPrivate: root.currentPrivate
@@ -455,6 +457,7 @@ Item {
         objectName: "addressBar"
         anchors.bottom: parent.bottom
         width: parent.width
+        height: topLayout ? parent.height : implicitHeight
         tab: root.currentTab
         layout: root.barLayout
         isPrivate: root.currentPrivate
@@ -501,7 +504,7 @@ Item {
                 root.newTab("", root.currentPrivate, true)
             }
         }
-        onPillLongPressed: (x, y) => pillMenu.popupAt(x, root.height - bar.height + y,
+        onPillLongPressed: (x, y) => pillMenu.popupAt(x, bar.y + y,
             [{ text: "Copy Link", icon: "copy" },
              { text: "Share", icon: "share" },
              { text: store.isBookmarked(root.currentTab ? root.currentTab.url : "") ? "Remove Bookmark" : "Add Bookmark", icon: "star" }])

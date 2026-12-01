@@ -1,6 +1,8 @@
-// AddressBar - the bottom chrome. Two layouts (spec 5.1):
-//   "compact" (default)  one floating row: back button, address capsule, more button
+// AddressBar - the browser chrome. Three layouts (spec 5.1):
+//   "compact" (default)  one floating row at the bottom: back button, address capsule, more button
 //   "bottom"             the address capsule above a toolbar (back, forward, share, library, tabs)
+//   "top"                the address capsule at the top, the toolbar at the bottom; the root makes
+//                        the bar as tall as the window (only the two strips take input)
 // The capsule shows the page's domain (tap to type an address, swipe sideways to switch tabs, long
 // press for actions). `collapse` (0..1, driven by the page's scroll) shrinks it to a slim strip.
 //
@@ -14,7 +16,7 @@ Item {
 
     // ---- inputs
     property var tab: null                    // the current BrowserTab
-    property string layout: "compact"         // "compact" | "bottom"
+    property string layout: "compact"         // "compact" | "bottom" | "top"
     property bool isPrivate: false
     property real collapse: 0                 // 0 = full bar, 1 = slim strip
     property bool editing: false
@@ -29,6 +31,7 @@ Item {
     readonly property string text: field.text
     readonly property real c: editing ? 0 : collapse
     readonly property bool compact: layout === "compact"
+    readonly property bool topLayout: layout === "top"
     // Local tokens (spec 5.1, est.).
     readonly property real sideMargin: 12
     readonly property real plateSize: 48
@@ -37,6 +40,11 @@ Item {
     readonly property real toolbarHeight: compact ? 0 : 44 * (1 - c) * (1 - editMix)
     readonly property real bottomGap: compact ? 8 * (1 - c) * (1 - editMix) : 0
     readonly property real topPad: 8 - 4 * c
+    // Top layout: the field's strip at the top and the toolbar strip at the bottom.
+    readonly property real topStripHeight: topPad + pillHeight + (8 - 4 * c)
+    readonly property real bottomStripHeight: toolbarHeight + KitTheme.safeBottom * (1 - c) * (1 - editMix)
+    // What the bar covers at the bottom of the window (the whole bar except in the top layout).
+    readonly property real stripHeight: topLayout ? bottomStripHeight : implicitHeight
     // Compact: the side buttons give way while the bar minimises or the capsule widens for typing.
     readonly property real sideIn: compact ? Math.max(editMix, KitMotion.clamp(c / 0.6, 0, 1)) : 1
     readonly property real buttonsOpacity: compact ? Math.max(0, 1 - sideIn) : 0
@@ -79,7 +87,7 @@ Item {
     signal swiped(int direction)              // +1 next tab (or new tab), -1 previous
     signal pillLongPressed(real x, real y)
 
-    height: topPad + pillHeight + toolbarHeight + bottomGap + (KitTheme.safeBottom + (8 - KitTheme.safeBottom) * editMix)
+    implicitHeight: topPad + pillHeight + toolbarHeight + bottomGap + (KitTheme.safeBottom + (8 - KitTheme.safeBottom) * editMix)
 
     property int _commitDir: 0
 
@@ -136,7 +144,8 @@ Item {
     // fades in behind the minimised host text (and while typing).
     Rectangle {
         objectName: "barBackground"
-        anchors.fill: parent
+        width: parent.width
+        height: bar.topLayout ? bar.topStripHeight : parent.height
         opacity: bar.compact ? Math.max(KitMotion.clamp((bar.c - 0.3) / 0.5, 0, 1), bar.editMix) : 1
         visible: opacity > 0.01
         color: KitTheme.background       // opaque base: page text must not shimmer through the chrome
@@ -147,8 +156,24 @@ Item {
         Rectangle {
             width: parent.width
             height: KitTheme.hairline
+            y: bar.topLayout ? parent.height - height : 0
             color: KitTheme.separator
         }
+    }
+    // Top layout: the toolbar's own strip at the bottom of the window.
+    Rectangle {
+        objectName: "toolbarBackground"
+        visible: bar.topLayout && height > 0.5
+        y: parent.height - height
+        width: parent.width
+        height: bar.bottomStripHeight
+        color: KitTheme.background
+        Rectangle {
+            anchors.fill: parent
+            color: bar.isPrivate ? Qt.darker(KitTheme.indigo, KitTheme.dark ? 5 : 3) : KitTheme.chromeFill
+        }
+        Rectangle { width: parent.width; height: KitTheme.hairline; color: KitTheme.separator }
+        MouseArea { anchors.fill: parent }      // the strip is chrome: taps do not reach the page
     }
     // Load progress along the top edge.
     Rectangle {
@@ -158,7 +183,7 @@ Item {
         // Compact: along the bottom inner edge of the capsule; bottom layout: the bar's top edge.
         readonly property real inset: bar.compact ? pillArea.height / 2 : 0
         x: bar.compact ? pillArea.x + inset : 0
-        y: bar.compact ? pillArea.y + pillArea.height - height - 1 : 0
+        y: bar.compact ? pillArea.y + pillArea.height - height - 1 : (bar.topLayout ? bar.topStripHeight - height : 0)
         z: 1
         width: (bar.compact ? pillArea.width - 2 * inset : bar.width) * (bar.tab ? bar.tab.progress : 0)
         height: 2.5
@@ -339,7 +364,7 @@ Item {
         // (spec 5.4; est. values).
         DragHandler {
             id: upDrag
-            enabled: !bar.editing && !bar.collapsedLook
+            enabled: !bar.editing && !bar.collapsedLook && !bar.topLayout
             target: null
             xAxis.enabled: false
             property real travel: 0
@@ -466,7 +491,7 @@ Item {
     Row {
         id: toolbar
         objectName: "toolbar"
-        y: bar.topPad + bar.pillHeight
+        y: bar.topLayout ? bar.height - bar.bottomStripHeight : bar.topPad + bar.pillHeight
         width: parent.width
         height: bar.toolbarHeight
         enabled: !bar.compact

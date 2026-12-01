@@ -175,6 +175,13 @@ Sheet {
                 checkmark: sheet.barLayout === "bottom"
                 onClicked: sheet.layoutChosen("bottom")
             }
+            ListRow {
+                objectName: "layoutTop"
+                title: "Top"
+                subtitle: "Address at the top, toolbar at the bottom"
+                checkmark: sheet.barLayout === "top"
+                onClicked: sheet.layoutChosen("top")
+            }
         }
     }
 }

@@ -12,6 +12,7 @@ Item {
     property var store: null
     property string query: ""
     property bool isPrivate: false
+    property bool fromTop: false      // top layout: rows hang below the field in reading order
     readonly property var rows: _rows()
     signal chosen(string url)          // a URL to open
     signal searched(string text)       // free text: resolve to a search or an address
@@ -44,7 +45,7 @@ Item {
                     out.push({ kind: "history", title: e.title, subtitle: e.subtitle, url: e.url })
             }
         }
-        return _nearestFirst(out)
+        return fromTop ? out : _nearestFirst(out)
     }
     // [header A, a1, a2, header B, b1] -> [a1, a2, header A, b1, header B] (rows before their header).
     function _nearestFirst(list) {
@@ -74,7 +75,7 @@ Item {
         objectName: "suggestionList"
         anchors.fill: parent
         model: root.rows
-        verticalLayoutDirection: ListView.BottomToTop
+        verticalLayoutDirection: root.fromTop ? ListView.TopToBottom : ListView.BottomToTop
         clip: true
         boundsBehavior: Flickable.DragAndOvershootBounds
         keyNavigationEnabled: false
