@@ -1,12 +1,18 @@
 # postmarketOS packaging
 
-Two packages:
+Two source packages:
 
 - `tessera/` - the shell (binary, QML modules, `tessera-session`, PAM service
-  `tessera`) plus the `tessera-tools` subpackage (`tessera-shot`,
-  `tessera-testclient`).
-- `postmarketos-ui-tessera/` - the pmOS UI meta package: depends on `tessera` and
-  the system services it talks to (NetworkManager, ModemManager, BlueZ, upower,
+  `tessera`) plus subpackages: `tessera-tools` (`tessera-shot`,
+  `tessera-testclient`), `tessera-kit` (Tessera.Kit toolkit), one
+  `tessera-app-<name>` per app (browser, calculator, calendar, camera, clock,
+  contacts, files, messages, music, notes, phone, photos, reminders, settings,
+  weather; each depends on `tessera-kit` plus its own runtime deps) and
+  `tessera-dev-apps` (Kit Gallery, app template; nothing depends on it).
+  calendar and contacts are `DEV` in their CMakeLists, so the build passes
+  `-DTESSERA_INSTALL_DEV_APPS=ON`.
+- `postmarketos-ui-tessera/` - the pmOS UI meta package: depends on `tessera`, the 15
+  `tessera-app-*` packages and the system services it talks to (NetworkManager, ModemManager, BlueZ, upower,
   feedbackd, iio-sensor-proxy, callaudiod, PipeWire/WirePlumber), starts the
   session with **tinydm** (as the sway/weston/cage UIs do; `tinydm.service`
   autologs the default user in on tty1 through PAM, giving a logind session
@@ -47,27 +53,18 @@ pmbootstrap export                    # symlinks to boot.img / rootfs in /tmp/po
 `pmbootstrap install` finds the locally built packages; `postmarketos-ui-tessera`
 carries `pmb:default-systemd`. See `docs/INSTALL-FP4.md` for flashing.
 
-## Tests not run on aarch64
+## Tests on aarch64
 
-`check()` skips 10 of 53 tests (the `_skip_tests` regex in the APKBUILD), so the
-package build gives no aarch64 coverage of them. The cause under QEMU is not
-known (emulation timing, Alpine Qt/musl, or a real bug); keyboard-focus failures
-(`activeFocus` staying false) could also appear on the phone.
+`check()` runs the whole ctest suite under QEMU, nothing is skipped. See the
+comment above `check()` in `tessera/APKBUILD` for the four environment
+differences from the x86_64 runs and the retry policy. Coverage gaps that result:
 
-- applibrary.tst_applibrary
-- search.tst_search
-- osd.tst_osd
-- setup.tst_setup
-- homescreen.tst_homescreen
-- appswitcher.gesture_flick-home
-- appswitcher.gesture_medium-flick
-- appswitcher.gesture_close-card
-- appswitcher.gesture_relaunch
-- appswitcher.gesture_tap-stop
-
-TODO: the module owners should reproduce these on the device or a native
-aarch64 runner. Drop the last three appswitcher entries from the regex once the
-trunk fixes for them are merged.
+- Typing through the Qt virtual keyboard input method into text fields is not
+  tested (the tests run with `QT_IM_MODULE=none`, except `modules/keyboard`):
+  under QEMU on Alpine Qt 6.12 the Hunspell input method drops all but the first
+  synthetic key. Verify typing on the phone.
+- Qt PDF is not packaged by Alpine: the Files app is built without PDF preview.
+- WebEngine pages are not exercised beyond the app's own mock-engine tests.
 
 ## Notes
 
