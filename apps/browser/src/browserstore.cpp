@@ -96,6 +96,8 @@ void BrowserStore::load()
         m_downloads = o.value(QStringLiteral("downloads")).toArray().toVariantList();
         m_permissions = o.value(QStringLiteral("permissions")).toObject().toVariantMap();
         m_settings = o.value(QStringLiteral("settings")).toObject().toVariantMap();
+        m_tabs = o.value(QStringLiteral("tabs")).toArray().toVariantList();
+        m_currentTab = o.value(QStringLiteral("currentTab")).toInt();
         ++m_settingsRevision;
         Q_EMIT settingsChanged();
         Q_EMIT permissionsChanged();
@@ -123,8 +125,32 @@ void BrowserStore::save() const
     o[QStringLiteral("downloads")] = toJson(m_downloads);
     o[QStringLiteral("permissions")] = QJsonObject::fromVariantMap(m_permissions);
     o[QStringLiteral("settings")] = QJsonObject::fromVariantMap(m_settings);
+    o[QStringLiteral("tabs")] = toJson(m_tabs);
+    o[QStringLiteral("currentTab")] = m_currentTab;
     f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
     f.commit();
+}
+
+// ----------------------------------------------------------------------- tabs
+
+void BrowserStore::setTabs(const QVariantList &tabs, int current)
+{
+    QVariantList clean;
+    for (const QVariant &v : tabs) {
+        const QVariantMap in = v.toMap();
+        if (in.value(QStringLiteral("private")).toBool())
+            continue;
+        QVariantMap t;
+        t[QStringLiteral("url")] = in.value(QStringLiteral("url")).toString();
+        t[QStringLiteral("title")] = in.value(QStringLiteral("title")).toString();
+        clean.append(t);
+    }
+    const int cur = clean.isEmpty() ? 0 : qBound(0, current, int(clean.size()) - 1);
+    if (clean == m_tabs && cur == m_currentTab)
+        return;
+    m_tabs = clean;
+    m_currentTab = cur;
+    save();
 }
 
 // ------------------------------------------------------------------ bookmarks

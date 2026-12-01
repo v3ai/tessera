@@ -87,6 +87,12 @@ public:
     Q_INVOKABLE QVariant setting(const QString &key, const QVariant &fallback = QVariant()) const;
     Q_INVOKABLE void setSetting(const QString &key, const QVariant &value);
 
+    // ---- open tabs (spec 5.5): [{url, title}] of the normal tabs ("" url = start page) and the
+    // index of the current one; restored at the next start. Private tabs are never passed in.
+    Q_INVOKABLE void setTabs(const QVariantList &tabs, int current);
+    Q_INVOKABLE QVariantList savedTabs() const { return m_tabs; }
+    Q_INVOKABLE int savedCurrentTab() const { return m_currentTab; }
+
     // Fills the store with deterministic sample data (mock mode, screenshots).
     Q_INVOKABLE void seedMock();
 
@@ -114,6 +120,8 @@ private:
     QVariantList m_downloads;    // newest first
     QVariantMap m_permissions;   // "host kind" -> "allow" | "deny"
     QVariantMap m_settings;
+    QVariantList m_tabs;
+    int m_currentTab = 0;
     int m_settingsRevision = 0;
     int m_historyLimit = DefaultHistoryLimit;
     qint64 m_now = 0;

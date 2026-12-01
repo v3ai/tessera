@@ -9,15 +9,29 @@ Item {
 
     property bool isPrivate: false
     property string initialUrl: ""
+    // Restored tabs (spec 5.5) show their saved URL and title but load only when first selected.
+    property bool deferred: false
+    property string restoredTitle: ""
+    property bool current: false
+    property bool _pending: false
+    function activate() {
+        if (!_pending)
+            return
+        _pending = false
+        load(initialUrl)
+    }
+    onCurrentChanged: if (current) activate()
+    function _activateIfCurrent() { if (current) activate() }
     property var profiles: null
     property var store: null
     property real bottomInset: 0              // collapsed address bar + home indicator
 
     readonly property Item engine: loader.item
     readonly property bool started: _started
-    readonly property string url: engine ? engine.url : ""
+    readonly property string url: _pending ? initialUrl : (engine ? engine.url : "")
     readonly property bool showsStart: !_started && UrlUtil.isStart(url)
-    readonly property string pageTitle: engine && engine.title !== "" ? engine.title : UrlUtil.displayHost(url)
+    readonly property string pageTitle: _pending ? (restoredTitle !== "" ? restoredTitle : UrlUtil.displayHost(url))
+                                      : (engine && engine.title !== "" ? engine.title : UrlUtil.displayHost(url))
     readonly property string displayTitle: showsStart ? (isPrivate ? "Private Browsing" : "Start Page") : (pageTitle !== "" ? pageTitle : url)
     readonly property string host: showsStart ? "" : UrlUtil.displayHost(url)
     readonly property bool loading: engine ? engine.loading : false
@@ -105,8 +119,14 @@ Item {
         onLoaded: {
             item.isPrivate = tab.isPrivate
             item.profiles = tab.profiles
-            if (tab.initialUrl !== "")
+            if (tab.initialUrl === "")
+                return
+            if (tab.deferred) {
+                tab._pending = true
+                Qt.callLater(tab._activateIfCurrent)        // the root sets the current index after us
+            } else {
                 tab.load(tab.initialUrl)
+            }
         }
     }
     Binding { target: loader.item; property: "bottomInset"; value: tab.bottomInset; when: loader.item !== null }

@@ -698,6 +698,71 @@ TestCase {
         compare(r.currentTab.url, "https://orchard.example/grafting")
     }
 
+    // ---------------------------------------------------------------- tab persistence (B8)
+    Component {
+        id: persistComp
+        BrowserRoot {
+            width: 393
+            height: 807
+            restoreTabs: true
+            initialTabs: [""]
+            barLayout: "bottom"
+        }
+    }
+
+    function test_tabsAreRestoredLazily() {
+        const path = BrowserEnv.dataDir + "/tabs-" + Date.now() + ".json"
+        const r1 = persistComp.createObject(tc, { storagePath: path })
+        verify(r1)
+        wait(250)
+        compare(r1.tabCount, 1)
+        r1.openUrl("https://kiln.example/")
+        loaded(r1)
+        r1.newTab("https://harbor.example/tides", false, true)
+        loaded(r1)
+        r1.newTab("", false, false)                          // a start page tab
+        r1.newTab("https://secret.example/plans", true, false)
+        r1.selectTab(1)
+        compare(r1.tabCount, 4)
+        r1.destroy()                                         // saves on the way out
+        wait(100)
+
+        const r2 = persistComp.createObject(tc, { storagePath: path })
+        verify(r2)
+        wait(250)
+        compare(r2.tabCount, 3)                              // the private tab is gone
+        compare(r2.currentIndex, 1)
+        tryVerify(() => r2.currentTab.started, 2000)
+        loaded(r2)
+        compare(r2.currentTab.url, "https://harbor.example/tides")
+        verify(r2.tabItems[2].showsStart)
+        // the first tab knows its page but has not loaded it
+        const first = r2.tabItems[0]
+        compare(first.host, "kiln.example")
+        verify(!first.started)
+        verify(first.displayTitle !== "" && first.displayTitle !== "Start Page")
+        r2.selectTab(0)
+        tryVerify(() => first.started, 2000)
+        loaded(r2)
+        compare(r2.currentTab.host, "kiln.example")
+        r2.destroy()
+        wait(100)
+    }
+
+    function test_linkTabsOpenNextToTheirOpener() {
+        const r = make()
+        compare(r.currentIndex, 0)
+        r.currentTab.engine.newTabRequested("https://kiln.example/")
+        compare(r.tabCount, 3)
+        compare(r.currentIndex, 1)
+        loaded(r)
+        compare(r.currentTab.host, "kiln.example")
+        verify(r.tabItems[2].showsStart)                    // the start page tab moved right
+        // "+"-style new tabs still go to the end
+        r.newTab("", false, true)
+        compare(r.currentIndex, 3)
+    }
+
     // ---------------------------------------------------------------- compact layout
     function makeCompact() {
         const r = createTemporaryObject(compactComp, tc)

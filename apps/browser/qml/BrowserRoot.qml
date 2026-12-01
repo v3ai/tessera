@@ -17,6 +17,11 @@ Item {
         ? ["https://orchard.example/pruning-in-march", "", "https://harbor.example/tides"].concat(BrowserEnv.startUrls)
         : (BrowserEnv.startUrls.length > 0 ? BrowserEnv.startUrls : [""])
 
+    // Tabs come back at the next start (spec 5.5); off in mock mode so screenshots stay stable.
+    property bool restoreTabs: !BrowserEnv.mock
+    // browser.json; empty: the app's data dir (a seeded mock store in mock mode).
+    property string storagePath: ""
+
     readonly property alias store: dataStore
     readonly property alias tabsModel: tabsModel
     property var tabItems: []
@@ -47,11 +52,15 @@ Item {
     property real _lastY: 0
 
     // ------------------------------------------------------------------ public API
-    function newTab(url, isPrivate, select) {
-        tabsModel.append({ tabId: _nextId++, privateTab: !!isPrivate, startUrl: url || "" })
+    // `at`: insert there (links open next to their opener); default: at the end.
+    function newTab(url, isPrivate, select, at) {
+        const i = at === undefined || at < 0 || at > tabsModel.count ? tabsModel.count : at
+        tabsModel.insert(i, { tabId: _nextId++, privateTab: !!isPrivate, startUrl: url || "", savedTitle: "", lazy: false })
+        if (tabsModel.count > 1 && i <= currentIndex)
+            currentIndex++                                  // the current tab moved one slot right
         if (select === undefined || select)
-            selectTab(tabsModel.count - 1)
-        return tabsModel.count - 1
+            selectTab(i)
+        return i
     }
     function selectTab(i) {
         if (i < 0 || i >= tabsModel.count)
@@ -275,13 +284,58 @@ Item {
     }
     BrowserStore { id: dataStore; objectName: "browserStore" }
     Component.onCompleted: {
-        if (BrowserEnv.mock)
+        if (storagePath !== "")
+            store.storagePath = storagePath
+        else if (BrowserEnv.mock)
             store.seedMock()
         else
             store.storagePath = BrowserEnv.dataDir + "/browser.json"
-        for (const u of initialTabs)
-            newTab(u, false, false)
-        currentIndex = BrowserEnv.startUrls.length > 0 ? tabsModel.count - 1 : 0
+        const saved = restoreTabs ? store.savedTabs() : []
+        if (saved.length > 0) {
+            for (const t of saved)
+                tabsModel.append({ tabId: _nextId++, privateTab: false, startUrl: t.url || "",
+                                   savedTitle: t.title || "", lazy: true })
+            for (const u of BrowserEnv.startUrls)
+                newTab(u, false, false)
+            currentIndex = BrowserEnv.startUrls.length > 0 ? tabsModel.count - 1
+                                                          : Math.min(store.savedCurrentTab(), tabsModel.count - 1)
+        } else {
+            for (const u of initialTabs)
+                newTab(u, false, false)
+            currentIndex = BrowserEnv.startUrls.length > 0 ? tabsModel.count - 1 : 0
+        }
+        _ready = true
+    }
+    Component.onDestruction: saveTabs()
+
+    // ------------------------------------------------------------------ tab persistence
+    property bool _ready: false
+    function saveTabs() {
+        if (!_ready || !restoreTabs)
+            return
+        const list = []
+        let current = 0
+        for (let i = 0; i < tabsModel.count; ++i) {
+            const t = tabItems[i]
+            if (!t || tabsModel.get(i).privateTab)
+                continue
+            if (i === currentIndex)
+                current = list.length
+            list.push({ url: t.showsStart ? "" : t.url, title: t.showsStart ? "" : t.pageTitle })
+        }
+        if (currentPrivate)
+            current = Math.max(0, list.length - 1)
+        store.setTabs(list, current)
+    }
+    Timer {
+        id: saveTimer
+        interval: 400
+        onTriggered: root.saveTabs()
+    }
+    onCurrentIndexChanged: if (_ready) saveTimer.restart()
+    Connections {
+        target: tabsModel
+        function onCountChanged() { if (root._ready) saveTimer.restart() }
     }
     // A second launch with a URL (forwarded over the session bus) opens it in a new tab.
     Connections {
@@ -310,8 +364,10 @@ Item {
         showToast("Downloaded " + name)
     }
     function _visited(url, title, isPrivate) {
-        if (!isPrivate)
+        if (!isPrivate) {
             store.recordVisit(url, title)
+            saveTimer.restart()
+        }
     }
 
     // ------------------------------------------------------------------ bar collapse (spec 5.3)
@@ -402,6 +458,8 @@ Item {
                 required property int index
                 required property bool privateTab
                 required property string startUrl
+                required property string savedTitle
+                required property bool lazy
                 objectName: "tab" + index
                 anchors.fill: parent
                 // While the overview is open every tab is shown (behind it) so thumbnails can be captured.
@@ -409,12 +467,15 @@ Item {
                 z: index === root.currentIndex ? 1 : 0
                 isPrivate: privateTab
                 initialUrl: startUrl
+                restoredTitle: savedTitle
+                deferred: lazy
+                current: index === root.currentIndex
                 profiles: profileLoader.item
                 store: root.store
                 bottomInset: bar.topLayout ? KitTheme.safeBottom : root.collapsedBarHeight
                 onLoadFinished: (u, t) => root._visited(u, t, tabItem.isPrivate)
                 onDownloadFinished: (n, p, s) => root._downloaded(n, p, s, tabItem.isPrivate)
-                onNewTabRequested: (u) => root.newTab(u, tabItem.isPrivate, true)
+                onNewTabRequested: (u) => root.newTab(u, tabItem.isPrivate, true, tabItem.index + 1)
                 onPermissionRequested: (req) => root.requestPermission(req, tabItem.isPrivate)
                 onExternalUrlRequested: (u) => root.openExternal(u)
                 readerTheme: root.readerTheme

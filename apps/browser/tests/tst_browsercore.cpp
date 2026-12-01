@@ -253,6 +253,28 @@ private slots:
         QCOMPARE(t.permission("lumen.example", "location"), QString());
     }
 
+    void tabsPersistWithoutPrivateOnes()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("browser.json");
+        {
+            BrowserStore s;
+            s.setStoragePath(path);
+            QVariantMap a { { "url", "https://kiln.example/" }, { "title", "Kiln" } };
+            QVariantMap p { { "url", "https://secret.example/" }, { "title", "Secret" }, { "private", true } };
+            QVariantMap start { { "url", "" }, { "title", "" } };
+            s.setTabs({ a, p, start }, 7);                  // index clamped to the kept tabs
+        }
+        BrowserStore t;
+        t.setStoragePath(path);
+        const QVariantList tabs = t.savedTabs();
+        QCOMPARE(tabs.size(), 2);
+        QCOMPARE(tabs.at(0).toMap().value("url").toString(), QString("https://kiln.example/"));
+        QCOMPARE(tabs.at(0).toMap().value("title").toString(), QString("Kiln"));
+        QCOMPARE(tabs.at(1).toMap().value("url").toString(), QString());
+        QCOMPARE(t.savedCurrentTab(), 1);
+    }
+
     void corruptFileIsIgnored()
     {
         QTemporaryDir dir;
