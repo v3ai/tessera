@@ -38,7 +38,7 @@ Item {
         function test_clockAndBattery() {
             compare(findChild(bar, "clock").text, Clock.time)
             Battery.level = 0.42
-            compare(findChild(bar, "batteryPercent").text, "42%")
+            compare(findChild(bar, "batteryPercent").text, "42")     // inside the body, no % sign
         }
         function test_clockFormat() {
             verify(/^\d{1,2}:30$/.test(findChild(bar, "clock").text))
@@ -106,16 +106,17 @@ Item {
             ShellState.lowPowerMode = false
             Battery.charging = true
             compare(g.fillColor, Theme.green)
-            verify(findChild(bar, "batteryBolt").visible)
+            tryVerify(function() { return findChild(bar, "batteryBolt").visible })   // scales in
             Battery.charging = false
-            verify(!findChild(bar, "batteryBolt").visible)
+            tryVerify(function() { return !findChild(bar, "batteryBolt").visible })
         }
         function test_batteryFillTracksLevel() {
             var f = findChild(bar, "batteryFill")
             Battery.level = 0.5
-            tryVerify(function() { return Math.abs(f.width - 9) < 0.2 })
+            // fill inset 1.5 pt in the 24.5 pt body: 21.5 pt at 100 %
+            tryVerify(function() { return Math.abs(f.width - 10.75) < 0.2 })
             Battery.level = 1.0
-            tryVerify(function() { return Math.abs(f.width - 18) < 0.2 })
+            tryVerify(function() { return Math.abs(f.width - 21.5) < 0.2 })
         }
         function test_batteryHiddenWithoutBattery() {
             Battery.present = false
@@ -138,7 +139,9 @@ Item {
             bar.telephonyAvailable = true
             bar.simPresent = false
             compare(bar.signalLevel, 0)
-            compare(findChild(bar, "technology").text, "No SIM")
+            verify(findChild(bar, "noSim").visible)
+            compare(findChild(bar, "noSim").text, "No SIM")
+            verify(!findChild(bar, "technology").visible)
         }
         function test_noModemHidesCellular() {
             bar.telephonyAvailable = false
@@ -154,12 +157,12 @@ Item {
         function test_privacyDots() {
             var d = findChild(bar, "privacyDots")
             verify(!d.visible)
-            bar.cameraActive = true
-            verify(d.visible)
-            verify(findChild(bar, "cameraDot").visible)
-            verify(!findChild(bar, "microphoneDot").visible)
             bar.microphoneActive = true
-            verify(findChild(bar, "microphoneDot").visible)
+            verify(d.visible)
+            verify(findChild(bar, "microphoneDot"))
+            bar.cameraActive = true                 // green wins: one dot only
+            verify(findChild(bar, "cameraDot"))
+            verify(!findChild(bar, "microphoneDot"))
             bar.cameraActive = false; bar.microphoneActive = false
             tryVerify(function() { return !d.visible })
         }
@@ -196,9 +199,9 @@ Item {
         }
         function test_indicatorsDoNotDependOnIconTheme() {
             // glyphs are own-drawn: showing every indicator needs no icon provider
-            ShellState.doNotDisturb = true; ShellState.rotationLocked = true
-            bar.alarmSet = true; bar.locationActive = true; Network.airplaneMode = true
-            var names = ["dndIndicator", "rotationLockIndicator", "alarmIndicator", "locationIndicator", "airplaneIndicator"]
+            ShellState.doNotDisturb = true
+            Network.airplaneMode = true
+            var names = ["dndIndicator", "airplaneIndicator"]
             for (var i = 0; i < names.length; ++i) {
                 var p = findChild(bar, names[i])
                 tryVerify(function() { return p.presence > 0.99 })
@@ -225,7 +228,8 @@ Item {
             Telephony.advanceClock(65000)
             tryCompare(txt, "text", "01:05")
             var l = findChild(bar, "leftZone")
-            verify(pill.x >= 0 && pill.x + pill.width <= l.width)
+            var px = pill.mapToItem(l, 0, 0).x
+            verify(px >= 0 && px + pill.width <= l.width)
             Telephony.hangup()
             tryVerify(function() { return !pill.visible && clock.opacity > 0.999 })
         }
@@ -306,15 +310,79 @@ Item {
         }
         function test_indicators() {
             ShellState.doNotDisturb = false
-            ShellState.rotationLocked = false
             tryVerify(function() { return !findChild(bar, "dndIndicator").visible })
-            tryVerify(function() { return !findChild(bar, "rotationLockIndicator").visible })
             ShellState.doNotDisturb = true
-            ShellState.rotationLocked = true
             verify(findChild(bar, "dndIndicator").visible)
-            verify(findChild(bar, "rotationLockIndicator").visible)
+            // rotation lock and alarm live in the Control Center status row, not the bar
+            ShellState.rotationLocked = true
             bar.alarmSet = true
-            verify(findChild(bar, "alarmIndicator").visible)
+            verify(!findChild(bar, "rotationLockIndicator"))
+            verify(!findChild(bar, "alarmIndicator"))
+        }
+
+        // ---- item set and layout (overlays spec 3.1 - 3.3, SB-1)
+        function test_modeGlyphBesideTheClockDndWins() {
+            var left = findChild(bar, "leftZone")
+            bar.locationActive = true
+            var loc = findChild(bar, "locationIndicator")
+            tryVerify(function() { return loc.visible && loc.presence > 0.99 })
+            verify(loc.mapToItem(left, 0, 0).x > findChild(bar, "clock").mapToItem(left, 0, 0).x)
+            verify(loc.mapToItem(left, 0, 0).x + loc.width <= left.width)
+            ShellState.doNotDisturb = true
+            var dnd = findChild(bar, "dndIndicator")
+            tryVerify(function() { return !loc.visible && dnd.visible })
+            verify(dnd.mapToItem(left, 0, 0).x + dnd.width <= left.width)
+        }
+        function test_technologyOnlyWithoutWifi() {
+            Network.cellularEnabled = true
+            Network.wifiEnabled = true
+            Network.wifiConnected = true
+            verify(!findChild(bar, "technology").visible, "Wi-Fi connected: no technology label")
+            Network.wifiConnected = false
+            if (bar.technology.length > 0)
+                verify(findChild(bar, "technology").visible)
+        }
+        function test_airplaneReplacesBars() {
+            Network.airplaneMode = true
+            verify(!findChild(bar, "cellular").visible)
+            verify(findChild(bar, "airplaneIndicator").visible)
+            verify(!findChild(bar, "technology").visible)
+        }
+        function test_batteryPercentInsideTheBody() {
+            Battery.level = 0.57
+            var g = findChild(bar, "batteryGlyph")
+            var n = findChild(bar, "batteryPercent")
+            var body = findChild(bar, "batteryBody")
+            compare(n.text, "57")
+            compare(body.width, 24.5)
+            var p = n.mapToItem(body, n.width / 2, n.height / 2)
+            fuzzyCompare(p.x, body.width / 2, 0.5)
+            fuzzyCompare(p.y, body.height / 2, 0.5)
+            verify(findChild(bar, "batteryPercentKnock").color != n.color, "knocked out of the fill")
+            bar.showBatteryPercent = false
+            verify(!n.visible)
+            bar.showBatteryPercent = true
+        }
+        function test_overflowDropsTechnologyFirst() {
+            if (Theme.cutout.width <= 0)
+                skip("needs a cutout profile")
+            Network.wifiEnabled = true
+            Network.wifiConnected = false
+            Network.cellularEnabled = true
+            bar.cameraActive = true
+            bar.anchors.fill = undefined
+            bar.width = 320
+            bar.height = 851
+            if (bar.technologyWanted) {
+                verify(bar.dropTechnology, "technology dropped on a 320 pt bar")
+                verify(!findChild(bar, "technology").visible)
+            }
+            verify(findChild(bar, "cellular").visible, "cellular never drops")
+            verify(findChild(bar, "battery").visible, "battery never drops")
+            // all right-group content stays inside the ear
+            var rz = findChild(bar, "rightZone"), row = findChild(bar, "rightRow")
+            verify(row.x >= 0 && row.x + row.width <= rz.width + 0.5, row.x + " " + row.width + " " + rz.width)
+            bar.anchors.fill = bar.parent
         }
         function test_batteryPrecedence() {
             // charging beats low-power beats low-battery red (documented in the README)

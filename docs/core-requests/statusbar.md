@@ -39,3 +39,9 @@ ShellSlot { name: "statusbar"; z: 60; sourceComponent: Component { StatusBar {
 - Shell integration: the `call` slot is mounted (services.md). Wiring `backdropLuminance` and `onTapped` is deferred.
 - 7. `CallOverlay.present()`: **declined for core** (services).
 - 8. `simulateSimPresent(bool)`: **already done** by the integration pass.
+
+## Battery percentage setting (overlays SB-1)
+- Status: open
+- Need: a `LiveSettings.batteryPercentage` (bool, default true) written by Settings > Battery.
+- Why: the percentage is drawn inside the battery body only when the setting is on (spec 3.3).
+- Workaround meanwhile: `StatusBar.showBatteryPercent` (default true) for the shell to bind.
