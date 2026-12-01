@@ -162,6 +162,7 @@ removed or re-added over SSH (`ssh user@172.16.42.1`):
 | `tessera-app-music` | Music | Qt Multimedia, GStreamer |
 | `tessera-app-calendar` | Calendar | |
 | `tessera-app-reminders` | Reminders | |
+| `tessera-app-bash` | Bash | bash in the foot terminal; hides foot's own three launchers (`apk del` brings them back) |
 | `tessera-dev-apps` | Kit Gallery, app template | developer apps, not installed by default |
 
 ```sh
