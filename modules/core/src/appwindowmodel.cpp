@@ -72,6 +72,7 @@ QHash<int, QByteArray> AppWindowModel::roleNames() const
         {ParentWindowIdRole, "parentWindowId"},
         {RootWindowIdRole, "rootWindowId"},
         {FullscreenRole, "fullscreen"},
+        {IsAndroidRole, "isAndroid"},
     };
 }
 
@@ -101,6 +102,7 @@ QVariant AppWindowModel::data(const QModelIndex &index, int role) const
     case ParentWindowIdRole: return w.parentId;
     case RootWindowIdRole: return rootOf(w.id);
     case FullscreenRole: return w.fullscreen;
+    case IsAndroidRole: return AppModel::instance()->isAndroid(w.appId.isEmpty() ? w.waylandAppId : w.appId);
     default: return {};
     }
 }
@@ -156,6 +158,14 @@ int AppWindowModel::findByAppId(const QString &appId) const
 {
     for (const Window &w : m_windows)
         if (w.parentId < 0 && (w.appId == appId || (!w.waylandAppId.isEmpty() && w.waylandAppId == appId)))
+            return w.id;
+    return -1;
+}
+
+int AppWindowModel::findRoot(const RootMatcher &match) const
+{
+    for (const Window &w : m_windows)
+        if (w.parentId < 0 && match(w.appId, w.waylandAppId, w.pid))
             return w.id;
     return -1;
 }

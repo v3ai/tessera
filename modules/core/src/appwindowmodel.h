@@ -42,7 +42,7 @@ class QDBusMessage;
 // Roles: windowId, appId (desktop id when resolvable), waylandAppId, title, name,
 //        pid, surface, shellSurface (XdgSurface), toplevel, active (root on screen),
 //        focused, parentWindowId (-1 = app window), rootWindowId, fullscreen,
-//        mock, color
+//        mock, color, isAndroid (a Waydroid app window, AppModel.isAndroid)
 class AppWindowModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -87,6 +87,7 @@ public:
         ParentWindowIdRole,
         RootWindowIdRole,
         FullscreenRole,
+        IsAndroidRole,
     };
     Q_ENUM(Roles)
 
@@ -142,6 +143,9 @@ public:
     void setBusSender(BusSender sender) { m_busSender = std::move(sender); }
     // Root (app) window of appId or -1.
     Q_INVOKABLE int findByAppId(const QString &appId) const;
+    // First root window (MRU order) for which match(appId, waylandAppId, pid) is true, -1 if none.
+    using RootMatcher = std::function<bool(const QString &appId, const QString &waylandAppId, qint64 pid)>;
+    int findRoot(const RootMatcher &match) const;
     Q_INVOKABLE QVariantMap get(int row) const;
     Q_INVOKABLE QVariantMap window(int windowId) const { return get(rowOf(windowId)); }
     // Root window of windowId (itself for app windows), -1 if unknown.

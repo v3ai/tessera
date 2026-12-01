@@ -71,6 +71,11 @@ Item {
         name: "call-start-symbolic"
         color: "white"
     }
+    AppIcon {
+        id: calendarIcon
+        x: 300
+        appId: "org.tessera.mock.calendar"
+    }
     // Pressed app icon over white (F-19).
     Rectangle {
         id: pressHost
@@ -267,6 +272,48 @@ Item {
             compare(slot.item, null)
             Session.disabledSlots = []
             verify(slot.item !== null)
+        }
+
+        // Icon style setting -> appearance in the requested URL; the calendar asks for Clock's day.
+        function test_appIconAppearance() {
+            SettingsStore.remove("homescreen.iconStyle")
+            SettingsStore.remove("homescreen.iconTint")
+            tryCompare(LiveSettings, "iconStyle", "default")
+            compare(icon.appearance, "default")
+            compare(icon.effectiveSource, icon.source)
+            verify(calendarIcon.effectiveSource.indexOf("dynamic=date") > 0)
+            verify(calendarIcon.effectiveSource.indexOf("date=2026-06-01") > 0, calendarIcon.effectiveSource)
+
+            SettingsStore.setValue("homescreen.iconStyle", "dark")
+            tryCompare(icon, "appearance", "dark")
+            verify(icon.effectiveSource.indexOf("appearance=dark") > 0)
+            verify(icon.effectiveSource.indexOf("tint=") < 0)
+
+            SettingsStore.setValue("homescreen.iconStyle", "tinted")
+            SettingsStore.setValue("homescreen.iconTint", 120)
+            tryCompare(icon, "appearance", "tinted")
+            verify(icon.effectiveSource.indexOf("appearance=tinted&tint=") > 0, icon.effectiveSource)
+            const tint = icon.effectiveSource.split("tint=")[1].substring(0, 6)
+            verify(parseInt(tint.substring(2, 4), 16) > parseInt(tint.substring(0, 2), 16), tint) // green hue
+
+            SettingsStore.setValue("homescreen.iconStyle", "auto")
+            tryCompare(icon, "appearance", "default")
+            ShellState.darkMode = true
+            compare(icon.appearance, "dark")
+            ShellState.darkMode = false
+            compare(icon.appearance, "default")
+            SettingsStore.setValue("homescreen.iconStyle", "light") // the Settings app's word for default
+            tryCompare(LiveSettings, "iconStyle", "default")
+
+            // Every appearance renders.
+            for (const look of ["dark", "tinted", "default"]) {
+                SettingsStore.setValue("homescreen.iconStyle", look)
+                tryCompare(calendarIcon, "appearance", look)
+                const img = calendarIcon.children[0]
+                tryCompare(img, "status", Image.Ready)
+            }
+            SettingsStore.remove("homescreen.iconStyle")
+            SettingsStore.remove("homescreen.iconTint")
         }
 
         function test_icons() {

@@ -10,3 +10,12 @@ tessera_module(core
 )
 target_include_directories(tessera_coreplugin PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(tessera_coreplugin PRIVATE tessera_core)
+# Mock mode draws the first-party apps' own artwork (apps/<app>/assets/icon.svg) when the source tree
+# is there ($TESSERA_SOURCE_DIR first); installed builds fall back to generated tiles.
+target_compile_definitions(tessera_core PRIVATE TESSERA_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
+# tst_singleinstance starts real Wayland clients against an in-process compositor.
+if(TARGET tessera_core_tst_singleinstance)
+    target_compile_definitions(tessera_core_tst_singleinstance PRIVATE
+        TESSERA_TESTCLIENT="$<TARGET_FILE:tessera-testclient>")
+    add_dependencies(tessera_core_tst_singleinstance tessera-testclient)
+endif()

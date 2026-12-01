@@ -88,6 +88,44 @@ class TestAppIcons : public QObject
 private Q_SLOTS:
     void initTestCase() { QVERIFY(m_tmp.isValid()); }
 
+    // Runs first: AppModel is still in mock mode.
+    void mockModeUsesAppArtwork()
+    {
+        AppModel *m = AppModel::instance();
+        QVERIFY(m->mock());
+        QVERIFY2(!qEnvironmentVariable("TESSERA_SOURCE_DIR").isEmpty(), "ctest sets TESSERA_SOURCE_DIR");
+        const QVariantMap phone = m->app(QStringLiteral("org.tessera.mock.phone"));
+        QVERIFY(phone.value(QStringLiteral("icon")).toString().endsWith(QLatin1String("/apps/phone/assets/icon.svg")));
+        QCOMPARE(phone.value(QStringLiteral("glyph")).toString(), QStringLiteral("call-start-symbolic")); // role kept
+        const QString src = phone.value(QStringLiteral("iconSource")).toString();
+        QVERIFY(src.contains(QLatin1String("icon=")));
+        QVERIFY(!src.contains(QLatin1String("glyph=")));
+        // Apps without a first-party counterpart keep their generated tile.
+        const QVariantMap maps = m->app(QStringLiteral("org.tessera.mock.maps"));
+        QVERIFY(maps.value(QStringLiteral("icon")).toString().isEmpty());
+        QVERIFY(maps.value(QStringLiteral("iconSource")).toString().contains(QLatin1String("glyph=")));
+        // The calendar draws today's date.
+        const QVariantMap cal = m->app(QStringLiteral("org.tessera.mock.calendar"));
+        QCOMPARE(cal.value(QStringLiteral("dynamicIcon")).toString(), QStringLiteral("date"));
+        QVERIFY(cal.value(QStringLiteral("iconSource")).toString().contains(QLatin1String("dynamic=date")));
+
+        // The artwork renders: the phone tile is green (full-bleed, clipped to the tile).
+        const QString path = phone.value(QStringLiteral("icon")).toString();
+        const QImage img = TesseraImageProvider::renderAppIcon(path, QColor(), QString(), QStringLiteral("Phone"), 64);
+        const QColor edge = at(img, 6, 32);
+        QVERIFY2(edge.green() > edge.red() + 40 && edge.green() > edge.blue() + 40, qPrintable(edge.name()));
+        QCOMPARE(qAlpha(img.pixel(0, 0)), 0);
+        // Its dark artwork exists and is used: near-black tile.
+        const QImage dark = TesseraImageProvider::renderAppIcon(path, QColor(), QString(), QStringLiteral("Phone"), 64,
+                                                                style("dark"));
+        QVERIFY2(at(dark, 6, 32).lightness() < 60, qPrintable(at(dark, 6, 32).name()));
+        // Tinted: the glyph takes the tint's hue (red here).
+        const QImage tinted = TesseraImageProvider::renderAppIcon(path, QColor(), QString(), QStringLiteral("Phone"), 64,
+                                                                  style("tinted", QColor::fromHsv(0, 150, 255)));
+        QVERIFY2(at(tinted, 6, 32).lightness() < 60, qPrintable(at(tinted, 6, 32).name()));
+        QVERIFY2(hueNear(brightest(tinted), 0), qPrintable(brightest(tinted).name()));
+    }
+
     void siblingVariants()
     {
         const QString dir = m_tmp.filePath(QStringLiteral("sib"));

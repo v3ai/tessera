@@ -56,8 +56,9 @@ See ARCHITECTURE.md ("Core") for the full type list. Quick reference:
   widgetSize, dockY, dockWidth, dockRadius, pageControlY, ...}`, `Theme.folder.*`, `Theme.cc.*`,
   `Theme.keyboard.*`, `Theme.iconSize.{search, switcherHeader}`.
 
-The `_kitPrevious` object at the end of Theme.qml only keeps the lines the Kit token check
-(`kit.token_sync`) still compares; it is not API and goes away once Kit copies the new block.
+The `_kitPrevious` object at the end of Theme.qml only keeps the one line (`accent: blue`) the Kit
+token check (`kit.token_sync`) still compares; it is not API and goes away once the Kit moves that
+line out of its shared block.
 
 ## Building blocks
 
@@ -99,6 +100,34 @@ ScrollPhysics { id: sp; viewportSize: list.height; maximum: list.contentHeight -
   previous haptic and same-style impacts within 50 ms are dropped, `droppedCount`), `resetRateLimit()`.
 - `AppModel`: `actions` role / `actions(appId)` (`[{id, name, icon}]` from `[Desktop Action x]`),
   `launchAction(appId, actionId)`, `actionLaunched`. Child processes get `TESSERA_SHELL_CALL_UI=1`.
+- `AppModel` lists every installed application (`$XDG_DATA_HOME` + `$XDG_DATA_DIRS` `applications/`,
+  NoDisplay/Hidden/TryExec, OnlyShowIn/NotShowIn against `$XDG_CURRENT_DESKTOP` + "Tessera") and
+  watches the directories (also not-yet-existing ones and subdirectories): installs appear live, an
+  unchanged rescan keeps the model. Waydroid entries (`waydroid.<package>.desktop`,
+  `Exec=waydroid app launch <package>`) get `isAndroid` / `androidPackage` roles, their icon falls back
+  to `~/.local/share/waydroid/data/icons/<package>.png`, and Android windows map back by app_id
+  prefix (`waydroid.<package>`, `<package>`, either followed by `.`/`/`/`:`; longest package wins).
+  `AppWindowModel` has `isAndroid` too.
+- Launch audit + shutdown safeguard: every process the shell starts is logged at info level
+  (`tessera.launch`: `tessera: launch <desktop id> pid <pid>: <argv>`). `LaunchGuard` refuses
+  poweroff/reboot/halt/suspend commands (also behind env, `sh -c`, sudo-style and terminal wrappers,
+  logind/systemd D-Bus calls, `/sys/power/state` writes): warning in the log, `launchRefused` +
+  `launchFailed("refused: ...")`, nothing started. Only the power module's slider powers off (logind).
+  C++ modules start helpers with `AppModel::startCommand(argv)` (guarded and logged) rather than QProcess.
+- Single instance: `launch()` activates the app's window when one exists (`windowFor(appId)`: desktop
+  id, app_id == id or `StartupWMClass`, Android prefix), and does not start a second process while
+  the first is still starting (alive, no window, younger than `pendingLaunchMs`, 20 s).
+- App icon appearances: `AppIcon.appearance` ("default" / "dark" / "tinted", bound to
+  `LiveSettings.iconStyle`: "auto" follows `ShellState.darkMode`, "light" = default) and `tint`
+  (`LiveSettings.iconTintHue`); `effectiveSource` is `source` + `appearance=..&tint=RRGGBB`. The provider
+  uses `<stem>-dark.<ext>` / `<stem>-tinted.<ext>` next to the icon file or the theme icons
+  `<name>-dark` / `<name>-tinted`, falls back to the base icon; generated tiles have dark/tinted forms.
+- Live calendar icon: `dynamicIcon` role "date" (org.tessera.Calendar, the mock calendar, or
+  `X-Tessera-DynamicIcon=date`); `AppIcon` adds `date=` from `Clock`, so the tile changes at midnight.
+- Mock mode draws the first-party apps' own artwork (`apps/<app>/assets/icon.svg` from
+  `$TESSERA_SOURCE_DIR` or the source tree) for the mock apps that have one.
+- `ShellState.lockAuthenticated` (biometrics CO-1, W: lockscreen): the owner matched while locked;
+  cleared on unlock and screen off, refused while unlocked/blanked.
 - `AppWindowModel.requestScrollToTop()` + `scrollToTopRequested(appId)`; the session-bus signal is
   `org.tessera.Shell1.ScrollToTop(s appId)` on `/org/tessera/Shell1`.
 - `ShellState.ncShown` (0..1, notifications), `homePosition` (real, homescreen),
@@ -120,7 +149,11 @@ tst_foundations (text table, styles, weights, tracking, colours, IC, elevation, 
 tst_contrast (WCAG ratios of labels on every background), tst_edgeswipearea (geometry, swipes,
 ranges, arbitration, axis lock, rest rule, touch), tst_springvalue (physics, rest rule, reduce
 motion, instant switch, VelocityTracker), tst_scrollphysics (coast, curve, rubber band, edge
-bounce, catch), tst_shapes (continuous corner geometry), tst_appmodel (.desktop parsing incl.
+bounce, catch), tst_shapes (continuous corner geometry), tst_launch (launch guard table, refused launches, audit
+log, still-starting rule, Waydroid entries and window mapping, XDG_CURRENT_DESKTOP, live directory
+watching), tst_singleinstance (real tessera-testclient processes on an in-process compositor:
+second launch activates, double tap, StartupWMClass), tst_appicons (dark/tinted variants and
+fallbacks, generated tiles, calendar date tile, mock artwork), tst_appmodel (.desktop parsing incl.
 actions, localization, filtering, precedence, Exec quoting, search, launch, child env, icon
 rendering), tst_shellcore (ShellState, AppWindowModel MRU, scroll-to-top, Haptics patterns and
 rate limit, HardwareKeys, Registry, Session, IM probe), tst_safeimage (image loading, resource
@@ -130,7 +163,8 @@ icons, placeholder), tst_livesettings, tst_corerequests.
 
 `screens/` (tessera-shot, scale 2; scenes in `tests/shots/`): `palette-{light,dark,ic-light,ic-dark}.png`,
 `material.png`, `material-rt.png`, `continuous-corners.png`, `cc-icons.png`,
-`glass-{light,dark,clear}.png` (the second button is pressed).
+`glass-{light,dark,clear}.png` (the second button is pressed), `app-icons-{default,dark,tinted}.png`
+(every mock app's icon per appearance, scene `tests/shots/AppIcons.qml`).
 
 ## SettingsStore notes
 

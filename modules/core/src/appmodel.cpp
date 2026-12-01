@@ -3,6 +3,7 @@
 
 #include "appwindowmodel.h"
 #include "imageprovider.h"
+#include "launchguard.h"
 #include "session.h"
 #include "settingsstore.h"
 
@@ -12,11 +13,17 @@
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QFile>
 #include <QJSEngine>
+#include <QLoggingCategory>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QStandardPaths>
 #include <algorithm>
+#include <cerrno>
+#include <csignal>
+
+Q_LOGGING_CATEGORY(lcLaunch, "tessera.launch", QtInfoMsg)
 
 namespace {
 struct MockApp {
@@ -90,6 +97,87 @@ const MockAction kMockActions[] = {
     {"wallpapers", "new-wallpaper", "Add Wallpaper", "list-add-symbolic"},
     {"editor", "new-document", "New Document", "document-new-symbolic"},
 };
+// First-party apps whose artwork (apps/<dir>/assets/icon.svg) stands in for a mock app's tile.
+const char *const kMockArtwork[] = {"phone", "messages", "camera", "photos", "settings", "clock", "calendar",
+                                    "weather", "music", "notes", "calculator", "files", "browser", "contacts"};
+
+// apps/<name>/assets/icon.svg of the source tree ($TESSERA_SOURCE_DIR, else the tree this was built
+// from), "" when there is none (installed builds keep the generated tiles in mock mode).
+QString mockArtwork(const char *name)
+{
+    if (std::none_of(std::begin(kMockArtwork), std::end(kMockArtwork),
+                     [name](const char *n) { return qstrcmp(n, name) == 0; }))
+        return {};
+    QStringList roots;
+    const QString env = qEnvironmentVariable("TESSERA_SOURCE_DIR");
+    if (!env.isEmpty())
+        roots << env;
+#ifdef TESSERA_SOURCE_ROOT
+    roots << QStringLiteral(TESSERA_SOURCE_ROOT);
+#endif
+    for (const QString &root : std::as_const(roots)) {
+        const QString path = root + QStringLiteral("/apps/") + QLatin1String(name) + QStringLiteral("/assets/icon.svg");
+        if (QFileInfo(path).isFile())
+            return path;
+    }
+    return {};
+}
+
+// Apps whose icon shows today's date instead of their artwork.
+QString dynamicIconOf(const DesktopEntry &e)
+{
+    if (!e.dynamicIcon.isEmpty())
+        return e.dynamicIcon;
+    if (e.id == QLatin1String("org.tessera.Calendar") || e.id == QLatin1String("org.tessera.mock.calendar"))
+        return QStringLiteral("date");
+    return {};
+}
+
+// Length of the Android package `pkg` matched by Wayland app_id `wl` ("waydroid.<pkg>", "<pkg>", either
+// followed by '.', '/' or ':' and more), 0 if it does not match.
+int androidMatch(const QString &wl, const QString &pkg)
+{
+    if (pkg.isEmpty())
+        return 0;
+    QString rest = wl;
+    if (rest.startsWith(QLatin1String("waydroid."), Qt::CaseInsensitive))
+        rest = rest.mid(9);
+    if (!rest.startsWith(pkg, Qt::CaseInsensitive))
+        return 0;
+    if (rest.size() == pkg.size())
+        return int(pkg.size());
+    const QChar next = rest.at(pkg.size());
+    return next == QLatin1Char('.') || next == QLatin1Char('/') || next == QLatin1Char(':') ? int(pkg.size()) : 0;
+}
+
+// Linux: a process that exists and is not a zombie.
+bool processAlive(qint64 pid)
+{
+    if (pid <= 0)
+        return false;
+    if (::kill(pid_t(pid), 0) != 0 && errno == ESRCH)
+        return false;
+    QFile stat(QStringLiteral("/proc/%1/stat").arg(pid));
+    if (stat.open(QIODevice::ReadOnly)) {
+        const QByteArray s = stat.read(512);
+        const qsizetype close = s.lastIndexOf(')');
+        if (close > 0 && close + 2 < s.size() && s.at(close + 2) == 'Z')
+            return false;
+    }
+    return true;
+}
+
+QString signature(const AppModel::App &a)
+{
+    const DesktopEntry &e = a.entry;
+    QStringList parts{e.id, e.path, e.name, e.genericName, e.comment, e.icon, e.exec, e.startupWmClass,
+                      e.categories.join(QLatin1Char(';')), e.keywords.join(QLatin1Char(';')),
+                      e.mimeTypes.join(QLatin1Char(';')), e.terminal ? QStringLiteral("t") : QString(),
+                      QString::number(a.addedAt), a.androidPackage, a.dynamicIcon};
+    for (const DesktopEntry::Action &act : e.actions)
+        parts << act.id << act.name << act.icon << act.exec;
+    return parts.join(QChar(0x1f));
+}
 } // namespace
 
 AppModel *AppModel::instance()
@@ -155,6 +243,9 @@ QHash<int, QByteArray> AppModel::roleNames() const
         {LastLaunchedRole, "lastLaunched"},
         {LaunchCountRole, "launchCount"},
         {ActionsRole, "actions"},
+        {IsAndroidRole, "isAndroid"},
+        {AndroidPackageRole, "androidPackage"},
+        {DynamicIconRole, "dynamicIcon"},
     };
 }
 
@@ -171,7 +262,10 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
     case CommentRole: return a.entry.comment;
     case IconRole: return a.entry.icon;
     case IconSourceRole:
-        return TesseraImageProvider::appIconUrl(a.entry.id, a.entry.icon, a.color, a.glyph, a.entry.name);
+        // Artwork wins over the mock glyph; AppIcon adds appearance, tint and date.
+        return TesseraImageProvider::appIconUrl(a.entry.id, a.entry.icon, a.color,
+                                                a.entry.icon.isEmpty() ? a.glyph : QString(), a.entry.name,
+                                                a.dynamicIcon);
     case CategoriesRole: return a.entry.categories;
     case KeywordsRole: return a.entry.keywords;
     case DesktopFileRole: return a.entry.path;
@@ -182,6 +276,9 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
     case LastLaunchedRole: return lastLaunched(a.entry.id);
     case LaunchCountRole: return launchCount(a.entry.id);
     case ActionsRole: return actions(a.entry.id);
+    case IsAndroidRole: return !a.androidPackage.isEmpty();
+    case AndroidPackageRole: return a.androidPackage;
+    case DynamicIconRole: return a.dynamicIcon;
     default: return {};
     }
 }
@@ -272,14 +369,104 @@ void AppModel::setApplicationDirs(const QStringList &dirs)
 
 void AppModel::reload()
 {
+    if (!m_mock) {
+        QList<App> apps = scanDesktopFiles();
+        // A watched directory changes for many reasons (editor temp files, unrelated installs): keep the
+        // model (and every delegate) when the visible list is the same.
+        if (!m_apps.isEmpty() && sameApps(apps, m_apps))
+            return;
+        beginResetModel();
+        m_apps = std::move(apps);
+        endResetModel();
+        Q_EMIT countChanged();
+        return;
+    }
     beginResetModel();
     m_apps.clear();
-    if (m_mock)
-        loadMock();
-    else
-        loadDesktopFiles();
+    loadMock();
     endResetModel();
     Q_EMIT countChanged();
+}
+
+bool AppModel::sameApps(const QList<App> &a, const QList<App> &b) const
+{
+    if (a.size() != b.size())
+        return false;
+    for (qsizetype i = 0; i < a.size(); ++i)
+        if (signature(a.at(i)) != signature(b.at(i)))
+            return false;
+    return true;
+}
+
+void AppModel::setPendingLaunchMs(int ms)
+{
+    if (ms == m_pendingLaunchMs)
+        return;
+    m_pendingLaunchMs = ms;
+    Q_EMIT pendingLaunchMsChanged();
+}
+
+QStringList AppModel::currentDesktops()
+{
+    QStringList out;
+    for (const QString &d : qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(QLatin1Char(':'), Qt::SkipEmptyParts))
+        if (!d.trimmed().isEmpty() && !out.contains(d.trimmed(), Qt::CaseInsensitive))
+            out << d.trimmed();
+    if (!out.contains(QStringLiteral("Tessera"), Qt::CaseInsensitive))
+        out << QStringLiteral("Tessera");
+    return out;
+}
+
+QStringList AppModel::watchedPaths() const
+{
+    if (!m_watcher)
+        return {};
+    return m_watcher->directories() + m_watcher->files();
+}
+
+void AppModel::watchDirectories(const QStringList &dirs)
+{
+    if (!m_watcher) {
+        m_watcher = new QFileSystemWatcher(this);
+        connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_reloadTimer.start(); });
+        connect(m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_reloadTimer.start(); });
+    }
+    QStringList want;
+    for (const QString &dir : dirs) {
+        if (QFileInfo(dir).isDir()) {
+            want << QDir::cleanPath(dir);
+            QDirIterator sub(dir, QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+            while (sub.hasNext())
+                want << QDir::cleanPath(sub.next());
+            continue;
+        }
+        // Not there yet (no app ever wrote ~/.local/share/applications): watch the nearest existing
+        // parent, so the directory appearing triggers a rescan (which then watches it).
+        QString parent = QFileInfo(QDir::cleanPath(dir)).path();
+        for (int i = 0; i < 8 && !QFileInfo(parent).isDir() && parent != QLatin1String("/"); ++i)
+            parent = QFileInfo(parent).path();
+        if (QFileInfo(parent).isDir() && parent != QLatin1String("/"))
+            want << parent;
+    }
+    // Files of the user's own directory (the first one) too: waydroid rewrites its entries in place.
+    if (!dirs.isEmpty() && QFileInfo(dirs.first()).isDir()) {
+        QDirIterator it(dirs.first(), {QStringLiteral("*.desktop")}, QDir::Files);
+        while (it.hasNext())
+            want << QDir::cleanPath(it.next());
+    }
+    want.removeDuplicates();
+    const QStringList have = m_watcher->directories() + m_watcher->files();
+    QStringList drop, add;
+    for (const QString &p : have)
+        if (!want.contains(p))
+            drop << p;
+    for (const QString &p : std::as_const(want))
+        if (!have.contains(p))
+            add << p;
+    if (!drop.isEmpty())
+        m_watcher->removePaths(drop);
+    if (!add.isEmpty())
+        m_watcher->addPaths(add);
 }
 
 void AppModel::loadMock()
@@ -296,6 +483,8 @@ void AppModel::loadMock()
         a.entry.valid = true;
         a.color = QString::fromUtf8(m.color);
         a.glyph = QString::fromUtf8(m.glyph);
+        a.entry.icon = mockArtwork(m.id); // the real app's artwork when the source tree is there
+        a.dynamicIcon = dynamicIconOf(a.entry);
         for (const MockAction &ma : kMockActions) {
             if (qstrcmp(ma.app, m.id) != 0)
                 continue;
@@ -307,23 +496,19 @@ void AppModel::loadMock()
     // Mock list keeps its curated order (home screen layout), not alphabetical.
 }
 
-void AppModel::loadDesktopFiles()
+QList<AppModel::App> AppModel::scanDesktopFiles()
 {
     const QStringList dirs = applicationDirs();
     QHash<QString, bool> seen;
-    const QStringList desktops = {QStringLiteral("Tessera")};
+    const QStringList desktops = currentDesktops();
+    watchDirectories(dirs);
+    const QString waydroidIcons = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/waydroid/data/icons/");
 
-    if (!m_watcher) {
-        m_watcher = new QFileSystemWatcher(this);
-        connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_reloadTimer.start(); });
-    }
-    if (!m_watcher->directories().isEmpty())
-        m_watcher->removePaths(m_watcher->directories());
-
+    QList<App> apps;
     for (const QString &dir : dirs) {
         if (!QFileInfo(dir).isDir())
             continue;
-        m_watcher->addPath(dir);
         QDirIterator it(dir, {QStringLiteral("*.desktop")}, QDir::Files, QDirIterator::Subdirectories);
         while (it.hasNext()) {
             const QString path = it.next();
@@ -332,20 +517,50 @@ void AppModel::loadDesktopFiles()
             id.chop(int(qstrlen(".desktop")));
             id.replace(QLatin1Char('/'), QLatin1Char('-'));
             if (seen.contains(id))
-                continue; // earlier dirs take precedence (XDG_DATA_HOME first)
+                continue; // earlier dirs take precedence (XDG_DATA_HOME first); a Hidden entry masks later ones
             seen.insert(id, true);
             DesktopEntry e = DesktopEntry::parse(path, id);
             if (!e.shouldShow(desktops))
                 continue;
             const QFileInfo fi(path);
             const QDateTime born = fi.birthTime().isValid() ? fi.birthTime() : fi.lastModified();
-            m_apps << App{e, QString(), QString(), born.isValid() ? born.toMSecsSinceEpoch() : 0};
+            App a{e, QString(), QString(), born.isValid() ? born.toMSecsSinceEpoch() : 0, QString(), QString()};
+            a.androidPackage = androidPackageOf(e);
+            if (!a.androidPackage.isEmpty()
+                && (e.icon.isEmpty() || (QFileInfo(e.icon).isAbsolute() && !QFileInfo::exists(e.icon)))) {
+                const QString png = waydroidIcons + a.androidPackage + QStringLiteral(".png");
+                if (QFileInfo::exists(png))
+                    a.entry.icon = png;
+            }
+            a.dynamicIcon = dynamicIconOf(e);
+            apps << a;
         }
     }
     QCollator coll;
     coll.setCaseSensitivity(Qt::CaseInsensitive);
-    std::sort(m_apps.begin(), m_apps.end(),
-              [&](const App &a, const App &b) { return coll.compare(a.entry.name, b.entry.name) < 0; });
+    std::sort(apps.begin(), apps.end(), [&](const App &a, const App &b) {
+        const int c = coll.compare(a.entry.name, b.entry.name);
+        return c != 0 ? c < 0 : a.entry.id < b.entry.id;
+    });
+    return apps;
+}
+
+QString AppModel::androidPackageOf(const DesktopEntry &e)
+{
+    const QStringList argv = e.commandLine();
+    for (qsizetype i = 0; i + 3 < argv.size(); ++i)
+        if (QFileInfo(argv.at(i)).fileName() == QLatin1String("waydroid") && argv.at(i + 1) == QLatin1String("app")
+            && argv.at(i + 2) == QLatin1String("launch"))
+            return argv.at(i + 3);
+    if (e.id.startsWith(QLatin1String("waydroid."), Qt::CaseInsensitive) && e.id.size() > 9)
+        return e.id.mid(9);
+    return {};
+}
+
+bool AppModel::isAndroid(const QString &appId) const
+{
+    const App *a = find(appId);
+    return a ? !a->androidPackage.isEmpty() : appId.startsWith(QLatin1String("waydroid."), Qt::CaseInsensitive);
 }
 
 QStringList AppModel::childEnvironment()
@@ -374,22 +589,84 @@ QStringList AppModel::childEnvironment()
 
 bool AppModel::startProcess(const QStringList &argv, const QString &appId)
 {
-    if (argv.isEmpty())
-        return false;
-    QProcess p;
-    p.setProgram(argv.first());
-    p.setArguments(argv.mid(1));
-    p.setEnvironment(childEnvironment());
-    p.setWorkingDirectory(QDir::homePath());
-    p.setStandardInputFile(QProcess::nullDevice());
-    qint64 pid = 0;
-    if (!p.startDetached(&pid)) {
+    return startCommand(argv, appId) > 0;
+}
+
+qint64 AppModel::startCommand(const QStringList &argv, const QString &appId)
+{
+    const QString who = appId.isEmpty() ? QStringLiteral("(command)") : appId;
+    if (argv.isEmpty() || argv.first().isEmpty()) {
+        Q_EMIT launchFailed(appId, QStringLiteral("empty command"));
+        return -1;
+    }
+    const QString power = LaunchGuard::powerCommand(argv);
+    if (!power.isEmpty()) {
+        qCWarning(lcLaunch, "tessera: refused to launch %s: \"%s\" would power off, reboot or suspend the device"
+                            " (only the power slider may, through logind): %s",
+                  qPrintable(who), qPrintable(power), qPrintable(LaunchGuard::quoteArgv(argv)));
+        Q_EMIT launchRefused(appId, argv, power);
+        Q_EMIT launchFailed(appId, QStringLiteral("refused: %1").arg(power));
+        return -1;
+    }
+    qint64 pid = -1;
+    if (m_starter) {
+        pid = m_starter(argv);
+    } else {
+        QProcess p;
+        p.setProgram(argv.first());
+        p.setArguments(argv.mid(1));
+        p.setEnvironment(childEnvironment());
+        p.setWorkingDirectory(QDir::homePath());
+        p.setStandardInputFile(QProcess::nullDevice());
+        if (!p.startDetached(&pid))
+            pid = -1;
+    }
+    if (pid <= 0) {
+        qCWarning(lcLaunch, "tessera: could not launch %s: %s", qPrintable(who), qPrintable(LaunchGuard::quoteArgv(argv)));
         Q_EMIT launchFailed(appId, QStringLiteral("could not start %1").arg(argv.first()));
+        return -1;
+    }
+    qCInfo(lcLaunch, "tessera: launch %s pid %lld: %s", qPrintable(who), pid, qPrintable(LaunchGuard::quoteArgv(argv)));
+    if (!appId.isEmpty()) {
+        m_pidToApp.insert(pid, appId);
+        m_pending.insert(appId, {pid, QDateTime::currentMSecsSinceEpoch()});
+    }
+    Q_EMIT processStarted(appId, argv, pid);
+    return pid;
+}
+
+bool AppModel::launchPending(const QString &appId)
+{
+    const auto it = m_pending.constFind(appId);
+    if (it == m_pending.cend())
+        return false;
+    if (QDateTime::currentMSecsSinceEpoch() - it->startedAt >= m_pendingLaunchMs || !processAlive(it->pid)) {
+        m_pending.remove(appId);
         return false;
     }
-    if (!appId.isEmpty())
-        m_pidToApp.insert(pid, appId);
     return true;
+}
+
+int AppModel::windowFor(const QString &appId) const
+{
+    const AppWindowModel *windows = AppWindowModel::instance();
+    const int direct = windows->findByAppId(appId);
+    if (direct >= 0 || appId.isEmpty())
+        return direct;
+    const App *a = find(appId);
+    if (!a)
+        return -1;
+    return windows->findRoot([this, a, &appId](const QString &, const QString &wl, qint64 pid) {
+        if (wl.isEmpty())
+            return false;
+        if (wl.compare(a->entry.id, Qt::CaseInsensitive) == 0)
+            return true;
+        if (!a->entry.startupWmClass.isEmpty() && wl.compare(a->entry.startupWmClass, Qt::CaseInsensitive) == 0)
+            return true;
+        if (androidMatch(wl, a->androidPackage) > 0)
+            return resolveAppId(pid, wl) == appId;
+        return false;
+    });
 }
 
 int AppModel::launchCount(const QString &appId) const
@@ -457,8 +734,9 @@ void AppModel::recordLaunch(const QString &appId)
 bool AppModel::launch(const QString &appId)
 {
     AppWindowModel *windows = AppWindowModel::instance();
-    const int existing = windows->findByAppId(appId);
+    const int existing = windowFor(appId);
     if (existing >= 0) {
+        // Single instance (device run: a second Calculator process next to the running one).
         windows->activate(existing);
         recordLaunch(appId);
         Q_EMIT launched(appId);
@@ -472,6 +750,13 @@ bool AppModel::launch(const QString &appId)
     if (m_mock) {
         windows->addMockWindow(appId, a->entry.name, a->color);
         recordLaunch(appId);
+        Q_EMIT launched(appId);
+        return true;
+    }
+    if (launchPending(appId)) {
+        // Tapped again while the first process is still starting: its window will come.
+        qCInfo(lcLaunch, "tessera: %s is still starting (pid %lld), not starting it again", qPrintable(appId),
+               m_pending.value(appId).pid);
         Q_EMIT launched(appId);
         return true;
     }
@@ -525,7 +810,7 @@ bool AppModel::launchAction(const QString &appId, const QString &actionId)
         const QString term = qEnvironmentVariable("TERMINAL", QStringLiteral("foot"));
         argv = QStringList{term, QStringLiteral("-e")} + argv;
     }
-    const int existing = AppWindowModel::instance()->findByAppId(appId);
+    const int existing = windowFor(appId);
     if (existing >= 0)
         AppWindowModel::instance()->activate(existing);
     if (!startProcess(argv, appId))
@@ -558,7 +843,7 @@ bool AppModel::launchWithUrl(const QString &appId, const QString &url)
         const QString term = qEnvironmentVariable("TERMINAL", QStringLiteral("foot"));
         argv = QStringList{term, QStringLiteral("-e")} + argv;
     }
-    const int existing = AppWindowModel::instance()->findByAppId(appId);
+    const int existing = windowFor(appId);
     if (existing >= 0)
         AppWindowModel::instance()->activate(existing);
     // A running single-instance app forwards the URL itself; the new process exits quickly.
@@ -571,7 +856,7 @@ bool AppModel::launchWithUrl(const QString &appId, const QString &url)
 
 bool AppModel::launchCommand(const QString &commandLine)
 {
-    return startProcess(QProcess::splitCommand(commandLine), QString());
+    return startCommand(QProcess::splitCommand(commandLine)) > 0;
 }
 
 QString AppModel::resolveAppId(qint64 pid, const QString &waylandAppId) const
@@ -585,6 +870,18 @@ QString AppModel::resolveAppId(qint64 pid, const QString &waylandAppId) const
                 || a.entry.id.endsWith(QLatin1Char('.') + waylandAppId, Qt::CaseInsensitive))
                 return a.entry.id;
         }
+        // Android (Waydroid) windows: the longest package matching the app_id (see the class comment).
+        const App *best = nullptr;
+        int bestLen = 0;
+        for (const App &a : m_apps) {
+            const int len = androidMatch(waylandAppId, a.androidPackage);
+            if (len > bestLen) {
+                best = &a;
+                bestLen = len;
+            }
+        }
+        if (best)
+            return best->entry.id;
     }
     if (m_pidToApp.contains(pid))
         return m_pidToApp.value(pid);
