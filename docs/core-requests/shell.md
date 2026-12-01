@@ -75,3 +75,29 @@ broken there. The shell side is done and works around each one as described.
 - Proposed API: `Power.setWakeAlarm(qint64 msecsSinceEpoch)` (0 clears) in services; the
   shell would call it from `AlertScheduler::plan()`.
 - Workaround meanwhile: Clock's systemd units stay the fallback for alarms.
+
+## Setup greeting keeps animating after setup (setup)
+- Status: open
+- Need: `HelloPage`'s `GreetingWord { running: page.current }` must also require the
+  assistant to be on screen (`running: page.current && assistant.visible`).
+- Why: device bug W6 (GPU pinned at its maximum clock). `step` is 0 whenever setup is
+  complete, so the hidden hello page cycles its words and drifts its glows forever: the
+  idle home screen rendered ~50 frames/s (`shell.tst_idleframes`).
+- Proposed API: none.
+- Workaround meanwhile: `shell/Main.qml` binds the `greeting` item's `running` to false
+  while the setup slot is invisible.
+
+## Seconds hand springs while nobody can see it (widgets, homescreen)
+- Status: open
+- Need: `AnalogClock` springs `secondAngle` on every `Clock` tick (~25 frames per tick).
+  It should spring only while the clock is on screen and jump (no Behavior) otherwise:
+  page scrolled off (the default clock lives on Today, left of page 0), an app or the lock
+  screen on top, display off, widget picker previews. Homescreen could expose an
+  `onScreen` flag per page/widget host for this.
+- Why: device bug W6. With the default layout every running app and the lock screen kept
+  the shell rendering ~25 frames/s, once per second.
+- Proposed API: `AnalogClock { property bool animated }` (default true) bound by
+  `WidgetHost`/Today to "my page is the current page and home is not covered".
+- Workaround meanwhile: `shell/Main.qml` (`holdHiddenClocks()`) sets the clock's
+  `_ready` (which enables the Behavior) to false while home is covered or Today is
+  scrolled off, re-evaluated on those changes and in edit mode.

@@ -81,3 +81,8 @@ if(TESSERA_BUILD_TESTS)
         FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}|screenshot failed|QObject::connect[(:]"
         TIMEOUT 60)
 endif()
+
+if(TESSERA_BUILD_TESTS)
+    # Several 6 s settle + 2 s count rounds (tests/tst_idleframes.cpp).
+    set_tests_properties(shell.tst_idleframes PROPERTIES TIMEOUT 240)
+endif()
