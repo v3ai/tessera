@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "setupstore.h"
+#include "registry.h"
 
 #include "session.h"
 
 #include <QCryptographicHash>
 #include <QPasswordDigestor>
+#include <QQmlEngine>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -120,17 +122,7 @@ void SetupStore::save()
     s[QStringLiteral("appearance")] = m_appearance;
     s[QStringLiteral("complete")] = m_complete;
     root[QStringLiteral("setup")] = s;
-    if (m_passcodeSet) {
-        QJsonObject pc;
-        pc[QStringLiteral("algo")] = m_algo;
-        pc[QStringLiteral("iterations")] = m_iterations;
-        pc[QStringLiteral("salt")] = QString::fromLatin1(m_salt.toHex());
-        pc[QStringLiteral("hash")] = QString::fromLatin1(m_hash.toHex());
-        pc[QStringLiteral("length")] = 6;
-        root[QStringLiteral("passcode")] = pc;
-    } else {
-        root.remove(QStringLiteral("passcode"));
-    }
+    // The "passcode" record is not ours any more (SU-1): never written, never removed here.
     QDir().mkpath(QFileInfo(m_path).absolutePath());
     QSaveFile f(m_path);
     if (!f.open(QIODevice::WriteOnly))
@@ -191,7 +183,6 @@ bool SetupStore::setPasscode(const QString &code)
     m_passcodeSet = true;
     if (changed)
         Q_EMIT passcodeSetChanged();
-    save();
     return true;
 }
 
@@ -208,7 +199,28 @@ void SetupStore::clearPasscode()
     m_salt.clear();
     m_hash.clear();
     Q_EMIT passcodeSetChanged();
-    save();
+}
+
+QObject *SetupStore::passcodeAuth() const
+{
+    if (m_authOverridden)
+        return m_authOverride;
+    // Looked up by name: services' PasscodeAuth may not exist in this build.
+    if (QQmlEngine *engine = qmlEngine(this)) {
+        if (QObject *o = engine->singletonInstance<QObject *>(QLatin1String("Tessera.Services"),
+                                                              QLatin1String("PasscodeAuth")))
+            return o;
+    }
+    return Registry::instance()->object(QStringLiteral("PasscodeAuth"));
+}
+
+void SetupStore::setPasscodeAuth(QObject *auth)
+{
+    if (m_authOverridden && m_authOverride == auth)
+        return;
+    m_authOverridden = auth != nullptr;
+    m_authOverride = auth;
+    Q_EMIT passcodeAuthChanged();
 }
 
 bool SetupStore::verifyAt(const QString &path, const QString &code)

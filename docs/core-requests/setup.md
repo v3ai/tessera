@@ -1,7 +1,7 @@
 # Core requests: setup
 
 ## Shared passcode store for the lock screen
-- Status: open (BLOCKING: the setup assistant hides its Passcode step until this lands; then set `SetupAssistant.passcodeStepEnabled: true`)
+- Status: superseded by docs/specs/biometrics.md (task SU-1): the passcode is the account password, changed through services' `PasscodeAuth.changeCode`; the step shows as soon as that singleton (or a Registry "PasscodeAuth") exists. Setup no longer writes the record below.
 - Need: one place that owns the device passcode, used by setup (writer) and
   the lock screen (verifier). Neither module may depend on the other
   (siblings in the middle row of the module DAG), so it has to live in
