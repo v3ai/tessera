@@ -100,7 +100,6 @@ Page {
         id: tile
         property string text
         property string glyph
-        property bool enabled: true
         signal clicked()
         width: 96
         height: 60
