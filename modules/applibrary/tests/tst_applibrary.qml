@@ -324,5 +324,99 @@ Item {
             verify(!library.searching)
             compare(library.openFolderId, "")
         }
+
+        // ------------------------------------------------------------ long-press menu (AL-1)
+        function holdOn(item) {
+            // a launch in an earlier test rebuilds the cards; let the grid place the new delegates
+            waitForRendering(top)
+            let c = centerIn(item)
+            tryVerify(() => { const n = centerIn(item); const same = n.x === c.x && n.y === c.y; c = n; return same }, 2000)
+            mousePress(top, c.x, c.y)
+            wait(650)
+            mouseRelease(top, c.x, c.y)
+            return c
+        }
+        function installFakeHome(onHome) {
+            fakeLayout.onHome = onHome
+            fakeHome.added = []
+            Registry.registerObject("homescreen", fakeHome)
+        }
+        function removeFakeHome() {
+            if (Registry.object("homescreen") === fakeHome) Registry.unregisterObject("homescreen")
+        }
+
+        function test_longPressShowsMenu() {
+            installFakeHome([])
+            const before = Haptics.eventCount
+            holdOn(find(find(library, "card_social"), "bigIcon0"))
+            const menu = find(library, "libraryMenu")
+            verify(menu.open)
+            compare(library.menuAppId, "org.tessera.mock.messages")
+            verify(Haptics.eventCount > before)
+            tryVerify(() => menu.shown > 0.95)
+            verify(find(menu, "libraryMenu_open") !== null)
+            verify(find(menu, "libraryMenu_addToHome") !== null)
+            compare(spy.count, 0)                              // holding does not launch
+            // a tap outside closes it, without launching
+            mouseClick(top, 200, 820)
+            compare(menu.open, false)
+            compare(spy.count, 0)
+            // list rows (search) and folder icons have the menu too
+            library.beginSearch()
+            waitSettled("searchProgress", 1)
+            const list = find(library, "alphaList")
+            tryVerify(() => list.itemAtIndex(0) !== null)
+            holdOn(list.itemAtIndex(0))
+            verify(menu.open)
+            compare(library.menuAppId, library.sortedApps[0].appId)
+            library.closeMenu()
+            library.endSearch()
+            removeFakeHome()
+        }
+
+        function test_addToHomeScreenUnhidesApp() {
+            installFakeHome([])
+            holdOn(find(find(library, "card_social"), "bigIcon0"))
+            const menu = find(library, "libraryMenu")
+            tryVerify(() => menu.shown > 0.95)
+            const add = find(menu, "libraryMenu_addToHome")
+            const c = centerIn(add)
+            mouseClick(top, c.x, c.y)
+            compare(menu.open, false)
+            compare(fakeHome.added, ["org.tessera.mock.messages@1"])   // the last page of two
+            compare(Haptics.lastEvent, "notification-success")
+            compare(spy.count, 0)
+            removeFakeHome()
+        }
+
+        function test_menuHiddenActionWhenAlreadyOnHome() {
+            installFakeHome(["org.tessera.mock.messages"])
+            holdOn(find(find(library, "card_social"), "bigIcon0"))
+            const menu = find(library, "libraryMenu")
+            verify(menu.open)
+            verify(find(menu, "libraryMenu_open") !== null)
+            compare(find(menu, "libraryMenu_addToHome"), null)
+            // "Open" launches with the icon as origin
+            tryVerify(() => menu.shown > 0.95)
+            const c = centerIn(find(menu, "libraryMenu_open"))
+            mouseClick(top, c.x, c.y)
+            compare(spy.count, 1)
+            compare(ShellState.launchingAppId, "org.tessera.mock.messages")
+            removeFakeHome()
+        }
+    }
+
+    // A stand-in for the home screen: layoutModel.find() and addApp() are what the library uses.
+    QtObject {
+        id: fakeLayout
+        property var onHome: []
+        readonly property int pageCount: 2
+        function find(key) { return onHome.indexOf(key.substring(4)) >= 0 ? ({ where: "page" }) : null }
+    }
+    QtObject {
+        id: fakeHome
+        property var added: []
+        readonly property var layoutModel: fakeLayout
+        function addApp(appId, page) { added = added.concat([appId + "@" + page]); return true }
     }
 }

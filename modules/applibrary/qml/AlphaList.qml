@@ -8,6 +8,7 @@ Item {
     // Rows sorted by name: [{appId, name}]
     property var rows: []
     signal appActivated(string appId, Item iconItem)
+    signal appHeld(string appId, Item iconItem)
 
     readonly property alias list: list
     readonly property alias scrubber: scrubber
@@ -99,7 +100,9 @@ Item {
             }
             TapHandler {
                 id: tap
+                longPressThreshold: 0.5
                 onTapped: root.appActivated(row.appId, icon)
+                onLongPressed: root.appHeld(row.appId, icon)
             }
         }
     }

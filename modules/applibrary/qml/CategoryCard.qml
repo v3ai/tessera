@@ -12,6 +12,7 @@ Item {
     property bool launchOnly: false
 
     signal appActivated(string appId, Item iconItem)
+    signal appHeld(string appId, Item iconItem)
     signal folderRequested(string cardId, Item miniItem)
 
     readonly property real pad: 14        // inner padding of the card
@@ -49,6 +50,7 @@ Item {
                 y: root.pad + Math.floor(index / 2) * (root.bigSize + root.gap)
                 objectName: "bigIcon" + index
                 onActivated: (id, item) => root.appActivated(id, item)
+                onHeld: (id, item) => root.appHeld(id, item)
             }
         }
         // Mini 2x2 in the fourth cell.
@@ -74,6 +76,7 @@ Item {
                     enabled: root.launchOnly
                     objectName: "miniIcon" + index
                     onActivated: (id, item) => root.appActivated(id, item)
+                    onHeld: (id, item) => root.appHeld(id, item)
                 }
             }
         }

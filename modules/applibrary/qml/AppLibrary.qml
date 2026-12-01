@@ -74,6 +74,45 @@ Item {
         })
     }
 
+    // ---- long-press menu
+    readonly property bool menuOpen: menu.open
+    readonly property string menuAppId: menu.open ? menu.appId : ""
+    property Item _menuIcon: null
+    // True when the app has a place on the Home Screen (a page, a folder or the dock). Without a
+    // home screen nothing can be added, so the action is hidden as well.
+    function isOnHome(appId) {
+        const home = Registry.object("homescreen")
+        if (!home || !home.layoutModel) return true
+        return home.layoutModel.find("app:" + appId) !== null
+    }
+    function showMenu(appId, iconItem) {
+        const rows = [{ id: "open", label: qsTr("Open"), icon: "go-next-symbolic" }]
+        if (!isOnHome(appId))
+            rows.push({ id: "addToHome", label: qsTr("Add to Home Screen"), icon: "list-add-symbolic" })
+        _menuIcon = iconItem || null
+        menu.appId = appId
+        menu.itemRect = iconItem ? iconItem.mapToItem(root, 0, 0, iconItem.width, iconItem.height)
+                                 : Qt.rect(width / 2, height / 2, 0, 0)
+        menu.rows = rows
+        Haptics.impact(Haptics.Medium)
+        menu.open = true
+    }
+    function closeMenu() { menu.open = false }
+    function addToHome(appId) {
+        const home = Registry.object("homescreen")
+        if (!home || !home.layoutModel) return false
+        const ok = home.addApp(appId, Math.max(0, home.layoutModel.pageCount - 1))
+        if (ok) Haptics.notification(Haptics.Success)
+        return ok
+    }
+    function _menuAction(actionId) {
+        const appId = menu.appId
+        const icon = _menuIcon
+        menu.open = false
+        if (actionId === "open") launch(appId, icon)
+        else if (actionId === "addToHome") addToHome(appId)
+    }
+
     function _rebuild() {
         const apps = []
         for (let i = 0; i < AppModel.count; ++i)
@@ -153,6 +192,7 @@ Item {
                     apps: modelData.apps
                     launchOnly: modelData.launchOnly
                     onAppActivated: (id, item) => root.launch(id, item)
+                    onAppHeld: (id, item) => root.showMenu(id, item)
                     onFolderRequested: (cid, item) => root.openFolder(cid, item)
                 }
             }
@@ -187,6 +227,7 @@ Item {
             }
             showScrubber: root.query.trim().length === 0
             onAppActivated: (id, item) => root.launch(id, item)
+            onAppHeld: (id, item) => root.showMenu(id, item)
         }
         ShellText {
             objectName: "noResults"
@@ -315,6 +356,23 @@ Item {
         objectName: "categoryFolder"
         anchors.fill: parent
         onAppActivated: (id, item) => root.launch(id, item)
+        onAppHeld: (id, item) => root.showMenu(id, item)
         onCloseRequested: root.closeFolder()
+    }
+
+    // ---------------------------------------------------------------- long-press menu
+    LibraryMenu {
+        id: menu
+        objectName: "libraryMenu"
+        anchors.fill: parent
+        z: 50
+        onDismissed: open = false
+        onTriggered: (actionId) => root._menuAction(actionId)
+    }
+    Connections {
+        target: ShellState
+        function onAppVisibleChanged() { menu.open = false }
+        function onLockedChanged() { menu.open = false }
+        function onAppLibraryOpenChanged() { if (!ShellState.appLibraryOpen) menu.open = false }
     }
 }

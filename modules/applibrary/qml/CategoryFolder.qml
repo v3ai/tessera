@@ -12,6 +12,7 @@ Item {
     property point origin: Qt.point(width / 2, height / 2)
     readonly property real progress: spring.value
     signal appActivated(string appId, Item iconItem)
+    signal appHeld(string appId, Item iconItem)
     signal closeRequested()
 
     // Motion constants (zoom + pull-to-dismiss).
@@ -145,6 +146,7 @@ Item {
                     size: Theme.iconSize.app
                     showLabel: true
                     onActivated: (id, item) => root.appActivated(id, item)
+                    onHeld: (id, item) => root.appHeld(id, item)
                 }
             }
         }

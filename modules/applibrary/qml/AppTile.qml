@@ -9,6 +9,8 @@ Item {
     // Show the app name below the icon.
     property bool showLabel: false
     signal activated(string appId, Item iconItem)
+    // Touch-and-hold for 0.5 s (the library shows its menu).
+    signal held(string appId, Item iconItem)
 
     readonly property Item iconItem: icon
     readonly property bool pressed: tap.pressed
@@ -35,6 +37,8 @@ Item {
     }
     TapHandler {
         id: tap
+        longPressThreshold: 0.5
         onTapped: root.activated(root.appId, icon)
+        onLongPressed: root.held(root.appId, icon)
     }
 }
