@@ -74,3 +74,27 @@
 - Need: Camera saves photos to `$XDG_PICTURES_DIR/Camera` (fallback `~/Pictures/Camera`) with names
   like `IMG_20251101_090000.jpg` (Photos reads the time from the name first, then the file time).
   Photos watches that folder and picks new files up within a second; it also scans `~/DCIM`.
+
+## Kit: chrome bars without a blur let content read through
+- Status: open (worked around in Photos)
+- What: `TabBar` and the `Page` nav bar paint `KitTheme.chromeFill` (94 % opaque), which is meant to
+  sit on a blur. Without one (software renderer, no material yet) list text and photos read through
+  both bars (spec apps-media 5.1.4 / T5, "ghosted large title" over the Years / Months cards).
+- Workaround: Photos puts an opaque backing of the same colour behind its `TabBar`
+  (`PhotosContent.qml`, `tabBarBacking`); the nav bar is still see-through.
+- Proposed: draw an opaque fallback (or a `KitMaterial` with an opaque software path) under both
+  bars when no blur is available; or `TabBar { opaqueFallback: true }` / `Page { barOpaque: true }`.
+
+## Kit: page subtitle under the large title
+- Status: open (worked around in Photos)
+- What: the Library wants a date-span subtitle (`14 Oct – 28 Nov 2025`) under the `Library` title
+  that stays visible while the grid is scrolled to the newest photos (the large title is collapsed
+  then). Photos shows it as a small floating capsule under the nav bar (`dateSpanPill`).
+- Proposed: `Page { subtitle: "..." }`, drawn under the large title and under the inline title.
+
+## Kit app runner: `call` steps with more than two arguments
+- Status: open (worked around in Photos)
+- What: `apprunner.cpp` invokes `call` methods with at most two arguments, so the spec's
+  `{"call":{"objectName":"allGrid","method":"setColumnsAnimated","args":[3,196,400]}}` fails
+  ("cannot call"). Photos adds a one-argument `zoomToColumns(n)` for scripts.
+- Proposed: pass up to 10 arguments (`QGenericArgument` list) in the runner.

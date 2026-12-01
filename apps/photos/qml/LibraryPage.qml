@@ -125,21 +125,38 @@ Page {
         onCountChanged: page._place()
     }
 
+    // Pinch on All changes the column count (3 / 5 / 9 / 13), anchored under the fingers; it never
+    // changes Years / Months / All (the control and the cards do that).
     PinchArea {
         id: pinch
         anchors.fill: parent
-        property bool fired: false
-        onPinchStarted: fired = false
+        // (not `enabled`: that would disable the views inside too)
+        readonly property bool active: page.level === 2 && !page.selecting
+        property real lastScale: 1
+        property real lastTime: 0
+        property real velocity: 0
+        onPinchStarted: {
+            lastScale = 1
+            lastTime = Date.now()
+            velocity = 0
+        }
         onPinchUpdated: (p) => {
-            if (fired || page.selecting)
+            if (!active)
                 return
-            if (p.scale > 1.35) {
-                fired = true
-                page.setLevel(page.level + 1)
-            } else if (p.scale < 0.74) {
-                fired = true
-                page.setLevel(page.level - 1)
+            const now = Date.now(), dt = (now - lastTime) / 1000
+            if (dt > 0.001) {
+                velocity = velocity * 0.4 + 0.6 * (p.scale - lastScale) / dt
+                lastScale = p.scale
+                lastTime = now
             }
+            allGrid.pinchZoom(p.scale, p.center.x, p.center.y)
+        }
+        onPinchFinished: (p) => {
+            if (!active)
+                return
+            // A pinch that rested before letting go has no velocity left.
+            const v = Date.now() - lastTime > 100 ? 0 : KitMotion.clamp(velocity, -4, 4)
+            allGrid.endPinch(allGrid.visualScale, v, p.center.x, p.center.y)
         }
 
         // ------------------------------------------------------------------ years
@@ -319,7 +336,16 @@ Page {
             topMargin: page.headerHeight
             bottomInset: page.tabInset + (page.selecting ? 0 : 56)
             model: allModel
-            columns: 4
+            columns: 5
+            Component.onCompleted: {
+                const saved = Number(Library.setting("gridColumns", 5))
+                if (columnLevels.indexOf(saved) >= 0)
+                    columns = saved
+            }
+            onColumnsChangedByUser: (n) => Library.setSetting("gridColumns", n)
+            onContentYChanged: page._updateSpan()
+            onCountChanged: page._updateSpan()
+            onColumnsChanged: page._updateSpan()
             selecting: page.selecting
             footerText: Library.count > 0 ? Library.count + (Library.count === 1 ? " Photo" : " Photos") : ""
             opacity: page.level === 2 ? 1 : 0
@@ -348,6 +374,67 @@ Page {
         iconName: "camera"
         title: "No Photos Yet"
         message: "Pictures you take with Camera, or put in your Pictures folder, show up here."
+    }
+
+    // Date span of the photos on screen, e.g. "14 Oct – 28 Nov 2025" (All level only).
+    property string dateSpan: ""
+    function _spanText(a, b) {
+        if (!a || !b)
+            return ""
+        if (a > b) {
+            const t = a; a = b; b = t
+        }
+        const sameYear = a.getFullYear() === b.getFullYear()
+        if (sameYear && a.getMonth() === b.getMonth() && a.getDate() === b.getDate())
+            return Qt.formatDate(a, "d MMM yyyy")
+        return Qt.formatDate(a, sameYear ? "d MMM" : "d MMM yyyy") + " – " + Qt.formatDate(b, "d MMM yyyy")
+    }
+    function _updateSpan() {
+        spanTimer.restart()
+    }
+    Timer {
+        id: spanTimer
+        interval: 16
+        onTriggered: {
+            const g = allGrid
+            if (g.count === 0) {
+                page.dateSpan = ""
+                return
+            }
+            const top = g.contentY + g.topMargin + 1
+            const bottom = g.contentY + g.height - g.bottomMargin - 1
+            let first = g.indexAt(1, Math.max(top, g.originY + 1))
+            let last = g.indexAt(1, Math.max(top, bottom))
+            if (first < 0)
+                first = 0
+            if (last < 0)
+                last = g.count - 1
+            last = Math.min(g.count - 1, last + g.columns - 1)
+            page.dateSpan = page._spanText(allModel.get(first, "date"), allModel.get(last, "date"))
+        }
+    }
+    Rectangle {
+        id: spanPill
+        objectName: "dateSpanPill"
+        visible: page.level === 2 && !page.selecting && !page.empty && page.dateSpan !== ""
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: KitTheme.navBarHeight + 6
+        z: 5
+        width: spanLabel.implicitWidth + 20
+        height: 24
+        radius: height / 2
+        color: Qt.rgba(KitTheme.chromeFill.r, KitTheme.chromeFill.g, KitTheme.chromeFill.b, 1)
+        border.width: KitTheme.hairline
+        border.color: KitTheme.separator
+        opacity: allGrid.opacity
+        KitText {
+            id: spanLabel
+            objectName: "dateSpan"
+            anchors.centerIn: parent
+            text: page.dateSpan
+            font: KitTheme.footnote
+            color: KitTheme.secondaryLabel
+        }
     }
 
     // Zoom level control, floating above the tab bar.

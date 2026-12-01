@@ -128,10 +128,21 @@ public:
     // Drops everything older than 30 days.
     Q_INVOKABLE int purgeExpired();
     // --- edits (non destructive)
+    // Small UI preferences (grid columns, ...): QSettings in $XDG_CONFIG_HOME/tessera/photos.conf,
+    // in memory only in mock mode (cleared by reset()).
+    Q_INVOKABLE QVariant setting(const QString &key, const QVariant &fallback = {}) const;
+    Q_INVOKABLE void setSetting(const QString &key, const QVariant &value);
+
     Q_INVOKABLE QVariantMap edit(const QString &path) const;
     Q_INVOKABLE void setEdit(const QString &path, int rotation, qreal x, qreal y, qreal w, qreal h, bool enhance);
     Q_INVOKABLE void revertEdit(const QString &path);
     Q_INVOKABLE QString editSpec(const QString &path) const;
+    // The whole edit as a spec string (see photoedit.h); identity removes the edit.
+    Q_INVOKABLE void setEditSpec(const QString &path, const QString &spec);
+    Q_INVOKABLE QString normalizeSpec(const QString &spec) const;
+    // Full-size image URL of `path` with the edit `spec` (editor previews).
+    Q_INVOKABLE QString editUrl(const QString &path, const QString &spec) const;
+    Q_INVOKABLE QString editThumbUrl(const QString &path, const QString &spec) const;
 
     QDateTime now() const;
 
@@ -172,6 +183,8 @@ private:
     QSet<QString> m_fav;
     QVector<Album> m_albums;
     QHash<QString, PhotoEdit> m_edits;
+    QVariantMap m_mockSettings;
+    QString settingsPath() const;
     QVariantList m_years, m_months, m_albumList;
     void syncWatches();
     QFileSystemWatcher *m_watcher = nullptr;

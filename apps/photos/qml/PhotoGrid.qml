@@ -13,7 +13,33 @@ GridView {
     id: grid
 
     property int columns: 4
-    property real gap: 2
+    // Gap between cells: tighter as the cells get smaller (2 pt at 3 columns, 0.5 pt at 13).
+    property real gap: columns <= 3 ? 2 : (columns <= 9 ? 1 : 0.5)
+    // Column levels for the zoomable timeline, chosen so a cell is about 130 / 78 / 43 / 30 pt.
+    readonly property var columnLevels: {
+        const w = Math.max(1, width)
+        const out = []
+        for (const cell of [130, 78, 43, 30]) {
+            const n = Math.max(1, Math.round(w / cell))
+            if (out.length === 0 || n > out[out.length - 1])
+                out.push(n)
+        }
+        return out
+    }
+    // Index of `columns` in columnLevels (the nearest level if it is not one of them).
+    readonly property int columnLevel: {
+        let best = 0
+        for (let i = 1; i < columnLevels.length; ++i)
+            if (Math.abs(columnLevels[i] - columns) < Math.abs(columnLevels[best] - columns))
+                best = i
+        return best
+    }
+    // Visual zoom of the whole grid around (zoomOriginX, zoomOriginY): follows a pinch, then springs
+    // back to 1 once the new column count is laid out.
+    property real zoomOriginX: width / 2
+    property real zoomOriginY: height / 2
+    readonly property alias visualScale: zoomSpring.value
+    signal columnsChangedByUser(int columns)
     property bool selecting: false
     // path -> true
     property var selection: ({})
@@ -60,6 +86,79 @@ GridView {
         const p = contentItem.mapToItem(null, col * cellWidth, row * cellHeight)
         return Qt.rect(p.x, p.y, cellWidth, cellHeight)
     }
+    // Changes the column count keeping the photo under (anchorX, anchorY) (grid coordinates) in the
+    // row under anchorY, then springs the visual zoom from what the old layout showed to 1.
+    function setColumnsAnimated(n, anchorX, anchorY) {
+        _setColumns(n, anchorX, anchorY, zoomSpring.value, 0)
+    }
+    // Same, anchored at the centre (one argument, for scripts).
+    function zoomToColumns(n) {
+        _setColumns(n, width / 2, height / 2, zoomSpring.value, 0)
+    }
+    // `fromScale` is the visual scale the old layout is shown at (a pinch in progress).
+    function _setColumns(n, anchorX, anchorY, fromScale, velocity) {
+        n = Math.max(1, Math.round(n))
+        const s0 = fromScale
+        if (n === columns) {
+            zoomOriginX = anchorX
+            zoomOriginY = anchorY
+            zoomSpring.animateTo(1, velocity || 0)
+            return
+        }
+        const oldCell = cellWidth
+        const idx = Math.max(0, indexAt(Math.min(anchorX, width - 1), contentY + anchorY))
+        const anchorIndex = idx >= 0 && idx < count ? idx : Math.max(0, count - 1)
+        // Where in its cell the anchor falls (vertically), so the same photo stays under the finger.
+        const oldRow = Math.floor(anchorIndex / columns)
+        const fy = KitMotion.clamp((contentY + anchorY - originY - oldRow * cellHeight) / cellHeight, 0, 1)
+        columns = n
+        forceLayout()
+        const newRow = Math.floor(anchorIndex / n)
+        const lo = originY - topMargin
+        const hi = originY + Math.max(0, contentHeight + bottomMargin - height)
+        contentY = KitMotion.clamp(originY + newRow * cellHeight + fy * cellHeight - anchorY, lo, Math.max(lo, hi))
+        // Start the new layout at the size the old one showed, then spring to rest.
+        zoomOriginX = anchorX
+        zoomOriginY = anchorY
+        zoomSpring.snapTo(s0 * oldCell / cellWidth)
+        zoomSpring.animateTo(1, velocity || 0)
+        KitHaptics.selection()
+        columnsChangedByUser(n)
+    }
+    // Direct visual zoom while a pinch is in progress (rubber band outside 0.5 .. 2).
+    function pinchZoom(scale, originX, originY) {
+        zoomOriginX = originX
+        zoomOriginY = originY
+        let s = scale
+        if (s > 2)
+            s = 2 + KitMotion.rubberBand(s - 2, 1, 0.55)
+        else if (s < 0.5)
+            s = 0.5 - KitMotion.rubberBand(0.5 - s, 0.5, 0.55)
+        zoomSpring.snapTo(s)
+    }
+    // Pinch released with the visual scale `scale` and its velocity (per second): one level at most.
+    function endPinch(scale, velocity, originX, originY) {
+        const projected = scale * (1 + velocity * 0.15)
+        let level = columnLevel
+        if (projected >= 1.25)
+            level = Math.max(0, level - 1)          // bigger cells, fewer columns
+        else if (projected <= 0.8)
+            level = Math.min(columnLevels.length - 1, level + 1)
+        _setColumns(columnLevels[level], originX, originY, zoomSpring.value, velocity)
+    }
+    KitSpring {
+        id: zoomSpring
+        value: 1
+        preset: KitMotion.smooth
+        epsilon: 0.0005
+    }
+    transform: Scale {
+        origin.x: grid.zoomOriginX
+        origin.y: grid.zoomOriginY
+        xScale: zoomSpring.value
+        yScale: zoomSpring.value
+    }
+
     function scrollToEnd() {
         contentY = Math.max(originY - topMargin, originY + contentHeight + bottomMargin - height)
     }
@@ -128,7 +227,7 @@ GridView {
             }
             // Bottom shade behind the badges
             Rectangle {
-                visible: cell.favorite && grid.showFavoriteBadge && !grid.selecting
+                visible: cell.favorite && grid.showFavoriteBadge && !grid.selecting && grid.cellWidth >= 40
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
@@ -140,7 +239,7 @@ GridView {
             }
             KitIcon {
                 objectName: "favoriteBadge"
-                visible: cell.favorite && grid.showFavoriteBadge && !grid.selecting
+                visible: cell.favorite && grid.showFavoriteBadge && !grid.selecting && grid.cellWidth >= 40
                 x: 5
                 y: parent.height - height - 5
                 name: "heart"

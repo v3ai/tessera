@@ -78,6 +78,84 @@ private slots:
         QCOMPARE(e.resultSize(QSize(400, 200)), QSize(100, 240)); // rotated 200x400 then cropped 50% x 60%
     }
 
+    void editSpecNewTokensRoundTrip()
+    {
+        // Every new token on its own and together, in canonical form.
+        for (const QString &spec : {QStringLiteral("aex+30_aco-10"), QStringLiteral("s-3.5"), QStringLiteral("fh"),
+                                    QStringLiteral("fmono,80"), QStringLiteral("aau+40_asp+20_avg+60"),
+                                    QStringLiteral("r1_c0.1000,0.1000,0.8000,0.8000_e_s12_fh_aex+30_aco-10_fsepia,100")}) {
+            const PhotoEdit e = PhotoEdit::fromSpec(spec);
+            QVERIFY2(!e.isIdentity(), qPrintable(spec));
+            QCOMPARE(e.toSpec(), spec);
+            QCOMPARE(PhotoEdit::fromSpec(e.toSpec()).toSpec(), spec);
+        }
+        const PhotoEdit e = PhotoEdit::fromSpec(QStringLiteral("aex+30_aco-10_s-3.5_fh_fmono,80"));
+        QCOMPARE(e.adjust.value(QStringLiteral("ex")), 30);
+        QCOMPARE(e.adjust.value(QStringLiteral("co")), -10);
+        QCOMPARE(e.straighten, -3.5);
+        QVERIFY(e.flipH);
+        QCOMPARE(e.filter, QStringLiteral("mono"));
+        QCOMPARE(e.filterAmount, 80);
+        // Canonical order, zeros dropped, clamping, unknown keys / filters ignored.
+        QCOMPARE(PhotoEdit::fromSpec(QStringLiteral("fmono,80_aco-10_aex+30_fh_s-3.5")).toSpec(),
+                 QStringLiteral("s-3.5_fh_aex+30_aco-10_fmono,80"));
+        QCOMPARE(PhotoEdit::fromSpec(QStringLiteral("aex+0_axx+5_fnope,50_fmono,0")).toSpec(), QStringLiteral("n"));
+        QCOMPARE(PhotoEdit::fromSpec(QStringLiteral("aex+300_asp-20_s90")).toSpec(), QStringLiteral("s45_aex+100"));
+        // The old tokens still read the same.
+        QCOMPARE(PhotoEdit::fromSpec(QStringLiteral("r1_e")).rotation, 1);
+        QVERIFY(PhotoEdit::fromSpec(QStringLiteral("r1_e")).enhance);
+    }
+
+    void colourOps()
+    {
+        QImage img(64, 48, QImage::Format_RGB32);
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x)
+                img.setPixel(x, y, qRgb(40 + x * 2, 60 + y, 160 - x));
+        const auto meanLuma = [](const QImage &i) {
+            double sum = 0;
+            for (int y = 0; y < i.height(); ++y)
+                for (int x = 0; x < i.width(); ++x)
+                    sum += qGray(i.pixel(x, y));
+            return sum / (i.width() * i.height());
+        };
+        const auto maxChroma = [](const QImage &i) {
+            int m = 0;
+            for (int y = 0; y < i.height(); ++y)
+                for (int x = 0; x < i.width(); ++x) {
+                    const QRgb p = i.pixel(x, y);
+                    m = std::max(m, std::max({qRed(p), qGreen(p), qBlue(p)}) - std::min({qRed(p), qGreen(p), qBlue(p)}));
+                }
+            return m;
+        };
+        const double base = meanLuma(img);
+        QVERIFY(meanLuma(PhotoOps::adjust(img, {{QStringLiteral("ex"), 100}})) > base + 30);
+        QVERIFY(meanLuma(PhotoOps::adjust(img, {{QStringLiteral("ex"), -100}})) < base - 30);
+        QCOMPARE(maxChroma(PhotoOps::adjust(img, {{QStringLiteral("sa"), -100}})), 0);
+        QVERIFY(maxChroma(PhotoOps::adjust(img, {{QStringLiteral("sa"), 50}})) > maxChroma(img));
+        QCOMPARE(maxChroma(PhotoOps::filter(img, QStringLiteral("mono"), 100)), 0);
+        // Warmth pushes red up and blue down.
+        const QRgb w = PhotoOps::adjust(img, {{QStringLiteral("wa"), 100}}).pixel(10, 10), o = img.pixel(10, 10);
+        QVERIFY(qRed(w) > qRed(o) && qBlue(w) < qBlue(o));
+        // Vignette darkens corners, not the centre.
+        const QImage v = PhotoOps::adjust(img, {{QStringLiteral("vg"), 100}});
+        QVERIFY(qGray(v.pixel(0, 0)) < qGray(img.pixel(0, 0)) - 10);
+        QCOMPARE(v.pixel(32, 24), img.pixel(32, 24));
+        // Nothing to do: the same image.
+        QCOMPARE(PhotoOps::adjust(img, {}), img);
+        // Flip and straighten keep the size; flip mirrors.
+        PhotoEdit f;
+        f.flipH = true;
+        const QImage flipped = PhotoOps::apply(img, f);
+        QCOMPARE(flipped.pixel(0, 5), img.pixel(63, 5));
+        f.flipH = false;
+        f.straighten = 10;
+        const QImage st = PhotoOps::apply(img, f);
+        QCOMPARE(st.size(), img.size());
+        // the corners are covered by the image (no black fill)
+        QVERIFY(qGray(st.pixel(0, 0)) > 20 && qGray(st.pixel(63, 47)) > 20);
+    }
+
     void photoOps()
     {
         QImage img(40, 20, QImage::Format_RGB32);
