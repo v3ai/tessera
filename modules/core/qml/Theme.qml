@@ -281,6 +281,8 @@ QtObject {
         readonly property color modal: Qt.rgba(0, 0, 0, theme.dark ? 0.48 : 0.20)
         readonly property color menu: Qt.rgba(0, 0, 0, theme.dark ? 0.30 : 0.10)
         readonly property color clearGlass: Qt.rgba(0, 0, 0, 0.35)
+        // Pressed app icon: black veil masked to the tile [7.5].
+        readonly property color iconPressed: Qt.rgba(0, 0, 0, 0.30)
     }
     // Elevation shadows [6.4] {offsetY, blur, color}; dark adds a hairline rim (shadow.rim) instead.
     readonly property QtObject shadow: QtObject {

@@ -49,6 +49,37 @@ Item {
         name: "call-start-symbolic"
         color: "white"
     }
+    // Pressed app icon over white (F-19).
+    Rectangle {
+        id: pressHost
+        x: 200
+        y: 300
+        width: 60
+        height: 60
+        color: "white"
+        AppIcon {
+            id: pressIcon
+            anchors.fill: parent
+            size: 60
+            appId: "org.tessera.mock.phone"
+        }
+    }
+    // Continuous corners (F-12).
+    Rectangle {
+        id: shapeHost
+        x: 20
+        y: 400
+        width: 100
+        height: 100
+        color: "white"
+        ContinuousRect {
+            id: contRect
+            anchors.fill: parent
+            radius: 24
+            color: "black"
+        }
+    }
+
     Rectangle {
         id: resourceIconHost
         x: 100
@@ -234,6 +265,58 @@ Item {
             // White dot in the centre of a black square: not transparent / not the backdrop.
             var c = grabbed.pixel(Math.floor(grabbed.width / 2), Math.floor(grabbed.height / 2))
             verify(c.r > 0.9 && c.g > 0.9 && c.b > 0.9, "centre pixel " + c)
+        }
+
+        // F-12: continuous corner on the software renderer. The corner starts curving 1.528 r from
+        // the corner, so (30, 0) is only partly covered (a circular r = 24 arc is straight there).
+        function test_continuousRect() {
+            // black shape on white: covered = 0, uncovered = 1 (red channel)
+            var img = grabImage(shapeHost)
+            var s = img.width / 100
+            function at(x, y) { return img.pixel(Math.floor(x * s), Math.floor(y * s)).r }
+            compare(at(50, 1), 0)
+            compare(at(50, 50), 0)
+            compare(at(1, 1), 1)
+            verify(at(30, 0.2) > 0.02, "(30,0) " + at(30, 0.2))
+            verify(at(0.2, 30) > 0.02)
+            verify(contRect.contains(Qt.point(50, 1)))
+            verify(!contRect.contains(Qt.point(2, 2)))
+            // Material uses it from 12 pt.
+            compare(material.continuous, true)
+            var tint = null
+            for (var i = 0; i < material.children.length; ++i)
+                if (material.children[i].objectName === "materialTint")
+                    tint = material.children[i]
+            verify(tint && tint.smoothing !== undefined)
+            material.radius = 8
+            compare(material.continuous, false)
+            tint = null
+            for (i = 0; i < material.children.length; ++i)
+                if (material.children[i].objectName === "materialTint")
+                    tint = material.children[i]
+            verify(tint && tint.smoothing === undefined)
+            material.radius = 20
+        }
+
+        // F-19: pressed darkens (masked black veil), never fades to the backdrop.
+        function test_appIconPressedDarkens() {
+            tryCompare(pressIcon.children[0], "status", Image.Ready)
+            var before = grabImage(pressHost)
+            var cx = Math.floor(before.width / 2), cy = Math.floor(before.height / 2)
+            var c0 = before.pixel(cx, cy)
+            pressIcon.pressed = true
+            var shade = findChild(pressIcon, "appIconPressedShade")
+            compare(shade.opacity, 1)              // on at once
+            var after = grabImage(pressHost)
+            var c1 = after.pixel(cx, cy)
+            compare(c1.a, 1)
+            verify(c1.r + c1.g + c1.b < (c0.r + c0.g + c0.b) * 0.8, c0 + " -> " + c1)
+            // corner of the host: outside the tile, stays white (masked to the tile)
+            var corner = after.pixel(1, 1)
+            verify(corner.r > 0.95 && corner.g > 0.95 && corner.b > 0.95, "corner " + corner)
+            pressIcon.pressed = false
+            verify(shade.opacity > 0)              // fades out
+            tryCompare(shade, "opacity", 0, 1000)
         }
 
         function test_clockIsFrozenInTests() {

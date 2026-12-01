@@ -24,6 +24,8 @@ Item {
     property string kind: "regular"
     property Item source: Backdrops.underlay
     property real radius: 0
+    // Continuous corners (foundations 6.1) for radii of 12 pt and more; false = circular arcs.
+    property bool continuous: radius >= 12
     property bool live: true
     // Overrides (leave undefined to use the kind's values)
     property var tint: undefined
@@ -93,6 +95,16 @@ Item {
         width: capture.width
         height: capture.height
         Rectangle {
+            visible: !root.continuous
+            x: -root._off.x
+            y: -root._off.y
+            width: root.width
+            height: root.height
+            radius: root.radius
+            color: "black"
+        }
+        ContinuousRect {
+            visible: root.continuous
             x: -root._off.x
             y: -root._off.y
             width: root.width
@@ -118,13 +130,24 @@ Item {
         maskSource: mask
     }
 
+    // The tint layer: a plain Rectangle for small radii, continuous corners from 12 pt (6.1).
     Rectangle {
         id: tintLayer
-        objectName: "materialTint"
+        objectName: !root.continuous ? "materialTint" : ""
+        visible: !root.continuous
         anchors.fill: parent
         radius: root.radius
         color: root.fillColor
         // Increase Contrast: one hairline inner border.
+        border.width: Theme.increaseContrast ? Theme.hairline : 0
+        border.color: Theme.materialBorder(root.darkStyle)
+    }
+    ContinuousRect {
+        objectName: root.continuous ? "materialTint" : ""
+        visible: root.continuous
+        anchors.fill: parent
+        radius: root.radius
+        color: root.fillColor
         border.width: Theme.increaseContrast ? Theme.hairline : 0
         border.color: Theme.materialBorder(root.darkStyle)
     }
