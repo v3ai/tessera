@@ -86,6 +86,7 @@ Item {
                 ? "image://tessera/appicon/picture?icon=" + encodeURIComponent(root.picture) + "&name=" : ""
         sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(width * Screen.devicePixelRatio))
         smooth: true
+        asynchronous: true
     }
 
     Item {
