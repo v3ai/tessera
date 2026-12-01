@@ -12,7 +12,10 @@ apps/photos/
     PhotosContent.qml   two tabs (Library, Albums), opaque tab bar that slides away, viewer on top
     LibraryPage.qml     Years / Months / All (segmented control), column pinch, date span, select mode
     PhotoGrid.qml       square thumbnails of a PhotoModel: 3/5/9/13 column levels with anchored
-                        zoom (setColumnsAnimated), selection, cell rectangles for the viewer
+                        zoom (setColumnsAnimated), selection (tap toggles; a sideways drag paints
+                        the range in reading order, starting on a selected cell clears it, a
+                        vertical drag scrolls, 60 pt edge zones autoscroll up to 1200 pt/s, one
+                        haptic per row), cell rectangles for the viewer
     PhotoViewer.qml     hero fly-out/in of the grid cell, pager, dismiss drag, bars, info sheet
     ZoomPhoto.qml       one page: pinch (anchored), double-tap, pan, rubber band
     PhotoEditor.qml     always-dark editor: Adjust (13 tools + ruler), Filters, Crop (corners,
@@ -37,7 +40,7 @@ apps/photos/
     uihost.h            UiHost singleton: viewer handle, hidden cell, "tabs hidden"
   tests/                tst_library.cpp, tst_photos.qml
   screens/              screenshots (light and dark); make-screens.sh regenerates library(-3col,
-                        -13col, -dark), albums(-scrolled, -dark), recently-deleted, editor(-adjust, -adjust-dark)
+                        -13col, -dark), select-drag, albums(-scrolled, -dark), recently-deleted, editor(-adjust, -adjust-dark)
 ```
 
 ## Data
@@ -104,7 +107,8 @@ apps/photos/
   dark / tabs / filter / flip, adjust dial (-48 pt -> +20), cancel with changes asks, hold shows the
   original, grid, zoom levels, viewer open / swipe /
   favourite / bars, double tap zoom, swipe-down dismiss and spring back, back button, delete from the
-  viewer, select mode + favourite, albums page and collections, new album from the sheet, editor
+  viewer, select mode + favourite, drag-select (range, deselect, tap, autoscroll, vertical scroll),
+  albums page and collections, new album from the sheet, editor
   (rotate, enhance, aspect, revert) and crop handle drag, recovering a deleted photo.
 * `app.photos.shot`: the app starts headless without a QML warning.
 

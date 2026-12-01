@@ -191,6 +191,151 @@ GridView {
         }
     }
 
+    // ---- selection mode: tap toggles, a sideways drag paints a range, a vertical one scrolls ----
+    // An overlay above the cells (not inside a delegate, so the gesture survives autoscroll
+    // recycling the cell it started on).
+    MouseArea {
+        id: dragSelect
+        objectName: "dragSelectArea"
+        parent: grid
+        anchors.fill: parent
+        z: 5
+        enabled: grid.selecting
+        preventStealing: true
+        property int mode: 0                // 0 undecided, 1 painting, 2 scrolling
+        property real sx: 0
+        property real sy: 0
+        property real lx: 0
+        property real ly: 0
+        property int startIndex: -1
+        property int lastIndex: -1
+        property bool adding: true
+        property var base: ({})
+        property real startContentY: 0
+        property real vy: 0
+        property real lastT: 0
+        property real lastY: 0
+
+        function indexUnder(x, y) {
+            return grid.indexAt(x + grid.contentX, y + grid.contentY)
+        }
+        function minY() { return grid.originY - grid.topMargin }
+        function maxY() { return Math.max(minY(), grid.originY + grid.contentHeight + grid.bottomMargin - grid.height) }
+        // Select (or deselect) every cell between the start cell and `idx` in reading order.
+        function paint(idx) {
+            if (idx < 0 || idx === lastIndex)
+                return
+            if (lastIndex >= 0 && Math.floor(idx / grid.columns) !== Math.floor(lastIndex / grid.columns))
+                KitHaptics.selection()      // one tick per row, not per cell
+            lastIndex = idx
+            const lo = Math.min(startIndex, idx), hi = Math.max(startIndex, idx)
+            const s = Object.assign({}, base)
+            for (let i = lo; i <= hi; ++i) {
+                const p = grid.model.pathAt(i)
+                if (adding)
+                    s[p] = true
+                else
+                    delete s[p]
+            }
+            grid.selection = s
+            grid.selectionEdited()
+        }
+        // Speed (pt/s) from the finger's depth into the 60 pt edge zones, up to 1200.
+        function edgeSpeed(y) {
+            const top = grid.topMargin + 60
+            const bottom = grid.height - grid.bottomMargin - 60
+            if (y < top)
+                return -Math.min(1, (top - y) / 60) * 1200
+            if (y > bottom)
+                return Math.min(1, (y - bottom) / 60) * 1200
+            return 0
+        }
+
+        onPressed: (mouse) => {
+            mode = 0
+            sx = lx = mouse.x
+            sy = ly = mouse.y
+            startIndex = indexUnder(mouse.x, mouse.y)
+            lastIndex = -1
+            startContentY = grid.contentY
+            vy = 0
+            lastT = Date.now()
+            lastY = mouse.y
+            if (grid.moving)
+                grid.cancelFlick()
+        }
+        onPositionChanged: (mouse) => {
+            lx = mouse.x
+            ly = mouse.y
+            const dx = mouse.x - sx, dy = mouse.y - sy
+            if (mode === 0) {
+                if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) && startIndex >= 0) {
+                    mode = 1
+                    adding = !grid.selection[grid.model.pathAt(startIndex)]
+                    base = Object.assign({}, grid.selection)
+                    KitHaptics.selection()
+                } else if (Math.abs(dy) > 8) {
+                    mode = 2
+                    sy = mouse.y
+                    startContentY = grid.contentY
+                }
+            }
+            if (mode === 1) {
+                paint(indexUnder(mouse.x, mouse.y))
+                autoScroll.running = edgeSpeed(mouse.y) !== 0
+            } else if (mode === 2) {
+                let y = startContentY - (mouse.y - sy)
+                if (y < minY())
+                    y = minY() - KitMotion.rubberBand(minY() - y, grid.height)
+                else if (y > maxY())
+                    y = maxY() + KitMotion.rubberBand(y - maxY(), grid.height)
+                grid.contentY = y
+                const now = Date.now()
+                const dt = now - lastT
+                if (dt > 0) {
+                    vy = vy * 0.4 + 0.6 * (mouse.y - lastY) / dt * 1000
+                    lastT = now
+                    lastY = mouse.y
+                }
+            }
+        }
+        onReleased: (mouse) => {
+            autoScroll.running = false
+            if (mode === 0) {
+                const i = indexUnder(mouse.x, mouse.y)
+                if (i >= 0)
+                    grid.toggle(grid.model.pathAt(i))
+            } else if (mode === 2) {
+                if (grid.contentY < minY() || grid.contentY > maxY())
+                    grid.returnToBounds()
+                else if (Math.abs(vy) > 100)
+                    grid.flick(0, vy)
+            }
+            mode = 0
+        }
+        onCanceled: {
+            autoScroll.running = false
+            if (mode === 2)
+                grid.returnToBounds()
+            mode = 0
+        }
+        Timer {
+            id: autoScroll
+            objectName: "dragSelectAutoScroll"
+            interval: 16
+            repeat: true
+            onTriggered: {
+                const v = dragSelect.edgeSpeed(dragSelect.ly)
+                if (v === 0 || dragSelect.mode !== 1) {
+                    running = false
+                    return
+                }
+                grid.contentY = KitMotion.clamp(grid.contentY + v * interval / 1000, dragSelect.minY(), dragSelect.maxY())
+                dragSelect.paint(dragSelect.indexUnder(dragSelect.lx, dragSelect.ly))
+            }
+        }
+    }
+
     delegate: Item {
         id: cell
         required property int index

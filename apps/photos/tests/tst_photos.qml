@@ -446,6 +446,77 @@ TestCase {
         verify(!UiHost.tabsHidden)
     }
 
+    // Select mode: a sideways drag paints a range in reading order, starting on a selected cell
+    // clears it, and holding near the bottom edge scrolls.
+    function test_dragSelectRange() {
+        const host = makeHost()
+        const page = findChild(host, "libraryPage")
+        const grid = findChild(host, "allGrid")
+        tap(host, findChild(host, "selectButton"))
+        verify(page.selecting)
+        compare(grid.columns, 5)
+        // keep the rows clear of the 60 pt autoscroll zones
+        grid.positionViewAtIndex(100, GridView.Center)
+        wait(150)
+        function centre(i) {
+            const c = findChild(grid, "cell" + i)
+            verify(c, "cell" + i)
+            return c.mapToItem(tc, c.width / 2, c.height / 2)
+        }
+        function dragCells(a, b, steps) {
+            const p = centre(a), q = centre(b)
+            mousePress(tc, p.x, p.y)
+            mouseMove(tc, p.x + 12, p.y, 16)
+            mouseMove(tc, p.x + 20, p.y, 16)
+            for (let i = 1; i <= steps; ++i)
+                mouseMove(tc, p.x + 20 + (q.x - p.x - 20) * i / steps, p.y + (q.y - p.y) * i / steps, 16)
+            mouseRelease(tc, q.x, q.y)
+        }
+        dragCells(100, 106, 8)
+        compare(grid.selectionCount, 7)
+        for (let i = 100; i <= 106; ++i)
+            verify(grid.selection[grid.model.pathAt(i)], "cell " + i)
+        compare(page.title, "7 Selected")
+        // starting on a selected cell deselects the range it covers
+        const q = centre(102), p = centre(100)
+        mousePress(tc, q.x, q.y)
+        mouseMove(tc, q.x - 12, q.y, 16)
+        for (let i = 1; i <= 6; ++i)
+            mouseMove(tc, q.x - 12 + (p.x - q.x + 12) * i / 6, q.y, 16)
+        mouseRelease(tc, p.x, p.y)
+        compare(grid.selectionCount, 4)
+        verify(!grid.selection[grid.model.pathAt(101)])
+        verify(grid.selection[grid.model.pathAt(103)])
+        // a plain tap still toggles one cell
+        const t = centre(110)
+        mouseClick(tc, t.x, t.y)
+        compare(grid.selectionCount, 5)
+        // autoscroll: paint, then hold the finger near the bottom edge
+        const y0 = grid.contentY
+        const s = centre(115)
+        const bottom = grid.mapToItem(tc, 0, grid.height - grid.bottomMargin - 15).y
+        mousePress(tc, s.x, s.y)
+        mouseMove(tc, s.x + 12, s.y, 16)
+        mouseMove(tc, s.x + 20, s.y, 16)
+        for (let i = 1; i <= 6; ++i)
+            mouseMove(tc, s.x + 20, s.y + (bottom - s.y) * i / 6, 16)
+        wait(500)
+        verify(grid.contentY > y0 + 150, "contentY " + grid.contentY + " from " + y0)
+        mouseRelease(tc, s.x + 20, bottom)
+        verify(grid.selectionCount > 10)
+        // a vertical drag in select mode scrolls instead of selecting
+        const n = grid.selectionCount, y1 = grid.contentY
+        const v = grid.mapToItem(tc, grid.width / 2, grid.height / 2)
+        mousePress(tc, v.x, v.y)
+        for (let i = 1; i <= 8; ++i)
+            mouseMove(tc, v.x, v.y - 25 * i, 16)
+        mouseRelease(tc, v.x, v.y - 200)
+        compare(grid.selectionCount, n)
+        verify(grid.contentY > y1 + 150)
+        tap(host, findChild(host, "selectButton"))
+        verify(!page.selecting)
+    }
+
     function test_albumsPageListsAlbumsAndOpensOne() {
         const h = createTemporaryObject(albumsComp, tc)
         verify(h)

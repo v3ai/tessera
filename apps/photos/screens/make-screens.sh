@@ -29,3 +29,4 @@ shot editor "$VIEW,{\"tap\":[367,21]},{\"wait\":900},{\"tap\":[292,768]},{\"wait
 shot editor-adjust "$EDIT"
 shot editor-adjust-dark "$EDIT" --dark
 shot recently-deleted "$SCROLLED,{\"tap\":[196,680]},{\"wait\":1000}"
+shot select-drag '{"wait":400},{"tap":[358,21]},{"wait":600},{"drag":{"from":[39,312],"to":[196,390],"ms":600,"release":false}},{"wait":150}'
