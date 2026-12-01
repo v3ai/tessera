@@ -34,7 +34,10 @@ Item {
     implicitHeight: holder.childrenRect.height
     width: parent ? parent.width : implicitWidth
     height: implicitHeight
-    clip: true
+    // Clipped only while the row is off its rest position; the buttons are made the first time
+    // the row moves or opens (most rows of a long list never do).
+    clip: spring.value !== 0
+    property bool _armed: false
 
     function _sideWidth(list) {
         let w = 0
@@ -57,9 +60,11 @@ Item {
     KitSpring {
         id: spring
         preset: KitMotion.snappy
+        onValueChanged: if (value !== 0) root._armed = true
     }
 
     function open(side) {
+        _armed = true
         if (side === "leading" && leadingActions.length > 0)
             spring.animateTo(leadingWidth, 0)
         else if (actions.length > 0)
@@ -80,7 +85,7 @@ Item {
         visible: spring.value < -0.5          // nothing drawn at rest
         layoutDirection: Qt.RightToLeft
         Repeater {
-            model: root.actions
+            model: root._armed ? root.actions : []
             delegate: SwipeButton {
                 required property int index
                 required property var modelData
@@ -105,7 +110,7 @@ Item {
         height: parent.height
         visible: spring.value > 0.5
         Repeater {
-            model: root.leadingActions
+            model: root._armed ? root.leadingActions : []
             delegate: SwipeButton {
                 required property int index
                 required property var modelData

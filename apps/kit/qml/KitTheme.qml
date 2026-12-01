@@ -195,6 +195,8 @@ QtObject {
     // three). Also carries the font's pixelSize / weight / family so KitText can tell whether
     // its font is still the style's without reading three font properties back.
     property var _styleCache: ({})
+    // Measures swipe action labels (SwipeActions), one for the whole app instead of one per row.
+    readonly property FontMetrics _actionMetrics: FontMetrics { font: theme.styleFont("subheadline", Font.Medium) }
     function _sharedStyle(name, emphasized) {
         const gen = textStep * 2 + (boldText ? 1 : 0)       // reading both makes them dependencies
         const key = emphasized ? name + "!" : name

@@ -34,6 +34,36 @@ TestCase {
     function isToggle(item) { return item.objectName === "rowSwitch" || item.objectName === "toggleKnob" }
 
     Component { id: plainRowComp; ListRow { width: 361; title: "Contact"; value: "Entry"; chevron: true } }
+    Component {
+        id: swipeRowComp
+        SwipeActions {
+            width: 361
+            actions: [{ name: "delete", text: "Delete", style: "destructive" }, { name: "flag", text: "Flag" }]
+            leadingActions: [{ name: "pin", text: "Pin" }]
+            ListRow { title: "Meeting notes" }
+        }
+    }
+
+    // A resting swipe row is just its row: no buttons, no clip; the first swipe makes them.
+    function test_swipeButtonsAreMadeOnFirstUse() {
+        const s = createTemporaryObject(swipeRowComp, tc)
+        verify(s)
+        compare(find(s, "swipeAction_delete"), null)
+        compare(find(s, "swipeAction_pin"), null)
+        verify(!s.clip)
+        const y = s.mapToItem(tc, 0, s.height / 2).y
+        mousePress(tc, 300, y)
+        for (let i = 1; i <= 8; ++i)
+            mouseMove(tc, 300 - i * 20, y, 16)
+        mouseRelease(tc, 140, y)
+        tryVerify(() => s.opened && Math.abs(s.revealed - s.maxReveal) < 1, 3000)
+        verify(s.clip)
+        verify(find(s, "swipeAction_delete"))
+        verify(find(s, "swipeAction_flag"))
+        verify(s.maxReveal >= 2 * s.actionWidth)
+        s.close()
+        tryVerify(() => s.revealed === 0 && !s.clip, 3000)
+    }
     Component { id: switchRowComp; ListRow { width: 361; title: "Airplane mode"; showSwitch: true } }
 
     function test_plainRowIsSmall() {

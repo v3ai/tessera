@@ -28,7 +28,10 @@ Item {
     implicitHeight: holder.childrenRect.height
     width: parent ? parent.width : implicitWidth
     height: implicitHeight
-    clip: true
+    // Clipped only while the row is off its rest position; the buttons are made the first time
+    // the row moves or opens (most rows of a long list never do).
+    clip: spring.value !== 0
+    property bool _armed: false
 
     // Forward the section position to the wrapped row (separator, rounded corners).
     function _forward() {
@@ -49,9 +52,10 @@ Item {
     KitSpring {
         id: spring
         preset: KitMotion.snappy
+        onValueChanged: if (value !== 0) root._armed = true
     }
 
-    function open() { spring.animateTo(-maxReveal, 0) }
+    function open() { _armed = true; spring.animateTo(-maxReveal, 0) }
     function close() { spring.animateTo(0, 0) }
     function trigger(name) {
         KitHaptics.impact(KitHaptics.Medium)
@@ -64,7 +68,7 @@ Item {
         anchors.right: parent.right
         height: parent.height
         Repeater {
-            model: root.actions
+            model: root._armed ? root.actions : []
             delegate: Rectangle {
                 required property int index
                 required property var modelData

@@ -50,21 +50,23 @@ Item {
     implicitHeight: holder.childrenRect.height
     width: parent ? parent.width : implicitWidth
     height: implicitHeight * collapseSpring.value
-    clip: true
+    // Clipped only while the face is off its rest position or the row collapses: a resting row
+    // draws nothing outside itself, and an unclipped row batches with its neighbours on the GPU.
+    clip: spring.value !== 0 || collapseSpring.value !== 1 || _removing
+
+    // The buttons (and the text measurements behind their widths) are made the first time the
+    // row is swiped or opened; most rows of a long list never are.
+    property bool _armed: false
 
     // ---------------------------------------------------------------- geometry
-    FontMetrics {
-        id: fm
-        font: KitTheme.styleFont("subheadline", Font.Medium)
-    }
     function _natural(a) {
         if (!a)
             return actionWidth
         const t = a.text !== undefined ? String(a.text) : ""
-        return Math.max(actionWidth, t !== "" ? Math.ceil(fm.advanceWidth(t)) + 32 : 74)
+        return Math.max(actionWidth, t !== "" ? Math.ceil(KitTheme._actionMetrics.advanceWidth(t)) + 32 : 74)
     }
-    readonly property var _trailWidths: actions.map((a) => _natural(a))
-    readonly property var _leadWidths: leadingActions.map((a) => _natural(a))
+    readonly property var _trailWidths: _armed ? actions.map((a) => _natural(a)) : []
+    readonly property var _leadWidths: _armed ? leadingActions.map((a) => _natural(a)) : []
     function _sum(a) {
         let s = 0
         for (let i = 0; i < a.length; ++i)
@@ -131,6 +133,7 @@ Item {
 
     // ---------------------------------------------------------------- API
     function open(side) {
+        _armed = true
         const lead = side === "leading"
         const w = lead ? leadingMaxReveal : maxReveal
         if (w <= 0)
@@ -293,7 +296,7 @@ Item {
         visible: spring.value < -0.5 && root.actions.length > 0
         Repeater {
             id: trailButtons
-            model: root.actions
+            model: root._armed ? root.actions : []
             delegate: ActionButton { lead: false }
             onItemAdded: root._layoutButtons()
         }
@@ -306,7 +309,7 @@ Item {
         visible: spring.value > 0.5 && root.leadingActions.length > 0
         Repeater {
             id: leadButtons
-            model: root.leadingActions
+            model: root._armed ? root.leadingActions : []
             delegate: ActionButton { lead: true }
             onItemAdded: root._layoutButtons()
         }
@@ -465,6 +468,7 @@ Item {
         }
         onActiveChanged: {
             if (active) {
+                root._armed = true
                 Registry.setOpen(root)
                 restoreTimer.stop()
                 root._start = spring.value
