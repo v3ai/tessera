@@ -39,6 +39,9 @@ Overlay {
     property bool _dragging: false
 
     visible: presented || spring.running || spring.value < hiddenY - 0.5
+    // A sheet animating away no longer takes input: taps go to the page underneath
+    // straight away (an interactive drag keeps `presented` true until release).
+    enabled: presented
 
     // No binding on `value`: a declarative binding would snap an open sheet to hiddenY
     // whenever the window resizes. onHeightChanged keeps it on its detent instead.
