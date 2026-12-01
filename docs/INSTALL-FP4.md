@@ -43,25 +43,29 @@ pmbootstrap (recommended; it knows the slots and sparse format):
 ```sh
 pmbootstrap flasher flash_rootfs --partition userdata
 pmbootstrap flasher flash_kernel
-pmbootstrap flasher flash_vbmeta      # required: disables verified boot
 fastboot erase dtbo_a                 # required: see below
+pmbootstrap flasher flash_vbmeta      # optional: see below
 fastboot reboot
 ```
 
-**Erasing `dtbo` is required** (postmarketOS wiki): the stock Android device-tree
-overlays in `dtbo` do not apply to the mainline device tree. Erase it for the
-active slot (`dtbo_a`). The original `dtbo` is in Fairphone's factory image if
-you go back to Android.
+**Erasing `dtbo` is required, before the first boot.** With the stock Android
+`dtbo` present, the bootloader applies its overlays to the mainline device tree,
+that fails, and it drops into fastboot without resetting (Fairphone ABL
+`LinuxLoader.c`: a returning `BootLinux` falls through to fastboot). Erasing it
+makes the bootloader use the device tree appended to the kernel. The original
+`dtbo` is in Fairphone's factory image if you go back to Android.
 
-**Open issue (2026-12-01):** on the first real FP4, `fastboot boot boot.img` fails
-with `Failed to load/authenticate boot image: Load Error` even with vbmeta
-disabled and dtbo erased. The release ships `fp4-boot-tests.tar.zst` (five
-boot-image variants plus `run-tests.sh`, RAM-boot only) to find which property
-the bootloader rejects.
+**After a failed boot, restart into fastboot before testing anything.** When a
+boot fails and the phone falls back to fastboot by itself, every `fastboot boot`
+in that session fails with `Failed to load/authenticate boot image: Load Error`,
+whatever the image (verified on a real FP4, 2026-12-01; the boot state handed to
+the keymaster is apparently accepted once per power-on). Run
+`fastboot reboot bootloader` first, then `fastboot boot boot.img` works.
 
-**The vbmeta step is required.** The stock Android `vbmeta` still verifies the
-boot partition; without a verification-disabled vbmeta the bootloader rejects
-the postmarketOS boot image and the phone keeps dropping back into fastboot.
+**The vbmeta step is optional.** postmarketOS's own FP4 procedure does not flash
+vbmeta: on an unlocked FP4 the bootloader accepts the boot image with the stock
+vbmeta (it shows the unlocked warning and boots). The verification-disabled
+vbmeta also works; it was used on the first device that booted Tessera.
 
 Plain fastboot equivalent (FP4 is A/B; pmOS boots slot `a`):
 
@@ -69,8 +73,8 @@ Plain fastboot equivalent (FP4 is A/B; pmOS boots slot `a`):
 fastboot set_active a
 fastboot flash boot_a  boot.img
 fastboot flash userdata fairphone-fp4.img        # sparse image, flashed as-is
-fastboot flash vbmeta_a vbmeta-disabled.img      # required (see above)
 fastboot erase dtbo_a                            # required (see above)
+fastboot flash vbmeta_a vbmeta-disabled.img      # optional (see above)
 fastboot reboot
 ```
 
@@ -87,6 +91,8 @@ fastboot getvar all 2>&1 | grep -E 'unlocked|current-slot|slot-unbootable|slot-r
 
 `unlocked: yes`, `current-slot: a`, `slot-unbootable:a: no` are expected.
 `fastboot set_active a` resets a slot the bootloader marked unbootable.
+To test a boot image without flashing it: `fastboot reboot bootloader`, then
+`fastboot boot boot.img` (RAM only).
 
 The partitions pmOS uses on the FP4: `boot_a`/`boot_b` (kernel), `userdata`
 (rootfs, ext4 with a 512 MB `/boot` inside the image: `deviceinfo_boot_size` is 512 MB),
@@ -226,5 +232,5 @@ into the pmbootstrap work dir): `boot.img` (27 MB), `fairphone-fp4.img`
 (1.36 GB rootfs, sparse-flashable), `initramfs`, `vmlinuz`, `dtbs/`. Built with
 `pmbootstrap install --password 147147 --add postmarketos-ui-tessera` (edge,
 systemd, `ui = none`: the UI package comes in as an extra package, so
-`tinydm.service` starts Tessera). No `vbmeta.img` is produced; the vbmeta line
-above is only needed if the bootloader rejects the boot image.
+`tinydm.service` starts Tessera). `pmbootstrap export` produces no vbmeta image;
+the release attaches `vbmeta-disabled.img` (optional, see above).
