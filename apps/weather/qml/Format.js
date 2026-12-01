@@ -48,6 +48,12 @@ function pressure(hpa, imperial) {
         return "--"
     return imperial ? (hpa * 0.02953).toFixed(2) + " inHg" : Math.round(hpa) + " hPa"
 }
+function pressureValue(hpa, imperial) {
+    if (bad(hpa))
+        return "--"
+    return imperial ? (hpa * 0.02953).toFixed(2) : String(Math.round(hpa))
+}
+function pressureUnit(imperial) { return imperial ? "inHg" : "hPa" }
 
 function hhmm(ms) {
     var d = new Date(ms)
@@ -210,4 +216,99 @@ function sunProgress(day, nowLocal) {
     if (!day || !(day.sunset > day.sunrise))
         return 0
     return Math.max(0, Math.min(1, (nowLocal - day.sunrise) / (day.sunset - day.sunrise)))
+}
+
+// Plain word for a condition kind (accessibility text).
+var KIND_WORDS = { clear: "clear", partly: "partly cloudy", cloudy: "cloudy", fog: "fog", drizzle: "drizzle",
+                   rain: "rain", heavyrain: "heavy rain", sleet: "sleet", snow: "snow", thunder: "thunderstorm" }
+function kindWord(kind) { return KIND_WORDS[kind] !== undefined ? KIND_WORDS[kind] : "cloudy" }
+
+// ------------------------------------------------------------------ detail sheet
+var METRICS = [
+    { id: "conditions", name: "Conditions" },
+    { id: "uv", name: "UV Index" },
+    { id: "wind", name: "Wind" },
+    { id: "precipitation", name: "Precipitation" },
+    { id: "feels", name: "Feels Like" },
+    { id: "humidity", name: "Humidity" },
+    { id: "visibility", name: "Visibility" },
+    { id: "pressure", name: "Pressure" }
+]
+function metricName(id) {
+    for (var i = 0; i < METRICS.length; ++i)
+        if (METRICS[i].id === id) return METRICS[i].name
+    return "Conditions"
+}
+// Bars (probability) for precipitation, a line for everything else.
+function metricIsBars(id) { return id === "precipitation" }
+
+// The hourly entries of day `day` (0 = today) in the forecast.
+function dayHours(fc, day) {
+    if (!fc || !fc.daily || !fc.hourly || day < 0 || day >= fc.daily.length)
+        return []
+    var start = fc.daily[day].t, end = start + 86400000
+    return fc.hourly.filter(function (h) { return h.t >= start && h.t < end })
+}
+
+// One hour's value of a metric in display units (null when the provider has no value).
+function metricValue(h, metric, imperial) {
+    if (!h) return null
+    var v
+    switch (metric) {
+    case "conditions": v = h.temp; return bad(v) ? null : (imperial ? toF(v) : v)
+    case "feels": v = h.feels; return bad(v) ? null : (imperial ? toF(v) : v)
+    case "uv": v = h.uv; return bad(v) ? null : v
+    case "wind": v = h.windKmh; return bad(v) ? null : (imperial ? v * 0.621371 : v)
+    case "precipitation": v = h.pop; return bad(v) ? null : v
+    case "humidity": v = h.humidity; return bad(v) ? null : v
+    case "visibility": v = h.visibilityKm; return bad(v) ? null : (imperial ? v * 0.621371 : v)
+    case "pressure": v = h.pressure; return bad(v) ? null : (imperial ? v * 0.02953 : v)
+    }
+    return null
+}
+function metricText(v, metric, imperial) {
+    if (v === null || v === undefined || isNaN(v)) return "--"
+    switch (metric) {
+    case "conditions": case "feels": return Math.round(v) + "°"
+    case "uv": return String(Math.round(v))
+    case "wind": return Math.round(v) + " " + speedUnit(imperial)
+    case "precipitation": case "humidity": return Math.round(v) + "%"
+    case "visibility": return Math.round(v) + (imperial ? " mi" : " km")
+    case "pressure": return imperial ? v.toFixed(2) + " inHg" : Math.round(v) + " hPa"
+    }
+    return String(v)
+}
+// Spoken form for the chart's per-hour accessibility elements.
+function metricSpoken(v, metric, imperial) {
+    if (v === null || v === undefined || isNaN(v)) return "no data"
+    switch (metric) {
+    case "conditions": case "feels": return Math.round(v) + " degrees"
+    case "uv": return "UV index " + Math.round(v)
+    case "precipitation": return Math.round(v) + " percent chance of rain"
+    case "humidity": return Math.round(v) + " percent humidity"
+    }
+    return metricText(v, metric, imperial)
+}
+
+// Round axis range with 3-4 gridlines: {lo, hi, step}. fixedLo/fixedHi widen the range.
+function niceRange(lo, hi, fixedLo, fixedHi) {
+    if (fixedLo !== undefined && fixedLo !== null) lo = Math.min(lo, fixedLo)
+    if (fixedHi !== undefined && fixedHi !== null) hi = Math.max(hi, fixedHi)
+    if (!(hi > lo)) hi = lo + 1
+    var raw = (hi - lo) / 3
+    var mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10))
+    var steps = [1, 2, 5, 10]
+    var step = 10 * mag
+    for (var i = 0; i < steps.length; ++i) {
+        if (steps[i] * mag >= raw) { step = steps[i] * mag; break }
+    }
+    return { lo: Math.floor(lo / step) * step, hi: Math.ceil(hi / step) * step, step: step }
+}
+
+// "Today's high is 21°, low 14°." / "Tuesday's high is ..."
+function dayHeadline(fc, day, imperial) {
+    if (!fc || !fc.daily || day < 0 || day >= fc.daily.length) return ""
+    var d = fc.daily[day]
+    var name = day === 0 ? "Today" : dayLong(d.t)
+    return name + "'s high is " + temp(d.max, imperial) + ", low " + temp(d.min, imperial) + "."
 }

@@ -1,16 +1,24 @@
 // LocationView - one full-screen page of the pager: the animated sky, the big current
 // conditions (which collapse into a pinned header on scroll) and the cards below.
+//
+// The pinned header has no fill: the sky shows through it. Cards stop at its bottom edge
+// (`headerBottom`): each card's header row sticks there while its body slides up beneath it
+// (GlassCard.stickY), so nothing scrolls into the header area.
 import QtQuick
 import Tessera.Kit
 import "Sky.js" as Sky
 import "Format.js" as Fmt
+import "Glyphs.js" as Glyphs
 
 Item {
     id: view
     property var store
     property string locId
+    property var place: null                 // preview of an unsaved place (search): {id, name, ...}
     property bool active: true               // visible in the pager and the app is in the foreground
     readonly property var loc: {
+        if (place)
+            return place
         const i = store ? store.indexOf(locId) : -1
         return i >= 0 ? store.locations[i] : ({ name: "", region: "" })
     }
@@ -22,15 +30,28 @@ Item {
     readonly property real daylight: fc ? Fmt.daylight(fc, nowLocal) : 1
     readonly property string kind: fc ? fc.current.kind : "cloudy"
     readonly property real scrollY: scroll.contentY
-    readonly property real collapse: KitMotion.clamp(scrollY / 170, 0, 1)
+    // 0 = hero, 1 = pinned header (reached after 140 pt of scrolling).
+    readonly property real collapse: KitMotion.clamp(scrollY / collapseDistance, 0, 1)
     readonly property alias flickable: scroll
-    readonly property color skyTop: Sky.colors(kind, daylight, KitTheme.dark ? 0.8 : 1).top
+    readonly property real skyDim: KitTheme.dark ? 0.8 : 1
+    readonly property color skyTop: Sky.colors(kind, daylight, skyDim).top
+    readonly property color skyBottom: Sky.colors(kind, daylight, skyDim).bottom
+    readonly property color cardFill: Sky.cardFill(kind, daylight, GraphicsInfo.api === GraphicsInfo.Software, skyDim)
+    readonly property real headerBottom: 96
+    readonly property real collapseDistance: 140
+    readonly property real heroHeight: 300
+    readonly property real bottomInset: 50 + KitTheme.safeBottom   // the floating toolbar of HomeView
+    readonly property bool stale: error !== "" && fc !== null && store !== null && store.nowMs() - fc.fetchedAt > 3600000
     signal retry()
+    signal detailRequested(string metric, int day)
 
     function scrollToTop() { scroll.contentY = 0 }
+    // The pinned header line in the coordinates of a card whose top is `yInCards` inside the card column.
+    function stickFor(yInCards) { return view.headerBottom - (cardsHost.y + yInCards - view.scrollY) }
 
     SkyBackground {
         id: sky
+        objectName: "sky"
         anchors.fill: parent
         kind: view.kind
         daylight: view.daylight
@@ -43,7 +64,7 @@ Item {
         objectName: "weatherScroll"
         anchors.fill: parent
         contentWidth: width
-        contentHeight: content.height + 36 + KitTheme.safeBottom + 84
+        contentHeight: content.height + 16 + view.bottomInset
         boundsBehavior: Flickable.DragAndOvershootBounds
         flickableDirection: Flickable.VerticalFlick
         visible: view.fc !== null
@@ -53,45 +74,53 @@ Item {
             width: scroll.width
             spacing: 12
 
-            // Current conditions.
+            // Current conditions. The name lives in the pinned header; these scroll and fade.
             Item {
                 id: hero
+                objectName: "hero"
                 width: parent.width
-                height: 296
+                height: view.heroHeight
+                Accessible.role: Accessible.StaticText
+                Accessible.name: view.fc ? view.loc.name + ", " + Math.round(view.imperial ? Fmt.toF(view.fc.current.temp) : view.fc.current.temp)
+                                           + " degrees, " + view.fc.current.text
+                                           + (view.fc.daily.length > 0 ? ", high " + Fmt.temp(view.fc.daily[0].max, view.imperial).replace("°", "")
+                                              + ", low " + Fmt.temp(view.fc.daily[0].min, view.imperial).replace("°", "") : "")
+                                         : view.loc.name
                 KitText {
                     id: tempText
                     objectName: "currentTemp"
-                    x: 0
-                    y: 70
+                    y: 80
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     // The degree sign hangs outside the number, so the digits stay centred.
                     text: view.fc ? Fmt.temp(view.fc.current.temp, view.imperial) : ""
+                    leftPadding: Math.round(font.pixelSize * 0.2)
                     font.family: KitTheme.displayFontFamily
-                    font.pixelSize: 108
-                    font.weight: Font.Light
+                    font.pixelSize: 96
+                    font.weight: Font.ExtraLight
                     font.letterSpacing: -2
                     color: Sky.ink
-                    leftPadding: 18
-                    opacity: 1 - KitMotion.clamp((view.scrollY - 60) / 80, 0, 1)
+                    style: Text.Raised
+                    styleColor: Sky.textShadow
+                    opacity: 1 - KitMotion.clamp(view.scrollY / 70, 0, 1)
                 }
                 KitText {
                     objectName: "currentCondition"
-                    x: 0
-                    y: 196
+                    y: 198
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     text: view.fc ? view.fc.current.text : ""
                     font.family: KitTheme.fontFamily
-                    font.pixelSize: KitTheme.title2.pixelSize
+                    font.pixelSize: KitTheme.title3.pixelSize
                     font.weight: Font.Medium
                     color: Sky.ink
-                    opacity: 1 - KitMotion.clamp((view.scrollY - 30) / 60, 0, 1)
+                    style: Text.Raised
+                    styleColor: Sky.textShadow
+                    opacity: 1 - KitMotion.clamp((view.scrollY - 40) / 70, 0, 1)
                 }
                 KitText {
                     objectName: "highLow"
-                    x: 0
-                    y: 236
+                    y: 226
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     text: view.fc && view.fc.daily.length > 0 ? "H:" + Fmt.temp(view.fc.daily[0].max, view.imperial) + "   L:" + Fmt.temp(view.fc.daily[0].min, view.imperial) : ""
@@ -99,29 +128,38 @@ Item {
                     font.pixelSize: KitTheme.title3.pixelSize
                     font.weight: Font.Medium
                     color: Sky.ink
-                    opacity: 1 - KitMotion.clamp(view.scrollY / 40, 0, 1)
+                    style: Text.Raised
+                    styleColor: Sky.textShadow
+                    opacity: 1 - KitMotion.clamp((view.scrollY - 40) / 70, 0, 1)
                 }
-                Rectangle {   // "showing saved forecast" notice
+                Row {   // the last refresh failed and what is shown is old
                     objectName: "staleNotice"
-                    visible: view.error !== ""
+                    visible: view.stale
                     anchors.horizontalCenter: parent.horizontalCenter
-                    y: 266
-                    width: notice.implicitWidth + 24
-                    height: 28
-                    radius: 14
-                    color: Qt.rgba(0, 0, 0, 0.28)
+                    y: 262
+                    spacing: 5
+                    opacity: 1 - KitMotion.clamp((view.scrollY - 20) / 60, 0, 1)
+                    Glyph {
+                        anchors.verticalCenter: parent.verticalCenter
+                        path: Glyphs.warning
+                        size: 14
+                        strokeWidth: 2.2
+                        color: Sky.inkSecondary
+                    }
                     KitText {
-                        id: notice
-                        anchors.centerIn: parent
-                        text: "Can't refresh - showing saved forecast"
+                        objectName: "staleText"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: view.fc && view.store ? "Updated " + Fmt.ago(view.store.nowMs() - view.fc.fetchedAt) : ""
                         font.family: KitTheme.fontFamily
                         font.pixelSize: KitTheme.footnote.pixelSize
-                        color: Sky.ink
+                        font.weight: Font.Medium
+                        color: Sky.inkSecondary
                     }
                 }
             }
 
             Item {
+                id: cardsHost
                 width: parent.width
                 height: cards.height
                 Column {
@@ -130,16 +168,25 @@ Item {
                     width: parent.width - 2 * KitTheme.insetMargin
                     spacing: 12
                     HourlyCard {
+                        id: hourlyCard
                         objectName: "hourlyCard"
                         fc: view.fc
                         nowLocal: view.nowLocal
                         imperial: view.imperial
+                        fill: view.cardFill
+                        stickY: view.stickFor(y)
+                        tappable: true
+                        onClicked: view.detailRequested("conditions", 0)
                     }
                     DailyCard {
+                        id: dailyCard
                         objectName: "dailyCard"
                         fc: view.fc
                         nowLocal: view.nowLocal
                         imperial: view.imperial
+                        fill: view.cardFill
+                        stickY: view.stickFor(y)
+                        onDayClicked: (day) => view.detailRequested("conditions", day)
                     }
                     DetailTiles {
                         objectName: "detailTiles"
@@ -147,6 +194,9 @@ Item {
                         fc: view.fc
                         nowLocal: view.nowLocal
                         imperial: view.imperial
+                        fill: view.cardFill
+                        stickY: view.stickFor(y)
+                        onTileClicked: (metric) => view.detailRequested(metric, 0)
                     }
                     KitText {
                         objectName: "attribution"
@@ -158,6 +208,8 @@ Item {
                         font.family: KitTheme.fontFamily
                         font.pixelSize: KitTheme.caption1.pixelSize
                         color: Sky.inkSecondary
+                        // Never drawn inside the pinned header.
+                        opacity: KitMotion.clamp((-view.stickFor(y)) / 8, 0, 1)
                     }
                 }
             }
@@ -172,41 +224,50 @@ Item {
         onRefresh: view.store.refresh(view.locId, true)
     }
 
-    // ------------------------------------------------------------ pinned header
+    // ------------------------------------------------------------ pinned header (no fill)
     Item {
         id: header
         objectName: "pinnedHeader"
         width: parent.width
-        height: 64
+        height: view.headerBottom
         visible: view.fc !== null
+        // Kept for compatibility with tools that look for a fill: the header is transparent.
         Rectangle {
+            objectName: "headerFill"
             anchors.fill: parent
-            opacity: view.collapse
-            color: view.skyTop
+            color: "transparent"
+            opacity: 0
+            visible: false
         }
         KitText {
+            id: nameText
             objectName: "cityName"
-            width: parent.width - 2 * 60
-            x: 60
-            y: 22 - 10 * view.collapse
+            width: parent.width - 2 * 48
+            x: 48
+            y: 44 - 28 * view.collapse
             horizontalAlignment: Text.AlignHCenter
             text: view.loc.name
             font.family: KitTheme.displayFontFamily
-            font.pixelSize: 34 - 14 * view.collapse
-            font.weight: Font.DemiBold
+            font.pixelSize: 34 - 6 * view.collapse
+            font.weight: Font.Normal
             color: Sky.ink
+            style: Text.Raised
+            styleColor: Sky.textShadow
         }
         KitText {
-            x: 60
-            y: 34
-            width: parent.width - 2 * 60
+            objectName: "collapsedLine"
+            x: 48
+            y: nameText.y + nameText.height + 2
+            width: parent.width - 2 * 48
             horizontalAlignment: Text.AlignHCenter
             text: view.fc ? Fmt.temp(view.fc.current.temp, view.imperial) + "  |  " + view.fc.current.text : ""
             font.family: KitTheme.fontFamily
-            font.pixelSize: KitTheme.subheadline.pixelSize
+            font.pixelSize: KitTheme.title3.pixelSize
             font.weight: Font.Medium
             color: Sky.ink
-            opacity: KitMotion.clamp((view.collapse - 0.7) / 0.3, 0, 1)
+            style: Text.Raised
+            styleColor: Sky.textShadow
+            opacity: KitMotion.clamp((view.scrollY - 80) / 60, 0, 1)
         }
     }
 
@@ -217,45 +278,55 @@ Item {
         visible: view.fc === null
         KitText {
             width: parent.width
-            y: 110
+            y: 44
             horizontalAlignment: Text.AlignHCenter
             text: view.loc.name
             font.family: KitTheme.displayFontFamily
             font.pixelSize: KitTheme.largeTitle.pixelSize
-            font.weight: Font.DemiBold
+            font.weight: Font.Normal
             color: Sky.ink
         }
         Spinner {
             visible: view.error === ""
             x: (parent.width - width) / 2
-            y: 190
+            y: 150
             size: 32
             color: Sky.ink
         }
-        Column {
+        Rectangle {
+            objectName: "errorCard"
             visible: view.error !== ""
-            x: 40
-            y: 190
-            width: parent.width - 80
-            spacing: 16
-            KitText {
-                objectName: "errorText"
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                elide: Text.ElideNone
-                text: view.error
-                font.family: KitTheme.fontFamily
-                font.pixelSize: KitTheme.body.pixelSize
-                color: Sky.ink
-            }
-            KitButton {
-                objectName: "retryButton"
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "Try again"
-                style: "tinted"
-                tint: Sky.ink
-                onClicked: view.store.refresh(view.locId, true)
+            x: KitTheme.insetMargin
+            y: 130
+            width: parent.width - 2 * KitTheme.insetMargin
+            height: errCol.height + 40
+            radius: Sky.cardRadius
+            color: view.cardFill
+            Column {
+                id: errCol
+                x: 20
+                y: 20
+                width: parent.width - 40
+                spacing: 16
+                KitText {
+                    objectName: "errorText"
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    elide: Text.ElideNone
+                    text: view.error
+                    font.family: KitTheme.fontFamily
+                    font.pixelSize: KitTheme.body.pixelSize
+                    color: Sky.ink
+                }
+                KitButton {
+                    objectName: "retryButton"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "Try Again"
+                    style: "tinted"
+                    tint: Sky.ink
+                    onClicked: view.store.refresh(view.locId, true)
+                }
             }
         }
     }

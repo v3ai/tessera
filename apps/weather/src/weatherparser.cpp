@@ -80,6 +80,13 @@ QVariantMap parseForecast(const QByteArray &json, QString *error)
     const QJsonArray hPop = hr.value(QLatin1String("precipitation_probability")).toArray();
     const QJsonArray hUv = hr.value(QLatin1String("uv_index")).toArray();
     const QJsonArray hVis = hr.value(QLatin1String("visibility")).toArray();
+    const QJsonArray hFeels = hr.value(QLatin1String("apparent_temperature")).toArray();
+    const QJsonArray hHum = hr.value(QLatin1String("relative_humidity_2m")).toArray();
+    const QJsonArray hPrecip = hr.value(QLatin1String("precipitation")).toArray();
+    const QJsonArray hPress = hr.value(QLatin1String("pressure_msl")).toArray();
+    const QJsonArray hWind = hr.value(QLatin1String("wind_speed_10m")).toArray();
+    const QJsonArray hWindDir = hr.value(QLatin1String("wind_direction_10m")).toArray();
+    const QJsonArray hGust = hr.value(QLatin1String("wind_gusts_10m")).toArray();
 
     QVariantList hourly;
     int nowIndex = 0;
@@ -92,6 +99,8 @@ QVariantMap parseForecast(const QByteArray &json, QString *error)
         const int code = int(num(hCode, i).toDouble());
         const bool isDay = num(hDay, i).toInt() != 0;
         const auto c = WeatherCodes::describe(code, isDay);
+        const QVariant vis = num(hVis, i);
+        // Optional per-hour metrics (detail charts); missing ones stay invalid (null in QML).
         hourly.append(QVariantMap {
             { QStringLiteral("t"), t },
             { QStringLiteral("temp"), num(hTemp, i) },
@@ -100,6 +109,15 @@ QVariantMap parseForecast(const QByteArray &json, QString *error)
             { QStringLiteral("kind"), c.kind },
             { QStringLiteral("text"), c.text },
             { QStringLiteral("pop"), orZero(num(hPop, i)) },
+            { QStringLiteral("uv"), num(hUv, i) },
+            { QStringLiteral("visibilityKm"), vis.isValid() ? QVariant(vis.toDouble() / 1000.0) : QVariant() },
+            { QStringLiteral("feels"), num(hFeels, i) },
+            { QStringLiteral("humidity"), num(hHum, i) },
+            { QStringLiteral("precip"), num(hPrecip, i) },
+            { QStringLiteral("pressure"), num(hPress, i) },
+            { QStringLiteral("windKmh"), num(hWind, i) },
+            { QStringLiteral("windDir"), num(hWindDir, i) },
+            { QStringLiteral("gustKmh"), num(hGust, i) },
         });
     }
     if (hourly.isEmpty())
@@ -141,6 +159,15 @@ QVariantMap parseForecast(const QByteArray &json, QString *error)
     const QVariant uv = num(hUv, nowIndex);
     const QVariant vis = num(hVis, nowIndex);
     const QVariant temp = num(cur, "temperature_2m");
+    // Pressure trend over the last three hours: -1 falling, 0 steady, 1 rising.
+    int trend = 0;
+    if (nowIndex >= 3) {
+        const QVariant p0 = num(hPress, nowIndex - 3), p1 = num(hPress, nowIndex);
+        if (p0.isValid() && p1.isValid()) {
+            const double d = p1.toDouble() - p0.toDouble();
+            trend = d > 0.8 ? 1 : (d < -0.8 ? -1 : 0);
+        }
+    }
     QVariantMap current {
         { QStringLiteral("temp"), temp },
         { QStringLiteral("feels"), num(cur, "apparent_temperature").isValid() ? num(cur, "apparent_temperature") : temp },
@@ -150,6 +177,7 @@ QVariantMap parseForecast(const QByteArray &json, QString *error)
         { QStringLiteral("windCompass"), WeatherCodes::compassName(dir) },
         { QStringLiteral("gustKmh"), orZero(num(cur, "wind_gusts_10m")) },
         { QStringLiteral("pressure"), orZero(num(cur, "pressure_msl")) },
+        { QStringLiteral("pressureTrend"), trend },
         { QStringLiteral("precip"), orZero(num(cur, "precipitation")) },
         { QStringLiteral("code"), code },
         { QStringLiteral("isDay"), isDay },

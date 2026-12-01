@@ -6,9 +6,24 @@
 var ink = "#FFFFFF"
 var inkSecondary = "#B3FFFFFF"      // 70 %
 var inkTertiary = "#73FFFFFF"       // 45 %
-var glass = "#2BFFFFFF"             // card fill on the sky
-var glassDark = "#38000000"         // card fill in dark mode
-var hairline = "#33FFFFFF"
+var inkOnLight = "#1C1C1E"          // dark text on a white plate (selected day, scrub bubble)
+var sheetFill = "#1A2233"           // detail sheet base, tinted by the sky on top
+var hairline = "#33FFFFFF"           // card border, separators (white 20 %)
+var pressedFill = "#1AFFFFFF"        // pressed row on a card
+var trackColor = "#33FFFFFF"         // range bar track (white 20 %)
+var ringColor = "#59000000"          // ring around the current-temperature dot
+var sunGlyph = "#FFC93C"             // sunrise / sunset glyphs
+var precipInk = "#6ED5FF"            // precipitation probability under glyphs
+var textShadow = "#40000000"         // hero text shadow (black 25 %)
+var curveColor = "#73FFFFFF"         // daylight curve on the sunset tile
+var horizonColor = "#99FFFFFF"
+var uvRamp = ["#4CD964", "#FFD23F", "#FF9F0A", "#FF453A", "#B05CF2"]   // low .. extreme
+var cardRadius = 16
+// Card fill alpha. The spec's 35 % assumes a backdrop blur behind the cards, which the app does
+// not draw yet (see README); without it the fill has to subdue rain, snow and clouds by itself.
+var cardAlpha = 0.55
+var cardAlphaSoftware = 0.6
+var barTintAlpha = 0.3               // bottom toolbar tint over the blurred sky
 
 // [day top, day bottom, night top, night bottom, warmth (how much dusk orange shows), cloud darkness 0..1]
 var PALETTE = {
@@ -62,6 +77,18 @@ function colors(kind, daylight, dim) {
     return { top: scale(top, f), mid: scale(mid, f), bottom: scale(bottom, f), glow: glow }
 }
 
+// "#AARRGGBB" from "#RRGGBB" and an alpha 0..1.
+function withAlpha(hex, a) {
+    var v = Math.max(0, Math.min(255, Math.round(a * 255)))
+    return "#" + (v < 16 ? "0" : "") + v.toString(16) + hex.substr(1)
+}
+
+// Card material over the sky: the sky's mid colour darkened 15 %, translucent. With the software
+// renderer (no blur) the fill is denser so rain and snow behind a card stay subdued.
+function cardFill(kind, daylight, software, dim) {
+    return withAlpha(scale(colors(kind, daylight, dim).mid, 0.85), software ? cardAlphaSoftware : cardAlpha)
+}
+
 function cloudDarkness(kind) { return entry(kind)[5] }
 
 // Cloud puffs per condition.
@@ -77,8 +104,8 @@ function cloudCount(kind) {
     }
 }
 
-// Temperature colour ramp (degrees C) for the 10-day range bars.
-var RAMP = [[-10, "#5B8DEF"], [0, "#4FC3F7"], [10, "#5DD6B2"], [18, "#B2E05A"], [24, "#FFD23F"], [30, "#FF9F3A"], [37, "#FF5A4D"]]
+// Temperature colour ramp (degrees C) for the 10-day range bars and the detail charts.
+var RAMP = [[-10, "#3C6EEB"], [0, "#5AC8FA"], [10, "#4CD9A8"], [18, "#B5E550"], [24, "#FFD23F"], [30, "#FF9F0A"], [36, "#FF453A"]]
 
 function tempColor(c) {
     if (c <= RAMP[0][0])

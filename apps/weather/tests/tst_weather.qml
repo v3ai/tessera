@@ -4,6 +4,7 @@ import Tessera.Kit
 import TesseraApp.Weather
 import "../qml/Format.js" as Fmt
 import "../qml/Sky.js" as Sky
+import "../qml/Glyphs.js" as Glyphs
 
 // Behaviour of the Weather app against the mock provider (TESSERA_MOCK=1, pinned clock):
 // four places - Lisbon (sunny afternoon), Reykjavik (snow), Singapore (storm at night),
@@ -219,6 +220,235 @@ TestCase {
         verify(findChild(lisbon, "currentTemp").opacity < 0.01)
         scroll.contentY = 0
         tryCompare(lisbon, "collapse", 0, 2000)
+    }
+
+    // ------------------------------------------------------------------ toolbar, header, cards
+
+    function luminance(c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+
+    function test_bottomBarTintFollowsTheSky() {
+        const a = app()
+        const h = home(a)
+        const bar = findChild(h, "bottomBar")
+        const lisbon = pageItem(a, 0)
+        verify(Qt.colorEqual(bar.tint, Sky.colors(lisbon.kind, lisbon.daylight).bottom))
+        const sunnyTint = String(bar.tint)
+        h.jumpTo(2)
+        tryCompare(h.pager, "currentIndex", 2, 3000)
+        const storm = pageItem(a, 2)
+        compare(storm.kind, "thunder")
+        verify(Qt.colorEqual(bar.tint, Sky.colors(storm.kind, storm.daylight).bottom))
+        verify(!Qt.colorEqual(bar.tint, Qt.color(sunnyTint)))
+        // No dark band: the bar's bottom edge is the sky colour, not a fixed navy.
+        compare(bar.height, 50 + KitTheme.safeBottom)
+        const img = grabImage(h)
+        const px = img.pixel(20, h.height - 4)
+        const sky = Qt.color(Sky.colors(storm.kind, storm.daylight).bottom)
+        verify(Math.abs(px.r - sky.r) < 0.08 && Math.abs(px.g - sky.g) < 0.08 && Math.abs(px.b - sky.b) < 0.08,
+               "bar bottom " + px + " vs sky " + sky)
+    }
+
+    function test_pinnedHeaderHasNoFill() {
+        const a = app()
+        const lisbon = pageItem(a, 0)
+        const header = findChild(lisbon, "pinnedHeader")
+        lisbon.flickable.contentY = 400
+        tryCompare(lisbon, "collapse", 1, 2000)
+        compare(header.children[0].opacity, 0)
+        for (let i = 0; i < header.children.length; ++i) {
+            const c = header.children[i]
+            verify(!(c.color !== undefined && c.visible && c.opacity > 0 && c.color.a > 0 && c.width >= header.width), "opaque fill in the header")
+        }
+        // The sun keeps shining through the header area: its disc is untouched.
+        const sun = findChild(lisbon, "sun")
+        verify(sun.visible)
+        const img = grabImage(lisbon)
+        const p = sun.mapToItem(lisbon, 0, 0)
+        const c = img.pixel(Math.round(p.x), Math.round(p.y))
+        verify(c.r > 0.9 && c.g > 0.8, "sun disc colour at its centre: " + c)
+        // Hero typography and the collapsed line.
+        compare(findChild(lisbon, "cityName").font.pixelSize, 28)
+        compare(findChild(lisbon, "collapsedLine").opacity, 1)
+        compare(findChild(lisbon, "collapsedLine").text, "21°  |  Sunny")
+        lisbon.flickable.contentY = 0
+        tryCompare(lisbon, "collapse", 0, 2000)
+        compare(findChild(lisbon, "cityName").font.pixelSize, 34)
+        compare(findChild(lisbon, "currentTemp").font.pixelSize, 96)
+        compare(findChild(lisbon, "currentTemp").font.weight, Font.ExtraLight)
+    }
+
+    function test_cardStacking() {
+        const a = app()
+        const lisbon = pageItem(a, 0)
+        const daily = findChild(lisbon, "dailyCard")
+        const scroll = lisbon.flickable
+        tryVerify(() => daily.y > 100, 2000)            // laid out below the hourly card
+        const top = (daily.mapToItem(scroll, 0, 0).y + scroll.contentY)
+        // Not stuck while the card is below the header.
+        compare(daily.stuck, false)
+        compare(daily.headerY, 0)
+        // Card top 40 pt above the header line: the header row sticks there, the body shrinks.
+        scroll.contentY = top - lisbon.headerBottom + 40
+        wait(50)
+        verify(daily.stuck)
+        compare(daily.headerY, 40)
+        const headerInView = daily.mapToItem(lisbon, 0, daily.headerY).y
+        verify(Math.abs(headerInView - lisbon.headerBottom) < 0.5, "sticky header at " + headerInView)
+        const body1 = daily.visibleBodyHeight
+        scroll.contentY += 100
+        wait(50)
+        verify(Math.abs(daily.mapToItem(lisbon, 0, daily.headerY).y - lisbon.headerBottom) < 0.5)
+        verify(daily.visibleBodyHeight < body1 - 99)
+        // Scrolled past: the header is pushed away by the next card and the card disappears.
+        scroll.contentY = top + daily.height + 20
+        wait(50)
+        verify(daily.covered)
+        compare(daily.visibleBodyHeight, 0)
+        // Tiles of one row stick together.
+        const uv = findChild(lisbon, "tileUv"), sun = findChild(lisbon, "tileSun")
+        scroll.contentY = (uv.mapToItem(scroll, 0, 0).y + scroll.contentY) - lisbon.headerBottom + 30
+        wait(50)
+        compare(uv.headerY, 30)
+        compare(sun.headerY, 30)
+    }
+
+    function test_cardsSubdueParticles() {
+        const a = app()
+        const h = home(a)
+        h.jumpTo(2)
+        tryCompare(h.pager, "currentIndex", 2, 3000)
+        const storm = pageItem(a, 2)
+        // Particles live in the sky, which is under the scrolling content.
+        const sky = findChild(storm, "sky"), scroll = storm.flickable
+        verify(storm.children.indexOf(sky) < storm.children.indexOf(scroll))
+        verify(sky.z <= scroll.z)
+        // Inside a card (a text-free band at the top of each ten-day row) the rain and the clouds
+        // behind it are reduced to a small luminance range.
+        const daily = findChild(storm, "dailyCard")
+        scroll.contentY = (daily.mapToItem(scroll, 0, 0).y + scroll.contentY) - 140
+        wait(100)
+        const img = grabImage(storm)
+        let worst = 0
+        for (let r = 1; r < 6; ++r) {
+            const row = findChild(daily, "dayRow" + r)
+            const p = row.mapToItem(storm, 0, 0)
+            let lo = 1, hi = 0
+            for (let y = p.y + 3; y < p.y + 9; y += 2) {
+                for (let x = p.x + 18; x < p.x + row.width - 18; x += 3) {
+                    if (x > p.x + 96 && x < p.x + 140)
+                        continue                                   // the condition glyph column
+                    const l = luminance(img.pixel(Math.round(x), Math.round(y)))
+                    lo = Math.min(lo, l)
+                    hi = Math.max(hi, l)
+                }
+            }
+            worst = Math.max(worst, hi - lo)
+        }
+        verify(worst < 0.25, "luminance range inside the card: " + worst)
+    }
+
+    function test_hourlyGlyphsStayInsideTheCard() {
+        const a = app()
+        const lisbon = pageItem(a, 0)
+        const card = findChild(lisbon, "hourlyCard")
+        card.strip.contentX = 200
+        lisbon.flickable.contentY = 260                // stacked: the strip is half clipped as well
+        wait(100)
+        const img = grabImage(lisbon)
+        const skyImg = grabImage(findChild(lisbon, "sky"))
+        const top = card.mapToItem(lisbon, 0, 0).y
+        let diff = 0
+        for (let y = Math.max(0, top); y < top + card.height && y < lisbon.height; y += 2) {
+            for (let x = lisbon.width - 8; x < lisbon.width; x += 2) {
+                const p = img.pixel(x, y), q = skyImg.pixel(x, y)
+                diff = Math.max(diff, Math.abs(p.r - q.r) + Math.abs(p.g - q.g) + Math.abs(p.b - q.b))
+            }
+        }
+        verify(diff < 0.06, "glyphs painted outside the card: " + diff)
+    }
+
+    function test_cardGlyphsMeanWhatTheySay() {
+        const a = app()
+        const lisbon = pageItem(a, 0)
+        const want = { hourlyCard: Glyphs.clock, dailyCard: Glyphs.calendar, tileUv: Glyphs.sunRays,
+                       tileSun: Glyphs.sunset, tileWind: Glyphs.wind, tilePrecip: Glyphs.droplet,
+                       tileFeels: Glyphs.thermometer, tileHumidity: Glyphs.humidity,
+                       tileVisibility: Glyphs.eye, tilePressure: Glyphs.gauge }
+        for (const n in want)
+            compare(findChild(lisbon, n).glyph, want[n], n)
+    }
+
+    function test_dotTapSpringsThePager() {
+        const a = app()
+        const h = home(a)
+        const start = h.pager.contentX
+        const target = start + 2 * h.pager.width
+        mouseClick(findChild(h, "dot2"))
+        wait(50)
+        const mid = h.pager.contentX
+        verify(mid > start + 1 && mid < target - 1, "intermediate contentX " + mid)
+        tryCompare(h.pager, "currentIndex", 2, 3000)
+        tryVerify(() => Math.abs(h.pager.contentX - target) < 0.5, 3000)
+    }
+
+    function test_detailSheetFromTheHourlyCard() {
+        const a = app()
+        const h = home(a)
+        const lisbon = pageItem(a, 0)
+        const card = findChild(lisbon, "hourlyCard")
+        const p = card.mapToItem(tc, 30, 50)             // the summary line, outside the strip
+        mouseClick(tc, p.x, p.y)
+        const sheet = h.detailSheet
+        tryVerify(() => sheet.presented, 2000)
+        compare(sheet.metric, "conditions")
+        compare(sheet.day, 0)
+        compare(findChild(sheet, "detailTitle").text, "Conditions")
+        const chart = findChild(sheet, "detailChart")
+        compare(chart.hours.length, 24)
+        tryVerify(() => Math.abs(sheet.position - sheet.largeY) < 2, 3000)
+        // Scrub across the chart: the hour under the finger follows.
+        compare(chart.scrubHour, -1)
+        const c0 = chart.mapToItem(tc, 20, 120)
+        mousePress(tc, c0.x, c0.y)
+        mouseMove(tc, c0.x + 60, c0.y, 30)
+        const first = chart.scrubHour
+        verify(first > 0)
+        mouseMove(tc, c0.x + 200, c0.y, 30)
+        verify(chart.scrubHour > first)
+        mouseRelease(tc, c0.x + 200, c0.y)
+        compare(chart.scrubHour, -1)
+        // Accessibility: one element per hour.
+        let spoken = 0
+        for (let i = 0; i < chart.children.length; ++i) {
+            const n = chart.children[i].Accessible.name
+            if (n.indexOf("degrees") > 0 && n.indexOf(":") === 2)
+                ++spoken
+        }
+        compare(spoken, 24)
+        // Another day and another metric.
+        mouseClick(findChild(sheet, "dayButton3"))
+        compare(sheet.day, 3)
+        compare(chart.nowLocal, -1)
+        sheet.metric = "precipitation"
+        compare(chart.bars, true)
+        compare(chart.range.hi, 100)
+        sheet.dismiss()
+        tryVerify(() => !sheet.presented, 2000)
+    }
+
+    function test_dayRowOpensThatDay() {
+        const a = app()
+        const h = home(a)
+        const lisbon = pageItem(a, 0)
+        lisbon.flickable.contentY = 200
+        wait(50)
+        const row = findChild(lisbon, "dayRow2")
+        mouseClick(row)
+        tryVerify(() => h.detailSheet.presented, 2000)
+        compare(h.detailSheet.day, 2)
+        tryVerify(() => Math.abs(h.detailSheet.position - h.detailSheet.largeY) < 2, 3000)
+        mouseClick(findChild(h.detailSheet, "detailDone"))
+        tryVerify(() => !h.detailSheet.presented, 2000)
     }
 
     // ------------------------------------------------------------------ the places list

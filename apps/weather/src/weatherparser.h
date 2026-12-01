@@ -12,8 +12,10 @@
 //
 // Forecast map:
 //   current  { temp feels humidity windKmh windDir windCompass gustKmh pressure precip code isDay
-//              kind text uv visibilityKm }
-//   hourly   [ { t temp code isDay kind text pop } ]           (t = local wall clock ms)
+//              kind text uv visibilityKm pressureTrend (-1 falling, 0 steady, 1 rising) }
+//   hourly   [ { t temp code isDay kind text pop uv visibilityKm feels humidity precip pressure
+//                windKmh windDir gustKmh } ]                   (t = local wall clock ms; the metrics
+//                                                               after pop may be null)
 //   daily    [ { t min max code kind text pop precipSum sunrise sunset uvMax } ]
 //   nowLocal (local wall clock ms of the observation), utcOffset (seconds), nowIndex (hourly index)
 //   timezone, fetchedAt (UTC ms, set by the store)

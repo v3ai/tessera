@@ -2,6 +2,7 @@
 //   WeatherIcon { kind: "rain"; isDay: true; size: 28 }
 import QtQuick
 import Tessera.Kit
+import "Glyphs.js" as Glyphs
 
 Item {
     id: root
@@ -36,14 +37,14 @@ Item {
             radius: width / 2
             color: root.sunColor
         }
-        KitIcon { anchors.fill: parent; size: parent.width; path: root.raysPath; color: root.sunColor; strokeWidth: 2.2 }
+        Glyph { anchors.fill: parent; size: parent.width; path: root.raysPath; color: root.sunColor; strokeWidth: 2.2 }
     }
-    KitIcon {
+    Glyph {
         visible: root.hasSun && !root.isDay
         x: root.kind === "clear" ? 0 : -root.u * 1
         y: root.kind === "clear" ? 0 : -root.u * 1
         size: root.kind === "clear" ? root.size : root.size * 0.7
-        name: "moon"
+        path: Glyphs.moon
         filled: true
         color: root.moonColor
         strokeWidth: 1
@@ -83,7 +84,7 @@ Item {
     }
 
     // precipitation
-    KitIcon {
+    Glyph {
         visible: root.kind === "drizzle"
         anchors.fill: parent
         size: root.size
@@ -91,7 +92,7 @@ Item {
         color: root.drop
         strokeWidth: 1.8
     }
-    KitIcon {
+    Glyph {
         visible: root.kind === "rain" || root.kind === "heavyrain" || root.kind === "sleet"
         anchors.fill: parent
         size: root.size
@@ -100,7 +101,7 @@ Item {
         color: root.drop
         strokeWidth: 2
     }
-    KitIcon {
+    Glyph {
         visible: root.kind === "sleet" || root.kind === "snow"
         anchors.fill: parent
         size: root.size
@@ -109,7 +110,7 @@ Item {
         color: root.cloudWhite
         strokeWidth: 3
     }
-    KitIcon {
+    Glyph {
         visible: root.kind === "fog"
         anchors.fill: parent
         size: root.size
@@ -117,7 +118,7 @@ Item {
         color: root.cloudGrey
         strokeWidth: 1.8
     }
-    KitIcon {
+    Glyph {
         visible: root.kind === "thunder"
         anchors.fill: parent
         size: root.size

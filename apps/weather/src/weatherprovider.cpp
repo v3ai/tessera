@@ -97,6 +97,7 @@ QByteArray MockProvider::forecastJson(const City &c)
     constexpr int kHours = 240;
 
     QJsonArray hTime, hTemp, hCode, hDay, hPop, hUv, hVis;
+    QJsonArray hFeels, hHum, hPrecip, hPress, hWind, hWindDir, hGust;
     QList<double> temps;
     QList<int> pops;
     QList<double> uvs;
@@ -129,6 +130,17 @@ QByteArray MockProvider::forecastJson(const City &c)
         hPop.append(pop);
         hUv.append(uv);
         hVis.append(cond.kind == QLatin1String("fog") ? 800 : (pop >= 50 ? 8000 : 24000));
+        const double windH = qRound((c.wind + 2 * qSin(i) + 3 * qSin(i / 7.0)) * 10.0) / 10.0;
+        const int hum = qBound(20, int(c.humidity + 12 * qCos(2 * M_PI * (h - 4) / 24.0)), 100);
+        const bool wetHour = pop >= 60;
+        const double heavyH = cond.kind == QLatin1String("heavyrain") || cond.kind == QLatin1String("thunder") ? 2.5 : 0.6;
+        hFeels.append(qRound((temp + (hum - 60) * 0.02 - windH * 0.15) * 10.0) / 10.0);
+        hHum.append(hum);
+        hPrecip.append(wetHour ? qRound(pop / 100.0 * heavyH * 10.0) / 10.0 : 0.0);
+        hPress.append(qRound(((cond.kind == QLatin1String("clear") ? 1021.0 : 1004.0) + 3 * qSin(i / 9.0)) * 10.0) / 10.0);
+        hWind.append(windH);
+        hWindDir.append(int(qAbs(c.lat) * 7 + 200 + 20 * qSin(i / 5.0) + 360) % 360);
+        hGust.append(qRound(windH * 16.0) / 10.0);
     }
 
     QJsonArray dTime, dCode, dMin, dMax, dRise, dSet, dUv, dPop, dSum;
@@ -165,7 +177,7 @@ QByteArray MockProvider::forecastJson(const City &c)
         { "is_day", hDay.at(idx) },
         { "precipitation", pops.at(idx) >= 60 ? 0.6 : 0.0 },
         { "weather_code", code },
-        { "pressure_msl", kind == QLatin1String("clear") ? 1021.0 : 1004.0 },
+        { "pressure_msl", hPress.at(idx).toDouble() },
         { "wind_speed_10m", qRound(wind * 10.0) / 10.0 },
         { "wind_direction_10m", int(qAbs(c.lat) * 7 + 200) % 360 },
         { "wind_gusts_10m", qRound(wind * 16.0) / 10.0 },
@@ -179,7 +191,10 @@ QByteArray MockProvider::forecastJson(const City &c)
         { "current", current },
         { "hourly", QJsonObject {
             { "time", hTime }, { "temperature_2m", hTemp }, { "weather_code", hCode }, { "is_day", hDay },
-            { "precipitation_probability", hPop }, { "uv_index", hUv }, { "visibility", hVis } } },
+            { "precipitation_probability", hPop }, { "uv_index", hUv }, { "visibility", hVis },
+            { "apparent_temperature", hFeels }, { "relative_humidity_2m", hHum }, { "precipitation", hPrecip },
+            { "pressure_msl", hPress }, { "wind_speed_10m", hWind }, { "wind_direction_10m", hWindDir },
+            { "wind_gusts_10m", hGust } } },
         { "daily", QJsonObject {
             { "time", dTime }, { "weather_code", dCode }, { "temperature_2m_min", dMin },
             { "temperature_2m_max", dMax }, { "sunrise", dRise }, { "sunset", dSet }, { "uv_index_max", dUv },
@@ -254,7 +269,9 @@ QUrl OpenMeteoProvider::forecastUrl(double lat, double lon)
                    QStringLiteral("temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,"
                                   "weather_code,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m"));
     q.addQueryItem(QStringLiteral("hourly"),
-                   QStringLiteral("temperature_2m,precipitation_probability,weather_code,is_day,uv_index,visibility"));
+                   QStringLiteral("temperature_2m,precipitation_probability,weather_code,is_day,uv_index,visibility,"
+                                  "apparent_temperature,relative_humidity_2m,precipitation,pressure_msl,"
+                                  "wind_speed_10m,wind_direction_10m,wind_gusts_10m"));
     q.addQueryItem(QStringLiteral("daily"),
                    QStringLiteral("weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,"
                                   "precipitation_sum,precipitation_probability_max"));
