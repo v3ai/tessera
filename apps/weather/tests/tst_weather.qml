@@ -383,12 +383,19 @@ TestCase {
         const h = home(a)
         const start = h.pager.contentX
         const target = start + 2 * h.pager.width
+        // A spring, not a jump: some frame shows the pager between the pages (every frame is
+        // watched; one sample after a fixed wait can land before the first on a slow host).
+        let between = 0
+        const watch = () => {
+            if (h.pager.contentX > start + 1 && h.pager.contentX < target - 1)
+                between++
+        }
+        h.pager.contentXChanged.connect(watch)
         mouseClick(findChild(h, "dot2"))
-        wait(50)
-        const mid = h.pager.contentX
-        verify(mid > start + 1 && mid < target - 1, "intermediate contentX " + mid)
-        tryCompare(h.pager, "currentIndex", 2, 3000)
-        tryVerify(() => Math.abs(h.pager.contentX - target) < 0.5, 3000)
+        tryCompare(h.pager, "currentIndex", 2, 3000 * KitSettings.timeoutScale)
+        tryVerify(() => Math.abs(h.pager.contentX - target) < 0.5, 3000 * KitSettings.timeoutScale)
+        h.pager.contentXChanged.disconnect(watch)
+        verify(between > 0, "no intermediate contentX")
     }
 
     function test_detailSheetFromTheHourlyCard() {
