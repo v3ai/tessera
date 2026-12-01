@@ -62,6 +62,9 @@ Item {
             visible: holdsInput
             opacity: shown ? 1 : 0
             interactive: shown && !ShellState.locked
+            // Launch animation: not interactive yet, but focus (and text-input focus) is
+            // the app's already, so a field it focuses at start brings up the keyboard.
+            focusable: holdsInput && !ShellState.locked
             z: isDialog ? 2 : 0
             // App windows fill the app area (or the screen); dialogs keep their
             // own size, centred in the app area and clamped to it.

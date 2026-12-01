@@ -7,7 +7,7 @@
 // set `interactive: false` on all but the one that should receive input.
 // takeFocus() gives the live surface Qt focus, the seat's keyboard focus and
 // text-input focus (needed for the on-screen keyboard); only call it on the
-// interactive view.
+// view that holds the input (`focusable`, by default the interactive one).
 //
 // A client wider than the view (a desktop app that draws at its own minimum size
 // although it was configured to the app area) is scaled down to the view's width,
@@ -21,6 +21,10 @@ Item {
     // A row from AppWindowModel (get()/window() map, or model data in a delegate).
     property var window: null
     property bool interactive: true
+    // May take the focus while not interactive: the app layer's view during the launch
+    // animation, so a client that focuses a text field at start has text-input focus when
+    // it enables it (Qt's compositor drops text-input requests from an unfocused client).
+    property bool focusable: interactive
     readonly property var shellSurface: window && window.shellSurface ? window.shellSurface : null
     readonly property bool isMock: shellSurface === null
     readonly property int windowId: window && window.windowId !== undefined ? window.windowId : -1
@@ -32,7 +36,7 @@ Item {
                                      ? width / surfaceItem.width : 1
 
     function takeFocus() {
-        if (!isMock && interactive)
+        if (!isMock && focusable)
             surfaceItem.takeFocus()
     }
 

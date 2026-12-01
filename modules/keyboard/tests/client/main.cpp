@@ -3,7 +3,9 @@
 // TextInput. It is the other half of the keyboard end-to-end test: tessera
 // serves the on-screen keyboard to this client through text-input, the test
 // driver (Keyboard.qml, TESSERA_KEYBOARD_SELFTYPE) presses keys, and the client
-// prints every text change as "keyboard-client: text=<value>" on stdout.
+// prints every text change as "keyboard-client: text=<value>" on stdout. While the
+// field is empty the client asks for the input panel every 500 ms, as a user would
+// tap the field again.
 #include <QGuiApplication>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -40,6 +42,15 @@ int main(int argc, char **argv)
                     onTextChanged: console.info("keyboard-client: text=" + text)
                     Component.onCompleted: forceActiveFocus()
                 }
+            }
+            // Like a user tapping the field until the keyboard comes up: the field asks for
+            // the input panel before the window has the compositor's focus, and Qt's
+            // compositor drops text-input requests from a client without text-input focus.
+            Timer {
+                interval: 500
+                repeat: true
+                running: win.active && field.text === ""
+                onTriggered: Qt.inputMethod.show()
             }
         }
     )", QUrl());
