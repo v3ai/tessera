@@ -192,6 +192,8 @@ void FilesBackend::seedMock()
     writeFile(h + "/Downloads/photo-export.zip", QByteArray(48 * 1024, 'z'), t(3));
     writeFile(h + "/Downloads/episode-12.mp3", QByteArray(3 * 1024 * 1024, 'm'), t(7));
     writeFile(h + "/Downloads/firmware-notes.txt", text("Release notes\n- faster resume\n- battery fixes\n"), t(0, 2));
+    // An Android package ("Install Android App"); old enough to stay out of Recents.
+    writeFile(h + "/Downloads/Trail Maps.apk", QByteArray("PK\x03\x04", 4) + QByteArray(64 * 1024, 'a'), t(45));
     writePicture(h + "/Pictures/Sunset.png", 20, t(3));
     writePicture(h + "/Pictures/Harbour.png", 200, t(8));
     writePicture(h + "/Pictures/Forest.png", 120, t(15));

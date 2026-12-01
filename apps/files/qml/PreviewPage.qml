@@ -3,7 +3,8 @@ import Tessera.Kit
 
 // Quick look (4.8): images (pinch, double tap, swipe to the neighbours in the folder's sort order,
 // drag down to dismiss, tap to hide the chrome on black), text, PDF pages (QtPdf or pdftoppm);
-// anything else shows a card with an "Open With…" button that hands the file to xdg-open.
+// anything else shows a card with an "Open With…" button (OpenWithSheet: the installed apps for the
+// file type, or xdg-open); Android packages also get "Install Android App" (AndroidApps).
 // Opened from a thumbnail (`originRect`, stack coordinates) the image zooms out of it and back.
 Page {
     id: page
@@ -130,8 +131,32 @@ Page {
         onClicked: previewMenu.popupAt(page.width - 24, KitTheme.navBarHeight + 8)
     }
     function openWith() {
-        FilesBackend.openExternally(page.path)
-        toast.show("Opening in another app")
+        openWithSheet.show(page.path)
+    }
+
+    // ---- Android packages: "Install Android App" through the shell's Android service
+    readonly property bool isApk: AndroidApps.isApk(path)
+    property string installResult: ""        // "" | "installed" | "failed" (for this page's file)
+    property string installMessage: ""
+    function installApk() {
+        installResult = ""
+        installMessage = ""
+        if (!AndroidApps.install(page.path)) {
+            toast.show(AndroidApps.statusText !== "" ? AndroidApps.statusText : "Another app is being installed")
+            return
+        }
+        KitHaptics.selection()
+    }
+    Connections {
+        target: AndroidApps
+        function onInstallFinished(p, ok, message) {
+            if (p !== page.path)
+                return
+            page.installResult = ok ? "installed" : "failed"
+            page.installMessage = message
+            KitHaptics.notification(ok ? KitHaptics.Success : KitHaptics.Error)
+            toast.show(ok ? message : "Not installed: " + message)
+        }
     }
     function deleteCurrent() {
         const gone = page.path
@@ -371,7 +396,7 @@ Page {
             KitText {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: (page.meta.kindLabel !== undefined ? page.meta.kindLabel : "") + (page.meta.sizeText !== undefined ? " · " + page.meta.sizeText : "")
+                text: (page.isApk ? "Android app" : (page.meta.kindLabel !== undefined ? page.meta.kindLabel : "")) + (page.meta.sizeText !== undefined ? " · " + page.meta.sizeText : "")
                 color: KitTheme.secondaryLabel
             }
             KitText {
@@ -383,11 +408,45 @@ Page {
                 font: KitTheme.footnote
                 wrapMode: Text.WordWrap
             }
+            // Android package: install it (progress while the service works, then the result).
+            Column {
+                objectName: "apkBox"
+                visible: page.isApk
+                width: parent.width
+                spacing: KitTheme.spacing.m
+                KitButton {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    objectName: "installApkButton"
+                    text: page.installResult === "installed" ? "Installed" : "Install Android App"
+                    visible: !AndroidApps.installing
+                    enabled: AndroidApps.canInstall && page.installResult !== "installed"
+                    onClicked: page.installApk()
+                }
+                Row {
+                    objectName: "installProgress"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: AndroidApps.installing
+                    spacing: KitTheme.spacing.s
+                    ProgressRing { size: 22; indeterminate: true; anchors.verticalCenter: parent.verticalCenter }
+                    KitText { text: "Installing…"; color: KitTheme.secondaryLabel; anchors.verticalCenter: parent.verticalCenter }
+                }
+                KitText {
+                    objectName: "androidStatus"
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    visible: text !== ""
+                    text: page.installResult !== "" ? page.installMessage
+                                                    : (AndroidApps.canInstall ? "" : AndroidApps.statusText)
+                    color: page.installResult === "failed" ? KitTheme.red : KitTheme.secondaryLabel
+                    font: KitTheme.footnote
+                    wrapMode: Text.WordWrap
+                }
+            }
             KitButton {
                 anchors.horizontalCenter: parent.horizontalCenter
                 objectName: "openButton"
                 text: "Open With…"
-                onClicked: { FilesBackend.openExternally(page.path); toast.show("Opening in another app") }
+                onClicked: page.openWith()
             }
         }
     }
@@ -416,6 +475,13 @@ Page {
         }
     }
     InfoSheet { id: infoSheet; anchors.fill: parent; z: 20 }
+    OpenWithSheet {
+        id: openWithSheet
+        anchors.fill: parent
+        z: 20
+        onLaunched: (appName) => toast.show(appName !== "" ? "Opening in " + appName : "Opening in another app")
+        onInstallRequested: page.installApk()
+    }
     ContextMenu {
         id: previewMenu
         objectName: "previewMenu"

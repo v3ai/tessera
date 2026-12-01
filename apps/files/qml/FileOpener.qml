@@ -1,7 +1,7 @@
 import QtQuick
 
-// Opens a path the way the app does everywhere: folders push a folder page, images, text and PDFs
-// push the preview, everything else goes to xdg-open.
+// Opens a path the way the app does everywhere: folders push a folder page, images, text, PDFs and
+// Android packages push the preview, everything else goes to xdg-open.
 QtObject {
     id: opener
 
@@ -20,7 +20,8 @@ QtObject {
         }
         FilesBackend.addRecent(path)
         // PDFs always preview: rendered pages when a renderer exists, else a card with "Open With…".
-        if (kind === "image" || kind === "text" || kind === "pdf") {
+        // Android packages get the card too: "Install Android App" lives there.
+        if (kind === "image" || kind === "text" || kind === "pdf" || AndroidApps.isApk(path)) {
             const props = { "path": path, "kind": kind }
             if (fromItem && kind === "image") {
                 const r = fromItem.mapToItem(stack, 0, 0, fromItem.width, fromItem.height)
