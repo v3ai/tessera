@@ -21,18 +21,22 @@ QtObject {
     readonly property var bouncy:  ({ response: 0.50, dampingFraction: 0.70 })  // icon launch/settle, jiggle drop
     readonly property var gentle:  ({ response: 0.80, dampingFraction: 1.00 })  // wallpaper zoom, lock fade
     readonly property var interactive: ({ response: 0.15, dampingFraction: 0.86 }) // rubber-banding behind a finger
-    // @shared-tokens end
-
-    // Presets the Kit leads core with (motion spec 2.3; core request docs/core-requests/kit-foundation.md).
-    readonly property var push: ({ response: 0.42, dampingFraction: 1.00 })        // navigation push/pop by tap, back-swipe completion
-    readonly property var page: ({ response: 0.35, dampingFraction: 1.00 })        // pagers
-    readonly property var bounceBack: ({ response: 0.50, dampingFraction: 1.00 })  // scroll content returning into bounds
-    readonly property var momentum: ({ response: 0.45, dampingFraction: 0.80 })    // dismissals / snaps after a fling
-    readonly property var fade: ({ response: 0.30, dampingFraction: 1.00 })        // opacity-only, every reduce-motion replacement
-
+    readonly property var push:      ({ response: 0.42, dampingFraction: 1.00 })  // navigation push/pop by tap, back-swipe completion
+    readonly property var page:      ({ response: 0.35, dampingFraction: 1.00 })  // pagers (home pages, photo viewer)
+    readonly property var bounceBack: ({ response: 0.50, dampingFraction: 1.00 }) // scroll content back inside its bounds
+    readonly property var momentum:  ({ response: 0.45, dampingFraction: 0.80 })  // dismissals/snaps after a fling in its direction
+    readonly property var fade:      ({ response: 0.30, dampingFraction: 1.00 })  // opacity-only; every reduce-motion replacement
+    // Controls shared with core (kit-controls spec 2.2): a motion started by a tap does not bounce;
+    // one that continues a gesture with momentum may.
+    readonly property var press:     ({ response: 0.22, dampingFraction: 0.75 })  // press-in/out scale of buttons, rows
+    readonly property var thumb:     ({ response: 0.35, dampingFraction: 0.72 })  // switch knob travel, segmented thumb after a drag
+    readonly property var lens:      ({ response: 0.30, dampingFraction: 0.65 })  // knob swelling into the lens on press
+    readonly property var popIn:     ({ response: 0.38, dampingFraction: 0.80 })  // menus, popovers growing from their anchor
+    readonly property var popOut:    ({ response: 0.28, dampingFraction: 1.00 })  // the same collapsing back
     // Scroll deceleration: velocity retained per millisecond (3.2).
     readonly property real decelerationNormal: 0.998
-    readonly property real decelerationFast: 0.990
+    readonly property real decelerationFast: 0.99
+    // @shared-tokens end
 
     // The preset as it should run now: with reduce motion the damping is clamped to >= 1.
     function effective(preset) {
@@ -41,14 +45,9 @@ QtObject {
         return { response: preset.response, dampingFraction: 1.0 }
     }
 
-    // ---- Control presets (kit-controls spec, section 2.2). A motion started by a tap does not
-    // bounce; a motion that continues a gesture with momentum may.
-    readonly property var press: ({ response: 0.22, dampingFraction: 0.75 })        // press-in / out scale
-    readonly property var thumb: ({ response: 0.35, dampingFraction: 0.72 })        // switch knob, thumb after a drag
-    readonly property var lens: ({ response: 0.30, dampingFraction: 0.65 })         // knob swelling into the lens
+    // ---- Kit-only control presets (kit-controls spec, section 2.2); press / thumb / lens / popIn /
+    // popOut are in the shared block.
     readonly property var segment: ({ response: 0.38, dampingFraction: 0.85 })      // segmented thumb after a tap
-    readonly property var popIn: ({ response: 0.38, dampingFraction: 0.80 })        // menus / popovers growing out
-    readonly property var popOut: ({ response: 0.28, dampingFraction: 1.00 })       // the same collapsing back
     readonly property var present: smooth                                           // sheets presented by a tap
     readonly property var sheetRelease: ({ response: 0.45, dampingFraction: 0.86 }) // sheet after a drag
     readonly property var alertIn: ({ response: 0.40, dampingFraction: 0.85 })      // alert card scale

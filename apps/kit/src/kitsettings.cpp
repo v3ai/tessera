@@ -221,6 +221,12 @@ void KitSettings::apply()
         Q_EMIT accessibilityChanged();
     }
 
+    const QString accent = value(QStringLiteral("appearance.accent"), QStringLiteral("blue")).toString();
+    if (accent != m_accent) {
+        m_accent = accent;
+        Q_EMIT accentChanged();
+    }
+
     const bool rm = value(QStringLiteral("reduceMotion"), false).toBool();
     if (rm != m_reduceMotion) {
         m_reduceMotion = rm;
@@ -251,7 +257,7 @@ void KitSettings::reload()
     apply();
 }
 
-// settings.json: display.textSize, accessibility.*, sound.haptics (all optional).
+// settings.json: display.textSize, accessibility.*, appearance.accent, sound.haptics (all optional).
 void KitSettings::reloadJson()
 {
     QJsonObject root;

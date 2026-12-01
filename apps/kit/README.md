@@ -79,7 +79,7 @@ screens/            Kit screenshots: foundations (text sizes, contrast, elevatio
 | `KitDragFilter` | C++ drag arbiter for sheets: decides once per gesture (`wants(dx, dy, x, y)`) whether to steal from child Flickables; `translation`, `velocity()`, `onStarted`, `onFinished(v)`. |
 | `KitTheme`, `KitMotion` | tokens and spring presets (singletons). |
 | `KitSpring`, `KitSpringBehavior` | gesture springs (`snapTo` while dragging, `animateTo(target, velocity?)` on release; without a velocity it uses `releaseVelocity()`, which is 0 when the finger rested > 80 ms) and a `Behavior`-style spring. |
-| `KitSettings`, `KitHaptics` | `dark`, `reduceMotion`, `darkOverride`, `reduceMotionOverride` (-1 / 0 / 1, same as the `reduceMotion` override), `instantAnimations`, `textStep`, `largerText`, `boldText`, `reduceTransparency`, `increaseContrast`, `buttonShapes`, `onOffLabels`, `differentiateWithoutColor`, `setOverride(key, value)`, `clearOverrides()`; `selection(source?)` (35 ms rate limit per source and after any haptic), `impact(style)`, `notification(type)`. |
+| `KitSettings`, `KitHaptics` | `dark`, `reduceMotion`, `darkOverride`, `reduceMotionOverride` (-1 / 0 / 1, same as the `reduceMotion` override), `instantAnimations`, `textStep`, `largerText`, `boldText`, `reduceTransparency`, `increaseContrast`, `buttonShapes`, `onOffLabels`, `differentiateWithoutColor`, `accent` (appearance.accent), `setOverride(key, value)`, `clearOverrides()`; `selection(source?)` (35 ms rate limit per source and after any haptic), `impact(style)`, `notification(type)`. |
 | `Elevation` | attached: `Elevation.elevated` (set by `Overlay`); `KitTheme.bg(name, Elevation.elevated)` picks the lifted dark backgrounds. |
 
 The gallery (`apps/kitgallery`) shows every one of them; its screenshots are in
@@ -90,14 +90,18 @@ The gallery (`apps/kitgallery`) shows every one of them; its screenshots are in
 ## Tokens: shared with Tessera.Core without linking it
 
 `KitTheme.qml` / `KitMotion.qml` contain a block between `@shared-tokens begin <file>` and
-`@shared-tokens end` markers: verbatim lines of `modules/core/qml/Theme.qml` (colours incl. the
-accent palette, Inter type ramp, radii, spacing) and `Motion.qml` (spring presets). The Kit leads
-core on the foundations spec (type table, colour set, radii, presets), so the changed tokens sit
-outside the block until core adopts them (docs/core-requests/kit-foundation.md). ctest
-**`kit.token_sync`** (`tests/check-tokens.sh`) fails if any of those lines no longer exists
-verbatim and in order in the core file, or if the core file has a property line inside that span
-that the Kit block lacks. When core changes a token: copy the new line into the Kit block. Kit-only
-metrics (nav bar height, row height, safe inset, ...) live outside the block.
+`@shared-tokens end` markers: verbatim lines of `modules/core/qml/Theme.qml` and `Motion.qml`.
+KitTheme's block holds the whole foundations colour set (labels, backgrounds incl. `elevated.*` and
+`bg(name, elevated)`, fills, separators, palette, `accent` from `appearance.accent` via
+`KitSettings.accent`, dimming layers), the type helpers (`weight()`, `tracking()`, `familyFor()`,
+`_styleWeights`) with the font tokens, and spacing; KitMotion's holds the spring presets (incl.
+`push page bounceBack momentum fade press thumb lens popIn popOut`) and the deceleration rates.
+The Kit-side pieces those lines call (`textSize()` from the KitSettings table, `_makeFont()`) and
+Kit-only metrics (nav bar height, row height, radii, control colours, ...) live outside the block.
+ctest **`kit.token_sync`** (`tests/check-tokens.sh`) fails if any block line no longer exists
+verbatim in the same group of the core file, if a group the Kit copies whole (spacing) gained a
+token, or if the blocks shrink below 100 lines. When core changes a token: copy the new line into
+the Kit block.
 
 ## Overlays
 

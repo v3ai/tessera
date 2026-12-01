@@ -40,6 +40,34 @@ TestCase {
         KitSettings.darkOverride = -1
     }
 
+    // The colour block is shared verbatim with the shell's Theme (ctest kit.token_sync): elevated
+    // backgrounds, bg() by name and level, and the accent from Settings > Display > Accent.
+    function test_sharedColourTokens() {
+        KitSettings.darkOverride = 1
+        compare(KitTheme.bg("secondaryGrouped", false).toString(), "#1c1c1e")
+        compare(KitTheme.bg("secondaryGroupedBackground", true).toString(), "#2c2c2e")
+        compare(KitTheme.bg("nonsense", false), KitTheme.background)
+        compare(KitTheme.elevated.background.toString(), "#1c1c1e")
+        KitSettings.darkOverride = 0
+        compare(KitTheme.bg("grouped", true), KitTheme.groupedBackground)     // light: elevated = base
+        compare(KitTheme.accent, KitTheme.blue)
+        compare(KitTheme.link, KitTheme.blue)
+        KitSettings.setOverride("appearance.accent", "pink")
+        compare(KitSettings.accent, "pink")
+        compare(KitTheme.accent, KitTheme.pink)
+        compare(KitTheme.link, KitTheme.pink)
+        KitSettings.setOverride("appearance.accent", "chartreuse")             // unknown: blue
+        compare(KitTheme.accent, KitTheme.blue)
+        KitSettings.clearOverrides()
+        compare(KitSettings.accent, "blue")
+        // Bold Text raises the weight one step, also below Normal.
+        KitSettings.setOverride("accessibility.boldText", true)
+        compare(KitTheme.weight(Font.Light), Font.Light + 100)
+        compare(KitTheme.weight(Font.Normal), Font.DemiBold)
+        KitSettings.clearOverrides()
+        KitSettings.darkOverride = -1
+    }
+
     function test_motionPresetsMatchSpringBehaviour() {
         verify(KitMotion.snappy.response < KitMotion.smooth.response)
         compare(KitMotion.smooth.dampingFraction, 1.0)
