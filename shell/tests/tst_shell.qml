@@ -58,6 +58,13 @@ Item {
             compare(PowerController.idleInhibitors, 0)
             AppWindowModel.activate(a)
             compare(PowerController.idleInhibitors, 1)
+            // Behind the lock screen the video is not visible: the lock screen
+            // must time out and the phone may suspend. Unlocking restores it.
+            ShellState.locked = true
+            compare(AppWindowModel.idleInhibitors, 0)
+            compare(PowerController.idleInhibitors, 0)
+            ShellState.locked = false
+            compare(PowerController.idleInhibitors, 1)
             // Window destroyed while inhibiting.
             AppWindowModel.close(a)
             compare(AppWindowModel.idleInhibitors, 0)

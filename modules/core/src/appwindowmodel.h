@@ -30,7 +30,7 @@ class QWaylandSurface;
 // surfaceScale = output.scaleFactor / devicePixelRatio; FP4: 3 / 2.75).
 //
 // Idle inhibit: idleInhibitors counts windows of the active root (and its dialogs)
-// whose surface holds a zwp_idle_inhibitor_v1; shell/Main.qml mirrors it into
+// whose surface holds a zwp_idle_inhibitor_v1 (none while locked: the app is hidden); shell/Main.qml mirrors it into
 // PowerController.inhibitIdle()/uninhibitIdle(), so video playback keeps the screen on.
 //
 // Keyboard focus: the focus window gets the seat's keyboard focus unless the

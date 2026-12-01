@@ -39,6 +39,7 @@ AppWindowModel::AppWindowModel(QObject *parent)
             activate(id);
         }
         updateSeatFocus();
+        updateIdleInhibitors();
     });
     connect(st, &ShellState::searchOpenChanged, this, &AppWindowModel::updateSeatFocus);
 }
@@ -451,11 +452,15 @@ void AppWindowModel::setIdleInhibit(int windowId, bool inhibit)
 }
 
 // Only windows the user can see keep the screen awake: the active root and its
-// dialogs. A video app sent home or a client that is gone stops inhibiting.
+// dialogs. A video app sent home, covered by the lock screen or gone stops
+// inhibiting (zwp_idle_inhibit_v1: not honored for a surface that is not visible).
 void AppWindowModel::updateIdleInhibitors()
 {
     int n = 0;
+    const bool locked = ShellState::instance()->property("locked").toBool();
     for (const Window &w : std::as_const(m_windows)) {
+        if (locked)
+            break;
         if (m_activeId < 0 || rootOf(w.id) != m_activeId)
             continue;
         if (w.mockInhibit || (w.surface && w.surface->inhibitsIdle()))
