@@ -1,7 +1,8 @@
 # Core requests: notifications
 
 ## Unlock and open from the lock screen
-- Status: open
+- Status: adopted (`ShellState.pendingLaunchAppId` + `NotificationStore.requestUnlock / runPending / dropPending`; the lock
+  screen consumes them)
 - Need: a way for the lock screen to unlock and then continue into the notification's app (writes `ShellState.locked` are lockscreen/power only).
 - Why: tapping a notification on the lock screen should ask to unlock and then open the app, like the common phone UIs. Today a tap there does nothing (NotificationActions.open returns false while locked).
 - Proposed API: `ShellState.pendingLaunchAppId` (string, written by notifications, consumed by lockscreen after a successful unlock which then calls AppModel.launch), or a lockscreen signal `unlockRequested(string thenLaunchAppId)`.

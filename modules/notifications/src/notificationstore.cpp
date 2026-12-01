@@ -472,6 +472,38 @@ void NotificationStore::activate(int id)
         close(uint(id), Dismissed);
 }
 
+void NotificationStore::requestUnlock(int id, const QString &key)
+{
+    if (m_model->indexOfId(uint(id)) < 0)
+        return;
+    m_pendingId = uint(id);
+    m_pendingKey = key;
+    Q_EMIT pendingChanged();
+    Q_EMIT unlockRequested(id);
+}
+
+void NotificationStore::runPending()
+{
+    const uint id = m_pendingId;
+    const QString key = m_pendingKey;
+    dropPending();
+    if (id == 0)
+        return;
+    if (key.isEmpty())
+        activate(int(id));
+    else
+        invokeAction(int(id), key);
+}
+
+void NotificationStore::dropPending()
+{
+    if (m_pendingId == 0 && m_pendingKey.isEmpty())
+        return;
+    m_pendingId = 0;
+    m_pendingKey.clear();
+    Q_EMIT pendingChanged();
+}
+
 QVariantMap NotificationStore::get(int id) const
 {
     const int row = m_model->indexOfId(uint(id));

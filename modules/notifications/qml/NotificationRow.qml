@@ -86,7 +86,6 @@ Item {
     function clearNow() {
         clearing = true
         slide.animateTo(-root.width - Theme.spacing.xxl)
-        Haptics.impact(Haptics.Light)
         clearTimer.restart()
     }
     // Let the swipe-out spring play before the row disappears from the model.
@@ -132,11 +131,25 @@ Item {
             xAxis.enabled: true
             yAxis.enabled: false
             target: null
+            dragThreshold: Theme.edge.dragThreshold
+            // Axis lock: a drag that is mostly vertical is not ours (the list scrolls instead).
+            // A horizontal one is, and then nothing below (home pager, sheet shield, unlock
+            // gesture) may take it over.
+            property bool vertical: false
+            grabPermissions: vertical ? (PointerHandler.CanTakeOverFromAnything | PointerHandler.ApprovesTakeOverByAnything)
+                                      : PointerHandler.CanTakeOverFromAnything
             property real startOffset: 0
             property real lastMove: 0
             onActiveChanged: {
                 if (active) {
+                    var dx = centroid.position.x - centroid.pressPosition.x
+                    var dy = centroid.position.y - centroid.pressPosition.y
+                    vertical = Math.abs(dy) > 1.2 * Math.abs(dx)
                     startOffset = slide.value
+                    return
+                }
+                if (vertical) {
+                    vertical = false
                     return
                 }
                 // The finger velocity goes to the spring (zero if it rested before lifting).
@@ -146,13 +159,12 @@ Item {
                     root.clearNow()
                 } else if (projected < -root.revealWidth * 0.5) {
                     slide.animateTo(-root.revealWidth, v)
-                    Haptics.selection()
                 } else {
                     slide.animateTo(0, v)
                 }
             }
             onTranslationChanged: {
-                if (!active)
+                if (!active || vertical)
                     return
                 lastMove = Date.now()
                 var x = startOffset + translation.x

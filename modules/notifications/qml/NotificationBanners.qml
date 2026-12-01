@@ -49,7 +49,7 @@ Item {
         // The phone buzzes when something arrives, also when it is locked or the center is
         // open and the visual banner is left to the lists.
         if (!d.silent)
-            Haptics.notification(Haptics.Success)
+            Haptics.notification(d.urgency >= 2 ? Haptics.Warning : Haptics.Success)
         if (!_canShow)
             return
         if (_current) {
@@ -123,7 +123,7 @@ Item {
         _expanded = on
         grow.animateTo(on ? 1 : 0)
         if (on)
-            Haptics.selection()
+            Haptics.impact(Haptics.Medium)   // the long look opens
         hold.restart()
     }
 
@@ -217,6 +217,9 @@ Item {
             id: drag
             target: null
             xAxis.enabled: false
+            // Once the finger started on the banner the drag is ours: nothing below (home pager,
+            // Search pull, app content, any other handler type) may take it over.
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
             property real startY: 0
             property real lastMove: 0
             onActiveChanged: {
@@ -230,8 +233,7 @@ Item {
                 // The finger velocity goes to the spring (zero if it rested before lifting).
                 var v = Date.now() - lastMove > 80 ? 0 : slide.velocity
                 var up = slide.value - root.restY
-                if (Motion.project(up, v) < -card.height * 0.5 || up < -card.height * 0.45) {
-                    Haptics.impact(Haptics.Light)
+                if (Motion.project(up, v) < -card.height * 0.5 || up < -card.height * 0.45 || v < -500) {
                     root._leave(v)
                     return
                 }

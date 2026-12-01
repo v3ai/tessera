@@ -63,6 +63,9 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - `dismiss(id)`, `close(id, reason)`, `clear()`, `clearGroup(key)`, `get(id)`
   - `invokeAction(id, key)` (ActivationToken + ActionInvoked, then close unless resident), `activate(id)` (tap)
   - `isMuted(appId)`, `setMuted(appId, bool)`
+  - unlock and continue: `requestUnlock(id, key = "")` (remembers the tap / action, emits `unlockRequested(id)`),
+    `runPending()` (the lock screen calls it after a successful unlock: `activate(id)` or `invokeAction(id, key)`),
+    `dropPending()` (unlock cancelled), `pendingId`, `pendingAction`
   - signals `posted(id)` (always), `updated(id)` (replaces_id), `banner(id)` (after DND/mute), `closed(id, reason)`,
     `actionInvoked(id, key)`, `activationToken(id, token)`
 - **NotificationCenter**
@@ -87,7 +90,7 @@ the notification (critical ones always pass), Banners off lists it without a ban
 
 Reads: locked, ncOpen, ncProgress, doNotDisturb, foregroundAppId, setupComplete
 
-Writes: ncOpen, ncProgress; launchOrigin, launchingAppId right before AppModel.launch when a tapped notification opens its app
+Writes: ncOpen, ncProgress; launchOrigin, launchingAppId right before AppModel.launch when a tapped notification opens its app; pendingLaunchAppId when a notification is tapped while locked (the lock screen launches it after the unlock)
 
 Rules: write only the properties listed here; anything else -> core-request. Progress values (`*Progress`) are 0..1 while a finger drags and are reset to 0 on release; the matching `*Open` bool is the settled state.
 
@@ -128,7 +131,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - [x] Group by app with expand
 - [x] Swipe left on a notification -> mute/clear
 - [x] DND suppresses banners (critical passes)
-- [ ] Unlock-and-open from the lock screen (needs a core-request, see docs/core-requests/notifications.md)
+- [x] Unlock-and-open from the lock screen (`ShellState.pendingLaunchAppId` + `NotificationStore.requestUnlock`)
 - [ ] Badge counts drawn on home screen icons (API ready: `badgeCount`, `badges`; homescreen owns the drawing)
 
 ## Commands

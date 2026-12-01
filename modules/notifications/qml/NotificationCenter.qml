@@ -53,8 +53,6 @@ Item {
             var open = distance > 0.25 * travel || Motion.project(distance, velocity) > 0.4 * travel
             ShellState.ncProgress = 0
             ShellState.ncOpen = open
-            if (open && root.shown < 1)
-                Haptics.impact(Haptics.Light)
             root._settle(open, velocity)
         }
         onCanceled: {
@@ -182,10 +180,7 @@ Item {
                     }
                     TapHandler {
                         gesturePolicy: TapHandler.ReleaseWithinBounds
-                        onTapped: {
-                            Haptics.impact(Haptics.Light)
-                            NotificationStore.clear()
-                        }
+                        onTapped: NotificationStore.clear()
                     }
                 }
             }

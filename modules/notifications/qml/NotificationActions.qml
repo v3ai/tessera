@@ -49,16 +49,21 @@ QtObject {
 
     // Open the app behind a notification. `origin` is the icon item the launch
     // zoom starts from (any Item, may be null). Returns true when an app started.
-    // While locked nothing opens: the lock screen has to be unlocked first.
+    // While locked nothing opens yet: the app is parked in ShellState.pendingLaunchAppId,
+    // the notification in NotificationStore.requestUnlock(), and the lock screen asks for
+    // the passcode (if any), unlocks, launches the app and then runs the tap.
     function open(notification, origin) {
         if (!notification || !notification.id)
             return false
-        if (ShellState.locked)
+        if (origin)
+            ShellState.launchOrigin = origin.mapToItem(null, 0, 0, origin.width, origin.height)
+        if (ShellState.locked) {
+            ShellState.pendingLaunchAppId = notification.appId || ""
+            NotificationStore.requestUnlock(notification.id, "")
             return false
+        }
         var launched = false
         if (notification.appId.length > 0) {
-            if (origin)
-                ShellState.launchOrigin = origin.mapToItem(null, 0, 0, origin.width, origin.height)
             ShellState.launchingAppId = notification.appId
             launched = AppModel.launch(notification.appId)
         }

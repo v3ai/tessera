@@ -41,6 +41,10 @@ class NotificationStore : public QObject, protected QDBusContext
     Q_PROPERTY(QStringList mutedApps READ mutedApps NOTIFY mutedChanged)
     // "dbus" when we own org.freedesktop.Notifications, else "local".
     Q_PROPERTY(QString backend READ backend NOTIFY backendChanged)
+    // A notification tapped (or acted on) on the lock screen that waits for the unlock: its id
+    // (0 = none) and the action key ("" = the tap itself). See requestUnlock().
+    Q_PROPERTY(int pendingId READ pendingId NOTIFY pendingChanged)
+    Q_PROPERTY(QString pendingAction READ pendingAction NOTIFY pendingChanged)
 
 public:
     enum CloseReason { Expired = 1, Dismissed = 2, Closed = 3, Undefined = 4 };
@@ -83,6 +87,16 @@ public:
     Q_INVOKABLE bool isMuted(const QString &appId) const { return m_muted.contains(appId); }
     Q_INVOKABLE void setMuted(const QString &appId, bool muted);
 
+    // ---- unlock-and-continue (lock screen)
+    // Remember `id` (and an action `key`, "" for a plain tap) and ask the lock screen to unlock
+    // (unlockRequested). The lock screen calls runPending() after a successful unlock (and after it
+    // launched ShellState.pendingLaunchAppId), or dropPending() when the unlock was cancelled.
+    Q_INVOKABLE void requestUnlock(int id, const QString &key = QString());
+    Q_INVOKABLE void runPending();
+    Q_INVOKABLE void dropPending();
+    int pendingId() const { return int(m_pendingId); }
+    QString pendingAction() const { return m_pendingKey; }
+
     // ---- D-Bus server
     // Claims org.freedesktop.Notifications + /org/freedesktop/Notifications on `bus`.
     // Returns false (and keeps working in-process) when that is not possible. When another daemon
@@ -111,6 +125,9 @@ Q_SIGNALS:
     void doNotDisturbChanged();
     void mutedChanged();
     void backendChanged();
+    void pendingChanged();
+    // Someone asked to unlock the phone to continue with a notification (see requestUnlock()).
+    void unlockRequested(int id);
     // A new notification arrived (always, also when DND hides the banner).
     void posted(int id);
     // An existing one was replaced (replaces_id).
@@ -146,6 +163,8 @@ private:
     QVariantMap m_badges;
     QSet<QString> m_muted;
     bool m_dnd = false;
+    uint m_pendingId = 0;
+    QString m_pendingKey;
     bool m_onBus = false;
     uint m_nextId = 1;
     QHash<uint, QString> m_imageFiles; // decoded image-data hints, removed with the notification

@@ -15,8 +15,16 @@ Item {
         property bool armed: false
         property int taps: 0
         property int drags: 0
+        property int greedyDrags: 0
         TapHandler { enabled: below.armed; onTapped: below.taps++ }
         DragHandler { target: null; enabled: below.armed; onActiveChanged: if (active) below.drags++ }
+        // Like a system edge gesture or the home Search pull: may take over from anything.
+        DragHandler {
+            target: null
+            enabled: below.armed
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
+            onActiveChanged: if (active) below.greedyDrags++
+        }
     }
 
     // The list as the lock screen uses it, below the banner area.
@@ -89,6 +97,8 @@ Item {
             tryVerify(function () { return !banners.active }, 3000 * Session.timeoutScale)
         }
         function cleanup() {
+            below.armed = false
+            NotificationStore.dropPending()
             AppWindowModel.closeAll()
             ShellState.reset()
             NotificationStore.clear()
@@ -552,6 +562,110 @@ Item {
             tryVerify(function () { return Math.abs(row.offset) < 1 }, 3000)
             verify(!row.revealed)
             compare(NotificationStore.count, 1)
+        }
+
+        // ------------------------------------------- gesture ownership (B2, B3)
+
+        // Once the finger is on the banner, the drag is the banner's: nothing below
+        // (home pager, Search pull, any handler that may take over) gets it.
+        function test_bannerDragWinsOverHandlersBelow() {
+            var id = showBanner({ appName: "Messages", appId: chatApp, summary: "Alex", body: "Hello" })
+            below.drags = 0; below.greedyDrags = 0; below.armed = true
+            var rest = banners.restY
+            dragTo(196, rest + 30, 196, rest - 50, 8)
+            verify(banner().y < rest - 40, "banner follows the finger: " + banner().y)
+            mouseRelease(root, 196, rest - 50)
+            tryVerify(function () { return !banners.active }, 3000 * Session.timeoutScale)
+            compare(below.drags, 0)
+            compare(below.greedyDrags, 0)
+            compare(NotificationStore.get(id).summary, "Alex")   // still listed
+        }
+
+        function test_bannerPullDownOpensItInsteadOfSearch() {
+            showBanner({ appName: "Messages", appId: chatApp, summary: "Alex",
+                         body: "Are you coming tonight? We are meeting at the old bridge at eight and then walking over.",
+                         actions: [{ key: "reply", label: "Reply" }] })
+            below.drags = 0; below.greedyDrags = 0; below.armed = true
+            var rest = banners.restY
+            dragTo(196, rest + 30, 196, rest + 120, 8)
+            mouseRelease(root, 196, rest + 120)
+            tryVerify(function () { return banners.expanded }, 3000)
+            compare(ShellState.searchOpen, false)
+            compare(below.drags, 0)
+            compare(below.greedyDrags, 0)
+        }
+
+        // A sideways swipe on a card in the open center moves the card, not what is below the sheet.
+        function test_rowSwipeInTheCenterWinsOverHandlersBelow() {
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            ShellState.ncOpen = true
+            tryCompare(nc, "shown", 1, 3000)
+            var ncList = findChild(nc, "notificationList")
+            tryVerify(function () { return ncList.itemAtIndex(0) !== null }, 3000)
+            var row = findChild(ncList.itemAtIndex(0), "notificationRow")
+            below.drags = 0; below.greedyDrags = 0; below.armed = true
+            var p = row.mapToItem(root, 300, row.height / 2)
+            dragTo(p.x, p.y, p.x - 100, p.y + 2, 8)
+            verify(row.offset < -50, "row follows the finger: " + row.offset)
+            compare(below.drags, 0)
+            compare(below.greedyDrags, 0)
+            mouseRelease(root, p.x - 100, p.y + 2)
+            tryVerify(function () { return row.revealed }, 3000)
+            row.close()
+            ShellState.ncOpen = false
+        }
+
+        // A mostly vertical drag on a card is not a row swipe (axis lock).
+        function test_verticalDragOnACardDoesNotSwipeTheRow() {
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var p = row.mapToItem(root, 200, row.height / 2)
+            dragTo(p.x, p.y, p.x - 12, p.y - 60, 8)
+            compare(row.offset, 0)
+            mouseRelease(root, p.x - 12, p.y - 60)
+        }
+
+        // ------------------------------------------------- locked tap (B1)
+
+        function test_lockedTapRequestsUnlockAndKeepsTheNotification() {
+            var id = NotificationStore.post({ appName: "Notes", appId: "org.tessera.mock.notes", summary: "Reminder" })
+            tryCompare(lockList, "count", 1)
+            ShellState.locked = true
+            var row = findChild(groupItem(0), "notificationRow")
+            var unlockSpy = Qt.createQmlObject('import QtTest; SignalSpy { signalName: "unlockRequested" }', root)
+            unlockSpy.target = NotificationStore
+            clickItem(row.cardItem)
+            compare(ShellState.pendingLaunchAppId, "org.tessera.mock.notes")
+            compare(NotificationStore.pendingId, id)
+            compare(unlockSpy.count, 1)
+            compare(AppWindowModel.count, 0)
+            compare(NotificationStore.get(id).summary, "Reminder")   // still listed until unlocked
+            // the lock screen runs the tap after the unlock: activate + gone
+            NotificationStore.runPending()
+            compare(NotificationStore.pendingId, 0)
+            compare(NotificationStore.get(id).id, undefined)
+            unlockSpy.destroy()
+        }
+
+        // ---------------------------------------------------- haptics (M1)
+
+        function test_swipingNotificationsAwayIsSilent() {
+            chat("one"); chat("two")
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            tryCompare(lockList, "count", 2)
+            var ticks = Haptics.eventCount
+            // expand + collapse the stack
+            var stack = groupItem(1)
+            clickItem(findChild(stack, "notificationRow").cardItem)
+            tryVerify(function () { return stack.progress > 0.99 }, 3000)
+            // swipe one away for good
+            var row = findChild(groupItem(0), "notificationRow")
+            var p = row.mapToItem(root, 350, row.height / 2)
+            dragTo(p.x, p.y, 20, p.y, 5)
+            mouseRelease(root, 20, p.y)
+            tryCompare(lockList, "count", 1, 3000)
+            compare(Haptics.eventCount, ticks)
         }
 
         // ------------------------------------------------- review fixes

@@ -194,10 +194,7 @@ Item {
                 TapHandler {
             gesturePolicy: TapHandler.ReleaseWithinBounds
                     enabled: root.expanded
-                    onTapped: {
-                        Haptics.impact(Haptics.Light)
-                        NotificationStore.clearGroup(root.group.key)
-                    }
+                    onTapped: NotificationStore.clearGroup(root.group.key)
                 }
             }
         }
@@ -240,7 +237,6 @@ Item {
             onTapped: {
                 if (root.count > 1 && !root.expanded) {
                     root.toggled(true)
-                    Haptics.selection()
                 } else {
                     root.openRequested(row.notification, row.icon)
                 }
