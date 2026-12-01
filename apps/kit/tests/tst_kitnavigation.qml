@@ -132,13 +132,256 @@ TestCase {
         compare(nav.depth, 2)
     }
 
-    function test_swipeBackFromMiddleOfScreenDoesNothing() {
+    Component {
+        id: gesturePage
+        Page {
+            title: "Gestures"
+            largeTitle: false
+            property alias slider: sliderItem
+            property alias swipe: swipeItem
+            Column {
+                y: 100
+                width: parent.width
+                SwipeActions {
+                    id: swipeItem
+                    objectName: "swipeRow"
+                    actions: [{ name: "delete", text: "Delete", color: KitTheme.red }]
+                    ListRow { title: "Swipe me" }
+                }
+                Item { width: 1; height: 100 }
+                Slider { id: sliderItem; x: 40; width: 300; from: 0; to: 1; value: 0.1 }
+            }
+        }
+    }
+
+    function test_contentSwipeBackFromMiddlePops() {
         const nav = createTemporaryObject(stackComp, tc)
         nav.push(plainPage, {})
         tryCompare(nav, "progress", 1, 3000)
-        drag(nav, 200, 400, 350, 400)
+        drag(nav, 200, 400, 350, 400, false, 20)
+        verify(nav.progress < 0.8, "follows the finger " + nav.progress)
+        mouseRelease(nav, 350, 400)
+        tryCompare(nav, "depth", 1, 3000)
+    }
+
+    function test_contentSwipeLeavesSwipeRowsSlidersAndDiagonals() {
+        const nav = createTemporaryObject(stackComp, tc)
+        const p = nav.push(gesturePage, {})
+        tryCompare(nav, "progress", 1, 3000)
         wait(100)
+        // drag right on a swipe-actions row: no back swipe
+        const row = p.swipe
+        const r = row.mapToItem(nav, row.width / 2, row.height / 2)
+        drag(nav, 120, r.y, 300, r.y, true, 20)
+        wait(400)
         compare(nav.depth, 2)
+        compare(nav.progress, 1)
+        // the slider moves instead of popping
+        const s0 = p.slider.value
+        const sp = p.slider.mapToItem(nav, p.slider.width * 0.1, p.slider.height / 2)
+        drag(nav, sp.x, sp.y, sp.x + 150, sp.y, true, 20)
+        wait(300)
+        compare(nav.depth, 2)
+        verify(p.slider.value > s0 + 0.2, "slider " + p.slider.value)
+    }
+
+    function test_diagonalDragScrollsListAndDoesNotPop() {
+        const nav = createTemporaryObject(stackComp, tc)
+        const p = nav.push(listPage, {})
+        tryCompare(nav, "progress", 1, 3000)
+        const list = find(p, "list")
+        tryVerify(() => Math.abs(p.scrollOffset) < 1, 2000)
+        drag(nav, 150, 600, 300, 450, true, 20)
+        tryVerify(() => !list.moving, 3000)
+        compare(nav.depth, 2)
+        compare(nav.progress, 1)
+        verify(p.scrollOffset > 20, "scrolled " + p.scrollOffset)
+    }
+
+    function test_backGestureOffOnPage() {
+        const nav = createTemporaryObject(stackComp, tc)
+        const p = nav.push(plainPage, {})
+        p.backGesture = false
+        tryCompare(nav, "progress", 1, 3000)
+        drag(nav, 4, 400, 300, 400)
+        drag(nav, 200, 400, 380, 400)
+        wait(300)
+        compare(nav.depth, 2)
+    }
+
+    function test_repeatedPopsLandAtRoot() {
+        const nav = createTemporaryObject(stackComp, tc)
+        for (let i = 0; i < 3; ++i) {
+            nav.push(plainPage, { title: "P" + i })
+            tryCompare(nav, "progress", 1, 3000)
+        }
+        compare(nav.depth, 4)
+        nav.pop()
+        wait(30)
+        nav.pop()
+        wait(30)
+        nav.pop()
+        tryVerify(() => nav.depth === 1 && !nav.busy, 3000)
+        compare(nav.currentPage.title, "Long list")
+        compare(nav.currentPage.x, 0)
+        compare(nav.progress, 1)
+    }
+
+    function test_backTapsDuringPopAreNotDropped() {
+        const nav = createTemporaryObject(stackComp, tc)
+        nav.push(plainPage, { title: "A" })
+        tryCompare(nav, "progress", 1, 3000)
+        const b = nav.push(plainPage, { title: "B" })
+        tryCompare(nav, "progress", 1, 3000)
+        mouseClick(find(b, "navBack"))
+        wait(40)
+        mouseClick(find(b, "navBack"))
+        tryVerify(() => nav.depth === 1 && !nav.busy, 3000)
+    }
+
+    function test_edgeSwipeGrabsPopInFlight() {
+        const nav = createTemporaryObject(stackComp, tc)
+        nav.push(plainPage, {})
+        tryCompare(nav, "progress", 1, 3000)
+        nav.pop()
+        tryVerify(() => nav.progress < 0.8, 2000)
+        const p0 = nav.progress
+        mousePress(nav, 4, 400)
+        mouseMove(nav, 10, 400, 10)
+        mouseMove(nav, 20, 400, 10)
+        mouseMove(nav, 30, 400, 10)
+        // grabbed: no longer animating to 0, holds still while the finger does
+        const p1 = nav.progress
+        verify(p1 > 0.05 && p1 <= p0 + 0.01, "grabbed at " + p0 + " now " + p1)
+        wait(150)
+        verify(Math.abs(nav.progress - p1) < 0.02, "held at " + p1 + " now " + nav.progress)
+        mouseMove(nav, 30 - 0.2 * nav.width, 400, 10)   // drag back left: page moves back in
+        wait(50)
+        verify(nav.progress > p1 + 0.1, "follows finger " + nav.progress)
+        mouseRelease(nav, 30 - 0.2 * nav.width, 400)
+        tryVerify(() => !nav.busy, 3000)
+        compare(nav.depth, 2)
+        compare(nav.progress, 1)
+    }
+
+    function test_backSwipeCommitPlaysNoHaptic() {
+        const nav = createTemporaryObject(stackComp, tc)
+        nav.push(plainPage, {})
+        tryCompare(nav, "progress", 1, 3000)
+        const n = KitHaptics.eventCount
+        drag(nav, 4, 400, 300, 400)
+        tryCompare(nav, "depth", 1, 3000)
+        compare(KitHaptics.eventCount, n)
+    }
+
+    function test_popToAndPagesList() {
+        const nav = createTemporaryObject(stackComp, tc)
+        const a = nav.push(plainPage, { title: "A" })
+        tryCompare(nav, "progress", 1, 3000)
+        nav.push(plainPage, { title: "B" })
+        tryCompare(nav, "progress", 1, 3000)
+        nav.push(plainPage, { title: "C" })
+        tryCompare(nav, "progress", 1, 3000)
+        compare(nav.pages.length, 4)
+        nav.popTo(a)
+        tryVerify(() => nav.depth === 2 && !nav.busy, 3000)
+        compare(nav.currentPage, a)
+    }
+
+    function test_doubleTapPushesOnce() {
+        const nav = createTemporaryObject(stackComp, tc)
+        nav.push(plainPage, { title: "X" })
+        nav.push(plainPage, { title: "X" })
+        compare(nav.depth, 2)
+        tryCompare(nav, "progress", 1, 3000)
+    }
+
+    Component {
+        id: barPage
+        Page {
+            title: "Bar"
+            largeTitle: false
+            trailing: [
+                NavButton { objectName: "share"; iconName: "share"; accessibleName: "Share" },
+                NavButton { objectName: "add"; iconName: "plus"; accessibleName: "Add" },
+                NavButton { objectName: "done"; text: "Done"; prominent: true }
+            ]
+        }
+    }
+
+    function test_barCrossFadesDuringPush() {
+        const nav = createTemporaryObject(stackComp, tc)
+        const root = nav.currentPage
+        const p = nav.push(barPage, {})
+        // drive the transition by hand: back swipe to p = 0.5 and 0.25
+        tryCompare(nav, "progress", 1, 3000)
+        mousePress(nav, 4, 400)
+        for (let i = 1; i <= 10; ++i)
+            mouseMove(nav, 4 + i * (nav.width * 0.5) / 10, 400, 15)
+        fuzzyCompare(nav.progress, 0.5, 0.06)
+        verify(p._barOpacity < 0.15, "incoming trailing faded " + p._barOpacity)
+        verify(root._barOpacity < 0.15, "outgoing faded " + root._barOpacity)
+        mouseMove(nav, 4 + nav.width * 0.25, 400, 15)
+        fuzzyCompare(nav.progress, 0.75, 0.06)
+        fuzzyCompare(p._barOpacity, 0.5, 0.15)
+        mouseMove(nav, 10, 400, 15)
+        mouseRelease(nav, 10, 400)
+        tryCompare(nav, "progress", 1, 3000)
+        compare(nav.depth, 2)
+        // the bar does not slide with the page: trailing group ends at W - 16
+        const done = find(p, "done")
+        const pos = done.mapToItem(nav, done.width, 0)
+        fuzzyCompare(pos.x, nav.width - 16, 1)
+        compare(find(p, "navBack").width, 44)
+    }
+
+    function test_iconButtonsShareOneCapsule() {
+        const nav = createTemporaryObject(stackComp, tc)
+        const p = nav.push(barPage, {})
+        tryCompare(nav, "progress", 1, 3000)
+        wait(50)
+        // share + add in one capsule, Done on its own: two surfaces
+        compare(p._trailingGroups.length, 2)
+        fuzzyCompare(p._trailingGroups[0].w, 88, 0.5)
+        verify(p._trailingGroups[1].prominent)
+        const share = find(p, "share"), add = find(p, "add")
+        compare(add.x - share.x, 44)
+    }
+
+    function test_longTitleElidesWithoutOverlap() {
+        const nav = createTemporaryObject(stackComp, tc)
+        const p = nav.push(barPage, { title: "A very long page title that goes on and on" })
+        tryCompare(nav, "progress", 1, 3000)
+        wait(50)
+        const t = find(p, "inlineTitle")
+        verify(t.truncated, "elided")
+        const right = t.mapToItem(nav, t.width, 0).x
+        const share = find(p, "share")
+        const left = share.mapToItem(nav, 0, 0).x
+        verify(right <= left - 4, "title ends " + right + " before trailing " + left)
+        const back = find(p, "navBack")
+        verify(t.mapToItem(nav, 0, 0).x >= back.mapToItem(nav, back.width, 0).x + 4)
+    }
+
+    function test_backButtonLongPressMenuPopsTo() {
+        const nav = createTemporaryObject(stackComp, tc)
+        nav.push(plainPage, { title: "A" })
+        tryCompare(nav, "progress", 1, 3000)
+        nav.push(plainPage, { title: "B" })
+        tryCompare(nav, "progress", 1, 3000)
+        const c = nav.push(plainPage, { title: "C" })
+        tryCompare(nav, "progress", 1, 3000)
+        const back = find(c, "navBack")
+        mousePress(back)
+        wait(900)
+        mouseRelease(back)
+        const menu = find(c, "backMenu")
+        verify(menu !== null)
+        tryVerify(() => menu.visible, 1000)
+        compare(c._menuPages.length, 3)
+        compare(c._menuPages[2].title, "Long list")
+        menu.triggered(2)
+        tryVerify(() => nav.depth === 1 && !nav.busy, 3000)
     }
 
     function test_popToRoot() {
@@ -157,32 +400,65 @@ TestCase {
         const page = nav.currentPage
         const list = find(page, "list")
         tryVerify(() => list.topMargin === page.headerHeight, 1000)
-        // at rest: large title shown, inline title hidden, no bar background
+        // at rest: large title shown, inline title hidden, no edge effect
         tryVerify(() => Math.abs(page.scrollOffset) < 1, 2000)
         compare(page.collapse, 0)
-        compare(find(page, "largeTitle").opacity, 1)
-        compare(find(page, "inlineTitle").opacity, 0)
+        const title = find(page, "largeTitle")
+        const inline = find(page, "inlineTitle")
+        compare(title.opacity, 1)
+        compare(inline.opacity, 0)
         compare(find(page, "navBarBackground").opacity, 0)
+        verify(!page.inlineTitleShown)
 
         // scroll by dragging up
         drag(nav, 200, 600, 200, 440)
         tryVerify(() => !list.moving, 4000)
-        verify(page.scrollOffset > 20, "scrolled " + page.scrollOffset)
+        verify(page.scrollOffset > 40, "scrolled " + page.scrollOffset)
         compare(page.collapse, 1)
-        compare(find(page, "largeTitle").opacity, 0)
-        compare(find(page, "inlineTitle").opacity, 1)
+        verify(page.inlineTitleShown)
+        tryCompare(inline, "opacity", 1, 1000)
         compare(find(page, "navBarBackground").opacity, 1)
 
-        // half way: both partly visible
-        list.contentY = list.originY - list.topMargin + 22
-        const c = page.collapse
-        verify(c > 0.3 && c < 0.7, "collapse " + c)
-        verify(find(page, "largeTitle").opacity < 1)
-        verify(find(page, "largeTitle").opacity > 0)
+        page.scrollToTop()
+        tryCompare(inline, "opacity", 0, 1000)
+        // s = 22: the title moves with the content at full opacity
+        const rest = list.originY - list.topMargin
+        list.contentY = rest + 22
+        compare(title.opacity, 1)
+        fuzzyCompare(title.y, 44 - 22, 1)
+        compare(find(page, "navBarBackground").opacity, 1)
+        // s = 36: still below the show threshold
+        list.contentY = rest + 36
+        wait(300)
+        compare(inline.opacity, 0)
+        // s = 60: shown (spring)
+        list.contentY = rest + 60
+        wait(400)
+        fuzzyCompare(inline.opacity, 1, 0.01)
+        // hysteresis: 36 keeps it, 30 hides it
+        list.contentY = rest + 36
+        verify(page.inlineTitleShown)
+        list.contentY = rest + 30
+        verify(!page.inlineTitleShown)
+        tryCompare(inline, "opacity", 0, 1000)
 
         // back to the top
         page.scrollToTop()
         compare(page.collapse, 0)
+        fuzzyCompare(title.y, 44, 0.5)
+    }
+
+    function test_scrollToTopAnimated() {
+        const nav = createTemporaryObject(stackComp, tc)
+        const page = nav.currentPage
+        const list = find(page, "list")
+        tryVerify(() => Math.abs(page.scrollOffset) < 1, 2000)
+        wait(50)
+        list.contentY = list.originY - list.topMargin + 500
+        page.scrollToTop(true)
+        wait(50)
+        verify(page.scrollOffset > 10 && page.scrollOffset < 500, "animating " + page.scrollOffset)
+        tryVerify(() => Math.abs(page.scrollOffset) < 1, 1500)
     }
 
     function test_pullDownStretchesLargeTitle() {
@@ -193,7 +469,9 @@ TestCase {
         list.contentY = list.originY - list.topMargin - 80
         verify(page.scrollOffset < 0)
         const title = find(page, "largeTitle")
+        fuzzyCompare(title.y, 44 + 80, 1)
         verify(title.children[0].scale > 1)
+        compare(title.opacity, 1)
     }
 
     function test_pageWithoutLargeTitleHasInlineTitleAlways() {
@@ -221,6 +499,101 @@ TestCase {
         compare(sel, 1)
         compare(KitHaptics.lastEvent, "selection")
         verify(t.height >= 49 + 21)
+    }
+
+    Component {
+        id: refreshPage
+        Page {
+            title: "Refresh"
+            property int refreshes: 0
+            property alias ptr: ptrItem
+            InsetGroupedList {
+                id: refreshList
+                objectName: "list"
+                anchors.fill: parent
+                ListSection {
+                    Repeater {
+                        model: 30
+                        delegate: ListRow { required property int index; title: "Row " + index }
+                    }
+                }
+            }
+            PullToRefresh {
+                id: ptrItem
+                flickable: refreshList
+                onRefresh: { refreshes++; refreshing = true }
+            }
+        }
+    }
+    Component {
+        id: refreshStack
+        NavigationStack { width: 393; height: 807; initialItem: refreshPage }
+    }
+    function pullDown(nav, from, dist, release) {
+        mousePress(nav, 200, from)
+        const n = Math.ceil(dist / 10)
+        for (let i = 1; i <= n; ++i)
+            mouseMove(nav, 200, from + i * dist / n, 25)
+        if (release !== false)
+            mouseRelease(nav, 200, from + dist)
+    }
+    function test_refreshTriggersDuringDragAndHolds() {
+        KitHaptics.reset()
+        const nav = createTemporaryObject(refreshStack, tc)
+        const page = nav.currentPage
+        const list = find(page, "list")
+        tryVerify(() => Math.abs(page.scrollOffset) < 1, 2000)
+        wait(50)
+        let draggingAtRefresh = false
+        page.ptr.refresh.connect(() => draggingAtRefresh = list.dragging)
+        pullDown(nav, 200, 200, false)
+        compare(page.refreshes, 1)
+        verify(draggingAtRefresh, "fired while the finger is down")
+        compare(KitHaptics.lastEvent, "impact-light")
+        // spinner sits in the gap above the large title
+        const sp = find(page, "refreshSpinner")
+        verify(sp.visible)
+        const c = sp.mapToItem(page, sp.width / 2, sp.height / 2).y
+        const title = find(page, "largeTitle")
+        verify(c > 44 && c < title.y, "spinner " + c + " above title " + title.y)
+        mouseRelease(nav, 200, 400)
+        wait(800)
+        fuzzyCompare(page.scrollOffset, -60, 2)
+        verify(page.ptr.refreshing)
+        // a second pull while refreshing does nothing
+        pullDown(nav, 300, 200)
+        compare(page.refreshes, 1)
+        wait(800)
+        fuzzyCompare(page.scrollOffset, -60, 2)
+        page.ptr.refreshing = false
+        wait(900)
+        fuzzyCompare(page.scrollOffset, 0, 1)
+        tryCompare(list, "topMargin", page.headerHeight, 1000)
+    }
+    function test_refreshProgressRevealsTicks() {
+        const nav = createTemporaryObject(refreshStack, tc)
+        const page = nav.currentPage
+        tryVerify(() => Math.abs(page.scrollOffset) < 1, 2000)
+        wait(50)
+        pullDown(nav, 200, 110, false)
+        const p = page.ptr.progress
+        verify(p > 0.2 && p < 1, "progress " + p)
+        compare(page.refreshes, 0)
+        mouseRelease(nav, 200, 310)
+        tryVerify(() => Math.abs(page.scrollOffset) < 1, 2000)
+        compare(page.refreshes, 0)
+    }
+    function test_programmaticRefreshingHoldsOpen() {
+        const nav = createTemporaryObject(refreshStack, tc)
+        const page = nav.currentPage
+        tryVerify(() => Math.abs(page.scrollOffset) < 1, 2000)
+        wait(50)
+        page.ptr.refreshing = true
+        wait(800)
+        fuzzyCompare(page.scrollOffset, -60, 2)
+        page.ptr.refreshing = false
+        wait(900)
+        fuzzyCompare(page.scrollOffset, 0, 1)
     }
 
     Component {
