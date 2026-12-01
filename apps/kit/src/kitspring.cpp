@@ -2,6 +2,7 @@
 #include "kitspring.h"
 
 #include <QJSValue>
+#include <QPointer>
 #include <QQmlEngine>
 
 #include "kitsettings.h"
@@ -25,8 +26,16 @@ void SpringTicker::updateCurrentTime(int currentTime)
     }
     const int dtMs = currentTime - m_last;
     m_last = currentTime;
-    if (!m_owner->m_halted && dtMs > 0)
-        m_owner->step(qMin(dtMs, 64) / 1000.0);
+    if (!m_owner->m_halted && dtMs > 0) {
+        // Inside the driver's tick: a spring that comes to rest stops its ticker right away,
+        // before settled() handlers run (they may start other animations).
+        const QPointer<KitSpring> owner(m_owner);
+        owner->m_inTick = true;
+        owner->step(qMin(dtMs, 64) / 1000.0);
+        if (!owner) // destroyed by a settled() handler
+            return;
+        owner->m_inTick = false;
+    }
     // Stop only from inside a tick: stopping an animation outside the animation driver's
     // tick (e.g. snapTo() from a touch handler) can make the unified timer stop a driver the
     // render loop already paused ("stopAnimationDriver: driver is not running").
@@ -244,7 +253,10 @@ void KitSpring::step(qreal dt)
     if (qAbs(x) < m_epsilon && qAbs(v) < m_epsilon * 60) {
         setVelocity(0);
         setValueInternal(m_target);
-        halt();
+        if (m_inTick)
+            m_ticker->stop(); // inside the driver's tick: stopping right away is safe
+        else
+            halt();
         Q_EMIT settled();
         return;
     }

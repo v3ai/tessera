@@ -108,7 +108,8 @@ private:
     qreal m_damping = 0.825;
     qreal m_epsilon = 0.01;
     bool m_honorReduce = true;
-    bool m_halted = false; // stop requested: the ticker stops on its next tick
+    bool m_halted = false;
+    bool m_inTick = false; // stop requested: the ticker stops on its next tick
     QVariant m_preset;
     KitPrivate::SpringTicker *m_ticker;
     struct Sample {
