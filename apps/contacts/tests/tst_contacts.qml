@@ -492,7 +492,20 @@ TestCase {
         tryCompare(nav, "depth", 1, 3000 * KitSettings.timeoutScale)
         verify(findChild(nav, "pickBanner").visible)
         compare(findChild(nav, "scrubber").visible, false)
-        const row = firstRow(nav)
+        // The link popped the card, cleared the search (the store resets) and swapped the list's
+        // header for the banner. Tap the view's current first row once all of that is at rest:
+        // stack settled, list still, the row in the same place on two looks.
+        const view = findChild(nav, "contactList")
+        let prevY = NaN
+        tryVerify(() => {
+            const d = view.itemAtIndex(0)
+            const y = d ? d.mapToItem(nav, 0, 0).y : NaN
+            const still = y === prevY
+            prevY = y
+            return still && !nav.busy && !view.moving
+        }, 3000 * KitSettings.timeoutScale, "the list to pick from settles")
+        const row = findChild(view.itemAtIndex(0), "contactRow")
+        verify(row.mapToItem(nav, 0, 0).y > 120, "the first row is below the bars")
         mouseClick(row)
         tryCompare(nav, "depth", 2, 3000 * KitSettings.timeoutScale)
         const card = nav.currentPage
