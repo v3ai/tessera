@@ -1,5 +1,7 @@
 #include "fileops.h"
 
+#include "kitcollation.h"
+
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -220,20 +222,9 @@ OpResult removePermanently(const QString &path)
     return ok ? done(path) : fail(QStringLiteral("Could not delete \"%1\".").arg(fi.fileName()));
 }
 
-QLocale sortLocale()
+int compareNames(const QString &a, const QString &b)
 {
-    const QLocale loc;
-    if (loc.language() == QLocale::C || loc.name() == QLatin1String("C"))
-        return QLocale(QLocale::English, QLocale::UnitedStates);
-    return loc;
-}
-
-QCollator nameCollator()
-{
-    QCollator coll(sortLocale());
-    coll.setNumericMode(true);
-    coll.setCaseSensitivity(Qt::CaseInsensitive);
-    return coll;
+    return KitCollation::naturalCompare(a, b);
 }
 
 qint64 treeSize(const QString &path, int limit)

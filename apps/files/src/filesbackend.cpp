@@ -19,7 +19,6 @@
 #include <QTemporaryDir>
 #include <QStandardPaths>
 #include <QUrl>
-#include <QCollator>
 #include <QCoreApplication>
 #include <QPointer>
 #include <QThread>
@@ -816,11 +815,10 @@ QVariantList FilesBackend::search(const QString &query, const QString &kindToken
             hits.append({p, rank});
         }
     }
-    const QCollator coll = filesapp::nameCollator();
     std::stable_sort(hits.begin(), hits.end(), [&](const Hit &a, const Hit &b) {
         if (a.rank != b.rank)
             return a.rank < b.rank;
-        return coll.compare(QFileInfo(a.path).fileName(), QFileInfo(b.path).fileName()) < 0;
+        return filesapp::compareNames(QFileInfo(a.path).fileName(), QFileInfo(b.path).fileName()) < 0;
     });
     QVariantList out;
     for (const Hit &h : hits) {

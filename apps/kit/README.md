@@ -19,8 +19,9 @@ src/kitlayout.*     KitLayout      attached `immediate`: a Column / Row lays out
 runner/apprunner.*  tessera::runApp   QGuiApplication + engine + the screenshot mode (see apps/README.md)
 qml/                the components below, KitTheme/KitMotion singletons, KitIcons.js
 src/kitclipboard.*  KitClipboard   plain-text system clipboard (C++ singleton)
+src/kitcollation.*  KitCollation   natural, case-insensitive name order for C++ models ("a2" < "a10"), no ICU needed (C++)
 tests/              tst_kitcontrols / tst_kitnavigation / tst_kitlists / tst_kittabs / tst_kitoverlays / tst_kittext /
-                    tst_kittextfields (QML), tst_kitsettings (C++), check-tokens.sh (ctest kit.token_sync),
+                    tst_kittextfields (QML), tst_kitsettings, tst_kitcollation (C++), check-tokens.sh (ctest kit.token_sync),
                     qmloverrides.cpp (tessera-qml-overrides: ctests kit.no_member_overrides, apps.no_member_overrides),
                     check-literals.sh (ctest kit.no_literal_radius)
 screens/            Kit screenshots: foundations (text sizes, contrast, elevation, reduce transparency/motion) and

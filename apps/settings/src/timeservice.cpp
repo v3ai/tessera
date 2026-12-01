@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "timeservice.h"
+#include "kitcollation.h"
 
 #include "common.h"
 
-#include <QCollator>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
@@ -274,8 +274,9 @@ QVariantList TimeService::zones(const QString &query) const
                 continue;
             all.append({id, zoneCity(id), zoneRegion(id)});
         }
-        QCollator coll(QLocale(QLocale::English));
-        std::sort(all.begin(), all.end(), [&coll](const Z &a, const Z &b) { return coll.compare(a.city, b.city) < 0; });
+        // KitCollation, not QCollator(English): a Qt without ICU supports only the C and default
+        // locales there and warns on every call.
+        std::sort(all.begin(), all.end(), [](const Z &a, const Z &b) { return KitCollation::naturalLess(a.city, b.city); });
     }
     const QString q = query.trimmed();
     const QDateTime at = now();

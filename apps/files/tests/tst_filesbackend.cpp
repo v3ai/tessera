@@ -11,6 +11,7 @@
 #include "fileops.h"
 #include "filesbackend.h"
 #include "foldermodel.h"
+#include "kitcollation.h"
 
 using namespace filesapp;
 
@@ -210,17 +211,18 @@ private slots:
         m.setFoldersOnly(false);
     }
 
-    // The phone runs the app with LANG=C.UTF-8: names must still sort numerically ("a2" < "a10").
+    // The phone runs the app with LANG=C.UTF-8, and Qt may be built without ICU (QCollator then
+    // ignores numeric mode): names must still sort numerically ("a2" < "a10"). Text runs are
+    // compared the way the POSIX collation backend does in the C locale.
     void numericSortUnderTheCLocale()
     {
         const QByteArray oldLang = qgetenv("LANG");
         qputenv("LANG", "C.UTF-8");
         QLocale::setDefault(QLocale::c());
+        KitCollation::setPlainTextCompareForTests(true);
         QCOMPARE(QLocale().name(), QString("C"));
-        QCOMPARE(sortLocale().language(), QLocale::English);
-        const QCollator coll = nameCollator();
-        QVERIFY(coll.compare("a2", "a10") < 0);
-        QVERIFY(coll.compare("File 9.txt", "file 10.txt") < 0);
+        QVERIFY(compareNames("a2", "a10") < 0);
+        QVERIFY(compareNames("File 9.txt", "file 10.txt") < 0);
 
         QTemporaryDir d;
         for (const char *n : {"a10.txt", "a2.txt", "a1.txt", "B3.txt", "b20.txt"})
@@ -231,7 +233,13 @@ private slots:
         for (int i = 0; i < m.count(); ++i)
             order << m.get(i)["name"].toString();
         QCOMPARE(order, QStringList({"a1.txt", "a2.txt", "a10.txt", "B3.txt", "b20.txt"}));
+        m.setAscending(false);
+        order.clear();
+        for (int i = 0; i < m.count(); ++i)
+            order << m.get(i)["name"].toString();
+        QCOMPARE(order, QStringList({"b20.txt", "B3.txt", "a10.txt", "a2.txt", "a1.txt"}));
 
+        KitCollation::setPlainTextCompareForTests(false);
         QLocale::setDefault(QLocale::system());
         qputenv("LANG", oldLang);
     }

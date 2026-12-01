@@ -1,7 +1,7 @@
 #include "contactstore.h"
+#include "kitcollation.h"
 
 #include <QClipboard>
-#include <QCollator>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
@@ -161,10 +161,8 @@ bool ContactStore::matches(const Entry &e, const QString &needle, const QString 
 
 void ContactStore::rebuildAll(const QString &touched)
 {
-    // Sort every contact: letter sections A-Z first, "#" last, then locale-aware by key.
-    QCollator coll;
-    coll.setCaseSensitivity(Qt::CaseInsensitive);
-    coll.setNumericMode(true);
+    // Sort every contact: letter sections A-Z first, "#" last, then by key in natural order
+    // (KitCollation: numbers by value without ICU, also under the phone's C.UTF-8 locale).
     for (auto it = m_all.begin(); it != m_all.end(); ++it) {
         it->sortKey = it->c.sortKey();
         it->section = sectionOf(it->sortKey);
@@ -177,7 +175,7 @@ void ContactStore::rebuildAll(const QString &touched)
             if (y.section == QLatin1String("#")) return true;
             return x.section < y.section;
         }
-        const int r = coll.compare(x.sortKey, y.sortKey);
+        const int r = KitCollation::naturalCompare(x.sortKey, y.sortKey);
         return r != 0 ? r < 0 : a < b;
     });
     applyView(touched);

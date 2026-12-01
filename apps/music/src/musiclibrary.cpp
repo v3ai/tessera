@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "musiclibrary.h"
+#include "kitcollation.h"
 
 #include "tagreader.h"
 
-#include <QCollator>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
@@ -46,15 +46,10 @@ QString initialOf(const QString &name)
     return k.left(1).toUpper();
 }
 
+// Natural order without ICU (KitCollation): "Track 2" before "Track 10" also under C.UTF-8.
 int compareText(const QString &a, const QString &b)
 {
-    static const QCollator collator = [] {
-        QCollator c;
-        c.setCaseSensitivity(Qt::CaseInsensitive);
-        c.setNumericMode(true);
-        return c;
-    }();
-    return collator.compare(sortKey(a), sortKey(b));
+    return KitCollation::naturalCompare(sortKey(a), sortKey(b));
 }
 
 QString artFileFor(const QString &artDir, const QString &albumId)

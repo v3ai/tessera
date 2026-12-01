@@ -2,7 +2,6 @@
 
 #include "fileops.h"
 
-#include <QCollator>
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
@@ -132,7 +131,6 @@ void FolderModel::scheduleReload()
 
 void FolderModel::sortEntries()
 {
-    const QCollator coll = filesapp::nameCollator();
     const bool asc = m_ascending;
     const QString key = m_sortKey;
     std::stable_sort(m_entries.begin(), m_entries.end(), [&](const Entry &a, const Entry &b) {
@@ -149,7 +147,7 @@ void FolderModel::sortEntries()
                 c = QString::compare(QFileInfo(a.name).suffix(), QFileInfo(b.name).suffix(), Qt::CaseInsensitive);
         }
         if (c == 0)
-            c = coll.compare(a.name, b.name);
+            c = filesapp::compareNames(a.name, b.name);
         return asc ? c < 0 : c > 0;
     });
 }
