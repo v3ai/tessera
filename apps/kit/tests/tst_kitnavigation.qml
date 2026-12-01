@@ -185,6 +185,17 @@ TestCase {
         verify(p.slider.value > s0 + 0.2, "slider " + p.slider.value)
     }
 
+    function test_edgeStripOnSwipeRowStillPops() {
+        const nav = createTemporaryObject(stackComp, tc)
+        const p = nav.push(gesturePage, {})
+        tryCompare(nav, "progress", 1, 3000)
+        wait(100)
+        const row = p.swipe
+        const r = row.mapToItem(nav, 0, row.height / 2)
+        drag(nav, 6, r.y, 300, r.y, true, 20)
+        tryCompare(nav, "depth", 1, 3000)
+    }
+
     function test_diagonalDragScrollsListAndDoesNotPop() {
         const nav = createTemporaryObject(stackComp, tc)
         const p = nav.push(listPage, {})

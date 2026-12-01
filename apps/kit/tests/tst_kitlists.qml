@@ -396,4 +396,51 @@ TestCase {
         compare(f.text, "b12")
         verify(find(f, "searchInput").activeFocus)
     }
+
+    // ---- empty states
+    Component {
+        id: emptyComp
+        EmptyState { width: 393; height: 600 }
+    }
+    function test_emptyStateSearchPreset() {
+        const e = createTemporaryObject(emptyComp, tc, { kind: "search", query: "xy" })
+        verify(find(e, "emptyTitle").text.indexOf("xy") >= 0, find(e, "emptyTitle").text)
+        compare(find(e, "emptyMessage").text, "Check the spelling or try a new search.")
+        verify(!find(e, "emptyAction").visible)
+        // an explicit title wins over the preset
+        e.title = "No Results"
+        compare(find(e, "emptyTitle").text, "No Results")
+    }
+    function test_emptyStateErrorRetryAndSecondaryAction() {
+        const e = createTemporaryObject(emptyComp, tc, { kind: "error", message: "Offline", secondaryActionText: "Settings" })
+        let retries = 0
+        let second = 0
+        e.action.connect(() => retries++)
+        e.secondaryAction.connect(() => second++)
+        const a = find(e, "emptyAction")
+        verify(a.visible)
+        compare(a.text, "Try Again")
+        mouseClick(a)
+        compare(retries, 1)
+        mouseClick(find(e, "emptySecondaryAction"))
+        compare(second, 1)
+    }
+    function test_emptyStateFadesInWhenShownAgain() {
+        const e = createTemporaryObject(emptyComp, tc, { title: "Nothing" })
+        const t = find(e, "emptyTitle")
+        compare(t.parent.opacity, 1, "no fade on first display")
+        e.visible = false
+        e.visible = true
+        wait(30)
+        verify(t.parent.opacity < 0.9, "fading in " + t.parent.opacity)
+        tryCompare(t.parent, "opacity", 1, 2000)
+        // sits a little above the centre
+        const c = t.parent.mapToItem(e, 0, t.parent.height / 2).y
+        verify(c < e.height / 2 - 20, "centre " + c)
+    }
+    function test_emptyStateLoadingShowsSpinner() {
+        const e = createTemporaryObject(emptyComp, tc, { kind: "loading" })
+        verify(find(e, "emptyTitle").text.indexOf("Loading") === 0)
+        compare(find(e, "emptyIcon").children[1].visible, false)
+    }
 }
