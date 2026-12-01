@@ -890,10 +890,12 @@ Item {
         // B-2: a tap on a widget opens its app, with the widget frame as the launch origin
         function test_tapWidgetLaunchesItsApp() {
             home.addWidget("weather", "small")
-            wait(100)
-            const s = home.slotList.find(x => x.item.type === "widget")
+            let s = null
+            tryVerify(() => (s = home.slotList.find(x => x.item.type === "widget")) && home.delegateOf(s.key))
             const f = find(home.delegateOf(s.key), "widgetHost")
-            const r = f.mapToItem(root, 0, 0, f.width, f.height)
+            // Not a fixed wait: the displaced icons spring out of the widget's cells first.
+            const r = settledRect(f)
+            waitForHit(s.key, r.x + r.width / 2, r.y + r.height / 2)
             mouseClick(root, r.x + r.width / 2, r.y + r.height / 2)
             compare(ShellState.launchingAppId, "org.tessera.mock.weather")
             compare(launchSpy.count, 1)
@@ -984,14 +986,21 @@ Item {
         function test_peekBlurGrowsBeforeCommit() {
             const c = center(photos)
             const stage = find(home, "homeStage")
+            const menu = find(home, "contextMenu")
+            // Every frame of the hold counts (one sample after a fixed wait misses it on a slow
+            // host): the peek and the blur must grow while the menu is still closed.
+            let peeked = 0
+            const watch = () => {
+                if (home.peekProgress > 0 && stage.blurRadius > 0 && !menu.open && home.liftKey === "app:" + photos)
+                    peeked++
+            }
+            home.peekProgressChanged.connect(watch)
+            stage.blurRadiusChanged.connect(watch)
             mousePress(root, c.x, c.y)
-            wait(350)
-            verify(home.peekProgress > 0, "peek " + home.peekProgress)
-            verify(stage.blurRadius > 0, "blur " + stage.blurRadius)
-            compare(find(home, "contextMenu").open, false)
-            compare(home.liftKey, "app:" + photos)
-            wait(300)
-            verify(find(home, "contextMenu").open)
+            tryVerify(() => menu.open, 3000 * Session.timeoutScale)
+            home.peekProgressChanged.disconnect(watch)
+            stage.blurRadiusChanged.disconnect(watch)
+            verify(peeked > 0, "no peek with blur before the menu opened")
             mouseRelease(root, c.x, c.y)
             tryVerify(() => stage.blurRadius > 20)
         }
@@ -1203,12 +1212,24 @@ Item {
         function test_reduceMotionUsesFade() {
             ShellState.reduceMotion = true
             const content = find(home, "homeContent")
+            // Every frame counts, not one sample after a fixed wait (slow hosts).
+            let between = 0, zoomed = false
+            const watch = () => {
+                if (content.opacity > 0.05 && content.opacity < 0.95)
+                    between++
+                if (content.zoomScale !== 1)
+                    zoomed = true
+            }
+            content.opacityChanged.connect(watch)
+            content.zoomScaleChanged.connect(watch)
             tapIcon(photos)
             verify(ShellState.appVisible)
             compare(content.zoomScale, 1)
-            wait(80)
-            verify(content.opacity > 0.05 && content.opacity < 0.95, "crossfading: " + content.opacity)
-            tryVerify(() => content.opacity < 0.01, 1000)
+            tryVerify(() => content.opacity < 0.01, 1000 * Session.timeoutScale)
+            content.opacityChanged.disconnect(watch)
+            content.zoomScaleChanged.disconnect(watch)
+            verify(between > 0, "no cross-fade frame")
+            verify(!zoomed, "the home screen zoomed under reduce motion")
             compare(content.zoomScale, 1)
             AppWindowModel.closeAll()
             tryVerify(() => content.opacity > 0.99, 1000)
