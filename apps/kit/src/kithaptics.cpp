@@ -85,8 +85,19 @@ void KitHaptics::setEnabled(bool on)
     Q_EMIT enabledChanged();
 }
 
-void KitHaptics::selection()
+void KitHaptics::selection(QObject *source)
 {
+    if (!m_enabled || !KitSettings::systemHaptics())
+        return;
+    if (!m_clock.isValid())
+        m_clock.start();
+    const qint64 now = m_clock.elapsed();
+    auto it = m_lastSelection.find(source);
+    if (it != m_lastSelection.end() && now - it.value() < selectionInterval)
+        return;
+    if (m_lastSelection.size() > 64) // forget stale sources (destroyed controls)
+        m_lastSelection.clear();
+    m_lastSelection.insert(source, now);
     trigger(QStringLiteral("selection"));
 }
 
@@ -110,6 +121,7 @@ void KitHaptics::reset()
 {
     m_count = 0;
     m_lastEvent.clear();
+    m_lastSelection.clear();
     Q_EMIT triggered(QString());
 }
 

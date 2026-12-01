@@ -50,6 +50,7 @@ class KitSpring : public QObject
 
 public:
     explicit KitSpring(QObject *parent = nullptr);
+    ~KitSpring() override;
 
     qreal value() const { return m_value; }
     qreal target() const { return m_target; }
@@ -90,6 +91,7 @@ Q_SIGNALS:
 private:
     friend class KitPrivate::SpringTicker;
     void step(qreal dt);
+    void halt();
     void setValueInternal(qreal v);
     bool reduceMotion() const;
     qreal trackedVelocity() const;
@@ -101,6 +103,7 @@ private:
     qreal m_damping = 0.825;
     qreal m_epsilon = 0.01;
     bool m_honorReduce = true;
+    bool m_halted = false; // stop requested: the ticker stops on its next tick
     QVariant m_preset;
     KitPrivate::SpringTicker *m_ticker;
     struct Sample {
