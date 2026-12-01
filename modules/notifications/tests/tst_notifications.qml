@@ -91,6 +91,7 @@ Item {
             NotificationStore.setMuted(chatApp, false)
             NotificationStore.setMuted(calApp, false)
             banners.dwell = 60000
+            lockList.collapseAll()
             bannerSpy.clear()
             actionSpy.clear()
             closedSpy.clear()
@@ -578,7 +579,9 @@ Item {
         // ------------------------------------------------------- list behavior
 
         function test_stackExpandsOnTapAndCollapsesAgain() {
+            ShellState.locked = true   // no banners: one recent stack
             chat("one", "first"); chat("two", "second"); chat("three", "third")
+            ShellState.locked = false
             NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
             tryCompare(lockList, "count", 2)
             var stack = groupItem(1)
@@ -609,7 +612,17 @@ Item {
             compare(NotificationStore.count, 0)
         }
 
-        function test_swipeLeftRevealsMuteAndClear() {
+        function revealRow(row) {
+            var p = row.mapToItem(root, 300, row.height / 2)
+            tryVerify(function () { return Math.abs(row.offset) < 1 }, 3000)
+            dragTo(p.x, p.y, p.x - 110, p.y, 8)
+            wait(120)
+            mouseRelease(root, p.x - 110, p.y)
+            tryVerify(function () { return row.revealed && Math.abs(row.offset + row.revealWidth) < 1 }, 3000,
+                      "not revealed: offset " + row.offset + " revealed " + row.revealed + " clearing " + row.clearing)
+        }
+
+        function test_swipeLeftRevealsOptionsAndClear() {
             var id = NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
             tryCompare(lockList, "count", 1)
             var row = findChild(groupItem(0), "notificationRow")
@@ -620,10 +633,23 @@ Item {
             wait(120)
             mouseRelease(root, p.x - 110, p.y)
             tryVerify(function () { return row.revealed && Math.abs(row.offset + row.revealWidth) < 1 }, 3000)
+            compare(row.revealWidth, 2 * 72 + 2 * 8)
+            var options = findChild(row, "optionsButton")
+            compare(options.width, 72)
+            verify(Math.abs(options.scale - 1) < 0.01)
 
-            clickItem(findChild(row, "muteButton"))
+            // Options -> Mute for 1 hour
+            clickItem(options)
+            var menu = lockList.optionsMenu
+            tryVerify(function () { return menu.isOpen && menu.menuItem.opacity > 0.99 }, 3000)
+            verify(!findChild(menu, "optionUnmute").visible)
+            clickItem(findChild(menu, "optionMuteHour"))
             verify(NotificationStore.isMuted(calApp))
+            var left = NotificationStore.mutedUntil(calApp) - NotificationStore.nowMs()
+            verify(left > 3590 * 1000 && left <= 3600 * 1000, "muted for an hour, not " + left)
+            tryVerify(function () { return !menu.visible }, 3000)
             tryVerify(function () { return Math.abs(row.offset) < 1 }, 3000)
+            verify(findChild(row, "cardMuted").visible)
 
             // muted apps stay in the list but no longer pop up
             bannerSpy.clear()
@@ -643,6 +669,204 @@ Item {
             tryVerify(function () { return NotificationStore.count < before }, 3000)
         }
 
+        function test_optionsMenuMutesForTodayUnmutesAndTurnsOff() {
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var menu = lockList.optionsMenu
+            revealRow(row)
+            clickItem(findChild(row, "optionsButton"))
+            tryVerify(function () { return menu.isOpen && menu.menuItem.opacity > 0.99 }, 3000)
+            clickItem(findChild(menu, "optionMuteToday"))
+            compare(NotificationStore.mutedUntil(calApp), NotificationActions.endOfToday())
+            tryVerify(function () { return !menu.visible }, 3000)
+
+            // muted: the menu offers Unmute
+            revealRow(row)
+            clickItem(findChild(row, "optionsButton"))
+            tryVerify(function () { return menu.isOpen && menu.menuItem.opacity > 0.99 }, 3000)
+            verify(findChild(menu, "optionUnmute").visible)
+            clickItem(findChild(menu, "optionUnmute"))
+            verify(!NotificationStore.isMuted(calApp))
+            tryVerify(function () { return !menu.visible }, 3000)
+
+            // Turn off asks first, then switches the app off in the settings
+            var apps = SettingsStore.value("notifications.apps", ({}))
+            revealRow(row)
+            clickItem(findChild(row, "optionsButton"))
+            tryVerify(function () { return menu.isOpen && menu.menuItem.opacity > 0.99 }, 3000)
+            clickItem(findChild(menu, "optionTurnOff"))
+            verify(menu.isOpen)
+            var confirm = findChild(menu, "optionTurnOffConfirm")
+            tryVerify(function () { return confirm.visible })
+            wait(400)   // not a double click
+            clickItem(confirm)
+            compare(SettingsStore.valueAt(["notifications", "apps", calApp, "allow"]), false)
+            SettingsStore.setValue("notifications.apps", apps || ({}))
+            tryVerify(function () { return !menu.visible }, 3000)
+
+            // a tap outside the menu only closes it
+            revealRow(row)
+            clickItem(findChild(row, "optionsButton"))
+            tryVerify(function () { return menu.isOpen }, 3000)
+            wait(400)
+            mouseClick(root, 20, 840)
+            tryVerify(function () { return !menu.visible }, 3000)
+            compare(NotificationStore.count, 1)
+            verify(!NotificationStore.isMuted(calApp))
+        }
+
+        // Past 60 % of the width the Clear button covers the whole strip and Options fades out;
+        // back under it they return. No haptics on the way (motion spec 6.3).
+        function test_fullSwipeStretchesClear() {
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var ticks = Haptics.eventCount
+            var p = row.mapToItem(root, 360, row.height / 2)
+            mousePress(root, p.x, p.y)
+            for (var i = 1; i <= 10; ++i) {
+                mouseMove(root, p.x - 26 * i, p.y)
+                wait(10)
+            }
+            verify(row.fullSwipe)
+            var clear = findChild(row, "clearButton")
+            tryVerify(function () { return clear.width > 200 }, 2000)
+            tryVerify(function () { return findChild(row, "optionsButton").opacity < 0.05 }, 2000)
+            // back under the threshold
+            for (var k = 1; k <= 5; ++k) {
+                mouseMove(root, p.x - 260 + 24 * k, p.y)
+                wait(10)
+            }
+            verify(!row.fullSwipe)
+            tryVerify(function () { return clear.width < 75 }, 2000)
+            // and over again, then let go: it clears
+            for (var m = 1; m <= 5; ++m) {
+                mouseMove(root, p.x - 140 - 30 * m, p.y)
+                wait(10)
+            }
+            verify(row.fullSwipe)
+            mouseRelease(root, p.x - 290, p.y)
+            tryCompare(NotificationStore, "count", 0, 3000)
+            compare(Haptics.eventCount, ticks)
+        }
+
+        function test_swipeRightOpens() {
+            NotificationStore.post({ appName: "Notes", appId: "org.tessera.mock.notes", summary: "Reminder", quiet: true })
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var p = row.mapToItem(root, 40, row.height / 2)
+            mousePress(root, p.x, p.y)
+            for (var i = 1; i <= 8; ++i) {
+                mouseMove(root, p.x + 30 * i, p.y)
+                wait(10)
+            }
+            // rubber band: slower than the finger, "Open" shows behind
+            verify(row.offset > 20 && row.offset < 240)
+            verify(findChild(row, "openHint").visible)
+            mouseRelease(root, p.x + 240, p.y)
+            tryCompare(AppWindowModel, "count", 1)
+            compare(ShellState.launchingAppId, "org.tessera.mock.notes")
+            tryCompare(NotificationStore, "count", 0)
+        }
+
+        function test_shortSwipeRightSpringsBack() {
+            NotificationStore.post({ appName: "Notes", appId: "org.tessera.mock.notes", summary: "Reminder", quiet: true })
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var p = row.mapToItem(root, 40, row.height / 2)
+            mousePress(root, p.x, p.y)
+            for (var i = 1; i <= 4; ++i) {
+                mouseMove(root, p.x + 10 * i, p.y)
+                wait(20)
+            }
+            wait(120)
+            mouseRelease(root, p.x + 40, p.y)
+            tryVerify(function () { return Math.abs(row.offset) < 1 }, 3000)
+            compare(AppWindowModel.count, 0)
+            compare(NotificationStore.count, 1)
+        }
+
+        function test_pressSinksTheCard() {
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var p = row.mapToItem(root, 100, row.height / 2)
+            var card = row.cardItem
+            mousePress(root, p.x, p.y)
+            tryVerify(function () { return card.scale < 0.975 }, 1000)
+            // moving away turns it into a drag: the card comes back up
+            mouseMove(root, p.x + 2, p.y + 40)
+            mouseMove(root, p.x + 2, p.y + 80)
+            tryVerify(function () { return Math.abs(card.scale - 1) < 0.002 }, 2000, "scale " + card.scale)
+            mouseRelease(root, p.x + 2, p.y + 80)
+        }
+
+        // The clear circle of an expanded group asks for a second tap within 3 s.
+        function test_twoStepGroupClear() {
+            ShellState.locked = true
+            chat("one"); chat("two"); chat("three")
+            ShellState.locked = false
+            tryCompare(lockList, "count", 1)
+            var stack = groupItem(0)
+            clickItem(findChild(stack, "notificationRow").cardItem)
+            tryVerify(function () { return stack.progress > 0.99 }, 3000)
+            var circle = findChild(stack, "clearGroup")
+            compare(circle.width, 28)
+            clickItem(circle)
+            verify(stack.clearArmed)
+            tryVerify(function () { return circle.width > 40 }, 2000)
+            compare(NotificationStore.count, 3)
+            // not confirmed: it shrinks back after 3 s
+            wait(3200)
+            verify(!stack.clearArmed)
+            tryVerify(function () { return circle.width < 28.5 }, 2000)
+            compare(NotificationStore.count, 3)
+            // two taps in a row clear the group
+            clickItem(circle)
+            clickItem(circle)
+            tryCompare(NotificationStore, "count", 0, 3000)
+        }
+
+        function test_groupHeaderShowsTheAppName() {
+            ShellState.locked = true
+            chat("one"); chat("two")
+            ShellState.locked = false
+            tryCompare(lockList, "count", 1)
+            var stack = groupItem(0)
+            compare(findChild(stack, "stackPeek1").opacity, 0.75)
+            clickItem(findChild(stack, "notificationRow").cardItem)
+            tryVerify(function () { return stack.progress > 0.99 }, 3000)
+            var title = findChild(stack, "groupTitle")
+            compare(title.text, "Messages")
+            compare(title.font.pixelSize, 20)
+            compare(findChild(stack, "showLess").height, 28)
+        }
+
+        function test_cardMetrics() {
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Alex", body: longBody + " " + longBody + " " + longBody,
+                                     quiet: true })
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var card = row.cardItem
+            compare(card.width, 371)
+            verify(card.visibleLines <= 4 && card.visibleLines >= 3, "lines " + card.visibleLines)
+            verify(card.height >= 68)
+            compare(card.iconItem.width, 38)
+            compare(card.iconItem.x, 14)
+            // urgency tags
+            NotificationStore.post({ appName: "Calendar", appId: calApp, summary: "Leave", interruption: "time-sensitive", quiet: true })
+            tryCompare(lockList, "count", 2)
+            var top = null
+            tryVerify(function () {
+                top = findChild(groupItem(0), "notificationRow")
+                return top && top.notification.appId === calApp
+            }, 3000)
+            var tag = findChild(top, "cardTag")
+            verify(tag.visible)
+            compare(tag.text, "Time-sensitive")
+        }
+
         function test_fastLongSwipeClearsTheNotification() {
             NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
             tryCompare(lockList, "count", 1)
@@ -654,7 +878,9 @@ Item {
         }
 
         function test_swipeOnCollapsedStackClearsTheWholeGroup() {
+            ShellState.locked = true
             chat("one"); chat("two"); chat("three")
+            ShellState.locked = false
             tryCompare(lockList, "count", 1)
             var row = findChild(groupItem(0), "notificationRow")
             var p = row.mapToItem(root, 350, row.height / 2)
@@ -763,7 +989,9 @@ Item {
         // ---------------------------------------------------- haptics (M1)
 
         function test_swipingNotificationsAwayIsSilent() {
+            ShellState.locked = true
             chat("one"); chat("two")
+            ShellState.locked = false
             NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
             tryCompare(lockList, "count", 2)
             var ticks = Haptics.eventCount

@@ -5,6 +5,7 @@
 #include "notificationsadaptor.h"
 #include "registry.h"
 #include "session.h"
+#include "settingslinks.h"
 #include "settingsstore.h"
 #include "shellstate.h"
 
@@ -730,6 +731,11 @@ void NotificationStore::runPending()
     dropPending();
     if (id == 0)
         return;
+    if (key == QLatin1String("tessera:settings")) {
+        // "Notification settings" from the Options menu of a locked notification.
+        SettingsLinks::instance()->open(QStringLiteral("notifications"));
+        return;
+    }
     if (key.isEmpty())
         activate(int(id));
     else

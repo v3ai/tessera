@@ -92,8 +92,14 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 - **LockScreenNotifications** (ListView, `style: "material" | "dark"`); long press a card to open it
   on a dimmed backdrop with its full text and all actions (`expandedOpen`, `expandedCardItem`,
   `expandedScrimItem`; tap the backdrop to close, actions go to `NotificationStore.invokeAction`)
-- Building blocks: `NotificationCard`, `NotificationRow` (swipe left: Mute / Clear), `NotificationGroup`
-  (stack, tap to expand, Show Less / Clear All), `NotificationIcon`, `NotificationActions` (singleton:
+- Building blocks: `NotificationCard` (platter: 14 pt padding, 38 pt tile and picture, up to 4 body lines,
+  "Urgent" / "Time-sensitive" tag `cardTag`, muted bell `cardMuted`, `visibleLines`), `NotificationRow` (swipe left:
+  Options / Clear on the material, full swipe stretches Clear (`fullSwipe`), swipe right: Open, press sinks to 0.97,
+  hold 500 ms: long look; objectNames `optionsButton`, `clearButton`, `openHint`), `NotificationGroup` (stack with
+  blank platters peeking out, tap to expand; header `groupTitle`, `showLess`, two-step `clearGroup` circle ->
+  "Clear" capsule for 3 s), `NotificationOptionsMenu` (`optionMuteHour`, `optionMuteToday`, `optionUnmute`,
+  `optionTurnOff` -> `optionTurnOffConfirm`, `optionSettings`; `LockScreenNotifications.optionsMenu`),
+  `NotificationIcon`, `NotificationActions` (singleton:
   `open(notification, originItem)`, `relativeTime(date)`, `weighted(font, weight)`)
 
 ## Settings (live)
@@ -131,7 +137,12 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
   finger velocity to a spring; open or close with a flick or past 25 %. Swipe up from the bottom edge closes it
   the same way. Disabled while locked.
 - Lists group by app; the stack shows the edges of older cards, tap expands it with a spring.
-  Swipe a card left to reveal Mute / Clear, far or fast swipes clear it. Swiping a collapsed stack clears the group.
+  Swipe a card left to reveal Options / Clear; past 60 % of the width Clear stretches over the strip and letting go
+  clears it (a flick clears once the card is past the buttons). Options opens the menu (timed mutes, turn off,
+  settings). Swipe right opens the app. Swiping a collapsed stack clears the group. Starting a swipe on another row,
+  scrolling, re-locking or closing the center closes swiped rows and collapses expanded stacks.
+  Haptics follow docs/specs/motion.md 6.3: nothing on swipe away / clear / expand; `selection()` when a row settles
+  open; `impact(Medium)` when a long look opens.
 
 ## Acceptance criteria
 
@@ -139,7 +150,8 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - [x] `notify-send` shows a banner that auto-dismisses; swipe up dismisses; tap launches the app
 - [x] Pull from top-left opens the center; disabled while locked (tests exist)
 - [x] Grouping by app, clear all
-- [x] Screens: `banner.png`, `nc.png`, `lock-notifications.png` (+ `-dark`, `banner-pulled.png`, `banner-pulled-dark.png`, `nc-mid.png`, `lock-live-arrival.png`, `nc-live-arrival-dark.png`, `lock-expanded.png`)
+- [x] Screens: `banner.png`, `nc.png`, `nc-dark.png`, `group-expanded.png`, `row-options.png`, `row-menu.png`,
+  `row-full-swipe.png`, `lock-notifications.png` (+ `-dark`, `banner-pulled.png`, `banner-pulled-dark.png`, `nc-mid.png`, `lock-live-arrival.png`, `nc-live-arrival-dark.png`, `lock-expanded.png`)
 - [x] `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L notifications` passes with no QML warnings
 - [x] Existing tests keep passing; new ones: private-bus D-Bus round trip (`tst_notifications_dbus.cpp`), gestures and lists (`tst_notifications.qml`)
 
@@ -148,7 +160,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - [x] Banners slide down on a material, swipe-to-dismiss, pull down to expand
 - [x] Center shows lock-screen style list with clock
 - [x] Group by app with expand
-- [x] Swipe left on a notification -> mute/clear
+- [x] Swipe left on a notification -> Options (timed mute, turn off, settings) / Clear; swipe right opens
 - [x] DND suppresses banners (critical passes)
 - [x] Unlock-and-open from the lock screen (`ShellState.pendingLaunchAppId` + `NotificationStore.requestUnlock`)
 - [ ] Badge counts drawn on home screen icons (API ready: `badgeCount`, `badges`; homescreen owns the drawing)

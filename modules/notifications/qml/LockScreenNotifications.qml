@@ -16,7 +16,8 @@ ListView {
     property string style: "material"
     // Keys of the app groups the user expanded.
     property var expandedKeys: ({})
-    readonly property real cardMargin: Theme.margin
+    readonly property real cardMargin: NotificationActions.platterInset
+    readonly property Item optionsMenu: optionsLayer
 
     // An action button was tapped while the shell is locked. Nothing is sent to
     // the app: the owner of the lock screen decides (authenticate first, then
@@ -24,6 +25,27 @@ ListView {
     signal lockedActionRequested(int id, string key)
 
     function isExpanded(key) { return expandedKeys[key] === true }
+    // Close every swiped-open row (but `keep`): a new swipe, scrolling, the menu closing.
+    function closeRows(keep) {
+        for (var i = 0; i < list.count; ++i) {
+            var cell = list.itemAtIndex(i)
+            var g = cell ? cell.groupItem : null
+            if (g)
+                g.closeRows(keep)
+        }
+    }
+    onMovementStarted: closeRows(null)
+    // Expanded stacks collapse again on re-lock and when the center closes (6.3).
+    function collapseAll() {
+        expandedKeys = ({})
+        closeRows(null)
+        optionsLayer.close()
+    }
+    Connections {
+        target: ShellState
+        function onLockedChanged() { if (ShellState.locked) list.collapseAll() }
+        function onNcOpenChanged() { if (!ShellState.ncOpen) list.collapseAll() }
+    }
     function setExpanded(key, on) {
         var next = Object.assign({}, expandedKeys)
         if (on)
@@ -33,7 +55,7 @@ ListView {
         expandedKeys = next
     }
 
-    spacing: Theme.spacing.m
+    spacing: NotificationActions.platterGap
     clip: true
     model: NotificationStore.lockModel
     boundsBehavior: Flickable.StopAtBounds
@@ -43,6 +65,7 @@ ListView {
     delegate: Item {
         id: cell
         required property var model
+        readonly property Item groupItem: group
         width: list.width
         height: group.height
 
@@ -57,6 +80,8 @@ ListView {
             onToggled: (on) => list.setExpanded(cell.model.key, on)
             onOpenRequested: (notification, origin) => NotificationActions.open(notification, origin)
             onExpandRequested: (notification, origin) => list.showExpanded(notification, origin)
+            onOptionsRequested: (notification, anchor) => optionsLayer.open(notification, anchor)
+            onSwipeStarted: (row) => list.closeRows(row)
         }
     }
 
@@ -146,6 +171,18 @@ ListView {
                 }
             }
         }
+    }
+
+    // Options menu of a swiped row (7.6), above the list like the expanded card.
+    NotificationOptionsMenu {
+        id: optionsLayer
+        parent: list.parent
+        x: 0
+        y: 0
+        width: parent ? parent.width : 0
+        height: parent ? parent.height : 0
+        z: 101
+        onIsOpenChanged: if (!isOpen) list.closeRows(null)
     }
 
     readonly property var _spring: Motion.qtSpring(Motion.snappy)
