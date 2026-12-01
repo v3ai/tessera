@@ -1,0 +1,46 @@
+# Core requests: kit controls (apps/kit, docs/specs/kit-controls.md)
+
+## Share control tokens and presets with the shell (spec task C-1)
+- Status: open
+- Need: add to `modules/core/qml/Theme.qml` the control tokens `controlFill`, `thumbColor`,
+  `segmentThumb`, `thumbShadow` (two layers: 0/3/8 rgba(0,0,0,0.15) + 0/3/1 rgba(0,0,0,0.06), dark
+  alpha x1.6) and to `Motion.qml` the presets `press` {0.22, 0.75}, `thumb` {0.35, 0.72},
+  `lens` {0.30, 0.65}, `popIn` {0.38, 0.80}.
+- Why: Control Center toggles and the Kit switch / slider should look and move the same.
+- Proposed API: the names above, same values as the Kit-only block in `apps/kit/qml/KitTheme.qml`
+  / `KitMotion.qml` ("Controls, menus, overlays" section).
+- Workaround meanwhile: the Kit defines them outside its `@shared-tokens` block. Once core has
+  them, the Kit lines move into the shared block (`kit.token_sync` keeps them identical).
+
+## Share targets: discovery and launch with a payload (spec task S-1)
+- Status: open
+- Need: `.desktop` key `X-Tessera-Share=text;url;image;file`, an `org.tessera.Share` D-Bus
+  method `Share(targetAppId, mime, payload)` that launches or activates the target with the
+  payload, and a list method the Kit share sheet can call outside mock mode.
+- Why: a system-wide share sheet (spec section 15) instead of per-app copies.
+- Workaround meanwhile: none yet (the share sheet is P2 and not built).
+
+## apps/cmake: QML of apps is not recompiled when a Kit type changes
+- Status: open
+- Need: make the qmlcachegen (AOT) step of every app depend on the Kit module's type
+  information (`build/qml/Tessera/Kit/*.qmltypes` / the Kit QML files).
+- Why: after `Stepper.value` changed from `int` to `real`, an incremental build kept the
+  contacts app's old compiled `EditSheet.qml`; `onValueModified: sheet.bdMonth = value` then read
+  the wrong property and wrote 0 (test failure only on incremental builds, gone after touching
+  the app's QML or a clean build).
+- Proposed API: in `tessera_add_app`, add the Kit qmltypes/QML files as dependencies of the app's
+  qmlcache targets (or `DEPENDENCIES Tessera.Kit` on `qt_add_qml_module` if that is enough).
+- Workaround meanwhile: `touch apps/*/qml/*.qml` or `rm -rf build` after pulling Kit changes.
+
+## Notes for app owners (no core change; please pick up in your apps)
+- `Slider.jumpToTap`: the spec default is `false` (only the thumb starts a drag, drags are
+  relative). The Kit keeps `true` for now because two app tests rely on tapping the track:
+  `apps/music` (`volumeSlider`, a tap at 25 % must set the volume: set `jumpToTap: true`, it is a
+  media control) and `apps/settings` (`test_volumeSliderFollowsTheFinger` presses at 10 % of the
+  track: press on the thumb instead). When both are done the Kit flips the default to `false`.
+- `ListRow` trailing controls now receive their own presses (spec B10). The weather app can drop
+  its `selectable: false` workaround (kit-weather.md item 8).
+- `Alert` no longer vibrates by default (spec 2.4); set `haptic: "warning"` where it matters.
+  Actions may carry `role: "cancel" | "primary"`; `bold` still marks the primary action.
+- `Stepper` values are `real` now (integer callers keep working) and change on touch-down with
+  autorepeat; `editingFinished()` fires on release.

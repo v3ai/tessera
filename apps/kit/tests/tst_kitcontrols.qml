@@ -46,6 +46,23 @@ TestCase {
         compare(KitMotion.clamp(5, 0, 1), 1)
     }
 
+    function test_motionPresetsExist() {
+        const names = ["press", "thumb", "lens", "segment", "popIn", "popOut", "present",
+                       "sheetRelease", "alertIn", "wheelSnap", "progress"]
+        for (const n of names) {
+            const p = KitMotion[n]
+            verify(p !== undefined, n)
+            verify(p.response > 0 && p.response < 1, n + " response")
+            verify(p.dampingFraction > 0 && p.dampingFraction <= 1, n + " damping")
+        }
+        compare(KitMotion.present.dampingFraction, 1.0)       // tap-started motion: no bounce
+        verify(KitMotion.thumb.dampingFraction < 1)           // gesture continuation may bounce
+        compare(KitTheme.minHit, 44)
+        compare(KitTheme.hysteresis, 10)
+        verify(KitTheme.panelRadius > 0 && KitTheme.alertRadius > KitTheme.panelRadius)
+        compare(KitTheme.controlFill, KitTheme.secondaryFill)
+    }
+
     // ------------------------------------------------------------------ spring
     Component { id: springComp; KitSpring { } }
     function test_springSettlesWithOvershootForBouncy() {
@@ -96,6 +113,77 @@ TestCase {
     }
 
     // ------------------------------------------------------------------ segmented
+    Component { id: seg4Comp; SegmentedControl { model: ["Day", "Week", "Month", "Year"]; width: 300; currentIndex: 1 } }
+    function segCentre(s, i) { return find(s, "segment" + i).x + find(s, "segment" + i).width / 2 }
+    function test_segmentedDragThumb() {
+        const s = createTemporaryObject(seg4Comp, tc, { x: 40, y: 100 })
+        wait(50)
+        let got = []
+        s.activated.connect((i) => got.push(i))
+        const x0 = segCentre(s, 1), x1 = segCentre(s, 3)
+        mousePress(s, x0, 16)
+        wait(50)
+        verify(find(s, "segmentThumb").scale < 1, "picked up")
+        for (let i = 1; i <= 10; ++i)
+            mouseMove(s, x0 + (x1 - x0) * i / 10, 16, 25)
+        compare(s.currentIndex, 1)              // commits on release only
+        mouseRelease(s, x1, 16)
+        compare(s.currentIndex, 3)
+        compare(got, [3])
+        compare(KitHaptics.eventCount, 2)       // one tick per segment crossed
+        tryVerify(() => Math.abs(find(s, "segmentThumb").x - find(s, "segment3").x) < 1, 3000)
+        tryVerify(() => Math.abs(find(s, "segmentThumb").scale - 1) < 0.01, 3000)
+    }
+    function test_segmentedDragFromUnselectedSelectsTarget() {
+        const s = createTemporaryObject(seg4Comp, tc, { x: 40, y: 100 })
+        wait(50)
+        let got = []
+        s.activated.connect((i) => got.push(i))
+        const x0 = segCentre(s, 2), x1 = segCentre(s, 3)
+        mousePress(s, x0, 16)
+        for (let i = 1; i <= 6; ++i)
+            mouseMove(s, x0 + (x1 - x0) * i / 6, 16, 20)
+        compare(s.currentIndex, 1)              // the thumb does not follow
+        mouseRelease(s, x1, 16)
+        compare(s.currentIndex, 3)
+        compare(got, [3])
+        // sliding far away cancels
+        mousePress(s, segCentre(s, 0), 16)
+        mouseMove(s, segCentre(s, 0), 120, 20)
+        mouseMove(s, segCentre(s, 0), 200, 20)
+        mouseRelease(s, segCentre(s, 0), 200)
+        compare(s.currentIndex, 3)
+        compare(got, [3])
+    }
+    function test_segmentedTapSameSegmentNoSignal() {
+        const s = createTemporaryObject(seg4Comp, tc, { x: 40, y: 100 })
+        wait(50)
+        let n = 0
+        s.activated.connect(() => n++)
+        mouseClick(find(s, "segment1"))
+        compare(n, 0)
+        compare(KitHaptics.eventCount, 0)
+        // a tap just below the 32 pt visual still hits (44 pt target)
+        mouseClick(s, segCentre(s, 2), 32 + 5)
+        compare(s.currentIndex, 2)
+        compare(n, 1)
+        // programmatic: no signal, no haptic
+        KitHaptics.reset()
+        s.currentIndex = 0
+        compare(n, 1)
+        compare(KitHaptics.eventCount, 0)
+        tryVerify(() => Math.abs(find(s, "segmentThumb").x - 2) < 1, 3000)
+    }
+    function test_segmentedMomentary() {
+        const s = createTemporaryObject(seg4Comp, tc, { x: 40, y: 100, momentary: true })
+        wait(50)
+        let got = []
+        s.activated.connect((i) => got.push(i))
+        verify(!find(s, "segmentThumb").visible)
+        mouseClick(find(s, "segment1"))
+        mouseClick(find(s, "segment1"))
+        compare(got, [1, 1])
+    }
     Component { id: segComp; SegmentedControl { model: ["A", "B", "C"]; width: 300 } }
     function test_segmentedSelects() {
         const s = createTemporaryObject(segComp, tc, { y: 20 })
@@ -128,7 +216,180 @@ TestCase {
         compare(s.value, 50)
     }
 
+    Component { id: slider2Comp; Slider { width: 300; from: 0; to: 100; value: 40; jumpToTap: false } }
+    function thumbCentre(s) {
+        const t = find(s, "sliderThumb")
+        return t.x + t.width / 2
+    }
+    function test_sliderTrackTapDoesNothing() {
+        const s = createTemporaryObject(slider2Comp, tc, { y: 20 })
+        wait(50)
+        let moved = 0
+        s.moved.connect(() => moved++)
+        mouseClick(s, thumbCentre(s) + 130, 22)
+        compare(s.value, 40)
+        mousePress(s, 280, 22)
+        mouseMove(s, 200, 22, 30)
+        mouseRelease(s, 200, 22)
+        compare(s.value, 40)
+        compare(moved, 0)
+    }
+    function test_sliderRelativeDrag() {
+        const s = createTemporaryObject(slider2Comp, tc, { y: 20, value: 50 })
+        wait(50)
+        const c0 = thumbCentre(s)
+        compare(c0, 150)
+        mousePress(s, c0 + 6, 22)
+        verify(s.pressed)
+        for (let i = 1; i <= 10; ++i)
+            mouseMove(s, c0 + 6 + 5 * i, 22, 20)
+        verify(Math.abs(thumbCentre(s) - (c0 + 50)) < 1, "thumb at " + thumbCentre(s))
+        wait(150)                                    // finger rests: no momentum
+        mouseRelease(s, c0 + 56, 22)
+        verify(Math.abs(s.value - 50 - 50 / 262 * 100) < 0.5, "value " + s.value)
+    }
+    Component {
+        id: sliderListComp
+        Flickable {
+            width: 393
+            height: 400
+            contentHeight: 1200
+            property alias slider: sl
+            Slider { id: sl; y: 100; x: 40; width: 300; from: 0; to: 100; value: 40; jumpToTap: false }
+        }
+    }
+    function test_sliderVerticalDragScrollsList() {
+        const f = createTemporaryObject(sliderListComp, tc)
+        wait(50)
+        const s = f.slider
+        const p = s.mapToItem(f, thumbCentre(s), 22)
+        mousePress(f, p.x, p.y)
+        for (let i = 1; i <= 10; ++i)
+            mouseMove(f, p.x + i, p.y - 15 * i, 20)
+        mouseRelease(f, p.x + 10, p.y - 150)
+        verify(f.contentY > 50, "list scrolled: " + f.contentY)
+        compare(s.value, 40)
+    }
+    function test_sliderEndHapticAndReleased() {
+        const s = createTemporaryObject(slider2Comp, tc, { y: 20, value: 90 })
+        wait(50)
+        let released = 0
+        s.released.connect(() => released++)
+        const c0 = thumbCentre(s)
+        mousePress(s, c0, 22)
+        for (let i = 1; i <= 8; ++i)
+            mouseMove(s, c0 + 10 * i, 22, 20)
+        compare(s.value, 100)
+        compare(KitHaptics.lastEvent, "impact-light")
+        compare(KitHaptics.eventCount, 1)            // once per arrival
+        wait(120)
+        mouseRelease(s, c0 + 80, 22)
+        compare(released, 1)
+    }
+    function test_sliderProgrammaticChangeAnimatesSilently() {
+        const s = createTemporaryObject(slider2Comp, tc, { y: 20 })
+        wait(50)
+        let moved = 0
+        s.moved.connect(() => moved++)
+        s.value = 100
+        verify(thumbCentre(s) < 281 - 5, "animates, does not jump")
+        tryVerify(() => Math.abs(thumbCentre(s) - 281) < 0.5, 3000)
+        compare(moved, 0)
+    }
+    function test_sliderMomentumContinues() {
+        const s = createTemporaryObject(slider2Comp, tc, { y: 20, value: 20 })
+        wait(50)
+        const c0 = thumbCentre(s)
+        mousePress(s, c0, 22)
+        for (let i = 1; i <= 6; ++i)
+            mouseMove(s, c0 + 12 * i, 22, 16)
+        mouseRelease(s, c0 + 72, 22)
+        const atRelease = s.value
+        wait(120)
+        verify(s.value > atRelease + 1, "keeps moving: " + atRelease + " -> " + s.value)
+        wait(1500)
+        verify(s.value <= 100 && s.value >= 0)
+    }
+    Component { id: sliderStepComp; Slider { width: 300; from: 0; to: 10; stepSize: 1; value: 3 } }
+    function test_sliderStepTicksDrawn() {
+        const s = createTemporaryObject(sliderStepComp, tc, { y: 20 })
+        compare(s.tickCount, 11)
+        compare(find(s, "sliderTicks").count, 11)
+        s.stepSize = 0
+        compare(s.tickCount, 0)
+        s.ticks = 5
+        compare(s.tickCount, 5)
+    }
+    Component { id: sliderNeutralComp; Slider { width: 300; from: -1; to: 1; neutralValue: 0; value: 0.5 } }
+    function test_sliderNeutralFill() {
+        const s = createTemporaryObject(sliderNeutralComp, tc, { y: 20 })
+        wait(50)
+        const fill = find(s, "sliderFill")
+        verify(Math.abs(fill.x - 131) < 1, "starts at the neutral centre: " + fill.x)
+        s.value = -0.5
+        tryVerify(() => Math.abs(fill.x - 65.5) < 1 && Math.abs(fill.x + fill.width - 6 - 131) < 1, 3000)
+    }
+
     // ------------------------------------------------------------------ stepper
+    Component { id: step2Comp; Stepper { objectName: "stepper"; from: 0; to: 20; value: 2 } }
+    function test_stepperChangesOnPress() {
+        const s = createTemporaryObject(step2Comp, tc, { y: 20 })
+        let mods = 0, finished = 0
+        s.valueModified.connect(() => mods++)
+        s.editingFinished.connect(() => finished++)
+        mousePress(find(s, "stepperPlus"))
+        compare(s.value, 3)
+        compare(mods, 1)
+        compare(finished, 0)
+        mouseRelease(find(s, "stepperPlus"))
+        compare(s.value, 3)
+        compare(finished, 1)
+        compare(KitHaptics.lastEvent, "selection")
+    }
+    function test_stepperAutorepeat() {
+        const s = createTemporaryObject(step2Comp, tc, { y: 20 })
+        const plus = find(s, "stepperPlus")
+        mousePress(plus)
+        wait(1200)
+        mouseRelease(plus)
+        const v = s.value
+        verify(v >= 2 + 8 && v <= 2 + 10, "value " + v)
+        wait(300)
+        compare(s.value, v)                     // release stops
+        // sliding off the segment stops the repeat as well
+        mousePress(plus)
+        mouseMove(plus, plus.width / 2, 200)
+        wait(800)
+        mouseRelease(plus, plus.width / 2, 200)
+        compare(s.value, v + 1)
+    }
+    function test_stepperStopsAtLimit() {
+        const s = createTemporaryObject(step2Comp, tc, { y: 20, to: 5 })
+        const plus = find(s, "stepperPlus")
+        mousePress(plus)
+        wait(1100)
+        mouseRelease(plus)
+        compare(s.value, 5)
+        KitHaptics.reset()
+        let mods = 0
+        s.valueModified.connect(() => mods++)
+        mouseClick(plus)
+        compare(s.value, 5)
+        compare(mods, 0)
+        compare(KitHaptics.eventCount, 0)
+    }
+    function test_stepperWrapsAndRealSteps() {
+        const s = createTemporaryObject(step2Comp, tc, { y: 20, from: 0, to: 1, step: 0.1, value: 0.9, wraps: true })
+        const plus = find(s, "stepperPlus")
+        mouseClick(plus)
+        compare(s.value, 1)
+        mouseClick(plus)
+        compare(s.value, 0)                    // wraps to `from`
+        mouseClick(find(s, "stepperMinus"))
+        compare(s.value, 1)
+        mouseClick(find(s, "stepperMinus"))
+        compare(s.value, 0.9)
+    }
     Component { id: stepComp; Stepper { from: 0; to: 2 } }
     function test_stepperLimits() {
         const s = createTemporaryObject(stepComp, tc, { y: 20 })
@@ -182,6 +443,38 @@ TestCase {
         // hiding a row moves the "last" mark
         find(s, "r3").visible = false
         tryVerify(() => find(s, "r2").isLast, 1000)
+    }
+
+    Component {
+        id: rowSegComp
+        ListRow {
+            width: 393
+            title: "Units"
+            SegmentedControl { objectName: "rowSeg"; width: 160; model: ["C", "F"] }
+        }
+    }
+    function test_rowTrailingSegmentedReceivesTap() {
+        const r = createTemporaryObject(rowSegComp, tc)
+        wait(50)
+        let clicked = 0
+        r.clicked.connect(() => clicked++)
+        const seg = find(r, "rowSeg")
+        mouseClick(find(seg, "segment1"))
+        compare(seg.currentIndex, 1)
+        compare(clicked, 0)
+        mouseClick(r, 40, 22)                  // the title still clicks the row
+        compare(clicked, 1)
+    }
+    function test_rowLongPressAt500ms() {
+        const r = createTemporaryObject(rowComp, tc)
+        let fired = 0
+        r.longPressed.connect(() => fired++)
+        mousePress(r, 50, 20)
+        wait(320)
+        compare(fired, 0)
+        wait(330)
+        compare(fired, 1)
+        mouseRelease(r, 50, 20)
     }
 
     Component { id: rowComp; ListRow { width: 393; title: "Hold me" } }

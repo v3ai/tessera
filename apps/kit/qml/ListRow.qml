@@ -48,6 +48,19 @@ Item {
         Behavior on opacity { NumberAnimation { duration: row.pressed ? 0 : KitMotion.normal } }
     }
 
+    // The row's tap area sits BELOW the text and trailing content, so interactive trailing
+    // controls (a SegmentedControl, Stepper, KitButton...) get their own presses; labels and icons
+    // do not take touches, so taps on them still reach the row.
+    MouseArea {
+        id: area
+        anchors.fill: parent
+        enabled: row.enabled && row.selectable && !row.showSwitch
+        pressAndHoldInterval: 500
+        // The switch handles its own taps; the rest of a switch row toggles it too.
+        onClicked: row.clicked()
+        onPressAndHold: (m) => { KitHaptics.impact(KitHaptics.Medium); row.longPressed(m.x, m.y) }
+    }
+
     Rectangle {
         id: tile
         visible: row.iconName !== ""
@@ -145,14 +158,6 @@ Item {
         color: KitTheme.separator
     }
 
-    MouseArea {
-        id: area
-        anchors.fill: parent
-        enabled: row.enabled && row.selectable && !row.showSwitch
-        // The switch handles its own taps; the rest of a switch row toggles it too.
-        onClicked: row.clicked()
-        onPressAndHold: (m) => { KitHaptics.impact(KitHaptics.Medium); row.longPressed(m.x, m.y) }
-    }
     MouseArea {
         anchors.fill: parent
         enabled: row.enabled && row.showSwitch
