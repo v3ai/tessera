@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "propwatcher.h"
 
+#include "dbussignal.h"
+
 #include <QDBusArgument>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
@@ -70,8 +72,11 @@ PropWatcher::PropWatcher(const QDBusConnection &bus, const QString &service, con
         return;
     m_watcher = new QDBusServiceWatcher(service, m_bus, QDBusServiceWatcher::WatchForOwnerChange, this);
     connect(m_watcher, &QDBusServiceWatcher::serviceOwnerChanged, this, &PropWatcher::onServiceOwner);
-    m_bus.connect(service, path, kProps, QStringLiteral("PropertiesChanged"), this,
-                  SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)));
+    // QDBusMessage slot: the typed (QString, QVariantMap, QStringList) form was refused by
+    // QtDBus on the device ("Could not connect ... to onPropertiesChanged(QString, QVariantMap,
+    // QStringList)"), so property changes never arrived.
+    DBusSignal::connect(m_bus, service, path, kProps, QStringLiteral("PropertiesChanged"), this,
+                        SLOT(onPropertiesChanged(QDBusMessage)));
     refresh();
 }
 
@@ -122,10 +127,13 @@ void PropWatcher::onServiceOwner(const QString &, const QString &, const QString
     }
 }
 
-void PropWatcher::onPropertiesChanged(const QString &iface, const QVariantMap &ch, const QStringList &invalidated)
+void PropWatcher::onPropertiesChanged(const QDBusMessage &msg)
 {
-    if (iface != m_iface)
+    const QList<QVariant> args = msg.arguments();
+    if (args.size() < 2 || args.at(0).toString() != m_iface)
         return;
+    const QVariantMap ch = plain(args.at(1)).toMap();
+    const QStringList invalidated = plain(args.value(2)).toStringList();
     QVariantMap c;
     for (auto it = ch.begin(); it != ch.end(); ++it)
         c.insert(it.key(), plain(it.value()));

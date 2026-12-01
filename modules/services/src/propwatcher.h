@@ -5,6 +5,7 @@
 #pragma once
 
 #include <QDBusConnection>
+#include <QDBusMessage>
 #include <QObject>
 #include <QVariantMap>
 
@@ -39,7 +40,7 @@ Q_SIGNALS:
     void availableChanged();
 
 private Q_SLOTS:
-    void onPropertiesChanged(const QString &iface, const QVariantMap &changed, const QStringList &invalidated);
+    void onPropertiesChanged(const QDBusMessage &msg);
     void onServiceOwner(const QString &service, const QString &oldOwner, const QString &newOwner);
 
 private:
