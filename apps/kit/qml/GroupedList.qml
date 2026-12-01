@@ -32,6 +32,9 @@ Flickable {
         id: col
         y: list.topPadding
         width: list.width
+        // Positions now, not at the next frame: a tap right after the sections changed (search
+        // typing) must hit the rows where they are.
+        KitLayout.immediate: true
         // Sections read this to pick their style.
         property bool inset: list.inset
     }

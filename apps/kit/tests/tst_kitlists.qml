@@ -397,6 +397,105 @@ TestCase {
         verify(find(f, "searchInput").activeFocus)
     }
 
+    // ---- geometry is current before the next frame
+    // Typing into a search field shows and hides sections; a tap that arrives before the next
+    // frame (a busy phone, or a test that taps right after typing) must land on the rows where
+    // they now are. The sections and the list lay out synchronously (KitLayout.immediate).
+    Component {
+        id: searchListComp
+        InsetGroupedList {
+            id: sl
+            width: 393
+            height: 807
+            property string query: ""
+            property int tapped: -1
+            readonly property var names: ["Wi-Fi", "Bluetooth", "Mobile Data", "Notifications", "Sounds",
+                                          "Focus", "Screen Time", "General", "Control Center", "Display",
+                                          "Brightness", "Wallpaper", "Battery", "Privacy"]
+            readonly property var results: query === "" ? [] : names.filter((n) => n.toLowerCase().indexOf(query) >= 0)
+            Item {
+                width: parent.width
+                height: 52
+                SearchField {
+                    objectName: "field"
+                    x: 16
+                    y: 8
+                    width: parent.width - 32
+                    onTextEdited: (t) => sl.query = t
+                }
+            }
+            ListSection {
+                objectName: "browse"
+                visible: sl.query === ""
+                header: "All"
+                Repeater {
+                    model: sl.names
+                    ListRow {
+                        required property string modelData
+                        required property int index
+                        objectName: "row-" + modelData
+                        title: modelData
+                        chevron: true
+                        onClicked: sl.tapped = 100 + index
+                    }
+                }
+            }
+            ListSection {
+                objectName: "results"
+                visible: sl.results.length > 0
+                header: "Results"
+                Repeater {
+                    model: sl.results
+                    ListRow {
+                        required property string modelData
+                        required property int index
+                        objectName: "result-" + modelData
+                        title: modelData
+                        // A wrapping subtitle on the second result: rows of different heights.
+                        subtitle: index === 1 ? "A longer line under the title that wraps onto a second line in the row" : ""
+                        onClicked: sl.tapped = index
+                    }
+                }
+            }
+        }
+    }
+    function test_tapRightAfterTheSectionsChangedHitsTheRow() {
+        const l = createTemporaryObject(searchListComp, tc)
+        waitForRendering(l)
+        // Programmatic change: no event loop turn (and so no polish pass) before the tap.
+        l.query = "o"
+        const hit = find(l, "result-Control Center")
+        verify(hit)
+        const before = hit.mapToItem(l, 0, 0)
+        verify(before.y < 400, "results start near the top, not below the hidden browse rows: " + before.y)
+        // Rows stack by their own heights (the second one wraps).
+        const r1 = find(l, "result-" + l.results[1])
+        const r2 = find(l, "result-" + l.results[2])
+        verify(r1.height > find(l, "result-" + l.results[0]).height)
+        compare(r2.y, r1.y + r1.height)
+        mouseClick(hit)
+        compare(l.tapped, l.results.indexOf("Control Center"))
+        // The position does not move once a frame is drawn.
+        waitForRendering(l)
+        const after = hit.mapToItem(l, 0, 0)
+        compare(after.y, before.y)
+        // Back to browsing: the browse rows are tappable at once.
+        l.query = ""
+        const row = find(l, "row-Battery")
+        mouseClick(row)
+        compare(l.tapped, 100 + l.names.indexOf("Battery"))
+    }
+    function test_typingThenTappingAResultNeedsNoWait() {
+        const l = createTemporaryObject(searchListComp, tc)
+        waitForRendering(l)
+        mouseClick(find(l, "field"))
+        keyClick("b")
+        keyClick("r")
+        compare(l.query, "br")
+        mouseClick(find(l, "result-Brightness"))      // no wait, no rendering in between
+        compare(l.tapped, l.results.indexOf("Brightness"))
+    }
+
     // ---- empty states
     Component {
         id: emptyComp
