@@ -86,6 +86,20 @@ TestCase {
         compare(agendaCount(nav), 7)            // 6 timed + 1 all-day
     }
 
+    // Performance guard: the hidden year overview starts at this year without building every
+    // year since 1970 (that cost ~450 ms and 150 MB at start).
+    function test_yearViewBuildsOnlyYearsNearToday() {
+        const nav = create()
+        const minis = findAll(nav, "miniTitle")
+        verify(minis.length > 0)
+        verify(minis.length <= 6 * 12, "mini months built: " + minis.length)
+        const years = {}
+        for (let i = 0; i < minis.length; ++i)
+            years[minis[i].parent.year] = true
+        verify(years[2026], "this year is built: " + Object.keys(years).join(","))
+        verify(!years[1990], "years far from today are not built")
+    }
+
     function test_tapDaySelectsAndShowsItsAgenda() {
         const nav = create()
         const page = findChild(nav, "calendarPage")
