@@ -25,8 +25,11 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
     `addToHome(appId)`, `isOnHome(appId)`, read-only `menuOpen`, `menuAppId`. Rows "Open" and, only when the app has no
     place on the Home Screen, "Add to Home Screen" (`Registry.object("homescreen").addApp(appId, lastPage)`,
     `notification(success)`). objectNames `libraryMenu`, `libraryMenuPanel`, `libraryMenuIcon`, `libraryMenu_<id>`
+  - drag out: hold an app, then move 10 pt - the menu closes and `Registry.object("homescreen").beginExternalDrag("app", appId, scenePoint)`
+    takes it to the last home page under the finger (`moveExternalDrag` / `endExternalDrag` follow); read-only `draggingOut`.
+    Closing the library during the drag defers its reset (search, folder) to the drop
 - **AppCategories** (singleton): `categoryOf(categories)`, `title(categoryId)`, `folderName(categoriesA, categoriesB)` - shared with the home screen
-- Private parts: `CategoryCard`, `CategoryFolder`, `AlphaList`, `SectionScrubber`, `AppTile`, `LibraryMenu`, `Library.js` (category mapping, card building, A-Z index; pure functions)
+- Private parts: `CategoryCard`, `CategoryFolder`, `AlphaList`, `SectionScrubber`, `AppTile`, `HoldArea`, `LibraryMenu`, `Library.js` (category mapping, card building, A-Z index; pure functions)
 
 Cards: Suggestions (recently launched here, padded with the first apps), Recently Added (newest first by the optional `addedAt` app field, else reverse model order), then Social, Productivity, Utilities, Entertainment, Creativity, Information & Reading, Other from the .desktop `Categories` (specific categories such as Telephony or Photography win over main ones; empty cards are hidden). Suggestions/Recently Added launch from their small icons; category mini 2x2 (or title) opens the folder.
 

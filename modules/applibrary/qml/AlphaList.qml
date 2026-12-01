@@ -9,6 +9,9 @@ Item {
     property var rows: []
     signal appActivated(string appId, Item iconItem)
     signal appHeld(string appId, Item iconItem)
+    signal appDragStarted(string appId, point scenePoint)
+    signal appDragMoved(point scenePoint)
+    signal appDragEnded()
 
     readonly property alias list: list
     readonly property alias scrubber: scrubber
@@ -98,11 +101,14 @@ Item {
                 anchors.bottom: parent.bottom
                 color: Theme.separator
             }
-            TapHandler {
+            HoldArea {
                 id: tap
-                longPressThreshold: 0.5
+                anchors.fill: parent
                 onTapped: root.appActivated(row.appId, icon)
-                onLongPressed: root.appHeld(row.appId, icon)
+                onHeld: root.appHeld(row.appId, icon)
+                onDragStarted: (p) => root.appDragStarted(row.appId, p)
+                onDragMoved: (p) => root.appDragMoved(p)
+                onDragEnded: root.appDragEnded()
             }
         }
     }

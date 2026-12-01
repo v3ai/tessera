@@ -404,6 +404,62 @@ Item {
             compare(ShellState.launchingAppId, "org.tessera.mock.messages")
             removeFakeHome()
         }
+
+        // ------------------------------------------------------------ drag out (AL-4)
+        function test_dragOutRequestsHomeDrag() {
+            installFakeHome([])
+            fakeHome.drags = []
+            ShellState.appLibraryOpen = true
+            const icon = find(find(library, "card_social"), "bigIcon0")
+            waitForRendering(top)
+            const c = centerIn(icon)
+            mousePress(top, c.x, c.y)
+            wait(650)                                          // hold: the menu opens
+            verify(library.menuOpen)
+            mouseMove(top, c.x + 4, c.y + 4)                   // below the drag threshold
+            compare(fakeHome.drags.length, 0)
+            mouseMove(top, c.x + 12, c.y + 14)
+            mouseMove(top, c.x + 40, c.y + 60)
+            verify(!library.menuOpen)                          // the menu gives way to the drag
+            verify(library.draggingOut)
+            compare(fakeHome.drags[0], "begin app org.tessera.mock.messages")
+            compare(fakeHome.drags[1], "move " + Math.round(c.x + 40) + "," + Math.round(c.y + 60))
+            mouseRelease(top, c.x + 40, c.y + 60)
+            compare(fakeHome.drags[fakeHome.drags.length - 1], "end")
+            verify(!library.draggingOut)
+            compare(spy.count, 0)                              // a drag never launches
+            removeFakeHome()
+        }
+        function test_dragOutFromListDefersReset() {
+            installFakeHome([])
+            fakeHome.drags = []
+            ShellState.appLibraryOpen = true
+            library.beginSearch()
+            waitSettled("searchProgress", 1)
+            const list = find(library, "alphaList")
+            tryVerify(() => list.itemAtIndex(0) !== null)
+            waitForRendering(top)
+            const c = centerIn(list.itemAtIndex(0))
+            mousePress(top, c.x, c.y)
+            wait(650)
+            mouseMove(top, c.x + 20, c.y + 20)
+            compare(fakeHome.drags[0], "begin app " + library.sortedApps[0].appId)
+            verify(library.searching)                          // the library closed but keeps the finger's row
+            mouseMove(top, c.x + 30, c.y + 40)
+            mouseRelease(top, c.x + 30, c.y + 40)
+            compare(fakeHome.drags[fakeHome.drags.length - 1], "end")
+            verify(!library.searching)                         // reset once the drag ended
+            removeFakeHome()
+        }
+        function test_holdWithoutMoveDoesNotLaunch() {
+            const c = centerIn(find(find(library, "card_social"), "bigIcon0"))
+            mousePress(top, c.x, c.y)
+            wait(650)
+            mouseRelease(top, c.x, c.y)
+            compare(spy.count, 0)
+            verify(library.menuOpen)
+            library.closeMenu()
+        }
     }
 
     // A stand-in for the home screen: layoutModel.find() and addApp() are what the library uses.
@@ -418,5 +474,9 @@ Item {
         property var added: []
         readonly property var layoutModel: fakeLayout
         function addApp(appId, page) { added = added.concat([appId + "@" + page]); return true }
+        property var drags: []
+        function beginExternalDrag(kind, payload, p) { drags = drags.concat(["begin " + kind + " " + payload]); ShellState.appLibraryOpen = false; return true }
+        function moveExternalDrag(p) { drags = drags.concat(["move " + Math.round(p.x) + "," + Math.round(p.y)]) }
+        function endExternalDrag() { drags = drags.concat(["end"]) }
     }
 }

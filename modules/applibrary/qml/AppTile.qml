@@ -11,6 +11,10 @@ Item {
     signal activated(string appId, Item iconItem)
     // Touch-and-hold for 0.5 s (the library shows its menu).
     signal held(string appId, Item iconItem)
+    // After the hold the finger moved: drag the app out (scene coordinates).
+    signal dragStarted(string appId, point scenePoint)
+    signal dragMoved(point scenePoint)
+    signal dragEnded()
 
     readonly property Item iconItem: icon
     readonly property bool pressed: tap.pressed
@@ -35,10 +39,14 @@ Item {
         font: Theme.iconLabel
         color: Theme.onWallpaper
     }
-    TapHandler {
+    HoldArea {
         id: tap
-        longPressThreshold: 0.5
+        objectName: "appTileArea"
+        anchors.fill: parent
         onTapped: root.activated(root.appId, icon)
-        onLongPressed: root.held(root.appId, icon)
+        onHeld: root.held(root.appId, icon)
+        onDragStarted: (p) => root.dragStarted(root.appId, p)
+        onDragMoved: (p) => root.dragMoved(p)
+        onDragEnded: root.dragEnded()
     }
 }

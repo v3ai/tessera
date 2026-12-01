@@ -13,6 +13,9 @@ Item {
     readonly property real progress: spring.value
     signal appActivated(string appId, Item iconItem)
     signal appHeld(string appId, Item iconItem)
+    signal appDragStarted(string appId, point scenePoint)
+    signal appDragMoved(point scenePoint)
+    signal appDragEnded()
     signal closeRequested()
 
     // Motion constants (zoom + pull-to-dismiss).
@@ -147,6 +150,9 @@ Item {
                     showLabel: true
                     onActivated: (id, item) => root.appActivated(id, item)
                     onHeld: (id, item) => root.appHeld(id, item)
+                    onDragStarted: (id, p) => root.appDragStarted(id, p)
+                    onDragMoved: (p) => root.appDragMoved(p)
+                    onDragEnded: root.appDragEnded()
                 }
             }
         }

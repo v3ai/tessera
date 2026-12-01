@@ -105,6 +105,33 @@ Item {
         if (ok) Haptics.notification(Haptics.Success)
         return ok
     }
+    // ---- drag out to a home page (hold, then move): the home screen takes the app under the finger
+    readonly property bool draggingOut: _dragOut
+    property bool _dragOut: false
+    property bool _resetAfterDrag: false
+    function beginDragOut(appId, scenePoint) {
+        menu.open = false
+        const home = Registry.object("homescreen")
+        if (!home || typeof home.beginExternalDrag !== "function") return false
+        _dragOut = true                     // before the call: it pages away and closes the library
+        if (home.beginExternalDrag("app", appId, scenePoint) === false) {
+            _dragOut = false
+            if (_resetAfterDrag) { _resetAfterDrag = false; closeFolder(); endSearch() }
+        }
+        return _dragOut
+    }
+    function moveDragOut(scenePoint) {
+        const home = Registry.object("homescreen")
+        if (_dragOut && home) home.moveExternalDrag(scenePoint)
+    }
+    function endDragOut() {
+        if (!_dragOut) return
+        _dragOut = false
+        const home = Registry.object("homescreen")
+        if (home) home.endExternalDrag()
+        if (_resetAfterDrag) { _resetAfterDrag = false; closeFolder(); endSearch() }
+    }
+
     function _menuAction(actionId) {
         const appId = menu.appId
         const icon = _menuIcon
@@ -143,6 +170,8 @@ Item {
         target: ShellState
         function onAppLibraryOpenChanged() {
             if (!ShellState.appLibraryOpen) {
+                // a drag-out holds the finger in a folder or list row: reset once it ends
+                if (root._dragOut) { root._resetAfterDrag = true; return }
                 root.closeFolder()
                 root.endSearch()
             }
@@ -193,6 +222,9 @@ Item {
                     launchOnly: modelData.launchOnly
                     onAppActivated: (id, item) => root.launch(id, item)
                     onAppHeld: (id, item) => root.showMenu(id, item)
+                    onAppDragStarted: (id, p) => root.beginDragOut(id, p)
+                    onAppDragMoved: (p) => root.moveDragOut(p)
+                    onAppDragEnded: root.endDragOut()
                     onFolderRequested: (cid, item) => root.openFolder(cid, item)
                 }
             }
@@ -228,6 +260,9 @@ Item {
             showScrubber: root.query.trim().length === 0
             onAppActivated: (id, item) => root.launch(id, item)
             onAppHeld: (id, item) => root.showMenu(id, item)
+            onAppDragStarted: (id, p) => root.beginDragOut(id, p)
+            onAppDragMoved: (p) => root.moveDragOut(p)
+            onAppDragEnded: root.endDragOut()
         }
         ShellText {
             objectName: "noResults"
@@ -357,6 +392,9 @@ Item {
         anchors.fill: parent
         onAppActivated: (id, item) => root.launch(id, item)
         onAppHeld: (id, item) => root.showMenu(id, item)
+        onAppDragStarted: (id, p) => root.beginDragOut(id, p)
+        onAppDragMoved: (p) => root.moveDragOut(p)
+        onAppDragEnded: root.endDragOut()
         onCloseRequested: root.closeFolder()
     }
 

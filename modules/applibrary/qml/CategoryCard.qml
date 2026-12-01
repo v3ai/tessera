@@ -13,6 +13,9 @@ Item {
 
     signal appActivated(string appId, Item iconItem)
     signal appHeld(string appId, Item iconItem)
+    signal appDragStarted(string appId, point scenePoint)
+    signal appDragMoved(point scenePoint)
+    signal appDragEnded()
     signal folderRequested(string cardId, Item miniItem)
 
     readonly property real pad: 14        // inner padding of the card
@@ -51,6 +54,9 @@ Item {
                 objectName: "bigIcon" + index
                 onActivated: (id, item) => root.appActivated(id, item)
                 onHeld: (id, item) => root.appHeld(id, item)
+                onDragStarted: (id, p) => root.appDragStarted(id, p)
+                onDragMoved: (p) => root.appDragMoved(p)
+                onDragEnded: root.appDragEnded()
             }
         }
         // Mini 2x2 in the fourth cell.
@@ -77,6 +83,9 @@ Item {
                     objectName: "miniIcon" + index
                     onActivated: (id, item) => root.appActivated(id, item)
                     onHeld: (id, item) => root.appHeld(id, item)
+                    onDragStarted: (id, p) => root.appDragStarted(id, p)
+                    onDragMoved: (p) => root.appDragMoved(p)
+                    onDragEnded: root.appDragEnded()
                 }
             }
         }
