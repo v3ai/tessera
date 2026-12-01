@@ -1,7 +1,11 @@
-// STUB — Tessera.Keyboard / Keyboard. See ../README.md for the contract.
-// Stock QtVirtualKeyboard panel docked at the bottom; reports its geometry
-// to ShellState. Requires QT_IM_MODULE=qtvirtualkeyboard in the shell process
-// (set by main.cpp / tests / tessera-shot).
+// Keyboard - the Tessera on-screen keyboard (docs/specs/keyboard.md). Lives in the shell's
+// `keyboard` slot (z 100) and fills the screen; only the panel at the bottom is drawn.
+//
+// QtVirtualKeyboard's InputPanel stays instantiated but hidden: it keeps the input
+// context wired up and its `active` is the single source of truth for "a text field
+// wants the keyboard". Keys, previews, the bar and the emoji page are Tessera's own
+// (KeyboardView); KeyboardEngine decides what a touch means and its output is routed
+// here to InputContext - or, for tests and tools, to an in-process `target` text item.
 import QtQuick
 import QtQuick.VirtualKeyboard
 import Tessera.Core
@@ -9,21 +13,354 @@ import Tessera.Core
 Item {
     id: root
 
-    // Settings > Sounds & Haptics > Keyboard Clicks, live. The module has no key sound yet (stub style):
-    // whatever plays one must check this first.
+    // ---- public API (README)
+    // Settings > Sounds & Haptics > Keyboard Clicks, live.
     readonly property bool clicksEnabled: LiveSettings.keyboardClicks
+    readonly property bool hapticsEnabled: KbSettings.haptics
+    // Tool / test hooks: show the keyboard as if a field with these traits were focused.
+    property bool previewVisible: false
+    property int previewHints: Qt.ImhNone
+    property int previewEnterKey: Qt.EnterKeyDefault
+    property string previewLayer: "letters"
+    property bool previewReturnAutoEnable: false
+    // In-process text item (TextInput / TextEdit) that receives the keys instead of the
+    // input context, and provides the text around the caret. Tests and tools only.
+    property Item target: null
+    // Shell fields drawn over dark content may force the dark keyboard.
+    property bool forceDark: false
+    readonly property alias engine: engine
+    readonly property alias view: view
+    readonly property alias emojiData: emojiData
+    // On screen (or sliding there): a field wants the keyboard (debounced).
+    readonly property bool presented: _present
+    // Hidden for an overlay (Control Center, switcher, ...) without releasing the field.
+    readonly property bool overlayHidden: _overlayUp
+    // Last key sound requested ("letter" | "delete" | "modifier"), for tests.
+    property string lastSound: ""
+    property int soundCount: 0
 
     InputPanel {
         id: panel
         objectName: "inputPanel"
+        visible: false
         width: root.width
-        y: active ? root.height - height : root.height
-        visible: y < root.height
-        Behavior on y { SpringBehavior { preset: Motion.smooth } }
+        y: root.height
     }
 
-    Binding { target: ShellState; property: "keyboardVisible"; value: panel.active }
-    Binding { target: ShellState; property: "keyboardHeight"; value: panel.active ? panel.height : 0 }
-    // TODO(keyboard): custom style (assets/style), layouts, key click + Haptics.selection(),
-    // long-press accents, emoji, number row, predictive bar.
+    // ---- state
+    readonly property bool _fieldActive: panel.active
+    readonly property bool _wanted: _fieldActive || previewVisible
+    property bool _present: false
+    readonly property bool _overlayUp: ShellState.ccOpen || ShellState.ncOpen || ShellState.switcherOpen
+                                       || ShellState.powerMenuOpen || ShellState.locked
+                                       || ShellState.ccProgress > 0 || ShellState.ncProgress > 0
+                                       || ShellState.switcherProgress > 0
+    readonly property bool _onScreen: _present && !_overlayUp
+
+    on_WantedChanged: {
+        if (_wanted) {
+            hideTimer.stop()
+            if (!_present) {
+                _present = true
+                _resetForField()
+            }
+        } else {
+            hideTimer.restart()
+        }
+    }
+    Timer {
+        id: hideTimer
+        interval: KbMotion.hideDebounce
+        onTriggered: if (!root._wanted) root._present = false
+    }
+    on_PresentChanged: if (!_present) engine.cancelAll()
+    on_OverlayUpChanged: if (_overlayUp) engine.cancelAll()
+    Component.onCompleted: {
+        KbStyle.dark = Qt.binding(function() { return ShellState.darkMode || root.forceDark })
+        if (_wanted) {
+            _present = true
+            _resetForField()
+        }
+    }
+
+    function _resetForField() {
+        engine.reset()
+        if (!panel.active && previewLayer !== "letters")
+            engine.layer = previewLayer
+    }
+    onPreviewLayerChanged: if (previewVisible && !panel.active) engine.layer = previewLayer
+    Connections {
+        target: typeof InputContext !== "undefined" ? InputContext : null
+        ignoreUnknownSignals: true
+        function onInputItemChanged() { if (root._present) root._resetForField() }
+    }
+
+    // ---- traits of the focused field
+    function _query(q) {
+        var v = Qt.inputMethod.queryFocusObject(q, undefined)
+        return v
+    }
+    readonly property int _hints: panel.active ? InputContext.inputMethodHints : previewHints
+    readonly property int _enterKey: {
+        if (!panel.active)
+            return previewEnterKey
+        var dummy = InputContext.inputItem   // re-query when the field changes
+        var v = _query(Qt.ImEnterKeyType)
+        return v === undefined || v === null ? Qt.EnterKeyDefault : v
+    }
+    // In-process item that can move its caret from a point (trackpad), if any.
+    readonly property Item _textItem: {
+        if (target)
+            return target
+        var it = panel.active ? InputContext.inputItem : null
+        return it && typeof it.positionAt === "function" && it.cursorRectangle !== undefined ? it : null
+    }
+
+    KeyboardEngine {
+        id: engine
+        width: root.width
+        homeIndicatorHeight: Theme.homeIndicatorHeight
+        hints: root._hints
+        enterKeyType: root._enterKey
+        returnKeyAutoEnable: root.target && root.target.returnKeyAutoEnable !== undefined
+                             ? (root.target.returnKeyAutoEnable ? 1 : 0)
+                             : (!panel.active && root.previewReturnAutoEnable ? 1 : -1)
+        contextKnown: root.target !== null || (panel.active && root._query(Qt.ImSurroundingText) !== undefined)
+        surroundingText: root.target ? root.target.text : (panel.active ? InputContext.surroundingText : "")
+        cursorPosition: root.target ? root.target.cursorPosition : (panel.active ? InputContext.cursorPosition : 0)
+        anchorPosition: root.target ? (root.target.selectionStart === root.target.cursorPosition
+                                       ? root.target.selectionEnd : root.target.selectionStart)
+                                    : (panel.active ? InputContext.anchorPosition : 0)
+        languages: KbSettings.languages
+        systemDictionary: !Session.mock
+        learnedFile: Session.mock || Session.ephemeral ? "" : Session.dataDir + "/keyboard/learned.txt"
+        autoCapitalization: KbSettings.autoCapitalization
+        autoCorrection: KbSettings.autoCorrection
+        capsLockEnabled: KbSettings.capsLock
+        predictive: KbSettings.predictive
+        characterPreview: KbSettings.characterPreview
+        periodShortcut: KbSettings.periodShortcut
+        smartPunctuation: KbSettings.smartPunctuation
+        trackpadArrowKeys: root._textItem === null
+
+        onCommitText: (text) => root._commit(text)
+        onDeleteBackward: (count, presses) => root._deleteBackward(count, presses)
+        onKeyAction: (key, modifiers) => root._key(key, modifiers)
+        onHideRequested: {
+            Qt.inputMethod.hide()
+            if (root.previewVisible && !panel.active)
+                root.previewVisible = false
+        }
+        onKeySound: (sound) => root._playSound(sound)
+        onHaptic: (kind) => {
+            if (!root.hapticsEnabled)
+                return
+            if (kind === "impact")
+                Haptics.impact(Haptics.Light)
+            else
+                Haptics.selection()
+        }
+        onLanguageSwitched: (name) => { view.spaceText = name; spaceLabelTimer.restart() }
+    }
+
+    EmojiData {
+        id: emojiData
+        file: Session.mock || Session.ephemeral ? "" : Session.dataDir + "/keyboard/emoji-usage.json"
+    }
+
+    Timer {
+        id: spaceLabelTimer
+        interval: KbMotion.languageLabel
+        onTriggered: view.spaceText = "space"
+    }
+
+    // ---- output routing
+    function _hasTarget() { return target !== null }
+    function _commit(text) {
+        if (target) {
+            if (target.selectionStart !== target.selectionEnd)
+                target.remove(target.selectionStart, target.selectionEnd)
+            target.insert(target.cursorPosition, text)
+            return
+        }
+        if (panel.active)
+            InputContext.commit(text)
+    }
+    function _deleteBackward(count, presses) {
+        if (target) {
+            var s = target.selectionStart, e = target.selectionEnd
+            if (s !== e) {
+                target.remove(s, e)
+                return
+            }
+            var c = target.cursorPosition
+            var n = count > 0 ? count : 1
+            if (c > 0)
+                target.remove(Math.max(0, c - n), c)
+            return
+        }
+        if (!panel.active)
+            return
+        if (count > 0 && engine.contextKnown) {
+            InputContext.commit("", -count, count)
+        } else {
+            for (var i = 0; i < Math.max(1, presses); ++i)
+                InputContext.sendKeyClick(Qt.Key_Backspace, "", 0)
+        }
+    }
+    function _key(key, modifiers) {
+        if (target) {
+            _targetKey(key, modifiers)
+            return
+        }
+        if (panel.active)
+            InputContext.sendKeyClick(key, key === Qt.Key_Return ? "\r" : "", modifiers)
+    }
+    function _targetKey(key, modifiers) {
+        var t = target
+        var multi = t.lineCount !== undefined && (t.inputMethodHints & Qt.ImhMultiLine || t.wrapMode !== undefined && t.textFormat !== undefined)
+        var extend = modifiers & Qt.ShiftModifier
+        var pos = t.cursorPosition
+        var anchor = t.selectionStart === pos ? t.selectionEnd : t.selectionStart
+        var next = pos
+        switch (key) {
+        case Qt.Key_Return:
+            if (multi)
+                _commit("\n")
+            else if (t.accepted)
+                t.accepted()
+            return
+        case Qt.Key_Left: next = Math.max(0, pos - 1); break
+        case Qt.Key_Right: next = Math.min(t.length, pos + 1); break
+        case Qt.Key_Up:
+        case Qt.Key_Down: {
+            var r = t.cursorRectangle
+            var y = key === Qt.Key_Up ? r.y - r.height / 2 : r.y + r.height * 1.5
+            next = t.positionAt(r.x, y)
+            break
+        }
+        default:
+            return
+        }
+        if (extend)
+            t.select(anchor, next)
+        else
+            t.cursorPosition = next
+    }
+
+    // ---- trackpad on in-process fields: move the caret to positionAt(start + offset)
+    property point _trackStart
+    property int _trackAnchor: 0
+    property bool _trackExtend: false
+    Connections {
+        target: engine
+        function onTrackpadChanged() {
+            var t = root._textItem
+            if (!t)
+                return
+            if (engine.trackpadActive && !root._trackExtend && !engine.trackpadExtend) {
+                var r = t.cursorRectangle
+                root._trackStart = Qt.point(r.x + r.width / 2, r.y + r.height / 2)
+                root._trackAnchor = t.cursorPosition
+            }
+            if (engine.trackpadExtend && !root._trackExtend)
+                root._trackAnchor = t.cursorPosition
+            root._trackExtend = engine.trackpadExtend
+        }
+        function onTrackpadMoved() {
+            var t = root._textItem
+            if (!t || !engine.trackpadActive)
+                return
+            var p = t.positionAt(root._trackStart.x + engine.trackpadOffset.x, root._trackStart.y + engine.trackpadOffset.y)
+            if (engine.trackpadExtend)
+                t.select(root._trackAnchor, p)
+            else
+                t.cursorPosition = p
+        }
+    }
+
+    // ---- self-typing end-to-end hook (TESSERA_KEYBOARD_SELFTYPE, inert unless set)
+    property bool _selfTyped: false
+    on_FieldActiveChanged: {
+        if (_fieldActive && !_selfTyped && engine.selfTypeText !== "") {
+            _selfTyped = true
+            selfTypeTimer.start()
+        }
+    }
+    Timer {
+        id: selfTypeTimer
+        interval: 300
+        onTriggered: {
+            console.info("keyboard: self-typing " + JSON.stringify(engine.selfTypeText))
+            engine.typeText(engine.selfTypeText)
+        }
+    }
+
+    // ---- sounds (original clicks, assets/sounds) and haptics
+    function _playSound(kind) {
+        if (!clicksEnabled)
+            return
+        lastSound = kind
+        soundCount++
+        if (sounds.item)
+            sounds.item.play(kind)
+    }
+    Loader {
+        id: sounds
+        // Mock sessions (tests, screenshots) never open an audio device.
+        active: root.clicksEnabled && !Session.mock
+        source: "KeySounds.qml"
+    }
+
+    // ---- presentation: slide up/down with KbMotion.present; fade under reduce motion
+    SpringValue {
+        id: heightSpring
+        preset: KbMotion.present
+        epsilon: 0.25
+        Component.onCompleted: snapTo(engine.totalHeight)
+    }
+    Connections {
+        target: engine
+        function onLayoutChanged() {
+            if (root._onScreen && !Motion.reduced)
+                heightSpring.animateTo(engine.totalHeight, 0)
+            else
+                heightSpring.snapTo(engine.totalHeight)
+        }
+    }
+    // 0 = resting on screen, 1 = fully below the screen edge.
+    SpringValue {
+        id: slide
+        preset: KbMotion.present
+        epsilon: 0.0005
+        Component.onCompleted: snapTo(root._onScreen || Motion.reduced ? 0 : 1)
+    }
+    // Under reduce motion the panel stays in place (slide 0) and fades instead.
+    on_OnScreenChanged: {
+        if (Motion.reduced)
+            slide.snapTo(0)
+        else
+            slide.animateTo(_onScreen ? 0 : 1, 0)
+    }
+    Connections {
+        target: Motion
+        function onReducedChanged() { slide.snapTo(Motion.reduced || root._onScreen ? 0 : 1) }
+    }
+    property real _fade: Motion.reduced ? (_onScreen ? 1 : 0) : 1
+    Behavior on _fade { enabled: Motion.reduced; NumberAnimation { duration: KbMotion.reducedFade } }
+
+    KeyboardView {
+        id: view
+        engine: engine
+        emojiData: emojiData
+        width: root.width
+        height: heightSpring.value
+        y: root.height - height + (height + Theme.spacing.xxl) * slide.value
+        opacity: root._fade
+        visible: slide.value < 0.999 && opacity > 0.001
+    }
+
+    // ---- ShellState: written when the slide starts, with the target height.
+    Binding { target: ShellState; property: "keyboardVisible"; value: root._present }
+    Binding { target: ShellState; property: "keyboardHeight"; value: root._present ? engine.totalHeight : 0 }
 }
