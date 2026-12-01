@@ -57,6 +57,87 @@ TestCase {
             }
         }
     }
+    Component {
+        id: calendarScene
+        Rectangle {
+            width: 393
+            height: 807
+            color: KitTheme.groupedBackground
+            property alias compact: compactPicker
+            property alias timeRow: timeRow
+            Column {
+                y: 40
+                width: parent.width
+                spacing: 16
+                KitText { x: 16; text: "Dates"; font: KitTheme.largeTitle }
+                Rectangle {
+                    x: 16; width: parent.width - 32; height: cal.implicitHeight + 8; radius: 12
+                    color: KitTheme.groupedRowBackground
+                    DatePicker {
+                        id: cal
+                        y: 4
+                        width: parent.width
+                        mode: "dateAndTime"
+                        style: "inline"
+                        locale: Qt.locale("en_US")
+                        today: new Date(2025, 3, 8)
+                        date: new Date(2025, 3, 21, 9, 41)
+                    }
+                }
+                Rectangle {
+                    x: 16; width: parent.width - 32; height: 44; radius: 12
+                    color: KitTheme.groupedRowBackground
+                    KitText { x: 16; anchors.verticalCenter: parent.verticalCenter; text: "Starts"; font: KitTheme.body }
+                    DatePicker {
+                        id: compactPicker
+                        anchors.right: parent.right
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        mode: "dateAndTime"
+                        locale: Qt.locale("en_US")
+                        today: new Date(2025, 3, 8)
+                        date: new Date(2025, 3, 21, 9, 41)
+                    }
+                }
+                Rectangle {
+                    x: 16; width: parent.width - 32; height: timeRow.height; radius: 12; clip: true
+                    color: KitTheme.groupedRowBackground
+                    TimeRow { id: timeRow; width: parent.width; title: "Alarm"; locale: Qt.locale("en_US"); date: new Date(2025, 3, 21, 7, 30) }
+                }
+            }
+        }
+    }
+    function test_pickers_calendar() {
+        const s = createTemporaryObject(calendarScene, tc)
+        wait(300)
+        save(s, "pickers-calendar")
+    }
+    function test_pickers_compact() {
+        const s = createTemporaryObject(calendarScene, tc)
+        wait(200)
+        mouseClick(findPill(s.compact, "datePill"))
+        wait(700)
+        save(s.Window.window.contentItem, "pickers-compact")
+        s.compact.popover.close()
+        wait(400)
+    }
+    function test_pickers_time_inline() {
+        const s = createTemporaryObject(calendarScene, tc)
+        wait(200)
+        mouseClick(findPill(s.timeRow, "timePill"))
+        wait(800)
+        save(s, "pickers-time-inline")
+    }
+    function findPill(item, name) {
+        if (item.objectName === name)
+            return item
+        for (let i = 0; i < item.children.length; ++i) {
+            const r = findPill(item.children[i], name)
+            if (r)
+                return r
+        }
+        return null
+    }
     function test_pickers_wheels() {
         const s = createTemporaryObject(wheelsScene, tc)
         wait(300)

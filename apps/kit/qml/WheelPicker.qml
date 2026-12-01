@@ -18,7 +18,8 @@
 // projects the velocity and settles on a row with a spring (never between rows). Ends of
 // non-wrapping columns rubber-band. `moved(column, index)` fires live as rows cross the band
 // (with a selection tick), `settled(column, index)` once when the drum stops after the person
-// moved it. setIndex() is silent.
+// moved it. setIndex() is silent. A column's `index` is applied when it is created and again when
+// the columns array is rebuilt (so a binding on the value keeps the drums in sync).
 import QtQuick
 
 Item {
@@ -50,6 +51,7 @@ Item {
         const a = _indexes.slice()
         while (a.length < columns.length)
             a.push(0)
+        a.length = columns.length
         a[column] = index
         _indexes = a
     }
@@ -182,6 +184,20 @@ Item {
             current = i
             off.snapTo(i * pitch)
             root._report(index, i)
+            _ready = true
+        }
+        // A new definition (columns rebuilt) brings its `index` along, unless the person is
+        // moving this drum right now.
+        property bool _ready: false
+        onDefChanged: {
+            if (!_ready || area.pressed || (off.running && _user))
+                return
+            if (def.index !== undefined && wrapIndex(def.index) !== current)
+                setIndex(def.index, root.visible)
+            else if (!wrap && off.value > maxOffset)
+                setIndex(count - 1, root.visible)
+            else
+                root._report(index, current)
         }
 
         function setIndex(i, animated) {

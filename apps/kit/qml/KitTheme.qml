@@ -102,6 +102,7 @@ QtObject {
     // ---- Controls, menus, overlays (kit-controls spec, section 2.1)
     readonly property color controlFill: secondaryFill            // unselected track, segmented background, stepper
     readonly property color thumbColor: "#FFFFFF"                  // switch knob, slider thumb at rest
+    readonly property color accentForeground: "#FFFFFF"                    // text and glyphs on a solid accent fill
     readonly property color segmentThumb: dark ? "#636366" : "#FFFFFF"
     // Thumb shadow: two layers (y offset / blur / colour); dark mode multiplies the alpha by 1.6.
     readonly property QtObject thumbShadow: QtObject {
