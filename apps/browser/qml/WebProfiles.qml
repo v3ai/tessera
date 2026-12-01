@@ -45,11 +45,14 @@ QtObject {
     readonly property WebEngineProfile normal: WebEngineProfile {
         storageName: "tessera-browser"
         offTheRecord: false
+        // Phone layouts: the engine's desktop agent with a mobile platform token (spec 5.10).
+        Component.onCompleted: httpUserAgent = BrowserEnv.mobileUserAgent(httpUserAgent)
         onDownloadRequested: (download) => root._handle(download, false)
     }
 
     readonly property WebEngineProfile incognito: WebEngineProfile {
         offTheRecord: true
+        Component.onCompleted: httpUserAgent = BrowserEnv.mobileUserAgent(httpUserAgent)
         onDownloadRequested: (download) => root._handle(download, true)
     }
 }

@@ -94,6 +94,10 @@ void BrowserStore::load()
         m_history = o.value(QStringLiteral("history")).toArray().toVariantList();
         m_reading = o.value(QStringLiteral("reading")).toArray().toVariantList();
         m_downloads = o.value(QStringLiteral("downloads")).toArray().toVariantList();
+        m_permissions = o.value(QStringLiteral("permissions")).toObject().toVariantMap();
+        m_settings = o.value(QStringLiteral("settings")).toObject().toVariantMap();
+        Q_EMIT settingsChanged();
+        Q_EMIT permissionsChanged();
         Q_EMIT bookmarksChanged();
         Q_EMIT historyChanged();
         Q_EMIT readingListChanged();
@@ -116,6 +120,8 @@ void BrowserStore::save() const
     o[QStringLiteral("history")] = toJson(m_history);
     o[QStringLiteral("reading")] = toJson(m_reading);
     o[QStringLiteral("downloads")] = toJson(m_downloads);
+    o[QStringLiteral("permissions")] = QJsonObject::fromVariantMap(m_permissions);
+    o[QStringLiteral("settings")] = QJsonObject::fromVariantMap(m_settings);
     f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
     f.commit();
 }
@@ -362,6 +368,53 @@ QVariantList BrowserStore::suggest(const QString &query, int limit) const
             break;
     }
     return out;
+}
+
+// ---------------------------------------------------------------- permissions
+
+QString BrowserStore::permission(const QString &host, const QString &kind) const
+{
+    return m_permissions.value(host.toLower() + QLatin1Char(' ') + kind).toString();
+}
+
+void BrowserStore::setPermission(const QString &host, const QString &kind, const QString &decision)
+{
+    const QString key = host.toLower() + QLatin1Char(' ') + kind;
+    if (decision != QLatin1String("allow") && decision != QLatin1String("deny")) {
+        if (!m_permissions.remove(key))
+            return;
+    } else {
+        if (m_permissions.value(key).toString() == decision)
+            return;
+        m_permissions[key] = decision;
+    }
+    Q_EMIT permissionsChanged();
+    save();
+}
+
+void BrowserStore::clearPermissions()
+{
+    if (m_permissions.isEmpty())
+        return;
+    m_permissions.clear();
+    Q_EMIT permissionsChanged();
+    save();
+}
+
+// ------------------------------------------------------------------- settings
+
+QVariant BrowserStore::setting(const QString &key, const QVariant &fallback) const
+{
+    return m_settings.value(key, fallback);
+}
+
+void BrowserStore::setSetting(const QString &key, const QVariant &value)
+{
+    if (m_settings.value(key) == value)
+        return;
+    m_settings[key] = value;
+    Q_EMIT settingsChanged();
+    save();
 }
 
 // ----------------------------------------------------------------------- mock

@@ -66,10 +66,22 @@ public:
     // Entries: {title, url, kind: "bookmark" | "history"}.
     Q_INVOKABLE QVariantList suggest(const QString &query, int limit = 6) const;
 
+    // ---- site permissions: "allow" / "deny" remembered per host and kind ("location",
+    // "camera", "microphone", "camera-microphone", "notifications"); "" = ask.
+    Q_INVOKABLE QString permission(const QString &host, const QString &kind) const;
+    Q_INVOKABLE void setPermission(const QString &host, const QString &kind, const QString &decision);
+    Q_INVOKABLE void clearPermissions();
+
+    // ---- browser settings (`browser.*` keys: reader size/font/theme, bar layout, ...)
+    Q_INVOKABLE QVariant setting(const QString &key, const QVariant &fallback = QVariant()) const;
+    Q_INVOKABLE void setSetting(const QString &key, const QVariant &value);
+
     // Fills the store with deterministic sample data (mock mode, screenshots).
     Q_INVOKABLE void seedMock();
 
 Q_SIGNALS:
+    void settingsChanged();
+    void permissionsChanged();
     void storagePathChanged();
     void bookmarksChanged();
     void readingListChanged();
@@ -88,6 +100,8 @@ private:
     QVariantList m_history;      // newest first
     QVariantList m_reading;
     QVariantList m_downloads;    // newest first
+    QVariantMap m_permissions;   // "host kind" -> "allow" | "deny"
+    QVariantMap m_settings;
     int m_historyLimit = 500;
     qint64 m_now = 0;
     bool m_loading = false;

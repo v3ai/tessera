@@ -31,13 +31,22 @@ Item {
     signal loadFinished(string url, string title)
     signal downloadFinished(string name, string path, real size)
     signal newTabRequested(string url)
+    // {host, kind, grant(), deny()} - BrowserRoot asks (or answers from the per-host memory).
+    signal permissionRequested(var request)
+    signal externalUrlRequested(string url)
+    readonly property bool certificateBlocked: certWarning.shown
 
     property bool _started: false
 
     function load(u) {
         if (!u)
             return
+        if (BrowserEnv.isExternalScheme(u)) {
+            externalUrlRequested(u)
+            return
+        }
         _started = true
+        certWarning.error = null
         if (engine)
             engine.load(u)
     }
@@ -71,6 +80,9 @@ Item {
         function onLoadFinished(url, title) { tab.loadFinished(url, title) }
         function onDownloadFinished(name, path, size) { tab.downloadFinished(name, path, size) }
         function onNewTabRequested(url) { tab.newTabRequested(url) }
+        function onPermissionRequested(request) { tab.permissionRequested(request) }
+        function onExternalUrlRequested(url) { tab.externalUrlRequested(url) }
+        function onCertificateError(error) { certWarning.error = error }
     }
 
     StartPage {
@@ -82,5 +94,20 @@ Item {
         isPrivate: tab.isPrivate
         bottomInset: tab.bottomInset
         onOpenUrl: (u) => tab.load(u)
+    }
+
+    CertificateWarning {
+        id: certWarning
+        objectName: "certificateWarning"
+        anchors.fill: parent
+        bottomInset: tab.bottomInset
+        onGoBackRequested: {
+            if (tab.engine && tab.engine.canGoBack)
+                tab.engine.goBack()
+            else if (tab.engine) {
+                tab._started = false            // nothing to go back to: the start page
+                tab.engine.load("tessera://start")
+            }
+        }
     }
 }

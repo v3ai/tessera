@@ -26,6 +26,14 @@ Item {
 
     signal loadFinished(string url, string title)
     signal newTabRequested(string url)
+    signal permissionRequested(var request)
+    signal certificateError(var error)
+    signal externalUrlRequested(string url)
+
+    // Qt >= 6.8 reports permissions through permissionRequested(WebEnginePermission); older
+    // versions through featurePermissionRequested(origin, feature). Both are connected below with
+    // ignoreUnknownSignals; the old one is ignored when the new one exists.
+    readonly property bool _newPermissionApi: typeof view.permissionRequested === "function"
 
     function load(u) { view.url = u }
     function reload() { view.reload() }
@@ -48,9 +56,84 @@ Item {
                 root.loadFinished(view.url.toString(), view.title)
         }
         onNewWindowRequested: (request) => root.newTabRequested(request.requestedUrl.toString())
-        onCertificateError: (error) => error.rejectCertificate()
-        onFeaturePermissionRequested: (origin, feature) => view.grantFeaturePermission(origin, feature, false)
+        onCertificateError: (error) => {
+            // Keep the request open while the interstitial asks (defer), then accept or reject it.
+            error.defer()
+            root.certificateError({
+                host: UrlUtil.displayHost(error.url.toString()) || error.url.toString(),
+                url: error.url.toString(),
+                description: error.description,
+                overridable: error.overridable,
+                accept: function () { error.acceptCertificate() },
+                reject: function () { error.rejectCertificate() }
+            })
+        }
+        onNavigationRequested: (request) => {
+            const u = request.url.toString()
+            if (!BrowserEnv.isExternalScheme(u))
+                return
+            if (typeof request.reject === "function")
+                request.reject()
+            else
+                request.action = WebEngineNavigationRequest.IgnoreRequest
+            root.externalUrlRequested(u)
+        }
         onFullScreenRequested: (request) => request.reject()
+    }
+
+    function _kindOfFeature(feature) {
+        switch (feature) {
+        case WebEngineView.Geolocation: return "location"
+        case WebEngineView.MediaAudioCapture: return "microphone"
+        case WebEngineView.MediaVideoCapture: return "camera"
+        case WebEngineView.MediaAudioVideoCapture: return "camera-microphone"
+        case WebEngineView.Notifications: return "notifications"
+        }
+        return ""
+    }
+    function _kindOfPermission(p) {
+        // WebEnginePermission.PermissionType (Qt 6.8); compared by name so this file still loads
+        // on older versions, where the enum does not exist.
+        const t = p.permissionType
+        const P = typeof WebEnginePermission !== "undefined" ? WebEnginePermission : null
+        if (!P)
+            return ""
+        if (t === P.Geolocation) return "location"
+        if (t === P.MediaAudioCapture) return "microphone"
+        if (t === P.MediaVideoCapture) return "camera"
+        if (t === P.MediaAudioVideoCapture) return "camera-microphone"
+        if (t === P.Notifications) return "notifications"
+        return ""
+    }
+    Connections {
+        target: view
+        ignoreUnknownSignals: true
+        function onPermissionRequested(permission) {
+            const kind = root._kindOfPermission(permission)
+            if (kind === "") {
+                permission.deny()
+                return
+            }
+            root.permissionRequested({
+                host: UrlUtil.displayHost(permission.origin.toString()) || permission.origin.toString(), kind: kind,
+                grant: function () { permission.grant() },
+                deny: function () { permission.deny() }
+            })
+        }
+        function onFeaturePermissionRequested(origin, feature) {
+            if (root._newPermissionApi)
+                return
+            const kind = root._kindOfFeature(feature)
+            if (kind === "") {
+                view.grantFeaturePermission(origin, feature, false)
+                return
+            }
+            root.permissionRequested({
+                host: UrlUtil.displayHost(origin.toString()) || origin.toString(), kind: kind,
+                grant: function () { view.grantFeaturePermission(origin, feature, true) },
+                deny: function () { view.grantFeaturePermission(origin, feature, false) }
+            })
+        }
     }
 
     // Pull to refresh. WebEngineView owns the touch input, so this handler only observes the drag

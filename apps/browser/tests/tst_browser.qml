@@ -392,6 +392,90 @@ TestCase {
         verify(find(r, "readerPlaceholder"))
     }
 
+    // ---------------------------------------------------------------- web engine integration
+    function test_certificateErrorShowsTheInterstitial() {
+        const r = make()
+        r.openUrl("https://untrusted.example/login")
+        const warn = find(r.currentTab, "certificateWarning")
+        tryVerify(() => warn.shown, 2000)
+        verify(warn.visible)
+        verify(find(warn, "certTitle").text.indexOf("not private") > 0)
+        verify(find(warn, "certMessage").text.indexOf("untrusted.example") === 0)
+        // Go Back returns to the previous page and leaves the warning.
+        mouseClick(find(warn, "certGoBack"))
+        tryVerify(() => !warn.shown, 1000)
+        loaded(r)
+        compare(r.currentTab.host, "orchard.example")
+        // Details -> Visit this website loads the page after all.
+        r.openUrl("https://untrusted.example/login")
+        tryVerify(() => warn.shown, 2000)
+        verify(!find(warn, "certVisit").visible)
+        mouseClick(find(warn, "certDetails"))
+        tryVerify(() => find(warn, "certVisit").visible, 1000)
+        verify(find(warn, "certDescription").text.length > 0)
+        wait(500)                                       // not a double click with "Show Details"
+        mouseClick(find(warn, "certVisit"))
+        tryVerify(() => !warn.shown, 1000)
+        tryVerify(() => r.currentTab.engine.title === "Login", 3000)
+        loaded(r)
+    }
+
+    function test_permissionAlertIsRememberedPerHost() {
+        const r = make()
+        const alert = find(r, "permissionAlert")
+        r.openUrl("https://lumen.example/near-me")
+        tryVerify(() => alert.presented, 3000)
+        compare(alert.title, "“lumen.example” would like to use your location")
+        tryVerify(() => find(alert, "alertAction1") !== null && find(alert, "alertAction1").visible, 1000)
+        mouseClick(find(alert, "alertAction1"))          // Allow
+        tryVerify(() => !alert.presented, 1000)
+        compare(r.currentTab.engine.locationState, "allow")
+        compare(r.store.permission("lumen.example", "location"), "allow")
+        // A second visit is answered from memory: no alert.
+        r.openUrl("https://lumen.example/near-me/cafes")
+        tryVerify(() => r.currentTab.engine.locationState === "allow", 3000)
+        verify(!alert.presented)
+        // Don't Allow on another host is remembered too.
+        r.openUrl("https://atlas.example/near-me")
+        tryVerify(() => alert.presented, 3000)
+        mouseClick(find(alert, "alertAction0"))
+        tryVerify(() => r.currentTab.engine.locationState === "deny", 1000)
+        compare(r.store.permission("atlas.example", "location"), "deny")
+        r.store.clearPermissions()
+    }
+
+    function test_privateTabsDoNotRememberPermissions() {
+        const r = make()
+        r.newTab("", true, true)
+        const alert = find(r, "permissionAlert")
+        r.openUrl("https://kiln.example/near-me")
+        tryVerify(() => alert.presented, 3000)
+        mouseClick(find(alert, "alertAction1"))
+        tryVerify(() => r.currentTab.engine.locationState === "allow", 1000)
+        compare(r.store.permission("kiln.example", "location"), "")
+    }
+
+    function test_externalSchemesGoToOtherApps() {
+        const r = make()
+        const before = r.currentTab.url
+        r.openUrl("tel:+15550100")
+        tryVerify(() => find(r, "toastText").text === "Opening Phone", 1000)
+        compare(r.currentTab.url, before)
+        r.currentTab.load("tessera-settings://wifi")
+        tryVerify(() => find(r, "toastText").text === "Opening Settings", 1000)
+        compare(r.currentTab.url, before)
+    }
+
+    function test_forwardedLaunchOpensANewTab() {
+        const r = make()
+        const n = r.tabCount
+        BrowserEnv.request("harbor.example/tides")      // what a second launch sends over the bus
+        compare(r.tabCount, n + 1)
+        compare(r.currentIndex, n)
+        loaded(r)
+        compare(r.currentTab.url, "https://harbor.example/tides")
+    }
+
     function test_startPageShowsFavoritesAndOpensOne() {
         const r = make()
         r.selectTab(1)

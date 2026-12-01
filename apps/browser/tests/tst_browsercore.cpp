@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QUrl>
 #include <QTest>
 
 class TstBrowserCore : public QObject
@@ -165,6 +166,32 @@ private slots:
         QCOMPARE(u.bookmarks().size(), 1);
     }
 
+    void permissionsAndSettingsPersist()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("browser.json");
+        {
+            BrowserStore s;
+            s.setStoragePath(path);
+            QCOMPARE(s.permission("lumen.example", "location"), QString());
+            s.setPermission("Lumen.example", "location", "allow");
+            s.setPermission("kiln.example", "camera", "deny");
+            s.setPermission("kiln.example", "microphone", "bogus");       // ignored
+            s.setSetting("browser.reader.theme", "sepia");
+        }
+        BrowserStore t;
+        t.setStoragePath(path);
+        QCOMPARE(t.permission("lumen.example", "location"), QString("allow"));
+        QCOMPARE(t.permission("kiln.example", "camera"), QString("deny"));
+        QCOMPARE(t.permission("kiln.example", "microphone"), QString());
+        QCOMPARE(t.setting("browser.reader.theme").toString(), QString("sepia"));
+        QCOMPARE(t.setting("browser.reader.size", 19).toInt(), 19);
+        t.setPermission("kiln.example", "camera", "");                    // forget
+        QCOMPARE(t.permission("kiln.example", "camera"), QString());
+        t.clearPermissions();
+        QCOMPARE(t.permission("lumen.example", "location"), QString());
+    }
+
     void corruptFileIsIgnored()
     {
         QTemporaryDir dir;
@@ -203,6 +230,92 @@ private slots:
         QVERIFY(QFile(second).open(QIODevice::WriteOnly));
         QCOMPARE(BrowserEnv::uniquePath(d, "report.pdf"), d + "/report (2).pdf");
         QCOMPARE(BrowserEnv::uniquePath(d, "noext"), d + "/noext");
+    }
+
+    // ---------------------------------------------------------------- web engine setup
+
+    void chromiumFlagsAreAppended()
+    {
+        const QString flags = BrowserEnv::mergedChromiumFlags(QString());
+        QVERIFY(flags.contains("--enable-viewport"));
+        QVERIFY(flags.contains("--touch-events=enabled"));
+        QVERIFY(flags.contains("--enable-pinch"));
+        QVERIFY(flags.contains("--enable-features=OverlayScrollbar"));
+    }
+
+    void chromiumFlagsKeepUserValues()
+    {
+        const QString user = "--touch-events=disabled --enable-features=Foo,Bar --disable-gpu";
+        const QString flags = BrowserEnv::mergedChromiumFlags(user);
+        const QStringList parts = flags.split(' ');
+        QVERIFY(flags.startsWith(user.section(' ', 0, 0)));                  // user's order first
+        QVERIFY(parts.contains("--touch-events=disabled"));
+        QVERIFY(!parts.contains("--touch-events=enabled"));                   // not clobbered
+        QVERIFY(parts.contains("--disable-gpu"));
+        QVERIFY(parts.contains("--enable-viewport"));
+        QVERIFY(parts.contains("--enable-features=Foo,Bar,OverlayScrollbar"));  // feature lists merged
+        QCOMPARE(parts.filter("--enable-features").size(), 1);
+        // Idempotent: merging twice changes nothing.
+        QCOMPARE(BrowserEnv::mergedChromiumFlags(flags), flags);
+    }
+
+    void mobileUserAgent()
+    {
+        const QString desktop = "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                                "QtWebEngine/6.8.2 Chrome/122.0.6261.171 Safari/537.36";
+        const QString ua = BrowserEnv::mobileUserAgent(desktop);
+        QVERIFY(ua.contains("Mobile"));
+        QVERIFY(ua.contains("(Linux aarch64; Mobile)"));
+        QVERIFY(!ua.contains("X11"));
+        QVERIFY(ua.endsWith(" Mobile Safari/537.36"));
+        QVERIFY(ua.contains("Chrome/122.0.6261.171"));
+        QCOMPARE(BrowserEnv::mobileUserAgent(ua), ua);                        // already mobile
+        QCOMPARE(BrowserEnv::mobileUserAgent(QString()), QString());
+    }
+
+    // ---------------------------------------------------------------- URLs from outside
+
+    void urlArguments()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath("page.html");
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.close();
+        const QStringList args = { "tessera-app-browser", "--platform", "https://orchard.example",
+                                   "kiln.example/issue-41", "tel:+123", "two words", file, "", "HTTP://Harbor.example/x" };
+        const QStringList urls = BrowserEnv::urlsFromArguments(args);
+        QCOMPARE(urls.size(), 4);
+        QCOMPARE(urls.at(0), QString("https://orchard.example"));
+        QCOMPARE(urls.at(1), QString("https://kiln.example/issue-41"));
+        QCOMPARE(urls.at(2), QUrl::fromLocalFile(file).toString());
+        QCOMPARE(urls.at(3), QString("HTTP://Harbor.example/x"));
+        QVERIFY(BrowserEnv::urlsFromArguments({ "tessera-app-browser" }).isEmpty());
+    }
+
+    void externalSchemes()
+    {
+        QVERIFY(BrowserEnv::isExternalScheme("tel:+123"));
+        QVERIFY(BrowserEnv::isExternalScheme("mailto:a@b.example"));
+        QVERIFY(BrowserEnv::isExternalScheme("tessera-settings://wifi"));
+        QVERIFY(!BrowserEnv::isExternalScheme("https://a.example"));
+        QVERIFY(!BrowserEnv::isExternalScheme("about:blank"));
+        QVERIFY(!BrowserEnv::isExternalScheme("example.org:8080/x"));
+        QVERIFY(!BrowserEnv::isExternalScheme("localhost:8080"));
+        QVERIFY(!BrowserEnv::isExternalScheme("tide tables"));
+        QCOMPARE(BrowserEnv::externalAppName("tel:1"), QString("Phone"));
+        QCOMPARE(BrowserEnv::externalAppName("tessera-settings://x"), QString("Settings"));
+    }
+
+    void requestEmitsResolvedUrl()
+    {
+        qputenv("TESSERA_MOCK", "1");      // never claim the bus name from a test
+        BrowserEnv env;
+        QSignalSpy spy(&env, &BrowserEnv::openRequested);
+        env.Open("orchard.example");
+        env.request("  ");
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(spy.at(0).at(0).toString(), QString("https://orchard.example"));
     }
 
     void mockDownloadLandsInDownloadsDir()

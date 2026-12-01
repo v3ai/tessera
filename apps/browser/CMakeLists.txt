@@ -22,12 +22,13 @@ endif()
 
 file(GLOB_RECURSE _browser_qml CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
      "${CMAKE_CURRENT_SOURCE_DIR}/qml/*.qml" "${CMAKE_CURRENT_SOURCE_DIR}/qml/*.js")
-set(_browser_qt "")
-set(_browser_libs "")
+# DBus: single instance (a second launch with a URL forwards it to the running browser).
+set(_browser_qt QT DBus)
+set(_browser_libs LIBS Qt6::DBus)
 if(_browser_have_engine)
     message(STATUS "browser: building with QtWebEngine")
-    set(_browser_qt QT WebEngineQuick)
-    set(_browser_libs LIBS Qt6::WebEngineQuick)
+    set(_browser_qt QT DBus WebEngineQuick)
+    set(_browser_libs LIBS Qt6::DBus Qt6::WebEngineQuick)
 else()
     message(STATUS "browser: QtWebEngine not found - building the placeholder engine (mock pages only)")
     list(FILTER _browser_qml EXCLUDE REGEX "qml/(WebPane|WebProfiles)\\.qml$")
@@ -49,3 +50,18 @@ tessera_add_app(
 if(_browser_have_engine)
     target_compile_definitions(tessera_app_browser PUBLIC BROWSER_HAS_WEBENGINE=1)
 endif()
+
+# tessera_add_app does not know about URL handlers: make the generated .desktop files claim the
+# web schemes and HTML files (the shell or xdg-open starts the handler with the URL in %u).
+foreach(_desktop
+        "${CMAKE_BINARY_DIR}/share/applications/org.tessera.Browser.desktop"
+        "${CMAKE_CURRENT_BINARY_DIR}/org.tessera.Browser.desktop")
+    if(EXISTS "${_desktop}")
+        file(READ "${_desktop}" _content)
+        if(NOT _content MATCHES "x-scheme-handler")
+            string(REGEX REPLACE "Exec=([^\n]*)" "Exec=\\1 %u" _content "${_content}")
+            string(APPEND _content "MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;application/xhtml+xml;\n")
+            file(WRITE "${_desktop}" "${_content}")
+        endif()
+    endif()
+endforeach()

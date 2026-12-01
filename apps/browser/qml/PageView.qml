@@ -5,7 +5,12 @@
 //   in : isPrivate, bottomInset, profiles
 //   out: url, title, loading, progress, canGoBack, canGoForward, scrollY, contentHeight, viewportHeight
 //   fn : load(url), reload(), stop(), goBack(), goForward()
-//   sig: loadFinished(url, title), downloadFinished(name, path, size), newTabRequested(url)
+//   sig: loadFinished(url, title), downloadFinished(name, path, size), newTabRequested(url),
+//        permissionRequested({host, kind, grant(), deny()}),
+//        certificateError({host, url, description, overridable, accept(), reject()})
+//
+// Mock hosts starting with "untrusted." fail their certificate; paths containing "near-me" ask
+// for the location once loaded.
 import QtQuick
 import Tessera.Kit
 import "MockSite.js" as Mock
@@ -32,6 +37,10 @@ Item {
     signal loadFinished(string url, string title)
     signal downloadFinished(string name, string path, real size)
     signal newTabRequested(string url)
+    signal permissionRequested(var request)
+    signal certificateError(var error)
+    // Mock location prompt result: "" (not asked), "allow", "deny".
+    readonly property string locationState: _location
 
     property string _url: ""
     property string _title: ""
@@ -42,6 +51,8 @@ Item {
     property string _pending: ""
     property var _page: null
     property bool _pulled: false
+    property string _location: ""
+    property var _trusted: ({})
 
     function load(u) { _go(u, true) }
     function reload() { if (_url !== "") _start(_url) }
@@ -63,6 +74,21 @@ Item {
         _start(u)
     }
     function _start(u) {
+        const host = Mock.hostOf(u)
+        if (host.indexOf("untrusted.") === 0 && !_trusted[host]) {
+            ticker.stop()
+            _url = u
+            _loading = false
+            _progress = 0
+            root.certificateError({
+                host: host, url: u, overridable: true,
+                description: host + " presented a certificate that was issued for a different website.",
+                accept: function () { root._trusted[host] = true; root._start(u) },
+                reject: function () {}
+            })
+            return
+        }
+        _location = ""
         _pending = u
         _url = u
         _committed = false
@@ -74,6 +100,14 @@ Item {
         _page = Mock.build(_pending)
         _title = _page.title
         flick.contentY = 0
+    }
+
+    function _askLocation(u) {
+        root.permissionRequested({
+            host: Mock.hostOf(u), kind: "location",
+            grant: function () { if (root._url === u) root._location = "allow" },
+            deny: function () { if (root._url === u) root._location = "deny" }
+        })
     }
 
     // Simulated network: a deterministic ramp, page committed at 60 %, done after ~450 ms.
@@ -93,6 +127,8 @@ Item {
                 root._loading = false
                 root._pulled = false
                 root.loadFinished(root._url, root._title)
+                if (Mock.pathOf(root._url).indexOf("near-me") >= 0)
+                    root._askLocation(root._url)
             }
         }
     }
@@ -156,6 +192,14 @@ Item {
                     maximumLineCount: 4
                     text: pageColumn.p ? pageColumn.p.heading : ""
                     font: KitTheme.title1
+                }
+                KitText {
+                    objectName: "mockLocation"
+                    visible: root._location !== ""
+                    width: parent.width
+                    text: root._location === "allow" ? "Showing places near you" : "Location not shared: showing the whole map"
+                    font: KitTheme.subheadline
+                    color: KitTheme.secondaryLabel
                 }
                 KitText {
                     visible: text !== ""

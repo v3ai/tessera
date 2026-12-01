@@ -39,6 +39,20 @@ Mail) can open links through the shell. Proposed: a `MIMETYPES` argument on `tes
 "open URL" launch path in the shell (`Exec=tessera-app-browser %u`; the Browser would then open `%u` in
 a new tab, see "Known gaps" in its README).
 
+Status: worked around locally. `apps/browser/CMakeLists.txt` post-edits the generated `.desktop` files
+(the same way Settings claims `tessera-settings:`) to add `%u` and the MimeType list, and the app
+forwards URLs from a second launch to the running one over the session bus (`org.tessera.Browser`,
+method `Open`). Still wanted: the `MIMETYPES` argument (so the post-edit can go) and the shell's
+"open URL" launch path calling the handler with the URL.
+
+## 7. Permission store (location, camera, microphone)
+
+The Browser asks per site ("<host> would like to use your location") and remembers the answer per host
+in its own `browser.json`. The system-level per-app grant (spec apps-system "Core / shell requests":
+permission store and enforcement) is still missing; when it exists, a site request should first check
+that the Browser itself is allowed, and Settings > Privacy should list the Browser's per-site answers.
+Proposed: `Permissions.check(appId, kind)` / `request(appId, kind)` in Tessera.Kit (backed by the shell).
+
 ## 4. Kit candidates (the Browser builds local versions)
 
 * **Collapsing bottom chrome** (`qml/AddressBar.qml`): a bar that shrinks while the page scrolls down and

@@ -12,9 +12,10 @@ Item {
     objectName: "browserRoot"
 
     // URLs the browser opens with ("" = start page). Mock mode shows three sample tabs.
+    // URLs given on the command line (`%u`) open as extra tabs (mock) or instead of the start page.
     property var initialTabs: BrowserEnv.mock
-        ? ["https://orchard.example/pruning-in-march", "", "https://harbor.example/tides"]
-        : [""]
+        ? ["https://orchard.example/pruning-in-march", "", "https://harbor.example/tides"].concat(BrowserEnv.startUrls)
+        : (BrowserEnv.startUrls.length > 0 ? BrowserEnv.startUrls : [""])
 
     readonly property alias store: dataStore
     readonly property alias tabsModel: tabsModel
@@ -99,10 +100,58 @@ Item {
         collapseRaw = 0
     }
     function openUrl(text) {
+        if (BrowserEnv.isExternalScheme(text.trim())) {
+            openExternal(text.trim())
+            return
+        }
         const u = UrlUtil.resolve(text)
         if (u === "" || !currentTab)
             return
         currentTab.load(u)
+    }
+    // tel:, mailto:, tessera-settings:, ... belong to other apps.
+    function openExternal(u) {
+        if (BrowserEnv.openExternally(u))
+            showToast("Opening " + BrowserEnv.externalAppName(u))
+        else
+            showToast("No app can open this link")
+    }
+
+    // ------------------------------------------------------------------ site permissions
+    // Requests wait in a queue; a remembered answer for (host, kind) is applied without asking.
+    property var _permissionQueue: []
+    readonly property var permissionWords: ({
+        "location": "your location", "camera": "your camera", "microphone": "your microphone",
+        "camera-microphone": "your camera and microphone", "notifications": "send you notifications"
+    })
+    function requestPermission(req, isPrivate) {
+        const saved = store.permission(req.host, req.kind)
+        if (saved === "allow") { req.grant(); return }
+        if (saved === "deny") { req.deny(); return }
+        req.isPrivate = !!isPrivate
+        _permissionQueue = _permissionQueue.concat([req])
+        if (_permissionQueue.length === 1)
+            _askNextPermission()
+    }
+    function _askNextPermission() {
+        if (_permissionQueue.length === 0)
+            return
+        const req = _permissionQueue[0]
+        const what = permissionWords[req.kind] || req.kind
+        permissionAlert.title = req.kind === "notifications"
+            ? "“" + req.host + "” would like to " + what
+            : "“" + req.host + "” would like to use " + what
+        permissionAlert.present()
+    }
+    function _answerPermission(allow) {
+        const req = _permissionQueue[0]
+        _permissionQueue = _permissionQueue.slice(1)
+        if (req) {
+            if (!req.isPrivate)                 // private tabs never leave a trace
+                store.setPermission(req.host, req.kind, allow ? "allow" : "deny")
+            if (allow) req.grant(); else req.deny()
+        }
+        Qt.callLater(_askNextPermission)
     }
     function beginEditing() {
         if (!currentTab || overviewOpen)
@@ -142,7 +191,16 @@ Item {
             store.storagePath = BrowserEnv.dataDir + "/browser.json"
         for (const u of initialTabs)
             newTab(u, false, false)
-        currentIndex = 0
+        currentIndex = BrowserEnv.startUrls.length > 0 ? tabsModel.count - 1 : 0
+    }
+    // A second launch with a URL (forwarded over the session bus) opens it in a new tab.
+    Connections {
+        target: BrowserEnv
+        function onOpenRequested(url) {
+            if (root.overviewOpen)
+                root.hideOverview()
+            root.newTab(url, false, true)
+        }
     }
 
     Loader {
@@ -210,6 +268,8 @@ Item {
                 onLoadFinished: (u, t) => root._visited(u, t, tabItem.isPrivate)
                 onDownloadFinished: (n, p, s) => root._downloaded(n, p, s, tabItem.isPrivate)
                 onNewTabRequested: (u) => root.newTab(u, tabItem.isPrivate, true)
+                onPermissionRequested: (req) => root.requestPermission(req, tabItem.isPrivate)
+                onExternalUrlRequested: (u) => root.openExternal(u)
             }
             onItemAdded: (index, item) => {
                 const a = root.tabItems.slice()
@@ -383,5 +443,13 @@ Item {
             if (root.currentTab && store.addToReadingList(root.currentTab.url, root.currentTab.displayTitle))
                 root.showToast("Added to Reading List")
         }
+    }
+
+    Alert {
+        id: permissionAlert
+        objectName: "permissionAlert"
+        anchors.fill: parent
+        actions: [{ text: "Don't Allow" }, { text: "Allow", bold: true }]
+        onTriggered: (i) => root._answerPermission(i === 1)
     }
 }
