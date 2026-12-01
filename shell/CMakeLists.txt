@@ -154,7 +154,11 @@ if(TESSERA_BUILD_TESTS)
                          --expect-log "animator: frames stalled"
                          --expect-log "window 1 frames resumed"
                          "${CMAKE_BINARY_DIR}/test-shots/nested-hidden-frames.png")
-        set(_env_shell.nested_hidden_frames "TESSERA_EVAL=2500:ShellState.goHome()|4500:AppWindowModel.activate(1)")
+        # Auto-lock off first (ephemeral settings): with TESSERA_TEST_TIMEOUT_SCALE the timeline
+        # stretches past the 30 s idle lock, and a locked, blanked screen rightly keeps the
+        # window paused when it is activated.
+        set(_env_shell.nested_hidden_frames
+            "TESSERA_EVAL=0:SettingsStore.setValue('display.autoLock', 0)|2500:ShellState.goHome()|4500:AppWindowModel.activate(1)")
         # W5: swiping an app away ends its process even if it closes its window and
         # stays running (and ignores SIGTERM).
         add_test(NAME shell.nested_reap
@@ -164,7 +168,8 @@ if(TESSERA_BUILD_TESTS)
                          --expect-log "has no window left, sending SIGTERM"
                          --expect-log "still alive, sending SIGKILL"
                          "${CMAKE_BINARY_DIR}/test-shots/nested-reap.png")
-        set(_env_shell.nested_reap "TESSERA_EVAL=2000:AppWindowModel.close(1)" "TESSERA_REAP_GRACE_MS=800")
+        set(_env_shell.nested_reap "TESSERA_EVAL=0:SettingsStore.setValue('display.autoLock', 0)|2000:AppWindowModel.close(1)"
+            "TESSERA_REAP_GRACE_MS=800")
         # Desktop apps fill the app area like Tessera apps, even when they ask for a
         # minimum size larger than the screen (FP4 points -> 360x740 surface units).
         add_test(NAME shell.nested_desktop_min_size
