@@ -450,9 +450,11 @@ TestCase {
         compare(edit.text, "Title\nmake **this** bold")
         const undo = findChild(nav, "undoButton")
         verify(undo.visible && undo.enabled)
+        wait(100)                                           // the bar buttons re-layout
         mouseClick(undo)
         compare(edit.text, "Title\nmake this bold")       // remove + insert undone together
         compare(edit.selectedText, "this")
+        wait(100)                                           // Redo appears: the bar re-layouts
         mouseClick(undo)
         compare(edit.text, "Title\n")                     // then the typed line, in one step
         back(nav)
