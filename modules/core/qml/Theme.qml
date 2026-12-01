@@ -267,7 +267,12 @@ QtObject {
     readonly property color success: green
     readonly property color warning: orange
     // Glyph/text on a filled accent shape: black on the light yellow fill, else white.
-    readonly property color onAccent: accentName === "yellow" && !dark ? "#000000" : "#FFFFFF"
+    // Read-only by convention. A name starting with "on" + capital is taken for a signal handler,
+    // so an initializer here is dropped (the colour stayed the invalid default, #000000): the
+    // binding is installed in Component.onCompleted instead.
+    property color onAccent
+    function _onAccentColor() { return accentName === "yellow" && !dark ? "#000000" : "#FFFFFF" }
+    Component.onCompleted: onAccent = Qt.binding(_onAccentColor)
 
     // Control Center / toggles
     readonly property color tileOff: Qt.rgba(1, 1, 1, dark ? 0.12 : 0.16)

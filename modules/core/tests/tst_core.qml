@@ -138,6 +138,23 @@ Item {
             ShellState.darkMode = false
         }
 
+        // Theme.onAccent: white on every accent fill except the light-mode yellow (it read #000000
+        // for blue while its initializer was dropped as a signal handler).
+        function test_onAccent() {
+            ShellState.darkMode = false
+            compare(Theme.accentName, "blue")
+            compare(Theme.onAccent, "#ffffff")
+            SettingsStore.setValue("appearance.accent", "yellow")
+            tryCompare(Theme, "accentName", "yellow")
+            compare(Theme.onAccent, "#000000")
+            ShellState.darkMode = true
+            compare(Theme.onAccent, "#ffffff")
+            ShellState.darkMode = false
+            SettingsStore.remove("appearance.accent")
+            tryCompare(Theme, "accentName", "blue")
+            compare(Theme.onAccent, "#ffffff")
+        }
+
         function test_themeDevice() {
             compare(Theme.screenWidth, 393)
             compare(Theme.screenHeight, 851)

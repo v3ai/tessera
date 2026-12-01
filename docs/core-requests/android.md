@@ -51,7 +51,7 @@ Spec: `docs/specs/android.md`. Module README: `modules/android/README.md`.
   whole boot, so the switcher splash collapsing underneath is hidden.
 
 ## Theme.onAccent evaluates to black for the blue accent
-- Status: open (core bug)
+- Status: done (core: the "onAccent" initializer was taken for a signal handler and dropped; Theme now installs the binding in Component.onCompleted; tst_core test_onAccent). AndroidButton may go back to Theme.onAccent.
 - Need: `Theme.onAccent` to be white for every accent except yellow in light mode, as its binding says.
 - Evidence: with the default accent, `console.log(Theme.onAccent, Theme.accentName)` prints
   `#000000 blue` (tessera-shot, Qt 6.10.2, also with `QML_DISABLE_DISK_CACHE=1`), while the identical
