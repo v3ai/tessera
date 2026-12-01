@@ -62,6 +62,10 @@ Item {
             keyboard.previewVisible = false
             keyboard.target = null
             tryCompare(keyboard, "presented", false, 1000 * Session.timeoutScale)
+            // Let the slide spring come to rest: a spring still running into the next test's
+            // setup can stop Qt's animation driver twice under load ("stopAnimationDriver:
+            // driver is not running", a QWARN that fails the test).
+            tryVerify(function() { return !view.visible }, 2000 * Session.timeoutScale, "keyboard off screen")
             ShellState.reset()
         }
 
