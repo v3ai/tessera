@@ -49,6 +49,21 @@ Item {
         name: "call-start-symbolic"
         color: "white"
     }
+    Rectangle {
+        id: resourceIconHost
+        x: 100
+        y: 300
+        width: 48
+        height: 48
+        color: "black"
+        Icon {
+            id: resourceGlyph
+            anchors.fill: parent
+            size: 48
+            name: ":/qt/qml/Tessera/Core/assets/glyphs/dot.svg"
+            color: "white"
+        }
+    }
 
     TestCase {
         name: "Core"
@@ -171,6 +186,17 @@ Item {
             tryCompare(img, "status", Image.Ready)
             var g = glyph.children[0]
             tryCompare(g, "status", Image.Ready)
+        }
+
+        // Module asset SVGs (Qt resource paths) render through Icon (foundations F-1).
+        function test_resourceIcon() {
+            var img = resourceGlyph.children[0]
+            tryCompare(img, "status", Image.Ready)
+            verify(img.implicitWidth > 0)
+            var grabbed = grabImage(resourceIconHost)
+            // White dot in the centre of a black square: not transparent / not the backdrop.
+            var c = grabbed.pixel(Math.floor(grabbed.width / 2), Math.floor(grabbed.height / 2))
+            verify(c.r > 0.9 && c.g > 0.9 && c.b > 0.9, "centre pixel " + c)
         }
 
         function test_clockIsFrozenInTests() {

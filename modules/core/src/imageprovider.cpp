@@ -6,6 +6,9 @@
 
 #include <QFile>
 #include <QFont>
+#include <QLoggingCategory>
+#include <QMutex>
+#include <QSet>
 #include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
@@ -16,6 +19,8 @@
 #include <QtMath>
 #include <cmath>
 
+Q_LOGGING_CATEGORY(lcIcons, "tessera.icons", QtInfoMsg)
+
 TesseraImageProvider::TesseraImageProvider()
     : QQuickImageProvider(QQuickImageProvider::Image)
 {
@@ -23,10 +28,36 @@ TesseraImageProvider::TesseraImageProvider()
 
 static QByteArray loadSvg(const QString &path)
 {
-    QByteArray data = SafeFile::readRegular(path);
+    QByteArray data = SafeFile::readAny(path);
     if (path.endsWith(QLatin1String(".svgz")))
         return {}; // compressed symbolic icons are rare; QSvgRenderer(path) handles the normal case
     return data;
+}
+
+void TesseraImageProvider::drawMissingIcon(QImage &img, const QColor &color, const QString &name)
+{
+    // An unknown name draws a neutral placeholder (a rounded-square outline in the glyph colour at the
+    // tertiary-label alpha) instead of leaving a hole, and is logged once per name.
+    {
+        static QMutex mutex;
+        static QSet<QString> logged;
+        QMutexLocker lock(&mutex);
+        if (!logged.contains(name)) {
+            logged.insert(name);
+            qCInfo(lcIcons) << "icon not found:" << name;
+        }
+    }
+    // 1.5 units on the 24-unit glyph grid.
+    const qreal stroke = qMax<qreal>(1.0, qMin(img.width(), img.height()) * 1.5 / 24.0);
+    QColor c = color;
+    c.setAlphaF(c.alphaF() * 0.3);
+    QPainter p(&img);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(c, stroke));
+    p.setBrush(Qt::NoBrush);
+    const qreal side = qMin(img.width(), img.height()) * 0.66;
+    const QRectF r((img.width() - side) / 2.0, (img.height() - side) / 2.0, side, side);
+    p.drawRoundedRect(r, side * 0.22, side * 0.22);
 }
 
 QImage TesseraImageProvider::renderSymbolic(const QString &name, const QColor &color, const QSize &sizeIn)
@@ -37,12 +68,14 @@ QImage TesseraImageProvider::renderSymbolic(const QString &name, const QColor &c
     QString path = IconResolver::instance()->find(name);
     if (path.isEmpty() && !name.endsWith(QLatin1String("-symbolic")))
         path = IconResolver::instance()->find(name + QStringLiteral("-symbolic"));
-    if (path.isEmpty())
+    if (path.isEmpty()) {
+        drawMissingIcon(img, color, name);
         return img;
+    }
     QPainter p(&img);
     p.setRenderHint(QPainter::Antialiasing);
     if (path.endsWith(QLatin1String(".png"))) {
-        QImage src = SafeFile::loadImage(path);
+        QImage src = SafeFile::loadImageAny(path);
         p.drawImage(QRect(QPoint(), size), src);
         p.setCompositionMode(QPainter::CompositionMode_SourceIn);
         p.fillRect(img.rect(), color);
@@ -137,10 +170,10 @@ QImage TesseraImageProvider::renderAppIcon(const QString &icon, const QColor &ti
         QPainter sp(&src);
         sp.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
         if (path.endsWith(QLatin1String(".svg")) || path.endsWith(QLatin1String(".svgz"))) {
-            QSvgRenderer r(SafeFile::readRegular(path));
+            QSvgRenderer r(SafeFile::readAny(path));
             r.render(&sp, QRectF(0, 0, size, size));
         } else {
-            sp.drawImage(QRect(0, 0, size, size), SafeFile::loadImage(path));
+            sp.drawImage(QRect(0, 0, size, size), SafeFile::loadImageAny(path));
         }
     }
     if (!src.isNull()) {

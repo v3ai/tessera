@@ -16,6 +16,8 @@ public:
     static IconResolver *instance();
 
     // Absolute path for an icon name (or the name itself if it is a path), "" if not found.
+    // Qt resource paths (":/..." and "qrc:/...") are accepted and returned as ":/..."; read the
+    // result with SafeFile::readAny()/loadImageAny(), which handle both kinds.
     QString find(const QString &name);
     // Testing hook: replace the search roots (".../icons" style directories).
     void setSearchRoots(const QStringList &iconDirs, const QStringList &pixmapDirs);
