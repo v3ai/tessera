@@ -187,3 +187,9 @@ backends. A contacts provider should set it; the model already prefers it.
 - Status: open
 - Need: `apps/phone` `CallLog` reads `$XDG_DATA_HOME/tessera/calls.json` (format in modules/services/README.md)
   and merges rows by `id` without duplicates.
+
+## Create LiveActivities at startup (SV-1)
+- Status: open
+- Need: the shell instantiates the `LiveActivities` singleton at startup (e.g. a reference in Main.qml) so
+  `org.tessera.LiveActivities1` is on the session bus before the lock screen or notifications read it.
+- Why: the store is created lazily on first use; apps may start activities before any UI shows one.

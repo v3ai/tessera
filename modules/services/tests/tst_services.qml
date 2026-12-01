@@ -84,4 +84,23 @@ TestCase {
         compare(Rotation.orientation, 0)
         verify(Rotation.available)
     }
+
+    // Live activities are reachable from QML (lockscreen 13.1, SV-1).
+    function test_liveActivitiesFromQml() {
+        LiveActivities.clear()
+        const id = LiveActivities.start("org.tessera.mock.clock", "timer", { title: "Tea" }, { endTime: 1000 }, 0.8, 0,
+                                        { actions: [{ key: "pause", label: "Pause" }, { key: "a" }, { key: "b" }] })
+        verify(id > 0)
+        compare(LiveActivities.count, 1)
+        const a = LiveActivities.get(id)
+        compare(a.template, "timer")
+        compare(a.phase, "active")
+        compare(a.actions.length, 2, "at most two buttons")
+        verify(LiveActivities.update(id, { paused: true }))
+        compare(LiveActivities.get(id).activityState.paused, true)
+        verify(LiveActivities.end(id, {}, -1))
+        compare(LiveActivities.count, 0)
+        compare(LiveActivities.start("x", "nope", {}, {}), 0)
+        verify(LiveActivities.lastError.length > 0)
+    }
 }

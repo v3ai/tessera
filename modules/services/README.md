@@ -69,6 +69,25 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   Display claims iio-sensor-proxy's proximity sensor (`ClaimProximity`) and takes the panel dark while
   something is near; a ringing phone is never blanked. `Display.simulateProximity(near)` (mock only).
 
+## Live activities (lockscreen spec 13.1, SV-1)
+
+- `LiveActivities` (C++ `LiveActivityStore`, a list model, newest first; roles `activityId`, `appId`,
+  `appName`, `iconName`, `template`, `attributes`, `activityState`, `relevance`, `staleTime`, `stale`,
+  `phase`, `startTime`, `endTime`, `dismissAt`, `accent`, `background`, `actions`).
+- `start(appId, template, attributes, state, relevance, staleMs, options)` -> id (0 + `lastError` when
+  rejected), `update(id, state, alert, staleMs)`, `end(id, finalState, dismissMs)` (0 default 4 h, -1 now),
+  `dismiss(id)` (user swipe, emits `dismissed`), `invokeAction(id, key)` (emits `actionInvoked`), `get(id)`.
+- Templates: progress, timer, score, call, media, generic. Limits: attributes + state <= 4 KB, 5 live per
+  app, 2 actions, auto-end 8 h after start, ended ones stay <= 4 h and never past 12 h after start; stale
+  after `staleTime` until fresh data arrives.
+- An alerting update while locked calls `ShellState.requestWake("activity")`; `alerted(id)` lets the
+  notifications module show a banner when unlocked.
+- D-Bus: `org.tessera.LiveActivities1` at `/org/tessera/LiveActivities` (session bus, not in mock mode):
+  `Start(s app_id, s template, a{sv} attributes, a{sv} state, d relevance, x stale_ms) -> u`,
+  `Update(u id, a{sv} state, b alert, x stale_ms)`, `End(u id, a{sv} final_state, x dismiss_ms)`, signals
+  `ActionInvoked(u id, s key)`, `Dismissed(u id)`; rejected calls return `InvalidArgs`.
+- Mock: `TESSERA_MOCK_LIVE=1` seeds a timer and a delivery. Tests: `setNow(ms)` / `advanceClock(ms)`.
+
 ## ShellState
 
 Reads: lowPowerMode (Display auto-brightness runs 20 % dimmer), rotationLocked
