@@ -176,3 +176,14 @@ backends. A contacts provider should set it; the model already prefers it.
 - 1c. Call tokens: **done.** `Theme.call.{buttonSize, avatarSize, avatarGlyph, pillHeight, sliderHeight}`; `CallStyle.qml` can forward to them or be removed.
 - 2. ShellState additions: **done.** `ShellState.callActive` (bool) is bound by the shell to `Telephony.callState !== "idle"`. Calls also wake the screen (`requestWake("call")`).
 - 3. to 9.: other owners (statusbar, lockscreen/setup, notifications, audio, apps, packaging); **no core change.**
+
+## Input while the panel is blanked by proximity (S-4)
+- Status: open
+- Need: the shell ignores touches while `Display.blankedByProximity` (an input shield above everything, or
+  dropping touch events in the compositor), so a cheek cannot press End or Mute.
+- Why: apps-comm 3.7 / S-4. Display only owns the backlight.
+
+## Phone merges the shell call log (S-2 follow-up, apps/phone)
+- Status: open
+- Need: `apps/phone` `CallLog` reads `$XDG_DATA_HOME/tessera/calls.json` (format in modules/services/README.md)
+  and merges rows by `id` without duplicates.

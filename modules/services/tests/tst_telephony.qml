@@ -778,5 +778,39 @@ Item {
             mouseClick(root, 20, 400)
             compare(Telephony.callState, "dialing")
         }
+
+        // ---- proximity blanking during calls (apps-comm S-4)
+        function test_proximityBlanksOnlyDuringACall() {
+            verify(Display.simulateProximity(false))
+            compare(Display.blankedByProximity, false)
+            Display.simulateProximity(true)
+            compare(Display.blankedByProximity, false, "no call: the sensor is ignored")
+            Telephony.dial("5550100")
+            tryCompare(Telephony, "callState", "dialing")
+            verify(Display.blankedByProximity, "at the ear while dialing")
+            Telephony.simulateRemoteAnswer()
+            tryCompare(Telephony, "callState", "active")
+            verify(Display.blankedByProximity)
+            Display.simulateProximity(false)
+            compare(Display.blankedByProximity, false, "away from the ear: panel back")
+            Display.simulateProximity(true)
+            verify(Display.blankedByProximity)
+            Telephony.hangup()
+            tryCompare(Telephony, "callState", "idle")
+            compare(Display.blankedByProximity, false, "call over: never blank")
+            Display.simulateProximity(false)
+        }
+        function test_proximityIgnoresARingingPhone() {
+            Display.simulateProximity(true)
+            Telephony.simulateIncomingCall("+1 555 0142", "Mira")
+            tryCompare(Telephony, "callState", "ringing")
+            compare(Display.blankedByProximity, false, "in a pocket the ring must stay visible")
+            Telephony.accept()
+            tryCompare(Telephony, "callState", "active")
+            verify(Display.blankedByProximity)
+            Telephony.hangup()
+            tryCompare(Telephony, "callState", "idle")
+            Display.simulateProximity(false)
+        }
     }
 }

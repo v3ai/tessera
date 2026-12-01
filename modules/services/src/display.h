@@ -28,6 +28,11 @@ class DisplayService : public QObject
     Q_PROPERTY(bool available MEMBER m_available NOTIFY availableChanged) // a backlight device exists
     Q_PROPERTY(bool lightSensor READ lightSensor NOTIFY lightSensorChanged) // auto-brightness can work
     Q_PROPERTY(qreal ambientLux READ ambientLux NOTIFY ambientLuxChanged) // last sensor reading, 0 if none
+    // Proximity (apps-comm S-4): while a call is live (dialing, active, held) the
+    // proximity sensor is claimed; something near the sensor takes the panel dark.
+    Q_PROPERTY(bool proximitySensor READ proximitySensor NOTIFY proximityChanged)   // a sensor exists
+    Q_PROPERTY(bool proximityNear READ proximityNear NOTIFY proximityChanged)       // last reading
+    Q_PROPERTY(bool blankedByProximity READ blankedByProximity NOTIFY blankedByProximityChanged)
 
 public:
     static DisplayService *instance();
@@ -37,6 +42,11 @@ public:
     bool autoBrightness() const { return m_autoBrightness; }
     bool lightSensor() const { return m_lightSensor; }
     qreal ambientLux() const { return m_lux; }
+    bool proximitySensor() const { return m_proxSensor; }
+    bool proximityNear() const { return m_proxNear; }
+    bool blankedByProximity() const { return m_proxBlanked; }
+    // Mock / tests: a sensor reading (also marks a sensor as present). False on the real backend.
+    Q_INVOKABLE bool simulateProximity(bool near);
     void setBrightness(qreal b);
     void setAutoBrightness(bool a);
 
@@ -62,12 +72,17 @@ Q_SIGNALS:
     void availableChanged();
     void lightSensorChanged();
     void ambientLuxChanged();
+    void proximityChanged();
+    void blankedByProximityChanged();
 
 private:
     explicit DisplayService(QObject *parent = nullptr);
     void apply(qreal b, bool fromUser);
     void sensorChanged();
     void updateClaim();
+    void updateProximity();
+    void applyDark(bool wasDark);
+    bool callLive() const;
     void glide();
     void rereadBrightness();
     void activeChanged();
@@ -86,6 +101,10 @@ private:
     QTimer *m_pollTimer = nullptr;
     bool m_claimed = false;
     bool m_blanked = false; // Power asked for a dark panel
+    bool m_proxSensor = false;
+    bool m_proxNear = false;
+    bool m_proxClaimed = false;
+    bool m_proxBlanked = false;
     bool m_wasActive = true;
     SysfsLed::Device m_dev;
     PropWatcher *m_sensor = nullptr;

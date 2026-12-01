@@ -58,6 +58,17 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 - **Flashlight** (backend "mock", "sysfs" or "none")
   - available, on, intensity, levels
 
+## Call log and proximity (apps-comm S-2, S-4)
+
+- `Telephony.callLogPath()` / `setCallLogPath(path)` / `callLog()`: every finished call (rings nobody
+  answered as "missed") is appended to `$XDG_DATA_HOME/tessera/calls.json` as
+  `{id, number, name, direction: "out" | "in" | "missed", time (start, ms), duration (s)}`, newest last,
+  at most 500 rows. Not written in mock or ephemeral sessions unless a path is set. The Phone app merges it
+  by `id` (apps/phone follow-up).
+- `Display.proximitySensor`, `proximityNear`, `blankedByProximity`: while a call is dialing, active or held,
+  Display claims iio-sensor-proxy's proximity sensor (`ClaimProximity`) and takes the panel dark while
+  something is near; a ringing phone is never blanked. `Display.simulateProximity(near)` (mock only).
+
 ## ShellState
 
 Reads: lowPowerMode (Display auto-brightness runs 20 % dimmer), rotationLocked

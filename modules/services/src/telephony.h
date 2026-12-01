@@ -146,6 +146,18 @@ public:
     Q_INVOKABLE QString dtmfSent() const;      // tones sent on the mock call, concatenated
     Q_INVOKABLE bool resetMock();              // back to the defaults (tests)
 
+    // ---- shared call log (apps-comm S-2) --------------------------------
+    // Every finished call, including rings nobody answered, is appended to
+    // `callLogPath` (default $XDG_DATA_HOME/tessera/calls.json; empty in an
+    // ephemeral session) as a JSON array, newest last, at most kCallLogMax rows:
+    //   { "id": "<start ms>-<number>", "number", "name",
+    //     "direction": "out" | "in" | "missed", "time": start ms, "duration": s }
+    // The Phone app merges it into Recents (by id).
+    Q_INVOKABLE QString callLogPath() const { return m_callLogPath; }
+    Q_INVOKABLE void setCallLogPath(const QString &path);   // tests / custom location
+    Q_INVOKABLE QVariantList callLog() const;                // the file's rows
+    static constexpr int kCallLogMax = 500;
+
     // Run the facade on another backend (tests: a MmTelephony on a private bus).
     // Resets all state; the previous backend is deleted.
     void setBackend(TelephonyBackend *backend);
@@ -201,5 +213,7 @@ private:
     QHash<QString, ConversationModel *> m_conversations;
     QHash<quint64, QJSValue> m_unlockCallbacks;
     QHash<QString, bool> m_answered; // call id -> was ever connected
+    QString m_callLogPath;
+    void appendCallLog(const CallInfo &info, int duration, bool answered);
     quint64 m_nextRequest = 1;
 };
