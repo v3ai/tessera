@@ -14,6 +14,11 @@ Item {
     property string _deleteLabel: ""
     property string _renameId: ""
 
+    Connections {
+        target: Library
+        function onOperationFailed(message) { root.toast(message) }
+    }
+
     signal trashed(var paths)
     signal albumChosen(string albumId, var paths)
     signal restored(var paths)
@@ -65,10 +70,14 @@ Item {
         actions: [{ text: root._deleteLabel, destructive: true }]
         onTriggered: {
             const paths = root._paths
-            Library.trash(paths)
+            const n = Library.trash(paths)
+            if (n === 0) {
+                KitHaptics.notification(KitHaptics.Error)
+                return
+            }
             KitHaptics.notification(KitHaptics.Success)
             root.trashed(paths)
-            root.toast(paths.length === 1 ? "Moved to Recently Deleted" : paths.length + " photos moved to Recently Deleted")
+            root.toast(n === 1 ? "Moved to Recently Deleted" : n + " photos moved to Recently Deleted")
         }
     }
     ActionSheet {

@@ -210,6 +210,71 @@ TestCase {
         verify(pager.interactive)
     }
 
+    // A two-finger pinch about (cx, cy): the fingers start `d0` apart (horizontal) and end `d1` apart.
+    function pinchTouch(item, cx, cy, d0, d1, steps) {
+        const te = touchEvent(item)
+        te.press(0, item, cx - d0 / 2, cy).press(1, item, cx + d0 / 2, cy).commit()
+        for (let i = 1; i <= steps; ++i) {
+            const d = d0 + (d1 - d0) * i / steps
+            te.move(0, item, cx - d / 2, cy).move(1, item, cx + d / 2, cy).commit()
+        }
+        te.release(0, item, cx - d1 / 2, cy).release(1, item, cx + d1 / 2, cy).commit()
+    }
+
+    function test_pinchChangesTimelineLevel() {
+        const host = makeHost()
+        const page = findChild(host, "libraryPage")
+        compare(page.level, 2)
+        pinchTouch(host, 196, 400, 160, 40, 8)       // pinch in: zoom out to months
+        tryCompare(page, "level", 1, 3000)
+        wait(1200)
+        pinchTouch(host, 196, 300, 60, 330, 16)      // spread: back into the grid
+        tryCompare(page, "level", 2, 3000)
+    }
+
+    function test_pinchZoomsViewerPhotoAndSpringsBack() {
+        const host = makeHost()
+        openViewerAt(host, 20)
+        const pager = findChild(host.viewer, "viewerPager")
+        tryVerify(() => pager.currentItem && pager.currentItem.ready, 4000)
+        const z = pager.currentItem
+        pinchTouch(host, 196, 400, 60, 240, 8)
+        tryVerify(() => z.zoomed, 3000)
+        verify(z.zoom > 1.2, "spread zooms in, got " + z.zoom)
+        verify(z.zoom <= z.maxZoom + 0.5)
+        z.resetZoom()
+        tryVerify(() => !z.zoomed, 2000)
+        pinchTouch(host, 196, 400, 240, 60, 8)       // pinch below 1x rubber-bands back
+        tryVerify(() => Math.abs(z.zoom - 1) < 0.02, 3000)
+    }
+
+    Component { id: mainComp; Main { } }
+    function test_tabsSwitchAndRetapReturnsToRoot() {
+        const w = createTemporaryObject(mainComp, tc)
+        verify(w)
+        wait(300)
+        compare(w.tab, 0)
+        const content = w.contentRoot
+        tap(content, tabItem(content, 1))
+        compare(w.tab, 1)
+        const loader = findChild(content, "albumsLoader")
+        tryVerify(() => loader.item !== null, 3000)
+        const stack = findChild(content, "albumsStack")
+        verify(stack)
+        tryCompare(stack, "depth", 1)
+        tap(content, findChild(content, "albumCard1"))
+        tryCompare(stack, "depth", 2, 3000)
+        tryCompare(stack, "progress", 1, 3000)
+        // the tab bar slides away on detail pages
+        tryVerify(() => w.tabsGone, 2000)
+        w.tab = 0
+        compare(findChild(content, "libraryStack").visible, true)
+        compare(loader.visible, false)
+    }
+    function tabItem(content, i) {
+        return findChild(content, "tab" + i) || findChild(content, "tabButton" + i)
+    }
+
     function test_swipeDownFliesBackIntoTheCell() {
         const host = makeHost()
         const grid = openViewerAt(host, 30)

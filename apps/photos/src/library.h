@@ -139,10 +139,12 @@ Q_SIGNALS:
     void changed();          // anything the models show changed
     void configured();
     void scanningChanged();
+    void operationFailed(const QString &message); // a move to/from Recently Deleted failed
 
 private:
     explicit Library(QObject *parent);
     void rescan();
+    void pruneMissing();
     void applyScan(int generation, const QVector<Photo> &photos);
     void loadState();
     void saveState();

@@ -7,6 +7,7 @@
   `Binding loop detected for property "height"` once the footer is non-empty. Any app test fails on it.
 - Why: sheets with grouped lists and a footer are common (share sheet, pickers).
 - Proposed API: no API change. Make the height not depend on `visible` (use `text !== ""` instead).
+- Also: Photos creates its Albums tab lazily (`Loader` in `Main.qml`) to dodge this; once fixed the Loader can go.
 - Workaround meanwhile: Photos puts the footer text of its share sheet in a plain `KitText`
   below the section.
 

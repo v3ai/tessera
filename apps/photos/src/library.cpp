@@ -70,11 +70,15 @@ bool moveFile(const QString &from, const QString &to)
     QDir().mkpath(QFileInfo(to).absolutePath());
     if (QFile::rename(from, to))
         return true;
-    if (QFile::copy(from, to)) {
-        QFile::remove(from);
-        return true;
+    if (!QFile::copy(from, to)) {
+        QFile::remove(to); // never leave a half-written destination
+        return false;
     }
-    return false;
+    if (!QFile::remove(from)) {
+        QFile::remove(to); // source stays authoritative; avoid a duplicate
+        return false;
+    }
+    return true;
 }
 
 } // namespace
@@ -261,6 +265,8 @@ void Library::applyScan(int generation, const QVector<Photo> &photos)
     emit scanningChanged();
     m_photos = photos;
     m_ready = true;
+    if (!m_mock)
+        pruneMissing();
     touch();
 }
 
@@ -604,7 +610,8 @@ QString Library::uniqueIn(const QString &dir, const QString &name) const
 
 int Library::trash(const QStringList &paths)
 {
-    int n = 0;
+    int n = 0, failed = 0;
+    QSet<QString> gone;
     for (const QString &path : paths) {
         const auto it = m_index.constFind(path);
         if (it == m_index.constEnd())
@@ -614,17 +621,20 @@ int Library::trash(const QStringList &paths)
         p.deletedAt = now();
         if (!m_mock) {
             const QString dest = uniqueIn(m_trashDir, p.name);
-            if (!moveFile(p.path, dest))
+            if (!moveFile(p.path, dest)) {
+                ++failed;
                 continue;
+            }
             p.path = dest;
         }
+        gone.insert(p.origPath);
         m_deleted.push_back(p);
         ++n;
     }
+    if (failed)
+        emit operationFailed(failed == 1 ? QStringLiteral("Couldn't move the photo to Recently Deleted")
+                                         : QStringLiteral("Couldn't move %1 photos to Recently Deleted").arg(failed));
     if (n) {
-        QSet<QString> gone;
-        for (const Photo &d : std::as_const(m_deleted))
-            gone.insert(d.origPath);
         m_photos.erase(std::remove_if(m_photos.begin(), m_photos.end(), [&](const Photo &p) { return gone.contains(p.path); }), m_photos.end());
         touch();
     }
@@ -643,8 +653,10 @@ int Library::restore(const QStringList &paths)
                 QString dest = p.origPath;
                 if (QFileInfo::exists(dest))
                     dest = uniqueIn(QFileInfo(dest).absolutePath(), p.name);
-                if (!moveFile(p.path, dest))
+                if (!moveFile(p.path, dest)) {
+                    emit operationFailed(QStringLiteral("Couldn't recover the photo"));
                     break;
+                }
                 p.path = dest;
             }
             p.origPath.clear();
@@ -660,6 +672,25 @@ int Library::restore(const QStringList &paths)
         touch();
     }
     return n;
+}
+
+void Library::pruneMissing()
+{
+    // Drop favourites/edits/album refs whose files vanished (not those held in Recently Deleted).
+    QSet<QString> known;
+    for (const Photo &p : std::as_const(m_photos))
+        known.insert(p.path);
+    for (const Photo &d : std::as_const(m_deleted))
+        known.insert(d.origPath);
+    const auto stale = [&](const QString &path) { return !known.contains(path) && !QFileInfo::exists(path); };
+    for (const QString &f : QStringList(m_fav.begin(), m_fav.end()))
+        if (stale(f))
+            m_fav.remove(f);
+    for (const QString &k : m_edits.keys())
+        if (stale(k))
+            m_edits.remove(k);
+    for (Album &a : m_albums)
+        a.paths.removeIf(stale);
 }
 
 void Library::forget(const QString &path)
@@ -808,8 +839,10 @@ void Library::loadState()
     for (const QJsonValue &v : o.value(QLatin1String("deleted")).toArray()) {
         const QJsonObject d = v.toObject();
         Photo p = makePhoto(d.value(QLatin1String("trash")).toString());
-        if (p.path.isEmpty())
+        if (p.path.isEmpty()) {
+            forget(d.value(QLatin1String("orig")).toString());
             continue;
+        }
         p.origPath = d.value(QLatin1String("orig")).toString();
         p.deletedAt = QDateTime::fromString(d.value(QLatin1String("when")).toString(), Qt::ISODate);
         m_deleted.push_back(p);

@@ -353,6 +353,59 @@ private slots:
         QCOMPARE(lib->count(), MockData::kLiveCount);
     }
 
+    void trashKeepsNewFileAtSamePath()
+    {
+        const Env e = env(QStringLiteral("samepath"));
+        populate(e);
+        Library *lib = make(e);
+        lib->scanSync();
+        const QString a = lib->photos()[0].path, b = lib->photos()[1].path;
+        QCOMPARE(lib->trash({a}), 1);
+        // a new file appears where the trashed one used to live
+        makePng(a, 40, 40, Qt::yellow);
+        lib->scanSync();
+        QVERIFY(lib->find(a));
+        QCOMPARE(lib->trash({b}), 1);
+        QVERIFY(lib->find(a)); // not swept up by the earlier trash entry
+    }
+
+    void staleReferencesArePruned()
+    {
+        const Env e = env(QStringLiteral("prune"));
+        populate(e);
+        Library *lib = make(e);
+        lib->scanSync();
+        const QString p = lib->photos()[0].path;
+        lib->setFavorite(p, true);
+        const QString album = lib->createAlbum(QStringLiteral("A"), {p});
+        QFile::remove(p);
+        lib->scanSync();
+        QVERIFY(!lib->isFavorite(p));
+        QVERIFY(lib->albumPaths(album).isEmpty());
+    }
+
+    void failedTrashReportsAndKeepsPhoto()
+    {
+        const Env e = env(QStringLiteral("failtrash"));
+        populate(e);
+        Library *lib = make(e);
+        lib->scanSync();
+        const QString p = lib->photos()[0].path;
+        // a read-only trash directory makes the move fail
+        QVERIFY(QDir().mkpath(e.trash));
+        const auto old = QFile::permissions(e.trash);
+        QFile::setPermissions(e.trash, QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+        if (QFile::permissions(e.trash) & QFileDevice::WriteOwner)
+            QSKIP("cannot make a directory read-only here");
+        { QFile probe(e.trash + QStringLiteral("/x")); if (probe.open(QIODevice::WriteOnly)) { probe.close(); probe.remove(); QFile::setPermissions(e.trash, old); QSKIP("running with write access to read-only dirs"); } }
+        QSignalSpy spy(lib, &Library::operationFailed);
+        QCOMPARE(lib->trash({p}), 0);
+        QCOMPARE(spy.count(), 1);
+        QVERIFY(lib->find(p));
+        QVERIFY(QFileInfo::exists(p));
+        QFile::setPermissions(e.trash, old);
+    }
+
     void rescanPicksUpNewFiles()
     {
         const Env e = env(QStringLiteral("rescan"));
