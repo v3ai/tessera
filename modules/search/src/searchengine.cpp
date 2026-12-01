@@ -109,7 +109,12 @@ bool SearchEngine::detectSettingsHandler() const
 {
     if (Session::instance()->mock())
         return true;
-    // Hide settings rows when nothing handles tessera-settings: (every tap would fail).
+    // Hide settings rows when nothing handles tessera-settings: (every tap would fail). Tapping
+    // goes through SettingsLinks, which asks AppModel (the installed .desktop files) for the
+    // handler: ask the same thing first. xdg-mime only knows it after update-desktop-database
+    // and a default association, so on its own it hides the rows on installs that work fine.
+    if (SettingsLinks::instance()->available())
+        return true;
     QProcess p;
     p.start(QStringLiteral("xdg-mime"), {QStringLiteral("query"), QStringLiteral("default"),
                                          QStringLiteral("x-scheme-handler/tessera-settings")});
