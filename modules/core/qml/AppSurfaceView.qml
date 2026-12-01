@@ -42,7 +42,7 @@ Item {
 
     clip: true
 
-    ShellSurfaceItem {
+    AppShellSurfaceItem {
         id: surfaceItem
         visible: !root.isMock
         shellSurface: root.shellSurface

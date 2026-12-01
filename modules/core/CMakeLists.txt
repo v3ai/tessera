@@ -19,3 +19,9 @@ if(TARGET tessera_core_tst_singleinstance)
         TESSERA_TESTCLIENT="$<TARGET_FILE:tessera-testclient>")
     add_dependencies(tessera_core_tst_singleinstance tessera-testclient)
 endif()
+# tst_surfacetouch taps a real client at a non-1 surface scale.
+if(TARGET tessera_core_tst_surfacetouch)
+    target_compile_definitions(tessera_core_tst_surfacetouch PRIVATE
+        TESSERA_TESTCLIENT="$<TARGET_FILE:tessera-testclient>")
+    add_dependencies(tessera_core_tst_surfacetouch tessera-testclient)
+endif()

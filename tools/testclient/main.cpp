@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // tessera-testclient — a tiny Wayland client (shm buffers, no GL) used to prove
 // that app surfaces composite inside tessera. Draws a recognisable pattern,
-// counts taps and prints its window size.
+// counts taps and prints its window size and where each touch begins.
 //   WAYLAND_DISPLAY=tessera-0 QT_QPA_PLATFORM=wayland tessera-testclient
 //       [--maximized | --fullscreen] [--dialog]
 // --maximized / --fullscreen  request that state (xdg set_maximized / set_fullscreen)
@@ -56,6 +56,12 @@ protected:
     void mouseReleaseEvent(QMouseEvent *) override { ++m_taps; update(); }
     void touchEvent(QTouchEvent *e) override
     {
+        if (e->type() == QEvent::TouchBegin && !e->points().isEmpty()) {
+            // Tests compare this with where they touched (surface coordinates).
+            const QPointF pos = e->points().first().position();
+            fprintf(stdout, "tessera-testclient: touch %.1f,%.1f\n", pos.x(), pos.y());
+            fflush(stdout);
+        }
         if (e->type() == QEvent::TouchEnd) {
             ++m_taps;
             update();
