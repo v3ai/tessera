@@ -67,7 +67,7 @@ qml/Glyphs.js                original 24x24 icon paths (bubble, crossed bell, ph
 assets/mock-contacts.vcf     shared fictional address book (mock mode; same file as Contacts)
 src/messagestore.*           MessageStore: JSON history, pins (ordered), muted, drafts, normalisation
 src/contactbook.*            ContactBook: reads the Contacts app's vCard files (own small parser)
-src/smsbackend.*             SmsBackend interface, MockSmsBackend, ModemSmsBackend (ModemManagerQt)
+src/smsbackend.*             SmsBackend interface, MockSmsBackend, ModemSmsBackend (ModemManager over QtDBus)
 src/messagesservice.*        MessagesService (QML_ELEMENT), ConversationModel, ThreadModel (QML_ELEMENT)
 ```
 
@@ -91,16 +91,24 @@ src/messagesservice.*        MessagesService (QML_ELEMENT), ConversationModel, T
 
 ## SMS and notifications
 
-* `ModemSmsBackend` (built when `KF6ModemManagerQt` is found, defines `TESSERA_HAVE_MODEMMANAGER`):
-  receives `messageAdded` for incoming SMS (waits for multipart messages to complete), also
-  imports messages that the modem already holds on start, sends through `createMessage` + `Sms::send`
-  with a delivery report request and reports `deliveryStateChanged`, deletes the modem copy of every
-  received message once it is saved locally (and of sent ones once their delivery report is final), so SIM /
-  modem storage never fills; the user's delete also removes the copy. Paths are only trusted for the current
-  ModemManager session. Multipart messages are read one event-loop turn after `stateChanged`; status reports are
-  dropped, binary-only SMS are labelled. The backend rescans when the Messaging interface appears (modem
-  enabled after SIM unlock). ModemManager has no "read" flag, so read state is local.
-  Without ModemManager (or with no modem) sending fails at once and the list shows "Not delivered".
+* `ModemSmsBackend` talks to `org.freedesktop.ModemManager1` on the system bus with plain QtDBus
+  (no ModemManagerQt; `$TESSERA_MM_BUS` or a constructor address points it at another bus, which the
+  tests use). It finds modems with `Modem.Messaging` through the ObjectManager (and
+  `InterfacesAdded` / `InterfacesRemoved`: the interface appears once the modem is enabled after SIM
+  unlock), receives `Messaging.Added` for incoming SMS (multipart messages are read again when
+  `PropertiesChanged` reports State RECEIVED), imports messages the modem already holds on start, sends
+  through `Messaging.Create` + `Sms.Send` with a delivery report request and follows `DeliveryState`.
+  It deletes the modem copy of every received message once it is saved locally (and of sent ones once
+  their delivery report is final), so SIM / modem storage never fills; the user's delete also removes
+  the copy. Paths are only trusted for the current ModemManager session (a service restart starts a new
+  one). Status reports are dropped, binary-only SMS are labelled. ModemManager has no "read" flag, so
+  read state is local. Without ModemManager (or with no modem) sending fails at once and the list
+  shows "Not delivered".
+  Every D-Bus subscription names a slot of the backend and is checked (`signalsConnected()`). The
+  ModemManagerQt version it replaces logged `Could not connect "org.freedesktop.DBus.Properties" to
+  onPropertiesChanged(QString, QVariantMap, QStringList)` on the phone: KF6 ModemManagerQt 6.32's
+  `ModemMessaging` constructor connects `PropertiesChanged` with its public object (which has no such
+  slot) as the receiver, so it never saw property changes.
 * Incoming messages while the app is not active post `org.freedesktop.Notifications.Notify` with
   `desktop-entry = org.tessera.Messages`, `category = im.received` and an `x-tessera-conversation`
   hint, replacing the previous notification of the same conversation. Not posted when the thread is
@@ -130,6 +138,12 @@ src/messagesservice.*        MessagesService (QML_ELEMENT), ConversationModel, T
   incoming into an open thread, the "new message" pill, drafts, `sms:` with body / reuse / several
   numbers, failed message + Try Again, full swipe delete with confirmation, leading Read and trailing
   Hide Alerts, context menu Pin, alphanumeric senders, links, search split, bubble menu delete.
+* `tst_smsbackend` (C++, fake ModemManager on a private dbus-daemon): every subscription made (and no
+  "could not connect" warning), modem discovery, service vanishing / appearing, Messaging appearing
+  after unlock, stored messages at start (sent leftovers and status reports deleted), incoming with
+  network time, duplicates ignored, only known paths deleted, multipart completion, binary payloads,
+  send + delivery report + slot freed, temporary vs. permanent delivery errors, failed send cleanup,
+  send without a modem, ModemManager timestamp formats.
 * `tst_compose` (QML): contact tokens + existing thread + send from the sheet, raw numbers via Return,
   "," / ";" commits, Backspace select-then-remove, invalid tokens, group guard, "+" picker.
 

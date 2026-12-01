@@ -19,17 +19,6 @@
 
 namespace {
 
-// Used on a device without ModemManager: sending fails at once, nothing ever arrives.
-class NullSmsBackend : public SmsBackend
-{
-public:
-    bool available() const override { return false; }
-    void send(const QString &localId, const QString &, const QString &) override
-    {
-        QMetaObject::invokeMethod(this, [this, localId]() { emit sendFinished(localId, false, QString()); }, Qt::QueuedConnection);
-    }
-};
-
 // Follows the locale's short time format (12 or 24 hour); seconds are dropped.
 QString clockTime(const QDateTime &t)
 {
@@ -490,11 +479,8 @@ void MessagesService::componentComplete()
         if (m_mock) {
             setBackend(new MockSmsBackend);
         } else {
-#ifdef TESSERA_HAVE_MODEMMANAGER
+            // Without ModemManager (or a modem) it stays unavailable: sending fails at once.
             setBackend(new ModemSmsBackend);
-#else
-            setBackend(new NullSmsBackend);
-#endif
         }
     }
     if (m_mock && m_seedMock && m_store.count() == 0)

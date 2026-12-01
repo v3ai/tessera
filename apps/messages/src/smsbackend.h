@@ -1,10 +1,19 @@
 #pragma once
 // SmsBackend - the radio side of Messages. The service only talks to this interface:
-// MockSmsBackend (TESSERA_MOCK=1, tests) or ModemSmsBackend (ModemManagerQt Messaging).
+// MockSmsBackend (TESSERA_MOCK=1, tests) or ModemSmsBackend (ModemManager over plain QtDBus).
+#include <QDBusConnection>
+#include <QDBusError>   // users of this header (seam tests) relied on it through ModemManagerQt
 #include <QDateTime>
+#include <QHash>
 #include <QObject>
 #include <QSet>
 #include <QString>
+#include <QStringList>
+#include <QVariantMap>
+#include <functional>
+
+class QDBusMessage;
+class QDBusServiceWatcher;
 
 class SmsBackend : public QObject
 {
@@ -44,35 +53,63 @@ public:
     int deliveryDelayMs = 700;
 };
 
-#ifdef TESSERA_HAVE_MODEMMANAGER
-#include <ModemManagerQt/Manager>
-#include <ModemManagerQt/ModemDevice>
-#include <ModemManagerQt/ModemMessaging>
-#include <ModemManagerQt/Sms>
-
+// ModemManager (org.freedesktop.ModemManager1) Messaging over plain QtDBus, on the system bus
+// (or the bus at `busAddress` / $TESSERA_MM_BUS, which the tests use with a fake ModemManager).
+//
+// It used to go through ModemManagerQt, whose ModemMessaging connects PropertiesChanged to a slot
+// its public class does not have ("Could not connect org.freedesktop.DBus.Properties to
+// onPropertiesChanged(QString, QVariantMap, QStringList)" on the phone). Every connection here
+// names a slot of this class, and start() checks that each one was made (signalsConnected()).
 class ModemSmsBackend : public SmsBackend
 {
     Q_OBJECT
 public:
-    explicit ModemSmsBackend(QObject *parent = nullptr);
-    bool available() const override { return !m_messaging.isEmpty(); }
+    explicit ModemSmsBackend(const QString &busAddress = QString(), QObject *parent = nullptr);
+    ~ModemSmsBackend() override;
+    bool available() const override { return !m_modems.isEmpty(); }
     void start() override;
     void send(const QString &localId, const QString &number, const QString &text) override;
     // Deletes the modem's copy. Paths are only meaningful for the current ModemManager session
     // (it renumbers its objects on every start), so only paths seen in this session are touched.
     void remove(const QString &modemPath) override;
 
-private:
-    void rescan(bool newSession = false);
-    void attach(const ModemManager::ModemMessaging::Ptr &m);
-    void handleAdded(ModemManager::ModemMessaging *m, const QString &path, bool receivedFlag);
-    void deliverReceived(const ModemManager::Sms::Ptr &sms);
-    void deleteOnModem(const QString &path);
+    // Modem object paths that export Messaging.
+    QStringList modems() const { return m_modems; }
+    // Every D-Bus signal subscription start() made succeeded.
+    bool signalsConnected() const { return m_subscribed && m_subscribeOk; }
 
-    QList<ModemManager::ModemMessaging::Ptr> m_messaging;
-    QList<QMetaObject::Connection> m_conns;                // everything rescan() must undo
-    QSet<QString> m_known;                                 // sms paths of this session (received or sent)
-    QHash<QString, QMetaObject::Connection> m_waiting;     // RECEIVING sms path -> its stateChanged connection
-    QList<ModemManager::Sms::Ptr> m_keep;                  // keeps Sms objects alive while we wait on them
+    // ModemManager timestamps are ISO 8601, often with a short zone ("+01") Qt does not take.
+    static QDateTime parseTimestamp(const QString &s);
+
+private Q_SLOTS:
+    void onInterfacesAdded(const QDBusMessage &msg);
+    void onInterfacesRemoved(const QDBusMessage &msg);
+    void onSmsAdded(const QDBusMessage &msg);
+    void onPropertiesChanged(const QDBusMessage &msg);
+
+private:
+    void load();
+    void unload();
+    void attachModem(const QString &modem);
+    void detachModem(const QString &modem);
+    void fetchSms(const QString &path, std::function<void(const QVariantMap &)> done);
+    void handleExisting(const QString &path, const QVariantMap &props);
+    void deliverReceived(const QString &path, const QVariantMap &props);
+    void deliveryStateChanged(const QString &path, uint state);
+    void deleteOnModem(const QString &path);
+    void call(const QString &path, const QString &iface, const QString &method, const QVariantList &args,
+              std::function<void(const QDBusMessage &)> done = {}, bool dropStale = true);
+
+    QString m_connName;
+    QDBusConnection m_bus;
+    bool m_private = false;
+    QDBusServiceWatcher *m_watcher = nullptr;
+    bool m_subscribed = false;
+    bool m_subscribeOk = true;
+    int m_generation = 0;                       // bumped by unload(): late replies of an old session are dropped
+    QStringList m_modems;
+    QSet<QString> m_known;                      // sms paths of this session (received or sent)
+    QSet<QString> m_receiving;                  // multipart messages still arriving
+    QHash<QString, QString> m_owner;            // sms path -> modem path
+    QHash<QString, QString> m_sent;             // sms path -> local id, until a final delivery report
 };
-#endif

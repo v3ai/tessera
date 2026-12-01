@@ -75,8 +75,24 @@ are merged. Both profiles send a mobile user agent; Request Desktop Website swit
 engine's desktop agent. Both engines implement the same contract, documented at the top of
 `PageView.qml` (navigation, progress, scroll, find, zoom, desktop mode, history lists, reader HTML,
 certificate / permission requests). Everything above them is exercised by the tests. The
-development host has no QtWebEngine, so `WebPane.qml` / `WebProfiles.qml` are written against the
-Qt 6 API but **not compiled or run yet**.
+development host has no QtWebEngine, so `WebPane.qml` / `WebProfiles.qml` are not compiled there;
+`tst_webengine.cpp` exercises them wherever the app is built with QtWebEngine (the pmOS package
+check), and they were checked against the phone's QtWebEngine 6.14 (aarch64, under qemu-user).
+
+### Profiles and views (the 6.14 start-up crash)
+
+The first phone run died at start with SIGSEGV in `QQuickWebEngineView::setProfile` (a tab's view,
+made by the tab Repeater on `ListModel.append`). A `WebEngineView` declared with `settings.*`
+group properties initialises the default profile while it is built; its
+`profile: profiles ? ... : null` binding then handed it null. Now:
+
+* `WebProfiles` makes each profile once, completely, before any tab sees it:
+  `WebEngineProfilePrototype` (storage name set at construction) on QtWebEngine >= 6.9, else a
+  `WebEngineProfile` with `storageName` before `offTheRecord`. Both are created at run time, so the
+  file loads on every version. `ready` turns true when both exist.
+* `WebPane` creates its `WebEngineView` only once its profile exists, with the profile as an
+  initial property, never changes it, and sets the view settings after completion. A `load()`
+  made before that is replayed.
 
 ## Structure
 
@@ -134,6 +150,9 @@ uses a temp folder. WebEngine keeps cookies and cache under its own storage name
   * reader: available hint, themes, persistence, links;
   * certificate page, permission alert, foreign schemes, forwarded launch;
   * downloads, share sheet, pull to refresh.
+* `tst_webengine.cpp` (QtTest, QtWebEngine builds only; skipped elsewhere): three tabs (one
+  private) appended through `BrowserTab` the way `BrowserRoot` does, each on the right profile,
+  pages loaded, then a tab added and one closed (`tests/engine/tabs.qml`).
 * `app.browser.shot`: starts the executable headless and fails on any QML warning.
 
 ## Screenshots
@@ -150,7 +169,8 @@ uses a temp folder. WebEngine keeps cookies and cache under its own storage name
 
 ## Known gaps / TODO
 
-* The QtWebEngine path is not compiled on the dev host. A phone run is needed for: downloads, pull
+* The QtWebEngine path is not compiled on the dev host (only by the package build and its
+  `tst_webengine`). A phone run is still needed for: downloads, pull
   to refresh over `WebEngineView`, scroll-driven minimising, find, zoom, history lists, the
   certificate and permission signals, and reader HTML.
 * The desktop user agent is set on the whole profile before each load, so the last loaded tab's

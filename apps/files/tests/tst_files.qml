@@ -444,8 +444,166 @@ TestCase {
         const open = find(page, "openButton")
         verify(open.visible)
         mouseClick(open)
+        // "Open With…" lists the apps for the type; "Other App…" is the system default.
+        const sheet = find(page, "openWithSheet")
+        tryCompare(sheet, "presented", true, 2000)
+        wait(300)
+        const other = find(sheet, "openWithDefault")
+        verify(other)
+        mouseClick(other)
         compare(FilesBackend.lastOpened, FilesBackend.home + "/Documents/Invoice March.pdf")
+        tryCompare(sheet, "presented", false, 3000)
         FilesBackend.pdfRenderer = before
+    }
+
+    // ---- Open With: installed desktop apps for the file's MIME type (mock apps in mock mode)
+
+    function test_openWithListsAppsForTheType() {
+        const pdf = DesktopApps.appsFor(FilesBackend.home + "/Documents/Handbook.pdf").map(a => a.name)
+        compare(pdf, ["Document Viewer", "Print"], "the default app first, then by name")
+        compare(DesktopApps.appsFor(FilesBackend.home + "/Documents/Handbook.pdf")[0].isDefault, true)
+        // text/markdown has its own app list entry and inherits text/plain's.
+        verify(DesktopApps.appsFor(FilesBackend.home + "/Documents/Reading list.md").map(a => a.name).indexOf("Text Editor") >= 0)
+        // An Android package is a zip: archive tools may open it (installing is a separate row).
+        compare(DesktopApps.appsFor(FilesBackend.home + "/Downloads/Trail Maps.apk").map(a => a.name), ["Archive Manager"])
+    }
+
+    function test_openWithLaunchesTheChosenApp() {
+        const before = FilesBackend.pdfRenderer
+        FilesBackend.pdfRenderer = ""
+        const nav = openFolderPage(FilesBackend.home + "/Documents")
+        mouseClick(rowNamed(nav, "Invoice March.pdf"))
+        settle(nav)
+        const page = nav.currentPage
+        mouseClick(find(page, "openButton"))
+        const sheet = find(page, "openWithSheet")
+        tryCompare(sheet, "presented", true, 2000)
+        wait(300)
+        const first = find(sheet, "openWithApp0")
+        verify(first)
+        compare(first.title, "Document Viewer")
+        compare(first.value, "Default")
+        verify(find(sheet, "openWithApp1"))
+        const file = FilesBackend.home + "/Documents/Invoice March.pdf"
+        mouseClick(first)
+        compare(DesktopApps.lastLaunch, "org.example.DocumentViewer|document-viewer " + FilesBackend.fileUrl(file).toString())
+        tryCompare(sheet, "presented", false, 3000)
+        tryVerify(() => find(page, "toastText").text === "Opening in Document Viewer")
+        FilesBackend.pdfRenderer = before
+    }
+
+    function test_imageToolbarOpenWith() {
+        const nav = openFolderPage(FilesBackend.home + "/Pictures")
+        mouseClick(rowNamed(nav, "Sunset.png"))
+        settle(nav)
+        const page = nav.currentPage
+        mouseClick(find(page, "previewShare"))
+        const sheet = find(page, "openWithSheet")
+        tryCompare(sheet, "presented", true, 2000)
+        wait(300)
+        compare(sheet.apps.map(a => a.name), ["Image Viewer", "Print"])
+        mouseClick(find(sheet, "openWithCancel"))
+        tryCompare(sheet, "presented", false, 3000)
+    }
+
+    // ---- Android packages
+
+    function openApk() {
+        const nav = openFolderPage(FilesBackend.home + "/Downloads")
+        const depth = nav.depth
+        mouseClick(rowNamed(nav, "Trail Maps.apk"))
+        compare(nav.depth, depth + 1, "an APK opens the preview card, not xdg-open")
+        settle(nav)
+        const page = nav.currentPage
+        compare(page.mode, "card")
+        verify(page.isApk)
+        return page
+    }
+
+    function test_apkInstallShowsProgressThenResult() {
+        AndroidApps.setMockState("running")
+        const page = openApk()
+        const button = find(page, "installApkButton")
+        verify(button.visible)
+        verify(button.enabled)
+        verify(!find(page, "androidStatus").visible)
+        mouseClick(button)
+        tryCompare(AndroidApps, "installing", true, 1000)
+        verify(find(page, "installProgress").visible)
+        verify(!button.visible)
+        tryCompare(AndroidApps, "installing", false, 5000)
+        compare(page.installResult, "installed")
+        verify(!find(page, "installProgress").visible)
+        compare(find(page, "androidStatus").text, "Trail Maps is installed.")
+        compare(button.text, "Installed")
+        verify(!button.enabled)
+        tryVerify(() => find(page, "toastText").text === "Trail Maps is installed.")
+    }
+
+    function test_apkInstallFromTheOpenWithSheet() {
+        AndroidApps.setMockState("stopped")         // the service starts Android itself
+        const page = openApk()
+        mouseClick(find(page, "openButton"))
+        const sheet = find(page, "openWithSheet")
+        tryCompare(sheet, "presented", true, 2000)
+        wait(300)
+        const row = find(sheet, "openWithInstallApk")
+        verify(row.visible)
+        verify(row.enabled)
+        mouseClick(row)
+        tryCompare(AndroidApps, "installing", true, 1000)
+        tryCompare(sheet, "presented", false, 3000)
+        tryCompare(page, "installResult", "installed", 5000)
+        AndroidApps.setMockState("running")
+    }
+
+    function test_apkInstallFailureIsShown() {
+        AndroidApps.setMockState("running")
+        const dir = FilesBackend.home + "/Downloads"
+        compare(FilesBackend.duplicate([dir + "/Trail Maps.apk"]), "")
+        compare(FilesBackend.rename(dir + "/Trail Maps copy.apk", "Broken Maps.apk"), "")
+        try {
+            const nav = openFolderPage(dir)
+            mouseClick(rowNamed(nav, "Broken Maps.apk"))
+            settle(nav)
+            const page = nav.currentPage
+            mouseClick(find(page, "installApkButton"))
+            tryCompare(page, "installResult", "failed", 5000)
+            const status = find(page, "androidStatus")
+            compare(status.text, "The package is damaged.")
+            compare(status.color, KitTheme.red)
+            verify(find(page, "installApkButton").enabled, "a failed install can be tried again")
+            tryVerify(() => find(page, "toastText").text === "Not installed: The package is damaged.")
+        } finally {
+            // A new file (modified "now") would lead Recents in later tests.
+            FilesBackend.deletePermanently([dir + "/Broken Maps.apk"])
+            FilesBackend.removeRecent(dir + "/Broken Maps.apk")
+        }
+    }
+
+    function test_apkWithoutAndroidSaysSo() {
+        AndroidApps.setMockState("")               // no service on this phone
+        const page = openApk()
+        const button = find(page, "installApkButton")
+        verify(!button.enabled)
+        const status = find(page, "androidStatus")
+        verify(status.visible)
+        compare(status.text, "Android apps unavailable")
+        mouseClick(button)
+        verify(!AndroidApps.installing)
+        // The sheet offers the row, disabled, with the reason underneath.
+        mouseClick(find(page, "openButton"))
+        const sheet = find(page, "openWithSheet")
+        tryCompare(sheet, "presented", true, 2000)
+        wait(300)
+        verify(!find(sheet, "openWithInstallApk").enabled)
+        mouseClick(find(sheet, "openWithCancel"))
+        tryCompare(sheet, "presented", false, 3000)
+        AndroidApps.setMockState("not-installed")
+        compare(status.text, "Android apps are not set up. Turn them on in Settings.")
+        AndroidApps.setMockState("running")
+        verify(button.enabled)
+        verify(!status.visible)
     }
 
     function test_iconViewAndSort() {

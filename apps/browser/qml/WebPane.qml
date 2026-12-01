@@ -3,6 +3,12 @@
 //
 // The page is not resized while the address bar collapses: its bottom edge is `bottomInset`
 // above the window edge (the collapsed bar), so scrolling never triggers a relayout.
+//
+// The WebEngineView is created only once this tab's profile exists, with the profile passed as an
+// initial property, and its profile never changes afterwards. A view declared statically with
+// `profile: profiles ? ... : null` crashed QtWebEngine 6.14 in QQuickWebEngineView::setProfile:
+// its `settings.*` group initialised the default profile, then the binding handed it null.
+// A load() made before the view exists is kept and replayed.
 import QtQuick
 import QtWebEngine
 import Tessera.Kit
@@ -15,21 +21,42 @@ Item {
     property var profiles: null              // WebProfiles.qml instance
     property real zoomFactor: 1                 // per-host text size (spec 5.9 / 5.10)
     property bool desktopMode: false            // per-host "Request Desktop Website"
+
+    // The profile this tab uses: null until WebProfiles has made it.
+    readonly property var profile: profiles && profiles.ready ? (isPrivate ? profiles.incognito : profiles.normal) : null
+    // The engine view; null until `profile` exists (see top).
+    property Item view: null
+    property string _pendingUrl: ""
+    onProfileChanged: Qt.callLater(_ensureView)     // isPrivate and profiles arrive one after the other
+    Component.onCompleted: Qt.callLater(_ensureView)
+    function _ensureView() {
+        if (view || !profile)
+            return
+        view = viewComponent.createObject(root, { profile: profile })
+        if (_pendingUrl !== "") {
+            const u = _pendingUrl
+            _pendingUrl = ""
+            load(u)
+        }
+    }
+
     // The profile's user agent is shared by its tabs: switch it right before this view loads.
     function _applyAgent() {
-        if (profiles && view.profile && profiles.mobileAgent !== undefined && profiles.mobileAgent !== "")
+        if (profiles && view && view.profile && profiles.mobileAgent !== undefined && profiles.mobileAgent !== "")
             view.profile.httpUserAgent = desktopMode ? profiles.desktopAgent : profiles.mobileAgent
     }
-    onDesktopModeChanged: { _applyAgent(); if (view.url.toString() !== "") view.reload() }
+    onDesktopModeChanged: { _applyAgent(); if (view && view.url.toString() !== "") view.reload() }
 
     // ---- find on page
     property int findMatches: 0
     property int findCurrent: 0
     function findText(text, backward) {
-        view.findText(text, backward ? WebEngineView.FindBackward : 0)
+        if (view)
+            view.findText(text, backward ? WebEngineView.FindBackward : 0)
     }
     function stopFind() {
-        view.findText("")
+        if (view)
+            view.findText("")
         findMatches = 0
         findCurrent = 0
     }
@@ -37,10 +64,12 @@ Item {
     readonly property var backList: _history(-1)
     readonly property var forwardList: _history(1)
     function _history(dir) {
+        const out = []
+        if (!view)
+            return out
         void view.url                            // re-read after every navigation
         const h = view.history
         const m = h ? (dir < 0 ? h.backItems : h.forwardItems) : null
-        const out = []
         if (!m)
             return out
         const n = m.rowCount()
@@ -52,17 +81,17 @@ Item {
         }
         return out
     }
-    function goBackOrForward(offset) { view.goBackOrForward(offset) }
+    function goBackOrForward(offset) { if (view) view.goBackOrForward(offset) }
 
-    readonly property string url: view.url.toString()
-    readonly property string title: view.title
-    readonly property bool loading: view.loading
-    readonly property real progress: view.loadProgress / 100
-    readonly property bool canGoBack: view.canGoBack
-    readonly property bool canGoForward: view.canGoForward
-    readonly property real scrollY: view.scrollPosition.y
-    readonly property real contentHeight: view.contentsSize.height
-    readonly property real viewportHeight: view.height
+    readonly property string url: view ? view.url.toString() : _pendingUrl
+    readonly property string title: view ? view.title : ""
+    readonly property bool loading: view ? view.loading : _pendingUrl !== ""
+    readonly property real progress: view ? view.loadProgress / 100 : 0
+    readonly property bool canGoBack: view ? view.canGoBack : false
+    readonly property bool canGoForward: view ? view.canGoForward : false
+    readonly property real scrollY: view ? view.scrollPosition.y : 0
+    readonly property real contentHeight: view ? view.contentsSize.height : 0
+    readonly property real viewportHeight: view ? view.height : height - bottomInset
     readonly property bool dragging: pullHandler.active
     property var article: null                 // ReaderExtractor result, after each finished load
 
@@ -75,68 +104,93 @@ Item {
     // Qt >= 6.8 reports permissions through permissionRequested(WebEnginePermission); older
     // versions through featurePermissionRequested(origin, feature). Both are connected below with
     // ignoreUnknownSignals; the old one is ignored when the new one exists.
-    readonly property bool _newPermissionApi: typeof view.permissionRequested === "function"
+    readonly property bool _newPermissionApi: view !== null && typeof view.permissionRequested === "function"
 
-    function load(u) { _applyAgent(); view.url = u }
-    function reload() { _applyAgent(); view.reload() }
-    function stop() { view.stop() }
-    function goBack() { view.goBack() }
-    function goForward() { view.goForward() }
-
-    WebEngineView {
-        id: view
-        anchors.fill: parent
-        anchors.bottomMargin: root.bottomInset
-        profile: root.profiles ? (root.isPrivate ? root.profiles.incognito : root.profiles.normal) : null
-
-        zoomFactor: root.zoomFactor
-        onFindTextFinished: (result) => {
-            root.findMatches = result.numberOfMatches
-            root.findCurrent = result.activeMatch
+    function load(u) {
+        if (!view) {
+            _pendingUrl = u
+            return
         }
+        _applyAgent()
+        view.url = u
+    }
+    function reload() {
+        if (!view)
+            return
+        _applyAgent()
+        view.reload()
+    }
+    function stop() {
+        if (view)
+            view.stop()
+        else
+            _pendingUrl = ""
+    }
+    function goBack() { if (view) view.goBack() }
+    function goForward() { if (view) view.goForward() }
 
-        settings.javascriptCanOpenWindows: false
-        settings.fullScreenSupportEnabled: false
-        settings.pluginsEnabled: false
+    Component {
+        id: viewComponent
+        // `profile` arrives as an initial property (createObject), before the view completes.
+        WebEngineView {
+            id: view
+            objectName: "webEngineView"
+            z: -1                                // under the pull-to-refresh indicator
+            anchors.fill: parent
+            anchors.bottomMargin: root.bottomInset
+            zoomFactor: root.zoomFactor
 
-        onLoadingChanged: (info) => {
-            if (info.status === WebEngineView.LoadStartedStatus) {
-                root.article = null
-            } else if (info.status === WebEngineView.LoadSucceededStatus) {
-                root.loadFinished(view.url.toString(), view.title)
-                // Reader detection: read the markup in an isolated world (page scripts cannot see
-                // or change this call) and extract natively.
-                const u = view.url.toString()
-                view.runJavaScript("document.documentElement.outerHTML", WebEngineScript.ApplicationWorld, function (html) {
-                    if (view.url.toString() === u && typeof html === "string")
-                        root.article = ReaderExtractor.extract(html, u)
+            // Not as `settings.x: ...` group properties: those are applied while the view is built
+            // and initialise the default profile before ours is in place.
+            Component.onCompleted: {
+                settings.javascriptCanOpenWindows = false
+                settings.fullScreenSupportEnabled = false
+                settings.pluginsEnabled = false
+            }
+
+            onFindTextFinished: (result) => {
+                root.findMatches = result.numberOfMatches
+                root.findCurrent = result.activeMatch
+            }
+            onLoadingChanged: (info) => {
+                if (info.status === WebEngineView.LoadStartedStatus) {
+                    root.article = null
+                } else if (info.status === WebEngineView.LoadSucceededStatus) {
+                    root.loadFinished(view.url.toString(), view.title)
+                    // Reader detection: read the markup in an isolated world (page scripts cannot see
+                    // or change this call) and extract natively.
+                    const u = view.url.toString()
+                    view.runJavaScript("document.documentElement.outerHTML", WebEngineScript.ApplicationWorld, function (html) {
+                        if (view.url.toString() === u && typeof html === "string")
+                            root.article = ReaderExtractor.extract(html, u)
+                    })
+                }
+            }
+            onNewWindowRequested: (request) => root.newTabRequested(request.requestedUrl.toString())
+            onCertificateError: (error) => {
+                // Keep the request open while the interstitial asks (defer), then accept or reject it.
+                error.defer()
+                root.certificateError({
+                    host: UrlUtil.displayHost(error.url.toString()) || error.url.toString(),
+                    url: error.url.toString(),
+                    description: error.description,
+                    overridable: error.overridable,
+                    accept: function () { error.acceptCertificate() },
+                    reject: function () { error.rejectCertificate() }
                 })
             }
+            onNavigationRequested: (request) => {
+                const u = request.url.toString()
+                if (!BrowserEnv.isExternalScheme(u))
+                    return
+                if (typeof request.reject === "function")
+                    request.reject()
+                else
+                    request.action = WebEngineNavigationRequest.IgnoreRequest
+                root.externalUrlRequested(u)
+            }
+            onFullScreenRequested: (request) => request.reject()
         }
-        onNewWindowRequested: (request) => root.newTabRequested(request.requestedUrl.toString())
-        onCertificateError: (error) => {
-            // Keep the request open while the interstitial asks (defer), then accept or reject it.
-            error.defer()
-            root.certificateError({
-                host: UrlUtil.displayHost(error.url.toString()) || error.url.toString(),
-                url: error.url.toString(),
-                description: error.description,
-                overridable: error.overridable,
-                accept: function () { error.acceptCertificate() },
-                reject: function () { error.rejectCertificate() }
-            })
-        }
-        onNavigationRequested: (request) => {
-            const u = request.url.toString()
-            if (!BrowserEnv.isExternalScheme(u))
-                return
-            if (typeof request.reject === "function")
-                request.reject()
-            else
-                request.action = WebEngineNavigationRequest.IgnoreRequest
-            root.externalUrlRequested(u)
-        }
-        onFullScreenRequested: (request) => request.reject()
     }
 
     function _kindOfFeature(feature) {
@@ -164,7 +218,7 @@ Item {
         return ""
     }
     Connections {
-        target: view
+        target: root.view
         ignoreUnknownSignals: true
         function onPermissionRequested(permission) {
             const kind = root._kindOfPermission(permission)
@@ -181,15 +235,16 @@ Item {
         function onFeaturePermissionRequested(origin, feature) {
             if (root._newPermissionApi)
                 return
+            const v = root.view
             const kind = root._kindOfFeature(feature)
             if (kind === "") {
-                view.grantFeaturePermission(origin, feature, false)
+                v.grantFeaturePermission(origin, feature, false)
                 return
             }
             root.permissionRequested({
                 host: UrlUtil.displayHost(origin.toString()) || origin.toString(), kind: kind,
-                grant: function () { view.grantFeaturePermission(origin, feature, true) },
-                deny: function () { view.grantFeaturePermission(origin, feature, false) }
+                grant: function () { v.grantFeaturePermission(origin, feature, true) },
+                deny: function () { v.grantFeaturePermission(origin, feature, false) }
             })
         }
     }

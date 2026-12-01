@@ -45,10 +45,22 @@
   `desktop-entry=org.tessera.Messages` and `x-tessera-conversation=<key>` must launch the app and pass the key
   (command line `--conversation=<key>`); Messages will then open that thread.
 
-## 9. Packaging: modemmanager-qt-dev
-* **What**: `packaging/pmos/tessera/APKBUILD` `makedepends` must list `modemmanager-qt-dev` (and the
-  runtime `modemmanager-qt` follows from the soname). Without it Messages builds with no SMS backend:
-  every send fails and nothing is ever received. The build now prints a CMake WARNING in that case.
+## 9. Packaging: modemmanager-qt-dev (no longer needed by Messages)
+* **Resolved in the app**: Messages now talks to ModemManager with plain QtDBus and does not link
+  ModemManagerQt at all, so its SMS backend no longer depends on `modemmanager-qt-dev` being in
+  `makedepends` (the Phone app still uses ModemManagerQt).
+* **Why it changed**: the first phone run logged
+  `qt.dbus.integration: Could not connect "org.freedesktop.DBus.Properties" to onPropertiesChanged(QString, QVariantMap, QStringList)`
+  from `tessera-app-messages`. That comes from inside KF6 ModemManagerQt 6.32 (pmOS
+  `modemmanager-qt 6.32.0-r0`): the `ModemManager::ModemMessaging` constructor connects
+  `PropertiesChanged` with the public `ModemMessaging` object as the receiver (its d-pointer has the slot;
+  confirmed by disassembling the phone's `libKF6ModemManagerQt.so.6.32.0`). Nothing an app can pass fixes
+  that, so Messages stopped creating `ModemMessaging`.
+* **Phone (owned by nobody this wave; not changed)**: the phone's device log shows no such warning, and
+  its `ModemVoice` / `Call` objects connect to their private classes. If the phone app or the services
+  module ever create `ModemManager::ModemMessaging` (or `ModemManager::ModemDevice::messagingInterface()`),
+  they get the same dead connection; `modules/services` already uses plain QtDBus (`MmTelephony`). Worth
+  reporting upstream to KDE (modemmanager-qt, `modemmessaging.cpp`).
 
 ## 10. Receiving SMS while the app is closed
 * **What**: today incoming SMS only produce a notification while Messages runs. The modem keeps them

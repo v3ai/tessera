@@ -38,6 +38,17 @@ reference platform's document browser.
   cell, tap to hide the chrome on a black background, pinch / double tap to zoom; more menu (Get
   Info, Open With…, Delete) and a bottom toolbar (Open With…, Info, Delete). Text (first 200 kB),
   PDF pages (QtPdf or `pdftoppm`), a card with "Open With…" for anything else.
+* **Open With** (sheet): the installed Linux desktop apps for the file's MIME type (`DesktopApps`:
+  `.desktop` files in `$XDG_DATA_HOME`/`$XDG_DATA_DIRS`, `mimeapps.list` defaults / added /
+  removed associations, the default first with "Default", then apps for the exact type, then for
+  parent types, by name; Hidden, Terminal and missing-TryExec entries and Files itself are left
+  out). Tapping one runs its `Exec` line (field codes expanded, started detached); "Other App…"
+  hands the file to `xdg-open`.
+* **Android packages**: tapping an `.apk` opens the card with "Install Android App" (also the first
+  row of the Open With sheet). It calls `org.tessera.Android1.InstallApk` (`AndroidApps`), shows a
+  spinner while it runs, then the result under the button and in a toast ("Installed" on success,
+  red message and a retry on failure). Without the service, or when Android is not set up, the
+  button is disabled with the reason ("Android apps unavailable").
 * **Recently Deleted**: freedesktop trash with `.trashinfo` (the mock writes them too); "N days"
   left as subtitle, footer about the 30-day limit, Recover (recreates a missing folder, unique
   name on a clash), Delete Now, Recover All / Delete All, and a purge of items older than 30 days at
@@ -56,9 +67,11 @@ qml/Main.qml        AppWindow -> FilesApp (two NavigationStacks + TabBar that sl
 src/filesextra.cpp  FilesBackend: folder footer, display names, recents groups, inline-rename checks,
                     untitled folders, archives (QProcess), trash recover/purge/undo
 qml/BrowsePage, RecentsPage, SearchPage, FolderPage, PreviewPage
-qml/NameSheet, DestinationSheet, InfoSheet, Toast (optional Undo action), InlineRename, FileOpener,
+src/desktopapps.*   DesktopApps (singleton): apps for a MIME type from .desktop files, Exec expansion, launch
+src/androidapps.*   AndroidApps (singleton): org.tessera.Android1 client (State, InstallApk), mock stand-in
+qml/NameSheet, DestinationSheet, InfoSheet, OpenWithSheet (+ AppIconTile), Toast (optional Undo action), InlineRename, FileOpener,
     FileGlyph, FileTile, SelectionCheck, BarButton, NameField (text field), RowSwipe (local SwipeActions copy)
-tests/              tst_filesbackend.cpp (QtTest), tst_files.qml (Qt Quick Test)
+tests/              tst_filesbackend.cpp, tst_desktopapps.cpp, tst_androidapps.cpp (QtTest), tst_files.qml
 screens/            light and dark screenshots made with apps/tools/app-shot.sh
 ```
 
@@ -69,7 +82,11 @@ screens/            light and dark screenshots made with apps/tools/app-shot.sh
 * `TESSERA_MOCK=1` (also screenshot mode): a deterministic tree in a temporary directory
   (documents, downloads, pictures with generated images, music, videos, an "SD Card" under the media
   root, a mock trash). Fixed modification times, nothing persisted, `xdg-open` is never started
-  (`FilesBackend.lastOpened` records the call). The tree is removed on exit.
+  (`FilesBackend.lastOpened` records the call). The tree is removed on exit. Mock mode also has a
+  fixed set of desktop apps (Document Viewer, Text Editor, Image Viewer, Media Player, Archive
+  Manager, Print) that are never started (`DesktopApps.lastLaunch` records the call), an APK in
+  Downloads ("Trail Maps.apk") and an in-process Android service (state "running", or
+  `$TESSERA_FAKE_ANDROID_STATE`; names containing "broken" fail to install).
 
 ## Tests
 
@@ -86,12 +103,21 @@ screens/            light and dark screenshots made with apps/tools/app-shot.sh
   destination picker, text/image/PDF previews, preview swipe / chrome toggle / drag-down dismiss,
   icon view and sort, context menu and Get Info, grouped recents, Search tab (query, recent
   searches, kind token), tab switching.
+* `app.files.tst_desktopapps` (QtTest): fixture data/config dirs; default first and ordering,
+  parent types, removed associations, Hidden / Terminal / TryExec / Type=Link / own entry, localised
+  names, Exec field codes and quoting, dry-run launch, the mock apps.
+* `app.files.tst_androidapps` (QtTest): a fake `org.tessera.Android1` on a private `dbus-daemon`:
+  absent service, appearing later, `StateChanged` and `PropertiesChanged`, install success /
+  failure / one at a time, the service vanishing mid-install, the mock stand-in.
+* `tst_files.qml` also covers the Open With sheet (apps per type, launching the chosen app, Cancel)
+  and APKs (progress then result, install from the sheet, failure shown, no Android service).
 * `app.files.shot` smoke screenshot (fails on any QML warning).
 
 ## Screens
 
-`documents-icons`, `recents`, `trash`, `image-preview`, `search-tab`, `search-tab-results` (each
-with `-dark`), `image-preview-chrome-hidden`, `more-menu`, and the older browse / list / sheet
+`documents-icons`, `recents`, `trash`, `image-preview`, `search-tab`, `search-tab-results`,
+`open-with`, `apk-card` (each with `-dark`), `open-with-apk`, `apk-installing`, `apk-installed`,
+`apk-unavailable`, `image-preview-chrome-hidden`, `more-menu`, and the older browse / list / sheet
 shots.
 
 ## Known gaps / TODO
@@ -112,5 +138,8 @@ shots.
 * Real device: removable media is looked up in `/run/media/$USER`, `/media/$USER`, `/run/media`;
   no mount/eject handling.
 * Text files over 200 kB are truncated in the preview. No editing.
-* "Open With…" uses `xdg-open` only (no share sheet yet). Deleting from storage without a trash asks for a second, explicit "Delete Permanently" confirmation; nothing is ever deleted silently.
+* "Open With…" lists desktop apps but app icons come only from absolute paths, `hicolor` and
+  `pixmaps` (no full icon theme lookup in Kit: core-request 18); others get a letter tile. There is
+  no share sheet yet. Installing an APK depends on the shell's Android service (core-request 17).
+  Deleting from storage without a trash asks for a second, explicit "Delete Permanently" confirmation; nothing is ever deleted silently.
 * Haptics follow the Kit patterns; untested on a device.

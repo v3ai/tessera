@@ -7,7 +7,6 @@ Item {
     property string text
     property string iconName
     property bool destructive: false
-    property bool enabled: true
     signal clicked()
 
     implicitHeight: KitTheme.tabBarHeight
