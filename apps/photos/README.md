@@ -21,7 +21,10 @@ apps/photos/
     EditPreview.qml     double-buffered preview image (no empty frame while a new edit renders)
     ValueArc.qml        value arc on a tool circle
     EditGlyphs.js       tool glyphs (original work)
-    AlbumsPage.qml      album cards + Favorites / Camera / Recently Deleted
+    AlbumsPage.qml      My Albums (two rows of 170 pt tiles scrolling sideways, See All) +
+                        Favorites / Camera / Recently Deleted
+    AllAlbumsPage.qml   See All: every album in a vertical two-column grid
+    AlbumTile.qml       album cover (radius 10), name, count
     CollectionPage.qml  one album or collection as a grid
     PhotoActions.qml    delete / purge confirmation, "Add to Album", "New Album", share placeholder, toast
     SelectionBar.qml    bottom toolbar while selecting
@@ -34,7 +37,7 @@ apps/photos/
     uihost.h            UiHost singleton: viewer handle, hidden cell, "tabs hidden"
   tests/                tst_library.cpp, tst_photos.qml
   screens/              screenshots (light and dark); make-screens.sh regenerates library(-3col,
-                        -13col, -dark), albums(-scrolled, -dark), editor-adjust(-dark)
+                        -13col, -dark), albums(-scrolled, -dark), recently-deleted, editor(-adjust, -adjust-dark)
 ```
 
 ## Data
@@ -50,6 +53,7 @@ apps/photos/
   `deleted` (`trash`, `orig`, `when`). Albums refer to photos by path, they never copy files.
 * **Settings**: the grid column count in `$XDG_CONFIG_HOME/tessera/photos.conf` (`gridColumns`;
   `TESSERA_PHOTOS_SETTINGS` overrides the file; in memory only in mock mode).
+* **Recently Deleted** cells show the days left (`29 days`, bottom-left over a shade).
 * **Delete** moves the file to `<AppData>/RecentlyDeleted/`, remembering where it came from;
   *Recover* moves it back; entries older than 30 days are removed at start. Favourites and album
   membership wait under the original path.
@@ -95,7 +99,8 @@ apps/photos/
   edits, trash / restore / purge with real files, 30 day expiry, `PhotoModel` filters and incremental
   row removal / insertion, image provider scaling and edits, mock determinism.
 * `tests/tst_photos.qml` (`app.photos.tst_photos`): opaque tab bar (pixels of the bar over the grid),
-  column pinch (never the level), anchored column changes + persistence, date span, editor always
+  column pinch (never the level), anchored column changes + persistence, date span, See All,
+  Recently Deleted days-left labels, editor always
   dark / tabs / filter / flip, adjust dial (-48 pt -> +20), cancel with changes asks, hold shows the
   original, grid, zoom levels, viewer open / swipe /
   favourite / bars, double tap zoom, swipe-down dismiss and spring back, back button, delete from the
@@ -115,5 +120,6 @@ apps/photos/
   so long dial drags lag on big photos.
 * No cross-fade to the next column layout while pinching; the nav bar is still see-through (Kit).
 * Context menus blur only with the GL renderer (Kit limitation).
-* Albums cannot be reordered; photos cannot be removed from an album in the viewer (use the grid menu).
+* Albums cannot be reordered; photos cannot be removed from an album in the viewer (use the grid
+  menu); See All has no Edit mode yet.
 * No persistent thumbnail cache on disk yet (the in-memory cache and QML pixmap cache are used).

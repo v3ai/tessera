@@ -82,7 +82,10 @@ bool isFavorite(int id)
 
 QDateTime deletedAt(int id)
 {
-    return QDateTime(QDate(2025, 11, 12 + (id - kDeletedFirst) * 4), QTime(18, 5), QTimeZone::UTC);
+    // 16, 12, 8 and 1 day(s) before "now" (2025-11-28): 14, 18, 22 and 29 days left.
+    static const int days[] = {12, 16, 20, 27};
+    const int k = std::clamp(id - kDeletedFirst, 0, 3);
+    return QDateTime(QDate(2025, 11, days[k]), QTime(18, 5), QTimeZone::UTC);
 }
 
 QImage render(int id, const QSize &size)

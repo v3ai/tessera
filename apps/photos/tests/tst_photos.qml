@@ -325,6 +325,8 @@ TestCase {
         const stack = findChild(content, "albumsStack")
         verify(stack)
         tryCompare(stack, "depth", 1)
+        tryVerify(() => findChild(content, "albumCard1") !== null, 3000)
+        waitForRendering(content, 1000)
         tap(content, findChild(content, "albumCard1"))
         tryCompare(stack, "depth", 2, 3000)
         tryCompare(stack, "progress", 1, 3000)
@@ -466,6 +468,56 @@ TestCase {
         const del = h.stack.currentPage
         compare(findChild(del, "collectionGrid").count, 4)
         compare(del.isDeleted, true)
+    }
+
+    // My Albums is two rows of tiles scrolling sideways; See All lists them in a vertical grid.
+    function test_seeAllPushesGrid() {
+        const h = createTemporaryObject(albumsComp, tc)
+        verify(h)
+        wait(250)
+        const rows = findChild(h, "albumRows")
+        verify(rows)
+        compare(rows.flow, GridView.FlowTopToBottom)
+        compare(rows.rows, 2)
+        const c0 = findChild(h, "albumCard0"), c1 = findChild(h, "albumCard1"), c2 = findChild(h, "albumCard2")
+        compare(c0.width, 170)
+        compare(c1.x, c0.x)                 // second album under the first
+        verify(c1.y > c0.y)
+        verify(c2.x > c0.x)                 // third in the next column
+        tap(h, findChild(h, "seeAllAlbums"))
+        tryCompare(h.stack, "depth", 2, 3000)
+        tryCompare(h.stack, "progress", 1, 3000)
+        const page = h.stack.currentPage
+        compare(page.objectName, "allAlbumsPage")
+        const g = findChild(page, "allAlbumsGrid")
+        compare(g.count, Library.albums.length)
+        tap(h, findChild(page, "allAlbumCard2"))
+        tryCompare(h.stack, "depth", 3, 3000)
+        tryCompare(h.stack, "progress", 1, 3000)
+        compare(h.stack.currentPage.title, Library.albums[2].name)
+    }
+
+    // Recently Deleted cells say how long they stay: the mock photo deleted a day ago has 29 days.
+    function test_deletedShowsDaysLeft() {
+        const h = createTemporaryObject(albumsComp, tc)
+        verify(h)
+        wait(250)
+        tap(h, findChild(h, "deletedRow"))
+        tryCompare(h.stack, "depth", 2, 3000)
+        tryCompare(h.stack, "progress", 1, 3000)
+        const grid = findChild(h.stack.currentPage, "collectionGrid")
+        tryCompare(grid, "count", 4, 2000)
+        wait(200)
+        const texts = []
+        for (let i = 0; i < grid.count; ++i) {
+            const cell = findChild(grid, "cell" + i)
+            verify(cell)
+            const label = findChild(cell, "daysLeft")
+            verify(label && label.visible)
+            texts.push(label.text)
+        }
+        verify(texts.indexOf("29 days") >= 0, texts.join(", "))
+        verify(texts.indexOf("14 days") >= 0, texts.join(", "))
     }
 
     function test_newAlbumFromSheet() {

@@ -28,3 +28,4 @@ shot albums-scrolled "$SCROLLED"
 shot editor "$VIEW,{\"tap\":[367,21]},{\"wait\":900},{\"tap\":[292,768]},{\"wait\":900}"
 shot editor-adjust "$EDIT"
 shot editor-adjust-dark "$EDIT" --dark
+shot recently-deleted "$SCROLLED,{\"tap\":[196,680]},{\"wait\":1000}"

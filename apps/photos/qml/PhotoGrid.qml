@@ -45,6 +45,7 @@ GridView {
     property var selection: ({})
     readonly property int selectionCount: Object.keys(selection).length
     property bool showFavoriteBadge: true
+    property bool showDaysLeft: false          // Recently Deleted: "29 days" on each cell
     property real bottomInset: 0
     property string footerText: ""
 
@@ -247,6 +248,29 @@ GridView {
                 size: 13
                 strokeWidth: 1.5
                 color: "#FFFFFF"
+            }
+            // Recently Deleted: days until the photo goes for good.
+            Rectangle {
+                visible: grid.showDaysLeft
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 26
+                gradient: Gradient {
+                    GradientStop { position: 0; color: "transparent" }
+                    GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.45) }
+                }
+                Text {
+                    objectName: "daysLeft"
+                    x: 5
+                    y: parent.height - height - 3
+                    readonly property int days: grid.showDaysLeft && Library.revision >= 0 ? Library.daysLeft(cell.path) : 0
+                    text: days === 1 ? "1 day" : days + " days"
+                    font.family: KitTheme.fontFamily
+                    font.pixelSize: 11
+                    font.weight: Font.Medium
+                    color: "white"
+                }
             }
             // Selection check
             Rectangle {
