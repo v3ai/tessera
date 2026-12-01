@@ -521,29 +521,145 @@ Item {
             Telephony.advanceClock(3725000)
             compare(findChild(overlay, "inCallStatus").text, "1:02:05")
 
-            tapObject("muteButton")
+            tapObject("callMute")
             verify(Telephony.muted)
-            tapObject("speakerButton")
+            tapObject("callSpeaker")
             verify(Telephony.speaker)
-            tapObject("holdButton")
+            tapObject("callHold")
             compare(Telephony.callState, "held")
             compare(findChild(overlay, "inCallStatus").text, "on hold")
-            tapObject("holdButton")
+            tapObject("callHold")
             compare(Telephony.callState, "active")
 
             // keypad: DTMF
-            tapObject("keypadButton")
-            verify(findChild(overlay, "dtmfKeypad").visible)
+            tapObject("callKeypad")
+            tryVerify(function () { return findChild(overlay, "dtmfKeypad").opacity > 0.99 })
             tapObject("key7")
             tapObject("key*")
             compare(Telephony.dtmfSent(), "7*")
             compare(findChild(overlay, "dtmfTyped").text, "7*")
 
             tapObject("hideKeypad")
-            verify(!findChild(overlay, "dtmfKeypad").visible)
-            tapObject("endCallButton")
+            tryVerify(function () { return !findChild(overlay, "dtmfKeypad").visible })
+            tapObject("callEnd")
             compare(Telephony.callState, "idle")
             tryVerify(function () { return !overlay.visible })
+        }
+
+        // ---- in-call layout (apps-comm spec 3.7, task S-1) ------------------------
+        function centreOf(name) {
+            const o = findChild(overlay, name)
+            verify(o, name)
+            return o.mapToItem(root, o.width / 2, o.height / 2)
+        }
+        function test_inCallGridIsThreeByTwo() {
+            Telephony.dial("+49 30 1234")
+            Telephony.simulateRemoteAnswer()
+            tryVerify(function () { return overlay.presence > 0.99 && findChild(overlay, "callControls").opacity > 0.99 }, 3000)
+            const names = [["callSpeaker", "callMute", "callKeypad"], ["callHold", "callEnd", "callMessage"]]
+            const W = root.width, H = root.height
+            for (let r = 0; r < 2; ++r) {
+                for (let c = 0; c < 3; ++c) {
+                    const o = findChild(overlay, names[r][c])
+                    verify(o, names[r][c])
+                    compare(o.row, r)
+                    compare(o.column, c)
+                    compare(o.width, 76)
+                    const p = centreOf(names[r][c])
+                    fuzzyCompare(p.x, W / 2 + (c - 1) * 106, 0.5)
+                    fuzzyCompare(p.y, r === 1 ? H - 113 : H - 113 - 112, 0.5)
+                }
+            }
+            // labels: lower case, none under End
+            compare(findChild(findChild(overlay, "callMessage"), "callButtonLabel").text, "message")
+            compare(findChild(findChild(overlay, "callSpeaker"), "callButtonLabel").text, "speaker")
+            verify(!findChild(findChild(overlay, "callEnd"), "callButtonLabel").visible)
+            // a single call cannot be held on this modem: shown, disabled
+            verify(findChild(overlay, "callHold").visible)
+            compare(findChild(overlay, "callHold").enabled, Telephony.canHold)
+            Telephony.hangup()
+        }
+        function test_endLeavesCallEndedForOverASecond() {
+            Telephony.dial("+49 30 1234")
+            Telephony.simulateRemoteAnswer()
+            tryVerify(function () { return overlay.presence > 0.99 })
+            const status = findChild(overlay, "inCallStatus")
+            const n = Haptics.eventCount
+            tapObject("callEnd")
+            compare(Telephony.callState, "idle")
+            verify(Haptics.eventCount > n)
+            compare(Haptics.lastEvent, "impact-light")
+            compare(status.text, "Call Ended")
+            compare(findChild(overlay, "inCallName").text, "+49 30 1234")   // still says who
+            verify(!findChild(overlay, "callControls").enabled, "buttons disabled once ended")
+            const t0 = Date.now()
+            wait(1000)
+            verify(overlay.visible && overlay.presence > 0.99, "still showing after 1 s")
+            compare(status.text, "Call Ended")
+            tryVerify(function () { return !overlay.visible }, 3000)
+            verify(Date.now() - t0 >= 1150)
+        }
+        function test_remoteHangupClosesKeypadAndShowsEnded() {
+            Telephony.dial("5")
+            Telephony.simulateRemoteAnswer()
+            tryVerify(function () { return overlay.presence > 0.99 })
+            tapObject("callKeypad")
+            tryVerify(function () { return findChild(overlay, "dtmfKeypad").opacity > 0.99 })
+            Telephony.simulateRemoteHangup()
+            compare(findChild(overlay, "inCallStatus").text, "Call Ended")
+            tryVerify(function () { return !findChild(overlay, "dtmfKeypad").visible })
+            tryVerify(function () { return !overlay.visible }, 3000)
+        }
+        function test_newCallDuringEndedStateTakesOver() {
+            Telephony.dial("5")
+            Telephony.simulateRemoteAnswer()
+            tryVerify(function () { return overlay.presence > 0.99 })
+            Telephony.hangup()
+            compare(findChild(overlay, "inCallStatus").text, "Call Ended")
+            Telephony.dial("6")
+            compare(findChild(overlay, "inCallStatus").text, "calling…")
+            compare(findChild(overlay, "inCallName").text, "6")
+            wait(1400)
+            verify(overlay.visible)
+            Telephony.hangup()
+            tryVerify(function () { return !overlay.visible }, 3000)
+        }
+        function test_missedRingShowsNoEndedScreen() {
+            Telephony.simulateIncomingCall("7", "Ring")
+            tryVerify(function () { return overlay.presence > 0.99 })
+            Telephony.simulateRemoteHangup()
+            tryVerify(function () { return !overlay.visible }, 1000)
+        }
+        function test_messageOpensSmsAndKeepsCall() {
+            Telephony.dial("+49 30 1234")
+            Telephony.simulateRemoteAnswer()
+            tryVerify(function () { return overlay.presence > 0.99 && findChild(overlay, "callControls").opacity > 0.99 })
+            const msg = findChild(overlay, "callMessage")
+            verify(msg.enabled, "message enabled")
+            tapObject("callMessage")
+            compare(findChild(overlay, "inCallScreen").lastMessageUri, "sms:+49 30 1234")
+            compare(Telephony.callState, "active")
+            AppWindowModel.closeAll()
+            Telephony.hangup()
+        }
+        function test_keypadCrossFadesButtonsAndLiftsName() {
+            Telephony.dial("5")
+            Telephony.simulateRemoteAnswer()
+            tryVerify(function () { return overlay.presence > 0.99 && findChild(overlay, "callControls").opacity > 0.99 })
+            const name = findChild(overlay, "inCallName")
+            const y0 = name.mapToItem(root, 0, 0).y
+            tapObject("callKeypad")
+            tryVerify(function () { return findChild(overlay, "dtmfKeypad").opacity > 0.99 })
+            verify(!findChild(overlay, "callMute").visible)
+            verify(findChild(overlay, "callEnd").visible)
+            tryVerify(function () { return name.mapToItem(root, 0, 0).y < y0 - 20 })
+            // the bottom key row sits on the old top button row
+            const k0 = centreOf("key0")
+            fuzzyCompare(k0.x, root.width / 2, 0.5)
+            fuzzyCompare(k0.y, root.height - 113 - 112, 0.5)
+            const hide = centreOf("hideKeypad")
+            fuzzyCompare(hide.x, root.width / 2 + 106, 0.5)
+            Telephony.hangup()
         }
 
         function test_waitingOverlayOffersThreeChoices() {
@@ -557,7 +673,7 @@ Item {
             compare(Telephony.callState, "active")
             compare(Telephony.currentNumber, "222")
             tryVerify(function () { return !findChild(overlay, "incomingCall").visible })
-            tapObject("holdButton")                  // swap
+            tapObject("callHold")                  // swap
             compare(Telephony.currentNumber, "111")
         }
 

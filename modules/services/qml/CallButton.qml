@@ -1,4 +1,6 @@
-// CallButton - round toggle used on the in-call screen (mute, keypad, speaker, hold).
+// CallButton - 76 pt round toggle of the in-call grid (speaker, mute, keypad, hold,
+// message). Rest: white 18 % disc, white glyph; selected: white disc, dark glyph;
+// pressed: brighter / slightly see-through and scaled to 0.92; disabled: 35 %.
 import QtQuick
 import Tessera.Core
 
@@ -8,43 +10,51 @@ Item {
     property string icon
     property string text
     property bool checked: false
-    property color checkedColor: Theme.tileOn
+    property color checkedColor: CallStyle.buttonSelected
+    readonly property bool pressed: area.pressed
     signal clicked()
 
-    implicitWidth: CallStyle.buttonSize + Theme.spacing.s
-    implicitHeight: CallStyle.buttonSize + Theme.spacing.s + CallStyle.captionHeight
+    width: CallStyle.buttonSize
+    height: CallStyle.buttonSize
+    implicitWidth: CallStyle.buttonSize
+    implicitHeight: CallStyle.buttonSize
+    opacity: enabled ? 1 : CallStyle.disabledOpacity
+
+    Accessible.role: Accessible.Button
+    Accessible.name: text
+    Accessible.checked: checked
 
     Rectangle {
         id: disc
-        width: CallStyle.buttonSize
-        height: CallStyle.buttonSize
-        radius: CallStyle.buttonSize / 2
-        anchors.horizontalCenter: parent.horizontalCenter
-        color: root.checked ? root.checkedColor : Theme.tileOff
+        objectName: "callButtonDisc"
+        anchors.fill: parent
+        radius: width / 2
+        color: root.checked ? (area.pressed ? CallStyle.buttonSelectedPressed : root.checkedColor)
+                            : (area.pressed ? CallStyle.buttonRestPressed : CallStyle.buttonRest)
         scale: area.pressed ? 0.92 : 1.0
-        opacity: root.enabled ? 1 : 0.4
         Behavior on scale { SpringBehavior { preset: Motion.snappy } }
         Behavior on color { ColorAnimation { duration: Motion.fast } }
 
         Icon {
             anchors.centerIn: parent
             name: root.icon
-            size: Theme.iconSize.medium
-            color: root.checked ? Theme.tileGlyphOn : Theme.tileGlyphOff
+            size: CallStyle.inCallGlyph
+            color: root.checked ? CallStyle.glyphSelected : CallStyle.glyphOnTint
         }
     }
     ShellText {
-        anchors.top: disc.bottom
-        anchors.topMargin: CallStyle.captionGap
+        objectName: "callButtonLabel"
+        y: parent.height + CallStyle.captionGap
         anchors.horizontalCenter: parent.horizontalCenter
+        visible: text.length > 0
         text: root.text
         font: Theme.footnote
-        color: Theme.onWallpaper
-        opacity: root.enabled ? 1 : 0.4
+        color: CallStyle.glyphOnTint
     }
     MouseArea {
         id: area
         anchors.fill: parent
+        anchors.margins: -4
         enabled: root.enabled
         onClicked: {
             Haptics.selection()
