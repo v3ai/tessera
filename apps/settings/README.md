@@ -28,6 +28,7 @@ write re-reads the file and patches only the key it owns (the shell and the setu
 |------|------|------|
 | Appearance, Do Not Disturb, Low Power Mode, Reduce Motion, Airplane Mode | `shell.conf` (INI of `ShellState`) | `appearanceMode` (light/dark/auto), `darkMode`, `doNotDisturb`, `lowPowerMode`, `reduceMotion`, `airplaneMode` |
 | Radios to restore after Airplane Mode | `settings.json` | `airplane.restore` (comma list: `wifi`, `bluetooth`, `modem`) |
+| Wi-Fi | `settings.json` | `wifi.askToJoin` (`ask` / `notify` / `off`, default notify); networks themselves live in NetworkManager |
 | Keyboard | `settings.json` | `keyboard.autoCapitalization`, `.autoCorrection`, `.checkSpelling`, `.capsLock`, `.predictive`, `.smartPunctuation`, `.characterPreview`, `.periodShortcut` (default true), `keyboard.haptics` (default false) |
 | Wallpaper | `wallpaper.ini` (what `WallpaperStore` loads) and `settings.json` | `home`, `lock`; mirrored as `wallpaper.home`, `wallpaper.lock` |
 | Passcode | `settings.json` | `passcode` = `{algo: pbkdf2-sha256, iterations: 100000, salt, hash, length}` exactly as `Passcode` in core writes it |
@@ -58,7 +59,7 @@ In mock mode (`TESSERA_MOCK=1`, screenshot runs) `PrefsStore` is memory-only: no
 
 | Service (QML singleton) | Real backend | Mock |
 |--------------------------|--------------|------|
-| `WifiService` | NetworkManager via NetworkManagerQt (compiled in when installed; otherwise "unavailable") | 6 fixed networks, join/forget/scan |
+| `WifiService` | NetworkManager via NetworkManagerQt (compiled in when installed; otherwise "unavailable"); Network page values from the device's `Ip4Config`, Auto-Join is the profile's autoconnect, "Other..." adds a hidden profile | 6 fixed networks, join/forget/scan, fixed addresses, hidden "Studio Hidden" / `hidden-pass` |
 | `BluetoothService` | BlueZ over system D-Bus (`GetManagedObjects`, `Adapter1`, `Device1`); discovery starts once the adapter is powered, paired devices are trusted, RSSI-only updates do not refresh the lists | paired and nearby devices |
 | `MobileService` | ModemManager over D-Bus (IMEI, operator, signal, SIM PIN lock/change with retries and PUK state). The data switch is the shell's cellular-data semantics: autoconnect of the Gsm connections plus deactivating the active one (NetworkManagerQt); the WWAN radio is never touched, it carries calls and SMS | one SIM, PIN 1234, 3 tries then PUK |
 | `AudioService` | `wpctl` on `@DEFAULT_AUDIO_SINK@`, `pactl` as fallback; writes coalesced to 60 ms, polled every 2 s while the Sounds page is visible | 70 % |
@@ -79,7 +80,7 @@ src/        prefsstore, passcodestore, wifiservice, bluetoothservice, mobileserv
             + common.h (mock switch)
 qml/        Main, RootPage (search, deep links), one *Page per panel, PasscodeSheet (numeric keypad flow),
             SRow (ListRow with a local glyph tile or app icon), SliderRow, FieldRow, MenuRow (value + context menu),
-            ButtonRow, ResultRow (search result with the match in semibold), RowHighlight (search target pulse),
+            ButtonRow, NetworkRow + WifiBars (Wi-Fi rows), ResultRow (search result with the match in semibold), RowHighlight (search target pulse),
             DeviceCard, CalendarGrid, WheelColumn, Hint, AppearanceCard, WallpaperThumb,
             Catalog.js (panels + search index), Glyphs.js (local line icons), Wallpapers.js, Ringtones.js
 tests/      tst_prefsstore.cpp, tst_passcode.cpp, tst_services.cpp (QtTest), tst_settings.qml (Qt Quick Test)
@@ -100,6 +101,10 @@ screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
 * **Search targets**: a `Catalog.searchOnly` entry names the `objectName` of its row (`row`); `RootPage.open(panel,
   row)` pushes the page, scrolls the row into the upper third and pulses it (`RowHighlight`, objectName
   `highlightPulse`, `pulses` counts). Keep those objectNames stable when editing a page.
+* **Wi-Fi**: the current network sits in the toggle card, saved networks in range under My Networks, the rest
+  under Networks (spinner while scanning, every 10 s while the page is open) with "Other..." for hidden networks.
+  (i) opens the Network page (`WifiNetworkPage`: Forget with confirmation, Disconnect, Auto-Join, IPv4 and DNS
+  values, long-press to copy); Edit lists every saved network (`KnownNetworksPage`, swipe to forget).
 * Rows below the root list carry no icon tiles (plain `ListRow`); only the root, search results and app lists do.
 * Sliders write on release (`SliderRow.released`), not on every move; brightness and volume go to the system through
   the coalescing services.
@@ -117,7 +122,8 @@ screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
 * `tst_settings.qml`: touches through every page: device card, rename, Airplane Mode off/restore, search recents,
   grouping, semibold match and target-row pulse, previews menu, General without tiles, Storage, Keyboard, Reset All
   Settings and Shut Down, root values and search ranking, swipe-back, deep links and
-  aliases, Wi-Fi password sheet, wrong password alert, forget by swipe action, Bluetooth pairing alert, SIM PIN sheet,
+  aliases, Wi-Fi sections, signal buckets, scan spinner, Ask to Join, Network page values / Auto-Join / Forget,
+  hidden network sheet, Wi-Fi password sheet, wrong password alert, forget by swipe action, Bluetooth pairing alert, SIM PIN sheet,
   per-app notifications, volume slider drag, Focus, appearance cards, brightness/text size, auto-lock, wallpaper
   home/lock/both, home screen options, accessibility, battery, the full passcode on / change / off flow and the
   4-digit option, About values, update check, date and language.

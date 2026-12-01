@@ -93,6 +93,13 @@ consumer. Until then they are stored and shown but have no effect.
 23. **Storage**: General > Storage walks the home folders on a worker thread. Per-app sizes are guessed from data folders
     named after the desktop id (`~/.local/share/<id>`, `~/.cache/<name>`, `~/.config`, `~/.var/app`). A shell/app
     registry of each app's data directories would make this exact.
+24. **Ask to Join Networks (S4)**: `settings.json` `wifi.askToJoin` = `ask` | `notify` | `off` (default `notify`). Needs a
+    shell consumer: when no known network is in range, `ask` shows a banner/sheet listing networks to join, `notify`
+    posts a quiet notification, `off` does nothing.
+25. **Kit: info button and leading checkmark rows (S4)**: Wi-Fi rows need a trailing (i) button that is its own tap
+    target and a checkmark placed before the trailing glyphs. Settings draws both locally (`NetworkRow.qml`, the
+    button parented above the row's tap area). Proposed `ListRow.infoButton: bool` + `signal infoClicked()` and
+    `ListRow.checkmarkPosition`.
 
 ## Kit (2)
 

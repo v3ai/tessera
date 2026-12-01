@@ -3,6 +3,7 @@
 
 #include "common.h"
 
+#include <QSet>
 #include <QTimer>
 #include <algorithm>
 
@@ -11,6 +12,7 @@
 #include <NetworkManagerQt/ActiveConnection>
 #include <NetworkManagerQt/Connection>
 #include <NetworkManagerQt/ConnectionSettings>
+#include <NetworkManagerQt/IpConfig>
 #include <NetworkManagerQt/Manager>
 #include <NetworkManagerQt/Settings>
 #include <NetworkManagerQt/WirelessDevice>
@@ -112,10 +114,49 @@ public:
             }
         m_nets.erase(std::remove_if(m_nets.begin(), m_nets.end(), [](const WifiNetwork &n) { return !n.inRange && !n.known; }),
                      m_nets.end());
+        m_noAutoJoin.remove(ssid);
         Q_EMIT changed();
+    }
+    QVariantMap details(const QString &ssid) const override
+    {
+        QVariantMap d{{QStringLiteral("configureIp"), QStringLiteral("Automatic")},
+                      {QStringLiteral("configureDns"), QStringLiteral("Automatic")},
+                      {QStringLiteral("autoJoin"), !m_noAutoJoin.contains(ssid)}};
+        for (const auto &n : m_nets)
+            if (n.ssid == ssid && n.connected) {
+                d.insert(QStringLiteral("ipv4Address"), QStringLiteral("192.168.178.42"));
+                d.insert(QStringLiteral("subnetMask"), QStringLiteral("255.255.255.0"));
+                d.insert(QStringLiteral("router"), QStringLiteral("192.168.178.1"));
+                d.insert(QStringLiteral("dns"), QStringLiteral("192.168.178.1"));
+            }
+        return d;
+    }
+    void setAutoJoin(const QString &ssid, bool on) override
+    {
+        if (on)
+            m_noAutoJoin.remove(ssid);
+        else
+            m_noAutoJoin.insert(ssid);
+        Q_EMIT changed();
+    }
+    void joinHidden(const QString &ssid, const QString &password) override
+    {
+        // The mock knows one hidden network, "Studio Hidden" (password "hidden-pass").
+        QTimer::singleShot(450, this, [this, ssid, password] {
+            if (ssid != QLatin1String("Studio Hidden") || password != QLatin1String("hidden-pass")) {
+                Q_EMIT joinFinished(ssid, false, QStringLiteral("Network not found"));
+                return;
+            }
+            for (auto &o : m_nets)
+                o.connected = false;
+            m_nets.append({ssid, 66, true, true, true, true});
+            Q_EMIT changed();
+            Q_EMIT joinFinished(ssid, true, QString());
+        });
     }
 
 private:
+    QSet<QString> m_noAutoJoin;
     bool m_on = true;
     bool m_secretFixed = false;
     bool m_scanning = false;
@@ -226,6 +267,81 @@ public:
         for (const Connection::Ptr &c : savedFor(ssid))
             c->remove();
         schedule();
+    }
+    QVariantMap details(const QString &ssid) const override
+    {
+        QVariantMap d{{QStringLiteral("configureIp"), QStringLiteral("Automatic")},
+                      {QStringLiteral("configureDns"), QStringLiteral("Automatic")}};
+        const Connection::List saved = savedFor(ssid);
+        d.insert(QStringLiteral("autoJoin"), saved.isEmpty() || saved.first()->settings()->autoconnect());
+        if (!saved.isEmpty()) {
+            const QVariantMap ip4 = saved.first()->settings()->toMap().value(QStringLiteral("ipv4"));
+            if (ip4.value(QStringLiteral("method")).toString() == QLatin1String("manual"))
+                d.insert(QStringLiteral("configureIp"), QStringLiteral("Manual"));
+            if (ip4.value(QStringLiteral("ignore-auto-dns")).toBool())
+                d.insert(QStringLiteral("configureDns"), QStringLiteral("Manual"));
+        }
+        AccessPoint::Ptr ap = m_dev ? m_dev->activeAccessPoint() : AccessPoint::Ptr();
+        if (ap && ap->ssid() == ssid) {
+            const IpConfig ip = m_dev->ipV4Config();
+            if (!ip.addresses().isEmpty()) {
+                const IpAddress a = ip.addresses().first();
+                d.insert(QStringLiteral("ipv4Address"), a.ip().toString());
+                d.insert(QStringLiteral("subnetMask"), a.netmask().toString());
+                d.insert(QStringLiteral("router"), ip.gateway().isEmpty() ? a.gateway().toString() : ip.gateway());
+            }
+            QStringList dns;
+            for (const QHostAddress &h : ip.nameservers())
+                dns << h.toString();
+            d.insert(QStringLiteral("dns"), dns.join(QStringLiteral(", ")));
+        }
+        return d;
+    }
+    void setAutoJoin(const QString &ssid, bool on) override
+    {
+        for (const Connection::Ptr &c : savedFor(ssid)) {
+            ConnectionSettings::Ptr cs = c->settings();
+            if (cs->autoconnect() != on) {
+                cs->setAutoconnect(on);
+                c->update(cs->toMap());
+            }
+        }
+        schedule();
+    }
+    void joinHidden(const QString &ssid, const QString &password) override
+    {
+        if (!m_dev) {
+            Q_EMIT joinFinished(ssid, false, QStringLiteral("Wi-Fi unavailable"));
+            return;
+        }
+        ConnectionSettings cs(ConnectionSettings::Wireless);
+        cs.setId(ssid);
+        cs.setUuid(ConnectionSettings::createNewUuid());
+        cs.setAutoconnect(true);
+        auto ws = cs.setting(Setting::Wireless).staticCast<WirelessSetting>();
+        ws->setInitialized(true);
+        ws->setSsid(ssid.toUtf8());
+        ws->setHidden(true);
+        if (!password.isEmpty()) {
+            ws->setSecurity(QStringLiteral("802-11-wireless-security"));
+            auto sec = cs.setting(Setting::WirelessSecurity).staticCast<WirelessSecuritySetting>();
+            sec->setInitialized(true);
+            sec->setKeyMgmt(WirelessSecuritySetting::WpaPsk);
+            sec->setPsk(password);
+            sec->setPskFlags(Setting::None);
+        }
+        auto *w = new QDBusPendingCallWatcher(addAndActivateConnection(cs.toMap(), m_dev->uni(), QStringLiteral("/")), this);
+        connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, ssid] {
+            w->deleteLater();
+            if (w->isError()) {
+                Q_EMIT joinFinished(ssid, false, QStringLiteral("Could not connect"));
+                return;
+            }
+            const auto args = w->reply().arguments();
+            const QString active = qvariant_cast<QDBusObjectPath>(args.last()).path();
+            const QString created = args.size() > 1 ? qvariant_cast<QDBusObjectPath>(args.first()).path() : QString();
+            track(ssid, active, created);
+        });
     }
 
 private:
@@ -353,6 +469,9 @@ public:
     void join(const QString &ssid, const QString &) override { Q_EMIT joinFinished(ssid, false, QStringLiteral("Wi-Fi unavailable")); }
     void disconnectFromNetwork() override {}
     void forget(const QString &) override {}
+    QVariantMap details(const QString &) const override { return {}; }
+    void setAutoJoin(const QString &, bool) override {}
+    void joinHidden(const QString &ssid, const QString &) override { Q_EMIT joinFinished(ssid, false, QStringLiteral("Wi-Fi unavailable")); }
 };
 
 } // namespace
@@ -426,6 +545,18 @@ QVariantList WifiService::knownNetworks() const
     return out;
 }
 
+QVariantList WifiService::known() const
+{
+    QVariantList out;
+    for (const auto &n : m_b->networks())
+        if (n.known)
+            out << toMap(n);
+    std::sort(out.begin(), out.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value(QStringLiteral("ssid")).toString().localeAwareCompare(b.toMap().value(QStringLiteral("ssid")).toString()) < 0;
+    });
+    return out;
+}
+
 QString WifiService::connectedSsid() const
 {
     for (const auto &n : m_b->networks())
@@ -444,4 +575,14 @@ void WifiService::join(const QString &ssid, const QString &password)
     m_error.clear();
     Q_EMIT changed();
     m_b->join(ssid, password);
+}
+
+void WifiService::joinHidden(const QString &ssid, const QString &password)
+{
+    if (!m_joining.isEmpty() || ssid.trimmed().isEmpty())
+        return;
+    m_joining = ssid.trimmed();
+    m_error.clear();
+    Q_EMIT changed();
+    m_b->joinHidden(m_joining, password);
 }

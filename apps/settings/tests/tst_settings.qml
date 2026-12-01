@@ -340,6 +340,12 @@ TestCase {
         compare(join.enabled, false)                     // no second submit while the first is in flight
         tryVerify(() => WifiService.joining === "", 3000)
         verify(!alert.presented)
+        const wrong = findChild(p, "wrongPassword")
+        tryVerify(() => wrong.presented)
+        compare(wrong.title, "Incorrect password for “Mesh-7F2A”")
+        compare(input.text, "")                               // cleared for the next try
+        wrong.triggered(0)
+        wrong.dismiss()
         compare(findChild(p, "passwordError").text, "Incorrect password. Try again.")
         compare(WifiService.connectedSsid !== "Mesh-7F2A", true)
     }
@@ -352,6 +358,10 @@ TestCase {
         mouseClick(findChild(p, "net-Atelier-5G"))
         tryVerify(() => sheet.presented, 3000)
         compare(findChild(p, "passwordError").text, "Incorrect password. Try again.")
+        const wrong = findChild(p, "wrongPassword")
+        tryVerify(() => wrong.presented)
+        wrong.dismiss()
+        tryVerify(() => !wrong.presented)
         wait(300)
         const input = findChild(findChild(p, "passwordField"), "fieldInput")
         type(input, "new-secret-1")
@@ -373,11 +383,92 @@ TestCase {
             return true
         })
         compare(findChild(p, "net-Cafe Lumen").actions.length, 0)   // unknown networks have nothing to forget
-        // Known but out of range networks are listed below and can be forgotten too.
-        const known = findChild(p, "known-Office Mesh")
+        // Known but out of range networks are listed behind Edit and can be forgotten there.
+        mouseClick(findChild(nav, "wifiEdit"))
+        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const k = nav.currentPage
+        compare(k.objectName, "knownNetworksPage")
+        const known = findChild(k, "known-Office Mesh")
         verify(known)
         known.trigger("forget")
         tryCompare(WifiService.knownNetworks, "length", 0)
+    }
+
+    function test_wifiSectionsAndAskToJoin() {
+        start()
+        const p = open("wifi")
+        // The current network sits in the toggle card; saved ones under My Networks; the rest below.
+        verify(findChild(findChild(p, "myNetworks"), "net-Atelier-5G") || WifiService.connectedSsid === "Atelier-5G")
+        verify(findChild(findChild(p, "otherNetworks"), "net-Cafe Lumen"))
+        verify(!findChild(findChild(p, "otherNetworks"), "net-" + WifiService.connectedSsid))
+        verify(findChild(p, "otherRow"))
+        compare(findChild(findChild(p, "net-Cafe Lumen"), "signal").level, 3)       // 71 %
+        compare(findChild(findChild(p, "net-Mesh-7F2A"), "signal").level, 1)        // 27 %
+        WifiService.scan()
+        tryVerify(() => findChild(p, "scanSpinner").visible)
+        tryVerify(() => !findChild(p, "scanSpinner").visible, 3000)
+        const ask = findChild(p, "askToJoinRow")
+        compare(findChild(ask, "menuValueText").text, "Notify")
+        findChild(ask, "choiceMenu").triggered(0)
+        compare(PrefsStore.value("wifi.askToJoin"), "ask")
+        PrefsStore.remove("wifi")
+        tapSwitch(p, "wifiToggle")
+        compare(findChild(p, "wifiOffHint").text, "Turn on Wi-Fi to join a network.")
+        tapSwitch(p, "wifiToggle")
+    }
+
+    function test_wifiNetworkPageShowsAddressesAndForgets() {
+        start()
+        WifiService.join("Fernweh 5G")
+        tryCompare(WifiService, "connectedSsid", "Fernweh 5G", 3000)
+        const p = open("wifi")
+        wait(100)
+        mouseClick(findChild(p, "info-Fernweh 5G"))
+        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const n = nav.currentPage
+        compare(n.objectName, "wifiNetworkPage")
+        compare(n.title, "Fernweh 5G")
+        compare(findChild(findChild(n, "ipv4Address"), "rowValue").text, "192.168.178.42")
+        compare(findChild(findChild(n, "router"), "rowValue").text, "192.168.178.1")
+        verify(findChild(n, "disconnectRow").visible)
+        tapSwitch(n, "autoJoinRow")
+        compare(WifiService.details("Fernweh 5G").autoJoin, false)
+        tapSwitch(n, "autoJoinRow")
+        mouseClick(findChild(n, "forgetRow"))
+        const confirm = findChild(n, "forgetConfirm")
+        tryVerify(() => confirm.presented)
+        compare(confirm.title, "Forget Wi-Fi Network “Fernweh 5G”?")
+        confirm.triggered(1)
+        tryCompare(nav, "depth", 2, 3000)
+        verify(!WifiService.known.some((k) => k.ssid === "Fernweh 5G"))
+        // Back to the network the other tests expect.
+        WifiService.join("Fernweh 5G", "fernweh-secret")
+        tryCompare(WifiService, "connectedSsid", "Fernweh 5G", 3000)
+    }
+
+    function test_wifiOtherJoinsAHiddenNetwork() {
+        start()
+        const p = open("wifi")
+        wait(100)
+        mouseClick(findChild(p, "otherRow"))
+        const sheet = findChild(p, "hiddenSheet")
+        tryVerify(() => sheet.presented)
+        wait(300)
+        const join = findChild(p, "hiddenJoin")
+        compare(join.enabled, false)
+        type(findChild(findChild(p, "hiddenName"), "fieldInput"), "Studio Hidden")
+        compare(join.enabled, true)                           // open network: no password needed
+        type(findChild(findChild(p, "hiddenPassword"), "fieldInput"), "hidden")
+        compare(join.enabled, false)                          // too short for WPA
+        type(findChild(findChild(p, "hiddenPassword"), "fieldInput"), "-pass")
+        mouseClick(join)
+        tryCompare(WifiService, "connectedSsid", "Studio Hidden", 3000)
+        tryVerify(() => !sheet.presented)
+        WifiService.forget("Studio Hidden")
+        WifiService.join("Fernweh 5G")
+        tryCompare(WifiService, "connectedSsid", "Fernweh 5G", 3000)
     }
 
     // ------------------------------------------------------------------ Bluetooth

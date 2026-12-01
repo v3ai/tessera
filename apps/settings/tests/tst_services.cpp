@@ -128,6 +128,32 @@ private Q_SLOTS:
         QCOMPARE(w.networks().size(), 0);
     }
 
+    void wifiDetailsAutoJoinAndHiddenNetworks()
+    {
+        WifiService w(makeMockWifiBackend());
+        const QVariantMap cur = w.details("Fernweh 5G");
+        QCOMPARE(cur.value("ipv4Address").toString(), QString("192.168.178.42"));
+        QCOMPARE(cur.value("configureIp").toString(), QString("Automatic"));
+        QVERIFY(cur.value("autoJoin").toBool());
+        QVERIFY(!w.details("Hexagon-2G").contains("ipv4Address"));    // not the current network
+        w.setAutoJoin("Hexagon-2G", false);
+        QVERIFY(!w.details("Hexagon-2G").value("autoJoin").toBool());
+        // Every saved network, sorted by name, in range or not.
+        QStringList known;
+        for (const QVariant &v : w.known())
+            known << v.toMap().value("ssid").toString();
+        QCOMPARE(known, QStringList({"Atelier-5G", "Fernweh 5G", "Hexagon-2G", "Office Mesh"}));
+        QSignalSpy done(&w, &WifiService::joinFinished);
+        w.joinHidden("Nope", "whatever-1");
+        QTRY_COMPARE(done.count(), 1);
+        QVERIFY(!done.at(0).at(1).toBool());
+        w.joinHidden("Studio Hidden", "hidden-pass");
+        QCOMPARE(w.joining(), QString("Studio Hidden"));
+        QTRY_COMPARE(done.count(), 2);
+        QVERIFY(done.at(1).at(1).toBool());
+        QCOMPARE(w.connectedSsid(), QString("Studio Hidden"));
+    }
+
     void wifiScanReportsProgress()
     {
         WifiService w(makeMockWifiBackend());
