@@ -1,0 +1,63 @@
+# ctest apps.cmake_desktop: the .desktop generation of tessera_add_app().
+#   cmake -DOUT=<scratch dir> -P check_desktop.cmake
+# Writes desktop files through the same helpers tessera_add_app() uses and checks
+# the MimeType= line and the %u / %U Exec argument.
+if(NOT OUT)
+    message(FATAL_ERROR "pass -DOUT=<dir>")
+endif()
+get_filename_component(_here "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
+include("${_here}/../TesseraApp.cmake")
+# include() sets TESSERA_APPS_CMAKE_DIR from the included file's directory.
+file(REMOVE_RECURSE "${OUT}")
+file(MAKE_DIRECTORY "${OUT}")
+
+set(APP_NAME_FIELD "Phone")
+set(APP_COMMENT "")
+set(APP_CATEGORIES "Utility;")
+set(APP_KEYWORDS "")
+set(APP_NODISPLAY "false")
+set(APP_DESKTOP_ID "org.example.Phone")
+
+function(expect_line file regex what)
+    file(STRINGS "${file}" lines REGEX "${regex}")
+    if(NOT lines)
+        file(READ "${file}" content)
+        message(FATAL_ERROR "${what}: no line matching '${regex}' in ${file}:\n${content}")
+    endif()
+endfunction()
+function(expect_no_line file regex what)
+    file(STRINGS "${file}" lines REGEX "${regex}")
+    if(lines)
+        message(FATAL_ERROR "${what}: unexpected line '${lines}' in ${file}")
+    endif()
+endfunction()
+
+# 1. Scheme handler, one type given as a ";"-terminated string (as the spec writes it).
+tessera_app_mime_value(mime "x-scheme-handler/tel;")
+if(NOT mime STREQUAL "x-scheme-handler/tel;")
+    message(FATAL_ERROR "mime value: got '${mime}'")
+endif()
+tessera_app_write_desktop("${OUT}/build.desktop" "/build/bin/tessera-app-phone" "/src/icon.svg" "${mime}" "%u")
+expect_line("${OUT}/build.desktop" "^MimeType=x-scheme-handler/tel;$" "build tree MimeType")
+expect_line("${OUT}/build.desktop" "^Exec=/build/bin/tessera-app-phone %u$" "build tree Exec %u")
+tessera_app_write_desktop("${OUT}/install.desktop" "tessera-app-phone" "org.example.Phone" "${mime}" "%u")
+expect_line("${OUT}/install.desktop" "^MimeType=x-scheme-handler/tel;$" "installed MimeType")
+expect_line("${OUT}/install.desktop" "^Exec=tessera-app-phone %u$" "installed Exec %u")
+expect_line("${OUT}/install.desktop" "^X-Tessera-App=true$" "template body kept")
+
+# 2. Several types, as a list and as one string, duplicates dropped; %U for many files.
+tessera_app_mime_value(mime image/jpeg "image/png;image/webp;" image/jpeg)
+if(NOT mime STREQUAL "image/jpeg;image/png;image/webp;")
+    message(FATAL_ERROR "mime list: got '${mime}'")
+endif()
+tessera_app_write_desktop("${OUT}/photos.desktop" "tessera-app-photos" "org.example.Photos" "${mime}" "%U")
+expect_line("${OUT}/photos.desktop" "^MimeType=image/jpeg;image/png;image/webp;$" "multi MimeType")
+expect_line("${OUT}/photos.desktop" "^Exec=tessera-app-photos %U$" "Exec %U")
+
+# 3. No types: no MimeType line and no field code (apps without handlers are unchanged).
+tessera_app_mime_value(mime)
+tessera_app_write_desktop("${OUT}/plain.desktop" "tessera-app-notes" "org.example.Notes" "${mime}" "%u")
+expect_no_line("${OUT}/plain.desktop" "^MimeType=" "plain app")
+expect_line("${OUT}/plain.desktop" "^Exec=tessera-app-notes$" "plain Exec")
+
+message(STATUS "tessera_add_app desktop generation OK")
