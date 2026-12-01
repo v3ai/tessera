@@ -17,12 +17,13 @@ CallEngine::CallEngine(QObject *parent)
         m_backend = m_mock;
     }
     useBackend(m_backend);
+    m_shellCallUi = qEnvironmentVariable("TESSERA_SHELL_CALL_UI") == QLatin1String("1");
 
     m_ticker.setInterval(250);
     connect(&m_ticker, &QTimer::timeout, this, &CallEngine::tick);
     // "Call ended" stays up for a moment, then the screen goes away.
     m_resetTimer.setSingleShot(true);
-    m_resetTimer.setInterval(900);
+    m_resetTimer.setInterval(kEndedHoldMs);
     connect(&m_resetTimer, &QTimer::timeout, this, [this] {
         m_state = Idle;
         m_number.clear();
@@ -120,6 +121,14 @@ void CallEngine::setMockDelay(int ms)
     emit mockDelayChanged();
 }
 
+void CallEngine::setShellCallUi(bool on)
+{
+    if (on == m_shellCallUi)
+        return;
+    m_shellCallUi = on;
+    emit shellCallUiChanged();
+}
+
 bool CallEngine::dial(const QString &number)
 {
     const QString n = number.trimmed();
@@ -201,6 +210,14 @@ void CallEngine::simulateIncomingRing(const QString &number)
 {
     if (m_mock)
         m_mock->remoteRing(number);
+}
+
+void CallEngine::simulateHoldSupport(bool on)
+{
+    if (!m_mock)
+        return;
+    m_mock->setCanHold(on);
+    emit stateChanged();   // canHold notifies with the state
 }
 
 void CallEngine::simulateRemoteHangup()

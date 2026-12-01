@@ -1,0 +1,312 @@
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-01
+FN:Ada Brandt
+N:Brandt;Ada;;;
+ORG:Brandt Cycles
+TITLE:Workshop lead
+TEL;TYPE=cell:+1 555 0100
+TEL;TYPE=work:+1 555 0190
+EMAIL;TYPE=home:ada@brandt.example
+EMAIL;TYPE=work:ada.brandt@brandt.example
+ADR;TYPE=work:;;14 Cobble Lane;Portland;OR;97201;United States
+BDAY:19880315
+NOTE:Serviced the cargo bike.\nPrefers messages over calls.
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-02
+FN:Amir Haddad
+N:Haddad;Amir;;;
+TEL;TYPE=cell:+1 555 0101
+EMAIL;TYPE=home:amir.haddad@example.org
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-03
+FN:Anouk de Vries
+N:de Vries;Anouk;;;
+ORG:Tulip Studio
+TEL;TYPE=cell:+31 555 0102
+EMAIL;TYPE=work:anouk@tulip.example
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-04
+FN:Bao Nguyen
+N:Nguyen;Bao;;;
+TEL;TYPE=cell:+1 555 0103
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-05
+FN:Beatrix Holm
+N:Holm;Beatrix;;;
+ORG:Holm & Daughters
+TEL;TYPE=cell:+46 555 0104
+EMAIL;TYPE=home:bea@holm.example
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-06
+FN:Carlos Mendez
+N:Mendez;Carlos;;;
+TEL;TYPE=cell:+34 555 0105
+EMAIL;TYPE=work:carlos@example.net
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-07
+FN:Chidi Okafor
+N:Okafor;Chidi;;;
+ORG:Okafor Legal
+TEL;TYPE=cell:+234 555 0106
+EMAIL;TYPE=home:chidi@okafor.example
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-08
+FN:Dana Whitfield
+N:Whitfield;Dana;;;
+TEL;TYPE=cell:+1 555 0107
+EMAIL;TYPE=home:dana.w@example.org
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-09
+FN:Dmitri Volkov
+N:Volkov;Dmitri;;;
+TEL;TYPE=cell:+7 555 0108
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-10
+FN:Elena Rossi
+N:Rossi;Elena;;;
+ORG:Rossi Ceramics
+TEL;TYPE=cell:+39 555 0109
+EMAIL;TYPE=home:elena@rossi.example
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-11
+FN:Emil Lindqvist
+N:Lindqvist;Emil;;;
+TEL;TYPE=cell:+46 555 0110
+EMAIL;TYPE=home:emil@example.net
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-12
+FN:Farah Siddiqui
+N:Siddiqui;Farah;;;
+ORG:Northway Clinic
+TEL;TYPE=cell:+44 555 0111
+EMAIL;TYPE=work:farah@northway.example
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-13
+FN:Felix Aubert
+N:Aubert;Felix;;;
+TEL;TYPE=cell:+33 555 0112
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-14
+FN:Greta Kowalski
+N:Kowalski;Greta;;;
+TEL;TYPE=cell:+48 555 0113
+EMAIL;TYPE=home:greta.k@example.org
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-15
+FN:Hana Sato
+N:Sato;Hana;;;
+ORG:Sato Printworks
+TEL;TYPE=cell:+81 555 0114
+EMAIL;TYPE=work:hana@sato.example
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-16
+FN:Henrik Berg
+N:Berg;Henrik;;;
+TEL;TYPE=cell:+47 555 0115
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-17
+FN:Ines Carvalho
+N:Carvalho;Ines;;;
+TEL;TYPE=cell:+351 555 0116
+EMAIL;TYPE=home:ines@example.net
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-18
+FN:Ivan Petrov
+N:Petrov;Ivan;;;
+ORG:Orbit Repairs
+TEL;TYPE=cell:+359 555 0117
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-19
+FN:Jonas Weber
+N:Weber;Jonas;;;
+TEL;TYPE=cell:+49 555 0118
+EMAIL;TYPE=home:jonas.weber@example.org
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-20
+FN:Kaito Mori
+N:Mori;Kaito;;;
+TEL;TYPE=cell:+81 555 0119
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-21
+FN:Leila Karimi
+N:Karimi;Leila;;;
+ORG:Karimi Books
+TEL;TYPE=cell:+98 555 0120
+EMAIL;TYPE=work:leila@karimi.example
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-22
+FN:Liam O'Connor
+N:O'Connor;Liam;;;
+TEL;TYPE=cell:+353 555 0121
+EMAIL;TYPE=home:liam@example.net
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-23
+FN:Maya Fernandez
+N:Fernandez;Maya;;;
+TEL;TYPE=cell:+52 555 0122
+EMAIL;TYPE=home:maya.f@example.org
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-24
+FN:Mateo Rinaldi
+N:Rinaldi;Mateo;;;
+ORG:Rinaldi Bakery
+TEL;TYPE=cell:+39 555 0123
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-25
+FN:Nora Lund
+N:Lund;Nora;;;
+TEL;TYPE=cell:+45 555 0124
+EMAIL;TYPE=home:nora@example.net
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-26
+FN:Omar Farouk
+N:Farouk;Omar;;;
+ORG:Farouk Tailors
+TEL;TYPE=cell:+20 555 0125
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-27
+FN:Priya Raman
+N:Raman;Priya;;;
+TEL;TYPE=cell:+91 555 0126
+EMAIL;TYPE=work:priya.raman@example.org
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-28
+FN:Quentin Blake
+N:Blake;Quentin;;;
+TEL;TYPE=cell:+1 555 0127
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-29
+FN:Rosa Alvarez
+N:Alvarez;Rosa;;;
+ORG:Alvarez Plants
+TEL;TYPE=cell:+34 555 0128
+EMAIL;TYPE=home:rosa@alvarez.example
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-30
+FN:Sven Ostrom
+N:Ostrom;Sven;;;
+TEL;TYPE=cell:+46 555 0129
+EMAIL;TYPE=work:sven@example.net
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-31
+FN:Tilda Marsh
+N:Marsh;Tilda;;;
+TEL;TYPE=cell:+44 555 0130
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-32
+FN:Tomas Novak
+N:Novak;Tomas;;;
+ORG:Novak Optics
+TEL;TYPE=cell:+420 555 0131
+EMAIL;TYPE=home:tomas@novak.example
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-33
+FN:Uma Patel
+N:Patel;Uma;;;
+TEL;TYPE=cell:+44 555 0132
+EMAIL;TYPE=work:uma.patel@example.org
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-34
+FN:Viktor Hansen
+N:Hansen;Viktor;;;
+TEL;TYPE=cell:+45 555 0133
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-35
+FN:Wren Calloway
+N:Calloway;Wren;;;
+ORG:Calloway Press
+TEL;TYPE=cell:+1 555 0134
+EMAIL;TYPE=home:wren@calloway.example
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-36
+FN:Yara Haddad
+N:Haddad;Yara;;;
+TEL;TYPE=cell:+961 555 0135
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:mock-37
+FN:Zoe Abernathy
+N:Abernathy;Zoe;;;
+TEL;TYPE=cell:+1 555 0136
+EMAIL;TYPE=home:zoe@example.org
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:me
+FN:Sam Rivera
+N:Rivera;Sam;;;
+TEL;TYPE=cell:+1 555 0199
+EMAIL;TYPE=home:sam.rivera@example.org
+END:VCARD

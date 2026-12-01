@@ -3,47 +3,68 @@
 #include "phonenumber.h"
 
 Favorites::Favorites(QObject *parent)
-    : MapListModel({ "uid", "name", "number", "label" }, parent)
+    : MapListModel({ "uid", "name", "number", "label", "action" }, parent)
 {
     const QString path = defaultPath("favorites.json");
     if (!path.isEmpty()) {
         setStoragePath(path);
         return;
     }
-    setRows({ QVariantMap { { "uid", "mock-mira" }, { "name", "Mira Okonkwo" }, { "number", "+1 555 0142" }, { "label", "mobile" } },
-              QVariantMap { { "uid", "mock-jonas" }, { "name", "Jonas Berg" }, { "number", "+1 555 0178" }, { "label", "mobile" } },
-              QVariantMap { { "uid", "mock-dana" }, { "name", "Dana Whitlock" }, { "number", "+1 555 0123" }, { "label", "work" } },
-              QVariantMap { { "uid", "mock-priya" }, { "name", "Priya Raman" }, { "number", "+1 555 0166" }, { "label", "home" } } });
+    // People from the shared mock book.
+    auto fav = [](const char *uid, const char *name, const char *number, const char *label, const char *action) {
+        return QVariantMap { { "uid", uid }, { "name", name }, { "number", number }, { "label", label }, { "action", action } };
+    };
+    setRows({ fav("mock-01", "Ada Brandt", "+1 555 0100", "mobile", "call"),
+              fav("mock-27", "Priya Raman", "+91 555 0126", "mobile", "call"),
+              fav("mock-02", "Amir Haddad", "+1 555 0101", "mobile", "message"),
+              fav("mock-19", "Jonas Weber", "+49 555 0118", "mobile", "call"),
+              fav("mock-08", "Dana Whitfield", "+1 555 0107", "mobile", "call") });
 }
 
-bool Favorites::contains(const QString &number) const
+// Files written before favourites had an action are calls.
+void Favorites::loaded()
 {
-    for (const QVariant &v : rows())
-        if (phone::sameNumber(v.toMap().value("number").toString(), number))
+    for (int i = 0; i < count(); ++i) {
+        QVariantMap r = get(i);
+        if (r.value("action").toString().isEmpty()) {
+            r.insert("action", QStringLiteral("call"));
+            setRow(i, r);
+        }
+    }
+}
+
+bool Favorites::contains(const QString &number, const QString &action) const
+{
+    for (const QVariant &v : rows()) {
+        const QVariantMap m = v.toMap();
+        if (phone::sameNumber(m.value("number").toString(), number)
+            && (action.isEmpty() || m.value("action").toString() == action))
             return true;
+    }
     return false;
 }
 
-bool Favorites::add(const QString &uid, const QString &name, const QString &number, const QString &label)
+bool Favorites::add(const QString &uid, const QString &name, const QString &number, const QString &label,
+                    const QString &action)
 {
-    if (number.isEmpty() || contains(number))
+    const QString act = action == QLatin1String("message") ? action : QStringLiteral("call");
+    if (number.isEmpty() || contains(number, act))
         return false;
-    append({ { "uid", uid }, { "name", name }, { "number", number }, { "label", label } });
+    append({ { "uid", uid }, { "name", name }, { "number", number }, { "label", label }, { "action", act } });
     return true;
 }
 
-void Favorites::removeNumber(const QString &number)
+void Favorites::removeNumber(const QString &number, const QString &action)
 {
-    for (int i = count() - 1; i >= 0; --i)
-        if (phone::sameNumber(get(i).value("number").toString(), number))
+    for (int i = count() - 1; i >= 0; --i) {
+        const QVariantMap m = get(i);
+        if (phone::sameNumber(m.value("number").toString(), number)
+            && (action.isEmpty() || m.value("action").toString() == action))
             removeAt(i);
+    }
 }
 
 void Favorites::move(int from, int to)
 {
-    QVariantList r = rows();
-    if (from < 0 || from >= r.size() || to < 0 || to >= r.size() || from == to)
-        return;
-    r.move(from, to);
-    setRows(r);
+    moveRow(from, to);
 }

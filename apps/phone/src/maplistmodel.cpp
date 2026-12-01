@@ -93,6 +93,25 @@ void MapListModel::truncate(int n)
     save();
 }
 
+void MapListModel::moveRow(int from, int to)
+{
+    if (from < 0 || from >= m_rows.size() || to < 0 || to >= m_rows.size() || from == to)
+        return;
+    beginMoveRows({}, from, from, {}, to > from ? to + 1 : to);
+    m_rows.move(from, to);
+    endMoveRows();
+    save();
+}
+
+void MapListModel::setRow(int row, const QVariantMap &values)
+{
+    if (row < 0 || row >= m_rows.size())
+        return;
+    m_rows[row] = values;
+    emit dataChanged(index(row), index(row));
+    save();
+}
+
 void MapListModel::setRows(const QVariantList &rows)
 {
     beginResetModel();

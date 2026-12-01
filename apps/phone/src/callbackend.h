@@ -41,7 +41,8 @@ class MockCallBackend : public CallBackend
 public:
     explicit MockCallBackend(QObject *parent = nullptr);
     bool available() const override { return true; }
-    bool canHold() const override { return true; }
+    bool canHold() const override { return m_canHold; }
+    void setCanHold(bool on) { m_canHold = on; }
     void dial(const QString &number) override;
     void hangup() override;
     void sendDtmf(const QString &digit) override { m_sent += digit; }
@@ -70,4 +71,5 @@ private:
     bool m_muted = false;
     bool m_speaker = false;
     int m_gen = 0;   // invalidates pending stage timers
+    bool m_canHold = true;
 };

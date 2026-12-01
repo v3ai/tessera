@@ -7,6 +7,8 @@ import "PhoneGlyphs.js" as Glyphs
 Item {
     id: root
     property var model: []
+    // Badge counts per tab, kept apart from the model so a new count does not rebuild the tabs.
+    property var badges: []
     property int currentIndex: 0
     signal selected(int index)
     signal reselected(int index)
@@ -34,6 +36,8 @@ Item {
                 required property int index
                 required property var modelData
                 objectName: "tab" + index
+                Accessible.role: Accessible.PageTab
+                Accessible.name: modelData.title
                 readonly property bool current: root.currentIndex === index
                 width: root.width / Math.max(1, root.model.length)
                 height: KitTheme.tabBarHeight
@@ -53,27 +57,26 @@ Item {
                             objectName: "tabBadge" + tab.index
                             x: parent.width - 6
                             y: -6
-                            count: tab.modelData.badge !== undefined ? tab.modelData.badge : 0
+                            count: root.badges[tab.index] || 0
                         }
                     }
                     KitText {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: tab.modelData.title
-                        font.family: KitTheme.fontFamily
-                        font.pixelSize: 10
-                        font.weight: Font.Medium
+                        font: PhoneTokens.tabFont
                         color: tab.current ? KitTheme.accent : KitTheme.gray
                     }
                 }
                 MouseArea {
                     anchors.fill: parent
                     onClicked: {
-                        if (root.currentIndex !== tab.index) {
-                            root.currentIndex = tab.index
+                        const bar = root, i = tab.index
+                        if (bar.currentIndex !== i) {
                             KitHaptics.selection()
-                            root.selected(tab.index)
+                            bar.currentIndex = i
+                            bar.selected(i)
                         } else {
-                            root.reselected(tab.index)
+                            bar.reselected(i)
                         }
                     }
                     onDoubleClicked: clicked(null)

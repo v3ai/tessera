@@ -29,6 +29,11 @@ class CallEngine : public QObject
     Q_PROPERTY(QString dtmf READ dtmf NOTIFY dtmfChanged)
     Q_PROPERTY(QString lastTone READ lastTone NOTIFY toneRequested)
     Q_PROPERTY(int mockDelay READ mockDelay WRITE setMockDelay NOTIFY mockDelayChanged)
+    // The shell draws the in-call UI (TESSERA_SHELL_CALL_UI=1, set by the shell for the apps it
+    // launches): then the app only dials and never presents its own call screen.
+    Q_PROPERTY(bool shellCallUi READ shellCallUi WRITE setShellCallUi NOTIFY shellCallUiChanged)
+    // How long "Call Ended" stays up before the call is gone (ms).
+    Q_PROPERTY(int endedHold READ endedHold CONSTANT)
 public:
     enum State { Idle, Dialing, Ringing, Active, Held, Ended };
     Q_ENUM(State)
@@ -56,6 +61,10 @@ public:
     QString lastTone() const { return m_lastTone; }
     int mockDelay() const { return m_mockDelay; }
     void setMockDelay(int ms);
+    bool shellCallUi() const { return m_shellCallUi; }
+    void setShellCallUi(bool on);
+    int endedHold() const { return kEndedHoldMs; }
+    static constexpr int kEndedHoldMs = 1200;
     void setMuted(bool on);
     void setSpeaker(bool on);
 
@@ -70,6 +79,8 @@ public:
     Q_INVOKABLE void simulateRemoteCall(const QString &number, bool incoming = false);
     Q_INVOKABLE void simulateIncomingRing(const QString &number);
     Q_INVOKABLE void simulateRemoteHangup();
+    // Mock only: a modem that cannot hold a single call (the Hold button is disabled then).
+    Q_INVOKABLE void simulateHoldSupport(bool on);
 
 signals:
     void stateChanged();
@@ -80,6 +91,7 @@ signals:
     void dtmfChanged();
     void toneRequested(const QString &digit);
     void mockDelayChanged();
+    void shellCallUiChanged();
     void availableChanged();
     void failureChanged();
     // A call is over. answered = it reached Active; duration in seconds; start in ms since epoch.
@@ -103,6 +115,7 @@ private:
     qint64 m_startMs = 0;
     QString m_lastTone;
     int m_mockDelay = 900;
+    bool m_shellCallUi = false;
     QElapsedTimer m_clock;
     QTimer m_ticker;
     QTimer m_resetTimer;

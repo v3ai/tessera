@@ -6,6 +6,9 @@ if(KF6ModemManagerQt_FOUND)
     list(APPEND _phone_libs KF6::ModemManagerQt)
 endif()
 
+# Local design tokens (a QML singleton) until the Kit has them, see docs/core-requests/kit-phone.md.
+set_source_files_properties(qml/PhoneTokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
 tessera_add_app(
     NAME phone
     TITLE "Phone"
