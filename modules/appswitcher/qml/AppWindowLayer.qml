@@ -61,7 +61,7 @@ Item {
             window: model
             visible: holdsInput
             opacity: shown ? 1 : 0
-            interactive: shown
+            interactive: shown && !ShellState.locked
             z: isDialog ? 2 : 0
             // App windows fill the app area (or the screen); dialogs keep their
             // own size, centred in the app area and clamped to it.
@@ -129,9 +129,12 @@ Item {
         // holds it (never steal it from a shell text field such as search).
         if (surfaceHasFocus()) {
             Qt.inputMethod.hide()
-            root.Window.window.contentItem.forceActiveFocus()
+            focusSink.forceActiveFocus()
         }
     }
+    // Real focus sink: the window's contentItem is the root focus scope, so
+    // forceActiveFocus() on it just falls back to the surface's scoped child.
+    Item { id: focusSink; objectName: "focusSink"; visible: false; focus: false }
     // Launch zoom, close-to-icon and gesture scaling are drawn by AppSwitcher
     // (z 30) while SwitcherState.overlay is set; this layer shows the app at rest.
 }

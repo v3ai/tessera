@@ -8,7 +8,16 @@ Item {
     width: 393
     height: 851
 
-    AppWindowLayer { id: layer; anchors.fill: parent }
+    AppWindowLayer {
+        id: layer; anchors.fill: parent
+        Item {
+            id: probe
+            property int pressed: 0
+            width: 10; height: 10
+            focus: true
+            Keys.onPressed: pressed++
+        }
+    }
     AppSwitcher { id: switcher; anchors.fill: parent }
 
     // Stand-in for the home screen: one icon at a known place.
@@ -602,6 +611,20 @@ Item {
             verify(pill.visible)
             ShellState.locked = true
             verify(!pill.visible)
+            ShellState.locked = false
+        }
+
+        // A key press must not reach an app surface (stood in for by a focus
+        // item inside the layer) once the device is locked.
+        function test_lockDropsFocusFromAppLayer() {
+            launchAndSettle(notes)
+            probe.forceActiveFocus()
+            verify(probe.activeFocus)
+            probe.pressed = 0
+            ShellState.locked = true
+            tryVerify(function() { return !probe.activeFocus }, 2000)
+            keyClick(Qt.Key_A)
+            compare(probe.pressed, 0)
             ShellState.locked = false
         }
     }
