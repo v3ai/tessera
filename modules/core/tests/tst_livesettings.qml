@@ -1,0 +1,220 @@
+// End-to-end: the Settings app edits ~/.config/tessera/{settings.json,shell.conf}; the running shell must
+// follow within a second, through the real SettingsStore / ShellState file watchers. ExternalSettings plays
+// the Settings app: it only writes the files, never touches the in-process singletons.
+import QtQuick
+import QtTest
+import Tessera.Core
+
+TestCase {
+    id: tc
+    name: "LiveSettings"
+    when: windowShown
+    width: 100
+    height: 100
+
+    readonly property int within: 1000
+
+    // What is in shell.conf right now, as text ("true" / "false").
+    function conf(key) { return String(ExternalSettings.readShellConf(key)) }
+
+    function init() {
+        ShellState.reset()
+        Haptics.enabled = true
+        verify(ExternalSettings.begin())
+    }
+    function cleanup() {
+        ExternalSettings.end()
+        ShellState.reset()
+        Haptics.enabled = true
+    }
+
+    // ---------------------------------------------------------------- shell.conf
+    function test_appearance_dark_light() {
+        ShellState.appearanceMode = "light"
+        ExternalSettings.writeShellConf("appearanceMode", "dark")
+        ExternalSettings.writeShellConf("darkMode", true)
+        tryVerify(() => ShellState.darkMode === true, within)
+        compare(ShellState.appearanceMode, "dark")
+        verify(Theme.dark)
+        ExternalSettings.writeShellConf("appearanceMode", "light")
+        ExternalSettings.writeShellConf("darkMode", false)
+        tryVerify(() => ShellState.darkMode === false, within)
+        compare(ShellState.appearanceMode, "light")
+    }
+
+    function test_appearance_mode_alone_derives_dark() {
+        // A writer that only changes the mode still flips the theme (as setting the property would).
+        ExternalSettings.writeShellConf("appearanceMode", "dark")
+        tryVerify(() => ShellState.darkMode === true, within)
+    }
+
+    function test_appearance_auto_follows_schedule() {
+        ExternalSettings.writeShellConf("appearanceMode", "auto")
+        tryCompare(ShellState, "appearanceMode", "auto", within)
+        // Frozen clock is 10:30 in tests: daytime.
+        tryCompare(ShellState, "darkMode", false, within)
+    }
+
+    function test_dnd_lowpower_reducemotion_roundtrip() {
+        ExternalSettings.writeShellConf("doNotDisturb", true)
+        tryCompare(ShellState, "doNotDisturb", true, within)
+        ExternalSettings.writeShellConf("lowPowerMode", true)
+        tryCompare(ShellState, "lowPowerMode", true, within)
+        ExternalSettings.writeShellConf("reduceMotion", true)
+        tryCompare(ShellState, "reduceMotion", true, within)
+        verify(Motion.reduced)
+        ExternalSettings.writeShellConf("doNotDisturb", false)
+        ExternalSettings.writeShellConf("lowPowerMode", false)
+        ExternalSettings.writeShellConf("reduceMotion", false)
+        tryCompare(ShellState, "doNotDisturb", false, within)
+        tryCompare(ShellState, "lowPowerMode", false, within)
+        tryCompare(ShellState, "reduceMotion", false, within)
+    }
+
+    // Control Center toggles flow back to the file (Settings shows the truth) and do not revert the
+    // keys Settings wrote earlier.
+    function test_shell_changes_flow_back_without_reverting_others() {
+        ExternalSettings.writeShellConf("reduceMotion", true)
+        tryCompare(ShellState, "reduceMotion", true, within)
+        ShellState.doNotDisturb = true
+        ShellState.lowPowerMode = true
+        ShellState.darkMode = true
+        ShellState.rotationLocked = true
+        tryVerify(() => conf("doNotDisturb") === "true", within)
+        compare(conf("lowPowerMode"), "true")
+        compare(conf("darkMode"), "true")
+        compare(conf("rotationLocked"), "true")
+        compare(conf("reduceMotion"), "true")
+        // Settings flips one of them while the shell toggles another: both stick.
+        ExternalSettings.writeShellConf("lowPowerMode", false)
+        ShellState.doNotDisturb = false
+        tryCompare(ShellState, "lowPowerMode", false, within)
+        tryVerify(() => conf("doNotDisturb") === "false", within)
+        compare(ShellState.reduceMotion, true)
+        compare(conf("lowPowerMode"), "false")
+    }
+
+    // ---------------------------------------------------------------- settings.json
+    function test_haptics() {
+        ExternalSettings.writeJson("sound.haptics", false)
+        tryCompare(Haptics, "enabled", false, within)
+        compare(LiveSettings.hapticsEnabled, false)
+        ExternalSettings.writeJson("sound.haptics", true)
+        tryCompare(Haptics, "enabled", true, within)
+    }
+
+    function test_text_size_scales_theme() {
+        const base = Theme.body.pixelSize
+        compare(base, 17)
+        ExternalSettings.writeJson("display.textSize", 6)
+        tryVerify(() => Theme.body.pixelSize > base, within)
+        compare(Theme.body.pixelSize, Math.round(17 * 1.4))
+        compare(LiveSettings.textSize, 6)
+        ExternalSettings.writeJson("display.textSize", 0)
+        tryVerify(() => Theme.body.pixelSize < base, within)
+        ExternalSettings.writeJson("display.textSize", 3)
+        tryCompare(Theme.body, "pixelSize", base, within)
+    }
+
+    function test_bold_text() {
+        compare(Theme.body.weight, Font.Normal)
+        ExternalSettings.writeJson("accessibility.boldText", true)
+        tryVerify(() => Theme.body.weight >= Font.DemiBold, within)
+        ExternalSettings.writeJson("accessibility.boldText", false)
+        tryCompare(Theme.body, "weight", Font.Normal, within)
+    }
+
+    function test_reduce_transparency() {
+        ExternalSettings.writeJson("accessibility.reduceTransparency", true)
+        tryCompare(LiveSettings, "reduceTransparency", true, within)
+        ExternalSettings.writeJson("accessibility.reduceTransparency", false)
+        tryCompare(LiveSettings, "reduceTransparency", false, within)
+    }
+
+    function test_use24h() {
+        ExternalSettings.writeJson("datetime.use24h", false)
+        tryCompare(Clock, "use24h", false, within)
+        ExternalSettings.writeJson("datetime.use24h", true)
+        tryCompare(Clock, "use24h", true, within)
+    }
+
+    function test_locale() {
+        ExternalSettings.writeJson("locale", "de-DE")
+        tryCompare(Session, "locale", "de-DE", within)
+        ExternalSettings.writeJson("locale", "en-US")
+        tryCompare(Session, "locale", "en-US", within)
+    }
+
+    function test_auto_lock_value() {
+        compare(LiveSettings.autoLockSeconds, 30)
+        ExternalSettings.writeJson("display.autoLock", 120)
+        tryCompare(LiveSettings, "autoLockSeconds", 120, within)
+        ExternalSettings.writeJson("display.autoLock", 0)
+        tryCompare(LiveSettings, "autoLockSeconds", 0, within)
+    }
+
+    function test_sound_keys() {
+        ExternalSettings.writeJson("sound.keyboardClicks", false)
+        ExternalSettings.writeJson("sound.lockSound", false)
+        ExternalSettings.writeJson("sound.ringtone", "ripple")
+        tryCompare(LiveSettings, "keyboardClicks", false, within)
+        tryCompare(LiveSettings, "lockSound", false, within)
+        tryCompare(LiveSettings, "ringtone", "ripple", within)
+    }
+
+    function test_home_options() {
+        ExternalSettings.writeJson("home.newApps", "library")
+        ExternalSettings.writeJson("home.labels", false)
+        ExternalSettings.writeJson("home.badges", false)
+        ExternalSettings.writeJson("home.suggestions", false)
+        tryCompare(LiveSettings, "newAppsToHome", false, within)
+        tryCompare(LiveSettings, "homeLabels", false, within)
+        tryCompare(LiveSettings, "homeBadges", false, within)
+        tryCompare(LiveSettings, "homeSuggestions", false, within)
+    }
+
+    function test_notification_prefs() {
+        ExternalSettings.writeJson("notifications.apps", { "org.tessera.Notes": { allow: false, banners: true, sounds: false } })
+        ExternalSettings.writeJson("notifications.previews", false)
+        tryCompare(LiveSettings, "notificationPreviews", false, within)
+        const p = LiveSettings.notificationPrefs("org.tessera.Notes")
+        compare(p.allow, false)
+        compare(p.banners, true)
+        compare(p.sounds, false)
+        compare(LiveSettings.notificationPrefs("org.tessera.Other").allow, true)
+    }
+
+    // Focus schedule: 10:30 is inside 9..12, outside 22..7.
+    function test_focus_schedule_turns_dnd_on_inside_window() {
+        ExternalSettings.writeJson("focus.fromHour", 9)
+        ExternalSettings.writeJson("focus.toHour", 12)
+        ExternalSettings.writeJson("focus.scheduled", true)
+        tryCompare(ShellState, "doNotDisturb", true, within)
+        compare(LiveSettings.focusScheduled, true)
+    }
+
+    function test_focus_schedule_outside_window_leaves_manual_dnd() {
+        ShellState.doNotDisturb = true
+        ExternalSettings.writeJson("focus.fromHour", 22)
+        ExternalSettings.writeJson("focus.toHour", 7)
+        ExternalSettings.writeJson("focus.scheduled", true)
+        tryCompare(LiveSettings, "focusScheduled", true, within)
+        wait(100)
+        compare(ShellState.doNotDisturb, true)
+    }
+
+    function test_focus_options() {
+        ExternalSettings.writeJson("focus.allowCalls", 2)
+        ExternalSettings.writeJson("focus.repeatCalls", false)
+        tryCompare(LiveSettings, "focusAllowCalls", 2, within)
+        compare(LiveSettings.focusRepeatCalls, false)
+    }
+
+    function test_reset_launch_history() {
+        ExternalSettings.writeJson("usage", { "org.tessera.test": { count: 5, last: 1700000000000 } })
+        tryVerify(() => AppModel.launchCount("org.tessera.test") === 5, within)
+        // Settings > Home Screen > Reset Launch History
+        ExternalSettings.removeJson("usage")
+        tryVerify(() => AppModel.launchCount("org.tessera.test") === 0, within)
+    }
+}

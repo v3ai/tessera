@@ -70,6 +70,21 @@ AppModel::AppModel(QObject *parent)
     m_reloadTimer.setInterval(500);
     connect(&m_reloadTimer, &QTimer::timeout, this, &AppModel::reload);
     loadUsage();
+    // Settings > Home Screen > Reset Launch History removes `usage` from the store: follow it (and any
+    // other external edit). Our own writes leave the store equal to m_usage, so they change nothing here.
+    connect(SettingsStore::instance(), &SettingsStore::changed, this, [this](const QString &key) {
+        if (!key.isEmpty() && key != QLatin1String("usage"))
+            return;
+        const QHash<QString, Usage> before = m_usage;
+        loadUsage();
+        bool same = before.size() == m_usage.size();
+        for (auto it = before.cbegin(); same && it != before.cend(); ++it) {
+            const auto o = m_usage.constFind(it.key());
+            same = o != m_usage.cend() && o->count == it->count && o->last == it->last;
+        }
+        if (!same && !m_apps.isEmpty())
+            Q_EMIT dataChanged(index(0), index(int(m_apps.size()) - 1), {LastLaunchedRole, LaunchCountRole});
+    });
     reload();
 }
 

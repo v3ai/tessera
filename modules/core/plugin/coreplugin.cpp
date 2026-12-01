@@ -5,6 +5,7 @@
 #include <QQmlEngineExtensionPlugin>
 
 #include "imageprovider.h"
+#include "livesettings.h"
 
 extern void qml_register_types_Tessera_Core();
 Q_GHS_KEEP_REFERENCE(qml_register_types_Tessera_Core)
@@ -25,6 +26,8 @@ public:
     void initializeEngine(QQmlEngine *engine, const char *uri) override
     {
         Q_UNUSED(uri)
+        // Start following settings.json for every engine that imports Tessera.Core (shell, tests, shots).
+        LiveSettings::instance();
         if (!engine->imageProvider(QStringLiteral("tessera")))
             engine->addImageProvider(QStringLiteral("tessera"), new TesseraImageProvider);
     }

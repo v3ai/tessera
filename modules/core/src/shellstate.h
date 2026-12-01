@@ -11,6 +11,7 @@
 class QQmlEngine;
 class QJSEngine;
 class QSettings;
+class QFileSystemWatcher;
 
 // The shared UI state of the shell. The writers of each property are listed in
 // "W:" below; this list mirrors the "Writes:" line of each module README (the
@@ -86,7 +87,7 @@ class ShellState : public QObject
     Q_PROPERTY(bool darkMode MEMBER m_darkMode NOTIFY darkModeChanged)           // W: controlcenter, setup
     // "light" | "dark" | "auto". Setting it applies darkMode at once; "auto" then follows the
     // day/night schedule (dark 19:00-07:00) by flipping darkMode at each switch, so a manual
-    // toggle in between holds until the next switch. W: setup (later: settings)
+    // toggle in between holds until the next switch. W: setup; the Settings app through shell.conf (live)
     Q_PROPERTY(QString appearanceMode MEMBER m_appearanceMode WRITE setAppearanceMode NOTIFY appearanceModeChanged)
     Q_PROPERTY(bool doNotDisturb MEMBER m_doNotDisturb NOTIFY doNotDisturbChanged) // W: controlcenter
     Q_PROPERTY(bool rotationLocked MEMBER m_rotationLocked NOTIFY rotationLockedChanged) // W: controlcenter
@@ -124,6 +125,14 @@ public:
     static bool isNight(const QTime &t);
     // Re-evaluate the "auto" schedule now (also runs every minute).
     Q_INVOKABLE void evaluateAppearance();
+    // Persisted preferences live in this INI (default <configDir>/shell.conf, off under Session.ephemeral).
+    // The file is watched: edits made by another process (Settings) are merged into the live state within
+    // ~50 ms, and a property written here only touches its own key. Tests may point it at a temp file;
+    // an empty path turns persistence off.
+    Q_INVOKABLE void setConfigFile(const QString &path);
+    Q_INVOKABLE QString configFile() const { return m_configPath; }
+    // Re-read the file now (the watcher calls this after a short debounce).
+    Q_INVOKABLE void reloadPersisted();
     // Light the screen for an event (notification, call). Power listens (shell wires it).
     Q_INVOKABLE void requestWake(const QString &reason = QString());
 
@@ -188,7 +197,9 @@ Q_SIGNALS:
 private:
     explicit ShellState(QObject *parent = nullptr);
     void loadPersisted();
-    void persist();
+    void persistKey(const QByteArray &name);
+    void rewatchConfig();
+    void onConfigFileChanged();
 
     bool m_locked = true;
     qreal m_lockProgress = 0;
@@ -230,4 +241,7 @@ private:
     QString m_activeGesture;
 
     QSettings *m_settings = nullptr;
+    QString m_configPath;
+    QFileSystemWatcher *m_watcher = nullptr;
+    QTimer *m_reloadTimer = nullptr;
 };
