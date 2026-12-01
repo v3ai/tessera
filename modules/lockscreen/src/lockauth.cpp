@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lockauth.h"
 
+#include "passcode.h"
 #include "registry.h"
 #include "session.h"
 
@@ -10,6 +11,7 @@
 #include <QSettings>
 
 #include <ctime>
+#include <memory>
 
 #include <cstdlib>
 #include <cstring>
@@ -108,12 +110,32 @@ LockAuth::LockAuth(QObject *parent)
         }
         Q_EMIT lockoutChanged();
     });
+    // The shared passcode record is edited by the Settings app (another process) while we run: the
+    // store watcher drives Passcode, and the lock screen follows it with no restart.
+    auto *pc = Passcode::instance();
+    connect(pc, &Passcode::isSetChanged, this, [this] { Q_EMIT passcodeSetChanged(); Q_EMIT variableLengthChanged(); });
+    connect(pc, &Passcode::lengthChanged, this, [this] { Q_EMIT passcodeSetChanged(); });
     Registry::instance()->registerObject(QStringLiteral("LockAuth"), this);
+}
+
+bool LockAuth::recordSet()
+{
+    return Passcode::instance()->isSet();
+}
+
+int LockAuth::digits() const
+{
+    return recordSet() ? Passcode::instance()->length() : 6;
+}
+
+bool LockAuth::variableLength() const
+{
+    return !recordSet() && m_variableLength;
 }
 
 bool LockAuth::passcodeSet() const
 {
-    return m_passcodeSet && m_backend != QLatin1String("unavailable");
+    return recordSet() || (m_passcodeSet && m_backend != QLatin1String("unavailable"));
 }
 
 void LockAuth::setPasscodeSet(bool on)
@@ -243,6 +265,22 @@ void LockAuth::verify(const QString &code)
 {
     if (m_busy || lockedOut())
         return;
+    if (recordSet()) {
+        // The device passcode record: verified (on a worker thread) and rate limited by core Passcode,
+        // our own counters follow its answer.
+        auto *pc = Passcode::instance();
+        if (pc->retryAfter() > 0)
+            return;
+        m_busy = true;
+        Q_EMIT busyChanged();
+        auto conn = std::make_shared<QMetaObject::Connection>();
+        *conn = connect(pc, &Passcode::verified, this, [this, conn](bool ok) {
+            disconnect(*conn);
+            finish(ok);
+        });
+        pc->verifyAsync(code);
+        return;
+    }
     m_busy = true;
     Q_EMIT busyChanged();
 

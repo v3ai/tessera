@@ -15,6 +15,17 @@ Item {
 
         function init() { ShellState.reset() }
 
+        // Settings writes sound.keyboardClicks into settings.json; the keyboard follows without a restart.
+        function test_settingsAppKeyboardClicksApplyLive() {
+            verify(ExternalSettings.begin())
+            compare(keyboard.clicksEnabled, true)
+            ExternalSettings.writeJson("sound.keyboardClicks", false)
+            tryCompare(keyboard, "clicksEnabled", false, 1000)
+            ExternalSettings.writeJson("sound.keyboardClicks", true)
+            tryCompare(keyboard, "clicksEnabled", true, 1000)
+            ExternalSettings.end()
+        }
+
         function test_hiddenUntilNeeded() {
             var panel = findChild(keyboard, "inputPanel")
             verify(panel)

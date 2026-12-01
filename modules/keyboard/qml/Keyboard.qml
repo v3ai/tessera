@@ -9,6 +9,10 @@ import Tessera.Core
 Item {
     id: root
 
+    // Settings > Sounds & Haptics > Keyboard Clicks, live. The module has no key sound yet (stub style):
+    // whatever plays one must check this first.
+    readonly property bool clicksEnabled: LiveSettings.keyboardClicks
+
     InputPanel {
         id: panel
         objectName: "inputPanel"
