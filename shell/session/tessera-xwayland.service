@@ -1,0 +1,17 @@
+# X11 apps in a Tessera session: runs xwayland-satellite (which starts
+# Xwayland as an ordinary Wayland client of tessera) and publishes the X
+# display as DISPLAY in the systemd --user and D-Bus activation environments
+# and in $XDG_RUNTIME_DIR/tessera-xwayland-display (":N"). Pulled in by
+# tessera-session.target and stopped with it.
+[Unit]
+Description=X11 app support for Tessera (xwayland-satellite)
+PartOf=tessera-session.target
+After=graphical-session.target
+ConditionPathExists=/usr/bin/xwayland-satellite
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/tessera/tessera-xwayland
+Restart=on-failure
+RestartSec=3
+Slice=session.slice
