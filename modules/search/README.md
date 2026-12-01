@@ -21,6 +21,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - `shown: real` (readonly): 0..1 spring value; blur, dim and content scrub with it
   - `query: string`: field text (settable)
   - `dragging: bool` (readonly)
+  - `focusRequests: int` (readonly in spirit): how often the field asked for keyboard focus (tests)
 - **SearchEngine** (C++ singleton): `search(q)`, `suggestions(n)`, `activate(row)`, `launchCount(appId)`, `lastAction`
 - Pure C++ `Calculator` (hand-written recursive-descent parser, no script engine)
 
@@ -35,7 +36,9 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 ## Acceptance criteria
 
 - Follows searchProgress; tap outside dismisses (tests exist)
-- Search field focuses and raises the keyboard
+- Search field focuses and raises the keyboard (`searchInput` has active focus synchronously with `searchOpen`;
+  `Qt.inputMethod.show()` is requested; e2e `tests/search-keyboard.json` -> ctest `search.e2e_keyboard`, registered
+  when the virtual keyboard input-context plugin is installed, see docs/core-requests/search.md)
 - Results from AppModel.search() ranked; Enter launches top hit
 - Screens: `search.png`, `search-results.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L search` passes with no QML warnings

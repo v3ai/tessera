@@ -1,0 +1,9 @@
+[
+  {"wait": 600},
+  {"tap": [196, 725]},
+  {"wait": 600},
+  {"expect": {"searchOpen": true, "keyboardVisible": true}},
+  {"tap": [360, 70]},
+  {"wait": 600},
+  {"expect": {"searchOpen": false, "keyboardVisible": false}}
+]

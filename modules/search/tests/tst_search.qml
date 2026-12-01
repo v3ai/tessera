@@ -116,10 +116,24 @@ Item {
 
         // ---------------------------------------------------------- field + keyboard
         function test_fieldFocusedOnOpen() {
-            ShellState.searchOpen = true
-            wait(10)
             var input = allByName(search, "searchInput")[0]
-            verify(input.activeFocus)   // focused as soon as it starts opening, so the keyboard rises with it
+            var n = search.focusRequests
+            ShellState.searchOpen = true
+            // synchronously, within the same frame: the keyboard rises with the field
+            verify(input.activeFocus)
+            compare(search.focusRequests, n + 1)
+            ShellState.searchOpen = false
+            verify(!input.activeFocus)
+        }
+        function test_fieldFocusedAfterPullRelease() {
+            var input = allByName(search, "searchInput")[0]
+            ShellState.searchProgress = 0.4
+            ShellState.searchProgress = 0.7
+            ShellState.searchProgress = 0
+            ShellState.searchOpen = true
+            verify(input.activeFocus)
+            tryCompare(search, "shown", 1, 3000)
+            verify(input.activeFocus)
         }
         function test_typingFiltersResults() {
             openSearch()

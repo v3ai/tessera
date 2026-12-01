@@ -62,7 +62,7 @@ Item {
             if (ShellState.searchOpen) {
                 SearchEngine.refresh()   // contacts added since last open, settings handler
                 // Focus now (not when the spring ends) so the keyboard rises with the field.
-                field.forceActiveFocus()
+                root.focusField()
             } else {
                 field.focus = false
                 Qt.inputMethod.hide()
@@ -75,7 +75,15 @@ Item {
         prog.snapTo(ShellState.searchOpen ? 1 : ShellState.searchProgress)
         kb.snapTo(ShellState.keyboardHeight)
         if (ShellState.searchOpen)
-            field.forceActiveFocus()
+            focusField()
+    }
+    // Give the field keyboard focus and ask for the on-screen keyboard: a
+    // programmatic focus change alone does not raise the input panel.
+    property int focusRequests: 0   // keyboard requests since load (tests)
+    function focusField() {
+        ++focusRequests
+        field.forceActiveFocus()
+        Qt.inputMethod.show()
     }
     onShownChanged: {
         if (shown <= 0.001 && field.text.length > 0)
@@ -112,7 +120,7 @@ Item {
         ShellState.searchProgress = 0
         ShellState.searchOpen = open
         if (open) {
-            field.forceActiveFocus()
+            focusField()
             prog.animateTo(1, v)
         } else {
             prog.animateTo(0, v)
