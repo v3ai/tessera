@@ -1,3 +1,5 @@
 [D-BUS Service]
 Name=org.tessera.FaceEngine1
 Exec=@TESSERA_FACED_EXEC@
+# The daemon runs in its own systemd --user unit (packaging/face/tessera-faced.service).
+SystemdService=tessera-faced.service

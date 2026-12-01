@@ -65,7 +65,7 @@ the end; they are the contract the other groups code against.
   shell-launched apps run Wayland only.
 
 ## tessera-faced: D-Bus activation through systemd, install path (services)
-- Status: open
+- Status: done (services installs the daemon to libexec/tessera, models from share/tessera/face, and the activation file now has SystemdService=tessera-faced.service)
 - Need: `share/dbus-1/services/org.tessera.FaceEngine1.service` with
   `Exec=/usr/libexec/tessera/tessera-faced` **and** `SystemdService=tessera-faced.service`;
   install the daemon to `${CMAKE_INSTALL_LIBEXECDIR}/tessera/tessera-faced` (or leave it in
@@ -79,7 +79,7 @@ the end; they are the contract the other groups code against.
   installed and appends `SystemdService=` when it is missing.
 
 ## tessera-chauthtok install path (services)
-- Status: open
+- Status: done (services installs it to libexec/tessera; the APKBUILD sets 4755)
 - Need: the helper at `usr/libexec/tessera/tessera-chauthtok` after `cmake --install`
   (plain 0755; packaging sets 4755 root:root), or in `build/bin/tessera-chauthtok`.
 - Why: `options="suid"`, `chmod 4755` in `package()` (biometrics PK-2).
