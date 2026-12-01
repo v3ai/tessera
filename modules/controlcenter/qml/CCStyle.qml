@@ -35,4 +35,17 @@ QtObject {
     readonly property real statusGlyph: 14
     readonly property real chromeRowY: 52
     readonly property real chromeButton: 32
+
+    // Media module collapsed (spec 4.7)
+    readonly property real mediaPadding: 16
+    readonly property real mediaArt: 48
+    readonly property real mediaArtRadius: 10
+    readonly property real mediaTextGap: 8
+    readonly property real mediaSkipGlyph: 22
+    readonly property real mediaPlayGlyph: 28
+    readonly property real mediaTransportHit: 44
+    readonly property real mediaTransportBottom: 18   // glyph bottom above the module bottom
+    readonly property real mediaInertOpacity: 0.3
+    readonly property real marqueeFade: 8
+    readonly property int marqueePauseMs: 1500
 }

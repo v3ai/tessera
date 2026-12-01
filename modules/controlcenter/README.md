@@ -75,12 +75,22 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
   `ShellState.powerMenuOpen` (core-request). The shell can set `powerButtonEnabled` and handle
   `powerRequested()` meanwhile. The edit button waits for edit mode (CC-8).
 
+## Media module (overlays spec 4.7, CC-6)
+
+- Collapsed: 16 pt padding, 48 pt artwork (radius 10, `ccMediaArtBox`) top-left, title (DemiBold) and artist
+  under it, one line each; overflowing text scrolls after 1.5 s with an 8 pt fade at both edges (GL; the
+  software renderer clips). Previous / play-pause / next (22 / 28 / 22 pt glyphs) spread evenly, 18 pt above
+  the bottom (`mediaTransport`).
+- Nothing playing (`Media.hasPlayer` false): "Not Playing", transport at 30 % and inert.
+- Not done yet: the expanded player (scrubber, volume, output row) and the "Play on" output button (P2).
+
 ## Commands
 
 ```sh
 scripts/build.sh && ctest --test-dir build -L controlcenter --output-on-failure
 build/bin/tessera-shot --state '{"ccOpen":true}' --out modules/controlcenter/screens/cc.png
 build/bin/tessera-shot --state '{"ccOpen":true}' --dark --out modules/controlcenter/screens/cc-dark.png
+build/bin/tessera-shot --state '{"ccOpen":true}' --set '{"Media":{"hasPlayer":false}}' --out modules/controlcenter/screens/cc-media-notplaying.png
 build/bin/tessera-shot --script '[{"drag":{"from":[350,4],"to":[350,300],"ms":250,"release":false}}]' --out modules/controlcenter/screens/cc-pull-mid.png
 build/bin/tessera-shot --state '{"ccOpen":true}' --script '[{"wait":600},{"drag":{"from":[242,380],"to":[242,280],"ms":400,"release":false}},{"wait":200}]' --out modules/controlcenter/screens/cc-brightness-drag.png   # no OSD HUD while CC is open
 build/bin/tessera-shot --state '{"ccOpen":true}' --script '[{"wait":600},{"press":[242,330]},{"wait":900},{"release":[242,330]},{"wait":700}]' --out modules/controlcenter/screens/cc-brightness-expanded.png

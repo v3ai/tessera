@@ -355,6 +355,44 @@ Item {
             verify(ShellState.ccOpen)
         }
 
+        // ---- media module (spec 4.7, CC-6)
+        function test_mediaNotPlayingIsInert() {
+            openCC()
+            var had = Media.hasPlayer
+            var playing = Media.playing
+            Media.hasPlayer = false
+            compare(item("mediaTitle").text, "Not Playing")
+            verify(!item("mediaArtist").visible || item("mediaArtist").text === "")
+            var tr = item("mediaTransport")
+            fuzzyCompare(tr.opacity, 0.3, 0.001)
+            verify(!tr.enabled)
+            tapItem("mediaPlayPause")
+            compare(Media.playing, playing, "transport is inert")
+            Media.hasPlayer = had
+            compare(item("mediaTitle").text, Media.title)
+            verify(tr.enabled)
+            compare(tr.opacity, 1)
+        }
+        function test_mediaLayout() {
+            openCC()
+            Media.hasPlayer = true
+            var m = item("ccMedia")
+            var art = item("ccMediaArtBox")
+            compare(art.width, 48); compare(art.radius, 10)
+            compare(art.x, 16); compare(art.y, 16)
+            // title under the artwork
+            var t = item("mediaTitleBox")
+            verify(t.mapToItem(m, 0, 0).y >= art.y + art.height)
+            // transport evenly spread across the padded width, 18 pt above the bottom
+            var prev = item("mediaPrevious"), play = item("mediaPlayPause"), next = item("mediaNext")
+            var pc = prev.mapToItem(m, prev.width / 2, 0).x, mc = play.mapToItem(m, play.width / 2, 0).x
+            var nc = next.mapToItem(m, next.width / 2, 0).x
+            fuzzyCompare(mc - pc, nc - mc, 0.5)
+            fuzzyCompare(mc, m.width / 2, 0.5)
+            var glyphBottom = play.mapToItem(m, 0, play.height / 2).y + 14
+            fuzzyCompare(m.height - glyphBottom, 18, 0.5)
+        }
+
         // ------------------------------------------------------------- sliders
         function test_brightnessSliderDragsAnywhere() {
             openCC()
