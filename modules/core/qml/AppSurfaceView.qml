@@ -8,6 +8,11 @@
 // takeFocus() gives the live surface Qt focus, the seat's keyboard focus and
 // text-input focus (needed for the on-screen keyboard); only call it on the
 // interactive view.
+//
+// A client wider than the view (a desktop app that draws at its own minimum size
+// although it was configured to the app area) is scaled down to the view's width,
+// keeping its aspect, top-left aligned; input maps back through the transform.
+// Height alone never scales (the keyboard shortens app views on purpose).
 import QtQuick
 import QtWayland.Compositor
 
@@ -22,6 +27,9 @@ Item {
     // Size the client's current buffer covers, in points (0 for mock windows).
     readonly property real surfaceWidth: isMock ? 0 : surfaceItem.width
     readonly property real surfaceHeight: isMock ? 0 : surfaceItem.height
+    // < 1 while the client's buffer is wider than the view (see above).
+    readonly property real fitScale: !isMock && width > 0 && surfaceItem.width > width + 0.5
+                                     ? width / surfaceItem.width : 1
 
     function takeFocus() {
         if (!isMock && interactive)
@@ -40,6 +48,7 @@ Item {
         moveItem: Item {}
         inputEventsEnabled: root.interactive
         touchEventsEnabled: root.interactive
+        transform: Scale { xScale: root.fitScale; yScale: root.fitScale }
     }
 
     Loader {
