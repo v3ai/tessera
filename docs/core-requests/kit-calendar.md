@@ -91,3 +91,8 @@ Path: `$XDG_DATA_HOME/tessera/calendar/upcoming.json` (UTF-8, pretty printed). N
 ## Widgets: hidden calendars in upcoming.json
 - Status: note
 - `upcoming.json` lists only calendars switched on in the app (hidden ones, `X-TESSERA-HIDDEN:1`, are omitted, so a reader cannot tell hidden from missing). If the widgets owner wants hidden events too, the app can add a per-event `"hidden": true` flag; a one-line change on request.
+
+## Kit: per-app tint for NavButton (CAL-1 follow-up)
+
+Calendar chrome is red. Until `AppWindow.tint` exists (KIT-1) every Calendar `NavButton`
+sets `tint: KitTheme.red` explicitly. Remove those once the window tint is read by Kit.

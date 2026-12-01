@@ -64,3 +64,12 @@ SmartTile and ListEditor because the Kit has no token.
 
 A Kit `KitToast` / snackbar with an action ("Undo") so apps need not hand-roll the pill used
 after deleting a reminder.
+
+## 10. Inline-editable list rows
+
+Quick add and inline title editing (spec 4.3) live in `ReminderListView` / `ReminderRow`: a
+`TextInput` swapped in for the title, a trailing "i" accessory, an empty-area tap target placed
+after `ListView.footerItem`, and a focus sink to end editing. Notes' folder rename and Clock's
+alarm labels want the same thing. Proposed Kit API: `ListRow { editable: true; onEditingFinished(text) }`
+plus `accessory: Component` shown while editing, and `GroupedListView.emptyAreaTapped()`.
+Workaround: local implementation in the app.

@@ -20,8 +20,28 @@ Item {
     // Optimistic state: the box fills at once, the store follows once the spring has been seen.
     property int _pending: -1
     readonly property bool visualDone: _pending >= 0 ? _pending === 1 : !!d.completed
-    signal clicked()
+    // Inline title editing (driven by the list: `editing` follows its editingId).
+    property bool editing: false
+    signal clicked(real x, real y)          // in row coordinates
     signal longPressed(real x, real y)
+    signal titleCommitted(string text, bool keepsFocus)   // inline edit finished (Return: keepsFocus, blur)
+    signal infoClicked()
+
+    // Starts editing with the caret nearest to (x, y) in row coordinates.
+    property bool _session: false
+    function focusTitle(x, y) {
+        titleInput.text = d.title
+        _session = true
+        titleInput.forceActiveFocus()
+        const p = mapToItem(titleInput, x, y)
+        titleInput.cursorPosition = (x < 0) ? titleInput.length : titleInput.positionAt(p.x, p.y)
+    }
+    function _finish() {
+        if (!_session)
+            return
+        _session = false
+        titleCommitted(titleInput.text, titleInput.activeFocus)
+    }
 
     implicitWidth: parent ? parent.width : 320
     width: implicitWidth
@@ -57,8 +77,8 @@ Item {
         id: area
         objectName: "rowArea"
         anchors.fill: parent
-        onClicked: row.clicked()
-        onDoubleClicked: row.clicked()
+        onClicked: (m) => row.clicked(m.x, m.y)
+        onDoubleClicked: (m) => row.clicked(m.x, m.y)
         onPressAndHold: (m) => { KitHaptics.impact(KitHaptics.Medium); row.longPressed(m.x, m.y) }
     }
 
@@ -78,10 +98,27 @@ Item {
         id: textCol
         x: 52
         y: 11
-        width: parent.width - x - (flag.visible ? 44 : KitTheme.margin)
+        width: parent.width - x - ((flag.visible || row.editing) ? 44 : KitTheme.margin)
         spacing: 2
+        TextInput {
+            id: titleInput
+            objectName: "titleInput"
+            visible: row.editing
+            width: parent.width
+            height: visible ? implicitHeight : 0
+            font: KitTheme.body
+            color: KitTheme.label
+            selectionColor: Qt.alpha(row.tint, 0.4)
+            selectedTextColor: KitTheme.label
+            wrapMode: TextInput.Wrap
+            EnterKey.type: Qt.EnterKeyDone
+            onAccepted: row._finish()
+            onActiveFocusChanged: if (!activeFocus) row._finish()
+        }
         KitText {
             objectName: "rowTitle"
+            visible: !row.editing
+            height: visible ? implicitHeight : 0
             width: parent.width
             text: (row.d.priority > 0 ? "!".repeat(row.d.priority) + " " : "") + row.d.title
             color: row.visualDone ? KitTheme.secondaryLabel : KitTheme.label
@@ -142,10 +179,35 @@ Item {
         }
     }
 
+    // Info button while the title is edited inline: opens Details.
+    Item {
+        objectName: "infoButton"
+        visible: row.editing
+        x: parent.width - width
+        y: textCol.y + 11 - height / 2
+        width: 44
+        height: 44
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Details")
+        KitIcon {
+            anchors.centerIn: parent
+            name: "info"
+            size: 22
+            color: row.tint
+        }
+        MouseArea {
+            anchors.fill: parent
+            onClicked: {
+                row._finish()
+                row.infoClicked()
+            }
+        }
+    }
+
     KitIcon {
         id: flag
         objectName: "rowFlag"
-        visible: row.d.flagged
+        visible: row.d.flagged && !row.editing
         anchors.verticalCenter: parent.verticalCenter
         x: parent.width - width - KitTheme.margin
         path: Dates.flagPath

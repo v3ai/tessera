@@ -5,6 +5,17 @@ Completed) as coloured tiles, custom lists with a colour and icon, round animate
 inline add, a details sheet (notes, date, time, priority, flag, list, subtasks), swipe actions,
 context menus, search, and desktop notifications for due reminders while the app runs.
 
+## Quick add and inline edit
+
+* Tapping the empty area below the rows, or the "New Reminder" row, starts a new row (empty
+  ring, keyboard up). **Return** adds it and keeps the keyboard up for the next one; Return on
+  an empty row, a tap elsewhere or scrolling ends adding (typed text is kept, an empty row is
+  dropped). Smart lists add into the default list (Today: due today, Flagged: flagged).
+* Tapping a row edits its title in place (caret at the tap); a circled "i" at the trailing edge
+  saves the title and opens Details. Emptying the title keeps the old one. Return, a tap
+  elsewhere or scrolling ends editing. The checkbox, swipe actions and long press are unchanged;
+  search results still open Details on tap.
+
 ## Structure
 
 ```
@@ -51,7 +62,9 @@ notification service on the bus nothing is posted.
   corrupt file, notification firing once / re-arming / mock sink, seed data.
 * `tests/tst_reminders.qml` (`app.reminders.tst_reminders`): tile counts, opening lists, back,
   checkbox completion (spring then store), inline add, swipe delete / flag / reveal, details
-  sheet edit and create with a date and time, search, list editor.
+  sheet edit and create with a date and time, search, list editor, quick add from the empty
+  area, Return chaining, blur keeping a typed draft, inline title edit, info button, scrolling
+  ending an edit.
 * `app.reminders.shot`: smoke screenshot, fails on any QML warning.
 
 ## Notifications and undo
@@ -63,7 +76,8 @@ Deleting a reminder (swipe, menu, details) shows an Undo pill for 5 s (`restoreR
 ## Screenshots
 
 `screens/`: home, home-dark, today, today-dark, list-home, swipe, details, details-dark,
-details-lower, list-editor.
+details-lower, list-editor, quick-add, quick-add-dark, inline-edit. `shots.sh` regenerates
+list-home, quick-add(-dark) and inline-edit.
 
 ## TODO
 

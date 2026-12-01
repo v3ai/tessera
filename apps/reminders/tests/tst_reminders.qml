@@ -158,7 +158,10 @@ TestCase {
         const nav = makeStack()
         const page = openSmart(nav, "all")
         const id = rows(page).get(0).id
-        mouseClick(findChild(findChild(page, "reminderRow_" + id), "rowArea"), 300, 20)   // away from the checkbox
+        const row = findChild(page, "reminderRow_" + id)
+        mouseClick(findChild(row, "rowArea"), 300, 20)   // away from the checkbox: edits inline
+        wait(50)
+        mouseClick(findChild(row, "infoButton"))
         const sheet = findChild(page, "detailsSheet")
         settle(sheet)
         compare(sheet.reminderId, id)
@@ -241,6 +244,147 @@ TestCase {
         compare(l.name, "Garden")
         compare(l.color, "green")
         compare(l.icon, "sun")
+    }
+
+    // ---------------------------------------------------------------- quick add / inline edit
+    function openList(nav, id) {
+        mouseClick(findChild(nav, "listRow_" + id))
+        tryCompare(nav, "depth", 2, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        wait(250)
+        return nav.currentPage
+    }
+    function tapEmptyArea(page) {
+        const area = findChild(page, "emptyArea")
+        verify(area.height > 40, "no empty area below the rows")
+        mouseClick(area, area.width / 2, area.height - 20)
+    }
+    function typeText(t) {
+        for (const c of t)
+            keyClick(c)
+    }
+
+    function test_tapEmptyAreaAddsRow() {
+        const nav = makeStack()
+        const page = openList(nav, "l-home")
+        const list = findChild(page, "reminderList")
+        const n = rows(page).count
+        tapEmptyArea(page)
+        const field = findChild(page, "addField")
+        tryVerify(() => field.input.activeFocus, 1000)
+        verify(list.adding)
+        tryCompare(findChild(page, "draftCircle"), "opacity", 1, 2000)
+        typeText("Oil")
+        keyClick(Qt.Key_Return)
+        tryCompare(rows(page), "count", n + 1, 2000)
+        verify(Reminders.query("list", "l-home").some(r => r.title === "Oil"))
+        // still adding: the next row is ready
+        verify(field.input.activeFocus)
+        compare(field.text, "")
+        // tapping elsewhere ends adding; the empty row is dropped
+        tapEmptyArea(page)
+        tryVerify(() => !field.input.activeFocus, 1000)
+        verify(!list.adding)
+        compare(rows(page).count, n + 1)
+    }
+
+    function test_returnChainsNewRows() {
+        const nav = makeStack()
+        const page = openList(nav, "l-home")
+        const list = findChild(page, "reminderList")
+        const before = Reminders.query("list", "l-home").length
+        tapEmptyArea(page)
+        const field = findChild(page, "addField")
+        tryVerify(() => field.input.activeFocus, 1000)
+        keyClick("A")
+        keyClick(Qt.Key_Return)
+        keyClick("B")
+        keyClick(Qt.Key_Return)
+        keyClick(Qt.Key_Return)                 // Return on the empty row ends adding
+        tryVerify(() => !field.input.activeFocus, 1000)
+        verify(!list.adding)
+        const titles = Reminders.query("list", "l-home").map(r => r.title)
+        compare(titles.length, before + 2)
+        verify(titles.indexOf("A") >= 0 && titles.indexOf("B") >= 0)
+        compare(titles.filter(t => t === "").length, 0)
+    }
+
+    function test_blurKeepsTypedDraft() {
+        const nav = makeStack()
+        const page = openList(nav, "l-home")
+        const before = Reminders.query("list", "l-home").length
+        tapEmptyArea(page)
+        const field = findChild(page, "addField")
+        tryVerify(() => field.input.activeFocus, 1000)
+        typeText("Tape")
+        tapEmptyArea(page)
+        tryVerify(() => !field.input.activeFocus, 1000)
+        compare(Reminders.query("list", "l-home").length, before + 1)
+    }
+
+    function test_tapTitleEditsInline() {
+        const nav = makeStack()
+        const page = openList(nav, "l-home")
+        const list = findChild(page, "reminderList")
+        const id = rows(page).get(0).id
+        const row = findChild(page, "reminderRow_" + id)
+        const old = Reminders.get(id).title
+        mouseClick(findChild(row, "rowTitle"), 4, 8)
+        const input = findChild(row, "titleInput")
+        tryVerify(() => input.activeFocus, 1000)
+        compare(list.editingId, id)
+        compare(input.text, old)
+        verify(findChild(row, "infoButton").visible)
+        // the Details sheet stays closed
+        wait(300)
+        verify(!findChild(page, "detailsSheet").presented)
+        input.cursorPosition = input.length
+        typeText("!")
+        keyClick(Qt.Key_Return)
+        compare(Reminders.get(id).title, old + "!")
+        tryVerify(() => !input.activeFocus, 1000)
+        compare(list.editingId, "")
+        verify(!findChild(row, "infoButton").visible)
+        // an emptied title keeps the old one
+        mouseClick(findChild(row, "rowTitle"), 4, 8)
+        tryVerify(() => input.activeFocus, 1000)
+        input.selectAll()
+        keyClick(Qt.Key_Backspace)
+        keyClick(Qt.Key_Return)
+        compare(Reminders.get(id).title, old + "!")
+    }
+
+    function test_infoButtonOpensDetails() {
+        const nav = makeStack()
+        const page = openList(nav, "l-home")
+        const id = rows(page).get(1).id
+        const row = findChild(page, "reminderRow_" + id)
+        mouseClick(findChild(row, "rowTitle"), 4, 8)
+        const input = findChild(row, "titleInput")
+        tryVerify(() => input.activeFocus, 1000)
+        input.cursorPosition = input.length
+        typeText("X")
+        mouseClick(findChild(row, "infoButton"))
+        const sheet = findChild(page, "detailsSheet")
+        settle(sheet)
+        compare(sheet.reminderId, id)
+        // the inline change was saved before the sheet opened
+        verify(Reminders.get(id).title.endsWith("X"))
+        compare(findChild(sheet, "titleField").text, Reminders.get(id).title)
+    }
+
+    function test_scrollEndsInlineEdit() {
+        const nav = makeStack()
+        const page = openSmart(nav, "all")
+        const list = findChild(page, "reminderList")
+        const id = rows(page).get(0).id
+        mouseClick(findChild(findChild(page, "reminderRow_" + id), "rowTitle"), 4, 8)
+        tryCompare(list, "editingId", id, 1000)
+        mousePress(tc, 200, 600)
+        for (let i = 1; i <= 6; ++i)
+            mouseMove(tc, 200, 600 - i * 30, 30)
+        mouseRelease(tc, 200, 420)
+        tryCompare(list, "editingId", "", 2000)
     }
 
     function test_completedListShowsFinished() {
