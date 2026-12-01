@@ -394,6 +394,7 @@ Item {
             objectName: "lockNotifications"
             x: 0
             width: parent.width
+            backdropSource: lockWallpaper
             readonly property real avail: root.listBottom - root.freeTop - (mediaCard.visible ? mediaCard.height + Theme.spacing.m : 0)
             model: root.historyShown ? NotificationStore.lockModel : NotificationStore.recentModel
             height: root.historyShown ? avail : Math.min(contentHeight, avail)

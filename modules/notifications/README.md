@@ -88,10 +88,17 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - `shown: real` (readonly, 0..1, spring driven); child objectName: `ncGesture` (open), `ncCloseGesture` (swipe up
     from the bottom edge), `ncSheet`, `ncClearAll`, `ncEmpty`, `ncHandle`
 - **NotificationBanners**
-  - `dwell` (ms, default 5000), `active`, `current`, `expanded`, `restY`; child objectName `banner`
-- **LockScreenNotifications** (ListView, `style: "material" | "dark"`); long press a card to open it
-  on a dimmed backdrop with its full text and all actions (`expandedOpen`, `expandedCardItem`,
-  `expandedScrimItem`; tap the backdrop to close, actions go to `NotificationStore.invokeAction`)
+  - `dwell` (ms, default 5000), `active`, `current`, `expanded`, `restY`, `persistent`, `longLookItem`; child
+    objectNames `banner`, `bannerGhost`
+- **LockScreenNotifications** (ListView, `style: "material" | "dark"`); long press a card (500 ms) to open
+  its long look (`expandedOpen`, `expandedNotification`, `expandedCardItem`, `expandedScrimItem`, `longLookItem`,
+  `showExpanded(n, origin)`, `hideExpanded()`, `backdropSource`: the item blurred behind it, the lock screen
+  passes its wallpaper)
+- **NotificationLongLook** (spec 8): `show(notification, originItem)`, `hide()`, `isOpen`, `progress`, `actions`
+  (max 4), `backdropSource`, `closeOffTop`; signals `actionTriggered(id, key)`, `bodyTapped(n, iconItem)`,
+  `dismissed()`. objectNames `longLook`/`expandedModal`, `longLookBackdrop`, `expandedCard` (card + menu),
+  `longLookCard`, `longLookApp`, `longLookClose`, `longLookTitle`, `longLookBody`, `longLookPicture`,
+  `longLookScroll`, `longLookMenu` with rows `action.<key>`
 - Building blocks: `NotificationCard` (platter: 14 pt padding, 38 pt tile and picture, up to 4 body lines,
   "Urgent" / "Time-sensitive" tag `cardTag`, muted bell `cardMuted`, `visibleLines`), `NotificationRow` (swipe left:
   Options / Clear on the material, full swipe stretches Clear (`fullSwipe`), swipe right: Open, press sinks to 0.97,
@@ -134,7 +141,13 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
   center open (a screen wake needs power, see the core-requests).
 - Lists: a notification of a new app lands below the existing groups (heights are known as soon as a
   group exists); rows are keyed by notification id so a new arrival never rebuilds them: a swipe in
-  flight completes and a swiped-open row stays open. Long press opens the expanded card (see above).
+  flight completes and a swiped-open row stays open. Long press opens the long look: the
+  screen behind blurs (GL) / dims (software), the card springs (0.36, 0.82) from the row's frame to its target
+  (kept on screen, never above the safe area + 8) with a header (app icon, app name, time, close button), the
+  whole text (scrolls past 60 % of the screen) and the picture, and the actions in a separate `thick` menu
+  platter 8 pt below (44 pt rows, destructive ones red, rows fade in one after the other). Tap the backdrop, the
+  close button, swipe the card up (past 30 % or a flick) or pick an action to close it (0.30, 1.0). A banner
+  pulled down 24 pt (or flicked) opens the same long look out of its frame and closes off the top with it.
   Actions are full-width rows, any number.
 - Center: pull from the top-left, the sheet tracks the finger 1:1 (travel = screen height), release hands the
   finger velocity to a spring; open or close with a flick or past 25 %. Swipe up from the bottom edge closes it
@@ -154,7 +167,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - [x] Pull from top-left opens the center; disabled while locked (tests exist)
 - [x] Grouping by app, clear all
 - [x] Screens: `banner.png`, `nc.png`, `nc-dark.png`, `group-expanded.png`, `row-options.png`, `row-menu.png`,
-  `row-full-swipe.png`, `lock-notifications.png` (+ `-dark`, `banner-pulled.png`, `banner-pulled-dark.png`, `nc-mid.png`, `lock-live-arrival.png`, `nc-live-arrival-dark.png`, `lock-expanded.png`)
+  `row-full-swipe.png`, `lock-notifications.png` (+ `-dark`, `banner-pulled.png`, `banner-pulled-dark.png`, `nc-mid.png`, `lock-live-arrival.png`, `nc-live-arrival-dark.png`, `lock-expanded.png`, `long-look.png`, `long-look-dark.png`)
 - [x] `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L notifications` passes with no QML warnings
 - [x] Existing tests keep passing; new ones: private-bus D-Bus round trip (`tst_notifications_dbus.cpp`), gestures and lists (`tst_notifications.qml`)
 

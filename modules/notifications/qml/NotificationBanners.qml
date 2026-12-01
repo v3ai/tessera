@@ -2,13 +2,15 @@
 // material card.
 //
 //  * the card follows the finger 1:1; swipe up (or fling) dismisses it,
-//  * pull down to open the full text and the action buttons,
+//  * pull down (24 pt or a flick) to open the long look: the full text and the
+//    action menu on a blurred backdrop,
 //  * tap opens the app behind the notification,
 //  * it leaves by itself after `dwell` ms (not while touched; critical ones stay 3x
 //    longer, an opened one 2x; apps set to persistent banners stay until handled),
 //  * a newer banner of the same app/thread updates this one in place (a small
 //    bump); one of another group pushes the old one out and drops in 80 ms later,
-//  * an opened banner sits on a dimmed backdrop: tap outside to dismiss it.
+//  * closing the long look (tap outside, close button, swipe up, an action) takes
+//    the banner with it.
 //
 // Banners are not shown while locked (the lock screen lists them), for the app
 // that is already in the foreground, or while the Notification Center is open;
@@ -22,9 +24,10 @@ Item {
 
     // How long a banner stays, ms.
     property int dwell: 5000
-    readonly property bool active: card.visible
+    readonly property bool active: card.visible || longLook.isOpen
     readonly property var current: _current
     readonly property bool expanded: _expanded
+    readonly property Item longLookItem: longLook
 
     property var _current: null
     property bool _expanded: false
@@ -94,10 +97,15 @@ Item {
     function _replace() {
         if (!_current || _leaving)
             return
-        ghost.notification = _current
-        ghost.expansion = grow.value
-        ghostSlide.snapTo(slide.value)
-        ghostSlide.animateTo(hiddenY - Theme.spacing.xl)
+        if (_expanded) {
+            _expanded = false   // the long look closes on its own; its dismissal is not ours any more
+            longLook.hide()
+        } else {
+            ghost.notification = _current
+            ghost.expansion = grow.value
+            ghostSlide.snapTo(slide.value)
+            ghostSlide.animateTo(hiddenY - Theme.spacing.xl)
+        }
         NotificationStore.markSeen(_current.id)
         _current = null
         _expanded = false
@@ -131,11 +139,12 @@ Item {
         if (!_current || _leaving)
             return
         _leaving = true
-        if (_expanded) {
-            _expanded = false
-            grow.animateTo(0)
-        }
         hold.stop()
+        if (_expanded) {
+            // The long look takes the banner with it (off the top); _next() runs when it is gone.
+            longLook.hide()
+            return
+        }
         slide.preset = bannerOut
         slide.animateTo(hiddenY, velocity)
         // Already out of sight (a banner replaced before it finished dropping in): no spring to wait for.
@@ -175,13 +184,14 @@ Item {
         _leave(0)
     }
 
-    function _setExpanded(on) {
-        if (on === _expanded)
+    // Pulled down far enough: the long look opens out of the banner's frame.
+    function _openLongLook() {
+        if (!_current || _expanded || _leaving)
             return
-        _expanded = on
-        grow.animateTo(on ? 1 : 0)
-        if (on)
-            Haptics.impact(Haptics.Medium)   // the long look opens
+        _expanded = true
+        longLook.show(_current, card)
+        grow.snapTo(0)
+        Haptics.impact(Haptics.Medium)
         _restartHold()
     }
 
@@ -249,21 +259,21 @@ Item {
         }
     }
 
-    // Backdrop while a banner is opened: tap outside the card to send it away.
-    Rectangle {
-        id: scrim
-        objectName: "bannerScrim"
+    // The long look of the pulled banner (8): closing it ends the banner.
+    NotificationLongLook {
+        id: longLook
         anchors.fill: parent
-        color: Theme.dimmer
-        opacity: grow.value
-        visible: root._current !== null && (root._expanded || grow.value > 0.01)
-        TapHandler {
-            gesturePolicy: TapHandler.ReleaseWithinBounds
-            enabled: root._expanded
-            onTapped: {
-                root._setExpanded(false)
-                root._leave(0)
-            }
+        z: 1
+        closeOffTop: true
+        onActionTriggered: (id, key) => NotificationStore.invokeAction(id, key)
+        onBodyTapped: (n, iconItem) => NotificationActions.open(n, iconItem)
+        onDismissed: {
+            if (!root._expanded)
+                return
+            root._expanded = false
+            root._leaving = true
+            slide.snapTo(root.hiddenY)
+            root._next()
         }
     }
 
@@ -274,7 +284,7 @@ Item {
         y: slide.value
         width: root.width - 2 * NotificationActions.platterInset
         height: content.height
-        visible: root._current !== null && y > -height
+        visible: root._current !== null && y > -height && !root._expanded
         // Entry: scale 0.96 -> 1 and fade in over the first 30 % of the drop; bump on in-place updates.
         readonly property real entry: Motion.clamp((slide.value - root.hiddenY) / Math.max(1, root.restY - root.hiddenY) / 0.3, 0, 1)
         scale: (ShellState.reduceMotion ? 1 : 0.96 + 0.04 * entry) + bump.value
@@ -285,10 +295,7 @@ Item {
             width: card.width
             notification: root._current || ({})
             expansion: grow.value
-            onActionTriggered: (key) => {
-                NotificationStore.invokeAction(root._current.id, key)
-                root._leave(0)
-            }
+            showActions: false   // they are in the long look's menu
         }
 
         TapHandler {
@@ -308,9 +315,11 @@ Item {
             grabPermissions: PointerHandler.CanTakeOverFromAnything
             property real startY: 0
             property real lastMove: 0
+            property real pulled: 0   // raw finger travel downwards (translation resets on release)
             onActiveChanged: {
                 if (active) {
                     startY = slide.value
+                    pulled = 0
                     hold.stop()
                     return
                 }
@@ -323,27 +332,27 @@ Item {
                     root._leave(v)
                     return
                 }
-                if (content.expandable && !root._expanded) {
-                    if (up > 12 || v > 300)
-                        root._setExpanded(true)
-                    else
-                        grow.animateTo(0)
+                if (!root._expanded && (pulled > 24 || v > 400)) {
+                    slide.snapTo(root.restY)
+                    root._openLongLook()
+                    return
                 }
+                grow.animateTo(0)
                 slide.animateTo(root.restY, v)
-                hold.restart() // an opened banner leaves later too
+                root._restartHold()
             }
             onTranslationChanged: {
                 if (!active)
                     return
                 lastMove = Date.now()
+                pulled = translation.y
                 var y = startY + translation.y
                 var rest = root.restY
                 if (y > rest) {
-                    // Pulling down: resistance, and the card opens along with it.
+                    // Pulling down: resistance, and more of the text shows along with it.
                     var pull = Motion.rubberBand(y - rest, 120)
                     slide.snapTo(rest + pull)
-                    if (content.expandable && !root._expanded)
-                        grow.snapTo(Motion.clamp(pull / 40, 0, 1))
+                    grow.snapTo(Motion.clamp(pull / 40, 0, 1))
                 } else {
                     slide.snapTo(y)
                 }

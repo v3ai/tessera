@@ -166,45 +166,24 @@ ListView {
         }
     }
 
-    // ---- expanded card (long press): scrim + the full card with its actions
-    property var expandedNotification: null
-    readonly property bool expandedOpen: expandedNotification !== null
-    property real _originY: 0
-    readonly property Item expandedCardItem: expandedCard
-    readonly property Item expandedScrimItem: scrim
+    // ---- long look (long press): blurred backdrop, the full card and its action menu (spec 8)
+    readonly property var expandedNotification: longLook.notification
+    readonly property bool expandedOpen: longLook.isOpen
+    readonly property Item expandedCardItem: longLook.frameItem
+    readonly property Item expandedScrimItem: longLook.backdropItem
+    readonly property Item longLookItem: longLook
+    // What the long look blurs behind it (the lock screen passes its wallpaper).
+    property Item backdropSource: Backdrops.underlay
 
     function showExpanded(notification, origin) {
-        if (!notification || !notification.id)
-            return
-        grow.snapTo(0) // (settles at 0, which must not clear the notification set below)
-        expandedNotification = notification
-        _originY = origin ? origin.mapToItem(modal, 0, 0).y : 0
-        grow.animateTo(1)
+        longLook.show(notification, origin)
     }
     function hideExpanded() {
-        if (expandedNotification)
-            grow.animateTo(0)
+        longLook.hide()
     }
 
-    SpringValue {
-        id: grow
-        preset: Motion.snappy
-        onSettled: if (value < 0.01) list.expandedNotification = null
-    }
-    Connections {
-        target: NotificationStore
-        function onClosed(id) {
-            if (list.expandedNotification && list.expandedNotification.id === id)
-                list.hideExpanded()
-        }
-        function onUpdated(id) {
-            if (list.expandedNotification && list.expandedNotification.id === id)
-                list.expandedNotification = NotificationStore.get(id)
-        }
-    }
-
-    Item {
-        id: modal
+    NotificationLongLook {
+        id: longLook
         objectName: "expandedModal"
         parent: list.parent
         x: 0
@@ -212,46 +191,14 @@ ListView {
         width: parent ? parent.width : 0
         height: parent ? parent.height : 0
         z: 100
-        visible: list.expandedOpen
-
-        Rectangle {
-            id: scrim
-            objectName: "expandedScrim"
-            anchors.fill: parent
-            color: Theme.dimmer
-            opacity: grow.value
-            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: list.hideExpanded() }
+        backdropSource: list.backdropSource
+        onActionTriggered: (id, key) => {
+            if (ShellState.locked)
+                list.lockedActionRequested(id, key)
+            else
+                NotificationStore.invokeAction(id, key)
         }
-
-        NotificationCard {
-            id: expandedCard
-            objectName: "expandedCard"
-            x: list.x + list.cardMargin
-            width: list.width - 2 * list.cardMargin
-            // Grows from where the row was; slides up when it would run off the bottom.
-            y: Math.max(Theme.safeArea.top, Math.min(list._originY, modal.height - height - Theme.spacing.xxl))
-            style: list.style
-            notification: list.expandedNotification || ({})
-            expansion: grow.value
-            collapsedLines: 2
-            opacity: Motion.map(grow.value, 0, 0.3, 0, 1)
-            onActionTriggered: (key) => {
-                var id = list.expandedNotification.id
-                list.hideExpanded()
-                if (ShellState.locked)
-                    list.lockedActionRequested(id, key)
-                else
-                    NotificationStore.invokeAction(id, key)
-            }
-            TapHandler {
-                gesturePolicy: TapHandler.ReleaseWithinBounds
-                onTapped: {
-                    var n = list.expandedNotification
-                    list.hideExpanded()
-                    NotificationActions.open(n, expandedCard.iconItem)
-                }
-            }
-        }
+        onBodyTapped: (n, iconItem) => NotificationActions.open(n, iconItem)
     }
 
     // Options menu of a swiped row (7.6), above the list like the expanded card.

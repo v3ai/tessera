@@ -386,12 +386,18 @@ Item {
             wait(150)
             mouseRelease(root, 196, rest + 25 + 90)
             tryVerify(function () { return banners.expanded }, 2000)
-            tryVerify(function () { return banner().height > closedHeight + 30 }, 2000)
-            tryVerify(function () { return Math.abs(banner().y - rest) < 1.5 }, 3000)
+            // the long look grows out of the banner's frame and holds the whole text
+            var ll = banners.longLookItem
+            verify(ll.isOpen)
+            verify(!banner().visible)
+            tryVerify(function () { return ll.frameItem.expansion > 0.98 }, 3000)
+            verify(ll.cardItem.height > closedHeight)
+            fuzzyCompare(ll.frameItem.x, 11, 0.5)
+            verify(ll.frameItem.y >= Theme.safeArea.top + 8 - 0.5)
 
-            var btn = findChild(banner(), "action.reply")
+            var btn = findChild(ll, "action.reply")
             verify(btn)
-            tryVerify(function () { return btn.parent.parent.opacity > 0.95 }, 2000)
+            tryVerify(function () { return btn.opacity > 0.95 }, 2000)
             clickItem(btn)
             compare(actionSpy.count, 1)
             compare(actionSpy.signalArguments[0][0], id)
@@ -502,10 +508,11 @@ Item {
         function test_sameGroupUpdatesInPlace() {
             var first = showBanner({ appName: "Messages", appId: chatApp, summary: "One" })
             var ghost = findChild(banners, "bannerGhost")
+            var y0 = banner().y
             NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Two" })
             compare(banners.current.summary, "Two")
             verify(!ghost.visible)
-            verify(Math.abs(banner().y - banners.restY) < 0.5)
+            verify(Math.abs(banner().y - y0) < 0.5, "the banner moved")
             verify(banner().scale > 1.005, "bump")
             verify(NotificationStore.get(first).seen)
             tryVerify(function () { return Math.abs(banner().scale - 1) < 0.002 }, 2000)
@@ -1151,7 +1158,7 @@ Item {
             wait(150)
             mouseRelease(root, 196, rest + 25 + 90)
             tryVerify(function () { return banners.expanded }, 2000)
-            tryVerify(function () { return Math.abs(banner().y - rest) < 1.5 }, 3000)
+            tryVerify(function () { return banners.longLookItem.frameItem.expansion > 0.98 }, 3000)
         }
         readonly property string longBody: "Are you coming tonight? We are meeting at the old bridge at eight and then walking over."
 
@@ -1159,14 +1166,14 @@ Item {
             var id = showBanner({ appName: "Messages", appId: chatApp, summary: "Alex", body: longBody,
                                   actions: [{ key: "reply", label: "Reply" }] })
             openBannerByPulling()
-            var scrim = findChild(banners, "bannerScrim")
-            verify(scrim.visible)
-            tryVerify(function () { return scrim.opacity > 0.95 }, 2000)
+            var ll = banners.longLookItem
+            verify(ll.backdropItem.visible)
+            tryVerify(function () { return ll.backdropItem.opacity > 0.95 }, 2000)
             mouseClick(root, 196, 820)
-            tryVerify(function () { return !banners.active }, 3000 * Session.timeoutScale)
-            verify(!banners.expanded)
+            tryVerify(function () { return !banners.active && !banners.expanded }, 3000 * Session.timeoutScale)
             compare(NotificationStore.get(id).summary, "Alex") // still in the list
-            tryVerify(function () { return !scrim.visible }, 3000)
+            tryVerify(function () { return !ll.visible }, 3000)
+            compare(actionSpy.count, 0)
         }
 
         function test_anOpenedBannerLeavesByItselfLater() {
@@ -1267,6 +1274,79 @@ Item {
             compare(actionSpy.signalArguments[0][1], "reply")
             tryVerify(function () { return !lockList.expandedOpen }, 3000)
             compare(NotificationStore.count, 0)
+        }
+
+        function postForLongLook(n) {
+            var acts = []
+            for (var k = 0; k < n; ++k)
+                acts.push({ key: "a" + k, label: "Action " + k })
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Alex", body: longBody,
+                                     actions: acts, quiet: true })
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            return row.mapToItem(root, 100, row.height / 2)
+        }
+        function openLongLook(n) {
+            tryVerify(function () { return !lockList.expandedOpen }, 3000)
+            wait(400)   // not a double click with the previous test's last tap
+            var p = postForLongLook(n)
+            mousePress(root, p.x, p.y)
+            wait(900)
+            mouseRelease(root, p.x, p.y)
+            tryVerify(function () { return lockList.expandedOpen && lockList.expandedCardItem.expansion > 0.98 }, 3000)
+            return lockList.longLookItem
+        }
+
+        // The long look needs a 500 ms press: not yet at 300 ms, open at 550 ms.
+        function test_longLookOpenTiming() {
+            var p = postForLongLook(2)
+            mousePress(root, p.x, p.y)
+            wait(300)
+            verify(!lockList.expandedOpen, "opened before 500 ms")
+            // 550 ms (a loaded test machine may deliver the timer a little late)
+            tryVerify(function () { return lockList.expandedOpen }, 250 + 150 * Session.timeoutScale, "not open at 550 ms")
+            mouseRelease(root, p.x, p.y)
+            tryVerify(function () { return lockList.expandedCardItem.expansion > 0.98 }, 3000)
+        }
+
+        // Header with the app and a close button, the text, and one menu row per action (at most 4).
+        function test_longLookMenuRowsAndClose() {
+            var ll = openLongLook(6)
+            compare(ll.actions.length, 4)
+            var menu = findChild(ll, "longLookMenu")
+            verify(menu.visible)
+            tryVerify(function () { return Math.abs(menu.height - 4 * 44) < 0.5 }, 3000)
+            verify(findChild(menu, "action.a3"))
+            verify(!findChild(menu, "action.a4"))
+            // the menu is its own platter 8 pt under the card
+            var card = findChild(ll, "longLookCard")
+            fuzzyCompare(menu.y, card.height + 8, 0.5)
+            compare(findChild(ll, "longLookApp").text.indexOf("Messages"), 0)
+            compare(findChild(ll, "longLookBody").text, longBody)
+            var frame = lockList.expandedCardItem
+            verify(frame.y >= Theme.safeArea.top + 8 - 0.5)
+            verify(frame.y + frame.height <= root.height - 24 + 0.5)
+            clickItem(findChild(ll, "longLookClose"))
+            tryVerify(function () { return !lockList.expandedOpen }, 3000)
+            compare(NotificationStore.count, 1)
+            compare(actionSpy.count, 0)
+        }
+
+        function test_longLookSwipeUpCloses() {
+            var ll = openLongLook(1)
+            var card = findChild(ll, "longLookCard")
+            var c = card.mapToItem(root, card.width / 2, card.height / 2)
+            // a short drag springs back
+            dragTo(c.x, c.y, c.x, c.y - 15, 4)
+            mouseRelease(root, c.x, c.y - 15)
+            wait(600)
+            verify(lockList.expandedOpen)
+            // a long one sends it off the top
+            dragTo(c.x, c.y, c.x, c.y - card.height * 0.6, 8)
+            wait(120)
+            mouseRelease(root, c.x, c.y - card.height * 0.6)
+            tryVerify(function () { return !lockList.expandedOpen }, 3000)
+            compare(NotificationStore.count, 1)
         }
 
         function test_tapOnTheScrimClosesTheExpandedCard() {
