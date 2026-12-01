@@ -257,6 +257,7 @@ counts, so they carry over, only their cost per event is 3-5 times higher on the
 | Frames rendered by the idle shell (home screen) in 2 s with a player playing | 8 | 2 | `tst_idleframes` on real backends with a fake MPRIS player |
 | Backend timers running with the screen off | 2 (5 s brightness poll, 250 ms position) | 0 | `tst_idlewakeups` |
 | `wpctl` processes for 2 s of stream traffic | 2 | 0 | `tst_idlewakeups`, fake `pactl subscribe` |
+| Whole nested shell, 10 s idle on the home screen, music playing: frames/s screen on / off | - | 2.1 / 1.1 | `QSG_RENDER_TIMING=1`; the 1.1 left with the screen off is `Clock`'s 1 s timer, the same without music (core request) |
 | Touch boost, THP, devfreq, CPU weight, avahi, journald | - | - | device only, see below |
 
 ### Check on the phone

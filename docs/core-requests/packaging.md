@@ -138,6 +138,11 @@ the end; they are the contract the other groups code against.
   ticks a second during music in the pocket. An invisible `Text` whose text changes
   renders a frame on Qt 6.10 as well (measured: 8 frames in 2 s for a 4 Hz change of a
   hidden item). services now stops its own ticks and sensor reports while the screen is off.
+  Measured on the whole nested shell (home screen, real backends, 10 s idle, screen off):
+  1.1 frames/s with or without music, i.e. the remaining frames come from `Clock.now`
+  (1 s timer, the home screen's clock widgets), not from services.
+- Smaller step (core Clock): `Clock._timer.running: !frozen && ShellState.screenOn`, and
+  `now = new Date()` on `screenOnChanged`; that alone removes the screen-off frames.
 - Proposed API: none.
 
 ## Interfaces packaging provides
