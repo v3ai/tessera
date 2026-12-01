@@ -8,6 +8,16 @@ Item {
     width: 393
     height: 851
 
+    // Stand-in for the home screen / app below the overlay.
+    Item {
+        id: below
+        anchors.fill: parent
+        property int taps: 0
+        property int drags: 0
+        TapHandler { onTapped: below.taps++ }
+        DragHandler { target: null; onActiveChanged: if (active) below.drags++ }
+    }
+
     SearchOverlay { id: search; anchors.fill: parent }
 
     TestCase {
@@ -356,6 +366,15 @@ Item {
             ShellState.searchOpen = false
             tryCompare(search, "shown", 0, 500)
             ShellState.reduceMotion = false
+        }
+        function test_backdropBlocksInputToLowerLayers() {
+            ShellState.searchOpen = true
+            tryCompare(search, "shown", 1, 3000)
+            below.taps = 0; below.drags = 0
+            mouseClick(root, 196, 800)
+            tryVerify(function () { return !ShellState.searchOpen })
+            compare(below.taps, 0)
+            compare(below.drags, 0)
         }
     }
 }

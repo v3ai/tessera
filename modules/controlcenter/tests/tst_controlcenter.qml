@@ -9,6 +9,16 @@ Item {
     width: 393
     height: 851
 
+    // Stand-in for the home screen / app below the overlay.
+    Item {
+        id: below
+        anchors.fill: parent
+        property int taps: 0
+        property int drags: 0
+        TapHandler { onTapped: below.taps++ }
+        DragHandler { target: null; onActiveChanged: if (active) below.drags++ }
+    }
+
     ControlCenter { id: cc; anchors.fill: parent }
 
     TestCase {
@@ -370,6 +380,19 @@ Item {
             expandConnectivity()
             ShellState.ccOpen = false
             verify(!cc.expanded)
+        }
+        function test_overlayBlocksInputToLowerLayers() {
+            openCC()
+            below.taps = 0; below.drags = 0
+            mouseClick(root, 196, 800)   // empty space: closes, must not tap below
+            tryVerify(function () { return !ShellState.ccOpen })
+            compare(below.taps, 0)
+            openCC()
+            mousePress(root, 350, 760)
+            mouseMove(root, 250, 765); mouseMove(root, 150, 768); mouseMove(root, 40, 770)
+            mouseRelease(root, 40, 770)
+            compare(below.drags, 0)
+            compare(below.taps, 0)
         }
     }
 }

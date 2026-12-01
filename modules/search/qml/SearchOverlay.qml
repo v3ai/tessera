@@ -136,13 +136,19 @@ Item {
             color: Theme.dimmer
             opacity: root.shown
         }
-        TapHandler { onTapped: root.dismiss() }
-        DragHandler {
-            id: dismissDrag
-            target: null
-            xAxis.enabled: false
-            onActiveChanged: active ? root.beginDrag() : root.endDrag()
-            onTranslationChanged: if (active) root.dragTo(translation.y)
+        // Accept the press so the home screen below never gets the sequence.
+        MouseArea {
+            objectName: "searchInputShield"
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            TapHandler { onTapped: root.dismiss() }
+            DragHandler {
+                id: dismissDrag
+                target: null
+                // both axes: sideways drags must not reach the home screen below
+                onActiveChanged: active ? root.beginDrag() : root.endDrag()
+                onTranslationChanged: if (active) root.dragTo(translation.y)
+            }
         }
     }
 
