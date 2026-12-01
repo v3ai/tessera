@@ -165,6 +165,161 @@ TestCase {
         compare(s.detent, "medium")
     }
 
+    Component {
+        id: listSheetHost
+        Item {
+            width: 393
+            height: 807
+            property alias sheet: ls
+            property alias list: flick
+            property int taps: 0
+            Rectangle { anchors.fill: parent; color: "white" }
+            MouseArea { objectName: "pageBehind"; anchors.fill: parent; onClicked: parent.taps++ }
+            Sheet {
+                id: ls
+                objectName: "sheet"
+                anchors.fill: parent
+                title: "List"
+                leading: NavButton { text: "Cancel" }
+                trailing: NavButton { text: "Done"; bold: true }
+                Flickable {
+                    id: flick
+                    anchors.fill: parent
+                    contentHeight: 2000
+                    Column {
+                        Repeater {
+                            model: 40
+                            delegate: Rectangle { width: 393; height: 50; color: index % 2 ? "#eee" : "#ddd"; required property int index }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    function slowDrag(item, x0, y0, x1, y1, steps, delay) {
+        mousePress(item, x0, y0)
+        for (let i = 1; i <= steps; ++i)
+            mouseMove(item, x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps, delay)
+        mouseRelease(item, x1, y1)
+    }
+    function test_sheetContentDragDownDismisses() {
+        const h = createTemporaryObject(listSheetHost, tc)
+        let closed = 0
+        h.sheet.closed.connect(() => closed++)
+        h.sheet.present("medium")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.mediumY) < 1, 3000)
+        slowDrag(h, 200, 520, 200, 780, 12, 16)
+        tryVerify(() => !h.sheet.presented, 1000)
+        tryVerify(() => !h.sheet.visible, 3000)
+        compare(closed, 1)
+        compare(h.list.contentY, 0)
+    }
+    function test_sheetContentDragUpExpands() {
+        const h = createTemporaryObject(listSheetHost, tc)
+        h.sheet.present("medium")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.mediumY) < 1, 3000)
+        KitHaptics.reset()
+        slowDrag(h, 200, 700, 200, 450, 12, 16)
+        compare(h.sheet.detent, "large")
+        compare(h.list.contentY, 0)                 // the sheet moved, not the list
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.largeY) < 1, 3000)
+        compare(KitHaptics.lastEvent, "impact-light")
+        // at the largest detent an upward drag scrolls the content
+        slowDrag(h, 200, 600, 200, 400, 10, 20)
+        verify(h.list.contentY > 100, "content scrolled " + h.list.contentY)
+        compare(h.sheet.detent, "large")
+    }
+    function test_sheetContentScrolledDownScrollsFirst() {
+        const h = createTemporaryObject(listSheetHost, tc)
+        h.sheet.present("large")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.largeY) < 1, 3000)
+        h.list.contentY = 400
+        slowDrag(h, 200, 300, 200, 380, 8, 30)
+        tryVerify(() => !h.list.moving, 3000)
+        verify(h.list.contentY < 400 && h.list.contentY > 200, "scrolled back " + h.list.contentY)
+        compare(h.sheet.detent, "large")
+        verify(Math.abs(h.sheet.position - h.sheet.largeY) < 1)
+    }
+    function test_sheetGrabberTapCycles() {
+        const h = createTemporaryObject(listSheetHost, tc)
+        h.sheet.present("medium")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.mediumY) < 1, 3000)
+        const g = find(h.sheet, "sheetGrabberArea")
+        mouseClick(g)
+        compare(h.sheet.detent, "large")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.largeY) < 1, 3000)
+        mouseClick(g)
+        compare(h.sheet.detent, "medium")          // wraps to the smallest
+        compare(h.sheet.selectedDetent, "medium")
+    }
+    function test_sheetHeaderAligned() {
+        const h = createTemporaryObject(listSheetHost, tc)
+        h.sheet.present("medium")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.mediumY) < 1, 3000)
+        const title = find(h.sheet, "sheetTitle")
+        const lead = find(h.sheet, "sheetLeading")
+        const trail = find(h.sheet, "sheetTrailing")
+        const tc0 = title.mapToItem(h, 0, title.height / 2).y
+        verify(Math.abs(tc0 - lead.mapToItem(h, 0, lead.height / 2).y) < 0.5)
+        verify(Math.abs(tc0 - trail.mapToItem(h, 0, trail.height / 2).y) < 0.5)
+        const btn = lead.children[0]
+        verify(Math.abs(tc0 - btn.mapToItem(h, 0, btn.height / 2).y) < 0.5)
+    }
+    function test_sheetNotDismissibleSpringsBack() {
+        const h = createTemporaryObject(listSheetHost, tc)
+        h.sheet.dismissible = false
+        let attempts = 0
+        h.sheet.dismissAttempted.connect(() => attempts++)
+        h.sheet.present("medium")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.mediumY) < 1, 3000)
+        slowDrag(h, 200, h.sheet.mediumY + 20, 200, 790, 12, 16)
+        compare(attempts, 1)
+        verify(h.sheet.presented)
+        compare(KitHaptics.lastEvent, "notification-warning")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.mediumY) < 1, 3000)
+        mouseClick(h, 200, 100)                    // dim tap: attempt again
+        compare(attempts, 2)
+        verify(h.sheet.presented)
+    }
+    function test_sheetUndimmedMediumLetsPageTaps() {
+        const h = createTemporaryObject(listSheetHost, tc)
+        h.sheet.largestUndimmedDetent = "medium"
+        h.sheet.present("medium")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.mediumY) < 1, 3000)
+        mouseClick(h, 200, 100)
+        compare(h.taps, 1)
+        verify(h.sheet.presented)
+        h.sheet.setDetent("large")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.largeY) < 1, 3000)
+        mouseClick(h, 200, 5)                      // dimmed now: the dim takes it and dismisses
+        compare(h.taps, 1)
+        verify(!h.sheet.presented)
+    }
+    Component {
+        id: fitSheetHost
+        Item {
+            width: 393
+            height: 807
+            property alias sheet: fs
+            Sheet {
+                id: fs
+                anchors.fill: parent
+                title: "Fit"
+                detents: ["fit", "large"]
+                Rectangle { width: 393; implicitHeight: 200; color: "#ddd" }
+            }
+        }
+    }
+    function test_sheetFitDetentUsesContentHeight() {
+        const h = createTemporaryObject(fitSheetHost, tc)
+        h.sheet.present("fit")
+        tryVerify(() => !h.sheet.visible || Math.abs(h.sheet.position - (807 - 56 - 200 - KitTheme.safeBottom)) < 1, 3000)
+        compare(h.sheet.detent, "fit")
+        h.sheet.detents = [{ name: "third", fraction: 0.33 }, "large"]
+        h.sheet.present("third")
+        tryVerify(() => Math.abs(h.sheet.position - (h.sheet.largeY + (807 - h.sheet.largeY) * 0.67)) < 1, 3000)
+    }
+
     // ------------------------------------------------------------------ action sheet
     function test_actionSheetPicksAndCancels() {
         const h = createTemporaryObject(hostComp, tc)
@@ -541,7 +696,7 @@ TestCase {
         verify(s.presented)
         compare(s.detent, "medium")
         verify(Math.abs(s.position - s.mediumY) < 1)
-        compare(s.mediumY, 350)
+        compare(s.mediumY, s.largeY + (700 - s.largeY) / 2)       // half of the large sheet
         verify(s.visible)
         mouseClick(cancel)
         tryVerify(() => !s.visible, 3000)

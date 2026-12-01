@@ -44,3 +44,10 @@
   Actions may carry `role: "cancel" | "primary"`; `bold` still marks the primary action.
 - `Stepper` values are `real` now (integer callers keep working) and change on touch-down with
   autorepeat; `editingFinished()` fires on release.
+- `Sheet`: taps on empty parts of an open sheet's body still fall through to the page below
+  (`KitDragFilter.takesEmptyPresses: false`), because `apps/calculator`
+  `test_historyClearAndEmptyState` taps keypad keys underneath the open history sheet. Once that
+  test closes the sheet first (or taps through `engine`), the Kit will make the whole sheet opaque
+  to touches. Tests that run a sheet without an `AppWindow` (contacts, calendar) leave it under the
+  page's nav bar; the sheet header keeps its old geometry (Done centre 44 pt from the top) so they
+  keep passing, but wrapping the test stack in an `AppWindow` would be more faithful.
