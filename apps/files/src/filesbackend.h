@@ -1,6 +1,9 @@
 #pragma once
 #include <QDateTime>
+#include <QHash>
 #include <QObject>
+#include <QPair>
+#include <QSet>
 #include <QStringList>
 #include <QUrl>
 #include <QVariantMap>
@@ -32,6 +35,10 @@ class FilesBackend : public QObject
     Q_PROPERTY(bool ascending READ ascending WRITE setAscending NOTIFY prefsChanged)
     Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY prefsChanged)
     Q_PROPERTY(int revision READ revision NOTIFY changed)   // bumps on every mutation (re-evaluate bindings)
+    Q_PROPERTY(bool showExtensions READ showExtensions WRITE setShowExtensions NOTIFY prefsChanged)
+    Q_PROPERTY(QString archiver READ archiver WRITE setArchiver NOTIFY prefsChanged)   // bsdtar | zip+unzip | 7z path
+    Q_PROPERTY(QStringList busyPaths READ busyPaths NOTIFY busyChanged)                // archives being written / read
+    Q_PROPERTY(bool canUndoTrash READ canUndoTrash NOTIFY changed)
 
 public:
     // Normal construction: reads the environment (TESSERA_MOCK, HOME, XDG_*).
@@ -55,6 +62,49 @@ public:
     void setAscending(bool v);
     bool showHidden() const { return m_showHidden; }
     void setShowHidden(bool v);
+    bool showExtensions() const { return m_showExtensions; }
+    void setShowExtensions(bool v);
+    QString archiver() const { return m_archiver; }
+    void setArchiver(const QString &path);
+    QStringList busyPaths() const { return m_busy; }
+    bool canUndoTrash() const { return !m_lastTrashed.isEmpty(); }
+
+    // ---- folder view (F5)
+    // The name a cell shows: without the extension unless showExtensions, for folders and unknown kinds.
+    Q_INVOKABLE QString displayName(const QString &name, bool isDir, const QString &kind) const;
+    // "7 items, 12.3 GB available" (free space of the volume holding `dir`).
+    Q_INVOKABLE QString footerText(const QString &dir, int count) const;
+    // Recents (F4): opened files plus files modified in the last 30 days in the standard folders,
+    // newest first, at most 200; each entry has `time` (ms) and `group` ("Today", "Yesterday",
+    // "Previous 7 Days", "Previous 30 Days", month name).
+    Q_INVOKABLE QString groupFor(const QDateTime &t) const;
+    QDateTime now() const;
+    void setNow(const QDateTime &t) { m_now = t; }
+
+    // ---- item actions (F6)
+    // Why `newName` cannot be used for `path` ("" when it can): invalid characters or a clash.
+    Q_INVOKABLE QString renameProblem(const QString &path, const QString &newName) const;
+    // Creates "untitled folder" (" 2", " 3"... when taken) and returns its path ("" on failure).
+    Q_INVOKABLE QString makeUntitledFolder(const QString &parentDir);
+    // Compress to "<name>.zip" (several items: "Archive.zip") next to the first item, or expand an
+    // archive into a folder named like it. Asynchronous: archiveFinished(result, ok, error) follows.
+    // False when no archiver is installed.
+    Q_INVOKABLE bool compress(const QStringList &paths);
+    Q_INVOKABLE bool expand(const QString &archive);
+    // Puts back what the last trash() call moved away.
+    Q_INVOKABLE QString undoTrash();
+
+    // ---- trash (F8)
+    // {originalPath, deletionDate (ISO), daysLeft (30-day policy, -1 unknown)} from the .trashinfo.
+    Q_INVOKABLE QVariantMap trashInfo(const QString &trashedPath) const;
+    // Back to the original place (folders recreated, clashes get a unique name).
+    Q_INVOKABLE QString recover(const QStringList &trashedPaths);
+    Q_INVOKABLE QString recoverAll();
+    Q_INVOKABLE QString emptyTrash();
+    // Deletes trashed items whose deletion date is older than `days`; returns how many.
+    Q_INVOKABLE int purgeTrash(int days = 30);
+    static int purgeTrashDir(const QString &filesDir, const QString &infoDir, const QDateTime &now, int days);
+    Q_INVOKABLE bool trashHasDates() const;
 
     // [{id, name, path, icon, color}] user directories that exist, then removable media.
     Q_INVOKABLE QVariantList places() const;
@@ -107,21 +157,37 @@ signals:
     void prefsChanged();
     void opened(const QString &path);
     void pdfRendered(const QString &path, const QVariantList &pages);
+    void archiveFinished(const QString &result, bool ok, const QString &error);
+    void busyChanged();
 
 private:
     void init(const QString &home, const QString &stateDir, const QString &trashDir);
     void seedMock();
+    void seedMockTrash();
     void load();
     void save() const;
     void bump();
     void remap(const QString &from, const QString &to);   // a path was renamed/moved; to == "" means gone
     QString finishOps(const QStringList &errors);
+    QString infoDir() const;
+    void writeTrashInfo(const QString &original, const QString &trashed) const;
+    QString recoverOne(const QString &trashed, QString *error);
+    bool runArchiver(const QString &busyPath, const QString &workDir, const QString &program, const QStringList &args,
+                     const QString &result);
+    QDateTime m_now;
+    QString m_archiver;
+    QStringList m_busy;
+    QList<QPair<QString, QString>> m_lastTrashed;   // (original, in trash)
+    QHash<QString, qint64> m_recentTimes;           // opened files: when (ms)
+    bool m_showExtensions = false;
+    QSet<QString> m_recentsHidden;                  // "Remove from Recents" on a modified-file entry
+    qint64 m_recentsClearedAt = 0;                  // "Clear Recents": nothing older shows again
 
     bool m_mock = false, m_dryRunOpen = false;
     std::unique_ptr<QTemporaryDir> m_tmp;
     QString m_home, m_stateDir, m_trashDir, m_lastOpened, m_cacheDir, m_pdfRenderer;
     QStringList m_recents, m_favorites, m_externalRoots;
     int m_revision = 0;
-    QString m_viewMode = QStringLiteral("list"), m_sortKey = QStringLiteral("name");
+    QString m_viewMode = QStringLiteral("icons"), m_sortKey = QStringLiteral("name");
     bool m_ascending = true, m_showHidden = false;
 };

@@ -53,7 +53,7 @@ Page {
             }
             ListRow {
                 objectName: "locTrash"
-                title: "Trash"
+                title: "Recently Deleted"
                 iconName: "trash"
                 iconColor: KitTheme.gray
                 chevron: true

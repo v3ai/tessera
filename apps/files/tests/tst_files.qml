@@ -85,6 +85,7 @@ TestCase {
         FilesBackend.sortKey = "name"
         FilesBackend.ascending = true
         FilesBackend.showHidden = false
+        FilesBackend.showExtensions = false
     }
 
     function test_browseListsLocationsAndOpensTheHome() {
@@ -206,17 +207,114 @@ TestCase {
     function test_newFolderThroughTheMenu() {
         const nav = openFolderPage(FilesBackend.home + "/Videos")
         const page = nav.currentPage
-        page.askNewFolder()
-        const sheet = find(page, "nameSheet")
-        tryCompare(sheet, "presented", true, 2000)
-        wait(500)
-        compare(sheet.title, "New Folder")
-        compare(find(sheet, "nameDone").enabled, false, "empty name cannot be submitted")
-        sheet.text = "Holiday"
-        mouseClick(find(sheet, "nameDone"))
-        wait(400)
+        // "untitled folder" is created at once and its name opens for editing in place.
+        mouseClick(find(nav, "moreButton"))
+        const menu = find(page, "moreMenu")
+        tryVerify(() => menu.presented)
+        wait(300)
+        compare(page.moreRows[1].key, "newFolder")
+        mouseClick(find(menu, "menuItem1"))
+        tryVerify(() => FilesBackend.exists(FilesBackend.home + "/Videos/untitled folder"))
+        compare(page.renamingPath, FilesBackend.home + "/Videos/untitled folder")
+        const input = find(rowNamed(nav, "untitled folder"), "renameInput")
+        verify(input)
+        tryVerify(() => input.activeFocus)
+        input.selectAll()
+        for (const c of "Holiday")
+            keyClick(c)
+        keyClick(Qt.Key_Return)
+        wait(300)
+        compare(page.renamingPath, "")
         verify(rowNamed(nav, "Holiday"))
         verify(rowNamed(nav, "Holiday").model.isDir)
+        // With "untitled folder" taken, the next one is "untitled folder 2".
+        FilesBackend.makeFolder(page.path, "untitled folder")
+        page.newFolder()
+        verify(FilesBackend.exists(FilesBackend.home + "/Videos/untitled folder 2"))
+        page.cancelRename()
+    }
+
+    function test_inlineRenameRefusesClashesAndSlashes() {
+        const nav = openFolderPage(FilesBackend.home + "/Documents")
+        const page = nav.currentPage
+        const p = FilesBackend.home + "/Documents/Reading list.md"
+        page.beginRename(p)
+        wait(200)
+        const input = find(rowNamed(nav, "Reading list.md"), "renameInput")
+        tryVerify(() => input.activeFocus)
+        compare(input.selectedText, "Reading list")           // the extension is not selected
+        input.selectAll()
+        for (const c of "Trip plan.txt")
+            keyClick(c)
+        keyClick(Qt.Key_Return)
+        const err = find(rowNamed(nav, "Reading list.md"), "renameError")
+        tryVerify(() => err.visible)
+        compare(err.text, "A file with this name already exists.")
+        compare(page.renamingPath, p)                          // still editing
+        input.selectAll()
+        keyClick("a"); keyClick("/"); keyClick("b")
+        keyClick(Qt.Key_Return)
+        compare(page.renameErrorText, "Names can’t contain “/”.")
+        keyClick(Qt.Key_Escape)
+        compare(page.renamingPath, "")
+        verify(FilesBackend.exists(p))
+    }
+
+    function test_deleteMovesToTrashWithUndo() {
+        const nav = openFolderPage(FilesBackend.home + "/Videos")
+        const page = nav.currentPage
+        const p = FilesBackend.home + "/Videos/clip.mp4"
+        page.deleteItems([p])
+        verify(!FilesBackend.exists(p))
+        verify(!find(page, "deleteSheet").presented)          // a single item: no confirmation
+        const toast = find(page, "toast")
+        tryVerify(() => toast.shown)
+        compare(find(toast, "toastText").text, "Moved “clip.mp4” to the Trash")
+        wait(300)
+        mouseClick(find(toast, "undoButton"))
+        tryVerify(() => FilesBackend.exists(p))
+        tryVerify(() => rowNamed(nav, "clip.mp4"))
+    }
+
+    function test_folderFooterAndExtensions() {
+        const nav = openFolderPage(FilesBackend.home + "/Documents")
+        const page = nav.currentPage
+        const footer = find(find(nav, "folderList"), "folderFooter")
+        verify(footer)
+        compare(footer.text, "7 items, 41.8 GB available")
+        FilesBackend.viewMode = "icons"
+        wait(200)
+        const label = () => findAll(find(nav, "folderGrid").contentItem, "fileCell")
+            .find(c => c.model.name === "Trip plan.txt")
+        compare(find(label(), "cellName").text, "Trip plan")
+        mouseClick(find(nav, "moreButton"))
+        const menu = find(page, "moreMenu")
+        tryVerify(() => menu.presented)
+        wait(300)
+        compare(page.moreRows.map(r => r.key), ["select", "newFolder", "icons", "list", "sort-name", "sort-kind", "sort-date",
+                                               "sort-size", "extensions", "hidden"])
+        compare(page.moreRows[2].icon, "check")                // Icons is current
+        compare(page.moreRows[4].icon, "arrow-up")             // Name, ascending
+        mouseClick(find(menu, "menuItem8"))                    // Show All Extensions
+        tryCompare(FilesBackend, "showExtensions", true)
+        compare(find(label(), "cellName").text, "Trip plan.txt")
+        page.moreAction("sort-name")                           // the current key again flips the order
+        compare(FilesBackend.ascending, false)
+        FilesBackend.viewMode = "list"
+    }
+
+    function test_trashShowsDaysLeftAndRecovers() {
+        const nav = openFolderPage(FilesBackend.trashPath)
+        const page = nav.currentPage
+        compare(page.title, "Recently Deleted")
+        const row = rowNamed(nav, "sketch.txt")
+        verify(row)
+        compare(find(row, "rowSubtitle") ? find(row, "rowSubtitle").text : page.trashSubtitle(row.model.path, ""), "3 days")
+        compare(find(find(nav, "folderList"), "folderFooter").text, "Items are deleted permanently after 30 days.")
+        page.recover([row.model.path])
+        // The folder it came from no longer existed: it is recreated.
+        verify(FilesBackend.exists(FilesBackend.home + "/Documents/Projects/Shed/sketch.txt"))
+        verify(!rowNamed(nav, "sketch.txt"))
     }
 
     function test_destinationPickerNewFolder() {
@@ -377,13 +475,28 @@ TestCase {
         const menu = find(page, "itemMenu")
         wait(500)
         verify(menu.presented)
-        compare(menu.keys, ["open", "select", "rename", "duplicate", "copy", "move", "favorite", "info", "delete"])
+        compare(menu.keys, ["open", "rename", "duplicate", "compress", "copy", "move", "favorite", "info", "select", "delete"])
         mouseClick(find(menu, "menuItem7"))           // Get Info
         const info = find(page, "infoSheet")
         tryCompare(info, "presented", true, 2000)
         compare(info.info.name, "Reading list.md")
         compare(find(info, "infoKind").value, "Text document")
         info.dismiss()
+    }
+
+    function test_recentsAreGroupedByDayWithoutFolders() {
+        const nav = createTemporaryObject(recentsComp, tc)
+        verify(nav)
+        wait(250)
+        const page = nav.currentPage
+        compare(page.groupTitles[0], "Today")
+        verify(page.groupTitles.indexOf("Previous 7 Days") > 0)
+        verify(page.groupTitles.indexOf("Previous 30 Days") > page.groupTitles.indexOf("Previous 7 Days"))
+        verify(page.items.every(it => it.isDir === false))
+        // Modified lately in a standard folder without having been opened: listed.
+        verify(page.items.some(it => it.name === "firmware-notes.txt"))
+        verify(!page.items.some(it => it.name === "mixtape.ogg"))       // 60 days old
+        compare(findAll(nav, "recentGroup").length, page.groups.length)
     }
 
     function test_recentsTabShowsOpenedFilesAndFavoritesToggle() {
