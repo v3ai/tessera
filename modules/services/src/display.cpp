@@ -51,7 +51,8 @@ DisplayService::DisplayService(QObject *parent)
     m_glideTimer = new QTimer(this);
     m_glideTimer->setInterval(40);
     connect(m_glideTimer, &QTimer::timeout, this, &DisplayService::glide);
-    // External changes (power button menu, other tools): sysfs rarely notifies, so watch and poll slowly.
+    // External changes (power button menu, other tools): sysfs rarely notifies, so watch and
+    // poll slowly, only while the panel is lit (rereadBrightness ignores a dark panel anyway).
     m_pollTimer = new QTimer(this);
     m_pollTimer->setInterval(5000);
     connect(m_pollTimer, &QTimer::timeout, this, &DisplayService::rereadBrightness);
@@ -162,8 +163,12 @@ void DisplayService::activeChanged()
     if (!now) {
         m_writeTimer->stop();
         m_glideTimer->stop();
+        m_pollTimer->stop();
+        updateClaim();   // no light reports while dark
         return;
     }
+    if (m_watcher)
+        m_pollTimer->start();
     // Wake: put our own level back, then look at the light again (it may have changed in the pocket).
     if (m_dev.valid())
         SysfsLed::writeBrightness(m_dev, qMax(1, qRound(m_brightness * m_dev.max)));
@@ -219,7 +224,8 @@ void DisplayService::startReal()
                 m_watcher->addPath(f);
             rereadBrightness();
         });
-        m_pollTimer->start();
+        if (active())
+            m_pollTimer->start();
     }
     m_lightSensor = false;
     m_lux = 0;
@@ -282,7 +288,8 @@ void DisplayService::updateClaim()
 {
     if (!m_sensor || !m_sensor->available())
         return;
-    const bool want = m_autoBrightness && m_lightSensor;
+    // The light sensor reports many times a second while claimed: only while the panel is lit.
+    const bool want = m_autoBrightness && m_lightSensor && active();
     if (want && !m_claimed) {
         m_sensor->call(QStringLiteral("ClaimLight"));
         m_claimed = true;

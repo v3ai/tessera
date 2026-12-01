@@ -61,6 +61,9 @@ public:
     static QVariantList parseWpctlSinks(const QString &status);
     // `pactl list short sinks` + the default sink name; id and name are the sink name.
     static QVariantList parsePactlSinks(const QString &shortList, const QString &defaultSink);
+    // Whether a chunk of `pactl subscribe` output can change the output volume, mute or
+    // the list of outputs (and so is worth a refresh).
+    static bool subscribeEventMatters(const QString &events);
 
 Q_SIGNALS:
     void backendChanged();

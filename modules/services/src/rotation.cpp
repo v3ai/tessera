@@ -63,8 +63,9 @@ void Rotation::startReal()
         m_claimed = false; // a restarted proxy has forgotten our claim
         sync();
     });
-    // The orientation lock releases / reclaims the sensor.
-    connect(ShellState::instance(), &ShellState::rotationLockedChanged, this, [this] { sync(); });
+    // The orientation lock and a dark screen release / reclaim the sensor.
+    connect(ShellState::instance(), &ShellState::rotationLockedChanged, this, &Rotation::sync, Qt::UniqueConnection);
+    connect(ShellState::instance(), &ShellState::screenOnChanged, this, &Rotation::sync, Qt::UniqueConnection);
     Q_EMIT backendChanged();
     Q_EMIT availableChanged();
     Q_EMIT orientationChanged();
@@ -83,7 +84,10 @@ void Rotation::sync()
         Q_EMIT availableChanged();
     }
     const bool locked = ShellState::instance()->property("rotationLocked").toBool();
-    const bool want = has && !locked;
+    // A claimed accelerometer streams reports through iio-sensor-proxy (and wakes the
+    // sensor hub) many times a second; nothing turns while the screen is off.
+    const bool screenOn = ShellState::instance()->property("screenOn").toBool();
+    const bool want = has && !locked && screenOn;
     if (want && !m_claimed) {
         m_sensor->call(QStringLiteral("ClaimAccelerometer"));
         m_claimed = true;
@@ -91,7 +95,7 @@ void Rotation::sync()
         m_sensor->call(QStringLiteral("ReleaseAccelerometer"));
         m_claimed = false;
     }
-    if (!has || locked)
+    if (!has || locked || !screenOn)
         return;
     const int deg = degreesFor(m_sensor->value(QStringLiteral("AccelerometerOrientation")).toString());
     if (deg < 0)

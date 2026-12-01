@@ -12,8 +12,8 @@ class QJSEngine;
 // `orientation` is the clockwise rotation the UI needs to stay upright: 0 normal,
 // 90 device turned counter-clockwise ("right-up"), 180 upside down, 270 device
 // turned clockwise ("left-up"). Unless ShellState.rotationLocked, the real
-// backend also writes ShellState.orientation; while locked the accelerometer is
-// released (no sensor wakeups) and claimed again on unlock.
+// backend also writes ShellState.orientation; while locked or while the screen is
+// off the accelerometer is released (no sensor wakeups) and claimed again after.
 // `backend` is "mock", "sensorproxy" or "none".
 // Registered in Registry as "Rotation".
 class Rotation : public QObject
