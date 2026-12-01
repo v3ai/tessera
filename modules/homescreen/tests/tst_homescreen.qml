@@ -984,6 +984,10 @@ Item {
 
         // ------------------------------------------------------------ peek and menu (HS-7)
         function test_peekBlurGrowsBeforeCommit() {
+            // The peek grows with the time held, from 0.15 s to the commit at 0.5 s: a host that
+            // renders slower than one frame in those 350 ms (QEMU) has no frame to show it in.
+            if (Session.timeoutScale > 1)
+                skip("needs a frame inside the 350 ms peek window (TESSERA_TEST_TIMEOUT_SCALE > 1)")
             const c = center(photos)
             const stage = find(home, "homeStage")
             const menu = find(home, "contextMenu")
@@ -1212,23 +1216,20 @@ Item {
         function test_reduceMotionUsesFade() {
             ShellState.reduceMotion = true
             const content = find(home, "homeContent")
-            // Every frame counts, not one sample after a fixed wait (slow hosts).
-            let between = 0, zoomed = false
-            const watch = () => {
-                if (content.opacity > 0.05 && content.opacity < 0.95)
-                    between++
-                if (content.zoomScale !== 1)
-                    zoomed = true
-            }
-            content.opacityChanged.connect(watch)
+            const fade = findChild(home, "reducedFadeAnim")
+            verify(fade)
+            let zoomed = false
+            const watch = () => { if (content.zoomScale !== 1) zoomed = true }
             content.zoomScaleChanged.connect(watch)
             tapIcon(photos)
             verify(ShellState.appVisible)
+            // A cross-fade, not a cut, checked right after the tap and not by sampling frames: a
+            // slow host (QEMU) may render no frame inside the 200 ms.
+            verify(fade.running, "no cross-fade")
+            verify(content.opacity > 0.95, "the home screen cut to the app: " + content.opacity)
             compare(content.zoomScale, 1)
             tryVerify(() => content.opacity < 0.01, 1000 * Session.timeoutScale)
-            content.opacityChanged.disconnect(watch)
             content.zoomScaleChanged.disconnect(watch)
-            verify(between > 0, "no cross-fade frame")
             verify(!zoomed, "the home screen zoomed under reduce motion")
             compare(content.zoomScale, 1)
             AppWindowModel.closeAll()

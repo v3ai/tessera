@@ -345,7 +345,7 @@ Item {
     // Reduce motion: no scale, a plain 200 ms crossfade (local token, see core-request).
     readonly property int reducedFade: 200
     property real fadeOpacity: ShellState.appVisible || (ShellState.locked && ShellState.lockProgress < 1) ? 0 : 1
-    Behavior on fadeOpacity { NumberAnimation { duration: root.reducedFade } }
+    Behavior on fadeOpacity { NumberAnimation { id: reducedFadeAnim; objectName: "reducedFadeAnim"; duration: root.reducedFade } }
     property point zoomCenter: Qt.point(width / 2, height / 2)
     property string frontApp: ""
     readonly property real launchZoom: zoomSpring.value
