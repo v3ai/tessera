@@ -1384,7 +1384,7 @@ Item {
             const lib = find(home, "appLibraryPage")
             const icon = find(find(lib, "card_social"), "bigIcon0")
             compare(icon.appId, msg)
-            waitForRendering(root)
+            wait(50)
             const c = icon.mapToItem(root, icon.width / 2, icon.height / 2)
             mousePress(root, c.x, c.y)
             wait(650)
