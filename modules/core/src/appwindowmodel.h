@@ -3,6 +3,7 @@
 
 #include <QAbstractListModel>
 #include <QPointer>
+#include <QSet>
 #include <QSizeF>
 #include <functional>
 #include <QtQml/qqmlregistration.h>
@@ -126,8 +127,14 @@ public:
     // Politely ask the client to close (mock windows are removed at once). If the
     // window is still there after killTimeoutMs and shows no dialog, the client
     // process gets SIGTERM, then SIGKILL.
+    // A client that serves windows of several apps (xwayland-satellite: every X11 window) or
+    // still has other windows is never signalled: when such a window ignores close(), it is only
+    // dropped from the model.
     Q_INVOKABLE void close(int windowId);
     Q_INVOKABLE void closeAll();
+    // Mark a client process as shared (the shell does this for xwayland-satellite).
+    Q_INVOKABLE void setSharedClientPid(qint64 pid, bool shared);
+    Q_INVOKABLE bool isSharedClientPid(qint64 pid) const { return m_sharedPids.contains(pid); }
     // Idle inhibit of a mock window (stands in for a client's zwp_idle_inhibitor_v1).
     Q_INVOKABLE void setIdleInhibit(int windowId, bool inhibit);
 
@@ -209,6 +216,7 @@ private:
     QSizeF m_fullscreenSize;
     qreal m_surfaceScale = 1.0;
     int m_killTimeoutMs = 3000;
+    QSet<qint64> m_sharedPids;
     int m_idleInhibitors = 0;
     QPointer<QWaylandCompositor> m_compositor;
     BusSender m_busSender;

@@ -574,6 +574,17 @@ void AppWindowModel::close(int windowId)
         // Gone, or it answered with a dialog ("Save changes?"): leave it alone.
         if (rowOf(windowId) < 0 || newestChildOf(windowId) >= 0 || !client)
             return;
+        // A shared client (xwayland-satellite) or one with other windows: signalling it would take
+        // those down too. Only this window leaves the model.
+        bool others = m_sharedPids.contains(client->processId());
+        for (const Window &o : std::as_const(m_windows))
+            others = others || (o.id != windowId && o.surface && o.surface->client() == client);
+        if (others) {
+            qInfo("tessera: window %d ignored close; pid %lld is shared, dropping the window only", windowId,
+                  client->processId());
+            removeWindow(windowId);
+            return;
+        }
         qInfo("tessera: window %d ignored close, sending SIGTERM to pid %lld", windowId, client->processId());
         client->kill(SIGTERM);
         QTimer::singleShot(m_killTimeoutMs, this, [this, windowId, client] {
@@ -583,6 +594,16 @@ void AppWindowModel::close(int windowId)
             }
         });
     });
+}
+
+void AppWindowModel::setSharedClientPid(qint64 pid, bool shared)
+{
+    if (pid <= 0)
+        return;
+    if (shared)
+        m_sharedPids.insert(pid);
+    else
+        m_sharedPids.remove(pid);
 }
 
 void AppWindowModel::closeAll()
