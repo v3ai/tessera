@@ -193,6 +193,25 @@ Item {
         }
         return best
     }
+    // The app behind the playing player (by its name), opened after the unlock.
+    function _mediaAppId() {
+        const name = String(Media.playerName || "").toLowerCase()
+        if (name.length === 0)
+            return ""
+        const hits = AppModel.search(name, 12)
+        for (let i = 0; i < hits.length; ++i) {
+            if (String(hits[i].name).toLowerCase() === name || String(hits[i].appId).toLowerCase().endsWith("." + name))
+                return hits[i].appId
+        }
+        return hits.length > 0 ? hits[0].appId : ""
+    }
+    function openMediaApp() {
+        const id = _mediaAppId()
+        if (id.length === 0)
+            return
+        ShellState.pendingLaunchAppId = id
+        requestUnlock(0)
+    }
     function openCamera() {
         cameraRequested()
         ShellState.pendingLaunchAppId = _cameraAppId()
@@ -496,106 +515,18 @@ Item {
             }
         }
 
-        // ---- now playing, sits on top of the notification stack
-        Rectangle {
+        // ---- now playing, sits on top of the notification stack (3.6)
+        LockMediaPlatter {
             id: mediaCard
-            objectName: "lockMedia"
-            x: Theme.margin
-            width: layer.width - 2 * Theme.margin
-            height: 72
+            x: NotificationActions.platterInset
+            width: layer.width - 2 * NotificationActions.platterInset
             y: (root.notificationsTop < root.listBottom ? root.notificationsTop - Theme.spacing.m : root.listBottom) - height
-            radius: Theme.radius.large
-            color: Qt.rgba(0.1, 0.1, 0.12, ShellState.darkMode ? 0.55 : 0.4)
-            border.width: 0.5
-            border.color: Qt.rgba(1, 1, 1, 0.16)
+            // Compact while the list is busy.
+            compact: NotificationStore.recentCount >= 3 || root.historyShown
+            backdropSource: lockWallpaper
             opacity: 1 - root.padShown
             visible: Media.hasPlayer && opacity > 0.01
-
-            Rectangle {
-                id: art
-                x: Theme.spacing.m
-                anchors.verticalCenter: parent.verticalCenter
-                width: 46
-                height: 46
-                radius: Theme.radius.small
-                color: Qt.rgba(1, 1, 1, 0.18)
-                clip: true
-                // Cover art of the playing track (MPRIS mpris:artUrl). Local files go through
-                // the shell's image provider (regular files, size capped, off the GUI thread),
-                // remote art is fetched by Qt, any other scheme is dropped. Same rules as the
-                // Control Center media module.
-                function artSource(url) {
-                    if (!url)
-                        return ""
-                    if (url.indexOf("file://") === 0) {
-                        try {
-                            return "image://tessera/file/art?path=" + encodeURIComponent(decodeURIComponent(url.substring(7)))
-                        } catch (e) {
-                            return ""   // malformed escape
-                        }
-                    }
-                    return /^https?:\/\//.test(url) ? url : ""
-                }
-                Image {
-                    id: artImage
-                    objectName: "lockMediaArt"
-                    anchors.fill: parent
-                    asynchronous: true
-                    source: Media.hasPlayer ? art.artSource(Media.artUrl) : ""
-                    sourceSize: Qt.size(92, 92)
-                    fillMode: Image.PreserveAspectCrop
-                    visible: status === Image.Ready
-                }
-                Icon {
-                    anchors.centerIn: parent
-                    name: "audio-x-generic-symbolic"
-                    size: 22
-                    color: Theme.onWallpaper
-                    visible: artImage.status !== Image.Ready
-                }
-            }
-            Column {
-                anchors.left: art.right
-                anchors.leftMargin: Theme.spacing.m
-                anchors.right: playButton.left
-                anchors.rightMargin: Theme.spacing.s
-                anchors.verticalCenter: parent.verticalCenter
-                ShellText {
-                    objectName: "lockMediaTitle"
-                    width: parent.width
-                    text: Media.title
-                    elide: Text.ElideRight
-                    font: Theme.headline
-                    color: Theme.onWallpaper
-                }
-                ShellText {
-                    width: parent.width
-                    text: Media.artist
-                    elide: Text.ElideRight
-                    font: Theme.subheadline
-                    color: Theme.onWallpaperSecondary
-                }
-            }
-            Item {
-                id: playButton
-                objectName: "lockMediaPlay"
-                anchors.right: parent.right
-                anchors.rightMargin: Theme.spacing.s
-                anchors.verticalCenter: parent.verticalCenter
-                width: 48
-                height: 48
-                opacity: playTap.pressed ? 0.5 : 1
-                Icon {
-                    anchors.centerIn: parent
-                    name: Media.playing ? "media-playback-pause-symbolic" : "media-playback-start-symbolic"
-                    size: 24
-                    color: Theme.onWallpaper
-                }
-                TapHandler {
-                    id: playTap
-                    onTapped: { Haptics.selection(); Media.playPause() }
-                }
-            }
+            onOpenRequested: root.openMediaApp()
         }
 
         // ---- quick buttons

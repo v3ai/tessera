@@ -67,3 +67,10 @@
 - Why: the passcode pad's bottom row has an Emergency button (4.3); it stays hidden (`PasscodePad.emergencyAvailable`) until
   something can handle it.
 
+## Media mock transport and output picker (spec lockscreen.md 3.6)
+- Status: open
+- Need (services): the mock `Media.next()` / `previous()` change to another mock track (today they do nothing in mock
+  mode), and an output list (`Media.outputs`, `Media.setOutput(id)`) for the "Play on" button.
+- Why: the now playing platter has previous / next and an output button; in mock mode they have no visible effect.
+- Workaround meanwhile: the platter emits `transportInvoked(action)` / `outputRequested()`; the output button does nothing else.
+

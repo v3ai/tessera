@@ -27,6 +27,10 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
     `requestUnlock(velocity)`, `openPad()`, `closePad()`, `showCharging()`, `showHistory(on)`, `showHint()`
 - **LockAuth (C++ singleton)**: `passcodeSet`, `backend` ("mock" | "pam" | "unavailable"), `verify(code)` -> `verified(ok)`,
   `failedAttempts`, `lockedOut`, `lockoutRemaining`, `lockoutSecondsFor(n)`, `reset()`, `mockCode` (123456)
+- **LockMediaPlatter** (`lockMedia`): `compact`, `scrubbing`, `shownPosition`, `backdropSource`; signals
+  `openRequested()`, `outputRequested()`, `transportInvoked(action)`; children `lockMediaArt`, `lockMediaTitle`,
+  `lockMediaArtist`, `lockMediaInfo`, `lockMediaOutput`, `lockMediaScrubber` (`lockMediaFill`), `lockMediaElapsed`,
+  `lockMediaRemaining`, `lockMediaPrevious`, `lockMediaPlay` (the visible play button), `lockMediaNext`
 - `PasscodePad`, `LockQuickButton`, `ChargingLine`, `LockNotificationPile`: building blocks
 
 ## How it works
@@ -67,7 +71,12 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 - Flashlight / camera: press-and-hold 0.4 s (circle grows under the finger, heavy haptic on completion). The camera button
   unlocks (asking for the passcode first when one is set) and then launches the camera app.
 - Auto-lock and blanking belong to the power module; a blanked screen closes the pad.
-- Now playing card from `Media` (mock: always present).
+- Now playing platter from `Media` (mock: always present), spec 3.6: 371 x 148 pt on a dark-tinted material over the
+  lock wallpaper; 56 pt art, title / artist (15 pt), a "Play on" button (own speaker glyph, `assets/cast.svg`; the output
+  picker is not there yet), a scrubber (6 pt track, 10 pt while dragged; the time follows the finger and `Media.seek`
+  runs on release; a tap seeks too) with elapsed / remaining time (tabular figures), and previous / play-pause / next
+  (44 pt targets). Compact (72 pt: art, titles, play) with 3+ recent notifications or the history shown. Tapping the
+  art or titles opens the player's app (matched by `Media.playerName`) after the unlock.
 
 ## Passcode backend
 
@@ -111,7 +120,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Optional passcode (PAM service `tessera`; mock accepts 123456) before unlocking
 - lockProgress drives the lock layer up and the home wallpaper zoom
 - Screens: `lock.png`, `lock-passcode.png`, `lock-charging.png` (+ `-light`/`-dark` variants, `lock-dragging.png`),
-  `lock-stack.png`, `lock-history.png`, `lock-dnd.png`
+  `lock-stack.png`, `lock-history.png`, `lock-dnd.png`, `lock-media.png`, `lock-media-dark.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L lockscreen` passes with no QML warnings
 - Existing tests in `modules/lockscreen/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/lockscreen/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)

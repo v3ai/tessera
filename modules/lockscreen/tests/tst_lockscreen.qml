@@ -553,11 +553,81 @@ Item {
             tryVerify(function() { return AppWindowModel.count > 0 })
         }
 
+        SignalSpy { id: transportSpy; signalName: "transportInvoked" }
+
+        function mediaSettled() {
+            var card = findChild(lock, "lockMedia")
+            if (NotificationStore.recentCount >= 3)
+                NotificationStore.clear()
+            tryVerify(function() { return Math.abs(card.height - (card.compact ? 72 : 148)) < 0.5 }, 3000)
+            wait(50)
+            return card
+        }
+
+        function test_nowPlayingTransport() {
+            var card = mediaSettled()
+            verify(!card.compact)
+            fuzzyCompare(card.height, 148, 0.5)
+            transportSpy.target = card
+            transportSpy.clear()
+            var p = center(findChild(card, "lockMediaPrevious"))
+            mouseClick(root, p.x, p.y)
+            wait(400)
+            p = center(findChild(card, "lockMediaNext"))
+            mouseClick(root, p.x, p.y)
+            compare(transportSpy.count, 2)
+            compare(transportSpy.signalArguments[0][0], "previous")
+            compare(transportSpy.signalArguments[1][0], "next")
+            var before = Media.playing
+            wait(400)
+            p = center(findChild(card, "lockMediaPlay"))
+            mouseClick(root, p.x, p.y)
+            compare(Media.playing, !before)
+            Media.playPause()   // restore
+            verify(ShellState.locked, "a transport key unlocked")
+        }
+
+        function test_nowPlayingScrubberSeeks() {
+            var card = mediaSettled()
+            var saved = Media.position
+            var bar = findChild(card, "lockMediaScrubber")
+            var a = bar.mapToItem(root, bar.width * 0.2, bar.height / 2)
+            var b = bar.mapToItem(root, bar.width * 0.75, bar.height / 2)
+            mousePress(root, a.x, a.y)
+            for (var i = 1; i <= 8; ++i) {
+                mouseMove(root, a.x + (b.x - a.x) * i / 8, a.y)
+                wait(10)
+            }
+            verify(card.scrubbing)
+            // the knob follows the finger; the player is asked only on release
+            verify(Math.abs(card.shownPosition - 0.75 * Media.length) < 2)
+            compare(Media.position, saved)
+            mouseRelease(root, b.x, b.y)
+            verify(!card.scrubbing)
+            verify(Math.abs(Media.position - 0.75 * Media.length) < 2)
+            compare(findChild(card, "lockMediaElapsed").text, card.format(Media.position))
+            verify(ShellState.locked)
+            Media.seek(saved)
+        }
+
+        function test_nowPlayingCompactWithManyNotifications() {
+            for (var k = 0; k < 3; ++k)
+                NotificationStore.post({ appName: "App" + k, appId: "org.example.app" + k, summary: "n" + k })
+            var card = findChild(lock, "lockMedia")
+            verify(card.compact)
+            tryVerify(function() { return Math.abs(card.height - 72) < 0.5 }, 3000)
+            verify(!findChild(card, "lockMediaScrubber").visible)
+            verify(findChild(card, "lockMediaPlay").visible)
+            NotificationStore.clear()
+        }
+
         function test_nowPlayingCard() {
             var card = findChild(lock, "lockMedia")
             verify(card.visible)
             compare(findChild(lock, "lockMediaTitle").text, Media.title)
             var before = Media.playing
+            tryVerify(function() { return Math.abs(card.height - (card.compact ? 72 : 148)) < 0.5 }, 3000)   // done resizing
+            wait(50)
             var p = center(findChild(lock, "lockMediaPlay"))
             mouseClick(root, p.x, p.y)
             compare(Media.playing, !before)
