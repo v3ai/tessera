@@ -18,8 +18,8 @@ requests this work resolved, so their owners can mark them done in their own req
 - Why: lockscreen CORE-2, keyboard K12 and foundations F-2/F-29 ask for it; the doc is outside core.
 
 ## Kit adopts the new shared token block
-- Status: almost done (owner: apps/kit). The Kit's `@shared-tokens` block now copies current
-  Theme.qml lines; core reduced `_kitPrevious` to the one line still needed.
+- Status: done. The Kit's `@shared-tokens` block copies current Theme.qml lines, including the
+  `accent` that follows `appearance.accent`; core deleted `_kitPrevious`.
 - Need: move `readonly property color accent: blue` out of KitTheme's `@shared-tokens` block (the
   Kit's accent is fixed; core's follows `appearance.accent`, so the lines can never be equal).
 - Then: core deletes `_kitPrevious` (one commit, no API change).

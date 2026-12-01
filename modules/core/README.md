@@ -56,10 +56,6 @@ See ARCHITECTURE.md ("Core") for the full type list. Quick reference:
   widgetSize, dockY, dockWidth, dockRadius, pageControlY, ...}`, `Theme.folder.*`, `Theme.cc.*`,
   `Theme.keyboard.*`, `Theme.iconSize.{search, switcherHeader}`.
 
-The `_kitPrevious` object at the end of Theme.qml only keeps the one line (`accent: blue`) the Kit
-token check (`kit.token_sync`) still compares; it is not API and goes away once the Kit moves that
-line out of its shared block.
-
 ## Building blocks
 
 ```qml

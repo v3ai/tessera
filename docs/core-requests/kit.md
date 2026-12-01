@@ -34,7 +34,7 @@ Everything below is outside apps/kit: heads-ups for app owners and core.
   2 x 32 parallel runs; delete the `wait(250)` and its comment.
 
 ## 3. Core: `Theme._kitPrevious` can be deleted (core owner)
-- Status: open (Kit side done)
+- Status: done (deleted in the integration)
 - What: KitTheme's `@shared-tokens` block now copies the current Theme.qml lines (labels,
   backgrounds incl. `elevated` and `bg()`, fills, separators, palette, `accentNames` + `accent`,
   dimming layers, type helpers and font tokens, spacing) and KitMotion's the new presets.

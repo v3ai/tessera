@@ -537,13 +537,4 @@ QtObject {
         readonly property real side: 16
         readonly property real dragThreshold: 6
     }
-
-    // ---------------------------------------------------------------- Kit token sync (not API)
-    // The Kit adopted the current token lines; its shared block (apps/kit/qml/KitTheme.qml) still has
-    // `accent: blue` (the Kit's accent is fixed, core's follows appearance.accent). This keeps that one
-    // line matching for ctest kit.token_sync until the Kit moves it out of the block
-    // (docs/core-requests/core.md); do not use.
-    readonly property var _kitPrevious: QtObject {
-        readonly property color accent: blue
-    }
 }
