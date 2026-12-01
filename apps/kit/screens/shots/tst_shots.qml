@@ -353,6 +353,43 @@ TestCase {
         s.repeat.popUpMenu.close()
         wait(500)
     }
+    Component {
+        id: sliderScene
+        Rectangle {
+            width: 393
+            height: 807
+            color: KitTheme.groupedBackground
+            Column {
+                y: 40
+                x: 16
+                width: parent.width - 32
+                spacing: 16
+                KitText { text: "Sliders"; font: KitTheme.largeTitle }
+                Rectangle {
+                    width: parent.width
+                    height: sliderCol.height + 40
+                    radius: 12
+                    color: KitTheme.groupedRowBackground
+                    Column {
+                        id: sliderCol
+                        x: 16
+                        y: 20
+                        width: parent.width - 32
+                        spacing: 30
+                        Slider { width: parent.width; value: 0.4; minIcon: "minus"; maxIcon: "plus" }
+                        Slider { width: parent.width; from: 0; to: 6; stepSize: 1; value: 2 }
+                        Slider { width: parent.width; from: -1; to: 1; neutralValue: 0; value: 0.45; tint: KitTheme.orange }
+                        Slider { width: parent.width; ticks: 5; value: 0.75; minIcon: "moon"; maxIcon: "sun" }
+                    }
+                }
+            }
+        }
+    }
+    function test_slider_ticks() {
+        const s = createTemporaryObject(sliderScene, tc)
+        wait(300)
+        save(s, "slider-ticks")
+    }
     function test_buttons() {
         const s = createTemporaryObject(buttonsScene, tc)
         wait(300)
