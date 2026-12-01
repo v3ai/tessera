@@ -159,6 +159,15 @@ wait_and_session_up() {
     echo "tessera-session: no Wayland socket $XDG_RUNTIME_DIR/$SOCKET after 60 s; session services not started" >&2
 }
 
+# CPU rendering (llvmpipe) makes every frame of the shell and of each app several
+# times slower on the phone, and the apps inherit these from tessera: say so in
+# the session log whenever something (session.conf, a login profile) asks for it.
+for v in LIBGL_ALWAYS_SOFTWARE QT_QUICK_BACKEND QSG_RHI_PREFER_SOFTWARE_RENDERER GALLIUM_DRIVER \
+    MESA_LOADER_DRIVER_OVERRIDE; do
+    eval "val=\${$v:-}"
+    [ -n "$val" ] && echo "tessera-session: $v=$val is set: the shell and its apps may render on the CPU" >&2
+done
+
 user_systemd=0
 if have_user_systemd; then
     user_systemd=1

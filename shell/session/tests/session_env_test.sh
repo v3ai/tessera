@@ -173,6 +173,15 @@ status=$?
 check "status without systemd" [ "$status" -eq 3 ]
 check "no systemctl calls" [ ! -s "$log/systemctl" ]
 
+# 5b. Software rendering asked for: the session log says so (case 1 checks it stays quiet otherwise).
+reset
+session LIBGL_ALWAYS_SOFTWARE=1 > "$log/out" 2>&1 &
+spid=$!
+check "tessera runs with software GL" wait_for "$log/tessera.args" "wayland-0"
+touch "$run/quit"
+wait "$spid"
+check "software rendering reported" hasre "$log/out" "LIBGL_ALWAYS_SOFTWARE=1 is set"
+
 # 6. Compositor that never serves its socket: no target, clean exit.
 reset
 session FAKE_NO_SOCKET=1 > "$log/out" 2>&1 &

@@ -97,6 +97,49 @@ the end; they are the contract the other groups code against.
   only `SetTimezone` from the network.
 - Workaround meanwhile: timesyncd syncs as soon as the phone is online.
 
+## Register the session boost test (root CMakeLists)
+- Status: open
+- Need: next to `packaging.android_setup` in the root `CMakeLists.txt`:
+  ```cmake
+  add_test(NAME packaging.session_boost
+           COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/session_boost_test.sh"
+                   "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-session-boost")
+  set_tests_properties(packaging.session_boost PROPERTIES LABELS "packaging" TIMEOUT 60)
+  ```
+- Why: `tessera-session-boost` (the uclamp touch boost run by tinydm.service, README
+  "Device tuning") is tested against a fake cgroup tree; it passes under dash and
+  `busybox sh` and needs nothing but a shell.
+- Workaround meanwhile: run by hand.
+
+## Apps should be the OOM killer's first choice, not the compositor (core AppModel)
+- Status: open
+- Need: in `AppModel::startCommand()`, give each launched app a higher
+  `oom_score_adj` than the compositor, e.g. a `QProcess::setChildProcessModifier`
+  that writes `200` to `/proc/self/oom_score_adj` before exec (raising it needs no
+  privilege; the double-forked app keeps it).
+- Why: the first device run had tessera at 603 MB RSS, the largest process, with every
+  app at 190-340 MB. The kernel OOM killer picks by RSS + `oom_score_adj`, so under
+  memory pressure it kills tessera, i.e. the whole session, before any app.
+  systemd-oomd works per cgroup and the whole session is one cgroup (tinydm.service),
+  which the packaging now marks `ManagedOOMPreference=avoid`; inside it only the kernel
+  decides.
+- Proposed API: none (private to the launcher).
+- Workaround meanwhile: none on the packaging side; `OOMScoreAdjust=` on tinydm.service
+  would be inherited by every app and change nothing between them.
+
+## Do not render while the panel is off (shell / power)
+- Status: open
+- Need: while `ShellState.screenOn` is false, the output window should not render or page
+  flip (e.g. skip `update()`/hold the render loop, or DPMS off through KMS), and render
+  once on wake.
+- Why: the panel goes dark through the backlight (Display writes brightness 0); the CRTC
+  stays on, so any property change still renders and flips a full frame of the shell:
+  each `Clock` tick, each status bar change, and until this branch four `Media.position`
+  ticks a second during music in the pocket. An invisible `Text` whose text changes
+  renders a frame on Qt 6.10 as well (measured: 8 frames in 2 s for a 4 Hz change of a
+  hidden item). services now stops its own ticks and sensor reports while the screen is off.
+- Proposed API: none.
+
 ## Interfaces packaging provides
 - **Session environment** (tessera-session): in systemd --user and the D-Bus activation
   environment while a session runs: `WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP=Tessera`,
