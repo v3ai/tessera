@@ -75,9 +75,24 @@ Item {
     // Wrong code: error haptic, dots shake, entry cleared.
     function reject() {
         Haptics.notification(Haptics.Error)
-        _shake.snapTo(22)
-        _shake.animateTo(0, -2600)
+        if (ShellState.reduceMotion) {
+            // Reduce Motion: a 2-step 6 pt nudge instead of the springy shake.
+            _shake.snapTo(6)
+            _nudge.restart()
+        } else {
+            _shake.snapTo(22)
+            _shake.animateTo(0, -2600)
+        }
         _clearTimer.restart()
+    }
+    Timer { id: _nudge; interval: 90; onTriggered: root._nudgeStep() }
+    function _nudgeStep() {
+        if (_shake.value > 0) {
+            _shake.snapTo(-6)
+            _nudge.restart()
+        } else {
+            _shake.snapTo(0)
+        }
     }
 
     SpringValue {
@@ -97,6 +112,9 @@ Item {
     }
     Row {
         objectName: "passcodeDots"
+        Accessible.role: Accessible.Indicator
+        Accessible.name: root.variableLength ? qsTr("%1 digits entered").arg(root.entered.length)
+                                             : qsTr("%1 of %2 digits entered").arg(root.entered.length).arg(root.digits)
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: root.shakeOffset
         y: root.dotsTop
@@ -149,6 +167,10 @@ Item {
                 Rectangle {
                     id: keyBg
                     objectName: cell.real ? "key" + cell.modelData : ""
+                    Accessible.role: Accessible.Button
+                    Accessible.name: cell.index < 9 && cell.letters[cell.index]
+                                     ? cell.modelData + ", " + cell.letters[cell.index] : String(cell.modelData)
+                    Accessible.onPressAction: root.press(cell.modelData)
                     anchors.fill: parent
                     visible: cell.real
                     radius: width / 2
@@ -203,6 +225,9 @@ Item {
         x: keypad.x + (root.keySize - width) / 2
         y: keypad.y + 3 * (root.keySize + root.rowGap) + (root.keySize - height) / 2
         text: qsTr("OK")
+        Accessible.role: Accessible.Button
+        Accessible.name: text
+        Accessible.onPressAction: if (okTap.enabled) root.submit()
         font: Theme.body
         color: Theme.onWallpaper
         opacity: root.entered.length === 0 ? 0.3 : (okTap.pressed ? 0.5 : 1)
@@ -221,6 +246,9 @@ Item {
         x: root.bottomInset
         y: root.bottomRowCenter - height / 2
         text: qsTr("Emergency")
+        Accessible.role: Accessible.Button
+        Accessible.name: text
+        Accessible.onPressAction: root.emergencyRequested()
         font: Theme.body
         color: Theme.onWallpaper
         opacity: emergencyTap.pressed ? 0.5 : 1
@@ -235,6 +263,9 @@ Item {
         x: root.width - root.bottomInset - width
         y: root.bottomRowCenter - height / 2
         text: root.entered.length > 0 ? qsTr("Delete") : qsTr("Cancel")
+        Accessible.role: Accessible.Button
+        Accessible.name: text
+        Accessible.onPressAction: root.entered.length > 0 ? root.backspace() : root.cancelled()
         font: Theme.body
         color: Theme.onWallpaper
         opacity: cancelTap.pressed ? 0.5 : 1

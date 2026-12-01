@@ -286,6 +286,44 @@ Item {
             compare(LockAuth.failedAttempts, 0)
         }
 
+        // Reduce Motion: the wrong-code shake is a 6 pt nudge, never the 22 pt springy overshoot.
+        function test_reduceMotionNudgesInsteadOfShaking() {
+            ShellState.reduceMotion = true
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            typeCode("111111")
+            tryCompare(LockAuth, "failedAttempts", 1)
+            var maxOffset = 0
+            for (var i = 0; i < 40; ++i) {
+                maxOffset = Math.max(maxOffset, Math.abs(pad.shakeOffset))
+                wait(10)
+            }
+            verify(maxOffset > 1, "no nudge at all")
+            verify(maxOffset <= 6.01, "overshoot of " + maxOffset)
+            tryVerify(function() { return pad.shakeOffset === 0 }, 1000)
+            ShellState.reduceMotion = false
+        }
+
+        function test_accessibleNames() {
+            var clock = findChild(lock, "lockClock")
+            compare(clock.Accessible.name, Clock.time + ", " + findChild(lock, "lockDate").text)
+            var flash = findChild(lock, "flashlightButton")
+            compare(flash.Accessible.role, Accessible.Button)
+            verify(flash.Accessible.name.indexOf("Flashlight, off") === 0, flash.Accessible.name)
+            verify(findChild(lock, "cameraButton").Accessible.name.indexOf("Camera") === 0)
+            compare(findChild(lock, "unlockGesture").Accessible.name, "Unlock")
+            var media = findChild(lock, "lockMedia")
+            compare(findChild(media, "lockMediaNext").Accessible.name, "Next")
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            compare(findChild(pad, "key2").Accessible.name, "2, ABC")
+            compare(findChild(pad, "key0").Accessible.name, "0")
+            compare(findChild(pad, "passcodeCancel").Accessible.name, "Cancel")
+            tapKey("1"); tapKey("2"); tapKey("3")
+            compare(findChild(pad, "passcodeDots").Accessible.name, "3 of 6 digits entered")
+            compare(findChild(pad, "passcodeCancel").Accessible.name, "Delete")
+        }
+
         function test_wrongCodeShakesAndClears() {
             openPad()
             var pad = findChild(lock, "passcodePad")

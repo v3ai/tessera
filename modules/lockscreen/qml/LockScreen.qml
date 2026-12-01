@@ -390,6 +390,8 @@ Item {
             }
             ShellText {
                 objectName: "lockClock"
+                Accessible.role: Accessible.StaticText
+                Accessible.name: Clock.time + ", " + dateText.text
                 anchors.horizontalCenter: parent.horizontalCenter
                 // The digits' cap top sits at clockTop.
                 y: root.clockTop - Math.max(0, clockMetrics.ascent + clockMetrics.tightBoundingRect("0").y)
@@ -535,6 +537,8 @@ Item {
             objectName: "flashlightButton"
             glyph: "flashlight"
             active: Flashlight.on
+            label: qsTr("Flashlight")
+            stateText: Flashlight.on ? qsTr("on") : qsTr("off")
             x: 46
             y: layer.height - 50 - 52
             opacity: 1 - root.padShown
@@ -545,6 +549,7 @@ Item {
             id: cameraButton
             objectName: "cameraButton"
             glyph: "camera-photo-symbolic"
+            label: qsTr("Camera")
             x: layer.width - 46 - width
             y: layer.height - 50 - 52
             opacity: 1 - root.padShown
@@ -696,6 +701,10 @@ Item {
         id: swipe
         objectName: "unlockGesture"
         name: "unlock"
+        // Unlock without the swipe (screen readers, switch access).
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Unlock")
+        Accessible.onPressAction: root.requestUnlock(0)
         edge: EdgeSwipeArea.BottomEdge
         thickness: Math.max(root.unlockZone, root.height - root.listBottom)
         travel: root.travel

@@ -153,6 +153,9 @@ Item {
     Rectangle {
         id: output
         objectName: "lockMediaOutput"
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Play on")
+        Accessible.onPressAction: root.outputRequested()
         visible: !root.compact
         x: root.width - root.pad - width
         y: root.pad
@@ -201,6 +204,8 @@ Item {
     Item {
         id: scrubber
         objectName: "lockMediaScrubber"
+        Accessible.role: Accessible.Slider
+        Accessible.name: qsTr("Playback position, %1 of %2").arg(root.format(root.shownPosition)).arg(root.format(Media.length))
         visible: !root.compact
         x: root.pad
         y: root.pad + 56 + 6
@@ -289,6 +294,10 @@ Item {
                 readonly property bool usable: index === 1 || Media.backend === "mock"
                                                || (index === 0 ? Media.canGoPrevious : Media.canGoNext)
                 objectName: index === 1 && root.compact ? "lockMediaPlayFull" : modelData
+                Accessible.role: Accessible.Button
+                Accessible.name: index === 0 ? qsTr("Previous") : index === 2 ? qsTr("Next")
+                               : Media.playing ? qsTr("Pause") : qsTr("Play")
+                Accessible.onPressAction: if (usable) { index === 0 ? root.previous() : index === 2 ? root.next() : root.playPause() }
                 width: root.hitSize
                 height: root.hitSize
                 opacity: !usable ? 0.35 : keyTap.pressed ? 0.5 : 1
