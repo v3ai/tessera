@@ -13,6 +13,7 @@ Sheet {
     detents: ["medium", "large"]
 
     leading: NavButton {
+        tint: NotesTheme.barTint
         objectName: "moveCancel"
         text: "Cancel"
         onClicked: sheet.dismiss()

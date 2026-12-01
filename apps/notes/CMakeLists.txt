@@ -1,3 +1,7 @@
+# Local QML singletons (the app helper has no SINGLETONS argument; source properties are
+# directory scoped, so setting them before tessera_add_app() is enough).
+set_source_files_properties(qml/NotesTheme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
 tessera_add_app(
     NAME notes
     TITLE "Notes"

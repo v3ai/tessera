@@ -1,5 +1,6 @@
 import QtQuick
 import Tessera.Kit
+import TesseraApp.Notes
 
 // Share sheet placeholder: copying works, the other targets wait for a system share service.
 Sheet {
@@ -12,6 +13,7 @@ Sheet {
     detents: ["medium"]
 
     trailing: NavButton {
+        tint: NotesTheme.barTint
         objectName: "shareDone"
         text: "Done"
         bold: true

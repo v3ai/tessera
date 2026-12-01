@@ -1,5 +1,6 @@
 import QtQuick
 import Tessera.Kit
+import TesseraApp.Notes
 
 // Sheet with one text field: used to name a new folder or rename one.
 //   sheet.open("", "")            new
@@ -15,11 +16,13 @@ Sheet {
     mediumFraction: 0.45
 
     leading: NavButton {
+        tint: NotesTheme.barTint
         objectName: "nameCancel"
         text: "Cancel"
         onClicked: sheet.dismiss()
     }
     trailing: NavButton {
+        tint: NotesTheme.barTint
         objectName: "nameSave"
         text: "Save"
         bold: true
@@ -67,7 +70,8 @@ Sheet {
             verticalAlignment: TextInput.AlignVCenter
             color: KitTheme.label
             font: KitTheme.body
-            selectionColor: KitTheme.accent
+            selectionColor: NotesTheme.selection
+            selectedTextColor: KitTheme.label
             clip: true
             maximumLength: 60
             EnterKey.type: Qt.EnterKeyDone

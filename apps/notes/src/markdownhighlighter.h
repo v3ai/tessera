@@ -1,7 +1,7 @@
 // MarkdownHighlighter - styles the editor's plain text as you type, without changing it:
 // first line = title, "# " headings, **bold**, _italic_, "- " bullets and "- [ ] " checklist
-// items (marker made invisible: the QML overlay draws the round checkbox in its place; a
-// checked item is struck through and dimmed). The text stays plain markdown.
+// items (marker made invisible: the QML overlay draws the round checkbox in its place;
+// checked text is left unchanged). The text stays plain markdown.
 #pragma once
 
 #include <QColor>
@@ -24,6 +24,10 @@ class MarkdownHighlighter : public QSyntaxHighlighter
     Q_PROPERTY(qreal titleSize READ titleSize WRITE setTitleSize NOTIFY styleChanged)
 
 public:
+    // Size of the invisible first checklist marker character relative to the body size: it
+    // makes a checklist line about 30 pt tall at body 17 (pitch >= 28 pt for 22 pt circles).
+    static constexpr qreal CheckLineScale = 25.0 / 17.0;
+
     explicit MarkdownHighlighter(QObject *parent = nullptr) : QSyntaxHighlighter(parent) {}
 
     QQuickTextDocument *quickDocument() const { return m_doc; }

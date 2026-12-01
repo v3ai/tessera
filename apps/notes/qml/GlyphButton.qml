@@ -1,5 +1,6 @@
 import QtQuick
 import Tessera.Kit
+import TesseraApp.Notes
 
 // Bar button with an app-local glyph (24 x 24 SVG path), until Kit's NavButton takes `iconPath`.
 Item {
@@ -8,7 +9,7 @@ Item {
     property bool active: false
     property real size: 24
     property real strokeWidth: 2
-    property color tint: KitTheme.accent
+    property color tint: NotesTheme.barTint
     property bool enabled: true
     readonly property bool pressed: area.pressed
     signal clicked()
@@ -23,7 +24,7 @@ Item {
         width: 36
         height: 32
         radius: 9
-        color: KitTheme.accent
+        color: NotesTheme.tint
         opacity: root.active ? 0.16 : 0
         Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
     }

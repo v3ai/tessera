@@ -1,5 +1,6 @@
 import QtQuick
 import Tessera.Kit
+import TesseraApp.Notes
 
 // One note in the list: title, then date and the first line of the body.
 // Works inside SwipeRow / GroupedListView (isFirst, isLast, cornerRadius are set from outside).
@@ -54,7 +55,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 size: 14
                 strokeWidth: 2.2
-                color: KitTheme.orange
+                color: NotesTheme.tint
                 path: "M12 17v5 M8 3h8l-1 7 3 4H6l3-4z"
             }
         }

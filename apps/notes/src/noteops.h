@@ -14,6 +14,8 @@
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
+class QQuickTextDocument;
+
 class NoteOps : public QObject
 {
     Q_OBJECT
@@ -54,6 +56,14 @@ public:
     Q_INVOKABLE QVariantMap clearChecked(const QString &text) const;
     Q_INVOKABLE int checkedCount(const QString &text) const;
     Q_INVOKABLE int checklistCount(const QString &text) const;
+
+    // ---- undo
+    // Applies an edit to the editor's document as ONE undo step (the remove and the insert share
+    // an edit block). Returns false for an empty edit. The caller sets the selection afterwards.
+    Q_INVOKABLE bool applyToDocument(QQuickTextDocument *doc, const QVariantMap &edit) const;
+    // Ends the current typing group: the next keystroke starts a new undo step (typing is
+    // otherwise merged into one step until a newline).
+    Q_INVOKABLE void breakUndoGroup(QQuickTextDocument *doc) const;
 
 private:
     static QVariantMap edit(int start, int end, const QString &insert, int selStart, int selEnd);
