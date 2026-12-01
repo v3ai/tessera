@@ -713,16 +713,20 @@ void NoteStore::seedMock()
     QDir().mkpath(m_root);
     const qint64 nowMs = now();
     QJsonArray notes;
+    // TESSERA_MOCK_SCALE=N (performance runs): the seeds N times over, each copy a day older.
+    const int scale = std::max(1, qEnvironmentVariableIntValue("TESSERA_MOCK_SCALE"));
+    for (int k = 1; k <= scale; ++k)
     for (const Seed &s : seeds) {
-        const qint64 mod = nowMs - s.minutesAgo * 60 * 1000;
-        QSaveFile f(QDir(m_root).filePath(QString::fromLatin1(s.id) + QStringLiteral(".md")));
+        const QString id = k == 1 ? QString::fromLatin1(s.id) : QStringLiteral("%1-%2").arg(QLatin1String(s.id)).arg(k);
+        const qint64 mod = nowMs - (s.minutesAgo + qint64(k - 1) * 60 * 24) * 60 * 1000;
+        QSaveFile f(QDir(m_root).filePath(id + QStringLiteral(".md")));
         if (f.open(QIODevice::WriteOnly)) {
             f.write(QByteArray(s.body));
             f.commit();
         }
-        notes.append(QJsonObject { { QStringLiteral("id"), QString::fromLatin1(s.id) },
+        notes.append(QJsonObject { { QStringLiteral("id"), id },
                                    { QStringLiteral("folder"), QString::fromLatin1(s.folder) },
-                                   { QStringLiteral("pinned"), s.pinned },
+                                   { QStringLiteral("pinned"), s.pinned && k == 1 },
                                    { QStringLiteral("created"), double(mod - 3600 * 1000) },
                                    { QStringLiteral("modified"), double(mod) },
                                    { QStringLiteral("deleted"), s.deletedMinutesAgo ? double(nowMs - s.deletedMinutesAgo * 60 * 1000) : 0.0 } });

@@ -306,6 +306,23 @@ void ContactStore::loadMock()
         c.rev = QStringLiteral("20260101T120000Z");
         m_all.insert(c.uid, {c, {}, {}});
     }
+    // TESSERA_MOCK_SCALE=N (performance runs): the book N times over, "Family 2", "Family 3", ...
+    const int scale = std::max(1, qEnvironmentVariableIntValue("TESSERA_MOCK_SCALE"));
+    if (scale > 1) {
+        const QList<Entry> base = m_all.values();
+        for (int k = 2; k <= scale; ++k) {
+            for (Entry e : base) {
+                e.c.uid += QStringLiteral("-%1").arg(k);
+                Contact &c = e.c;
+                if (!c.family.isEmpty())
+                    c.family += QStringLiteral(" %1").arg(k);
+                else if (!c.given.isEmpty())
+                    c.given += QStringLiteral(" %1").arg(k);
+                c.fn = c.displayName();
+                m_all.insert(c.uid, e);
+            }
+        }
+    }
 
     emit directoryChanged();
     emit meChanged();

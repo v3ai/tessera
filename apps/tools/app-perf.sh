@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Frame-cost and startup measurements of a Tessera app (or the Kit perf scene), headless.
 #
-#   apps/tools/app-perf.sh <app|kit> [--runs N] [--sw] [--script JSON|@file] [--startup-only]
+#   apps/tools/app-perf.sh <app|kit> [--runs N] [--sw] [--list NAME] [--script JSON|@file] [--startup-only]
 #
 #   <app>            directory name under apps/ (contacts, photos, ...) or "kit" for
 #                    apps/kit/perf/ListPerf.qml (2000-row list, push/pop, sheet, tabs)
 #   --runs N         repeat N times and print the median of every number (default 3)
 #   --sw             software renderer on the offscreen platform (default: GL on a private Xvfb
 #                    with llvmpipe, which exercises the same scene graph paths as the phone GPU)
+#   --list NAME      objectName of the list to fling (default: the app's main list, if known)
 #   --script ...     scenario steps (default: the built-in scenario of the app, see below)
 #   --startup-only   only time startup (exec -> first frame), N runs
 #
@@ -17,7 +18,8 @@
 # P95 / Max, framesOver4ms (the phone is ~4x slower per core, so > 4 ms here is ~ a dropped 60 Hz
 # frame there), wakeupsPerS, cpuPct, rssKb. llvmpipe rasterizes on its own threads, so
 # rasterMs (process CPU minus GUI thread) is a rough proxy for the GPU fill cost.
-# Mock data sizes: TESSERA_MOCK_SCALE (apps that support it multiply their mock data).
+# Mock data sizes: TESSERA_MOCK_SCALE=N multiplies the mock data of contacts, notes, music and
+# photos (e.g. contacts 46 -> ~2000 rows, notes 56 -> ~500, music 20 -> ~1000 songs).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -30,11 +32,13 @@ RUNS=3
 GL=1
 SCRIPT=""
 STARTUP=0
+LIST=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --runs) RUNS="$2"; shift 2 ;;
         --sw) GL=0; shift ;;
         --script) SCRIPT="$2"; shift 2 ;;
+        --list) LIST="$2"; shift 2 ;;
         --startup-only) STARTUP=1; shift ;;
         *) echo "unknown option $1" >&2; exit 2 ;;
     esac
@@ -63,7 +67,21 @@ if [ -z "$SCRIPT" ]; then
             SCRIPT="[$idle,$(scroll perfList),$begin,{\"call\":{\"objectName\":\"perfListPage\",\"method\":\"openDetail\"}},{\"wait\":900},$(end push),$begin,{\"call\":{\"objectName\":\"perfStack\",\"method\":\"pop\"}},{\"wait\":900},$(end pop),$begin,{\"call\":{\"objectName\":\"perfListPage\",\"method\":\"openSheet\"}},{\"wait\":900},$(end sheet-present),$begin,{\"call\":{\"objectName\":\"perfSheet\",\"method\":\"dismiss\"}},{\"wait\":900},$(end sheet-dismiss),$begin,{\"call\":{\"objectName\":\"perfTabs\",\"method\":\"select\",\"args\":[1]}},{\"wait\":600},$(end tab-first-open),$begin,{\"call\":{\"objectName\":\"perfTabs\",\"method\":\"select\",\"args\":[0]}},{\"wait\":600},$(end tab-switch-back)]"
             ;;
         *)
-            SCRIPT="[$idle,$begin,$drag_up,{\"wait\":300},$(end finger-scroll),$begin,$drag_down,{\"wait\":300},$(end finger-scroll-back)]"
+            if [ -z "$LIST" ]; then
+                case "$APP" in
+                    contacts) LIST=contactList ;;
+                    messages) LIST=conversationList ;;
+                    notes) LIST=noteList
+                        SETUP='{"call":{"objectName":"foldersPage","method":"openFolder","args":["all"]}},{"wait":1200},' ;;
+                    music) LIST=songsList
+                        SETUP='{"call":{"objectName":"libraryPage","method":"go","args":["SongsPage.qml",{}]}},{"wait":1200},' ;;
+                esac
+            fi
+            if [ -n "$LIST" ]; then
+                SCRIPT="[${SETUP:-}$idle,$(scroll "$LIST")]"
+            else
+                SCRIPT="[$idle,$begin,$drag_up,{\"wait\":300},$(end finger-scroll),$begin,$drag_down,{\"wait\":300},$(end finger-scroll-back)]"
+            fi
             ;;
     esac
 fi

@@ -685,16 +685,21 @@ void MusicLibrary::buildMock()
     m_trackIndex.clear();
     QVariantList entries;
     int albumNo = 0;
+    // TESSERA_MOCK_SCALE=N (performance runs): the albums N times over ("Night Transit 2", ...).
+    const int scale = std::max(1, qEnvironmentVariableIntValue("TESSERA_MOCK_SCALE"));
+    for (int k = 1; k <= scale; ++k)
     for (const Album &al : kAlbums) {
+        const QString albumTitle = k == 1 ? QString::fromLatin1(al.title) : QStringLiteral("%1 %2").arg(QLatin1String(al.title)).arg(k);
+        const QString suffix = k == 1 ? QString() : QStringLiteral(" %1").arg(k);
         int n = 0;
         for (const char *song : al.songs) {
             ++n;
             QVariantMap e;
-            const QString path = QStringLiteral("/mock/%1/%2/%3.flac").arg(QLatin1String(al.artist), QLatin1String(al.title), QLatin1String(song));
+            const QString path = QStringLiteral("/mock/%1/%2/%3.flac").arg(QLatin1String(al.artist), albumTitle, QLatin1String(song));
             e[QStringLiteral("path")] = path;
-            e[QStringLiteral("title")] = QLatin1String(song);
+            e[QStringLiteral("title")] = QString::fromLatin1(song) + suffix;
             e[QStringLiteral("artist")] = QLatin1String(al.artist);
-            e[QStringLiteral("album")] = QLatin1String(al.title);
+            e[QStringLiteral("album")] = albumTitle;
             e[QStringLiteral("albumArtist")] = QLatin1String(al.artist);
             e[QStringLiteral("track")] = n;
             e[QStringLiteral("disc")] = 1;
