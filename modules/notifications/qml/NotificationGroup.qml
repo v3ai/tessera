@@ -15,6 +15,8 @@ Item {
     property var group: ({})
     property bool expanded: false
     property string style: "material"
+    // SharedBackdrop for the cards and peeks (null: each blurs on its own).
+    property Item sharedBackdrop: null
 
     readonly property var items: group.items || []
     readonly property int count: items.length
@@ -170,7 +172,7 @@ Item {
                 y: peek.height - peek.cardHeight
                 width: peek.width
                 height: peek.cardHeight
-                Material { anchors.fill: parent; kind: "regular"; radius: Theme.radius.banner }
+                BackdropPatch { anchors.fill: parent; backdrop: root.sharedBackdrop; kind: "regular"; radius: Theme.radius.banner }
                 Rectangle {
                     anchors.fill: parent
                     radius: Theme.radius.banner
@@ -212,7 +214,7 @@ Item {
                 objectName: "showLess"
                 height: NotificationActions.smallPillHeight
                 width: lessLabel.implicitWidth + 2 * Theme.spacing.m
-                Material { anchors.fill: parent; kind: "ultraThin"; radius: height / 2 }
+                BackdropPatch { anchors.fill: parent; backdrop: root.sharedBackdrop; kind: "ultraThin"; radius: height / 2 }
                 ShellText {
                     id: lessLabel
                     anchors.centerIn: parent
@@ -234,7 +236,7 @@ Item {
                     target: root
                     function onClearArmedChanged() { arm.animateTo(root.clearArmed ? 1 : 0) }
                 }
-                Material { anchors.fill: parent; kind: "ultraThin"; radius: height / 2 }
+                BackdropPatch { anchors.fill: parent; backdrop: root.sharedBackdrop; kind: "ultraThin"; radius: height / 2 }
                 Icon {
                     anchors.centerIn: parent
                     name: "window-close-symbolic"
@@ -279,6 +281,7 @@ Item {
 
             objectName: "notificationRow"
             style: root.style
+            sharedBackdrop: root.sharedBackdrop
             width: root.width
             // The newest card is always visible; older ones fade in during the first 40 %.
             y: index === 0 ? root.headerHeight * root.progress

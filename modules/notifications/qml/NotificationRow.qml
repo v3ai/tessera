@@ -16,6 +16,8 @@ Item {
     property string style: "material"
     // Disable the swipe (e.g. while the list is a collapsed stack peek).
     property bool swipeEnabled: true
+    // SharedBackdrop for the card and the swipe buttons (null: each blurs on its own).
+    property Item sharedBackdrop: null
 
     readonly property real buttonWidth: NotificationActions.swipeButtonWidth
     readonly property real buttonGap: NotificationActions.swipeButtonGap
@@ -98,7 +100,7 @@ Item {
             opacity: strip.appear * (1 - stretch.value)
             scale: 0.8 + 0.2 * strip.appear
             visible: opacity > 0.01
-            Material { anchors.fill: parent; kind: "regular"; radius: Theme.radius.banner }
+            BackdropPatch { anchors.fill: parent; backdrop: root.sharedBackdrop; kind: "regular"; radius: Theme.radius.banner }
             ShellText {
                 anchors.centerIn: parent
                 text: qsTr("Options")
@@ -121,7 +123,7 @@ Item {
             y: (root.height - height) / 2
             opacity: strip.appear
             scale: 0.8 + 0.2 * strip.appear
-            Material { anchors.fill: parent; kind: "regular"; radius: Theme.radius.banner }
+            BackdropPatch { anchors.fill: parent; backdrop: root.sharedBackdrop; kind: "regular"; radius: Theme.radius.banner }
             ShellText {
                 anchors.centerIn: parent
                 text: qsTr("Clear")
@@ -184,6 +186,7 @@ Item {
         x: root.offset
         notification: root.notification
         style: root.style
+        sharedBackdrop: root.sharedBackdrop
         scale: 1 - (1 - NotificationActions.pressedScale) * Math.max(0, press.value)
 
         TapHandler {

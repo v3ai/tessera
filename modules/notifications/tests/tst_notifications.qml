@@ -684,6 +684,47 @@ Item {
             verify(ShellState.ncOpen) // the tap on the button did not close the sheet
         }
 
+        // Performance guard: every glass of the open center (veil, cards, peeks, swipe
+        // buttons, pills, options menu) samples the center's one SharedBackdrop instead of
+        // capturing and blurring on its own (~6 offscreen passes per material and frame
+        // while the sheet moves). On the software renderer the patches fall back to plain
+        // Materials, so the wiring is what is checked here; the GL look is compared by
+        // screenshot (README "Performance").
+        function test_centerMaterialsShareOneBlur() {
+            ShellState.locked = true   // no banners
+            chat("one", "first"); chat("two", "second"); chat("three", "third")
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            ShellState.locked = false
+            ShellState.ncOpen = true
+            tryVerify(function () { return nc.shown > 0.995 }, 3000)
+            tryCompare(lockList, "count", 2)
+            var shared = null, patches = 0, loose = []
+            function isPatch(it) { return it.backdrop !== undefined && it.shared !== undefined && it.kind !== undefined }
+            function isMaterial(it) { return it._rect !== undefined && it.live !== undefined && it.kind !== undefined }
+            function walk(it, patch, modal) {
+                if (it.objectName === "expandedModal")
+                    modal = true
+                if (isPatch(it)) {
+                    patches++
+                    patch = it
+                    if (it.objectName === "ncVeil")
+                        shared = it.backdrop
+                    else if (!modal && it.backdrop === null)
+                        loose.push("patch " + it.kind)
+                }
+                if (isMaterial(it) && !modal && patch === null)
+                    loose.push("material " + it.kind)
+                for (var i = 0; i < it.children.length; ++i)
+                    walk(it.children[i], patch, modal)
+            }
+            walk(nc, null, false)
+            verify(shared !== null, "the veil samples a SharedBackdrop")
+            verify(patches >= 6, "veil, cards and peeks are patches: " + patches)
+            compare(loose, [])
+            var ncList = findChild(nc, "notificationList")
+            compare(ncList.sharedBackdrop, shared)
+        }
+
         function test_tapOutsideTheCardsClosesTheCenter() {
             ShellState.ncOpen = true
             tryVerify(function () { return nc.shown > 0.995 }, 3000)

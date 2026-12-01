@@ -56,6 +56,22 @@ touches the bus. `CloseNotification` of an unknown id returns a D-Bus error, as 
   `x-tessera-action-auth` (lists of action keys: red / needs the unlock first).
 - The list is capped at 200 entries; the oldest is closed with reason 4.
 
+## Performance
+
+- The Notification Center blurs its backdrop once: `SharedBackdrop` (private) captures
+  `Backdrops.underlay` and blurs it (blur 1, plus the lighter ultraThin blur while a pill is
+  visible); the veil, the cards, the stack peeks, the swipe buttons, the pills and the options
+  menu are `BackdropPatch` items (private) that sample it at their own position with the
+  kind's saturation, shape mask and tint, the same arithmetic as the core Material. Sliding the
+  sheet then costs no offscreen pass; before, every Material re-captured and re-blurred
+  (~6 passes each) on every frame. Measured with 6 groups (llvmpipe, 2.75x): opening the
+  center went from 24 to 1.9 offscreen passes per frame (31 to 1.8 with stacks, history and
+  pills), 52 to 29 ms per frame. Pixels match the Material version (screenshot diff: 0 pixels
+  off by more than 5 %).
+- Without a ready backdrop (software renderer, Reduce Transparency, lists outside the center
+  such as banners and the lock screen) a `BackdropPatch` is a plain Material.
+  `test_centerMaterialsShareOneBlur` guards the wiring.
+
 ## Public QML API (`import Tessera.Notifications`)
 
 Keep these names stable; other modules, `shell/Main.qml` and tests use them. Adding API is fine.
