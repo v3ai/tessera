@@ -60,5 +60,24 @@ consumer. Until then they are stored and shown but have no effect.
     `Audio`/`Display` service in the shell with change signals over D-Bus would remove the polling.
 15. **Early deep-link hook**: `tessera_add_app` main has no pre-engine hook; Settings forwards a second instance's link from a
     `Q_COREAPP_STARTUP_FUNCTION`. A supported single-instance option in `runApp` would replace that.
-16. **Discoverable Bluetooth**: nothing sets `Adapter1.Discoverable`; the shell should own it (timeout) so Settings can offer
-    "visible to nearby devices while this screen is open".
+16. **Discoverable Bluetooth**: done in the app: the Bluetooth page sets `Adapter1.Discoverable` (with
+    `DiscoverableTimeout = 0`) while it is open and clears it when it closes. If the shell later owns the adapter policy it
+    should keep honouring that request.
+17. **Date & time**: Settings now writes the clock and the zone through systemd-timedated (`SetTime`, `SetTimezone`,
+    `SetNTP`, polkit-interactive). On postmarketOS/OpenRC `timedated` may not be running; the shell (or packaging) should
+    make sure `org.freedesktop.timedate1` is available (a packaged timedated, or a small shell-side implementation of the
+    same three methods and two properties). Without it "Set Automatically" is disabled and the clock cannot be changed.
+
+## Kit (2)
+
+7. **Text-size table (foundations F-3)**: Settings now writes `display.textSize` 0..11 (7..11 only while
+   `accessibility.largerText` is on, turning it off clamps to 6) and previews Body at each step from a local copy of the
+   table (`apps/settings/qml/TextSteps.js`). `KitSettings` still clamps to 0..6; once the Kit has the 12-step table the
+   preview should read it from `KitTheme` and the local copy goes away.
+8. **New accessibility keys** written by Settings (Accessibility > Display & Text Size): `accessibility.increaseContrast`,
+   `accessibility.buttonShapes`, `accessibility.onOffLabels`, `accessibility.differentiateWithoutColor`. Consumers:
+   `KitSettings`/`LiveSettings` (F-8, F-9, F-10) and `Toggle` (on/off glyphs), `NavButton`/`KitButton` (button shapes).
+   They need lines in `docs/SETTINGS-KEYS.md` (architect-owned).
+9. **Picker controls**: Settings has a local month grid (`CalendarGrid.qml`) and wheel column (`WheelColumn.qml`, snapping
+   ListView with selection ticks). A Kit `DatePicker`/`TimePicker` (inline, spring-snapped wheels) would serve Calendar,
+   Clock and Reminders too.

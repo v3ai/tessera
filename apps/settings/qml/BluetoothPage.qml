@@ -9,8 +9,17 @@ Page {
     property string target: ""
     property string targetName: ""
 
-    Component.onCompleted: if (BluetoothService.enabled) BluetoothService.startDiscovery()
-    Component.onDestruction: BluetoothService.stopDiscovery()
+    // Other devices can only find this phone while its Bluetooth settings are open (reference
+    // behaviour); pages pushed on top (device details) keep this one alive, so it stays visible.
+    Component.onCompleted: {
+        BluetoothService.setDiscoverable(true)
+        if (BluetoothService.enabled)
+            BluetoothService.startDiscovery()
+    }
+    Component.onDestruction: {
+        BluetoothService.stopDiscovery()
+        BluetoothService.setDiscoverable(false)
+    }
 
     Connections {
         target: BluetoothService
@@ -42,9 +51,11 @@ Page {
         Hint {
             objectName: "bluetoothHint"
             mode: "footer"
-            text: BluetoothService.available
-                  ? ""
-                  : "Bluetooth is not available on this device."
+            text: !BluetoothService.available
+                  ? "Bluetooth is not available on this device."
+                  : (BluetoothService.enabled
+                     ? "This phone is discoverable as “" + SystemInfo.deviceName + "” while Bluetooth settings are open."
+                     : "")
         }
 
         Hint { visible: BluetoothService.enabled && BluetoothService.myDevices.length > 0; mode: "header"; text: "My devices" }

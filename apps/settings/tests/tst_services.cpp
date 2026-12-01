@@ -6,11 +6,13 @@
 #include "mobileservice.h"
 #include "prefsstore.h"
 #include "systeminfo.h"
+#include "timeservice.h"
 #include "wifiservice.h"
 
 #include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <QtTest>
 
 using namespace settingsapp;
@@ -169,6 +171,72 @@ private Q_SLOTS:
         QCOMPARE(b.myDevices().size(), 0);
         b.setEnabled(true);                     // turning it on starts a search
         QVERIFY(b.discovering());
+    }
+
+    void bluetoothDiscoverable()
+    {
+        BluetoothService b(makeMockBluetoothBackend());
+        QSignalSpy changed(&b, &BluetoothService::changed);
+        QVERIFY(!b.discoverable());
+        b.setDiscoverable(true);
+        QVERIFY(b.discoverable());
+        QVERIFY(changed.count() > 0);
+        b.setDiscoverable(false);
+        QVERIFY(!b.discoverable());
+    }
+
+    // ---- Date & time (timedated behind TimeBackend; the mock records the calls)
+    void timeServiceCallsAndRules()
+    {
+        TimeService t(makeMockTimeBackend());
+        QVERIFY(t.available());
+        QCOMPARE(t.timezone(), QString("Europe/Amsterdam"));
+        QCOMPARE(t.timezoneCity(), QString("Amsterdam"));
+        QVERIFY(t.ntp());
+        QCOMPARE(t.clock().value("hour").toInt(), 10);
+
+        // The network owns the clock while NTP is on: SetTime fails.
+        QSignalSpy failed(&t, &TimeService::failed);
+        t.setTimeOfDay(9, 15);
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(t.clock().value("hour").toInt(), 10);
+
+        t.setNtp(false);
+        QVERIFY(!t.ntp());
+        t.setTimeOfDay(9, 15);
+        QCOMPARE(t.clock().value("hour").toInt(), 9);
+        QCOMPARE(t.clock().value("minute").toInt(), 15);
+        t.setDate(2027, 2, 28);
+        QCOMPARE(t.clock().value("year").toInt(), 2027);
+        QCOMPARE(t.clock().value("day").toInt(), 28);
+        QCOMPARE(t.clock().value("hour").toInt(), 9);          // date change keeps the time of day
+
+        t.setTimezone("Europe/Lisbon");
+        QCOMPARE(t.timezone(), QString("Europe/Lisbon"));
+        QCOMPARE(t.clock().value("hour").toInt(), 8);          // same instant, one hour west
+        t.setTimezone("Not/AZone");
+        QCOMPARE(t.timezone(), QString("Europe/Lisbon"));
+        QCOMPARE(failed.count(), 2);
+
+        const QStringList calls = t.calls();
+        QCOMPARE(calls.first(), QString("SetTime 2026-06-01T07:15:00Z"));
+        QVERIFY(calls.contains("SetNTP false"));
+        QVERIFY(calls.contains("SetTimezone Europe/Lisbon"));
+    }
+
+    void timeZoneNamesAndSearch()
+    {
+        QCOMPARE(zoneCity("America/Argentina/Buenos_Aires"), QString("Buenos Aires"));
+        QCOMPARE(zoneRegion("America/Argentina/Buenos_Aires"), QString("America, Argentina"));
+        QCOMPARE(zoneOffsetText("Asia/Kolkata", QDateTime(QDate(2026, 1, 1), QTime(0, 0), QTimeZone::UTC)), QString("GMT+5:30"));
+        QCOMPARE(zoneOffsetText("Europe/Lisbon", QDateTime(QDate(2026, 1, 1), QTime(0, 0), QTimeZone::UTC)), QString("GMT"));
+        TimeService t(makeMockTimeBackend());
+        const QVariantList lis = t.zones("Lis");
+        QVERIFY(!lis.isEmpty());
+        QCOMPARE(lis.first().toMap().value("id").toString(), QString("Europe/Lisbon"));
+        QVERIFY(t.zones("Qwxz").isEmpty());
+        for (const QVariant &z : t.zones(QString()))
+            QVERIFY(!z.toMap().value("id").toString().startsWith("Etc/"));
     }
 
     void bluezNoiseIsIgnored()

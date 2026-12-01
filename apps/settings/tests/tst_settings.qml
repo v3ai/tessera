@@ -67,6 +67,10 @@ TestCase {
         PasscodeStore.clear()
         PrefsStore.setShellValue("doNotDisturb", false)
         WifiService.enabled = true
+        TimeService.setNtp(false)
+        TimeService.setTime(new Date(Date.UTC(2026, 5, 1, 8, 30)))    // 10:30 in Amsterdam (mock start)
+        TimeService.setTimezone("Europe/Amsterdam")
+        TimeService.setNtp(true)
     }
 
     // ------------------------------------------------------------------ root and search
@@ -264,6 +268,19 @@ TestCase {
         verify(!findChild(p, "other-Desk Speaker"))
     }
 
+    // B-S3: other devices can find the phone only while its Bluetooth settings are open.
+    function test_bluetoothDiscoverableWhileThePageIsOpen() {
+        start()
+        compare(BluetoothService.discoverable, false)
+        const p = open("bluetooth")
+        compare(BluetoothService.discoverable, true)
+        compare(findChild(p, "bluetoothHint").text,
+                "This phone is discoverable as “Tessera Phone” while Bluetooth settings are open.")
+        nav.pop()
+        tryCompare(nav, "depth", 1, 3000)
+        tryCompare(BluetoothService, "discoverable", false, 3000)
+    }
+
     function test_bluetoothToggleOff() {
         start()
         const p = open("bluetooth")
@@ -431,18 +448,34 @@ TestCase {
         const p = open("display")
         findChild(p, "brightnessRow").moved(0.9)
         verify(Math.abs(DisplayService.brightness - 0.9) < 0.01)
-        const ts = findChild(p, "textSizeRow")
-        const before = findChild(p, "textPreview").font.pixelSize
+        PrefsStore.setValue("display.textSize", 3)
+        compare(findChild(findChild(p, "textSizeNav"), "rowValue").text, "Default")
+        tapSwitch(p, "displayBoldText")                  // same key as Accessibility's Bold Text
+        compare(PrefsStore.value("accessibility.boldText"), true)
+        tapSwitch(p, "displayBoldText")
+        mouseClick(findChild(p, "textSizeNav"))
+        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const t = nav.currentPage
+        compare(t.objectName, "textSizePage")
+        verify(!findChild(t, "largerText").visible)        // the accessibility sizes live in Accessibility
+        const ts = findChild(t, "textSizeRow")
+        compare(findChild(ts, "slider").to, 6)             // seven standard steps
+        compare(findChild(t, "textPreview").font.pixelSize, 17)
         ts.moved(6)                                      // live preview, nothing written while dragging
-        const stored = PrefsStore.value("display.textSize")
-        verify(findChild(p, "textPreview").font.pixelSize > before)
-        compare(PrefsStore.value("display.textSize"), stored)
+        compare(findChild(t, "textPreview").font.pixelSize, 23)
+        compare(PrefsStore.value("display.textSize"), 3)
         ts.released(6)
         compare(PrefsStore.value("display.textSize"), 6)
         ts.moved(0)
-        verify(findChild(p, "textPreview").font.pixelSize < before)
+        compare(findChild(t, "textPreview").font.pixelSize, 14)
         ts.released(0)
         compare(PrefsStore.value("display.textSize"), 0)
+        compare(findChild(findChild(t, "textStepName"), "rowValue").text, "Extra Small")
+        nav.pop()
+        tryCompare(nav, "depth", 2, 3000)
+        compare(findChild(findChild(p, "textSizeNav"), "rowValue").text, "Extra Small")
+        PrefsStore.setValue("display.textSize", 3)
     }
 
     function test_displayAutoLockPicker() {
@@ -514,10 +547,71 @@ TestCase {
         compare(PrefsStore.shellBool("reduceMotion"), true)
         tapSwitch(p, "reduceMotion")
         compare(PrefsStore.shellBool("reduceMotion"), false)
-        tapSwitch(p, "largerText")
+        tapSwitch(p, "hapticsAccessible")
+        compare(PrefsStore.value("sound.haptics"), false)
+        tapSwitch(p, "hapticsAccessible")
+        compare(PrefsStore.value("sound.haptics"), true)
+    }
+
+    function openDisplayText() {
+        const p = open("accessibility")
+        mouseClick(findChild(p, "row-displayText"))
+        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        compare(nav.currentPage.objectName, "displayTextPage")
+        return nav.currentPage
+    }
+
+    // F-11: every display option writes its accessibility.* key.
+    function test_accessibilityDisplayOptionsWriteTheirKeys() {
+        start()
+        const d = openDisplayText()
+        for (const key of ["boldText", "buttonShapes", "onOffLabels", "reduceTransparency", "increaseContrast",
+                           "differentiateWithoutColor"]) {
+            PrefsStore.setValue("accessibility." + key, false)
+            verify(sw(d, key), key)
+            tapSwitch(d, key)
+            compare(PrefsStore.value("accessibility." + key), true, key)
+            compare(sw(d, key).checked, true, key)
+            tapSwitch(d, key)
+            compare(PrefsStore.value("accessibility." + key), false, key)
+        }
+    }
+
+    // F-11: Larger Text unlocks the five accessibility steps (12 detents); off clamps back to 6.
+    function test_largerTextUnlocksAccessibilitySizes() {
+        start()
+        PrefsStore.setValue("accessibility.largerText", false)
+        PrefsStore.setValue("display.textSize", 3)
+        const d = openDisplayText()
+        compare(findChild(findChild(d, "largerTextRow"), "rowValue").text, "Off")
+        mouseClick(findChild(d, "largerTextRow"))
+        tryCompare(nav, "depth", 4, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const t = nav.currentPage
+        compare(t.title, "Larger Text")
+        const slider = findChild(findChild(t, "textSizeRow"), "slider")
+        compare(slider.to, 6)
+        tapSwitch(t, "largerText")
+        compare(PrefsStore.value("accessibility.largerText"), true)
+        compare(slider.to, 11)
+        const ts = findChild(t, "textSizeRow")
+        const haptics = KitHaptics.eventCount
+        ts.moved(9)
+        compare(findChild(t, "textPreview").font.pixelSize, 40)       // Body at AX3
+        ts.released(9)
+        compare(PrefsStore.value("display.textSize"), 9)
+        compare(findChild(findChild(t, "textStepName"), "rowValue").text, "Accessibility 3")
+        // Dragging the thumb ticks a selection haptic per detent.
+        mousePress(slider, slider.width * 0.5, slider.height / 2)
+        mouseMove(slider, slider.width * 0.7, slider.height / 2, 80)
+        mouseRelease(slider, slider.width * 0.7, slider.height / 2)
+        verify(KitHaptics.eventCount > haptics)
+        tapSwitch(t, "largerText")
+        compare(PrefsStore.value("accessibility.largerText"), false)
         compare(PrefsStore.value("display.textSize"), 6)
-        tapSwitch(p, "largerText")
-        compare(PrefsStore.value("display.textSize"), 3)
+        compare(slider.to, 6)
+        PrefsStore.setValue("display.textSize", 3)
     }
 
     function test_batteryLowPowerMode() {
@@ -662,12 +756,89 @@ TestCase {
     function test_dateTimeFormat() {
         start()
         const p = open("datetime")
-        compare(findChild(findChild(p, "timeRow"), "rowValue").text, "10:30")
+        compare(findChild(findChild(p, "zoneRow"), "rowValue").text, "Amsterdam")
+        verify(!findChild(p, "zoneRow").enabled)               // the network sets the zone
+        verify(!findChild(p, "dateTimeRow").visible)
+        tapSwitch(p, "autoTime")
+        verify(findChild(p, "dateTimeRow").visible)
+        compare(findChild(p, "timePillText").text, "10:30")
+        compare(findChild(p, "datePillText").text, "1 Jun 2026")
         tapSwitch(p, "use24h")
         compare(PrefsStore.value("datetime.use24h"), false)
-        compare(findChild(findChild(p, "timeRow"), "rowValue").text, "10:30 AM")
+        compare(findChild(p, "timePillText").text, "10:30 AM")
         tapSwitch(p, "use24h")
-        compare(findChild(findChild(p, "zoneRow"), "rowValue").text, "Europe/Amsterdam")
+        compare(PrefsStore.value("datetime.use24h"), true)
+    }
+
+    // B-S2: with automatic time off the clock and the zone can be set (timedated through TimeService).
+    function test_dateTimeManualClockAndZone() {
+        start()
+        const p = open("datetime")
+        tapSwitch(p, "autoTime")
+        compare(TimeService.ntp, false)
+        compare(TimeService.calls[TimeService.calls.length - 1], "SetNTP false")
+        compare(PrefsStore.value("datetime.automatic"), false)
+
+        // Inline picker: tap the row, pick a day in the calendar and an hour on the wheel.
+        mouseClick(findChild(p, "dateTimeRow"))
+        const picker = findChild(p, "dateTimePicker")
+        tryVerify(() => picker.reveal > 0.999, 3000)
+        compare(findChild(p, "calendarMonth").text, "June 2026")
+        mouseClick(findChild(p, "day-15"))
+        compare(TimeService.clock.day, 15)
+        compare(findChild(p, "datePillText").text, "15 Jun 2026")
+        mouseClick(findChild(p, "nextMonth"))
+        compare(findChild(p, "calendarMonth").text, "July 2026")
+        mouseClick(findChild(p, "day-2"))
+        compare(TimeService.clock.month, 7)
+        compare(TimeService.clock.day, 2)
+        const hourWheel = findChild(p, "hourWheel")
+        // The wheels sit below the calendar: scroll them into view like a person would.
+        const f = p.flickable
+        const below = hourWheel.mapToItem(tc, 0, hourWheel.height).y - (tc.height - 40)
+        if (below > 0) { f.contentY += below; wait(100) }
+        mouseClick(findChild(hourWheel, "wheelItem-12"))
+        compare(TimeService.clock.hour, 12)
+        compare(TimeService.clock.minute, 30)
+        compare(findChild(p, "timePillText").text, "12:30")
+        verify(TimeService.calls.some(c => c.indexOf("SetTime ") === 0))
+
+        // Time Zone: search and pick a city.
+        mouseClick(findChild(p, "zoneRow"))
+        tryCompare(nav, "depth", 4, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const z = nav.currentPage
+        compare(z.objectName, "timeZonePage")
+        const search = findChild(z, "zoneSearch")
+        type(search, "Lis")
+        tryCompare(z, "query", "Lis")
+        wait(200)
+        const lisbon = findChild(z, "zone-Lisbon")
+        verify(lisbon, "Lisbon listed for “Lis”")
+        mouseClick(lisbon)
+        compare(TimeService.timezone, "Europe/Lisbon")
+        tryCompare(nav, "depth", 3, 3000)
+        compare(findChild(findChild(p, "zoneRow"), "rowValue").text, "Lisbon")
+
+        // Back to automatic: the picker goes away, nothing is editable.
+        tapSwitch(p, "autoTime")
+        compare(TimeService.ntp, true)
+        tryVerify(() => !findChild(p, "dateTimeRow").visible)
+    }
+
+    function test_timeZoneSearchWithoutMatches() {
+        start()
+        TimeService.setNtp(false)
+        const p = open("datetime")
+        mouseClick(findChild(p, "zoneRow"))
+        tryCompare(nav, "depth", 4, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const z = nav.currentPage
+        z.query = "Qwxz"
+        compare(z.zones.length, 0)
+        verify(findChild(z, "zoneEmpty").visible)
+        z.query = "york"
+        compare(z.zones[0].id, "America/New_York")
     }
 
     function test_languagePicker() {
