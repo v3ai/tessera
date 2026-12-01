@@ -17,7 +17,11 @@ Item {
                                        dueText: "", overdue: false, hasNotes: false, subtaskCount: 0,
                                        subtaskDone: 0, flagged: false })
     readonly property color tint: KitTheme[d.listColor] !== undefined ? KitTheme[d.listColor] : KitTheme.accent
-    // Optimistic state: the box fills at once, the store follows once the spring has been seen.
+    // Optimistic state: the dot grows at once, the store follows after `commitDelay` (the list
+    // sets 1.5 s where completed rows are hidden: the row stays that long, a second tap within
+    // the window takes it back and nothing is written).
+    property int commitDelay: KitMotion.slow + KitMotion.fast
+    readonly property bool pending: _pending >= 0
     property int _pending: -1
     readonly property bool visualDone: _pending >= 0 ? _pending === 1 : !!d.completed
     // Inline title editing (driven by the list: `editing` follows its editingId).
@@ -49,13 +53,20 @@ Item {
     height: implicitHeight
 
     function toggleDone() {
-        _pending = visualDone ? 0 : 1
-        KitHaptics.impact(KitHaptics.Light)
+        const target = !visualDone
+        KitHaptics.selection()
+        if (target === !!d.completed) {     // back to what the store has: cancel
+            commit.stop()
+            _pending = -1
+            return
+        }
+        _pending = target ? 1 : 0
         commit.restart()
     }
+    function _esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     Timer {
         id: commit
-        interval: KitMotion.slow + KitMotion.fast   // lets the fill spring land first
+        interval: row.commitDelay
         onTriggered: {
             Reminders.setCompleted(row.d.id, row._pending === 1)
             row._pending = -1
@@ -85,8 +96,8 @@ Item {
     CheckCircle {
         id: check
         objectName: "check"
-        x: 6
-        y: 4
+        x: 5
+        y: textCol.y + 11 - height / 2      // centred on the first title line
         width: 44
         height: 44
         checked: row.visualDone
@@ -120,21 +131,17 @@ Item {
             visible: !row.editing
             height: visible ? implicitHeight : 0
             width: parent.width
-            text: (row.d.priority > 0 ? "!".repeat(row.d.priority) + " " : "") + row.d.title
+            // priority marks in the list colour, then the title
+            readonly property string plain: (row.d.priority > 0 ? "!".repeat(row.d.priority) + " " : "") + row.d.title
+            textFormat: Text.StyledText
+            text: (row.d.priority > 0 ? "<font color=\"" + (row.visualDone ? KitTheme.secondaryLabel : row.tint) + "\">"
+                                        + "!".repeat(row.d.priority) + "</font> " : "") + row._esc(row.d.title)
             color: row.visualDone ? KitTheme.secondaryLabel : KitTheme.label
             font: KitTheme.body
-            maximumLineCount: 2
+            maximumLineCount: 3
+            elide: Text.ElideRight
             wrapMode: Text.Wrap
             Behavior on color { ColorAnimation { duration: KitMotion.fast } }
-            Rectangle {
-                // Strike-through that draws itself across the title.
-                visible: width > 0.5
-                y: parent.implicitHeight / 2 - 1
-                height: 1.4
-                width: row.visualDone ? Math.min(parent.contentWidth, parent.width) : 0
-                color: KitTheme.secondaryLabel
-                Behavior on width { KitSpringBehavior { preset: KitMotion.snappy } }
-            }
         }
         Row {
             objectName: "rowDetail"
@@ -151,8 +158,8 @@ Item {
                         parts.push(row.d.listName)
                     return parts.join("  ·  ")
                 }
-                font: KitTheme.footnote
-                color: row.d.overdue ? KitTheme.red : KitTheme.secondaryLabel
+                font: KitTheme.subheadline
+                color: row.d.overdue && !row.visualDone ? KitTheme.red : KitTheme.secondaryLabel
                 visible: text !== ""
                 width: Math.min(implicitWidth, parent.width - extras.width - (extras.visible ? 6 : 0))
             }
@@ -172,7 +179,7 @@ Item {
                     visible: row.d.subtaskCount > 0
                     anchors.verticalCenter: parent.verticalCenter
                     text: row.d.subtaskDone + "/" + row.d.subtaskCount
-                    font: KitTheme.footnote
+                    font: KitTheme.subheadline
                     color: KitTheme.secondaryLabel
                 }
             }
@@ -211,7 +218,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         x: parent.width - width - KitTheme.margin
         path: Dates.flagPath
-        size: 18
+        size: 15
         strokeWidth: 2.2
         filled: true
         color: KitTheme.orange

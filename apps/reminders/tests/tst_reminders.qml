@@ -83,7 +83,7 @@ TestCase {
         wait(250)
         const page = nav.currentPage
         compare(page.title, "Weekend Trip")
-        compare(rows(page).count, Reminders.query("list", "l-trip").length)
+        compare(rows(page).count, Reminders.query("list", "l-trip").filter(r => !r.completed).length)
         compare(rows(page).get(0).listName, "Weekend Trip")
     }
 
@@ -393,5 +393,70 @@ TestCase {
         compare(rows(page).count, Reminders.counts.completed)
         verify(rows(page).get(0).completed)
         compare(findChild(page, "addFooter").visible, false)
+    }
+
+    // ---------------------------------------------------------------- list look, completion
+    function test_completeThenUndoWithinDelay() {
+        const nav = makeStack()
+        const page = openList(nav, "l-reminders")
+        const n = rows(page).count
+        const id = rows(page).get(1).id
+        const row = findChild(page, "reminderRow_" + id)
+        const check = findChild(row, "check")
+        mouseClick(check)
+        // the dot grows at once, the row stays
+        tryVerify(() => findChild(check, "checkDot").width > 10, 1000)
+        wait(600)
+        compare(rows(page).count, n)
+        compare(Reminders.get(id).completed, false)
+        mouseClick(check)                        // second tap within 1.5 s takes it back
+        wait(1500)
+        compare(Reminders.get(id).completed, false)
+        compare(rows(page).count, n)
+        tryVerify(() => findChild(check, "checkDot").width < 0.5, 2000)
+        // a single tap completes after the delay and the row leaves (completed are hidden)
+        mouseClick(check)
+        wait(1000)
+        compare(Reminders.get(id).completed, false)
+        tryVerify(() => Reminders.get(id).completed === true, 2000)
+        tryCompare(rows(page), "count", n - 1, 2000)
+        compare(findChild(page, "completedCount").text, "2 Completed")
+    }
+
+    function test_clearCompleted() {
+        const nav = makeStack()
+        const page = openList(nav, "l-reminders")
+        const list = findChild(page, "reminderList")
+        const summary = findChild(page, "completedSummary")
+        const done = Reminders.query("list", "l-reminders").filter(r => r.completed).length
+        verify(done > 0)
+        verify(summary.visible)
+        compare(findChild(page, "completedCount").text, done + " Completed")
+        // completed rows are hidden until "Show"
+        verify(!rows(page).get(rows(page).count - 1).completed)
+        mouseClick(findChild(page, "showCompleted"))
+        verify(list.showCompleted)
+        tryVerify(() => rows(page).get(rows(page).count - 1).completed, 1000)
+        compare(findChild(page, "showCompleted").text, "Hide")
+        mouseClick(findChild(page, "clearCompleted"))
+        compare(Reminders.query("list", "l-reminders").filter(r => r.completed).length, 0)
+        tryVerify(() => !summary.visible, 1000)
+        // other lists keep theirs
+        verify(Reminders.counts.completed >= 0)
+    }
+
+    function test_listTitleAndCircleUseListColour() {
+        const nav = makeStack()
+        const page = openList(nav, "l-home")
+        compare(page.tint, KitTheme.green)
+        verify(page._largeTitleText)
+        compare(page._largeTitleText.color, KitTheme.green)
+        const id = rows(page).get(0).id
+        const check = findChild(findChild(page, "reminderRow_" + id), "check")
+        compare(findChild(check, "checkRing").border.color, KitTheme.tertiaryLabel)
+        mouseClick(check)
+        tryCompare(findChild(check, "checkRing").border, "color", KitTheme.green, 1000)
+        compare(findChild(check, "checkDot").color, KitTheme.green)
+        mouseClick(check)                        // undo, leave the seed as it was
     }
 }

@@ -23,6 +23,15 @@ Item {
     property string viewName: "reminderView"   // objectName of the inner ListView (tests, scripts)
     property string editingId: ""          // the row whose title is being edited
     property bool adding: false            // the "New Reminder" row is being typed into
+    // Custom lists hide completed reminders unless shown; a summary line above the rows
+    // ("3 Completed  ·  Clear", Show / Hide) appears while any exist.
+    property bool showCompleted: false
+    readonly property bool customList: filter === "list"
+    property int completedCount: 0
+    // Rows that leave the list once completed stay for 1.5 s first (a second tap takes it back).
+    readonly property bool completedLeave: (customList && !showCompleted)
+                                           || ["today", "scheduled", "flagged", "all", "search"].indexOf(filter) >= 0
+    readonly property int completeDelay: 1500
     readonly property alias view: view
     readonly property alias model: lm
     readonly property int count: lm.count
@@ -30,7 +39,22 @@ Item {
     signal addRequested(string title)
 
     // Rows follow the store: re-queried whenever its revision changes.
-    function refresh() { syncModel(Reminders.query(root.filter, root.listId, root.searchText)) }
+    function refresh() {
+        let rows = Reminders.query(root.filter, root.listId, root.searchText)
+        if (customList) {
+            completedCount = rows.filter(r => r.completed).length
+            if (!showCompleted)
+                rows = rows.filter(r => !r.completed)
+        } else {
+            completedCount = 0
+        }
+        syncModel(rows)
+    }
+    onShowCompletedChanged: refresh()
+    function clearCompleted() {
+        if (Reminders.clearCompleted(root.listId) > 0)
+            KitHaptics.notification(KitHaptics.Success)
+    }
     onFilterChanged: refresh()
     onListIdChanged: refresh()
     onSearchTextChanged: refresh()
@@ -207,6 +231,7 @@ Item {
                 ReminderRow {
                     model: cell.model
                     showList: root.showList
+                    commitDelay: root.completedLeave ? root.completeDelay : KitMotion.slow + KitMotion.fast
                     editing: root.editingId !== "" && root.editingId === cell.model.id
                     onClicked: (x, y) => {
                         if (!root.inlineEdit) {
@@ -236,6 +261,64 @@ Item {
         }
         remove: Transition {
             SpringAnimation { property: "opacity"; to: 0; spring: 4; damping: 0.5; epsilon: 0.005 }
+        }
+        header: Component {
+            Item {
+                id: summary
+                objectName: "completedSummary"
+                width: view.width
+                readonly property bool shown: root.customList && root.completedCount > 0
+                visible: shown
+                height: shown ? 36 : 0
+                Row {
+                    x: KitTheme.margin + KitTheme.spacing.l
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: KitTheme.spacing.s
+                    KitText {
+                        objectName: "completedCount"
+                        text: qsTr("%1 Completed").arg(root.completedCount)
+                        font: KitTheme.subheadline
+                        color: KitTheme.secondaryLabel
+                    }
+                    KitText {
+                        text: "\u00B7"
+                        font: KitTheme.subheadline
+                        color: KitTheme.secondaryLabel
+                    }
+                    KitText {
+                        objectName: "clearCompleted"
+                        text: qsTr("Clear")
+                        font: KitTheme.subheadline
+                        color: root.tint
+                        Accessible.role: Accessible.Button
+                        Accessible.name: text
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -10
+                            onClicked: root.clearCompleted()
+                        }
+                    }
+                }
+                KitText {
+                    objectName: "showCompleted"
+                    anchors.right: parent.right
+                    anchors.rightMargin: KitTheme.margin + KitTheme.spacing.l
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.showCompleted ? qsTr("Hide") : qsTr("Show")
+                    font: KitTheme.subheadline
+                    color: root.tint
+                    Accessible.role: Accessible.Button
+                    Accessible.name: root.showCompleted ? qsTr("Hide Completed") : qsTr("Show Completed")
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -10
+                        onClicked: {
+                            KitHaptics.selection()
+                            root.showCompleted = !root.showCompleted
+                        }
+                    }
+                }
+            }
         }
         footer: Component {
             Item {

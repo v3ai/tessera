@@ -26,6 +26,30 @@ Page {
         onClicked: more.present()
     }
 
+    // Large title in the list colour. Kit's Page has no title colour yet
+    // (docs/core-requests/kit-reminders.md #6): tint its title text from here.
+    property Item _largeTitleText: null
+    function _find(item, name) {
+        if (item.objectName === name)
+            return item
+        for (let i = 0; i < item.children.length; ++i) {
+            const r = _find(item.children[i], name)
+            if (r)
+                return r
+        }
+        return null
+    }
+    Component.onCompleted: {
+        const box = _find(page, "largeTitle")
+        _largeTitleText = box && box.children.length > 0 ? box.children[0] : null
+    }
+    Binding {
+        when: page._largeTitleText !== null
+        target: page._largeTitleText
+        property: "color"
+        value: page.tint
+    }
+
     // The list vanished (deleted from a sheet or elsewhere): leave.
     onListInfoChanged: if (custom && listId !== "" && !listInfo.id && stack) Qt.callLater(() => stack.pop())
 
@@ -63,11 +87,14 @@ Page {
         objectName: "moreSheet"
         anchors.fill: parent
         actions: page.custom
-                 ? [{ text: qsTr("List Info") }, { text: qsTr("Delete Completed") }, { text: qsTr("Delete List"), destructive: true }]
+                 ? [{ text: rlv.showCompleted ? qsTr("Hide Completed") : qsTr("Show Completed") },
+                    { text: qsTr("List Info") }, { text: qsTr("Delete Completed") }, { text: qsTr("Delete List"), destructive: true }]
                  : [{ text: qsTr("Delete Completed") }]
         onTriggered: (i) => {
-            const act = page.custom ? ["info", "clear", "delete"][i] : "clear"
-            if (act === "info")
+            const act = page.custom ? ["toggle", "info", "clear", "delete"][i] : "clear"
+            if (act === "toggle")
+                rlv.showCompleted = !rlv.showCompleted
+            else if (act === "info")
                 editor.open(page.listId)
             else if (act === "clear")
                 Reminders.clearCompleted(page.custom ? page.listId : "")
