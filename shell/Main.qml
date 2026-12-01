@@ -333,6 +333,13 @@ Item {
         id: smsNotifier
         objectName: "smsNotifier"
     }
+    // Apps ask the shell to start/raise another app, optionally with a URI or file
+    // (org.tessera.Shell /org/tessera/Launcher on the session bus, compositor only).
+    ShellLauncher {
+        id: launcher
+        objectName: "shellLauncher"
+        exported: Session.compositor
+    }
     // Incoming call lights the screen too.
     Connections {
         target: Telephony

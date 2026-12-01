@@ -5,6 +5,7 @@
 #include <QtTest>
 
 #include "backdropsampler.h"
+#include "shelllauncher.h"
 #include "smsnotifier.h"
 
 class TestShellParts : public QObject
@@ -91,6 +92,49 @@ private Q_SLOTS:
         n.setContactDirs({dir.path(), dir.filePath(QStringLiteral("missing"))});
         QCOMPARE(n.displayName(QStringLiteral("+15550142")), QStringLiteral("Mira Patel"));
         QCOMPARE(n.displayName(QStringLiteral(" +1 555 0999 ")), QStringLiteral("+1 555 0999"));
+    }
+
+    void launcherRefusesUrisThatAreNotUris()
+    {
+        QCOMPARE(ShellLauncher::normalizedUri(QStringLiteral("tel:+15550100")), QStringLiteral("tel:+15550100"));
+        QCOMPARE(ShellLauncher::normalizedUri(QStringLiteral(" /home/u/Pictures/a b.jpg ")),
+                 QStringLiteral("file:///home/u/Pictures/a%20b.jpg"));
+        QCOMPARE(ShellLauncher::normalizedUri(QStringLiteral("/tmp/../etc/x.png")), QStringLiteral("file:///etc/x.png"));
+        // Would read as an option of the handler's command line.
+        QCOMPARE(ShellLauncher::normalizedUri(QStringLiteral("--help")), QString());
+        QCOMPARE(ShellLauncher::normalizedUri(QStringLiteral("-x")), QString());
+        // Relative, empty, control characters, oversized.
+        QCOMPARE(ShellLauncher::normalizedUri(QStringLiteral("Pictures/a.jpg")), QString());
+        QCOMPARE(ShellLauncher::normalizedUri(QString()), QString());
+        QCOMPARE(ShellLauncher::normalizedUri(QStringLiteral("tel:1\n--evil")), QString());
+        QCOMPARE(ShellLauncher::normalizedUri(QStringLiteral("https://e.org/") + QString(5000, QLatin1Char('a'))), QString());
+        QCOMPARE(ShellLauncher::normalizedUri(QStringLiteral("file:relative.png")), QString());
+    }
+
+    void launcherMimeCandidates()
+    {
+        QCOMPARE(ShellLauncher::mimeCandidates(QStringLiteral("tel:+15550100")),
+                 QStringList{QStringLiteral("x-scheme-handler/tel")});
+        QCOMPARE(ShellLauncher::mimeCandidates(QStringLiteral("SMS:+15550100?body=Hi")),
+                 QStringList{QStringLiteral("x-scheme-handler/sms")});
+        QCOMPARE(ShellLauncher::mimeCandidates(QStringLiteral("x-tessera-contact:abc")),
+                 QStringList{QStringLiteral("x-scheme-handler/x-tessera-contact")});
+        // Files by extension when they do not exist (yet), most specific first.
+        const QStringList jpg = ShellLauncher::mimeCandidates(QStringLiteral("/nonexistent/IMG_0001.jpg"));
+        QVERIFY(!jpg.isEmpty());
+        QCOMPARE(jpg.first(), QStringLiteral("image/jpeg"));
+        QVERIFY(jpg.contains(QStringLiteral("image/*")));
+        QVERIFY(jpg.indexOf(QStringLiteral("image/*")) > 0);
+        QVERIFY(!jpg.contains(QStringLiteral("application/octet-stream")));
+        // By content when the file exists: a PNG named .dat.
+        QTemporaryDir dir;
+        QImage img(2, 2, QImage::Format_RGB32);
+        img.fill(Qt::red);
+        const QString path = dir.filePath(QStringLiteral("picture.dat"));
+        QVERIFY(img.save(path, "PNG"));
+        const QStringList png = ShellLauncher::mimeCandidates(QUrl::fromLocalFile(path).toString());
+        QCOMPARE(png.value(0), QStringLiteral("image/png"));
+        QCOMPARE(ShellLauncher::mimeCandidates(QStringLiteral("--help")), QStringList());
     }
 };
 
