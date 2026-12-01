@@ -210,6 +210,26 @@ Item {
             tryCompare(lockList, "count", 2)
         }
 
+        // The history section has a "Notification Center" header whose clear circle needs two taps.
+        function test_historyHeaderClearsHistoryOnly() {
+            ShellState.locked = true
+            chat("old")
+            NotificationStore.markAllSeen()
+            chat("new")
+            tryCompare(lockList, "count", 2)
+            var header = null
+            tryVerify(function () { header = findChild(lockList, "historyHeader"); return header !== null && header.height > 30 }, 3000)
+            var circle = findChild(header, "historyClear")
+            clickItem(circle)
+            verify(lockList.historyClearArmed)
+            compare(NotificationStore.count, 2)
+            wait(400)
+            clickItem(circle)
+            compare(NotificationStore.historyCount, 0)
+            compare(NotificationStore.recentCount, 1)
+            tryCompare(lockList, "count", 1)
+        }
+
         // A banner that has been on screen counts as seen.
         function test_shownBannerIsSeen() {
             var id = showBanner({ appName: "Messages", appId: chatApp, summary: "Alex" })
@@ -813,6 +833,7 @@ Item {
             tryVerify(function () { return stack.progress > 0.99 }, 3000)
             var circle = findChild(stack, "clearGroup")
             compare(circle.width, 28)
+            wait(400)   // not a double click with the tap that expanded the stack
             clickItem(circle)
             verify(stack.clearArmed)
             tryVerify(function () { return circle.width > 40 }, 2000)

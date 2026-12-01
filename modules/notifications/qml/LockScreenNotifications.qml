@@ -58,6 +58,87 @@ ListView {
     spacing: NotificationActions.platterGap
     clip: true
     model: NotificationStore.lockModel
+
+    // History section header (spec lockscreen.md 11.3): "Notification Center" and a clear circle
+    // that becomes a "Clear" capsule on the first tap and clears the history on the second.
+    property bool showHistoryHeader: true
+    property bool historyClearArmed: false
+    readonly property real historyHeaderHeight: NotificationActions.groupHeaderHeight + NotificationActions.groupHeaderGap
+    function clearHistory() {
+        historyClearArmed = false
+        var keys = []
+        for (var i = 0; i < NotificationStore.historyModel.count; ++i)
+            keys.push(NotificationStore.historyModel.get(i).groupKey)
+        for (var k = 0; k < keys.length; ++k)
+            NotificationStore.clearGroup(keys[k] + "#history")
+    }
+    Timer {
+        interval: NotificationActions.clearConfirmMs
+        running: list.historyClearArmed
+        onTriggered: list.historyClearArmed = false
+    }
+    section.property: "history"
+    section.delegate: Item {
+        id: sectionItem
+        required property string section
+        readonly property bool isHistory: section === "true" && list.showHistoryHeader
+        objectName: isHistory ? "historyHeader" : ""
+        width: list.width
+        height: isHistory ? list.historyHeaderHeight : 0
+
+        // ListView sets the visibility of section items itself: hide the content one level down,
+        // or the clear button of an empty "recent" header would sit over the first group's buttons.
+        Item {
+        anchors.fill: parent
+        visible: sectionItem.isHistory
+        ShellText {
+            x: list.cardMargin + Theme.spacing.xs
+            anchors.verticalCenter: clearCircle.verticalCenter
+            text: qsTr("Notification Center")
+            font: Theme.title3
+            color: Theme.onWallpaper
+        }
+        Item {
+            id: clearCircle
+            objectName: "historyClear"
+            readonly property real armedWidth: clearText.implicitWidth + 2 * Theme.spacing.m
+            x: list.width - list.cardMargin - width
+            y: (NotificationActions.groupHeaderHeight - height) / 2
+            height: NotificationActions.smallPillHeight
+            width: height + (armedWidth - height) * Math.max(0, arm.value)
+            SpringValue { id: arm; preset: NotificationActions.menuSpring }
+            Connections {
+                target: list
+                function onHistoryClearArmedChanged() { arm.animateTo(list.historyClearArmed ? 1 : 0) }
+            }
+            Material { anchors.fill: parent; kind: "ultraThin"; radius: height / 2 }
+            Icon {
+                anchors.centerIn: parent
+                name: "window-close-symbolic"
+                size: 12
+                color: Theme.label
+                opacity: 1 - arm.value
+            }
+            ShellText {
+                id: clearText
+                anchors.centerIn: parent
+                text: qsTr("Clear")
+                font: NotificationActions.weighted(Theme.footnote, Font.DemiBold)
+                color: Theme.label
+                opacity: arm.value
+            }
+            TapHandler {
+                gesturePolicy: TapHandler.ReleaseWithinBounds
+                onTapped: {
+                    if (list.historyClearArmed)
+                        list.clearHistory()
+                    else
+                        list.historyClearArmed = true
+                }
+            }
+        }
+        }
+    }
     boundsBehavior: Flickable.StopAtBounds
     cacheBuffer: 400
 

@@ -37,3 +37,33 @@
   P2) and then only ignore the motion.
 - Workaround meanwhile: the unlock areas no longer cover the notification list (bottom zone + empty wallpaper above the list),
   and a drag whose start is mostly sideways (|lateral| > 1.2 |distance|) never lifts the layer.
+
+## Lock clock size and layout grid (spec lockscreen.md 3.1)
+- Status: open
+- Need: `Theme.lockClock` at 108 pt (today 96 pt), plus layout tokens for the lock grid if other modules (cover sheet,
+  always-on) should share them: date line top 76, clock cap top 98, content list bottom `screenHeight - 128`.
+- Why: the spec's grid; the lock screen keeps a local `clockFont` (108 pt, same family/weight/tracking as `Theme.lockClock`).
+- Workaround meanwhile: local `LockScreen.clockFont`, `dateTop`, `clockTop`, `clockBottom`, `listBottom`.
+
+## ShellState.ncShown and the cover sheet (spec lockscreen.md 11.1, task CORE-2)
+- Status: open
+- Need: `ShellState.ncShown` (real 0..1, written by notifications) for the position of the cover sheet; the lock screen would
+  draw the sheet (`locked || ncShown > 0`, `y = -(1 - ncShown) * height` while unlocked) and NotificationCenter stops drawing its
+  own (`drawsSheet: false`).
+- Why: one surface for the lock screen and the Notification Center (same clock, list, controls).
+- Workaround meanwhile: NotificationCenter keeps drawing its own sheet; the shared list component (`LockScreenNotifications`)
+  already carries the history header, so both look alike. `test_coverSheetFollowsNcShown` waits for this.
+
+## Settings keys (docs/SETTINGS-KEYS.md)
+- Status: open
+- Need: document `notifications.lockDisplay` ("count" | "stack" | "list", default "stack", read by the lock screen) and
+  `sound.keyboardHaptics` (bool, default false: passcode key ticks).
+- Workaround meanwhile: read with defaults through `SettingsStore`.
+
+## Emergency dialer
+- Status: open
+- Need: a way to start an emergency call screen from the lock screen (services/telephony or a dialer app with an
+  "emergency" entry point).
+- Why: the passcode pad's bottom row has an Emergency button (4.3); it stays hidden (`PasscodePad.emergencyAvailable`) until
+  something can handle it.
+

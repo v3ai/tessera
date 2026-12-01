@@ -23,10 +23,13 @@ Item {
             LockAuth.passcodeSet = false
             Flashlight.on = false
             AppWindowModel.closeAll()
+            // Most tests act on single cards: list mode (the default "stack" has tests of its own).
+            SettingsStore.setValue("notifications.lockDisplay", "list")
             lock._resetState()
             ShellState.locked = true
         }
         function cleanup() {
+            SettingsStore.remove("notifications.lockDisplay")
             ExternalSettings.end()
             Passcode.clear()
             LockAuth.reset()
@@ -43,6 +46,10 @@ Item {
             }
         }
         function center(item) { return item.mapToItem(root, item.width / 2, item.height / 2) }
+        function clickItemAt(item, x, y) {
+            var p = item.mapToItem(root, x, y)
+            mouseClick(root, p.x, p.y)
+        }
         function tapKey(digit) {
             var p = center(findChild(lock, "key" + digit))
             mouseClick(root, p.x, p.y)
@@ -83,12 +90,123 @@ Item {
             compare(ShellState.lockProgress, 0)
         }
 
-        function test_swipeFromMiddleUnlocks() {
+        // An upward drag on the empty middle reveals the history, it never unlocks (4.1, 11.3).
+        function test_middleDragRevealsHistoryNotUnlock() {
+            NotificationStore.clear()
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", "org.tessera.mock.calendar")
+            NotificationStore.markAllSeen()   // history
+            NotificationStore.notify("Messages", "Alex", "hi", "", "org.tessera.mock.messages")
+            var list = findChild(lock, "lockNotifications")
+            tryCompare(list, "count", 1)   // recent only
             verify(lock.contentTop - 140 > Theme.safeArea.top + 40, "room between clock and list")
             const y = middleY()
             swipeUp(y, y - 300, 10)
             mouseRelease(root, 196, y - 300)
-            tryVerify(function() { return !ShellState.locked })
+            wait(300)
+            verify(ShellState.locked)
+            compare(ShellState.lockProgress, 0)
+            verify(lock.historyShown)
+            tryCompare(list, "count", 2)
+            tryVerify(function() { return findChild(list, "historyHeader") !== null })
+            // a drag down from the middle hides it again
+            const y2 = lock.freeTop - 40
+            mousePress(root, 196, y2)
+            for (var i = 1; i <= 8; ++i) { mouseMove(root, 196, y2 + 20 * i); wait(5) }
+            mouseRelease(root, 196, y2 + 160)
+            tryVerify(function() { return !lock.historyShown })
+            tryCompare(list, "count", 1)
+            verify(ShellState.locked)
+            // re-lock resets it as well
+            lock.showHistory(true)
+            ShellState.locked = false
+            ShellState.locked = true
+            verify(!lock.historyShown)
+        }
+
+        function test_noOlderNotificationsWhenHistoryIsEmpty() {
+            NotificationStore.clear()
+            NotificationStore.notify("Messages", "Alex", "hi", "", "org.tessera.mock.messages")
+            lock.showHistory(true)
+            verify(findChild(lock, "lockNoHistory").visible)
+            NotificationStore.clear()
+        }
+
+        // Default display mode: one pile of every recent notification, a tap lists them.
+        function test_stackModeShowsOnePile() {
+            SettingsStore.remove("notifications.lockDisplay")
+            compare(lock.displayMode, "stack")
+            NotificationStore.clear()
+            for (var i = 0; i < 5; ++i)
+                NotificationStore.notify("App " + i, "Title " + i, "Body", "", "org.example.App" + i)
+            var pile = findChild(lock, "lockPile")
+            tryVerify(function() { return pile.visible })
+            verify(!findChild(lock, "lockNotifications").visible)
+            compare(pile.count, 5)
+            compare(pile.layers, 2)
+            tryVerify(function() { return findChild(pile, "pileCard").notification.summary === "Title 4" }, 2000,
+                      "top of the pile: " + findChild(pile, "pileCard").notification.summary)
+            verify(findChild(pile, "pileMore").visible)
+            verify(Math.abs(pile.y + pile.height - lock.listBottom) < 1, "bottom anchored")
+            clickItemAt(pile, 150, 30)
+            tryVerify(function() { return findChild(lock, "lockNotifications").visible })
+            verify(!pile.visible)
+            verify(ShellState.locked)
+            // until the next lock
+            ShellState.locked = false
+            ShellState.locked = true
+            tryVerify(function() { return pile.visible })
+            NotificationStore.clear()
+        }
+
+        function test_countModeTapLists() {
+            SettingsStore.setValue("notifications.lockDisplay", "count")
+            NotificationStore.clear()
+            NotificationStore.notify("Messages", "Alex", "hi", "", "org.tessera.mock.messages")
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", "org.tessera.mock.calendar")
+            var pile = findChild(lock, "lockPile")
+            tryVerify(function() { return pile.visible })
+            var cap = findChild(pile, "pileCount")
+            verify(cap.visible, "mode " + pile.mode + " " + lock.effectiveMode + " " + lock.displayMode + " " + SettingsStore.value("notifications.lockDisplay"))
+            compare(cap.height, 36)
+            compare(cap.children[1].text, "2 Notifications")
+            var p = center(cap)
+            mouseClick(root, p.x, p.y)
+            tryVerify(function() { return findChild(lock, "lockNotifications").visible })
+            verify(ShellState.locked)
+            NotificationStore.clear()
+        }
+
+        function test_tapEmptyShowsHint() {
+            var hint = findChild(lock, "lockHint")
+            verify(!hint.visible)
+            mouseClick(root, 196, middleY())
+            tryVerify(function() { return hint.visible && hint.opacity > 0.9 }, 2000)
+            verify(ShellState.locked)
+            compare(hint.text, "Swipe up to unlock")
+            tryVerify(function() { return !hint.visible }, 4000)
+        }
+
+        function test_doNotDisturbPill() {
+            NotificationStore.clear()
+            var pillItem = findChild(lock, "lockFocusPill")
+            verify(!pillItem.visible)
+            ShellState.doNotDisturb = true
+            verify(pillItem.visible)
+            compare(pillItem.height, 30)
+            NotificationStore.notify("Messages", "Alex", "hi", "", "org.tessera.mock.messages")
+            compare(findChild(lock, "lockFocusText").text, "Do Not Disturb · 1 silenced")
+            // sits 8 pt above the content
+            tryVerify(function() { return Math.abs(pillItem.y + pillItem.height + 8 - lock.contentTop) < 1 })
+            ShellState.doNotDisturb = false
+            NotificationStore.clear()
+        }
+
+        function test_clockGrid() {
+            var clock = findChild(lock, "lockClock")
+            compare(clock.font.pixelSize, 108)
+            var date = findChild(lock, "lockDate")
+            verify(Math.abs(date.parent.mapToItem(root, 0, 0).y - 76) < 1)
+            compare(lock.listBottom, 723)
         }
 
         function test_shortSwipeStaysLocked() {

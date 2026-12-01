@@ -20,18 +20,31 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 - **LockScreen**
   - child objectNames: `lockDate`, `lockClock`, `unlockGesture`, `lockLayer`, `lockNotifications`, `lockMedia`,
     `flashlightButton`, `cameraButton`, `passcodePad` (`key0`..`key9`, `passcodeCancel`, `passcodeDots`), `lockHomeIndicator`
-  - `lockCharging` (`lockChargingText`), `unlockMiddleGesture`
-  - `padOpen`, `padShown`, `lift`, `exiting`, `contentTop`, `chargingDwell`, `chargingShown`; `unlock(velocity)`,
-    `requestUnlock(velocity)`, `openPad()`, `closePad()`, `showCharging()`
+  - `lockCharging` (`lockChargingText`), `historyGesture` (in `lockMiddleZone`), `lockPile` (`pileCard`, `pileMore`,
+    `pileCount`), `lockFocusPill` (`lockFocusText`), `lockHint`, `lockNoHistory`, `passcodeBackdrop`
+  - `padOpen`, `padShown`, `lift`, `exiting`, `contentTop`, `listBottom`, `freeTop`, `chargingDwell`, `chargingShown`,
+    `displayMode`, `effectiveMode`, `listForced`, `historyShown`, `hintShown`; `unlock(velocity)`,
+    `requestUnlock(velocity)`, `openPad()`, `closePad()`, `showCharging()`, `showHistory(on)`, `showHint()`
 - **LockAuth (C++ singleton)**: `passcodeSet`, `backend` ("mock" | "pam" | "unavailable"), `verify(code)` -> `verified(ok)`,
   `failedAttempts`, `lockedOut`, `lockoutRemaining`, `lockoutSecondsFor(n)`, `reset()`, `mockCode` (123456)
-- `PasscodePad`, `LockQuickButton`, `ChargingLine`: building blocks
+- `PasscodePad`, `LockQuickButton`, `ChargingLine`, `LockNotificationPile`: building blocks
 
 ## How it works
 
+- Layout (spec 3.1): date line at 76, 108 pt clock with its cap top at 98, content (now playing, notifications) anchored to
+  the bottom at 723 and growing up to 24 pt under the clock block, quick buttons centred at (71, 774) / (322, 774). A Do Not
+  Disturb pill ("Do Not Disturb · 3 silenced") sits 8 pt above the content.
+- Recent notifications only (`NotificationStore.recentModel`); after every unlock everything listed becomes seen
+  (`markAllSeen`). Display mode `notifications.lockDisplay`: `stack` (default: one pile, newest on top, "+N" past three),
+  `count` ("3 Notifications" capsule) or `list` (app groups). A tap on the pile / capsule lists them until the next lock; a
+  single notification is always a plain card. With the history revealed the list shows `lockModel` (recent, then the
+  "Notification Center" header and the history groups) over the whole free area, fading out under its top edge (GL).
+
 - The whole layer (wallpaper, clock, cards, buttons) follows an upward drag 1:1. The drag unlocks only from the bottom zone
-  (`EdgeSwipeArea` `unlock`, at least 80 pt: quick buttons, home indicator and the empty wallpaper under the list) and from
-  empty wallpaper above the content list (`unlock-middle`). A drag that starts on a notification belongs to the list (row
+  (`EdgeSwipeArea` `unlock`, at least 80 pt: quick buttons, home indicator and the empty wallpaper under the list). An upward
+  drag on the empty wallpaper between the clock and the content (`lock-history`) reveals the notification history instead and
+  never unlocks; a downward one hides it again (or rubber-bands the layer); a tap there shows "Swipe up to unlock" above the
+  bouncing home indicator for 2.5 s. A drag that starts on a notification belongs to the list (row
   swipes, scrolling); a mostly sideways drag never lifts the layer (axis lock, |lateral| > 1.2 |distance|). Pulling down
   rubber-bands. On release `Motion.project(distance, velocity) > travel/2` (or > 1000 pt/s upward) unlocks (spring inherits the
   finger velocity) else springs back.
@@ -97,7 +110,8 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Visible only when locked; swipe up unlocks, short slow swipe stays locked (tests exist)
 - Optional passcode (PAM service `tessera`; mock accepts 123456) before unlocking
 - lockProgress drives the lock layer up and the home wallpaper zoom
-- Screens: `lock.png`, `lock-passcode.png`, `lock-charging.png` (+ `-light`/`-dark` variants, `lock-dragging.png`)
+- Screens: `lock.png`, `lock-passcode.png`, `lock-charging.png` (+ `-light`/`-dark` variants, `lock-dragging.png`),
+  `lock-stack.png`, `lock-history.png`, `lock-dnd.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L lockscreen` passes with no QML warnings
 - Existing tests in `modules/lockscreen/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/lockscreen/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
