@@ -26,6 +26,28 @@ Item {
         edge: EdgeSwipeArea.LeftEdge
     }
 
+    // A full-height unlock-style area over a horizontally swipeable row (lockscreen spec 2.4).
+    Item {
+        id: deepHost
+        anchors.fill: parent
+        Rectangle {
+            id: rowItem
+            y: 640
+            width: parent.width
+            height: 100
+            color: "transparent"
+            DragHandler { id: rowDrag; target: null; yAxis.enabled: false }
+        }
+        EdgeSwipeArea {
+            id: deep
+            name: "t-deep"
+            edge: EdgeSwipeArea.BottomEdge
+            thickness: parent.height
+            travel: 300
+            enabled: false
+        }
+    }
+
     SignalSpy { id: startedSpy; target: bottom; signalName: "started" }
     SignalSpy { id: releasedSpy; target: bottom; signalName: "released" }
     SignalSpy { id: trReleasedSpy; target: topRight; signalName: "released" }
@@ -40,6 +62,11 @@ Item {
                 mouseMove(root, x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps)
                 wait(5)
             }
+        }
+
+        function cleanup() {
+            deep.enabled = false
+            ShellState.activeGesture = ""
         }
 
         function init() {
@@ -106,6 +133,64 @@ Item {
             verify(!bottom.active)
             mouseRelease(root, 200, 645)
             compare(releasedSpy.count, 0)
+        }
+
+        function test_axisLockDefaults() {
+            compare(bottom.axisLock, false)      // thin system strip: sideways quick switch stays possible
+            compare(topRight.axisLock, false)
+            compare(deep.axisLock, true)         // deeper than the strips: cone check on
+        }
+
+        function test_axisLockLeavesHorizontalDragsToRows() {
+            deep.enabled = true
+            drag(300, 690, 180, 692, 12)
+            verify(!deep.active)
+            verify(rowDrag.active)
+            compare(ShellState.activeGesture, "")
+            mouseRelease(root, 180, 692)
+            verify(!rowDrag.active)
+            // A diagonal drag (outside the 1.2 cone) is not claimed either ...
+            drag(200, 700, 260, 640, 10)
+            verify(!deep.active)
+            mouseRelease(root, 260, 640)
+            // ... and the area re-arms for the next press: a vertical drag unlocks.
+            drag(200, 700, 202, 500, 10)
+            verify(deep.active)
+            compare(ShellState.activeGesture, "t-deep")
+            verify(!rowDrag.active)
+            mouseRelease(root, 202, 500)
+            compare(ShellState.activeGesture, "")
+            deep.enabled = false
+        }
+
+        // homescreen holds activeGesture "homedrag" while an icon is lifted (homescreen CORE-3).
+        function test_homeDragClaimBlocksEdges() {
+            ShellState.activeGesture = "homedrag"
+            drag(200, 845, 200, 645, 10)
+            verify(!bottom.active)
+            mouseRelease(root, 200, 645)
+            drag(330, 10, 330, 150, 10)
+            verify(!topRight.active)
+            mouseRelease(root, 330, 150)
+            compare(releasedSpy.count, 0)
+            compare(trReleasedSpy.count, 0)
+            ShellState.activeGesture = ""
+            drag(200, 845, 200, 645, 10)
+            verify(bottom.active)
+            mouseRelease(root, 200, 645)
+        }
+
+        // Motion spec 2.4: a finger that rests before lifting releases with velocity 0.
+        function test_restBeforeLiftHasNoVelocity() {
+            drag(200, 845, 200, 700, 6)
+            verify(bottom.velocity > 100)
+            wait(150)
+            mouseRelease(root, 200, 700)
+            compare(releasedSpy.count, 1)
+            compare(releasedSpy.signalArguments[0][0], 0)
+            drag(200, 845, 200, 700, 6)
+            mouseRelease(root, 200, 700)
+            verify(releasedSpy.signalArguments[1][0] > 100)
         }
 
         function test_touchSwipe() {

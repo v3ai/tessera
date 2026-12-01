@@ -15,7 +15,8 @@
 //   onReleased: spring.animateTo(t, vt.releaseVelocity().y)
 //
 // 1. samples older than `windowMs` (100) before the newest are dropped;
-// 2. velocity = least-squares slope over the kept samples (units/s);
+// 2. velocity = least-squares slope over the kept samples (units/s); a reversal of direction
+//    (on the axis of the newest movement) drops the samples before the turning point;
 // 3. rest rule: releaseVelocity() is 0 when the newest sample is older than `restMs` (80);
 // 4. release velocity clamped to +-`maxVelocity` (8000) per axis;
 // 5. release speeds below `minVelocity` (20) count as 0.

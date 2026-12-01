@@ -211,6 +211,14 @@ private Q_SLOTS:
         w.addSample(101, 0, 170);
         QVERIFY(qAbs(w.velocity().x() - 5000.0) < 1e-6);
         QCOMPARE(w.sampleCount(), 3);
+        // A reversal starts over at the turning point: up 160 then back down 150 is a downward fling.
+        VelocityTracker r;
+        r.addSample(0, 0, 0);
+        r.addSample(60, 0, 10);
+        r.addSample(160, 0, 20);
+        r.addSample(10, 0, 30);
+        QVERIFY(r.velocity().x() < 0);
+        QCOMPARE(r.sampleCount(), 2);
         // Cap and floor.
         VelocityTracker c;
         c.addSample(0, 0, 0);

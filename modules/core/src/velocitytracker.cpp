@@ -47,6 +47,18 @@ void VelocityTracker::addSample(qreal x, qreal y, double timeMs)
     // A sample from the past (clock mix-up) restarts the series.
     if (!m_samples.isEmpty() && t < m_samples.last().t)
         m_samples.clear();
+    // A reversal of direction starts a new series at the turning point: the fling is what the finger
+    // does after it turned, not the average of both directions.
+    const int n = int(m_samples.size());
+    if (n >= 2) {
+        const Sample &p = m_samples[n - 1];
+        const Sample &q = m_samples[n - 2];
+        const bool useX = qAbs(x - p.x) >= qAbs(y - p.y);
+        const qreal now = useX ? x - p.x : y - p.y;
+        const qreal before = useX ? p.x - q.x : p.y - q.y;
+        if ((now > 0 && before < 0) || (now < 0 && before > 0))
+            m_samples.remove(0, n - 1);
+    }
     m_samples.append({t, x, y});
     while (m_samples.size() > 1 && t - m_samples.first().t > m_window)
         m_samples.removeFirst();
