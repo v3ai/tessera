@@ -580,13 +580,25 @@ Item {
             Qt.callLater(root.checkSettled)
         }
     }
+    property int splashTimeoutMs: 5000
+    property bool neverMapForTest: false   // tests: treat every window as unmapped
     // An app that never maps: shrink back into its icon.
     Timer {
         id: splashTimeout
-        interval: 5000
+        interval: root.splashTimeoutMs
         onTriggered: {
-            if (root.splashAppId === "" || root.heroId !== -2)
+            if (root.splashAppId === "")
                 return
+            // The window attached but never put a buffer on screen: same
+            // outcome as an app that never creates a window; send it home.
+            if (root.heroId >= 0) {
+                const c = root.cardOfWindow(root.heroId)
+                if (!c || c.ready)
+                    return
+                AppWindowModel.minimize(root.heroId)
+            } else if (root.heroId !== -2) {
+                return
+            }
             root.setHeroPreset(Motion.appClose)
             root.flyHero(root.splashIcon, Motion.appClose)
             root.animate(sSplash, 1)

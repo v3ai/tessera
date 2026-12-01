@@ -581,6 +581,23 @@ Item {
             compare(AppWindowModel.window(AppWindowModel.activeWindowId).appId, notes)
         }
 
+        function test_splashEndsWhenTheWindowNeverMaps() {
+            Registry.registerObject("homescreen", fakeHome)
+            // The mock window is "mapped" at once; make the test window unmapped.
+            switcher.splashTimeoutMs = 300
+            ShellState.launchOrigin = Qt.rect(40, 120, 62, 62)
+            ShellState.launchingAppId = notes
+            tryCompare(switcher, "mode", "opening", 1000)
+            switcher.neverMapForTest = true
+            AppModel.launch(notes)
+            tryVerify(function () { return switcher.heroId >= 0 }, 1000)
+            tryCompare(switcher, "mode", "idle", 4000)
+            compare(switcher.splashAppId, "")
+            verify(!SwitcherState.overlay)
+            switcher.neverMapForTest = false
+            switcher.splashTimeoutMs = 5000
+        }
+
         function test_switcherOpenedFromOutsideAnimatesTheFrontApp() {
             launchAndSettle(notes)
             launchAndSettle(browser)

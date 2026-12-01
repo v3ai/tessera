@@ -25,7 +25,7 @@ Item {
     readonly property real cardW: fullscreenWindow ? Theme.screenWidth : Theme.appArea.width
     readonly property real cardH: fullscreenWindow ? Theme.screenHeight : Theme.appArea.height
     // The client has put its first buffer on screen (mock windows always are).
-    readonly property bool ready: surfaceView.isMock || surfaceView.surfaceWidth > 0
+    readonly property bool ready: !sw.neverMapForTest && (surfaceView.isMock || surfaceView.surfaceWidth > 0)
     readonly property string label: win.name || win.title || ""
 
     // Vertical offset while the card is dragged up/down to close it.
