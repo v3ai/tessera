@@ -62,6 +62,14 @@ private Q_SLOTS:
     {
         QVERIFY(!LockAuth::instance()->variableLength());
     }
+    void passcodeDefaultsOnWithPam()
+    {
+        QVERIFY(LockAuth::initialPasscodeSet(QStringLiteral("pam"), QVariant()));
+        QVERIFY(!LockAuth::initialPasscodeSet(QStringLiteral("pam"), QVariant(false)));
+        QVERIFY(LockAuth::initialPasscodeSet(QStringLiteral("pam"), QVariant(true)));
+        QVERIFY(!LockAuth::initialPasscodeSet(QStringLiteral("unavailable"), QVariant()));
+        QVERIFY(!LockAuth::initialPasscodeSet(QStringLiteral("mock"), QVariant()));
+    }
 #ifdef TESSERA_HAVE_PAM
     void conversationAnswersPromptsOnly()
     {

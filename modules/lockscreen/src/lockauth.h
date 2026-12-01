@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QTimer>
+#include <QVariant>
 #include <QtQml/qqmlregistration.h>
 
 class QQmlEngine;
@@ -76,6 +77,8 @@ public:
 
     // Seconds of lockout imposed after the n-th consecutive failure (0 = none).
     Q_INVOKABLE static int lockoutSecondsFor(int failures);
+    /// Startup value of passcodeSet: the configured value if present, else on when the PAM backend works.
+    static bool initialPasscodeSet(const QString &backend, const QVariant &configured);
     // Check a code; the result arrives through `verified(ok)`. Ignored while
     // busy or locked out.
     Q_INVOKABLE void verify(const QString &code);
