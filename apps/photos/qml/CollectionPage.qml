@@ -62,7 +62,12 @@ Page {
         selecting: page.selecting
         showFavoriteBadge: !page.isDeleted
         footerText: photos.count === 0 ? "" : (page.isDeleted ? "Photos are removed for good after 30 days." : photos.count + (photos.count === 1 ? " Photo" : " Photos"))
-        Component.onCompleted: Qt.callLater(scrollToEnd)
+        Component.onCompleted: placeTimer.start()      // after the Page's own scroll-to-top
+        Timer {
+            id: placeTimer
+            interval: 40
+            onTriggered: grid.scrollToEnd()
+        }
         onPhotoTapped: (i, path, rect) => UiHost.viewer.open(photos, i, grid, rect)
         onPhotoLongPressed: (i, path, x, y) => {
             page._menuPath = path

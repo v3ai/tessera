@@ -28,7 +28,10 @@ constexpr int kTrashDays = 30;
 
 bool wantMock()
 {
-    return qEnvironmentVariable("TESSERA_MOCK") == QLatin1String("1") || qEnvironmentVariableIsSet("TESSERA_APP_SHOT");
+    const QString v = qEnvironmentVariable("TESSERA_MOCK");
+    if (v == QLatin1String("0"))
+        return false;     // explicit opt-out (screenshots of a real folder: TESSERA_MOCK=0 TESSERA_PHOTOS_DIRS=...)
+    return v == QLatin1String("1") || qEnvironmentVariableIsSet("TESSERA_APP_SHOT");
 }
 
 QStringList imageFilters()
@@ -140,7 +143,6 @@ void Library::start()
     if (!m_mock) {
         m_watcher = new QFileSystemWatcher(this);
         QStringList watch = m_roots;
-        QDir().mkpath(m_cameraDir);
         watch << m_cameraDir;
         for (const QString &w : std::as_const(watch))
             if (QFileInfo(w).isDir())
