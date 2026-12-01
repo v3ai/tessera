@@ -25,8 +25,11 @@ Item {
     property int countdown: 0              // > 0 while the self-timer runs
     readonly property bool recording: vf ? vf.recording : false
     property int recSeconds: 0
-    // Hold-to-record in Photo mode (a press on the shutter held >= 350 ms).
+    // Hold-to-record in Photo mode (a press on the shutter held >= 350 ms): records at the photo
+    // framing; sliding to the lock target keeps recording after the finger lifts.
     property bool holdRecording: false
+    property bool holdLocked: false
+    property real holdProgress: 0          // 0..1 of the way to the lock target
     // The sensor only streams while the app is in the foreground. The compositor does not send
     // activated / suspended states yet (core request), so the window being visible counts too; the
     // shell (or a test) can also set `backgrounded` itself.
@@ -773,11 +776,110 @@ Item {
         objectName: "shutter"
         x: (parent.width - width) / 2
         y: root.height - KitTheme.safeBottom - 18 - height
-        video: root.mode === "video"
-        recording: root.recording
+        video: root.mode === "video" || root.holdRecording
+        // a hold that is not locked yet keeps the round (smaller, red) disc
+        recording: root.recording && (!root.holdRecording || root.holdLocked)
+        holding: root.holdRecording && !root.holdLocked
+        holdEnabled: root.mode === "photo" && !root.recording && root.countdown === 0 && root.cameraReady
         counting: root.countdown > 0
         enabled: root.cameraReady
         onClicked: root.shutterTap()
+        onHoldStarted: root.beginHold()
+        onHoldMoved: (dx) => root.moveHold(dx)
+        onHoldReleased: root.endHold()
+    }
+
+    // Hold-to-record: the lock target fades in where the flip button is.
+    readonly property real lockDistance: (flipButton.x + flipButton.width / 2) - (shutter.x + shutter.width / 2)
+    function beginHold() {
+        if (recording)
+            return
+        holdLocked = false
+        holdProgress = 0
+        holdRecording = true
+        startVideo()
+        if (!recording)
+            holdRecording = false          // could not start (storage)
+    }
+    function moveHold(dx) {
+        if (!holdRecording || holdLocked)
+            return
+        holdProgress = KitMotion.clamp(dx / lockDistance, 0, 1)
+        if (holdProgress >= 0.7) {
+            holdLocked = true
+            KitHaptics.impact()
+        }
+    }
+    function endHold() {
+        if (!holdRecording)
+            return
+        if (!holdLocked) {
+            holdRecording = false
+            holdProgress = 0
+            stopVideo()
+        }
+        // locked: keeps recording; the shutter is the stop button now
+    }
+    Item {
+        id: lockTarget
+        objectName: "lockTarget"
+        width: 44
+        height: 44
+        x: flipButton.x + (flipButton.width - width) / 2
+        y: root.shutterCenterY - height / 2
+        opacity: root.holdRecording && !root.holdLocked ? 1 : 0
+        visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
+        scale: 1 + 0.15 * root.holdProgress
+        Rectangle {
+            anchors.fill: parent
+            radius: width / 2
+            color: Qt.rgba(1, 1, 1, 0.12 + 0.25 * root.holdProgress)
+            border.width: 1.5
+            border.color: "white"
+        }
+        KitIcon {
+            anchors.centerIn: parent
+            name: "lock"
+            size: 18
+            color: "white"
+        }
+    }
+    // While a locked hold records: take stills where the thumbnail was.
+    Item {
+        id: stillButton
+        objectName: "stillButton"
+        width: 44
+        height: 44
+        x: 56 - width / 2
+        y: root.shutterCenterY - height / 2
+        opacity: root.holdLocked && root.recording ? 1 : 0
+        visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
+        scale: stillTouch.pressed ? 0.88 : 1
+        Behavior on scale { KitSpringBehavior { preset: KitMotion.snappy } }
+        Accessible.role: Accessible.Button
+        Accessible.name: "Take photo"
+        Rectangle {
+            anchors.fill: parent
+            radius: width / 2
+            color: "transparent"
+            border.width: 2
+            border.color: "white"
+        }
+        Rectangle {
+            anchors.centerIn: parent
+            width: 34
+            height: 34
+            radius: 17
+            color: "white"
+        }
+        MouseArea {
+            id: stillTouch
+            anchors.fill: parent
+            anchors.margins: -6
+            onClicked: root.takePhoto()
+        }
     }
 
     // Last capture: opens the capture review. Shows the newest photo or a video's poster frame;
@@ -960,7 +1062,14 @@ Item {
         onTriggered: root.tick()
     }
     // A recording that ends by itself (error, storage full) must stop the clock too.
-    onRecordingChanged: { if (!recording) recTick.stop() }
+    onRecordingChanged: {
+        if (!recording) {
+            recTick.stop()
+            holdRecording = false
+            holdLocked = false
+            holdProgress = 0
+        }
+    }
 
     // ---- capture review (above everything) ----
     CaptureReview {

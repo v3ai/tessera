@@ -387,6 +387,60 @@ TestCase {
         tryVerify(function () { return !pill.visible }, 2000)
     }
 
+    // Photo mode: holding the shutter records a clip at the photo framing; letting go saves it.
+    function test_holdRecordsInPhotoMode() {
+        const s = make()
+        compare(s.mode, "photo")
+        const frameH = find(s, "frame").height
+        const sh = find(s, "shutter")
+        const p = sh.mapToItem(s, sh.width / 2, sh.height / 2)
+        mousePress(s, p.x, p.y)
+        wait(500)
+        compare(s.recording, true)
+        compare(s.holdRecording, true)
+        compare(s.mode, "photo")
+        compare(find(s, "frame").height, frameH)       // no aspect change
+        tryVerify(() => find(s, "lockTarget").visible, 1000)
+        verify(!find(s, "stillButton").visible)
+        mouseRelease(s, p.x, p.y)
+        tryCompare(s, "recording", false, 2000)
+        verify(!s.holdRecording)
+        tryVerify(() => s.store.latestIsVideo, 3000)
+        // a short press is still a photo
+        mouseClick(sh)
+        tryVerify(() => !s.store.latestIsVideo, 3000)
+        verify(!s.recording)
+    }
+
+    // Sliding to the lock target keeps the recording going after the finger lifts; the shutter
+    // stops it and a still button takes photos meanwhile.
+    function test_holdSlideLocks() {
+        const s = make()
+        const sh = find(s, "shutter")
+        const lock = find(s, "lockTarget")
+        const p = sh.mapToItem(s, sh.width / 2, sh.height / 2)
+        const target = lock.mapToItem(s, lock.width / 2, lock.height / 2)
+        mousePress(s, p.x, p.y)
+        wait(500)
+        compare(s.recording, true)
+        for (let i = 1; i <= 8; ++i)
+            mouseMove(s, p.x + (target.x - p.x) * i / 8, p.y, 30)
+        verify(s.holdLocked)
+        mouseRelease(s, target.x, p.y)
+        wait(200)
+        compare(s.recording, true)
+        tryVerify(() => find(s, "stillButton").visible, 1000)
+        verify(!find(s, "lockTarget").visible)
+        const count = s.store.captures().length
+        mouseClick(find(s, "stillButton"))
+        tryVerify(() => s.store.captures().length > count, 3000)
+        compare(s.recording, true)
+        mouseClick(sh)                                // stop
+        tryCompare(s, "recording", false, 2000)
+        tryVerify(() => s.store.latestIsVideo, 3000)
+        verify(!s.holdLocked && !s.holdRecording)
+    }
+
     function test_modeSwipeIsLockedWhileRecording() {
         const s = make()
         mouseClick(find(s, "mode_video"))

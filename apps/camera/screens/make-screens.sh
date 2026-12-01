@@ -35,3 +35,5 @@ shot flash-flip '{"tap":[349,730]},{"wait":120}'
 shot review "$REVIEW"
 shot review-dark "$REVIEW" --dark
 shot review-drag "$REVIEW,{\"drag\":{\"from\":[196,360],\"to\":[230,560],\"ms\":500,\"release\":false}},{\"wait\":100}"
+shot photo-hold-record '{"drag":{"from":[196,730],"to":[236,730],"ms":1400,"release":false}},{"wait":100}'
+shot photo-hold-locked '{"drag":{"from":[196,730],"to":[338,730],"ms":1400,"release":true}},{"wait":1200}'

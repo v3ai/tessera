@@ -17,6 +17,12 @@ of what was just captured. Original work; built on Tessera.Kit.
   saving. Video is always 9:16 (699 pt). `setMode("square")` still means Photo + 1:1.
 * Shutter with press spring, black "blink" over the frame on capture, haptics; red disc and rounded square while
   recording with a red timer pill; the carousel, thumbnail and flip button get out of the way.
+  Photos fire on release of a press shorter than 350 ms.
+* **Hold to record** (Photo mode): holding the shutter for 350 ms records a clip at the photo
+  framing (red 54 pt disc, no mode or aspect change); a lock target (`lockTarget`) fades in where
+  the flip button is. Releasing saves the clip; sliding right past 70 % of the way to the target
+  locks the recording (haptic): the shutter becomes the stop button and a still button
+  (`stillButton`) takes photos where the thumbnail was.
 * Last-capture thumbnail (50 pt, newest photo or a video's poster frame, pops in after each
   capture) opens the **capture review**: a black viewer that grows out of the thumbnail, pages
   through the captures newest first, pinch / double-tap zooms, swipe down (> 90 pt or > 500 pt/s)
@@ -65,7 +71,9 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
 * `app.camera.tst_mediastore` (C++): paths and uniqueness, newest capture tracking, square crop,
   per-process mock root (`mockRootIsPerProcess`), capture list / posters / remove, open-in-Photos
   recording, duration format.
-* `app.camera.tst_camera` (QML): swipe and tap modes (order, content-sized labels), aspect cycling
+* `app.camera.tst_camera` (QML): hold to record (records at the photo framing, release saves, a
+  short press is still a photo), slide to lock (keeps recording, still button, shutter stops),
+  swipe and tap modes (order, content-sized labels), aspect cycling
   frame heights, frozen frame on a switch, settings persistence, option cycling, grid, zoom pill
   and clamp, tap-to-focus square, flip, photo saved + thumbnail, capture review (opens on the
   thumbnail, swipe-down closes, small drag springs back, pages newest first, delete), video poster
