@@ -94,8 +94,8 @@ TestCase {
         const input = findChild(nav, "searchInput")
         input.forceActiveFocus()
         wait(50)
-        typeText("haddad")
-        compare(ContactStore.filter, "haddad")
+        typeText("berg")
+        compare(ContactStore.filter, "berg")
         compare(ContactStore.count, 2)
         compare(findChild(nav, "myCard").visible, false)     // My Card hides while searching
         compare(findChild(nav, "scrubber").visible, false)
@@ -142,9 +142,9 @@ TestCase {
         compare(findAll(page, "emailRow").length, 1)
         compare(findChild(page, "birthdayRow").visible, false)
         mouseClick(findChild(page, "actionCall"))
-        compare(ContactStore.lastOpened, "tel:+15550136")
+        compare(ContactStore.lastOpened, "tel:+15550143")
         mouseClick(findChild(page, "actionMessage"))
-        compare(ContactStore.lastOpened, "sms:+15550136")
+        compare(ContactStore.lastOpened, "sms:+15550143")
         mouseClick(findChild(page, "actionMail"))
         compare(ContactStore.lastOpened, "mailto:zoe@example.org")
         nav.pop()
@@ -164,7 +164,7 @@ TestCase {
         tryCompare(findChild(page, "numberChooser"), "presented", true, 2000)
         wait(300)
         mouseClick(findChild(page, "action1"))
-        compare(ContactStore.lastOpened, "tel:+15550190")      // the work number
+        compare(ContactStore.lastOpened, "tel:+15550111")      // the work number
     }
 
     function test_createContactWithPhoneAndEmail() {

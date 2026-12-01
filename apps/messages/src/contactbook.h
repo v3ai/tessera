@@ -6,12 +6,14 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
+#include <QVariantMap>
 
 struct ContactEntry {
     QString uid;
     QString name;
     QStringList numbers;
     QStringList numberLabels;   // parallel to numbers ("mobile", "home", ...)
+    bool owner = false;         // the phone owner's own card (mock book only): never a recipient
 };
 
 class ContactBook
@@ -22,12 +24,19 @@ public:
 
     void setEntries(const QList<ContactEntry> &e) { m_entries = e; }
     void loadDir(const QString &dir);
-    void loadBuiltin();      // deterministic mock contacts
+    // Mock mode: the shared fictional address book (assets/mock-contacts.vcf, the same file
+    // Contacts loads), so every name in a mock thread exists in the other apps too.
+    void loadBuiltin();
+    static QString mockBookPath();
 
     QString nameFor(const QString &number) const;      // "" when unknown
+    // The contact that owns this number: {uid, name, number (as stored), label}; empty when
+    // unknown. A digit-for-digit match wins over a tail match (spec 2.1).
+    QVariantMap contactFor(const QString &number) const;
     // [{name, number, label, uid}] whose name or number contains the query (all when empty).
     QVariantList search(const QString &query, int limit = 30) const;
     int count() const { return m_entries.size(); }
+    const QList<ContactEntry> &entries() const { return m_entries; }
 
 private:
     QList<ContactEntry> m_entries;

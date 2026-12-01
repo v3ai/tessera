@@ -73,6 +73,8 @@ QList<ContactEntry> ContactBook::parse(const QByteArray &vcf)
             if (!f.isEmpty() && !f[0].trimmed().isEmpty())
                 parts << f[0].trimmed();
             nameFromN = unescape(parts.join(QLatin1Char(' ')));
+        } else if (p == QLatin1String("X-TESSERA-MOCK")) {
+            cur.owner = value.trimmed() == QLatin1String("me");
         } else if (p == QLatin1String("UID")) {
             cur.uid = value.trimmed().remove(QStringLiteral("urn:uuid:"));
         } else if (p == QLatin1String("TEL")) {
@@ -91,7 +93,8 @@ QList<ContactEntry> ContactBook::parse(const QByteArray &vcf)
                 for (const QString &t : types) {
                     if (t == QLatin1String("cell") || t == QLatin1String("mobile"))
                         label = QStringLiteral("mobile");
-                    else if (t == QLatin1String("home") || t == QLatin1String("work") || t == QLatin1String("main"))
+                    else if (t == QLatin1String("home") || t == QLatin1String("work") || t == QLatin1String("main")
+                             || t == QLatin1String("fax") || t == QLatin1String("other"))
                         label = t;
                 }
             }
@@ -121,34 +124,48 @@ void ContactBook::loadDir(const QString &dir)
               [](const ContactEntry &a, const ContactEntry &b) { return a.name.localeAwareCompare(b.name) < 0; });
 }
 
+QString ContactBook::mockBookPath() { return QStringLiteral(":/qt/qml/TesseraApp/Messages/assets/mock-contacts.vcf"); }
+
 void ContactBook::loadBuiltin()
 {
-    auto mk = [](const char *uid, const char *name, const char *num, const char *label) {
-        ContactEntry e;
-        e.uid = QString::fromLatin1(uid);
-        e.name = QString::fromUtf8(name);
-        e.numbers << QString::fromLatin1(num);
-        e.numberLabels << QString::fromLatin1(label);
-        return e;
+    m_entries.clear();
+    QFile f(mockBookPath());
+    if (f.open(QIODevice::ReadOnly))
+        m_entries = parse(f.readAll());
+    m_entries.erase(std::remove_if(m_entries.begin(), m_entries.end(), [](const ContactEntry &e) { return e.owner; }),
+                    m_entries.end());
+    std::sort(m_entries.begin(), m_entries.end(),
+              [](const ContactEntry &a, const ContactEntry &b) { return a.name.localeAwareCompare(b.name) < 0; });
+}
+
+QVariantMap ContactBook::contactFor(const QString &number) const
+{
+    const QString want = MessageStore::normalize(number);
+    if (want.isEmpty())
+        return {};
+    auto hit = [](const ContactEntry &e, int i) {
+        return QVariantMap { { QStringLiteral("uid"), e.uid }, { QStringLiteral("name"), e.name },
+                             { QStringLiteral("number"), e.numbers[i] }, { QStringLiteral("label"), e.numberLabels.value(i) } };
     };
-    m_entries = {
-        mk("mock-1", "Maya Chen", "+15550100", "mobile"),
-        mk("mock-2", "Jonas Weber", "+15550101", "mobile"),
-        mk("mock-3", "Priya Nair", "+15550102", "mobile"),
-        mk("mock-4", "Grandma Rose", "+15550103", "home"),
-        mk("mock-5", "Leo Martins", "+15550104", "mobile"),
-        mk("mock-6", "Sofia Alvarez", "+15550105", "work"),
-        mk("mock-7", "Tomas Novak", "+15550106", "mobile"),
-    };
+    const ContactEntry *tail = nullptr;
+    int tailIndex = -1;
+    for (const ContactEntry &e : m_entries) {
+        for (int i = 0; i < e.numbers.size(); ++i) {
+            const QString n = MessageStore::normalize(e.numbers[i]);
+            if (n == want)
+                return hit(e, i);
+            if (!tail && MessageStore::sameNumber(n, want)) {
+                tail = &e;
+                tailIndex = i;
+            }
+        }
+    }
+    return tail ? hit(*tail, tailIndex) : QVariantMap();
 }
 
 QString ContactBook::nameFor(const QString &number) const
 {
-    for (const ContactEntry &e : m_entries)
-        for (const QString &n : e.numbers)
-            if (MessageStore::sameNumber(n, number))
-                return e.name;
-    return QString();
+    return contactFor(number).value(QStringLiteral("name")).toString();
 }
 
 QVariantList ContactBook::search(const QString &query, int limit) const

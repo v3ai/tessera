@@ -82,10 +82,10 @@ TestCase {
         wait(600)
         const field = findChild(sheet, "toField")
         verify(field)
-        field.text = "jon"
+        field.text = "weber"
         wait(150)
         const results = findAll(sheet, "recipientRow", [])
-        compare(results.length, 1)
+        compare(results.length, 2)              // Jonas Weber has two numbers; mobile first
         mouseClick(results[0])
         tryCompare(h.nav, "depth", 2, 3000)
         compare(h.nav.currentPage.key, "+15550101")

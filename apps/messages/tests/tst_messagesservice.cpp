@@ -47,6 +47,58 @@ private slots:
         QCOMPARE(role(m, 0, "name").toString(), QStringLiteral("Maya Chen"));   // contact resolved
     }
 
+    // M-1: the mock threads are with people of the shared fictional address book, the same file
+    // Contacts loads in mock mode (so every cross-app demo shows one set of people).
+    void seededConversationsUseTheSharedMockBook()
+    {
+        ContactBook book;
+        book.loadBuiltin();
+        QVERIFY2(book.count() >= 40, qPrintable(QString::number(book.count())));
+        for (const ContactEntry &e : book.entries())
+            QVERIFY2(!e.owner && !e.name.isEmpty() && !e.numbers.isEmpty(), qPrintable(e.uid));
+        QVERIFY(book.contactFor(QStringLiteral("+15550199")).isEmpty());          // My Card is not a recipient
+        auto s = make(QString(), true);
+        auto *m = qobject_cast<QAbstractItemModel *>(s->conversations());
+        int unknown = 0;
+        for (int i = 0; i < m->rowCount(); ++i) {
+            const QString key = role(m, i, "key").toString();
+            if (!s->isKnown(key)) {
+                ++unknown;
+                continue;
+            }
+            const QVariantMap c = s->contacts().contactFor(key);
+            QVERIFY(c.value(QStringLiteral("uid")).toString().startsWith(QStringLiteral("mock-")));
+        }
+        QCOMPARE(unknown, 1);                    // the parcel service, on purpose
+        // Same bytes as the Contacts app's fixture (both apps carry a copy until the Kit has one).
+        const QString contacts = QStringLiteral(QT_TESTCASE_SOURCEDIR "/../../contacts/assets/mock-contacts.vcf");
+        if (QFile::exists(contacts)) {
+            QFile a(contacts), b(ContactBook::mockBookPath());
+            QVERIFY(a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly));
+            QCOMPARE(b.readAll(), a.readAll());
+        }
+    }
+
+    // Spec 2.1: a digit-for-digit match beats a contact that only shares the tail.
+    void exactNumberWinsOverTailMatch()
+    {
+        ContactBook book;
+        ContactEntry a, b;
+        a.uid = QStringLiteral("a");
+        a.name = QStringLiteral("Tail Match");
+        a.numbers << QStringLiteral("+44 20 5550 1234");
+        a.numberLabels << QStringLiteral("work");
+        b.uid = QStringLiteral("b");
+        b.name = QStringLiteral("Exact Match");
+        b.numbers << QStringLiteral("+49 20 5550 1234");
+        b.numberLabels << QStringLiteral("mobile");
+        book.setEntries({ a, b });
+        QCOMPARE(book.contactFor(QStringLiteral("+492055501234")).value(QStringLiteral("uid")).toString(), QStringLiteral("b"));
+        QCOMPARE(book.contactFor(QStringLiteral("02055501234")).value(QStringLiteral("uid")).toString(), QStringLiteral("a"));
+        QCOMPARE(book.contactFor(QStringLiteral("+492055501234")).value(QStringLiteral("label")).toString(), QStringLiteral("mobile"));
+        QVERIFY(book.contactFor(QStringLiteral("12")).isEmpty());
+    }
+
     void sendWalksThroughSentAndDelivered()
     {
         auto s = make();

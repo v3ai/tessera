@@ -72,7 +72,7 @@ src/messagesservice.*        MessagesService (QML_ELEMENT), ConversationModel, T
 ## Mock mode
 
 `TESSERA_MOCK=1` (also set in screenshot mode): in memory store seeded with eight conversations
-(two pinned, three unread, one unknown sender, one undelivered), built in contacts, `MockSmsBackend`
+(two pinned, three unread, one unknown sender, one undelivered), the shared mock address book (`assets/mock-contacts.vcf`, same file as Contacts; every thread except the parcel service is with one of its people), `MockSmsBackend`
 (send is confirmed after 350 ms and delivered 700 ms later; a number ending in `0000` always fails).
 `MessagesService.simulateIncoming(number, text)` injects an SMS.
 

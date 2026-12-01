@@ -124,8 +124,12 @@ sets `rev`.
 
 ## Mock mode
 
-`TESSERA_MOCK=1` (also screenshot mode) loads 37 fictional contacts and a My Card into memory:
-nothing is read from or written to the data directory, `openUri` / `copyText` only record
+`TESSERA_MOCK=1` (also screenshot mode) loads the **shared mock address book** `assets/mock-contacts.vcf`
+(44 fictional people with 555 numbers, several with 2-3 numbers, two company-only cards, one under `#`,
+and the owner's card marked `X-TESSERA-MOCK:me`) into memory. Messages carries a byte-identical copy
+(its test compares them) so every name in a mock thread is a contact here; the file is meant to move to
+the Kit (`docs/core-requests/kit-contacts.md`, K-1).
+Nothing is read from or written to the data directory, `openUri` / `copyText` only record
 `lastOpened`, export and import use a per-process directory `$TMPDIR/tessera-contacts-mock-XXXXXX/` (a
 "Sample contacts.vcf" is created there on demand; runs never share state). `TESSERA_CONTACTS_NOHANDLER=1`
 makes `openUri` fail in mock mode, to exercise the "No app available" alert. On a real device a missing or unreadable data directory simply gives an
