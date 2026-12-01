@@ -31,6 +31,7 @@ Item {
             home.goToPage(0)
             settle()
             tryVerify(itemsSettled, 3000)
+            tryVerify(() => home.launchZoom < 0.001 && home.unlockProgress > 0.999, 3000)
         }
         function cleanup() {
             home.dismissTransient()
@@ -49,7 +50,7 @@ Item {
             for (const s of home.slotList) {
                 const d = home.delegateOf(s.key)
                 if (!d) return false
-                if (Math.abs(d.y - d.targetY) > 0.5 || Math.abs(d.x - d.targetX) > 0.5) return false
+                if (Math.abs(d.y - d.targetY) > 0.05 || Math.abs(d.x - d.targetX) > 0.05) return false
             }
             return true
         }
@@ -91,9 +92,10 @@ Item {
         }
         function pageItems(p) { return home.layoutModel.layout.pages[p].map(i => i.id) }
         function twoPages() {
-            home.addWidget("WeatherWidget", "large")   // a 4x4 widget pushes the icons onto page 2
+            home.addWidget("weather", "large")   // a 4x4 widget pushes the icons onto page 2
             wait(50)
             verify(home.layoutModel.pageCount >= 2)
+            tryVerify(itemsSettled, 3000)
         }
 
         // ------------------------------------------------------------ launch + geometry
@@ -126,15 +128,71 @@ Item {
             const dock = home.layoutModel.layout.dock
             compare(dock.length, 4)
             compare(dock.map(d => d.appId), [phone, "org.tessera.mock.messages", "org.tessera.mock.browser", "org.tessera.mock.camera"])
-            // 4 columns, 62 pt icons, dock below the grid
+            // reference grid on 393 x 851: 60 pt icons, left edges 31.5 + 90 c, rows from y 72, 98 pt apart
             const a = home.iconRect(photos), b = home.iconRect(settings)
-            compare(a.width, Theme.iconSize.app)
-            fuzzyCompare(b.x - a.x, home.cellW, 0.5)
-            compare(a.y, b.y)
-            verify(home.iconRect(phone).y > home.iconRect(clock).y)
-            // five rows fit, the sixth row still lies above the page dots
-            verify(home.gridY0 + 6 * home.rowH < find(home, "pageDots").y)
-            verify(find(home, "dock").visible)
+            compare(a.width, 60)
+            compare(a.height, 60)
+            fuzzyCompare(a.x, 31.5, 0.5)
+            fuzzyCompare(a.y, 72, 0.5)
+            fuzzyCompare(b.x - a.x, 90, 0.5)
+            fuzzyCompare(a.y, b.y, 0.05)
+            const row2 = home.iconRect(home.layoutModel.layout.pages[0][4].appId)
+            fuzzyCompare(row2.x, 31.5, 0.5)
+            fuzzyCompare(row2.y, 170, 0.5)
+            // dock platter 12 pt from the sides and the bottom, 92 pt tall; icons on the grid columns
+            const p = find(home, "dock")
+            verify(p.visible)
+            fuzzyCompare(p.x, 12, 0.5)
+            fuzzyCompare(p.width, 369, 0.5)
+            fuzzyCompare(p.y, 747, 0.5)
+            fuzzyCompare(p.height, 92, 0.5)
+            for (let i = 0; i < 4; ++i) {
+                const r = home.iconRect(dock[i].appId)
+                fuzzyCompare(r.x, 31.5 + 90 * i, 0.5)
+                fuzzyCompare(r.y, 763, 0.5)
+            }
+            // the page control sits between the sixth row and the dock
+            const pc = find(home, "pageControl")
+            fuzzyCompare(pc.y, 700, 0.5)
+            fuzzyCompare(pc.height, 30, 0.5)
+            verify(home.gridY0 + 5 * home.rowH + home.iconSize < pc.y)
+        }
+
+        function test_largeWidgetIsTallerThanWide() {
+            home.addWidget("weather", "large")
+            wait(50)
+            const s = home.slotList.find(x => x.item.type === "widget")
+            const f = find(home.delegateOf(s.key), "widgetHost")
+            fuzzyCompare(f.width, 338, 0.5)
+            fuzzyCompare(f.height, 354, 0.5)
+            verify(f.height > f.width)
+        }
+
+        function test_dockSpreadsFewerIcons() {
+            // two apps in the dock sit at 1/4 and 3/4 of the platter
+            const l = L.clone(home.layoutModel.layout)
+            const moved = l.dock.splice(2, 2)
+            for (const m of moved) l.pages[0].push(m)
+            home.layoutModel.commit(L.normalize(l))
+            tryVerify(itemsSettled, 3000)
+            const p = find(home, "dock")
+            const r0 = home.iconRect(l.dock[0].appId), r1 = home.iconRect(l.dock[1].appId)
+            fuzzyCompare(r0.x + 30, 12 + 369 * 0.25, 0.5)
+            fuzzyCompare(r1.x + 30, 12 + 369 * 0.75, 0.5)
+            fuzzyCompare(p.width, 369, 0.5)                      // the platter keeps its width
+        }
+
+        function test_editBarClearsStatusBar() {
+            enterEditMode()
+            const bar = find(home, "editBar")
+            tryVerify(() => bar.opacity > 0.99 && Math.abs(bar.scale - 1) < 0.001)
+            const plus = find(home, "addWidgetButton"), done = find(home, "doneButton")
+            const pr = plus.mapToItem(root, 0, 0), dr = done.mapToItem(root, 0, 0)
+            verify(pr.y >= Theme.statusBarHeight + 4, "plus at " + pr.y)
+            fuzzyCompare(pr.y, 50, 0.5)
+            fuzzyCompare(plus.height, 32, 0.5)
+            fuzzyCompare(pr.x, 16, 0.5)
+            fuzzyCompare(dr.x + done.width, home.width - 16, 0.5)
         }
 
         function test_iconRectTracksPaging() {
@@ -227,15 +285,78 @@ Item {
             home.goToPage(1)
             settle()
             fuzzyCompare(dots.position, 1, 0.01)
-            // tapping a dot goes to its page
-            mouseClick(root, dots.x + dots.pitch * 0.5, dots.y + dots.height / 2)
+            verify(home.dotsFace, "dots show after paging")
+            tryVerify(() => find(home, "pageControl").faceProgress > 0.99)
+            // a tap left of the current dot goes back a page
+            const d0 = dots.mapToItem(root, dots.pitch * 0.5, dots.height / 2)
+            mouseClick(root, d0.x, d0.y)
             settle()
             compare(ShellState.homePage, 0)
-            // scrubbing along the dots
-            const y = dots.y + dots.height / 2
-            drag(dots.x + dots.pitch * 0.5, y, dots.x + dots.pitch * 1.5, y, 6)
+            // scrubbing along the dots jumps between pages
+            const a = dots.mapToItem(root, dots.pitch * 0.5, dots.height / 2)
+            const b = dots.mapToItem(root, dots.pitch * 1.5, dots.height / 2)
+            drag(a.x, a.y, b.x, b.y, 6)
             settle()
             compare(ShellState.homePage, 1)
+        }
+
+        // ------------------------------------------------------------ page control (search / dots)
+        function test_pillShowsSearchWhenIdle() {
+            twoPages()
+            const pc = find(home, "pageControl")
+            tryVerify(() => !home.dotsFace, 3000)
+            tryVerify(() => pc.faceProgress < 0.01, 3000)
+            verify(find(home, "searchPill").opacity > 0.99)
+            compare(find(home, "pageDots").opacity, 0)
+            const c = pc.mapToItem(root, pc.width / 2, pc.height / 2)
+            mouseClick(root, c.x, c.y)
+            compare(ShellState.searchOpen, true)
+        }
+
+        function test_pillTurnsToDotsWhilePaging() {
+            twoPages()
+            tryVerify(() => !home.dotsFace, 3000)
+            mousePress(root, 300, 400)
+            for (let i = 1; i <= 6; ++i) { mouseMove(root, 300 - i * 15, 400); wait(10) }
+            verify(home.dotsFace, "dots while the finger pages")
+            tryVerify(() => find(home, "pageControl").faceProgress > 0.5)
+            mouseRelease(root, 210, 400)
+            settle()
+        }
+
+        function test_pillReturnsAfterDelay() {
+            twoPages()
+            home.goToPage(1)
+            settle()
+            verify(home.dotsFace)
+            wait(800)
+            verify(home.dotsFace, "dots hold for 1.5 s after paging")
+            tryVerify(() => !home.dotsFace, 2000)
+            tryVerify(() => find(home, "searchPill").opacity > 0.99, 2000)
+        }
+
+        function test_singlePageNeverShowsDots() {
+            compare(home.layoutModel.pageCount, 1)
+            mousePress(root, 100, 400)
+            for (let i = 1; i <= 6; ++i) { mouseMove(root, 100 + i * 15, 400); wait(10) }
+            compare(home.dotsFace, false)
+            mouseRelease(root, 190, 400)
+            settle()
+            home.goToPage(0)
+            settle()
+            compare(home.dotsFace, false)
+            verify(find(home, "searchPill").opacity > 0.99)
+        }
+
+        function test_editModeShowsDotsCapsule() {
+            enterEditMode()
+            const pc = find(home, "pageControl")
+            verify(home.dotsFace)
+            verify(pc.capsule)
+            tryVerify(() => pc.faceProgress > 0.99)
+            compare(find(home, "pageDots").count, 1)
+            ShellState.editMode = false
+            tryVerify(() => pc.faceProgress < 0.01)
         }
 
         // ------------------------------------------------------------ search
@@ -371,7 +492,7 @@ Item {
                 wait(10)
             }
             verify(hi > 0.5 && lo < -0.5, "wiggles both ways: " + lo + " .. " + hi)
-            verify(hi <= 1.51 && lo >= -1.51, "within +-1.5 deg: " + lo + " .. " + hi)
+            verify(hi <= 1.81 && lo >= -1.81, "within +-1.8 deg: " + lo + " .. " + hi)
             ShellState.editMode = false
             tryVerify(() => Math.abs(box.rotation) < 0.05)
         }
@@ -411,6 +532,7 @@ Item {
             enterEditMode()
             const key = pageItems(0)[pageItems(0).length - 1]
             home.layoutModel.layout = L.move(home.layoutModel.layout, key, 0, 0)   // top of page 1 is a widget: take an icon below
+            tryVerify(itemsSettled, 3000)
             const c = center(home.layoutModel.layout.pages[0].find(i => i.type === "app").appId)
             mousePress(root, c.x, c.y)
             for (let i = 1; i <= 6; ++i) { mouseMove(root, c.x + (385 - c.x) * i / 6, c.y); wait(10) }
@@ -646,23 +768,30 @@ Item {
             verify(!home.delegateOf(home.layoutModel.layout.pages[0][1].id).visible)
         }
 
-        function test_todayPageSharesGridEdges() {
-            const today = find(home, "todayPage")
+        function todayHosts() {
             const hosts = []
             const walk = (it) => { if (it.objectName === "todayWidget") hosts.push(it); for (const k of it.children) walk(k) }
-            walk(today)
+            walk(find(home, "todayPage"))
+            return hosts
+        }
+        function test_todayPageSharesGridEdges() {
+            const hosts = todayHosts()
             compare(hosts.length, 4)
-            const right = hosts.map(h => Math.round((h.x + h.width) * 10) / 10)
-            compare(right[1], right[2])                               // small widget edge == medium widget edge
-            compare(hosts[0].x, hosts[2].x)
-            fuzzyCompare(hosts[0].width, hosts[0].height, 0.5)        // square 2x2
-            fuzzyCompare(hosts[0].x, home.width - (hosts[2].x + hosts[2].width), 0.6)      // symmetric margins
+            const r = hosts.map(h => h.mapToItem(find(home, "todayPage"), 0, 0, h.width, h.height))
+            // the same frames and edges as the home grid: small 158 x 158, medium 338 wide, from x 27.5
+            fuzzyCompare(r[0].width, 158, 0.5)
+            fuzzyCompare(r[0].height, 158, 0.5)
+            fuzzyCompare(r[0].x, 27.5, 0.5)
+            fuzzyCompare(r[2].width, 338, 0.5)
+            fuzzyCompare(r[1].x + r[1].width, r[2].x + r[2].width, 0.5)   // small widget edge == medium widget edge
+            fuzzyCompare(r[0].x, r[2].x, 0.5)
+            fuzzyCompare(r[0].x, home.width - (r[2].x + r[2].width), 0.6)  // symmetric margins
         }
 
         // ------------------------------------------------------------ widgets
         function test_widgetsOccupyGridSpans() {
-            home.addWidget("ClockWidget", "small")
-            home.addWidget("WeatherWidget", "medium")
+            home.addWidget("clock", "small")
+            home.addWidget("weather", "medium")
             wait(100)
             const slots = home.slotList.filter(s => s.item.type === "widget")
             compare(slots.length, 2)
@@ -672,10 +801,10 @@ Item {
                 const d = home.delegateOf(s.key)
                 fuzzyCompare(d.width, s.w * home.cellW, 0.5)
                 fuzzyCompare(d.height, s.h * home.rowH, 0.5)
-                // the frame uses square cells, like Tessera.Widgets' WidgetFrame
+                // the frame spans icon edge to icon edge plus a 4 pt overhang per side
                 const f = find(d, "widgetHost")
-                fuzzyCompare(f.width, s.w * home.cellW - home.widgetGap, 0.5)
-                fuzzyCompare(f.height, s.h * home.cellW - home.widgetGap, 0.5)
+                fuzzyCompare(f.width, (s.w - 1) * 90 + 68, 0.5)
+                fuzzyCompare(f.height, (s.h - 1) * 98 + 60, 0.5)
             }
             const small = find(home.delegateOf(slots.find(s => s.w === 2).key), "widgetHost")
             fuzzyCompare(small.width, small.height, 0.5)
@@ -702,15 +831,580 @@ Item {
         }
 
         function test_widgetRemovedByMinus() {
-            home.addWidget("ClockWidget", "small")
+            home.addWidget("clock", "small")
             wait(50)
             enterEditMode()
             const key = home.slotList.find(s => s.item.type === "widget").key
             const m = find(home.delegateOf(key), "minusBadge")
             tryVerify(() => m.opacity > 0.95)
-            const c = m.mapToItem(root, 12, 12)
+            const c = m.mapToItem(root, m.width / 2, m.height / 2)
             mouseClick(root, c.x, c.y)
+            const dlg = find(home, "removeConfirm")
+            verify(dlg.open)
+            compare(dlg.title, "Remove widget?")
+            tryVerify(() => dlg.shown > 0.95)
+            const ok = find(dlg, "confirm_confirm")
+            const o = ok.mapToItem(root, ok.width / 2, ok.height / 2)
+            mouseClick(root, o.x, o.y)
             verify(home.slotList.every(s => s.item.type !== "widget"))
+        }
+
+        // B-1: every widget renders the type stored in the layout, whatever the delegate order
+        function test_addedWidgetRendersItsType() {
+            home.addWidget("weather", "small")
+            home.addWidget("calendar", "medium")
+            home.addWidget("battery", "small")
+            wait(100)
+            const want = { weather: "WeatherWidget", calendar: "CalendarWidget", battery: "BatteryWidget" }
+            const slots = home.slotList.filter(s => s.item.type === "widget")
+            compare(slots.length, 3)
+            for (const s of slots) {
+                const loader = find(home.delegateOf(s.key), "widgetLoader")
+                verify(loader.item, "loaded " + s.item.widget)
+                verify(String(loader.item).indexOf(want[s.item.widget]) === 0,
+                       s.item.widget + " renders " + String(loader.item))
+                compare(loader.item.size, s.item.size)
+            }
+        }
+
+        // B-2: a tap on a widget opens its app, with the widget frame as the launch origin
+        function test_tapWidgetLaunchesItsApp() {
+            home.addWidget("weather", "small")
+            wait(100)
+            const s = home.slotList.find(x => x.item.type === "widget")
+            const f = find(home.delegateOf(s.key), "widgetHost")
+            const r = f.mapToItem(root, 0, 0, f.width, f.height)
+            mouseClick(root, r.x + r.width / 2, r.y + r.height / 2)
+            compare(ShellState.launchingAppId, "org.tessera.mock.weather")
+            compare(launchSpy.count, 1)
+            fuzzyCompare(ShellState.launchOrigin.width, 158, 0.5)
+            fuzzyCompare(ShellState.launchOrigin.x, r.x, 0.5)
+        }
+
+        function test_verticalSwipeOnStackPagesStack() {
+            home.addWidget("stack", "small")
+            wait(100)
+            const s = home.slotList.find(x => x.item.type === "widget")
+            const host = find(home.delegateOf(s.key), "widgetHost")
+            const stack = host.stack
+            verify(stack, "the stack widget is loaded")
+            compare(stack.currentIndex, 0)
+            const r = host.mapToItem(root, 0, 0, host.width, host.height)
+            const x = r.x + r.width / 2
+            mousePress(root, x, r.y + r.height - 20)
+            for (let i = 1; i <= 10; ++i) { mouseMove(root, x, r.y + r.height - 20 - i * 12); wait(12) }
+            verify(stack.position > 0.3, "the stack follows the finger: " + stack.position)
+            compare(ShellState.searchProgress, 0)
+            mouseRelease(root, x, r.y + r.height - 140)
+            tryCompare(stack, "currentIndex", 1)
+            compare(ShellState.searchOpen, false)
+            compare(launchSpy.count, 0)
+            tryVerify(() => Math.abs(stack.position - 1) < 0.01, 3000)
+        }
+
+        function test_verticalSwipeOnPlainWidgetOpensSearch() {
+            home.addWidget("weather", "small")
+            wait(100)
+            const s = home.slotList.find(x => x.item.type === "widget")
+            const host = find(home.delegateOf(s.key), "widgetHost")
+            const r = host.mapToItem(root, 0, 0, host.width, host.height)
+            const x = r.x + r.width / 2, y = r.y + 30
+            mousePress(root, x, y)
+            for (let i = 1; i <= 8; ++i) { mouseMove(root, x, y + i * 14); wait(10) }
+            verify(ShellState.searchProgress > 0.2, "pull-down search from a widget: " + ShellState.searchProgress)
+            mouseRelease(root, x, y + 112)
+            compare(ShellState.searchProgress, 0)
+            ShellState.searchOpen = false
+        }
+
+        // ------------------------------------------------------------ edit mode by holding (HS-3)
+        function test_longPressEmptySpaceEntersEditMode() {
+            compare(home.hit(Qt.point(300, 640)), "")
+            mousePress(root, 300, 640)
+            wait(650)
+            compare(ShellState.editMode, true)
+            compare(Haptics.lastEvent, "impact-light")
+            compare(find(home, "contextMenu").open, false)
+            mouseRelease(root, 300, 640)
+            compare(ShellState.editMode, true)
+        }
+
+        function test_holdAfterMenuEntersEditMode() {
+            const c = longPress(photos)
+            verify(find(home, "contextMenu").open)
+            compare(ShellState.editMode, false)
+            wait(1150)                                           // 1.0 s more without moving
+            compare(ShellState.editMode, true)
+            compare(find(home, "contextMenu").open, false)
+            compare(home.dragKey, "app:" + photos)               // picked up under the finger
+            mouseRelease(root, c.x, c.y)
+            compare(home.dragKey, "")
+            compare(pageItems(0)[0], "app:" + photos)            // dropped where it was
+            compare(ShellState.editMode, true)
+        }
+
+        function test_longPressOnTodayOrLibraryDoesNotEnterEditMode() {
+            home.goToPage(-1)
+            settle()
+            mousePress(root, 200, 780)
+            wait(700)
+            mouseRelease(root, 200, 780)
+            compare(ShellState.editMode, false)
+            ShellState.appLibraryOpen = true
+            settle()
+            mousePress(root, 200, 820)
+            wait(700)
+            mouseRelease(root, 200, 820)
+            compare(ShellState.editMode, false)
+        }
+
+        // ------------------------------------------------------------ peek and menu (HS-7)
+        function test_peekBlurGrowsBeforeCommit() {
+            const c = center(photos)
+            const stage = find(home, "homeStage")
+            mousePress(root, c.x, c.y)
+            wait(350)
+            verify(home.peekProgress > 0, "peek " + home.peekProgress)
+            verify(stage.blurRadius > 0, "blur " + stage.blurRadius)
+            compare(find(home, "contextMenu").open, false)
+            compare(home.liftKey, "app:" + photos)
+            wait(300)
+            verify(find(home, "contextMenu").open)
+            mouseRelease(root, c.x, c.y)
+            tryVerify(() => stage.blurRadius > 20)
+        }
+
+        function test_widgetStaysSharpWhenLifted() {
+            home.addWidget("calendar", "medium")
+            wait(100)
+            const s = home.slotList.find(x => x.item.type === "widget")
+            const d = home.delegateOf(s.key)
+            const f = find(d, "widgetHost")
+            const r = f.mapToItem(root, 0, 0, f.width, f.height)
+            mousePress(root, r.x + r.width / 2, r.y + r.height / 2)
+            wait(650)
+            mouseRelease(root, r.x + r.width / 2, r.y + r.height / 2)
+            const menu = find(home, "contextMenu")
+            verify(menu.open)
+            tryVerify(() => menu.shown > 0.95)
+            const stage = find(home, "homeStage")
+            verify(stage.blurRadius > 20)
+            // the lifted widget is drawn in the lift layer, outside the blurred stage
+            verify(d.lifted)
+            compare(d.parent, find(home, "liftLayer"))
+            let p = d.parent, inStage = false
+            while (p) { if (p === stage) inStage = true; p = p.parent }
+            verify(!inStage)
+            // widget rows: sizes, edit, remove
+            verify(find(menu, "menuSize_small") !== null)
+            verify(find(menu, "menuSize_large") !== null)
+            verify(find(menu, "menuAction_remove") !== null)
+            mouseClick(root, 200, 800)                            // dismiss
+            compare(menu.open, false)
+            tryVerify(() => !d.lifted, 2000)
+        }
+
+        function openMenuOn(key) {
+            const d = home.delegateOf(key)
+            const r = d.iconBox.mapToItem(root, 0, 0, d.iconBox.width, d.iconBox.height)
+            mousePress(root, r.x + r.width / 2, r.y + r.height / 2)
+            wait(650)
+            mouseRelease(root, r.x + r.width / 2, r.y + r.height / 2)
+            const menu = find(home, "contextMenu")
+            verify(menu.open)
+            tryVerify(() => menu.shown > 0.95)
+            return r
+        }
+
+        function test_menuAboveForLowerHalfAndReversed() {
+            const menu = find(home, "contextMenu")
+            // an icon in the upper half: menu below, nearest row (Edit Home Screen) first
+            let r = openMenuOn("app:" + photos)
+            verify(menu.below)
+            let edit = find(menu, "menuAction_edit").mapToItem(root, 0, 0)
+            let rm = find(menu, "menuAction_remove").mapToItem(root, 0, 0)
+            verify(edit.y < rm.y)
+            fuzzyCompare(menu.menuY, r.y + r.height + 10, 0.5)
+            mouseClick(root, 200, 800)
+            tryVerify(() => menu.shown < 0.01)
+            // an icon in row 5 (lower half): menu above, the rows read bottom-up
+            const low = pageItems(0)[16]
+            r = openMenuOn(low)
+            verify(r.y + r.height / 2 > home.height / 2)
+            verify(!menu.below)
+            edit = find(menu, "menuAction_edit").mapToItem(root, 0, 0)
+            rm = find(menu, "menuAction_remove").mapToItem(root, 0, 0)
+            verify(edit.y > rm.y, "Edit Home Screen sits next to the item")
+            fuzzyCompare(menu.menuY + menu.menuHeight, r.y - 10, 0.5)
+            mouseClick(root, 200, 40)
+        }
+
+        function test_menuAnchorsRightForRightColumns() {
+            const menu = find(home, "contextMenu")
+            let r = openMenuOn(pageItems(0)[3])                   // column 3
+            compare(menu.anchor, "right")
+            fuzzyCompare(menu.menuX + menu.menuWidth, Math.min(r.x + r.width, home.width - 16), 0.5)
+            mouseClick(root, 200, 800)
+            tryVerify(() => menu.shown < 0.01)
+            r = openMenuOn(pageItems(0)[1])                        // column 1
+            compare(menu.anchor, "left")
+            fuzzyCompare(menu.menuX, Math.max(r.x, 16), 0.5)
+            mouseClick(root, 200, 800)
+        }
+
+        function test_slideAcrossRowsSelectsOnLift() {
+            const menu = find(home, "contextMenu")
+            openMenuOn("app:" + photos)
+            const edit = find(menu, "menuAction_edit"), rm = find(menu, "menuAction_remove")
+            const a = edit.mapToItem(root, edit.width / 2, edit.height / 2)
+            const b = rm.mapToItem(root, rm.width / 2, rm.height / 2)
+            const before = Haptics.eventCount
+            mousePress(root, a.x, a.y)
+            compare(menu.hoverIndex, 0)
+            for (let i = 1; i <= 6; ++i) { mouseMove(root, a.x, a.y + (b.y - a.y) * i / 6); wait(10) }
+            compare(menu.hoverIndex, 1)
+            verify(Haptics.eventCount > before)
+            compare(Haptics.lastEvent, "selection")
+            mouseRelease(root, b.x, b.y)
+            compare(menu.open, false)
+            verify(find(home, "removeConfirm").open, "the row under the finger fired on lift")
+            compare(ShellState.editMode, false)
+        }
+
+        // ------------------------------------------------------------ fixed folder panel (HS-5, HS-11)
+        function openFolderOf(n) {
+            makeFolder()
+            const key = home.layoutModel.layout.pages[0][0].id
+            const rest = pageItems(0).filter(k => k.indexOf("app:") === 0)
+            for (let i = 0; i < n - 2; ++i) home.layoutModel.addToFolder(key, rest[i])
+            home.openFolder(key)
+            const fv = find(home, "folderView")
+            tryVerify(() => fv.shown > 0.97, 3000)
+            return fv
+        }
+
+        function test_folderPanelSizeIndependentOfCount() {
+            let fv = openFolderOf(2)
+            const a = fv.panelRect
+            compare(a.width, 312)
+            compare(a.height, 312)
+            fuzzyCompare(a.x, (home.width - 312) / 2, 0.5)
+            home.closeFolder()
+            tryVerify(() => fv.shown < 0.01, 3000)
+            home.layoutModel.load()
+            wait(50)
+            fv = openFolderOf(9)
+            compare(fv.panelRect, a)
+            compare(fv.pageCount, 1)
+        }
+
+        function test_folderPagesAfterNineApps() {
+            const fv = openFolderOf(11)
+            compare(fv.pageCount, 2)
+            verify(find(fv, "folderDots").visible)
+            compare(fv.currentPage, 0)
+            // the tenth app is on the second page: its rect is not in the panel until the panel pages
+            const tenth = home.layoutModel.item(fv.folderId).apps[9]
+            const pr = fv.panelRect, t0 = home.iconRect(tenth)
+            verify(t0.width === 0 || t0.y + t0.height <= pr.y || t0.y >= pr.y + pr.height || t0.x >= pr.x + pr.width || t0.x + t0.width <= pr.x,
+                   "not in the panel: " + t0)
+            fv.goToPage(1)
+            tryVerify(() => Math.abs(fv.pagePosition - 1) < 0.01, 3000)
+            verify(home.iconRect(tenth).width > 0)
+        }
+
+        function test_folderPanelSwipePages() {
+            const fv = openFolderOf(11)
+            const pr = fv.panelRect
+            const y = pr.y + pr.height / 2
+            drag(pr.x + pr.width - 30, y, pr.x + 40, y, 8)
+            tryVerify(() => fv.currentPage === 1 && Math.abs(fv.pagePosition - 1) < 0.01, 3000)
+            compare(launchSpy.count, 0)
+            drag(pr.x + 40, y, pr.x + pr.width - 30, y, 8)
+            tryVerify(() => fv.currentPage === 0, 3000)
+        }
+
+        function test_dragToPanelEdgeFlipsFolderPage() {
+            const fv = openFolderOf(11)
+            enterEditMode()
+            const first = home.layoutModel.item(fv.folderId).apps[0]
+            const r = home.iconRect(first)
+            const pr = fv.panelRect
+            mousePress(root, r.x + 30, r.y + 30)
+            for (let i = 1; i <= 8; ++i) { mouseMove(root, r.x + 30 + (pr.x + pr.width - 8 - r.x - 30) * i / 8, r.y + 30); wait(12) }
+            compare(fv.dragApp, first)
+            tryVerify(() => fv.currentPage === 1, 2500)
+            mouseRelease(root, pr.x + pr.width - 8, r.y + 30)
+            verify(ShellState.folderOpen, "dropping inside the panel keeps the folder open")
+        }
+
+        // ------------------------------------------------------------ launch, close, unlock (HS-8)
+        function test_launchZoomsHomeAboutIcon() {
+            const c = center(photos)
+            mouseClick(root, c.x, c.y)
+            verify(ShellState.appVisible)
+            const content = find(home, "homeContent")
+            tryVerify(() => home.launchZoom > 0.5, 2000)
+            verify(content.zoomScale > 1.05, "scale " + content.zoomScale)
+            fuzzyCompare(home.zoomCenter.x, c.x, 1)
+            fuzzyCompare(home.zoomCenter.y, c.y, 1)
+            compare(home.launchHiddenApp, photos)
+            tryVerify(() => content.opacity < 0.01, 2000)
+        }
+
+        function test_closeReturnsHomeLayer() {
+            tapIcon(photos)
+            const content = find(home, "homeContent")
+            tryVerify(() => home.launchZoom > 0.95, 2000)
+            AppWindowModel.closeAll()
+            tryVerify(() => !ShellState.appVisible, 2000)
+            const r = home.iconRect(photos)
+            fuzzyCompare(home.zoomCenter.x, r.x + r.width / 2, 1)
+            tryVerify(() => home.launchZoom < 0.01, 3000)
+            tryVerify(() => content.opacity > 0.99 && Math.abs(content.zoomScale - 1) < 0.002, 2000)
+            compare(home.launchHiddenApp, "")
+        }
+
+        function test_unlockFlyIn() {
+            const content = find(home, "homeContent")
+            ShellState.locked = true
+            ShellState.lockProgress = 0
+            fuzzyCompare(content.unlockScale, 1.25, 0.001)
+            compare(content.opacity, 0)
+            ShellState.lockProgress = 0.5
+            fuzzyCompare(content.unlockScale, 1.125, 0.001)
+            ShellState.lockProgress = 1
+            ShellState.locked = false
+            tryVerify(() => Math.abs(content.unlockScale - 1) < 0.001 && content.opacity > 0.999, 3000)
+        }
+
+        function test_reduceMotionUsesFade() {
+            ShellState.reduceMotion = true
+            const content = find(home, "homeContent")
+            tapIcon(photos)
+            verify(ShellState.appVisible)
+            compare(content.zoomScale, 1)
+            wait(80)
+            verify(content.opacity > 0.05 && content.opacity < 0.95, "crossfading: " + content.opacity)
+            tryVerify(() => content.opacity < 0.01, 1000)
+            compare(content.zoomScale, 1)
+            AppWindowModel.closeAll()
+            tryVerify(() => content.opacity > 0.99, 1000)
+            ShellState.reduceMotion = false
+        }
+
+        // ------------------------------------------------------------ drag and drop polish (HS-9)
+        function test_pickUpScalesAndHidesLabel() {
+            enterEditMode()
+            const a = center(photos)
+            const d = home.delegateOf("app:" + photos)
+            const label = find(d, "homeLabel")
+            mousePress(root, a.x, a.y)
+            for (let i = 1; i <= 4; ++i) { mouseMove(root, a.x + i * 8, a.y + i * 6); wait(12) }
+            compare(home.dragKey, "app:" + photos)
+            compare(Haptics.lastEvent, "impact-light")
+            tryVerify(() => Math.abs(d.scale - 1.15) < 0.01, 2000)
+            tryVerify(() => label.opacity < 0.01, 1000)
+            mouseRelease(root, a.x + 32, a.y + 24)
+            tryVerify(() => Math.abs(d.scale - 1) < 0.01 && label.opacity > 0.99, 2000)
+        }
+
+        function test_mergePlatterShowsAfterDwell() {
+            enterEditMode()
+            const a = center(photos), b = center(settings)
+            const target = home.delegateOf("app:" + settings)
+            const platter = find(target, "mergePlatter")
+            mousePress(root, a.x, a.y)
+            for (let i = 1; i <= 8; ++i) { mouseMove(root, a.x + (b.x - a.x) * i / 8, a.y + (b.y - a.y) * i / 8); wait(10) }
+            compare(platter.visible, false)
+            wait(600)
+            compare(home.mergeTarget, "app:" + settings)
+            tryVerify(() => platter.opacity > 0.9 && platter.scale > 1.15, 1000)
+            mouseRelease(root, b.x, b.y)
+            compare(Haptics.lastEvent, "notification-success")
+            compare(home.layoutModel.layout.pages[0][0].type, "folder")
+        }
+
+        function test_fullDockRejectsDrop() {
+            enterEditMode()
+            const before = home.layoutModel.layout.dock.map(i => i.id)
+            compare(before.length, 4)
+            const a = center(photos)
+            const tx = home.width / 2 - 45, ty = home.dockIconY + 30
+            mousePress(root, a.x, a.y)
+            for (let i = 1; i <= 12; ++i) { mouseMove(root, a.x + (tx - a.x) * i / 12, a.y + (ty - a.y) * i / 12); wait(10) }
+            wait(300)
+            compare(home.viewLayout.dock.map(i => i.id), before)     // nothing shifts in a full dock
+            mouseRelease(root, tx, ty)
+            compare(home.layoutModel.layout.dock.map(i => i.id), before)
+            compare(home.layoutModel.find("app:" + photos).where, "page")
+        }
+
+        function test_emptyPageRemovedOnDone() {
+            // page 2 holds one app; dragging it back to page 1 leaves page 2 empty
+            const last = pageItems(0)[pageItems(0).length - 1]
+            home.layoutModel.commit(L.move(home.layoutModel.layout, last, 1, 0))
+            wait(50)
+            compare(home.layoutModel.pageCount, 2)
+            enterEditMode()
+            home.goToPage(1)
+            settle()
+            const app = home.layoutModel.layout.pages[1][0].appId
+            const c = center(app)
+            mousePress(root, c.x, c.y)
+            for (let i = 1; i <= 8; ++i) { mouseMove(root, c.x + (6 - c.x) * i / 8, c.y + 200 * i / 8); wait(12) }
+            tryVerify(() => Math.round(home.pagePosition) === 0, 3000)
+            mouseMove(root, 200, c.y + 200)
+            wait(250)
+            mouseRelease(root, 200, c.y + 200)
+            compare(home.layoutModel.pageOf("app:" + app), 0)
+            ShellState.editMode = false
+            wait(50)
+            compare(home.layoutModel.pageCount, 1)
+        }
+
+        function test_lockDuringDragRestoresItem() {
+            enterEditMode()
+            const before = JSON.stringify(home.layoutModel.layout)
+            const a = center(photos)
+            mousePress(root, a.x, a.y)
+            for (let i = 1; i <= 10; ++i) { mouseMove(root, a.x + i * 20, a.y + i * 25); wait(12) }
+            wait(250)
+            compare(home.dragKey, "app:" + photos)
+            ShellState.locked = true
+            compare(home.dragKey, "")
+            compare(ShellState.editMode, false)
+            mouseRelease(root, a.x + 200, a.y + 250)
+            compare(JSON.stringify(home.layoutModel.layout), before)
+            ShellState.locked = false
+        }
+
+        // ------------------------------------------------------------ Today page (HS-12)
+        function tapItem(it) {
+            const c = it.mapToItem(root, it.width / 2, it.height / 2)
+            mouseClick(root, c.x, c.y)
+        }
+        function test_todaySearchFieldOpensSearch() {
+            home.goToPage(-1)
+            settle()
+            tapItem(find(home, "todaySearch"))
+            compare(ShellState.searchOpen, true)
+        }
+
+        function test_todayScrollsWhenTall() {
+            for (let i = 0; i < 3; ++i) home.layoutModel.addTodayWidget("calendar", "large")
+            home.goToPage(-1)
+            settle()
+            const today = find(home, "todayPage")
+            verify(today.maxScroll > 300)
+            drag(200, 700, 200, 300, 10)
+            tryVerify(() => today.scrollY > 200, 2000)
+            compare(home.pagePosition, -1)
+            compare(ShellState.searchOpen, false)
+            // scrolled past the top: it springs back
+            drag(200, 200, 200, 800, 10)
+            tryVerify(() => Math.abs(today.scrollY) < 0.5, 3000)
+        }
+
+        function test_todayEditAddsAndRemovesWidgets() {
+            home.goToPage(-1)
+            settle()
+            const today = find(home, "todayPage")
+            const n = home.layoutModel.layout.today.length
+            tapItem(find(home, "todayEdit"))
+            verify(today.editing)
+            const add = find(home, "todayAdd")
+            tryVerify(() => add.opacity > 0.99)
+            tapItem(add)
+            verify(home.pickerOpen)
+            compare(home.pickerTarget, "today")
+            find(home, "widgetPicker").addRequested("weather", "small")
+            compare(home.layoutModel.layout.today.length, n + 1)
+            home.pickerOpen = false
+            wait(50)
+            const minus = find(home, "todayMinus")
+            tryVerify(() => minus.opacity > 0.95)
+            tapItem(minus)
+            const dlg = find(home, "removeConfirm")
+            verify(dlg.open)
+            tryVerify(() => dlg.shown > 0.95)
+            tapItem(find(dlg, "confirm_confirm"))
+            compare(home.layoutModel.layout.today.length, n)
+            tapItem(find(home, "todayEdit"))
+            verify(!today.editing)
+        }
+
+        // ------------------------------------------------------------ accessibility (HS-13)
+        function test_iconsExposeAccessibleNames() {
+            home.notificationStore = fakeStore
+            fakeStore.badges = ({ "org.tessera.mock.phone": 3 })
+            wait(30)
+            for (const s of home.slotList) {
+                const d = home.delegateOf(s.key)
+                verify(d.Accessible.name.length > 0, "name for " + s.key)
+                if (s.item.type === "app") compare(d.Accessible.role, Accessible.Button)
+            }
+            verify(home.delegateOf("app:" + phone).Accessible.description.indexOf("3") >= 0)
+            compare(find(home, "pageControl").Accessible.name, "Search")
+            home.notificationStore = null
+        }
+
+        function test_reduceMotionDisablesJiggleRotation() {
+            ShellState.reduceMotion = true
+            enterEditMode()
+            const box = find(home.delegateOf("app:" + photos), "homeIcon").parent
+            for (let i = 0; i < 20; ++i) { compare(box.rotation, 0); wait(15) }
+            ShellState.reduceMotion = false
+        }
+
+        // ------------------------------------------------------------ external drags (HS-14)
+        function test_externalDragPlacesHiddenApp() {
+            home.layoutModel.remove("app:" + settings)
+            wait(50)
+            verify(home.layoutModel.hidden().indexOf(settings) >= 0)
+            verify(home.beginExternalDrag("app", settings, Qt.point(200, 640)))
+            compare(ShellState.editMode, true)
+            compare(home.dragKey, "app:" + settings)
+            home.moveExternalDrag(Qt.point(210, 650))
+            wait(200)
+            home.endExternalDrag()
+            compare(home.dragKey, "")
+            compare(home.layoutModel.hidden().indexOf(settings), -1)
+            compare(home.layoutModel.find("app:" + settings).where, "page")
+        }
+
+        // Hold an app in the App Library page and drag: the home screen takes it under the finger.
+        function test_dragFromLibraryPlacesApp() {
+            const msg = "org.tessera.mock.messages"
+            home.layoutModel.remove("app:" + msg)
+            wait(50)
+            verify(home.layoutModel.hidden().indexOf(msg) >= 0)
+            ShellState.appLibraryOpen = true
+            settle()
+            const lib = find(home, "appLibraryPage")
+            const icon = find(find(lib, "card_social"), "bigIcon0")
+            compare(icon.appId, msg)
+            wait(50)
+            const c = icon.mapToItem(root, icon.width / 2, icon.height / 2)
+            mousePress(root, c.x, c.y)
+            wait(650)
+            verify(lib.menuOpen)
+            mouseMove(root, c.x + 12, c.y + 12)
+            mouseMove(root, c.x + 30, c.y + 30)
+            compare(home.dragKey, "app:" + msg)
+            compare(ShellState.editMode, true)
+            compare(ShellState.appLibraryOpen, false)
+            verify(!lib.menuOpen)
+            tryVerify(() => Math.abs(home.pagePosition - (home.layoutModel.pageCount - 1)) < 0.01, 3000)
+            verify(lib.visible)                                  // keeps the finger while it is off screen
+            mouseMove(root, 200, 500)
+            wait(200)
+            mouseRelease(root, 200, 500)
+            compare(home.dragKey, "")
+            compare(home.layoutModel.hidden().indexOf(msg), -1)
+            compare(home.layoutModel.find("app:" + msg).where, "page")
+            compare(launchSpy.count, 0)
+            tryVerify(() => !lib.visible, 3000)
         }
 
         // ------------------------------------------------------------ badges
@@ -880,14 +1574,23 @@ Item {
             const fid = l.pages[0][0].id
             compare(l.pages[0][0].apps, ["a0", "a1"])
             for (let i = 2; i < 12; ++i) l = L.addToFolder(l, fid, "app:a" + i)
-            compare(l.pages[0][0].apps.length, L.FOLDER_MAX)             // capped at 9
-            compare(L.find(l, "app:a11").where, "page")                  // the rest stayed on the grid
+            compare(l.pages[0][0].apps.length, 12)                       // folders page in 9s, far past one page
             l = L.move(l, "app:a3", 0, 5)
             compare(L.find(l, "app:a3").where, "page")
             compare(l.pages[0][0].apps.indexOf("a3"), -1)
-            // dissolving a folder returns its apps
+            // removing a folder takes its apps off the Home Screen (they stay in the App Library)
             l = L.remove(l, fid)
-            verify(L.allAppIds(l).indexOf("a0") >= 0)
+            compare(L.allAppIds(l).indexOf("a0"), -1)
+            verify(l.hidden.indexOf("a0") >= 0)
+            verify(L.allAppIds(l).indexOf("a3") >= 0)
+            // capped at 15 pages of 9
+            compare(L.FOLDER_MAX, 135)
+            let big = L.defaultLayout(apps(140))
+            big = L.createFolder(big, "app:a0", "app:a1", "F")
+            const bid = big.pages[0][0].id
+            for (let i = 2; i < 140; ++i) big = L.addToFolder(big, bid, "app:a" + i)
+            compare(big.pages[0][0].apps.length, 135)
+            compare(L.find(big, "app:a139").where, "page")
         }
 
         function test_dockCapacity() {
@@ -900,7 +1603,7 @@ Item {
         function test_overflowSpillsToNewPage() {
             let l = L.defaultLayout(apps(24))
             compare(l.pages.length, 1)
-            l = L.addWidget(l, "ClockWidget", "small", 0)
+            l = L.addWidget(l, "clock", "small", 0)
             compare(l.pages.length, 2)
             compare(l.pages[1].length, 4)
         }
@@ -918,7 +1621,7 @@ Item {
             const first = disk.layout.pages[0][0].id
             disk.createFolder(first, disk.layout.pages[0][1].id)
             disk.renameFolder(disk.layout.pages[0][0].id, "Saved")
-            disk.addWidget("ClockWidget", "small", 0)
+            disk.addWidget("clock", "small", 0)
             disk.flush()
             const again = Qt.createQmlObject('import Tessera.HomeScreen; HomeLayoutModel { persist: true }', disk, "again")
             again.filePath = disk.filePath
@@ -933,6 +1636,20 @@ Item {
             const fixed = L.reconcile(stale, again.installedIds().slice(1))
             verify(L.allAppIds(fixed).indexOf("org.gone.app") < 0)
             verify(L.allAppIds(fixed).length < before)
+            again.destroy()
+        }
+
+        function test_todayLayoutPersists() {
+            disk.load()
+            const n = disk.layout.today.length
+            disk.addTodayWidget("battery", "medium")
+            disk.flush()
+            const again = Qt.createQmlObject('import Tessera.HomeScreen; HomeLayoutModel { persist: true }', disk, "today")
+            again.filePath = disk.filePath
+            again.load()
+            compare(again.layout.today.length, n + 1)
+            compare(again.layout.today[0].widget, "battery")          // new widgets go on top
+            compare(again.layout.today[0].size, "medium")
             again.destroy()
         }
 

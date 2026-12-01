@@ -1,5 +1,5 @@
-// PageDots - page indicator. `position` is fractional (0 = first dot) so the highlight
-// glides with the finger while paging.
+// PageDots - the dots face of the PageControl: one 7 pt dot per home page, 16 pt apart.
+// `position` is fractional (0 = first dot) so the highlight glides with the finger while paging.
 import QtQuick
 import Tessera.Core
 
@@ -8,13 +8,15 @@ Item {
     property int count: 1
     property real position: 0
     readonly property real dot: 7
-    readonly property real pitch: 15
+    readonly property real pitch: 16
 
     implicitWidth: Math.max(0, count) * pitch
     implicitHeight: dot
+    width: implicitWidth
+    height: implicitHeight
 
     // Which dot is at x (item coordinates); clamped.
-    function indexAt(x) { return Math.max(0, Math.min(count - 1, Math.round((x - pitch / 2) / pitch))) }
+    function indexAt(x) { return Math.max(0, Math.min(count - 1, Math.floor(x / pitch))) }
 
     Repeater {
         model: root.count
@@ -27,8 +29,7 @@ Item {
             height: root.dot
             radius: root.dot / 2
             color: Theme.onWallpaper
-            opacity: 0.38 + 0.62 * near
-            scale: 1 + 0.12 * near
+            opacity: 0.35 + 0.65 * near
         }
     }
 }

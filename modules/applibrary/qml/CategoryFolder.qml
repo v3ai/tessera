@@ -12,10 +12,16 @@ Item {
     property point origin: Qt.point(width / 2, height / 2)
     readonly property real progress: spring.value
     signal appActivated(string appId, Item iconItem)
+    signal appHeld(string appId, Item iconItem)
+    signal appDragStarted(string appId, point scenePoint)
+    signal appDragMoved(point scenePoint)
+    signal appDragEnded()
     signal closeRequested()
 
     // Motion constants (zoom + pull-to-dismiss).
     readonly property real startScale: 0.18        // panel scale at progress 0
+    readonly property real panelWidth: 352         // 4 x 82 pt cells + padding
+    readonly property real maxHeightFraction: 0.7
     readonly property real panelFadeRate: 1.6      // panel opacity ramps faster than the zoom
     readonly property real panelNudge: 20          // panel sits slightly above centre
     readonly property real dismissDistance: 140    // drag (pt) that counts as dismissing
@@ -48,11 +54,12 @@ Item {
     Item {
         id: panel
         objectName: "folderPanel"
-        readonly property real side: Theme.margin
+        // spec 10.4: 352 pt wide, up to 70 % of the screen tall, 4 columns on an 82 x 98 pitch
+        readonly property real side: (root.width - width) / 2
         readonly property real cellW: (width - 2 * Theme.spacing.m) / Theme.grid.columns
         x: side
-        width: root.width - 2 * side
-        height: Math.min(root.height - Theme.safeArea.top - Theme.safeArea.bottom - 2 * Theme.spacing.xxl,
+        width: Math.min(root.panelWidth, root.width - 2 * Theme.margin)
+        height: Math.min(root.height * root.maxHeightFraction,
                          header.height + header.y + gridView.contentHeight + 2 * Theme.spacing.m)
         y: Math.max(Theme.safeArea.top + Theme.spacing.xxl, (root.height - height) / 2 - root.panelNudge)
         opacity: Motion.clamp(spring.value * root.panelFadeRate, 0, 1)
@@ -145,6 +152,10 @@ Item {
                     size: Theme.iconSize.app
                     showLabel: true
                     onActivated: (id, item) => root.appActivated(id, item)
+                    onHeld: (id, item) => root.appHeld(id, item)
+                    onDragStarted: (id, p) => root.appDragStarted(id, p)
+                    onDragMoved: (p) => root.appDragMoved(p)
+                    onDragEnded: root.appDragEnded()
                 }
             }
         }

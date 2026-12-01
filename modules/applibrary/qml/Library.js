@@ -43,6 +43,15 @@ function categoryOf(categories) {
     return OTHER
 }
 
+// Display title of a category id ("" if unknown).
+function categoryTitle(id) {
+    for (const c of CATEGORIES)
+        if (c.id === id)
+            return c.title
+    return ""
+}
+function otherCategory() { return OTHER }
+
 function letterOf(name) {
     const c = (name || "").trim().charAt(0).toUpperCase()
     return (c >= "A" && c <= "Z") ? c : "#"
@@ -95,15 +104,71 @@ function rowForLetter(rows, letter) {
 //   card = { id, title, apps: [...], launchOnly: bool }
 // Suggestions/Recently Added hold up to 7 apps and launch directly; the others
 // hold every app of the category (sorted by name).
-function buildCards(apps, recents) {
+// ---- usage (spec 10.2): launches in the last 14 days, kept by the library as
+// {appId: [ms timestamps]} (persisted through SettingsStore).
+const DAY_MS = 86400000
+const WINDOW_MS = 14 * DAY_MS
+const TIME_OF_DAY_MS = 2 * 3600000     // a launch within +-2 h of the current time of day counts double
+const MAX_PER_APP = 200
+
+function _inWindow(t, now) { return t <= now && now - t <= WINDOW_MS }
+
+// Launches of an app in the window.
+function launchesOf(history, appId, now) {
+    const list = (history || {})[appId] || []
+    let n = 0
+    for (const t of list) if (_inWindow(t, now)) ++n
+    return n
+}
+
+// Suggestion score: launches in the window, the ones near the current time of day count double.
+function suggestionScore(history, appId, now) {
+    const list = (history || {})[appId] || []
+    let score = 0
+    for (const t of list) {
+        if (!_inWindow(t, now)) continue
+        const d = ((now - t) % DAY_MS + DAY_MS) % DAY_MS
+        score += Math.min(d, DAY_MS - d) <= TIME_OF_DAY_MS ? 2 : 1
+    }
+    return score
+}
+
+// A new history with `appId` launched at `now`; entries outside the window are dropped.
+function recordLaunch(history, appId, now) {
+    const out = {}
+    const src = history || {}
+    for (const id in src) {
+        const kept = (src[id] || []).filter(t => _inWindow(t, now))
+        if (kept.length > 0) out[id] = kept
+    }
+    out[appId] = (out[appId] || []).concat([now]).slice(-MAX_PER_APP)
+    return out
+}
+
+function _byName(a, b) {
+    const x = (a.name || "").toLocaleLowerCase(), y = (b.name || "").toLocaleLowerCase()
+    return x < y ? -1 : x > y ? 1 : 0
+}
+
+// Cards in display order. `recents`: app ids launched from the library this session (newest
+// first), `history`/`now`: usage (see above). Card rules:
+//  - Suggestions: 4 apps by suggestion score, padded with recents and then model order.
+//  - Recently Added: newest installs first (addedAt, else reverse model order), up to 7.
+//  - Categories: ordered by launches in the window (ties by title, "Other" last); apps inside
+//    by launches (ties by name). Each app is in exactly one category card.
+function buildCards(apps, recents, history, now) {
     const cards = []
     const byId = {}
     apps.forEach(a => { byId[a.appId] = a })
+    now = now || 0
 
-    const suggested = []
-    ;(recents || []).forEach(id => { if (byId[id] && suggested.length < 7) suggested.push(byId[id]) })
+    const scored = apps.map(a => ({ a: a, s: suggestionScore(history, a.appId, now) }))
+                       .filter(x => x.s > 0)
+    scored.sort((x, y) => y.s - x.s || _byName(x.a, y.a))
+    const suggested = scored.map(x => x.a).slice(0, 4)
+    ;(recents || []).forEach(id => { if (byId[id] && suggested.length < 4 && suggested.indexOf(byId[id]) < 0) suggested.push(byId[id]) })
     for (const a of apps) {
-        if (suggested.length >= 7)
+        if (suggested.length >= 4)
             break
         if (suggested.indexOf(a) < 0)
             suggested.push(a)
@@ -126,9 +191,22 @@ function buildCards(apps, recents) {
         const c = categoryOf(a.categories)
         ;(buckets[c] = buckets[c] || []).push(a)
     })
+    const cats = []
     CATEGORIES.forEach(c => {
-        if (buckets[c.id] && buckets[c.id].length > 0)
-            cards.push({ id: c.id, title: c.title, apps: sortedByName(buckets[c.id]), launchOnly: false })
+        const list = buckets[c.id]
+        if (!list || list.length === 0)
+            return
+        const uses = {}
+        let total = 0
+        list.forEach(a => { uses[a.appId] = launchesOf(history, a.appId, now); total += uses[a.appId] })
+        const ordered = list.slice().sort((x, y) => uses[y.appId] - uses[x.appId] || _byName(x, y))
+        cats.push({ card: { id: c.id, title: c.title, apps: ordered, launchOnly: false }, total: total })
     })
+    cats.sort((x, y) => {
+        if ((x.card.id === OTHER) !== (y.card.id === OTHER)) return x.card.id === OTHER ? 1 : -1
+        if (y.total !== x.total) return y.total - x.total
+        return x.card.title < y.card.title ? -1 : x.card.title > y.card.title ? 1 : 0
+    })
+    cats.forEach(x => cards.push(x.card))
     return cards
 }

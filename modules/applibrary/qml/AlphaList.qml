@@ -8,6 +8,10 @@ Item {
     // Rows sorted by name: [{appId, name}]
     property var rows: []
     signal appActivated(string appId, Item iconItem)
+    signal appHeld(string appId, Item iconItem)
+    signal appDragStarted(string appId, point scenePoint)
+    signal appDragMoved(point scenePoint)
+    signal appDragEnded()
 
     readonly property alias list: list
     readonly property alias scrubber: scrubber
@@ -63,6 +67,9 @@ Item {
             required property string name
             required property int index
             objectName: "listRow" + index
+            Accessible.role: Accessible.Button
+            Accessible.name: row.name
+            Accessible.onPressAction: root.appActivated(row.appId, icon)
             width: list.width
             height: 60
             readonly property bool lastInSection: index + 1 >= listModel.count || listModel.get(index + 1).letter !== row.letterOfRow
@@ -97,9 +104,14 @@ Item {
                 anchors.bottom: parent.bottom
                 color: Theme.separator
             }
-            TapHandler {
+            HoldArea {
                 id: tap
+                anchors.fill: parent
                 onTapped: root.appActivated(row.appId, icon)
+                onHeld: root.appHeld(row.appId, icon)
+                onDragStarted: (p) => root.appDragStarted(row.appId, p)
+                onDragMoved: (p) => root.appDragMoved(p)
+                onDragEnded: root.appDragEnded()
             }
         }
     }

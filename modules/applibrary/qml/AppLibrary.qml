@@ -21,12 +21,38 @@ Item {
     readonly property string openFolderId: folder.opened ? _folderId : ""
     readonly property real searchProgress: searchSpring.value
     readonly property real folderProgress: folder.progress
-    // App ids launched from here, newest first (feeds Suggestions).
+    // App ids launched from here, newest first (pads Suggestions).
     property var recents: []
+    // Launch history of the last 14 days, {appId: [ms]} (every surface: AppModel.launched).
+    // Orders Suggestions, the category cards and the apps inside them; persisted in
+    // SettingsStore "applibrary.launches" (memory only in ephemeral sessions).
+    // Stored as a JSON string: a JS object handed to SettingsStore.setValue arrives as null
+    // (docs/core-requests/applibrary.md).
+    readonly property string historyKey: "applibrary.launches"
+    property var history: _loadHistory()
+    function _loadHistory() {
+        try { return JSON.parse(SettingsStore.value(historyKey, "{}")) || ({}) } catch (e) { return ({}) }
+    }
+    function recordLaunch(appId) {
+        history = Lib.recordLaunch(history, appId, Clock.now.getTime())
+        SettingsStore.setValue(historyKey, JSON.stringify(history), true)
+        Qt.callLater(_rebuild)
+    }
+    function clearHistory() {
+        const had = Object.keys(history).length > 0
+        history = ({})
+        SettingsStore.remove(historyKey)
+        if (had) _rebuild()
+    }
+    // Pull the cards down this far (and let go) to enter list mode (spec 10.2).
+    readonly property real pullToList: 60
 
     // Layout / motion constants.
     readonly property real searchBarHeight: 36
     readonly property real clearButtonWidth: 32
+    readonly property real cardInset: 27.5
+    readonly property real cardColumnGap: 22
+    readonly property real cardRowGap: 12
 
     property var _apps: []
     property var _cards: []
@@ -74,13 +100,79 @@ Item {
         })
     }
 
+    // ---- long-press menu
+    readonly property bool menuOpen: menu.open
+    readonly property string menuAppId: menu.open ? menu.appId : ""
+    property Item _menuIcon: null
+    // True when the app has a place on the Home Screen (a page, a folder or the dock). Without a
+    // home screen nothing can be added, so the action is hidden as well.
+    function isOnHome(appId) {
+        const home = Registry.object("homescreen")
+        if (!home || !home.layoutModel) return true
+        return home.layoutModel.find("app:" + appId) !== null
+    }
+    function showMenu(appId, iconItem) {
+        const rows = [{ id: "open", label: qsTr("Open"), icon: "go-next-symbolic" }]
+        if (!isOnHome(appId))
+            rows.push({ id: "addToHome", label: qsTr("Add to Home Screen"), icon: "list-add-symbolic" })
+        _menuIcon = iconItem || null
+        menu.appId = appId
+        menu.itemRect = iconItem ? iconItem.mapToItem(root, 0, 0, iconItem.width, iconItem.height)
+                                 : Qt.rect(width / 2, height / 2, 0, 0)
+        menu.rows = rows
+        Haptics.impact(Haptics.Medium)
+        menu.open = true
+    }
+    function closeMenu() { menu.open = false }
+    function addToHome(appId) {
+        const home = Registry.object("homescreen")
+        if (!home || !home.layoutModel) return false
+        const ok = home.addApp(appId, Math.max(0, home.layoutModel.pageCount - 1))
+        if (ok) Haptics.notification(Haptics.Success)
+        return ok
+    }
+    // ---- drag out to a home page (hold, then move): the home screen takes the app under the finger
+    readonly property bool draggingOut: _dragOut
+    property bool _dragOut: false
+    property bool _resetAfterDrag: false
+    function beginDragOut(appId, scenePoint) {
+        menu.open = false
+        const home = Registry.object("homescreen")
+        if (!home || typeof home.beginExternalDrag !== "function") return false
+        _dragOut = true                     // before the call: it pages away and closes the library
+        if (home.beginExternalDrag("app", appId, scenePoint) === false) {
+            _dragOut = false
+            if (_resetAfterDrag) { _resetAfterDrag = false; closeFolder(); endSearch() }
+        }
+        return _dragOut
+    }
+    function moveDragOut(scenePoint) {
+        const home = Registry.object("homescreen")
+        if (_dragOut && home) home.moveExternalDrag(scenePoint)
+    }
+    function endDragOut() {
+        if (!_dragOut) return
+        _dragOut = false
+        const home = Registry.object("homescreen")
+        if (home) home.endExternalDrag()
+        if (_resetAfterDrag) { _resetAfterDrag = false; closeFolder(); endSearch() }
+    }
+
+    function _menuAction(actionId) {
+        const appId = menu.appId
+        const icon = _menuIcon
+        menu.open = false
+        if (actionId === "open") launch(appId, icon)
+        else if (actionId === "addToHome") addToHome(appId)
+    }
+
     function _rebuild() {
         const apps = []
         for (let i = 0; i < AppModel.count; ++i)
             apps.push(AppModel.get(i))
         _apps = apps
         _sorted = Lib.sortedByName(apps)
-        _cards = Lib.buildCards(apps, recents)
+        _cards = Lib.buildCards(apps, recents, history, Clock.now.getTime())
         _updateRows()
     }
     function _updateRows() {
@@ -99,11 +191,14 @@ Item {
         target: AppModel
         function onModelReset() { Qt.callLater(root._rebuild) }
         function onCountChanged() { Qt.callLater(root._rebuild) }
+        function onLaunched(appId) { root.recordLaunch(appId) }
     }
     Connections {
         target: ShellState
         function onAppLibraryOpenChanged() {
             if (!ShellState.appLibraryOpen) {
+                // a drag-out holds the finger in a folder or list row: reset once it ends
+                if (root._dragOut) { root._resetAfterDrag = true; return }
                 root.closeFolder()
                 root.endSearch()
             }
@@ -132,15 +227,18 @@ Item {
         opacity: 1 - Motion.clamp(searchSpring.value * 1.5, 0, 1)
         visible: opacity > 0.01
         interactive: !root.searching && !folder.opened
+        onDragEnded: if (contentY <= -root.pullToList) root.beginSearch()
 
         Grid {
             id: grid
             objectName: "cardGrid"
-            x: Theme.margin
+            // spec 10.2: 158 pt cards at x 27.5 / 207.5 (the small widget size), rows 158 + label + 12
+            x: root.cardInset
             y: Theme.spacing.s
             columns: 2
-            spacing: Theme.spacing.l
-            readonly property real cardWidth: (cardsFlick.width - 2 * Theme.margin - spacing) / 2
+            columnSpacing: root.cardColumnGap
+            rowSpacing: root.cardRowGap
+            readonly property real cardWidth: (cardsFlick.width - 2 * root.cardInset - columnSpacing) / 2
             Repeater {
                 model: root.cards
                 delegate: CategoryCard {
@@ -153,6 +251,10 @@ Item {
                     apps: modelData.apps
                     launchOnly: modelData.launchOnly
                     onAppActivated: (id, item) => root.launch(id, item)
+                    onAppHeld: (id, item) => root.showMenu(id, item)
+                    onAppDragStarted: (id, p) => root.beginDragOut(id, p)
+                    onAppDragMoved: (p) => root.moveDragOut(p)
+                    onAppDragEnded: root.endDragOut()
                     onFolderRequested: (cid, item) => root.openFolder(cid, item)
                 }
             }
@@ -187,6 +289,10 @@ Item {
             }
             showScrubber: root.query.trim().length === 0
             onAppActivated: (id, item) => root.launch(id, item)
+            onAppHeld: (id, item) => root.showMenu(id, item)
+            onAppDragStarted: (id, p) => root.beginDragOut(id, p)
+            onAppDragMoved: (p) => root.moveDragOut(p)
+            onAppDragEnded: root.endDragOut()
         }
         ShellText {
             objectName: "noResults"
@@ -204,7 +310,7 @@ Item {
         id: searchBar
         objectName: "searchBar"
         x: Theme.margin
-        y: Theme.safeArea.top + Theme.spacing.xs
+        y: Theme.safeArea.top + Theme.spacing.s       // 52..88 on the reference screen
         width: parent.width - 2 * Theme.margin
         height: searchBarHeight
 
@@ -253,6 +359,8 @@ Item {
             TextInput {
                 id: searchField
                 objectName: "searchField"
+                Accessible.role: Accessible.EditableText
+                Accessible.name: qsTr("Search apps")
                 anchors {
                     left: glass.right
                     leftMargin: Theme.spacing.s
@@ -315,6 +423,26 @@ Item {
         objectName: "categoryFolder"
         anchors.fill: parent
         onAppActivated: (id, item) => root.launch(id, item)
+        onAppHeld: (id, item) => root.showMenu(id, item)
+        onAppDragStarted: (id, p) => root.beginDragOut(id, p)
+        onAppDragMoved: (p) => root.moveDragOut(p)
+        onAppDragEnded: root.endDragOut()
         onCloseRequested: root.closeFolder()
+    }
+
+    // ---------------------------------------------------------------- long-press menu
+    LibraryMenu {
+        id: menu
+        objectName: "libraryMenu"
+        anchors.fill: parent
+        z: 50
+        onDismissed: open = false
+        onTriggered: (actionId) => root._menuAction(actionId)
+    }
+    Connections {
+        target: ShellState
+        function onAppVisibleChanged() { menu.open = false }
+        function onLockedChanged() { menu.open = false }
+        function onAppLibraryOpenChanged() { if (!ShellState.appLibraryOpen) menu.open = false }
     }
 }

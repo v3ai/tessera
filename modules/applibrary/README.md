@@ -21,9 +21,20 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - signal `launchRequested(string appId)`
   - read-only `cards`, `sortedApps`, `openFolderId`, `query`, `searchProgress`, `folderProgress`; `searching` (bool)
   - functions `launch(appId, iconItem)` (writes `ShellState.launchOrigin`/`launchingAppId`, emits `launchRequested`, calls `AppModel.launch`), `openFolder(cardId, fromItem)`, `closeFolder()`, `beginSearch()`, `endSearch()`
-- Private parts: `CategoryCard`, `CategoryFolder`, `AlphaList`, `SectionScrubber`, `AppTile`, `Library.js` (category mapping, card building, A-Z index; pure functions)
+  - long-press menu (0.5 s on any app: card icon, folder icon, list row): `showMenu(appId, iconItem)`, `closeMenu()`,
+    `addToHome(appId)`, `isOnHome(appId)`, read-only `menuOpen`, `menuAppId`. Rows "Open" and, only when the app has no
+    place on the Home Screen, "Add to Home Screen" (`Registry.object("homescreen").addApp(appId, lastPage)`,
+    `notification(success)`). objectNames `libraryMenu`, `libraryMenuPanel`, `libraryMenuIcon`, `libraryMenu_<id>`
+  - drag out: hold an app, then move 10 pt - the menu closes and `Registry.object("homescreen").beginExternalDrag("app", appId, scenePoint)`
+    takes it to the last home page under the finger (`moveExternalDrag` / `endExternalDrag` follow); read-only `draggingOut`.
+    Closing the library during the drag defers its reset (search, folder) to the drop
+- Accessibility: cards are groupings named by category, icons and list rows buttons named by app (badge count as
+  description), the cluster a button "More <category> apps" (`clusterButton`), the search field an editable text
+  "Search apps", the A-Z index a slider "Section index"
+- **AppCategories** (singleton): `categoryOf(categories)`, `title(categoryId)`, `folderName(categoriesA, categoriesB)` - shared with the home screen
+- Private parts: `CategoryCard`, `CategoryFolder`, `AlphaList`, `SectionScrubber`, `AppTile`, `HoldArea`, `LibraryMenu`, `Library.js` (category mapping, card building, A-Z index; pure functions)
 
-Cards: Suggestions (recently launched here, padded with the first apps), Recently Added (newest first by the optional `addedAt` app field, else reverse model order), then Social, Productivity, Utilities, Entertainment, Creativity, Information & Reading, Other from the .desktop `Categories` (specific categories such as Telephony or Photography win over main ones; empty cards are hidden). Suggestions/Recently Added launch from their small icons; category mini 2x2 (or title) opens the folder.
+Cards (spec 10.2): 158 pt cards in two columns at x 27.5 / 207.5 (rows 158 + 36 label + 12), 14 pt padding and 60 pt slots; search field at y 52..88. Suggestions: 4 large icons ranked by launches in the last 14 days (launches near the current time of day count double), padded with recent launches and then the first apps. Recently Added: newest first by the optional `addedAt` app field, else reverse model order; 3 large + cluster. Then the categories (Social, Productivity, Utilities, Entertainment, Creativity, Information & Reading, Other, from the .desktop `Categories`; specific categories such as Telephony or Photography win over main ones; empty cards are hidden), ordered by their launches in the window, ties by title, Other last; apps inside by launches, ties by name. Up to 4 apps fill all four slots, more show 3 large + a 2 x 2 cluster of 26 pt icons that opens the category view (352 pt panel, 4 columns, up to 70 % tall). Launch history: `history` ({appId: [ms]}, fed by `AppModel.launched` from every surface, pruned to 14 days, SettingsStore `applibrary.launches`, memory only in ephemeral sessions); `clearHistory()`. Pulling the cards down 60 pt and letting go enters list mode.
 
 ## ShellState
 
@@ -37,7 +48,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 - Categories from AppModel `categories` role (freedesktop main categories) mapped to a small set of folders
 - Search field filters via AppModel.search(); list view grouped A-Z with section index
-- Screens: `applibrary.png`, `applibrary-search.png` (+ `-dark`, `applibrary-folder[-dark].png`, `applibrary-scrub.png`)
+- Screens: `applibrary.png`, `applibrary-search.png` (+ `-dark`, `applibrary-folder[-dark].png`, `applibrary-scrub.png`, `applibrary-menu[-dark].png`)
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L applibrary` passes with no QML warnings
 - Existing tests in `modules/applibrary/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/applibrary/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -57,7 +68,9 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 scripts/build.sh && ctest --test-dir build -L applibrary --output-on-failure
 C="build/bin/tessera-shot --component Tessera.AppLibrary/AppLibrary"
 $C --out modules/applibrary/screens/applibrary.png
-$C --script '[{"tap":[196,66]},{"wait":900}]' --out modules/applibrary/screens/applibrary-search.png   # tap the search field
-$C --script '[{"tap":[142,652]},{"wait":1000}]' --out modules/applibrary/screens/applibrary-folder.png   # Utilities mini cluster
+$C --script '[{"tap":[196,70]},{"wait":900}]' --out modules/applibrary/screens/applibrary-search.png   # tap the search field
+$C --script '[{"drag":{"from":[196,760],"to":[196,460],"ms":1200}},{"wait":1200},{"tap":[321,725]},{"wait":1000}]' --out modules/applibrary/screens/applibrary-folder.png   # scroll, Utilities cluster
+H="Registry.object('homescreen')"   # menu with "Add to Home Screen": remove Messages from home, page to the library, hold it
+build/bin/tessera-shot --script "[{\"js\":\"$H.layoutModel.remove('app:org.tessera.mock.messages'); $H.goToPage($H.layoutModel.pageCount)\"},{\"wait\":1200},{\"press\":[142,148]},{\"wait\":1000}]" --out modules/applibrary/screens/applibrary-menu.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

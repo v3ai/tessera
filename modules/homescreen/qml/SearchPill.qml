@@ -1,30 +1,20 @@
-// SearchPill - the small "Search" capsule above the dock; a tap opens search.
+// SearchPill - the search face of the PageControl: magnifier + "Search". The capsule behind it
+// belongs to PageControl; a tap (handled by the home screen) opens search.
 import QtQuick
 import Tessera.Core
 
 Item {
     id: root
-    property bool pressed: false
-    implicitWidth: 96
+    implicitWidth: row.implicitWidth
     implicitHeight: 30
+    width: implicitWidth
+    height: implicitHeight
 
-    Material {
-        anchors.fill: parent
-        kind: "dock"
-        source: Backdrops.wallpaper
-        radius: height / 2
-    }
-    Rectangle {
-        anchors.fill: parent
-        radius: height / 2
-        color: Qt.rgba(0, 0, 0, 0.3)
-        opacity: root.pressed ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Motion.fast } }
-    }
     Row {
+        id: row
         anchors.centerIn: parent
         spacing: 5
         Icon { anchors.verticalCenter: parent.verticalCenter; name: "system-search-symbolic"; size: 13; color: Theme.onWallpaper }
-        ShellText { text: qsTr("Search"); font: Theme.footnote; color: Theme.onWallpaper }
+        ShellText { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Search"); font: Theme.footnote; color: Theme.onWallpaper }
     }
 }

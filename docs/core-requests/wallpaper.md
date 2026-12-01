@@ -19,3 +19,13 @@
 - Packaging dependency: packaging owner.
 - Settings app: informational.
 - Screen-off: `ShellState.screenOn` already exists (writer: power); the wallpaper can bind to it today. No core change needed.
+
+## Blur tokens and the remaining blur states (WP-1)
+- Status: open
+- Need: `Theme.blur.overlay` (30 pt: folder, App Library, search), `Theme.blur.list` (40 pt) and a
+  `Theme.blur.fallbackDim` (0.15) for renderers without GPU effects. Wallpaper.qml holds them as local
+  `overlayBlur`, `maxBlur`, `fallbackDim`.
+- Need: `ShellState.homePosition` (CORE-4) so the wallpaper can blur (30 pt x t) and dim (0.2 t) for the
+  Today page, and an App Library list-mode flag (e.g. `ShellState.appLibrarySearching`, written by
+  applibrary) for its 40 pt / 0.45 state. Until then the home screen draws its own Today veil and the App
+  Library keeps its own list backdrop.

@@ -4,6 +4,7 @@
 // `layout` value and schedules a save to filePath (~/.config/tessera/homescreen.json).
 import QtQuick
 import Tessera.Core
+import Tessera.AppLibrary
 import "HomeLayout.js" as L
 
 QtObject {
@@ -55,6 +56,7 @@ QtObject {
         if (stored) {
             if (!Array.isArray(stored.hidden)) stored.hidden = []
             if (!stored.nextId) stored.nextId = 1
+            if (!Array.isArray(stored.today)) stored.today = L.defaultToday()
             layout = L.reconcile(stored, installedIds(), LiveSettings.newAppsToHome)
         } else {
             layout = L.defaultLayout(installed())
@@ -102,11 +104,19 @@ QtObject {
     // ---- mutators (each commits)
     function move(id, page, index) { commit(L.move(layout, id, page, index)) }
     function moveToDock(id, index) { commit(L.moveToDock(layout, id, index)) }
-    function createFolder(targetId, draggedId) {
-        const t = L.itemById(layout, targetId)
-        const name = t ? L.categoryName(AppModel.app(t.appId).categories) : "Folder"
-        commit(L.createFolder(layout, targetId, draggedId, name))
+    // Default folder name: the App Library category the two apps share, else the target's, else "Folder".
+    function folderNameFor(targetId, draggedId) {
+        const t = L.itemById(layout, targetId), d = L.itemById(layout, draggedId)
+        return AppCategories.folderName(d && d.appId ? AppModel.app(d.appId).categories : [],
+                                        t && t.appId ? AppModel.app(t.appId).categories : [])
     }
+    function createFolder(targetId, draggedId) { commit(L.createFolder(layout, targetId, draggedId, folderNameFor(targetId, draggedId))) }
+    function resizeWidget(id, size) { commit(L.resizeWidget(layout, id, size)) }
+    // Today page widgets (layout.today)
+    function todayItems() { return layout.today || [] }
+    function addTodayWidget(widget, size) { commit(L.addTodayWidget(layout, widget, size)) }
+    function removeToday(id) { commit(L.removeToday(layout, id)) }
+    function moveToday(id, index) { commit(L.moveToday(layout, id, index)) }
     function addToFolder(folderId, draggedId) { commit(L.addToFolder(layout, folderId, draggedId)) }
     function reorderInFolder(folderId, appId, index) { commit(L.reorderInFolder(layout, folderId, appId, index)) }
     function renameFolder(folderId, name) { commit(L.renameFolder(layout, folderId, name)) }

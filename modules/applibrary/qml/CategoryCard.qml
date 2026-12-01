@@ -12,19 +12,29 @@ Item {
     property bool launchOnly: false
 
     signal appActivated(string appId, Item iconItem)
+    signal appHeld(string appId, Item iconItem)
+    signal appDragStarted(string appId, point scenePoint)
+    signal appDragMoved(point scenePoint)
+    signal appDragEnded()
     signal folderRequested(string cardId, Item miniItem)
 
     readonly property real pad: 14        // inner padding of the card
-    readonly property real gap: 14        // gap between big icons
+    readonly property real gap: 10        // gap between slots: a 158 pt card has 60 pt slots
     readonly property real miniSlop: 10   // extra tap margin around the mini cluster
     readonly property real bigSize: (width - 2 * pad - gap) / 2
-    readonly property real miniGap: 6
+    readonly property real miniGap: 8     // cluster: 2 x 2 icons of 26 pt in a 60 pt slot
     readonly property real miniSize: (bigSize - miniGap) / 2
-    readonly property var big: apps.slice(0, 3)
-    readonly property var rest: apps.slice(3, 7)
+    // Up to four apps fill all four slots (no cluster); more get three slots plus the cluster.
+    readonly property bool hasCluster: apps.length > 4
+    readonly property var big: hasCluster ? apps.slice(0, 3) : apps.slice(0, 4)
+    readonly property var rest: hasCluster ? apps.slice(3, 7) : []
     readonly property alias miniItem: mini
 
-    implicitHeight: width + 24
+    implicitHeight: width + labelHeight
+    readonly property real labelHeight: 36   // the label region below the card
+
+    Accessible.role: Accessible.Grouping
+    Accessible.name: root.title
 
     Item {
         id: box
@@ -49,6 +59,10 @@ Item {
                 y: root.pad + Math.floor(index / 2) * (root.bigSize + root.gap)
                 objectName: "bigIcon" + index
                 onActivated: (id, item) => root.appActivated(id, item)
+                onHeld: (id, item) => root.appHeld(id, item)
+                onDragStarted: (id, p) => root.appDragStarted(id, p)
+                onDragMoved: (p) => root.appDragMoved(p)
+                onDragEnded: root.appDragEnded()
             }
         }
         // Mini 2x2 in the fourth cell.
@@ -74,6 +88,10 @@ Item {
                     enabled: root.launchOnly
                     objectName: "miniIcon" + index
                     onActivated: (id, item) => root.appActivated(id, item)
+                    onHeld: (id, item) => root.appHeld(id, item)
+                    onDragStarted: (id, p) => root.appDragStarted(id, p)
+                    onDragMoved: (p) => root.appDragMoved(p)
+                    onDragEnded: root.appDragEnded()
                 }
             }
         }
@@ -81,11 +99,16 @@ Item {
         // not individually tappable in category cards).
         Item {
             id: miniHit
+            objectName: "clusterButton"
             x: mini.x - root.miniSlop
             y: mini.y - root.miniSlop
             width: mini.width + 2 * root.miniSlop
             height: mini.height + 2 * root.miniSlop
             enabled: !root.launchOnly && root.rest.length > 0
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("More %1 apps").arg(root.title)
+            Accessible.ignored: !enabled
+            Accessible.onPressAction: root.folderRequested(root.cardId, mini)
             TapHandler {
                 gesturePolicy: TapHandler.ReleaseWithinBounds
                 onTapped: root.folderRequested(root.cardId, mini)
@@ -95,7 +118,7 @@ Item {
     ShellText {
         objectName: "cardTitle"
         anchors.top: box.bottom
-        anchors.topMargin: 6
+        anchors.topMargin: Theme.spacing.s
         width: parent.width
         horizontalAlignment: Text.AlignHCenter
         text: root.title

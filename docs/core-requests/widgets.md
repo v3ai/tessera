@@ -18,3 +18,20 @@
 - Bluetooth device battery level: **declined for core** (services).
 - Home screen vertical drag vs. WidgetStack: **no core change** (homescreen/widgets agree on `WidgetStack.gestureActive`).
 - Shared cell/gap: `Theme.grid.cellGap` and `Theme.grid.cellWidth` exist now (see homescreen.md).
+
+## Grid frame sizes (CORE-1)
+- Status: open
+- Need: `Theme.grid.columnPitch` (90), `rowPitch` (98), `widgetOverhang` (4) and `Theme.grid.widgetSize(size)`
+  (small 158 x 158, medium 338 x 158, large 338 x 354 on the 393 pt profile), with `Theme.iconSize.app` = 60.
+- Why: widget frames must line up with the icon edges of the home grid (spec 2.2, W-2). Today
+  `Theme.grid.cellWidth` gives 2 x 2 tiles of 170 pt and square large tiles.
+- Workaround meanwhile: `WidgetCatalog.iconSize/columnPitch/rowPitch/overhang` and `WidgetCatalog.frameSize(size)`
+  hold the values locally; `WidgetFrame` sizes itself from `frameSize`. Switch to the Theme tokens when they land.
+
+## SpringValue `running` changes inside the animation tick
+- Status: open (note for core)
+- What: `SpringValue.running` flips to false from inside the ticker's `updateCurrentTime`. A QML `Timer`
+  (internally a paused animation) started from a handler of that change makes Qt print
+  `QUnifiedTimer::stopAnimationDriver: driver is not running` in tests (fails the QWARN regex).
+- Workaround: WidgetStack's 1 s indicator linger is a `NumberAnimation` instead of a `Timer`.
+- Proposed: emit `runningChanged`/`settled` queued (or after the tick), so handlers can start timers.

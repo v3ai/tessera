@@ -33,7 +33,9 @@ Item {
             library.endSearch()
             library.closeFolder()
             library.recents = []
+            library.clearHistory()
             spy.clear()
+            wait(50)                                           // let the card grid place rebuilt delegates
             tryVerify(() => library.searchProgress < 0.01 && library.folderProgress < 0.01, 3000)
         }
         function cleanup() { AppWindowModel.closeAll() }
@@ -50,13 +52,14 @@ Item {
             const ids = cardIds()
             compare(ids[0], "suggestions")
             compare(ids[1], "recent")
-            // mock apps: every category except "other" is populated
-            compare(ids.slice(2), ["social", "productivity", "utilities", "entertainment", "creativity", "information"])
+            // mock apps: every category except "other" is populated; without usage the cards go by name
+            compare(ids.slice(2), ["creativity", "entertainment", "information", "productivity", "social", "utilities"])
             const social = library.cards.find(c => c.id === "social")
             compare(social.apps.map(a => a.name), ["Messages", "Phone"])
             const util = library.cards.find(c => c.id === "utilities")
             verify(util.apps.length > 4)
-            compare(library.cards[0].apps.length, 7)
+            compare(library.cards[0].apps.length, 4)
+            compare(library.cards[1].apps.length, 7)
         }
 
         function test_cardLayout() {
@@ -128,7 +131,7 @@ Item {
         }
 
         function test_launchOnlyCardMiniIconsLaunch() {
-            const card = find(library, "card_suggestions")
+            const card = find(library, "card_recent")
             const c = centerIn(find(card, "miniIcon0"))
             mouseClick(top, c.x, c.y)
             compare(library.openFolderId, "")
@@ -324,5 +327,269 @@ Item {
             verify(!library.searching)
             compare(library.openFolderId, "")
         }
+
+        // ------------------------------------------------------------ long-press menu (AL-1)
+        function holdOn(item) {
+            // a launch in an earlier test rebuilds the cards; let the grid place the new delegates
+            wait(50)                                           // let the card grid place rebuilt delegates
+            let c = centerIn(item)
+            tryVerify(() => { const n = centerIn(item); const same = n.x === c.x && n.y === c.y; c = n; return same }, 2000)
+            mousePress(top, c.x, c.y)
+            wait(650)
+            mouseRelease(top, c.x, c.y)
+            return c
+        }
+        function installFakeHome(onHome) {
+            fakeLayout.onHome = onHome
+            fakeHome.added = []
+            Registry.registerObject("homescreen", fakeHome)
+        }
+        function removeFakeHome() {
+            if (Registry.object("homescreen") === fakeHome) Registry.unregisterObject("homescreen")
+        }
+
+        function test_longPressShowsMenu() {
+            installFakeHome([])
+            const before = Haptics.eventCount
+            holdOn(find(find(library, "card_social"), "bigIcon0"))
+            const menu = find(library, "libraryMenu")
+            verify(menu.open)
+            compare(library.menuAppId, "org.tessera.mock.messages")
+            verify(Haptics.eventCount > before)
+            tryVerify(() => menu.shown > 0.95)
+            verify(find(menu, "libraryMenu_open") !== null)
+            verify(find(menu, "libraryMenu_addToHome") !== null)
+            compare(spy.count, 0)                              // holding does not launch
+            // a tap outside closes it, without launching
+            mouseClick(top, 200, 820)
+            compare(menu.open, false)
+            compare(spy.count, 0)
+            // list rows (search) and folder icons have the menu too
+            library.beginSearch()
+            waitSettled("searchProgress", 1)
+            const list = find(library, "alphaList")
+            tryVerify(() => list.itemAtIndex(0) !== null)
+            holdOn(list.itemAtIndex(0))
+            verify(menu.open)
+            compare(library.menuAppId, library.sortedApps[0].appId)
+            library.closeMenu()
+            library.endSearch()
+            removeFakeHome()
+        }
+
+        function test_addToHomeScreenUnhidesApp() {
+            installFakeHome([])
+            holdOn(find(find(library, "card_social"), "bigIcon0"))
+            const menu = find(library, "libraryMenu")
+            tryVerify(() => menu.shown > 0.95)
+            const add = find(menu, "libraryMenu_addToHome")
+            const c = centerIn(add)
+            mouseClick(top, c.x, c.y)
+            compare(menu.open, false)
+            compare(fakeHome.added, ["org.tessera.mock.messages@1"])   // the last page of two
+            compare(Haptics.lastEvent, "notification-success")
+            compare(spy.count, 0)
+            removeFakeHome()
+        }
+
+        function test_menuHiddenActionWhenAlreadyOnHome() {
+            installFakeHome(["org.tessera.mock.messages"])
+            holdOn(find(find(library, "card_social"), "bigIcon0"))
+            const menu = find(library, "libraryMenu")
+            verify(menu.open)
+            verify(find(menu, "libraryMenu_open") !== null)
+            compare(find(menu, "libraryMenu_addToHome"), null)
+            // "Open" launches with the icon as origin
+            tryVerify(() => menu.shown > 0.95)
+            const c = centerIn(find(menu, "libraryMenu_open"))
+            mouseClick(top, c.x, c.y)
+            compare(spy.count, 1)
+            compare(ShellState.launchingAppId, "org.tessera.mock.messages")
+            removeFakeHome()
+        }
+
+        // ------------------------------------------------------------ drag out (AL-4)
+        function test_dragOutRequestsHomeDrag() {
+            installFakeHome([])
+            fakeHome.drags = []
+            ShellState.appLibraryOpen = true
+            const icon = find(find(library, "card_social"), "bigIcon0")
+            wait(50)                                           // let the card grid place rebuilt delegates
+            const c = centerIn(icon)
+            mousePress(top, c.x, c.y)
+            wait(650)                                          // hold: the menu opens
+            verify(library.menuOpen)
+            mouseMove(top, c.x + 4, c.y + 4)                   // below the drag threshold
+            compare(fakeHome.drags.length, 0)
+            mouseMove(top, c.x + 12, c.y + 14)
+            mouseMove(top, c.x + 40, c.y + 60)
+            verify(!library.menuOpen)                          // the menu gives way to the drag
+            verify(library.draggingOut)
+            compare(fakeHome.drags[0], "begin app org.tessera.mock.messages")
+            compare(fakeHome.drags[1], "move " + Math.round(c.x + 40) + "," + Math.round(c.y + 60))
+            mouseRelease(top, c.x + 40, c.y + 60)
+            compare(fakeHome.drags[fakeHome.drags.length - 1], "end")
+            verify(!library.draggingOut)
+            compare(spy.count, 0)                              // a drag never launches
+            removeFakeHome()
+        }
+        function test_dragOutFromListDefersReset() {
+            installFakeHome([])
+            fakeHome.drags = []
+            ShellState.appLibraryOpen = true
+            library.beginSearch()
+            waitSettled("searchProgress", 1)
+            const list = find(library, "alphaList")
+            tryVerify(() => list.itemAtIndex(0) !== null)
+            wait(50)                                           // let the card grid place rebuilt delegates
+            const c = centerIn(list.itemAtIndex(0))
+            mousePress(top, c.x, c.y)
+            wait(650)
+            mouseMove(top, c.x + 20, c.y + 20)
+            compare(fakeHome.drags[0], "begin app " + library.sortedApps[0].appId)
+            verify(library.searching)                          // the library closed but keeps the finger's row
+            mouseMove(top, c.x + 30, c.y + 40)
+            mouseRelease(top, c.x + 30, c.y + 40)
+            compare(fakeHome.drags[fakeHome.drags.length - 1], "end")
+            verify(!library.searching)                         // reset once the drag ended
+            removeFakeHome()
+        }
+        // ------------------------------------------------------------ card rules (AL-2)
+        function test_suggestionsShowFourLarge() {
+            const card = find(library, "card_suggestions")
+            compare(card.apps.length, 4)
+            compare(card.big.length, 4)
+            compare(card.rest.length, 0)
+            compare(find(card, "miniCluster").visible, false)
+            const b3 = find(card, "bigIcon3")
+            verify(b3 !== null)
+            compare(b3.width, find(card, "bigIcon0").width)
+        }
+        function test_cardMetrics() {
+            const card = find(library, "card_creativity")       // third card: left column
+            fuzzyCompare(card.width, 158, 0.01)
+            fuzzyCompare(card.mapToItem(top, 0, 0).x, 27.5, 0.01)
+            fuzzyCompare(find(card, "bigIcon0").width, 60, 0.01)
+            const util = find(library, "card_utilities")
+            fuzzyCompare(find(util, "miniIcon0").width, 26, 0.01)
+            const second = find(library, "card_recent")
+            fuzzyCompare(second.mapToItem(top, 0, 0).x, 207.5, 0.01)
+            const sugg = find(library, "card_suggestions")
+            fuzzyCompare(sugg.mapToItem(top, 0, 0).y, 104, 0.5)
+            const field = find(library, "searchBar")
+            fuzzyCompare(field.mapToItem(top, 0, 0).y, Theme.safeArea.top + 8, 0.01)
+            compare(field.height, 36)
+        }
+        function test_smallCategoryHasNoCluster() {
+            const card = find(library, "card_social")              // Messages, Phone
+            compare(card.apps.length, 2)
+            compare(card.big.length, 2)
+            compare(find(card, "miniCluster").visible, false)
+            compare(find(card, "clusterButton").enabled, false)
+            // pure rule: four apps fill the four slots, five make a cluster
+            const four = Lib.buildCards([{ appId: "a", name: "A", categories: ["Game"] }, { appId: "b", name: "B", categories: ["Game"] },
+                                         { appId: "c", name: "C", categories: ["Game"] }, { appId: "d", name: "D", categories: ["Game"] }], [], {}, 0)
+            compare(four.find(c => c.id === "entertainment").apps.length, 4)
+        }
+        function test_categoriesOrderedByUsage() {
+            const now = Clock.now.getTime()
+            // pure: launches order the cards and the apps inside; old launches do not count
+            const apps = [{ appId: "a", name: "Alpha", categories: ["Game"] }, { appId: "b", name: "Beta", categories: ["Game"] },
+                          { appId: "c", name: "Calc", categories: ["Calculator"] }]
+            let h = {}
+            h = Lib.recordLaunch(h, "b", now - 3600000)
+            h = Lib.recordLaunch(h, "c", now - 1800000)
+            h = Lib.recordLaunch(h, "c", now)
+            h.a = [now - 20 * 86400000]                           // 20 days ago: outside the window
+            const cards = Lib.buildCards(apps, [], h, now)
+            compare(cards.slice(1).filter(c => c.id !== "recent").map(c => c.id), ["utilities", "entertainment"])
+            compare(cards.find(c => c.id === "entertainment").apps.map(a => a.appId), ["b", "a"])
+            compare(cards[0].apps.map(a => a.appId).slice(0, 2), ["c", "b"])   // suggestions by score
+            compare(Lib.recordLaunch(h, "b", now).a, undefined)    // pruned
+            // live: launches through AppModel reorder the library (the last category by name moves up)
+            const id = "org.tessera.mock.music"
+            const cat = library.cards.slice(2).find(c => c.apps.some(a => a.appId === id))
+            verify(cat.apps[0].appId !== id)
+            verify(cardIds()[2] !== cat.id)
+            AppModel.launch(id)
+            AppModel.launch(id)
+            tryVerify(() => cardIds()[2] === cat.id)
+            compare(library.cards[0].apps[0].appId, id)
+            compare(library.cards.find(c => c.id === cat.id).apps[0].appId, id)
+            compare(JSON.parse(SettingsStore.value("applibrary.launches"))[id].length, 2)
+            AppWindowModel.closeAll()
+        }
+        function test_pullDownEntersListMode() {
+            const flick = find(library, "cardsFlick")
+            // a short pull springs back
+            mousePress(top, 200, 300)
+            for (let i = 1; i <= 6; ++i) mouseMove(top, 200, 300 + i * 6)
+            mouseRelease(top, 200, 336)
+            tryVerify(() => Math.abs(flick.contentY) < 0.5, 3000)
+            verify(!library.searching)
+            // past 60 pt: list mode
+            mousePress(top, 200, 300)
+            for (let i = 1; i <= 12; ++i) mouseMove(top, 200, 300 + i * 20)
+            verify(flick.contentY <= -60, "pulled: " + flick.contentY)
+            mouseRelease(top, 200, 540)
+            verify(library.searching)
+            waitSettled("searchProgress", 1)
+            library.endSearch()
+        }
+
+        // ------------------------------------------------------------ accessibility (AL-3)
+        function test_libraryAccessibleNames() {
+            const card = find(library, "card_utilities")
+            compare(card.Accessible.role, Accessible.Grouping)
+            compare(card.Accessible.name, "Utilities")
+            const big = find(card, "bigIcon0")
+            compare(big.Accessible.role, Accessible.Button)
+            compare(big.Accessible.name, AppModel.app(big.appId).name)
+            compare(big.Accessible.description, "")
+            Badges.set(big.appId, 2)
+            compare(big.Accessible.description, "2 notifications")
+            Badges.clear()
+            const cluster = find(card, "clusterButton")
+            compare(cluster.Accessible.role, Accessible.Button)
+            compare(cluster.Accessible.name, "More Utilities apps")
+            compare(find(library, "searchField").Accessible.name, "Search apps")
+            compare(find(library, "scrubber").Accessible.role, Accessible.Slider)
+            library.beginSearch()
+            waitSettled("searchProgress", 1)
+            const list = find(library, "alphaList")
+            tryVerify(() => list.itemAtIndex(0) !== null)
+            const row = list.itemAtIndex(0)
+            compare(row.Accessible.role, Accessible.Button)
+            compare(row.Accessible.name, library.sortedApps[0].name)
+            library.endSearch()
+        }
+
+        function test_holdWithoutMoveDoesNotLaunch() {
+            const c = centerIn(find(find(library, "card_social"), "bigIcon0"))
+            mousePress(top, c.x, c.y)
+            wait(650)
+            mouseRelease(top, c.x, c.y)
+            compare(spy.count, 0)
+            verify(library.menuOpen)
+            library.closeMenu()
+        }
+    }
+
+    // A stand-in for the home screen: layoutModel.find() and addApp() are what the library uses.
+    QtObject {
+        id: fakeLayout
+        property var onHome: []
+        readonly property int pageCount: 2
+        function find(key) { return onHome.indexOf(key.substring(4)) >= 0 ? ({ where: "page" }) : null }
+    }
+    QtObject {
+        id: fakeHome
+        property var added: []
+        readonly property var layoutModel: fakeLayout
+        function addApp(appId, page) { added = added.concat([appId + "@" + page]); return true }
+        property var drags: []
+        function beginExternalDrag(kind, payload, p) { drags = drags.concat(["begin " + kind + " " + payload]); ShellState.appLibraryOpen = false; return true }
+        function moveExternalDrag(p) { drags = drags.concat(["move " + Math.round(p.x) + "," + Math.round(p.y)]) }
+        function endExternalDrag() { drags = drags.concat(["end"]) }
     }
 }

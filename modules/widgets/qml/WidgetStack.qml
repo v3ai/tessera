@@ -1,8 +1,12 @@
 // WidgetStack — several widgets in one tile; swipe vertically to flip between
 // them. The pages follow the finger 1:1 (rubber-banded at both ends) and settle
-// on a spring with the release velocity; a small dot column shows the position.
+// on a spring with the release velocity (at most one page per flick); a column of
+// dots beside the tile shows the position while touching and for a second after.
 //
 //   WidgetStack { size: "medium"; widgetIds: ["weather", "calendar", "clock"] }
+//
+// A host that owns the touch input (the home screen) drives the paging with
+// beginExternalDrag() / externalDragTo(dy) / endExternalDrag(velocityY).
 import QtQuick
 import QtQuick.Effects
 import Tessera.Core
@@ -16,19 +20,45 @@ WidgetFrame {
     // fractional page position while dragging / settling
     readonly property real position: pos.value
     readonly property int count: widgetIds.length
-    readonly property bool dragging: drag.active
+    readonly property bool dragging: drag.active || _external
     // True from the first vertical move until the release; the home screen binds
     // its own pull-down handler's `enabled` to !stack.gestureActive.
-    readonly property bool gestureActive: drag.active
+    readonly property bool gestureActive: dragging
     // Taps go to the widget on top (a stack itself has no action).
     signal pageTapped(string widgetId)
     onTapped: if (count > 0) pageTapped(widgetIds[Math.max(0, Math.min(count - 1, currentIndex))])
 
-    // Smart rotation: when `smartRotate` is on, the stack shows the most relevant
-    // widget for the time of day while nobody is touching it. `suggestedIndex`
-    // can also be set from outside (e.g. an event is about to start).
+    // The page indicator sits 6 pt outside the trailing edge; a stack in the rightmost
+    // column (no room outside) draws it inside the tile.
+    property bool indicatorInside: false
+    // Shown while touching/animating and for indicatorLinger ms after.
+    readonly property bool indicatorShown: count > 1 && (dragging || pos.running || _lingerLeft > 0)
+    readonly property int indicatorLinger: 1000
+    property real _lingerLeft: 0
+    readonly property bool _moving: dragging || pos.running
+    // The linger is a plain animation, not a Timer: a QML Timer is a paused animation, and one
+    // (re)started as the spring settles trips Qt's animation driver in tests
+    // ("stopAnimationDriver: driver is not running").
+    on_MovingChanged: {
+        lingerAnim.stop()
+        if (_moving) _lingerLeft = 1
+        else lingerAnim.start()
+    }
+    NumberAnimation { id: lingerAnim; target: root; property: "_lingerLeft"; from: 1; to: 0; duration: root.indicatorLinger }
+
+    // Smart rotation: when `smartRotate` is on, the stack moves to the most relevant
+    // widget for the time of day. `suggestedIndex` can also be set from outside (an
+    // event is about to start). A stack never rotates while someone looks at it: while
+    // `visibleToUser` the suggestion waits for the next time it appears (unlock, app
+    // close). At most once per `rotateInterval` ms, never within `manualHold` ms of the
+    // person paging it.
     property bool smartRotate: false
     property int suggestedIndex: -1
+    property bool visibleToUser: true
+    property real rotateInterval: 15 * 60 * 1000
+    property real manualHold: 10 * 60 * 1000
+    property real _lastRotate: -1e15
+    property real _lastManual: -1e15
     readonly property int _hour: Clock.now.getHours()
     function relevanceIndex(hour) {
         // weather in the morning, calendar through the working day, battery late
@@ -44,18 +74,26 @@ WidgetFrame {
         }
         return best
     }
-    property int _pending: -1
-    function _applySuggestion(i) {
+    function _applySuggestion(animated) {
+        var i = suggestedIndex
         if (i < 0 || i >= count || i === currentIndex)
             return
-        if (drag.active || pressed) { _pending = i; return }
-        goTo(i)
+        if (dragging || pressed)
+            return
+        var now = Date.now()
+        if (now - _lastRotate < rotateInterval || now - _lastManual < manualHold)
+            return
+        _lastRotate = now
+        // move the spring first: a start + stop in one call stack upsets Qt's animation driver
+        if (animated && !ShellState.reduceMotion) pos.animateTo(i)
+        else pos.snapTo(i)
+        currentIndex = i
     }
     on_HourChanged: if (smartRotate) suggestedIndex = relevanceIndex(_hour)
     onSmartRotateChanged: if (smartRotate) suggestedIndex = relevanceIndex(_hour)
-    onSuggestedIndexChanged: _applySuggestion(suggestedIndex)
-    onPressedChanged: if (!pressed && !gestureActive && _pending >= 0) { var q = _pending; _pending = -1; _applySuggestion(q) }
-    onGestureActiveChanged: if (!gestureActive && _pending >= 0 && !pressed) { var p = _pending; _pending = -1; _applySuggestion(p) }
+    // Hidden: change silently. Visible: wait until the stack appears again.
+    onSuggestedIndexChanged: if (!visibleToUser) _applySuggestion(false)
+    onVisibleToUserChanged: if (visibleToUser) _applySuggestion(true)
 
     function componentFor(id) {
         switch (id) {
@@ -75,18 +113,56 @@ WidgetFrame {
         var i = Math.max(0, Math.min(count - 1, index))
         if (i !== currentIndex)
             Haptics.selection()
-        currentIndex = i
         pos.animateTo(i)
+        currentIndex = i
     }
     function next() { goTo(currentIndex + 1) }
     function previous() { goTo(currentIndex - 1) }
 
+    // Crisp settle without overshoot, like the home pager.
+    readonly property var pageSpring: ({ response: 0.36, dampingFraction: 1.0 })
     SpringValue {
         id: pos
-        preset: Motion.standard
+        preset: root.pageSpring
         epsilon: 0.001
     }
-    onCurrentIndexChanged: if (!drag.active && Math.abs(pos.target - currentIndex) > 0.001) pos.animateTo(currentIndex)
+    onCurrentIndexChanged: if (!dragging && Math.abs(pos.target - currentIndex) > 0.001) pos.animateTo(currentIndex)
+
+    // ---- paging (own DragHandler or a host's touch layer)
+    property real _startPos: 0
+    property bool _external: false
+    function _begin() {
+        _startPos = pos.value
+        pos.stop()
+    }
+    // dy: finger translation in points since the drag began (down is positive).
+    function _track(dy) {
+        var h = Math.max(1, root.height)
+        var raw = _startPos - dy / h
+        var lo = 0, hi = Math.max(0, count - 1)
+        if (raw < lo) raw = lo - Motion.rubberBand((lo - raw) * h, h, 0.55) / h
+        else if (raw > hi) raw = hi + Motion.rubberBand((raw - hi) * h, h, 0.55) / h
+        pos.snapTo(raw)
+    }
+    // vy: finger velocity in points/s at lift (0 if it rested).
+    function _end(vy) {
+        var vPages = -vy / Math.max(1, root.height)
+        var projected = Motion.project(pos.value, vPages)
+        var target = Math.round(Math.max(0, Math.min(count - 1, projected)))
+        // never more than one page per flick
+        var base = Math.round(_startPos)
+        target = Math.max(base - 1, Math.min(base + 1, target))
+        target = Math.max(0, Math.min(count - 1, target))
+        if (target !== currentIndex) {
+            Haptics.selection()
+            _lastManual = Date.now()
+        }
+        pos.animateTo(target, vPages)
+        currentIndex = target
+    }
+    function beginExternalDrag() { _external = true; _begin() }
+    function externalDragTo(dy) { if (_external) _track(dy) }
+    function endExternalDrag(vy) { if (!_external) return; _external = false; _end(vy || 0) }
 
     Item {
         id: viewport
@@ -148,21 +224,23 @@ WidgetFrame {
         }
     }
 
-    // page dots
+    // page indicator: 5 pt dots, 4 pt apart, 6 pt outside the trailing edge
     Column {
+        id: indicator
         objectName: "stackDots"
-        visible: root.count > 1
-        anchors.right: parent.right
-        anchors.rightMargin: 5
+        // shown / hidden at once: the stack never animates while nothing moves on screen
+        visible: opacity > 0.01
+        opacity: root.indicatorShown ? 1 : 0
+        x: root.indicatorInside ? root.width - width - 6 : root.width + 6
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 5
+        spacing: 4
         Repeater {
             model: root.count
             Rectangle {
                 required property int index
                 width: 5; height: 5; radius: 2.5
-                color: Theme.label
-                opacity: 0.25 + 0.6 * Math.max(0, 1 - Math.abs(index - pos.value))
+                color: root.indicatorInside ? Theme.label : Theme.onWallpaper
+                opacity: 0.3 + 0.7 * Math.max(0, 1 - Math.abs(index - pos.value))
             }
         }
     }
@@ -176,33 +254,21 @@ WidgetFrame {
         // Take over from any other handler (the home pager's drag) and refuse to
         // be taken over once active, so a stack swipe never opens search.
         grabPermissions: PointerHandler.CanTakeOverFromAnything
-        property real startPos: 0
+        property double lastMove: 0
         onActiveChanged: {
             if (active) {
-                startPos = pos.value
-                pos.stop()
+                root._begin()
                 return
             }
-            // release: project where a flick would end and hand over the velocity
-            var vPages = -centroid.velocity.y / Math.max(1, root.height)
-            var projected = Motion.project(pos.value, vPages)
-            var target = Math.round(Math.max(0, Math.min(root.count - 1, projected)))
-            // never skip more than one page per flick
-            target = Math.max(root.currentIndex - 1, Math.min(root.currentIndex + 1, target))
-            if (target !== root.currentIndex)
-                Haptics.selection()
-            root.currentIndex = target
-            pos.animateTo(target, vPages)
+            // a finger that rested before lifting does not flick
+            var vy = Date.now() - lastMove > 80 ? 0 : centroid.velocity.y
+            root._end(vy)
         }
         onTranslationChanged: {
             if (!active)
                 return
-            var raw = startPos - translation.y / Math.max(1, root.height)
-            var over = 0
-            if (raw < 0) over = raw
-            else if (raw > root.count - 1) over = raw - (root.count - 1)
-            var clamped = Math.max(0, Math.min(root.count - 1, raw))
-            pos.snapTo(clamped + Motion.rubberBand(over, 1.0) * 0.35)
+            lastMove = Date.now()
+            root._track(translation.y)
         }
     }
 }

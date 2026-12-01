@@ -16,3 +16,15 @@
 
 - App install time in AppModel: **done.** `AppModel` role `addedAt` (ms since epoch, the .desktop file's birth time, else mtime; 0 for mock apps) is in `get()`/`app()` too. The library can drop its fallback once it sorts on the role.
 - Launch history for Suggestions: **done.** `AppModel.launchCount(appId)`, `lastLaunched(appId)`, `recentApps(limit)`, roles `lastLaunched` / `launchCount`, signal `launchCountChanged(appId)`. Every `AppModel.launch()` (dock, library, search, notifications) is counted and persisted in `SettingsStore` key `usage` (stored whole under one key because app ids contain dots; written deferred, 2 s debounce, flushed on exit). `AppModel.clearUsage()` resets. Modules adopt in their own code.
+
+## SettingsStore.setValue with a JS object from QML stores null
+- Status: open
+- What: `SettingsStore.setValue("applibrary.t", {"a": [1, 2]})` from QML stores `null` (the QVariant holds a QJSValue,
+  which `QJsonValue::fromVariant` does not convert). Proposed: unwrap `QJSValue` (`toVariant()`) in `setValue`/`setValueAt`.
+- Workaround meanwhile: the App Library keeps its launch history as a JSON string under `applibrary.launches`.
+
+## Card grid tokens (AL-2)
+- Status: open
+- Need: `Theme.library.{cardSize: 158, cardInset: 27.5, columnGap: 22, rowGap: 12, slotPadding: 14, slotGap: 10,
+  clusterIcon: 26, clusterGap: 8, categoryPanelWidth: 352}` (the card is the small widget size, CORE-1).
+- Workaround meanwhile: local readonly properties in AppLibrary.qml, CategoryCard.qml and CategoryFolder.qml.

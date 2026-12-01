@@ -7,7 +7,7 @@
 //     hidden: [ appId, ... ] }          // installed apps the user removed from the home screen
 // items:
 //   { id: "app:<appId>",  type: "app",    appId }
-//   { id: "folder:<n>",   type: "folder", name, apps: [appId, ...] }          // up to FOLDER_MAX
+//   { id: "folder:<n>",   type: "folder", name, apps: [appId, ...] }          // up to FOLDER_MAX (9 per folder page)
 //   { id: "widget:<n>",   type: "widget", widget: "clock", size: "small"|"medium"|"large" }
 // Items flow first-fit into the 4 x 6 grid of their page (widgets span 2x2, 4x2, 4x4);
 // what does not fit spills to the next page. Every mutator returns a NEW layout.
@@ -16,7 +16,10 @@
 var COLS = 4
 var ROWS = 6
 var DOCK_MAX = 4
-var FOLDER_MAX = 9
+var FOLDER_PAGE = 9            // apps per folder page (3 x 3)
+var FOLDER_PAGES = 15
+var FOLDER_MAX = FOLDER_PAGE * FOLDER_PAGES
+var MAX_PAGES = 15
 
 function clone(o) { return JSON.parse(JSON.stringify(o)) }
 function appItem(appId) { return { id: "app:" + appId, type: "app", appId: appId } }
@@ -31,13 +34,15 @@ function spanOf(item) {
 }
 
 // First-fit packing. Returns { slots: [{item, col, row, w, h}], overflow: [item] }.
-function pack(items) {
+// rows: grid height in cells (default ROWS; the Today page packs without a limit).
+function pack(items, rows) {
+    var nRows = rows === undefined ? ROWS : rows
     var used = []
-    for (var r = 0; r < ROWS; ++r) used.push([false, false, false, false])
+    for (var r = 0; r < nRows; ++r) used.push([false, false, false, false])
     var slots = [], overflow = []
     for (var i = 0; i < items.length; ++i) {
         var sp = spanOf(items[i]), placed = false
-        for (var row = 0; row + sp.h <= ROWS && !placed; ++row) {
+        for (var row = 0; row + sp.h <= nRows && !placed; ++row) {
             for (var col = 0; col + sp.w <= COLS && !placed; ++col) {
                 var ok = true
                 for (var dy = 0; dy < sp.h && ok; ++dy)
@@ -77,7 +82,37 @@ function normalize(l, keepEmpty) {
     return l
 }
 
-function empty() { return { version: 1, nextId: 1, pages: [[]], dock: [], hidden: [] } }
+function empty() { return { version: 1, nextId: 1, pages: [[]], dock: [], hidden: [], today: defaultToday() } }
+
+// Widgets of the Today page (left of page 0), in flow order: Clock S, Batteries S, Weather M, Calendar M.
+function defaultToday() {
+    return [{ id: "today:1", type: "widget", widget: "clock", size: "small" },
+            { id: "today:2", type: "widget", widget: "battery", size: "small" },
+            { id: "today:3", type: "widget", widget: "weather", size: "medium" },
+            { id: "today:4", type: "widget", widget: "calendar", size: "medium" }]
+}
+function addTodayWidget(layout, widget, size) {
+    var l = clone(layout)
+    if (!Array.isArray(l.today)) l.today = []
+    l.today.unshift({ id: "today:w" + l.nextId++, type: "widget", widget: widget, size: size })
+    return l
+}
+function removeToday(layout, id) {
+    var l = clone(layout)
+    l.today = (l.today || []).filter(function (it) { return it.id !== id })
+    return l
+}
+function moveToday(layout, id, index) {
+    var l = clone(layout)
+    var t = l.today || []
+    var from = -1
+    for (var i = 0; i < t.length; ++i) if (t[i].id === id) from = i
+    if (from < 0) return layout
+    var it = t.splice(from, 1)[0]
+    t.splice(Math.max(0, Math.min(index, t.length)), 0, it)
+    l.today = t
+    return l
+}
 
 function allAppIds(l) {
     var ids = []
@@ -257,14 +292,6 @@ function moveToDock(layout, id, index) {
     return normalize(l)
 }
 
-var CATEGORY_NAMES = { Telephony: "Communication", Network: "Communication", Graphics: "Media", AudioVideo: "Media",
-                       Office: "Productivity", Utility: "Utilities", System: "Utilities", Settings: "Utilities", Game: "Games" }
-function categoryName(categories) {
-    for (var i = 0; categories && i < categories.length; ++i)
-        if (CATEGORY_NAMES[categories[i]]) return CATEGORY_NAMES[categories[i]]
-    return "Folder"
-}
-
 // Drop `draggedId` onto app `targetId`: both become a folder at the target's place.
 function createFolder(layout, targetId, draggedId, name) {
     var l = clone(layout)
@@ -315,14 +342,15 @@ function renameFolder(layout, folderId, name) {
 }
 
 // Remove an item from the home screen. Apps are remembered in `hidden` (still installed,
-// reachable from the App Library); a folder is dissolved: its apps go to the end of the pages.
+// reachable from the App Library); removing a folder hides all of its apps the same way.
 function remove(layout, id) {
     var l = clone(layout)
     var f = find(l, id)
     if (!f) return l
     if (f.where === "page" && l.pages[f.page][f.index].type === "folder") {
         var folder = l.pages[f.page].splice(f.index, 1)[0]
-        for (var i = 0; i < folder.apps.length; ++i) l.pages[l.pages.length - 1].push(appItem(folder.apps[i]))
+        for (var i = 0; i < folder.apps.length; ++i)
+            if (l.hidden.indexOf(folder.apps[i]) < 0) l.hidden.push(folder.apps[i])
         return normalize(l)
     }
     var item = _take(l, id)
@@ -335,6 +363,17 @@ function addWidget(layout, widget, size, page) {
     var p = page === undefined ? l.pages.length - 1 : Math.max(0, Math.min(page, l.pages.length - 1))
     // top of the page: widgets read best first
     l.pages[p].unshift({ id: "widget:" + l.nextId++, type: "widget", widget: widget, size: size })
+    return normalize(l)
+}
+
+// Change the size of a placed widget (long-press menu size row); the page re-packs.
+function resizeWidget(layout, id, size) {
+    var l = clone(layout)
+    var f = find(l, id)
+    if (!f || f.where !== "page") return layout
+    var it = l.pages[f.page][f.index]
+    if (it.type !== "widget" || it.size === size) return layout
+    it.size = size
     return normalize(l)
 }
 

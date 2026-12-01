@@ -64,3 +64,42 @@
 - Folder / edit state backdrop: **informational, no change.**
 - App Library "Add to Home Screen": **no core change.** Applibrary can call `Registry.object("homescreen").addApp(appId)` itself.
 - Layout tokens: **done.** `Theme.grid.{cellGap, top, rowHeight, dockHeight, dockInset, cellWidth, edgeZone}` and `Theme.folder.{columns, cellWidth, cellHeight, padding, paddingX, paddingTop, paddingBottom}`. Values equal what homescreen derived locally, so switching is a pure rename. WidgetFrame can read `Theme.grid.cellGap`.
+
+## Reference grid tokens (CORE-1) - home screen side
+- Status: open
+- Need: `Theme.iconSize.app/dock` = 60, `Theme.grid.columnPitch` 90, `rowPitch` 98, `top` 72, `firstColumnX` 31.5,
+  `widgetOverhang` 4, `widgetRect(col,row,w,h)`, `widgetSize(size)`; dock platter (inset 12, height 92, radius
+  max(26, displayCornerRadius - 12)); folder panel (312, cell pitches 92 x 98, radius 38); page control y (dock top - 47).
+- Why: spec 2.2 / HS-4. HomeScreen.qml holds these as local readonly properties (`iconSize`, `cellW`, `rowH`, `gridX0`,
+  `gridY0`, `dockInset`, `dockH`, `pillY`), FolderView.qml as `panelSize/cellW/cellH/panelRadius`. Switch when the tokens land.
+
+## Gesture claim while an item is held (CORE-3)
+- Status: open
+- Need: homescreen may write `ShellState.activeGesture = "homedrag"` while an icon or widget is picked up (and clear it on
+  drop/abort), and the home / control-center EdgeSwipeAreas stay idle while it is set. Add `activeGesture` to the README
+  Writes line in the same change.
+- Workaround meanwhile: none (an edge swipe during a drag still starts the system gesture; the drag is aborted when an app
+  comes to front or the device locks).
+
+## Home pager position in ShellState (CORE-4)
+- Status: open
+- Need: `ShellState.homePosition` (real, -1 Today .. n App Library), written by homescreen, so the wallpaper can blur/dim for
+  the Today page without a module edge.
+- Workaround meanwhile: HomeScreen draws a local `todayVeil` (Material over the wallpaper, opacity = Today fraction).
+
+## Reduced-motion crossfade duration token
+- Status: open
+- Need: `Motion.reducedFade` (200 ms), the crossfade that replaces zooms when `ShellState.reduceMotion` is on (launch,
+  close, unlock).
+- Workaround meanwhile: `HomeScreen.reducedFade` (200).
+
+## Destructive colour token
+- Status: open
+- Need: `Theme.destructive` for destructive menu rows and confirmations (spec 5.2).
+- Workaround meanwhile: `Theme.red`.
+
+## SpringValue `running` flips inside the animation tick
+- Status: open (note for core)
+- What: a QML `Timer` (re)started from a handler of `SpringValue.running` / `settled` makes Qt print
+  `QUnifiedTimer::stopAnimationDriver: driver is not running` in tests. The page control's 1.5 s dots hold is a
+  `NumberAnimation` for that reason. Proposed: emit those signals after the tick (queued).
