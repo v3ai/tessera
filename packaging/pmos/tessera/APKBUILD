@@ -35,19 +35,31 @@ depends="
 # talks to (NetworkManager, ModemManager, BlueZ, upower, ...) are pulled in by
 # postmarketos-ui-tessera; without them the matching features report
 # "unavailable".
+#
+# Layout: the shell stays in "tessera"; Tessera.Kit is "tessera-kit"; every app
+# is its own "tessera-app-<name>" so users can `apk del` the ones they do not
+# want (docs/INSTALL-FP4.md). calendar and contacts are marked DEV in
+# apps/*/CMakeLists.txt, so the build passes -DTESSERA_INSTALL_DEV_APPS=ON;
+# the developer-only apps that then also install (Kit Gallery, template) go to
+# "tessera-dev-apps", which nothing depends on.
+# Not packaged: Qt PDF (Alpine has no qt6-qtpdf; the Files app builds without
+# PDF preview and hands PDFs to xdg-open).
 makedepends="
 	bluez-qt-dev
 	cmake
 	libinput-dev
 	linux-pam-dev
+	modemmanager-qt-dev
 	networkmanager-qt-dev
 	qt6-qtbase-dev
 	qt6-qtdeclarative-dev
+	qt6-qtmultimedia-dev
 	qt6-qtsensors-dev
 	qt6-qtshadertools-dev
 	qt6-qtsvg-dev
 	qt6-qtvirtualkeyboard-dev
 	qt6-qtwayland-dev
+	qt6-qtwebengine-dev
 	samurai
 	"
 # bash: ctest runs scripts/check-names.sh, check-shellstate-writes.sh and
@@ -56,11 +68,34 @@ makedepends="
 checkdepends="
 	bash
 	font-inter
+	font-noto-emoji
 	grep
 	hunspell-en-us
 	mesa-dri-gallium
+	qt6-qtimageformats
+	qt6-qtmultimedia-gstreamer
 	"
-subpackages="$pkgname-tools"
+_apps="
+	browser
+	calculator
+	calendar
+	camera
+	clock
+	contacts
+	files
+	messages
+	music
+	notes
+	phone
+	photos
+	reminders
+	settings
+	weather
+	"
+subpackages="$pkgname-tools $pkgname-kit $pkgname-dev-apps:dev_apps"
+for _a in $_apps; do
+	subpackages="$subpackages $pkgname-app-$_a:_app"
+done
 # Local tarball made by packaging/pmos/build-local.sh (git archive of the
 # working branch); it is staged next to this file in pmaports temp/tessera/.
 source="$pkgname-$pkgver.tar.gz"
@@ -70,18 +105,13 @@ build() {
 		-DCMAKE_BUILD_TYPE=RelWithDebInfo \
 		-DCMAKE_INSTALL_PREFIX=/usr \
 		-DCMAKE_INSTALL_LIBDIR=lib \
-		-DTESSERA_BUILD_TESTS=ON
+		-DTESSERA_BUILD_TESTS=ON \
+		-DTESSERA_INSTALL_DEV_APPS=ON \
+		-DTESSERA_BROWSER_WEBENGINE=ON
 	cmake --build build
 }
 
-# Tests skipped here (they pass on x86_64 or are being fixed on trunk; on
-# aarch64 under QEMU their keyboard-focus / timing assumptions fail
-# deterministically: wait(10) after opening an overlay, activeFocus never true):
-#   applibrary.tst_applibrary search.tst_search osd.tst_osd setup.tst_setup
-#   homescreen.tst_homescreen appswitcher.gesture_{flick-home,medium-flick}
-#   (velocity flicks are timing-driven) and appswitcher.gesture_{close-card,
-#   relaunch,tap-stop} (also failing on x86_64 trunk, being fixed there)
-_skip_tests="^(applibrary.tst_applibrary|search.tst_search|osd.tst_osd|setup.tst_setup|homescreen.tst_homescreen|appswitcher.gesture_(flick-home|medium-flick|close-card|relaunch|tap-stop))$"
+_skip_tests="^(NONE)$"
 
 check() {
 	# Headless: offscreen QPA, mock backends. The Xvfb screenshot backend is
@@ -102,6 +132,78 @@ package() {
 tools() {
 	pkgdesc="$pkgdesc (screenshot and test tools)"
 	amove usr/bin/tessera-shot usr/bin/tessera-testclient
+}
+
+kit() {
+	pkgdesc="Tessera.Kit, the touch UI toolkit shared by the Tessera apps"
+	depends="
+		adwaita-icon-theme
+		font-inter
+		font-noto-emoji
+		hunspell-en-us
+		qt6-qtdeclarative
+		qt6-qtimageformats
+		qt6-qtsvg
+		qt6-qtwayland
+		shared-mime-info
+		"
+	amove usr/lib/tessera/libtessera_kit.so usr/lib/tessera/qml/Tessera/Kit
+}
+
+# Names that differ from the capitalised app name.
+_desktop_id() {
+	case "$1" in
+	kitgallery) echo org.tessera.KitGallery ;;
+	*) echo "org.tessera.$(echo "$1" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')" ;;
+	esac
+}
+
+_move_app() {
+	local n="$1" camel id
+	camel="$(echo "$n" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')"
+	id="$(_desktop_id "$n")"
+	amove usr/bin/tessera-app-$n \
+		usr/lib/tessera/libtessera_app_$n.so \
+		usr/lib/tessera/qml/TesseraApp/$camel \
+		usr/share/applications/$id.desktop \
+		usr/share/icons/hicolor/scalable/apps/$id.svg
+}
+
+_app() {
+	local n="${subpkgname#"$pkgname"-app-}"
+	pkgdesc="Tessera $n app"
+	depends="$pkgname-kit=$pkgver-r$pkgrel"
+	case "$n" in
+	browser)
+		depends="$depends qt6-qtwebengine ca-certificates-bundle xdg-utils" ;;
+	camera)
+		depends="$depends libcamera libcamera-gstreamer libcamera-ipa
+			gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugin-pipewire
+			pipewire pipewire-spa-libcamera qt6-qtmultimedia qt6-qtmultimedia-gstreamer" ;;
+	music)
+		depends="$depends qt6-qtmultimedia qt6-qtmultimedia-gstreamer
+			gst-plugins-base gst-plugins-good gst-plugins-ugly gst-libav gst-plugin-pipewire" ;;
+	files)
+		depends="$depends xdg-utils" ;;
+	messages)
+		depends="$depends modemmanager modemmanager-qt feedbackd" ;;
+	phone)
+		depends="$depends callaudiod modemmanager modemmanager-qt feedbackd" ;;
+	settings)
+		depends="$depends bluez networkmanager networkmanager-qt upower" ;;
+	weather)
+		depends="$depends ca-certificates-bundle" ;;
+	clock|reminders)
+		depends="$depends feedbackd" ;;
+	esac
+	_move_app "$n"
+}
+
+dev_apps() {
+	pkgdesc="Tessera developer apps (Kit Gallery, app template)"
+	depends="$pkgname-kit=$pkgver-r$pkgrel"
+	_move_app kitgallery
+	_move_app template
 }
 
 sha512sums="
