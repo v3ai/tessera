@@ -320,6 +320,50 @@ Item {
             verify(!findChild(bar, "alarmIndicator"))
         }
 
+        // ---- locked: carrier instead of the time (lockscreen spec 18, SB-1)
+        function test_carrierInsteadOfTimeWhileLocked() {
+            var clock = findChild(bar, "clock"), carrier = findChild(bar, "carrierLabel")
+            ShellState.locked = false
+            verify(clock.visible); verify(!carrier.visible)
+            bar.telephonyAvailable = true
+            bar.simPresent = true
+            bar.carrierName = "Netz"
+            ShellState.locked = true
+            verify(!clock.visible, "time label hidden while locked")
+            verify(carrier.visible)
+            compare(carrier.text, "Netz")
+            bar.carrierName = ""
+            compare(carrier.text, "Mobile")
+            bar.simPresent = false
+            compare(carrier.text, "No SIM")
+            // cover sheet over an unlocked phone behaves the same
+            ShellState.locked = false
+            ShellState.ncOpen = true
+            verify(!clock.visible && carrier.visible)
+            ShellState.ncOpen = false
+            verify(clock.visible)
+            bar.carrierName = Telephony.operatorName
+            bar.simPresent = Telephony.simPresent
+            bar.telephonyAvailable = Telephony.available
+        }
+
+        // ---- fixed styles (foundations 3.6, F-21)
+        function test_clockIsTabularAndIgnoresTextSize() {
+            var c = findChild(bar, "clock")
+            compare(c.font.features["tnum"], 1)
+            var size = c.font.pixelSize
+            var tech = findChild(bar, "technology").font.pixelSize
+            verify(ExternalSettings.begin())
+            ExternalSettings.writeJson("display.textSize", 6)
+            tryVerify(function () { return LiveSettings.textSize === 6 }, 1000 * Session.timeoutScale)
+            compare(c.font.pixelSize, size)
+            compare(findChild(bar, "technology").font.pixelSize, tech)
+            compare(findChild(bar, "batteryPercent").font.pixelSize, 11)
+            ExternalSettings.writeJson("display.textSize", 3)
+            tryVerify(function () { return LiveSettings.textSize === 3 }, 1000 * Session.timeoutScale)
+            ExternalSettings.end()
+        }
+
         // ---- item set and layout (overlays spec 3.1 - 3.3, SB-1)
         function test_modeGlyphBesideTheClockDndWins() {
             var left = findChild(bar, "leftZone")

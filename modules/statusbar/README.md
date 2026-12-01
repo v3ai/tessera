@@ -65,6 +65,10 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 - [x] Overflow: technology label drops first, then the privacy dot moves to the left ear, then Wi-Fi draws two arcs;
       battery and cellular never drop (`dropTechnology`, `privacyInLeftEar`, `wifiTwoArcs`)
 - [x] Content centred at y 23, 20 pt minimum edge inset, 5 pt gaps
+- [x] Locked or cover sheet open: the left ear shows the carrier (`carrierLabel`: operator, "Mobile", "No SIM",
+      or the Wi-Fi network without telephony) instead of the time; a call keeps its pill (lockscreen SB-1)
+- [x] Fixed styles (foundations F-21): clock, call text, technology and "No SIM" ignore the text size setting;
+      the clock and battery number use tabular figures
 - [x] Tap status bar -> `tapped()` signal (the shell/app protocol for scroll-to-top is a core-request)
 - [x] Call pill: a green capsule behind the clock (springs in, never pushes it), alternating every 4 s between the call
       duration and the clock ("Calling" while dialing, "On hold"), tappable
@@ -83,6 +87,7 @@ build/bin/tessera-shot --script '[{"js":"Telephony.dial(\"5550100\"); Telephony.
 build/bin/tessera-shot --state '{"doNotDisturb":true}' --set '{"Network":{"wifiConnected":false},"Battery":{"charging":true,"level":0.55}}' --out modules/statusbar/screens/statusbar-indicators-light.png
 build/bin/tessera-shot --dark --state '{"doNotDisturb":true}' --set '{"Network":{"wifiConnected":false},"Battery":{"charging":true,"level":0.55}}' --out modules/statusbar/screens/statusbar-indicators-dark.png
 build/bin/tessera-shot --dark --windows notes --set '{"Battery":{"charging":true,"level":0.35}}' --out modules/statusbar/screens/statusbar-charging-dark.png
+build/bin/tessera-shot --state '{"locked":true}' --after-ms 800 --out modules/statusbar/screens/statusbar-locked.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```
 

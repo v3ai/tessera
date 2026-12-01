@@ -76,6 +76,24 @@ Item {
     // Settings "battery percentage" (default on; no settings key yet, see core-request).
     property bool showBatteryPercent: true
 
+    // ---- locked / cover sheet (lockscreen spec 18, SB-1): the big clock is on
+    // screen, so the left ear names the network instead of repeating the time.
+    // A call keeps its pill and time.
+    readonly property bool carrierMode: (ShellState.locked || ShellState.ncOpen) && !inCall
+    property string carrierName: Telephony.operatorName
+    readonly property string carrierText: Network.airplaneMode ? ""
+        : (telephonyAvailable && !simPresent) ? qsTr("No SIM")
+        : (telephonyAvailable && carrierName.length > 0) ? carrierName
+        : telephonyAvailable ? qsTr("Mobile")
+        : wifiShown ? Network.wifiSsid : ""
+
+    // ---- fixed styles (foundations 3.6, F-21): the bar never follows the text
+    // size setting, and the clock uses tabular figures so it does not jitter.
+    readonly property real fixedClockSize: 16
+    readonly property real fixedClockSpacing: -0.2
+    readonly property real fixedSmallSize: 11
+    readonly property real fixedCarrierSize: 15
+
     // ---- layout (spec 3.1)
     readonly property real contentCentreY: 23
     readonly property real edgeInset: 20
@@ -151,7 +169,8 @@ Item {
 
                 Item {
                     id: clockBox
-                    width: Math.max(clock.implicitWidth, root.inCall ? callText.implicitWidth : 0)
+                    width: root.carrierMode ? carrierLabel.implicitWidth
+                         : Math.max(clock.implicitWidth, root.inCall ? callText.implicitWidth : 0)
                     height: clock.implicitHeight
                     // Call pill: a green capsule behind the clock (spec 3.5).
                     Rectangle {
@@ -184,9 +203,26 @@ Item {
                         objectName: "clock"
                         anchors.centerIn: parent
                         text: Clock.time
-                        font: Theme.statusBar
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.fixedClockSize
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: root.fixedClockSpacing
+                        font.features: { "tnum": 1 }
                         color: root.inCall ? Theme.onWallpaper : root.foreground
                         opacity: 1 - root.callPresence * root.durationShown
+                        visible: !root.carrierMode
+                    }
+                    ShellText {
+                        id: carrierLabel
+                        objectName: "carrierLabel"
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: root.carrierMode
+                        text: root.carrierText
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.fixedCarrierSize
+                        font.weight: Font.DemiBold
+                        color: root.foreground
                     }
                     // Call duration (or "Calling" / "On hold") alternating with the clock.
                     ShellText {
@@ -194,7 +230,11 @@ Item {
                         objectName: "callText"
                         anchors.centerIn: parent
                         text: root.callText
-                        font: Theme.statusBar
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.fixedClockSize
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: root.fixedClockSpacing
+                        font.features: { "tnum": 1 }
                         color: Theme.onWallpaper
                         opacity: root.callPresence * root.durationShown
                         visible: opacity > 0.001
@@ -276,7 +316,8 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: root.simMissing
                         text: qsTr("No SIM")
-                        font: Theme.caption2
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.fixedSmallSize
                         color: root.foreground
                     }
                 }
@@ -288,8 +329,8 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.technology
                     visible: root.technologyWanted && !root.dropTechnology
-                    font.family: Theme.caption2.family
-                    font.pixelSize: Theme.caption2.pixelSize
+                    font.family: Theme.fontFamily
+                    font.pixelSize: root.fixedSmallSize
                     font.weight: Font.DemiBold
                     color: root.foreground
                 }
