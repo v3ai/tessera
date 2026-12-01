@@ -1,47 +1,51 @@
 import QtQuick
 import Tessera.Kit
 
-// A round button with a caption on the call screen (Mute, Keypad, Speaker, Hold). `active` turns
-// it solid, like a toggled switch.
+// A round call-screen button with a lower-case caption (spec 3.7): speaker, mute, keypad, hold,
+// message. `active` (speaker on, muted, held) turns it white with a dark glyph.
 Item {
     id: ctl
     property string glyph                    // SVG path (24 grid)
-    property string iconName
     property string text
     property bool active: false
-    property real size: 76
+    property real size: PhoneTokens.callButton
     property real glyphStrokeWidth: 2
-    readonly property color ink: "#FFFFFF"
+    readonly property bool pressed: area.pressed
     signal clicked()
 
     width: size
-    height: size + 26
-    opacity: enabled ? 1 : 0.4
+    height: size
+    opacity: enabled ? 1 : 0.35
+    Accessible.role: Accessible.Button
+    Accessible.name: text
+    Accessible.checkable: true
+    Accessible.checked: active
 
     Rectangle {
         id: disc
         width: ctl.size
         height: ctl.size
         radius: width / 2
-        color: ctl.active ? ctl.ink : Qt.rgba(1, 1, 1, 0.18)
-        scale: area.pressed ? 0.94 : 1
+        color: ctl.active ? (ctl.pressed ? PhoneTokens.callButtonSelectedPressed : PhoneTokens.callButtonSelected)
+                          : (ctl.pressed ? PhoneTokens.callButtonPressed : PhoneTokens.callButtonFill)
+        scale: ctl.pressed ? 0.92 : 1
         Behavior on scale { KitSpringBehavior { preset: KitMotion.snappy } }
-        Behavior on color { ColorAnimation { duration: KitMotion.fast } }
         KitIcon {
             anchors.centerIn: parent
-            name: ctl.iconName !== "" ? ctl.iconName : "info"
             path: ctl.glyph
             size: 30
             strokeWidth: ctl.glyphStrokeWidth
-            color: ctl.active ? Qt.darker(KitTheme.indigo, 2.6) : ctl.ink
+            color: ctl.active ? PhoneTokens.callGlyphSelected : PhoneTokens.callInk
         }
     }
     KitText {
+        objectName: "caption"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: ctl.size + 6
+        y: ctl.size + 8
         text: ctl.text
-        font: KitTheme.caption1
-        color: ctl.ink
+        font: KitTheme.footnote
+        color: PhoneTokens.callInk
+        elide: Text.ElideNone
     }
     MouseArea {
         id: area

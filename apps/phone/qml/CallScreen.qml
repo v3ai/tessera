@@ -3,35 +3,44 @@ import Tessera.Kit
 import "PhoneGlyphs.js" as Glyphs
 import "PhoneFormat.js" as Fmt
 
-// The call: who, how long, mute / keypad / speaker / hold, end. Slides up over the whole app when
-// the engine has a call (placed here or started elsewhere) and away when it is over.
+// The in-call screen (spec 3.7), the same design the shell draws on the device: who and how long
+// at the top, a 3 x 2 grid (speaker, mute, keypad / hold, end, message) at the bottom. Slides up
+// over the whole app while the engine has a call (placed here or started elsewhere) and away a
+// moment after "Call Ended". Not shown at all when the shell draws the call UI
+// (`engine.shellCallUi`); the collapse button hides it behind a "return to call" banner.
+// Buttons: callSpeaker, callMute, callKeypad, callHold, callEnd, callMessage, callCollapse.
 Item {
     id: screen
     property var engine: null
     property var app: null
     property bool showKeypad: false
-    readonly property bool shown: engine !== null && engine.present
-    readonly property string who: app && engine ? (app.nameFor(engine.number) || engine.number) : ""
+    property bool collapsed: false
+    readonly property bool shown: engine !== null && engine.present && !engine.shellCallUi && !collapsed
+    readonly property bool ended: engine !== null && engine.state === CallEngine.Ended
+    readonly property var match: app && engine && engine.number !== "" ? app.lookup(engine.number) : ({})
+    readonly property bool known: match.name !== undefined && match.name !== ""
+    readonly property string who: known ? match.name : (engine ? Fmt.formatNumber(engine.number) : "")
     readonly property string status: {
         if (!engine)
             return ""
         switch (engine.state) {
         case CallEngine.Dialing: return "calling…"
         case CallEngine.Ringing: return "ringing…"
-        case CallEngine.Active: return Fmt.clock(engine.duration)
-        case CallEngine.Held: return "on hold · " + Fmt.clock(engine.duration)
-        case CallEngine.Ended: return engine.failure !== "" ? engine.failure : engine.duration > 0 ? "call ended · " + Fmt.clock(engine.duration) : "call ended"
+        case CallEngine.Active: return Fmt.timer(engine.duration)
+        case CallEngine.Held: return "on hold"
+        case CallEngine.Ended: return engine.failure !== "" ? engine.failure : "Call Ended"
         }
         return ""
     }
-    readonly property color ink: "#FFFFFF"
-    readonly property color softInk: Qt.rgba(1, 1, 1, 0.68)
 
-    // 0 = away below the window, 1 = up. Springs on the way in and out.
+    // 0 = away below the window, 1 = up. Springs on the way in and out; a fade with reduce motion.
     readonly property real slide: slideSpring.value
-    readonly property bool moving: slideSpring.running
-    y: (1 - slide) * height
-    visible: slide > 0.001 || shown
+    readonly property bool moving: slideSpring.running || fadeAnim.running
+    property real fade: shown ? 1 : 0
+    Behavior on fade { NumberAnimation { id: fadeAnim; duration: PhoneTokens.crossFadeMs } }
+    y: KitMotion.reduced ? 0 : (1 - slide) * height
+    opacity: KitMotion.reduced ? fade : 1
+    visible: KitMotion.reduced ? fade > 0.001 : (slide > 0.001 || shown)
     z: 1000
     KitSpring {
         id: slideSpring
@@ -45,176 +54,258 @@ Item {
     }
     Component.onCompleted: slideSpring.snapTo(shown ? 1 : 0)
 
+    // A call that is over forgets the collapse (the next one comes up again).
+    Connections {
+        target: screen.engine
+        function onStateChanged() {
+            const s = screen.engine.state
+            if (s === CallEngine.Active && (screen._prev === CallEngine.Dialing || screen._prev === CallEngine.Ringing))
+                KitHaptics.notification(KitHaptics.Success)
+            if (s === CallEngine.Idle)
+                screen.collapsed = false
+            if (s === CallEngine.Ended)
+                screen.showKeypad = false
+            screen._prev = s
+        }
+    }
+    property int _prev: CallEngine.Idle
+
     // swallow touches while it is up
     MouseArea { anchors.fill: parent; enabled: screen.shown }
 
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0; color: Qt.darker(KitTheme.indigo, 2.2) }
-            GradientStop { position: 1; color: Qt.darker(KitTheme.blue, 3.4) }
+            GradientStop { position: 0; color: PhoneTokens.callTop }
+            GradientStop { position: 1; color: PhoneTokens.callBottom }
+        }
+    }
+
+    // ----- collapse (back to the app, a banner leads back here)
+    Item {
+        id: collapseButton
+        objectName: "callCollapse"
+        x: KitTheme.margin
+        y: KitTheme.spacing.m
+        width: 44
+        height: 44
+        Accessible.role: Accessible.Button
+        Accessible.name: "Minimise call"
+        Rectangle {
+            anchors.fill: parent
+            radius: width / 2
+            color: collapseArea.pressed ? PhoneTokens.callButtonPressed : PhoneTokens.callButtonFill
+            KitIcon {
+                anchors.centerIn: parent
+                path: Glyphs.chevronDown
+                size: 20
+                strokeWidth: 2.4
+                color: PhoneTokens.callInk
+            }
+        }
+        MouseArea {
+            id: collapseArea
+            anchors.fill: parent
+            enabled: screen.shown
+            onClicked: { KitHaptics.selection(); screen.collapsed = true }
         }
     }
 
     // ----- who
+    PersonAvatar {
+        id: avatar
+        objectName: "callAvatar"
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 56
+        size: PhoneTokens.callAvatar
+        name: screen.who
+        visible: screen.known
+        opacity: screen.showKeypad ? 0 : 1
+        Behavior on opacity { KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.005 } }
+    }
     Column {
         id: header
         objectName: "callHeader"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: screen.showKeypad ? 40 : 76
-        spacing: KitTheme.spacing.s
+        width: parent.width - 2 * KitTheme.spacing.xxl
+        y: screen.showKeypad ? 40 : (screen.known ? avatar.y + avatar.height + 14 : 104)
         Behavior on y { KitSpringBehavior { preset: KitMotion.smooth } }
-        Avatar {
-            anchors.horizontalCenter: parent.horizontalCenter
-            name: screen.app && screen.engine ? screen.app.nameFor(screen.engine.number) : ""
-            size: 112
-            visible: !screen.showKeypad && name !== ""
-        }
+        spacing: KitTheme.spacing.xs
         KitText {
             objectName: "callName"
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: Math.min(implicitWidth, screen.width - 2 * KitTheme.margin)
+            width: parent.width
             text: screen.who
-            color: screen.ink
-            font: KitTheme.largeTitle
+            color: PhoneTokens.callInk
+            font: PhoneTokens.callNameFont
             horizontalAlignment: Text.AlignHCenter
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: PhoneTokens.callNameMin
+            elide: Text.ElideRight
         }
-        KitText {
-            objectName: "callStatus"
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: screen.status
-            color: screen.softInk
-            font: KitTheme.title3
+        Item {
+            width: parent.width
+            height: statusText.implicitHeight
+            KitText {
+                id: statusText
+                objectName: "callStatus"
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: screen.status
+                color: PhoneTokens.callSoftInk
+                font: KitTheme.body
+                opacity: screen.showKeypad && screen.engine && screen.engine.dtmf !== "" ? 0 : 1
+                Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
+            }
+            KitText {
+                objectName: "dtmfDisplay"
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: screen.engine ? screen.engine.dtmf : ""
+                color: PhoneTokens.callInk
+                font: KitTheme.title2
+                elide: Text.ElideLeft
+                anchors.verticalCenter: parent.verticalCenter
+                opacity: 1 - statusText.opacity
+            }
         }
     }
 
-    // ----- controls
+    // ----- the grid: columns at the centre -/+ 106, rows 112 apart above the safe area
+    readonly property real row2: height - KitTheme.safeBottom - PhoneTokens.callBottomRow
+    readonly property real row1: row2 - PhoneTokens.callRowGap
+    function colX(c) { return width / 2 + (c - 1) * PhoneTokens.callColumnGap - PhoneTokens.callButton / 2 }
+
     Item {
         id: controls
         objectName: "callControls"
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.round(screen.height * 0.41)
-        width: 76 * 3 + 2 * 28
-        height: 2 * (76 + 26) + 24
+        anchors.fill: parent
         opacity: screen.showKeypad ? 0 : 1
         visible: opacity > 0.01
-        Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
+        Behavior on opacity { KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.005 } }
 
-        Grid {
-            columns: 3
-            columnSpacing: 28
-            rowSpacing: 24
-            CallControl {
-                objectName: "muteButton"
-                glyph: Glyphs.micOff
-                text: "mute"
-                enabled: screen.engine && screen.engine.audioAvailable
-                active: screen.engine && screen.engine.muted
-                onClicked: screen.engine.muted = !screen.engine.muted
-            }
-            CallControl {
-                objectName: "keypadButton"
-                glyph: Glyphs.keypad
-                glyphStrokeWidth: 3.4
-                text: "keypad"
-                enabled: screen.engine && screen.engine.state === CallEngine.Active
-                onClicked: screen.showKeypad = true
-            }
-            CallControl {
-                objectName: "speakerButton"
-                glyph: Glyphs.speaker
-                text: "speaker"
-                enabled: screen.engine && screen.engine.audioAvailable
-                active: screen.engine && screen.engine.speaker
-                onClicked: screen.engine.speaker = !screen.engine.speaker
-            }
-            CallControl {
-                objectName: "holdButton"
-                glyph: Glyphs.pause
-                glyphStrokeWidth: 3
-                text: "hold"
-                enabled: screen.engine && screen.engine.canHold && (screen.engine.state === CallEngine.Active || screen.engine.state === CallEngine.Held)
-                active: screen.engine && screen.engine.held
-                onClicked: screen.engine.toggleHold()
-            }
+        CallControl {
+            objectName: "callSpeaker"
+            x: screen.colX(0)
+            y: screen.row1 - height / 2
+            glyph: Glyphs.speaker
+            text: "speaker"
+            enabled: !screen.ended && screen.engine !== null && screen.engine.audioAvailable
+            active: screen.engine !== null && screen.engine.speaker
+            onClicked: screen.engine.speaker = !screen.engine.speaker
+        }
+        CallControl {
+            objectName: "callMute"
+            x: screen.colX(1)
+            y: screen.row1 - height / 2
+            glyph: Glyphs.micOff
+            text: "mute"
+            enabled: !screen.ended && screen.engine !== null && screen.engine.audioAvailable
+            active: screen.engine !== null && screen.engine.muted
+            onClicked: screen.engine.muted = !screen.engine.muted
+        }
+        CallControl {
+            objectName: "callKeypad"
+            x: screen.colX(2)
+            y: screen.row1 - height / 2
+            glyph: Glyphs.keypad
+            glyphStrokeWidth: 3.4
+            text: "keypad"
+            enabled: !screen.ended && screen.engine !== null && screen.engine.state === CallEngine.Active
+            onClicked: screen.showKeypad = true
+        }
+        CallControl {
+            objectName: "callHold"
+            x: screen.colX(0)
+            y: screen.row2 - height / 2
+            glyph: Glyphs.pause
+            glyphStrokeWidth: 3
+            text: "hold"
+            enabled: !screen.ended && screen.engine !== null && screen.engine.canHold
+                     && (screen.engine.state === CallEngine.Active || screen.engine.state === CallEngine.Held)
+            active: screen.engine !== null && screen.engine.held
+            onClicked: screen.engine.toggleHold()
+        }
+        CallControl {
+            objectName: "callMessage"
+            x: screen.colX(2)
+            y: screen.row2 - height / 2
+            glyph: Glyphs.message
+            text: "message"
+            enabled: !screen.ended && screen.engine !== null && screen.engine.number !== ""
+            onClicked: screen.app.links.open(screen.app.links.smsUri(screen.engine.number))
         }
     }
 
-    // ----- keypad overlay: digits go to the network as DTMF
+    // ----- in-call keypad: same geometry as the dialer, above the End button
     Item {
         id: dtmfPad
         objectName: "dtmfPad"
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.round(screen.height * 0.2)
-        width: parent.width
-        height: 480
+        anchors.fill: parent
         opacity: screen.showKeypad ? 1 : 0
         visible: opacity > 0.01
-        Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
+        Behavior on opacity { KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.005 } }
 
-        KitText {
-            objectName: "dtmfDisplay"
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: 0
-            width: parent.width - 2 * 48
-            height: 44
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            text: screen.engine ? screen.engine.dtmf : ""
-            color: screen.ink
-            font.family: KitTheme.displayFontFamily
-            font.pixelSize: KitTheme.title1.pixelSize + 4
-            font.weight: Font.Light
-            elide: Text.ElideLeft
-        }
         Column {
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 60
-            spacing: 14
+            y: screen.row2 - PhoneTokens.callButton / 2 - PhoneTokens.keyGapY - height
+            spacing: PhoneTokens.keyGapY
             Repeater {
                 model: [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["*", "0", "#"]]
                 delegate: Row {
                     id: padRow
                     required property var modelData
-                    spacing: 22
+                    spacing: PhoneTokens.keyGapX
                     Repeater {
                         model: padRow.modelData
                         delegate: DialKey {
                             required property string modelData
                             digit: modelData
-                            size: 72
-                            fill: Qt.rgba(1, 1, 1, 0.18)
-                            pressFill: Qt.rgba(1, 1, 1, 0.30)
-                            ink: screen.ink
-                            letterInk: screen.ink
-                            onPressedDown: if (screen.engine) screen.engine.sendDtmf(modelData)
+                            fill: PhoneTokens.callButtonFill
+                            pressFill: PhoneTokens.callButtonPressed
+                            ink: PhoneTokens.callInk
+                            enabled: screen.showKeypad
+                            onPressedDown: {
+                                KitHaptics.selection()
+                                if (screen.engine)
+                                    screen.engine.sendDtmf(modelData)
+                            }
                         }
                     }
                 }
             }
         }
-        KitButton {
+        KitText {
             objectName: "hideKeypad"
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: 60 + 4 * 72 + 3 * 14 + 22
+            x: screen.colX(2) + (PhoneTokens.callButton - width) / 2
+            y: screen.row2 - height / 2
             text: "Hide"
-            style: "plain"
-            tint: screen.ink
-            onClicked: screen.showKeypad = false
+            font: KitTheme.body
+            color: hideArea.pressed ? PhoneTokens.callSoftInk : PhoneTokens.callInk
+            Accessible.role: Accessible.Button
+            Accessible.name: "Hide keypad"
+            MouseArea {
+                id: hideArea
+                anchors.fill: parent
+                anchors.margins: -KitTheme.spacing.m
+                enabled: screen.showKeypad
+                onClicked: screen.showKeypad = false
+            }
         }
     }
 
     // ----- end
     Item {
         id: endButton
-        objectName: "endCallButton"
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: KitTheme.safeBottom + 44
-        width: 76
-        height: 76
-        scale: endArea.pressed ? 0.94 : 1
+        objectName: "callEnd"
+        x: screen.colX(1)
+        y: screen.row2 - height / 2
+        width: PhoneTokens.callButton
+        height: PhoneTokens.callButton
+        scale: endArea.pressed ? 0.92 : 1
+        opacity: screen.ended ? 0.35 : 1
         Behavior on scale { KitSpringBehavior { preset: KitMotion.snappy } }
+        Accessible.role: Accessible.Button
+        Accessible.name: "End call"
         Rectangle {
             anchors.fill: parent
             radius: width / 2
@@ -223,16 +314,17 @@ Item {
         KitIcon {
             anchors.centerIn: parent
             path: Glyphs.phone
-            size: 34
+            size: 32
             filled: true
             strokeWidth: 1.4
             rotation: 135
-            color: screen.ink
+            color: PhoneTokens.callInk
         }
         MouseArea {
             id: endArea
             anchors.fill: parent
-            onClicked: { KitHaptics.impact(KitHaptics.Medium); screen.engine.hangup() }
+            enabled: !screen.ended
+            onClicked: { KitHaptics.impact(KitHaptics.Light); screen.engine.hangup() }
             onDoubleClicked: screen.engine.hangup()
         }
     }

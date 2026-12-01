@@ -34,6 +34,10 @@ protected:
     void append(const QVariantMap &row);
     void prepend(const QVariantMap &row);
     void setRows(const QVariantList &rows);
+    // Move one row (a real move, so views animate it) and save.
+    void moveRow(int from, int to);
+    // Replace one row and save.
+    void setRow(int row, const QVariantMap &values);
     // Keep only the first `n` rows (the newest, for a log).
     void truncate(int n);
     const QVariantList &rows() const { return m_rows; }

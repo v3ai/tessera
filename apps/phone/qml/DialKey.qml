@@ -1,70 +1,100 @@
 import QtQuick
 import Tessera.Kit
 import "PhoneFormat.js" as Fmt
+import "PhoneGlyphs.js" as Glyphs
 
-// One round keypad key: digit, letters below. Reports the press at once (so the tone and the
-// haptic tick are immediate) and a long press for keys that have an alternate (0 -> +).
+// One round keypad key (spec 3.2): digit, letters below ("+" under 0, a voicemail glyph under 1
+// when a voicemail number is set). Lights up on touch-down with no animation and fades back over
+// 400 ms after the release; reports the press at once (the digit is typed, the tone and the haptic
+// tick happen on touch-down). Every key tracks its own touch point, so two fingers on two keys type
+// two digits; sliding off a key keeps it lit and types nothing more.
 Item {
     id: key
     property string digit
-    property string alt: ""                    // shown instead of the letters, e.g. "+" under 0
-    property real size: 78
-    property color fill: KitTheme.fill
-    property color pressFill: KitTheme.secondaryFill
+    property real size: PhoneTokens.keySize
+    property color fill: PhoneTokens.keyFill
+    property color pressFill: PhoneTokens.keyPressed
     property color ink: KitTheme.label
-    property color letterInk: KitTheme.label
-    readonly property bool pressed: area.pressed
+    property bool showVoicemail: false
+    property int longPressMs: 0                 // 0: no long press
+    readonly property bool pressed: point.active
     signal pressedDown()
     signal longPressed()
 
     width: size
     height: size
     objectName: "key_" + digit
+    Accessible.role: Accessible.Button
+    Accessible.name: digit + (Fmt.letters[digit] ? ", " + Fmt.letters[digit].split("").join(" ") : "")
 
     Rectangle {
         anchors.fill: parent
         radius: width / 2
         color: key.fill
     }
-    // Press feedback: lights up instantly, fades out after the release.
     Rectangle {
+        objectName: "keyHighlight"
         anchors.fill: parent
         radius: width / 2
         color: key.pressFill
-        opacity: area.pressed ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: area.pressed ? 0 : KitMotion.slow } }
-    }
-    Column {
-        anchors.centerIn: parent
-        spacing: -2
-        KitText {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: key.digit
-            color: key.ink
-            font.family: KitTheme.displayFontFamily
-            font.pixelSize: key.size * 0.42
-            font.weight: Font.Light
-            // The star glyph sits high in most fonts.
-            topPadding: key.digit === "*" ? key.size * 0.08 : 0
-        }
-        KitText {
-            anchors.horizontalCenter: parent.horizontalCenter
-            visible: text !== ""
-            text: key.alt !== "" ? key.alt : Fmt.letters[key.digit] || ""
-            color: key.letterInk
-            font.family: KitTheme.fontFamily
-            font.pixelSize: key.size * 0.135
-            font.weight: Font.Bold
-            font.letterSpacing: 1.6
-            height: key.size * 0.16
+        opacity: key.pressed ? 1 : 0
+        // A colour fade (not motion): instant on, slow off.
+        Behavior on opacity {
+            NumberAnimation {
+                duration: key.pressed ? 0 : PhoneTokens.keyFadeMs
+                easing.type: Easing.OutQuad
+            }
         }
     }
 
-    MouseArea {
-        id: area
-        anchors.fill: parent
-        pressAndHoldInterval: 450
-        onPressed: { KitHaptics.selection(); key.pressedDown() }
-        onPressAndHold: key.longPressed()
+    readonly property string sub: digit === "0" ? "+" : (Fmt.letters[digit] || "")
+    KitText {
+        id: digitText
+        anchors.horizontalCenter: parent.horizontalCenter
+        // Centred 4 pt above the key centre when a second line follows, centred otherwise.
+        y: (key.height - height) / 2 - (key.sub !== "" || key.showVoicemail ? key.size * 0.10 : 0)
+           + (key.digit === "*" ? key.size * 0.07 : 0)
+        text: key.digit
+        color: key.ink
+        font: PhoneTokens.digitFont
+        elide: Text.ElideNone
+    }
+    KitText {
+        objectName: "keyLetters"
+        anchors.horizontalCenter: parent.horizontalCenter
+        visible: key.sub !== ""
+        y: digitText.y + digitText.baselineOffset + 14 - baselineOffset
+        text: key.sub
+        color: key.ink
+        font: key.digit === "0" ? PhoneTokens.plusFont : PhoneTokens.lettersFont
+        elide: Text.ElideNone
+    }
+    KitIcon {
+        objectName: "keyVoicemail"
+        anchors.horizontalCenter: parent.horizontalCenter
+        visible: key.showVoicemail
+        y: digitText.y + digitText.baselineOffset + 4
+        path: Glyphs.voicemail
+        size: 12
+        strokeWidth: 2.4
+        color: key.ink
+    }
+
+    PointHandler {
+        id: point
+        onActiveChanged: {
+            if (active) {
+                key.pressedDown()
+                if (key.longPressMs > 0)
+                    hold.restart()
+            } else {
+                hold.stop()
+            }
+        }
+    }
+    Timer {
+        id: hold
+        interval: Math.max(1, key.longPressMs)
+        onTriggered: if (key.pressed) key.longPressed()
     }
 }
