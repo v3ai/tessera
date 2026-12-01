@@ -224,6 +224,13 @@ Privileged helper, written by the packaging group:
   - `PROGRESS <percent 0-100> <message>` (message is free text, shown as is)
   - `ERROR <message>` (the last one becomes `errorMessage`)
   - anything else is ignored (it goes to the shell log).
+  - Integration: the packaged helper (packaging/android/tessera-android-setup, see
+    docs/core-requests/packaging.md "Android setup") prints `tessera-android-setup: stage=init|container|done`
+    and `tessera-android-setup: error=<code> <message>` (stderr) and passes waydroid's
+    `[Downloading] <done> MB/<total> MB` lines through, `\r`-separated. The service reads stdout and stderr
+    merged, splits on `\r` too and maps these to progress (2 %, download 2-90 %, 95 %, 100 %) and the error
+    message. The helper's exit codes differ (1 usage, 2 not root, 3 waydroid missing, 4 init failed,
+    5 container failed); the error line carries the reason either way.
 - Exit status: 0 success; 2 bad arguments; 3 not enough space; 4 download failed; 5 init failed; other
   non-zero: generic failure. pkexec's own 126 (dismissed) and 127 (not authorised) map to
   "Authorisation was cancelled" / "Not authorised to set up Android".

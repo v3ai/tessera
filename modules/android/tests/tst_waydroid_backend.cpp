@@ -194,6 +194,21 @@ private Q_SLOTS:
         QVERIFY(!l.progress && !l.error);
         l = WaydroidBackend::parseSetupLine(QStringLiteral("[12:00] mounting"));
         QVERIFY(!l.progress && !l.error);
+        // The packaged helper's own lines and waydroid's download progress.
+        l = WaydroidBackend::parseSetupLine(QStringLiteral("tessera-android-setup: stage=init variant=gapps"));
+        QVERIFY(l.progress);
+        QCOMPARE(l.percent, 2);
+        l = WaydroidBackend::parseSetupLine(QStringLiteral("[Downloading] 503.71 MB/1007.42 MB"));
+        QVERIFY(l.progress);
+        QCOMPARE(l.percent, 46);
+        QCOMPARE(l.message, QStringLiteral("Downloading Android (504 of 1007 MB)"));
+        l = WaydroidBackend::parseSetupLine(QStringLiteral("tessera-android-setup: stage=container"));
+        QCOMPARE(l.percent, 95);
+        l = WaydroidBackend::parseSetupLine(QStringLiteral("tessera-android-setup: stage=done"));
+        QCOMPARE(l.percent, 100);
+        l = WaydroidBackend::parseSetupLine(QStringLiteral("tessera-android-setup: error=4 waydroid init failed"));
+        QVERIFY(l.error);
+        QCOMPARE(l.message, QStringLiteral("waydroid init failed"));
     }
 
     void validatesPackageNames()

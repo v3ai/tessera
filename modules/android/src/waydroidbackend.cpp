@@ -147,6 +147,43 @@ WaydroidBackend::SetupLine WaydroidBackend::parseSetupLine(const QString &line)
 {
     SetupLine r;
     const QString t = line.trimmed();
+    // The packaged helper (packaging/android/tessera-android-setup) reports stages and errors with
+    // its own prefix and passes waydroid's download progress through; spec 5's PROGRESS / ERROR
+    // lines are understood as well.
+    static const QString kHelper = QStringLiteral("tessera-android-setup: ");
+    if (t.startsWith(kHelper)) {
+        const QString rest = t.mid(kHelper.size());
+        if (rest.startsWith(u"stage=init")) {
+            r.progress = true;
+            r.percent = 2;
+            r.message = QStringLiteral("Downloading Android");
+        } else if (rest.startsWith(u"stage=container")) {
+            r.progress = true;
+            r.percent = 95;
+            r.message = QStringLiteral("Starting Android");
+        } else if (rest.startsWith(u"stage=done")) {
+            r.progress = true;
+            r.percent = 100;
+            r.message = QStringLiteral("Done");
+        } else if (rest.startsWith(u"error=")) {
+            r.error = true;
+            r.message = rest.section(QLatin1Char(' '), 1).trimmed();
+        }
+        return r;
+    }
+    if (t.startsWith(u"[Downloading]")) {
+        // "[Downloading] 120.54 MB/1007.42 MB" (waydroid init): 2..90 % of the whole setup.
+        static const QRegularExpression dl(QStringLiteral("^\\[Downloading\\]\\s+([0-9.]+)\\s*MB\\s*/\\s*([0-9.]+)\\s*MB"));
+        const auto m = dl.match(t);
+        const double done = m.hasMatch() ? m.captured(1).toDouble() : 0;
+        const double total = m.hasMatch() ? m.captured(2).toDouble() : 0;
+        if (total > 0) {
+            r.progress = true;
+            r.percent = 2 + int(88.0 * qBound(0.0, done / total, 1.0));
+            r.message = QStringLiteral("Downloading Android (%1 of %2 MB)").arg(qRound(done)).arg(qRound(total));
+        }
+        return r;
+    }
     if (t.startsWith(u"PROGRESS ")) {
         static const QRegularExpression re(QStringLiteral("^PROGRESS\\s+(\\d+)\\s*(.*)$"));
         const auto m = re.match(t);
@@ -551,12 +588,14 @@ void WaydroidBackend::setup(const QString &variant)
         m_setup->setProgram(m_helper);
         m_setup->setArguments({variant});
     }
-    m_setup->setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    // Merged: the packaged helper reports its error on stderr.
+    m_setup->setProcessChannelMode(QProcess::MergedChannels);
     m_setup->setStandardInputFile(QProcess::nullDevice());
     connect(m_setup, &QProcess::readyReadStandardOutput, this, [this] {
         if (!m_setup)
             return;
-        m_setupBuf += m_setup->readAllStandardOutput();
+        // waydroid separates its download progress with '\r'.
+        m_setupBuf += m_setup->readAllStandardOutput().replace('\r', '\n');
         int nl;
         while ((nl = m_setupBuf.indexOf('\n')) >= 0) {
             const QString line = QString::fromUtf8(m_setupBuf.left(nl));
