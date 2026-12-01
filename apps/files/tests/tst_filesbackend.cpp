@@ -301,6 +301,13 @@ private slots:
         const QString home = d.filePath("home");
         put(home + "/Documents/a.txt");
         put(home + "/Documents/Proj/b.txt");
+        // b.txt was modified later than a.txt: the Recents order below must come from the times the
+        // files were opened, also after they moved, never from their mtimes.
+        {
+            QFile b(home + "/Documents/Proj/b.txt");
+            QVERIFY(b.open(QIODevice::ReadWrite));
+            QVERIFY(b.setFileTime(QDateTime::currentDateTime().addSecs(60), QFileDevice::FileModificationTime));
+        }
         QDir().mkpath(home + "/Downloads");
         const QString state = d.filePath("state");
         {

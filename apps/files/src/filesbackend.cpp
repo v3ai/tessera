@@ -513,20 +513,33 @@ void FilesBackend::bump()
 
 void FilesBackend::remap(const QString &from, const QString &to)
 {
+    // "" when `p` is gone, its new path when it moved, else unchanged.
+    auto moved = [&](const QString &p) {
+        if (p != from && !p.startsWith(from + QLatin1Char('/')))
+            return p;
+        return to.isEmpty() ? QString() : to + p.mid(from.size());
+    };
     auto fix = [&](QStringList &list) {
         QStringList out;
-        for (const QString &p : std::as_const(list)) {
-            if (p == from || p.startsWith(from + QLatin1Char('/'))) {
-                if (!to.isEmpty())
-                    out.append(to + p.mid(from.size()));
-            } else {
-                out.append(p);
-            }
-        }
+        for (const QString &p : std::as_const(list))
+            if (const QString n = moved(p); !n.isEmpty())
+                out.append(n);
         list = out;
     };
     fix(m_recents);
     fix(m_favorites);
+    // The time a recent was opened moves with it (else the moved file falls back to its mtime and
+    // jumps in the Recents order), and so does "removed from Recents".
+    QHash<QString, qint64> times;
+    for (auto it = m_recentTimes.cbegin(); it != m_recentTimes.cend(); ++it)
+        if (const QString n = moved(it.key()); !n.isEmpty())
+            times.insert(n, it.value());
+    m_recentTimes = times;
+    QSet<QString> hidden;
+    for (const QString &p : std::as_const(m_recentsHidden))
+        if (const QString n = moved(p); !n.isEmpty())
+            hidden.insert(n);
+    m_recentsHidden = hidden;
 }
 
 // ----------------------------------------------------------------------------- operations
