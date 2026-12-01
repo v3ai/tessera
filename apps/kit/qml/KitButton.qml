@@ -11,9 +11,11 @@
 // Touch-down scales to 0.96 with the press spring (filled darkens, the others fade to 0.75);
 // release inside clicks; sliding more than 70 pt outside cancels, sliding back re-arms.
 // busy: a spinner replaces the icon (or the label, with busyText) and taps are ignored.
-// menu: any object with open(sourceItem) (e.g. a Popover-based menu): a tap opens it instead of
-// clicked(); with menuOnLongPress the tap clicks and a 0.35 s hold opens it.
+// menu: a Menu: a tap opens it on release instead of clicked(); press-and-drag (10 pt) or a
+// 0.3 s hold opens it at once for scrubbing (release on a row chooses it). With menuOnLongPress
+// the tap clicks and a 0.35 s hold opens it.
 import QtQuick
+import QtQuick.Shapes
 
 Item {
     id: root
@@ -33,7 +35,10 @@ Item {
     property string accessibleName: text
     property var menu: null
     property bool menuOnLongPress: false
-    readonly property bool pressed: mouse.pressed && mouse.armed
+    property string trailingIndicator: ""        // "updown": the chevron pair of a pop-up button
+    // pressed while touched, and while its menu is open
+    readonly property bool pressed: (mouse.pressed && mouse.armed)
+                                    || (menu !== null && !!menu.presented && menu.sourceItem === root)
     signal clicked()
 
     // ---- metrics
@@ -142,6 +147,28 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 elide: Text.ElideNone
             }
+            Shape {
+                // up / down chevron pair of a pop-up button
+                objectName: "buttonUpDown"
+                visible: root.trailingIndicator === "updown"
+                width: 8
+                height: 12
+                anchors.verticalCenter: parent.verticalCenter
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeColor: root._labelColor
+                    strokeWidth: 1.6
+                    fillColor: "transparent"
+                    capStyle: ShapePath.RoundCap
+                    joinStyle: ShapePath.RoundJoin
+                    startX: 1; startY: 4.5
+                    PathLine { x: 4; y: 1.5 }
+                    PathLine { x: 7; y: 4.5 }
+                    PathMove { x: 1; y: 7.5 }
+                    PathLine { x: 4; y: 10.5 }
+                    PathLine { x: 7; y: 7.5 }
+                }
+            }
         }
     }
 
@@ -162,17 +189,49 @@ Item {
         width: Math.max(44, root.width)
         height: Math.max(44, root.height)
         enabled: root.enabled && !root.busy
-        pressAndHoldInterval: 350
+        preventStealing: scrubbing
         property bool armed: false
+        property bool scrubbing: false            // menu opened by press-and-drag / hold
+        property real pressX
+        property real pressY
         readonly property real slack: 70
         function inside(m) {
             return m.x >= -slack && m.y >= -slack && m.x <= width + slack && m.y <= height + slack
         }
+        function beginScrub() {
+            if (scrubbing || !root.menu || !root.menu.open)
+                return
+            scrubbing = true
+            KitHaptics.impact(KitHaptics.Light)
+            root.menu.open(root)
+        }
+        Timer {
+            id: hold
+            interval: root.menuOnLongPress ? 350 : 300
+            onTriggered: if (mouse.pressed && mouse.armed) mouse.beginScrub()
+        }
         onPressed: (m) => {
             armed = true
+            scrubbing = false
+            pressX = m.x
+            pressY = m.y
             pressScale.animateTo(0.96, 0)
+            if (root.menu)
+                hold.restart()
         }
         onPositionChanged: (m) => {
+            if (scrubbing) {
+                const p = mapToItem(null, m.x, m.y)
+                if (root.menu.scrubMove)
+                    root.menu.scrubMove(p.x, p.y)
+                return
+            }
+            if (root.menu && !root.menuOnLongPress
+                    && Math.hypot(m.x - pressX, m.y - pressY) > KitTheme.hysteresis) {
+                hold.stop()
+                beginScrub()
+                return
+            }
             const a = inside(m)
             if (a !== armed) {
                 armed = a
@@ -180,25 +239,26 @@ Item {
             }
         }
         onReleased: (m) => {
+            hold.stop()
             pressScale.animateTo(1, 0)
+            if (scrubbing) {
+                scrubbing = false
+                armed = false
+                const p = mapToItem(null, m.x, m.y)
+                if (root.menu.scrubRelease)
+                    root.menu.scrubRelease(p.x, p.y)
+                return
+            }
             const fire = armed && inside(m)
             armed = false
-            if (fire && !_heldForMenu)
+            if (fire)
                 root._activate()
-            _heldForMenu = false
         }
         onCanceled: {
+            hold.stop()
             armed = false
-            _heldForMenu = false
+            scrubbing = false
             pressScale.animateTo(1, 0)
-        }
-        property bool _heldForMenu: false
-        onPressAndHold: {
-            if (root.menu && root.menuOnLongPress && root.menu.open) {
-                _heldForMenu = true
-                KitHaptics.impact(KitHaptics.Light)
-                root.menu.open(root)
-            }
         }
     }
 }

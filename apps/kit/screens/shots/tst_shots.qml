@@ -282,6 +282,77 @@ TestCase {
         wait(100)
         save(s, "progress")
     }
+    Component {
+        id: menuButtonScene
+        Rectangle {
+            width: 393
+            height: 807
+            color: KitTheme.groupedBackground
+            property alias sort: sortButton
+            property alias add: addButton
+            property alias repeat: repeatButton
+            KitText { x: 16; y: 40; text: "Files"; font: KitTheme.largeTitle }
+            NavButton { id: addButton; x: 393 - 16 - width; y: 40; iconName: "plus"; menu: addMenu }
+            KitButton { id: sortButton; x: 16; y: 110; text: "Sort"; iconName: "list"; style: "gray"; size: "small"; menu: sortMenu }
+            Rectangle {
+                x: 16; y: 560; width: parent.width - 32; height: 44; radius: 12
+                color: KitTheme.groupedRowBackground
+                KitText { x: 16; anchors.verticalCenter: parent.verticalCenter; text: "Repeat"; font: KitTheme.body }
+                PopUpButton {
+                    id: repeatButton
+                    anchors.right: parent.right
+                    anchors.rightMargin: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    options: ["Never", "Every day", "Every week", "Every month", "Every year"]
+                    currentIndex: 2
+                    tint: KitTheme.secondaryLabel
+                }
+            }
+            Menu {
+                id: sortMenu
+                anchors.fill: parent
+                items: [{ text: "Name", checked: true }, { text: "Date modified", checked: false },
+                        { text: "Size", checked: false }, { text: "Kind", checked: false }]
+            }
+            Menu {
+                id: addMenu
+                anchors.fill: parent
+                title: "New item"
+                items: [{ inline: true, children: [{ text: "New note", icon: "pencil" }, { text: "New folder", icon: "folder" }] },
+                        { inline: true, children: [{ text: "Scan document", subtitle: "Uses the camera", icon: "camera" },
+                                                   { text: "Import", icon: "arrow-down", disabled: true }] },
+                        { text: "More", children: [{ text: "From clipboard" }, { text: "From link" }] },
+                        { text: "Delete all", icon: "trash", destructive: true }]
+            }
+        }
+    }
+    function test_menu_button() {
+        const s = createTemporaryObject(menuButtonScene, tc)
+        wait(100)
+        mouseClick(s.sort)
+        wait(600)
+        save(s.Window.window.contentItem, "menu-button")
+        s.sort.menu.close()
+        wait(500)
+    }
+    function test_menu_sections() {
+        const s = createTemporaryObject(menuButtonScene, tc)
+        wait(100)
+        mouseClick(s.add)
+        wait(600)
+        save(s.Window.window.contentItem, "menu-sections")
+        s.add.menu.close()
+        wait(500)
+    }
+    function test_menu_popup() {
+        const s = createTemporaryObject(menuButtonScene, tc)
+        wait(100)
+        mouseClick(s.repeat)
+        wait(600)
+        save(s.Window.window.contentItem, "menu-popup")
+        s.repeat.popUpMenu.close()
+        wait(500)
+    }
     function test_buttons() {
         const s = createTemporaryObject(buttonsScene, tc)
         wait(300)

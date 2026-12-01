@@ -11,7 +11,9 @@ Item {
     property bool destructive: false
     property bool enabled: true
     property color tint: destructive ? KitTheme.red : KitTheme.accent
-    readonly property bool pressed: area.pressed
+    // A Menu: a tap opens it (on release); press-and-drag or a 0.3 s hold opens it for scrubbing.
+    property var menu: null
+    readonly property bool pressed: area.pressed || (menu !== null && !!menu.presented && menu.sourceItem === root)
     signal clicked()
 
     implicitWidth: Math.max(44, row.implicitWidth + 12)
@@ -45,7 +47,62 @@ Item {
         id: area
         anchors.fill: parent
         enabled: root.enabled
-        onClicked: root.clicked()
-        onDoubleClicked: root.clicked()     // a fast second tap must count too
+        preventStealing: scrubbing
+        property bool scrubbing: false
+        property bool scrubbed: false             // this press opened the menu: no click
+        property real pressX
+        property real pressY
+        function beginScrub() {
+            if (scrubbing || !root.menu)
+                return
+            scrubbing = true
+            scrubbed = true
+            KitHaptics.impact(KitHaptics.Light)
+            root.menu.open(root)
+        }
+        Timer {
+            id: hold
+            interval: 300
+            onTriggered: if (area.pressed) area.beginScrub()
+        }
+        onPressed: (m) => {
+            scrubbing = false
+            scrubbed = false
+            pressX = m.x
+            pressY = m.y
+            if (root.menu)
+                hold.restart()
+        }
+        onPositionChanged: (m) => {
+            if (scrubbing) {
+                const p = mapToItem(null, m.x, m.y)
+                root.menu.scrubMove(p.x, p.y)
+            } else if (root.menu && Math.hypot(m.x - pressX, m.y - pressY) > KitTheme.hysteresis) {
+                hold.stop()
+                beginScrub()
+            }
+        }
+        onReleased: (m) => {
+            hold.stop()
+            if (scrubbing) {
+                scrubbing = false
+                const p = mapToItem(null, m.x, m.y)
+                root.menu.scrubRelease(p.x, p.y)
+            }
+        }
+        onCanceled: {
+            hold.stop()
+            scrubbing = false
+        }
+        onClicked: root._tap()
+        onDoubleClicked: root._tap()        // a fast second tap must count too
+    }
+    function _tap() {
+        if (area.scrubbed)
+            return
+        if (menu)
+            menu.open(root)
+        else
+            clicked()
     }
 }

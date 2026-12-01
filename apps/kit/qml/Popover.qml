@@ -12,6 +12,7 @@
 // centred otherwise; 8 pt window margins. `above` tells content to reverse its order when it
 // wants the first item nearest the finger.
 import QtQuick
+import QtQuick.Window
 
 Overlay {
     id: root
@@ -21,6 +22,10 @@ Overlay {
     property real radius: KitTheme.panelRadius
     property bool closeOnOutsideTap: true
     property bool material: true                 // false: the content draws its own background
+    // Outside an AppWindow, cover the whole window while open (so a popover declared inside a
+    // small control still places itself and catches outside taps). Inside one it uses the overlay.
+    property bool coverWindow: false
+    readonly property Item sourceItem: _source
     default property alias content: body.data
     readonly property real cardWidth: card.width
     readonly property bool presented: _shown
@@ -33,6 +38,7 @@ Overlay {
     signal dismissedOutside()                    // tap outside / Escape
 
     property bool _shown: false
+    property Item _source: null
     property bool _above: false
     property real _avail: height
     property rect _src: Qt.rect(width / 2, height / 2, 0, 0)
@@ -53,13 +59,24 @@ Overlay {
         function onFinished() { if (!root._shown) root.closed() }
     }
 
-    function open(source) {
+    function _cover() {
         _attach()
+        if (!coverWindow || !Window.window)
+            return
+        const host = Window.window.overlay ? Window.window.overlay : Window.window.contentItem
+        if (parent !== host) {
+            parent = host
+            anchors.fill = host
+        }
+    }
+    function open(source) {
+        _cover()
+        _source = source || null
         const r = source ? source.mapToItem(root, 0, 0, source.width, source.height) : Qt.rect(width / 2, height / 2, 0, 0)
         openAt(r)
     }
     function openAt(rect) {
-        _attach()
+        _cover()
         _src = rect
         _place()
         _shown = true
@@ -80,6 +97,7 @@ Overlay {
         if (!_shown)
             return
         _shown = false
+        _source = null
         if (KitMotion.reduced) {
             spring.snapTo(0)
             fade.from = _fadeValue

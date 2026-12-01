@@ -24,6 +24,7 @@ Item {
     property real maxWidth: 280
     property real maxHeight: 100000
     property int highlighted: -1
+    property string rowPrefix: "menuItem"             // row objectNames: <rowPrefix><index>
     readonly property real contentHeight: header.height + list.height
     readonly property bool scrollable: flick.interactive
     readonly property var entries: _entries
@@ -62,7 +63,7 @@ Item {
                 const kids = t.section.filter(visibleRow)
                 if (kids.length === 0)
                     continue
-                if (out.length > 0)
+                if (out.length > 0 && out[out.length - 1].kind !== "group")
                     out.push({ kind: "group" })
                 for (const k of kids)
                     out.push({ kind: "row", index: k.index, item: k.item })
@@ -175,7 +176,7 @@ Item {
                     readonly property var item: isRow ? modelData.item : ({})
                     readonly property bool disabled: !!item.disabled
                     readonly property bool previousIsRow: index > 0 && panel._entries[index - 1].kind === "row"
-                    objectName: isRow ? "menuItem" + flatIndex : "menuGroupSeparator"
+                    objectName: isRow ? panel.rowPrefix + flatIndex : "menuGroupSeparator"
                     width: list.width
                     height: isRow ? Math.max(44, textCol.implicitHeight + 22) : 8
                     Accessible.role: isRow ? Accessible.MenuItem : Accessible.Separator
