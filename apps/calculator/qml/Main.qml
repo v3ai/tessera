@@ -7,6 +7,7 @@ AppWindow {
 
     CalculatorView {
         objectName: "calculator"
+        freshStart: KitSettings.mock
         anchors.fill: parent
     }
 }

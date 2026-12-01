@@ -40,6 +40,7 @@ TestCase {
     function clearFile() {
         const s = Qt.createQmlObject('import QtCore; Settings { location: "file://' + tmpHistory.toString().replace(/^file:\/\//, "") + '" }', tc)
         s.setValue("history", "[]")
+        s.setValue("scientific", false)
         s.sync()
         s.destroy()
     }
@@ -60,6 +61,16 @@ TestCase {
             tap(v, "key_" + n)
     }
     function shown(v) { return findChild(v, "display").text }
+    // Basic / Scientific through the mode key's menu.
+    function setMode(v, scientific) {
+        mouseClick(findChild(v, "key_mode"))
+        const menu = findChild(v, "modeMenu")
+        tryCompare(menu, "presented", true, 1000)
+        menu.triggered(scientific ? 1 : 0)
+        menu.dismiss()
+        compare(v.sciOpen, scientific)
+        wait(600)
+    }
 
     function test_keysCalculate() {
         const v = makeView()
@@ -81,15 +92,27 @@ TestCase {
         compare(shown(v), "14")
     }
 
-    function test_clearTogglesLabel() {
+    function test_deleteKeyRemovesDigit() {
         const v = makeView()
         const clear = findChild(v, "key_clear")
         compare(clear.label, "AC")
-        tapKeys(v, ["7"])
-        compare(clear.label, "C")
+        compare(clear.glyph, "")
+        tapKeys(v, ["7", "8"])
+        // a delete-left glyph while a number is being typed
+        compare(clear.label, "Delete")
+        verify(clear.glyph !== "")
+        compare(clear.Accessible.name, "delete")
+        tapKeys(v, ["clear"])
+        compare(shown(v), "7")
         tapKeys(v, ["clear"])
         compare(shown(v), "0")
         compare(clear.label, "AC")
+        // after an operator the key is AC and clears everything
+        tapKeys(v, ["4", "add"])
+        compare(clear.label, "AC")
+        tapKeys(v, ["clear"])
+        compare(v.engine.expression, "")
+        compare(shown(v), "0")
     }
 
     function test_pendingOperatorIsSelected() {
@@ -132,12 +155,37 @@ TestCase {
         mouseMove(touch, 200, 100, 100)
         mouseRelease(touch, 200, 100)
         compare(shown(v), "12")
-        // swiping the other way works too, and one long swipe deletes several digits
+        // swiping the other way works too
         mousePress(touch, 100, 100)
         mouseMove(touch, 140, 100, 100)
-        mouseMove(touch, 180, 100, 100)
-        mouseRelease(touch, 180, 100)
-        compare(shown(v), "0")
+        mouseRelease(touch, 140, 100)
+        compare(shown(v), "1")
+    }
+
+    function test_oneDigitPerSwipe() {
+        const v = makeView()
+        tapKeys(v, ["1", "2", "3", "4"])
+        const touch = findChild(v, "displayTouch")
+        // one long drag of 150 pt deletes exactly one digit
+        mousePress(touch, 300, 100)
+        for (let x = 280; x >= 150; x -= 20)
+            mouseMove(touch, x, 100, 30)
+        mouseRelease(touch, 150, 100)
+        compare(shown(v), "123")
+        // a mostly vertical drag deletes nothing
+        mousePress(touch, 200, 60)
+        mouseMove(touch, 215, 90, 50)
+        mouseMove(touch, 230, 120, 50)
+        mouseRelease(touch, 230, 120)
+        compare(shown(v), "123")
+        // the number nudges at most 8 pt and springs back
+        mousePress(touch, 300, 100)
+        mouseMove(touch, 250, 100, 50)
+        mouseMove(touch, 150, 100, 50)
+        const tr = findChild(v, "display").parent.transform[0]
+        verify(Math.abs(tr.x) <= 8.01)
+        mouseRelease(touch, 150, 100)
+        tryVerify(() => Math.abs(tr.x) < 0.5, 2000)
     }
 
     function test_swipeIgnoredForResults() {
@@ -154,7 +202,7 @@ TestCase {
         const v = makeView()
         const panel = findChild(v, "sciPanel")
         verify(!panel.visible)
-        mouseClick(findChild(v, "sciToggle"))
+        setMode(v, true)
         tryCompare(panel, "visible", true, 2000)
         tryVerify(function () { return panel.height > panel.parent.height * 0.2 - 1 }, 2000)
         tryVerify(function () { return findChild(v, "sci_sqrt").height === 44 })
@@ -167,13 +215,13 @@ TestCase {
         // the keypad stays usable while the panel is open
         tapKeys(v, ["add", "1", "equals"])
         compare(shown(v), "82")
-        mouseClick(findChild(v, "sciToggle"))
+        setMode(v, false)
         tryCompare(panel, "visible", false, 3000)
     }
 
     function test_degreesAndRadians() {
         const v = makeView()
-        mouseClick(findChild(v, "sciToggle"))
+        setMode(v, true)
         wait(600)
         tapKeys(v, ["9", "0"])
         mouseClick(findChild(v, "sci_sin"))
@@ -188,7 +236,7 @@ TestCase {
 
     function test_secondFunctions() {
         const v = makeView()
-        mouseClick(findChild(v, "sciToggle"))
+        setMode(v, true)
         wait(600)
         tapKeys(v, ["1"])
         mouseClick(findChild(v, "sci_second"))
@@ -198,7 +246,7 @@ TestCase {
 
     function test_parenthesesFromKeys() {
         const v = makeView()
-        mouseClick(findChild(v, "sciToggle"))
+        setMode(v, true)
         wait(600)
         mouseClick(findChild(v, "sci_("))
         tapKeys(v, ["2", "add", "3"])
@@ -252,15 +300,108 @@ TestCase {
         compare(shown(v), "1,001.25")
     }
 
-    function test_longPressOpensMenu() {
+    function test_longPressShowsCopyCallout() {
         const v = makeView()
-        const menu = findChild(v, "displayMenu")
+        tapKeys(v, ["4", "2"])
+        const callout = findChild(v, "editCallout")
+        verify(!callout.shown)
         const touch = findChild(v, "displayTouch")
         mousePress(touch, 200, 100)
         wait(900)
         mouseRelease(touch, 200, 100)
-        tryCompare(menu, "presented", true, 1000)
-        menu.dismiss()
+        tryCompare(callout, "shown", true, 1000)
+        wait(100)
+        mouseClick(findChild(callout, "calloutCopy"))
+        verify(!callout.shown)
+        compare(findChild(v, "toast").shown, true)
+        // with a number on the clipboard the callout offers Paste too
+        tapKeys(v, ["clear", "clear"])
+        mousePress(touch, 200, 100)
+        wait(900)
+        mouseRelease(touch, 200, 100)
+        tryCompare(callout, "shown", true, 1000)
+        verify(callout.canPaste)
+        wait(100)
+        mouseClick(findChild(callout, "calloutPaste"))
+        compare(shown(v), "42")
+    }
+
+    function test_keyCancelsWhenDraggedOff() {
+        const v = makeView()
+        const k = findChild(v, "key_7")
+        // 40 pt below the key is outside the 12 pt tolerance: cancelled, highlight gone
+        mousePress(k, k.width / 2, k.height / 2)
+        verify(k.pressed)
+        mouseMove(k, k.width / 2, k.height + 40, 50)
+        verify(!k.pressed)
+        mouseRelease(k, k.width / 2, k.height + 40)
+        compare(shown(v), "0")
+        // 8 pt off the edge is still inside the tolerance: it counts
+        mousePress(k, k.width / 2, k.height / 2)
+        mouseMove(k, k.width + 8, k.height / 2, 50)
+        verify(k.pressed)
+        mouseRelease(k, k.width + 8, k.height / 2)
+        compare(shown(v), "7")
+        // sliding off and back on restores it
+        mousePress(k, k.width / 2, k.height / 2)
+        mouseMove(k, k.width / 2, -60, 50)
+        verify(!k.pressed)
+        mouseMove(k, k.width / 2, k.height / 2, 50)
+        verify(k.pressed)
+        mouseRelease(k, k.width / 2, k.height / 2)
+        compare(shown(v), "77")
+    }
+
+    function test_keyHighlightImmediate() {
+        const v = makeView()
+        const k = findChild(v, "key_8")
+        const hl = findChild(k, "keyHighlight")
+        compare(hl.opacity, 0)
+        mousePress(k, k.width / 2, k.height / 2)
+        compare(hl.opacity, 1)                       // no ramp on touch down
+        mouseRelease(k, k.width / 2, k.height / 2)
+        wait(80)
+        verify(hl.opacity > 0 && hl.opacity < 1)     // fading out ...
+        tryCompare(hl, "opacity", 0, 1000)           // ... over about 300 ms
+        compare(shown(v), "8")
+    }
+
+    function test_operatorColours() {
+        const v = makeView()
+        const add = findChild(v, "key_add")
+        compare(add.fillColor, KitTheme.orange)
+        tapKeys(v, ["3", "add"])
+        verify(add.selected)
+        compare(add.textColor, KitTheme.orange)      // selected: white fill, orange glyph
+        compare(findChild(v, "key_equals").fillColor, KitTheme.orange)
+    }
+
+    function test_keyLayoutSingleZeroAndModeKey() {
+        const v = makeView()
+        const zero = findChild(v, "key_0")
+        const mode = findChild(v, "key_mode")
+        const seven = findChild(v, "key_7")
+        compare(zero.width, seven.width)            // a single circle
+        compare(mode.x, seven.x)                    // bottom-left
+        compare(zero.x, findChild(v, "key_8").x)
+        compare(mode.y, zero.y)
+        verify(findChild(v, "historyButton").x < 40)  // history at the top-left
+    }
+
+    function test_modeMenuOpensScientific() {
+        const v = makeView()
+        const panel = findChild(v, "sciPanel")
+        verify(!panel.visible)
+        setMode(v, true)
+        tryCompare(panel, "visible", true, 2000)
+        verify(findChild(v, "angleMode").visible)
+        // remembered across restarts
+        v.destroy()
+        wait(50)
+        const v2 = makeView()
+        verify(v2.sciOpen)
+        setMode(v2, false)
+        tryCompare(findChild(v2, "sciPanel"), "visible", false, 3000)
     }
 
     function test_dragOffKeyEntersNothing() {
@@ -276,10 +417,11 @@ TestCase {
 
     function test_touchTargetsAtLeast44() {
         const v = makeView()
-        mouseClick(findChild(v, "sciToggle"))
+        setMode(v, true)
         tryVerify(function () { return findChild(v, "sci_sqrt").height >= 44 })
         verify(findChild(v, "key_7").height >= 44)
         verify(findChild(v, "historyButton").height >= 44)
+        verify(findChild(v, "historyButton").width >= 44)
     }
 
     function test_historyPersists() {
