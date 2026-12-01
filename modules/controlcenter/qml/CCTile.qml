@@ -16,6 +16,8 @@ Item {
     property real glyphSize: Theme.iconSize.tileGlyph
     property real cornerRadius: Theme.radius.tile
     property bool dimmed: false
+    // Action buttons (timer, calculator, camera): no on state; press darkens.
+    property bool momentary: false
     readonly property bool pressed: tap.pressed
     // Pressed tiles shrink a little; modules may grow instead (see pressedScale).
     property real pressedScale: 0.92
@@ -32,8 +34,11 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: root.circle ? Math.min(width, height) / 2 : root.cornerRadius
-        color: root.active ? root.activeColor : root.inactiveColor
-        Behavior on color { ColorAnimation { duration: Motion.fast } }
+        color: root.active ? root.activeColor
+             : (root.momentary && tap.pressed) ? CCStyle.momentaryPressed : root.inactiveColor
+        border.width: (root.active || root.inactiveColor.a === 0) ? 0 : CCStyle.glassStroke
+        border.color: CCStyle.hairline
+        Behavior on color { ColorAnimation { duration: CCStyle.fillFadeMs } }
     }
 
     CCGlyph {

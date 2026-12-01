@@ -6,6 +6,7 @@ import QtQuick.Effects
 
 Item {
     id: root
+    property real radius: Theme.radius.widget
 
     readonly property bool active: Media.hasPlayer
     readonly property real _pad: CCStyle.mediaPadding
@@ -32,7 +33,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: Theme.radius.widget
+        radius: root.radius
         color: Theme.tileOff
     }
 

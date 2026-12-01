@@ -56,4 +56,24 @@ QtObject {
     readonly property real overshootScale: 0.08 // per unit of p beyond 1
     readonly property real expandHintScale: 1.06  // expandable modules lean toward their platter
     readonly property real hintCancelDistance: 10
+
+    // Grid and shapes (spec 4.3 / 4.4)
+    readonly property real gridUnit: 68
+    readonly property real gridGap: 16
+    readonly property real minMargin: 20
+    readonly property real gridTop: 100
+    readonly property real squareRadius: 30
+    readonly property real glassStroke: 0.5
+    readonly property int fillFadeMs: 150
+    readonly property real glyphSwapFrom: 0.8
+    readonly property real pressScaleDown: 0.95
+    readonly property real wideGlyphCircle: 44
+    readonly property real slashGap: 1.5
+    readonly property color blackGlyph: "#000000"
+    readonly property color batterySaverGlyph: "#C79A00"   // yellow that reads on the white fill
+    readonly property color textOnWhite: "#1C1C1E"
+    readonly property color textOnWhiteSecondary: Qt.rgba(0.11, 0.11, 0.12, 0.6)
+    readonly property color momentaryPressed: Qt.rgba(1, 1, 1, 0.30)
+    readonly property real wideTextRight: 10
+    readonly property real connectivityPad: 13      // 56 pt circles in the 152 pt module
 }

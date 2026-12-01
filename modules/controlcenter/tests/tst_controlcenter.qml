@@ -308,6 +308,83 @@ Item {
             tapItem("appearanceTile"); compare(ShellState.darkMode, !dk)
             tapItem("appearanceTile"); compare(ShellState.darkMode, dk)
         }
+        // ---- grid and page-1 arrangement (spec 4.3 / 4.4, CC-2) on the FP4 (393 pt)
+        function test_gridGeometryFp4() {
+            openCC()
+            function rect(name) {
+                var it = item(name)
+                var p = it.mapToItem(cc, 0, 0)
+                return [Math.round(p.x * 2) / 2, Math.round(p.y * 2) / 2, it.width, it.height]
+            }
+            // m = (393 - 4 * 68 - 3 * 16) / 2 = 36.5; rows at 100 + 84 r
+            var expect = {
+                ccConnectivity: [36.5, 100, 152, 152], ccMedia: [204.5, 100, 152, 152],
+                rotationTile: [36.5, 268, 68, 68], ringerTile: [120.5, 268, 68, 68],
+                brightnessSlider: [204.5, 268, 68, 152], volumeSlider: [288.5, 268, 68, 152],
+                dndTile: [36.5, 352, 152, 68],
+                flashlightTile: [36.5, 436, 68, 68], timerTile: [120.5, 436, 68, 68],
+                calculatorTile: [204.5, 436, 68, 68], cameraTile: [288.5, 436, 68, 68],
+                appearanceTile: [36.5, 520, 68, 68], nightShiftTile: [120.5, 520, 68, 68],
+                lowPowerTile: [204.5, 520, 68, 68]
+            }
+            for (var n in expect) {
+                var r = rect(n)
+                for (var k = 0; k < 4; ++k)
+                    fuzzyCompare(r[k], expect[n][k], 0.01, n + " [" + k + "] " + r + " vs " + expect[n])
+            }
+        }
+        function test_shapes() {
+            openCC()
+            verify(item("rotationTile").circle)
+            verify(item("flashlightTile").circle)
+            compare(item("brightnessSlider").radius, 34)     // capsule
+            compare(item("ccMedia").radius, 30)
+            compare(item("ccConnectivity").radius, 30)
+            compare(findChild(item("dndTile"), "wideToggleFill").radius, 34)
+        }
+        function test_ringerTogglesSilentMode() {
+            openCC()
+            var was = Audio.silentMode
+            Audio.silentMode = false
+            verify(!item("ringerSlash").visible)
+            tapItem("ringerTile")
+            verify(Audio.silentMode)
+            verify(item("ringerTile").active)
+            verify(item("ringerSlash").visible)
+            tapItem("ringerTile")
+            verify(!Audio.silentMode)
+            Audio.silentMode = was
+        }
+        function test_dndWideToggleTitleAndValue() {
+            openCC()
+            ShellState.doNotDisturb = false
+            var t = item("dndTile")
+            compare(findChild(t, "wideToggleTitle").text, "Do Not Disturb")
+            compare(findChild(t, "wideToggleValue").text, "Off")
+            tapItem("dndTile")
+            verify(ShellState.doNotDisturb)
+            compare(findChild(t, "wideToggleValue").text, "On")
+            tryCompare(findChild(t, "wideToggleFill"), "color", Theme.tileOn)   // 0.15 s cross-fade
+        }
+        function test_onStateIsWhiteWithTintedGlyph() {
+            openCC()
+            ShellState.rotationLocked = true
+            var t = item("rotationTile")
+            compare(t.activeColor, Theme.tileOn)
+            compare(t.activeGlyph, Theme.red)
+            ShellState.rotationLocked = false
+        }
+        function test_lockedAppControlsKeepTheirCells() {
+            openCC()
+            var camX = item("cameraTile").x
+            var flashX = item("flashlightTile").x
+            ShellState.locked = true
+            verify(!item("timerTile").visible)
+            compare(item("flashlightTile").x, flashX)
+            compare(item("cameraTile").x, camX)
+            ShellState.locked = false
+        }
+
         // Settings and Control Center edit the same shell.conf: each sees the other's change live, and a
         // toggle here lands in the file (so Settings shows the truth) without undoing the other keys.
         function test_tilesFollowAndFeedBackToSettingsFile() {
@@ -359,7 +436,7 @@ Item {
         function test_rowsRevealWithAStagger() {
             cc._track(0.3)          // finger at 30 % of the pull (same path as the drag)
             compare(cc.shown, 0.3)
-            var top = item("ccMedia"), row3 = item("appearanceTile"), row4 = item("ccSmallRow")
+            var top = item("ccMedia"), row3 = item("dndTile"), row4 = item("flashlightTile")
             verify(top.opacity > row3.opacity, top.opacity + " > " + row3.opacity)
             verify(row3.opacity > row4.opacity || row4.opacity === 0)
             verify(cc.rowScale(0) > cc.rowScale(3))

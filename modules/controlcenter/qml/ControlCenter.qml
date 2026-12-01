@@ -26,15 +26,16 @@ Item {
 
     // ---------------------------------------------------------------- geometry
     readonly property real travel: 300          // px of finger travel for progress 1
-    readonly property real _gap: Theme.spacing.m
-    readonly property real _w: width - 2 * Theme.spacing.xl
-    readonly property real _x0: Theme.spacing.xl
-    readonly property real _u: (_w - 3 * _gap) / 4
-    readonly property real _y0: Theme.safeArea.top + Theme.spacing.m
+    // 4-column grid (spec 4.3): unit 68, gap 16, centred; narrower screens shrink
+    // the unit so the side margin stays >= 20.
+    readonly property real _gap: CCStyle.gridGap
+    readonly property real _u: Math.min(CCStyle.gridUnit, (width - 2 * CCStyle.minMargin - 3 * _gap) / 4)
+    readonly property real _w: 4 * _u + 3 * _gap
+    readonly property real _x0: (width - _w) / 2
+    readonly property real _y0: CCStyle.gridTop
     readonly property real _half: 2 * _u + _gap
-    readonly property real _y1: _y0 + _half + _gap
-    readonly property real _y2: _y1 + _half + _gap
-    readonly property real _small: (_w - 4 * _gap) / 5
+    function cellX(c) { return _x0 + c * (_u + _gap) }
+    function rowY(r) { return _y0 + r * (_u + _gap) }
 
 
     // ---------------------------------------------------------------- state
@@ -203,7 +204,7 @@ Item {
                             root.collapse()
                         return
                     }
-                    var modules = [connectivity, mediaModule, toggleGrid, brightnessSlider, volumeSlider, smallRow]
+                    var modules = [connectivity].concat(Array.from(others.children))
                     for (var i = 0; i < modules.length; ++i) {
                         if (modules[i].visible && modules[i].contains(content.mapToItem(modules[i], p.x, p.y)))
                             return
@@ -308,6 +309,8 @@ Item {
                 scale: 1 - 0.04 * root._dim
                 enabled: !root.expanded
 
+                // Page-1 arrangement (spec 4.3). Columns 0..3, rows of one unit;
+                // a module in row r reveals with root.rowOpacity(r) etc.
                 CCMedia {
                     id: mediaModule
                     objectName: "ccMedia"
@@ -316,74 +319,67 @@ Item {
                         Scale { origin.x: mediaModule.width / 2; xScale: root.rowScale(0); yScale: root.rowScale(0) },
                         Translate { y: root.rowShift(0) }
                     ]
-                    x: root._x0 + root._half + root._gap; y: root._y0
+                    x: root.cellX(2); y: root.rowY(0)
                     width: root._half; height: root._half
+                    radius: CCStyle.squareRadius
                 }
 
-                // Left-half toggles (2x2)
-                Grid {
-                    id: toggleGrid
-                    x: root._x0; y: root._y1
-                    columns: 2
-                    spacing: root._gap
-
-                    CCTile {
-                        objectName: "rotationTile"
-                        id: rotationTile
-                        reveal: root.rowOpacity(2)
-                        transform: [
-                            Scale { origin.x: rotationTile.width / 2; xScale: root.rowScale(2); yScale: root.rowScale(2) },
-                            Translate { y: root.rowShift(2) }
-                        ]
-                        width: root._u; height: width
-                        icon: ShellState.rotationLocked ? "rotation-locked-symbolic" : "rotation-allowed-symbolic"
-                        active: ShellState.rotationLocked
-                        activeColor: Theme.red; activeGlyph: Theme.onWallpaper
-                        onClicked: ShellState.rotationLocked = !ShellState.rotationLocked
-                    }
-                    CCTile {
-                        objectName: "dndTile"
-                        id: dndTile
-                        reveal: root.rowOpacity(2)
-                        transform: [
-                            Scale { origin.x: dndTile.width / 2; xScale: root.rowScale(2); yScale: root.rowScale(2) },
-                            Translate { y: root.rowShift(2) }
-                        ]
-                        width: root._u; height: width
-                        icon: "moon"
-                        active: ShellState.doNotDisturb
-                        activeColor: Theme.indigo; activeGlyph: Theme.onWallpaper
-                        onClicked: ShellState.doNotDisturb = !ShellState.doNotDisturb
-                    }
-                    CCTile {
-                        objectName: "appearanceTile"
-                        id: appearanceTile
-                        reveal: root.rowOpacity(3)
-                        transform: [
-                            Scale { origin.x: appearanceTile.width / 2; xScale: root.rowScale(3); yScale: root.rowScale(3) },
-                            Translate { y: root.rowShift(3) }
-                        ]
-                        width: root._u; height: width
-                        icon: "appearance"
-                        active: ShellState.darkMode
-                        onClicked: ShellState.darkMode = !ShellState.darkMode
-                    }
-                    CCTile {
-                        objectName: "nightShiftTile"
-                        id: nightShiftTile
-                        reveal: root.rowOpacity(3)
-                        transform: [
-                            Scale { origin.x: nightShiftTile.width / 2; xScale: root.rowScale(3); yScale: root.rowScale(3) },
-                            Translate { y: root.rowShift(3) }
-                        ]
-                        width: root._u; height: width
-                        icon: "night-light-symbolic"
-                        active: Display.nightShift
-                        activeColor: Theme.orange; activeGlyph: Theme.onWallpaper
-                        onClicked: Display.nightShift = !Display.nightShift
+                // row 2: rotation lock, ringer (1x1 circles)
+                CCTile {
+                    id: rotationTile
+                    objectName: "rotationTile"
+                    reveal: root.rowOpacity(2)
+                    transform: [
+                        Scale { origin.x: rotationTile.width / 2; xScale: root.rowScale(2); yScale: root.rowScale(2) },
+                        Translate { y: root.rowShift(2) }
+                    ]
+                    x: root.cellX(0); y: root.rowY(2)
+                    width: root._u; height: width
+                    circle: true
+                    icon: ShellState.rotationLocked ? "rotation-locked-symbolic" : "rotation-allowed-symbolic"
+                    active: ShellState.rotationLocked
+                    activeGlyph: Theme.red
+                    onClicked: ShellState.rotationLocked = !ShellState.rotationLocked
+                }
+                CCTile {
+                    id: ringerTile
+                    objectName: "ringerTile"
+                    reveal: root.rowOpacity(2)
+                    transform: [
+                        Scale { origin.x: ringerTile.width / 2; xScale: root.rowScale(2); yScale: root.rowScale(2) },
+                        Translate { y: root.rowShift(2) }
+                    ]
+                    x: root.cellX(1); y: root.rowY(2)
+                    width: root._u; height: width
+                    circle: true
+                    icon: "bell"
+                    active: Audio.silentMode
+                    activeGlyph: Theme.red
+                    onClicked: Audio.silentMode = !Audio.silentMode
+                    // Silent: a slash through the bell, cut out of it by a gap in the
+                    // white on-fill (the slash only shows on the white fill).
+                    Item {
+                        objectName: "ringerSlash"
+                        anchors.centerIn: parent
+                        width: Theme.iconSize.tileGlyph * 1.2
+                        height: 1
+                        rotation: 45
+                        visible: Audio.silentMode
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: parent.width; height: 2 + 2 * CCStyle.slashGap
+                            color: Theme.tileOn
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: parent.width; height: 2
+                            radius: 1
+                            color: Theme.red
+                        }
                     }
                 }
 
+                // rows 2-3, columns 2 and 3: brightness and volume (1x2 capsules)
                 CCSlider {
                     id: brightnessSlider
                     objectName: "brightnessSlider"
@@ -392,8 +388,9 @@ Item {
                         Scale { origin.x: brightnessSlider.width / 2; xScale: root.rowScale(2); yScale: root.rowScale(2) },
                         Translate { y: root.rowShift(2) }
                     ]
-                    x: root._x0 + root._half + root._gap; y: root._y1
+                    x: root.cellX(2); y: root.rowY(2)
                     width: root._u; height: root._half
+                    radius: root._u / 2
                     value: Display.brightness
                     icon: "sun"
                     onMoved: (v) => Display.brightness = Math.max(0.01, v)
@@ -407,8 +404,9 @@ Item {
                         Scale { origin.x: volumeSlider.width / 2; xScale: root.rowScale(2); yScale: root.rowScale(2) },
                         Translate { y: root.rowShift(2) }
                     ]
-                    x: root._x0 + root._half + root._gap + root._u + root._gap; y: root._y1
+                    x: root.cellX(3); y: root.rowY(2)
                     width: root._u; height: root._half
+                    radius: root._u / 2
                     value: Audio.muted ? 0 : Audio.volume
                     icon: value <= 0 ? "audio-volume-muted-symbolic"
                         : value < 0.33 ? "audio-volume-low-symbolic"
@@ -422,58 +420,142 @@ Item {
                     onExpandRequested: root.expandSlider("volume")
                 }
 
-                // Small tiles row
-                Row {
-                    id: smallRow
-                    objectName: "ccSmallRow"
-                    x: root._x0 + (root._w - width) / 2; y: root._y2
-                    spacing: root._gap
-                    opacity: root.rowOpacity(4)
+                // row 3: Do Not Disturb (2x1 capsule with title and value)
+                CCWideToggle {
+                    id: dndTile
+                    objectName: "dndTile"
+                    reveal: root.rowOpacity(3)
                     transform: [
-                        Scale { origin.x: smallRow.width / 2; xScale: root.rowScale(4); yScale: root.rowScale(4) },
+                        Scale { origin.x: dndTile.width / 2; xScale: root.rowScale(3); yScale: root.rowScale(3) },
+                        Translate { y: root.rowShift(3) }
+                    ]
+                    x: root.cellX(0); y: root.rowY(3)
+                    width: root._half; height: root._u
+                    icon: "moon"
+                    title: qsTr("Do Not Disturb")
+                    value: active ? qsTr("On") : qsTr("Off")
+                    active: ShellState.doNotDisturb
+                    tint: Theme.indigo
+                    onClicked: ShellState.doNotDisturb = !ShellState.doNotDisturb
+                }
+
+                // row 4: flashlight, timer, calculator, camera. App controls hide
+                // on the lock screen but keep their cell (no reflow).
+                CCTile {
+                    id: flashlightTile
+                    objectName: "flashlightTile"
+                    reveal: root.rowOpacity(4)
+                    transform: [
+                        Scale { origin.x: flashlightTile.width / 2; xScale: root.rowScale(4); yScale: root.rowScale(4) },
                         Translate { y: root.rowShift(4) }
                     ]
+                    x: root.cellX(0); y: root.rowY(4)
+                    width: root._u; height: width
+                    circle: true
+                    icon: "flashlight"
+                    active: Flashlight.on
+                    activeGlyph: CCStyle.blackGlyph
+                    dimmed: !Flashlight.available
+                    onClicked: Flashlight.on = !Flashlight.on
+                }
+                CCTile {
+                    id: timerTile
+                    objectName: "timerTile"
+                    reveal: root.rowOpacity(4)
+                    transform: [
+                        Scale { origin.x: timerTile.width / 2; xScale: root.rowScale(4); yScale: root.rowScale(4) },
+                        Translate { y: root.rowShift(4) }
+                    ]
+                    x: root.cellX(1); y: root.rowY(4)
+                    width: root._u; height: width
+                    circle: true
+                    momentary: true
+                    icon: "timer"
+                    visible: !ShellState.locked && root._clockId !== ""
+                    onClicked: root._launch(root._clockId, timerTile)
+                }
+                CCTile {
+                    id: calculatorTile
+                    objectName: "calculatorTile"
+                    reveal: root.rowOpacity(4)
+                    transform: [
+                        Scale { origin.x: calculatorTile.width / 2; xScale: root.rowScale(4); yScale: root.rowScale(4) },
+                        Translate { y: root.rowShift(4) }
+                    ]
+                    x: root.cellX(2); y: root.rowY(4)
+                    width: root._u; height: width
+                    circle: true
+                    momentary: true
+                    icon: "accessories-calculator-symbolic"
+                    visible: !ShellState.locked && root._calculatorId !== ""
+                    onClicked: root._launch(root._calculatorId, calculatorTile)
+                }
+                CCTile {
+                    id: cameraTile
+                    objectName: "cameraTile"
+                    reveal: root.rowOpacity(4)
+                    transform: [
+                        Scale { origin.x: cameraTile.width / 2; xScale: root.rowScale(4); yScale: root.rowScale(4) },
+                        Translate { y: root.rowShift(4) }
+                    ]
+                    x: root.cellX(3); y: root.rowY(4)
+                    width: root._u; height: width
+                    circle: true
+                    momentary: true
+                    icon: "camera-photo-symbolic"
+                    visible: !ShellState.locked && root._cameraId !== ""
+                    onClicked: root._launch(root._cameraId, cameraTile)
+                }
 
-                    CCTile {
-                        objectName: "flashlightTile"
-                        width: root._small; height: width
-                        icon: "flashlight"
-                        active: Flashlight.on
-                        dimmed: !Flashlight.available
-                        onClicked: Flashlight.on = !Flashlight.on
-                    }
-                    CCTile {
-                        id: timerTile
-                        objectName: "timerTile"
-                        width: root._small; height: width
-                        icon: "timer"
-                        visible: !ShellState.locked && root._clockId !== ""
-                        onClicked: root._launch(root._clockId, timerTile)
-                    }
-                    CCTile {
-                        id: calculatorTile
-                        objectName: "calculatorTile"
-                        width: root._small; height: width
-                        icon: "accessories-calculator-symbolic"
-                        visible: !ShellState.locked && root._calculatorId !== ""
-                        onClicked: root._launch(root._calculatorId, calculatorTile)
-                    }
-                    CCTile {
-                        id: cameraTile
-                        objectName: "cameraTile"
-                        width: root._small; height: width
-                        icon: "camera-photo-symbolic"
-                        visible: !ShellState.locked && root._cameraId !== ""
-                        onClicked: root._launch(root._cameraId, cameraTile)
-                    }
-                    CCTile {
-                        objectName: "lowPowerTile"
-                        width: root._small; height: width
-                        icon: "battery-level-50-symbolic"
-                        active: ShellState.lowPowerMode
-                        activeColor: Theme.yellow
-                        onClicked: ShellState.lowPowerMode = !ShellState.lowPowerMode
-                    }
+                // row 5: appearance, night light, battery saver (column 3: screen
+                // recording, P2, left empty)
+                CCTile {
+                    id: appearanceTile
+                    objectName: "appearanceTile"
+                    reveal: root.rowOpacity(5)
+                    transform: [
+                        Scale { origin.x: appearanceTile.width / 2; xScale: root.rowScale(5); yScale: root.rowScale(5) },
+                        Translate { y: root.rowShift(5) }
+                    ]
+                    x: root.cellX(0); y: root.rowY(5)
+                    width: root._u; height: width
+                    circle: true
+                    icon: "appearance"
+                    active: ShellState.darkMode
+                    activeGlyph: CCStyle.blackGlyph
+                    onClicked: ShellState.darkMode = !ShellState.darkMode
+                }
+                CCTile {
+                    id: nightShiftTile
+                    objectName: "nightShiftTile"
+                    reveal: root.rowOpacity(5)
+                    transform: [
+                        Scale { origin.x: nightShiftTile.width / 2; xScale: root.rowScale(5); yScale: root.rowScale(5) },
+                        Translate { y: root.rowShift(5) }
+                    ]
+                    x: root.cellX(1); y: root.rowY(5)
+                    width: root._u; height: width
+                    circle: true
+                    icon: "night-light-symbolic"
+                    active: Display.nightShift
+                    activeGlyph: Theme.orange
+                    onClicked: Display.nightShift = !Display.nightShift
+                }
+                CCTile {
+                    id: lowPowerTile
+                    objectName: "lowPowerTile"
+                    reveal: root.rowOpacity(5)
+                    transform: [
+                        Scale { origin.x: lowPowerTile.width / 2; xScale: root.rowScale(5); yScale: root.rowScale(5) },
+                        Translate { y: root.rowShift(5) }
+                    ]
+                    x: root.cellX(2); y: root.rowY(5)
+                    width: root._u; height: width
+                    circle: true
+                    icon: "battery-level-50-symbolic"
+                    active: ShellState.lowPowerMode
+                    activeGlyph: CCStyle.batterySaverGlyph
+                    onClicked: ShellState.lowPowerMode = !ShellState.lowPowerMode
                 }
             }
 
@@ -481,8 +563,9 @@ Item {
             CCConnectivity {
                 id: connectivity
                 objectName: "ccConnectivity"
-                x: root._x0; y: root._y0
+                x: root.cellX(0); y: root.rowY(0)
                 width: root._half; height: root._half
+                radius: CCStyle.squareRadius
                 opacity: root.rowOpacity(0) * (1 - Motion.clamp(zoom.value * 3, 0, 1)) * (1 - 0.9 * sliderZoom.value)
                 transform: [
                     Scale { origin.x: connectivity.width / 2; xScale: root.rowScale(0); yScale: root.rowScale(0) },

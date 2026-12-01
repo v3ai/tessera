@@ -37,7 +37,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Interactive spring follows finger; release projects velocity
 - Tiles toggle the right Service/ShellState property; sliders change Display.brightness / Audio.volume
 - Works on lock screen
-- Screens: `cc.png`, `cc-dark.png`, `cc-pull-40.png`, `cc-pull-mid.png`, `cc-media-notplaying.png`
+- Screens: `cc.png`, `cc-dark.png`, `cc-locked.png`, `cc-pull-40.png`, `cc-pull-mid.png`, `cc-media-notplaying.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L controlcenter` passes with no QML warnings
 - Existing tests in `modules/controlcenter/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/controlcenter/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -62,6 +62,20 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 - Long-press anything in the connectivity module: it zooms into a full-width module with Airplane/Mobile Data/Wi-Fi/Bluetooth/Hotspot/VPN (read-only) switches; tapping the Wi-Fi/Bluetooth label drills into the network / device list from the services. Tap outside collapses, then closes.
 - Timer/calculator/camera resolve to the mock app ids or to `AppModel.search`; they are hidden while `ShellState.locked` (and when no such app exists).
 - Own glyphs (original work) in `assets/`: flashlight, timer, appearance, moon, sun.
+
+## Grid and page-1 arrangement (overlays spec 4.3 - 4.5, CC-2)
+
+- 4 columns, unit 68, gap 16, centred (side margin 36.5 on the FP4; narrower screens shrink the unit so the
+  margin stays >= 20); grid from y 100 (`cellX(c)`, `rowY(r)`).
+- Rows 0-1: connectivity 2x2, media 2x2 (radius 30). Row 2: rotation lock, ringer (`ringerTile`, writes
+  `Audio.silentMode`, slashed bell when silent), brightness and volume 1x2 capsules over rows 2-3. Row 3:
+  Do Not Disturb 2x1 (`CCWideToggle`: 44 pt glyph circle, title and "On"/"Off"). Row 4: flashlight,
+  timer, calculator, camera. Row 5: appearance, night light, battery saver (column 3 is left for screen
+  recording, P2).
+- 1x1 controls are circles, 2x1 / 1x2 capsules. On state: white fill with the glyph in the control's tint
+  (rotation lock and ringer red, DND indigo, night light orange, appearance and flashlight black, battery
+  saver yellow). Timer, calculator and camera are momentary (press darkens). Glass gets a 0.5 pt hairline.
+- App controls hidden on the lock screen keep their cell (no reflow).
 
 ## Status row and chrome row (overlays spec 4.3, CC-3)
 
@@ -100,7 +114,9 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 ```sh
 scripts/build.sh && ctest --test-dir build -L controlcenter --output-on-failure
 build/bin/tessera-shot --state '{"ccOpen":true}' --out modules/controlcenter/screens/cc.png
-build/bin/tessera-shot --state '{"ccOpen":true}' --dark --out modules/controlcenter/screens/cc-dark.png
+build/bin/tessera-shot --state '{"ccOpen":true,"rotationLocked":true,"doNotDisturb":true}' --set '{"Audio":{"silentMode":true}}' --dark --out modules/controlcenter/screens/cc-dark.png
+build/bin/tessera-shot --state '{"ccOpen":true,"locked":true}' --out modules/controlcenter/screens/cc-locked.png
+build/bin/tessera-shot --state '{"ccOpen":true}' --script '[{"wait":600},{"press":[112,108]},{"wait":900},{"release":[112,108]},{"wait":800}]' --out modules/controlcenter/screens/cc-expanded.png
 build/bin/tessera-shot --state '{"ccOpen":true}' --set '{"Media":{"hasPlayer":false}}' --out modules/controlcenter/screens/cc-media-notplaying.png
 build/bin/tessera-shot --script '[{"drag":{"from":[350,4],"to":[350,124],"ms":250,"release":false}},{"wait":100}]' --out modules/controlcenter/screens/cc-pull-40.png
 build/bin/tessera-shot --script '[{"drag":{"from":[350,4],"to":[350,184],"ms":250,"release":false}},{"wait":100}]' --out modules/controlcenter/screens/cc-pull-mid.png

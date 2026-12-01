@@ -6,6 +6,7 @@ import Tessera.Services
 
 Item {
     id: root
+    property real radius: Theme.radius.widget
 
     signal expandRequested()
 
@@ -32,7 +33,7 @@ Item {
         }
     }
 
-    readonly property real _pad: Theme.spacing.m
+    readonly property real _pad: CCStyle.connectivityPad
     readonly property real _btn: (width - 3 * _pad) / 2
     // Press hint (spec 4.8): lean toward the expanded state; moving 10 pt cancels.
     scale: press.pressed ? CCStyle.expandHintScale : 1
@@ -41,7 +42,7 @@ Item {
     Rectangle {
         id: bg
         anchors.fill: parent
-        radius: Theme.radius.widget
+        radius: root.radius
         color: Theme.tileOff
     }
 
