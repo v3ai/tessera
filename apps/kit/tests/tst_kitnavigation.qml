@@ -494,10 +494,11 @@ TestCase {
         let sel = -1
         t.selected.connect((i) => sel = i)
         compare(t.currentIndex, 0)
+        const n = KitHaptics.eventCount
         mouseClick(find(t, "tab1"))
         compare(t.currentIndex, 1)
         compare(sel, 1)
-        compare(KitHaptics.lastEvent, "selection")
+        compare(KitHaptics.eventCount, n, "no haptic on a plain tap")
         verify(t.height >= 49 + 21)
     }
 

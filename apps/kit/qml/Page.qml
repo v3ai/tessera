@@ -29,6 +29,10 @@ Item {
     property string edgeEffect: "soft"       // "soft" | "hard" | "none"
     property bool hidesTabBar: false         // inside a TabView: the tab bar slides away
     property string tabBarMinimize: "never"  // "never" | "onScrollDown"
+    // Content kept clear at the bottom (flickable bottomMargin). Inside a TabView it defaults to
+    // the floating tab bar's height (0 for pages that hide the bar).
+    property real bottomInset: _tabView && !hidesTabBar ? _tabView.barInset : 0
+    property Item _tabView: null
     property Flickable flickable: null
     property color backgroundColor: KitTheme.groupedBackground
     // Set by NavigationStack; null when the page is used on its own.
@@ -117,6 +121,8 @@ Item {
     }
 
     Component.onCompleted: {
+        for (let p = parent; p; p = p.parent)
+            if (p._kitTabView === true) { _tabView = p; break }
         _detect()
         if (flickable) {
             scrollToTop()                 // before the first frame: no visible jump
@@ -137,6 +143,13 @@ Item {
     Item {
         id: body
         anchors.fill: parent
+    }
+    Binding {
+        target: page.flickable
+        property: "bottomMargin"
+        value: page.bottomInset
+        when: page.flickable !== null && page.bottomInset > 0
+        restoreMode: Binding.RestoreBindingOrValue
     }
     Binding {
         target: page.flickable

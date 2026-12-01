@@ -11,6 +11,7 @@ Item {
     property bool prominent: false
     property color tint: KitTheme.accent
     property real radius: height / 2
+    property color fill: KitTheme.surfaceFill   // plate colour when not prominent
     property bool shadow: true
     // Colour for glyphs / text placed on the surface.
     readonly property color contentColor: prominent ? KitTheme.labelOnAccent : KitTheme.label
@@ -43,7 +44,7 @@ Item {
         objectName: "surfaceFill"
         anchors.fill: parent
         radius: root.radius
-        color: root.prominent ? root.tint : KitTheme.surfaceFill
+        color: root.prominent ? root.tint : root.fill
         border.width: KitTheme.hairline
         border.color: root.prominent ? Qt.rgba(1, 1, 1, 0.25) : KitTheme.surfaceRim
         Rectangle {

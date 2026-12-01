@@ -110,6 +110,8 @@ QtObject {
     readonly property color surfaceFill: dark ? Qt.rgba(44 / 255, 44 / 255, 48 / 255, 0.86) : Qt.rgba(250 / 255, 250 / 255, 252 / 255, 0.86)
     readonly property color surfaceRim: dark ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(1, 1, 1, 0.7)
     readonly property color surfaceShadow: Qt.rgba(0, 0, 0, dark ? 0.35 : 0.10)
+    // Large floating bars over scrolling content (tab capsule): opaque, there is no blur to hide text.
+    readonly property color barFill: dark ? Qt.rgba(38 / 255, 38 / 255, 42 / 255, 1) : Qt.rgba(250 / 255, 250 / 255, 252 / 255, 1)
     readonly property color surfacePlatter: dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0, 0, 0, 0.06)
     readonly property color scrollIndicator: dark ? Qt.rgba(1, 1, 1, 0.35) : Qt.rgba(0, 0, 0, 0.35)
     readonly property color labelOnAccent: "#FFFFFF"      // text / glyphs on accent fills (spec name onAccent is a signal-handler name in QML)
