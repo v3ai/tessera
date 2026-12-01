@@ -146,15 +146,31 @@ Item {
 
     // ------------------------------------------------------------ backdrop
     Material {
+        id: backdropMaterial
         anchors.fill: parent
         kind: "overlay"
         opacity: Motion.clamp(root.presence, 0, 1)
+        // The veil folded into the tint: one full-screen blend less per frame. With the
+        // material at opacity s, tint (c1, a1) then veil (c2, a2) at opacity s give the
+        // same pixels as one tint of alpha a1 + a2 - s a1 a2 and premultiplied colour
+        // c1 (1 - s a2) + c2 at opacity s. Software rendering and Reduce Transparency keep
+        // the material's own fill and the separate veil.
+        tint: effectsAvailable ? root._foldTint(spec.tint, PowerStyle.veil, opacity) : undefined
     }
     Rectangle {
         objectName: "powerVeil"
         anchors.fill: parent
+        visible: !backdropMaterial.effectsAvailable
         color: PowerStyle.veil
         opacity: Motion.clamp(root.presence, 0, 1)
+    }
+    function _foldTint(t1, t2, s) {
+        s = Math.max(s, 0.001)
+        const a = t1.a + t2.a - s * t1.a * t2.a
+        if (a <= 0)
+            return Qt.rgba(0, 0, 0, 0)
+        const k1 = t1.a * (1 - s * t2.a), k2 = t2.a
+        return Qt.rgba((t1.r * k1 + t2.r * k2) / a, (t1.g * k1 + t2.g * k2) / a, (t1.b * k1 + t2.b * k2) / a, a)
     }
 
     // Takes every press so nothing underneath reacts; taps outside the controls do nothing.

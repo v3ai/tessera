@@ -44,6 +44,13 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 - Suspend (opt-in): holds a logind "sleep" delay inhibitor, locks and blanks on PrepareForSleep, re-arms the suspend timer after a resume that did not wake the UI; a power-key wake right before resume wakes the screen.
 - Tap to wake: press+release within 300 ms and 10 pt. Pocket check uses the proximity value only while the sensor is claimed (calls); a dedicated pocket detector is not implemented.
 
+## Performance
+
+The sheet's dark veil is folded into the overlay material's tint (exact at every opacity, see
+`_foldTint` in PowerSheet and `test_foldedVeilMatchesTwoLayers`): one full-screen blend less per frame
+while the sheet is up, 14.0 -> 11.7 Mfrag per frame (xvfb/llvmpipe at 2.75x), same pixels. Software
+rendering and Reduce Transparency keep the separate `powerVeil` rectangle.
+
 ## ShellState
 
 Reads: locked, screenOn, lowPowerMode
