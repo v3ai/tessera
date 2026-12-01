@@ -173,6 +173,15 @@ TestCase {
         verify(hit)
         compare(findChild(hit, "rowSubtitle").text, "Display & Brightness")
         compare(findChild(hit, "resultTitle").text, "<span style=\"font-weight:600\">Bri</span>ghtness")
+        // The result list lays out after the query (and moves as sections fill in): tap the row
+        // once it has stopped moving.
+        let last = null
+        tryVerify(() => {
+            const p = hit.mapToItem(nav, 0, 0)
+            const still = last !== null && p.x === last.x && p.y === last.y
+            last = p
+            return still && hit.visible
+        }, 3000, "result row at rest")
         mouseClick(hit)
         tryCompare(nav, "depth", 2, 3000)
         tryCompare(nav, "progress", 1, 3000)
