@@ -188,11 +188,14 @@ Item {
     // one switch; switches without a fresh one (schedule, scripts) are instant.
     // Fades are kept under Reduce Motion, only shorter.
     readonly property int appearanceFadeMs: ShellState.reduceMotion ? 150 : 300  // spec 4.10 (est.)
-    readonly property int appearanceSnapshotMaxAge: 1500
+    // A tap lasts a frame or two. Slow test hosts (TESSERA_TEST_TIMEOUT_SCALE) take
+    // longer than this to render one frame of the whole shell.
+    readonly property int appearanceSnapshotMaxAge: 1500 * Session.timeoutScale
     readonly property bool appearanceMayFlip: ShellState.ccOpen || !ShellState.setupComplete
         || ShellState.foregroundAppId === "org.tessera.Settings"
     PressWatcher {
         id: presses
+        objectName: "appearancePresses"
         item: shell
         onPressed: if (shell.appearanceMayFlip) { appearanceSnap.scheduleUpdate(); shell.snapshotAt = presses.pressCount }
     }

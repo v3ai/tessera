@@ -133,15 +133,19 @@ Item {
         // A finger stays down for a few frames, as on the phone.
         // A finger tap. Like a real one it lasts at least a frame: the shell renders the
         // appearance snapshot in the first frame after the press (a slow host may take longer
-        // than the 60 ms tap to draw it).
+        // than the 60 ms tap to draw it). Returns what the shell knew at the release.
         function touchTap(x, y) {
             var t = touchEvent(root)
             t.press(0, root, x, y)
             t.commit()
             waitForRendering(root, 2000 * Session.timeoutScale)
             wait(60)
+            var presses = findChild(shell, "appearancePresses")
+            var state = "released " + presses.sinceLastPress + " ms after the press (max "
+                + shell.appearanceSnapshotMaxAge + "), synced since: " + presses.syncedSincePress()
             t.release(0, root, x, y)
             t.commit()
+            return state
         }
         function grey(img, x, y) {
             var c = img.pixel(x, y)
@@ -165,10 +169,10 @@ Item {
             var spot = { x: 196, y: 780 }
             var before = grey(grabImage(root), spot.x, spot.y)
 
-            touchTap(p.x, p.y)
+            var tap = touchTap(p.x, p.y)
             compare(ShellState.darkMode, true)
             verify(!ShellState.appVisible)
-            verify(fade.fading, "no cross-fade after the tile tap")
+            verify(fade.fading, "no cross-fade after the tile tap: " + tap)
             compare(fade.width, root.width)
             // Freeze the fade (grabs are slow on the software renderer) and look at
             // the snapshot alone, the new frame alone and the two half and half.
@@ -195,9 +199,9 @@ Item {
             // Reduce Motion keeps the fade, shorter.
             ShellState.reduceMotion = true
             compare(shell.appearanceFadeMs, 150)
-            touchTap(p.x, p.y)
+            tap = touchTap(p.x, p.y)
             compare(ShellState.darkMode, true)
-            verify(fade.fading)
+            verify(fade.fading, "no reduced cross-fade after the tile tap: " + tap)
             tryVerify(function () { return !fade.fading }, 1000)
             ShellState.ccOpen = false
         }
