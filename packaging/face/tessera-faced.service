@@ -1,0 +1,24 @@
+# Tessera face unlock engine (docs/specs/biometrics.md section 6), a systemd
+# --user service. D-Bus activated: the shell calls org.tessera.FaceEngine1 and
+# the bus starts this unit (SystemdService= in
+# /usr/share/dbus-1/services/org.tessera.FaceEngine1.service). The daemon exits
+# by itself when idle. Installed by the tessera-face package to
+# /usr/lib/systemd/user/tessera-faced.service.
+[Unit]
+Description=Tessera face unlock engine
+PartOf=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.tessera.FaceEngine1
+ExecStart=/usr/libexec/tessera/tessera-faced
+# A crash ends the scan; the next unlock attempt activates it again.
+Restart=no
+Slice=session.slice
+# The engine reads the camera and the models and writes only its template
+# file ($XDG_DATA_HOME/tessera/face). It needs no network and no new privileges.
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+LockPersonality=yes
+RestrictRealtime=yes
+UMask=0077
