@@ -262,6 +262,8 @@ TestCase {
         mouseClick(findChild(sheet, "action0"))
         tryCompare(editor, "presented", false, 3000)
     }
+    // The Kit sheet springs up from below the window: wait until its header is on screen.
+    function sheetUp(editor) { tryVerify(() => Math.abs(editor.position - editor.largeY) < 2, 3000) }
     function openEditor(nav) {
         mouseClick(findChild(nav, "addButton"))
         const editor = findChild(nav, "eventEditor")
@@ -288,6 +290,7 @@ TestCase {
         // another day starts at 09:00
         editor.openNew(new Date(2026, 11, 3))
         compare(editor.startDt.getHours(), 9)
+        sheetUp(editor)
         mouseClick(findChild(nav, "editorCancel"))      // no changes: closes at once
         tryCompare(editor, "presented", false, 3000)
     }
@@ -398,6 +401,7 @@ TestCase {
         compare(editor.alert2Min, 10)
         compare(editor.repeatEnd.getDate(), 21)
         compare(findChild(nav, "editorSave").text, "Done")
+        sheetUp(editor)
         mouseClick(findChild(nav, "editorCancel"))
         tryCompare(editor, "presented", false, 3000)
     }
