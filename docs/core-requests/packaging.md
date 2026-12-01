@@ -5,7 +5,7 @@ services, settings and the Android work. Interfaces packaging provides are liste
 the end; they are the contract the other groups code against.
 
 ## Install the session files from shell/CMakeLists.txt and register their tests
-- Status: open
+- Status: done (shell/CMakeLists.txt installs them, plus `tessera-x11.conf` for tmpfiles.d; ctest `shell.session_env`, `packaging.android_setup`; the APKBUILD no longer installs them by hand)
 - Need: in `shell/CMakeLists.txt`:
   ```cmake
   install(FILES session/tessera-session.target session/tessera-xwayland.service

@@ -201,18 +201,9 @@ check() {
 }
 
 package() {
+	# Also installs the session integration (shell/session/: systemd --user
+	# target, X11 support, portal backends, /tmp/.X11-unix tmpfiles entry).
 	DESTDIR="$pkgdir" cmake --install build
-
-	# Session integration (shell/session/): systemd --user target that binds
-	# graphical-session.target, X11 support, portal backends.
-	install -Dm644 shell/session/tessera-session.target \
-		"$pkgdir"/usr/lib/systemd/user/tessera-session.target
-	install -Dm644 shell/session/tessera-xwayland.service \
-		"$pkgdir"/usr/lib/systemd/user/tessera-xwayland.service
-	install -Dm755 shell/session/tessera-xwayland \
-		"$pkgdir"/usr/libexec/tessera/tessera-xwayland
-	install -Dm644 shell/session/tessera-portals.conf \
-		"$pkgdir"/usr/share/xdg-desktop-portal/tessera-portals.conf
 
 	# Passcode = account password: the lock screen checks it through PAM
 	# service "tessera" (installed by cmake), Settings changes it through the

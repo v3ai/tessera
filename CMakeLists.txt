@@ -43,6 +43,11 @@ if(TESSERA_BUILD_TESTS)
     # Modules write only the ShellState properties their README "Writes:" line lists.
     add_test(NAME legal.shellstate_writes COMMAND "${CMAKE_SOURCE_DIR}/scripts/check-shellstate-writes.sh")
     set_tests_properties(legal.names legal.shellstate_writes PROPERTIES LABELS "legal")
+    # The privileged Android setup helper's stdout / exit-code contract (fake waydroid).
+    add_test(NAME packaging.android_setup
+             COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/android/tests/android_setup_test.sh"
+                     "${CMAKE_SOURCE_DIR}/packaging/android/tessera-android-setup")
+    set_tests_properties(packaging.android_setup PROPERTIES LABELS "packaging" TIMEOUT 60)
 endif()
 
 include(cmake/Tessera.cmake)

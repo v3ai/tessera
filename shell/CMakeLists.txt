@@ -22,6 +22,12 @@ add_dependencies(tessera tessera_shell)
 install(TARGETS tessera RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(PROGRAMS session/tessera-session DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES session/tessera.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/wayland-sessions)
+# Session integration (packaging request): systemd --user target, X11 support, portals.
+install(FILES session/tessera-session.target session/tessera-xwayland.service
+        DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/user)
+install(PROGRAMS session/tessera-xwayland DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/tessera)
+install(FILES session/tessera-portals.conf DESTINATION ${CMAKE_INSTALL_DATADIR}/xdg-desktop-portal)
+install(FILES session/tessera-x11.conf DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/tmpfiles.d)
 
 if(TESSERA_BUILD_TESTS)
     # tessera-session must pick eglfs even if the login profile exports
@@ -29,6 +35,11 @@ if(TESSERA_BUILD_TESTS)
     add_test(NAME shell.session_qpa
              COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/session_qpa_test.sh"
                      "${CMAKE_CURRENT_SOURCE_DIR}/session/tessera-session")
+    # tessera-session / tessera-xwayland with fake tessera, systemctl and satellite.
+    add_test(NAME shell.session_env
+             COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/session/tests/session_env_test.sh"
+                     "${CMAKE_CURRENT_SOURCE_DIR}/session")
+    set_tests_properties(shell.session_env PROPERTIES LABELS shell TIMEOUT 120)
     # The compositor path: tessera (offscreen QPA) launches a real Wayland client
     # and must map it as an app window. run-nested.sh exits non-zero if tessera
     # fails, the client never maps, the screenshot is missing or the configured
