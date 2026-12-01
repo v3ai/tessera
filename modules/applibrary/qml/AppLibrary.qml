@@ -329,6 +329,8 @@ Item {
             TextInput {
                 id: searchField
                 objectName: "searchField"
+                Accessible.role: Accessible.EditableText
+                Accessible.name: qsTr("Search apps")
                 anchors {
                     left: glass.right
                     leftMargin: Theme.spacing.s

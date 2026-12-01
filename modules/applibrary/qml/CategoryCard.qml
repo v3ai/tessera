@@ -30,6 +30,9 @@ Item {
 
     implicitHeight: width + 24
 
+    Accessible.role: Accessible.Grouping
+    Accessible.name: root.title
+
     Item {
         id: box
         width: parent.width
@@ -93,11 +96,16 @@ Item {
         // not individually tappable in category cards).
         Item {
             id: miniHit
+            objectName: "clusterButton"
             x: mini.x - root.miniSlop
             y: mini.y - root.miniSlop
             width: mini.width + 2 * root.miniSlop
             height: mini.height + 2 * root.miniSlop
             enabled: !root.launchOnly && root.rest.length > 0
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("More %1 apps").arg(root.title)
+            Accessible.ignored: !enabled
+            Accessible.onPressAction: root.folderRequested(root.cardId, mini)
             TapHandler {
                 gesturePolicy: TapHandler.ReleaseWithinBounds
                 onTapped: root.folderRequested(root.cardId, mini)

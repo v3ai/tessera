@@ -451,6 +451,33 @@ Item {
             verify(!library.searching)                         // reset once the drag ended
             removeFakeHome()
         }
+        // ------------------------------------------------------------ accessibility (AL-3)
+        function test_libraryAccessibleNames() {
+            const card = find(library, "card_utilities")
+            compare(card.Accessible.role, Accessible.Grouping)
+            compare(card.Accessible.name, "Utilities")
+            const big = find(card, "bigIcon0")
+            compare(big.Accessible.role, Accessible.Button)
+            compare(big.Accessible.name, AppModel.app(big.appId).name)
+            compare(big.Accessible.description, "")
+            Badges.set(big.appId, 2)
+            compare(big.Accessible.description, "2 notifications")
+            Badges.clear()
+            const cluster = find(card, "clusterButton")
+            compare(cluster.Accessible.role, Accessible.Button)
+            compare(cluster.Accessible.name, "More Utilities apps")
+            compare(find(library, "searchField").Accessible.name, "Search apps")
+            compare(find(library, "scrubber").Accessible.role, Accessible.Slider)
+            library.beginSearch()
+            waitSettled("searchProgress", 1)
+            const list = find(library, "alphaList")
+            tryVerify(() => list.itemAtIndex(0) !== null)
+            const row = list.itemAtIndex(0)
+            compare(row.Accessible.role, Accessible.Button)
+            compare(row.Accessible.name, library.sortedApps[0].name)
+            library.endSearch()
+        }
+
         function test_holdWithoutMoveDoesNotLaunch() {
             const c = centerIn(find(find(library, "card_social"), "bigIcon0"))
             mousePress(top, c.x, c.y)

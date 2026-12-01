@@ -28,6 +28,9 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - drag out: hold an app, then move 10 pt - the menu closes and `Registry.object("homescreen").beginExternalDrag("app", appId, scenePoint)`
     takes it to the last home page under the finger (`moveExternalDrag` / `endExternalDrag` follow); read-only `draggingOut`.
     Closing the library during the drag defers its reset (search, folder) to the drop
+- Accessibility: cards are groupings named by category, icons and list rows buttons named by app (badge count as
+  description), the cluster a button "More <category> apps" (`clusterButton`), the search field an editable text
+  "Search apps", the A-Z index a slider "Section index"
 - **AppCategories** (singleton): `categoryOf(categories)`, `title(categoryId)`, `folderName(categoriesA, categoriesB)` - shared with the home screen
 - Private parts: `CategoryCard`, `CategoryFolder`, `AlphaList`, `SectionScrubber`, `AppTile`, `HoldArea`, `LibraryMenu`, `Library.js` (category mapping, card building, A-Z index; pure functions)
 

@@ -67,6 +67,9 @@ Item {
             required property string name
             required property int index
             objectName: "listRow" + index
+            Accessible.role: Accessible.Button
+            Accessible.name: row.name
+            Accessible.onPressAction: root.appActivated(row.appId, icon)
             width: list.width
             height: 60
             readonly property bool lastInSection: index + 1 >= listModel.count || listModel.get(index + 1).letter !== row.letterOfRow

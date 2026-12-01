@@ -6,6 +6,9 @@ import Tessera.Core
 
 Item {
     id: root
+    Accessible.role: Accessible.Slider
+    Accessible.name: qsTr("Section index")
+    Accessible.description: current
     property var letters: []
     // { "A": true ... } letters that have apps.
     property var available: ({})
