@@ -88,13 +88,45 @@ void ClockCore::saveCities(const QVariantList &cities)
         m_mockCities = cities;
         return;
     }
+    writeKey(QStringLiteral("cities"), QJsonArray::fromVariantList(cities));
+}
+
+// Each writer re-reads the file and patches only its key.
+void ClockCore::writeKey(const QString &key, const QJsonValue &value)
+{
     QJsonObject root;
     QFile f(storePath());
     if (f.open(QIODevice::ReadOnly))
         root = QJsonDocument::fromJson(f.readAll()).object();
     f.close();
-    root.insert(QStringLiteral("cities"), QJsonArray::fromVariantList(cities));
+    if (value.isUndefined())
+        root.remove(key);
+    else
+        root.insert(key, value);
     QDir().mkpath(QFileInfo(storePath()).absolutePath());
     if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
         f.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+}
+
+QVariantMap ClockCore::loadStopwatch() const
+{
+    QVariantMap s;
+    if (m_mock) {
+        s = m_mockStopwatch;
+    } else {
+        QFile f(storePath());
+        if (f.open(QIODevice::ReadOnly))
+            s = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("stopwatch")).toObject().toVariantMap();
+    }
+    return ClockLogic::normalizeStopwatch(s, QDateTime::currentMSecsSinceEpoch());
+}
+
+void ClockCore::saveStopwatch(const QVariantMap &state)
+{
+    const QVariantMap s = state.isEmpty() ? QVariantMap() : ClockLogic::normalizeStopwatch(state, QDateTime::currentMSecsSinceEpoch());
+    if (m_mock) {
+        m_mockStopwatch = s;
+        return;
+    }
+    writeKey(QStringLiteral("stopwatch"), s.isEmpty() ? QJsonValue(QJsonValue::Undefined) : QJsonValue(QJsonObject::fromVariantMap(s)));
 }

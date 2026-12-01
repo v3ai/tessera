@@ -63,6 +63,7 @@ Page {
 
     trailing: NavButton {
         objectName: "editButton"
+        tint: KitTheme.red
         text: "Edit"
         onClicked: editor.openEdit(page.uid)
     }

@@ -218,13 +218,14 @@ Page {
             font: KitTheme.footnote
             color: KitTheme.secondaryLabel
         }
-        NavButton {
+        GlyphButton {
             objectName: "composeButton"
             visible: !page.trashMode
             anchors.right: parent.right
             anchors.rightMargin: KitTheme.spacing.s
             anchors.verticalCenter: parent.verticalCenter
-            iconName: "pencil"
+            path: NotesTheme.composeGlyph
+            Accessible.name: "New Note"
             onClicked: page.newNote()
         }
     }

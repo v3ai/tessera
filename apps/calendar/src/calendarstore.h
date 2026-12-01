@@ -55,7 +55,8 @@ public:
     Q_INVOKABLE QVariantList occurrencesBetween(const QDateTime &from, const QDateTime &to) const;
 
     Q_INVOKABLE QVariantMap eventData(const QString &uid) const;
-    // title, location, notes, allDay, start, end (exclusive for all-day), calendarId, rrule, alert, [uid]
+    // title, location, notes, allDay, start, end (exclusive for all-day), calendarId, rrule, alert,
+    // alert2 (second alert, -1 = none), [uid]
     Q_INVOKABLE QString saveEvent(const QVariantMap &data);
     Q_INVOKABLE bool deleteEvent(const QString &uid);
     Q_INVOKABLE bool deleteOccurrence(const QString &uid, const QDate &date);
@@ -70,7 +71,11 @@ public:
 
     // Plain-language labels used by the UI and tests.
     Q_INVOKABLE static QString repeatKey(const QString &rrule);              // "none"|"daily"|"weekly"|"biweekly"|"monthly"|"yearly"|"custom"
-    Q_INVOKABLE static QString rruleForKey(const QString &key, const QString &current = QString());
+    // `until` ("yyyy-MM-dd", empty = never) ends the series on that day ("End Repeat");
+    // repeatKey ignores UNTIL. Dates travel as ISO strings: no time-zone shift through JS Date.
+    Q_INVOKABLE static QString rruleForKey(const QString &key, const QString &current = QString(),
+                                           const QString &until = QString());
+    Q_INVOKABLE static QString repeatUntil(const QString &rrule);            // "yyyy-MM-dd" or ""
 
 Q_SIGNALS:
     void dataDirChanged();

@@ -9,6 +9,7 @@ Item {
     id: root
     property var value: new Date()
     property bool allDay: false
+    property bool showDate: true            // false: hour and minute wheels only (time pill)
     signal edited(var date)
 
     implicitHeight: 180
@@ -45,7 +46,8 @@ Item {
         WheelColumn {
             id: dateWheel
             objectName: "dateWheel"
-            width: root.allDay ? parent.width : parent.width * 0.5
+            visible: root.showDate || root.allDay
+            width: root.allDay ? parent.width : (root.showDate ? parent.width * 0.5 : 0)
             height: parent.height
             count: root._span * 2 + 1
             value: root._span
@@ -62,7 +64,7 @@ Item {
             id: hourWheel
             objectName: "hourWheel"
             visible: !root.allDay
-            width: parent.width * 0.25
+            width: root.showDate ? parent.width * 0.25 : parent.width * 0.5
             height: parent.height
             count: 24
             modulo: 24
@@ -75,7 +77,7 @@ Item {
             id: minuteWheel
             objectName: "minuteWheel"
             visible: !root.allDay
-            width: parent.width * 0.25
+            width: root.showDate ? parent.width * 0.25 : parent.width * 0.5
             height: parent.height
             count: 12
             modulo: 12

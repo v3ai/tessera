@@ -10,6 +10,7 @@ Sheet {
 
     trailing: NavButton {
         objectName: "calendarsDone"
+        tint: KitTheme.red
         text: "Done"
         bold: true
         onClicked: sheet.dismiss()

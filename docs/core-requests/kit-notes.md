@@ -70,3 +70,26 @@ please confirm which one it sends.
 - Font tokens with a bold/medium weight variant at 15 and 19 px (FormatBar labels use `title3.pixelSize - 1`).
 - Per-app persisted settings (Notes keeps its list/gallery choice in `<notes root>/view-mode`).
 - Gallery (GridView) section headers, to show a Pinned section in the gallery; a leading swipe action in `SwipeRow`.
+
+## 8. Undo-aware text edits (for a Kit TextArea)
+
+Notes applies every format command and checkbox tap through `NoteOps.applyToDocument(textDocument, edit)`
+(C++, `QTextCursor` inside `beginEditBlock()/endEditBlock()`), so remove + insert are ONE undo step, and closes the
+typing group after a 1 s pause or a caret jump with `NoteOps.breakUndoGroup()` (clears `QTextDocument::modified`,
+the flag Qt's undo merging keys on). A Kit `TextArea` should offer the same: `applyEdit({start, end, insert,
+selStart, selEnd})` as one step, Undo/Redo bar buttons bound to `canUndo` / `canRedo`, and a selection colour
+token (`KitTheme.textSelection`: translucent tint behind label-coloured text; an opaque fill with white text
+reveals any transparent markup).
+
+## 9. Per-app tint
+
+Notes' tint is yellow (spec apps-productivity 2.2): glyphs and checklist circles `KitTheme.yellow`, bar-button
+text a darkened yellow (`#C99A00` light). Local: `qml/NotesTheme.qml` (`tint`, `barTint`, `selection`), every
+`NavButton` in the app sets `tint: NotesTheme.barTint`. Not reachable from the app: the Page back button, the
+`SearchField` caret and Cancel, `SwipeActions` labels. Proposed (spec task KIT-1): `AppWindow.tint` read by those.
+
+## 10. ListRow: plain glyph instead of a coloured tile
+
+Folder rows show a plain 24 pt glyph in the tint (no tile). `ListRow` only draws the coloured tile. Proposed:
+`iconStyle: "tile" | "plain"` (plain = glyph in `iconColor`, same text inset). Local: `qml/FolderRow.qml` covers the
+tile with the glyph.

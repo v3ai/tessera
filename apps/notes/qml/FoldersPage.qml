@@ -27,10 +27,11 @@ Page {
         bottomPadding: bottomBar.height + KitTheme.spacing.l
 
         ListSection {
-            ListRow {
+            // All Notes only makes sense once notes live in more than one folder.
+            visible: page.userFolders.filter(f => f.count > 0).length >= 2
+            FolderRow {
                 objectName: "folderRow_all"
-                iconName: "tray"
-                iconColor: KitTheme.orange
+                glyph: "tray"
                 title: page.all.name
                 value: String(page.all.count)
                 chevron: true
@@ -38,7 +39,7 @@ Page {
             }
         }
         ListSection {
-            header: "On this phone"
+            header: "On This Phone"
             Repeater {
                 model: page.userFolders
                 delegate: SwipeRow {
@@ -61,10 +62,9 @@ Page {
                             deleteSheet.present()
                         }
                     }
-                    ListRow {
+                    FolderRow {
                         objectName: "folderRow_" + sw.modelData.id
-                        iconName: "folder"
-                        iconColor: KitTheme.yellow
+                        glyph: "folder"
                         title: sw.modelData.name
                         value: String(sw.modelData.count)
                         chevron: true
@@ -74,10 +74,10 @@ Page {
             }
         }
         ListSection {
-            ListRow {
+            visible: page.trashFolder.count > 0
+            FolderRow {
                 objectName: "folderRow_trash"
-                iconName: "trash"
-                iconColor: KitTheme.gray
+                glyph: "trash"
                 title: page.trashFolder.name
                 value: String(page.trashFolder.count)
                 chevron: true
@@ -89,21 +89,22 @@ Page {
     BottomBar {
         id: bottomBar
         objectName: "foldersBar"
-        NavButton {
+        GlyphButton {
             objectName: "newFolderButton"
             anchors.left: parent.left
             anchors.leftMargin: KitTheme.spacing.s
             anchors.verticalCenter: parent.verticalCenter
-            iconName: "plus"
-            text: "New Folder"
+            path: NotesTheme.newFolderGlyph
+            Accessible.name: "New Folder"
             onClicked: nameSheet.open("", "")
         }
-        NavButton {
+        GlyphButton {
             objectName: "composeButton"
             anchors.right: parent.right
             anchors.rightMargin: KitTheme.spacing.s
             anchors.verticalCenter: parent.verticalCenter
-            iconName: "pencil"
+            path: NotesTheme.composeGlyph
+            Accessible.name: "New Note"
             onClicked: page.newNote()
         }
     }

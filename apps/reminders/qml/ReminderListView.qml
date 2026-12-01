@@ -3,6 +3,11 @@ import Tessera.Kit
 
 // A live, grouped list of reminders for one filter (see ReminderStore.query), with swipe
 // actions, a context menu and an inline "New Reminder" row at the end.
+//
+// Quick add: tapping the empty area below the rows (or the "New Reminder" row) starts a new
+// row with the keyboard up; Return adds it and starts the next one, Return on an empty row,
+// tapping elsewhere or scrolling ends adding (an empty row is dropped). Tapping a row edits its
+// title in place; the "i" button of the edited row opens Details.
 Item {
     id: root
     property string filter: "list"
@@ -14,6 +19,19 @@ Item {
     property string emptyTitle: qsTr("No Reminders")
     property string emptyMessage: ""
     property string emptyIcon: "check"
+    property bool inlineEdit: true         // tap a row = edit its title in place (else open Details)
+    property string viewName: "reminderView"   // objectName of the inner ListView (tests, scripts)
+    property string editingId: ""          // the row whose title is being edited
+    property bool adding: false            // the "New Reminder" row is being typed into
+    // Custom lists hide completed reminders unless shown; a summary line above the rows
+    // ("3 Completed  ·  Clear", Show / Hide) appears while any exist.
+    property bool showCompleted: false
+    readonly property bool customList: filter === "list"
+    property int completedCount: 0
+    // Rows that leave the list once completed stay for 1.5 s first (a second tap takes it back).
+    readonly property bool completedLeave: (customList && !showCompleted)
+                                           || ["today", "scheduled", "flagged", "all", "search"].indexOf(filter) >= 0
+    readonly property int completeDelay: 1500
     readonly property alias view: view
     readonly property alias model: lm
     readonly property int count: lm.count
@@ -21,7 +39,22 @@ Item {
     signal addRequested(string title)
 
     // Rows follow the store: re-queried whenever its revision changes.
-    function refresh() { syncModel(Reminders.query(root.filter, root.listId, root.searchText)) }
+    function refresh() {
+        let rows = Reminders.query(root.filter, root.listId, root.searchText)
+        if (customList) {
+            completedCount = rows.filter(r => r.completed).length
+            if (!showCompleted)
+                rows = rows.filter(r => !r.completed)
+        } else {
+            completedCount = 0
+        }
+        syncModel(rows)
+    }
+    onShowCompletedChanged: refresh()
+    function clearCompleted() {
+        if (Reminders.clearCompleted(root.listId) > 0)
+            KitHaptics.notification(KitHaptics.Success)
+    }
     onFilterChanged: refresh()
     onListIdChanged: refresh()
     onSearchTextChanged: refresh()
@@ -63,6 +96,58 @@ Item {
         { name: "details", text: qsTr("Details"), color: KitTheme.gray }
     ]
 
+    // Section header colour: Overdue in red; in All (and search) the list's own colour.
+    function sectionColor(section) {
+        if (section === qsTr("Overdue"))
+            return KitTheme.red
+        if (filter === "all" || filter === "search") {
+            const l = Reminders.lists.find(x => x.name === section)
+            if (l && KitTheme[l.color] !== undefined)
+                return KitTheme[l.color]
+        }
+        return KitTheme.secondaryLabel
+    }
+
+    // ---- quick add / inline edit
+    function startAdding() {
+        if (!allowAdd || !view.footerItem)
+            return
+        view.footerItem.field.forceActive()
+    }
+    function endEditing() {                // ends adding or inline editing (commits, drops empties)
+        if (adding || editingId !== "")
+            focusSink.forceActiveFocus()
+    }
+    // An emptied title keeps the old one. `keepsFocus`: the field still has the focus (Return),
+    // so the keyboard goes down; on blur the focus already went somewhere else.
+    function commitTitle(id, text, keepsFocus) {
+        const t = text.trim()
+        const r = Reminders.get(id)
+        if (t !== "" && r.id !== undefined && t !== r.title)
+            Reminders.update(id, { title: t })
+        if (editingId === id) {
+            editingId = ""
+            if (keepsFocus)
+                focusSink.forceActiveFocus()
+        }
+    }
+    function _commitDraft(field) {
+        const t = field.text.trim()
+        if (t === "")
+            return false
+        root.addRequested(t)
+        field.text = ""
+        KitHaptics.notification(KitHaptics.Success)
+        Qt.callLater(() => view.positionViewAtEnd())
+        return true
+    }
+
+    // Takes the focus when editing ends, so the keyboard goes down.
+    Item {
+        id: focusSink
+        objectName: "focusSink"
+    }
+
     function perform(action, id) {
         if (action === "delete") {
             KitHaptics.notification(KitHaptics.Warning)
@@ -79,13 +164,14 @@ Item {
     // tears it down in order and the swipe buttons never see a half-destroyed model.
     ListView {
         id: view
-        objectName: "reminderView"
+        objectName: root.viewName
         anchors.fill: parent
         model: lm
         clip: true
         boundsBehavior: Flickable.DragAndOvershootBounds
         bottomMargin: KitTheme.safeBottom + KitTheme.spacing.l
         cacheBuffer: 400
+        onMovementStarted: root.endEditing()
         section.property: "group"
         section.criteria: ViewSection.FullString
 
@@ -95,11 +181,28 @@ Item {
             anchors.fill: parent
             color: KitTheme.groupedBackground
         }
+        // The empty area below the last row: a tap starts a new reminder (or ends editing).
+        MouseArea {
+            objectName: "emptyArea"
+            parent: view
+            readonly property real areaTop: view.footerItem ? view.footerItem.y + view.footerItem.height + view.contentItem.y : 0
+            y: Math.max(0, areaTop)
+            width: view.width
+            height: Math.max(0, view.height - y)
+            enabled: root.allowAdd || root.editingId !== ""
+            onClicked: {
+                if (root.adding || root.editingId !== "")
+                    root.endEditing()
+                else
+                    root.startAdding()
+            }
+        }
 
         section.delegate: Item {
             id: head
             required property string section
             objectName: "sectionHeader"
+            readonly property alias label: headText
             width: view.width
             height: section !== "" ? headText.implicitHeight + KitTheme.spacing.xl + KitTheme.spacing.s : KitTheme.spacing.s
             KitText {
@@ -111,7 +214,7 @@ Item {
                 anchors.bottomMargin: KitTheme.spacing.s - 2
                 text: head.section.toUpperCase()
                 font: KitTheme.footnote
-                color: head.section === qsTr("Overdue") ? KitTheme.red : KitTheme.secondaryLabel
+                color: root.sectionColor(head.section)
                 elide: Text.ElideRight
             }
         }
@@ -141,7 +244,18 @@ Item {
                 ReminderRow {
                     model: cell.model
                     showList: root.showList
-                    onClicked: root.openDetails(cell.model.id)
+                    commitDelay: root.completedLeave ? root.completeDelay : KitMotion.slow + KitMotion.fast
+                    editing: root.editingId !== "" && root.editingId === cell.model.id
+                    onClicked: (x, y) => {
+                        if (!root.inlineEdit) {
+                            root.openDetails(cell.model.id)
+                            return
+                        }
+                        root.editingId = cell.model.id
+                        focusTitle(x, y)
+                    }
+                    onTitleCommitted: (t, keep) => root.commitTitle(cell.model.id, t, keep)
+                    onInfoClicked: root.openDetails(cell.model.id)
                     onLongPressed: (x, y) => {
                         menu.rowId = cell.model.id
                         menu.rowFlagged = cell.model.flagged
@@ -161,6 +275,64 @@ Item {
         remove: Transition {
             SpringAnimation { property: "opacity"; to: 0; spring: 4; damping: 0.5; epsilon: 0.005 }
         }
+        header: Component {
+            Item {
+                id: summary
+                objectName: "completedSummary"
+                width: view.width
+                readonly property bool shown: root.customList && root.completedCount > 0
+                visible: shown
+                height: shown ? 36 : 0
+                Row {
+                    x: KitTheme.margin + KitTheme.spacing.l
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: KitTheme.spacing.s
+                    KitText {
+                        objectName: "completedCount"
+                        text: qsTr("%1 Completed").arg(root.completedCount)
+                        font: KitTheme.subheadline
+                        color: KitTheme.secondaryLabel
+                    }
+                    KitText {
+                        text: "\u00B7"
+                        font: KitTheme.subheadline
+                        color: KitTheme.secondaryLabel
+                    }
+                    KitText {
+                        objectName: "clearCompleted"
+                        text: qsTr("Clear")
+                        font: KitTheme.subheadline
+                        color: root.tint
+                        Accessible.role: Accessible.Button
+                        Accessible.name: text
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -10
+                            onClicked: root.clearCompleted()
+                        }
+                    }
+                }
+                KitText {
+                    objectName: "showCompleted"
+                    anchors.right: parent.right
+                    anchors.rightMargin: KitTheme.margin + KitTheme.spacing.l
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.showCompleted ? qsTr("Hide") : qsTr("Show")
+                    font: KitTheme.subheadline
+                    color: root.tint
+                    Accessible.role: Accessible.Button
+                    Accessible.name: root.showCompleted ? qsTr("Hide Completed") : qsTr("Show Completed")
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -10
+                        onClicked: {
+                            KitHaptics.selection()
+                            root.showCompleted = !root.showCompleted
+                        }
+                    }
+                }
+            }
+        }
         footer: Component {
             Item {
                 id: foot
@@ -168,6 +340,7 @@ Item {
                 width: view.width
                 visible: root.allowAdd
                 height: root.allowAdd ? 44 + KitTheme.spacing.l + KitTheme.spacing.s : 0
+                property alias field: addField
                 Rectangle {
                     x: KitTheme.insetMargin
                     y: KitTheme.spacing.l
@@ -175,6 +348,7 @@ Item {
                     height: 44
                     radius: KitTheme.radius.medium + 2
                     color: KitTheme.groupedRowBackground
+                    // "+" while idle; the empty completion ring of a new row while typing
                     KitIcon {
                         x: KitTheme.margin
                         anchors.verticalCenter: parent.verticalCenter
@@ -182,6 +356,23 @@ Item {
                         size: 22
                         strokeWidth: 2.4
                         color: root.tint
+                        opacity: root.adding ? 0 : 1
+                        Behavior on opacity { KitSpringBehavior { preset: KitMotion.snappy } }
+                    }
+                    Rectangle {
+                        objectName: "draftCircle"
+                        x: 6 + 22 - width / 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 24
+                        height: 24
+                        radius: 12
+                        color: "transparent"
+                        border.width: 1.6
+                        border.color: Qt.alpha(KitTheme.secondaryLabel, 0.75)
+                        opacity: root.adding ? 1 : 0
+                        scale: root.adding ? 1 : 0.6
+                        Behavior on opacity { KitSpringBehavior { preset: KitMotion.snappy } }
+                        Behavior on scale { KitSpringBehavior { preset: KitMotion.bouncy } }
                     }
                     LineInput {
                         id: addField
@@ -189,18 +380,23 @@ Item {
                         x: 52
                         width: parent.width - x - KitTheme.margin
                         height: parent.height
-                        placeholder: qsTr("New Reminder")
+                        placeholder: root.adding ? "" : qsTr("New Reminder")
                         enterKey: Qt.EnterKeyNext
                         onAccepted: {
-                            const t = text.trim()
-                            if (t === "")
-                                return
-                            root.addRequested(t)
-                            text = ""
-                            KitHaptics.notification(KitHaptics.Success)
-                            Qt.callLater(() => view.positionViewAtEnd())
+                            // Return adds the row and keeps the keyboard up for the next one;
+                            // Return on an empty row ends adding.
+                            if (!root._commitDraft(addField))
+                                root.endEditing()
                         }
-                        input.onActiveFocusChanged: if (input.activeFocus) Qt.callLater(() => view.positionViewAtEnd())
+                        input.onActiveFocusChanged: {
+                            if (input.activeFocus) {
+                                root.adding = true
+                                Qt.callLater(() => view.positionViewAtEnd())
+                            } else {
+                                root._commitDraft(addField)     // tapping elsewhere keeps typed text
+                                root.adding = false
+                            }
+                        }
                     }
                 }
             }
@@ -209,7 +405,7 @@ Item {
 
     EmptyState {
         objectName: "emptyState"
-        visible: root.count === 0
+        visible: root.count === 0 && !root.adding
         x: 0
         y: view.topMargin + 70
         width: parent.width

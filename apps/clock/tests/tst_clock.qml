@@ -53,6 +53,7 @@ TestCase {
         KitSettings.darkOverride = -1
         AlarmManager.stopRinging()
         AlarmManager.clearEvents()
+        ClockCore.saveStopwatch({})
     }
     // Let springs settle before the temporary objects go away (a destroyed running animation warns).
     function cleanup() { wait(300) }
@@ -380,5 +381,66 @@ TestCase {
         compare(p.timers.length, before + 1)
         compare(p.timers[0].total, 330000)
         p.remove(p.timers[0].id)
+    }
+
+    // ------------------------------------------------------------ stopwatch persistence
+    function test_stopwatchSurvivesRecreation() {
+        let p = page(swComp)
+        p.start()
+        wait(250)
+        p.lap()
+        wait(150)
+        const lapsBefore = p.laps.length
+        const started = p.startedAt
+        // the page (and with it the app) goes away
+        p.stack.destroy()
+        wait(300)
+        p = page(swComp)
+        verify(p.running)
+        compare(p.startedAt, started)
+        compare(p.laps.length, lapsBefore)
+        verify(p.elapsed >= 400)
+        // stopped and reset states come back as well
+        p.stop()
+        const held = p.elapsed
+        p.stack.destroy()
+        wait(300)
+        p = page(swComp)
+        verify(!p.running)
+        compare(p.elapsed, held)
+        p.reset()
+        p.stack.destroy()
+        wait(300)
+        p = page(swComp)
+        compare(p.elapsed, 0)
+        compare(p.laps.length, 0)
+    }
+
+    // ------------------------------------------------------------ tint and formats
+    function test_timerFormat() {
+        const p = page(timersComp)
+        p.timers = [{ id: "f1", total: 300000, label: "A", running: false, endAt: 0, remaining: 299000 }]
+        wait(50)
+        compare(find(p, "timerRemaining").text, "4:59")
+        p.timers = [{ id: "f2", total: 3900000, label: "B", running: false, endAt: 0, remaining: 3900000 }]
+        wait(50)
+        compare(find(p, "timerRemaining").text, "1:05:00")
+        p.timers = [{ id: "f3", total: 60000, label: "C", running: false, endAt: 0, remaining: 7000 }]
+        wait(50)
+        compare(find(p, "timerRemaining").text, "0:07")
+        p.timers = []
+    }
+
+    function test_tabSelectionUsesTint() {
+        const w = createTemporaryObject(mainComp, tc)
+        wait(300)
+        const tabs = find(w, "tabs")
+        mouseClick(find(tabs, "tab1"))
+        compare(find(find(tabs, "tab1"), "tabTitle").color, KitTheme.orange)
+        compare(find(find(tabs, "tab1"), "tabIcon").color, KitTheme.orange)
+        compare(find(find(tabs, "tab0"), "tabTitle").color, KitTheme.gray)
+        // bar buttons are orange too
+        compare(find(w, "addAlarm").tint, KitTheme.orange)
+        wait(900)
     }
 }

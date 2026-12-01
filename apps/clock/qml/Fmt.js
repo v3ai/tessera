@@ -25,13 +25,14 @@ function spokenDuration(totalSec) {
     return r + " s"
 }
 
-// Countdown display: "1:05:09", "05:09" (rounds up so it reads 00:01 until it is really done).
+// Countdown display: "1:05:09", "4:59", "0:07": no leading zero on the first field (rounds up
+// so it reads 0:01 until it is really done).
 function countdown(ms) {
     const s = Math.max(0, Math.ceil(ms / 1000))
     const h = Math.floor(s / 3600)
     const m = Math.floor((s % 3600) / 60)
     const r = s % 60
-    return (h > 0 ? h + ":" + pad2(m) : pad2(m)) + ":" + pad2(r)
+    return (h > 0 ? h + ":" + pad2(m) : String(m)) + ":" + pad2(r)
 }
 
 // Stopwatch display: "00:07.43", "1:02:03.50".

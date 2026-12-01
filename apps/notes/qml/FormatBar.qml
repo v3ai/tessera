@@ -1,5 +1,6 @@
 import QtQuick
 import Tessera.Kit
+import TesseraApp.Notes
 
 // Formatting toolbar that sits right above the keyboard (the compositor shrinks the window
 // for the keyboard, so docking to the bottom of the page is enough).
@@ -42,7 +43,7 @@ Item {
             width: 44
             height: 34
             radius: 9
-            color: fb.active ? KitTheme.accent : "transparent"
+            color: fb.active ? NotesTheme.tint : "transparent"
             opacity: fb.active ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
         }
@@ -51,14 +52,14 @@ Item {
             anchors.centerIn: parent
             path: fb.path
             size: 22
-            color: fb.active ? Qt.color("white") : KitTheme.label
+            color: fb.active ? NotesTheme.tintLabel : KitTheme.label
         }
         KitText {
             visible: fb.label !== ""
             anchors.centerIn: parent
             text: fb.label
             elide: Text.ElideNone
-            color: fb.active ? Qt.color("white") : KitTheme.label
+            color: fb.active ? NotesTheme.tintLabel : KitTheme.label
             font.family: fb.labelStyle === -1 ? "serif" : KitTheme.fontFamily
             font.pixelSize: KitTheme.title3.pixelSize - 1
             font.weight: fb.labelStyle === -1 ? Font.Normal : Font.Bold
@@ -116,7 +117,7 @@ Item {
             anchors.centerIn: parent
             name: "chevron-down"
             size: 22
-            color: KitTheme.accent
+            color: NotesTheme.barTint
         }
         MouseArea {
             anchors.fill: parent

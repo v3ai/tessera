@@ -1,45 +1,50 @@
 import QtQuick
 import Tessera.Kit
 
-// Round completion checkbox. The fill springs in from the centre, the tick fades with it.
+// Round completion control: a 1.5 pt ring (tertiary label colour when open, list colour when
+// done) with a solid inner dot in the list colour that grows on the bouncy spring. No tick.
 Item {
     id: root
+    objectName: "checkCircle"
     property bool checked: false
     property color tint: KitTheme.accent
-    property real diameter: 24
+    property real diameter: 22
+    property real dotDiameter: 14
+    readonly property real dotSize: dot.width
     signal toggled()
 
     implicitWidth: 44
     implicitHeight: 44
+    Accessible.role: Accessible.CheckBox
+    Accessible.checkable: true
+    Accessible.checked: checked
+    Accessible.name: qsTr("Completed")
+    Accessible.onToggleAction: root.toggled()
+    Accessible.onPressAction: root.toggled()
 
     property real fill: checked ? 1 : 0
     Behavior on fill { KitSpringBehavior { preset: KitMotion.bouncy; epsilon: 0.0005 } }
 
     Rectangle {
         id: ring
+        objectName: "checkRing"
         anchors.centerIn: parent
         width: root.diameter
         height: root.diameter
         radius: width / 2
         color: "transparent"
-        border.width: 1.6
-        border.color: root.checked ? root.tint : Qt.rgba(KitTheme.secondaryLabel.r, KitTheme.secondaryLabel.g,
-                                                          KitTheme.secondaryLabel.b, 0.75)
-        scale: 1 - 0.1 * Math.sin(Math.min(1, Math.max(0, root.fill)) * Math.PI)
+        border.width: 1.5
+        border.color: root.checked ? root.tint : KitTheme.tertiaryLabel
+        Behavior on border.color { ColorAnimation { duration: KitMotion.fast } }
         Rectangle {
+            id: dot
+            objectName: "checkDot"
             anchors.centerIn: parent
-            width: parent.width * Math.max(0, root.fill)
+            width: root.dotDiameter * Math.max(0, root.fill)
             height: width
             radius: width / 2
             color: root.tint
-        }
-        KitIcon {
-            anchors.centerIn: parent
-            name: "check"
-            size: root.diameter * 0.62
-            strokeWidth: 3
-            color: Qt.color("white")
-            opacity: Math.min(1, Math.max(0, (root.fill - 0.4) / 0.6))
+            visible: width > 0.3
         }
     }
     MouseArea {

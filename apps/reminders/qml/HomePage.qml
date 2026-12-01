@@ -119,6 +119,8 @@ Page {
             emptyIcon: "search"
             emptyTitle: search.text === "" ? qsTr("Search Reminders") : qsTr("No Results")
             emptyMessage: search.text === "" ? qsTr("Find titles, notes and subtasks.") : ""
+            inlineEdit: false
+            viewName: "searchView"
             onOpenDetails: (id) => details.open(id)
         }
     }

@@ -164,7 +164,7 @@ Page {
                     horizontalAlignment: TextInput.AlignRight
                     font: KitTheme.body
                     color: KitTheme.secondaryLabel
-                    selectionColor: KitTheme.accent
+                    selectionColor: Qt.alpha(KitTheme.orange, 0.4)
                     clip: true
                     maximumLength: 40
                     onTextEdited: page.pickLabel = text

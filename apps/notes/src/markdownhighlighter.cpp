@@ -119,14 +119,15 @@ void MarkdownHighlighter::highlightBlock(const QString &text)
         hidden.setForeground(QColor(Qt::transparent)); // the QML checkbox sits here
         hidden.setFontFamilies({ QStringLiteral("monospace") }); // " " and "x" must be equally wide
         hidden.setFontFixedPitch(true);
-        hidden.setProperty(QTextFormat::FontPixelSize, m_base * 0.62); // keeps the gap to the text small
+        hidden.setProperty(QTextFormat::FontPixelSize, m_base * 0.3); // the text starts 30 pt after the circle
         merge(0, plen, hidden);
-        if (kind == QLatin1String("checked")) {
-            QTextCharFormat done;
-            done.setForeground(m_dim);
-            done.setFontStrikeOut(true);
-            merge(plen, n - plen, done);
-        }
+        // Checklist items need a taller pitch than body lines (the 22 pt circles would touch):
+        // the first, invisible marker character is set in a bigger font, which raises the
+        // first line's ascent and descent without touching the document (no undo entry).
+        QTextCharFormat lift;
+        lift.setProperty(QTextFormat::FontPixelSize, m_base * CheckLineScale);
+        merge(0, 1, lift);
+        // Checked items keep their text unchanged (no strike-through, no dimming).
     }
 
     static const QRegularExpression bold(QStringLiteral("\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*"));

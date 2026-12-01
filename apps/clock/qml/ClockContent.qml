@@ -46,7 +46,7 @@ Item {
         }
     }
 
-    TabBar {
+    ClockTabBar {
         id: tabs
         objectName: "tabs"
         anchors.bottom: parent.bottom

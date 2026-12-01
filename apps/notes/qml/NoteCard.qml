@@ -1,5 +1,6 @@
 import QtQuick
 import Tessera.Kit
+import TesseraApp.Notes
 
 // One note in the gallery (grid) view: a small preview card.
 Item {
@@ -60,7 +61,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 size: 12
                 strokeWidth: 2.2
-                color: KitTheme.orange
+                color: NotesTheme.tint
                 path: "M12 17v5 M8 3h8l-1 7 3 4H6l3-4z"
             }
             KitText {

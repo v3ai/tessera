@@ -45,7 +45,7 @@ function timeText(d) { return Qt.formatTime(d, Qt.locale().timeFormat(1)) }
 function hourText(h) {
     var f = Qt.locale().timeFormat(1)
     if (/ap/i.test(f))
-        return (h % 12 === 0 ? 12 : h % 12) + (h < 12 ? " AM" : " PM")
+        return h === 12 ? "Noon" : (h % 12 === 0 ? 12 : h % 12) + (h < 12 ? " AM" : " PM")
     return pad2(h) + ":00"
 }
 function longDate(d) { return Qt.locale().dayName(d.getDay(), 0) + ", " + d.getDate() + " " + monthName(d.getMonth(), false) }
@@ -118,11 +118,21 @@ var ALERTS = [
     { key: -1, text: "None" },
     { key: 0, text: "At time of event" },
     { key: 5, text: "5 minutes before" },
+    { key: 10, text: "10 minutes before" },
     { key: 15, text: "15 minutes before" },
     { key: 30, text: "30 minutes before" },
     { key: 60, text: "1 hour before" },
-    { key: 1440, text: "1 day before" }
+    { key: 120, text: "2 hours before" },
+    { key: 1440, text: "1 day before" },
+    { key: 2880, text: "2 days before" },
+    { key: 10080, text: "1 week before" }
 ]
+// "yyyy-MM-dd" <-> local Date (no time-zone shift)
+function isoDate(d) { return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) }
+function fromIsoDate(s) {
+    var p = String(s).split("-")
+    return p.length === 3 ? new Date(+p[0], +p[1] - 1, +p[2]) : null
+}
 var REPEATS = [
     { key: "none", text: "Never" },
     { key: "daily", text: "Every day" },

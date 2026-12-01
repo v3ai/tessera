@@ -36,6 +36,7 @@ Sheet {
 
     trailing: NavButton {
         objectName: "cityCancel"
+        tint: KitTheme.orange
         text: "Cancel"
         onClicked: sheet.dismiss()
     }

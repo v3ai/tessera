@@ -356,4 +356,159 @@ TestCase {
         tryCompare(nav, "depth", 2, 3000)
         verify(NoteStore.info("garden").deleted > 0)
     }
+
+    // ------------------------------------------------------------ editor: date, checklists, undo
+    function openNote(nav, title) {
+        const page = openFolder(nav, "all")
+        mouseClick(findChild(swipeFor(page, title), "noteRow"))
+        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        wait(200)
+        return nav.currentPage
+    }
+
+    function test_editorDateIsModifiedTime() {
+        const nav = newStack()
+        const ed = openNote(nav, "Weekend trip packing")
+        // the row's last-modified time, not the (frozen) now
+        compare(findChild(ed, "editorDate").text, "15 June 2026 at 11:25")
+        compare(ed.dateLong, NoteStore.info("packing").dateLong)
+        ed.editor.forceActiveFocus()
+        ed.editor.cursorPosition = ed.editor.length
+        typeText("x")
+        wait(600)                                           // autosave
+        tryCompare(findChild(ed, "editorDate"), "text", "15 June 2026 at 12:00", 2000)
+    }
+
+    function test_checklistTargetsDoNotOverlap() {
+        const nav = newStack()
+        const ed = openNote(nav, "Weekend trip packing")
+        const boxes = findAll(ed, "checkBox")
+        compare(boxes.length, 5)
+        for (let i = 1; i < boxes.length; ++i) {
+            const a = boxes[i - 1].mapToItem(ed, 0, 0)
+            const b = boxes[i].mapToItem(ed, 0, 0)
+            // hit bands are disjoint ...
+            verify(a.y + boxes[i - 1].height <= b.y + 0.01, "band " + i + " overlaps the previous one")
+            // ... and the circles sit at a pitch of at least 28 pt (>= 6 pt gap between 22 pt circles)
+            const ca = a.y + boxes[i - 1].discCenterY
+            const cb = b.y + boxes[i].discCenterY
+            verify(cb - ca >= 28, "pitch " + (cb - ca))
+        }
+        // every band is 44 pt wide, at most 44 pt high and contains its circle
+        for (const b of boxes) {
+            verify(b.height <= 44.01)
+            verify(b.discCenterY - 11 >= 0 && b.discCenterY + 11 <= b.height + 0.01)
+            compare(b.width, 44)
+        }
+    }
+
+    function test_tapBetweenItemsTogglesNearest() {
+        const nav = newStack()
+        const ed = openNote(nav, "Weekend trip packing")
+        const boxes = findAll(ed, "checkBox")
+        const c2 = boxes[2].mapToItem(ed, 0, boxes[2].discCenterY)        // "Rain jacket"
+        const c3 = boxes[3].mapToItem(ed, 0, boxes[3].discCenterY)        // "Walking shoes"
+        const x = boxes[2].mapToItem(ed, boxes[2].width / 2, 0).x
+        const mid = (c2.y + c3.y) / 2
+        // a little below the middle is closer to item 3 ...
+        mouseClick(ed, x, mid + 3)
+        compare(ed.editor.text.split("\n")[4], "- [x] Walking shoes")
+        compare(ed.editor.text.split("\n")[3], "- [ ] Rain jacket")
+        // ... a little above it is closer to item 2
+        mouseClick(ed, x, mid - 3)
+        compare(ed.editor.text.split("\n")[3], "- [x] Rain jacket")
+    }
+
+    function test_checkedCircleUsesTheFilledDisc() {
+        const nav = newStack()
+        const ed = openNote(nav, "Weekend trip packing")
+        const boxes = findAll(ed, "checkBox")
+        const disc = findChild(boxes[0], "checkDisc")
+        verify(boxes[0].checked)
+        tryVerify(() => disc.opacity > 0.99 && Math.abs(disc.scale - 1) < 0.01, 1000)
+        compare(disc.color, NotesTheme.tint)
+        const disc2 = findChild(boxes[2], "checkDisc")
+        compare(disc2.opacity, 0)
+        mouseClick(boxes[2])
+        // grows from 0.6 on the bouncy spring
+        verify(findChild(findAll(ed, "checkBox")[2], "checkDisc").scale < 1)
+        tryVerify(() => Math.abs(findChild(findAll(ed, "checkBox")[2], "checkDisc").scale - 1) < 0.01, 2000)
+    }
+
+    function test_undoFormatIsOneStep() {
+        const nav = newStack()
+        const ed = openEditorNew(nav)
+        const edit = ed.editor
+        edit.forceActiveFocus()
+        typeText("Title")
+        keyClick(Qt.Key_Return)
+        typeText("make this bold")
+        wait(1100)                                          // the typing group closes
+        edit.select(11, 15)
+        mouseClick(findChild(findChild(ed, "formatBar"), "fmtBold"))
+        compare(edit.text, "Title\nmake **this** bold")
+        const undo = findChild(nav, "undoButton")
+        verify(undo.visible && undo.enabled)
+        mouseClick(undo)
+        compare(edit.text, "Title\nmake this bold")       // remove + insert undone together
+        compare(edit.selectedText, "this")
+        mouseClick(undo)
+        compare(edit.text, "Title\n")                     // then the typed line, in one step
+        back(nav)
+    }
+
+    function test_undoCheckboxToggle() {
+        const nav = newStack()
+        const ed = openNote(nav, "Groceries")
+        ed.editor.forceActiveFocus()
+        wait(100)                                           // the bar buttons re-layout
+        const before = ed.editor.text
+        mouseClick(findAll(ed, "checkBox")[1])
+        compare(ed.editor.text.split("\n")[2], "- [x] Lemons")
+        mouseClick(findChild(nav, "undoButton"))
+        compare(ed.editor.text, before)
+        verify(!ed.canUndo)
+    }
+
+    function test_redo() {
+        const nav = newStack()
+        const ed = openNote(nav, "Groceries")
+        ed.editor.forceActiveFocus()
+        wait(100)
+        const before = ed.editor.text
+        verify(!findChild(nav, "redoButton").visible)       // hidden while there is nothing to redo
+        mouseClick(findAll(ed, "checkBox")[0])
+        const after = ed.editor.text
+        mouseClick(findChild(nav, "undoButton"))
+        compare(ed.editor.text, before)
+        const redo = findChild(nav, "redoButton")
+        tryVerify(() => redo.visible, 1000)
+        wait(100)
+        mouseClick(redo)
+        compare(ed.editor.text, after)
+        tryVerify(() => !redo.visible, 1000)
+    }
+
+    function test_typingGroupsBreakOnPause() {
+        const nav = newStack()
+        const ed = openEditorNew(nav)
+        ed.editor.forceActiveFocus()
+        typeText("abc")
+        wait(1100)
+        typeText("def")
+        ed.undo()
+        compare(ed.editor.text, "abc")
+        ed.undo()
+        compare(ed.editor.text, "")
+        back(nav)
+    }
+
+    function test_selectionKeepsLabelColouredText() {
+        const nav = newStack()
+        const ed = openNote(nav, "Groceries")
+        // no opaque accent block with white text (it revealed the hidden checklist markers)
+        compare(ed.editor.selectedTextColor, KitTheme.label)
+        verify(ed.editor.selectionColor.a < 0.6)
+    }
 }

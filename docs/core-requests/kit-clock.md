@@ -21,6 +21,10 @@ Local workarounds exist for everything below, so nothing blocks.
 6. **Pause / play glyphs** for `KitIcons.js` (Clock draws them with `KitIcon { path }`).
 7. **Binding-safe controls.** A control that assigns its own input property (`WheelPicker.value`) breaks an
    outer `value:` binding; Clock uses `Binding {}` elements. Worth a line in the Kit README.
+8. **Per-app tint (KIT-1).** Clock is orange. `TabBar` paints the selection in `KitTheme.accent` with no
+   override, so Clock ships `ClockTabBar.qml` (a copy with `tint`, same object names), and every
+   `NavButton` sets `tint: KitTheme.orange`. Proposed: `AppWindow.tint` read by `TabBar`, `NavButton`,
+   selection colours; then `ClockTabBar` goes and the explicit tints with it.
 
 ## Shell / platform
 

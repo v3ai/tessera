@@ -87,7 +87,7 @@ private:
     int reminderIndex(const QString &id) const;
     int listIndex(const QString &id) const;
     QVariantMap decorate(const QVariantMap &r, const QString &group) const;
-    QString groupFor(const QVariantMap &r, const QString &filter) const;
+    QString groupFor(const QVariantMap &r, const QString &filter, int *rank = nullptr) const;
     void touch();
     void save();
     void ensureDefaultList();

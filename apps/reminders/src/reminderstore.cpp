@@ -358,21 +358,51 @@ QString ReminderStore::dueText(const QString &isoDue, bool hasTime) const
     return day;
 }
 
-QString ReminderStore::groupFor(const QVariantMap &r, const QString &filter) const
+// Section of a reminder in a smart list, and its rank (sections sort by rank):
+//   today:     Overdue | Morning (before 12:00 or no time) | Afternoon (12-18) | Tonight (from 18:00)
+//   scheduled: Overdue | Today | Tomorrow | each of the next 7 days ("Thursday 3 Dec") | "January 2027"
+//   completed: Today | Yesterday | weekday within the last week | "Mon 9 Nov"
+//   all/search: the list name
+QString ReminderStore::groupFor(const QVariantMap &r, const QString &filter, int *rank) const
 {
+    int dummy = 0;
+    int &rk = rank ? *rank : dummy;
+    rk = 0;
+    const QDate today = now().date();
     if (filter == S("today") || filter == S("scheduled")) {
-        const qint64 d = now().date().daysTo(parseDue(r).date());
+        const QDateTime due = parseDue(r);
+        const qint64 d = today.daysTo(due.date());
         if (d < 0)
             return tr("Overdue");
-        if (d == 0)
+        if (filter == S("today")) {
+            const int h = r.value(S("hasTime")).toBool() ? due.time().hour() : 0;
+            rk = h < 12 ? 1 : (h < 18 ? 2 : 3);
+            return rk == 1 ? tr("Morning") : (rk == 2 ? tr("Afternoon") : tr("Tonight"));
+        }
+        if (d <= 7) {
+            rk = int(d) + 1;
+            if (d == 0)
+                return tr("Today");
+            if (d == 1)
+                return tr("Tomorrow");
+            return QLocale().toString(due.date(), S("dddd d MMM"));
+        }
+        const int months = (due.date().year() - today.year()) * 12 + due.date().month() - today.month();
+        rk = 100 + months;
+        return QLocale().toString(due.date(), S("MMMM yyyy"));
+    }
+    if (filter == S("completed")) {
+        const QDate done = QDateTime::fromString(r.value(S("completedAt")).toString(), Qt::ISODate).date();
+        if (!done.isValid())
+            return tr("Earlier");
+        const qint64 ago = done.daysTo(today);
+        if (ago <= 0)
             return tr("Today");
-        if (filter == S("today"))
-            return QString();
-        if (d == 1)
-            return tr("Tomorrow");
-        if (d <= 7)
-            return tr("This Week");
-        return tr("Later");
+        if (ago == 1)
+            return tr("Yesterday");
+        if (ago < 7)
+            return QLocale().dayName(done.dayOfWeek());
+        return QLocale().toString(done, S("ddd d MMM"));
     }
     if (filter == S("all") || filter == S("search"))
         return list(r.value(S("listId")).toString()).value(S("name")).toString();
@@ -450,16 +480,14 @@ QVariantList ReminderStore::query(const QString &filter, const QString &listId, 
         }
         if (!take)
             continue;
-        QString group = groupFor(r, filter);
         int rank = 0;
+        QString group = groupFor(r, filter, &rank);
         if (filter == S("list") || filter == S("search")) {
             if (done) {
                 group = filter == S("list") ? tr("Completed") : group;
                 rank = 1000;
             }
         }
-        if (filter == S("today") || filter == S("scheduled"))
-            rank = due.date() < today ? 0 : int(std::min<qint64>(today.daysTo(due.date()), 500)) + 1;
         items.append({r, i, listIndex(r.value(S("listId")).toString()), group, rank});
     }
     std::stable_sort(items.begin(), items.end(), [&](const Item &a, const Item &b) {
@@ -468,7 +496,8 @@ QVariantList ReminderStore::query(const QString &filter, const QString &listId, 
                 return a.groupRank < b.groupRank;
             if (a.listOrder != b.listOrder)
                 return a.listOrder < b.listOrder;
-        } else if (a.groupRank != b.groupRank && (filter == S("list"))) {
+        } else if (a.groupRank != b.groupRank
+                   && (filter == S("list") || filter == S("today") || filter == S("scheduled"))) {
             return a.groupRank < b.groupRank;
         }
         if (dueSorted && filter != S("completed")) {

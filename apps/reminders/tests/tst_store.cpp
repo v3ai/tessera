@@ -91,7 +91,7 @@ private slots:
 
         const QVariantList sched = s.query("scheduled");
         QCOMPARE(sched.size(), 5);
-        QCOMPARE(sched.last().toMap().value("group").toString(), QStringLiteral("Later"));
+        QCOMPARE(sched.last().toMap().value("group").toString(), QLocale().toString(QDate(2026, 8, 1), QStringLiteral("MMMM yyyy")));
         QCOMPARE(sched.at(3).toMap().value("group").toString(), QStringLiteral("Tomorrow"));
         QCOMPARE(s.query("all").size(), 6);
 
@@ -99,6 +99,87 @@ private slots:
         QCOMPARE(c.value("today").toInt(), 3);
         QCOMPARE(c.value("scheduled").toInt(), 5);
         QCOMPARE(c.value("all").toInt(), 6);
+    }
+
+    static QStringList groups(const QVariantList &rows)
+    {
+        QStringList out;
+        for (const QVariant &v : rows) {
+            const QString g = v.toMap().value("group").toString();
+            if (out.isEmpty() || out.last() != g)
+                out << g;
+        }
+        return out;
+    }
+    static QStringList titles(const QVariantList &rows)
+    {
+        QStringList out;
+        for (const QVariant &v : rows)
+            out << v.toMap().value("title").toString();
+        return out;
+    }
+
+    void todayDayparts()
+    {
+        ReminderStore s{ReminderStore::Blank{}};
+        s.openMemory(false);
+        s.setNow(at(2026, 6, 10, 10, 0));
+        const QString l = s.defaultListId();
+        s.add(l, "evening", {{"due", iso(at(2026, 6, 10, 19, 30))}, {"hasTime", true}});
+        s.add(l, "noon", {{"due", iso(at(2026, 6, 10, 12, 0))}, {"hasTime", true}});
+        s.add(l, "dateonly", {{"due", iso(at(2026, 6, 10))}});
+        s.add(l, "breakfast", {{"due", iso(at(2026, 6, 10, 7, 45))}, {"hasTime", true}});
+        s.add(l, "lastweek", {{"due", iso(at(2026, 6, 3))}});
+        s.add(l, "six", {{"due", iso(at(2026, 6, 10, 17, 59))}, {"hasTime", true}});
+        s.add(l, "eighteen", {{"due", iso(at(2026, 6, 10, 18, 0))}, {"hasTime", true}});
+        const QVariantList rows = s.query("today");
+        QCOMPARE(groups(rows), (QStringList{"Overdue", "Morning", "Afternoon", "Tonight"}));
+        // date-only counts as morning; inside a section by due (a date-only due sorts at its stored 09:00)
+        QCOMPARE(titles(rows), (QStringList{"lastweek", "breakfast", "dateonly", "noon", "six", "eighteen", "evening"}));
+    }
+
+    void scheduledGroups()
+    {
+        ReminderStore s{ReminderStore::Blank{}};
+        s.openMemory(false);
+        s.setNow(at(2026, 12, 1, 10, 0));                // a Tuesday
+        const QString l = s.defaultListId();
+        s.add(l, "jan", {{"due", iso(at(2027, 1, 15))}});
+        s.add(l, "thu", {{"due", iso(at(2026, 12, 3))}});
+        s.add(l, "late-dec", {{"due", iso(at(2026, 12, 20))}});
+        s.add(l, "tomorrow", {{"due", iso(at(2026, 12, 2))}});
+        s.add(l, "today", {{"due", iso(at(2026, 12, 1, 16, 0))}, {"hasTime", true}});
+        s.add(l, "overdue", {{"due", iso(at(2026, 11, 28))}});
+        s.add(l, "week-end", {{"due", iso(at(2026, 12, 8))}});            // 7 days ahead
+        s.add(l, "jan-early", {{"due", iso(at(2027, 1, 2))}});
+        const QVariantList rows = s.query("scheduled");
+        const QLocale loc;
+        QCOMPARE(groups(rows), (QStringList{"Overdue", "Today", "Tomorrow",
+                                            loc.toString(QDate(2026, 12, 3), QStringLiteral("dddd d MMM")),
+                                            loc.toString(QDate(2026, 12, 8), QStringLiteral("dddd d MMM")),
+                                            loc.toString(QDate(2026, 12, 20), QStringLiteral("MMMM yyyy")),
+                                            loc.toString(QDate(2027, 1, 2), QStringLiteral("MMMM yyyy"))}));
+        QCOMPARE(titles(rows), (QStringList{"overdue", "today", "tomorrow", "thu", "week-end", "late-dec", "jan-early", "jan"}));
+    }
+
+    void completedByDay()
+    {
+        ReminderStore s{ReminderStore::Blank{}};
+        s.openMemory(false);
+        const QString l = s.defaultListId();
+        const QString a = s.add(l, "old");
+        const QString b = s.add(l, "yesterday");
+        const QString c = s.add(l, "today");
+        s.setNow(at(2026, 6, 1, 9, 0));
+        s.setCompleted(a, true);
+        s.setNow(at(2026, 6, 9, 20, 0));
+        s.setCompleted(b, true);
+        s.setNow(at(2026, 6, 10, 8, 0));
+        s.setCompleted(c, true);
+        const QVariantList rows = s.query("completed");
+        QCOMPARE(titles(rows), (QStringList{"today", "yesterday", "old"}));
+        QCOMPARE(groups(rows), (QStringList{"Today", "Yesterday",
+                                            QLocale().toString(QDate(2026, 6, 1), QStringLiteral("ddd d MMM"))}));
     }
 
     void listViewKeepsCompletedLast()

@@ -22,7 +22,9 @@ for mode in light dark; do
     shot "day-$mode"       '[{"tap":[84,346]},{"wait":1200}]'                       "${flag[@]}"
     shot "detail-$mode"    '[{"tap":[196,627]},{"wait":1000}]'                      "${flag[@]}"
     shot "editor-$mode"    '[{"tap":[367,22]},{"wait":1200}]'                       "${flag[@]}"
-    shot "editor-wheels-$mode" '[{"tap":[367,22]},{"wait":1000},{"tap":[196,250]},{"wait":1100}]' "${flag[@]}"
+    shot "editor-wheels-$mode" '[{"tap":[367,22]},{"wait":1000},{"tap":[311,250]},{"wait":1100}]' "${flag[@]}"
+    shot "editor-pills-$mode" '[{"tap":[367,22]},{"wait":1000},{"type":"Team lunch"},{"wait":300}]' "${flag[@]}"
+    shot "editor-calendar-open-$mode" '[{"tap":[367,22]},{"wait":1000},{"tap":[190,250]},{"wait":1100}]' "${flag[@]}"
     shot "calendars-$mode" '[{"tap":[330,760]},{"wait":1200}]'                      "${flag[@]}"
 done
 

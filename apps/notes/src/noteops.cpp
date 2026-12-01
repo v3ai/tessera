@@ -1,6 +1,9 @@
 #include "noteops.h"
 
+#include <QQuickTextDocument>
 #include <QRegularExpression>
+#include <QTextCursor>
+#include <QTextDocument>
 
 namespace {
 
@@ -308,4 +311,37 @@ int NoteOps::checkedCount(const QString &text) const
 int NoteOps::checklistCount(const QString &text) const
 {
     return int(checklistItems(text).size());
+}
+
+bool NoteOps::applyToDocument(QQuickTextDocument *quickDoc, const QVariantMap &e) const
+{
+    QTextDocument *doc = quickDoc ? quickDoc->textDocument() : nullptr;
+    if (!doc || !e.contains(QStringLiteral("insert")))
+        return false;
+    const int size = doc->characterCount() - 1; // without the final paragraph separator
+    const int start = qBound(0, e.value(QStringLiteral("start")).toInt(), size);
+    const int end = qBound(start, e.value(QStringLiteral("end")).toInt(), size);
+    const QString insert = e.value(QStringLiteral("insert")).toString();
+    if (start == end && insert.isEmpty())
+        return false;
+    QTextCursor c(doc);
+    c.beginEditBlock();
+    c.setPosition(start);
+    c.setPosition(end, QTextCursor::KeepAnchor);
+    if (insert.isEmpty())
+        c.removeSelectedText();
+    else
+        c.insertText(insert); // replaces the selection
+    c.endEditBlock();
+    // Typing right after a command must not merge into the command's undo step.
+    doc->setModified(false);
+    return true;
+}
+
+void NoteOps::breakUndoGroup(QQuickTextDocument *quickDoc) const
+{
+    // QTextDocument merges consecutive single insertions only while the document is "modified";
+    // clearing the flag makes the next insertion an undo step of its own.
+    if (QTextDocument *doc = quickDoc ? quickDoc->textDocument() : nullptr)
+        doc->setModified(false);
 }

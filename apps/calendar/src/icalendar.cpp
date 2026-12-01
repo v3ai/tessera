@@ -312,8 +312,12 @@ CalEvent parseEvent(const QList<Line> &lines, bool &ok)
             continue;
         }
         if (alarmDepth > 0) {
-            if (l.name == QLatin1String("TRIGGER") && ev.alertMinutes < 0 && !l.params.contains(QLatin1String("RELATED=END")))
-                ev.alertMinutes = parseTrigger(l.value);
+            if (l.name == QLatin1String("TRIGGER") && !l.params.contains(QLatin1String("RELATED=END"))) {
+                if (ev.alertMinutes < 0)
+                    ev.alertMinutes = parseTrigger(l.value);
+                else if (ev.alert2Minutes < 0)
+                    ev.alert2Minutes = parseTrigger(l.value);
+            }
             continue;
         }
         if (l.name == QLatin1String("UID"))
@@ -446,10 +450,12 @@ QByteArray write(const Calendar &cal)
                               : QStringLiteral("EXDATE:") + fmtDateTime(QDateTime(d, ev.start.time())));
         for (const QString &x : ev.extra)
             out << fold(x);
-        if (ev.alertMinutes >= 0) {
+        for (const int minutes : {ev.alertMinutes, ev.alert2Minutes}) {
+            if (minutes < 0)
+                continue;
             out << QStringLiteral("BEGIN:VALARM") << QStringLiteral("ACTION:DISPLAY")
                 << fold(QStringLiteral("DESCRIPTION:") + escapeText(ev.summary.isEmpty() ? QStringLiteral("Event") : ev.summary))
-                << QStringLiteral("TRIGGER:") + formatTrigger(ev.alertMinutes) << QStringLiteral("END:VALARM");
+                << QStringLiteral("TRIGGER:") + formatTrigger(minutes) << QStringLiteral("END:VALARM");
         }
         out << QStringLiteral("END:VEVENT");
     }

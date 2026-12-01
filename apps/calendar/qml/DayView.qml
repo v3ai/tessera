@@ -37,9 +37,25 @@ Item {
         _prog = false
         strip.show(d)
     }
+    // Initial scroll: today = the current time minus 1.5 h; another day = its first timed event
+    // minus 30 min, else 08:00. The position is then shared while paging through days.
     function resetScroll() {
         const n = CalendarStore.now
-        scrollY = Math.max(0, (H.sameDay(selected, n) ? n.getHours() - 1 : 7) * hourHeight)
+        let minutes = 8 * 60
+        if (H.sameDay(selected, n)) {
+            minutes = n.getHours() * 60 + n.getMinutes() - 90
+        } else {
+            const occs = (CalendarStore.occurrencesFor(H.startOfDay(selected), 1)[0] || []).filter(o => !o.allDay)
+            let first = -1
+            for (const o of occs) {
+                const m = H.sameDay(o.start, selected) ? o.start.getHours() * 60 + o.start.getMinutes() : 0
+                if (first < 0 || m < first)
+                    first = m
+            }
+            if (first >= 0)
+                minutes = first - 30
+        }
+        scrollY = Math.max(0, minutes / 60 * hourHeight)
     }
     // centre of the day column (zoom origin when coming back from the day view)
     function dayCenter() { return Qt.point(width / 2, height / 2) }
@@ -58,9 +74,10 @@ Item {
         id: titleBar
         y: strip.height
         width: parent.width
-        height: 44
+        height: 30
         color: KitTheme.background
         Rectangle {
+            anchors.bottom: parent.bottom
             width: parent.width
             height: KitTheme.hairline
             color: KitTheme.separator
@@ -71,8 +88,11 @@ Item {
             width: parent.width - 2 * KitTheme.margin
             height: parent.height
             verticalAlignment: Text.AlignVCenter
+            horizontalAlignment: Text.AlignHCenter
             text: H.fullDate(root.selected)
-            font: KitTheme.headline
+            font.family: KitTheme.fontFamily
+            font.pixelSize: KitTheme.footnote.pixelSize
+            font.weight: Font.DemiBold
         }
     }
     ListView {
