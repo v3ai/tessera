@@ -54,3 +54,11 @@
 - Mount the call UI in the shell: **done.** Slot `call` at z 55 in `shell/Main.qml` (see services.md). `PowerLayer` now instantiates its own `CallOverlay` only when no `slot.call` exists (module tests, tessera-shot --component); in the shell it uses the shared overlay for the ring-silencing binding and `useBanner` hides the shared overlay while the compact banner is up (the shell reads `Registry.object("slot.power").useBanner`; test in `shell/tests/tst_shell.qml`).
 - Display backlight backend: **declined for core** (services).
 - Silence ringer hook: **deferred** (services: `CallOverlay`/`Telephony.silenceRinger()`); the Binding workaround keeps working with the shared overlay.
+
+## Face unlock wake intent (biometrics spec 2.3, 5.1, task PW-1)
+- Status: done in power; info for services
+- `PowerController.faceAuth` resolves services' `FaceAuth` singleton by name (else Registry `"FaceAuth"`, the lock
+  screen's stand-in). A power-key press while blanked calls `scan("wake")` before `wake()`; `powerMenuOpen` becoming
+  true calls `requirePasscode("lockdown")`. FaceAuth must ignore `scan` when not locked or not allowed (power does not
+  check). Notification / call wakes go through `wakeForEvent()` and are left to FaceAuth's own `screenOn` trigger
+  (reason `event`).

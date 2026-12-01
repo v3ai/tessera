@@ -30,7 +30,11 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   `ringSilenced` + `silenceRinger()`, `powerOff()` / `reboot()` (logind; signals
   `powerOffRequested`/`rebootRequested` always fire, nothing else happens without a bus),
   `requestEmergency()` (signal `emergencyRequested`, stub),
-  `dpmsBackend` ("kms" | "backlight" | "fbdev" | "none")
+  `dpmsBackend` ("kms" | "backlight" | "fbdev" | "none"),
+  `faceAuth` (QObject: services' `FaceAuth` singleton, else Registry `"FaceAuth"`, i.e. the lock
+  screen's stand-in; writable for tests). A power-key **press** while blanked calls
+  `faceAuth.scan("wake")` before the display ramps up (not on release); opening the power menu
+  calls `faceAuth.requirePasscode("lockdown")` (docs/specs/biometrics.md 2.3, 5.1).
 
 ## Behavior notes
 

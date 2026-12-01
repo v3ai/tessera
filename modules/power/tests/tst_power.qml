@@ -21,6 +21,20 @@ Item {
     SignalSpy { id: emergencySpy; target: PowerController; signalName: "emergencyRequested" }
     SignalSpy { id: suspendSpy; target: PowerController; signalName: "suspendRequested" }
 
+    // Stand-in for services' FaceAuth (docs/specs/biometrics.md 3.5): records what power asks.
+    QtObject {
+        id: fakeFace
+        property var calls: []
+        // the screen state at the moment of each call
+        property var screenAtCall: []
+        function scan(reason) {
+            calls = calls.concat(["scan:" + reason])
+            screenAtCall = screenAtCall.concat([ShellState.screenOn])
+        }
+        function requirePasscode(reason) { calls = calls.concat(["require:" + reason]) }
+        function clear() { calls = []; screenAtCall = [] }
+    }
+
     TestCase {
         name: "Power"
         when: windowShown
@@ -116,6 +130,56 @@ Item {
             verify(win.visible)
             PowerController.renderGateEnabled = false
             win.destroy()
+        }
+        // Wake intent (PW-1): the face scan is asked for on the key press, before the
+        // display comes up; nothing more on the release.
+        function test_powerKeyPressStartsFaceScan() {
+            PowerController.faceAuth = fakeFace
+            fakeFace.clear()
+            HardwareKeys.click("power")              // blank + lock
+            verify(!ShellState.screenOn)
+            compare(fakeFace.calls.length, 0)
+            HardwareKeys.simulate("power", true)
+            compare(fakeFace.calls, ["scan:wake"])
+            compare(fakeFace.screenAtCall, [false])  // before the wake
+            verify(ShellState.screenOn)
+            HardwareKeys.simulate("power", false)
+            compare(fakeFace.calls, ["scan:wake"])   // not again on release
+            // a press while the screen is on (it blanks) is no wake intent
+            HardwareKeys.click("power")
+            compare(fakeFace.calls, ["scan:wake"])
+            PowerController.faceAuth = null
+        }
+        // Opening the power menu forces the passcode next time (biometrics 5.1 rule 5).
+        function test_powerMenuRequiresPasscode() {
+            PowerController.faceAuth = fakeFace
+            fakeFace.clear()
+            HardwareKeys.simulate("power", true)
+            tryCompare(ShellState, "powerMenuOpen", true, 2000)
+            HardwareKeys.simulate("power", false)
+            compare(fakeFace.calls, ["require:lockdown"])
+            ShellState.powerMenuOpen = false
+            compare(fakeFace.calls.length, 1)
+            PowerController.faceAuth = null
+        }
+        // Without services' FaceAuth the lock screen's stand-in is found through the Registry.
+        function test_faceAuthFoundInRegistry() {
+            PowerController.faceAuth = null
+            var had = Registry.object("FaceAuth")
+            Registry.registerObject("FaceAuth", fakeFace)
+            fakeFace.clear()
+            if (PowerController.faceAuth === fakeFace) {
+                HardwareKeys.click("power")
+                HardwareKeys.simulate("power", true)
+                HardwareKeys.simulate("power", false)
+                compare(fakeFace.calls, ["scan:wake"])
+            } else {
+                verify(PowerController.faceAuth !== null, "services' FaceAuth takes precedence")
+            }
+            if (had)
+                Registry.registerObject("FaceAuth", had)
+            else
+                Registry.unregisterObject("FaceAuth")
         }
         function test_powerKeyWakesOnPressAndStaysLocked() {
             HardwareKeys.click("power")
