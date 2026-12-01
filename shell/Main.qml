@@ -429,5 +429,11 @@ Item {
 
     Binding { target: Backdrops; property: "underlay"; value: underlay }
     Binding { target: Backdrops; property: "wallpaper"; value: wallpaperSlot.item }
-    Component.onCompleted: { Registry.registerObject("shell", shell); syncIdleInhibits(); Qt.callLater(holdHiddenClocks) }
+    Component.onCompleted: {
+        Registry.registerObject("shell", shell)
+        // org.tessera.Auth1 (biometrics 3.3) for Settings; a no-op in mock mode or outside the compositor.
+        AuthService.start()
+        syncIdleInhibits()
+        Qt.callLater(holdHiddenClocks)
+    }
 }
