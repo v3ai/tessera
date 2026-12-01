@@ -1,19 +1,23 @@
 import QtQuick
 import Tessera.Kit
 
-// Alphabet index on the right edge: drag along it to jump between sections.
-//   Scrubber { sections: ContactStore.sections; onScrubbed: (letter) => ... }
+// Section index on the right edge (spec 4.2): a 16 pt column overlaying the rows, A-Z and #, all in
+// the accent colour, spread over `availableHeight` (minus 8 pt at each end) with the pitch capped
+// at 14 pt. Touch or drag: jump to the section under the finger (or the next one that has rows),
+// selection haptic per change, a letter bubble beside the column while dragging.
+//   Scrubber { sections: ContactStore.sections; availableHeight: ...; onScrubbed: (letter) => ... }
 Item {
     id: root
     objectName: "scrubber"
     property var sections: []               // letters that have rows
+    property real availableHeight: 600
     readonly property var letters: "ABCDEFGHIJKLMNOPQRSTUVWXYZ#".split("")
-    property real cellHeight: 15
+    readonly property real cellHeight: Math.min(ContactsTokens.indexMaxPitch, (availableHeight - 16) / letters.length)
     property string current: ""
     readonly property bool active: area.pressed
     signal scrubbed(string letter)
 
-    width: 20
+    width: ContactsTokens.indexWidth
     height: letters.length * cellHeight
 
     function _target(i) {
@@ -42,26 +46,24 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         Repeater {
             model: root.letters
-            delegate: Item {
+            delegate: KitText {
                 required property string modelData
+                objectName: "indexLetter"
                 width: root.width
                 height: root.cellHeight
-                KitText {
-                    anchors.fill: parent
-                    verticalAlignment: Text.AlignVCenter
-                    text: modelData
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideNone
-                    font.family: KitTheme.fontFamily
-                    font.pixelSize: KitTheme.caption2.pixelSize
-                    font.weight: Font.DemiBold
-                    color: root.sections.indexOf(modelData) >= 0 ? KitTheme.accent : KitTheme.tertiaryLabel
-                }
+                verticalAlignment: Text.AlignVCenter
+                horizontalAlignment: Text.AlignHCenter
+                text: modelData
+                elide: Text.ElideNone
+                font.family: KitTheme.caption2.family
+                font.pixelSize: KitTheme.caption2.pixelSize
+                font.weight: Font.DemiBold
+                color: KitTheme.accent            // every letter the same colour (4.2)
             }
         }
     }
 
-    // Letter bubble beside the finger.
+    // Letter bubble beside the finger: 56 pt rounded square.
     Rectangle {
         objectName: "scrubberBubble"
         visible: root._show > 0.01
@@ -69,17 +71,16 @@ Item {
         scale: 0.6 + 0.4 * root._show
         width: 56
         height: 56
-        radius: 28
+        radius: KitTheme.radius.medium + 2
         x: -width - KitTheme.spacing.l
         y: root.bubbleY - height / 2
-        color: KitTheme.accent
+        color: KitTheme.chromeFill
+        border.width: KitTheme.hairline
+        border.color: KitTheme.separator
         KitText {
             anchors.centerIn: parent
             text: root.current
-            color: "#FFFFFF"
-            font.family: KitTheme.displayFontFamily
-            font.pixelSize: 28
-            font.weight: Font.DemiBold
+            font: KitTheme.title1
             elide: Text.ElideNone
         }
     }

@@ -29,11 +29,16 @@ private slots:
         QCOMPARE(nameAt(s, 0), QStringLiteral("Zoe Abernathy"));
         const int a = s.indexOfSection(QStringLiteral("A")), b = s.indexOfSection(QStringLiteral("B"));
         QVERIFY(a == 0 && b > a);
-        QCOMPARE(s.indexOfSection(QStringLiteral("#")), -1);
-        // Every row's section is the first letter of its bold (family) part, and sections ascend.
+        // "24h Locksmith" (company only, starts with a digit) is the last row, under "#".
+        QCOMPARE(s.sections().last(), QStringLiteral("#"));
+        QCOMPARE(nameAt(s, s.rowCount() - 1), QStringLiteral("24h Locksmith"));
+        QVERIFY(s.totalCount() >= 40);
+        // Every row's section is the first letter of its bold (family) part; sections ascend, "#" last.
         QString prev;
         for (int i = 0; i < s.rowCount(); ++i) {
-            const QString sec = s.data(s.index(i), ContactStore::SectionRole).toString();
+            QString sec = s.data(s.index(i), ContactStore::SectionRole).toString();
+            if (sec == QLatin1String("#"))
+                sec = QStringLiteral("~");
             QVERIFY(prev <= sec);
             prev = sec;
         }
@@ -89,13 +94,14 @@ private slots:
         s.setFilter(QString());
         QCOMPARE(s.rowCount(), s.totalCount());
         // Renaming a contact moves its row to the new sorted place.
-        const QString uid = QStringLiteral("mock-01");      // Ada Brandt, section B
+        const QString uid = QStringLiteral("mock-ada");     // Ada Brandt, section B
         QVariantMap m = s.contact(uid);
         m.insert(QStringLiteral("family"), QStringLiteral("Zimmer"));
         QCOMPARE(s.save(m), uid);
         QCOMPARE(s.rowCount(), s.totalCount());
-        QCOMPARE(nameAt(s, s.rowCount() - 1), QStringLiteral("Ada Zimmer"));
-        QCOMPARE(s.data(s.index(s.rowCount() - 1), ContactStore::SectionRole).toString(), QStringLiteral("Z"));
+        const int zi = s.indexOfSection(QStringLiteral("#")) - 1;     // last row before the "#" section
+        QCOMPARE(nameAt(s, zi), QStringLiteral("Ada Zimmer"));
+        QCOMPARE(s.data(s.index(zi), ContactStore::SectionRole).toString(), QStringLiteral("Z"));
         // The list stays sorted and free of duplicates.
         QStringList seen;
         for (int i = 0; i < s.rowCount(); ++i)
@@ -136,9 +142,9 @@ private slots:
         ContactStore s;
         s.loadMock();
         const int all = s.rowCount();
-        s.setFilter(QStringLiteral("haddad"));
-        QCOMPARE(s.rowCount(), 2);              // Amir and Yara
-        s.setFilter(QStringLiteral("HOLM"));
+        s.setFilter(QStringLiteral("berg"));
+        QCOMPARE(s.rowCount(), 2);              // Henrik and Jonas Berg
+        s.setFilter(QStringLiteral("NOVAK"));
         QCOMPARE(s.rowCount(), 1);              // name and org both hit the same contact
         s.setFilter(QStringLiteral("tulip"));   // organisation only
         QCOMPARE(nameAt(s, 0), QStringLiteral("Anouk de Vries"));
@@ -146,8 +152,8 @@ private slots:
         QCOMPARE(s.rowCount(), 1);
         s.setFilter(QStringLiteral("5550126"));     // digits without the spaces
         QCOMPARE(s.rowCount(), 1);
-        s.setFilter(QStringLiteral("@karimi"));     // email
-        QCOMPARE(nameAt(s, 0), QStringLiteral("Leila Karimi"));
+        s.setFilter(QStringLiteral("@calloway"));   // email
+        QCOMPARE(nameAt(s, 0), QStringLiteral("Wren Calloway"));
         s.setFilter(QStringLiteral("zzzz"));
         QCOMPARE(s.rowCount(), 0);
         QVERIFY(s.sections().isEmpty());
@@ -161,7 +167,8 @@ private slots:
         s.loadMock();
         s.save(person(QStringLiteral("Zed"), QStringLiteral("42nd")));      // family starts with a digit -> "#"
         QCOMPARE(s.sections().last(), QStringLiteral("#"));
-        QVERIFY(s.indexOfSection(QStringLiteral("#")) == s.rowCount() - 1);
+        QVERIFY(s.indexOfSection(QStringLiteral("#")) < s.rowCount() - 1);     // "42nd" joins "24h Locksmith"
+        QCOMPARE(s.data(s.index(s.rowCount() - 1), ContactStore::SectionRole).toString(), QStringLiteral("#"));
         s.save(person(QStringLiteral("Ana"), QStringLiteral("Ångström")));  // accented letter sorts under A
         QVERIFY(s.indexOfSection(QStringLiteral("A")) == 0);
     }
@@ -250,7 +257,7 @@ private slots:
         QCOMPARE(t.importFile(all), before);        // same uids: replaces instead of duplicating
         QCOMPARE(t.totalCount(), before);
 
-        const QString one = s.exportContact(QStringLiteral("mock-01"));
+        const QString one = s.exportContact(QStringLiteral("mock-ada"));
         QVERIFY(one.endsWith(QStringLiteral("Ada_Brandt.vcf")));
         QCOMPARE(t.importFile(QStringLiteral("/nonexistent/file.vcf")), -1);
 
@@ -283,9 +290,30 @@ private slots:
     void birthdayFormatting()
     {
         ContactStore s;
-        QCOMPARE(s.formatBirthday(QStringLiteral("1988-03-15")), QStringLiteral("March 15, 1988"));
-        QCOMPARE(s.formatBirthday(QStringLiteral("--12-01")), QStringLiteral("December 1"));
+        QCOMPARE(s.formatBirthday(QStringLiteral("1988-03-15")), QStringLiteral("15 March 1988"));
+        QCOMPARE(s.formatBirthday(QStringLiteral("--12-01")), QStringLiteral("1 December"));
         QCOMPARE(s.formatBirthday(QString()), QString());
+    }
+
+    // Spec 4.1 launch links.
+    void contactUrisAreParsed()
+    {
+        ContactStore s;
+        QVariantMap r = s.parseContactUri(QStringLiteral("x-tessera-contact:mock-ada"));
+        QCOMPARE(r.value(QStringLiteral("action")).toString(), QStringLiteral("show"));
+        QCOMPARE(r.value(QStringLiteral("uid")).toString(), QStringLiteral("mock-ada"));
+        r = s.parseContactUri(QStringLiteral("x-tessera-contact:mock-ada?edit=1"));
+        QCOMPARE(r.value(QStringLiteral("action")).toString(), QStringLiteral("edit"));
+        r = s.parseContactUri(QStringLiteral("x-tessera-contact:new?tel=%2B15550177&name=Parcel%20Desk"));
+        QCOMPARE(r.value(QStringLiteral("action")).toString(), QStringLiteral("new"));
+        QCOMPARE(r.value(QStringLiteral("tel")).toString(), QStringLiteral("+15550177"));
+        QCOMPARE(r.value(QStringLiteral("name")).toString(), QStringLiteral("Parcel Desk"));
+        r = s.parseContactUri(QStringLiteral("x-tessera-contact:new?tel=+15550100"));       // unencoded '+'
+        QCOMPARE(r.value(QStringLiteral("tel")).toString(), QStringLiteral("+15550100"));
+        r = s.parseContactUri(QStringLiteral("x-tessera-contact:add?tel=5550100"));
+        QCOMPARE(r.value(QStringLiteral("action")).toString(), QStringLiteral("add"));
+        QCOMPARE(r.value(QStringLiteral("tel")).toString(), QStringLiteral("5550100"));
+        QVERIFY(s.parseContactUri(QStringLiteral("tel:5550100")).value(QStringLiteral("action")).toString().isEmpty());
     }
 
     void sideEffectsAreRecordedInMock()

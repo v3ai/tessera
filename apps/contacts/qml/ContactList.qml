@@ -29,7 +29,9 @@ import Tessera.Kit
 
 ListView {
     id: view
-    property bool inset: true
+    // Contacts uses the plain style (spec 4.2): full-width rows on the plain background.
+    property bool inset: false
+    property color backgroundColor: inset ? KitTheme.groupedBackground : KitTheme.background
     property real trailingMargin: 0      // extra room kept free on the right (the index scrubber's gutter)
     property string sectionProperty
     property Component rowDelegate: null
@@ -47,24 +49,27 @@ ListView {
         parent: view
         z: -1
         anchors.fill: parent
-        color: KitTheme.groupedBackground
+        color: view.backgroundColor
     }
 
-    section.delegate: Item {
+    // Section header (4.2): 28 pt, the letter in subheadline semibold, secondary gray, x = 16,
+    // on the list background. The sticky copy at the top is drawn by the page.
+    section.delegate: Rectangle {
         id: head
         objectName: "sectionHeader"
         readonly property string sectionText: section
         width: view.width
-        height: section !== "" ? headText.implicitHeight + KitTheme.spacing.xl + KitTheme.spacing.s : KitTheme.spacing.s
+        height: ContactsTokens.sectionHeaderHeight
+        color: view.backgroundColor
         KitText {
             id: headText
-            visible: head.sectionText !== ""
-            x: view.inset ? KitTheme.margin + KitTheme.spacing.l : KitTheme.margin
-            width: head.width - x - KitTheme.margin - view.trailingMargin
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: KitTheme.spacing.s - 2
-            text: head.sectionText.toUpperCase()
-            font: KitTheme.footnote
+            x: KitTheme.margin
+            width: head.width - x - KitTheme.margin
+            anchors.verticalCenter: parent.verticalCenter
+            text: head.sectionText
+            font.family: KitTheme.subheadline.family
+            font.pixelSize: KitTheme.subheadline.pixelSize
+            font.weight: Font.DemiBold
             color: KitTheme.secondaryLabel
             elide: Text.ElideRight
         }
@@ -89,7 +94,7 @@ ListView {
             x: cell.side
             width: parent.width - 2 * cell.side - view.trailingMargin
             height: parent.height
-            color: KitTheme.groupedRowBackground
+            color: view.inset ? KitTheme.groupedRowBackground : view.backgroundColor
             topLeftRadius: cell.isFirst ? cell.radius : 0
             topRightRadius: cell.isFirst ? cell.radius : 0
             bottomLeftRadius: cell.isLast ? cell.radius : 0

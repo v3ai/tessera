@@ -12,6 +12,7 @@
 #include <QGuiApplication>
 #include <QLocale>
 #include <QRegularExpression>
+#include <QProcess>
 #include <QSet>
 #include <QStandardPaths>
 #include <algorithm>
@@ -30,7 +31,7 @@ public:
 };
 
 // Follows the locale's short time format (12 or 24 hour); seconds are dropped.
-QString timeOfDay(const QDateTime &t)
+QString clockTime(const QDateTime &t)
 {
     QString fmt = QLocale().timeFormat(QLocale::ShortFormat);
     fmt.remove(QRegularExpression(QStringLiteral("[:.]ss")));
@@ -47,7 +48,7 @@ QString listTime(qint64 ts, qint64 now)
     const QDateTime t = QDateTime::fromMSecsSinceEpoch(ts), n = QDateTime::fromMSecsSinceEpoch(now);
     const int days = t.date().daysTo(n.date());
     if (days <= 0)
-        return timeOfDay(t);
+        return clockTime(t);
     if (days == 1)
         return QObject::tr("Yesterday");
     if (days < 7)
@@ -56,19 +57,26 @@ QString listTime(qint64 ts, qint64 now)
                                               : QLocale().toString(t.date(), QStringLiteral("d MMM yyyy"));
 }
 
-QString headerTime(qint64 ts, qint64 now)
+// Spec 5.3: "Today 09:41", "Yesterday 21:03", "Tuesday 08:15", "12 Nov 2026 at 18:00"; the day
+// part is drawn semibold, the time regular.
+QString headerDay(qint64 ts, qint64 now)
 {
     const QDateTime t = QDateTime::fromMSecsSinceEpoch(ts), n = QDateTime::fromMSecsSinceEpoch(now);
     const int days = t.date().daysTo(n.date());
     if (days <= 0)
-        return QObject::tr("Today") + QLatin1Char(' ') + timeOfDay(t);
+        return QObject::tr("Today");
     if (days == 1)
-        return QObject::tr("Yesterday") + QLatin1Char(' ') + timeOfDay(t);
+        return QObject::tr("Yesterday");
     if (days < 7)
-        return QLocale().dayName(t.date().dayOfWeek(), QLocale::LongFormat) + QLatin1Char(' ') + timeOfDay(t);
-    const QString d = t.date().year() == n.date().year() ? QLocale().toString(t.date(), QStringLiteral("d MMM"))
-                                                         : QLocale().toString(t.date(), QStringLiteral("d MMM yyyy"));
-    return d + QStringLiteral(", ") + timeOfDay(t);
+        return QLocale().dayName(t.date().dayOfWeek(), QLocale::LongFormat);
+    return QObject::tr("%1 at").arg(QLocale().toString(t.date(), QStringLiteral("d MMM yyyy")));
+}
+
+QString timeOfDay(qint64 ts) { return clockTime(QDateTime::fromMSecsSinceEpoch(ts)); }
+
+QString headerTime(qint64 ts, qint64 now)
+{
+    return headerDay(ts, now) + QLatin1Char(' ') + timeOfDay(ts);
 }
 
 QString prettyNumber(const QString &n)
@@ -99,7 +107,7 @@ QHash<int, QByteArray> ConversationModel::roleNames() const
     return { { KeyRole, "key" }, { NameRole, "name" }, { NumberRole, "number" }, { SnippetRole, "snippet" },
              { TsRole, "ts" }, { TimeLabelRole, "timeLabel" }, { UnreadRole, "unread" }, { PinnedRole, "pinned" },
              { GroupRole, "group" }, { LastOutgoingRole, "lastOutgoing" }, { LastStatusRole, "lastStatus" },
-             { KnownRole, "known" } };
+             { KnownRole, "known" }, { MutedRole, "muted" }, { DraftRole, "draft" } };
 }
 
 QVariant ConversationModel::data(const QModelIndex &index, int role) const
@@ -120,6 +128,8 @@ QVariant ConversationModel::data(const QModelIndex &index, int role) const
     case LastOutgoingRole: return i.lastOutgoing;
     case LastStatusRole: return i.lastStatus;
     case KnownRole: return i.known;
+    case MutedRole: return i.muted;
+    case DraftRole: return i.draft;
     }
     return {};
 }
@@ -156,31 +166,25 @@ QList<ConversationModel::Item> ConversationModel::compute() const
         it.lastStatus = last.status;
         it.unread = st.unread(key);
         it.pinned = st.isPinned(key);
+        it.muted = st.isMuted(key);
+        it.draft = st.draft(key).simplified();
+        // Pinned conversations live in the avatar grid above the list (spec 5.2), not in it.
+        if (!filtering && it.pinned)
+            continue;
         if (filtering) {
-            bool hit = it.name.contains(f, Qt::CaseInsensitive) || key.contains(MessageStore::normalize(f).isEmpty() ? f : MessageStore::normalize(f))
-                       || it.number.contains(f, Qt::CaseInsensitive);
-            if (!hit) {
-                for (int i = th.size() - 1; i >= 0; --i) {
-                    if (th[i].text.contains(f, Qt::CaseInsensitive)) {
-                        it.snippet = th[i].text.simplified();
-                        it.ts = th[i].ts;
-                        hit = true;
-                        break;
-                    }
-                }
-            }
+            // Name / number only: matching message texts are listed separately (searchMessages).
+            const QString digits = MessageStore::normalize(f);
+            const bool numberQuery = !digits.isEmpty() && !f.at(0).isLetter();
+            const bool hit = it.name.contains(f, Qt::CaseInsensitive) || (numberQuery && key.contains(digits))
+                             || it.number.contains(f, Qt::CaseInsensitive);
             if (!hit)
                 continue;
         }
         it.timeLabel = MessageFormat::listTime(it.ts, now);
-        it.group = (!filtering && it.pinned) ? QStringLiteral("Pinned") : QString();
+        it.group = filtering ? QObject::tr("Conversations") : QString();
         out.append(it);
     }
-    std::stable_sort(out.begin(), out.end(), [](const Item &a, const Item &b) {
-        if ((a.group == QLatin1String("Pinned")) != (b.group == QLatin1String("Pinned")))
-            return a.group == QLatin1String("Pinned");
-        return a.ts > b.ts;
-    });
+    std::stable_sort(out.begin(), out.end(), [](const Item &a, const Item &b) { return a.ts > b.ts; });
     return out;
 }
 
@@ -224,7 +228,7 @@ void ConversationModel::rebuild()
         const Item &o = m_items[i], &n = next[i];
         if (o.name != n.name || o.snippet != n.snippet || o.ts != n.ts || o.unread != n.unread || o.pinned != n.pinned
             || o.group != n.group || o.lastOutgoing != n.lastOutgoing || o.lastStatus != n.lastStatus
-            || o.timeLabel != n.timeLabel || o.known != n.known) {
+            || o.timeLabel != n.timeLabel || o.known != n.known || o.muted != n.muted || o.draft != n.draft) {
             m_items[i] = n;
             emit dataChanged(index(i), index(i));
         }
@@ -263,7 +267,8 @@ QHash<int, QByteArray> ThreadModel::roleNames() const
 {
     return { { IdRole, "msgId" }, { TextRole, "text" }, { TsRole, "ts" }, { OutgoingRole, "outgoing" },
              { StatusRole, "status" }, { HeaderRole, "header" }, { StartsRunRole, "startsRun" },
-             { EndsRunRole, "endsRun" }, { StatusLabelRole, "statusLabel" } };
+             { EndsRunRole, "endsRun" }, { StatusLabelRole, "statusLabel" }, { HeaderDayRole, "headerDay" },
+             { HeaderClockRole, "headerClock" }, { TimeLabelRole, "timeLabel" } };
 }
 
 QVariant ThreadModel::data(const QModelIndex &index, int role) const
@@ -281,6 +286,9 @@ QVariant ThreadModel::data(const QModelIndex &index, int role) const
     case StartsRunRole: return i.startsRun;
     case EndsRunRole: return i.endsRun;
     case StatusLabelRole: return i.statusLabel;
+    case HeaderDayRole: return i.headerDay;
+    case HeaderClockRole: return i.headerClock;
+    case TimeLabelRole: return i.timeLabel;
     }
     return {};
 }
@@ -300,7 +308,7 @@ QList<ThreadModel::Item> ThreadModel::compute() const
         return out;
     const QList<SmsMessage> th = m_svc->store().thread(m_key);
     const qint64 now = m_svc->nowMs();
-    constexpr qint64 headerGap = 60LL * 60 * 1000;
+    constexpr qint64 headerGap = 15LL * 60 * 1000;     // spec 5.3 (est.)
     constexpr qint64 runGap = 3LL * 60 * 1000;
     int lastOut = -1;
     for (int i = 0; i < th.size(); ++i)
@@ -314,10 +322,14 @@ QList<ThreadModel::Item> ThreadModel::compute() const
         it.ts = m.ts;
         it.outgoing = m.outgoing;
         it.status = m.status;
+        it.timeLabel = MessageFormat::timeOfDay(m.ts);
         const bool newHeader = i == 0 || m.ts - th[i - 1].ts >= headerGap
                                || QDateTime::fromMSecsSinceEpoch(m.ts).date() != QDateTime::fromMSecsSinceEpoch(th[i - 1].ts).date();
-        if (newHeader)
-            it.header = MessageFormat::headerTime(m.ts, now);
+        if (newHeader) {
+            it.headerDay = MessageFormat::headerDay(m.ts, now);
+            it.headerClock = MessageFormat::timeOfDay(m.ts);
+            it.header = it.headerDay + QLatin1Char(' ') + it.headerClock;
+        }
         const bool joinPrev = i > 0 && !newHeader && th[i - 1].outgoing == m.outgoing && m.ts - th[i - 1].ts < runGap;
         const bool joinNext = i + 1 < th.size() && th[i + 1].outgoing == m.outgoing && th[i + 1].ts - m.ts < runGap
                               && th[i + 1].ts - m.ts < headerGap
@@ -326,9 +338,9 @@ QList<ThreadModel::Item> ThreadModel::compute() const
         it.endsRun = !joinNext;
         if (m.outgoing) {
             if (m.status == SmsMessage::Failed)
-                it.statusLabel = QObject::tr("Not delivered. Tap to retry");
+                it.statusLabel = QObject::tr("Not Delivered");
             else if (i == lastOut) {
-                it.statusLabel = m.status == SmsMessage::Sending   ? QObject::tr("Sending")
+                it.statusLabel = m.status == SmsMessage::Sending   ? QObject::tr("Sending\u2026")
                                  : m.status == SmsMessage::Sent    ? QObject::tr("Sent")
                                  : m.status == SmsMessage::Delivered ? QObject::tr("Delivered")
                                                                      : QString();
@@ -353,7 +365,7 @@ void ThreadModel::refresh()
         for (int i = 0; i < next.size(); ++i) {
             const Item &o = m_items[i], &n = next[i];
             if (o.status != n.status || o.header != n.header || o.startsRun != n.startsRun || o.endsRun != n.endsRun
-                || o.statusLabel != n.statusLabel || o.text != n.text) {
+                || o.statusLabel != n.statusLabel || o.text != n.text || o.timeLabel != n.timeLabel) {
                 m_items[i] = n;
                 emit dataChanged(index(i), index(i));
             }
@@ -728,18 +740,27 @@ int MessagesService::smsSegments(const QString &text) const
     return units <= single ? 1 : (units + multi - 1) / multi;
 }
 
-QVariantList MessagesService::suggest(const QString &query) const { return m_contacts.search(query); }
+QVariantList MessagesService::suggest(const QString &query, int limit) const { return m_contacts.search(query, limit); }
 
-void MessagesService::openLink(const QString &url) const
+void MessagesService::openLink(const QString &url)
 {
     const QUrl u(url);
-    // Only what a text message can sensibly contain; no file: or custom schemes.
-    if (u.scheme() == QLatin1String("http") || u.scheme() == QLatin1String("https") || u.scheme() == QLatin1String("tel"))
+    // Only what a text message can sensibly contain plus the app routes of spec 2.6 (tel: to
+    // Phone, x-tessera-contact: to Contacts, mailto:); no file: or other custom schemes.
+    static const QStringList allowed { QStringLiteral("http"), QStringLiteral("https"), QStringLiteral("tel"),
+                                       QStringLiteral("mailto"), QStringLiteral("x-tessera-contact") };
+    if (!allowed.contains(u.scheme()))
+        return;
+    m_lastOpened = url;
+    emit lastOpenedChanged();
+    if (!m_mock)
         QDesktopServices::openUrl(u);
 }
 
-void MessagesService::copyText(const QString &text) const
+void MessagesService::copyText(const QString &text)
 {
+    m_lastOpened = QStringLiteral("copy:") + text;
+    emit lastOpenedChanged();
     if (QClipboard *c = QGuiApplication::clipboard())
         c->setText(text);
 }
@@ -751,6 +772,175 @@ void MessagesService::reloadContacts()
     m_contacts.loadDir(m_contactsDir.isEmpty() ? ContactBook::defaultDir() : m_contactsDir);
     m_conversations->rebuild();
     emit changed();
+}
+
+QVariantList MessagesService::pinnedConversations() const
+{
+    QVariantList out;
+    for (const QString &key : m_store.pinned()) {
+        if (m_store.thread(key).isEmpty())
+            continue;
+        out.append(QVariantMap { { QStringLiteral("key"), key }, { QStringLiteral("name"), displayName(key) },
+                                 { QStringLiteral("known"), isKnown(key) }, { QStringLiteral("unread"), m_store.unread(key) },
+                                 { QStringLiteral("muted"), m_store.isMuted(key) } });
+    }
+    return out;
+}
+
+void MessagesService::setMuted(const QString &key, bool muted)
+{
+    if (m_store.isMuted(key) == muted)
+        return;
+    m_store.setMuted(key, muted);
+    commit(false);
+}
+
+void MessagesService::setDraft(const QString &key, const QString &text)
+{
+    if (key.isEmpty() || !m_store.setDraft(key, text))
+        return;
+    commit(false);
+}
+
+QVariantList MessagesService::preview(const QString &key, int count) const
+{
+    const QList<SmsMessage> th = m_store.thread(key);
+    QVariantList out;
+    for (qsizetype i = std::max<qsizetype>(0, th.size() - count); i < th.size(); ++i)
+        out.append(QVariantMap { { QStringLiteral("text"), th[i].text }, { QStringLiteral("outgoing"), th[i].outgoing } });
+    return out;
+}
+
+QVariantList MessagesService::searchMessages(const QString &query, int limit) const
+{
+    const QString q = query.trimmed();
+    QVariantList out;
+    if (q.isEmpty())
+        return out;
+    struct Hit { SmsMessage m; int at; };
+    QList<Hit> hits;
+    for (const QString &key : m_store.keys())
+        for (const SmsMessage &m : m_store.thread(key)) {
+            const int at = int(m.text.indexOf(q, 0, Qt::CaseInsensitive));
+            if (at >= 0)
+                hits.append({ m, at });
+        }
+    std::stable_sort(hits.begin(), hits.end(), [](const Hit &a, const Hit &b) { return a.m.ts > b.m.ts; });
+    const qint64 now = nowMs();
+    for (const Hit &h : std::as_const(hits)) {
+        // A window of text around the match, with the match in bold.
+        const QString text = h.m.text.simplified();
+        const int at = int(text.indexOf(q, 0, Qt::CaseInsensitive));
+        const int from = std::max(0, at - 24);
+        const QString before = (from > 0 ? QStringLiteral("…") : QString()) + text.mid(from, at - from);
+        const QString snippet = before.toHtmlEscaped() + QStringLiteral("<b>") + text.mid(at, q.size()).toHtmlEscaped()
+                                + QStringLiteral("</b>") + text.mid(at + q.size()).toHtmlEscaped();
+        out.append(QVariantMap { { QStringLiteral("key"), h.m.key }, { QStringLiteral("id"), h.m.id },
+                                 { QStringLiteral("name"), displayName(h.m.key) }, { QStringLiteral("known"), isKnown(h.m.key) },
+                                 { QStringLiteral("dateLabel"), MessageFormat::listTime(h.m.ts, now) },
+                                 { QStringLiteral("snippet"), snippet } });
+        if (out.size() >= limit)
+            break;
+    }
+    return out;
+}
+
+QVariantMap MessagesService::contactInfo(const QString &key) const
+{
+    QVariantMap c = m_contacts.contactFor(key);
+    const bool known = !c.isEmpty();
+    if (!known) {
+        c.insert(QStringLiteral("uid"), QString());
+        c.insert(QStringLiteral("name"), MessageFormat::prettyNumber(key));
+        c.insert(QStringLiteral("number"), key);
+        c.insert(QStringLiteral("label"), QString());
+    }
+    c.insert(QStringLiteral("known"), known);
+    c.insert(QStringLiteral("key"), key);
+    return c;
+}
+
+int MessagesService::otherUnreadConversations(const QString &key) const
+{
+    int n = 0;
+    for (const QString &k : m_store.keys())
+        if (k != key && m_store.unread(k) > 0)
+            ++n;
+    return n;
+}
+
+QVariantMap MessagesService::resolveRecipient(const QString &text) const
+{
+    const QString t = text.trimmed();
+    QVariantMap r { { QStringLiteral("text"), t }, { QStringLiteral("number"), QString() },
+                    { QStringLiteral("name"), QString() }, { QStringLiteral("valid"), false } };
+    if (t.isEmpty())
+        return r;
+    static const QRegularExpression numberLike(QStringLiteral("^\\+?[0-9][0-9 ()\\-./]*$"));
+    if (numberLike.match(t).hasMatch()) {
+        const QString n = MessageStore::normalize(t);
+        const QVariantMap c = m_contacts.contactFor(n);
+        r[QStringLiteral("number")] = n;
+        r[QStringLiteral("name")] = c.value(QStringLiteral("name")).toString();
+        r[QStringLiteral("valid")] = n.size() >= 3;
+        return r;
+    }
+    // A name: the first matching contact number (mobile first, as listed on the card).
+    const QVariantList hits = m_contacts.search(t, 1);
+    if (!hits.isEmpty()) {
+        const QVariantMap c = hits.first().toMap();
+        r[QStringLiteral("number")] = MessageStore::normalize(c.value(QStringLiteral("number")).toString());
+        r[QStringLiteral("name")] = c.value(QStringLiteral("name")).toString();
+        r[QStringLiteral("valid")] = true;
+    }
+    return r;
+}
+
+QVariantMap MessagesService::parseSmsUri(const QString &uri) const
+{
+    QVariantMap out { { QStringLiteral("numbers"), QStringList() }, { QStringLiteral("body"), QString() } };
+    QString rest;
+    if (uri.startsWith(QLatin1String("sms:"), Qt::CaseInsensitive))
+        rest = uri.mid(4);
+    else if (uri.startsWith(QLatin1String("smsto:"), Qt::CaseInsensitive))
+        rest = uri.mid(6);
+    else
+        return out;
+    if (rest.startsWith(QLatin1String("//")))
+        rest = rest.mid(2);
+    QString query;
+    const int q = int(rest.indexOf(QLatin1Char('?')));
+    if (q >= 0) {
+        query = rest.mid(q + 1);
+        rest = rest.left(q);
+    }
+    QStringList numbers;
+    for (const QString &part : rest.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString n = MessageStore::normalize(QUrl::fromPercentEncoding(part.toUtf8()));
+        if (!n.isEmpty())
+            numbers << n;
+    }
+    out[QStringLiteral("numbers")] = numbers;
+    for (const QString &kv : query.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+        const int eq = int(kv.indexOf(QLatin1Char('=')));
+        if (eq > 0 && kv.left(eq).compare(QLatin1String("body"), Qt::CaseInsensitive) == 0)
+            out[QStringLiteral("body")] = QUrl::fromPercentEncoding(kv.mid(eq + 1).toUtf8());
+    }
+    return out;
+}
+
+QString MessagesService::launchArgument() const
+{
+    QStringList args = QCoreApplication::arguments().mid(1);
+    const QString extra = qEnvironmentVariable("TESSERA_APP_ARGS");
+    if (!extra.isEmpty())
+        args += QProcess::splitCommand(extra);
+    for (const QString &a : std::as_const(args)) {
+        if (a.startsWith(QLatin1String("--conversation=")) || a.startsWith(QLatin1String("sms:"), Qt::CaseInsensitive)
+            || a.startsWith(QLatin1String("smsto:"), Qt::CaseInsensitive))
+            return a;
+    }
+    return QString();
 }
 
 void MessagesService::simulateIncoming(const QString &number, const QString &text)
@@ -798,6 +988,8 @@ void MessagesService::onReceived(const QString &number, const QString &text, qin
 
 void MessagesService::notify(const QString &key, const QString &text)
 {
+    if (m_store.isMuted(key))
+        return;     // "Hide Alerts"
     const QString name = displayName(key);
     QVariantMap hints {
         { QStringLiteral("desktop-entry"), QStringLiteral("org.tessera.Messages") },

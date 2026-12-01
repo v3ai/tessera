@@ -10,6 +10,14 @@ AppWindow {
     // Exposed for tests and scripted screenshots.
     property alias service: svc
     property alias nav: nav
+    property Item listPage: null
+
+    // sms: URIs and --conversation=<key> (spec 2.6, 5.1): open that thread over the list.
+    function openUri(uri) {
+        if (listPage)
+            return listPage.openUri(uri)
+        return null
+    }
 
     MessagesService {
         id: svc
@@ -23,10 +31,7 @@ AppWindow {
         function onOpenRequested(key) {
             root.raise()
             root.requestActivate()
-            const page = nav.currentPage
-            if (page && page.objectName === "threadPage" && page.key === key)
-                return
-            nav.push(Qt.resolvedUrl("ThreadPage.qml"), { "service": svc, "key": key })
+            root.openUri("--conversation=" + key)
         }
     }
 
@@ -34,6 +39,16 @@ AppWindow {
         id: nav
         objectName: "nav"
         anchors.fill: parent
-        initialItem: Component { ConversationListPage { service: svc } }
+        initialItem: Component {
+            ConversationListPage {
+                service: svc
+                Component.onCompleted: {
+                    root.listPage = this
+                    const arg = svc.launchArgument()
+                    if (arg !== "")
+                        Qt.callLater(root.openUri, arg)
+                }
+            }
+        }
     }
 }

@@ -9,6 +9,8 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QLocale>
+#include <QProcess>
+#include <QUrlQuery>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
@@ -36,50 +38,9 @@ QString safeFileName(const QString &s)
 
 QString nowRev() { return QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd'T'HHmmss'Z'")); }
 
-struct MockRow {
-    const char *given, *family, *org, *phone, *email;
-};
-
-// Fictional people and 555 numbers.
-const MockRow kMock[] = {
-    {"Ada", "Brandt", "Brandt Cycles", "+1 555 0100", "ada@brandt.example"},
-    {"Amir", "Haddad", "", "+1 555 0101", "amir.haddad@example.org"},
-    {"Anouk", "de Vries", "Tulip Studio", "+31 555 0102", "anouk@tulip.example"},
-    {"Bao", "Nguyen", "", "+1 555 0103", ""},
-    {"Beatrix", "Holm", "Holm & Daughters", "+46 555 0104", "bea@holm.example"},
-    {"Carlos", "Mendez", "", "+34 555 0105", "carlos@example.net"},
-    {"Chidi", "Okafor", "Okafor Legal", "+234 555 0106", "chidi@okafor.example"},
-    {"Dana", "Whitfield", "", "+1 555 0107", "dana.w@example.org"},
-    {"Dmitri", "Volkov", "", "+7 555 0108", ""},
-    {"Elena", "Rossi", "Rossi Ceramics", "+39 555 0109", "elena@rossi.example"},
-    {"Emil", "Lindqvist", "", "+46 555 0110", "emil@example.net"},
-    {"Farah", "Siddiqui", "Northway Clinic", "+44 555 0111", "farah@northway.example"},
-    {"Felix", "Aubert", "", "+33 555 0112", ""},
-    {"Greta", "Kowalski", "", "+48 555 0113", "greta.k@example.org"},
-    {"Hana", "Sato", "Sato Printworks", "+81 555 0114", "hana@sato.example"},
-    {"Henrik", "Berg", "", "+47 555 0115", ""},
-    {"Ines", "Carvalho", "", "+351 555 0116", "ines@example.net"},
-    {"Ivan", "Petrov", "Orbit Repairs", "+359 555 0117", ""},
-    {"Jonas", "Weber", "", "+49 555 0118", "jonas.weber@example.org"},
-    {"Kaito", "Mori", "", "+81 555 0119", ""},
-    {"Leila", "Karimi", "Karimi Books", "+98 555 0120", "leila@karimi.example"},
-    {"Liam", "O'Connor", "", "+353 555 0121", "liam@example.net"},
-    {"Maya", "Fernandez", "", "+52 555 0122", "maya.f@example.org"},
-    {"Mateo", "Rinaldi", "Rinaldi Bakery", "+39 555 0123", ""},
-    {"Nora", "Lund", "", "+45 555 0124", "nora@example.net"},
-    {"Omar", "Farouk", "Farouk Tailors", "+20 555 0125", ""},
-    {"Priya", "Raman", "", "+91 555 0126", "priya.raman@example.org"},
-    {"Quentin", "Blake", "", "+1 555 0127", ""},
-    {"Rosa", "Alvarez", "Alvarez Plants", "+34 555 0128", "rosa@alvarez.example"},
-    {"Sven", "Ostrom", "", "+46 555 0129", "sven@example.net"},
-    {"Tilda", "Marsh", "", "+44 555 0130", ""},
-    {"Tomas", "Novak", "Novak Optics", "+420 555 0131", "tomas@novak.example"},
-    {"Uma", "Patel", "", "+44 555 0132", "uma.patel@example.org"},
-    {"Viktor", "Hansen", "", "+45 555 0133", ""},
-    {"Wren", "Calloway", "Calloway Press", "+1 555 0134", "wren@calloway.example"},
-    {"Yara", "Haddad", "", "+961 555 0135", ""},
-    {"Zoe", "Abernathy", "", "+1 555 0136", "zoe@example.org"},
-};
+// The shared fictional address book (same file in Messages and Phone, see README "Mock mode").
+// One card is the owner ("X-TESSERA-MOCK:me"); every number is a 555 number.
+const char kMockBook[] = ":/qt/qml/TesseraApp/Contacts/assets/mock-contacts.vcf";
 
 }  // namespace
 
@@ -331,36 +292,22 @@ void ContactStore::loadMock()
     m_mock = true;
     m_all.clear();
     m_paths.clear();
-    int n = 0;
-    for (const MockRow &r : kMock) {
-        Contact c;
-        c.uid = QStringLiteral("mock-%1").arg(++n, 2, 10, QLatin1Char('0'));
-        c.given = QString::fromUtf8(r.given);
-        c.family = QString::fromUtf8(r.family);
-        c.org = QString::fromUtf8(r.org);
-        c.phones.append({QStringLiteral("mobile"), QString::fromUtf8(r.phone)});
-        if (*r.email)
-            c.emails.append({n % 3 == 0 ? QStringLiteral("work") : QStringLiteral("home"), QString::fromUtf8(r.email)});
+    m_meContact = Contact();
+    QFile book(QString::fromLatin1(kMockBook));
+    if (!book.open(QIODevice::ReadOnly))
+        qWarning("contacts: mock address book %s is missing", kMockBook);
+    const QList<Contact> cards = vcard::parse(book.readAll());
+    for (Contact c : cards) {
+        if (c.extra.contains(QStringLiteral("X-TESSERA-MOCK:me"))) {
+            c.extra.clear();
+            c.uid = QStringLiteral("me");
+            c.fn = c.displayName();
+            m_meContact = c;
+            continue;
+        }
         c.rev = QStringLiteral("20260101T120000Z");
         m_all.insert(c.uid, {c, {}, {}});
     }
-    // One rich card for the detail screen.
-    Contact &rich = m_all[QStringLiteral("mock-01")].c;
-    rich.title = QStringLiteral("Workshop lead");
-    rich.phones.append({QStringLiteral("work"), QStringLiteral("+1 555 0190")});
-    rich.emails.append({QStringLiteral("work"), QStringLiteral("ada.brandt@brandt.example")});
-    rich.addresses.append({QStringLiteral("work"), QStringLiteral("14 Cobble Lane"), QStringLiteral("Portland"),
-                           QStringLiteral("OR"), QStringLiteral("97201"), QStringLiteral("United States")});
-    rich.birthday = QStringLiteral("1988-03-15");
-    rich.note = QStringLiteral("Serviced the cargo bike.\nPrefers messages over calls.");
-
-    m_meContact = Contact();
-    m_meContact.uid = QStringLiteral("me");
-    m_meContact.given = QStringLiteral("Sam");
-    m_meContact.family = QStringLiteral("Rivera");
-    m_meContact.phones.append({QStringLiteral("mobile"), QStringLiteral("+1 555 0199")});
-    m_meContact.emails.append({QStringLiteral("home"), QStringLiteral("sam.rivera@example.org")});
-    m_meContact.fn = m_meContact.displayName();
 
     emit directoryChanged();
     emit meChanged();
@@ -709,6 +656,53 @@ QString ContactStore::formatBirthday(const QString &b) const
     const int day = p.last().toInt();
     if (month < 1 || month > 12)
         return {};
-    const QString md = QLocale::c().monthName(month, QLocale::LongFormat) + QLatin1Char(' ') + QString::number(day);
-    return noYear ? md : md + QStringLiteral(", ") + p.first();
+    const QString md = QString::number(day) + QLatin1Char(' ') + QLocale::c().monthName(month, QLocale::LongFormat);
+    return noYear ? md : md + QLatin1Char(' ') + p.first();
+}
+
+QVariantMap ContactStore::parseContactUri(const QString &uri) const
+{
+    QVariantMap r { { QStringLiteral("action"), QString() }, { QStringLiteral("uid"), QString() },
+                    { QStringLiteral("tel"), QString() }, { QStringLiteral("name"), QString() } };
+    static const QString scheme = QStringLiteral("x-tessera-contact:");
+    if (!uri.startsWith(scheme, Qt::CaseInsensitive))
+        return r;
+    QString rest = uri.mid(scheme.size());
+    while (rest.startsWith(QLatin1Char('/')))
+        rest.remove(0, 1);
+    const int q = rest.indexOf(QLatin1Char('?'));
+    const QString path = QUrl::fromPercentEncoding((q < 0 ? rest : rest.left(q)).toUtf8());
+    const QUrlQuery query(q < 0 ? QString() : rest.mid(q + 1));
+    const auto value = [&](const QString &k) {
+        return query.queryItemValue(k, QUrl::FullyDecoded).replace(QLatin1Char('+'), QLatin1Char(' ')).trimmed();
+    };
+    // A '+' in a number survives only percent-encoded (%2B); a leading space is a decoded '+'.
+    const auto number = [&](const QString &k) {
+        const QString raw = query.queryItemValue(k, QUrl::FullyDecoded);
+        return raw.startsWith(QLatin1Char(' ')) ? QLatin1Char('+') + raw.trimmed() : raw.trimmed();
+    };
+    if (path == QLatin1String("new")) {
+        r[QStringLiteral("action")] = QStringLiteral("new");
+        r[QStringLiteral("tel")] = number(QStringLiteral("tel"));
+        r[QStringLiteral("name")] = value(QStringLiteral("name"));
+    } else if (path == QLatin1String("add")) {
+        r[QStringLiteral("action")] = QStringLiteral("add");
+        r[QStringLiteral("tel")] = number(QStringLiteral("tel"));
+    } else if (!path.isEmpty()) {
+        r[QStringLiteral("uid")] = path;
+        r[QStringLiteral("action")] = value(QStringLiteral("edit")) == QLatin1String("1") ? QStringLiteral("edit") : QStringLiteral("show");
+    }
+    return r;
+}
+
+QString ContactStore::launchArgument() const
+{
+    QStringList args = QCoreApplication::arguments().mid(1);
+    const QString extra = qEnvironmentVariable("TESSERA_APP_ARGS");
+    if (!extra.isEmpty())
+        args += QProcess::splitCommand(extra);
+    for (const QString &a : std::as_const(args))
+        if (a.startsWith(QLatin1String("x-tessera-contact:"), Qt::CaseInsensitive))
+            return a;
+    return QString();
 }

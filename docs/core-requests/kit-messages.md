@@ -59,5 +59,36 @@
   history file.
 
 ## 11. Token: on-accent label colour
-* **What**: `KitTheme.onAccent` (white in both schemes) for text and icons on accent / red fills. Messages
-  uses the literal `"white"` in a few places (bubbles, avatar placeholder, send arrow).
+* **What**: `KitTheme.onAccent` (white in both schemes) for text and icons on accent / red / green fills.
+  Messages has a local `MessagesTokens.onAccent` meanwhile (bubbles, send arrow, pill, tokens).
+
+## 12. SwipeActions: leading actions, hidden buttons, full swipe (spec kit K-2)
+* **What**: `SwipeActions` only reveals trailing actions, draws its buttons at rest behind the row and
+  has no full-swipe commit. The spec list needs a leading Read / Unread action, a trailing Delete +
+  Hide Alerts pair, buttons that exist only while the row is open, a full swipe past 60 % of the width
+  that runs the outermost action with a light haptic on crossing, a rubber band past the buttons and a
+  300 pt/s flick to open.
+* **Meanwhile**: `apps/messages/qml/SwipeRow.qml` does all of that locally (API: `leadingActions`,
+  `actions` as `[{name, text, color, icon}]`, `triggered(name)`, `open(side)`, `close()`, `offset`).
+  Proposed for the Kit with the same API; Contacts and Mail could use it too.
+
+## 13. App runner: URI arguments, single instance, non-animated push (spec R-1 / R-2)
+* **What**: (a) the `.desktop` file needs `MimeType=x-scheme-handler/sms;x-scheme-handler/smsto;` and
+  `Exec=... %u`; (b) the runner should forward a URI to the already running instance (D-Bus activation
+  or a local socket) and emit a signal in QML instead of starting a second process; (c)
+  `NavigationStack.push(..., { animated: false })` so a link opens straight into the thread.
+* **Meanwhile**: Messages reads `sms:` / `smsto:` / `--conversation=` from `QCoreApplication::arguments()`
+  and `TESSERA_APP_ARGS` at start (`MessagesService.launchArgument()`), and pushes with the normal
+  animation.
+
+## 14. Shared mock address book (spec K-1)
+* **What**: the fictional address book is now one vCard file, copied byte for byte into
+  `apps/messages/assets/` and `apps/contacts/assets/`. It belongs in the Kit (for example
+  `Tessera.Kit` resource `:/qt/qml/Tessera/Kit/mock/contacts.vcf`) so Phone and Mail can show the same
+  people.
+
+## 15. Neutral avatar for unknown numbers / plain list background
+* **What**: `Avatar` could take `known: false` and draw the neutral gray gradient with a person glyph
+  (Messages draws it in `PersonAvatar.qml`). `GroupedListView` always paints `groupedBackground` behind
+  its rows and in the overscroll areas; a plain list (`inset: false`) should use `background`. Messages
+  covers it with its own rectangle meanwhile.

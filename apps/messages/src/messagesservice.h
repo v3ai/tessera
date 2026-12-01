@@ -19,6 +19,8 @@ class MessagesService;
 namespace MessageFormat {
 QString listTime(qint64 ts, qint64 now);     // "14:05", "Yesterday", "Wednesday", "12 Mar"
 QString headerTime(qint64 ts, qint64 now);   // "Today 14:05", "Yesterday 09:12", ...
+QString headerDay(qint64 ts, qint64 now);    // the day part of headerTime: "Today", "Tuesday", "12 Nov 2026 at"
+QString timeOfDay(qint64 ts);                // "14:05" (locale 12/24 h)
 QString prettyNumber(const QString &n);      // "+15550100" stays, long runs are not touched
 }
 
@@ -27,12 +29,12 @@ class ConversationModel : public QAbstractListModel
     Q_OBJECT
 public:
     enum Roles { KeyRole = Qt::UserRole + 1, NameRole, NumberRole, SnippetRole, TsRole, TimeLabelRole, UnreadRole,
-                 PinnedRole, GroupRole, LastOutgoingRole, LastStatusRole, KnownRole };
+                 PinnedRole, GroupRole, LastOutgoingRole, LastStatusRole, KnownRole, MutedRole, DraftRole };
     struct Item {
-        QString key, name, number, snippet, timeLabel, group;
+        QString key, name, number, snippet, timeLabel, group, draft;
         qint64 ts = 0;
         int unread = 0, lastStatus = 0;
-        bool pinned = false, lastOutgoing = false, known = false;
+        bool pinned = false, lastOutgoing = false, known = false, muted = false;
     };
     explicit ConversationModel(MessagesService *svc);
     int rowCount(const QModelIndex &parent = {}) const override;
@@ -56,9 +58,9 @@ class ThreadModel : public QAbstractListModel
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
 public:
     enum Roles { IdRole = Qt::UserRole + 1, TextRole, TsRole, OutgoingRole, StatusRole, HeaderRole, StartsRunRole,
-                 EndsRunRole, StatusLabelRole };
+                 EndsRunRole, StatusLabelRole, HeaderDayRole, HeaderClockRole, TimeLabelRole };
     struct Item {
-        QString id, text, header, statusLabel;
+        QString id, text, header, headerDay, headerClock, timeLabel, statusLabel;
         qint64 ts = 0;
         int status = 0;
         bool outgoing = false, startsRun = false, endsRun = false;
@@ -104,6 +106,8 @@ class MessagesService : public QObject, public QQmlParserStatus
     Q_PROPERTY(QString historyProblem READ historyProblem NOTIFY historyProblemChanged)
     Q_PROPERTY(bool radioAvailable READ radioAvailable NOTIFY radioAvailableChanged)
     Q_PROPERTY(qint64 nowMs READ nowMs WRITE setNowMs NOTIFY changed)
+    Q_PROPERTY(QVariantList pinnedConversations READ pinnedConversations NOTIFY changed)
+    Q_PROPERTY(QString lastOpened READ lastOpened NOTIFY lastOpenedChanged)
     Q_PROPERTY(QVariantMap lastNotification READ lastNotification NOTIFY notificationPosted)
     Q_PROPERTY(int notificationCount READ notificationCount NOTIFY notificationPosted)
 public:
@@ -135,6 +139,9 @@ public:
     QString historyProblem() const;   // "" when the history loads and saves fine
     QVariantMap lastNotification() const { return m_lastNotification; }
     int notificationCount() const { return m_notificationCount; }
+    // Pinned conversations in pin order: [{key, name, known, unread}] (the pinned grid).
+    QVariantList pinnedConversations() const;
+    QString lastOpened() const { return m_lastOpened; }
 
     // QML API
     Q_INVOKABLE QString keyFor(const QString &number) const;
@@ -152,11 +159,33 @@ public:
     Q_INVOKABLE bool canReply(const QString &key) const;
     Q_INVOKABLE QString prettyNumber(const QString &number) const { return MessageFormat::prettyNumber(number); }
     Q_INVOKABLE int smsSegments(const QString &text) const;
-    Q_INVOKABLE QVariantList suggest(const QString &query) const;
+    Q_INVOKABLE QVariantList suggest(const QString &query, int limit = 30) const;
     Q_INVOKABLE int threadSize(const QString &key) const { return m_store.thread(key).size(); }
-    Q_INVOKABLE void copyText(const QString &text) const;
-    Q_INVOKABLE void openLink(const QString &url) const;
+    Q_INVOKABLE void copyText(const QString &text);
+    // Opens a link through the system handler; in mock mode only records it in lastOpened.
+    Q_INVOKABLE void openLink(const QString &url);
     Q_INVOKABLE void reloadContacts();
+    Q_INVOKABLE void setMuted(const QString &key, bool muted);
+    Q_INVOKABLE bool isMuted(const QString &key) const { return m_store.isMuted(key); }
+    Q_INVOKABLE bool isUnread(const QString &key) const { return m_store.unread(key) > 0; }
+    Q_INVOKABLE void setDraft(const QString &key, const QString &text);
+    Q_INVOKABLE QString draft(const QString &key) const { return m_store.draft(key); }
+    // Last `count` messages of a conversation, oldest first: [{text, outgoing}] (context menu preview).
+    Q_INVOKABLE QVariantList preview(const QString &key, int count = 4) const;
+    // Messages whose text contains `query`, newest first:
+    // [{key, id, name, known, dateLabel, snippet (rich text, match in bold)}].
+    Q_INVOKABLE QVariantList searchMessages(const QString &query, int limit = 50) const;
+    // {uid, name, number, label, known} for the thread header and the details page.
+    Q_INVOKABLE QVariantMap contactInfo(const QString &key) const;
+    // Conversations with unread messages other than `key` (the thread's back button count).
+    Q_INVOKABLE int otherUnreadConversations(const QString &key) const;
+    // A typed recipient: {text, number, name, valid}. A contact name resolves to its first number.
+    Q_INVOKABLE QVariantMap resolveRecipient(const QString &text) const;
+    // sms:<n>[,<n>][?body=<text>] (also smsto:) -> {numbers: [..], body}; empty numbers if not an sms URI.
+    Q_INVOKABLE QVariantMap parseSmsUri(const QString &uri) const;
+    // The launch request on the command line (first "sms:" / "smsto:" URI or "--conversation=<key>"),
+    // or "" when none. TESSERA_APP_ARGS adds arguments (screenshots and scripts).
+    Q_INVOKABLE QString launchArgument() const;
     // Mock only: pretend the network delivered a message now.
     Q_INVOKABLE void simulateIncoming(const QString &number, const QString &text);
 
@@ -177,6 +206,7 @@ Q_SIGNALS:
     void radioAvailableChanged();
     void notificationPosted();
     void historyProblemChanged();
+    void lastOpenedChanged();
     void openRequested(const QString &key);   // a notification for this conversation was tapped
     void messageReceived(const QString &key, const QString &text);
 
@@ -210,6 +240,7 @@ private:
     bool m_notifySignalsConnected = false;
     QHash<QString, uint> m_notificationIds;
     QVariantMap m_lastNotification;
+    QString m_lastOpened;
     int m_notificationCount = 0;
     friend class ThreadModel;
 };

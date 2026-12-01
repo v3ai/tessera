@@ -1,12 +1,14 @@
 import QtQuick
 import Tessera.Kit
 
-// A labelled value in the contact detail card: small label over the value.
+// A labelled value of the contact card (spec 4.3): lower-case label line over the value.
+// Phone numbers and emails are `actionable` (accent); other values use the label colour.
 Item {
     id: row
     property string label
     property string value
-    property bool actionable: false         // value in the accent colour, taps do something
+    property string placeholder            // shown (tertiary) when value is empty; "" hides the row
+    property bool actionable: false
     property bool isLast: false
     property bool isFirst: false
     property real cornerRadius: 0
@@ -16,8 +18,10 @@ Item {
     signal longPressed(real x, real y)
 
     width: parent ? parent.width : 320
-    implicitHeight: Math.max(KitTheme.rowHeight + 8, col.implicitHeight + 2 * KitTheme.spacing.m)
+    implicitHeight: Math.max(ContactsTokens.valueRowMinHeight, col.implicitHeight + 2 * ContactsTokens.valueRowPadding)
     height: implicitHeight
+    Accessible.role: actionable ? Accessible.Button : Accessible.StaticText
+    Accessible.name: label + ", " + (value !== "" ? value : placeholder)
 
     Rectangle {
         anchors.fill: parent
@@ -27,7 +31,6 @@ Item {
         bottomRightRadius: row.isLast ? row.cornerRadius : 0
         color: KitTheme.pressedFill
         opacity: row.pressed ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: row.pressed ? 0 : KitMotion.normal } }
     }
     Column {
         id: col
@@ -39,14 +42,14 @@ Item {
             objectName: "detailLabel"
             width: parent.width
             text: row.label
-            font: KitTheme.footnote
-            color: KitTheme.secondaryLabel
+            font: KitTheme.subheadline
+            color: KitTheme.label
         }
         KitText {
             objectName: "detailValue"
             width: parent.width
-            text: row.value
-            color: row.actionable ? KitTheme.accent : KitTheme.label
+            text: row.value !== "" ? row.value : row.placeholder
+            color: row.value === "" ? KitTheme.tertiaryLabel : (row.actionable ? KitTheme.accent : KitTheme.label)
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
         }
