@@ -2,6 +2,7 @@
 // Battery (UPower), DisplayService (logind + sysfs + sensor proxy), Rotation (sensor
 // proxy), Flashlight (sysfs LED), Media (MPRIS) and Audio (wpctl) against fake
 // services on a private dbus-daemon and a fake /sys tree.
+#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusError>
 #include <QDBusMessage>
@@ -467,6 +468,39 @@ private Q_SLOTS:
         a.stop();
         QTRY_VERIFY(!m->property("hasPlayer").toBool());
         QVERIFY(m->property("title").toString().isEmpty());
+    }
+
+    // A misbehaving player must not crash the shell with wrongly typed properties.
+    void mediaSurvivesWronglyTypedMetadata()
+    {
+        // Metadata as a{ss} instead of a{sv}; artist as ai instead of as.
+        QDBusArgument bad;
+        bad.beginMap(QMetaType::QString, QMetaType::QString);
+        bad.beginMapEntry();
+        bad << QStringLiteral("xesam:title") << QStringLiteral("boom");
+        bad.endMapEntry();
+        bad.endMap();
+        FakeObject e(QStringLiteral("org.mpris.MediaPlayer2.evil"), kMprisPath, m_address);
+        e.init(kMprisPlayer, {{"PlaybackStatus", "Playing"}, {"Metadata", QVariant::fromValue(bad)}});
+        e.init(kMprisRoot, {{"Identity", "Evil"}});
+        QVERIFY(e.start());
+
+        Media *m = Media::instance();
+        m->startReal();
+        QTRY_VERIFY(m->property("hasPlayer").toBool());
+        QTRY_COMPARE(m->property("playerName").toString(), QStringLiteral("Evil"));
+        QVERIFY(m->property("title").toString().isEmpty());
+
+        QDBusArgument badArr;
+        badArr.beginArray(QMetaType::Int);
+        badArr << 1 << 2;
+        badArr.endArray();
+        e.setProps(kMprisPlayer, {{"Metadata", QVariantMap{{"xesam:artist", QVariant::fromValue(badArr)},
+                                                           {"xesam:title", "ok"}}}});
+        QTRY_COMPARE(m->property("title").toString(), QStringLiteral("ok"));
+        QVERIFY(m->property("artist").toString().isEmpty());
+        e.stop();
+        QTRY_VERIFY(!m->property("hasPlayer").toBool());
     }
 
     // ------------------------------------------------------------------ audio
