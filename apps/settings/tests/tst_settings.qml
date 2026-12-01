@@ -1,0 +1,671 @@
+import QtQuick
+import QtTest
+import Tessera.Kit
+import TesseraApp.Settings
+
+// Behaviour tests: touches in, state out. The backends are the mock ones (TESSERA_MOCK=1) and
+// PrefsStore is memory-only, so nothing here reads or writes the developer's real settings.
+TestCase {
+    id: tc
+    name: "Settings"
+    width: 393
+    height: 807
+    visible: true
+    when: windowShown
+
+    Component {
+        id: stackComp
+        NavigationStack {
+            width: 393
+            height: 807
+            initialItem: Component { RootPage { } }
+        }
+    }
+
+    function findChild(item, name) {
+        if (!item)
+            return null
+        if (item.objectName === name)
+            return item
+        for (let i = 0; i < item.children.length; ++i) {
+            const r = findChild(item.children[i], name)
+            if (r)
+                return r
+        }
+        return null
+    }
+
+    property var nav: null
+
+    function start() {
+        nav = createTemporaryObject(stackComp, tc)
+        verify(nav)
+        wait(250)               // first polish pass
+        return nav
+    }
+    function root() { return findChild(nav, "rootPage") }
+    function open(panel) {
+        verify(root().open(panel))
+        tryCompare(nav, "progress", 1, 3000)
+        wait(150)
+        return nav.currentPage
+    }
+    function sw(page, rowName) { return findChild(findChild(page, rowName), "rowSwitch") }
+    function tapSwitch(page, rowName) {
+        const s = sw(page, rowName)
+        verify(s, rowName)
+        mouseClick(s)
+        wait(60)
+    }
+    function type(item, text) {
+        item.forceActiveFocus()
+        for (let i = 0; i < text.length; ++i)
+            keyClick(text[i])
+    }
+
+    function init() {
+        PasscodeStore.clear()
+        PrefsStore.setShellValue("doNotDisturb", false)
+        WifiService.enabled = true
+    }
+
+    // ------------------------------------------------------------------ root and search
+
+    function test_rootListsEveryPanelWithLiveValues() {
+        start()
+        for (const n of ["wifi", "bluetooth", "mobile", "notifications", "sound", "focus", "general", "display",
+                         "wallpaper", "home", "accessibility", "passcode", "battery"])
+            verify(findChild(nav, "row-" + n), "row-" + n)
+        compare(findChild(findChild(nav, "row-wifi"), "rowValue").text, "Fernweh 5G")
+        compare(findChild(findChild(nav, "row-battery"), "rowValue").text, "78%")
+        compare(findChild(findChild(nav, "row-passcode"), "rowValue").text, "Off")
+    }
+
+    function test_searchFiltersAndOpensTheRightPage() {
+        start()
+        root().query = "bright"
+        wait(100)
+        const hit = findChild(nav, "result-Brightness")
+        verify(hit)
+        verify(!findChild(nav, "result-Wi-Fi") || !findChild(nav, "result-Wi-Fi").visible)
+        compare(findChild(hit, "rowSubtitle").text, "Display & Brightness")
+        mouseClick(hit)
+        tryCompare(nav, "depth", 2, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        compare(nav.currentPage.objectName, "displayPage")
+        compare(root().query, "")           // the search is cleared once a result is taken
+    }
+
+    function test_searchWithoutMatchesShowsAnEmptyState() {
+        start()
+        root().query = "zzzz"
+        wait(100)
+        compare(root().results.length, 0)
+        verify(!findChild(nav, "row-wifi").visible)
+    }
+
+    function test_searchRanksTitleMatchesFirst() {
+        start()
+        root().query = "wi"
+        compare(root().results[0].title, "Wi-Fi")
+        root().query = "SIM"
+        compare(root().results[0].title, "SIM PIN")
+        root().query = "password"
+        compare(root().results[0].panel, "wifi")   // keyword match
+    }
+
+    function test_rowTapPushesAndEdgeSwipeGoesBack() {
+        start()
+        mouseClick(findChild(nav, "row-wifi"))
+        tryCompare(nav, "depth", 2, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        compare(nav.currentPage.objectName, "wifiPage")
+        // slow drag from the left edge
+        mousePress(nav, 4, 400)
+        for (let x = 20; x <= 300; x += 40)
+            mouseMove(nav, x, 400, 90)
+        mouseRelease(nav, 300, 400)
+        tryCompare(nav, "depth", 1, 3000)
+    }
+
+    // ------------------------------------------------------------------ deep links
+
+    function test_deepLinkOpensPanelsAndReplacesThePreviousOne() {
+        start()
+        DeepLink.request("tessera-settings://about")
+        tryCompare(nav, "depth", 3, 3000)                 // Settings > General > About
+        tryCompare(nav, "progress", 1, 3000)
+        compare(nav.currentPage.objectName, "aboutPage")
+        nav.pop()
+        tryCompare(nav, "depth", 2, 3000)
+        compare(nav.currentPage.objectName, "generalPage")
+        DeepLink.request("tessera-settings:bluetooth")
+        tryCompare(nav.currentPage, "objectName", "bluetoothPage", 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        compare(nav.depth, 2)
+        DeepLink.request("tessera-settings://nonsense")   // unknown: ignored
+        wait(200)
+        compare(nav.currentPage.objectName, "bluetoothPage")
+        // aliases
+        DeepLink.request("tessera-settings://privacy")
+        tryCompare(nav.currentPage, "objectName", "passcodePage", 3000)
+    }
+
+    // ------------------------------------------------------------------ Wi-Fi
+
+    function test_wifiToggleHidesNetworks() {
+        start()
+        const p = open("wifi")
+        verify(findChild(p, "net-Cafe Lumen"))
+        tapSwitch(p, "wifiToggle")
+        compare(WifiService.enabled, false)
+        tryVerify(() => !findChild(p, "net-Cafe Lumen") || !findChild(p, "net-Cafe Lumen").visible)
+        tapSwitch(p, "wifiToggle")
+        compare(WifiService.enabled, true)
+        tryVerify(() => findChild(p, "net-Cafe Lumen") && findChild(p, "net-Cafe Lumen").visible)
+    }
+
+    function test_wifiJoinSecuredNetworkWithPassword() {
+        start()
+        const p = open("wifi")
+        const sheet = findChild(p, "passwordSheet")
+        verify(!sheet.presented)
+        mouseClick(findChild(p, "net-Guest Access"))
+        tryVerify(() => sheet.presented)
+        wait(300)
+        // Join is disabled until the password has 8 characters.
+        const join = findChild(p, "sheetJoin")
+        compare(join.enabled, false)
+        const input = findChild(findChild(p, "passwordField"), "fieldInput")
+        type(input, "short")
+        compare(join.enabled, false)
+        type(input, "ening1")
+        compare(join.enabled, true)
+        mouseClick(join)
+        tryCompare(WifiService, "connectedSsid", "Guest Access", 3000)
+        tryVerify(() => !sheet.presented)
+        wait(150)
+        compare(findChild(findChild(nav, "row-wifi"), "rowValue").text, "Guest Access")
+    }
+
+    function test_wifiWrongPasswordAsksAgain() {
+        start()
+        const p = open("wifi")
+        const sheet = findChild(p, "passwordSheet")
+        const alert = findChild(p, "wifiFailure")
+        mouseClick(findChild(p, "net-Mesh-7F2A"))
+        tryVerify(() => sheet.presented)
+        wait(300)
+        const input = findChild(findChild(p, "passwordField"), "fieldInput")
+        type(input, "wrong")
+        type(input, "-pass")
+        const join = findChild(p, "sheetJoin")
+        tryVerify(() => join.enabled)
+        mouseClick(join)
+        tryVerify(() => WifiService.joining !== "", 1000)
+        compare(join.enabled, false)                     // no second submit while the first is in flight
+        tryVerify(() => WifiService.joining === "", 3000)
+        verify(!alert.presented)
+        compare(findChild(p, "passwordError").text, "Incorrect password. Try again.")
+        compare(WifiService.connectedSsid !== "Mesh-7F2A", true)
+    }
+
+    // A saved network whose password changed: joining it fails, the password sheet comes back, success.
+    function test_wifiKnownNetworkWithStaleSecretReprompts() {
+        start()
+        const p = open("wifi")
+        const sheet = findChild(p, "passwordSheet")
+        mouseClick(findChild(p, "net-Atelier-5G"))
+        tryVerify(() => sheet.presented, 3000)
+        compare(findChild(p, "passwordError").text, "Incorrect password. Try again.")
+        wait(300)
+        const input = findChild(findChild(p, "passwordField"), "fieldInput")
+        type(input, "new-secret-1")
+        mouseClick(findChild(p, "sheetJoin"))
+        tryCompare(WifiService, "connectedSsid", "Atelier-5G", 3000)
+        tryVerify(() => !sheet.presented)
+    }
+
+    function test_wifiForgetKnownNetworkBySwipeAction() {
+        start()
+        const p = open("wifi")
+        const row = findChild(p, "net-Hexagon-2G")
+        verify(row)
+        row.trigger("forget")
+        tryVerify(() => {
+            for (const n of WifiService.networks)
+                if (n.ssid === "Hexagon-2G")
+                    return !n.known
+            return true
+        })
+        compare(findChild(p, "net-Cafe Lumen").actions.length, 0)   // unknown networks have nothing to forget
+        // Known but out of range networks are listed below and can be forgotten too.
+        const known = findChild(p, "known-Office Mesh")
+        verify(known)
+        known.trigger("forget")
+        tryCompare(WifiService.knownNetworks, "length", 0)
+    }
+
+    // ------------------------------------------------------------------ Bluetooth
+
+    function test_bluetoothListsAndPairs() {
+        start()
+        const p = open("bluetooth")
+        verify(findChild(p, "mydev-Quiet Buds"))
+        compare(findChild(findChild(p, "mydev-Quiet Buds"), "rowValue").text, "Connected")
+        const other = findChild(p, "other-Desk Speaker")
+        verify(other)                              // discovery starts with the page
+        mouseClick(other)
+        const alert = findChild(p, "pairAlert")
+        tryVerify(() => alert.presented)
+        compare(alert.title, "Pair with “Desk Speaker”?")
+        alert.triggered(1)
+        tryVerify(() => findChild(p, "mydev-Desk Speaker") !== null, 3000)
+        verify(!findChild(p, "other-Desk Speaker"))
+    }
+
+    function test_bluetoothToggleOff() {
+        start()
+        const p = open("bluetooth")
+        tapSwitch(p, "bluetoothToggle")
+        compare(BluetoothService.enabled, false)
+        tryVerify(() => !findChild(p, "mydev-Quiet Buds") || !findChild(p, "mydev-Quiet Buds").visible)
+        tapSwitch(p, "bluetoothToggle")
+        compare(BluetoothService.enabled, true)
+    }
+
+    // ------------------------------------------------------------------ Mobile data and SIM PIN
+
+    function test_mobileDataToggleAndSimPin() {
+        start()
+        const p = open("mobile")
+        compare(findChild(findChild(p, "operatorRow"), "rowValue").text, "Tessera Mobile")
+        tapSwitch(p, "dataToggle")
+        compare(MobileService.dataEnabled, false)
+        tapSwitch(p, "dataToggle")
+        compare(MobileService.dataEnabled, true)
+
+        const sheet = findChild(p, "pinSheet")
+        tapSwitch(p, "simPinToggle")               // turn the SIM PIN on
+        tryVerify(() => sheet.presented)
+        wait(300)
+        type(findChild(findChild(p, "pinField"), "fieldInput"), "0000")   // wrong PIN
+        mouseClick(findChild(p, "pinDone"))
+        tryCompare(MobileService, "pinAttemptsLeft", 2, 3000)
+        compare(MobileService.pinLockEnabled, false)
+        verify(sheet.presented)                    // stays open with the error
+        const input = findChild(findChild(p, "pinField"), "fieldInput")
+        input.text = ""
+        type(input, "1234")
+        mouseClick(findChild(p, "pinDone"))
+        tryCompare(MobileService, "pinLockEnabled", true, 3000)
+        tryVerify(() => !sheet.presented)
+    }
+
+    // ------------------------------------------------------------------ Notifications
+
+    function test_notificationsPerAppSettingsAreStored() {
+        start()
+        const p = open("notifications")
+        const row = findChild(p, "app-Mail")
+        verify(row)
+        compare(findChild(row, "rowValue").text, "Banners, Sounds")
+        mouseClick(row)
+        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const d = nav.currentPage
+        compare(d.objectName, "appNotificationsPage")
+        compare(d.title, "Mail")
+        tapSwitch(d, "soundsRow")
+        compare(AppCatalog.prefs("org.tessera.Mail").sounds, false)
+        compare(AppCatalog.prefs("org.tessera.Mail").banners, true)
+        // Allow off disables the other two rows.
+        tapSwitch(d, "allowRow")
+        compare(AppCatalog.prefs("org.tessera.Mail").allow, false)
+        compare(findChild(d, "bannersRow").enabled, false)
+        nav.pop()
+        tryCompare(nav, "depth", 2, 3000)
+        compare(findChild(findChild(p, "app-Mail"), "rowValue").text, "Off")
+        // other apps are unaffected
+        compare(findChild(findChild(p, "app-Notes"), "rowValue").text, "Banners, Sounds")
+        AppCatalog.setPref("org.tessera.Mail", "allow", true)
+        AppCatalog.setPref("org.tessera.Mail", "sounds", true)
+    }
+
+    // ------------------------------------------------------------------ Sounds
+
+    function test_soundsVolumeRingtoneAndToggles() {
+        start()
+        const p = open("sound")
+        findChild(p, "volumeRow").moved(0.35)
+        tryVerify(() => Math.abs(AudioService.volume - 0.35) < 0.001)
+        tapSwitch(p, "keyboardClicks")
+        compare(PrefsStore.value("sound.keyboardClicks"), false)
+        tapSwitch(p, "hapticsToggle")
+        compare(PrefsStore.value("sound.haptics"), false)
+        tapSwitch(p, "hapticsToggle")
+        compare(PrefsStore.value("sound.haptics"), true)
+
+        mouseClick(findChild(p, "ringtoneRow"))
+        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const r = nav.currentPage
+        compare(r.objectName, "ringtonePage")
+        compare(findChild(r, "tone-pulse").checkmark, true)
+        mouseClick(findChild(r, "tone-orbit"))
+        compare(PrefsStore.value("sound.ringtone"), "orbit")
+        compare(findChild(r, "tone-orbit").checkmark, true)
+        compare(findChild(r, "tone-pulse").checkmark, false)
+        nav.pop()
+        tryCompare(nav, "depth", 2, 3000)
+        compare(findChild(findChild(p, "ringtoneRow"), "rowValue").text, "Orbit")
+    }
+
+    function test_volumeSliderFollowsTheFinger() {
+        start()
+        const p = open("sound")
+        const slider = findChild(findChild(p, "volumeRow"), "slider")
+        verify(slider)
+        const y = slider.height / 2
+        mousePress(slider, slider.width * 0.1, y)
+        for (let i = 2; i <= 8; ++i)
+            mouseMove(slider, slider.width * i / 10, y, 90)
+        mouseRelease(slider, slider.width * 0.8, y)
+        const v = AudioService.volume
+        verify(v > 0.6 && v < 0.95, "volume " + v)
+    }
+
+    // ------------------------------------------------------------------ Focus
+
+    function test_focusDoNotDisturbAndSchedule() {
+        start()
+        const p = open("focus")
+        tapSwitch(p, "dndToggle")
+        compare(PrefsStore.shellBool("doNotDisturb"), true)
+        compare(findChild(findChild(nav, "row-focus"), "rowValue").text, "On")
+        compare(findChild(p, "fromStepper").visible, false)
+        tapSwitch(p, "scheduleToggle")
+        tryVerify(() => findChild(p, "fromStepper").visible)
+        mouseClick(findChild(findChild(p, "fromStepper"), "stepperPlus"))
+        compare(PrefsStore.value("focus.fromHour"), 23)
+        mouseClick(findChild(findChild(p, "toStepper"), "stepperMinus"))
+        compare(PrefsStore.value("focus.toHour"), 6)
+        mouseClick(findChild(findChild(p, "allowCallsSegments"), "segment2"))
+        compare(PrefsStore.value("focus.allowCalls"), 2)
+        tapSwitch(p, "dndToggle")
+        compare(PrefsStore.shellBool("doNotDisturb"), false)
+    }
+
+    // ------------------------------------------------------------------ Display
+
+    function test_displayAppearancePreviewsSwitchTheMode() {
+        start()
+        const p = open("display")
+        mouseClick(findChild(p, "darkCard"))
+        compare(PrefsStore.shellValue("appearanceMode"), "dark")
+        compare(PrefsStore.shellBool("darkMode"), true)
+        compare(findChild(findChild(p, "darkCard"), "previewFrame").border.color, KitTheme.accent)
+        mouseClick(findChild(p, "lightCard"))
+        compare(PrefsStore.shellValue("appearanceMode"), "light")
+        compare(PrefsStore.shellBool("darkMode"), false)
+        tapSwitch(p, "autoAppearance")
+        compare(PrefsStore.shellValue("appearanceMode"), "auto")
+        tapSwitch(p, "autoAppearance")             // back to a fixed mode
+        verify(PrefsStore.shellValue("appearanceMode") !== "auto")
+    }
+
+    function test_displayBrightnessAndTextSize() {
+        start()
+        const p = open("display")
+        findChild(p, "brightnessRow").moved(0.9)
+        verify(Math.abs(DisplayService.brightness - 0.9) < 0.01)
+        const ts = findChild(p, "textSizeRow")
+        const before = findChild(p, "textPreview").font.pixelSize
+        ts.moved(6)                                      // live preview, nothing written while dragging
+        const stored = PrefsStore.value("display.textSize")
+        verify(findChild(p, "textPreview").font.pixelSize > before)
+        compare(PrefsStore.value("display.textSize"), stored)
+        ts.released(6)
+        compare(PrefsStore.value("display.textSize"), 6)
+        ts.moved(0)
+        verify(findChild(p, "textPreview").font.pixelSize < before)
+        ts.released(0)
+        compare(PrefsStore.value("display.textSize"), 0)
+    }
+
+    function test_displayAutoLockPicker() {
+        start()
+        const p = open("display")
+        compare(findChild(findChild(p, "autoLockRow"), "rowValue").text, "30 Seconds")
+        findChild(p, "autoLockRow").clicked()          // below the fold since the Appearance footer was added
+        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const a = nav.currentPage
+        compare(findChild(a, "lock-30").checkmark, true)
+        mouseClick(findChild(a, "lock-120"))
+        compare(PrefsStore.value("display.autoLock"), 120)
+        mouseClick(findChild(a, "lock-0"))
+        compare(PrefsStore.value("display.autoLock"), 0)
+        nav.pop()
+        tryCompare(nav, "depth", 2, 3000)
+        compare(findChild(findChild(p, "autoLockRow"), "rowValue").text, "Never")
+        PrefsStore.setValue("display.autoLock", 30)
+    }
+
+    // ------------------------------------------------------------------ Wallpaper
+
+    function test_wallpaperPickerWritesHomeAndLockSeparately() {
+        start()
+        const p = open("wallpaper")
+        mouseClick(findChild(p, "wp-tides"))              // target "Both"
+        compare(PrefsStore.wallpaperId("home"), "tides")
+        compare(PrefsStore.wallpaperId("lock"), "tides")
+        compare(findChild(p, "wp-tides").isHome, true)
+        mouseClick(findChild(findChild(p, "wallpaperTarget"), "segment2"))   // Lock Screen
+        mouseClick(findChild(p, "wp-glow"))
+        compare(PrefsStore.wallpaperId("lock"), "glow")
+        compare(PrefsStore.wallpaperId("home"), "tides")
+        compare(findChild(p, "wp-glow").isLock, true)
+        compare(findChild(p, "wp-glow").isHome, false)
+        mouseClick(findChild(findChild(p, "wallpaperTarget"), "segment1"))   // Home Screen
+        mouseClick(findChild(p, "wp-orchid"))
+        compare(PrefsStore.wallpaperId("home"), "orchid")
+        compare(PrefsStore.wallpaperId("lock"), "glow")
+        // mirrored into the shared settings store as well
+        compare(PrefsStore.value("wallpaper.home"), "orchid")
+    }
+
+    // ------------------------------------------------------------------ Home screen, accessibility, battery
+
+    function test_homeScreenOptions() {
+        start()
+        const p = open("home")
+        compare(findChild(p, "newAppsHome").checkmark, true)
+        mouseClick(findChild(p, "newAppsLibrary"))
+        compare(PrefsStore.value("home.newApps"), "library")
+        compare(findChild(p, "newAppsHome").checkmark, false)
+        tapSwitch(p, "showLabels")
+        compare(PrefsStore.value("home.labels"), false)
+        PrefsStore.setValue("usage", { "org.tessera.Phone": 4 })
+        mouseClick(findChild(p, "clearUsage"))
+        const alert = findChild(p, "resetAlert")
+        tryVerify(() => alert.presented)
+        alert.triggered(1)
+        compare(PrefsStore.value("usage"), undefined)
+        PrefsStore.setValue("home.newApps", "home")
+    }
+
+    function test_accessibilityWritesShellAndStore() {
+        start()
+        const p = open("accessibility")
+        tapSwitch(p, "reduceMotion")
+        compare(PrefsStore.shellBool("reduceMotion"), true)
+        tapSwitch(p, "reduceMotion")
+        compare(PrefsStore.shellBool("reduceMotion"), false)
+        tapSwitch(p, "largerText")
+        compare(PrefsStore.value("display.textSize"), 6)
+        tapSwitch(p, "largerText")
+        compare(PrefsStore.value("display.textSize"), 3)
+    }
+
+    function test_batteryLowPowerMode() {
+        start()
+        const p = open("battery")
+        compare(findChild(p, "batteryPercent").text, "78%")
+        tapSwitch(p, "lowPowerToggle")
+        compare(PrefsStore.shellBool("lowPowerMode"), true)
+        tapSwitch(p, "lowPowerToggle")
+        compare(PrefsStore.shellBool("lowPowerMode"), false)
+    }
+
+    // ------------------------------------------------------------------ Passcode
+
+    function test_passcodeTurnOnConfirmChangeAndOff() {
+        start()
+        const p = open("passcode")
+        verify(findChild(p, "turnOn").visible)
+        verify(!findChild(p, "change").visible)
+        const sheet = findChild(p, "passcodeSheet")
+        mouseClick(findChild(p, "turnOn"))
+        tryVerify(() => sheet.presented)
+        compare(sheet.stage, "enter")
+        for (const d of "135790")
+            sheet.press(d)
+        tryCompare(sheet, "stage", "confirm", 2000)
+        // a mismatch starts over and says so
+        for (const d of "111111")
+            sheet.press(d)
+        tryCompare(sheet, "stage", "enter", 2000)
+        compare(PasscodeStore.isSet, false)
+        verify(sheet.error !== "")
+        for (const d of "135790")
+            sheet.press(d)
+        tryCompare(sheet, "stage", "confirm", 2000)
+        for (const d of "135790")
+            sheet.press(d)
+        tryCompare(PasscodeStore, "isSet", true, 3000)
+        tryVerify(() => !sheet.presented)
+        // stored in the shell's record format
+        const rec = PrefsStore.value("passcode")
+        compare(rec.algo, "pbkdf2-sha256")
+        compare(rec.iterations, 100000)
+        compare(rec.length, 6)
+        compare(rec.salt.length, 32)
+        compare(rec.hash.length, 64)
+        wait(150)
+        compare(findChild(findChild(nav, "row-passcode"), "rowValue").text, "On")
+        verify(findChild(p, "change").visible)
+
+        // change: wrong old code first
+        mouseClick(findChild(p, "change"))
+        tryVerify(() => sheet.presented)
+        compare(sheet.stage, "old")
+        for (const d of "000000")
+            sheet.press(d)
+        tryCompare(sheet, "error", "Incorrect passcode. Try again.", 3000)
+        for (const d of "135790")
+            sheet.press(d)
+        tryCompare(sheet, "stage", "enter", 3000)
+        for (const d of "246802")
+            sheet.press(d)
+        tryCompare(sheet, "stage", "confirm", 2000)
+        for (const d of "246802")
+            sheet.press(d)
+        tryVerify(() => !sheet.presented, 3000)
+        verify(PasscodeStore.verifySync("246802"))
+
+        // turn off needs the current code
+        mouseClick(findChild(p, "turnOff"))
+        const alert = findChild(p, "offAlert")
+        tryVerify(() => alert.presented)
+        alert.triggered(1)
+        tryVerify(() => sheet.presented)
+        compare(sheet.mode, "off")
+        for (const d of "246802")
+            sheet.press(d)
+        tryCompare(PasscodeStore, "isSet", false, 3000)
+        tryVerify(() => !sheet.presented)
+    }
+
+    function test_passcodeFourDigitChoiceAndBackspace() {
+        start()
+        const p = open("passcode")
+        const sheet = findChild(p, "passcodeSheet")
+        mouseClick(findChild(p, "turnOn"))
+        tryVerify(() => sheet.presented)
+        wait(300)
+        mouseClick(findChild(sheet, "key-"))              // the "4 digits" key
+        compare(sheet.length, 4)
+        mouseClick(findChild(sheet, "key-1"))
+        mouseClick(findChild(sheet, "key-2"))
+        compare(sheet.entry, "12")
+        mouseClick(findChild(sheet, "key-back"))
+        compare(sheet.entry, "1")
+        for (const d of "357")
+            sheet.press(d)
+        tryCompare(sheet, "stage", "confirm", 2000)
+        for (const d of "1357")
+            sheet.press(d)
+        tryCompare(PasscodeStore, "isSet", true, 3000)
+        compare(PasscodeStore.length, 4)
+        tryVerify(() => !sheet.presented)
+        tryVerify(() => findChild(p, "change").visible)
+        tryVerify(() => sheet.position > sheet.hiddenY - 0.5, 3000)
+        mouseClick(findChild(p, "change"))
+        // leave the sheet open, then cancel it
+        tryVerify(() => sheet.presented)
+        tryVerify(() => sheet.position < sheet.largeY + 1, 3000)
+        mouseClick(findChild(sheet, "passcodeCancel"))
+        tryVerify(() => !sheet.presented)
+        PasscodeStore.clear()
+    }
+
+    // ------------------------------------------------------------------ General
+
+    function test_generalAboutValues() {
+        start()
+        const g = open("general")
+        mouseClick(findChild(g, "row-about"))
+        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const a = nav.currentPage
+        compare(a.objectName, "aboutPage")
+        compare(findChild(findChild(a, "modelRow"), "rowValue").text, "Fairphone 4")
+        compare(findChild(findChild(a, "osRow"), "rowValue").text, "postmarketOS v25.06")
+        compare(findChild(findChild(a, "imeiRow"), "rowValue").text, "356938035643809")
+        compare(findChild(a, "storageSummary").text, "44.5 GB of 128 GB used")
+    }
+
+    function test_softwareUpdateCheckShowsProgressThenResult() {
+        start()
+        const u = open("update")
+        compare(findChild(u, "updateStatus").text, "Your software is up to date")
+        const btn = findChild(u, "checkButton")
+        mouseClick(btn)
+        compare(findChild(u, "updateStatus").text, "Checking…")
+        tryCompare(u, "checked", true, 4000)
+        compare(findChild(u, "updateStatus").text, "Your software is up to date")
+    }
+
+    function test_dateTimeFormat() {
+        start()
+        const p = open("datetime")
+        compare(findChild(findChild(p, "timeRow"), "rowValue").text, "10:30")
+        tapSwitch(p, "use24h")
+        compare(PrefsStore.value("datetime.use24h"), false)
+        compare(findChild(findChild(p, "timeRow"), "rowValue").text, "10:30 AM")
+        tapSwitch(p, "use24h")
+        compare(findChild(findChild(p, "zoneRow"), "rowValue").text, "Europe/Amsterdam")
+    }
+
+    function test_languagePicker() {
+        start()
+        const p = open("language")
+        compare(findChild(p, "locale-en-US").checkmark, true)
+        mouseClick(findChild(p, "locale-nl-NL"))
+        compare(PrefsStore.value("locale"), "nl-NL")
+        compare(findChild(p, "locale-nl-NL").checkmark, true)
+        compare(findChild(p, "locale-en-US").checkmark, false)
+        PrefsStore.setValue("locale", "en-US")
+    }
+}

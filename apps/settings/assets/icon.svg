@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Original work for Tessera: Settings app icon (a toothed dial on a graphite field). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8E94A3"/>
+      <stop offset="1" stop-color="#4A4F5E"/>
+    </linearGradient>
+    <linearGradient id="dial" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F4F5F8"/>
+      <stop offset="1" stop-color="#C9CCD6"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" fill="url(#bg)"/>
+  <g transform="translate(64 64)" fill="url(#dial)">
+    <g id="t">
+      <rect x="-7" y="-46" width="14" height="22" rx="4"/>
+    </g>
+    <use href="#t" transform="rotate(45)"/>
+    <use href="#t" transform="rotate(90)"/>
+    <use href="#t" transform="rotate(135)"/>
+    <use href="#t" transform="rotate(180)"/>
+    <use href="#t" transform="rotate(225)"/>
+    <use href="#t" transform="rotate(270)"/>
+    <use href="#t" transform="rotate(315)"/>
+    <circle r="33"/>
+  </g>
+  <circle cx="64" cy="64" r="15" fill="#4A4F5E"/>
+  <circle cx="64" cy="64" r="7" fill="#8E94A3"/>
+</svg>
