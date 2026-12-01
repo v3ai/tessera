@@ -1,7 +1,7 @@
 # Requests from the Photos app
 
 ## Kit: ListSection footer binding loop when the section starts hidden
-- Status: open
+- Status: done (Kit): the footer no longer binds its height to `visible`; tst_kitlists `test_footerSetWhileHiddenHasNoBindingLoop`. The Albums Loader can go.
 - Need: `ListSection.footerText` has `height: visible ? implicitHeight : 0`. A section whose
   ancestors are not visible yet at creation (inside a `Sheet` that has not been presented) logs
   `Binding loop detected for property "height"` once the footer is non-empty. Any app test fails on it.
@@ -12,7 +12,7 @@
   below the section.
 
 ## Kit: single-line text field
-- Status: open
+- Status: done (Kit): `KitTextField` (`style: "rounded"` for the inset look).
 - Need: a `TextField` component (rounded inset field, placeholder, clear button, `accepted`).
 - Why: naming an album ("New Album", "Rename Album") needs one; `SearchField` has the wrong look
   and a Cancel button.
@@ -86,14 +86,14 @@
   bars when no blur is available; or `TabBar { opaqueFallback: true }` / `Page { barOpaque: true }`.
 
 ## Kit: page subtitle under the large title
-- Status: open (worked around in Photos)
+- Status: done (Kit): `Page.subtitle` / `largeSubtitle`.
 - What: the Library wants a date-span subtitle (`14 Oct – 28 Nov 2025`) under the `Library` title
   that stays visible while the grid is scrolled to the newest photos (the large title is collapsed
   then). Photos shows it as a small floating capsule under the nav bar (`dateSpanPill`).
 - Proposed: `Page { subtitle: "..." }`, drawn under the large title and under the inline title.
 
 ## Kit app runner: `call` steps with more than two arguments
-- Status: open (worked around in Photos)
+- Status: done (Kit): `call` passes up to 10 arguments; `setColumnsAnimated` with `[3,196,400]` works from a script, `zoomToColumns(n)` is no longer needed.
 - What: `apprunner.cpp` invokes `call` methods with at most two arguments, so the spec's
   `{"call":{"objectName":"allGrid","method":"setColumnsAnimated","args":[3,196,400]}}` fails
   ("cannot call"). Photos adds a one-argument `zoomToColumns(n)` for scripts.

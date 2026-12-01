@@ -172,13 +172,17 @@ private:
                 return 2;
             const QByteArray method = d.value(QStringLiteral("method")).toString().toUtf8();
             const QJsonArray args = d.value(QStringLiteral("args")).toArray();
+            // Up to 10 arguments, each passed as a QVariant (QML functions take var parameters).
             bool called = false;
-            switch (args.size()) {
-            case 0: called = QMetaObject::invokeMethod(o, method.constData()); break;
-            case 1: called = QMetaObject::invokeMethod(o, method.constData(), Q_ARG(QVariant, args[0].toVariant())); break;
-            default:
-                called = QMetaObject::invokeMethod(o, method.constData(), Q_ARG(QVariant, args[0].toVariant()),
-                                                   Q_ARG(QVariant, args[1].toVariant()));
+            if (args.size() <= 10) {
+                QVariant vals[10];
+                QGenericArgument a[10];
+                for (qsizetype i = 0; i < args.size(); ++i) {
+                    vals[i] = args[i].toVariant();
+                    a[i] = QGenericArgument("QVariant", &vals[i]);
+                }
+                called = QMetaObject::invokeMethod(o, method.constData(), Qt::DirectConnection, a[0], a[1], a[2], a[3],
+                                                   a[4], a[5], a[6], a[7], a[8], a[9]);
             }
             if (!called) {
                 fprintf(stderr, "tessera-app: cannot call %s\n", qPrintable(d.value(QStringLiteral("method")).toString()));
