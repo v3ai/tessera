@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QDBusMessage>
 #include <QHash>
 #include <QElapsedTimer>
 #include <QObject>
@@ -8,6 +9,7 @@
 #include <QtQml/qqmlregistration.h>
 
 class PropWatcher;
+
 class QQmlEngine;
 class QTimer;
 class QJSEngine;
@@ -61,7 +63,7 @@ Q_SIGNALS:
 
 private Q_SLOTS:
     void onSeeked();
-    void onNameOwner(const QString &name, const QString &oldOwner, const QString &newOwner);
+    void onNameOwner(const QDBusMessage &msg);
 
 private:
     struct Player;

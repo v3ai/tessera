@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "propwatcher.h"
 
+#include "dbussignal.h"
+
 #include <QDBusArgument>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
@@ -70,8 +72,11 @@ PropWatcher::PropWatcher(const QDBusConnection &bus, const QString &service, con
         return;
     m_watcher = new QDBusServiceWatcher(service, m_bus, QDBusServiceWatcher::WatchForOwnerChange, this);
     connect(m_watcher, &QDBusServiceWatcher::serviceOwnerChanged, this, &PropWatcher::onServiceOwner);
-    m_bus.connect(service, path, kProps, QStringLiteral("PropertiesChanged"), this,
-                  SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)));
+    // QDBusMessage slot: the typed (QString, QVariantMap, QStringList) form was refused by
+    // QtDBus on the device ("Could not connect ... to onPropertiesChanged(QString, QVariantMap,
+    // QStringList)"), so property changes never arrived.
+    DBusSignal::connect(m_bus, service, path, kProps, QStringLiteral("PropertiesChanged"), this,
+                        SLOT(onPropertiesChanged(QDBusMessage)));
     refresh();
 }
 
@@ -88,6 +93,8 @@ void PropWatcher::refresh()
     if (!m_bus.isConnected())
         return;
     const int gen = ++m_generation;
+    m_changedSinceFetch.clear();
+    m_invalidatedSinceFetch.clear();
     QDBusMessage m = QDBusMessage::createMethodCall(m_service, m_path, kProps, QStringLiteral("GetAll"));
     m << m_iface;
     auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(m, 5000), this);
@@ -97,14 +104,22 @@ void PropWatcher::refresh()
             return;
         QDBusPendingReply<QVariantMap> r = *w;
         if (r.isError()) {
-            m_props.clear();
-            setAvailable(false);
+            if (m_changedSinceFetch.isEmpty()) {
+                m_props.clear();
+                setAvailable(false);
+            }
+            // else: the object announced changes after the call left, so it exists now.
             return;
         }
         QVariantMap all;
         const QVariantMap raw = r.value();
         for (auto it = raw.begin(); it != raw.end(); ++it)
             all.insert(it.key(), plain(it.value()));
+        for (const QString &k : std::as_const(m_invalidatedSinceFetch))
+            all.remove(k);
+        all.insert(m_changedSinceFetch); // newer than the GetAll answer
+        m_changedSinceFetch.clear();
+        m_invalidatedSinceFetch.clear();
         m_props = all;
         setAvailable(true);
         Q_EMIT changed(all);
@@ -122,16 +137,21 @@ void PropWatcher::onServiceOwner(const QString &, const QString &, const QString
     }
 }
 
-void PropWatcher::onPropertiesChanged(const QString &iface, const QVariantMap &ch, const QStringList &invalidated)
+void PropWatcher::onPropertiesChanged(const QDBusMessage &msg)
 {
-    if (iface != m_iface)
+    const QList<QVariant> args = msg.arguments();
+    if (args.size() < 2 || args.at(0).toString() != m_iface)
         return;
+    const QVariantMap ch = plain(args.at(1)).toMap();
+    const QStringList invalidated = plain(args.value(2)).toStringList();
     QVariantMap c;
     for (auto it = ch.begin(); it != ch.end(); ++it)
         c.insert(it.key(), plain(it.value()));
     for (const QString &k : invalidated)
         m_props.remove(k);
     m_props.insert(c);
+    m_changedSinceFetch.insert(c);
+    m_invalidatedSinceFetch.append(invalidated);
     if (!m_available)
         setAvailable(true);
     Q_EMIT changed(c);

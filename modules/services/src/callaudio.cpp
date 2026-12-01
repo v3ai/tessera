@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "callaudio.h"
 
+#include "dbussignal.h"
+
 #include <QDBusArgument>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
@@ -33,8 +35,8 @@ CallAudio::CallAudio(bool mock, const QString &busAddress, QObject *parent)
     m_watcher = new QDBusServiceWatcher(kService, m_bus, QDBusServiceWatcher::WatchForOwnerChange, this);
     connect(m_watcher, &QDBusServiceWatcher::serviceRegistered, this, [this] { setAvailable(true); refresh(); });
     connect(m_watcher, &QDBusServiceWatcher::serviceUnregistered, this, [this] { setAvailable(false); });
-    m_bus.connect(kService, kPath, QStringLiteral("org.freedesktop.DBus.Properties"),
-                  QStringLiteral("PropertiesChanged"), this, SLOT(onPropertiesChanged(QDBusMessage)));
+    DBusSignal::connect(m_bus, kService, kPath, QStringLiteral("org.freedesktop.DBus.Properties"),
+                        QStringLiteral("PropertiesChanged"), this, SLOT(onPropertiesChanged(QDBusMessage)));
     if (m_bus.interface() && m_bus.interface()->isServiceRegistered(kService)) {
         setAvailable(true);
         refresh();

@@ -47,6 +47,10 @@ public:
     bool blankedByProximity() const { return m_proxBlanked; }
     // Mock / tests: a sensor reading (also marks a sensor as present). False on the real backend.
     Q_INVOKABLE bool simulateProximity(bool near);
+    // Keep the proximity sensor claimed outside calls (FaceAuth while the lock screen is on, so a
+    // phone in a pocket does not start the camera). Readings never blank the panel outside calls.
+    void holdProximity(bool hold);
+    bool proximityHeld() const { return m_proxHeld; }
     void setBrightness(qreal b);
     void setAutoBrightness(bool a);
 
@@ -104,6 +108,7 @@ private:
     bool m_proxSensor = false;
     bool m_proxNear = false;
     bool m_proxClaimed = false;
+    bool m_proxHeld = false;
     bool m_proxBlanked = false;
     bool m_wasActive = true;
     SysfsLed::Device m_dev;

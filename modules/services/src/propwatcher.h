@@ -5,6 +5,7 @@
 #pragma once
 
 #include <QDBusConnection>
+#include <QDBusMessage>
 #include <QObject>
 #include <QVariantMap>
 
@@ -39,7 +40,7 @@ Q_SIGNALS:
     void availableChanged();
 
 private Q_SLOTS:
-    void onPropertiesChanged(const QString &iface, const QVariantMap &changed, const QStringList &invalidated);
+    void onPropertiesChanged(const QDBusMessage &msg);
     void onServiceOwner(const QString &service, const QString &oldOwner, const QString &newOwner);
 
 private:
@@ -49,5 +50,8 @@ private:
     QVariantMap m_props;
     bool m_available = false;
     int m_generation = 0;
+    // Changes heard while a GetAll is in flight: they are newer than its answer.
+    QVariantMap m_changedSinceFetch;
+    QStringList m_invalidatedSinceFetch;
     QDBusServiceWatcher *m_watcher = nullptr;
 };

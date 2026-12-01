@@ -2,7 +2,7 @@
 
 Facades over system services. Every facade has `backend` ("mock" now) and mock values in TESSERA_MOCK=1.
 
-Status: real backends + mocks + tests for Battery (UPower), Network (NetworkManager), Bluetooth (BlueZ), Audio (wpctl/pactl), Display (sysfs/logind), Rotation (iio-sensor-proxy), Media (MPRIS), Flashlight and a complete Telephony (ModemManager backend + mock, call and SMS models, call overlay). The call overlay is not mounted in the shell yet (`docs/core-requests/services.md`, section 1).
+Status: real backends + mocks + tests for Battery (UPower), Network (NetworkManager), Bluetooth (BlueZ), Audio (wpctl/pactl), Display (sysfs/logind), Rotation (iio-sensor-proxy), Media (MPRIS), Flashlight and a complete Telephony (ModemManager backend + mock, call and SMS models, call overlay). Authentication: PasscodeAuth (PAM), the setuid tessera-chauthtok helper, FaceAuth (policy + mock + engine client), AuthService (`org.tessera.Auth1`) and the optional tessera-faced face engine (docs/specs/biometrics.md SV-1 to SV-5); NetworkTime sets the clock from the cellular network. The call overlay is not mounted in the shell yet (`docs/core-requests/services.md`, section 1).
 
 ## Owner scope
 
@@ -33,6 +33,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - volumeUp(), volumeDown() - wired to HardwareKeys; setOutput(id), refresh()
 - **Display** (backend "mock", "sysfs" or "none")
   - brightness, autoBrightness, nightShift, available, lightSensor, ambientLux
+  - proximitySensor, proximityNear, blankedByProximity; simulateProximity(near) (mock). C++: holdProximity(bool) keeps the sensor claimed outside calls (FaceAuth while the lock screen is on); readings blank the panel only during calls
 - **Rotation** (backend "mock", "sensorproxy" or "none")
   - available, orientation (clockwise degrees the UI needs: left-up = 270, right-up = 90)
 - **Media** (backend "mock" or "mpris")
@@ -57,6 +58,52 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
       `InCallScreen.lastMessageUri` records it.
 - **Flashlight** (backend "mock", "sysfs" or "none")
   - available, on, intensity, levels
+- **PasscodeAuth** (C++ singleton; docs/specs/biometrics.md 3.6, part B; Registry "PasscodeAuth")
+  - The lock code is the Unix account password, checked through PAM service `tessera` on a worker thread (`PAM_DISALLOW_NULL_AUTHTOK`, a no-op `PAM_FAIL_DELAY`: Tessera applies its own delays)
+  - backend ("pam" | "mock" | "unavailable"), passcodeSet (writable), passcodeEnabled, unavailable, degraded, legacyRecord, kind ("digits" | "custom"), digits (4 | 6), formatKnown, variableLength, busy, failedAttempts, lockedOut, lockoutRemaining (s), lockoutScale (test hook), mockCode
+  - verify(code) -> verified(ok); changeCode(old, new, kind) -> changeFinished(ok, error) with error "" | "wrongOld" | "delayed" | "invalidNew" | "rejected" | "helperMissing" | "system" | "busy"; learnFormat(code), setSessionFormat(kind, length), clearFormat(), reset(); static lockoutSecondsFor(n) (0, 0, 0, 0, 60, 300, 900, 900, 3600 ...)
+  - Delays and the failure count live in `$XDG_STATE_HOME/tessera/auth-state.json` (0600, dir 0700) on CLOCK_BOOTTIME + boot id: a restart in the same boot keeps the remaining delay, a new boot imposes the full step again. The wall clock is never used
+  - Settings keys (settings.json): `passcodeFormat` = `{kind, length, learned}` (never the code), `passcodeEnabled` (migrated once from lockscreen.conf `[lock] passcode`; `[state]` moves to auth-state.json)
+  - Mock: code `123456` in memory; `TESSERA_MOCK_PASSCODE=1` turns it on
+- **tessera-chauthtok** (setuid helper, `helpers/tessera-chauthtok.c`, about 200 lines of C)
+  - Built to `build/bin/tessera-chauthtok`, installed to `<libexecdir>/tessera/`; packaging sets the setuid bit (`chmod 4755`, abuild `options="suid"`) and ships `/etc/pam.d/tessera-passwd`
+  - Reads `old\0new\0` from stdin (at most 130 bytes, each field at most 64), refuses arguments, a tty on stdin and uid 0; clears the environment, ignores job-control signals, mlocks and wipes the secrets; changes only the calling uid's password through PAM service `tessera-passwd`
+  - Exit codes: 0 changed, 2 wrong old code (after a 2 s delay), 3 new code refused (not 4..32 digits, or PAM refused it), 4 system error, 5 bad usage
+- **FaceAuth** (C++ singleton; 3.5, 5; Registry "FaceAuth")
+  - backend ("mock" | "engine" | "unavailable"), available, enrolled, needsReenrol, enabled / requireBlink / openOnMatch (settings.json `faceUnlock`), passcodeRequired, requireReason ("" | "boot" | "idle" | "passcodeAge" | "faceFailures" | "lockdown" | "settings" | "model" | "lockout"), allowed, state (FaceIdle, FaceScanning, FaceAwaitingBlink, FaceMatched, FaceFailed, FaceNoFace, FaceTooDark, FaceCameraBusy, FaceError), scanning, matched, failedAttempts, scanReason
+  - scan(reason) ("wake" | "event" | "tap" | "pad"; returns whether one started), cancel(), notePasscodeUnlock(), noteUnlock(method), requirePasscode(reason), refresh(); signal scanFinished(result) with the engine's result names
+  - Starts the automatic scan itself when the screen turns on while locked (one per wake; "event" after `ShellState.requestWake(reason)`), cancels on screen off, unlock, a call and the power menu (which also forces "lockdown"). An unlock without a note is inferred (matched -> face, passcode set -> passcode)
+  - SV-5: while the locked screen is on and face unlock is set up, `Display.holdProximity(true)` keeps the proximity sensor claimed; a wake scan is skipped while it reads near, an automatic scan is cancelled when it turns near
+  - Engine: Prepare() on lock, Release() 30 s after an unlock, AddAdaptive(id) after a passcode unlock within 10 s of a failed scan
+  - Mock hooks: mockEnrolled, mockAvailable, mockResult ("match" | "nomatch" | "noface" | "dark" | "busy" | "hang"), mockLatencyMs (600), mockState (state name or number), mockRequireReason, setClockForTesting(ms, bootId), resetForTesting(). `TESSERA_MOCK_FACE=1`: enrolled, enabled, policy satisfied, and the mock passcode on (face needs one)
+- **AuthService** (C++ singleton; QML `AuthService.start()`, `onBus`) exports `org.tessera.Auth1` at `/org/tessera/Auth1` on the session bus, exactly as spec 3.3 lists it:
+  - GetState() -> a{sv}; VerifyPasscode(s) -> (b ok, s token, i retryAfter); ChangePasscode(s old, s new, s kind) -> (b ok, s error); SetPasscodeEnabled(s token, b); SetFaceOptions(s token, a{sv}); ResetFace(s token); EnrolBegin(s token) -> u; EnrolNextScan(u), EnrolCancel(u), EnrolCommit(u); signals StateChanged(a{sv}) (broadcast), EnrolProgress(u, u, ay, s, (dddd)), EnrolPreview(u, ay), EnrolFinished(u, b, s) (unicast to the session owner)
+  - Extension (SV-4): EnrolBeginAlternate(s token) -> u enrols an alternate appearance next to the first one
+  - Errors: `org.tessera.Auth1.Error.Locked` (every method while locked), `.NotAuthorized` (missing, expired, foreign token; not the session owner), `.NotAllowed` (enabling face without passcode or enrolment, unknown option, alternate without enrolment), `.Unavailable`, `.Busy` (an enrolment runs)
+  - Tokens: 128-bit random hex, bound to the caller's unique name, valid 300 s, revoked on lock and when the caller leaves the bus. Without a token SetFaceOptions accepts only `enabled: false` and `requireBlink: true`
+  - Registered by start() outside mock mode in the compositor process (FaceAuth calls it); the engine accepts only the Auth1 owner, so FaceAuth talks to it over the same connection
+- **NetworkTime** (C++ singleton; Registry "NetworkTime"; created by Telephony outside mock mode): system clock from the cellular network time, see "Network time" below
+  - backend ("mock" | "modem" | "none"), networkTime, lastResult ("" | "set" | "inSync" | "ntp" | "denied" | "error" | "invalid"), lastOffsetSeconds; refresh(); mock: simulateNetworkTime(iso, ntpSynchronized) returns the decision; signal timeSet(utc)
+
+## Face unlock engine: tessera-faced (SV-3)
+
+`modules/services/faced/`: `facecore.*` (matching, 2-of-3 rule, pose and coverage ring, guidance, blink detector, scan state machine, template file; no OpenCV) and `faceengine.*` (the `org.tessera.FaceEngine1` object) form the static library `tessera_facecore`, built and tested everywhere. The daemon adds `camera_libcamera.*` (libcamera front camera; the camera manager exists only while a scan or enrolment scan streams), `model_opencv.*` (YuNet + SFace through OpenCV objdetect, pinned to CPUs 6-7, 2 threads) and `main.cpp`; it is built only when `find_package(OpenCV 4.8 COMPONENTS core imgproc dnn objdetect)` and `pkg_check_modules(libcamera)` succeed (pmOS: `opencv-dev libcamera-dev`).
+
+- Install: `<libexecdir>/tessera/tessera-faced`, D-Bus activation file `<datadir>/dbus-1/services/org.tessera.FaceEngine1.service`, models in `<datadir>/tessera/face/` (or `TESSERA_FACE_MODELS`); `faced/fetch-models.sh [dir]` downloads and sha256-checks them for development
+- `tessera-faced --self-test`: camera id, model, rotation, stream format, time to first frame, detector and recogniser ms per frame; exit 3 "no front camera", 2 models missing, 4 camera would not start; writes no file
+- Config `~/.config/tessera/faced.conf`: `[camera] id=`, `rotation=` (default: libcamera's, else 270), `[match] threshold=` (0.40..0.70, default 0.50); `TESSERA_FACE_DEBUG=1` logs scores (never vectors)
+- Templates: `$XDG_DATA_HOME/tessera/face/templates.json`, 0600 in a 0700 dir, vectors only (base64 float32); refused when not 0600 or not owned by the user; another model's sha256 -> `needsReenrol`. Up to 22 templates per appearance set (2 scans x 3 centre + 8 directions), 6 adaptive templates (FIFO, each at least 0.40 from an enrolled centre template)
+- Only the owner of `org.tessera.Auth1` may call it (`org.tessera.FaceEngine1.Error.AccessDenied`); scan and enrolment signals are unicast to the caller, previews to `previewDest`. Idle exit after 300 s without models loaded
+- Extensions to spec 3.4: `EnrolBeginAlternate(s previewDest) -> u`, `AddAdaptive(u scanId) -> b`, GetInfo key `alternate`. The scan option spelled `noFaceTimeoutMs` in the spec is `noFaceLimitMs` here: the spelled-out name contains a trademark that `legal.names` rejects
+- Coverage ring (`ticks72`): byte i is 1 when mark i is lit; mark i covers head-turn angles [5i, 5i + 5) degrees, counter-clockwise from the user's right as seen on the mirrored preview (0 = turned right, 90 = up, 180 = left, 270 = down). Octant k = angles centred on 45k. `faceBox` is normalised (0..1) and mirrored like the preview. Guidance strings: `noFace`, `closer`, `farther`, `dark`, `level`, `oneFace`, `stall:<octant>`, `ok`, `scanComplete`, `inconsistent`
+
+## Network time (device bug P2)
+
+The phone's RTC reads 1970 and there may be no data at boot, so NTP cannot set the clock. `NetworkTime` asks every modem with `org.freedesktop.ModemManager1.Modem.Time` for `GetNetworkTime` (and listens to `NetworkTimeChanged`, `InterfacesAdded` and ModemManager starting later). When timedated's `NTPSynchronized` is false and the clock is at least 10 s off, it calls `org.freedesktop.timedate1.SetTime(usec, false, false)`; on `AutomaticTimeSyncEnabled` it switches NTP off, sets the time and switches NTP back on. Packaging must allow `org.freedesktop.timedate1.set-time` and `org.freedesktop.timedate1.set-ntp` for the active local session (polkit rule in `docs/core-requests/services.md`); a refusal is logged once.
+
+## D-Bus signals (M1)
+
+Every D-Bus signal in this module arrives in a `Q_SLOTS` member taking `const QDBusMessage &` (or no argument) and is connected through `DBusSignal::connect()`, which logs and records a failed connect. On the device QtDBus refused PropWatcher's typed slot (`qt.dbus.integration: Could not connect "org.freedesktop.DBus.Properties" to onPropertiesChanged(QString, QVariantMap, QStringList)`). Tests: `QVERIFY_DBUS_CONNECT` / `QVERIFY_NO_DBUS_CONNECT_FAILURES` in `tests/dbuscheck.h`; `tst_dbussignal` checks every production slot.
 
 ## Call log and proximity (apps-comm S-2, S-4)
 

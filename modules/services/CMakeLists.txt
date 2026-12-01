@@ -28,3 +28,90 @@ endif()
 if(KF6BluezQt_FOUND)
     target_compile_definitions(tessera_services PUBLIC TESSERA_HAVE_BLUEZQT)
 endif()
+
+# ---------------------------------------------------------------------------
+# Passcode = account password (docs/specs/biometrics.md part B).
+# PAM is optional at build time: without libpam/headers PasscodeAuth reports
+# backend "unavailable" (never locks anyone out) and the helper is not built.
+find_library(TESSERA_PAM_LIBRARY pam)
+find_path(TESSERA_PAM_INCLUDE_DIR security/pam_appl.h)
+target_compile_definitions(tessera_services PRIVATE
+    TESSERA_LIBEXECDIR="${CMAKE_INSTALL_FULL_LIBEXECDIR}")
+if(TESSERA_PAM_LIBRARY AND TESSERA_PAM_INCLUDE_DIR)
+    enable_language(C)
+    target_sources(tessera_services PRIVATE helpers/pamconv.c helpers/pamconv.h)
+    target_include_directories(tessera_services PRIVATE helpers ${TESSERA_PAM_INCLUDE_DIR})
+    target_link_libraries(tessera_services PUBLIC ${TESSERA_PAM_LIBRARY})
+    target_compile_definitions(tessera_services PUBLIC TESSERA_HAVE_PAM=1)
+
+    # Setuid helper that changes the caller's own password (4.5). Built to
+    # build/bin/tessera-chauthtok and installed to <libexecdir>/tessera; the
+    # package sets the setuid bit (chmod 4755, abuild options="suid").
+    add_executable(tessera-chauthtok helpers/tessera-chauthtok.c helpers/pamconv.c)
+    set_target_properties(tessera-chauthtok PROPERTIES
+        C_STANDARD 11 C_STANDARD_REQUIRED ON
+        AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+        POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(tessera-chauthtok PRIVATE helpers ${TESSERA_PAM_INCLUDE_DIR})
+    target_link_libraries(tessera-chauthtok PRIVATE ${TESSERA_PAM_LIBRARY})
+    target_compile_options(tessera-chauthtok PRIVATE -fstack-protector-strong
+        $<$<NOT:$<CONFIG:Debug>>:-D_FORTIFY_SOURCE=2>)
+    target_link_options(tessera-chauthtok PRIVATE LINKER:-z,relro LINKER:-z,now)
+    install(TARGETS tessera-chauthtok RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/tessera")
+
+    foreach(_t tst_chauthtok tst_passcodeauth)
+        if(TARGET tessera_services_${_t})
+            target_include_directories(tessera_services_${_t} PRIVATE helpers ${TESSERA_PAM_INCLUDE_DIR})
+        endif()
+    endforeach()
+    if(TARGET tessera_services_tst_chauthtok)
+        add_dependencies(tessera_services_tst_chauthtok tessera-chauthtok)
+        target_compile_definitions(tessera_services_tst_chauthtok PRIVATE
+            TESSERA_CHAUTHTOK_BIN="$<TARGET_FILE:tessera-chauthtok>")
+    endif()
+else()
+    message(STATUS "services: libpam not found, passcode PAM backend and tessera-chauthtok disabled")
+endif()
+
+# ---------------------------------------------------------------------------
+# Face unlock (docs/specs/biometrics.md part A).
+# tessera_facecore: OpenCV-free maths + the FaceEngine1 object behind interfaces;
+# always built, so the host tests run without OpenCV or libcamera.
+add_library(tessera_facecore STATIC
+    faced/facecore.cpp faced/facecore.h faced/faceengine.cpp faced/faceengine.h)
+set_target_properties(tessera_facecore PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(tessera_facecore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/faced")
+target_link_libraries(tessera_facecore PUBLIC Qt6::Core Qt6::Gui Qt6::DBus)
+foreach(_t tst_facecore tst_faceengine tst_authservice)
+    if(TARGET tessera_services_${_t})
+        target_link_libraries(tessera_services_${_t} PRIVATE tessera_facecore)
+    endif()
+endforeach()
+
+# tessera-faced: only where OpenCV (dnn + objdetect) and libcamera are found
+# (pmOS: opencv-dev libcamera-dev); skipped cleanly elsewhere.
+find_package(OpenCV 4.8 QUIET COMPONENTS core imgproc dnn objdetect)
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(TESSERA_LIBCAMERA QUIET IMPORTED_TARGET libcamera)
+endif()
+if(OpenCV_FOUND AND TESSERA_LIBCAMERA_FOUND)
+    add_executable(tessera-faced
+        faced/main.cpp
+        faced/camera_libcamera.cpp faced/camera_libcamera.h
+        faced/model_opencv.cpp faced/model_opencv.h)
+    target_link_libraries(tessera-faced PRIVATE tessera_facecore ${OpenCV_LIBS} PkgConfig::TESSERA_LIBCAMERA)
+    target_include_directories(tessera-faced PRIVATE ${OpenCV_INCLUDE_DIRS})
+    # libcamera's headers use `signals` as an identifier.
+    target_compile_definitions(tessera-faced PRIVATE QT_NO_KEYWORDS
+        TESSERA_FACE_MODELS_DIR="${CMAKE_INSTALL_FULL_DATADIR}/tessera/face")
+    install(TARGETS tessera-faced RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/tessera")
+    set(TESSERA_FACED_EXEC "${CMAKE_INSTALL_FULL_LIBEXECDIR}/tessera/tessera-faced")
+    configure_file(faced/org.tessera.FaceEngine1.service.in
+        "${CMAKE_CURRENT_BINARY_DIR}/org.tessera.FaceEngine1.service" @ONLY)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/org.tessera.FaceEngine1.service"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/dbus-1/services")
+    message(STATUS "services: building tessera-faced (OpenCV ${OpenCV_VERSION}, libcamera ${TESSERA_LIBCAMERA_VERSION})")
+else()
+    message(STATUS "services: OpenCV (dnn, objdetect) or libcamera not found, tessera-faced not built")
+endif()

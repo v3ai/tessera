@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "mmtelephony.h"
 
+#include "dbussignal.h"
+
 #include <QDBusArgument>
 #include <QDBusConnectionInterface>
 #include <QDBusMetaType>
@@ -113,15 +115,15 @@ void MmTelephony::load()
     if (!m_subscribed) {
         const QString svc = QString::fromLatin1(kService);
         const QString objMgr = QStringLiteral("org.freedesktop.DBus.ObjectManager");
-        m_bus.connect(svc, QString(), kIProps, QStringLiteral("PropertiesChanged"),
-                      this, SLOT(onPropertiesChanged(QDBusMessage)));
-        m_bus.connect(svc, kRoot, objMgr, QStringLiteral("InterfacesAdded"), this, SLOT(onInterfacesAdded(QDBusMessage)));
-        m_bus.connect(svc, kRoot, objMgr, QStringLiteral("InterfacesRemoved"), this, SLOT(onInterfacesRemoved(QDBusMessage)));
+        DBusSignal::connect(m_bus, svc, QString(), kIProps, QStringLiteral("PropertiesChanged"),
+                            this, SLOT(onPropertiesChanged(QDBusMessage)));
+        DBusSignal::connect(m_bus, svc, kRoot, objMgr, QStringLiteral("InterfacesAdded"), this, SLOT(onInterfacesAdded(QDBusMessage)));
+        DBusSignal::connect(m_bus, svc, kRoot, objMgr, QStringLiteral("InterfacesRemoved"), this, SLOT(onInterfacesRemoved(QDBusMessage)));
         // The ObjectManager only exports modems; calls and messages are announced on the modem.
-        m_bus.connect(svc, QString(), kIVoice, QStringLiteral("CallAdded"), this, SLOT(onCallAdded(QDBusMessage)));
-        m_bus.connect(svc, QString(), kIVoice, QStringLiteral("CallDeleted"), this, SLOT(onCallDeleted(QDBusMessage)));
-        m_bus.connect(svc, QString(), kIMessaging, QStringLiteral("Added"), this, SLOT(onSmsAdded(QDBusMessage)));
-        m_bus.connect(svc, QString(), kIMessaging, QStringLiteral("Deleted"), this, SLOT(onSmsDeleted(QDBusMessage)));
+        DBusSignal::connect(m_bus, svc, QString(), kIVoice, QStringLiteral("CallAdded"), this, SLOT(onCallAdded(QDBusMessage)));
+        DBusSignal::connect(m_bus, svc, QString(), kIVoice, QStringLiteral("CallDeleted"), this, SLOT(onCallDeleted(QDBusMessage)));
+        DBusSignal::connect(m_bus, svc, QString(), kIMessaging, QStringLiteral("Added"), this, SLOT(onSmsAdded(QDBusMessage)));
+        DBusSignal::connect(m_bus, svc, QString(), kIMessaging, QStringLiteral("Deleted"), this, SLOT(onSmsDeleted(QDBusMessage)));
         m_subscribed = true;
     }
     m_loaded = false;

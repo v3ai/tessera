@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "media.h"
 
+#include "dbussignal.h"
 #include "propwatcher.h"
 #include "registry.h"
 #include "session.h"
@@ -147,10 +148,15 @@ void Media::startReal()
     QDBusConnection bus = SysBus::connection(SysBus::Session, QStringLiteral("media"));
     if (!bus.isConnected() || !bus.interface())
         return;
-    bus.connect(QString(), kPath, kIPlayer, QStringLiteral("Seeked"), this, SLOT(onSeeked()));
-    bus.connect(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
-                QStringLiteral("org.freedesktop.DBus"), QStringLiteral("NameOwnerChanged"), this,
-                SLOT(onNameOwner(QString, QString, QString)));
+    // startReal() may run again (tests, bus restart): QtDBus refuses a second identical
+    // connection, so drop the previous one first.
+    const QString dbus = QStringLiteral("org.freedesktop.DBus");
+    const QString dbusPath = QStringLiteral("/org/freedesktop/DBus");
+    bus.disconnect(QString(), kPath, kIPlayer, QStringLiteral("Seeked"), this, SLOT(onSeeked()));
+    bus.disconnect(dbus, dbusPath, dbus, QStringLiteral("NameOwnerChanged"), this, SLOT(onNameOwner(QDBusMessage)));
+    DBusSignal::connect(bus, QString(), kPath, kIPlayer, QStringLiteral("Seeked"), this, SLOT(onSeeked()));
+    DBusSignal::connect(bus, dbus, dbusPath, dbus, QStringLiteral("NameOwnerChanged"), this,
+                        SLOT(onNameOwner(QDBusMessage)));
     auto *w = new QDBusPendingCallWatcher(bus.interface()->asyncCall(QStringLiteral("ListNames")), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
         w->deleteLater();
@@ -163,8 +169,10 @@ void Media::startReal()
     });
 }
 
-void Media::onNameOwner(const QString &name, const QString &, const QString &newOwner)
+void Media::onNameOwner(const QDBusMessage &msg)
 {
+    const QString name = msg.arguments().value(0).toString();
+    const QString newOwner = msg.arguments().value(2).toString();
     if (!name.startsWith(kPrefix))
         return;
     if (newOwner.isEmpty())
