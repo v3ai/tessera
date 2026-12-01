@@ -85,3 +85,20 @@ around everything below locally. Requests, by spec task:
    `ccOpen`, the notification center and the power menu. The keyboard now slides away under
    those overlays without dropping `keyboardVisible`, so no change is required; listed for
    completeness (spec 3.2 item 5).
+
+## 4. Kit text components (apps/kit, spec K8-K10, K18)
+
+`KitTextField`, `KitTextArea`, `KitTextInteraction`, `KitEditMenu`, `KitLoupe` and
+`KitClipboard` are in Tessera.Kit (apps/kit/README.md). Follow-ups outside my paths:
+
+1. **apps/kitgallery:** a "Text" page using them (the spec names kitgallery screenshots;
+   until then they come from `apps/kit/screens/TextDemo.qml` via
+   `apps/kit/screens/make-text-screens.sh`).
+2. **apps/notes (K19), apps/messages (K25), apps/browser (K26):** replace hand-rolled
+   `TextInput` / `TextEdit` rows with the kit fields; notes must drop
+   `selectedTextColor: "white"`.
+3. **Core (K17):** the same interaction for shell fields; `KitTextInteraction.qml` has no kit
+   dependencies beyond tokens and `KitClipboard`, so it can be ported 1:1.
+4. **Wayland traits:** `returnKeyAutoEnable` and the kit-only return labels (join, route,
+   continue -> Go) cannot cross text-input-v3; the keyboard derives auto-enable from
+   Search / Send.
