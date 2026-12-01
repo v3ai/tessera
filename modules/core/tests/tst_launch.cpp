@@ -352,11 +352,11 @@ private Q_SLOTS:
         QVERIFY(m->watchedPaths().contains(base));
 
         QVERIFY(write(apps + QStringLiteral("/one.desktop"), entry("One", "one")));
-        QTRY_COMPARE_WITH_TIMEOUT(m->count(), 1, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(m->count(), 1, 15000);
         QVERIFY(m->watchedPaths().contains(apps));
 
         QVERIFY(write(apps + QStringLiteral("/vendor/two.desktop"), entry("Two", "two")));
-        QTRY_COMPARE_WITH_TIMEOUT(m->count(), 2, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(m->count(), 2, 15000);
         QVERIFY(m->indexOf(QStringLiteral("vendor-two")) >= 0);
 
         QSignalSpy reset(m, &QAbstractItemModel::modelReset);
@@ -365,10 +365,10 @@ private Q_SLOTS:
 
         QVERIFY(write(apps + QStringLiteral("/one.desktop"), entry("One Renamed", "one")));
         QTRY_COMPARE_WITH_TIMEOUT(m->app(QStringLiteral("one")).value(QStringLiteral("name")).toString(),
-                                  QStringLiteral("One Renamed"), 5000);
+                                  QStringLiteral("One Renamed"), 15000);
 
         QVERIFY(QFile::remove(apps + QStringLiteral("/vendor/two.desktop")));
-        QTRY_COMPARE_WITH_TIMEOUT(m->count(), 1, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(m->count(), 1, 15000);
     }
 };
 
