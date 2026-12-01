@@ -59,9 +59,11 @@ if(TESSERA_BUILD_TESTS)
     set(_nested_env "${TESSERA_TEST_ENV}")
     list(FILTER _nested_env EXCLUDE REGEX "^QT_QPA_PLATFORM=")
     # 1x: the app area is 393x807 points = surface units.
+    # Also the launch trace (core AppWindowModel): process start -> first buffer on screen.
     add_test(NAME shell.nested_client
              COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
                      --expect-size 393x807
+                     --expect-log "window [0-9]+ of pid [0-9]+: toplevel after [0-9]+ ms, first frame after [0-9]+ ms"
                      "${CMAKE_BINARY_DIR}/test-shots/nested-offscreen.png")
     # FP4 density: QT_SCALE_FACTOR 2.75, clients render 3x buffers, so the
     # configure size is 393x807 pt * 2.75 / 3 = 360x740 surface units.

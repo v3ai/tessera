@@ -32,6 +32,9 @@ exist only to wire modules together and never form public API for modules
 
 - `tests/tst_shell.qml` (slots, wake, idle inhibit, calls, status bar backdrop and tap, SMS notifications)
 - `tests/tst_bootorder.qml` (deferred boot: only the lock screen / home screen / setup and the always-on slots exist before the first frame, the rest load afterwards in `bootOrder`, disabled slots are skipped, late slots work)
+- `shell.nested_client` also expects the launch trace of core's AppWindowModel: for each process the shell
+  started, `tessera: window <id> of pid <pid>: toplevel after <ms> ms, first frame after <ms> ms` (process
+  start to xdg_toplevel and to the first buffer). Read it in the device log to see what tap-to-app costs.
 - `tests/startup_budget.sh` (ctest `shell.startup_budget`: a real `tessera` boot reports its first frame before "all slots ready", within generous budgets)
 - `tests/tst_shellparts.cpp` (pure C++ helpers: luminance compositing, phone numbers, vCards, launcher URI checks and MIME candidates)
 - `tests/tst_alerts.cpp` (alert occurrences incl. weekdays, refusals and limits, delivery as notifications and tap to open, repeats, persistence and missed alerts after a restart)
