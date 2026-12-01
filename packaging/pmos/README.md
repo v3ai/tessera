@@ -55,10 +55,10 @@ carries `pmb:default-systemd`. See `docs/INSTALL-FP4.md` for flashing.
 
 ## Tests on aarch64
 
-`check()` runs the whole ctest suite under QEMU except two tests
-(`appswitcher.gesture_flick-home`, `appswitcher.gesture_medium-flick`: flick
-velocity comes from wall-clock timestamps, so emulation turns a fast flick into a
-medium one; they pass alone on an idle host). See the
+`check()` runs the whole ctest suite under QEMU except three tests
+(`appswitcher.gesture_flick-home`, `gesture_medium-flick`, `gesture_relaunch`: flick
+velocity and tap timing come from wall-clock timestamps, so emulation on a busy
+host breaks them; they pass alone on an idle host). See the
 comment above `check()` in `tessera/APKBUILD` for the four environment
 differences from the x86_64 runs and the retry policy. Coverage gaps that result:
 

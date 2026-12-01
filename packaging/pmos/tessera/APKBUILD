@@ -119,9 +119,9 @@ build() {
 	cmake --build build
 }
 
-# Every ctest runs on aarch64 except the two velocity-flick gestures in
-# _skip_tests. The environment differs from
-# the x86_64 developer runs in four ways, all in check() only:
+# Every ctest runs on aarch64 except three timing-driven appswitcher gestures in
+# _skip_tests. The environment differs from the x86_64 developer runs in four
+# ways, all in check() only:
 #   LANG=en_US.UTF-8   C.UTF-8 makes QCollator ignore numeric mode on Alpine
 #                      (Files sorts a10 before a2; tst_filesbackend) and gives
 #                      "Fontconfig warning: ignoring UTF-8: not a valid region tag".
@@ -139,18 +139,18 @@ build() {
 #                      NOT covered on aarch64 as a result: typing through the
 #                      virtual keyboard into Tessera text fields; verify on the phone.
 #   TIMEOUT            tst_calendar needs ~130 s under emulation (limit 120 s).
-# Retries: the long-press/drag tests (appswitcher.gesture_relaunch,
-# homescreen.tst_homescreen) and a Contacts DelegateModel
-# warning are timing-sensitive under QEMU: each passes alone (3 of 3 reruns) but
-# fails now and then when the build host is busy. `--repeat until-pass:3`
-# retries a failing test up to twice; a test that fails three times fails the build.
+# Retries: homescreen.tst_homescreen (long-press drags) and app.contacts.tst_contacts
+# (a DelegateModel warning) are timing-sensitive under QEMU: each passes alone
+# (3 of 3 reruns) but fails now and then when the build host is busy.
+# `--repeat until-pass:3` retries a failing test up to twice; a test that fails
+# three times fails the build.
 #
-# Skipped: the flick velocity of appswitcher.gesture_flick-home and
-# gesture_medium-flick is computed from wall-clock event timestamps, so under
-# QEMU (and a loaded build host) a "fast" flick lands as a medium one: the
-# switcher stays open instead of going home (step 4 of the script). They pass
-# alone on an idle host, so a physical device is the place to cover them.
-_skip_tests="^appswitcher.gesture_(flick-home|medium-flick)$"
+# Skipped: appswitcher.gesture_{flick-home,medium-flick,relaunch} depend on
+# wall-clock event timestamps (flick velocity, relaunch tap timing). Under QEMU on
+# a busy host a "fast" flick lands as a medium one (the switcher stays open
+# instead of going home, step 4; relaunch fails at step 6). They pass alone on an
+# idle host, so a physical device is the place to cover them.
+_skip_tests="^appswitcher.gesture_(flick-home|medium-flick|relaunch)$"
 
 check() {
 	find build -name CTestTestfile.cmake ! -path 'build/modules/keyboard/*' \
