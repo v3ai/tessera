@@ -10,6 +10,9 @@
 #       [LIBS Qt6::Sql] [QT Sql]           # extra link libraries / Qt components
 #       [CATEGORIES "Office;Utility;"]     # freedesktop categories (default "Utility;")
 #       [COMMENT "Jot things down"] [KEYWORDS memo text note]
+#       [MIME_TYPES x-scheme-handler/tel image/png ...]  # handled types/URL schemes: MimeType= in the
+#                                          # .desktop files and a %u (one URI/file) Exec argument
+#       [MULTIPLE_URIS]                    # with MIME_TYPES: %U instead of %u (several files at once)
 #       [SHOT_SCRIPT "[...]"]              # JSON steps for the ctest smoke screenshot
 #       [NODISPLAY]                        # hide from the launcher (template, helpers)
 #       [DEV]                              # developer-only: installed only with -DTESSERA_INSTALL_DEV_APPS=ON
@@ -20,6 +23,9 @@
 #   * executable  tessera-app-<name>   (build/bin), loads <module>/Main
 #   * build/share/applications/<DESKTOP_ID>.desktop   (Exec = build binary; point
 #     TESSERA_APPLICATIONS_DIRS at build/share/applications for the shell to list it)
+#     With MIME_TYPES both .desktop files get `MimeType=a;b;` and `Exec=... %u` (`%U` with
+#     MULTIPLE_URIS); AppModel.launchWithUrl() / handlerFor() and xdg-open then reach the app,
+#     which receives the URI or file as its first non-option argument.
 #   * install rules: bin, lib, share/applications/<id>.desktop (Exec = tessera-app-<name>),
 #     share/icons/hicolor/scalable/apps/<id>.svg
 #   * ctests (label app, app.<name>): app.<name>.shot (starts the app headless, renders,
@@ -28,9 +34,58 @@
 
 set(TESSERA_APPS_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
+# MimeType= value for a list of types: "a;b;". Arguments may be single types or
+# ";"-separated strings (they arrive split); empty entries and duplicates are dropped.
+# Fails on anything that is not type/subtype.
+function(tessera_app_mime_value out)
+    set(types "")
+    foreach(one IN LISTS ARGN)
+        string(STRIP "${one}" one)
+        if(one STREQUAL "")
+            continue()
+        endif()
+        if(NOT one MATCHES "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9*][A-Za-z0-9!#$&^_.+*-]*$")
+            message(FATAL_ERROR "tessera_add_app: MIME_TYPES entry '${one}' is not a type/subtype")
+        endif()
+        if(NOT one IN_LIST types)
+            list(APPEND types "${one}")
+        endif()
+    endforeach()
+    set(value "")
+    foreach(t IN LISTS types)
+        string(APPEND value "${t};")
+    endforeach()
+    set(${out} "${value}" PARENT_SCOPE)
+endfunction()
+
+# Write one .desktop file from app.desktop.in. Reads the APP_* variables of the caller
+# (tessera_add_app) plus: exec, icon, mime ("a;b;" or empty), uri_code ("%u", "%U").
+function(tessera_app_write_desktop path exec icon mime uri_code)
+    set(APP_EXEC "${exec}")
+    set(APP_ICON "${icon}")
+    set(APP_EXTRA_LINES "")
+    if(NOT mime STREQUAL "")
+        string(APPEND APP_EXEC " ${uri_code}")
+        set(APP_EXTRA_LINES "MimeType=${mime}\n")
+    endif()
+    configure_file("${TESSERA_APPS_CMAKE_DIR}/app.desktop.in" "${path}" @ONLY)
+endfunction()
+
+# Self-check of the .desktop generation (cmake -P, see tests/check_desktop.cmake).
+if(TESSERA_BUILD_TESTS AND NOT CMAKE_SCRIPT_MODE_FILE)
+    get_property(_tessera_app_cmake_tested GLOBAL PROPERTY TESSERA_APP_CMAKE_TESTED)
+    if(NOT _tessera_app_cmake_tested)
+        set_property(GLOBAL PROPERTY TESSERA_APP_CMAKE_TESTED TRUE)
+        add_test(NAME apps.cmake_desktop
+                 COMMAND "${CMAKE_COMMAND}" -DOUT=${CMAKE_BINARY_DIR}/test-cmake-desktop
+                         -P "${TESSERA_APPS_CMAKE_DIR}/tests/check_desktop.cmake")
+        set_tests_properties(apps.cmake_desktop PROPERTIES LABELS "apps;cmake" TIMEOUT 60)
+    endif()
+endif()
+
 function(tessera_add_app)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "NODISPLAY;DEV" "NAME;TITLE;DESKTOP_ID;ICON;COMMENT;CATEGORIES;SHOT_SCRIPT"
-        "QML;SOURCES;LIBS;QT;KEYWORDS")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "NODISPLAY;DEV;MULTIPLE_URIS" "NAME;TITLE;DESKTOP_ID;ICON;COMMENT;CATEGORIES;SHOT_SCRIPT"
+        "QML;SOURCES;LIBS;QT;KEYWORDS;MIME_TYPES")
     if(NOT ARG_NAME OR NOT ARG_NAME MATCHES "^[a-z][a-z0-9-]*$")
         message(FATAL_ERROR "tessera_add_app: NAME must match [a-z][a-z0-9-]* (got '${ARG_NAME}')")
     endif()
@@ -146,14 +201,19 @@ function(tessera_add_app)
     if(ARG_NODISPLAY)
         set(APP_NODISPLAY "true")
     endif()
-    set(APP_EXEC "${CMAKE_BINARY_DIR}/bin/${exe}")
-    set(APP_ICON "${src}/${ARG_ICON}")
+    tessera_app_mime_value(_mime ${ARG_MIME_TYPES})
+    if(ARG_MULTIPLE_URIS AND _mime STREQUAL "")
+        message(FATAL_ERROR "tessera_add_app(${ARG_NAME}): MULTIPLE_URIS needs MIME_TYPES")
+    endif()
+    set(_uri_code "%u")
+    if(ARG_MULTIPLE_URIS)
+        set(_uri_code "%U")
+    endif()
     set(_build_desktop "${CMAKE_BINARY_DIR}/share/applications/${ARG_DESKTOP_ID}.desktop")
-    configure_file("${TESSERA_APPS_CMAKE_DIR}/app.desktop.in" "${_build_desktop}" @ONLY)
-    set(APP_EXEC "${exe}")
-    set(APP_ICON "${ARG_DESKTOP_ID}")
+    tessera_app_write_desktop("${_build_desktop}" "${CMAKE_BINARY_DIR}/bin/${exe}" "${src}/${ARG_ICON}"
+                              "${_mime}" "${_uri_code}")
     set(_install_desktop "${CMAKE_CURRENT_BINARY_DIR}/${ARG_DESKTOP_ID}.desktop")
-    configure_file("${TESSERA_APPS_CMAKE_DIR}/app.desktop.in" "${_install_desktop}" @ONLY)
+    tessera_app_write_desktop("${_install_desktop}" "${exe}" "${ARG_DESKTOP_ID}" "${_mime}" "${_uri_code}")
     if(_do_install)
         install(FILES "${_install_desktop}" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
         install(FILES "${src}/${ARG_ICON}" DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps"

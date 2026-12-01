@@ -9,7 +9,10 @@
 //     20  appwindows          Tessera.AppSwitcher    AppWindowLayer
 //   overlays:
 //     25  search              Tessera.Search         SearchOverlay
-//     30  appswitcher         Tessera.AppSwitcher    AppSwitcher (cards + home gesture)
+//     30  appswitcher         Tessera.AppSwitcher    AppSwitcher (cards + home gesture);
+//                                                    101 while the keyboard is up over an app, so the
+//                                                    home indicator and bottom-edge swipe stay on top
+
 //     40  lockscreen          Tessera.LockScreen     LockScreen
 //     50  notificationcenter  Tessera.Notifications  NotificationCenter
 //     55  call                Tessera.Services       CallOverlay (above the lock screen and every panel, below the status bar)
@@ -63,18 +66,40 @@ Item {
         ShellSlot { name: "appwindows"; z: 20; sourceComponent: Component { AppWindowLayer {} } }
     }
 
-    ShellSlot { name: "search"; z: 25; sourceComponent: Component { SearchOverlay {} } }
-    ShellSlot { name: "appswitcher"; z: 30; sourceComponent: Component { AppSwitcher {} } }
-    ShellSlot { name: "lockscreen"; z: 40; sourceComponent: Component { LockScreen {} } }
-    ShellSlot { name: "notificationcenter"; z: 50; sourceComponent: Component { NotificationCenter {} } }
+    ShellSlot { id: searchSlot; name: "search"; z: 25; sourceComponent: Component { SearchOverlay {} } }
+    // The keyboard (z 100) covers the bottom edge. While it is up and nothing that sits
+    // between the two layers is open, the switcher - idle it draws only the home indicator
+    // and the bottom-edge strip, the rest passes touches through - moves above it, so the
+    // indicator stays visible and a swipe from the bottom still goes home (keyboard spec 4, K7).
+    readonly property bool switcherOverKeyboard: ShellState.keyboardVisible && ShellState.setupComplete
+        && !ShellState.locked && !ShellState.ncOpen && !ShellState.ccOpen && !ShellState.powerMenuOpen
+    ShellSlot {
+        id: switcherSlot
+        name: "appswitcher"
+        z: shell.switcherOverKeyboard ? 101 : 30
+        sourceComponent: Component { AppSwitcher {} }
+    }
+    ShellSlot { id: lockSlot; name: "lockscreen"; z: 40; sourceComponent: Component { LockScreen {} } }
+    ShellSlot { id: ncSlot; name: "notificationcenter"; z: 50; sourceComponent: Component { NotificationCenter {} } }
     // While power shows its compact banner for an unlocked incoming call, the full-screen call view stays hidden.
     readonly property bool callBannerUp: {
         Registry.names
         const p = Registry.object("slot.power")
         return p ? !!p.useBanner : false
     }
-    ShellSlot { name: "call"; z: 55; visible: !shell.callBannerUp; sourceComponent: Component { CallOverlay {} } }
-    ShellSlot { name: "statusbar"; z: 60; sourceComponent: Component { StatusBar {} } }
+    ShellSlot { id: callSlot; name: "call"; z: 55; visible: !shell.callBannerUp; sourceComponent: Component { CallOverlay {} } }
+    ShellSlot {
+        name: "statusbar"
+        z: 60
+        sourceComponent: Component {
+            StatusBar {
+                // What is behind the bar (spec 3.4): dark content over a light strip, with hysteresis.
+                backdropLuminance: barSampler.luminance
+                lightBackdrop: shell.barLight
+                onTapped: shell.scrollToTop()
+            }
+        }
+    }
     ShellSlot { name: "banners"; z: 65; sourceComponent: Component { NotificationBanners {} } }
     ShellSlot { name: "controlcenter"; z: 70; sourceComponent: Component { ControlCenter {} } }
     ShellSlot { name: "osd"; z: 80; sourceComponent: Component { Osd {} } }
@@ -94,7 +119,170 @@ Item {
         Behavior on opacity { NumberAnimation { duration: Motion.slow } }
     }
 
+    // ------------------------------------------- appearance cross-fade (foundations 4.10)
+    // Switching light/dark fades the old frame out over the new one. The old frame
+    // has to exist before the switch, and a property change gives no warning, so a
+    // snapshot of the whole shell (client surfaces included) is refreshed on every
+    // press while a switch is likely: Control Center open, the Settings app in front,
+    // setup running. The flip then happens on that tap's release. A snapshot serves
+    // one switch; switches without a fresh one (schedule, scripts) are instant.
+    // Fades are kept under Reduce Motion, only shorter.
+    readonly property int appearanceFadeMs: ShellState.reduceMotion ? 150 : 300  // spec 4.10 (est.)
+    readonly property int appearanceSnapshotMaxAge: 1500
+    readonly property bool appearanceMayFlip: ShellState.ccOpen || !ShellState.setupComplete
+        || ShellState.foregroundAppId === "org.tessera.Settings"
+    PressWatcher {
+        id: presses
+        item: shell
+        onPressed: if (shell.appearanceMayFlip) { appearanceSnap.scheduleUpdate(); shell.snapshotAt = presses.pressCount }
+    }
+    property int snapshotAt: -1
+    function crossFadeAppearance() {
+        // The snapshot is rendered in the first frame after the press; a flip before
+        // that frame (press and release in one event batch) has no old frame to show.
+        if (snapshotAt !== presses.pressCount || presses.sinceLastPress > appearanceSnapshotMaxAge
+                || !presses.syncedSincePress())
+            return false
+        snapshotAt = -1
+        appearanceSnap.opacity = 1
+        appearanceFade.fading = true
+        appearanceFadeAnim.restart()
+        return true
+    }
+    Connections {
+        target: ShellState
+        function onDarkModeChanged() { shell.crossFadeAppearance() }
+    }
+    // Idle it is clipped to nothing (no cost) but stays in the scene, so the snapshot
+    // texture is rendered whenever scheduleUpdate() asks for it.
+    Item {
+        id: appearanceFade
+        objectName: "appearanceFade"
+        property bool fading: false
+        z: 108
+        width: fading ? shell.width : 0
+        height: fading ? shell.height : 0
+        clip: true
+        enabled: false
+        ShaderEffectSource {
+            id: appearanceSnap
+            objectName: "appearanceSnapshot"
+            width: shell.width
+            height: shell.height
+            sourceItem: shell
+            recursive: true   // the snapshot is part of what it captures (clipped away while idle)
+            live: false
+        }
+        NumberAnimation {
+            id: appearanceFadeAnim
+            objectName: "appearanceFadeAnim"
+            target: appearanceSnap
+            property: "opacity"
+            from: 1
+            to: 0
+            duration: shell.appearanceFadeMs
+            easing.type: Motion.easeOut
+            onFinished: appearanceFade.fading = false
+        }
+    }
+
     ShellSlot { name: "touches"; z: 110; sourceComponent: Component { TouchVisualizer {} } }
+
+    // ------------------------------------------------ status bar backdrop (3.4)
+    // Mean luminance of everything drawn under the status bar band, composited
+    // bottom to top. Behind apps that is the black band (0); on the home and lock
+    // screens the top of the wallpaper (with the lock screen's scrim and any dim).
+    BackdropSampler {
+        id: barSampler
+        objectName: "barSampler"
+        region: Qt.rect(0, 0, shell.width, Theme.statusBarHeight)
+        sources: [underlay, searchSlot.item, switcherSlot.item, lockSlot.item, ncSlot.item,
+                  callSlot.visible ? callSlot.item : null]
+        settleDelay: Motion.verySlow + Motion.normal
+    }
+    // Dark content above 0.62, light again below 0.48 (spec 3.4): a wallpaper
+    // whose top sits near the threshold never flickers between the two.
+    readonly property real barLightAbove: 0.62
+    readonly property real barDarkBelow: 0.48
+    property bool barLight: false
+    function updateBarLight() {
+        const l = barSampler.luminance
+        if (l > barLightAbove)
+            barLight = true
+        else if (l < barDarkBelow)
+            barLight = false
+    }
+    Connections {
+        target: barSampler
+        function onLuminanceChanged() { shell.updateBarLight() }
+    }
+    // Resample when what sits behind the bar may have changed. Bursts coalesce;
+    // a second sample lands after the transition springs settle.
+    Connections {
+        target: ShellState
+        function onLockedChanged() { barSampler.request() }
+        function onAppVisibleChanged() { barSampler.request() }
+        function onNcOpenChanged() { barSampler.request() }
+        function onSearchOpenChanged() { barSampler.request() }
+        function onSwitcherOpenChanged() { barSampler.request() }
+        function onDarkModeChanged() { barSampler.request() }
+        function onFolderOpenChanged() { barSampler.request() }
+        function onAppLibraryOpenChanged() { barSampler.request() }
+        function onScreenOnChanged() { if (ShellState.screenOn) barSampler.request() }
+        function onCallActiveChanged() { barSampler.request() }
+    }
+    Connections {
+        target: WallpaperStore
+        function onHomeIdChanged() { barSampler.request() }
+        function onLockIdChanged() { barSampler.request() }
+    }
+
+    // ------------------------------------------------ status bar tap (3.8)
+    // "Scroll to top" for the topmost shell surface with a list: Notification
+    // Center, then search results. Apps get nothing (no Wayland protocol for it).
+    function scrollTarget() {
+        if (ShellState.ccOpen)
+            return null
+        if (ShellState.ncOpen)
+            return findList(ncSlot.item, "notificationList")
+        if (ShellState.searchOpen)
+            return findList(searchSlot.item, "searchResults")
+        return null
+    }
+    function findList(item, name) {
+        if (!item)
+            return null
+        if (item.objectName === name && item.contentY !== undefined)
+            return item
+        const kids = item.children
+        for (let i = 0; i < kids.length; ++i) {
+            const hit = findList(kids[i], name)
+            if (hit)
+                return hit
+        }
+        return null
+    }
+    property var scrollingList: null
+    // Returns the list it scrolls (null when nothing on top offers it).
+    function scrollToTop() {
+        const list = scrollTarget()
+        if (!list)
+            return null
+        const top = list.originY - list.topMargin
+        if (Math.abs(list.contentY - top) < 0.5)
+            return list
+        list.cancelFlick()
+        scrollingList = list
+        scrollSpring.snapTo(list.contentY)
+        scrollSpring.animateTo(top)
+        return list
+    }
+    SpringValue {
+        id: scrollSpring
+        preset: Motion.smooth
+        onValueChanged: if (shell.scrollingList) shell.scrollingList.contentY = value
+        onRunningChanged: if (!running) shell.scrollingList = null
+    }
 
     // Dev/hardware home key.
     Connections {
@@ -139,6 +327,25 @@ Item {
             if (ShellState.locked || !ShellState.screenOn)
                 ShellState.requestWake("notification")
         }
+    }
+    // Texts that arrive while Messages is not running still notify; a tap opens the thread.
+    SmsNotifier {
+        id: smsNotifier
+        objectName: "smsNotifier"
+    }
+    // Apps ask the shell to start/raise another app, optionally with a URI or file
+    // (org.tessera.Shell /org/tessera/Launcher on the session bus, compositor only).
+    ShellLauncher {
+        id: launcher
+        objectName: "shellLauncher"
+        exported: Session.compositor
+    }
+    // Alarms, reminders and calendar alerts apps schedule for while they are closed
+    // (org.tessera.Alerts on the session bus, compositor only; in memory in mock mode).
+    AlertScheduler {
+        id: alertScheduler
+        objectName: "alertScheduler"
+        exported: Session.compositor
     }
     // Incoming call lights the screen too.
     Connections {

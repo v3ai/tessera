@@ -12,3 +12,4 @@ StartupWMClass=@APP_DESKTOP_ID@
 StartupNotify=false
 NoDisplay=@APP_NODISPLAY@
 X-Tessera-App=true
+@APP_EXTRA_LINES@

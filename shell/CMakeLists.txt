@@ -5,6 +5,8 @@ tessera_module(shell
             Tessera.LockScreen Tessera.Notifications Tessera.StatusBar Tessera.ControlCenter
             Tessera.Osd Tessera.Power Tessera.Setup Tessera.Keyboard Tessera.Services
             QtWayland.Compositor QtWayland.Compositor.XdgShell
+    LIBS Qt6::DBus
+    QT DBus
 )
 
 add_executable(tessera main.cpp)

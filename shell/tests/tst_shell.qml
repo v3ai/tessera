@@ -3,6 +3,7 @@ import QtTest
 import Tessera.Core
 import Tessera.Services
 import Tessera.Power
+import Tessera.Notifications
 import Tessera.Shell
 
 Item {
@@ -79,6 +80,134 @@ Item {
                 last = z
                 verify(Registry.has("slot." + expectedOrder[i]))
             }
+        }
+
+        // A stand-in for the keyboard's key area (the stock panel needs a plugin the
+        // test host may lack): takes every press in the bottom 300 pt.
+        Component {
+            id: fakeKeys
+            MouseArea {
+                property int clicks: 0
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 300
+                onClicked: clicks++
+            }
+        }
+
+        function test_homeIndicatorAndSwipeStayAboveKeyboard() {
+            ShellState.setupComplete = true
+            ShellState.locked = false
+            AppModel.launch("org.tessera.mock.music")
+            verify(ShellState.appVisible)
+            var keyboardSlot = findChild(shell, "slot.keyboard")
+            var keys = createTemporaryObject(fakeKeys, keyboardSlot.item)
+            ShellState.keyboardVisible = true
+            verify(slotZ("appswitcher") > slotZ("keyboard"))
+            var indicator = findChild(findChild(shell, "slot.appswitcher").item, "homeIndicator")
+            verify(indicator.visible)
+            // Keys above the edge strip still get their taps ...
+            mouseClick(root, 196, 700)
+            compare(keys.clicks, 1)
+            // ... and a swipe from the very bottom goes home.
+            mousePress(root, 196, 845)
+            for (var i = 1; i <= 10; ++i) {
+                mouseMove(root, 196, 845 - i * 15)
+                wait(5)
+            }
+            mouseRelease(root, 196, 695)
+            verify(!ShellState.appVisible)
+            compare(keys.clicks, 1)
+            // Overlays that sit between the two layers keep the keyboard order.
+            ShellState.ncOpen = true
+            verify(slotZ("appswitcher") < slotZ("keyboard"))
+            ShellState.ncOpen = false
+            ShellState.keyboardVisible = false
+            verify(slotZ("appswitcher") < slotZ("lockscreen"))
+        }
+
+        // ---------------------------------------------- appearance cross-fade (F-18)
+        // Touch, like the phone: mouse clicks on Control Center tiles also reach the
+        // home screen underneath (controlcenter issue, see docs/core-requests/shell.md).
+        // A finger stays down for a few frames, as on the phone.
+        function touchTap(x, y) {
+            var t = touchEvent(root)
+            t.press(0, root, x, y)
+            t.commit()
+            wait(60)
+            t.release(0, root, x, y)
+            t.commit()
+        }
+        function grey(img, x, y) {
+            var c = img.pixel(x, y)
+            return (c.r + c.g + c.b) / 3
+        }
+        function test_appearanceCrossFadesFromTheTapThatFlipsIt() {
+            ShellState.setupComplete = true
+            ShellState.locked = false
+            ShellState.darkMode = false
+            ShellState.ccOpen = true
+            var cc = findChild(shell, "slot.controlcenter").item
+            var tile = findChild(cc, "appearanceTile")
+            verify(tile)
+            wait(800) // CC settles
+            var fade = findChild(shell, "appearanceFade")
+            var snap = findChild(shell, "appearanceSnapshot")
+            verify(fade && snap)
+            verify(!fade.fading)
+            compare(fade.width, 0)    // idle: clipped to nothing
+            var p = tile.mapToItem(root, tile.width / 2, tile.height / 2)
+            var spot = { x: 196, y: 780 }
+            var before = grey(grabImage(root), spot.x, spot.y)
+
+            touchTap(p.x, p.y)
+            compare(ShellState.darkMode, true)
+            verify(!ShellState.appVisible)
+            verify(fade.fading, "no cross-fade after the tile tap")
+            compare(fade.width, root.width)
+            // Freeze the fade (grabs are slow on the software renderer) and look at
+            // the snapshot alone, the new frame alone and the two half and half.
+            var anim = findChild(shell, "appearanceFadeAnim")
+            anim.pause()
+            wait(800) // the new look settles underneath
+            snap.opacity = 0
+            var after = grey(grabImage(root), spot.x, spot.y)
+            snap.opacity = 1
+            var old = grey(grabImage(root), spot.x, spot.y)
+            snap.opacity = 0.5
+            var mid = grey(grabImage(root), spot.x, spot.y)
+            verify(Math.abs(before - after) > 0.05, "light and dark look the same at the probe")
+            verify(Math.abs(old - before) < 0.03, "snapshot is not the old frame: " + old + " vs " + before)
+            verify(Math.abs(mid - (old + after) / 2) < 0.04,
+                   "no blend: old " + old + " mid " + mid + " new " + after)
+            anim.resume()
+            tryVerify(function () { return !fade.fading }, 2000)
+
+            // A switch without a fresh tap (schedule, script) is instant.
+            ShellState.darkMode = false
+            verify(!fade.fading)
+
+            // Reduce Motion keeps the fade, shorter.
+            ShellState.reduceMotion = true
+            compare(shell.appearanceFadeMs, 150)
+            touchTap(p.x, p.y)
+            compare(ShellState.darkMode, true)
+            verify(fade.fading)
+            tryVerify(function () { return !fade.fading }, 1000)
+            ShellState.ccOpen = false
+        }
+
+        function test_noSnapshotWorkOutsideLikelyFlips() {
+            ShellState.setupComplete = true
+            ShellState.locked = false
+            AppModel.launch("org.tessera.mock.music")
+            var fade = findChild(shell, "appearanceFade")
+            var count = shell.snapshotAt
+            mouseClick(root, 196, 400)
+            compare(shell.snapshotAt, count)     // ordinary taps never render a snapshot
+            ShellState.darkMode = !ShellState.darkMode
+            verify(!fade.fading)
         }
 
         function test_backdropsWired() {
@@ -190,6 +319,199 @@ Item {
             tryVerify(function () { return tint.visible && tint.opacity > 0.99 }, 2000)
             Display.nightShift = false
             tryVerify(function () { return !tint.visible }, 2000)
+        }
+
+        // ---------------------------------------------- status bar backdrop (SH-1)
+        Component {
+            id: paint
+            Rectangle { anchors.fill: parent; z: 1000 }
+        }
+        function sampleNow() {
+            var sampler = findChild(shell, "barSampler")
+            verify(sampler, "barSampler missing")
+            var n = sampler.sampleCount
+            sampler.sample()
+            tryVerify(function () { return sampler.sampleCount > n }, 3000)
+            return sampler
+        }
+        // Resample until `pred(luminance)` holds (transitions of earlier steps settle first).
+        function sampleUntil(pred, what) {
+            var sampler = findChild(shell, "barSampler")
+            for (var t = 0; t < 40; ++t) {
+                sampleNow()
+                if (pred(sampler.luminance))
+                    return sampler
+                wait(100)
+            }
+            verify(false, what + ": luminance " + sampler.luminance)
+            return sampler
+        }
+        function unlockNow() {
+            ShellState.setupComplete = true
+            ShellState.locked = false
+            var lock = findChild(shell, "slot.lockscreen").item
+            tryVerify(function () { return !lock.visible }, 3000)
+        }
+        function statusBar() {
+            var bar = findChild(shell, "slot.statusbar").item
+            verify(bar, "status bar missing")
+            return bar
+        }
+
+        function test_statusBarTurnsDarkOverLightWallpaper() {
+            unlockNow()
+            var wall = findChild(shell, "slot.wallpaper").item
+            var white = createTemporaryObject(paint, wall, { color: "white" })
+            var sampler = sampleUntil(function (l) { return l > 0.95 }, "white wallpaper")
+            var bar = statusBar()
+            tryCompare(bar, "lightBackdrop", true)
+            compare(bar.backdropLuminance, sampler.luminance)
+            // The foreground cross-fades to dark content.
+            tryVerify(function () { return bar.foreground.r < 0.1 && bar.foreground.g < 0.1 }, 2000)
+            // Behind an app the band is black again, whatever the wallpaper.
+            AppModel.launch("org.tessera.mock.music")
+            verify(ShellState.appVisible)
+            sampleUntil(function (l) { return l < 0.05 }, "behind an app")
+            tryCompare(bar, "lightBackdrop", false)
+            white.destroy()
+        }
+
+        function test_statusBarLuminanceHysteresis() {
+            unlockNow()
+            var wall = findChild(shell, "slot.wallpaper").item
+            var bar = statusBar()
+            var cover = createTemporaryObject(paint, wall, { color: "black" })
+            sampleUntil(function (l) { return l < 0.02 }, "black wallpaper")
+            tryCompare(bar, "lightBackdrop", false)
+            // 0.55 is between the thresholds: stays light content coming from dark ...
+            cover.color = Qt.rgba(0.55, 0.55, 0.55, 1)
+            var sampler = sampleNow()
+            fuzzyCompare(sampler.luminance, 0.55, 0.02)
+            compare(bar.lightBackdrop, false)
+            // ... flips above 0.62 ...
+            cover.color = Qt.rgba(0.7, 0.7, 0.7, 1)
+            sampleNow()
+            compare(bar.lightBackdrop, true)
+            // ... and holds dark content at 0.55 coming from light.
+            cover.color = Qt.rgba(0.55, 0.55, 0.55, 1)
+            sampleNow()
+            compare(bar.lightBackdrop, true)
+            cover.color = Qt.rgba(0.4, 0.4, 0.4, 1)
+            sampleNow()
+            compare(bar.lightBackdrop, false)
+        }
+
+        function test_lockScreenScrimCountsBehindTheBar() {
+            // On the lock screen the lock layer (wallpaper + scrim) is what is sampled,
+            // not the home wallpaper underneath.
+            var wall = findChild(shell, "slot.wallpaper").item
+            var white = createTemporaryObject(paint, wall, { color: "white" })
+            unlockNow()
+            sampleUntil(function (l) { return l > 0.95 }, "white wallpaper")
+            ShellState.lock()
+            sampleUntil(function (l) { return l < 0.9 }, "lock layer")
+            white.destroy()
+        }
+
+        function test_statusBarTapScrollsNotificationCenterToTop() {
+            unlockNow()
+            var store = Registry.object("NotificationStore")
+            for (var i = 0; i < 14; ++i)
+                store.notify("App " + i, "Title " + i, "A body line that takes some room " + i, "", "org.example.app" + i)
+            ShellState.ncOpen = true
+            var nc = findChild(shell, "slot.notificationcenter").item
+            var list = findChild(nc, "notificationList")
+            verify(list)
+            tryVerify(function () { return list.contentHeight > list.height + 200 }, 3000)
+            list.contentY = list.originY + 200
+            verify(list.contentY > list.originY + 150)
+            // A tap on the bar (outside any pill) scrolls the list back with a spring.
+            mouseClick(root, 120, 14)
+            tryVerify(function () { return Math.abs(list.contentY - list.originY + list.topMargin) < 1 }, 3000)
+            ShellState.ncOpen = false
+            store.clear()
+        }
+
+        function test_statusBarTapWithNothingToScroll() {
+            unlockNow()
+            compare(shell.scrollToTop(), null)
+        }
+
+        // ---------------------------------------------- SMS while Messages is closed (S-3)
+        SignalSpy { id: smsPosted; signalName: "posted" }
+        SignalSpy { id: smsOpen; signalName: "openRequested" }
+
+        function test_smsWhileMessagesClosedNotifies() {
+            var sms = findChild(shell, "smsNotifier")
+            verify(sms, "smsNotifier missing")
+            var store = Registry.object("NotificationStore")
+            store.clear()
+            smsPosted.target = sms
+            smsPosted.clear()
+            verify(Telephony.simulateSms("+1 555 0100", "Running late"))
+            tryCompare(smsPosted, "count", 1)
+            var id = smsPosted.signalArguments[0][0]
+            compare(smsPosted.signalArguments[0][1], "+15550100")
+            var n = store.get(id)
+            compare(n.summary, "+1 555 0100")      // no address book in mock mode: the number
+            compare(n.body, "Running late")
+            compare(n.appId, "org.tessera.Messages")
+            compare(n.category, "im.received")
+            var hints = sms.hintsFor(id)
+            compare(hints["desktop-entry"], "org.tessera.Messages")
+            compare(hints["x-tessera-conversation"], "+15550100")
+            compare(hints["category"], "im.received")
+            // A newer text in the same conversation replaces the card.
+            var before = store.count
+            verify(Telephony.simulateSms("+15550100", "Now really late"))
+            tryCompare(smsPosted, "count", 2)
+            compare(smsPosted.signalArguments[1][0], id)
+            compare(store.count, before)
+            compare(store.get(id).body, "Now really late")
+            // Another sender gets its own card.
+            verify(Telephony.simulateSms("+1 555 0199", "Hello"))
+            tryCompare(smsPosted, "count", 3)
+            verify(smsPosted.signalArguments[2][0] !== id)
+            compare(store.count, before + 1)
+            store.clear()
+            Telephony.resetMock()
+        }
+
+        function test_smsTapOpensTheConversation() {
+            var sms = findChild(shell, "smsNotifier")
+            var store = Registry.object("NotificationStore")
+            store.clear()
+            smsPosted.target = sms
+            smsPosted.clear()
+            smsOpen.target = sms
+            smsOpen.clear()
+            verify(Telephony.simulateSms("+44 20 7946 0000", "Tap me"))
+            tryCompare(smsPosted, "count", 1)
+            var id = smsPosted.signalArguments[0][0]
+            // What a tap on the card does (NotificationActions.open -> activate).
+            store.activate(id)
+            compare(smsOpen.count, 1)
+            compare(smsOpen.signalArguments[0][0], "org.tessera.Messages")
+            compare(smsOpen.signalArguments[0][1], "+442079460000")
+            compare(store.get(id).id, undefined)    // the card is gone
+            compare(sms.conversationFor(id), "")
+            store.clear()
+            Telephony.resetMock()
+        }
+
+        function test_smsWhileMessagesRunsIsLeftToTheApp() {
+            var sms = findChild(shell, "smsNotifier")
+            var store = Registry.object("NotificationStore")
+            store.clear()
+            smsPosted.target = sms
+            smsPosted.clear()
+            AppWindowModel.addMockWindow("org.tessera.Messages", "Messages")
+            verify(sms.appRunning())
+            verify(Telephony.simulateSms("+1 555 0100", "Hi"))
+            wait(50)
+            compare(smsPosted.count, 0)
+            compare(store.count, 0)
+            Telephony.resetMock()
         }
 
         function test_homeKey() {
