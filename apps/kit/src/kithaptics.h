@@ -33,7 +33,9 @@ public:
     QString lastEvent() const { return m_lastEvent; }
     int eventCount() const { return m_count; }
 
-    Q_INVOKABLE void selection();
+    // Rate limited: at most one tick per `selectionInterval` ms per source (extra ticks are
+    // dropped, not queued, and not counted). Controls pass themselves; no source = one shared key.
+    Q_INVOKABLE void selection(QObject *source = nullptr);
     Q_INVOKABLE void impact(int style = Medium);
     Q_INVOKABLE void notification(int type = Success);
     // Event name: selection, impact-<light|medium|heavy|soft|rigid>, notification-<...>;
@@ -49,6 +51,10 @@ Q_SIGNALS:
 private:
     void sendToFeedbackd(const QString &event);
 
+public:
+    static constexpr int selectionInterval = 35;
+
+private:
     bool m_enabled = true;
     bool m_mock = false;
     bool m_vibrateUnsupported = false;
@@ -57,4 +63,5 @@ private:
     QElapsedTimer m_clock;
     qint64 m_lastAny = -1;
     QHash<QString, qint64> m_lastImpact;
+    QHash<const QObject *, qint64> m_lastSelection;
 };

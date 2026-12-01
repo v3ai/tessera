@@ -18,10 +18,22 @@ SpringTicker::SpringTicker(KitSpring *owner)
 
 void SpringTicker::updateCurrentTime(int currentTime)
 {
+    if (!m_owner) { // the spring was destroyed while running: stop from inside a tick
+        stop();
+        deleteLater();
+        return;
+    }
     const int dtMs = currentTime - m_last;
     m_last = currentTime;
-    if (dtMs > 0)
+    if (!m_owner->m_halted && dtMs > 0)
         m_owner->step(qMin(dtMs, 64) / 1000.0);
+    // Stop only from inside a tick: stopping an animation outside the animation driver's
+    // tick (e.g. snapTo() from a touch handler) can make the unified timer stop a driver the
+    // render loop already paused ("stopAnimationDriver: driver is not running").
+    if (m_owner->m_halted) {
+        m_owner->m_halted = false;
+        stop();
+    }
 }
 
 KitSpring::KitSpring(QObject *parent)
@@ -32,9 +44,28 @@ KitSpring::KitSpring(QObject *parent)
     m_clock.start();
 }
 
+KitSpring::~KitSpring()
+{
+    // Destroying a running animation stops it outside the driver's tick (see updateCurrentTime):
+    // let the ticker outlive the spring for one more tick instead.
+    if (m_ticker->state() == QAbstractAnimation::Running) {
+        disconnect(m_ticker, nullptr, this, nullptr);
+        m_ticker->m_owner = nullptr;
+        m_ticker->setParent(nullptr);
+    }
+}
+
 bool KitSpring::running() const
 {
-    return m_ticker->state() == QAbstractAnimation::Running;
+    return m_ticker->state() == QAbstractAnimation::Running && !m_halted;
+}
+
+void KitSpring::halt()
+{
+    if (m_ticker->state() != QAbstractAnimation::Running || m_halted)
+        return;
+    m_halted = true;
+    Q_EMIT runningChanged();
 }
 
 void KitSpring::setValueInternal(qreal v)
@@ -114,7 +145,7 @@ void KitSpring::setPreset(const QVariant &preset)
 
 void KitSpring::snapTo(qreal v)
 {
-    m_ticker->stop();
+    halt();
     const qint64 now = m_clock.elapsed();
     if (m_sampleCount > 0 && now - m_samples[m_sampleCount - 1].t > 100)
         m_sampleCount = 0;
@@ -170,11 +201,16 @@ void KitSpring::animateTo(qreal target, const QVariant &velocity)
     if (KitSettings::systemInstantAnimations() || (qAbs(m_value - m_target) < m_epsilon && qAbs(m_velocity) < m_epsilon * 60)) {
         setValueInternal(m_target);
         setVelocity(0);
-        m_ticker->stop();
+        halt();
         Q_EMIT settled();
         return;
     }
-    if (!running()) {
+    if (m_ticker->state() == QAbstractAnimation::Running) {
+        if (m_halted) {
+            m_halted = false;
+            Q_EMIT runningChanged();
+        }
+    } else {
         m_ticker->m_last = 0;
         m_ticker->start();
     }
@@ -182,13 +218,13 @@ void KitSpring::animateTo(qreal target, const QVariant &velocity)
 
 void KitSpring::stop()
 {
-    m_ticker->stop();
+    halt();
     setVelocity(0);
 }
 
 void KitSpring::advance(qreal seconds)
 {
-    m_ticker->stop();
+    halt();
     step(seconds);
 }
 
@@ -208,8 +244,7 @@ void KitSpring::step(qreal dt)
     if (qAbs(x) < m_epsilon && qAbs(v) < m_epsilon * 60) {
         setVelocity(0);
         setValueInternal(m_target);
-        if (running())
-            m_ticker->stop();
+        halt();
         Q_EMIT settled();
         return;
     }

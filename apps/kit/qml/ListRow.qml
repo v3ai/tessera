@@ -7,6 +7,10 @@
 // Extra custom trailing content goes into `trailingContent` (default property).
 // At accessibility text sizes (`stacked`) the value moves under the title, text wraps instead of
 // truncating and the row grows with the text (foundations spec 3.8).
+// Context menu: set `contextMenu` (a ContextMenu) and optionally `contextMenuItems`; holding the
+// row squeezes it from 0.15 s and at 0.5 s lifts it out as a preview with the menu beside it;
+// sliding the same finger onto a row of the menu and lifting chooses it. Rows that open a menu
+// themselves from onLongPressed (popupFrom(row, x, y)) get the same finger scrubbing.
 import QtQuick
 
 Item {
@@ -26,7 +30,9 @@ Item {
     property bool isFirst: false            // set by ListSection
     property real cornerRadius: 0           // set by ListSection (inset sections round the first/last row)
     property bool showSeparator: !isLast
-    readonly property bool pressed: area.pressed && selectable && !showSwitch
+    property Item contextMenu: null         // a ContextMenu: hold the row to open it with a preview
+    property var contextMenuItems: undefined // rows for this row's menu (default: the menu's items)
+    readonly property bool pressed: area.pressed && selectable && !showSwitch && _scrubMenu === null
     // Value under the title instead of trailing (accessibility text sizes).
     readonly property bool stacked: KitTheme.isAccessibilitySize
     // The card colour behind this row (ListSection / GroupedListView draw it): elevated in overlays.
@@ -35,6 +41,30 @@ Item {
     signal clicked()
     signal toggled(bool on)
     signal longPressed(real x, real y)      // in row coordinates
+
+    // ---- hold: squeeze toward 0.97 from 0.15 s, commit at 0.5 s (only with a context menu)
+    property real _hold: 0
+    property Item _scrubMenu: null          // set by ContextMenu while this row's finger is down
+    function _beginScrub() { area.preventStealing = true }
+    SequentialAnimation {
+        id: holdAnim
+        PauseAnimation { duration: 150 }
+        NumberAnimation { target: row; property: "_hold"; from: 0; to: 1; duration: 350 }
+    }
+    KitSpring { id: squeeze; value: 1; preset: KitMotion.press }
+    on_HoldChanged: if (holdAnim.running) squeeze.snapTo(1 - 0.03 * _hold)
+    function _releaseHold() {
+        holdAnim.stop()
+        _hold = 0
+        if (squeeze.value !== 1)
+            squeeze.animateTo(1, 0)
+    }
+    transform: Scale {
+        origin.x: row.width / 2
+        origin.y: row.height / 2
+        xScale: squeeze.value
+        yScale: squeeze.value
+    }
 
     implicitWidth: parent ? parent.width : 320
     // Minimum height grows with the text at large sizes: max(44, body leading + 22).
@@ -53,6 +83,60 @@ Item {
         color: KitTheme.pressedFill
         opacity: row.pressed ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: row.pressed ? 0 : KitMotion.normal } }
+    }
+
+    // The row's tap area sits BELOW the text and trailing content, so interactive trailing
+    // controls (a SegmentedControl, Stepper, KitButton...) get their own presses; labels and icons
+    // do not take touches, so taps on them still reach the row.
+    MouseArea {
+        id: area
+        anchors.fill: parent
+        enabled: row.enabled && row.selectable && !row.showSwitch
+        pressAndHoldInterval: 500
+        // The switch handles its own taps; the rest of a switch row toggles it too.
+        onClicked: row.clicked()
+        property point pressPos
+        property bool holdCancelled: false
+        onPressed: (m) => {
+            pressPos = Qt.point(m.x, m.y)
+            holdCancelled = false
+            if (row.contextMenu)
+                holdAnim.restart()
+        }
+        onPressAndHold: (m) => {
+            if (holdCancelled)
+                return
+            if (row.contextMenu) {
+                row._releaseHold()
+                row.contextMenu.popupFor(row, row.contextMenuItems)
+                return
+            }
+            KitHaptics.impact(KitHaptics.Medium)
+            row.longPressed(m.x, m.y)
+        }
+        onPositionChanged: (m) => {
+            if (row._scrubMenu) {
+                const p = mapToItem(null, m.x, m.y)
+                row._scrubMenu.scrubMove(p.x, p.y)
+            } else if (!holdCancelled && Math.hypot(m.x - pressPos.x, m.y - pressPos.y) > KitTheme.hysteresis) {
+                holdCancelled = true             // moved before the hold committed
+                row._releaseHold()
+            }
+        }
+        onReleased: (m) => {
+            row._releaseHold()
+            if (row._scrubMenu) {
+                const p = mapToItem(null, m.x, m.y)
+                row._scrubMenu.scrubRelease(p.x, p.y)
+                row._scrubMenu = null
+            }
+            preventStealing = false
+        }
+        onCanceled: {
+            row._releaseHold()
+            row._scrubMenu = null
+            preventStealing = false
+        }
     }
 
     Rectangle {
@@ -163,14 +247,6 @@ Item {
         color: KitTheme.separator
     }
 
-    MouseArea {
-        id: area
-        anchors.fill: parent
-        enabled: row.enabled && row.selectable && !row.showSwitch
-        // The switch handles its own taps; the rest of a switch row toggles it too.
-        onClicked: row.clicked()
-        onPressAndHold: (m) => { KitHaptics.impact(KitHaptics.Medium); row.longPressed(m.x, m.y) }
-    }
     MouseArea {
         anchors.fill: parent
         enabled: row.enabled && row.showSwitch

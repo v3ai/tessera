@@ -1,12 +1,16 @@
-// ActionSheet - choices that slide up from the bottom, with a separate Cancel button.
+// ActionSheet - confirmation choices for something the person just did (discard, delete, sign out).
 //
-//   ActionSheet { id: sheet; anchors.fill: parent; title: "Delete note?"
+//   ActionSheet { id: confirm; anchors.fill: parent; title: "Delete note?"
 //       actions: [{ text: "Delete", destructive: true }, { text: "Archive" }]
-//       onTriggered: (index) => ... }
-//   sheet.present()
+//       onTriggered: (index) => ...; onCancelled: ... }
+//   confirm.present()             // bottom panel with a separate Cancel
+//   confirm.present(someButton)   // anchored panel growing out of the button; tap outside cancels
 //
-// Place it as the last child of the window (above the content). Action rows are
-// "action<i>", the cancel row "cancel".
+// actions: { text, destructive, role: "cancel" }. Destructive actions are listed first, then the
+// others in declared order; `triggered(index)` always reports the declared index. A "cancel" role
+// action is not listed (bottom mode uses its text for the Cancel button). Rows are "action<i>"
+// (declared index), the bottom Cancel button "cancel". When the choices do not fit, they scroll
+// inside the panel; the title and Cancel stay put. Escape cancels.
 import QtQuick
 
 Overlay {
@@ -16,150 +20,265 @@ Overlay {
     property var actions: []
     property string cancelText: "Cancel"
     readonly property bool presented: _shown
+    readonly property bool anchored: _source !== null
     signal triggered(int index)
     signal cancelled()
 
     property bool _shown: false
-    visible: _shown || spring.running || spring.value > 0.001
+    property Item _source: null
+    visible: _shown || spring.running || spring.value > 0.001 || pop.visible
 
-    // 0 = hidden, 1 = shown
+    readonly property real _btnH: 48
+    readonly property real _gap: 8
+    readonly property real _pad: 10
+
+    function _isCancel(a) { return a && (a.role === "cancel") }
+    readonly property string _cancelLabel: {
+        for (const a of actions)
+            if (_isCancel(a))
+                return String(a.text)
+        return cancelText
+    }
+    // Display order: destructive first, then the rest; cancel-role actions are left out.
+    readonly property var _order: {
+        const d = [], o = []
+        for (let i = 0; i < actions.length; ++i) {
+            const a = actions[i]
+            if (_isCancel(a))
+                continue
+            if (a && a.destructive)
+                d.push(i)
+            else
+                o.push(i)
+        }
+        return d.concat(o)
+    }
+
     KitSpring {
         id: spring
         value: 0
         epsilon: 0.0005
-        preset: KitMotion.snappy
+        preset: KitMotion.present
     }
 
-    function present() {
+    function present(sourceItem) {
         _attach()
+        if (_shown)
+            return
         _shown = true
-        spring.animateTo(1, 0)
+        if (sourceItem) {
+            _source = sourceItem
+            pop.open(sourceItem)
+        } else {
+            _source = null
+            spring.preset = KitMotion.present
+            spring.animateTo(1, 0)
+            bottomFlick.contentY = 0
+            keys.forceActiveFocus()
+        }
     }
     function dismiss() {
         if (!_shown)
             return
         _shown = false
-        spring.animateTo(0, 0)
+        if (_source)
+            pop.close()
+        else {
+            spring.preset = KitMotion.popOut
+            spring.animateTo(0, 0)
+        }
     }
     function _pick(i) {
+        if (!_shown)
+            return
         dismiss()
         triggered(i)
     }
+    function _cancel() {
+        if (!_shown)
+            return
+        dismiss()
+        cancelled()
+    }
 
+    Item {
+        id: keys
+        focus: true
+        Keys.onEscapePressed: root._cancel()
+    }
+
+    // ------------------------------------------------------------ shared pieces
+    component Header: Column {
+        id: head
+        visible: root.title !== "" || root.message !== ""
+        spacing: 2
+        bottomPadding: visible ? 8 : 0
+        topPadding: visible ? 6 : 0
+        KitText {
+            width: parent.width
+            visible: root.title !== ""
+            horizontalAlignment: Text.AlignHCenter
+            text: root.title
+            textStyle: "footnote"
+            emphasized: true
+            color: KitTheme.secondaryLabel
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+        }
+        KitText {
+            width: parent.width
+            visible: root.message !== ""
+            horizontalAlignment: Text.AlignHCenter
+            text: root.message
+            textStyle: "footnote"
+            color: KitTheme.secondaryLabel
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+        }
+    }
+    // A stack of capsule buttons with one touch tracker: highlight on touch-down, the highlight
+    // follows the finger from button to button, release triggers the one under it.
+    component ButtonStack: Item {
+        id: stackRoot
+        implicitHeight: col.implicitHeight
+        property int current: -1
+        property bool active: true          // only the visible presentation creates rows
+        Column {
+            id: col
+            width: parent.width
+            spacing: root._gap
+            Repeater {
+                model: stackRoot.active ? root._order : []
+                delegate: Rectangle {
+                    id: act
+                    required property var modelData
+                    readonly property int actionIndex: modelData
+                    readonly property var action: root.actions[actionIndex] || ({})
+                    objectName: "action" + actionIndex
+                    width: col.width
+                    height: Math.max(root._btnH, label.implicitHeight + 20)
+                    radius: Math.min(height / 2, 24)
+                    color: KitTheme.controlFill
+                    Accessible.role: Accessible.Button
+                    Accessible.name: String(action.text)
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: parent.radius
+                        color: KitTheme.pressedFill
+                        opacity: stackRoot.current === act.actionIndex ? 1 : 0
+                    }
+                    KitText {
+                        id: label
+                        anchors.centerIn: parent
+                        width: Math.min(implicitWidth, parent.width - 32)
+                        horizontalAlignment: Text.AlignHCenter
+                        text: String(act.action.text)
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
+                        font: KitTheme.body
+                        color: act.action.destructive ? KitTheme.red : KitTheme.label
+                    }
+                }
+            }
+        }
+        MouseArea {
+            anchors.fill: parent
+            function hit(m) {
+                const c = col.childAt(m.x, m.y)
+                return c && c.actionIndex !== undefined ? c.actionIndex : -1
+            }
+            onPressed: (m) => stackRoot.current = hit(m)
+            onPositionChanged: (m) => stackRoot.current = hit(m)
+            onReleased: (m) => {
+                const i = hit(m)
+                stackRoot.current = -1
+                if (i >= 0)
+                    root._pick(i)
+            }
+            onCanceled: stackRoot.current = -1
+        }
+    }
+
+    // ------------------------------------------------------------ bottom presentation
     Rectangle {
         anchors.fill: parent
-        color: KitTheme.dim.modal
+        visible: !root.anchored
+        color: KitTheme.dimSheet
         opacity: KitMotion.clamp(spring.value, 0, 1)
         MouseArea {
             anchors.fill: parent
-            enabled: root._shown
-            onClicked: { root.dismiss(); root.cancelled() }
+            enabled: root._shown && !root.anchored
+            onClicked: root._cancel()
         }
     }
 
     Column {
         id: stack
         objectName: "actionSheetStack"
-        width: parent.width - 2 * KitTheme.spacing.s
-        x: KitTheme.spacing.s
+        visible: !root.anchored
+        width: parent.width - 2 * root._gap
+        x: root._gap
         // Reduce motion: the sheet sits at its place and fades in instead of sliding up.
-        y: KitMotion.reduced ? root.height - (height + KitTheme.safeBottom + KitTheme.spacing.s)
-                             : root.height - (height + KitTheme.safeBottom + KitTheme.spacing.s) * spring.value
+        y: KitMotion.reduced ? root.height - (height + KitTheme.safeBottom + root._gap)
+                             : root.height - (height + KitTheme.safeBottom + root._gap) * spring.value
         opacity: KitMotion.reduced ? KitMotion.clamp(spring.value, 0, 1) : 1
-        spacing: KitTheme.spacing.s
+        spacing: root._gap
 
-        Rectangle {
+        Item {
+            id: panel
             width: parent.width
-            height: group.height
-            radius: KitTheme.radius.menu
-            color: KitTheme.bg("secondaryGrouped", root.Elevation.elevated)
-            clip: true
-            Column {
-                id: group
-                width: parent.width
-                Item {
-                    visible: root.title !== "" || root.message !== ""
-                    width: parent.width
-                    height: visible ? head.implicitHeight + 24 : 0
-                    Column {
-                        id: head
-                        anchors.centerIn: parent
-                        width: parent.width - 32
-                        spacing: 2
-                        KitText {
-                            width: parent.width
-                            visible: root.title !== ""
-                            horizontalAlignment: Text.AlignHCenter
-                            text: root.title
-                            textStyle: "footnote"
-                            emphasized: true
-                            color: KitTheme.secondaryLabel
-                            wrapMode: Text.WordWrap
-                            elide: Text.ElideNone
-                        }
-                        KitText {
-                            width: parent.width
-                            visible: root.message !== ""
-                            horizontalAlignment: Text.AlignHCenter
-                            text: root.message
-                            textStyle: "footnote"
-                            color: KitTheme.secondaryLabel
-                            wrapMode: Text.WordWrap
-                            elide: Text.ElideNone
-                        }
-                    }
-                }
-                Repeater {
-                    model: root.actions
-                    delegate: Item {
-                        id: act
-                        required property int index
-                        required property var modelData
-                        objectName: "action" + index
-                        width: group.width
-                        height: Math.max(56, actLabel.implicitHeight + 2 * KitTheme.spacing.m)
-                        Rectangle {
-                            width: parent.width
-                            height: KitTheme.hairline
-                            color: KitTheme.separator
-                            visible: act.index > 0 || root.title !== "" || root.message !== ""
-                        }
-                        Rectangle {
-                            anchors.fill: parent
-                            color: KitTheme.pressedFill
-                            opacity: tap.pressed ? 1 : 0
-                        }
-                        KitText {
-                            id: actLabel
-                            anchors.centerIn: parent
-                            width: Math.min(implicitWidth, parent.width - 2 * KitTheme.spacing.l)
-                            horizontalAlignment: Text.AlignHCenter
-                            text: modelData.text
-                            textStyle: "title3"
-                            color: modelData.destructive ? KitTheme.red : KitTheme.accent
-                            wrapMode: Text.WordWrap
-                            elide: Text.ElideNone
-                        }
-                        MouseArea { id: tap; anchors.fill: parent; onClicked: root._pick(act.index) }
-                    }
+            // The panel never runs off the top: 16 pt margin above, the Cancel button below.
+            readonly property real maxH: root.height - 2 * 16 - KitTheme.safeBottom - cancelBtn.height - root._gap
+            height: Math.min(bottomHead.height + bottomButtons.implicitHeight + 2 * root._pad, maxH)
+            KitShadow { anchors.fill: parent; radius: KitTheme.actionPanelRadius; kind: "panel" }
+            KitMaterial {
+                anchors.fill: parent
+                radius: KitTheme.actionPanelRadius
+                source: root.windowContent
+                syncKey: spring.value
+            }
+            Header {
+                id: bottomHead
+                x: root._pad + 6
+                y: root._pad
+                width: parent.width - 2 * x
+            }
+            Flickable {
+                id: bottomFlick
+                objectName: "actionSheetScroll"
+                x: root._pad
+                y: root._pad + bottomHead.height
+                width: parent.width - 2 * root._pad
+                height: parent.height - y - root._pad
+                contentHeight: bottomButtons.implicitHeight
+                interactive: contentHeight > height + 0.5
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+                ButtonStack {
+                    id: bottomButtons
+                    active: !root.anchored
+                    width: bottomFlick.width
+                    height: implicitHeight
                 }
             }
         }
         Rectangle {
+            id: cancelBtn
             objectName: "cancel"
             width: parent.width
             height: Math.max(56, cancelLabel.implicitHeight + 2 * KitTheme.spacing.m)
-            radius: KitTheme.radius.menu
-            color: KitTheme.bg("secondaryGrouped", root.Elevation.elevated)
+            radius: height / 2
+            color: KitTheme.dark ? KitTheme.materialFallback : KitTheme.groupedRowBackground
+            Accessible.role: Accessible.Button
+            Accessible.name: root._cancelLabel
             KitText {
                 id: cancelLabel
                 anchors.centerIn: parent
                 width: Math.min(implicitWidth, parent.width - 2 * KitTheme.spacing.l)
                 horizontalAlignment: Text.AlignHCenter
-                text: root.cancelText
-                textStyle: "title3"
-                emphasized: true
-                color: KitTheme.accent
+                text: root._cancelLabel
+                font: KitTheme.headline
+                color: KitTheme.label
                 wrapMode: Text.WordWrap
                 elide: Text.ElideNone
             }
@@ -167,9 +286,44 @@ Overlay {
                 anchors.fill: parent
                 radius: parent.radius
                 color: KitTheme.pressedFill
-                opacity: cancelTap.pressed ? 1 : 0
+                opacity: cancelTap.pressed && cancelTap.containsMouse ? 1 : 0
             }
-            MouseArea { id: cancelTap; anchors.fill: parent; onClicked: { root.dismiss(); root.cancelled() } }
+            MouseArea { id: cancelTap; anchors.fill: parent; onClicked: root._cancel() }
+        }
+    }
+
+    // ------------------------------------------------------------ anchored presentation
+    Popover {
+        id: pop
+        anchors.fill: parent
+        hosted: false
+        radius: KitTheme.actionPanelRadius
+        preferredWidth: Math.max(220, Math.min(root.width - 32, anchoredMeasure.widest + 2 * 24 + 2 * root._pad))
+        onDismissedOutside: { if (root._shown) { root._shown = false; root.cancelled() } }
+        Column {
+            width: pop.cardWidth
+            topPadding: root._pad
+            bottomPadding: root._pad
+            Header {
+                x: root._pad + 6
+                width: parent.width - 2 * x
+            }
+            ButtonStack {
+                active: root.anchored
+                x: root._pad
+                width: parent.width - 2 * root._pad
+                height: implicitHeight
+            }
+        }
+    }
+    FontMetrics { id: anchoredFm; font: KitTheme.body }
+    QtObject {
+        id: anchoredMeasure
+        readonly property real widest: {
+            let w = 0
+            for (const i of root._order)
+                w = Math.max(w, anchoredFm.advanceWidth(String(root.actions[i].text)))
+            return w
         }
     }
 }

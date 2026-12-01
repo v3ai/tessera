@@ -41,6 +41,24 @@ QtObject {
         return { response: preset.response, dampingFraction: 1.0 }
     }
 
+    // ---- Control presets (kit-controls spec, section 2.2). A motion started by a tap does not
+    // bounce; a motion that continues a gesture with momentum may.
+    readonly property var press: ({ response: 0.22, dampingFraction: 0.75 })        // press-in / out scale
+    readonly property var thumb: ({ response: 0.35, dampingFraction: 0.72 })        // switch knob, thumb after a drag
+    readonly property var lens: ({ response: 0.30, dampingFraction: 0.65 })         // knob swelling into the lens
+    readonly property var segment: ({ response: 0.38, dampingFraction: 0.85 })      // segmented thumb after a tap
+    readonly property var popIn: ({ response: 0.38, dampingFraction: 0.80 })        // menus / popovers growing out
+    readonly property var popOut: ({ response: 0.28, dampingFraction: 1.00 })       // the same collapsing back
+    readonly property var present: smooth                                           // sheets presented by a tap
+    readonly property var sheetRelease: ({ response: 0.45, dampingFraction: 0.86 }) // sheet after a drag
+    readonly property var alertIn: ({ response: 0.40, dampingFraction: 0.85 })      // alert card scale
+    readonly property var wheelSnap: ({ response: 0.30, dampingFraction: 1.00 })    // wheel settling on a row
+    readonly property var progress: ({ response: 0.40, dampingFraction: 1.00 })     // progress value changes
+    // project() takes decelerationNormal (scrolling) or decelerationFast (detents, wheel rows).
+
+    // Reduce motion replaces scale/zoom effects by this opacity cross-fade (not time-scaled).
+    readonly property int crossFade: 150
+
     readonly property int fast: Math.round(150 * timeScale)
     readonly property int normal: Math.round(250 * timeScale)
     readonly property int slow: Math.round(350 * timeScale)

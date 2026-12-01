@@ -338,4 +338,42 @@ QtObject {
     readonly property real hairline: 1 / Math.max(1, Qt.application.screens.length > 0 ? Qt.application.screens[0].devicePixelRatio : 2)
     // Snap a coordinate to the physical pixel grid.
     function snap(v) { return Math.round(v / hairline) * hairline }
+
+    // ---- Controls, menus, overlays (kit-controls spec, section 2.1)
+    readonly property color controlFill: secondaryFill            // unselected track, segmented background, stepper
+    readonly property color thumbColor: "#FFFFFF"                  // switch knob, slider thumb at rest
+    readonly property color segmentThumb: dark ? "#636366" : "#FFFFFF"
+    // Thumb shadow: two layers (y offset / blur / colour); dark mode multiplies the alpha by 1.6.
+    readonly property QtObject thumbShadow: QtObject {
+        readonly property real y1: 3
+        readonly property real blur1: 8
+        readonly property color color1: Qt.rgba(0, 0, 0, theme.dark ? 0.24 : 0.15)
+        readonly property real y2: 3
+        readonly property real blur2: 1
+        readonly property color color2: Qt.rgba(0, 0, 0, theme.dark ? 0.096 : 0.06)
+    }
+    // Panel shadow (menus, popovers, alerts, floating sheets): y offset / blur / colour.
+    readonly property QtObject panelShadow: QtObject {
+        readonly property real y: 12
+        readonly property real blur: 40
+        readonly property color color: Qt.rgba(0, 0, 0, theme.dark ? 0.45 : 0.18)
+    }
+    readonly property color materialTint: dark ? Qt.rgba(40 / 255, 40 / 255, 42 / 255, 0.78) : Qt.rgba(250 / 255, 250 / 255, 252 / 255, 0.78)
+    readonly property color materialFallback: dark ? "#2C2C2E" : "#F2F2F5"
+    readonly property color sheetMaterialTint: dark ? Qt.rgba(28 / 255, 28 / 255, 30 / 255, 0.86) : Qt.rgba(248 / 255, 248 / 255, 250 / 255, 0.86)
+    readonly property color dimSheet: Qt.rgba(0, 0, 0, dark ? 0.48 : 0.20)
+    readonly property color dimAlert: Qt.rgba(0, 0, 0, dark ? 0.48 : 0.20)
+    readonly property color dimContextMenu: Qt.rgba(0, 0, 0, dark ? 0.30 : 0.08)
+    readonly property color grabber: tertiaryLabel
+    readonly property real minHit: 44              // minimum touch target
+    readonly property real hysteresis: 10          // movement before a touch becomes a drag
+    readonly property real panelRadius: 22         // menus, action panels, popover cards
+    readonly property real actionPanelRadius: 26   // action sheet panel (bottom and anchored)
+    readonly property real alertRadius: 34
+    readonly property real sheetRadius: 32         // floating sheet corners
+    readonly property real sheetRadiusLarge: 12    // top corners at the large detent
+    // Increase Contrast: borders on thumbs, stronger separators.
+    readonly property bool highContrast: increaseContrast
+    // The older 51 x 31 switch with a round knob (Toggle.classic follows it).
+    readonly property bool classicSwitch: false
 }

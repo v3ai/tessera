@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -125,6 +126,34 @@ private Q_SLOTS:
         h.setEnabled(true);
         h.reset();
         QCOMPARE(h.eventCount(), 0);
+    }
+
+    // Selection ticks are rate limited per source (35 ms): a fast wheel spin must not buzz.
+    void selectionIsRateLimited()
+    {
+        KitHaptics h;
+        QElapsedTimer t;
+        t.start();
+        for (int i = 0; i < 10; ++i)
+            h.selection();
+        QVERIFY(t.elapsed() < 30);
+        QCOMPARE(h.eventCount(), 1);
+        // other sources have their own budget; impacts are never limited
+        QObject a, b;
+        h.selection(&a);
+        h.selection(&b);
+        h.selection(&a);
+        QCOMPARE(h.eventCount(), 3);
+        h.impact(KitHaptics::Light);
+        h.impact(KitHaptics::Light);
+        QCOMPARE(h.eventCount(), 5);
+        QTest::qWait(KitHaptics::selectionInterval + 10);
+        h.selection();
+        h.selection(&a);
+        QCOMPARE(h.eventCount(), 7);
+        h.reset(); // reset forgets the budget too
+        h.selection();
+        QCOMPARE(h.eventCount(), 1);
     }
 
     // The Settings app writes text size, bold text and haptics into settings.json: running apps follow.

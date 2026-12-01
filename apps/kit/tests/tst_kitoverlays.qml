@@ -321,6 +321,242 @@ TestCase {
         compare(s.detent, "medium")
     }
 
+    Component {
+        id: listSheetHost
+        Item {
+            width: 393
+            height: 807
+            property alias sheet: ls
+            property alias list: flick
+            property int taps: 0
+            Rectangle { anchors.fill: parent; color: "white" }
+            MouseArea { objectName: "pageBehind"; anchors.fill: parent; onClicked: parent.taps++ }
+            Sheet {
+                id: ls
+                objectName: "sheet"
+                anchors.fill: parent
+                title: "List"
+                leading: NavButton { text: "Cancel" }
+                trailing: NavButton { text: "Done"; bold: true }
+                Flickable {
+                    id: flick
+                    anchors.fill: parent
+                    contentHeight: 2000
+                    Column {
+                        Repeater {
+                            model: 40
+                            delegate: Rectangle { width: 393; height: 50; color: index % 2 ? "#eee" : "#ddd"; required property int index }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    function slowDrag(item, x0, y0, x1, y1, steps, delay) {
+        mousePress(item, x0, y0)
+        for (let i = 1; i <= steps; ++i)
+            mouseMove(item, x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps, delay)
+        mouseRelease(item, x1, y1)
+    }
+    function test_sheetContentDragDownDismisses() {
+        const h = createTemporaryObject(listSheetHost, tc)
+        let closed = 0
+        h.sheet.closed.connect(() => closed++)
+        h.sheet.present("medium")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.mediumY) < 1, 3000)
+        slowDrag(h, 200, 520, 200, 780, 12, 16)
+        tryVerify(() => !h.sheet.presented, 1000)
+        tryVerify(() => !h.sheet.visible, 3000)
+        compare(closed, 1)
+        compare(h.list.contentY, 0)
+    }
+    function test_sheetContentDragUpExpands() {
+        const h = createTemporaryObject(listSheetHost, tc)
+        h.sheet.present("medium")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.mediumY) < 1, 3000)
+        KitHaptics.reset()
+        slowDrag(h, 200, 700, 200, 450, 12, 16)
+        compare(h.sheet.detent, "large")
+        compare(h.list.contentY, 0)                 // the sheet moved, not the list
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.largeY) < 1, 3000)
+        compare(KitHaptics.lastEvent, "impact-light")
+        // at the largest detent an upward drag scrolls the content
+        slowDrag(h, 200, 600, 200, 400, 10, 20)
+        verify(h.list.contentY > 100, "content scrolled " + h.list.contentY)
+        compare(h.sheet.detent, "large")
+    }
+    function test_sheetContentScrolledDownScrollsFirst() {
+        const h = createTemporaryObject(listSheetHost, tc)
+        h.sheet.present("large")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.largeY) < 1, 3000)
+        h.list.contentY = 400
+        slowDrag(h, 200, 300, 200, 380, 8, 30)
+        tryVerify(() => !h.list.moving, 3000)
+        verify(h.list.contentY < 400 && h.list.contentY > 200, "scrolled back " + h.list.contentY)
+        compare(h.sheet.detent, "large")
+        verify(Math.abs(h.sheet.position - h.sheet.largeY) < 1)
+    }
+    function test_sheetGrabberTapCycles() {
+        const h = createTemporaryObject(listSheetHost, tc)
+        h.sheet.present("medium")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.mediumY) < 1, 3000)
+        const g = find(h.sheet, "sheetGrabberArea")
+        mouseClick(g)
+        compare(h.sheet.detent, "large")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.largeY) < 1, 3000)
+        mouseClick(g)
+        compare(h.sheet.detent, "medium")          // wraps to the smallest
+        compare(h.sheet.selectedDetent, "medium")
+    }
+    function test_sheetHeaderAligned() {
+        const h = createTemporaryObject(listSheetHost, tc)
+        h.sheet.present("medium")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.mediumY) < 1, 3000)
+        const title = find(h.sheet, "sheetTitle")
+        const lead = find(h.sheet, "sheetLeading")
+        const trail = find(h.sheet, "sheetTrailing")
+        const tc0 = title.mapToItem(h, 0, title.height / 2).y
+        verify(Math.abs(tc0 - lead.mapToItem(h, 0, lead.height / 2).y) < 0.5)
+        verify(Math.abs(tc0 - trail.mapToItem(h, 0, trail.height / 2).y) < 0.5)
+        const btn = lead.children[0]
+        verify(Math.abs(tc0 - btn.mapToItem(h, 0, btn.height / 2).y) < 0.5)
+    }
+    function test_sheetNotDismissibleSpringsBack() {
+        const h = createTemporaryObject(listSheetHost, tc)
+        h.sheet.dismissible = false
+        let attempts = 0
+        h.sheet.dismissAttempted.connect(() => attempts++)
+        h.sheet.present("medium")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.mediumY) < 1, 3000)
+        slowDrag(h, 200, h.sheet.mediumY + 20, 200, 790, 12, 16)
+        compare(attempts, 1)
+        verify(h.sheet.presented)
+        compare(KitHaptics.lastEvent, "notification-warning")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.mediumY) < 1, 3000)
+        mouseClick(h, 200, 100)                    // dim tap: attempt again
+        compare(attempts, 2)
+        verify(h.sheet.presented)
+    }
+    function test_sheetUndimmedMediumLetsPageTaps() {
+        const h = createTemporaryObject(listSheetHost, tc)
+        h.sheet.largestUndimmedDetent = "medium"
+        h.sheet.present("medium")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.mediumY) < 1, 3000)
+        mouseClick(h, 200, 100)
+        compare(h.taps, 1)
+        verify(h.sheet.presented)
+        h.sheet.setDetent("large")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.largeY) < 1, 3000)
+        mouseClick(h, 200, 5)                      // dimmed now: the dim takes it and dismisses
+        compare(h.taps, 1)
+        verify(!h.sheet.presented)
+    }
+    Component {
+        id: fitSheetHost
+        Item {
+            width: 393
+            height: 807
+            property alias sheet: fs
+            Sheet {
+                id: fs
+                anchors.fill: parent
+                title: "Fit"
+                detents: ["fit", "large"]
+                Rectangle { width: 393; implicitHeight: 200; color: "#ddd" }
+            }
+        }
+    }
+    function test_sheetMediumIsHalfOfLarge() {
+        const h = createTemporaryObject(hostComp, tc)
+        const s = h.sheet
+        s.present("medium")
+        tryVerify(() => Math.abs(s.position - s.mediumY) < 1, 3000)
+        const largeH = h.height - s.largeY
+        fuzzyCompare(h.height - s.mediumY, largeH / 2, 0.5)
+        // floating below large: inset from the sides and the bottom, all corners round
+        const card = find(s, "sheetCard")
+        fuzzyCompare(s.floatProgress, 1, 0.001)
+        fuzzyCompare(card.x, 8, 0.01)
+        fuzzyCompare(card.width, h.width - 16, 0.01)
+        fuzzyCompare(card.y + card.height, h.height - 8, 0.5)
+        fuzzyCompare(card.radius, KitTheme.sheetRadius, 0.01)
+        // edge-attached at large
+        s.setDetent("large")
+        tryVerify(() => Math.abs(s.position - s.largeY) < 0.5, 3000)
+        fuzzyCompare(card.x, 0, 0.05)
+        fuzzyCompare(card.width, h.width, 0.1)
+        verify(card.y + card.height > h.height)
+        fuzzyCompare(card.radius, KitTheme.sheetRadiusLarge, 0.1)
+        s.dismiss()
+    }
+    Component {
+        id: keyboardHost
+        Item {
+            width: 393
+            height: 807
+            property alias sheet: ks
+            property alias input: field
+            Sheet {
+                id: ks
+                anchors.fill: parent
+                title: "Rename"
+                TextInput { id: field; x: 20; y: 20; width: 200; height: 30; text: "Draft" }
+            }
+        }
+    }
+    function test_sheetKeyboardLiftsToLarge() {
+        const h = createTemporaryObject(keyboardHost, tc)
+        const s = h.sheet
+        s.present("medium")
+        tryVerify(() => Math.abs(s.position - s.mediumY) < 1, 3000)
+        h.input.forceActiveFocus()
+        verify(h.input.activeFocus)
+        h.height = 807 - 300                        // the keyboard opens: the window shrinks
+        compare(s.detent, "large")
+        tryVerify(() => Math.abs(s.position - s.largeY) < 1, 3000)
+        h.height = 807                              // and closes again
+        compare(s.detent, "medium")
+        tryVerify(() => Math.abs(s.position - s.mediumY) < 1, 3000)
+        // without a focused input a resize keeps the detent
+        h.input.focus = false
+        h.height = 600
+        compare(s.detent, "medium")
+        h.height = 807
+        s.dismiss()
+    }
+    function test_pageRecedesAtLarge() {
+        const w = createTemporaryObject(winComp, tc)
+        wait(200)
+        const page = w.nav.push(sheetPage, {})
+        tryVerify(() => w.nav.depth === 2 && w.nav.progress === 1, 3000)
+        const s = page.sheet
+        s.present("medium")
+        tryVerify(() => Math.abs(s.position - s.mediumY) < 1, 3000)
+        verify(w.contentRoot.scale > 0.999)
+        s.setDetent("large")
+        tryVerify(() => Math.abs(s.position - s.largeY) < 0.5, 3000)
+        fuzzyCompare(w.recession, 1, 0.01)
+        verify(w.contentRoot.scale < 1)
+        fuzzyCompare(w.contentRoot.scale, (393 - 24) / 393, 0.002)
+        s.setDetent("medium")
+        tryVerify(() => Math.abs(w.contentRoot.scale - 1) < 0.0005, 3000)
+        s.setDetent("large")
+        tryVerify(() => w.contentRoot.scale < 1, 3000)
+        s.dismiss()
+        tryVerify(() => !s.visible, 3000)
+        compare(w.recession, 0)
+        compare(w.contentRoot.scale, 1)
+    }
+    function test_sheetFitDetentUsesContentHeight() {
+        const h = createTemporaryObject(fitSheetHost, tc)
+        h.sheet.present("fit")
+        tryVerify(() => !h.sheet.visible || Math.abs(h.sheet.position - (807 - 56 - 200 - KitTheme.safeBottom)) < 1, 3000)
+        compare(h.sheet.detent, "fit")
+        h.sheet.detents = [{ name: "third", fraction: 0.33 }, "large"]
+        h.sheet.present("third")
+        tryVerify(() => Math.abs(h.sheet.position - (h.sheet.largeY + (807 - h.sheet.largeY) * 0.67)) < 1, 3000)
+    }
+
     // ------------------------------------------------------------------ action sheet
     function test_actionSheetPicksAndCancels() {
         const h = createTemporaryObject(hostComp, tc)
@@ -344,6 +580,156 @@ TestCase {
         compare(h.picked[2], "action-cancel")
     }
 
+    function test_actionSheetManyActionsScroll() {
+        const h = createTemporaryObject(hostComp, tc)
+        const many = []
+        for (let i = 0; i < 13; ++i)
+            many.push({ text: "Choice " + i })
+        h.action.actions = many
+        h.action.present()
+        wait(700)
+        const stack = find(h.action, "actionSheetStack")
+        verify(stack.mapToItem(h, 0, 0).y >= 16, "top " + stack.mapToItem(h, 0, 0).y)
+        const first = find(h.action, "action0")
+        verify(first.mapToItem(h, 0, 0).y >= 0)
+        const cancel = find(h.action, "cancel")
+        verify(cancel.mapToItem(h, 0, 0).y + cancel.height <= h.height)
+        const scroll = find(h.action, "actionSheetScroll")
+        verify(scroll.interactive)
+        compare(scroll.contentY, 0)
+        // flick up: the last choice comes into view inside the panel
+        const p = scroll.mapToItem(h, scroll.width / 2, scroll.height - 20)
+        mousePress(h, p.x, p.y)
+        for (let i = 1; i <= 10; ++i)
+            mouseMove(h, p.x, p.y - 50 * i, 16)
+        mouseRelease(h, p.x, p.y - 500)
+        tryVerify(() => !scroll.moving, 3000)
+        const last = find(h.action, "action12")
+        const ly = last.mapToItem(scroll, 0, 0).y
+        verify(ly >= 0 && ly + last.height <= scroll.height + 1, "last visible at " + ly)
+        compare(h.picked.length, 0)              // flicking chose nothing
+    }
+
+    function test_actionSheetDestructiveFirstKeepsIndexes() {
+        const h = createTemporaryObject(hostComp, tc)
+        h.action.actions = [{ text: "Archive" }, { text: "Delete", destructive: true }, { text: "Nope", role: "cancel" }]
+        h.action.present()
+        wait(700)
+        const archive = find(h.action, "action0")
+        const del = find(h.action, "action1")
+        verify(del.y < archive.y, "destructive first")
+        compare(find(h.action, "action2"), null)          // the cancel role is the Cancel button
+        mouseClick(archive)
+        compare(h.picked, ["action0"])
+        h.action.present()
+        wait(600)
+        keyClick(Qt.Key_Escape)
+        compare(h.picked, ["action0", "action-cancel"])
+    }
+
+    Component {
+        id: anchoredHost
+        Item {
+            width: 393
+            height: 807
+            property alias action: action
+            property alias source: src
+            property var picked: []
+            Rectangle { id: src; x: 280; y: 120; width: 90; height: 44; color: "#ccc" }
+            ActionSheet {
+                id: action
+                anchors.fill: parent
+                title: "Discard draft?"
+                actions: [{ text: "Discard", destructive: true }, { text: "Save draft" }, { text: "Cancel", role: "cancel" }]
+                onTriggered: (i) => picked = picked.concat(["action" + i])
+                onCancelled: picked = picked.concat(["cancel"])
+            }
+        }
+    }
+    function test_actionSheetAnchoredNoCancel() {
+        const h = createTemporaryObject(anchoredHost, tc)
+        h.action.present(h.source)
+        verify(h.action.anchored)
+        wait(700)
+        verify(!find(h.action, "cancel").visible || !find(h.action, "actionSheetStack").visible)
+        mouseClick(h, 40, 600)                  // outside
+        compare(h.picked, ["cancel"])
+        tryVerify(() => !h.action.visible, 3000)
+    }
+    function test_actionSheetAnchoredBelowSource() {
+        const h = createTemporaryObject(anchoredHost, tc)
+        h.action.present(h.source)
+        wait(700)
+        const card = find(h.action, "popoverCard")
+        const r = card.mapToItem(h, 0, 0)
+        verify(r.y >= 120 + 44 + 8 - 0.5, "below the source: " + r.y)
+        // trailing third: trailing edges aligned (clamped to the 8 pt margin)
+        verify(Math.abs(r.x + card.width - Math.min(370, 393 - 8)) < 1, "trailing aligned: " + (r.x + card.width))
+        const discard = find(h.action, "action0")
+        mouseClick(discard)
+        compare(h.picked, ["action0"])
+    }
+
+    // ------------------------------------------------------------------ popover
+    Component {
+        id: popHost
+        Item {
+            width: 393
+            height: 807
+            property alias pop: pop
+            Popover {
+                id: pop
+                anchors.fill: parent
+                preferredWidth: 200
+                Rectangle { width: pop.cardWidth; height: 300; color: "#eee" }
+            }
+        }
+    }
+    function test_popoverPlacementBelowAboveClamp() {
+        const h = createTemporaryObject(popHost, tc)
+        const card = h.pop.card
+        // 1. room below, source in the leading third: below, leading edges aligned
+        h.pop.openAt(Qt.rect(20, 100, 60, 40))
+        wait(500)
+        verify(!h.pop.above)
+        compare(card.y, 148)
+        compare(card.x, 20)
+        h.pop.close()
+        tryVerify(() => !h.pop.visible, 3000)
+        // 2. near the bottom, centred source: above, centred
+        h.pop.openAt(Qt.rect(170, 700, 60, 40))
+        wait(500)
+        verify(h.pop.above)
+        compare(card.y + card.height, 692)
+        compare(card.x, 100)
+        h.pop.close()
+        tryVerify(() => !h.pop.visible, 3000)
+        // 3. trailing source at the window edge: clamped to the 8 pt margin, content scrolls when
+        //    neither side has room
+        h.height = 450
+        h.pop.openAt(Qt.rect(360, 200, 40, 40))
+        wait(500)
+        compare(card.x + card.width, 393 - 8)
+        verify(card.height < 300 && h.pop.flickable.interactive)
+        verify(card.y >= 8 && card.y + card.height <= 450 - KitTheme.safeBottom - 8 + 0.5)
+    }
+    function test_popoverReducedMotionFades() {
+        KitSettings.reduceMotionOverride = 1
+        const h = createTemporaryObject(popHost, tc)
+        h.pop.openAt(Qt.rect(20, 100, 60, 40))
+        wait(40)
+        const card = h.pop.card
+        compare(card.transform[0].xScale, 1)
+        verify(card.opacity < 1, "fading in: " + card.opacity)
+        tryVerify(() => card.opacity === 1, 1000)
+        let tapped = 0
+        h.pop.dismissedOutside.connect(() => tapped++)
+        mouseClick(h, 300, 700)
+        compare(tapped, 1)
+        tryVerify(() => !h.pop.visible, 1000)
+        KitSettings.reduceMotionOverride = -1
+    }
+
     // ------------------------------------------------------------------ alert
     function test_alertButtons() {
         const h = createTemporaryObject(hostComp, tc)
@@ -363,6 +749,114 @@ TestCase {
         compare(h.picked[1], "alert0")
     }
 
+    function test_alertLongTitlesStack() {
+        const h = createTemporaryObject(hostComp, tc)
+        h.alert.actions = [{ text: "Delete Every Photo Forever", destructive: true }, { text: "Keep Them All", bold: true }]
+        h.alert.present()
+        wait(600)
+        verify(!h.alert.sideBySide)
+        const a = find(h.alert, "alertAction0")
+        const b = find(h.alert, "alertAction1")
+        compare(a.x, b.x)
+        verify(a.y !== b.y)
+        verify(b.y < a.y, "primary on top")
+        for (const btn of [a, b]) {
+            const label = btn.children[btn.children.length - 1]
+            verify(label.width <= btn.width, "label fits its button")
+            verify(label.x >= 0 && label.x + label.width <= btn.width)
+        }
+        const card = find(h.alert, "alertCard")
+        verify(a.mapToItem(card, 0, 0).y + a.height <= card.height)
+    }
+
+    function test_alertTwoShortSideBySide() {
+        const h = createTemporaryObject(hostComp, tc)
+        h.alert.actions = [{ text: "Delete", bold: true }, { text: "Cancel", role: "cancel" }]
+        h.alert.present()
+        wait(600)
+        verify(h.alert.sideBySide)
+        const primary = find(h.alert, "alertAction0")
+        const cancel = find(h.alert, "alertAction1")
+        compare(primary.y, cancel.y)
+        verify(cancel.x < primary.x, "cancel leading, primary trailing")
+        // sliding from one button to the other moves the highlight; release picks the second
+        const p0 = cancel.mapToItem(h, cancel.width / 2, cancel.height / 2)
+        const p1 = primary.mapToItem(h, primary.width / 2, primary.height / 2)
+        mousePress(h, p0.x, p0.y)
+        mouseMove(h, (p0.x + p1.x) / 2, p0.y, 20)
+        mouseMove(h, p1.x, p1.y, 20)
+        mouseRelease(h, p1.x, p1.y)
+        compare(h.picked, ["alert0"])
+    }
+
+    function test_alertReturnTriggersPrimary() {
+        const h = createTemporaryObject(hostComp, tc)
+        let cancelled = 0
+        h.alert.cancelled.connect(() => cancelled++)
+        h.alert.actions = [{ text: "Cancel" }, { text: "Save", bold: true }]
+        h.alert.present()
+        wait(300)
+        keyClick(Qt.Key_Return)
+        compare(h.picked, ["alert1"])
+        tryVerify(() => !h.alert.visible, 3000)
+        h.alert.present()
+        wait(300)
+        keyClick(Qt.Key_Escape)
+        compare(h.picked, ["alert1", "alert0"])
+        compare(cancelled, 1)
+    }
+
+    function test_alertNoHapticByDefault() {
+        const h = createTemporaryObject(hostComp, tc)
+        const before = KitHaptics.eventCount
+        h.alert.present()
+        wait(300)
+        compare(KitHaptics.eventCount, before)
+        h.alert.dismiss()
+        tryVerify(() => !h.alert.visible, 3000)
+        h.alert.haptic = "error"
+        h.alert.present()
+        compare(KitHaptics.lastEvent, "notification-error")
+    }
+
+    function test_alertFadesOutWithoutScaleAndIgnoresInput() {
+        const h = createTemporaryObject(hostComp, tc)
+        h.alert.present()
+        wait(600)
+        const card = find(h.alert, "alertCard")
+        const s = card.scale
+        mouseClick(find(h.alert, "alertAction1"))
+        compare(h.picked, ["alert1"])
+        verify(h.alert.visible)                    // still fading
+        compare(card.scale, s)
+        mouseClick(find(h.alert, "alertAction0"))  // no input while fading
+        compare(h.picked, ["alert1"])
+        tryVerify(() => !h.alert.visible, 1000)
+    }
+
+    function test_alertTextFieldsAndLongMessageScroll() {
+        const h = createTemporaryObject(hostComp, tc)
+        h.alert.message = "Lorem ipsum dolor sit amet. ".repeat(80)
+        h.alert.textFields = [{ placeholder: "Name" }]
+        h.alert.requiresText = true
+        h.alert.actions = [{ text: "Cancel" }, { text: "Rename", bold: true }]
+        h.alert.present()
+        wait(400)
+        const card = find(h.alert, "alertCard")
+        verify(card.height <= h.height - 64 + 0.5, "card fits the window")
+        const text = find(h.alert, "alertText")
+        verify(text.interactive, "long text scrolls")
+        const btn = find(h.alert, "alertAction1")
+        const y = btn.mapToItem(h, 0, 0).y
+        verify(y > 0 && y + btn.height < h.height, "buttons stay visible")
+        keyClick(Qt.Key_Return)                    // empty field: no primary
+        verify(h.alert.presented)
+        keyClick("x")
+        compare(h.alert.fieldText(0), "x")
+        keyClick(Qt.Key_Return)
+        compare(h.picked, ["alert1"])
+    }
+
     function test_alertWithThreeActionsStacksThem() {
         const h = createTemporaryObject(hostComp, tc)
         h.alert.actions = [{ text: "A" }, { text: "B" }, { text: "C" }]
@@ -375,6 +869,130 @@ TestCase {
     }
 
     // ------------------------------------------------------------------ context menu
+    Component {
+        id: rowMenuHost
+        Item {
+            width: 393
+            height: 807
+            property alias row: r
+            property alias menu: cm
+            property alias list: flick
+            property var picked: []
+            Flickable {
+                id: flick
+                anchors.fill: parent
+                contentHeight: 2000
+                Column {
+                    y: 200
+                    width: parent.width
+                    ListRow {
+                        id: r
+                        objectName: "holdRow"
+                        title: "Hold me"
+                        contextMenu: cm
+                    }
+                }
+            }
+            ContextMenu {
+                id: cm
+                anchors.fill: parent
+                items: [{ text: "Delete", icon: "trash", destructive: true }, { text: "Copy", icon: "copy" },
+                        { text: "Share", icon: "share" }, { text: "Hidden", disabled: true }]
+                onTriggered: (i) => picked = picked.concat([i])
+            }
+        }
+    }
+    function test_contextMenuCommitsAt500ms() {
+        const h = createTemporaryObject(rowMenuHost, tc)
+        wait(50)
+        mousePress(h.row, 100, 20)
+        wait(300)
+        verify(!h.menu.presented)
+        verify(h.row.transform[0].xScale < 1, "squeezing: " + h.row.transform[0].xScale)
+        tryVerify(() => h.menu.presented, 400)
+        compare(KitHaptics.lastEvent, "impact-medium")
+        verify(h.menu.previewShown)
+        mouseRelease(h.row, 100, 20)
+        verify(h.menu.presented)                   // release after commit chooses nothing
+        compare(h.picked.length, 0)
+        // destructive last, disabled hidden, declared indexes kept
+        wait(500)
+        const del = find(h.menu, "menuItem0"), copy = find(h.menu, "menuItem1")
+        verify(del.y > copy.y)
+        compare(find(h.menu, "menuItem3"), null)
+        mouseClick(copy)
+        compare(h.picked, [1])
+        tryVerify(() => !h.menu.visible, 3000)
+    }
+    function test_contextMenuMoveCancels() {
+        const h = createTemporaryObject(rowMenuHost, tc)
+        wait(50)
+        mousePress(h.row, 100, 20)
+        wait(200)
+        mouseMove(h.row, 115, 20)
+        wait(500)
+        verify(!h.menu.presented)
+        mouseRelease(h.row, 115, 20)
+        tryVerify(() => h.row.transform[0].xScale === 1, 2000)
+    }
+    function test_contextMenuScrubSelects() {
+        const h = createTemporaryObject(rowMenuHost, tc)
+        wait(50)
+        mousePress(h.row, 100, 20)
+        wait(600)
+        verify(h.menu.presented)
+        wait(400)
+        const share = find(h.menu, "menuItem2")
+        const p = share.mapToItem(h.row, share.width / 2, share.height / 2)
+        mouseMove(h.row, 100, 40, 20)
+        mouseMove(h.row, p.x, (20 + p.y) / 2, 20)
+        mouseMove(h.row, p.x, p.y, 20)
+        compare(KitHaptics.lastEvent, "selection")
+        mouseRelease(h.row, p.x, p.y)
+        compare(h.picked, [2])
+        compare(h.list.contentY, 0)                 // the list did not scroll under the scrub
+    }
+    function test_contextMenuPreviewAboveMenu() {
+        const h = createTemporaryObject(rowMenuHost, tc)
+        wait(50)
+        mousePress(h.row, 100, 20)
+        wait(600)
+        mouseRelease(h.row, 100, 20)
+        wait(600)
+        const preview = find(h.menu, "contextPreview")
+        const card = find(h.menu, "contextMenuCard")
+        const pb = preview.mapToItem(h, 0, preview.height).y
+        verify(card.mapToItem(h, 0, 0).y >= pb + 8, "menu below the preview: " + card.y + " vs " + pb)
+        verify(Math.abs(preview.mapToItem(h, 0, 0).y - 200) < 1, "preview stays where the row is")
+        mouseClick(h, 200, 700)                    // outside
+        verify(!h.menu.presented)
+        tryVerify(() => !h.menu.visible, 3000)
+        compare(h.picked.length, 0)
+    }
+    function test_contextMenuLongListScrolls() {
+        const h = createTemporaryObject(hostComp, tc)
+        const rows = []
+        for (let i = 0; i < 24; ++i)
+            rows.push({ text: "Entry " + i })
+        h.menu.popupAt(100, 100, rows)
+        wait(600)
+        const card = find(h.menu, "contextMenuCard")
+        verify(card.y >= 0 && card.y + card.height <= 807 - KitTheme.safeBottom)
+        verify(card.height < 24 * 44)
+        const last = find(h.menu, "menuItem23")
+        verify(last)
+        compare(find(h.menu, "menuItem0").parent.parent.parent.interactive, true)
+    }
+    function test_contextMenuRowWraps() {
+        const h = createTemporaryObject(hostComp, tc)
+        h.menu.popupAt(100, 100, [{ text: "Move this conversation to the archive folder and mark it read" }, { text: "Short" }])
+        wait(500)
+        verify(find(h.menu, "menuItem0").height > 44)
+        compare(find(h.menu, "menuItem1").height, 44)
+        const card = find(h.menu, "contextMenuCard")
+        verify(card.width <= 280 && card.width >= 180)
+    }
+
     function test_contextMenuPopsNearPointAndPicks() {
         const h = createTemporaryObject(hostComp, tc)
         h.menu.popupAt(100, 300)
@@ -440,7 +1058,7 @@ TestCase {
         verify(s.presented)
         compare(s.detent, "medium")
         verify(Math.abs(s.position - s.mediumY) < 1)
-        compare(s.mediumY, 350)
+        compare(s.mediumY, s.largeY + (700 - s.largeY) / 2)       // half of the large sheet
         verify(s.visible)
         mouseClick(cancel)
         tryVerify(() => !s.visible, 3000)

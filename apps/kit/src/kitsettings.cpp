@@ -131,6 +131,26 @@ void KitSettings::setDarkOverride(int v)
     Q_EMIT darkChanged();
 }
 
+int KitSettings::reduceMotionOverride() const
+{
+    const auto it = m_overrides.constFind(QStringLiteral("reduceMotion"));
+    if (it == m_overrides.constEnd())
+        return -1;
+    return it->toBool() ? 1 : 0;
+}
+
+// Same as setOverride("reduceMotion", ...), with -1 removing the override.
+void KitSettings::setReduceMotionOverride(int v)
+{
+    v = qBound(-1, v, 1);
+    if (v == reduceMotionOverride())
+        return;
+    const bool before = m_reduceMotion;
+    setOverride(QStringLiteral("reduceMotion"), v < 0 ? QVariant() : QVariant(v == 1));
+    if (before == m_reduceMotion)
+        Q_EMIT reduceMotionChanged(); // the override changed even though the effective value did not
+}
+
 void KitSettings::setInstantAnimations(bool on)
 {
     g_instant.store(on);
