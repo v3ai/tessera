@@ -32,7 +32,12 @@ depends="
 	qt6-qtvirtualkeyboard
 	qt6-qtwayland
 	xkeyboard-config
+	xwayland
+	xwayland-satellite
 	"
+# xwayland, xwayland-satellite: X11 apps. tessera starts the satellite on demand
+#   (and tessera-xwayland.service steps aside); without the binary the feature
+#   stays off and Wayland apps are unaffected.
 # Shared libraries (so:) are added automatically. The D-Bus services the shell
 # talks to (NetworkManager, ModemManager, BlueZ, upower, ...) are pulled in by
 # postmarketos-ui-tessera; without them the matching features report
@@ -70,8 +75,12 @@ makedepends="
 	"
 # libcamera-dev/opencv-dev: tessera-faced (face unlock engine) is built only
 # when both are found; it goes to tessera-face.
-# wayland-dev/wayland-protocols: tools/testclient builds tessera-idleclient (used by
-# ctest) only with them; without wayland-protocols CMake configure fails.
+# wayland-dev: the tessera binary links wayland-server through pkg-config
+# (shell/CMakeLists.txt, protocol version fixes); listed although
+# qt6-qtwayland-dev usually brings it.
+# wayland-protocols (+ wayland-scanner from wayland-dev): tools/testclient builds
+# tessera-idleclient and the shell tests tessera-shellclient (both used by ctest)
+# only with them; without wayland-protocols CMake configure fails.
 # sed: apps.imports needs GNU sed (\U). gst-plugins-*: app.camera.real_backend
 # crashes without autoaudiosrc. bash: ctest runs scripts/check-names.sh, check-shellstate-writes.sh and
 # run-nested.sh (bash arrays/PIPESTATUS). grep: check-names.sh relies on GNU
@@ -269,16 +278,22 @@ _app() {
 	browser)
 		depends="$depends qt6-qtwebengine ca-certificates-bundle xdg-utils" ;;
 	camera)
+		# Capture pipelines (apps/camera README, core request 7): libcamerasrc,
+		# pipewiresrc, mp4mux/pulsesrc/vp8enc/webmmux (good), h264parse (bad),
+		# x264enc (ugly) as the H.264 encoder.
 		depends="$depends libcamera libcamera-gstreamer libcamera-ipa
-			gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugin-pipewire
-			pipewire pipewire-spa-libcamera qt6-qtmultimedia qt6-qtmultimedia-gstreamer" ;;
+			gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly
+			gst-plugin-pipewire pipewire pipewire-spa-libcamera
+			qt6-qtmultimedia qt6-qtmultimedia-gstreamer" ;;
 	music)
 		depends="$depends qt6-qtmultimedia qt6-qtmultimedia-gstreamer
 			gst-plugins-base gst-plugins-good gst-plugins-ugly gst-libav gst-plugin-pipewire" ;;
 	files)
+		# Links Qt6::DBus (Android package install through org.tessera.Android1): qt6-qtbase.
 		depends="$depends xdg-utils" ;;
 	messages)
-		depends="$depends modemmanager modemmanager-qt feedbackd" ;;
+		# SMS over plain QtDBus (apps/messages): no ModemManagerQt.
+		depends="$depends modemmanager feedbackd" ;;
 	phone)
 		depends="$depends callaudiod modemmanager modemmanager-qt feedbackd" ;;
 	settings)

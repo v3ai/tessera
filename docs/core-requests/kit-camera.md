@@ -59,6 +59,9 @@ SIGTERM. That works best when the compositor says what is going on. Request (`sh
 
 ## 7. Camera stack on the phone: packages and backend (packaging, app launcher)
 
+Status: packages done in packaging/pmos/tessera/APKBUILD (tessera-app-camera depends); the optional
+`QT_MEDIA_BACKEND=gstreamer` in the launcher is not set.
+
 Qt Multimedia on the device only lists the qcom-camss V4L2 nodes, which are raw Bayer ISP queues:
 the log shows `Call to S_FMT failed for YUYV @ 8191x8191: Resource busy`. Camera now never opens such
 nodes; it uses a Qt camera only when it is a real one, else its own GStreamer pipeline on
