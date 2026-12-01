@@ -278,7 +278,13 @@ int runApp(int argc, char **argv, const AppInfo &info)
         loadFailed = 3;
         QCoreApplication::exit(3);
     });
-    engine.loadFromModule(info.module, info.type);
+    // Screenshot mode only: TESSERA_APP_SHOT_QML=<file.qml> loads that root instead of the app
+    // (Kit demo scenes in apps/kit/screens/scenes, see apps/kit/screens/make-screens.sh).
+    const QString sceneFile = shot ? qEnvironmentVariable("TESSERA_APP_SHOT_QML") : QString();
+    if (!sceneFile.isEmpty())
+        engine.load(QUrl::fromLocalFile(QFileInfo(sceneFile).absoluteFilePath()));
+    else
+        engine.loadFromModule(info.module, info.type);
     if (loadFailed || engine.rootObjects().isEmpty()) {
         fprintf(stderr, "tessera-app: could not load %s/%s\n", qPrintable(info.module), qPrintable(info.type));
         return 3;
