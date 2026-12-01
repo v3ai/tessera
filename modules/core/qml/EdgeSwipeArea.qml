@@ -17,9 +17,20 @@
 //
 // Arbitration: while one exclusive area is active its `name` is in
 // ShellState.activeGesture and every other exclusive area is disabled, so two
-// system gestures never run at once. Presses still reach items underneath
+// system gestures never run at once. Any other module may also hold
+// ShellState.activeGesture (e.g. "homedrag" while an icon is held) to keep all
+// exclusive areas passive. Presses still reach items underneath
 // (apps) until the drag threshold is crossed; then this area takes the grab
 // and the app sees a cancel.
+//
+// Axis lock (`axisLock`): the area only claims a drag whose first movement lies
+// in its axis cone (|along| > axisCone x |across|, 1.2); a drag along the edge
+// is left to handlers underneath (rows, pagers), which never see a cancel. On by
+// default for areas deeper than the system edge strips (e.g. a full-height
+// unlock area); thin strips keep sideways freedom (home quick switch).
+//
+// Velocity follows VelocityTracker: 100 ms window, 0 if the finger rested 80 ms
+// before lifting, capped at 8000 pt/s.
 import QtQuick
 
 Item {
@@ -38,10 +49,12 @@ Item {
                              : edge === EdgeSwipeArea.TopEdge ? Theme.edge.top : Theme.edge.side
     property real rangeStart: 0.0
     property real rangeEnd: 1.0
+    property bool axisLock: vertical ? thickness > Math.max(Theme.edge.top, Theme.edge.bottom) : thickness > Theme.edge.side
+    property real axisCone: 1.2
     // Distance in px that maps to progress 1.0.
     property real travel: (vertical ? (parent ? parent.height : 800) : (parent ? parent.width : 400)) * 0.4
 
-    readonly property bool active: handler.active
+    readonly property bool active: handler.active && handler._live
     readonly property real distance: _distance
     readonly property real lateral: _lateral
     readonly property real progress: travel > 0 ? _distance / travel : 0
@@ -63,8 +76,10 @@ Item {
     property point _position: Qt.point(0, 0)
     property point _start: Qt.point(0, 0)
     property bool _canceled: false
-    property point _lastPos: Qt.point(0, 0)
-    property real _lastT: 0
+    // The current press failed the axis lock: stay out of it until the finger lifts.
+    property bool _rejected: false
+
+    VelocityTracker { id: tracker }
 
     readonly property real _edgeLength: parent ? (vertical ? parent.width : parent.height) : 0
     x: edge === EdgeSwipeArea.RightEdge ? (parent ? parent.width - thickness : 0)
@@ -92,24 +107,43 @@ Item {
         var a = _axes(p.x - _start.x, p.y - _start.y)
         _distance = a[0]
         _lateral = a[1]
-        // Own velocity estimate from timestamped samples (px/s). Qt's per-point
-        // velocity is unreliable for synthesized/mouse input and never decays
-        // when the finger stops.
-        var now = Date.now()
-        var dt = (now - _lastT) / 1000
-        if (dt > 0.002) {
-            var v = _axes((p.x - _lastPos.x) / dt, (p.y - _lastPos.y) / dt)
-            var keep = dt > 0.1 ? 0 : 0.4 // a pause resets the estimate
-            _velocity = (1 - keep) * v[0] + keep * _velocity
-            _lateralVelocity = (1 - keep) * v[1] + keep * _lateralVelocity
-            _lastPos = p
-            _lastT = now
-        }
+        // Timestamped samples in edge axes (px/s); Qt's per-point velocity is
+        // unreliable for synthesized/mouse input and never decays when the finger stops.
+        tracker.addSample(a[0], a[1])
+        var v = tracker.velocity()
+        _velocity = v.x
+        _lateralVelocity = v.y
     }
 
     // Velocity at release: zero if the finger rested before lifting.
     function _releaseVelocity() {
-        return (Date.now() - _lastT) > 80 ? 0 : _velocity
+        var v = tracker.releaseVelocity()
+        _lateralVelocity = v.y
+        return v.x
+    }
+
+    // Is the movement since the press inside this area's axis cone?
+    function _inCone() {
+        var c = handler.centroid
+        var a = _axes(c.scenePosition.x - c.scenePressPosition.x, c.scenePosition.y - c.scenePressPosition.y)
+        return Math.abs(a[0]) > axisCone * Math.abs(a[1])
+    }
+
+    // Axis lock: watches the press (passively) and rejects it as soon as its first threshold of
+    // movement leaves the cone, before the DragHandler would claim it. Re-armed on every press/release.
+    PointHandler {
+        id: pressWatch
+        enabled: root.enabled && root.axisLock
+        onActiveChanged: root._rejected = false
+        onPointChanged: {
+            if (!active || handler.active || root._rejected)
+                return
+            var a = root._axes(point.scenePosition.x - point.scenePressPosition.x,
+                               point.scenePosition.y - point.scenePressPosition.y)
+            if (Math.max(Math.abs(a[0]), Math.abs(a[1])) >= Theme.edge.dragThreshold
+                    && Math.abs(a[0]) <= root.axisCone * Math.abs(a[1]))
+                root._rejected = true
+        }
     }
 
     DragHandler {
@@ -117,23 +151,35 @@ Item {
         target: null
         dragThreshold: Theme.edge.dragThreshold
         grabPermissions: PointerHandler.CanTakeOverFromAnything
-        enabled: root.enabled && (!root.exclusive || ShellState.activeGesture === ""
-                                  || ShellState.activeGesture === root.name)
+        // With the axis lock, only movement along the gesture axis counts towards the threshold.
+        xAxis.enabled: !(root.axisLock && root.vertical)
+        yAxis.enabled: !(root.axisLock && !root.vertical)
+        enabled: root.enabled && !root._rejected && (!root.exclusive || ShellState.activeGesture === ""
+                                                     || ShellState.activeGesture === root.name)
+        property bool _live: false
 
         onActiveChanged: {
             if (active) {
+                if (root.axisLock && !root._inCone()) {
+                    // Diagonal or sideways: let the handlers underneath have this drag.
+                    root._rejected = true
+                    return
+                }
+                _live = true
                 var sp = centroid.scenePressPosition
                 root._start = root.parent ? root.parent.mapFromItem(null, sp.x, sp.y) : Qt.point(0, 0)
                 root._canceled = false
                 root._velocity = 0
                 root._lateralVelocity = 0
-                root._lastPos = root._start
-                root._lastT = Date.now()
+                tracker.reset()
                 if (root.exclusive)
                     ShellState.activeGesture = root.name
                 root._update()
                 root.started()
             } else {
+                if (!_live)
+                    return
+                _live = false
                 if (root.exclusive && ShellState.activeGesture === root.name)
                     ShellState.activeGesture = ""
                 if (root._canceled)
@@ -143,11 +189,12 @@ Item {
             }
         }
         onCentroidChanged: {
-            if (active) {
+            if (active && _live) {
                 root._update()
                 root.moved()
             }
         }
         onCanceled: root._canceled = true
     }
+
 }

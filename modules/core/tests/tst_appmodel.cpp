@@ -37,6 +37,58 @@ private Q_SLOTS:
         QVERIFY(e.shouldShow({QStringLiteral("Tessera")}));
     }
 
+    // homescreen CORE-2: [Desktop Action x] groups named in Actions=, in that order.
+    void parsesDesktopActions()
+    {
+        const QString path = fixture(QStringLiteral("actions/org.example.Mail.desktop"));
+        QVERIFY(!path.isEmpty());
+        DesktopEntry e = DesktopEntry::parse(path, QStringLiteral("org.example.Mail"), QStringLiteral("de_DE"));
+        QVERIFY(e.valid);
+        QCOMPARE(e.name, QStringLiteral("Example Mail"));  // action keys do not leak into the entry
+        QCOMPARE(e.actions.size(), 2);                       // "missing" has no group, "unlisted" is not listed
+        QCOMPARE(e.actions.at(0).id, QStringLiteral("compose"));
+        QCOMPARE(e.actions.at(0).name, QStringLiteral("Neue Nachricht"));
+        QCOMPARE(e.actions.at(0).icon, QStringLiteral("mail-message-new"));
+        QCOMPARE(e.actions.at(1).id, QStringLiteral("inbox"));
+        QCOMPARE(e.actionCommandLine(QStringLiteral("compose")),
+                 (QStringList{QStringLiteral("example-mail"), QStringLiteral("--compose"), QStringLiteral("to me")}));
+        QCOMPARE(e.actionCommandLine(QStringLiteral("inbox")),
+                 (QStringList{QStringLiteral("example-mail"), QStringLiteral("--inbox")}));
+        QVERIFY(e.actionCommandLine(QStringLiteral("unlisted")).isEmpty());
+        QCOMPARE(e.commandLine(), QStringList{QStringLiteral("example-mail")});
+        // A file without Actions= has none, even with action groups.
+        QVERIFY(DesktopEntry::parse(fixture(QStringLiteral("applications/org.example.Notes.desktop")),
+                                    QStringLiteral("n")).actions.isEmpty());
+    }
+
+    void mockAppsHaveActions()
+    {
+        AppModel *m = AppModel::instance();
+        AppWindowModel *w = AppWindowModel::instance();
+        w->closeAll();
+        for (int i = 0; i < m->count(); ++i) {
+            const QVariantList acts = m->get(i).value(QStringLiteral("actions")).toList();
+            QVERIFY2(acts.size() >= 1 && acts.size() <= 3, qPrintable(m->get(i).value(QStringLiteral("appId")).toString()));
+            for (const QVariant &a : acts) {
+                QVERIFY(!a.toMap().value(QStringLiteral("name")).toString().isEmpty());
+                QVERIFY(!a.toMap().value(QStringLiteral("icon")).toString().isEmpty());
+            }
+        }
+        const QVariantList mail = m->actions(QStringLiteral("org.tessera.mock.mail"));
+        QCOMPARE(mail.first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("New Message"));
+        QSignalSpy action(m, &AppModel::actionLaunched);
+        QSignalSpy failed(m, &AppModel::launchFailed);
+        QVERIFY(m->launchAction(QStringLiteral("org.tessera.mock.camera"), QStringLiteral("selfie")));
+        QCOMPARE(action.count(), 1);
+        QCOMPARE(action.first().at(1).toString(), QStringLiteral("selfie"));
+        QCOMPARE(w->activeAppId(), QStringLiteral("org.tessera.mock.camera"));
+        QVERIFY(!m->launchAction(QStringLiteral("org.tessera.mock.camera"), QStringLiteral("nope")));
+        QVERIFY(!m->launchAction(QStringLiteral("does.not.exist"), QStringLiteral("selfie")));
+        QCOMPARE(failed.count(), 2);
+        QCOMPARE(action.count(), 1);
+        w->closeAll();
+    }
+
     void execQuoting()
     {
         const DesktopEntry e = DesktopEntry::parse(fixture(QStringLiteral("applications/sub/calc.desktop")), QStringLiteral("sub-calc"));
@@ -113,6 +165,7 @@ private Q_SLOTS:
         const QStringList env = AppModel::childEnvironment();
         QVERIFY(env.contains(QStringLiteral("WAYLAND_DISPLAY=tessera-test-7")));
         QVERIFY(env.contains(QStringLiteral("QT_QPA_PLATFORM=wayland")));
+        QVERIFY(env.contains(QStringLiteral("TESSERA_SHELL_CALL_UI=1")));
         for (const QString &kv : env)
             QVERIFY2(!kv.startsWith(QLatin1String("QT_SCALE_FACTOR=")), "compositor scale must not leak into apps");
         qunsetenv("QT_SCALE_FACTOR");

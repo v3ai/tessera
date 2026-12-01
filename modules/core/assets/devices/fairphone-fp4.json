@@ -11,6 +11,7 @@
     "cutout": { "shape": "waterdrop", "x": 172, "y": 0, "width": 49, "height": 26 },
     "statusBarHeight": 44,
     "volumeKeysSide": "right",
+    "volumeKeysCenterY": 235,
     "homeIndicatorHeight": 21,
-    "notes": "Corner radius and cutout are estimates from the 1080x2340 panel; verify on hardware (docs/DEVICE.md)."
+    "notes": "Corner radius and cutout are estimates from the 1080x2340 panel; verify on hardware (docs/DEVICE.md). volumeKeysCenterY (pt from the top, centre of the volume rocker) is an estimate too."
 }

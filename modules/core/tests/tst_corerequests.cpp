@@ -15,6 +15,7 @@
 #include "appmodel.h"
 #include "appwindowmodel.h"
 #include "badges.h"
+#include "livesettings.h"
 #include "passcode.h"
 #include "session.h"
 #include "settingslinks.h"
@@ -483,6 +484,53 @@ private Q_SLOTS:
         st->goHome();
         QCOMPARE(st->property("homePage").toInt(), 1);
         QCOMPARE(home.count(), 1);
+    }
+
+    // overlays C-2: home press while already home (H-1).
+    void homePressedWhileHomeOnlyWhenNothingOpen()
+    {
+        ShellState *st = ShellState::instance();
+        QSignalSpy pressed(st, &ShellState::homePressedWhileHome);
+        st->setProperty("ccOpen", true);
+        st->goHome();
+        QCOMPARE(pressed.count(), 0);
+        st->setProperty("powerMenuOpen", true);
+        st->goHome();
+        QCOMPARE(pressed.count(), 0);
+        QVERIFY(!st->property("powerMenuOpen").toBool());
+        st->goHome();
+        QCOMPARE(pressed.count(), 1);
+        st->goHome();
+        QCOMPARE(pressed.count(), 2);
+    }
+
+    // lockscreen CORE-2, homescreen CORE-4: continuous positions, defaults and reset.
+    void coverSheetAndHomePosition()
+    {
+        ShellState *st = ShellState::instance();
+        QCOMPARE(st->property("ncShown").toReal(), 0.0);
+        QCOMPARE(st->property("homePosition").toReal(), 0.0);
+        QSignalSpy nc(st, SIGNAL(ncShownChanged()));
+        QSignalSpy hp(st, SIGNAL(homePositionChanged()));
+        st->setProperty("ncShown", 0.4);
+        st->setProperty("homePosition", -0.25);
+        QCOMPARE(st->property("ncShown").toReal(), 0.4);
+        QCOMPARE(st->property("homePosition").toReal(), -0.25);
+        QCOMPARE(nc.count(), 1);
+        QCOMPARE(hp.count(), 1);
+        QVERIFY(st->apply({{QStringLiteral("homePosition"), 3.5}, {QStringLiteral("ncShown"), 1.0}}).isEmpty());
+        QCOMPARE(st->property("homePosition").toReal(), 3.5);
+        st->reset();
+        QCOMPARE(st->property("ncShown").toReal(), 0.0);
+        QCOMPARE(st->property("homePosition").toReal(), 0.0);
+        // Lock-screen notification preferences: defaults.
+        LiveSettings *ls = LiveSettings::instance();
+        QVERIFY(QStringList({QStringLiteral("always"), QStringLiteral("whenUnlocked"), QStringLiteral("never")})
+                    .contains(ls->notificationPreviewsMode()));
+        QCOMPARE(ls->notificationLockDisplay(), QStringLiteral("stack"));
+        QCOMPARE(ls->lockAccessories(), QStringList({QStringLiteral("flashlight"), QStringLiteral("camera")}));
+        // overlays C-2: the volume rocker position for the HUD.
+        QCOMPARE(Session::instance()->device().value(QStringLiteral("volumeKeysCenterY")).toInt(), 235);
     }
 
     void wakeAndPending()

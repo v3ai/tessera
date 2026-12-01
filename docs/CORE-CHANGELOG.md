@@ -4,6 +4,61 @@ Changes to `modules/core`, `shell/` and `cmake/` that modules may adopt. Each
 request's outcome is recorded in `docs/core-requests/<module>.md` under
 "Core status".
 
+## foundations, motion and requests wave (impl/core)
+
+Adopt at will; nothing was renamed or removed. Details in `modules/core/README.md`.
+
+**Behaviour changes modules should check**
+
+- `Theme.safeArea.bottom` is 34 (was the home-indicator height); home grid metrics follow the
+  reference grid (60 pt icons, 90 x 98 pt pitch, `Theme.grid.columnX/rowY/widgetRect`).
+- Text styles read the 12-step text-size table; titles are their emphasized form. Body at the
+  largest non-accessibility step is 23 pt.
+- Reduce motion: durations are no longer shortened (`Motion.timeScale` only follows
+  `Session.instantAnimations`); springs clamp their damping to >= 1 instead. **Tests that set
+  `ShellState.reduceMotion` to make animations finish fast must switch to
+  `Session.instantAnimations = true`** (reset it in cleanup).
+- `Haptics` drops selections within 35 ms of the previous haptic and same-style impacts within
+  50 ms, except in mock mode (tests still count every request). Error notifications are 4 pulses;
+  `long-press` is the medium impact.
+- `AppIcon.pressed` darkens instead of fading to 0.55 opacity.
+- `Material` with radius >= 12 draws continuous corners.
+- Full-height `EdgeSwipeArea`s (thicker than the edge strips) now have `axisLock` on: horizontal
+  drags go to items underneath. Set `axisLock: false` to keep the old behaviour.
+- `ContinuousRect` is now a core type (same name as the widgets module's local file, which it
+  replaces wherever it resolves first; it accepts `fillColor/strokeColor/strokeWidth` too).
+
+**New API**
+
+- Theme: text-size table (`textStep`, `textStyle()`, `scaled()`, `leading.*`), `weight()`,
+  `tracking()`, `fixed.*`, `tabularFeatures`, full semantic colour set with IC values,
+  `elevated.*`, `bg()`, `accent` choice, `dim.*`, `shadow.*`, `vibrant*`, material `solid` /
+  `darkStyle`, `radius.concentric/capsule/groupedCard/alert/menu`, `hairline`, `pixelAlign()`,
+  grid/folder/cc/keyboard tokens, `increaseContrast`, `reduceTransparency`.
+- `Elevation` attached property; `ContinuousRect`; `VelocityTracker`; `ScrollPhysics`;
+  `Glass` (regular / clear / tinted, press scale spring and glow, RT and software fallbacks;
+  no lens edge or backdrop-adaptive style yet), `Theme.glass.*`.
+- Motion presets `push page bounceBack momentum fade keyboard ccExpand ccPress sliderRelease press
+  thumb lens popIn popOut`, `reducedPreset()`, `effective()`, `decelerationNormal/Fast`.
+- `Session.instantAnimations`, `Session.inputMethodProblem()`.
+- `SpringValue.effectiveDampingFraction`; tracked release velocity with the 80 ms rest rule.
+- `EdgeSwipeArea.axisLock/axisCone`.
+- `Haptics.pattern()`, `rateLimited`, `droppedCount`, `resetRateLimit()`.
+- `AppModel` `actions` role, `actions()`, `launchAction()`, `actionLaunched`; child env
+  `TESSERA_SHELL_CALL_UI=1`.
+- `AppWindowModel.requestScrollToTop()`, `scrollToTopRequested(appId)`, bus signal
+  `org.tessera.Shell1.ScrollToTop(s)`.
+- `ShellState.ncShown` (W: notifications), `homePosition` (W: homescreen),
+  `homePressedWhileHome()`; `activeGesture` may be held by homescreen ("homedrag");
+  `powerMenuOpen` may be opened by controlcenter.
+- `LiveSettings`: `textStep`, `largerText`, `increaseContrast`, `buttonShapes`, `onOffLabels`,
+  `differentiateWithoutColor`, `accent`, `iconStyle`, `iconTintHue`, nine keyboard keys,
+  `notificationPreviewsMode`, `notificationLockDisplay`, `lockAccessories`.
+- `Icon` renders Qt resource paths; unknown names draw a placeholder.
+- Device profile `volumeKeysCenterY` (FP4 235, estimate).
+
+Open items for other owners are in `docs/core-requests/core.md`.
+
 ## live settings fixes
 
 - `Session.timeoutScale` (from `TESSERA_TEST_TIMEOUT_SCALE`, default 1): tests multiply their waits by it.

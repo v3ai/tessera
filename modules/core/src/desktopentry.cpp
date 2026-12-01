@@ -65,19 +65,27 @@ DesktopEntry DesktopEntry::parse(const QString &path, const QString &id, const Q
     const QString locale = localeIn.isEmpty() ? QLocale::system().name() : localeIn; // "de_DE"
     const QString lang = locale.section(QLatin1Char('_'), 0, 0);
     // key -> (priority, value). priority: 3 exact locale, 2 lang, 1 unlocalized
-    QHash<QString, QPair<int, QString>> values;
+    using Values = QHash<QString, QPair<int, QString>>;
+    Values values;
+    QHash<QString, Values> actionValues; // action id -> its group's values
 
     QTextStream in(&f);
-    bool inGroup = false;
+    Values *group = nullptr;
     while (!in.atEnd()) {
         const QString line = in.readLine().trimmed();
         if (line.isEmpty() || line.startsWith(QLatin1Char('#')))
             continue;
         if (line.startsWith(QLatin1Char('['))) {
-            inGroup = line == QLatin1String("[Desktop Entry]");
+            static const QLatin1String actionPrefix("[Desktop Action ");
+            if (line == QLatin1String("[Desktop Entry]"))
+                group = &values;
+            else if (line.startsWith(actionPrefix) && line.endsWith(QLatin1Char(']')))
+                group = &actionValues[line.mid(actionPrefix.size(), line.size() - actionPrefix.size() - 1).trimmed()];
+            else
+                group = nullptr;
             continue;
         }
-        if (!inGroup)
+        if (!group)
             continue;
         const int eq = line.indexOf(QLatin1Char('='));
         if (eq <= 0)
@@ -97,9 +105,9 @@ DesktopEntry DesktopEntry::parse(const QString &path, const QString &id, const Q
             else
                 continue;
         }
-        auto it = values.find(key);
-        if (it == values.end() || it->first <= prio)
-            values.insert(key, {prio, value});
+        auto it = group->find(key);
+        if (it == group->end() || it->first <= prio)
+            group->insert(key, {prio, value});
     }
 
     auto get = [&](const char *k) { return unescapeValue(values.value(QLatin1String(k)).second); };
@@ -123,6 +131,18 @@ DesktopEntry DesktopEntry::parse(const QString &path, const QString &id, const Q
     e.hidden = getBool("Hidden");
     e.terminal = getBool("Terminal");
     e.valid = !e.name.isEmpty() && (e.type.isEmpty() || e.type == QLatin1String("Application"));
+    for (const QString &actionId : getList("Actions")) {
+        const auto ag = actionValues.constFind(actionId.trimmed());
+        if (ag == actionValues.cend())
+            continue;
+        Action a;
+        a.id = actionId.trimmed();
+        a.name = unescapeValue(ag->value(QStringLiteral("Name")).second);
+        a.icon = unescapeValue(ag->value(QStringLiteral("Icon")).second);
+        a.exec = ag->value(QStringLiteral("Exec")).second;
+        if (!a.name.isEmpty())
+            e.actions << a;
+    }
     return e;
 }
 
@@ -146,6 +166,20 @@ bool DesktopEntry::shouldShow(const QStringList &desktops) const
             return false;
     }
     return true;
+}
+
+QStringList DesktopEntry::actionCommandLine(const QString &actionId, const QStringList &uris) const
+{
+    for (const Action &a : actions) {
+        if (a.id != actionId)
+            continue;
+        if (a.exec.isEmpty())
+            return {};
+        DesktopEntry tmp;
+        tmp.exec = a.exec;
+        return tmp.commandLine(uris);
+    }
+    return {};
 }
 
 QStringList DesktopEntry::commandLine(const QStringList &uris) const

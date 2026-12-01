@@ -63,6 +63,49 @@ private Q_SLOTS:
             QStringLiteral("file/art?path=") + QString::fromLatin1(QUrl::toPercentEncoding(p)), &sz, QSize(16, 16));
         QCOMPARE(art.size(), QSize(16, 16));
     }
+
+    // Module assets are Qt resources (":/qt/qml/Tessera/<M>/assets/x.svg"); POSIX open() cannot read
+    // them, so the resolver and the provider go through QFile for those (foundations spec 8).
+    void resourceIconsRender_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::newRow("colon") << QStringLiteral(":/qt/qml/Tessera/Core/assets/glyphs/dot.svg");
+        QTest::newRow("qrc") << QStringLiteral("qrc:/qt/qml/Tessera/Core/assets/glyphs/dot.svg");
+        QTest::newRow("qrc-triple") << QStringLiteral("qrc:///qt/qml/Tessera/Core/assets/glyphs/dot.svg");
+    }
+    void resourceIconsRender()
+    {
+        QFETCH(QString, name);
+        QCOMPARE(IconResolver::instance()->find(name), QStringLiteral(":/qt/qml/Tessera/Core/assets/glyphs/dot.svg"));
+        QSize sz;
+        const QImage img = TesseraImageProvider().requestImage(QStringLiteral("icon/") + name + QStringLiteral("?color=ffffff"),
+                                                               &sz, QSize(48, 48));
+        QVERIFY(!img.isNull());
+        QCOMPARE(img.size(), QSize(48, 48));
+        const QColor centre = img.pixelColor(24, 24);
+        QCOMPARE(centre.alpha(), 255);
+        QCOMPARE(centre.red(), 255);   // recoloured to the requested white
+        QCOMPARE(img.pixelColor(1, 1).alpha(), 0);
+    }
+
+    void missingResourceIsRejected()
+    {
+        QVERIFY(IconResolver::instance()->find(QStringLiteral(":/qt/qml/Tessera/Core/assets/glyphs/nope.svg")).isEmpty());
+    }
+
+    // Unknown names draw a faint rounded-square outline instead of nothing.
+    void unknownIconDrawsPlaceholder()
+    {
+        const QImage img = TesseraImageProvider::renderSymbolic(QStringLiteral("tessera-no-such-icon-xyz"), Qt::white, QSize(48, 48));
+        QCOMPARE(img.size(), QSize(48, 48));
+        int opaque = 0;
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x)
+                opaque += img.pixelColor(x, y).alpha() > 0 ? 1 : 0;
+        QVERIFY(opaque > 40);                               // an outline is drawn
+        QCOMPARE(img.pixelColor(24, 24).alpha(), 0);        // hollow
+        QVERIFY(img.pixelColor(24, 8).alpha() < 255 * 0.4); // faint (tertiary-label alpha)
+    }
 };
 
 QTEST_MAIN(TestSafeImage)

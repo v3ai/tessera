@@ -3,8 +3,8 @@ tessera_module(core
     URI Tessera.Core
     SINGLETONS Theme.qml Motion.qml Backdrops.qml Clock.qml
     DEPENDS QtQuick.Effects QtWayland.Compositor QtWayland.Compositor.XdgShell
-    QT DBus Svg WaylandCompositor
-    LIBS Qt6::DBus Qt6::Svg Qt6::WaylandCompositor
+    QT DBus Svg WaylandCompositor QuickControls2
+    LIBS Qt6::DBus Qt6::Svg Qt6::WaylandCompositor Qt6::QuickControls2
     PLUGIN_SOURCE plugin/coreplugin.cpp
     PLUGIN_CLASS TesseraCorePlugin
 )

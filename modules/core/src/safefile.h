@@ -3,6 +3,7 @@
 
 #include <QBuffer>
 #include <QByteArray>
+#include <QFile>
 #include <QImage>
 #include <QImageReader>
 #include <QString>
@@ -56,10 +57,40 @@ inline bool isRegular(const QString &path, qint64 maxBytes = kMaxImageBytes)
     return ok;
 }
 
-// Decodes a size-capped regular image file with bounded dimensions/memory.
-inline QImage loadImage(const QString &path)
+// Qt resource paths (":/x" or "qrc:/x") name files compiled into the binary (module assets). POSIX
+// open() cannot reach them; they are trusted, but still read through QFile with the same size cap.
+inline bool isResourcePath(const QString &path)
 {
-    QByteArray data = readRegular(path);
+    return path.startsWith(QLatin1String(":/")) || path.startsWith(QLatin1String("qrc:/"));
+}
+
+// "qrc:/a", "qrc:///a" -> ":/a"; anything else unchanged.
+inline QString resourceFilePath(const QString &path)
+{
+    if (!path.startsWith(QLatin1String("qrc:")))
+        return path;
+    QString rest = path.mid(4);
+    while (rest.startsWith(QLatin1String("//")))
+        rest.remove(0, 1);
+    return QLatin1Char(':') + rest;
+}
+
+inline QByteArray readResource(const QString &path, qint64 maxBytes = kMaxImageBytes)
+{
+    QFile f(resourceFilePath(path));
+    if (!f.open(QIODevice::ReadOnly) || f.size() > maxBytes)
+        return {};
+    return f.read(maxBytes);
+}
+
+// A regular file or a Qt resource; empty array otherwise.
+inline QByteArray readAny(const QString &path, qint64 maxBytes = kMaxImageBytes)
+{
+    return isResourcePath(path) ? readResource(path, maxBytes) : readRegular(path, maxBytes);
+}
+
+inline QImage decodeImage(QByteArray data)
+{
     if (data.isEmpty())
         return {};
     QBuffer buf(&data);
@@ -70,6 +101,18 @@ inline QImage loadImage(const QString &path)
     if (s.isValid() && (s.width() > kMaxImageDim || s.height() > kMaxImageDim))
         return {};
     return r.read();
+}
+
+// Decodes a size-capped regular image file with bounded dimensions/memory.
+inline QImage loadImage(const QString &path)
+{
+    return decodeImage(readRegular(path));
+}
+
+// Same for icon files, which may also be Qt resources (module assets).
+inline QImage loadImageAny(const QString &path)
+{
+    return decodeImage(readAny(path));
 }
 
 } // namespace SafeFile

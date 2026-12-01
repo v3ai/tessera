@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "springvalue.h"
 
+#include "session.h"
+#include "shellstate.h"
+
 #include <QJSValue>
 #include <QtMath>
 #include <cmath>
@@ -26,7 +29,14 @@ SpringValue::SpringValue(QObject *parent)
     , m_ticker(new SpringTicker(this))
 {
     connect(m_ticker, &QAbstractAnimation::stateChanged, this, &SpringValue::runningChanged);
+    connect(ShellState::instance(), &ShellState::reduceMotionChanged, this, &SpringValue::effectiveDampingFractionChanged);
+    connect(this, &SpringValue::dampingFractionChanged, this, &SpringValue::effectiveDampingFractionChanged);
     m_clock.start();
+}
+
+qreal SpringValue::effectiveDampingFraction() const
+{
+    return ShellState::instance()->property("reduceMotion").toBool() ? qMax<qreal>(1.0, m_damping) : m_damping;
 }
 
 SpringValue::~SpringValue() = default;
@@ -105,17 +115,11 @@ void SpringValue::setEpsilon(qreal e)
 void SpringValue::snapTo(qreal v)
 {
     m_ticker->stop();
-    const qint64 now = m_clock.elapsed();
-    // drop samples older than 100 ms; keep the last 8
-    if (m_sampleCount > 0 && now - m_samples[m_sampleCount - 1].t > 100)
-        m_sampleCount = 0;
-    if (m_sampleCount == 8) {
-        for (int i = 1; i < 8; ++i)
-            m_samples[i - 1] = m_samples[i];
-        --m_sampleCount;
-    }
-    m_samples[m_sampleCount++] = {now, v};
-    setVelocity(trackedVelocity());
+    if (!m_tracking)
+        m_tracker.reset();
+    m_tracking = true;
+    m_tracker.addSample(v, m_clock.elapsed());
+    setVelocity(m_tracker.velocityAt(m_clock.elapsed()));
     setValueInternal(v);
     if (m_target != v) {
         m_target = v;
@@ -123,28 +127,21 @@ void SpringValue::snapTo(qreal v)
     }
 }
 
-qreal SpringValue::trackedVelocity() const
-{
-    if (m_sampleCount < 2)
-        return 0;
-    const qint64 now = m_clock.elapsed();
-    int first = 0;
-    while (first < m_sampleCount - 1 && now - m_samples[first].t > 100)
-        ++first;
-    const Sample &a = m_samples[first];
-    const Sample &b = m_samples[m_sampleCount - 1];
-    const qint64 dt = b.t - a.t;
-    if (dt <= 0)
-        return 0;
-    return (b.v - a.v) * 1000.0 / dt;
-}
-
 void SpringValue::animateTo(qreal target, const QVariant &velocity)
 {
     if (velocity.isValid() && !velocity.isNull())
         setVelocity(velocity.toReal());
-    m_sampleCount = 0;
+    else if (m_tracking)
+        setVelocity(m_tracker.releaseVelocity(m_clock.elapsed())); // 80 ms rest rule, cap, floor
     setTarget(target);
+}
+
+void SpringValue::jumpToTarget()
+{
+    m_ticker->stop();
+    setVelocity(0);
+    setValueInternal(m_target);
+    Q_EMIT settled();
 }
 
 void SpringValue::stop()
@@ -155,7 +152,12 @@ void SpringValue::stop()
 
 void SpringValue::start()
 {
-    m_sampleCount = 0;
+    m_tracking = false;
+    m_tracker.reset();
+    if (Session::instance()->instantAnimations()) {
+        jumpToTarget();
+        return;
+    }
     if (qAbs(m_value - m_target) < m_epsilon && qAbs(m_velocity) < m_epsilon * 60) {
         setValueInternal(m_target);
         setVelocity(0);
@@ -176,9 +178,13 @@ void SpringValue::advance(qreal seconds)
 
 void SpringValue::step(qreal dt)
 {
+    if (Session::instance()->instantAnimations()) {
+        jumpToTarget();
+        return;
+    }
     const qreal omega = 2.0 * M_PI / m_response;
     const qreal k = omega * omega;
-    const qreal c = 2.0 * m_damping * omega;
+    const qreal c = 2.0 * effectiveDampingFraction() * omega;
     qreal x = m_value - m_target;
     qreal v = m_velocity;
     // semi-implicit Euler with small sub-steps: stable for stiff presets
@@ -206,6 +212,6 @@ qreal SpringValue::settlingTime() const
 {
     // envelope decay exp(-zeta*omega*t) to epsilon relative to a unit move
     const qreal omega = 2.0 * M_PI / m_response;
-    const qreal zeta = qMax<qreal>(0.05, qMin<qreal>(1.0, m_damping));
+    const qreal zeta = qMax<qreal>(0.05, qMin<qreal>(1.0, effectiveDampingFraction()));
     return std::log(1.0 / qMax<qreal>(1e-4, m_epsilon)) / (zeta * omega);
 }

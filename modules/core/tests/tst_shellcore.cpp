@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // ShellState, AppWindowModel, Haptics, HardwareKeys, Registry, Session.
+#include <QDir>
+#include <QFile>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QDBusMessage>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QWindow>
 
@@ -12,6 +16,15 @@
 #include "registry.h"
 #include "session.h"
 #include "shellstate.h"
+
+// Stands in for feedbackd: records what Haptics would play.
+class FakeHapticsBackend : public QObject
+{
+    Q_OBJECT
+public:
+    QStringList events;
+    Q_INVOKABLE void trigger(const QVariant &event) { events << event.toString(); }
+};
 
 class TestShellCore : public QObject
 {
@@ -104,6 +117,7 @@ private Q_SLOTS:
     void hapticsRecordsInMock()
     {
         Haptics *h = Haptics::instance();
+        h->resetRateLimit();
         QSignalSpy spy(h, &Haptics::triggered);
         const int before = h->eventCount();
         h->selection();
@@ -116,6 +130,129 @@ private Q_SLOTS:
         h->selection();
         QCOMPARE(spy.count(), 3);
         h->setEnabled(true);
+    }
+
+    // Motion spec 6.4: selection within 35 ms of the previous haptic and impacts within 50 ms of the
+    // same style are dropped; notifications never.
+    void hapticsRateLimit()
+    {
+        Haptics *h = Haptics::instance();
+        QVERIFY(!h->rateLimited()); // mock mode: every request is recorded
+        h->setRateLimited(true);
+        h->resetRateLimit();
+        int admitted = 0;
+        for (int i = 0; i < 10; ++i)
+            admitted += h->admit(QStringLiteral("selection"), 1000 + i * 5) ? 1 : 0;
+        QVERIFY(admitted >= 1 && admitted <= 2);
+        h->resetRateLimit();
+        QVERIFY(h->admit(QStringLiteral("impact-light"), 0));
+        QVERIFY(!h->admit(QStringLiteral("impact-light"), 30));
+        QVERIFY(h->admit(QStringLiteral("impact-medium"), 31));     // other style
+        QVERIFY(h->admit(QStringLiteral("impact-light"), 60));
+        QVERIFY(!h->admit(QStringLiteral("selection"), 70));         // < 35 ms after the impact
+        QVERIFY(h->admit(QStringLiteral("notification-error"), 71)); // never dropped
+        QVERIFY(h->admit(QStringLiteral("notification-error"), 72));
+        QVERIFY(!h->admit(QStringLiteral("long-press"), 80));        // alias of impact-medium (31)... 49 ms
+        QVERIFY(h->admit(QStringLiteral("selection"), 200));
+        h->resetRateLimit();
+
+        // Through the API: ten selections in a burst record 1-2 events, and a dropped one is not sent.
+        QObject *old = h->backend();
+        FakeHapticsBackend fake;
+        h->setBackend(&fake);
+        const int before = h->eventCount();
+        const int droppedBefore = h->droppedCount();
+        for (int i = 0; i < 10; ++i)
+            h->selection();
+        const int recorded = h->eventCount() - before;
+        QVERIFY(recorded >= 1 && recorded <= 2);
+        QCOMPARE(fake.events.size(), recorded);
+        QCOMPARE(h->droppedCount() - droppedBefore, 10 - recorded);
+        h->setRateLimited(false);
+        h->selection();
+        h->selection();
+        QCOMPARE(h->eventCount() - before, recorded + 2);
+        h->setBackend(old);
+        h->resetRateLimit();
+    }
+
+    // Keyboard spec K1: a missing virtual-keyboard plugin is reported, a present one is not.
+    void inputMethodProbe()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("platforminputcontexts")));
+        const QStringList dirs{dir.path()};
+        QVERIFY(Session::inputMethodProblem(QString(), dirs).isEmpty());
+        QVERIFY(Session::inputMethodProblem(QStringLiteral("ibus"), dirs).isEmpty());
+        const QString problem = Session::inputMethodProblem(QStringLiteral("qtvirtualkeyboard"), dirs);
+        QVERIFY(problem.contains(QLatin1String("qtvirtualkeyboard")));
+        QVERIFY(problem.contains(dir.path()));
+        QFile plugin(dir.path() + QStringLiteral("/platforminputcontexts/libqtvirtualkeyboardplugin.so"));
+        QVERIFY(plugin.open(QIODevice::WriteOnly));
+        plugin.close();
+        QVERIFY(Session::inputMethodProblem(QStringLiteral("qtvirtualkeyboard"), dirs).isEmpty());
+        // This process: tests do not request the virtual keyboard.
+        if (qEnvironmentVariable("QT_IM_MODULE").isEmpty())
+            QVERIFY(Session::instance()->inputMethodProblem().isEmpty());
+    }
+
+    // Motion spec 3.7 / C4: status bar tap -> ScrollToTop(appId) for the foreground app only.
+    void scrollToTopRequest()
+    {
+        AppWindowModel *w = AppWindowModel::instance();
+        QList<QDBusMessage> sent;
+        w->setBusSender([&](const QDBusMessage &m) {
+            sent << m;
+            return true;
+        });
+        QSignalSpy qml(w, &AppWindowModel::scrollToTopRequested);
+        // No app in front: QML signal for shell surfaces, nothing on the bus.
+        QVERIFY(!w->requestScrollToTop());
+        QCOMPARE(sent.size(), 0);
+        QCOMPARE(qml.count(), 1);
+        QCOMPARE(qml.last().at(0).toString(), QString());
+        w->addMockWindow(QStringLiteral("org.tessera.mock.notes"));
+        QVERIFY(ShellState::instance()->property("appVisible").toBool());
+        QVERIFY(w->requestScrollToTop());
+        QCOMPARE(sent.size(), 1);
+        QCOMPARE(sent.first().type(), QDBusMessage::SignalMessage);
+        QCOMPARE(sent.first().interface(), QStringLiteral("org.tessera.Shell1"));
+        QCOMPARE(sent.first().path(), QStringLiteral("/org/tessera/Shell1"));
+        QCOMPARE(sent.first().member(), QStringLiteral("ScrollToTop"));
+        QCOMPARE(sent.first().arguments(), QVariantList{QStringLiteral("org.tessera.mock.notes")});
+        QCOMPARE(qml.last().at(0).toString(), QStringLiteral("org.tessera.mock.notes"));
+        // Minimized (home in front): no bus signal.
+        w->minimizeAll();
+        QVERIFY(!w->requestScrollToTop());
+        QCOMPARE(sent.size(), 1);
+        w->setBusSender(nullptr);
+        w->closeAll();
+    }
+
+    void hapticsPatterns()
+    {
+        auto pulses = [](const QVariantList &p) {
+            int n = 0;
+            for (const QVariant &s : p)
+                n += s.toMap().value(QStringLiteral("magnitude")).toDouble() > 0 ? 1 : 0;
+            return n;
+        };
+        QCOMPARE(pulses(Haptics::pattern(QStringLiteral("notification-error"))), 4);
+        QCOMPARE(pulses(Haptics::pattern(QStringLiteral("notification-success"))), 2);
+        QCOMPARE(pulses(Haptics::pattern(QStringLiteral("selection"))), 1);
+        QCOMPARE(Haptics::pattern(QStringLiteral("long-press")), Haptics::pattern(QStringLiteral("impact-medium")));
+        const QVariantList success = Haptics::pattern(QStringLiteral("notification-success"));
+        QVERIFY(success.last().toMap().value(QStringLiteral("magnitude")).toDouble()
+                > success.first().toMap().value(QStringLiteral("magnitude")).toDouble());
+        const QVariantList warning = Haptics::pattern(QStringLiteral("notification-warning"));
+        QVERIFY(warning.last().toMap().value(QStringLiteral("magnitude")).toDouble()
+                < warning.first().toMap().value(QStringLiteral("magnitude")).toDouble());
+        // Pulses the motor can render: >= 8 ms.
+        for (const QString &e : {QStringLiteral("selection"), QStringLiteral("impact-rigid"), QStringLiteral("notification-error")})
+            for (const QVariant &s : Haptics::pattern(e))
+                QVERIFY(s.toMap().value(QStringLiteral("duration")).toInt() >= 8);
+        QVERIFY(Haptics::pattern(QStringLiteral("nope")).isEmpty());
     }
 
     void hardwareKeysPowerShortAndLong()

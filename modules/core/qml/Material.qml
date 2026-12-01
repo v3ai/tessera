@@ -12,6 +12,9 @@
 //    `source: Backdrops.wallpaper` (capturing your own ancestor is recursive).
 //  * Software renderer (tests) has no shader effects: we draw `fallback`, an
 //    opaque-ish tint, so layouts stay readable.
+//  * Accessibility > Reduce Transparency draws the kind's opaque `solid` colour (no blur, nothing
+//    shows through); Increase Contrast raises the tint alpha and adds a hairline border.
+//  * Children pick their label/fill colours from `vibrant` (dark or light set by `darkStyle`).
 import QtQuick
 import QtQuick.Effects
 
@@ -21,6 +24,8 @@ Item {
     property string kind: "regular"
     property Item source: Backdrops.underlay
     property real radius: 0
+    // Continuous corners (foundations 6.1) for radii of 12 pt and more; false = circular arcs.
+    property bool continuous: radius >= 12
     property bool live: true
     // Overrides (leave undefined to use the kind's values)
     property var tint: undefined
@@ -30,7 +35,17 @@ Item {
     property real strength: 1.0
 
     readonly property var spec: Theme.materials[kind] !== undefined ? Theme.materials[kind] : Theme.materials.regular
-    // Accessibility > Reduce Transparency turns the blur off: the opaque fallback tint is used.
+    // Appearance of the material (the "overlay" veil is always dark) and the vibrant colour set for
+    // content drawn on it (Theme.vibrant*).
+    readonly property bool darkStyle: spec.darkStyle === true
+    readonly property var vibrant: Theme.vibrantFor(darkStyle)
+    readonly property bool reduceTransparency: LiveSettings.reduceTransparency
+    // The colour laid over the blurred backdrop on the GL path (with the Increase Contrast boost).
+    readonly property color tintColor: tint !== undefined ? tint : spec.tint
+    // What the tint layer draws now: opaque solid with Reduce Transparency, tint with effects,
+    // the translucent fallback on the software renderer.
+    readonly property color fillColor: reduceTransparency ? spec.solid : (effectsAvailable ? tintColor : (tint !== undefined ? tint : spec.fallback))
+    // Accessibility > Reduce Transparency turns the blur off: the opaque solid colour is used.
     readonly property bool effectsAvailable: !LiveSettings.reduceTransparency
                                              && GraphicsInfo.api !== GraphicsInfo.Software
                                              && GraphicsInfo.api !== GraphicsInfo.Unknown
@@ -80,6 +95,16 @@ Item {
         width: capture.width
         height: capture.height
         Rectangle {
+            visible: !root.continuous
+            x: -root._off.x
+            y: -root._off.y
+            width: root.width
+            height: root.height
+            radius: root.radius
+            color: "black"
+        }
+        ContinuousRect {
+            visible: root.continuous
             x: -root._off.x
             y: -root._off.y
             width: root.width
@@ -105,10 +130,26 @@ Item {
         maskSource: mask
     }
 
+    // The tint layer: a plain Rectangle for small radii, continuous corners from 12 pt (6.1).
     Rectangle {
+        id: tintLayer
+        objectName: !root.continuous ? "materialTint" : ""
+        visible: !root.continuous
         anchors.fill: parent
         radius: root.radius
-        color: root.tint !== undefined ? root.tint : (root.effectsAvailable ? root.spec.tint : root.spec.fallback)
+        color: root.fillColor
+        // Increase Contrast: one hairline inner border.
+        border.width: Theme.increaseContrast ? Theme.hairline : 0
+        border.color: Theme.materialBorder(root.darkStyle)
+    }
+    ContinuousRect {
+        objectName: root.continuous ? "materialTint" : ""
+        visible: root.continuous
+        anchors.fill: parent
+        radius: root.radius
+        color: root.fillColor
+        border.width: Theme.increaseContrast ? Theme.hairline : 0
+        border.color: Theme.materialBorder(root.darkStyle)
     }
 
     Connections {

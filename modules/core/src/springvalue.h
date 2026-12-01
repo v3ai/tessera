@@ -7,6 +7,8 @@
 #include <QVariant>
 #include <QtQml/qqmlregistration.h>
 
+#include "velocitytracker.h"
+
 class SpringValue;
 
 namespace TesseraPrivate {
@@ -37,6 +39,12 @@ private:
 //                   onActiveChanged: if (!active) pos.animateTo(open ? 0 : h) } // fling, keeps velocity
 //     panel.y: pos.value
 // Touching again mid-flight just calls snapTo() again: the spring stops where it is.
+//
+// Accessibility and tests (motion spec 7.1):
+//   * ShellState.reduceMotion: dampingFraction is clamped to >= 1 (no overshoot), response unchanged.
+//   * Session.instantAnimations: animateTo()/setTarget() jump to the target at once.
+// Finger velocity (snapTo samples) follows the shared tracking rules (VelocityTracker): 100 ms
+// window, 0 when the finger rested 80 ms before animateTo(), capped at 8000 units/s.
 class SpringValue : public QObject
 {
     Q_OBJECT
@@ -49,6 +57,8 @@ class SpringValue : public QObject
     Q_PROPERTY(QVariant preset READ preset WRITE setPreset NOTIFY presetChanged)
     Q_PROPERTY(qreal epsilon READ epsilon WRITE setEpsilon NOTIFY epsilonChanged)
     Q_PROPERTY(bool running READ running NOTIFY runningChanged)
+    // The damping actually integrated (dampingFraction, clamped to >= 1 under reduce motion).
+    Q_PROPERTY(qreal effectiveDampingFraction READ effectiveDampingFraction NOTIFY effectiveDampingFractionChanged)
 
 public:
     explicit SpringValue(QObject *parent = nullptr);
@@ -62,6 +72,7 @@ public:
     QVariant preset() const { return m_preset; }
     qreal epsilon() const { return m_epsilon; }
     bool running() const;
+    qreal effectiveDampingFraction() const;
 
     void setTarget(qreal target);   // animates from current value/velocity
     void setVelocity(qreal v);
@@ -89,6 +100,7 @@ Q_SIGNALS:
     void presetChanged();
     void epsilonChanged();
     void runningChanged();
+    void effectiveDampingFractionChanged();
     void settled();
 
 private:
@@ -107,9 +119,8 @@ private:
     TesseraPrivate::SpringTicker *m_ticker;
 
     // finger velocity tracking (snapTo samples)
-    struct Sample { qint64 t; qreal v; };
-    Sample m_samples[8];
-    int m_sampleCount = 0;
+    VelocityTracker m_tracker;
     QElapsedTimer m_clock;
-    qreal trackedVelocity() const;
+    bool m_tracking = false; // the last call was snapTo(): animateTo() reads the release velocity
+    void jumpToTarget();
 };

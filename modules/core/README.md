@@ -22,8 +22,42 @@ See ARCHITECTURE.md ("Core") for the full type list. Quick reference:
   `Theme.margin`, `Theme.iconSize.{app,dock,appLibrary,small,medium,large,tileGlyph,...}`,
   `Theme.grid`, `Theme.edge.{bottom,top,side,dragThreshold}`
 - `Motion.{smooth,standard,snappy,bouncy,gentle,interactive,appLaunch,appClose}`
-  spring presets; durations `Motion.{instant,fast,normal,slow,verySlow}` (reduceMotion aware);
-  helpers `project rubberBand clamp mix map qtSpring`
+  spring presets, plus `push page bounceBack momentum fade keyboard ccExpand ccPress
+  sliderRelease press thumb lens popIn popOut`; durations `Motion.{instant,fast,normal,slow,verySlow}`;
+  helpers `project rubberBand clamp mix map qtSpring reducedPreset effective`,
+  `decelerationNormal/Fast`
+
+### Foundations tokens (design foundations spec)
+
+- Text size: `LiveSettings.textStep` (0..11, 3 = default, 7+ only with Larger Accessibility Sizes),
+  `LiveSettings.textSizeFor(style, step)`, `leadingFor`. `Theme.textStyle(name, {emphasized, tight,
+  loose, scaled, capped})` returns `{font, leading, size}`; `Theme.scaled(value, style)` scales a
+  metric with a style; `Theme.leading.<style>`; `ShellText { textStyle: "body"; emphasized: true }`
+  sets font and fixed line height. `Theme.<style>` fonts read the table; titles are their emphasized
+  form, `title1Regular` etc. the regular one.
+- Bold Text: `Theme.weight(w)` steps every weight up one. Tracking: `Theme.tracking(size, displayCut)`
+  (Inter curve, Display cut from 20 pt).
+- Fixed styles that never scale (but follow Bold Text): `Theme.fixed.{statusBar, statusBarSmall,
+  iconLabel, badge, tabBarLabel, lockClock, lockDate, keyboardKey, keyboardFunctionKey}`;
+  `Theme.tabularFeatures` for digits that must not jump.
+- Colours (light, dark, increased contrast): labels, `placeholderText`, `link`, six backgrounds plus
+  `Theme.elevated.*` and `Theme.bg(name, elevated)`, four fills, `separator`, `opaqueSeparator`, 12 hues
+  and `gray..gray6`, `accent` (Settings: appearance.accent), `destructive/success/warning/onAccent`,
+  `dim.*` (incl. `dim.iconPressed`), `shadow.*`. `Theme.increaseContrast`, `Theme.reduceTransparency`.
+- `Elevation.elevated` (attached, inherited down the item tree): sheets and popovers set it, content
+  picks `Theme.bg(name, parent.Elevation.elevated)`.
+- Materials: each kind has an opaque `solid` (Reduce Transparency), `darkStyle`, an IC tint boost and
+  border; `Material.vibrant` (`Theme.vibrantFor(darkStyle)`) is the label/fill set for content on it.
+  `Material.continuous` (radius >= 12) uses continuous corners.
+- Shape: `Theme.radius.{concentric(outer, inset, min), capsule(h), groupedCard, alert, menu, sheet,
+  banner, dock}`, `Theme.hairline` (one physical pixel), `Theme.pixelAlign(v)`, `safeArea.bottom` 34,
+  layout `insetMargin cellPadding readableWidth minTouchTarget`.
+- Home grid: `Theme.grid.{columnPitch, rowPitch, firstColumnX, columnX(c), rowY(r), widgetRect,
+  widgetSize, dockY, dockWidth, dockRadius, pageControlY, ...}`, `Theme.folder.*`, `Theme.cc.*`,
+  `Theme.keyboard.*`, `Theme.iconSize.{search, switcherHeader}`.
+
+The `_kitPrevious` object at the end of Theme.qml only keeps the lines the Kit token check
+(`kit.token_sync`) still compares; it is not API and goes away once Kit copies the new block.
 
 ## Building blocks
 
@@ -39,7 +73,38 @@ Material { anchors.fill: parent; kind: "thick"; radius: 24 }   // frosted glass 
 AppIcon { appId: "org.tessera.mock.notes" }   // rounded tile, any size
 Icon { name: "network-wireless-symbolic"; color: Theme.label }
 ShellText { text: Clock.time; font: Theme.title1 }
+ContinuousRect { radius: Theme.radius.groupedCard; color: Theme.secondaryGroupedBackground }  // smoothed corners
+Glass { id: g; width: 52; height: 52; pressed: tap.pressed  // floating controls; variant "clear" over media,
+        Icon { anchors.centerIn: parent; name: "list-add-symbolic"; color: g.contentColor } }  // tint: primary actions
+VelocityTracker { id: vt }          // vt.addSample(x, y) per move; vt.releaseVelocity() at release
+ScrollPhysics { id: sp; viewportSize: list.height; maximum: list.contentHeight - list.height }
+                                    // list.contentY: sp.position; feed touchDown/Move/Up
 ```
+
+- `EdgeSwipeArea.axisLock` (default on for areas deeper than the system edge strips) and
+  `axisCone` (1.2): a drag whose first 6 pt leave the cone is left to the items underneath, which
+  never see a cancel. Velocities come from `VelocityTracker` (100 ms window, 80 ms rest rule,
+  8000 pt/s cap, 20 pt/s floor).
+- Gesture arbitration: besides the edge areas, homescreen may hold `ShellState.activeGesture =
+  "homedrag"` while an icon is lifted; all exclusive edge areas stay passive meanwhile.
+- `SpringValue`: `animateTo(t)` without a velocity uses the tracked finger velocity (0 after a rest),
+  `effectiveDampingFraction` (>= 1 under reduce motion). `SpringBehavior` follows the same rules.
+- Reduce motion no longer shortens durations (fades are the reduced form); springs lose their bounce.
+  Tests that want animations to finish at once set `Session.instantAnimations = true` (or
+  `TESSERA_INSTANT_ANIMATIONS=1`), not `ShellState.reduceMotion`.
+- `AppIcon.pressed` darkens the tile with a masked black veil (no fade to the wallpaper).
+- `Icon { name }` also takes Qt resource paths (`":/qt/qml/Tessera/X/assets/a.svg"`, `qrc:/...`);
+  unknown names draw a faint rounded-square placeholder and log once (`tessera.icons`).
+- `Haptics`: `pattern(event)`, `rateLimited` (on outside mock mode: selections within 35 ms of the
+  previous haptic and same-style impacts within 50 ms are dropped, `droppedCount`), `resetRateLimit()`.
+- `AppModel`: `actions` role / `actions(appId)` (`[{id, name, icon}]` from `[Desktop Action x]`),
+  `launchAction(appId, actionId)`, `actionLaunched`. Child processes get `TESSERA_SHELL_CALL_UI=1`.
+- `AppWindowModel.requestScrollToTop()` + `scrollToTopRequested(appId)`; the session-bus signal is
+  `org.tessera.Shell1.ScrollToTop(s appId)` on `/org/tessera/Shell1`.
+- `ShellState.ncShown` (0..1, notifications), `homePosition` (real, homescreen),
+  `homePressedWhileHome()`; controlcenter may open `powerMenuOpen`.
+- `Session.inputMethodProblem()`: why the virtual keyboard cannot show (logged once at startup).
+- Device profile: `volumeKeysCenterY`.
 
 ## C++ singletons
 
@@ -49,12 +114,23 @@ docs/CORE-CHANGELOG.md). Each has a static `instance()` for C++ modules.
 
 ## Tests
 
-`ctest --test-dir build -L core`: tst_core (Theme, Motion, Material fallback,
-ShellSlot, icons, Clock, Haptics), tst_edgeswipearea (geometry, swipes,
-ranges, arbitration, touch), tst_springvalue (physics), tst_appmodel (.desktop
-parsing, localization, filtering, precedence, Exec quoting, search, launch,
-child env, icon rendering), tst_shellcore (ShellState, AppWindowModel MRU,
-Haptics, HardwareKeys, Registry, Session).
+`ctest --test-dir build -L core`: tst_core (Theme, Motion presets, Material fallback,
+ShellSlot, icons, ContinuousRect, pressed icons, ScrollPhysics driver, Clock, Haptics),
+tst_foundations (text table, styles, weights, tracking, colours, IC, elevation, RT, shapes, grid),
+tst_contrast (WCAG ratios of labels on every background), tst_edgeswipearea (geometry, swipes,
+ranges, arbitration, axis lock, rest rule, touch), tst_springvalue (physics, rest rule, reduce
+motion, instant switch, VelocityTracker), tst_scrollphysics (coast, curve, rubber band, edge
+bounce, catch), tst_shapes (continuous corner geometry), tst_appmodel (.desktop parsing incl.
+actions, localization, filtering, precedence, Exec quoting, search, launch, child env, icon
+rendering), tst_shellcore (ShellState, AppWindowModel MRU, scroll-to-top, Haptics patterns and
+rate limit, HardwareKeys, Registry, Session, IM probe), tst_safeimage (image loading, resource
+icons, placeholder), tst_livesettings, tst_corerequests.
+
+## Screens
+
+`screens/` (tessera-shot, scale 2; scenes in `tests/shots/`): `palette-{light,dark,ic-light,ic-dark}.png`,
+`material.png`, `material-rt.png`, `continuous-corners.png`, `cc-icons.png`,
+`glass-{light,dark,clear}.png` (the second button is pressed).
 
 ## SettingsStore notes
 

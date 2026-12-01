@@ -7,11 +7,13 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJSEngine>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
 #include <QStandardPaths>
+#include <QTimer>
 
 #include <fcntl.h>
 #include <sys/file.h>
@@ -47,9 +49,53 @@ Session::Session(QObject *parent)
     m_showTouches = envFlag("TESSERA_SHOW_TOUCHES");
     m_fakeTime = qEnvironmentVariable("TESSERA_FAKE_TIME");
     m_timeoutScale = qMax(1, qEnvironmentVariableIntValue("TESSERA_TEST_TIMEOUT_SCALE"));
+    m_instantAnimations = envFlag("TESSERA_INSTANT_ANIMATIONS");
     const QString dev = qEnvironmentVariable("TESSERA_DEVICE");
     loadDevice(dev.isEmpty() ? QStringLiteral("fairphone-fp4") : dev);
     m_locale = QLocale().bcp47Name();
+    if (QCoreApplication::instance())
+        QTimer::singleShot(0, this, &Session::warnAboutInputMethod);
+}
+
+QString Session::inputMethodProblem(const QString &imModule, const QStringList &pluginDirs)
+{
+    const QString wanted = imModule.trimmed();
+    if (!wanted.contains(QLatin1String("qtvirtualkeyboard")))
+        return QString();
+    for (const QString &dir : pluginDirs) {
+        const QDir d(dir + QStringLiteral("/platforminputcontexts"));
+        if (!d.entryList({QStringLiteral("*qtvirtualkeyboard*")}, QDir::Files).isEmpty())
+            return QString();
+    }
+    return QStringLiteral("QT_IM_MODULE=%1 but the qtvirtualkeyboard input-context plugin is not installed "
+                          "(searched %2); text fields will show no keyboard. Install the Qt virtual keyboard "
+                          "plugin package (see docs/HOST-DEPS.md).")
+        .arg(wanted, pluginDirs.join(QLatin1Char(':')));
+}
+
+QString Session::inputMethodProblem() const
+{
+    return inputMethodProblem(qEnvironmentVariable("QT_IM_MODULE"), QCoreApplication::libraryPaths());
+}
+
+void Session::warnAboutInputMethod()
+{
+    if (m_imWarned)
+        return;
+    m_imWarned = true;
+    // Headless platforms (tests, offscreen tools) never show a keyboard: nothing to warn about.
+    const QString platform = QGuiApplication::platformName();
+    if (platform == QLatin1String("offscreen") || platform == QLatin1String("minimal"))
+        return;
+    const QString problem = inputMethodProblem();
+    if (problem.isEmpty())
+        return;
+    // A real session gets a warning; mock runs (tests, screenshots on hosts without the plugin)
+    // only an info line, so the dependency gap does not fail every test.
+    if (m_mock)
+        qInfo("tessera: %s", qPrintable(problem));
+    else
+        qWarning("tessera: %s", qPrintable(problem));
 }
 
 QString Session::version() const
@@ -121,6 +167,14 @@ void Session::setDisabledSlots(const QStringList &slotNames)
         return;
     m_disabledSlots = slotNames;
     Q_EMIT disabledSlotsChanged();
+}
+
+void Session::setInstantAnimations(bool on)
+{
+    if (m_instantAnimations == on)
+        return;
+    m_instantAnimations = on;
+    Q_EMIT instantAnimationsChanged();
 }
 
 void Session::setShowTouches(bool on)

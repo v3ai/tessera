@@ -84,6 +84,13 @@ QString IconResolver::find(const QString &name)
 {
     if (name.isEmpty())
         return {};
+    // Module assets: ":/qt/qml/Tessera/<M>/assets/x.svg" or "qrc:/...". QFileInfo calls these absolute,
+    // but POSIX open() (SafeFile) cannot reach them; they are compiled in and read through QFile.
+    if (SafeFile::isResourcePath(name)) {
+        const QString res = SafeFile::resourceFilePath(name);
+        const QFileInfo fi(res);
+        return fi.exists() && fi.isFile() && fi.size() <= SafeFile::kMaxImageBytes ? res : QString();
+    }
     if (QFileInfo(name).isAbsolute())
         return SafeFile::isRegular(name) ? name : QString();
 

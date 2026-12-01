@@ -47,10 +47,13 @@ const QHash<QString, HapticPattern> &patterns()
         {QStringLiteral("impact-heavy"), {{1.0, 20}}},
         {QStringLiteral("impact-soft"), {{0.4, 18}}},
         {QStringLiteral("impact-rigid"), {{0.8, 8}}},
-        {QStringLiteral("notification-success"), {{0.6, 12}, {0.0, 70}, {0.8, 14}}},
-        {QStringLiteral("notification-warning"), {{0.8, 14}, {0.0, 90}, {0.5, 12}}},
-        {QStringLiteral("notification-error"), {{0.8, 12}, {0.0, 50}, {0.8, 12}, {0.0, 50}, {1.0, 16}}},
-        {QStringLiteral("long-press"), {{0.7, 16}}},
+        // success: two pulses, second stronger; warning: two, second weaker; error: four.
+        {QStringLiteral("notification-success"), {{0.6, 12}, {0.0, 70}, {0.85, 14}}},
+        {QStringLiteral("notification-warning"), {{0.85, 14}, {0.0, 90}, {0.5, 12}}},
+        {QStringLiteral("notification-error"),
+         {{0.75, 12}, {0.0, 50}, {0.75, 12}, {0.0, 50}, {1.0, 18}, {0.0, 60}, {0.5, 10}}},
+        // legacy name, same as impact-medium
+        {QStringLiteral("long-press"), {{0.6, 14}}},
     };
     return p;
 }
@@ -87,9 +90,53 @@ Haptics *Haptics::create(QQmlEngine *, QJSEngine *)
     return h;
 }
 
+QVariantList Haptics::pattern(const QString &event)
+{
+    QVariantList out;
+    const HapticPattern p = patterns().value(event);
+    for (const HapticStep &s : p)
+        out << QVariantMap{{QStringLiteral("magnitude"), s.magnitude}, {QStringLiteral("duration"), s.durationMs}};
+    return out;
+}
+
+void Haptics::setRateLimited(bool on)
+{
+    if (m_rateLimited == on)
+        return;
+    m_rateLimited = on;
+    Q_EMIT rateLimitedChanged();
+}
+
+void Haptics::resetRateLimit()
+{
+    m_lastAny = -1;
+    m_lastImpact.clear();
+}
+
+bool Haptics::admit(const QString &event, qint64 nowMs)
+{
+    if (m_rateLimited) {
+        if (event == QLatin1String("selection") && m_lastAny >= 0 && nowMs - m_lastAny < 35)
+            return false;
+        if (event.startsWith(QLatin1String("impact-")) || event == QLatin1String("long-press")) {
+            const QString style = event == QLatin1String("long-press") ? QStringLiteral("impact-medium") : event;
+            const qint64 last = m_lastImpact.value(style, -1);
+            if (last >= 0 && nowMs - last < 50)
+                return false;
+            m_lastImpact.insert(style, nowMs);
+        }
+    }
+    m_lastAny = nowMs;
+    return true;
+}
+
 Haptics::Haptics(QObject *parent)
     : QObject(parent)
 {
+    m_clock.start();
+    // Rate limiting protects the motor; in mock mode nothing is played and every request is recorded,
+    // so module tests keep counting events (tests of the limiter itself switch it on).
+    m_rateLimited = !Session::instance()->mock();
     qDBusRegisterMetaType<HapticStep>();
     qDBusRegisterMetaType<HapticPattern>();
 }
@@ -135,6 +182,11 @@ void Haptics::trigger(const QString &event)
 {
     if (!m_enabled)
         return;
+    if (!admit(event, m_clock.elapsed())) {
+        ++m_droppedCount;
+        Q_EMIT dropped(event);
+        return;
+    }
     m_lastEvent = event;
     ++m_eventCount;
     Q_EMIT triggered(event);

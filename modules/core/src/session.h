@@ -30,6 +30,10 @@ class Session : public QObject
     Q_PROPERTY(QString fakeTime READ fakeTime WRITE setFakeTime NOTIFY fakeTimeChanged)
     // TESSERA_TEST_TIMEOUT_SCALE (default 1): multiplies the timeouts of the tests on slow runners.
     Q_PROPERTY(int timeoutScale READ timeoutScale CONSTANT)
+    // Test speed-up, separate from the Reduce Motion preference: springs (SpringValue, SpringBehavior)
+    // jump to their target and Motion durations become 0. TESSERA_INSTANT_ANIMATIONS=1, or set it from
+    // a test (restore it afterwards).
+    Q_PROPERTY(bool instantAnimations READ instantAnimations WRITE setInstantAnimations NOTIFY instantAnimationsChanged)
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QString configDir READ configDir CONSTANT)
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
@@ -52,6 +56,18 @@ public:
     void setShowTouches(bool on);
     QString fakeTime() const { return m_fakeTime; }
     int timeoutScale() const { return m_timeoutScale; }
+    bool instantAnimations() const { return m_instantAnimations; }
+
+    // Keyboard spec K1: when QT_IM_MODULE asks for the virtual keyboard but no input-context plugin
+    // of that name is in any of `pluginDirs` (platforminputcontexts/), the reason as text; else "".
+    static QString inputMethodProblem(const QString &imModule, const QStringList &pluginDirs);
+    // The same for this process (QT_IM_MODULE, QCoreApplication::libraryPaths()).
+    Q_INVOKABLE QString inputMethodProblem() const;
+    // Logs inputMethodProblem() once, on a platform that can show a keyboard (not offscreen/minimal):
+    // a warning in a real session, an info line in mock mode. Runs automatically on the first event
+    // loop turn after Session is created with an application object.
+    void warnAboutInputMethod();
+    void setInstantAnimations(bool on);
     void setFakeTime(const QString &t);
     QString version() const;
     QString configDir() const;
@@ -80,6 +96,7 @@ Q_SIGNALS:
     void disabledSlotsChanged();
     void showTouchesChanged();
     void fakeTimeChanged();
+    void instantAnimationsChanged();
     void localeChanged();
 
 private:
@@ -94,5 +111,7 @@ private:
     bool m_showTouches = false;
     QString m_fakeTime;
     int m_timeoutScale = 1;
+    bool m_instantAnimations = false;
+    bool m_imWarned = false;
     QString m_locale;
 };
