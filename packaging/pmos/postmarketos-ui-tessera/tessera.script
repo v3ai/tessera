@@ -1,0 +1,250 @@
+# Tessera boot splash (Plymouth script theme). Original work.
+#
+# The mark is drawn from same-size layers (tile-0..4.png: the five tiles of
+# the "T", chips.png: the four small tiles) so each tile can fade on its own.
+# The wordmark sits under it. The tiles fade in one after another, then a soft
+# dimming wave runs along the "T" (top-left, top, top-right, middle, bottom)
+# while the system boots.
+#
+# Messages come from the postmarketOS initramfs (`plymouth display-message`,
+# `plymouth update --status=warning|error`): "Loading", "Starting", fsck and
+# partition errors. Password / question prompts (systemd-ask-password) are
+# shown as text so an unlock request is never invisible.
+#
+# Plymouth calls the refresh function about 50 times a second.
+
+#----------------------------------------
+# Layout
+#----------------------------------------
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+global.win_x = Window.GetX();
+global.win_y = Window.GetY();
+global.win_w = Window.GetWidth();
+global.win_h = Window.GetHeight();
+global.short_side = Math.Min(win_w, win_h);
+
+# The mark canvas is 128 units with 10 units of padding around the tiles.
+global.mark_size = Math.Int(short_side * 0.36);
+global.mark_pad = mark_size * 10 / 128;
+
+global.word_h = Math.Int(mark_size * 0.15);
+word_src = Image("wordmark.png");
+word_image = word_src.Scale(Math.Int(word_src.GetWidth() * word_h / word_src.GetHeight()), word_h);
+
+# Visual height of the unit: tiles, gap, wordmark.
+gap = mark_size * 0.16;
+unit_h = (mark_size - 2 * mark_pad) + gap + word_h;
+unit_top = win_y + win_h * 0.46 - unit_h / 2;
+
+global.mark_x = win_x + win_w / 2 - mark_size / 2;
+global.mark_y = unit_top - mark_pad;
+
+global.font_px = Math.Int(Math.Max(16, short_side / 26));
+global.message_font = "Sans " + font_px;
+
+#----------------------------------------
+# Sprites
+#----------------------------------------
+
+chips_sprite = Sprite(Image("chips.png").Scale(mark_size, mark_size));
+chips_sprite.SetPosition(mark_x, mark_y, 1);
+chips_sprite.SetOpacity(0);
+
+tile_file[0] = "tile-0.png";
+tile_file[1] = "tile-1.png";
+tile_file[2] = "tile-2.png";
+tile_file[3] = "tile-3.png";
+tile_file[4] = "tile-4.png";
+global.tile_count = 5;
+
+for (i = 0; i < tile_count; i = i + 1)
+{
+    global.tile_sprite[i] = Sprite(Image(tile_file[i]).Scale(mark_size, mark_size));
+    tile_sprite[i].SetPosition(mark_x, mark_y, 2 + i);
+    tile_sprite[i].SetOpacity(0);
+    global.tile_opacity[i] = -1;
+}
+
+word_sprite = Sprite(word_image);
+word_sprite.SetPosition(win_x + win_w / 2 - word_image.GetWidth() / 2,
+                        unit_top + (mark_size - 2 * mark_pad) + gap, 1);
+word_sprite.SetOpacity(0);
+
+global.message_sprite = Sprite();
+global.prompt_sprite = Sprite();
+global.entry_sprite = Sprite();
+
+#----------------------------------------
+# Animation
+#----------------------------------------
+
+global.t = 0;              # seconds since the theme started
+global.intro_len = 0.9;    # tiles fade in, 0.08 s apart
+global.wave_period = 2.6;  # one dimming wave along the "T", then rest
+global.wave_len = 0.7;     # how long one tile takes to dim and come back
+global.wave_step = 0.14;   # delay between neighbouring tiles
+global.status = "normal";  # normal | warning | error
+
+fun clamp01(v)
+{
+    return Math.Max(0, Math.Min(1, v));
+}
+
+fun set_tile(i, opacity)
+{
+    # Only touch sprites whose opacity changed: redraws are not free on
+    # framebuffer-only devices.
+    if (Math.Abs(tile_opacity[i] - opacity) > 0.004)
+    {
+        tile_sprite[i].SetOpacity(opacity);
+        global.tile_opacity[i] = opacity;
+    }
+}
+
+fun refresh_callback()
+{
+    global.t = t + 0.02;
+
+    if (status == "error")
+    {
+        for (i = 0; i < tile_count; i = i + 1)
+            set_tile(i, 0.28);
+        chips_sprite.SetOpacity(1);
+        word_sprite.SetOpacity(1);
+        return;
+    }
+
+    if (t < intro_len)
+    {
+        for (i = 0; i < tile_count; i = i + 1)
+        {
+            # ease-out: 1 - (1 - x)^2
+            x = clamp01((t - i * 0.08) / 0.4);
+            set_tile(i, 1 - (1 - x) * (1 - x));
+        }
+        fade = clamp01(t / 0.6);
+        chips_sprite.SetOpacity(fade);
+        word_sprite.SetOpacity(fade);
+        return;
+    }
+
+    chips_sprite.SetOpacity(1);
+    word_sprite.SetOpacity(1);
+
+    w = t - intro_len;
+    w = w - Math.Int(w / wave_period) * wave_period;
+    for (i = 0; i < tile_count; i = i + 1)
+    {
+        p = (w - i * wave_step) / wave_len;
+        if (p > 0 && p < 1)
+            set_tile(i, 1 - 0.5 * Math.Sin(Math.Pi * p));
+        else
+            set_tile(i, 1);
+    }
+}
+
+Plymouth.SetRefreshFunction(refresh_callback);
+
+#----------------------------------------
+# Messages
+#----------------------------------------
+
+fun text_image(text, kind)
+{
+    if (kind == "error")
+        return Image.Text(text, 1, 0.35, 0.3, 1, message_font, "center");
+    if (kind == "warning")
+        return Image.Text(text, 1, 0.8, 0.2, 1, message_font, "center");
+    return Image.Text(text, 0.62, 0.62, 0.66, 1, message_font, "center");
+}
+
+fun place_centered(sprite, image, top)
+{
+    sprite.SetImage(image);
+    sprite.SetPosition(win_x + win_w / 2 - image.GetWidth() / 2, top, 10000);
+}
+
+fun display_message_callback(text)
+{
+    image = text_image(text, status);
+    place_centered(message_sprite, image, win_y + win_h * 0.80);
+}
+
+fun hide_message_callback(text)
+{
+    global.message_sprite = Sprite();
+    global.status = "normal";
+}
+
+Plymouth.SetDisplayMessageFunction(display_message_callback);
+Plymouth.SetHideMessageFunction(hide_message_callback);
+
+fun update_status_callback(new_status)
+{
+    if (new_status == "warning" || new_status == "error")
+        global.status = new_status;
+    else
+        global.status = "normal";
+    # Force every tile to be redrawn when the state changes.
+    for (i = 0; i < tile_count; i = i + 1)
+        global.tile_opacity[i] = -1;
+}
+
+Plymouth.SetUpdateStatusFunction(update_status_callback);
+
+#----------------------------------------
+# Password and question prompts
+#----------------------------------------
+
+fun show_prompt(prompt, entry)
+{
+    top = win_y + win_h * 0.68;
+    if (prompt == "")
+        prompt = " ";
+    prompt_image = text_image(prompt, "normal");
+    place_centered(prompt_sprite, prompt_image, top);
+    if (entry == "")
+        entry = " ";
+    entry_image = Image.Text(entry, 1, 1, 1, 1, message_font, "center");
+    place_centered(entry_sprite, entry_image, top + prompt_image.GetHeight() * 1.5);
+}
+
+fun display_password_callback(prompt, bullets)
+{
+    stars = "";
+    for (i = 0; i < bullets; i = i + 1)
+        stars = stars + "*";
+    show_prompt(prompt, stars);
+}
+
+fun display_question_callback(prompt, entry)
+{
+    show_prompt(prompt, entry);
+}
+
+fun display_normal_callback()
+{
+    global.prompt_sprite = Sprite();
+    global.entry_sprite = Sprite();
+}
+
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+Plymouth.SetDisplayQuestionFunction(display_question_callback);
+Plymouth.SetDisplayNormalFunction(display_normal_callback);
+
+#----------------------------------------
+# Quit: leave the full logo on screen for the hand-over to the shell
+#----------------------------------------
+
+fun quit_callback()
+{
+    for (i = 0; i < tile_count; i = i + 1)
+        tile_sprite[i].SetOpacity(1);
+    chips_sprite.SetOpacity(1);
+    word_sprite.SetOpacity(1);
+}
+
+Plymouth.SetQuitFunction(quit_callback);
