@@ -1,0 +1,10 @@
+[Desktop Entry]
+# Tessera's Bash app replaces this launcher. This copy (same desktop id, in
+# /usr/share/tessera/xdg-override/applications, which tessera-session puts first
+# in XDG_DATA_DIRS) hides it from the launcher; foot itself stays installed.
+Type=Application
+Name=Foot Client
+Exec=footclient
+Terminal=false
+Categories=System;TerminalEmulator;
+NoDisplay=true
