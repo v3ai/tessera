@@ -18,6 +18,11 @@ ListView {
     property var expandedKeys: ({})
     readonly property real cardMargin: Theme.margin
 
+    // An action button was tapped while the shell is locked. Nothing is sent to
+    // the app: the owner of the lock screen decides (authenticate first, then
+    // call NotificationStore.invokeAction).
+    signal lockedActionRequested(int id, string key)
+
     function isExpanded(key) { return expandedKeys[key] === true }
     function setExpanded(key, on) {
         var next = Object.assign({}, expandedKeys)
@@ -127,7 +132,10 @@ ListView {
             onActionTriggered: (key) => {
                 var id = list.expandedNotification.id
                 list.hideExpanded()
-                NotificationStore.invokeAction(id, key)
+                if (ShellState.locked)
+                    list.lockedActionRequested(id, key)
+                else
+                    NotificationStore.invokeAction(id, key)
             }
             TapHandler {
                 gesturePolicy: TapHandler.ReleaseWithinBounds

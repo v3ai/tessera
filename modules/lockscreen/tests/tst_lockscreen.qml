@@ -3,6 +3,7 @@ import QtTest
 import Tessera.Core
 import Tessera.Services
 import Tessera.LockScreen
+import Tessera.Notifications
 
 Item {
     id: root
@@ -10,6 +11,7 @@ Item {
     height: 851
 
     LockScreen { id: lock; anchors.fill: parent }
+    SignalSpy { id: actionSpy; target: NotificationStore; signalName: "actionInvoked" }
 
     TestCase {
         name: "LockScreen"
@@ -393,6 +395,56 @@ Item {
             var list = findChild(lock, "lockNotifications")
             verify(card.y + card.height <= list.y)
             verify(card.y > findChild(lock, "lockClock").y + findChild(lock, "lockClock").height)
+        }
+
+        function postDeletable() {
+            return NotificationStore.post({ appName: "Messages", appId: "org.example.chat", summary: "Alex",
+                                            actions: [{ key: "delete", label: "Delete" }] })
+        }
+        function tapAction() {
+            var list = findChild(lock, "lockNotifications")
+            list.showExpanded(NotificationStore.get(list.expandedNotification ? list.expandedNotification.id : actionId), null)
+            tryVerify(function() { return list.expandedCardItem.expansion > 0.9 })
+            var p = center(findChild(list.expandedCardItem, "action.delete"))
+            mouseClick(root, p.x, p.y)
+            tryVerify(function() { return !list.expandedOpen }, 3000)
+        }
+        property int actionId: 0
+
+        function test_lockedActionNeedsPasscode() {
+            LockAuth.passcodeSet = true
+            actionId = postDeletable()
+            actionSpy.clear()
+            tapAction()
+            wait(100)
+            compare(actionSpy.count, 0)
+            verify(lock.padOpen)
+            verify(ShellState.locked)
+            typeCode("123456")
+            tryVerify(function() { return !ShellState.locked })
+            tryCompare(actionSpy, "count", 1)
+            compare(actionSpy.signalArguments[0][1], "delete")
+        }
+
+        function test_lockedActionDroppedWhenPadCancelled() {
+            LockAuth.passcodeSet = true
+            actionId = postDeletable()
+            actionSpy.clear()
+            tapAction()
+            verify(lock.padOpen)
+            var p = center(findChild(lock, "passcodeCancel"))
+            mouseClick(root, p.x, p.y)
+            tryVerify(function() { return !lock.padOpen })
+            ShellState.locked = false
+            wait(50)
+            compare(actionSpy.count, 0)
+        }
+
+        function test_lockedActionWithoutPasscodeStillWorks() {
+            actionId = postDeletable()
+            actionSpy.clear()
+            tapAction()
+            tryCompare(actionSpy, "count", 1)
         }
 
         function test_notificationsListPresent() {
