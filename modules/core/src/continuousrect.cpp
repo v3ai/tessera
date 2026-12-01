@@ -2,6 +2,8 @@
 #include "continuousrect.h"
 
 #include <QPainter>
+#include <QQuickWindow>
+#include <QSGNode>
 #include <QtMath>
 
 #include <cmath>
@@ -196,6 +198,18 @@ QPainterPath ContinuousRect::currentPath(qreal inset) const
 bool ContinuousRect::contains(const QPointF &point) const
 {
     return currentPath().contains(point);
+}
+
+// Below one pixel the painted item's backing store is empty and QPainter warns on every frame
+// (e.g. a Material growing from zero width): draw nothing until there is something to draw.
+QSGNode *ContinuousRect::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data)
+{
+    const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+    if (width() * dpr < 1.0 || height() * dpr < 1.0) {
+        delete oldNode;
+        return nullptr;
+    }
+    return QQuickPaintedItem::updatePaintNode(oldNode, data);
 }
 
 void ContinuousRect::paint(QPainter *painter)

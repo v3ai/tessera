@@ -104,6 +104,9 @@ public:
 
     void paint(QPainter *painter) override;
 
+protected:
+    QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data) override;
+
 Q_SIGNALS:
     void shapeChanged();
     void colorChanged();
