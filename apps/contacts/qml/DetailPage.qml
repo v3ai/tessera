@@ -20,7 +20,7 @@ Page {
     readonly property var emails: contact.emails || []
     readonly property var addresses: contact.addresses || []
     readonly property string displayName: contact.name || ""
-    readonly property string subtitle: [contact.title, contact.org, contact.nickname ? "“" + contact.nickname + "”" : ""]
+    readonly property string contactSubtitle: [contact.title, contact.org, contact.nickname ? "“" + contact.nickname + "”" : ""]
                                        .filter(function (s) { return s }).join(" · ")
     // 0..1: how far the inline title has faded in (1:1 with the scroll over 20 pt).
     readonly property real titleProgress: {
@@ -151,7 +151,7 @@ Page {
                     width: parent.width - 2 * KitTheme.margin
                     anchors.horizontalCenter: parent.horizontalCenter
                     horizontalAlignment: Text.AlignHCenter
-                    text: page.subtitle
+                    text: page.contactSubtitle
                     font: KitTheme.subheadline
                     color: KitTheme.secondaryLabel
                 }

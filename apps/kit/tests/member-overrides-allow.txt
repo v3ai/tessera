@@ -1,12 +1,5 @@
 # Known QML member overrides in app modules (ctest apps.no_member_overrides).
 # One "<URI> <Class>.<member>" per line. Owners: fix the type, then delete its line.
-TesseraApp.Browser ReaderView.palette   # property 'palette' redeclares QQuickItem.palette
-TesseraApp.Browser StartPage.palette   # property 'palette' redeclares QQuickItem.palette
-TesseraApp.Camera QQuickPinchArea.enabled   # property 'enabled' redeclares QQuickItem.enabled
-TesseraApp.Clock RoundButton.enabled   # property 'enabled' redeclares QQuickItem.enabled
-TesseraApp.Contacts DetailPage.subtitle   # property 'subtitle' redeclares Page.subtitle
-TesseraApp.Contacts QuickAction.enabled   # property 'enabled' redeclares QQuickItem.enabled
-TesseraApp.Files BarButton.enabled   # property 'enabled' redeclares QQuickItem.enabled
 TesseraApp.Files BrowsePage.bottomInset   # property 'bottomInset' redeclares Page.bottomInset
 TesseraApp.Files FolderPage.bottomInset   # property 'bottomInset' redeclares Page.bottomInset
 TesseraApp.Files FolderPage.hidesTabBar   # property 'hidesTabBar' redeclares Page.hidesTabBar
@@ -14,13 +7,3 @@ TesseraApp.Files PreviewPage.bottomInset   # property 'bottomInset' redeclares P
 TesseraApp.Files PreviewPage.hidesTabBar   # property 'hidesTabBar' redeclares Page.hidesTabBar
 TesseraApp.Files RecentsPage.bottomInset   # property 'bottomInset' redeclares Page.bottomInset
 TesseraApp.Files SearchPage.bottomInset   # property 'bottomInset' redeclares Page.bottomInset
-TesseraApp.Music GlyphButton.enabled   # property 'enabled' redeclares QQuickItem.enabled
-TesseraApp.Music NowPlayingCard.palette   # property 'palette' redeclares QQuickItem.palette
-TesseraApp.Music PillButton.enabled   # property 'enabled' redeclares QQuickItem.enabled
-TesseraApp.Music PlayShuffle.enabled   # property 'enabled' redeclares QQuickItem.enabled
-TesseraApp.Notes GlyphButton.enabled   # property 'enabled' redeclares QQuickItem.enabled
-TesseraApp.Phone ActionTile.enabled   # property 'enabled' redeclares QQuickItem.enabled
-TesseraApp.Phone ContactsPage/EmptyState.query   # property 'query' redeclares EmptyState.query
-TesseraApp.Photos QQuickPinchArea.enabled   # property 'enabled' redeclares QQuickItem.enabled
-TesseraApp.Settings NotificationsPage.palette   # property 'palette' redeclares QQuickItem.palette
-TesseraApp.Weather DetailChart/QQuickMouseArea.update   # function 'update' redeclares QQuickItem.update()

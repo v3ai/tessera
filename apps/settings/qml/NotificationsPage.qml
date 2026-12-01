@@ -6,14 +6,14 @@ Page {
     objectName: "notificationsPage"
     title: "Notifications"
 
-    readonly property var palette: [KitTheme.blue, KitTheme.green, KitTheme.orange, KitTheme.red, KitTheme.purple, KitTheme.teal, KitTheme.pink, KitTheme.indigo]
+    readonly property var tileColors: [KitTheme.blue, KitTheme.green, KitTheme.orange, KitTheme.red, KitTheme.purple, KitTheme.teal, KitTheme.pink, KitTheme.indigo]
 
     // A stable colour per app for apps without an icon file (the same app always gets the same tile).
     function tintFor(id) {
         let h = 0
         for (let i = 0; i < id.length; ++i)
             h = (h * 31 + id.charCodeAt(i)) >>> 0
-        return palette[h % palette.length]
+        return tileColors[h % tileColors.length]
     }
     function summary(id) {
         const p = AppCatalog.prefs(id, PrefsStore.revision)

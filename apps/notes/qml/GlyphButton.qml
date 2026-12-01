@@ -10,7 +10,6 @@ Item {
     property real size: 24
     property real strokeWidth: 2
     property color tint: NotesTheme.barTint
-    property bool enabled: true
     readonly property bool pressed: area.pressed
     signal clicked()
 

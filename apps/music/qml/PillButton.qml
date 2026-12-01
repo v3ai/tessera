@@ -7,7 +7,6 @@ Item {
     property string text
     property string glyph
     property color tint: KitTheme.pink
-    property bool enabled: true
     readonly property bool pressed: mouse.pressed
     signal clicked()
 

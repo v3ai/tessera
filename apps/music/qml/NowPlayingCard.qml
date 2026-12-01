@@ -131,9 +131,9 @@ Item {
     onPresentedChanged: if (!presented && pane !== "") { pane = ""; qs.animateTo(0, 0) }
 
     // ---- colours from the artwork (always dark)
-    readonly property var palette: ArtPalette.colors(Player.current.art ?? "", Art.hue(Player.current.seed ?? ""))
-    readonly property color primary: palette[0]
-    readonly property color secondary: palette[1]
+    readonly property var artColors: ArtPalette.colors(Player.current.art ?? "", Art.hue(Player.current.seed ?? ""))
+    readonly property color primary: artColors[0]
+    readonly property color secondary: artColors[1]
 
     // ---- the card
     Item {

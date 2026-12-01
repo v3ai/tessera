@@ -9,7 +9,6 @@ Item {
     property color tint: KitTheme.green
     property color fillColor: Qt.rgba(tint.r, tint.g, tint.b, KitTheme.dark ? 0.26 : 0.18)
     property color textColor: tint
-    property bool enabled: true
     readonly property bool pressed: area.pressed
     signal clicked()
 

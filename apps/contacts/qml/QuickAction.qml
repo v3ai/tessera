@@ -8,7 +8,6 @@ Item {
     property string text
     property string iconName
     property string iconPath
-    property bool enabled: true
     readonly property bool pressed: area.pressed
     readonly property color tint: enabled ? KitTheme.accent : KitTheme.tertiaryLabel
     signal clicked()

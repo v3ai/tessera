@@ -4,7 +4,6 @@ import Tessera.Kit
 // The "Play" and "Shuffle" buttons under an album / artist / playlist header.
 Item {
     id: root
-    property bool enabled: true
     signal play()
     signal shuffle()
     implicitHeight: 50

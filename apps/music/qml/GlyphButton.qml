@@ -10,7 +10,6 @@ Item {
     property color color: KitTheme.label
     property bool highlighted: false          // toggled on: tinted pill behind the glyph
     property color tint: KitTheme.pink
-    property bool enabled: true
     readonly property bool pressed: area.pressed
     signal clicked()
 

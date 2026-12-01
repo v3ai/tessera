@@ -244,7 +244,7 @@ Item {
                 return -1
             return Math.max(0, Math.min(n - 1, Math.round((x - chart.plotX) / chart.plotW * (n - 1))))
         }
-        function update(x) {
+        function scrubTo(x) {
             const h = hourAt(x)
             if (h !== chart._scrub) {
                 if (chart._scrub >= 0)
@@ -253,8 +253,8 @@ Item {
                 canvas.requestPaint()
             }
         }
-        onPressed: (m) => update(m.x)
-        onPositionChanged: (m) => update(m.x)
+        onPressed: (m) => scrubTo(m.x)
+        onPositionChanged: (m) => scrubTo(m.x)
         onReleased: { chart._scrub = -1; canvas.requestPaint() }
         onCanceled: { chart._scrub = -1; canvas.requestPaint() }
     }

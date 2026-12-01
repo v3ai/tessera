@@ -7,7 +7,6 @@ Item {
     id: tile
     property string text
     property string glyph
-    property bool enabled: true
     readonly property bool pressed: area.pressed
     signal clicked()
 

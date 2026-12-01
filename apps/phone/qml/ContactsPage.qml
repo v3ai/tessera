@@ -36,7 +36,7 @@ Page {
 
     EmptyState {
         objectName: "contactsEmpty"
-        readonly property string query: page.app ? page.app.contacts.filter : ""
+        query: page.app ? page.app.contacts.filter : ""
         visible: view.count === 0
         x: 0
         y: page.headerHeight + 52
