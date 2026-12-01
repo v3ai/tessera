@@ -98,18 +98,100 @@ TestCase {
         mouseClick(t)
         compare(t.checked, true)
         compare(toggled, 1)
-        compare(KitHaptics.lastEvent, "selection")
+        compare(KitHaptics.lastEvent, "impact-light")
+        wait(400)
         // drag the knob to the left: ends up off
-        mousePress(t, 40, 15)
-        mouseMove(t, 25, 15)
-        mouseMove(t, 8, 15)
-        mouseMove(t, 2, 15)
-        mouseRelease(t, 2, 15)
+        mousePress(t, 45, 14)
+        mouseMove(t, 30, 14, 30)
+        mouseMove(t, 12, 14, 30)
+        mouseMove(t, 2, 14, 30)
+        mouseMove(t, 2, 14, 150)
+        mouseRelease(t, 2, 14)
         compare(t.checked, false)
         compare(toggled, 2)
         t.enabled = false
         mouseClick(t)
         compare(t.checked, false)
+    }
+
+    function test_toggleMetrics() {
+        const t = createTemporaryObject(toggleComp, tc, { x: 20, y: 20 })
+        compare(t.width, 64)
+        compare(t.height, 28)
+        const k = find(t, "toggleKnob")
+        compare(k.width, 39)
+        compare(k.height, 24)
+        compare(k.x, 2)
+        t.checked = true                        // programmatic: animates, silent
+        tryCompare(k, "x", 23, 2000)
+        compare(KitHaptics.eventCount, 0)
+    }
+    function test_toggleFlickProjects() {
+        const t = createTemporaryObject(toggleComp, tc, { x: 20, y: 20 })
+        let toggled = 0
+        t.toggled.connect(() => toggled++)
+        // drag the knob past the middle, then flick it back: it is released on the "on" half but
+        // the projected position (velocity) is on the "off" half, so it stays off
+        mousePress(t, 20, 14)
+        mouseMove(t, 28, 14, 30)
+        mouseMove(t, 34, 14, 30)
+        mouseMove(t, 38, 14, 30)
+        mouseMove(t, 38, 14, 150)
+        mouseMove(t, 35, 14, 8)
+        mouseMove(t, 32, 14, 8)
+        const k = find(t, "toggleKnob")
+        verify(k.x > 2 + 21 / 2, "released on the on half: " + k.x)
+        mouseRelease(t, 32, 14, Qt.LeftButton, Qt.NoModifier, 4)
+        compare(t.checked, false)
+        compare(toggled, 0)
+        tryCompare(k, "x", 2, 2000)
+        // and the other way round: a quick short push from the off half flips it on
+        mousePress(t, 20, 14)
+        mouseMove(t, 32, 14, 30)
+        mouseMove(t, 24, 14, 30)
+        mouseMove(t, 24, 14, 150)
+        mouseMove(t, 27, 14, 8)
+        mouseMove(t, 30, 14, 8)
+        verify(k.x < 2 + 21 / 2, "released on the off half: " + k.x)
+        mouseRelease(t, 30, 14, Qt.LeftButton, Qt.NoModifier, 4)
+        compare(t.checked, true)
+        compare(toggled, 1)
+    }
+    Component {
+        id: toggleListComp
+        Flickable {
+            width: 300
+            height: 300
+            contentHeight: 1000
+            property alias toggle: tg
+            Toggle { id: tg; x: 100; y: 100 }
+        }
+    }
+    function test_toggleVerticalDragDoesNotToggle() {
+        const f = createTemporaryObject(toggleListComp, tc)
+        mousePress(f, 120, 114)
+        for (let i = 1; i <= 8; ++i)
+            mouseMove(f, 121, 114 - 12 * i, 16)
+        mouseRelease(f, 121, 114 - 96)
+        compare(f.toggle.checked, false)
+        verify(f.contentY > 20, "the list scrolled: " + f.contentY)
+        compare(KitHaptics.eventCount, 0)
+    }
+    function test_toggleHapticLight() {
+        const t = createTemporaryObject(toggleComp, tc, { x: 20, y: 20 })
+        mouseClick(t)
+        compare(KitHaptics.lastEvent, "impact-light")
+        compare(KitHaptics.eventCount, 1)
+        // a drag that ends on the side it started: no change, no haptic
+        wait(400)
+        mousePress(t, 45, 14)
+        mouseMove(t, 40, 14, 30)
+        mouseMove(t, 30, 14, 30)
+        mouseMove(t, 40, 14, 30)
+        mouseMove(t, 45, 14, 150)
+        mouseRelease(t, 45, 14)
+        verify(t.checked)
+        compare(KitHaptics.eventCount, 1)
     }
 
     // ------------------------------------------------------------------ segmented

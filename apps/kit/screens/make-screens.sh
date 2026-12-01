@@ -29,7 +29,7 @@ MANY="$MANY]"
 gallery controls "$(go controls)"
 gallery controls-dark "$(go controls)" --dark
 # Knob held mid-drag: the lens.
-gallery toggle-pressed "$(go controls),{\"drag\":{\"from\":[350,113],\"to\":[340,113],\"ms\":200,\"release\":false}},{\"wait\":300}"
+gallery toggle-pressed "$(go controls),{\"drag\":{\"from\":[345,162],\"to\":[336,162],\"ms\":200,\"release\":false}},{\"wait\":300}"
 gallery slider-pressed "$(go controls),{\"drag\":{\"from\":[148,250],\"to\":[200,250],\"ms\":300,\"release\":false}},{\"wait\":300}"
 gallery alert "$(go presentation),{\"tap\":[200,250]},{\"wait\":1000}"
 gallery alert-dark "$(go presentation),{\"tap\":[200,250]},{\"wait\":1000}" --dark

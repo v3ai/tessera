@@ -134,4 +134,6 @@ QtObject {
     readonly property real sheetRadiusLarge: 12    // top corners at the large detent
     // Reserved for Increase Contrast (not wired yet): borders on thumbs, stronger separators.
     readonly property bool highContrast: false
+    // The older 51 x 31 switch with a round knob (Toggle.classic follows it).
+    readonly property bool classicSwitch: false
 }
