@@ -550,13 +550,16 @@ Item {
         function test_sameGroupUpdatesInPlace() {
             var first = showBanner({ appName: "Messages", appId: chatApp, summary: "One" })
             var ghost = findChild(banners, "bannerGhost")
-            // fully at rest first (showBanner allows the arrival spring's last half point)
-            tryVerify(function () { return Math.abs(banner().y - banners.restY) < 0.05 }, 3000)
+            // fully at rest first (showBanner allows the arrival spring's last half point): the
+            // spring stopped, not only a sample near restY. Under load a sample could catch it
+            // swinging through restY (48.006, then 49.28 a frame later).
+            var slide = findChild(banners, "bannerSlide")
+            tryVerify(function () { return !slide.running && Math.abs(banner().y - banners.restY) < 0.05 }, 5000)
             var y0 = banner().y
             NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Two" })
             compare(banners.current.summary, "Two")
             verify(!ghost.visible)
-            verify(Math.abs(banner().y - y0) < 0.5, "the banner moved")
+            verify(Math.abs(banner().y - y0) < 0.5, "the banner moved: " + y0 + " -> " + banner().y)
             verify(banner().scale > 1.005, "bump")
             verify(NotificationStore.get(first).seen)
             tryVerify(function () { return Math.abs(banner().scale - 1) < 0.002 }, 2000)

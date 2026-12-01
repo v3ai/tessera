@@ -233,6 +233,7 @@ Item {
 
     SpringValue {
         id: slide
+        objectName: "bannerSlide"   // tests wait for it to stop
         preset: Motion.snappy
         // Only the leave spring runs while _leaving (the card may change height meanwhile, e.g. the preview
         // hides on lock, so do not compare with hiddenY).
