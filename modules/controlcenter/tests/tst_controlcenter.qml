@@ -34,7 +34,7 @@ Item {
                 airplane: Network.airplaneMode, cellular: Network.cellularEnabled, wifi: Network.wifiEnabled,
                 hotspot: Network.hotspotEnabled, bt: Bluetooth.enabled, brightness: Display.brightness,
                 night: Display.nightShift, volume: Audio.volume, muted: Audio.muted, flash: Flashlight.on,
-                playing: Media.playing
+                playing: Media.playing, artUrl: Media.artUrl
             }
         }
         function cleanup() {
@@ -42,7 +42,7 @@ Item {
             Network.wifiEnabled = saved.wifi; Network.hotspotEnabled = saved.hotspot
             Bluetooth.enabled = saved.bt; Display.brightness = saved.brightness
             Display.nightShift = saved.night; Audio.volume = saved.volume; Audio.muted = saved.muted
-            Flashlight.on = saved.flash; Media.playing = saved.playing
+            Flashlight.on = saved.flash; Media.playing = saved.playing; Media.artUrl = saved.artUrl
             ShellState.ccOpen = false
             tryVerify(function () { return !cc.animating && cc.shown === 0 })
         }
@@ -393,6 +393,21 @@ Item {
             mouseRelease(root, 40, 770)
             compare(below.drags, 0)
             compare(below.taps, 0)
+        }
+
+        // MPRIS art is a URI: a percent-escaped file path must still load (the
+        // safe image provider takes a plain path), and odd schemes are dropped.
+        function test_mediaArtFromEscapedFileUrl() {
+            const img = findChild(cc, "ccMediaArt")
+            verify(img)
+            const url = Qt.resolvedUrl("../screens/cc-dark.png").toString()
+            const i = url.lastIndexOf("cc-dark.png")
+            Media.artUrl = url.substring(0, i) + "%63c-dark.png"   // %63 = "c"
+            tryCompare(img, "status", Image.Ready, 5000)
+            Media.artUrl = "file:///nonexistent/%E0%A4%A.png"      // malformed escape
+            tryCompare(img, "source", "", 1000)
+            Media.artUrl = "data:image/png;base64,AAAA"
+            compare(img.source.toString(), "")
         }
     }
 }

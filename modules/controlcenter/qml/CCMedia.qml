@@ -9,6 +9,26 @@ Item {
     readonly property bool active: Media.hasPlayer
     readonly property real _pad: Theme.spacing.l
 
+    // Image source for an MPRIS artUrl. Local art goes through the shell's image
+    // provider (regular files only, size capped, loaded off the GUI thread); the
+    // file URL is percent-decoded first (players escape spaces and non-ASCII), the
+    // provider gets a plain path. Remote art (http/https) is fetched by Qt
+    // asynchronously; any other scheme is dropped.
+    function artSource(url) {
+        if (!url)
+            return ""
+        if (url.indexOf("file://") === 0) {
+            let path = ""
+            try {
+                path = decodeURIComponent(url.substring(7))
+            } catch (e) {
+                return "" // malformed escape
+            }
+            return "image://tessera/file/art?path=" + encodeURIComponent(path)
+        }
+        return /^https?:\/\//.test(url) ? url : ""
+    }
+
     Rectangle {
         anchors.fill: parent
         radius: Theme.radius.widget
@@ -25,14 +45,10 @@ Item {
         clip: true
         Image {
             id: artImage
+            objectName: "ccMediaArt"
             anchors.fill: parent
-            // Local art goes through the shell's image provider (regular files only, size capped,
-            // loaded off the GUI thread). Remote art (http/https) is fetched by Qt asynchronously.
             asynchronous: true
-            source: !root.active || Media.artUrl.length === 0 ? ""
-                    : Media.artUrl.indexOf("file://") === 0
-                      ? "image://tessera/file/art?path=" + encodeURIComponent(Media.artUrl.substring(7))
-                      : (/^https?:\/\//.test(Media.artUrl) ? Media.artUrl : "")
+            source: root.active ? root.artSource(Media.artUrl) : ""
             sourceSize: Qt.size(88, 88)
             fillMode: Image.PreserveAspectCrop
             visible: status === Image.Ready
