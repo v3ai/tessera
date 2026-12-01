@@ -110,7 +110,7 @@ broken there. The shell side is done and works around each one as described.
   scrolled off, re-evaluated on those changes and in edit mode.
 
 ## X11 apps need DISPLAY in the app launcher (core: AppModel)
-- Status: open
+- Status: done (`childEnvironment()` sets DISPLAY from TESSERA_X11_DISPLAY, else from `$XDG_RUNTIME_DIR/tessera-xwayland-display`)
 - Need: `AppModel::childEnvironment()` sets `DISPLAY` to the value of the
   `TESSERA_X11_DISPLAY` environment variable when it is set (today it strips `DISPLAY`
   unconditionally, which is right for the host X server of a nested run).
@@ -124,7 +124,7 @@ broken there. The shell side is done and works around each one as described.
   `DISPLAY` into the D-Bus and systemd activation environment on the device.
 
 ## Do not SIGTERM a shared client process on close (core: AppWindowModel)
-- Status: open
+- Status: done (`AppWindowModel.setSharedClientPid()`, set for satellite's pid in main.cpp; a client with other windows is not signalled either, the window only leaves the model)
 - Need: `AppWindowModel::close()` must not send SIGTERM/SIGKILL to a client whose pid
   owns other windows, or that the shell marks as shared (xwayland-satellite serves every
   X11 window from one connection).
@@ -138,7 +138,7 @@ broken there. The shell side is done and works around each one as described.
   no window left) exempts satellite's pid; the core close timer is still a risk.
 
 ## Desktop apps whose minimum size exceeds the app area (core: AppSurfaceView)
-- Status: open
+- Status: done for width (`AppSurfaceView.fitScale`: a buffer wider than the view scales to its width, top-left aligned; height alone never scales, since the keyboard shortens app views)
 - Need: when a client's committed buffer is larger than the configured app area (it
   ignored the size because of its own min size), scale it down to fit the app area
   (keep aspect, top-aligned) instead of cropping, and map input back.

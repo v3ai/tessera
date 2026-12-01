@@ -36,7 +36,7 @@ the end; they are the contract the other groups code against.
   Once CMake installs them, drop the four `install` lines from `package()`.
 
 ## Do not hand the compositor's eglfs environment to apps (core AppModel, shell main)
-- Status: open
+- Status: done (childEnvironment drops every `QT_QPA_EGLFS_*`, TESSERA_SESSION, TESSERA_SOCKET; main.cpp unsets `QT_QPA_EGLFS_*` and TESSERA_SESSION after the first frame, since eglfs reads some while it creates the window surface)
 - Need: (1) `AppModel::childEnvironment()` removes every variable starting with
   `QT_QPA_EGLFS_` (today it misses `QT_QPA_EGLFS_KMS_ATOMIC`), plus `TESSERA_SESSION` and
   `TESSERA_SOCKET`. (2) `shell/main.cpp` `qunsetenv`s `QT_QPA_EGLFS_*` and `TESSERA_SESSION`
@@ -52,7 +52,7 @@ the end; they are the contract the other groups code against.
   (`SESSION_VARS` in the script) with client values (`QT_QPA_PLATFORM=wayland`).
 
 ## X11 apps: give launched apps DISPLAY when xwayland-satellite runs (core AppModel)
-- Status: open
+- Status: done (DISPLAY from TESSERA_X11_DISPLAY, else from the display file). Integration note: tessera runs xwayland-satellite itself when it finds the binary and then writes the display file; `tessera-xwayland` steps aside when that file names a display whose lock is held, so only one X server runs
 - Need: `AppModel::childEnvironment()` currently removes `DISPLAY`. When the file
   `$XDG_RUNTIME_DIR/tessera-xwayland-display` exists, set `DISPLAY` to its first line
   (e.g. `:0`); otherwise keep removing it.

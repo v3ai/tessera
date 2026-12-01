@@ -12,7 +12,9 @@
 #include <QDBusPendingReply>
 #include <QDBusUnixFileDescriptor>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QProcessEnvironment>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
@@ -34,6 +36,7 @@
 #include "shellstate.h"
 #include "xwaylandsatellite.h"
 
+#include <memory>
 #include <unistd.h>
 
 static QString qmlImportDir()
@@ -190,6 +193,41 @@ static void scheduleEval(QQmlEngine *engine, const QString &spec)
     });
 }
 
+// Variables meant for the compositor process only (packaging request: apps given the eglfs
+// environment try to drive DRM themselves).
+static void dropCompositorEnvironment()
+{
+    const QStringList names = QProcessEnvironment::systemEnvironment().keys();
+    for (const QString &k : names)
+        if (k.startsWith(QLatin1String("QT_QPA_EGLFS_")))
+            qunsetenv(k.toLatin1().constData());
+    qunsetenv("TESSERA_SESSION");
+}
+
+// $XDG_RUNTIME_DIR/tessera-xwayland-display (":N"), the session's X display file: the app
+// launcher and tessera-xwayland.service read it (the service then starts no second
+// xwayland-satellite). Removed when tessera quits.
+static void publishX11DisplayFile(const QString &display, QCoreApplication *app)
+{
+    const QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (runtime.isEmpty() || display.isEmpty())
+        return;
+    const QString path = runtime + QStringLiteral("/tessera-xwayland-display");
+    QFile f(path + QStringLiteral(".tmp"));
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return;
+    f.write(display.toLocal8Bit() + '\n');
+    f.close();
+    QFile::remove(path);
+    if (!f.rename(path))
+        return;
+    QObject::connect(app, &QCoreApplication::aboutToQuit, [path, display] {
+        QFile g(path);
+        if (g.open(QIODevice::ReadOnly) && g.readLine().trimmed() == display.toLocal8Bit())
+            QFile::remove(path);
+    });
+}
+
 int main(int argc, char *argv[])
 {
     // Environment that must exist before QGuiApplication.
@@ -343,12 +381,21 @@ int main(int argc, char *argv[])
     if (XWaylandSatellite::wanted(session->mock())) {
         auto *x11 = new XWaylandSatellite(&app);
         x11->setEnvironment(AppModel::childEnvironment());
-        QObject::connect(x11, &XWaylandSatellite::started, reaper, [reaper](qint64 pid) { reaper->setExempt(pid, true); });
+        auto satellitePid = std::make_shared<qint64>(0);
+        QObject::connect(x11, &XWaylandSatellite::started, reaper, [reaper, satellitePid](qint64 pid) {
+            reaper->setExempt(pid, true);
+            // Every X11 window belongs to satellite's connection: closing one must not signal it.
+            AppWindowModel::instance()->setSharedClientPid(*satellitePid, false);
+            AppWindowModel::instance()->setSharedClientPid(pid, true);
+            *satellitePid = pid;
+        });
         if (x11->start()) {
             x11Display = x11->display();
             // The app launcher reads this (core-request: AppModel strips DISPLAY);
             // D-Bus/systemd activated apps get DISPLAY below.
             qputenv("TESSERA_X11_DISPLAY", x11Display.toLocal8Bit());
+            if (deviceSession)
+                publishX11DisplayFile(x11Display, &app);
         }
     }
 
@@ -413,5 +460,18 @@ int main(int argc, char *argv[])
                 QCoreApplication::exit(rc);
         });
     }
+    // The eglfs/KMS variables and TESSERA_SESSION are for this process only: drop them once the
+    // first frame is out (eglfs reads some of them while it creates the window surface), so no
+    // child started outside AppModel (helpers, QProcess in modules) inherits them.
+    if (outputWindow) {
+        auto conn = std::make_shared<QMetaObject::Connection>();
+        *conn = QObject::connect(outputWindow, &QQuickWindow::frameSwapped, &app, [conn] {
+            QObject::disconnect(*conn);
+            dropCompositorEnvironment();
+        }, Qt::QueuedConnection);
+    } else {
+        dropCompositorEnvironment();
+    }
+
     return app.exec();
 }

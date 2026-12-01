@@ -18,7 +18,8 @@
 #    the same way;
 #  - without systemd --user nothing is started and tessera still runs;
 #  - tessera-xwayland picks a free display, publishes DISPLAY (systemd, D-Bus,
-#    $XDG_RUNTIME_DIR/tessera-xwayland-display) and withdraws it on exit.
+#    $XDG_RUNTIME_DIR/tessera-xwayland-display) and withdraws it on exit;
+#  - it starts nothing when tessera already serves X11 (display file + live lock).
 set -u
 dir="$(cd "$1" && pwd)"
 SH="${2:-sh}"
@@ -198,6 +199,19 @@ wait "$xpid"
 check "xwayland exit status" [ $? -eq 0 ]
 check "DISPLAY withdrawn" hasre "$log/systemctl" "^--user unset-environment DISPLAY$"
 check "display file removed" [ ! -e "$run/tessera-xwayland-display" ]
+
+# 9. tessera serves X11 itself (display file, lock held by a live process): no second satellite.
+reset
+rm -f "$tmp/locks/.X1-lock" "$log/satellite.args"
+echo "$$" > "$tmp/locks/.X0-lock"
+echo ":0" > "$run/tessera-xwayland-display"
+env -i PATH="$bin:/usr/bin:/bin" XDG_RUNTIME_DIR="$run" WAYLAND_DISPLAY=wayland-0 FAKE_LOG="$log" \
+    TESSERA_X11_DIR="$tmp/x11" TESSERA_X11_LOCK_DIR="$tmp/locks" \
+    $SH "$dir/tessera-xwayland" > "$log/xout" 2>&1
+check "xwayland steps aside for tessera" [ $? -eq 0 ]
+check "no second satellite" [ ! -e "$log/satellite.args" ]
+check "tessera's display file kept" hasre "$run/tessera-xwayland-display" "^:0$"
+rm -f "$run/tessera-xwayland-display" "$tmp/locks/.X0-lock"
 
 # 8. tessera-xwayland without WAYLAND_DISPLAY refuses.
 env -i PATH="$bin:/usr/bin:/bin" XDG_RUNTIME_DIR="$run" FAKE_LOG="$log" $SH "$dir/tessera-xwayland" > /dev/null 2>&1

@@ -36,6 +36,23 @@ display_free() {
     pid="$(tr -cd '0-9' < "$lock" 2>/dev/null)"
     [ -n "$pid" ] && [ ! -d "/proc/$pid" ]
 }
+# tessera itself serves X11 when it finds xwayland-satellite (on demand, shell
+# src/xwaylandsatellite.*) and then writes the display file, holding the lock of
+# that display: a second satellite would only add a second X server.
+if [ -n "$state" ] && [ -f "$state" ]; then
+    cur="$(head -n 1 "$state" 2>/dev/null)"
+    num="${cur#:}"
+    case "$num" in
+        ''|*[!0-9]*) ;;
+        *)
+            if ! display_free "$num"; then
+                echo "tessera-xwayland: tessera already serves X11 apps on $cur" >&2
+                exit 0
+            fi
+            ;;
+    esac
+fi
+
 n=0
 while [ "$n" -lt 64 ] && ! display_free "$n"; do
     n=$((n + 1))
