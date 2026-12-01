@@ -100,6 +100,8 @@ Item {
         layerLift.snapTo(0)
         pad.snapTo(0)
         keypad.clear()
+        // Everything the lock screen listed has been seen: it moves to the history section.
+        NotificationStore.markAllSeen()
         if (app.length > 0 && AppModel.indexOf(app) >= 0) {
             ShellState.beginLaunch(app, ShellState.launchOrigin)
             AppModel.launch(app)

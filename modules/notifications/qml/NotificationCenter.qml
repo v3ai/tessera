@@ -28,6 +28,9 @@ Item {
         function onNcOpenChanged() {
             if (!openGesture.active && !closeGesture.active)
                 root._settle(ShellState.ncOpen, 0)
+            // What the user looked at in the center is not news any more.
+            if (!ShellState.ncOpen)
+                NotificationStore.markAllSeen()
         }
         function onLockedChanged() {
             if (ShellState.locked)

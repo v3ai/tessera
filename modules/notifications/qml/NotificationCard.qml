@@ -19,8 +19,13 @@ Item {
     // The glass is drawn by an outer Material when this is false (banner owns one).
     property bool drawBackground: true
 
-    // Settings > Notifications > Show Previews off: the text of the message stays out of every card.
-    readonly property string shownBody: LiveSettings.notificationPreviews ? (notification.body || "") : ""
+    // Settings > Notifications > Show Previews (always / when unlocked / never): hidden, the card
+    // shows the app name and "Notification" (or the app's own hint) and no picture.
+    readonly property bool previewHidden: NotificationStore.previewsHidden
+    readonly property string shownTitle: previewHidden ? (notification.appName || "")
+                                                       : (notification.summary || notification.appName || "")
+    readonly property string shownBody: previewHidden ? (notification.hiddenBody || qsTr("Notification"))
+                                                      : (notification.body || "")
     readonly property bool onDark: style === "dark"
     readonly property color primary: onDark ? Theme.onWallpaper : Theme.label
     readonly property color secondary: onDark ? Theme.onWallpaperSecondary : Theme.secondaryLabel
@@ -34,7 +39,7 @@ Item {
     readonly property real actionButtonHeight: 38
     readonly property real actionsHeight: buttons.length > 0
         ? buttons.length * actionButtonHeight + (buttons.length - 1) * Theme.spacing.xs : 0
-    readonly property string picture: notification.imagePath || ""
+    readonly property string picture: previewHidden ? "" : (notification.imagePath || "")
     readonly property real thumbReserve: picture.length > 0 ? NotificationActions.thumbSize + Theme.spacing.m : 0
     readonly property Item iconItem: icon
 
@@ -107,7 +112,7 @@ Item {
                 anchors.left: parent.left
                 anchors.right: stamp.left
                 anchors.rightMargin: Theme.spacing.s
-                text: root.notification.summary || root.notification.appName || ""
+                text: root.shownTitle
                 font: NotificationActions.weighted(Theme.subheadline, Font.DemiBold)
                 color: root.primary
             }

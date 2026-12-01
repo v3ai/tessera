@@ -167,6 +167,7 @@ Item {
         }
 
         function test_groupsByAppNewestFirst() {
+            ShellState.locked = true   // no banners: everything stays recent
             chat("one"); chat("two"); chat("three")
             NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
             compare(NotificationStore.lockModel.count, 2)
@@ -177,6 +178,116 @@ Item {
             compare(g.items[0].summary, "three")
             NotificationStore.clearGroup(chatApp)
             compare(NotificationStore.lockModel.count, 1)
+        }
+
+        // ------------------------------------------------- recent / history
+
+        // Seen notifications leave the lock screen list for the history section below it.
+        function test_unlockMovesRecentToHistory() {
+            ShellState.locked = true
+            var a = chat("one")
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            compare(NotificationStore.recentCount, 2)
+            compare(NotificationStore.historyCount, 0)
+            compare(NotificationStore.recentModel.count, 2)
+            NotificationStore.markAllSeen()   // what the lock screen does after the unlock
+            compare(NotificationStore.recentCount, 0)
+            compare(NotificationStore.historyCount, 2)
+            compare(NotificationStore.lockModel.count, 2)
+            verify(NotificationStore.lockModel.get(0).history)
+            compare(NotificationStore.lockModel.get(0).key, calApp + "#history")
+            compare(NotificationStore.lockModel.get(0).groupKey, calApp)
+            // news from the same app: a recent group above the history one
+            chat("two")
+            compare(NotificationStore.lockModel.count, 3)
+            compare(NotificationStore.lockModel.get(0).key, chatApp)
+            verify(!NotificationStore.lockModel.get(0).history)
+            // clearing the history group leaves the recent one
+            NotificationStore.clearGroup(chatApp + "#history")
+            compare(NotificationStore.get(a).id, undefined)
+            compare(NotificationStore.recentCount, 1)
+            tryCompare(lockList, "count", 2)
+        }
+
+        // A banner that has been on screen counts as seen.
+        function test_shownBannerIsSeen() {
+            var id = showBanner({ appName: "Messages", appId: chatApp, summary: "Alex" })
+            verify(!NotificationStore.get(id).seen)
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)   // pushes it out
+            tryVerify(function () { return NotificationStore.get(id).seen }, 3000)
+        }
+
+        function test_mutedForAnHourHasNoBanner() {
+            NotificationStore.setMuted(chatApp, NotificationStore.nowMs() + 3600 * 1000)
+            verify(NotificationStore.isMuted(chatApp))
+            verify(NotificationStore.mutedUntil(chatApp) > NotificationStore.nowMs())
+            bannerSpy.clear()
+            var id = chat("Hush")
+            compare(bannerSpy.count, 0)
+            verify(NotificationStore.get(id).silenced)   // still listed, quietly
+            // critical always gets through
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Urgent", urgency: 2 })
+            compare(bannerSpy.count, 1)
+            NotificationStore.setMuted(chatApp, false)
+            compare(NotificationStore.mutedUntil(chatApp), -1)
+        }
+
+        function test_previewsWhenUnlockedHidesBodyWhileLocked() {
+            verify(ExternalSettings.begin())
+            ExternalSettings.writeJson("notifications.previews", "whenUnlocked")
+            tryCompare(NotificationStore, "previewsMode", "whenUnlocked", 1000 * Session.timeoutScale)
+            ShellState.locked = true
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Alex", body: "See you at 8?" })
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            verify(NotificationStore.previewsHidden)
+            compare(findChild(row, "cardTitle").text, "Messages")
+            compare(findChild(row, "cardBody").text, "Notification")
+            ShellState.locked = false
+            compare(findChild(row, "cardTitle").text, "Alex")
+            compare(findChild(row, "cardBody").text, "See you at 8?")
+            ExternalSettings.writeJson("notifications.previews", "never")
+            tryCompare(findChild(row, "cardBody"), "text", "Notification", 1000 * Session.timeoutScale)
+            ExternalSettings.writeJson("notifications.previews", true)
+            tryCompare(NotificationStore, "previewsMode", "always", 1000 * Session.timeoutScale)
+            ShellState.locked = true
+            compare(findChild(row, "cardBody").text, "See you at 8?")
+            ExternalSettings.end()
+        }
+
+        // Interruption levels (hint x-tessera-interruption, urgency).
+        function test_interruptionLevels() {
+            bannerSpy.clear()
+            var p = NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "low", urgency: 0 })
+            compare(NotificationStore.get(p).level, "passive")
+            compare(bannerSpy.count, 0)
+            ShellState.doNotDisturb = true
+            var a = NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "normal" })
+            compare(NotificationStore.get(a).level, "active")
+            compare(bannerSpy.count, 0)
+            verify(NotificationStore.get(a).silenced)
+            compare(NotificationStore.silencedCount, 1)
+            var t = NotificationStore.post({ appName: "Calendar", appId: calApp, summary: "leave now",
+                                             interruption: "time-sensitive" })
+            compare(NotificationStore.get(t).level, "time-sensitive")
+            compare(bannerSpy.count, 1)   // breaks through Do Not Disturb
+            var c = NotificationStore.post({ appName: "Calendar", appId: calApp, summary: "alarm", interruption: "critical" })
+            compare(NotificationStore.get(c).urgency, 2)
+            compare(bannerSpy.count, 2)
+            ShellState.doNotDisturb = false
+        }
+
+        // Threads of one app are separate groups.
+        function test_threadsGroupSeparately() {
+            ShellState.locked = true
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Alex", thread: "alex" })
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Sam", thread: "sam" })
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Alex again", thread: "alex" })
+            compare(NotificationStore.lockModel.count, 2)
+            compare(NotificationStore.lockModel.get(0).key, chatApp + "/alex")
+            compare(NotificationStore.lockModel.get(0).count, 2)
+            compare(NotificationStore.lockModel.get(0).appKey, chatApp)
+            compare(NotificationStore.badgeCount(chatApp), 3)
         }
 
         // ----------------------------------------------------------- banners
@@ -320,7 +431,8 @@ Item {
             tryVerify(function () { return banners.active && banner() }, 3000 * Session.timeoutScale)
             compare(findChild(banner(), "cardBody").text, "See you at 8?")
             ExternalSettings.writeJson("notifications.previews", false)
-            tryCompare(findChild(banner(), "cardBody"), "text", "", 1000 * Session.timeoutScale)
+            tryCompare(findChild(banner(), "cardBody"), "text", "Notification", 1000 * Session.timeoutScale)
+            compare(findChild(banner(), "cardTitle").text, "Messages")
             ExternalSettings.writeJson("notifications.previews", true)
             tryCompare(findChild(banner(), "cardBody"), "text", "See you at 8?", 1000 * Session.timeoutScale)
             ExternalSettings.end()
@@ -804,6 +916,7 @@ Item {
         }
 
         function test_newNotificationKeepsASwipedOpenRowOpen() {
+            ShellState.locked = true   // the lock screen list (no banner marks "first" seen meanwhile)
             chat("first", "one")
             tryCompare(lockList, "count", 1)
             var row = findChild(groupItem(0), "notificationRow")

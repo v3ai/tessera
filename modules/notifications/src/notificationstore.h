@@ -5,6 +5,7 @@
 
 #include <QDBusConnection>
 #include <QDBusContext>
+#include <QDateTime>
 #include <QHash>
 #include <QImage>
 #include <QStringList>
@@ -28,10 +29,24 @@ class NotificationStore : public QObject, protected QDBusContext
     QML_SINGLETON
     // Every live notification (including transient ones), newest first.
     Q_PROPERTY(NotificationModel *model READ model CONSTANT)
-    // History grouped by app (no transient entries): lock screen + Notification Center.
-    Q_PROPERTY(NotificationGroupModel *lockModel READ groups CONSTANT)
+    // The list of the lock screen and the Notification Center: recent (not seen) groups first,
+    // then the history groups (role `history`). No transient entries.
+    Q_PROPERTY(NotificationGroupModel *lockModel READ sections CONSTANT)
+    // Every group, seen or not (one row per group key).
     Q_PROPERTY(NotificationGroupModel *groups READ groups CONSTANT)
+    Q_PROPERTY(NotificationGroupModel *recentModel READ recent CONSTANT)
+    Q_PROPERTY(NotificationGroupModel *historyModel READ history CONSTANT)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    // Listed notifications not seen yet / seen (transient ones are not counted).
+    Q_PROPERTY(int recentCount READ recentCount NOTIFY seenChanged)
+    Q_PROPERTY(int historyCount READ historyCount NOTIFY seenChanged)
+    // Recent notifications that arrived quietly because of Do Not Disturb ("3 silenced").
+    Q_PROPERTY(int silencedCount READ silencedCount NOTIFY seenChanged)
+    // Settings > Notifications > Show Previews: "always", "whenUnlocked" (default) or "never"
+    // (`notifications.previews`; true / false of older configs mean always / never).
+    Q_PROPERTY(QString previewsMode READ previewsMode NOTIFY previewsChanged)
+    // True while cards must hide the message text (mode and ShellState.locked).
+    Q_PROPERTY(bool previewsHidden READ previewsHidden NOTIFY previewsChanged)
     // Notifications per appId (history only): {appId: n}. Drives app icon badges.
     Q_PROPERTY(QVariantMap badges READ badges NOTIFY badgesChanged)
     Q_PROPERTY(int totalBadge READ totalBadge NOTIFY badgesChanged)
@@ -57,13 +72,21 @@ public:
 
     NotificationModel *model() const { return m_model; }
     NotificationGroupModel *groups() const { return m_groups; }
+    NotificationGroupModel *sections() const { return m_sections; }
+    NotificationGroupModel *recent() const { return m_recent; }
+    NotificationGroupModel *history() const { return m_history; }
     int count() const { return m_model->count(); }
+    int recentCount() const;
+    int historyCount() const;
+    int silencedCount() const;
+    QString previewsMode() const { return m_previewsMode; }
+    bool previewsHidden() const;
     QVariantMap badges() const { return m_badges; }
     int totalBadge() const;
     bool doNotDisturb() const { return m_dnd; }
     // Test hook: production code follows ShellState.doNotDisturb.
     void setDoNotDisturb(bool on);
-    QStringList mutedApps() const { return QStringList(m_muted.cbegin(), m_muted.cend()); }
+    QStringList mutedApps() const;
     QString backend() const { return m_onBus ? QStringLiteral("dbus") : QStringLiteral("local"); }
 
     // ---- QML / in-process API
@@ -76,7 +99,13 @@ public:
     Q_INVOKABLE void dismiss(int id) { close(uint(id), Dismissed); }
     Q_INVOKABLE void close(uint id, int reason = Dismissed);
     Q_INVOKABLE void clear();
+    // key: a group key, or a lockModel key ("<group>#history" clears only the seen ones).
     Q_INVOKABLE void clearGroup(const QString &key);
+    // Dismiss these ids (e.g. what a stack held when the user cleared it).
+    Q_INVOKABLE void clearIds(const QVariantList &ids);
+    // Seen notifications move from the lock screen list to the history section.
+    Q_INVOKABLE void markSeen(int id);
+    Q_INVOKABLE void markAllSeen();
     // Run an action: ActivationToken + ActionInvoked go out on the bus, then the notification
     // closes (reason Dismissed) unless it is resident.
     Q_INVOKABLE void invokeAction(int id, const QString &key);
@@ -84,8 +113,14 @@ public:
     Q_INVOKABLE void activate(int id);
     Q_INVOKABLE QVariantMap get(int id) const;
     Q_INVOKABLE int badgeCount(const QString &appId) const;
-    Q_INVOKABLE bool isMuted(const QString &appId) const { return m_muted.contains(appId); }
-    Q_INVOKABLE void setMuted(const QString &appId, bool muted);
+    // Mutes are per app (appKey: appId, else app name). `until`: true = until unmuted, false =
+    // unmute, a number = muted until that time (ms since the epoch, store clock).
+    Q_INVOKABLE bool isMuted(const QString &appId) const;
+    Q_INVOKABLE void setMuted(const QString &appId, const QVariant &until);
+    // 0 = muted until unmuted, -1 = not muted, else the end of the mute (ms since the epoch).
+    Q_INVOKABLE double mutedUntil(const QString &appId) const;
+    // The store's clock (fake time in tests / mock), ms since the epoch.
+    Q_INVOKABLE double nowMs() const { return double(now().toMSecsSinceEpoch()); }
 
     // ---- unlock-and-continue (lock screen)
     // Remember `id` (and an action `key`, "" for a plain tap) and ask the lock screen to unlock
@@ -118,12 +153,18 @@ public:
 
     // ---- test hooks
     void seedMock();
+    // Replaces the clock (fake time) and re-checks timed mutes; an invalid time restores it.
+    void setNowOverride(const QDateTime &t);
+    // Parses the interruption level of a D-Bus notification (urgency byte + x-tessera-interruption).
+    static QString levelFor(int urgency, const QString &hint);
 
 Q_SIGNALS:
     void countChanged();
     void badgesChanged();
     void doNotDisturbChanged();
     void mutedChanged();
+    void seenChanged();
+    void previewsChanged();
     void backendChanged();
     void pendingChanged();
     // Someone asked to unlock the phone to continue with a notification (see requestUnlock()).
@@ -150,6 +191,9 @@ private:
     QString storeImage(uint id, const QImage &img);
     void dropImage(uint id);
     void ownName();
+    void readPreviews();
+    void expireMutes();
+    void scheduleMuteExpiry();
     void applyOwnership(bool owned);
 
 private Q_SLOTS:
@@ -160,8 +204,15 @@ private:
 
     NotificationModel *m_model;
     NotificationGroupModel *m_groups;
+    NotificationGroupModel *m_sections;
+    NotificationGroupModel *m_recent;
+    NotificationGroupModel *m_history;
     QVariantMap m_badges;
-    QSet<QString> m_muted;
+    QHash<QString, qint64> m_muted; // appKey -> until (ms since epoch), 0 = until unmuted
+    QTimer m_muteTimer;
+    QDateTime m_nowOverride;
+    QString m_previewsMode = QStringLiteral("whenUnlocked");
+    bool m_locked = false;
     bool m_dnd = false;
     uint m_pendingId = 0;
     QString m_pendingKey;

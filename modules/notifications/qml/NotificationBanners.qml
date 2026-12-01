@@ -88,6 +88,8 @@ Item {
     }
 
     function _next() {
+        if (_current)
+            NotificationStore.markSeen(_current.id)   // it has been shown: history from now on
         _current = null
         _expanded = false
         _leaving = false
@@ -164,7 +166,9 @@ Item {
     SpringValue {
         id: slide
         preset: Motion.snappy
-        onSettled: if (root._leaving && value <= root.hiddenY + 1) root._next()
+        // Only the leave spring runs while _leaving (the card may change height meanwhile, e.g. the preview
+        // hides on lock, so do not compare with hiddenY).
+        onSettled: if (root._leaving) root._next()
     }
     SpringValue { id: grow; preset: Motion.snappy }
 

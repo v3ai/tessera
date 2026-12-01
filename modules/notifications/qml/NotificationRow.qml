@@ -18,7 +18,8 @@ Item {
     readonly property real buttonWidth: NotificationActions.swipeButtonWidth
     readonly property real offset: slide.value
     readonly property bool revealed: slide.target <= -revealWidth + 1
-    readonly property bool muted: NotificationStore.mutedApps.indexOf(notification.group || "") >= 0
+    readonly property string appKey: notification.appKey || notification.group || ""
+    readonly property bool muted: NotificationStore.mutedApps.indexOf(appKey) >= 0
     // True while the card slides out; the row stays alive until the clear is reported.
     property bool clearing: false
     readonly property Item cardItem: card
@@ -61,7 +62,7 @@ Item {
             TapHandler {
             gesturePolicy: TapHandler.ReleaseWithinBounds
                 onTapped: {
-                    NotificationStore.setMuted(root.notification.group || "", !root.muted)
+                    NotificationStore.setMuted(root.appKey, !root.muted)
                     Haptics.selection()
                     root.close()
                 }

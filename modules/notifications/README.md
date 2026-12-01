@@ -42,8 +42,18 @@ touches the bus. `CloseNotification` of an unknown id returns a D-Bus error, as 
   drawn as a rounded thumbnail on the right of the card, never as the app icon. Theme icon names and
   picture files in `app_icon` are drawn in full colour on a tile (letter tile when they do not resolve);
   only `*-symbolic` names get the white glyph.
-- Do Not Disturb (`ShellState.doNotDisturb`) and muted apps keep the notification in the list but
-  emit no `banner`; critical urgency always passes; low urgency never bannerises.
+- Interruption levels: `passive` (urgency 0 or hint `x-tessera-interruption=passive`: listed, never a banner),
+  `active` (default), `time-sensitive` (hint; passes Do Not Disturb unless `focus.allowTimeSensitive` is false),
+  `critical` (urgency 2 or hint; passes everything, 3x dwell, `notification(Warning)` haptic). Do Not Disturb
+  (`ShellState.doNotDisturb`) and muted apps keep the notification in the list (flag `silenced`) but emit no
+  `banner`.
+- Seen / history: a notification is *recent* until it was seen (lock screen unlocked, its banner shown, the center
+  closed after being open), then it moves to the history section (`markSeen`, `markAllSeen`). A replaced notification
+  with new text is recent again. Seen state and mutes persist.
+- Mutes are per app (`appKey` = appId, else app name) and may be timed (`setMuted(app, untilMs)`, store clock).
+- Other Tessera hints: `x-tessera-thread` (own group inside the app, key `appKey/thread`), `x-tessera-hidden-body`
+  (text instead of "Notification" when previews are hidden), `x-tessera-action-destructive` /
+  `x-tessera-action-auth` (lists of action keys: red / needs the unlock first).
 - The list is capped at 200 entries; the oldest is closed with reason 4.
 
 ## Public QML API (`import Tessera.Notifications`)
@@ -51,10 +61,15 @@ touches the bus. `CloseNotification` of an unknown id returns a D-Bus error, as 
 Keep these names stable; other modules, `shell/Main.qml` and tests use them. Adding API is fine.
 
 - **NotificationStore (singleton)**
-  - `model` rows {id, appId, appName, summary, body, iconName, imagePath, category, group, time (Date),
-    urgency (0..2), actions [{key,label}], transient, resident, silent}; `model.get(i)`; `model.count`
-  - `lockModel` (= `groups`): history grouped by app, newest group first, transient left out.
-    Roles key, appId, appName, iconName, count, latestTime, latestSummary, latestBody, urgency, items
+  - `model` rows {id, appId, appName, appKey, summary, body, iconName, imagePath, category, group, thread, time (Date),
+    urgency (0..2), level, actions [{key,label,destructive,auth}], transient, resident, silent, seen, silenced,
+    hiddenBody}; `model.get(i)`; `model.count`
+  - `lockModel`: the list of the lock screen and the center: recent (unseen) groups first, newest group first, then
+    the history groups (role `history`, key `<group>#history`). Transient left out.
+    Roles key, groupKey, history, appId, appName, appKey, iconName, count, latestTime, latestSummary, latestBody,
+    urgency, items. `groups` (every group), `recentModel`, `historyModel` have the same roles.
+  - `recentCount`, `historyCount`, `silencedCount`, `markSeen(id)`, `markAllSeen()`, `clearIds(ids)`
+  - `previewsMode` ("always" | "whenUnlocked" | "never"), `previewsHidden` (mode + `ShellState.locked`)
   - `count`, `badges` ({appId: n}), `totalBadge`, `badgeCount(appId)`, `backend` ("dbus"|"local"),
     `doNotDisturb` (read-only mirror of `ShellState.doNotDisturb`), `mutedApps` (list, notifies)
   - `notify(appName, summary, body, iconName, appId) -> id`
@@ -62,7 +77,8 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
     resident, silent, expireTimeout, replacesId}) -> id`
   - `dismiss(id)`, `close(id, reason)`, `clear()`, `clearGroup(key)`, `get(id)`
   - `invokeAction(id, key)` (ActivationToken + ActionInvoked, then close unless resident), `activate(id)` (tap)
-  - `isMuted(appId)`, `setMuted(appId, bool)`
+  - `isMuted(appKey)`, `setMuted(appKey, true | false | untilMs)`, `mutedUntil(appKey)` (0 forever, -1 not muted),
+    `nowMs()` (store clock)
   - unlock and continue: `requestUnlock(id, key = "")` (remembers the tap / action, emits `unlockRequested(id)`),
     `runPending()` (the lock screen calls it after a successful unlock: `activate(id)` or `invokeAction(id, key)`),
     `dropPending()` (unlock cancelled), `pendingId`, `pendingAction`
@@ -84,7 +100,10 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 `notifications.apps` (per app Allow / Banners / Sounds) is read at post time through `LiveSettings.notificationPrefs(appId)`: Allow off drops
 the notification (critical ones always pass), Banners off lists it without a banner, Sounds off marks it `silent`.
-`notifications.previews` off hides the body text in every card (`NotificationCard.shownBody`).
+`notifications.previews` is `"always"`, `"whenUnlocked"` (default when missing) or `"never"` (old bools: true = always,
+false = never). Hidden, a card shows the app name as title, "Notification" (or `x-tessera-hidden-body`) as body and no
+picture (`NotificationCard.shownTitle` / `shownBody`). `focus.allowTimeSensitive` (default true) lets time-sensitive
+notifications through Do Not Disturb.
 
 ## ShellState
 
