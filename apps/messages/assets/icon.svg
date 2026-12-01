@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Original work for Tessera: Messages app icon. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5BE08A"/>
+      <stop offset="1" stop-color="#1FA85A"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" fill="url(#bg)"/>
+  <path d="M64 26c-21 0-38 13.4-38 30 0 9.2 5.2 17.4 13.4 23-.6 5-2.8 9.6-6 13.2 7-.4 13.2-3 17.8-6.8 3.4.8 7 1.2 10.8 1.2 21 0 38-13.4 38-30.6S85 26 64 26z" fill="#FFFFFF"/>
+  <circle cx="48" cy="57" r="5" fill="#2DBB6B"/>
+  <circle cx="64" cy="57" r="5" fill="#2DBB6B"/>
+  <circle cx="80" cy="57" r="5" fill="#2DBB6B"/>
+</svg>
