@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "telephony.h"
+#include "networktime.h"
 
 #include "callaudio.h"
 #include "mmtelephony.h"
@@ -64,10 +65,12 @@ Telephony::Telephony(QObject *parent)
     connect(m_calls, &CallModel::durationTick, this, &Telephony::callDurationChanged);
     connect(m_messages, &MessageModel::unreadChanged, this, &Telephony::unreadMessagesChanged);
 
-    if (mockMode)
+    if (mockMode) {
         setBackend(new MockTelephony);
-    else
+    } else {
         setBackend(new MmTelephony);
+        NetworkTime::instance(); // the clock from the cellular network when NTP cannot help (P2)
+    }
 }
 
 Telephony::~Telephony() = default;
