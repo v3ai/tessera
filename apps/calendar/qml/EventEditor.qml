@@ -130,11 +130,13 @@ Sheet {
 
     leading: NavButton {
         objectName: "editorCancel"
+        tint: KitTheme.red
         text: "Cancel"
         onClicked: editor.dismiss()
     }
     trailing: NavButton {
         objectName: "editorSave"
+        tint: KitTheme.red
         text: editor.editingUid === "" ? "Add" : "Save"
         bold: true
         enabled: editor.valid

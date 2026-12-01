@@ -82,6 +82,7 @@ Page {
     // ---- bar buttons
     leading: NavButton {
         objectName: "levelBack"
+        tint: KitTheme.red
         visible: page.mode > 0
         iconName: "chevron-left"
         text: page.mode === 2 ? H.monthName(page.selected.getMonth(), true) : String(page.selected.getFullYear())
@@ -89,6 +90,7 @@ Page {
     }
     trailing: NavButton {
         objectName: "addButton"
+        tint: KitTheme.red
         iconName: "plus"
         onClicked: editor.openNew(page.mode === 0 ? CalendarStore.now : page.selected)
     }
@@ -180,6 +182,7 @@ Page {
         }
         NavButton {
             objectName: "todayButton"
+            tint: KitTheme.red
             x: KitTheme.spacing.s
             y: 2
             text: "Today"
@@ -187,6 +190,7 @@ Page {
         }
         NavButton {
             objectName: "calendarsButton"
+            tint: KitTheme.red
             x: parent.width - width - KitTheme.spacing.s
             y: 2
             text: "Calendars"

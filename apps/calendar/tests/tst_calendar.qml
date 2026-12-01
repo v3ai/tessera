@@ -305,4 +305,94 @@ TestCase {
         // timeline shows that day's events (Thursday: stand-up, yoga, climbing, quarterly demo, soccer ...)
         tryVerify(function () { return findAll(nav, "eventBlock").filter(onScreen).length >= 3 }, 3000)
     }
+
+    // ------------------------------------------------------------ day view: all-day area, now line
+    function openToday(nav) {
+        const page = findChild(nav, "calendarPage")
+        mouseClick(cellFor(nav, new Date(2026, 10, 30)))
+        tryCompare(page, "level", 2, 3000)
+        wait(300)
+        return page
+    }
+    // the DayTimeline of the selected day (the pager's current item)
+    function currentTimeline(nav) {
+        return findChild(nav, "dayPager").currentItem
+    }
+
+    function test_allDayVisibleWhenScrolled() {
+        const nav = create()
+        openToday(nav)
+        const tl = currentTimeline(nav)
+        verify(tl)
+        // opened scrolled into the morning (now 09:41 minus 1.5 h), far below midnight
+        verify(tl.timeline.contentY > 6 * tl.hourHeight)
+        const chips = findAll(tl, "allDayChip")
+        compare(chips.length, 1)
+        verify(chips[0].visible)
+        // pinned above the hours: inside the viewport and above the timeline
+        const p = chips[0].mapToItem(tl, 0, 0)
+        verify(p.y >= 0 && p.y + chips[0].height <= tl.timeline.y + 0.5)
+        verify(onScreen(chips[0]))
+        // scrolling the hours does not move it
+        tl.timeline.contentY = 0
+        wait(50)
+        compare(chips[0].mapToItem(tl, 0, 0).y, p.y)
+        tl.timeline.contentY = 14 * tl.hourHeight
+        wait(50)
+        compare(chips[0].mapToItem(tl, 0, 0).y, p.y)
+    }
+
+    function test_nowLabelHidesHourLabel() {
+        const nav = create()
+        openToday(nav)
+        const tl = currentTimeline(nav)
+        const label = findChild(tl, "nowLabel")
+        verify(label.visible)
+        compare(label.color, KitTheme.red)
+        verify(label.text.indexOf("9:41") >= 0)
+        const hour = (h) => findAll(tl, "hourLabel").filter(l => l.hour === h)[0]
+        // 09:41 is 17.7 pt above 10:00: both labels show
+        verify(hour(10).visible)
+        verify(hour(9).visible)
+        // 09:55 is closer than 12 pt to 10:00: the current time replaces that label
+        CalendarStore.setNow(new Date(2026, 10, 30, 9, 55))
+        tryVerify(() => !hour(10).visible, 1000)
+        verify(hour(9).visible)
+        verify(findChild(tl, "nowLabel").text.indexOf("9:55") >= 0)
+        CalendarStore.setNow(new Date(2026, 10, 30, 9, 41))
+        tryVerify(() => hour(10).visible, 1000)
+    }
+
+    function test_allDayAreaCollapsesExtraChips() {
+        const nav = create()
+        const page = openToday(nav)
+        const tl = currentTimeline(nav)
+        const h1 = tl.allDayTarget
+        // two more all-day events today: still two rows, plus a "+1 more" toggle
+        CalendarStore.saveEvent({ title: "Extra one", allDay: true, start: new Date(2026, 10, 30), end: new Date(2026, 11, 1) })
+        CalendarStore.saveEvent({ title: "Extra two", allDay: true, start: new Date(2026, 10, 30), end: new Date(2026, 11, 1) })
+        tryCompare(tl.allDayOccs, "length", 3, 2000)
+        compare(findAll(tl, "allDayChip").filter(c => c.visible).length, 2)
+        const more = findChild(tl, "allDayMore")
+        verify(more.visible)
+        verify(tl.allDayTarget > h1)
+        tryVerify(() => Math.abs(tl.allDayH - tl.allDayTarget) < 0.5, 2000)
+        mouseClick(more)
+        tryVerify(() => findAll(tl, "allDayChip").filter(c => c.visible).length === 3, 1000)
+        tryVerify(() => Math.abs(tl.allDayH - tl.allDayTarget) < 0.5, 2000)
+    }
+
+    function test_initialScrollFirstEventOnOtherDays() {
+        const nav = create()
+        const page = openToday(nav)
+        const dv = findChild(nav, "dayView")
+        page.selected = new Date(2026, 11, 3)
+        dv.resetScroll()
+        // first timed event on Thu 3 Dec minus 30 min
+        const occs = CalendarStore.occurrencesFor(new Date(2026, 11, 3), 1)[0].filter(o => !o.allDay)
+        let first = 24 * 60
+        for (const o of occs)
+            first = Math.min(first, o.start.getHours() * 60 + o.start.getMinutes())
+        compare(dv.scrollY, Math.max(0, (first - 30) / 60 * dv.hourHeight))
+    }
 }

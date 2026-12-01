@@ -45,7 +45,7 @@ function timeText(d) { return Qt.formatTime(d, Qt.locale().timeFormat(1)) }
 function hourText(h) {
     var f = Qt.locale().timeFormat(1)
     if (/ap/i.test(f))
-        return (h % 12 === 0 ? 12 : h % 12) + (h < 12 ? " AM" : " PM")
+        return h === 12 ? "Noon" : (h % 12 === 0 ? 12 : h % 12) + (h < 12 ? " AM" : " PM")
     return pad2(h) + ":00"
 }
 function longDate(d) { return Qt.locale().dayName(d.getDay(), 0) + ", " + d.getDate() + " " + monthName(d.getMonth(), false) }

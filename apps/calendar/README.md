@@ -10,7 +10,10 @@ Original design inspired by the reference phone calendar; original name, icon an
   tap the selected day again (or the agenda header) to zoom into the **day**. The back button
   (top left, "2026" / "Nov") zooms back out: day -> month -> **year**. Tapping a mini month in the year
   zooms into it. Agenda rows: tap = details, long press = menu (Edit / Delete), swipe left = Delete.
-* **Day**: week strip (swipe a week, tap a day), swipe the timeline sideways for the next day, red line = now.
+* **Day**: week strip (swipe a week, tap a day), swipe the timeline sideways for the next day. All-day events
+  sit in a pinned area above the hours (two rows, "+N more" expands it). The now line is 1 pt red with a dot and
+  the current time in the gutter (an hour label closer than 12 pt hides); block text sits above the line.
+  Opens at now - 1.5 h (today), else at the first timed event - 30 min, else 08:00. Chrome buttons are red.
 * **Today** (bottom left) returns to today at any level, **Calendars** (bottom right) shows/hides calendars,
   **+** creates an event on the selected day.
 * **Event sheet**: title, location, all-day, Starts / Ends (tap to open the wheels; moving the start keeps
@@ -64,9 +67,10 @@ tapped point as a function of `level - layer`, so the transition is also interru
   EXDATE vs COUNT, multi-day all-day series), the store (persist and reload, upcoming.json contents,
   hiding calendars, delete this / future / all, moving between calendars with extras preserved, repeat keys,
   mock determinism).
-* `tst_calendar.qml` (15 cases, touch driven): start state, selecting a day, zoom day <-> month <-> year,
+* `tst_calendar.qml` (19 cases, touch driven): start state, selecting a day, zoom day <-> month <-> year,
   mini month tap, Today, swiping months, detail page, creating an event through the sheet (repeat, alert),
-  start moves end, wheel drag, swipe delete, recurring delete choices, hiding a calendar, week strip + day pager.
+  start moves end, wheel drag, swipe delete, recurring delete choices, hiding a calendar, week strip + day pager,
+  pinned all-day area (also when scrolled), "+N more", now label hiding an hour label, initial scroll.
 * `app.calendar.shot`: smoke start, fails on any QML warning.
 
 ## Known gaps / TODO
