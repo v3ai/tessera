@@ -259,19 +259,20 @@ Item {
         || (ShellState.locked && ShellState.lockProgress <= 0) || !ShellState.screenOn
     readonly property bool todayShown: homeSlot.item !== null && homeSlot.item.pagePosition !== undefined
         && homeSlot.item.pagePosition < -0.001
+    // Runs on every app launch and close: the tree walk is C++ (ItemSearch), the home
+    // screen has ~2500 items (1.7 ms per walk in JavaScript on the desktop).
     function holdHiddenClocks() {
         const home = homeSlot.item
         if (!home)
             return
-        const walk = function (item, inToday) {
-            const today = inToday || item.objectName === "todayPage"
-            if (item.objectName === "widgetAnalog" && item._ready !== undefined)
-                item._ready = !homeCovered && item.visible && (!today || todayShown)
-            const kids = item.children
-            for (let i = 0; i < kids.length; ++i)
-                walk(kids[i], today)
+        const clocks = ItemSearch.findAll(home, "widgetAnalog")
+        for (let i = 0; i < clocks.length; ++i) {
+            const item = clocks[i]
+            if (item._ready === undefined)
+                continue
+            const today = ItemSearch.insideNamed(item, "todayPage", home)
+            item._ready = !homeCovered && item.visible && (!today || todayShown)
         }
-        walk(home, false)
     }
     onHomeCoveredChanged: Qt.callLater(holdHiddenClocks)
     onTodayShownChanged: Qt.callLater(holdHiddenClocks)
@@ -446,17 +447,7 @@ Item {
     }
     // First visual descendant of `item` (or item itself) with that objectName.
     function findNamed(item, name) {
-        if (!item)
-            return null
-        if (item.objectName === name)
-            return item
-        const kids = item.children
-        for (let i = 0; i < kids.length; ++i) {
-            const hit = findNamed(kids[i], name)
-            if (hit)
-                return hit
-        }
-        return null
+        return item ? ItemSearch.findFirst(item, name) : null
     }
     property var scrollingList: null
     // Returns the list it scrolls (null when nothing on top offers it).
