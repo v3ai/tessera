@@ -74,7 +74,13 @@ public:
     // Side effects, recorded instead of performed in mock mode.
     Q_INVOKABLE bool openUri(const QString &uri);        // false (and openFailed) when no app handles it
     Q_INVOKABLE void copyText(const QString &text);
-    Q_INVOKABLE QString formatBirthday(const QString &b) const;   // "March 15, 1990" / "March 15"
+    Q_INVOKABLE QString formatBirthday(const QString &b) const;   // "15 March 1990" / "15 March"
+
+    // Links into the app (spec 4.1): x-tessera-contact:<uid>[?edit=1], x-tessera-contact:new?tel=&name=,
+    // x-tessera-contact:add?tel=. Returns {action: "show"|"edit"|"new"|"add"|"", uid, tel, name}.
+    Q_INVOKABLE QVariantMap parseContactUri(const QString &uri) const;
+    // The first x-tessera-contact: argument of the command line or of TESSERA_APP_ARGS, else "".
+    Q_INVOKABLE QString launchArgument() const;
 
 signals:
     void filterChanged();

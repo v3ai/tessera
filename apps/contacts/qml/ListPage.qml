@@ -2,11 +2,13 @@ import QtQuick
 import Tessera.Kit
 import "Util.js" as Util
 
-// Home screen: My Card, search, alphabetical list with a section index.
+// Home screen (spec 4.2): search, My Card, plain alphabetical list with sticky section headers,
+// an index column overlaying the rows and a "N Contacts" footer.
 Page {
     id: page
     objectName: "listPage"
     title: "Contacts"
+    backgroundColor: KitTheme.background
 
     readonly property bool searching: ContactStore.filter !== ""
     property string pendingUid                 // contact a delete / menu is about to act on
@@ -23,7 +25,42 @@ Page {
     }
 
     function openContact(uid) {
-        stack.push(Qt.resolvedUrl("DetailPage.qml"), { uid: uid })
+        if (pickNumber !== "") {                 // "add to existing contact": the card, then its edit sheet
+            const n = pickNumber
+            pickNumber = ""
+            const card = stack.push(Qt.resolvedUrl("DetailPage.qml"), { uid: uid })
+            if (card)
+                card.openEdit(n)
+            return card
+        }
+        return stack.push(Qt.resolvedUrl("DetailPage.qml"), { uid: uid })
+    }
+
+    // A number waiting for "add to existing contact" (x-tessera-contact:add?tel=).
+    property string pickNumber: ""
+    // Links into the app (spec 4.1). Returns the card it opened, if any.
+    function openUri(uri) {
+        const r = ContactStore.parseContactUri(uri)
+        if (r.action === "new") {
+            stack.popToRoot()
+            edit.openNew({ tel: r.tel, name: r.name })
+            return null
+        }
+        if (r.action === "add") {
+            stack.popToRoot()
+            ContactStore.filter = ""
+            pickNumber = r.tel
+            return null
+        }
+        if (r.action !== "show" && r.action !== "edit")
+            return null
+        if (r.uid !== "me" && ContactStore.contact(r.uid).uid === undefined)
+            return null
+        stack.popToRoot()
+        const card = stack.push(Qt.resolvedUrl("DetailPage.qml"), { uid: r.uid })
+        if (card && r.action === "edit")
+            card.openEdit()
+        return card
     }
     function openMyCard() {
         if (ContactStore.hasMe)
@@ -40,7 +77,7 @@ Page {
     function callContact(uid) {
         const c = ContactStore.contact(uid)
         if (c.phones && c.phones.length > 0)
-            ContactStore.openUri(Util.phoneUri(c.phones[0].value))
+            ContactStore.openUri(Util.callUri(c.phones[0].value))
     }
     // The list header (search, My Card) is laid out after the Page's own scroll-to-top has run,
     // which moves the list origin: stay at the top until the user touches the list.
@@ -61,8 +98,8 @@ Page {
             return
         }
         list.positionViewAtIndex(i, ListView.Beginning)
-        // Land the section header just under the bar.
-        list.contentY -= list.topMargin
+        // Land the section header just under the (collapsed) bar.
+        list.contentY -= KitTheme.navBarHeight      // positionViewAtIndex puts the header at the top
     }
 
     ContactList {
@@ -70,7 +107,7 @@ Page {
         objectName: "contactList"
         anchors.fill: parent
         model: ContactStore
-        trailingMargin: scrubber.visible ? scrubber.width + 2 : 0
+        trailingMargin: 0                 // the index overlays the rows (4.2)
         sectionProperty: "section"
         // A ListView hands keyboard focus to its current row whenever the model changes, which
         // would pull focus out of the search field while it filters the list. No current row.
@@ -85,17 +122,43 @@ Page {
                 Column {
                     id: col
                     width: parent.width
+                    // x-tessera-contact:add: choose the contact the number goes to.
+                    Item {
+                        objectName: "pickBanner"
+                        visible: page.pickNumber !== ""
+                        width: parent.width
+                        height: visible ? KitTheme.rowHeight + KitTheme.spacing.s : 0
+                        KitText {
+                            x: KitTheme.margin
+                            width: parent.width - x - pickCancel.width - KitTheme.margin
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Choose a contact to add " + page.pickNumber + " to"
+                            font: KitTheme.subheadline
+                            color: KitTheme.secondaryLabel
+                            wrapMode: Text.WordWrap
+                        }
+                        NavButton {
+                            id: pickCancel
+                            objectName: "pickCancel"
+                            anchors.right: parent.right
+                            anchors.rightMargin: KitTheme.spacing.xs
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Cancel"
+                            onClicked: page.pickNumber = ""
+                        }
+                    }
                     Item {
                         width: parent.width
                         height: search.height + 2 * KitTheme.spacing.s
+                        visible: page.pickNumber === ""
                         SearchField {
                             id: search
                             objectName: "searchField"
                             x: KitTheme.margin
                             y: KitTheme.spacing.s
-                            width: parent.width - 2 * KitTheme.margin - list.trailingMargin
+                            width: parent.width - 2 * KitTheme.margin
                             text: ContactStore.filter
-                            placeholder: "Search contacts"
+                            placeholder: "Search"
                             onTextEdited: (t) => {
                                 ContactStore.filter = t
                                 search.forceActiveFocus()
@@ -103,41 +166,39 @@ Page {
                             onCancelled: ContactStore.filter = ""
                         }
                     }
-                    // My Card.
+                    // My Card (4.2): 84 pt row, 60 pt avatar, name in title3, "My Card" below,
+                    // full-width separator. Hidden while searching or picking.
                     Item {
-                        visible: !page.searching
+                        visible: !page.searching && page.pickNumber === ""
                         width: parent.width
-                        height: visible ? card.height + KitTheme.spacing.s : 0
+                        height: visible ? ContactsTokens.myCardRowHeight : 0
                         Rectangle {
                             id: card
                             objectName: "myCard"
-                            x: KitTheme.insetMargin
-                            y: KitTheme.spacing.xs
-                            width: parent.width - 2 * x - list.trailingMargin
-                            height: 76
-                            radius: KitTheme.radius.medium + 2
-                            color: cardArea.pressed ? KitTheme.pressedFill : KitTheme.groupedRowBackground
+                            anchors.fill: parent
+                            color: cardArea.pressed ? KitTheme.pressedFill : KitTheme.background
                             Avatar {
+                                id: meAvatar
                                 x: KitTheme.margin
                                 anchors.verticalCenter: parent.verticalCenter
-                                size: 52
+                                size: ContactsTokens.avatarMyCard
                                 name: ContactStore.hasMe ? ContactStore.me.name : ""
                                 visible: ContactStore.hasMe
                             }
                             Rectangle {
                                 x: KitTheme.margin
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 52
-                                height: 52
-                                radius: 26
+                                width: ContactsTokens.avatarMyCard
+                                height: width
+                                radius: width / 2
                                 visible: !ContactStore.hasMe
                                 color: KitTheme.tertiaryFill
-                                KitIcon { anchors.centerIn: parent; name: "person"; size: 26; color: KitTheme.secondaryLabel }
+                                KitIcon { anchors.centerIn: parent; name: "person"; size: 30; color: KitTheme.secondaryLabel }
                             }
                             Column {
-                                x: KitTheme.margin + 52 + KitTheme.spacing.m
+                                x: KitTheme.margin + ContactsTokens.avatarMyCard + KitTheme.spacing.m
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - x - 40
+                                width: parent.width - x - KitTheme.margin - ContactsTokens.indexWidth
                                 KitText {
                                     objectName: "myCardName"
                                     width: parent.width
@@ -152,14 +213,11 @@ Page {
                                     color: KitTheme.secondaryLabel
                                 }
                             }
-                            KitIcon {
-                                anchors.right: parent.right
-                                anchors.rightMargin: KitTheme.margin
-                                anchors.verticalCenter: parent.verticalCenter
-                                name: "chevron-right"
-                                size: 16
-                                strokeWidth: 2.6
-                                color: KitTheme.tertiaryLabel
+                            Rectangle {
+                                anchors.bottom: parent.bottom
+                                width: parent.width
+                                height: KitTheme.hairline
+                                color: KitTheme.separator
                             }
                             MouseArea {
                                 id: cardArea
@@ -172,6 +230,22 @@ Page {
             }
         }
 
+        footer: Component {
+            Item {
+                width: list.width
+                height: ContactStore.count > 0 ? countText.implicitHeight + 2 * KitTheme.spacing.xl : 0
+                KitText {
+                    id: countText
+                    objectName: "contactCount"
+                    visible: ContactStore.count > 0
+                    anchors.centerIn: parent
+                    text: ContactStore.count === 1 ? "1 Contact" : ContactStore.count + " Contacts"
+                    font: KitTheme.footnote
+                    color: KitTheme.secondaryLabel
+                }
+            }
+        }
+
         rowDelegate: Component {
             ContactRow {
                 onClicked: page.openContact(model.uid)
@@ -180,7 +254,7 @@ Page {
                     const rows = []
                     if (model.hasPhone)
                         rows.push({ text: "Call" }, { text: "Message" })
-                    rows.push({ text: "Share" }, { text: "Delete", destructive: true })
+                    rows.push({ text: "Share" }, { text: "Delete Contact", destructive: true })
                     rowMenu.popupFrom(this, x, y, rows)
                 }
                 onAction: (name) => {
@@ -193,12 +267,64 @@ Page {
         }
     }
 
+    // Sticky header: the section of the topmost row, pinned under the bar, pushed up by the next
+    // section's header.
+    Rectangle {
+        id: sticky
+        objectName: "stickyHeader"
+        readonly property real barY: KitTheme.navBarHeight
+        property string letter: ""
+        property real pushUp: 0
+        function refresh() {
+            const yTop = list.contentY + barY + 1
+            let it = list.itemAt(KitTheme.margin, yTop)
+            if (!it || it.model === undefined)
+                it = list.itemAt(KitTheme.margin, yTop + ContactsTokens.sectionHeaderHeight)
+            if (!it || it.model === undefined) {
+                letter = ""
+                return
+            }
+            const sec = it.model.section
+            const first = list.itemAtIndex(ContactStore.indexOfSection(sec))
+            // Only once the section's own header has scrolled under the bar.
+            if (first && first.y - ContactsTokens.sectionHeaderHeight - list.contentY >= barY) {
+                letter = ""
+                return
+            }
+            letter = sec
+            const nextIdx = ContactStore.sections.indexOf(sec) + 1
+            const next = nextIdx < ContactStore.sections.length ? list.itemAtIndex(ContactStore.indexOfSection(ContactStore.sections[nextIdx])) : null
+            const nextHeaderTop = next ? next.y - ContactsTokens.sectionHeaderHeight - list.contentY : 1e9
+            pushUp = Math.min(0, nextHeaderTop - barY - height)
+        }
+        y: barY + pushUp
+        width: parent.width
+        height: ContactsTokens.sectionHeaderHeight
+        visible: letter !== ""
+        color: KitTheme.background
+        KitText {
+            x: KitTheme.margin
+            anchors.verticalCenter: parent.verticalCenter
+            text: sticky.letter
+            font.family: KitTheme.subheadline.family
+            font.pixelSize: KitTheme.subheadline.pixelSize
+            font.weight: Font.DemiBold
+            color: KitTheme.secondaryLabel
+        }
+        Connections {
+            target: list
+            function onContentYChanged() { sticky.refresh() }
+            function onCountChanged() { Qt.callLater(sticky.refresh) }
+        }
+    }
+
     Scrubber {
         id: scrubber
         anchors.right: parent.right
-        anchors.rightMargin: 2
-        y: page.headerHeight + (page.height - page.headerHeight - KitTheme.safeBottom - height) / 2
-        visible: !page.searching && ContactStore.sections.length > 1
+        availableHeight: page.height - KitTheme.navBarHeight - KitTheme.safeBottom
+        y: KitTheme.navBarHeight + (availableHeight - height) / 2
+        visible: !page.searching && page.pickNumber === "" && ContactStore.totalCount >= ContactsTokens.indexMinContacts
+                 && ContactStore.sections.length > 1
         sections: ContactStore.sections
         onScrubbed: (letter) => page.jumpTo(letter)
     }
@@ -211,8 +337,8 @@ Page {
         width: parent.width
         height: 260
         iconName: page.searching ? "search" : "person"
-        title: page.searching ? "No results" : "No contacts yet"
-        message: page.searching ? "Nobody matches “" + ContactStore.filter + "”." : "Add a contact, or import a .vcf file."
+        title: page.searching ? "No Results for “" + ContactStore.filter + "”" : "No contacts yet"
+        message: page.searching ? "Check the spelling or try a new search." : "Add a contact, or import a .vcf file."
         actionText: page.searching ? "" : "New Contact"
         onAction: edit.openNew()
     }
@@ -233,7 +359,7 @@ Page {
                 notice.title = path !== "" ? "Contact saved" : "Could not save"
                 notice.message = path !== "" ? path : "The folder is not writable."
                 notice.present()
-            } else if (label === "Delete") {
+            } else if (label === "Delete Contact") {
                 page.askDelete(page.pendingUid)
             }
         }
@@ -273,7 +399,13 @@ Page {
         id: edit
         objectName: "listEdit"
         anchors.fill: parent
-        onSaved: (uid) => { if (uid !== "me") ContactStore.filter = "" }
+        // New contact: show its card after Done (4.4).
+        onSaved: (uid) => {
+            if (uid === "me" || uid === "")
+                return
+            ContactStore.filter = ""
+            page.openContact(uid)
+        }
     }
     ImportSheet {
         id: importSheet

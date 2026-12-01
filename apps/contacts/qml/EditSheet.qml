@@ -2,14 +2,16 @@ import QtQuick
 import Tessera.Kit
 import "Util.js" as Util
 
-// Create / edit sheet. Works on a copy of the contact map; Done writes it to the store.
+// Create / edit sheet (spec 4.4). Works on a copy of the contact map; Done writes it to the store.
 //   EditSheet { id: edit; anchors.fill: parent; onSaved: (uid) => ... }
-//   edit.openNew()  /  edit.openFor(ContactStore.contact(uid), false)  /  edit.openFor(ContactStore.me, true)
+//   edit.openNew({ tel, name })  /  edit.openFor(ContactStore.contact(uid), false)  /  edit.openFor(ContactStore.me, true)
+// With unsaved changes neither Cancel nor a drag down closes it: an action sheet asks
+// "Discard Changes" / "Keep Editing". Return in a field moves to the next one.
 Sheet {
     id: sheet
     objectName: "editSheet"
     detents: ["large"]
-    title: isNew ? "New Contact" : (isMe ? "My Card" : "Edit Contact")
+    title: isNew ? "New Contact" : (isMe ? "My Card" : "")
 
     property bool isMe: false
     property var source: ({})
@@ -25,16 +27,55 @@ Sheet {
     property int bdDay: 1
     property int bdYear: 0              // 0 = no year
 
-    readonly property bool canSave: given.trim() !== "" || family.trim() !== "" || company.trim() !== ""
-        || _anyValue(phones) || _anyValue(emails)
+    readonly property bool hasContent: given.trim() !== "" || family.trim() !== "" || company.trim() !== ""
+        || (_rev, _anyValue(phones) || _anyValue(emails))
+    // Edits since opening: compared with the snapshot taken when the sheet was filled.
+    property int _rev: 0
+    property string _snapshot: ""
+    readonly property bool dirty: (_rev, given, family, company, jobTitle, note, hasBirthday, bdMonth, bdDay, bdYear,
+                                   _snapshot !== "" && JSON.stringify(_state()) !== _snapshot)
+    // New: anything to save. Edit: something changed (and it is not emptied out).
+    readonly property bool canSave: hasContent && (isNew || dirty)
+    property bool _closing: false
+
+    function _state() {
+        return [given, family, company, jobTitle, note, hasBirthday ? Util.composeBirthday(bdMonth, bdDay, bdYear) : "",
+                _collect(phones, true), _collect(emails, true), _collect(addresses, false)]
+    }
+    function _touch() { ++_rev }
+    Connections { target: phones; function onDataChanged() { sheet._touch() } function onCountChanged() { sheet._touch() } }
+    Connections { target: emails; function onDataChanged() { sheet._touch() } function onCountChanged() { sheet._touch() } }
+    Connections { target: addresses; function onDataChanged() { sheet._touch() } function onCountChanged() { sheet._touch() } }
+
+    // Close without asking (after Done, Discard or a delete).
+    function close() {
+        _closing = true
+        dismiss()
+        _closing = false
+    }
+    // Cancel / drag down: ask first when there are changes.
+    function requestCancel() {
+        if (dirty && !discardSheet.presented)
+            discardSheet.present()
+        else if (!dirty)
+            close()
+    }
+    onDismissed: {
+        if (_closing || !dirty)
+            return
+        // Dragged down with unsaved changes: back up, and ask.
+        present("large")
+        discardSheet.present()
+    }
 
     signal saved(string uid)
-    signal deleteRequested()
+    signal deleteRequested()            // kept for callers; the sheet confirms and deletes itself
+    signal deleted(string uid)
 
     leading: NavButton {
         objectName: "editCancel"
         text: "Cancel"
-        onClicked: sheet.dismiss()
+        onClicked: sheet.requestCancel()
     }
     trailing: NavButton {
         objectName: "editDone"
@@ -84,12 +125,74 @@ Sheet {
         bdDay = b ? b.day : 1
         bdYear = b ? b.year : 0
         form.contentY = form.originY
+        _snapshot = JSON.stringify(_state())
+        ++_rev
     }
 
-    function openNew() {
+    // `prefill`: { tel, name } from x-tessera-contact:new (both optional).
+    function openNew(prefill) {
         _load(ContactStore.blank(), false)
+        const p = prefill || {}
+        if (p.name) {
+            const n = Util.splitName(p.name)
+            given = n.given
+            family = n.family
+        }
+        if (p.tel)
+            phones.append({ type: "mobile", value: p.tel })
         present("large")
         focusTimer.restart()
+    }
+    // Adds a number to the open sheet (x-tessera-contact:add, "Add to Contacts").
+    function appendPhone(n) {
+        phones.append({ type: _nextType(phones, ["mobile", "home", "work", "other"]), value: n })
+    }
+    function _nextType(model, order) {
+        const used = []
+        for (let i = 0; i < model.count; ++i)
+            used.push(model.get(i).type)
+        for (const t of order)
+            if (used.indexOf(t) < 0)
+                return t
+        return order[order.length - 1]
+    }
+    function _addAndFocus(model, order, prefix) {
+        model.append({ type: _nextType(model, order), value: "" })
+        const name = prefix + (model.count - 1)
+        Qt.callLater(() => {
+            const f = _findField(form, name)
+            if (f)
+                f.focusField()
+        })
+    }
+    function _findField(item, name) {
+        if (item.objectName === name)
+            return item
+        for (let i = 0; i < item.children.length; ++i) {
+            const r = _findField(item.children[i], name)
+            if (r)
+                return r
+        }
+        return null
+    }
+    // Return in a field: the next visible text field of the form, top to bottom.
+    function focusNext(from) {
+        const all = []
+        const walk = (it) => {
+            if (!it.visible)
+                return
+            if (it.focusField !== undefined && it.input !== undefined)
+                all.push(it)
+            for (let i = 0; i < it.children.length; ++i)
+                walk(it.children[i])
+        }
+        walk(form.contentItem)
+        all.sort((a, b) => a.mapToItem(form.contentItem, 0, 0).y - b.mapToItem(form.contentItem, 0, 0).y)
+        const i = all.indexOf(from)
+        if (i >= 0 && i + 1 < all.length)
+            all[i + 1].focusField()
+        else
+            from.input.focus = false
     }
     function openFor(c, me) {
         _load(c, me)
@@ -128,7 +231,7 @@ Sheet {
         }
         KitHaptics.notification(KitHaptics.Success)
         saved(uid)
-        dismiss()
+        close()
     }
 
     // Which list the open label picker edits.
@@ -156,6 +259,30 @@ Sheet {
         typePicker.present()
     }
 
+    ActionSheet {
+        id: discardSheet
+        objectName: "discardSheet"
+        anchors.fill: parent
+        z: 10
+        actions: [{ text: "Discard Changes", destructive: true }]
+        cancelText: "Keep Editing"
+        onTriggered: (i) => sheet.close()
+    }
+    ActionSheet {
+        id: confirmDelete
+        objectName: "confirmDeleteContact"
+        anchors.fill: parent
+        z: 10
+        actions: [{ text: "Delete Contact", destructive: true }]
+        onTriggered: (i) => {
+            KitHaptics.notification(KitHaptics.Warning)
+            const uid = sheet.source.uid
+            sheet.close()
+            ContactStore.remove(uid)            // the card pops itself when the contact disappears
+            sheet.deleted(uid)
+        }
+    }
+
     Timer {
         id: focusTimer
         interval: 420
@@ -176,26 +303,33 @@ Sheet {
                 id: firstName
                 objectName: "fieldGiven"
                 placeholder: "First name"
+                contentType: "name"
                 text: sheet.given
                 onEdited: (t) => sheet.given = t
+                onAccepted: sheet.focusNext(this)
             }
             FormField {
                 objectName: "fieldFamily"
                 placeholder: "Last name"
+                contentType: "name"
                 text: sheet.family
                 onEdited: (t) => sheet.family = t
+                onAccepted: sheet.focusNext(this)
             }
             FormField {
                 objectName: "fieldCompany"
                 placeholder: "Company"
+                contentType: "name"
                 text: sheet.company
                 onEdited: (t) => sheet.company = t
+                onAccepted: sheet.focusNext(this)
             }
             FormField {
                 objectName: "fieldJobTitle"
                 placeholder: "Job title"
                 text: sheet.jobTitle
                 onEdited: (t) => sheet.jobTitle = t
+                onAccepted: sheet.focusNext(this)
             }
         }
 
@@ -210,9 +344,10 @@ Sheet {
                     removable: true
                     typeText: Util.typeLabel(type)
                     placeholder: "Phone"
-                    inputHints: Qt.ImhDialableCharactersOnly
+                    contentType: "phone"
                     text: value
                     onEdited: (t) => phones.setProperty(index, "value", t)
+                    onAccepted: sheet.focusNext(this)
                     onRemoveClicked: phones.remove(index)
                     onTypeClicked: sheet.pickType("phone", phones, index)
                 }
@@ -220,7 +355,7 @@ Sheet {
             AddRow {
                 objectName: "addPhone"
                 text: "add phone"
-                onClicked: phones.append({ type: phones.count === 0 ? "mobile" : "home", value: "" })
+                onClicked: sheet._addAndFocus(phones, ["mobile", "home", "work", "other"], "phoneField")
             }
         }
 
@@ -235,9 +370,10 @@ Sheet {
                     removable: true
                     typeText: Util.typeLabel(type)
                     placeholder: "Email"
-                    inputHints: Qt.ImhEmailCharactersOnly
+                    contentType: "email"
                     text: value
                     onEdited: (t) => emails.setProperty(index, "value", t)
+                    onAccepted: sheet.focusNext(this)
                     onRemoveClicked: emails.remove(index)
                     onTypeClicked: sheet.pickType("email", emails, index)
                 }
@@ -245,7 +381,7 @@ Sheet {
             AddRow {
                 objectName: "addEmail"
                 text: "add email"
-                onClicked: emails.append({ type: emails.count === 0 ? "home" : "work", value: "" })
+                onClicked: sheet._addAndFocus(emails, ["home", "work", "other"], "emailField")
             }
         }
 
@@ -340,7 +476,7 @@ Sheet {
                 visible: sheet.hasBirthday && sheet.bdYear > 0
                 label: "Year"
                 placeholder: "1990"
-                inputHints: Qt.ImhDigitsOnly
+                contentType: "digits"
                 text: String(sheet.bdYear)
                 onEdited: (t) => {
                     const y = parseInt(t, 10)
@@ -371,7 +507,7 @@ Sheet {
                 objectName: "editDelete"
                 title: "Delete Contact"
                 destructive: true
-                onClicked: sheet.deleteRequested()
+                onClicked: { sheet.deleteRequested(); confirmDelete.present() }
             }
         }
     }

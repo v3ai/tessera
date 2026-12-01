@@ -1,7 +1,8 @@
 import QtQuick
 import Tessera.Kit
 
-// Round-cornered action tile of the detail screen (Message / Call / Mail).
+// Action tile of the contact card (spec 4.3): glyph over a lower-case label, accent; disabled
+// tiles draw both in tertiaryLabel and take no taps.
 Item {
     id: root
     property string text
@@ -9,32 +10,36 @@ Item {
     property string iconPath
     property bool enabled: true
     readonly property bool pressed: area.pressed
+    readonly property color tint: enabled ? KitTheme.accent : KitTheme.tertiaryLabel
     signal clicked()
 
-    implicitHeight: 62
-    opacity: enabled ? 1 : 0.4
+    implicitHeight: ContactsTokens.tileHeight
+    height: implicitHeight
+    Accessible.role: Accessible.Button
+    Accessible.name: text
 
     Rectangle {
         anchors.fill: parent
-        radius: KitTheme.radius.medium + 2
+        radius: ContactsTokens.tileRadius
         color: root.pressed ? KitTheme.pressedFill : KitTheme.groupedRowBackground
-        Behavior on color { ColorAnimation { duration: KitMotion.fast } }
     }
     Column {
         anchors.centerIn: parent
-        spacing: KitTheme.spacing.xs
+        spacing: 6
         KitIcon {
+            objectName: "tileGlyph"
             anchors.horizontalCenter: parent.horizontalCenter
             name: root.iconName
             path: root.iconPath
             size: 22
-            color: KitTheme.accent
+            color: root.tint
         }
         KitText {
+            objectName: "tileLabel"
             anchors.horizontalCenter: parent.horizontalCenter
             text: root.text
             font: KitTheme.caption1
-            color: KitTheme.accent
+            color: root.tint
         }
     }
     MouseArea {

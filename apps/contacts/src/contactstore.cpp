@@ -9,6 +9,8 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QLocale>
+#include <QProcess>
+#include <QUrlQuery>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
@@ -654,6 +656,53 @@ QString ContactStore::formatBirthday(const QString &b) const
     const int day = p.last().toInt();
     if (month < 1 || month > 12)
         return {};
-    const QString md = QLocale::c().monthName(month, QLocale::LongFormat) + QLatin1Char(' ') + QString::number(day);
-    return noYear ? md : md + QStringLiteral(", ") + p.first();
+    const QString md = QString::number(day) + QLatin1Char(' ') + QLocale::c().monthName(month, QLocale::LongFormat);
+    return noYear ? md : md + QLatin1Char(' ') + p.first();
+}
+
+QVariantMap ContactStore::parseContactUri(const QString &uri) const
+{
+    QVariantMap r { { QStringLiteral("action"), QString() }, { QStringLiteral("uid"), QString() },
+                    { QStringLiteral("tel"), QString() }, { QStringLiteral("name"), QString() } };
+    static const QString scheme = QStringLiteral("x-tessera-contact:");
+    if (!uri.startsWith(scheme, Qt::CaseInsensitive))
+        return r;
+    QString rest = uri.mid(scheme.size());
+    while (rest.startsWith(QLatin1Char('/')))
+        rest.remove(0, 1);
+    const int q = rest.indexOf(QLatin1Char('?'));
+    const QString path = QUrl::fromPercentEncoding((q < 0 ? rest : rest.left(q)).toUtf8());
+    const QUrlQuery query(q < 0 ? QString() : rest.mid(q + 1));
+    const auto value = [&](const QString &k) {
+        return query.queryItemValue(k, QUrl::FullyDecoded).replace(QLatin1Char('+'), QLatin1Char(' ')).trimmed();
+    };
+    // A '+' in a number survives only percent-encoded (%2B); a leading space is a decoded '+'.
+    const auto number = [&](const QString &k) {
+        const QString raw = query.queryItemValue(k, QUrl::FullyDecoded);
+        return raw.startsWith(QLatin1Char(' ')) ? QLatin1Char('+') + raw.trimmed() : raw.trimmed();
+    };
+    if (path == QLatin1String("new")) {
+        r[QStringLiteral("action")] = QStringLiteral("new");
+        r[QStringLiteral("tel")] = number(QStringLiteral("tel"));
+        r[QStringLiteral("name")] = value(QStringLiteral("name"));
+    } else if (path == QLatin1String("add")) {
+        r[QStringLiteral("action")] = QStringLiteral("add");
+        r[QStringLiteral("tel")] = number(QStringLiteral("tel"));
+    } else if (!path.isEmpty()) {
+        r[QStringLiteral("uid")] = path;
+        r[QStringLiteral("action")] = value(QStringLiteral("edit")) == QLatin1String("1") ? QStringLiteral("edit") : QStringLiteral("show");
+    }
+    return r;
+}
+
+QString ContactStore::launchArgument() const
+{
+    QStringList args = QCoreApplication::arguments().mid(1);
+    const QString extra = qEnvironmentVariable("TESSERA_APP_ARGS");
+    if (!extra.isEmpty())
+        args += QProcess::splitCommand(extra);
+    for (const QString &a : std::as_const(args))
+        if (a.startsWith(QLatin1String("x-tessera-contact:"), Qt::CaseInsensitive))
+            return a;
+    return QString();
 }

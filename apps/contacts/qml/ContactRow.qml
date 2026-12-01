@@ -1,7 +1,8 @@
 import QtQuick
 import Tessera.Kit
 
-// One row of the contact list: "First <b>Last</b>", swipe left for Call / Delete.
+// One row of the contact list (spec 4.2): 44 pt, "First <b>Last</b>" at x = 16, separator from
+// x = 16. Swipe left: Delete (a full swipe asks first). Call is not a swipe action.
 // Used as the rowDelegate of GroupedListView (which hands in `model` and `index`).
 SwipeRow {
     id: swipe
@@ -11,9 +12,8 @@ SwipeRow {
     signal longPressed(real x, real y)
     signal action(string name)
 
-    actions: model.hasPhone
-        ? [{ name: "delete", text: "Delete", color: KitTheme.red }, { name: "call", text: "Call", color: KitTheme.green }]
-        : [{ name: "delete", text: "Delete", color: KitTheme.red }]
+    actions: [{ name: "delete", text: "Delete", color: KitTheme.red }]
+    background: KitTheme.background
     onTriggered: (name) => swipe.action(name)
 
     function _esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
@@ -26,7 +26,7 @@ SwipeRow {
         property real cornerRadius: 0
         readonly property bool pressed: area.pressed
         width: swipe.width
-        height: KitTheme.rowHeight + 2
+        height: KitTheme.rowHeight
 
         Rectangle {
             anchors.fill: parent
@@ -42,7 +42,8 @@ SwipeRow {
             objectName: "contactName"
             x: KitTheme.margin
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - 2 * KitTheme.margin
+            width: parent.width - 2 * KitTheme.margin - ContactsTokens.indexWidth
+            elide: Text.ElideRight
             textFormat: Text.StyledText
             text: (swipe.model.lead !== "" ? swipe._esc(swipe.model.lead) + " " : "") + "<b>" + swipe._esc(swipe.model.bold) + "</b>"
         }

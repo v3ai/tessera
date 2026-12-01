@@ -4,13 +4,16 @@
 var monthNames = ["January", "February", "March", "April", "May", "June", "July",
                   "August", "September", "October", "November", "December"]
 
+// Labels are lower case on the card and in the edit form (spec 4.3): "mobile", "home", ...
 function typeLabel(t) {
-    if (!t) return "Other"
-    return t.charAt(0).toUpperCase() + t.slice(1)
+    if (!t) return "other"
+    return String(t).toLowerCase()
 }
 
 function digitsOnly(n) { return String(n).replace(/[^+\d#*,;]/g, "") }
 function phoneUri(n) { return "tel:" + digitsOnly(n) }
+// Place the call at once (the Phone app's tel: handler, spec 2.6).
+function callUri(n) { return "tel:" + digitsOnly(n) + "?call=1" }
 function smsUri(n) { return "sms:" + digitsOnly(n) }
 function mailUri(a) { return "mailto:" + String(a).trim() }
 
@@ -42,6 +45,7 @@ function composeBirthday(month, day, year) {
 
 // App-local glyphs (24 x 24 grid), drawn for this app.
 var phonePath = "M6 3h3l1.5 4-2 1.5a10 10 0 0 0 6 6l1.5-2 4 1.5v3a2 2 0 0 1-2 2C10.5 19 5 13.5 5 5a2 2 0 0 1 1-2z"
+var videoPath = "M3 7.5A1.5 1.5 0 0 1 4.5 6h9A1.5 1.5 0 0 1 15 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 3 16.5zM15 10.5l5.2-3.2a.5.5 0 0 1 .8.4v8.6a.5.5 0 0 1-.8.4L15 13.5z"
 var chatPath = "M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"
 
 // FN-only contacts have no given / family parts: split the last word off as the family name.

@@ -12,6 +12,7 @@ QtObject {
     // Contact card action tiles (4.3).
     readonly property real tileHeight: 60
     readonly property real tileGap: 8
+    readonly property real tileRadius: 12
     // Contact list (4.2).
     readonly property real myCardRowHeight: 84
     readonly property real sectionHeaderHeight: 28
@@ -24,4 +25,10 @@ QtObject {
     readonly property real formDisc: 22
     // Detail value rows (4.3).
     readonly property real valueRowMinHeight: 64
+    readonly property real valueRowPadding: 11
+    // Space kept between a focused form field and the keyboard (4.4).
+    readonly property real keyboardGap: 16
+    // "Copied" toast: how long it stays (not motion: the pill itself moves on a spring).
+    readonly property int toastDuration: 1400
+    readonly property real toastHeight: 36
 }

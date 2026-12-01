@@ -1,10 +1,13 @@
 import QtQuick
 import Tessera.Kit
 
-// One text row of the edit form. Optionally starts with a red remove button and a label
-// button (the field's type: mobile, home, ...).
-//   FormField { placeholder: "Phone"; text: model.value; removable: true; typeText: "Mobile"
-//               onEdited: (t) => ...; onRemoveClicked: ...; onTypeClicked: ... }
+// One text row of the edit form (spec 4.4). Optionally starts with a red minus button and an
+// 80 pt label button (the field's type: mobile, home, ...) followed by a hairline.
+// The minus does not delete at once: it turns 90 degrees and slides in a red Delete button at the
+// trailing edge; Delete emits removeClicked(), a tap anywhere else on the row cancels.
+// Return emits accepted() (the sheet moves to the next field).
+//   FormField { placeholder: "Phone"; contentType: "phone"; text: model.value; removable: true
+//               typeText: "mobile"; onEdited: (t) => ...; onRemoveClicked: ...; onTypeClicked: ... }
 Item {
     id: root
     property string text
@@ -12,7 +15,11 @@ Item {
     property string label                  // fixed caption on the left ("Year")
     property bool removable: false
     property string typeText               // label button after the remove button
-    property int inputHints: Qt.ImhNone
+    // Keyboard spec 2.15: "text", "name", "email", "url", "phone", "digits". Names get capitals,
+    // everything else keeps predictions unless the type says otherwise.
+    property string contentType: "text"
+    property int inputHints: _hintsFor(contentType)
+    property bool deleting: false          // the Delete button is showing
     property bool isLast: false            // set by ListSection
     property bool isFirst: false
     property real cornerRadius: 0
@@ -22,27 +29,44 @@ Item {
     signal edited(string text)
     signal removeClicked()
     signal typeClicked()
+    signal accepted()
+
+    function _hintsFor(t) {
+        switch (t) {
+        case "name": return Qt.ImhPreferUppercase
+        case "email": return Qt.ImhEmailCharactersOnly
+        case "url": return Qt.ImhUrlCharactersOnly
+        case "phone": return Qt.ImhDialableCharactersOnly
+        case "digits": return Qt.ImhDigitsOnly
+        default: return Qt.ImhNone
+        }
+    }
 
     width: parent ? parent.width : 320
     height: KitTheme.rowHeight
 
     readonly property real _textLeft: KitTheme.margin
         + (removable ? 22 + KitTheme.spacing.m : 0)
-        + (typeText !== "" ? typeBtn.width + KitTheme.spacing.s : 0)
+        + (typeText !== "" ? ContactsTokens.formLabelWidth + KitTheme.spacing.m : 0)
         + (label !== "" ? labelText.width + KitTheme.spacing.m : 0)
 
     function focusField() { field.forceActiveFocus() }
+    onActiveChanged: if (active) deleting = false
     function ensureVisible() {
         let f = parent
         while (f && f.contentY === undefined)
             f = f.parent
         if (!f)
             return
+        // Keep the row at least 16 pt clear of the list edges; the window above the keyboard is
+        // the list's height (the compositor shrinks the app while the keyboard is up).
+        const gap = ContactsTokens.keyboardGap
         const p = mapToItem(f.contentItem, 0, 0)
-        if (p.y < f.contentY + KitTheme.spacing.s)
-            f.contentY = Math.max(0, p.y - KitTheme.spacing.s)
-        else if (p.y + height > f.contentY + f.height - KitTheme.spacing.s)
-            f.contentY = p.y + height - f.height + KitTheme.spacing.s
+        const top = f.originY - f.topMargin
+        if (p.y < f.contentY + gap)
+            f.contentY = Math.max(top, p.y - gap)
+        else if (p.y + height > f.contentY + f.height - gap)
+            f.contentY = p.y + height - f.height + gap
     }
 
     Item {
@@ -54,16 +78,18 @@ Item {
         height: parent.height
         Rectangle {
             anchors.centerIn: parent
-            width: 22
-            height: 22
-            radius: 11
+            width: ContactsTokens.formDisc
+            height: width
+            radius: width / 2
             color: KitTheme.red
+            rotation: root.deleting ? 90 : 0
+            Behavior on rotation { KitSpringBehavior { preset: KitMotion.snappy } }
             FormGlyph { anchors.centerIn: parent; name: "minus"; size: 14; strokeWidth: 3; color: ContactsTokens.onAccent }
         }
         MouseArea {
             anchors.fill: parent
             anchors.margins: -KitTheme.spacing.s
-            onClicked: { KitHaptics.selection(); root.removeClicked() }
+            onClicked: { KitHaptics.selection(); root.deleting = !root.deleting }
         }
     }
     Item {
@@ -71,13 +97,18 @@ Item {
         objectName: "typeButton"
         visible: root.typeText !== ""
         x: KitTheme.margin + (root.removable ? 22 + KitTheme.spacing.m : 0)
-        width: typeRow.implicitWidth
+        width: ContactsTokens.formLabelWidth
         height: parent.height
         Row {
             id: typeRow
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
-            KitText { text: root.typeText; color: KitTheme.accent; elide: Text.ElideNone }
+            KitText {
+                width: Math.min(implicitWidth, ContactsTokens.formLabelWidth - 14)
+                text: root.typeText
+                color: KitTheme.accent
+                elide: Text.ElideRight
+            }
             FormGlyph { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down"; size: 12; strokeWidth: 2.8; color: KitTheme.accent }
         }
         MouseArea {
@@ -85,6 +116,15 @@ Item {
             anchors.margins: -KitTheme.spacing.xs
             onClicked: root.typeClicked()
         }
+    }
+    Rectangle {
+        objectName: "typeDivider"
+        visible: typeBtn.visible
+        x: typeBtn.x + typeBtn.width + KitTheme.spacing.m / 2
+        anchors.verticalCenter: parent.verticalCenter
+        width: KitTheme.hairline
+        height: parent.height - 2 * KitTheme.spacing.s
+        color: KitTheme.separator
     }
     KitText {
         id: labelText
@@ -104,8 +144,10 @@ Item {
         font: KitTheme.body
         selectionColor: KitTheme.accent
         clip: true
-        inputMethodHints: root.inputHints | Qt.ImhNoPredictiveText
+        autoScroll: activeFocus             // unfocused long values show their start
+        inputMethodHints: root.inputHints
         onTextEdited: { root.text = text; root.edited(text) }
+        onAccepted: root.accepted()
         onActiveFocusChanged: if (activeFocus) focusTimer.restart()
         Binding { target: field; property: "text"; value: root.text }
     }
@@ -140,6 +182,42 @@ Item {
         MouseArea {
             anchors.fill: parent
             onClicked: { field.text = ""; root.text = ""; root.edited("") }
+        }
+    }
+    // While deleting: a tap anywhere on the row (but the Delete button) cancels.
+    MouseArea {
+        anchors.fill: parent
+        enabled: root.deleting
+        onClicked: root.deleting = false
+    }
+    Item {
+        anchors.fill: parent
+        clip: true
+        Rectangle {
+            id: deleteBtn
+            objectName: "deleteButton"
+            width: ContactsTokens.deleteRevealWidth
+            height: parent.height
+            x: parent.width - width * reveal.value
+            visible: reveal.value > 0.01
+            color: KitTheme.red
+            Accessible.role: Accessible.Button
+            Accessible.name: "Delete"
+            QtObject {
+                id: reveal
+                property real value: root.deleting ? 1 : 0
+                Behavior on value { KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.0005 } }
+            }
+            KitText {
+                anchors.centerIn: parent
+                text: "Delete"
+                color: ContactsTokens.onAccent
+            }
+            MouseArea {
+                anchors.fill: parent
+                enabled: root.deleting
+                onClicked: { KitHaptics.impact(KitHaptics.Medium); root.deleting = false; root.removeClicked() }
+            }
         }
     }
     Rectangle {

@@ -71,3 +71,40 @@ Contacts opens `tel:`, `sms:` and `mailto:` with `QDesktopServices::openUrl`. Sh
 sure the Phone / Messages / Mail apps are registered as handlers (`x-scheme-handler/tel`, `sms`,
 `mailto` in their `.desktop` files and `mimeapps.list`), or document another launch route (e.g. a
 shell D-Bus "open this URI" call) so the apps can rely on it.
+
+## 10. Tokens: on-accent colour, avatar and tile metrics
+
+`apps/contacts/qml/ContactsTokens.qml` holds what the Kit lacks: `onAccent` (white on accent / red /
+green fills), avatar sizes 120 (card) and 60 (My Card), tile height 60 / gap 8 / radius 12, value row
+min height 64 / padding 11, section header 28, index width 16 / pitch 14, form label width 80,
+delete reveal 74, keyboard gap 16. Proposed as `KitTheme` tokens.
+
+## 11. Page: inline title that fades with the scroll
+
+The card needs the inline title to fade in 1:1 over 20 pt once the name scrolls under the bar
+(spec 4.3). Page has no hook, so `DetailPage` finds the Page's `inlineTitle` by objectName and binds
+its opacity. Proposal: `Page.inlineTitleOpacity` (or `inlineTitleProgress`) that pages can bind.
+
+## 12. Sheet: veto a drag to dismiss
+
+With unsaved changes a drag down must rubber-band (factor 0.3) and then ask "Discard Changes" / "Keep
+Editing" instead of closing (spec 4.4). Proposal: `Sheet.dismissable: bool` (false: the drag rubber-
+bands and emits `dismissAttempted()`). Meanwhile EditSheet re-presents itself in `onDismissed` and
+asks.
+
+## 13. Sticky section headers under a large-title bar
+
+`ListView`'s `CurrentLabelAtStart` pins headers at the view's top, which is under the Page bar (the
+Page sets `topMargin`). Contacts draws its own sticky header at `navBarHeight` (`ListPage.qml`,
+`stickyHeader`). A `GroupedListView.stickyHeaders` that knows the bar height would serve Mail and
+Settings too.
+
+## 14. Toast
+
+A small "Copied" confirmation pill (`apps/contacts/qml/Toast.qml`) would be useful Kit-wide.
+
+## 15. App runner: links while running
+
+`x-tessera-contact:` links are read at start from the command line or `TESSERA_APP_ARGS`
+(`ContactStore.launchArgument()`). The runner should forward a link to the running instance and the
+`.desktop` file should declare `MimeType=x-scheme-handler/x-tessera-contact;` with `%u` (spec R-1/R-2).

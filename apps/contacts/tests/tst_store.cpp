@@ -290,9 +290,30 @@ private slots:
     void birthdayFormatting()
     {
         ContactStore s;
-        QCOMPARE(s.formatBirthday(QStringLiteral("1988-03-15")), QStringLiteral("March 15, 1988"));
-        QCOMPARE(s.formatBirthday(QStringLiteral("--12-01")), QStringLiteral("December 1"));
+        QCOMPARE(s.formatBirthday(QStringLiteral("1988-03-15")), QStringLiteral("15 March 1988"));
+        QCOMPARE(s.formatBirthday(QStringLiteral("--12-01")), QStringLiteral("1 December"));
         QCOMPARE(s.formatBirthday(QString()), QString());
+    }
+
+    // Spec 4.1 launch links.
+    void contactUrisAreParsed()
+    {
+        ContactStore s;
+        QVariantMap r = s.parseContactUri(QStringLiteral("x-tessera-contact:mock-ada"));
+        QCOMPARE(r.value(QStringLiteral("action")).toString(), QStringLiteral("show"));
+        QCOMPARE(r.value(QStringLiteral("uid")).toString(), QStringLiteral("mock-ada"));
+        r = s.parseContactUri(QStringLiteral("x-tessera-contact:mock-ada?edit=1"));
+        QCOMPARE(r.value(QStringLiteral("action")).toString(), QStringLiteral("edit"));
+        r = s.parseContactUri(QStringLiteral("x-tessera-contact:new?tel=%2B15550177&name=Parcel%20Desk"));
+        QCOMPARE(r.value(QStringLiteral("action")).toString(), QStringLiteral("new"));
+        QCOMPARE(r.value(QStringLiteral("tel")).toString(), QStringLiteral("+15550177"));
+        QCOMPARE(r.value(QStringLiteral("name")).toString(), QStringLiteral("Parcel Desk"));
+        r = s.parseContactUri(QStringLiteral("x-tessera-contact:new?tel=+15550100"));       // unencoded '+'
+        QCOMPARE(r.value(QStringLiteral("tel")).toString(), QStringLiteral("+15550100"));
+        r = s.parseContactUri(QStringLiteral("x-tessera-contact:add?tel=5550100"));
+        QCOMPARE(r.value(QStringLiteral("action")).toString(), QStringLiteral("add"));
+        QCOMPARE(r.value(QStringLiteral("tel")).toString(), QStringLiteral("5550100"));
+        QVERIFY(s.parseContactUri(QStringLiteral("tel:5550100")).value(QStringLiteral("action")).toString().isEmpty());
     }
 
     void sideEffectsAreRecordedInMock()

@@ -2,13 +2,16 @@ import QtQuick
 import Tessera.Kit
 import "Util.js" as Util
 
-// One contact: avatar, quick actions, numbers, emails, addresses, birthday, notes.
-// `uid` "me" shows the owner's card.
+// One contact (spec 4.3): 120 pt avatar, name, subtitle, message / call / video / mail tiles,
+// numbers, emails, addresses, birthday, notes (always, with a placeholder), then Send Message and
+// Share Contact. Deleting lives in the edit sheet. `uid` "me" shows the owner's card.
 Page {
     id: page
     objectName: "detailPage"
-    title: ""
+    // The name becomes the inline title once it has scrolled under the bar.
+    title: displayName
     largeTitle: false
+    backgroundColor: KitTheme.groupedBackground
 
     property string uid
     readonly property bool isMe: uid === "me"
@@ -17,6 +20,14 @@ Page {
     readonly property var emails: contact.emails || []
     readonly property var addresses: contact.addresses || []
     readonly property string displayName: contact.name || ""
+    readonly property string subtitle: [contact.title, contact.org, contact.nickname ? "“" + contact.nickname + "”" : ""]
+                                       .filter(function (s) { return s }).join(" · ")
+    // 0..1: how far the inline title has faded in (1:1 with the scroll over 20 pt).
+    readonly property real titleProgress: {
+        // The name's bottom edge in page coordinates: the list content starts under the bar.
+        const bottom = KitTheme.navBarHeight + head.y + nameLabel.y + nameLabel.height - page.scrollOffset
+        return KitMotion.clamp((KitTheme.navBarHeight - bottom) / 20 + 1, 0, 1)
+    }
 
     function reload() {
         const c = isMe ? ContactStore.me : ContactStore.contact(uid)
@@ -27,8 +38,36 @@ Page {
         }
         contact = c
     }
+    // Opened by x-tessera-contact:<uid>?edit=1, or by "add to existing contact".
+    function openEdit(extraPhone) {
+        edit.openFor(contact, isMe)
+        if (extraPhone)
+            edit.appendPhone(extraPhone)
+    }
     onUidChanged: reload()
-    Component.onCompleted: reload()
+    Component.onCompleted: {
+        reload()
+        // The Page's own inline title: fade it with the scroll instead of showing it at once.
+        const t = _find(page, "inlineTitle")
+        if (t)
+            titleBinding.target = t
+    }
+    function _find(item, name) {
+        if (item.objectName === name)
+            return item
+        for (let i = 0; i < item.children.length; ++i) {
+            const r = _find(item.children[i], name)
+            if (r)
+                return r
+        }
+        return null
+    }
+    Binding {
+        id: titleBinding
+        property: "opacity"
+        value: page.titleProgress
+        when: target !== null
+    }
     Connections {
         target: ContactStore
         function onMeChanged() { if (page.isMe) page.reload() }
@@ -39,12 +78,12 @@ Page {
     trailing: NavButton {
         objectName: "editButton"
         text: "Edit"
-        onClicked: edit.openFor(page.contact, page.isMe)
+        onClicked: page.openEdit()
     }
 
     // Which kind of action the number / address chooser is for.
     property string _chooseKind: ""
-    function act(kind) {
+    function act(kind, tile) {
         const list = kind === "mail" ? emails : phones
         if (list.length === 0)
             return
@@ -52,12 +91,24 @@ Page {
             _run(kind, list[0].value)
             return
         }
+        // Several targets: a menu under the tile, one line per number / address.
         _chooseKind = kind
-        chooser.actions = list.map(function (e) { return { text: Util.typeLabel(e.type) + "  " + e.value } })
-        chooser.present()
+        chooser.popupFrom(tile, tile.width / 2, tile.height, list.map(function (e) {
+            return { text: Util.typeLabel(e.type) + "  " + e.value }
+        }))
     }
     function _run(kind, value) {
-        ContactStore.openUri(kind === "call" ? Util.phoneUri(value) : kind === "message" ? Util.smsUri(value) : Util.mailUri(value))
+        ContactStore.openUri(kind === "call" ? Util.callUri(value) : kind === "message" ? Util.smsUri(value) : Util.mailUri(value))
+    }
+    function share() {
+        const path = ContactStore.exportContact(page.uid)
+        notice.title = path !== "" ? "Contact saved" : "Could not save"
+        notice.message = path !== "" ? path : "The folder is not writable."
+        notice.present()
+    }
+    function copy(text) {
+        ContactStore.copyText(text)
+        toast.show("Copied")
     }
 
     InsetGroupedList {
@@ -65,21 +116,23 @@ Page {
         objectName: "detailList"
         anchors.fill: parent
 
-        // Header: avatar, name, organisation.
+        // Header: avatar, name, subtitle.
         Item {
             width: list.width
-            height: head.height + KitTheme.spacing.l
+            height: head.height + 20
             Column {
                 id: head
                 width: parent.width
-                spacing: KitTheme.spacing.s
+                topPadding: KitTheme.spacing.s
                 Avatar {
                     objectName: "detailAvatar"
                     anchors.horizontalCenter: parent.horizontalCenter
                     name: page.displayName
-                    size: 96
+                    size: ContactsTokens.avatarCard
                 }
+                Item { width: 1; height: 14 }
                 KitText {
+                    id: nameLabel
                     objectName: "detailName"
                     width: parent.width - 2 * KitTheme.margin
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -87,15 +140,19 @@ Page {
                     text: page.displayName
                     font: KitTheme.title1
                     wrapMode: Text.WordWrap
-                    elide: Text.ElideNone
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
                 }
+                Item { width: 1; height: KitTheme.spacing.xs; visible: subtitleText.visible }
                 KitText {
+                    id: subtitleText
                     objectName: "detailSubtitle"
                     visible: text !== ""
                     width: parent.width - 2 * KitTheme.margin
                     anchors.horizontalCenter: parent.horizontalCenter
                     horizontalAlignment: Text.AlignHCenter
-                    text: [page.contact.title, page.contact.org].filter(function (s) { return s }).join(", ")
+                    text: page.subtitle
+                    font: KitTheme.subheadline
                     color: KitTheme.secondaryLabel
                 }
                 KitText {
@@ -108,38 +165,48 @@ Page {
             }
         }
 
-        // Quick actions.
+        // Quick actions: four equal tiles.
         Item {
             width: list.width
-            height: 62 + KitTheme.spacing.xl
+            height: ContactsTokens.tileHeight + KitTheme.spacing.xl
             Row {
                 x: KitTheme.insetMargin
                 width: parent.width - 2 * x
-                spacing: KitTheme.spacing.s
-                readonly property real cell: (width - 2 * spacing) / 3
+                spacing: ContactsTokens.tileGap
+                readonly property real cell: (width - 3 * spacing) / 4
                 QuickAction {
+                    id: messageTile
                     objectName: "actionMessage"
                     width: parent.cell
                     text: "message"
                     iconPath: Util.chatPath
                     enabled: page.phones.length > 0
-                    onClicked: page.act("message")
+                    onClicked: page.act("message", messageTile)
                 }
                 QuickAction {
+                    id: callTile
                     objectName: "actionCall"
                     width: parent.cell
                     text: "call"
                     iconPath: Util.phonePath
                     enabled: page.phones.length > 0
-                    onClicked: page.act("call")
+                    onClicked: page.act("call", callTile)
                 }
                 QuickAction {
+                    objectName: "actionVideo"
+                    width: parent.cell
+                    text: "video"
+                    iconPath: Util.videoPath
+                    enabled: false            // no video calls yet
+                }
+                QuickAction {
+                    id: mailTile
                     objectName: "actionMail"
                     width: parent.cell
                     text: "mail"
                     iconName: "mail"
                     enabled: page.emails.length > 0
-                    onClicked: page.act("mail")
+                    onClicked: page.act("mail", mailTile)
                 }
             }
         }
@@ -156,7 +223,7 @@ Page {
                     label: Util.typeLabel(modelData.type)
                     value: modelData.value
                     actionable: true
-                    onClicked: ContactStore.openUri(Util.phoneUri(modelData.value))
+                    onClicked: ContactStore.openUri(Util.callUri(modelData.value))
                     onLongPressed: (x, y) => rowMenu.openFor(dr, x, y, modelData.value, "call")
                 }
             }
@@ -189,58 +256,90 @@ Page {
                     objectName: "addressRow"
                     label: Util.typeLabel(modelData.type)
                     value: Util.formatAddress(modelData)
+                    onClicked: page.copy(Util.formatAddress(modelData))      // no maps app yet
                     onLongPressed: (x, y) => rowMenu.openFor(dr, x, y, Util.formatAddress(modelData), "address")
                 }
             }
         }
         ListSection {
-            objectName: "extraSection"
-            visible: extraNickname.visible || extraBirthday.visible
+            objectName: "birthdaySection"
+            visible: (page.contact.birthday || "") !== ""
             DetailRow {
-                id: extraNickname
-                objectName: "nicknameRow"
-                visible: (page.contact.nickname || "") !== ""
-                label: "Nickname"
-                value: page.contact.nickname || ""
-            }
-            DetailRow {
-                id: extraBirthday
                 objectName: "birthdayRow"
-                visible: (page.contact.birthday || "") !== ""
-                label: "Birthday"
+                label: "birthday"
                 value: ContactStore.formatBirthday(page.contact.birthday || "")
+                onLongPressed: (x, y) => rowMenu.openFor(this, x, y, value, "text")
             }
         }
+        // Notes: always there; empty shows a placeholder that opens the edit sheet.
         ListSection {
             objectName: "noteSection"
-            visible: (page.contact.note || "") !== ""
             DetailRow {
                 objectName: "noteRow"
                 label: "Notes"
                 value: page.contact.note || ""
+                placeholder: " "
+                onClicked: if (value === "") page.openEdit()
+                onLongPressed: (x, y) => { if (value !== "") rowMenu.openFor(this, x, y, value, "text") }
             }
         }
         ListSection {
+            objectName: "actionGroup"
             visible: !page.isMe
-            ListRow {
+            AccentRow {
+                objectName: "sendMessageRow"
+                visible: page.phones.length > 0
+                text: "Send Message"
+                onClicked: page.act("message", this)
+            }
+            AccentRow {
                 objectName: "shareRow"
-                title: "Share Contact"
-                onClicked: {
-                    const path = ContactStore.exportContact(page.uid)
-                    notice.title = path !== "" ? "Contact saved" : "Could not save"
-                    notice.message = path !== "" ? path : "The folder is not writable."
-                    notice.present()
-                }
+                text: "Share Contact"
+                onClicked: page.share()
             }
         }
-        ListSection {
-            visible: !page.isMe
-            ListRow {
-                objectName: "deleteRow"
-                title: "Delete Contact"
-                destructive: true
-                onClicked: confirmDelete.present()
-            }
+        Item { width: 1; height: KitTheme.spacing.l }
+    }
+
+    // A plain accent text row of the action group (44 pt).
+    component AccentRow: Item {
+        id: ar
+        property string text
+        property bool isLast: false
+        property bool isFirst: false
+        property real cornerRadius: 0
+        signal clicked()
+        width: parent ? parent.width : 320
+        height: visible ? KitTheme.rowHeight : 0
+        Accessible.role: Accessible.Button
+        Accessible.name: text
+        Rectangle {
+            anchors.fill: parent
+            topLeftRadius: ar.isFirst ? ar.cornerRadius : 0
+            topRightRadius: ar.isFirst ? ar.cornerRadius : 0
+            bottomLeftRadius: ar.isLast ? ar.cornerRadius : 0
+            bottomRightRadius: ar.isLast ? ar.cornerRadius : 0
+            color: KitTheme.pressedFill
+            opacity: arArea.pressed ? 1 : 0
+        }
+        KitText {
+            x: KitTheme.margin
+            anchors.verticalCenter: parent.verticalCenter
+            text: ar.text
+            color: KitTheme.accent
+        }
+        Rectangle {
+            visible: !ar.isLast
+            anchors.bottom: parent.bottom
+            x: KitTheme.margin
+            width: parent.width - x
+            height: KitTheme.hairline
+            color: KitTheme.separator
+        }
+        MouseArea {
+            id: arArea
+            anchors.fill: parent
+            onClicked: ar.clicked()
         }
     }
 
@@ -255,43 +354,32 @@ Page {
             kind = k
             const rows = [{ text: "Copy", icon: "copy" }]
             if (k === "call")
-                rows.unshift({ text: "Call" }, { text: "Message" })
+                rows.push({ text: "Call" }, { text: "Send Message" })
             if (k === "mail")
-                rows.unshift({ text: "Write" })
+                rows.push({ text: "Write" })
             popupFrom(item, x, y, rows)
         }
         onTriggered: (i) => {
             const label = _active[i].text
             if (label === "Copy")
-                ContactStore.copyText(text)
+                page.copy(text)
             else if (label === "Call")
-                ContactStore.openUri(Util.phoneUri(text))
-            else if (label === "Message")
+                ContactStore.openUri(Util.callUri(text))
+            else if (label === "Send Message")
                 ContactStore.openUri(Util.smsUri(text))
             else if (label === "Write")
                 ContactStore.openUri(Util.mailUri(text))
         }
     }
 
-    ActionSheet {
+    // Several numbers / addresses: one line each, under the tile.
+    ContextMenu {
         id: chooser
         objectName: "numberChooser"
         anchors.fill: parent
-        title: page._chooseKind === "mail" ? "Choose address" : "Choose number"
         onTriggered: (i) => {
             const list = page._chooseKind === "mail" ? page.emails : page.phones
             page._run(page._chooseKind, list[i].value)
-        }
-    }
-    ActionSheet {
-        id: confirmDelete
-        objectName: "confirmDelete"
-        anchors.fill: parent
-        title: "Delete " + page.displayName + "?"
-        actions: [{ text: "Delete Contact", destructive: true }]
-        onTriggered: (i) => {
-            KitHaptics.notification(KitHaptics.Warning)
-            ContactStore.remove(page.uid)       // the page pops itself when the contact disappears
         }
     }
     Alert {
@@ -299,10 +387,14 @@ Page {
         objectName: "notice"
         anchors.fill: parent
     }
+    Toast {
+        id: toast
+        anchors.fill: parent
+    }
     EditSheet {
         id: edit
         anchors.fill: parent
+        objectName: "cardEdit"
         onSaved: page.reload()
-        onDeleteRequested: { edit.dismiss(); confirmDelete.present() }
     }
 }

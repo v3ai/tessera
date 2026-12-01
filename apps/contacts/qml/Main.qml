@@ -9,7 +9,15 @@ AppWindow {
         id: nav
         objectName: "nav"
         anchors.fill: parent
-        initialItem: Component { ListPage { } }
+        initialItem: Component {
+            ListPage {
+                Component.onCompleted: {
+                    const arg = ContactStore.launchArgument()
+                    if (arg !== "")
+                        Qt.callLater(openUri, arg)
+                }
+            }
+        }
     }
 
     // A call / message / mail tile on a device where no app handles tel:, sms: or mailto:.
