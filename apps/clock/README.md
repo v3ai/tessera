@@ -60,13 +60,17 @@ src/clocklogic.*            pure helpers: city table, zone info, next alarm, rep
 src/clockcore.*             ClockCore singleton: time source (frozen in mock), cities load/save
 src/alarmmanager.*          AlarmManager singleton: alarms, store, ring/snooze, systemd units, sound, notification
 qml/Main.qml                AppWindow around ClockContent
-qml/ClockContent.qml        four NavigationStacks, TabBar, RingOverlay, --alarm=<id> handling
+qml/ClockContent.qml        four NavigationStacks, ClockTabBar (orange, local), RingOverlay, --alarm=<id> handling
 qml/WorldClockPage.qml  ClockRow.qml  CityPicker.qml  AnalogClock.qml
 qml/AlarmsPage.qml  AlarmRow.qml  AlarmEditor.qml  TimePicker.qml  WheelPicker.qml
 qml/StopwatchPage.qml  StopwatchFace.qml  DigitsText.qml  RoundButton.qml
 qml/TimersPage.qml  TimerRing.qml  RingOverlay.qml  Fmt.js
 tests/                      tst_clock.qml (QML behaviour), tst_clocklogic.cpp (logic)
-screens/                    light + dark screenshots (apps/tools/app-shot.sh)
+screens/                    light + dark screenshots; shots.sh regenerates world/alarms/timers
+
+Tint: bar buttons, tab selection, weekday chips and text selection use `KitTheme.orange`
+(local until Kit reads a per-app tint). Timer countdowns read "4:59", "1:05:00" (no leading
+zero on the first field).
 ```
 
 ## Data

@@ -37,6 +37,7 @@ Page {
 
     leading: NavButton {
         objectName: "editCities"
+        tint: KitTheme.orange
         visible: page.cities.length > 0
         text: page.editing ? "Done" : "Edit"
         bold: page.editing
@@ -44,6 +45,7 @@ Page {
     }
     trailing: NavButton {
         objectName: "addCity"
+        tint: KitTheme.orange
         iconName: "plus"
         onClicked: picker.openPicker()
     }

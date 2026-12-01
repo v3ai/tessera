@@ -70,11 +70,13 @@ Sheet {
 
     leading: NavButton {
         objectName: "editorCancel"
+        tint: KitTheme.orange
         text: "Cancel"
         onClicked: sheet.dismiss()
     }
     trailing: NavButton {
         objectName: "editorSave"
+        tint: KitTheme.orange
         text: "Save"
         bold: true
         onClicked: sheet.save()
@@ -119,7 +121,7 @@ Sheet {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: width / 2
-                                color: chip.on ? KitTheme.accent : KitTheme.tertiaryFill
+                                color: chip.on ? KitTheme.orange : KitTheme.tertiaryFill
                                 scale: chipArea.pressed ? 0.9 : 1
                                 Behavior on color { ColorAnimation { duration: KitMotion.fast } }
                                 Behavior on scale { KitSpringBehavior { preset: KitMotion.snappy } }
@@ -161,7 +163,7 @@ Sheet {
                     horizontalAlignment: TextInput.AlignRight
                     font: KitTheme.body
                     color: KitTheme.secondaryLabel
-                    selectionColor: KitTheme.accent
+                    selectionColor: Qt.alpha(KitTheme.orange, 0.4)
                     clip: true
                     maximumLength: 40
                     onTextEdited: sheet.label = text

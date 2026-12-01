@@ -51,6 +51,7 @@ Page {
 
     trailing: NavButton {
         objectName: "addAlarm"
+        tint: KitTheme.orange
         iconName: "plus"
         onClicked: editor.openNew()
     }
