@@ -218,6 +218,23 @@ Item {
         const r = overview.cardRect(i)
         _zoomRect = r ? r : Qt.rect(width * 0.25, height * 0.25, width * 0.5, height * 0.5)
     }
+    // Back / forward list (spec 5.1): long press on back (or forward), up to 10 entries, nearest
+    // first, each "title · host".
+    property var _historyRows: []
+    function showHistoryMenu(item, dir) {
+        if (!currentTab)
+            return
+        const list = dir < 0 ? currentTab.backList : currentTab.forwardList
+        if (list.length === 0)
+            return
+        _historyRows = list
+        historyMenu.popupFrom(item, item.width / 2, 0, list.map((e) => ({
+            text: e.title !== "" && e.title !== UrlUtil.displayHost(e.url) ? e.title + " · " + UrlUtil.displayHost(e.url)
+                                                                         : UrlUtil.displayHost(e.url),
+            icon: "globe"
+        })))
+    }
+
     // Tabs menu: long press on Done or on the toolbar's tabs button.
     function showTabsMenu(item) {
         const n = groupIndices(currentPrivate).length
@@ -602,6 +619,7 @@ Item {
         onMoreClicked: pageMenu.present("medium")
         onSwipedUp: root.showOverview()
         onTabsLongPressed: (item) => root.showTabsMenu(item)
+        onHistoryLongPressed: (item, dir) => root.showHistoryMenu(item, dir)
         opacity: (1 - KitMotion.clamp(root.overviewProgress * 2, 0, 1)) * (1 - findBar.opacity)
         enabled: !root.overviewOpen && !root.findActive
         onSwiped: (dir) => {
@@ -709,6 +727,16 @@ Item {
         }
     }
 
+    ContextMenu {
+        id: historyMenu
+        objectName: "historyMenu"
+        anchors.fill: parent
+        onTriggered: (i) => {
+            const e = root._historyRows[i]
+            if (e && root.currentTab)
+                root.currentTab.goBackOrForward(e.offset)
+        }
+    }
     ContextMenu {
         id: tabsMenu
         objectName: "tabsMenu"

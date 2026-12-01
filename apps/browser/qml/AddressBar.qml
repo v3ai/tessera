@@ -81,6 +81,7 @@ Item {
     signal tabsClicked()
     signal tabsLongPressed(Item item)
     signal moreClicked()
+    signal historyLongPressed(Item item, int dir)   // back (-1) / forward (+1) held: the history list
     signal swipedUp()                         // swipe up on the bar: the tab overview
     signal reloadClicked()
     signal readerClicked()
@@ -463,6 +464,7 @@ Item {
                     else
                         bar.moreClicked()
                 }
+                onPressAndHold: if (plate.modelData.left) bar.historyLongPressed(plate, -1)
             }
         }
     }
@@ -508,6 +510,7 @@ Item {
             onDark: bar.isPrivate
             enabled: bar.tab !== null && bar.tab.canGoBack
             onClicked: bar.backClicked()
+            onPressAndHold: bar.historyLongPressed(this, -1)
         }
         ToolButton {
             objectName: "forwardButton"
@@ -517,6 +520,7 @@ Item {
             onDark: bar.isPrivate
             enabled: bar.tab !== null && bar.tab.canGoForward
             onClicked: bar.forwardClicked()
+            onPressAndHold: bar.historyLongPressed(this, 1)
         }
         ToolButton {
             objectName: "shareButton"

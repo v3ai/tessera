@@ -829,6 +829,44 @@ TestCase {
         r.store.setSetting("browser.desktop.orchard.example", false)
     }
 
+    function test_backListGoesSeveralStepsBack() {
+        const r = make()
+        r.openUrl("https://kiln.example/")
+        loaded(r)
+        r.openUrl("https://harbor.example/tides")
+        loaded(r)
+        r.openUrl("https://atlas.example/")
+        loaded(r)
+        const back = r.currentTab.backList
+        compare(back.length, 3)
+        compare(back[0].url, "https://harbor.example/tides")     // nearest first
+        compare(back[2].url, "https://orchard.example/pruning-in-march")
+        const button = find(r, "backButton")
+        mousePress(button)
+        wait(1000)
+        mouseRelease(button)
+        const menu = find(r, "historyMenu")
+        tryVerify(() => menu.presented, 2000)
+        compare(find(menu, "menuItem0").children[2].text, "Tides · harbor.example")
+        wait(400)
+        mouseClick(find(menu, "menuItem1"))                        // two steps back: kiln
+        loaded(r)
+        compare(r.currentTab.host, "kiln.example")
+        compare(r.currentTab.forwardList.length, 2)
+        compare(r.currentTab.forwardList[0].url, "https://harbor.example/tides")
+        // forward list from the forward button
+        const fwd = find(r, "forwardButton")
+        wait(400)
+        mousePress(fwd)
+        wait(1000)
+        mouseRelease(fwd)
+        tryVerify(() => menu.presented, 2000)
+        wait(400)
+        mouseClick(find(menu, "menuItem1"))
+        loaded(r)
+        compare(r.currentTab.host, "atlas.example")
+    }
+
     // ---------------------------------------------------------------- compact layout
     function makeCompact() {
         const r = createTemporaryObject(compactComp, tc)
