@@ -18,7 +18,7 @@ Item {
     readonly property var reading: store ? store.readingList.filter(e => !e.read).slice(0, 3) : []
     signal openUrl(string url)
 
-    readonly property var palette: [KitTheme.blue, KitTheme.green, KitTheme.orange, KitTheme.pink, KitTheme.teal, KitTheme.indigo, KitTheme.purple]
+    readonly property var tileColors: [KitTheme.blue, KitTheme.green, KitTheme.orange, KitTheme.pink, KitTheme.teal, KitTheme.indigo, KitTheme.purple]
 
     Rectangle {
         anchors.fill: parent
@@ -107,7 +107,7 @@ Item {
                                 width: 60
                                 height: 60
                                 radius: 15
-                                color: root.palette[Mock.hash(UrlUtil.displayHost(tile.modelData.url)) % root.palette.length]
+                                color: root.tileColors[Mock.hash(UrlUtil.displayHost(tile.modelData.url)) % root.tileColors.length]
                                 KitText {
                                     anchors.centerIn: parent
                                     text: UrlUtil.displayHost(tile.modelData.url).charAt(0).toUpperCase()

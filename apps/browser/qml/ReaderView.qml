@@ -35,9 +35,9 @@ Rectangle {
         "grey":  { bg: "#4A4A4D", ink: "#E5E5EA", secondary: "#B4B4BA", rule: "#6A6A6E", link: "#8EC5FF" },
         "dark":  { bg: "#000000", ink: "#B8B8BD", secondary: "#7C7C82", rule: "#2C2C2E", link: "#5AA9FF" }
     })
-    readonly property var palette: themes[theme] || themes.light
-    readonly property color background: palette.bg
-    readonly property color ink: palette.ink
+    readonly property var colors: themes[theme] || themes.light
+    readonly property color background: colors.bg
+    readonly property color ink: colors.ink
     readonly property real bodySize: sizes[Math.max(0, Math.min(sizes.length - 1, sizeIndex))] * KitTheme.textScale
     readonly property real columnMax: 600
     readonly property real sideMargin: 24
@@ -105,7 +105,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 font.family: KitTheme.fontFamily
                 font.pixelSize: root.bylineSize
-                color: root.palette.secondary
+                color: root.colors.secondary
             }
             Item { width: 1; height: KitTheme.spacing.xxl - col.spacing }
 
@@ -128,7 +128,7 @@ Rectangle {
                         width: root.quoteRule
                         height: parent.height
                         radius: width / 2
-                        color: root.palette.rule
+                        color: root.colors.rule
                     }
                     Text {
                         visible: blockItem.type === "li"
@@ -149,7 +149,7 @@ Rectangle {
                         text: blockItem.modelData.text || ""
                         textFormat: Text.StyledText
                         wrapMode: Text.Wrap
-                        linkColor: root.palette.link
+                        linkColor: root.colors.link
                         font.family: blockItem.type === "pre" ? "monospace" : (blockItem.type.charAt(0) === "h" ? KitTheme.fontFamily : root.bodyFamily)
                         font.pixelSize: blockItem.type === "h2" ? root.bodySize * 1.3
                                       : blockItem.type === "h3" ? root.bodySize * 1.15
@@ -160,14 +160,14 @@ Rectangle {
                         font.weight: blockItem.type.charAt(0) === "h" ? Font.Bold : Font.Normal
                         font.italic: blockItem.type === "quote"
                         lineHeight: blockItem.type.charAt(0) === "h" ? 1.25 : root.bodyLineHeight
-                        color: blockItem.type === "caption" ? root.palette.secondary : root.ink
+                        color: blockItem.type === "caption" ? root.colors.secondary : root.ink
                         onLinkActivated: (link) => root.linkActivated(link)
                     }
                     Rectangle {
                         visible: blockItem.type === "hr"
                         width: parent.width
                         height: 1
-                        color: root.palette.rule
+                        color: root.colors.rule
                     }
                     Rectangle {
                         id: img
@@ -176,7 +176,7 @@ Rectangle {
                         height: visible ? (pic.status === Image.Ready && pic.implicitWidth > 0
                                            ? width * pic.implicitHeight / pic.implicitWidth : width * 0.56) : 0
                         radius: root.imageRadius
-                        color: root.palette.rule
+                        color: root.colors.rule
                         clip: true
                         Image {
                             id: pic
