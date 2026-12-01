@@ -1,0 +1,381 @@
+// Unit tests for the file operations, the folder model and the backend bookkeeping. Everything
+// runs on a temp dir; the freedesktop trash is redirected into it through XDG_DATA_HOME.
+#include <QDir>
+#include <QFile>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include "fileops.h"
+#include "filesbackend.h"
+#include "foldermodel.h"
+
+using namespace filesapp;
+
+static void put(const QString &path, const QByteArray &data = "x")
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    QVERIFY2(f.open(QIODevice::WriteOnly), qPrintable(path));
+    f.write(data);
+}
+
+class TstFilesBackend : public QObject
+{
+    Q_OBJECT
+private slots:
+    void kinds()
+    {
+        QCOMPARE(kindOf("/a/b.PNG", false), QString("image"));
+        QCOMPARE(kindOf("/a/b.pdf", false), QString("pdf"));
+        QCOMPARE(kindOf("/a/b.md", false), QString("text"));
+        QCOMPARE(kindOf("/a/b.tar.gz", false), QString("archive"));
+        QCOMPARE(kindOf("/a/b.unknown", false), QString("other"));
+        QCOMPARE(kindOf("/a/b.png", true), QString("folder"));
+    }
+
+    void names()
+    {
+        QString why;
+        QVERIFY(!validName("", &why));
+        QVERIFY(!why.isEmpty());
+        QVERIFY(!validName("a/b"));
+        QVERIFY(!validName(".."));
+        QVERIFY(validName("report v2.txt"));
+        QTemporaryDir d;
+        QVERIFY(d.isValid());
+        put(d.filePath("report.txt"));
+        QCOMPARE(uniqueName(d.path(), "report.txt"), QString("report copy.txt"));
+        put(d.filePath("report copy.txt"));
+        QCOMPARE(uniqueName(d.path(), "report.txt"), QString("report copy 2.txt"));
+        QCOMPARE(uniqueName(d.path(), "fresh.txt", ""), QString("fresh.txt"));
+        put(d.filePath("a.tar.gz"));
+        QCOMPARE(uniqueName(d.path(), "a.tar.gz"), QString("a copy.tar.gz"));
+        put(d.filePath(".bashrc"));
+        QCOMPARE(uniqueName(d.path(), ".bashrc"), QString(".bashrc copy"));
+    }
+
+    void makeFolderAndRename()
+    {
+        QTemporaryDir d;
+        QVERIFY(makeFolder(d.path(), "Docs").ok);
+        QVERIFY(QFileInfo(d.filePath("Docs")).isDir());
+        const OpResult dup = makeFolder(d.path(), "Docs");
+        QVERIFY(!dup.ok);
+        QVERIFY(dup.error.contains("already exists"));
+        QVERIFY(!makeFolder(d.path(), "bad/name").ok);
+        put(d.filePath("Docs/a.txt"));
+        const OpResult r = rename(d.filePath("Docs"), "Papers");
+        QVERIFY(r.ok);
+        QCOMPARE(r.path, d.filePath("Papers"));
+        QVERIFY(QFileInfo::exists(d.filePath("Papers/a.txt")));
+        QVERIFY(!QFileInfo::exists(d.filePath("Docs")));
+        put(d.filePath("x.txt"));
+        QVERIFY(!rename(d.filePath("x.txt"), "Papers").ok);               // target exists
+        QVERIFY(rename(d.filePath("x.txt"), "x.txt").ok);                 // no-op
+        QVERIFY(!rename(d.filePath("missing"), "y").ok);
+    }
+
+    void duplicateCopyMove()
+    {
+        QTemporaryDir d;
+        put(d.filePath("A/one.txt"), "1");
+        put(d.filePath("A/sub/two.txt"), "22");
+        QDir().mkpath(d.filePath("B"));
+
+        const OpResult dup = duplicate(d.filePath("A"));
+        QVERIFY(dup.ok);
+        QCOMPARE(dup.path, d.filePath("A copy"));
+        QVERIFY(QFileInfo::exists(d.filePath("A copy/sub/two.txt")));
+
+        const OpResult c1 = copyTo(d.filePath("A/one.txt"), d.filePath("B"));
+        QVERIFY(c1.ok);
+        QCOMPARE(c1.path, d.filePath("B/one.txt"));                // free name is kept
+        const OpResult c2 = copyTo(d.filePath("A/one.txt"), d.filePath("B"));   // name clash gets a suffix
+        QVERIFY(c2.ok);
+        QCOMPARE(QFileInfo(c2.path).fileName(), QString("one copy.txt"));
+        QVERIFY(QFileInfo::exists(d.filePath("A/one.txt")));
+
+        const OpResult mv = moveTo(d.filePath("A/sub"), d.filePath("B"));
+        QVERIFY(mv.ok);
+        QVERIFY(!QFileInfo::exists(d.filePath("A/sub")));
+        QVERIFY(QFileInfo::exists(d.filePath("B/sub/two.txt")));
+
+        // Into itself or a descendant is refused, nothing changes.
+        QVERIFY(!moveTo(d.filePath("B"), d.filePath("B/sub")).ok);
+        QVERIFY(!copyTo(d.filePath("B"), d.filePath("B")).ok);
+        QVERIFY(QFileInfo::exists(d.filePath("B/sub/two.txt")));
+        // Moving to where it already is succeeds without a rename.
+        const OpResult same = moveTo(d.filePath("B/one.txt"), d.filePath("B"));
+        QVERIFY(same.ok);
+        QCOMPARE(same.path, d.filePath("B/one.txt"));
+        QVERIFY(!copyTo(d.filePath("A/one.txt"), d.filePath("A/one.txt")).ok);   // destination is a file
+    }
+
+    void removeAndTrash()
+    {
+        QTemporaryDir d;
+        qputenv("XDG_DATA_HOME", d.filePath("share").toUtf8());
+        put(d.filePath("gone.txt"));
+        put(d.filePath("dir/inner.txt"));
+        QVERIFY(removePermanently(d.filePath("dir")).ok);
+        QVERIFY(!QFileInfo::exists(d.filePath("dir")));
+        QVERIFY(!removePermanently(d.filePath("dir")).ok);
+        const OpResult t = trash(d.filePath("gone.txt"));
+        if (!t.ok)
+            QSKIP("no trash available on this file system");
+        QVERIFY(!QFileInfo::exists(d.filePath("gone.txt")));
+        QVERIFY(QFileInfo::exists(t.path));
+    }
+
+    void trashFailureNeverDeletes()
+    {
+        QTemporaryDir d;
+        put(d.filePath("blocker"));                                       // a file where the trash dir would be
+        qputenv("XDG_DATA_HOME", d.filePath("blocker/share").toUtf8());
+        put(d.filePath("keep.txt"));
+        FilesBackend b(d.filePath("home"), QString(), QString());
+        const QString err = b.trash({d.filePath("keep.txt")});
+        // Either the system found some trash, or it reported an error and left the file alone.
+        if (!err.isEmpty())
+            QVERIFY(QFileInfo::exists(d.filePath("keep.txt")));
+        else
+            QVERIFY(!QFileInfo::exists(d.filePath("keep.txt")));
+    }
+
+    void infoAndFormat()
+    {
+        QTemporaryDir d;
+        put(d.filePath("F/a.txt"), QByteArray(1500, 'a'));
+        put(d.filePath("F/b.txt"), QByteArray(500, 'b'));
+        const QVariantMap m = info(d.filePath("F"));
+        QCOMPARE(m["kind"].toString(), QString("folder"));
+        QCOMPARE(m["size"].toLongLong(), qint64(2000));
+        QCOMPARE(m["items"].toInt(), 2);
+        QCOMPARE(m["name"].toString(), QString("F"));
+        const QVariantMap f = info(d.filePath("F/a.txt"));
+        QCOMPARE(f["sizeText"].toString(), QString("1.5 kB"));
+        QCOMPARE(f["kindLabel"].toString(), QString("Text document"));
+        QVERIFY(info(d.filePath("nope")).isEmpty());
+
+        const QDateTime now(QDate(2026, 5, 10), QTime(12, 0));
+        QCOMPARE(formatDate(QDateTime(QDate(2026, 5, 10), QTime(8, 5)), now), QString("08:05"));
+        QCOMPARE(formatDate(QDateTime(QDate(2026, 5, 9), QTime(8, 5)), now), QString("Yesterday"));
+        QCOMPARE(formatDate(QDateTime(QDate(2026, 3, 2), QTime(8, 5)), now), QString("2 Mar 2026"));
+    }
+
+    void folderModelListsAndSorts()
+    {
+        QTemporaryDir d;
+        put(d.filePath("b.txt"), QByteArray(300, 'b'));
+        put(d.filePath("a10.txt"), QByteArray(100, 'a'));
+        put(d.filePath("a2.txt"), QByteArray(200, 'a'));
+        put(d.filePath(".hidden"), "h");
+        QDir().mkpath(d.filePath("Zed"));
+        QDir().mkpath(d.filePath("alpha"));
+        QFile(d.filePath("a2.txt")).setFileTime(QDateTime(QDate(2026, 1, 1), QTime(0, 0)), QFileDevice::FileModificationTime);
+
+        FolderModel m;
+        m.setPath(d.path());
+        QCOMPARE(m.count(), 5);                         // hidden file excluded, folders first
+        QCOMPARE(m.get(0)["name"].toString(), QString("alpha"));
+        QCOMPARE(m.get(1)["name"].toString(), QString("Zed"));
+        QCOMPARE(m.get(2)["name"].toString(), QString("a2.txt"));   // natural order: 2 before 10
+        QCOMPARE(m.get(3)["name"].toString(), QString("a10.txt"));
+        QCOMPARE(m.get(0)["detail"].toString(), QString("0 items"));
+
+        m.setSortKey("size");
+        QCOMPARE(m.get(2)["name"].toString(), QString("a10.txt"));
+        m.setAscending(false);
+        QCOMPARE(m.get(2)["name"].toString(), QString("b.txt"));
+        QCOMPARE(m.get(0)["isDir"].toBool(), true);       // folders stay first when descending
+        m.setSortKey("date");
+        m.setAscending(true);
+        QCOMPARE(m.get(2)["name"].toString(), QString("a2.txt"));   // oldest first
+
+        m.setShowHidden(true);
+        QCOMPARE(m.count(), 6);
+        m.setShowHidden(false);
+
+        m.setFoldersOnly(true);
+        QCOMPARE(m.count(), 2);
+        m.setFoldersOnly(false);
+    }
+
+    void folderModelSearchAndSelection()
+    {
+        QTemporaryDir d;
+        put(d.filePath("notes.txt"));
+        put(d.filePath("sub/Notes archive.txt"));
+        put(d.filePath("sub/deeper/other.txt"));
+        put(d.filePath("sub/deeper/my notes.md"));
+
+        FolderModel m;
+        m.setPath(d.path());
+        QCOMPARE(m.count(), 2);
+        m.setFilter("NOTES");                           // case-insensitive, recursive
+        QCOMPARE(m.count(), 3);
+        QVERIFY(m.get(0)["detail"].toString().length() > 0);
+        m.setFilter("");
+        QCOMPARE(m.count(), 2);
+
+        QSignalSpy spy(&m, &FolderModel::selectionChanged);
+        m.toggleSelected(0);
+        m.toggleSelected(1);
+        QCOMPARE(m.selectionCount(), 2);
+        QVERIFY(m.get(0)["selected"].toBool());
+        m.toggleSelected(0);
+        QCOMPARE(m.selectionCount(), 1);
+        QCOMPARE(m.selectedPaths(), QStringList{m.pathAt(1)});
+        m.selectAll();
+        QCOMPARE(m.selectionCount(), 2);
+        m.clearSelection();
+        QCOMPARE(m.selectionCount(), 0);
+        QVERIFY(spy.count() >= 4);
+
+        // A path change clears the selection.
+        m.selectAll();
+        m.setPath(d.filePath("sub"));
+        QCOMPARE(m.selectionCount(), 0);
+        m.setPath(d.filePath("does-not-exist"));
+        QCOMPARE(m.count(), 0);
+        QVERIFY(!m.readable());
+    }
+
+    void folderModelWatchesTheDirectory()
+    {
+        QTemporaryDir d;
+        put(d.filePath("one.txt"));
+        FolderModel m;
+        m.setPath(d.path());
+        QCOMPARE(m.count(), 1);
+        put(d.filePath("two.txt"));
+        QTRY_COMPARE_WITH_TIMEOUT(m.count(), 2, 3000);
+    }
+
+    void backendBookkeeping()
+    {
+        QTemporaryDir d;
+        const QString home = d.filePath("home");
+        put(home + "/Documents/a.txt");
+        put(home + "/Documents/Proj/b.txt");
+        QDir().mkpath(home + "/Downloads");
+        const QString state = d.filePath("state");
+        {
+            FilesBackend b(home, state, d.filePath("trash"));
+            b.setExternalRoots({d.filePath("media")});
+            QDir().mkpath(d.filePath("media/USB"));
+            QVariantList places = b.places();
+            QCOMPARE(places.first().toMap()["path"].toString(), home);
+            QStringList ids;
+            for (const QVariant &v : places)
+                ids << v.toMap()["id"].toString();
+            QVERIFY(ids.contains("documents"));
+            QVERIFY(ids.contains("downloads"));
+            QVERIFY(!ids.contains("pictures"));                   // does not exist -> not listed
+            QCOMPARE(b.externalLocations().size(), 1);
+            QCOMPARE(b.externalLocations().first().toMap()["name"].toString(), QString("USB"));
+
+            b.addRecent(home + "/Documents/a.txt");
+            b.addRecent(home + "/Documents/Proj/b.txt");
+            b.addRecent(home + "/Documents/a.txt");               // moves to the front, no duplicate
+            b.addRecent(home + "/Documents/Proj");                // folders are not recents
+            QCOMPARE(b.recents().size(), 2);
+            QCOMPARE(b.recents().first().toMap()["name"].toString(), QString("a.txt"));
+            b.addRecent(home + "/Downloads/tmp-recent.txt");       // not existing: ignored in the list
+            put(home + "/Downloads/tmp-recent.txt");
+            b.addRecent(home + "/Downloads/tmp-recent.txt");
+            QCOMPARE(b.recents().size(), 3);
+            b.removeRecent(home + "/Downloads/tmp-recent.txt");
+            QCOMPARE(b.recents().size(), 2);
+            QFile::remove(home + "/Downloads/tmp-recent.txt");
+            b.setFavorite(home + "/Documents/Proj", true);
+            QVERIFY(b.isFavorite(home + "/Documents/Proj"));
+
+            // Renaming a folder keeps favourites and recents pointing at the new place.
+            QSignalSpy changed(&b, &FilesBackend::changed);
+            QCOMPARE(b.rename(home + "/Documents/Proj", "Work"), QString());
+            QVERIFY(changed.count() >= 1);
+            QVERIFY(b.isFavorite(home + "/Documents/Work"));
+            QVERIFY(!b.isFavorite(home + "/Documents/Proj"));
+            QCOMPARE(b.recents().size(), 2);
+            QVERIFY(b.recents().at(1).toMap()["path"].toString().contains("/Work/"));
+            QVERIFY(!b.rename(home + "/Documents/Work", "").isEmpty());   // error text
+
+            // Move updates references, delete drops them; trash dir is ours.
+            QCOMPARE(b.move({home + "/Documents/a.txt"}, home + "/Downloads"), QString());
+            QVERIFY(QFileInfo::exists(home + "/Downloads/a.txt"));
+            QCOMPARE(b.recents().first().toMap()["path"].toString(), home + "/Downloads/a.txt");
+            QCOMPARE(b.trash({home + "/Documents/Work"}), QString());
+            QVERIFY(QFileInfo::exists(d.filePath("trash/Work")));
+            QVERIFY(!b.isFavorite(home + "/Documents/Work"));
+            QCOMPARE(b.recents().size(), 1);
+
+            // A failing item does not stop the rest, the first error is returned.
+            QVERIFY(!b.trash({home + "/missing", home + "/Downloads/a.txt"}).isEmpty());
+            QVERIFY(!QFileInfo::exists(home + "/Downloads/a.txt"));
+
+            QCOMPARE(b.makeFolder(home + "/Downloads", "New"), QString());
+            QCOMPARE(b.duplicate({home + "/Downloads/New"}), QString());
+            QVERIFY(QFileInfo(home + "/Downloads/New copy").isDir());
+            QCOMPARE(b.copy({home + "/Downloads/New"}, home + "/Documents"), QString());
+            QVERIFY(QFileInfo(home + "/Documents/New").isDir());
+
+            b.addRecent(home + "/Downloads/gone-soon.txt");        // nonexistent: not listed
+            b.setFavorite(home + "/Documents/New", true);
+        }
+        // State survives a restart (favourite of an existing folder).
+        FilesBackend again(home, state, d.filePath("trash"));
+        QVERIFY(again.isFavorite(home + "/Documents/New"));
+        QCOMPARE(again.favorites().size(), 1);
+    }
+
+    void backendQueriesAndOpen()
+    {
+        QTemporaryDir d;
+        const QString home = d.filePath("home");
+        put(home + "/t.txt", "hello\nworld\n");
+        put(home + "/big.txt", QByteArray(5000, 'q'));
+        FilesBackend b(home, QString(), QString());
+        QCOMPARE(b.baseName(home), QString("On This Phone"));
+        QCOMPARE(b.displayPath(home + "/t.txt"), QString("On This Phone/t.txt"));
+        QCOMPARE(b.parentOf(home + "/t.txt"), home);
+        const QVariantMap t = b.readText(home + "/t.txt");
+        QVERIFY(t["ok"].toBool());
+        QCOMPARE(t["text"].toString(), QString("hello\nworld\n"));
+        const QVariantMap big = b.readText(home + "/big.txt", 100);
+        QVERIFY(big["truncated"].toBool());
+        QCOMPARE(big["text"].toString().size(), 100);
+        QVERIFY(!b.readText(home + "/nope.txt")["ok"].toBool());
+
+        b.setDryRunOpen(true);
+        QSignalSpy opened(&b, &FilesBackend::opened);
+        QVERIFY(b.openExternally(home + "/t.txt"));
+        QCOMPARE(opened.count(), 1);
+        QCOMPARE(b.lastOpened(), home + "/t.txt");
+        QVERIFY(b.pdfPageCount(home + "/t.txt") == 0);
+    }
+
+    void mockSeed()
+    {
+        qputenv("TESSERA_MOCK", "1");
+        FilesBackend b;
+        qunsetenv("TESSERA_MOCK");
+        QVERIFY(b.mock());
+        QVERIFY(QFileInfo(b.home() + "/Documents/Trip plan.txt").isFile());
+        QVERIFY(QFileInfo(b.home() + "/Pictures/Sunset.png").size() > 1000);
+        QCOMPARE(QFileInfo(b.home() + "/Documents/Trip plan.txt").lastModified().toUTC().date(), QDate(2026, 3, 12));
+        QVERIFY(b.recents().size() >= 4);
+        QVERIFY(b.favorites().size() >= 2);
+        QCOMPARE(b.externalLocations().size(), 1);
+        QVERIFY(b.openExternally(b.home() + "/Videos/clip.mp4"));   // recorded, never started
+        QCOMPARE(b.lastOpened(), b.home() + "/Videos/clip.mp4");
+        const QString before = b.home();
+        QCOMPARE(b.trash({b.home() + "/Documents/Budget 2026.csv"}), QString());
+        QVERIFY(QFileInfo::exists(b.trashPath() + "/Budget 2026.csv"));
+        QCOMPARE(before, b.home());
+    }
+};
+
+QTEST_MAIN(TstFilesBackend)
+#include "tst_filesbackend.moc"

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Original work for Tessera: Files app icon. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#52B6FF"/>
+      <stop offset="1" stop-color="#1F6FE0"/>
+    </linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#D6ECFF"/>
+      <stop offset="1" stop-color="#A9D4FF"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E4F1FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" fill="url(#bg)"/>
+  <path d="M24 44a8 8 0 0 1 8-8h20l8 9h36a8 8 0 0 1 8 8v8H24z" fill="url(#back)"/>
+  <rect x="38" y="40" width="52" height="30" rx="4" fill="#FFFFFF" fill-opacity="0.9" transform="rotate(-4 64 55)"/>
+  <path d="M20 58a8 8 0 0 1 8-8h72a8 8 0 0 1 8 8v36a8 8 0 0 1-8 8H28a8 8 0 0 1-8-8z" fill="url(#front)"/>
+  <rect x="32" y="84" width="34" height="5" rx="2.5" fill="#6AB0F5"/>
+</svg>
