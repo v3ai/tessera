@@ -97,8 +97,7 @@ Item {
 
     // ---- traits of the focused field
     function _query(q) {
-        var v = Qt.inputMethod.queryFocusObject(q, undefined)
-        return v
+        return engine.focusQuery(q)
     }
     readonly property int _hints: panel.active ? InputContext.inputMethodHints : previewHints
     readonly property int _enterKey: {

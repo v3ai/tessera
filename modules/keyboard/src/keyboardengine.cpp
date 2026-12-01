@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QInputMethod>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLineF>
@@ -1395,6 +1396,11 @@ void KeyboardEngine::setLayer(const QString &l)
     emit layoutChanged();
     if (barBefore != barVisible())
         updateCandidates();
+}
+
+QVariant KeyboardEngine::focusQuery(int query)
+{
+    return QInputMethod::queryFocusObject(Qt::InputMethodQuery(query), QVariant());
 }
 
 void KeyboardEngine::reset()

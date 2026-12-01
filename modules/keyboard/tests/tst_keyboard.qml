@@ -578,6 +578,19 @@ Item {
                 compare(findChild(ret, "cap").color, Theme.accent)
         }
 
+        // With the virtual keyboard's input context (the phone) the Enter key type comes from
+        // the focused field; QInputMethod.queryFocusObject is not callable from QML.
+        function test_focusQueryReadsTheFocusedField() {
+            field.EnterKey.type = Qt.EnterKeySearch
+            field.forceActiveFocus()
+            verify(field.activeFocus)
+            compare(engine.focusQuery(Qt.ImEnterKeyType), Qt.EnterKeySearch)
+            field.EnterKey.type = Qt.EnterKeyGo
+            compare(engine.focusQuery(Qt.ImEnterKeyType), Qt.EnterKeyGo)
+            field.EnterKey.type = Qt.EnterKeyDefault
+            field.focus = false
+        }
+
         function test_returnAutoEnable() {
             field.text = ""
             show(Qt.ImhNone, Qt.EnterKeySearch)

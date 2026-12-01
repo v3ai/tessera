@@ -243,6 +243,10 @@ public:
     Q_INVOKABLE void nextLanguage();
     Q_INVOKABLE void reloadLearned();
 
+    // An input method query on the focused field (Qt::InputMethodQuery, e.g. Qt.ImEnterKeyType),
+    // for Keyboard.qml: QInputMethod::queryFocusObject() is not invokable from QML in Qt 6.
+    Q_INVOKABLE static QVariant focusQuery(int query);
+
 Q_SIGNALS:
     void layoutChanged();
     void hintsChanged();
