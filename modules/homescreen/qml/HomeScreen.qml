@@ -457,7 +457,8 @@ Item {
                 x: (root.pageCount - pos.value) * root.width
                 width: root.width
                 height: root.height
-                visible: pos.value > root.pageCount - 1 + 0.001
+                // stays alive during a drag out of it: the finger's grab lives in the library
+                visible: pos.value > root.pageCount - 1 + 0.001 || root.externalDrag
                 onLaunchRequested: (appId) => root.launchRequested(appId)
             }
 

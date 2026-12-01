@@ -1373,6 +1373,40 @@ Item {
             compare(home.layoutModel.find("app:" + settings).where, "page")
         }
 
+        // Hold an app in the App Library page and drag: the home screen takes it under the finger.
+        function test_dragFromLibraryPlacesApp() {
+            const msg = "org.tessera.mock.messages"
+            home.layoutModel.remove("app:" + msg)
+            wait(50)
+            verify(home.layoutModel.hidden().indexOf(msg) >= 0)
+            ShellState.appLibraryOpen = true
+            settle()
+            const lib = find(home, "appLibraryPage")
+            const icon = find(find(lib, "card_social"), "bigIcon0")
+            compare(icon.appId, msg)
+            waitForRendering(root)
+            const c = icon.mapToItem(root, icon.width / 2, icon.height / 2)
+            mousePress(root, c.x, c.y)
+            wait(650)
+            verify(lib.menuOpen)
+            mouseMove(root, c.x + 12, c.y + 12)
+            mouseMove(root, c.x + 30, c.y + 30)
+            compare(home.dragKey, "app:" + msg)
+            compare(ShellState.editMode, true)
+            compare(ShellState.appLibraryOpen, false)
+            verify(!lib.menuOpen)
+            tryVerify(() => Math.abs(home.pagePosition - (home.layoutModel.pageCount - 1)) < 0.01, 3000)
+            verify(lib.visible)                                  // keeps the finger while it is off screen
+            mouseMove(root, 200, 500)
+            wait(200)
+            mouseRelease(root, 200, 500)
+            compare(home.dragKey, "")
+            compare(home.layoutModel.hidden().indexOf(msg), -1)
+            compare(home.layoutModel.find("app:" + msg).where, "page")
+            compare(launchSpy.count, 0)
+            tryVerify(() => !lib.visible, 3000)
+        }
+
         // ------------------------------------------------------------ badges
         function test_badgeCountsFromNotificationStore() {
             const d = home.delegateOf("app:" + phone)
