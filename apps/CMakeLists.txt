@@ -44,6 +44,8 @@ if(TESSERA_BUILD_TESTS)
         FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}"
         TIMEOUT 120)
 
+    add_subdirectory(tests/seams)
+
     # End to end: the gallery, started from its .desktop Exec, maps as a client window of the
     # nested compositor with its desktop id as app_id (offscreen QPA + software Quick client).
     if(TARGET tessera-app-kitgallery)

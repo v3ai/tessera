@@ -1,0 +1,4 @@
+tessera_seam_helper(contacts_writer SOURCES contacts_writer.cpp LIBS tessera_app_contacts)
+tessera_seam_test(contacts NO_MOCK SOURCES tst_seam_contacts.cpp LIBS tessera_app_phone tessera_app_messages)
+add_dependencies(tessera_seam_contacts tessera_seam_contacts_writer)
+tessera_seam_test(mpris NO_MOCK SOURCES tst_seam_mpris.cpp LIBS tessera_services tessera_app_music)

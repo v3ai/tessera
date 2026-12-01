@@ -315,11 +315,39 @@ Item {
                 height: 46
                 radius: Theme.radius.small
                 color: Qt.rgba(1, 1, 1, 0.18)
+                clip: true
+                // Cover art of the playing track (MPRIS mpris:artUrl). Local files go through
+                // the shell's image provider (regular files, size capped, off the GUI thread),
+                // remote art is fetched by Qt, any other scheme is dropped. Same rules as the
+                // Control Center media module.
+                function artSource(url) {
+                    if (!url)
+                        return ""
+                    if (url.indexOf("file://") === 0) {
+                        try {
+                            return "image://tessera/file/art?path=" + encodeURIComponent(decodeURIComponent(url.substring(7)))
+                        } catch (e) {
+                            return ""   // malformed escape
+                        }
+                    }
+                    return /^https?:\/\//.test(url) ? url : ""
+                }
+                Image {
+                    id: artImage
+                    objectName: "lockMediaArt"
+                    anchors.fill: parent
+                    asynchronous: true
+                    source: Media.hasPlayer ? art.artSource(Media.artUrl) : ""
+                    sourceSize: Qt.size(92, 92)
+                    fillMode: Image.PreserveAspectCrop
+                    visible: status === Image.Ready
+                }
                 Icon {
                     anchors.centerIn: parent
                     name: "audio-x-generic-symbolic"
                     size: 22
                     color: Theme.onWallpaper
+                    visible: artImage.status !== Image.Ready
                 }
             }
             Column {
