@@ -18,7 +18,7 @@ Page {
         anchors.fill: parent
 
         ListSection {
-            footer: "Silences calls, alerts and notifications. The moon appears in the status bar while it is on."+" Takes effect after the shell restarts."
+            footer: "Silences calls, alerts and notifications. The moon appears in the status bar while it is on."
             SRow {
                 objectName: "dndToggle"
                 glyph: "moon"; tint: KitTheme.indigo

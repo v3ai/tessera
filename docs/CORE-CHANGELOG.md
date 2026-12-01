@@ -47,6 +47,24 @@ Shell (`shell/Main.qml`):
 - Night shift: warm full-screen tint (`nightShift`, z 105) while `Display.nightShift`.
 - `main.cpp` restores the saved locale at startup.
 
+## live settings
+
+The Settings app's keys take effect in the running shell (table: `docs/SETTINGS-KEYS.md`):
+
+- `ShellState` watches `shell.conf` (`setConfigFile(path)`, `reloadPersisted()`): external edits of `darkMode`,
+  `appearanceMode`, `doNotDisturb`, `rotationLocked`, `lowPowerMode`, `reduceMotion` are merged live, and a property
+  writes only its own key, so nothing Settings wrote is reverted.
+- `LiveSettings` (new singleton, created for every engine that imports Tessera.Core): typed view of `settings.json`
+  (`hapticsEnabled`, `textScale`, `boldText`, `reduceTransparency`, `autoLockSeconds`, `use24hOverride`, `focus*`,
+  `home*`, `notificationPrefs(appId)`, ...). Applies `sound.haptics` -> `Haptics.enabled`, `locale` -> `Session.locale` and
+  the Focus schedule -> `ShellState.doNotDisturb` itself.
+- `Theme` fonts scale with the text size and gain bold text; `Clock.use24h` honours `datetime.use24h`; `Material` falls back
+  to opaque tints with Reduce Transparency; `AppModel` follows an external reset of `usage`.
+- `ExternalSettings` (test bench singleton): plays the Settings app in tests (`begin()`, `writeJson`, `writeShellConf`, `end()`).
+- Consumers adopted: wallpaper (store keys), power (auto-lock), notifications (per-app prefs, previews), home screen
+  (labels, badges, new apps), search (suggestions), lock screen (shared passcode record), keyboard (clicks flag).
+- Kit: `KitSettings` also watches `settings.json` (text size, bold text, haptics); `KitTheme`/`KitHaptics` follow.
+
 ## Open gaps (not done)
 
 Idle inhibitors (Qt exposes no inhibitor API), UI rotation and output rotation,

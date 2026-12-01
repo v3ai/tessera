@@ -39,11 +39,12 @@ write re-reads the file and patches only the key it owns (the shell and the setu
 `PrefsStore` never overwrites a `settings.json` it cannot read or parse (the passcode record lives there): writes
 return false and are skipped, as the core `SettingsStore` does. A missing file is an empty document.
 
-**Not live yet.** `shell.conf` (appearance, Do Not Disturb, Low Power Mode, Reduce Motion) is read by the shell only at
-start-up and `ShellState` rewrites it from memory on its next change, so these switches are stored but reach the shell
-only after a restart (the rows say so). Keys the shell does not read at all are listed in
-`docs/core-requests/kit-settings.md`; until those requests land, text size, auto-lock, the haptics/sound toggles, Focus
-schedule, Home Screen options and notification preferences are stored only.
+**Live.** Everything above takes effect in the running shell without a restart: the shell watches `shell.conf`
+(`ShellState` merges external edits and writes back only the key that changed, so Control Center toggles and the
+auto appearance flow back into Settings' rows) and `settings.json` (`LiveSettings` in core), and Kit apps follow dark
+mode, reduce motion, text size, bold text and haptics through `KitSettings`. The per-key table (writer, consumers, test)
+is `docs/SETTINGS-KEYS.md`; keys that still have no consumer (lock sound, ringtone, keyboard click sound, call filtering,
+automatic date and time, the shared back-off) are listed there.
 
 The passcode back-off (failed count and deadline) is kept in `settings.json` under `passcodeBackoff`, so relaunching
 Settings does not reset it.
@@ -110,4 +111,4 @@ screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
 * Pairing uses BlueZ `Pair()` and relies on the default agent; no passkey confirmation UI (needs an agent in the shell).
 * Ringtone picker stores the id only (no audio assets, no preview). Per-app battery usage is a placeholder chart.
 * Software Update is a placeholder. Date & Time cannot set the zone or clock yet. Language needs translation catalogs.
-* Keys without a shell consumer yet: see `docs/core-requests/kit-settings.md`.
+* Keys without a shell consumer yet: see "Open gaps" in `docs/SETTINGS-KEYS.md`.

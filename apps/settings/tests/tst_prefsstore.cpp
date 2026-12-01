@@ -93,6 +93,28 @@ private Q_SLOTS:
         QCOMPARE(p.value("x.y").toInt(), 2);
     }
 
+    // The shell (Control Center toggles, the auto appearance schedule) rewrites shell.conf while Settings is
+    // open: the revision bumps and the rows show the new truth.
+    void shellConfEditsBumpRevisionAndShowInValues()
+    {
+        QTemporaryDir dir;
+        PrefsStore p{PrefsStore::Standalone{}};
+        p.setMemoryOnly(false);
+        p.setConfigDir(dir.path());
+        p.setShellValue("doNotDisturb", false);
+        QVERIFY(!p.shellBool("doNotDisturb"));
+        QSignalSpy spy(&p, &PrefsStore::changed);
+        {
+            QSettings shell(p.shellConfPath(), QSettings::IniFormat); // what ShellState does
+            shell.setValue("doNotDisturb", true);
+            shell.setValue("darkMode", true);
+            shell.sync();
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() > 0, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(p.shellBool("doNotDisturb"), 3000);
+        QVERIFY(p.shellBool("darkMode"));
+    }
+
     void memoryOnlyNeverTouchesDisk()
     {
         QTemporaryDir dir;
