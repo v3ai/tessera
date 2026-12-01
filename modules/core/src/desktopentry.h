@@ -26,6 +26,7 @@ struct DesktopEntry {
     QString exec;
     QString tryExec;
     QString startupWmClass;
+    QString dynamicIcon;  // X-Tessera-DynamicIcon (e.g. "date"): the shell draws the icon live
     QStringList categories;
     QStringList keywords;
     QStringList mimeTypes;
