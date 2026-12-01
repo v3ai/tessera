@@ -1,11 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QList>
 #include <QString>
 #include <QStringList>
 
-// Minimal freedesktop .desktop parser ([Desktop Entry] group only).
+// Minimal freedesktop .desktop parser: the [Desktop Entry] group and the
+// [Desktop Action <id>] groups named in its Actions= key.
 struct DesktopEntry {
+    // An additional application action (quick action in the home screen menu).
+    struct Action {
+        QString id;    // "<id>" of [Desktop Action <id>]
+        QString name;  // localized
+        QString icon;
+        QString exec;  // raw Exec value (unescaped in commandLine())
+    };
+
     QString id;           // desktop file id without ".desktop" (e.g. "org.gnome.Calculator")
     QString path;
     QString type;
@@ -25,6 +35,8 @@ struct DesktopEntry {
     bool hidden = false;
     bool terminal = false;
     bool valid = false;
+    // In Actions= order; actions without a group or without Name are skipped.
+    QList<Action> actions;
 
     // Parse a file. locale e.g. "de_DE" (defaults to QLocale::system()).
     static DesktopEntry parse(const QString &path, const QString &id, const QString &locale = QString());
@@ -33,4 +45,6 @@ struct DesktopEntry {
     // Exec line split into program + args with field codes (%f %U ...) removed.
     // `uris` fill %u/%f (first) and %U/%F (all); without them those codes are dropped.
     QStringList commandLine(const QStringList &uris = QStringList()) const;
+    // The same for the action `actionId` (empty if there is no such action or it has no Exec).
+    QStringList actionCommandLine(const QString &actionId, const QStringList &uris = QStringList()) const;
 };

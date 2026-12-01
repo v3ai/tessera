@@ -47,6 +47,49 @@ const MockApp kMockApps[] = {
     {"wallpapers", "Wallpapers", "Backgrounds", "#5BC0BE", "preferences-desktop-wallpaper-symbolic", "Settings", "background"},
     {"editor", "Text Editor", "Editor", "#5D6D7E", "accessories-text-editor-symbolic", "Utility", "text;code"},
 };
+// Quick actions of the mock apps: app id, then {id, name, icon} triples (1-3 per app).
+struct MockAction {
+    const char *app, *id, *name, *icon;
+};
+const MockAction kMockActions[] = {
+    {"phone", "recents", "Recent Calls", "document-open-recent-symbolic"},
+    {"phone", "new-contact", "New Contact", "contact-new-symbolic"},
+    {"messages", "new-message", "New Message", "mail-message-new-symbolic"},
+    {"camera", "selfie", "Take Selfie", "camera-photo-symbolic"},
+    {"camera", "video", "Record Video", "camera-video-symbolic"},
+    {"camera", "portrait", "Take Portrait", "avatar-default-symbolic"},
+    {"photos", "recent", "Most Recent", "document-open-recent-symbolic"},
+    {"photos", "favourites", "Favourites", "starred-symbolic"},
+    {"settings", "wifi", "Wi-Fi", "network-wireless-symbolic"},
+    {"settings", "bluetooth", "Bluetooth", "bluetooth-active-symbolic"},
+    {"settings", "battery", "Battery", "battery-good-symbolic"},
+    {"clock", "new-alarm", "Create Alarm", "alarm-symbolic"},
+    {"clock", "timer", "Start Timer", "timer-symbolic"},
+    {"clock", "stopwatch", "Start Stopwatch", "media-playback-start-symbolic"},
+    {"calendar", "new-event", "New Event", "list-add-symbolic"},
+    {"weather", "current", "Current Location", "find-location-symbolic"},
+    {"maps", "home", "Directions Home", "go-home-symbolic"},
+    {"maps", "pin", "Mark My Location", "find-location-symbolic"},
+    {"music", "search", "Search", "edit-find-symbolic"},
+    {"music", "shuffle", "Shuffle All", "media-playlist-shuffle-symbolic"},
+    {"notes", "new-note", "New Note", "document-new-symbolic"},
+    {"notes", "new-checklist", "New Checklist", "view-list-symbolic"},
+    {"calculator", "copy-result", "Copy Last Result", "edit-copy-symbolic"},
+    {"files", "recents", "Recents", "document-open-recent-symbolic"},
+    {"files", "downloads", "Downloads", "folder-download-symbolic"},
+    {"browser", "new-tab", "New Tab", "tab-new-symbolic"},
+    {"browser", "private-tab", "New Private Tab", "security-high-symbolic"},
+    {"mail", "new-message", "New Message", "mail-message-new-symbolic"},
+    {"mail", "inbox", "Inbox", "mail-unread-symbolic"},
+    {"contacts", "new-contact", "New Contact", "contact-new-symbolic"},
+    {"terminal", "new-window", "New Window", "window-new-symbolic"},
+    {"podcasts", "resume", "Resume", "media-playback-start-symbolic"},
+    {"games", "continue", "Continue Playing", "media-playback-start-symbolic"},
+    {"store", "updates", "Updates", "software-update-available-symbolic"},
+    {"store", "search", "Search", "edit-find-symbolic"},
+    {"wallpapers", "new-wallpaper", "Add Wallpaper", "list-add-symbolic"},
+    {"editor", "new-document", "New Document", "document-new-symbolic"},
+};
 } // namespace
 
 AppModel *AppModel::instance()
@@ -111,6 +154,7 @@ QHash<int, QByteArray> AppModel::roleNames() const
         {AddedAtRole, "addedAt"},
         {LastLaunchedRole, "lastLaunched"},
         {LaunchCountRole, "launchCount"},
+        {ActionsRole, "actions"},
     };
 }
 
@@ -137,6 +181,7 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
     case AddedAtRole: return a.addedAt;
     case LastLaunchedRole: return lastLaunched(a.entry.id);
     case LaunchCountRole: return launchCount(a.entry.id);
+    case ActionsRole: return actions(a.entry.id);
     default: return {};
     }
 }
@@ -251,6 +296,12 @@ void AppModel::loadMock()
         a.entry.valid = true;
         a.color = QString::fromUtf8(m.color);
         a.glyph = QString::fromUtf8(m.glyph);
+        for (const MockAction &ma : kMockActions) {
+            if (qstrcmp(ma.app, m.id) != 0)
+                continue;
+            a.entry.actions << DesktopEntry::Action{QString::fromUtf8(ma.id), QString::fromUtf8(ma.name),
+                                                    QString::fromUtf8(ma.icon), QStringLiteral("true")};
+        }
         m_apps << a;
     }
     // Mock list keeps its curated order (home screen layout), not alphabetical.
@@ -433,6 +484,55 @@ bool AppModel::launch(const QString &appId)
         return false;
     recordLaunch(appId);
     Q_EMIT launched(appId);
+    return true;
+}
+
+QVariantList AppModel::actions(const QString &appId) const
+{
+    QVariantList out;
+    const App *a = find(appId);
+    if (!a)
+        return out;
+    for (const DesktopEntry::Action &act : a->entry.actions)
+        out << QVariantMap{{QStringLiteral("id"), act.id}, {QStringLiteral("name"), act.name},
+                           {QStringLiteral("icon"), act.icon}};
+    return out;
+}
+
+bool AppModel::launchAction(const QString &appId, const QString &actionId)
+{
+    const App *a = find(appId);
+    if (!a) {
+        Q_EMIT launchFailed(appId, QStringLiteral("unknown app"));
+        return false;
+    }
+    const bool known = std::any_of(a->entry.actions.cbegin(), a->entry.actions.cend(),
+                                   [&](const DesktopEntry::Action &x) { return x.id == actionId; });
+    if (!known) {
+        Q_EMIT launchFailed(appId, QStringLiteral("unknown action %1").arg(actionId));
+        return false;
+    }
+    if (m_mock) {
+        if (!launch(appId))
+            return false;
+        Q_EMIT actionLaunched(appId, actionId);
+        return true;
+    }
+    QStringList argv = a->entry.actionCommandLine(actionId);
+    if (argv.isEmpty()) // an action without Exec is activated through D-Bus; start the app instead
+        argv = a->entry.commandLine();
+    if (a->entry.terminal) {
+        const QString term = qEnvironmentVariable("TERMINAL", QStringLiteral("foot"));
+        argv = QStringList{term, QStringLiteral("-e")} + argv;
+    }
+    const int existing = AppWindowModel::instance()->findByAppId(appId);
+    if (existing >= 0)
+        AppWindowModel::instance()->activate(existing);
+    if (!startProcess(argv, appId))
+        return false;
+    recordLaunch(appId);
+    Q_EMIT launched(appId);
+    Q_EMIT actionLaunched(appId, actionId);
     return true;
 }
 

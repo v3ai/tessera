@@ -19,7 +19,8 @@ class QFileSystemWatcher;
 // Roles: appId, name, genericName, comment, icon (theme name or path),
 //        iconSource ("image://tessera/appicon/<appId>"), categories, keywords,
 //        desktopFile, terminal, color (mock tint), glyph (mock symbolic icon),
-//        addedAt, lastLaunched, launchCount
+//        addedAt, lastLaunched, launchCount,
+//        actions ([{id, name, icon}] from the .desktop file's [Desktop Action x] groups)
 class AppModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -45,6 +46,7 @@ public:
         AddedAtRole,      // qint64 ms since epoch (.desktop file birth/modification time), 0 if unknown
         LastLaunchedRole, // qint64 ms since epoch of the last launch(), 0 = never
         LaunchCountRole,  // launches through launch() (all surfaces), persisted in SettingsStore "usage"
+        ActionsRole,      // QVariantList of {id, name, icon}; mock apps have 1-3
     };
     Q_ENUM(Roles)
 
@@ -72,6 +74,10 @@ public:
     Q_INVOKABLE QVariantList search(const QString &query, int limit = 20) const;
     // Activate a running window of this app, or start it. Mock: opens a mock window.
     Q_INVOKABLE bool launch(const QString &appId);
+    // Run one of the app's desktop actions (`actions` role id), tracked like launch(). Mock: opens or
+    // activates the app's mock window and emits actionLaunched. False for unknown apps/actions.
+    Q_INVOKABLE bool launchAction(const QString &appId, const QString &actionId);
+    Q_INVOKABLE QVariantList actions(const QString &appId) const;
     // Desktop id of the app whose .desktop file lists `mimeType` (e.g. "x-scheme-handler/tessera-settings"
     // for a URL scheme), "" if none. Mock mode has no such apps.
     Q_INVOKABLE QString handlerFor(const QString &mimeType) const;
@@ -102,6 +108,7 @@ public:
 Q_SIGNALS:
     void countChanged();
     void launched(const QString &appId);
+    void actionLaunched(const QString &appId, const QString &actionId);
     void launchCountChanged(const QString &appId);
     void launchFailed(const QString &appId, const QString &reason);
 

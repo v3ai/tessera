@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name=Example Mail
+Icon=mail-unread
+Exec=example-mail %U
+Actions=compose;inbox;missing;
+
+[Desktop Action compose]
+Name=New Message
+Name[de]=Neue Nachricht
+Icon=mail-message-new
+Exec=example-mail --compose "to me"
+
+[Desktop Action unlisted]
+Name=Not in Actions=
+Exec=example-mail --nope
+
+[Desktop Action inbox]
+Name=Inbox
+Exec=example-mail --inbox
