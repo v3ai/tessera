@@ -47,6 +47,7 @@ Session::Session(QObject *parent)
     m_showTouches = envFlag("TESSERA_SHOW_TOUCHES");
     m_fakeTime = qEnvironmentVariable("TESSERA_FAKE_TIME");
     m_timeoutScale = qMax(1, qEnvironmentVariableIntValue("TESSERA_TEST_TIMEOUT_SCALE"));
+    m_instantAnimations = envFlag("TESSERA_INSTANT_ANIMATIONS");
     const QString dev = qEnvironmentVariable("TESSERA_DEVICE");
     loadDevice(dev.isEmpty() ? QStringLiteral("fairphone-fp4") : dev);
     m_locale = QLocale().bcp47Name();
@@ -121,6 +122,14 @@ void Session::setDisabledSlots(const QStringList &slotNames)
         return;
     m_disabledSlots = slotNames;
     Q_EMIT disabledSlotsChanged();
+}
+
+void Session::setInstantAnimations(bool on)
+{
+    if (m_instantAnimations == on)
+        return;
+    m_instantAnimations = on;
+    Q_EMIT instantAnimationsChanged();
 }
 
 void Session::setShowTouches(bool on)

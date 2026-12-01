@@ -30,6 +30,10 @@ class Session : public QObject
     Q_PROPERTY(QString fakeTime READ fakeTime WRITE setFakeTime NOTIFY fakeTimeChanged)
     // TESSERA_TEST_TIMEOUT_SCALE (default 1): multiplies the timeouts of the tests on slow runners.
     Q_PROPERTY(int timeoutScale READ timeoutScale CONSTANT)
+    // Test speed-up, separate from the Reduce Motion preference: springs (SpringValue, SpringBehavior)
+    // jump to their target and Motion durations become 0. TESSERA_INSTANT_ANIMATIONS=1, or set it from
+    // a test (restore it afterwards).
+    Q_PROPERTY(bool instantAnimations READ instantAnimations WRITE setInstantAnimations NOTIFY instantAnimationsChanged)
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QString configDir READ configDir CONSTANT)
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
@@ -52,6 +56,8 @@ public:
     void setShowTouches(bool on);
     QString fakeTime() const { return m_fakeTime; }
     int timeoutScale() const { return m_timeoutScale; }
+    bool instantAnimations() const { return m_instantAnimations; }
+    void setInstantAnimations(bool on);
     void setFakeTime(const QString &t);
     QString version() const;
     QString configDir() const;
@@ -80,6 +86,7 @@ Q_SIGNALS:
     void disabledSlotsChanged();
     void showTouchesChanged();
     void fakeTimeChanged();
+    void instantAnimationsChanged();
     void localeChanged();
 
 private:
@@ -94,5 +101,6 @@ private:
     bool m_showTouches = false;
     QString m_fakeTime;
     int m_timeoutScale = 1;
+    bool m_instantAnimations = false;
     QString m_locale;
 };

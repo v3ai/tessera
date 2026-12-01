@@ -2,7 +2,10 @@
 #include <QSignalSpy>
 #include <QTest>
 
+#include "session.h"
+#include "shellstate.h"
 #include "springvalue.h"
+#include "velocitytracker.h"
 
 class TestSpringValue : public QObject
 {
@@ -126,6 +129,98 @@ private Q_SLOTS:
         QCOMPARE(s.value(), 10.0);
         QVERIFY(!s.running());
         QVERIFY(running.count() >= 2);
+    }
+
+    // Motion spec 2.4: a finger that rested 80 ms before lifting never flings.
+    void animateToAfterRestHasNoVelocity()
+    {
+        SpringValue s;
+        s.setPreset(QVariantMap{{QStringLiteral("response"), 0.35}, {QStringLiteral("dampingFraction"), 0.9}});
+        s.snapTo(0);
+        QTest::qWait(15);
+        s.snapTo(20);
+        QTest::qWait(15);
+        s.snapTo(40);
+        QVERIFY(s.velocity() > 500);
+        QTest::qWait(120);
+        s.animateTo(100);
+        QCOMPARE(s.velocity(), 0.0);
+        s.stop();
+    }
+
+    void animateToRightAfterMovingKeepsVelocity()
+    {
+        SpringValue s;
+        s.snapTo(0);
+        QTest::qWait(15);
+        s.snapTo(20);
+        QTest::qWait(15);
+        s.snapTo(40);
+        s.animateTo(100);
+        QVERIFY2(s.velocity() > 500, qPrintable(QString::number(s.velocity())));
+        s.stop();
+    }
+
+    // Motion spec 7.1: reduce motion clamps the damping to >= 1, response unchanged.
+    void reduceMotionNeverOvershoots()
+    {
+        ShellState::instance()->setProperty("reduceMotion", true);
+        SpringValue s;
+        s.setPreset(QVariantMap{{QStringLiteral("response"), 0.5}, {QStringLiteral("dampingFraction"), 0.7}});
+        QCOMPARE(s.dampingFraction(), 0.7);
+        QCOMPARE(s.effectiveDampingFraction(), 1.0);
+        s.snapTo(0);
+        aim(s, 100, 800);
+        const qreal maxV = simulate(s, 3.0);
+        ShellState::instance()->setProperty("reduceMotion", false);
+        QVERIFY2(maxV <= 100.0 + 0.05, qPrintable(QString::number(maxV)));
+        QCOMPARE(s.value(), 100.0);
+        QCOMPARE(s.effectiveDampingFraction(), 0.7);
+    }
+
+    // The test speed-up is separate from reduce motion: springs reach their target at once.
+    void instantAnimationsJump()
+    {
+        Session::instance()->setInstantAnimations(true);
+        SpringValue s;
+        s.snapTo(0);
+        QSignalSpy settled(&s, &SpringValue::settled);
+        s.animateTo(50);
+        s.advance(0);
+        Session::instance()->setInstantAnimations(false);
+        QCOMPARE(s.value(), 50.0);
+        QVERIFY(!s.running());
+        QVERIFY(settled.count() >= 1);
+    }
+
+    void velocityTrackerRules()
+    {
+        VelocityTracker t;
+        // 1000 units/s, samples every 10 ms with explicit timestamps.
+        for (int i = 0; i <= 5; ++i)
+            t.addSample(i * 10.0, 0, 1000.0 + i * 10);
+        QVERIFY(qAbs(t.velocity().x() - 1000.0) < 1e-6);
+        QVERIFY(qAbs(t.releaseVelocity(1050.0).x() - 1000.0) < 1e-6);
+        QVERIFY(qAbs(t.releaseVelocity(1120.0).x() - 1000.0) < 1e-6);   // 70 ms idle: still a fling
+        QCOMPARE(t.releaseVelocity(1131.0).x(), 0.0);                    // > 80 ms idle: rested
+        // Samples older than 100 ms before the newest are dropped: a slow start does not dilute a flick.
+        VelocityTracker w;
+        w.addSample(0, 0, 0);
+        w.addSample(1, 0, 150);
+        w.addSample(51, 0, 160);
+        w.addSample(101, 0, 170);
+        QVERIFY(qAbs(w.velocity().x() - 5000.0) < 1e-6);
+        QCOMPARE(w.sampleCount(), 3);
+        // Cap and floor.
+        VelocityTracker c;
+        c.addSample(0, 0, 0);
+        c.addSample(200, 1, 10);
+        QCOMPARE(c.releaseVelocity(10.0).x(), 8000.0);
+        QCOMPARE(c.releaseVelocity(10.0).y(), 100.0);
+        VelocityTracker f;
+        f.addSample(0, 0, 0);
+        f.addSample(0.1, 0, 10);
+        QCOMPARE(f.releaseVelocity(10.0).x(), 0.0);  // 10 units/s < 20: treated as 0
     }
 
     void settlingTimeEstimate()

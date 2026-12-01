@@ -160,6 +160,43 @@ Item {
             tryCompare(behaved, "x", 100, 3000)
         }
 
+        // Motion spec 2.3 presets (C5) and 7.1 reduce motion / instant switch (C1).
+        function test_motionPresets() {
+            var expect = { push: [0.42, 1.0], page: [0.35, 1.0], bounceBack: [0.50, 1.0], momentum: [0.45, 0.80],
+                           fade: [0.30, 1.0], keyboard: [0.38, 1.0], ccExpand: [0.40, 0.86], ccPress: [0.25, 0.75],
+                           sliderRelease: [0.30, 0.60], press: [0.22, 0.75], thumb: [0.35, 0.72], lens: [0.30, 0.65],
+                           popIn: [0.38, 0.80], popOut: [0.28, 1.0], smooth: [0.50, 1.0], bouncy: [0.50, 0.70] }
+            for (var k in expect) {
+                compare(Motion[k].response, expect[k][0], k)
+                compare(Motion[k].dampingFraction, expect[k][1], k)
+            }
+            compare(Motion.reducedPreset(Motion.bouncy).dampingFraction, 1.0)
+            compare(Motion.reducedPreset(Motion.bouncy).response, 0.5)
+            compare(Motion.reducedPreset({ response: 0.3, dampingFraction: 1.2 }).dampingFraction, 1.2)
+        }
+
+        function test_reduceMotionKeepsDurations() {
+            compare(Motion.normal, 250)
+            ShellState.reduceMotion = true
+            compare(Motion.normal, 250)          // fades are the reduced form: not shortened
+            compare(Motion.effective(Motion.bouncy).dampingFraction, 1.0)
+            compare(spring.effectiveDampingFraction, 1.0)
+            ShellState.reduceMotion = false
+            compare(Motion.effective(Motion.bouncy).dampingFraction, 0.7)
+            Session.instantAnimations = true
+            compare(Motion.normal, 0)
+            compare(Motion.timeScale, 0)
+            spring.snapTo(0)
+            spring.animateTo(40)
+            compare(spring.value, 40)
+            behaved.x = 0
+            tryCompare(behaved, "x", 0, 200)
+            behaved.x = 70
+            tryCompare(behaved, "x", 70, 200)     // first tick
+            Session.instantAnimations = false
+            compare(Motion.normal, 250)
+        }
+
         function test_materialFallsBackInSoftware() {
             // ctest runs on the software renderer: no shaders, opaque-ish fallback tint.
             if (GraphicsInfo.api !== GraphicsInfo.Software)
