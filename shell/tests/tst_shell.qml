@@ -131,10 +131,14 @@ Item {
         // Touch, like the phone: mouse clicks on Control Center tiles also reach the
         // home screen underneath (controlcenter issue, see docs/core-requests/shell.md).
         // A finger stays down for a few frames, as on the phone.
+        // A finger tap. Like a real one it lasts at least a frame: the shell renders the
+        // appearance snapshot in the first frame after the press (a slow host may take longer
+        // than the 60 ms tap to draw it).
         function touchTap(x, y) {
             var t = touchEvent(root)
             t.press(0, root, x, y)
             t.commit()
+            waitForRendering(root, 2000 * Session.timeoutScale)
             wait(60)
             t.release(0, root, x, y)
             t.commit()
