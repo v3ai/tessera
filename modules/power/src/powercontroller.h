@@ -132,7 +132,6 @@ private:
     void onDim();
     void setDimmed(bool on);
     void applyHardware(bool on);
-    void setBacklight(int value);
     void logindAction(const char *method);
     void doSuspend();
     bool callActive() const; // dialing, active or held (an ear may be on the phone)
@@ -167,6 +166,5 @@ private:
     QString m_dpmsPath;
     bool m_kms = false;
     QString m_backlightDev;
-    int m_backlightSaved = -1;
     QDBusUnixFileDescriptor m_sleepFd;
 };

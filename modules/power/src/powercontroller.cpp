@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "powercontroller.h"
 
+#include "display.h"
 #include "hardwarekeys.h"
 #include "session.h"
 #include "shellstate.h"
@@ -316,37 +317,14 @@ void PowerController::applyHardware(bool on)
         }
     }
 #endif
-    if (!m_backlightDev.isEmpty()) {
-        if (!on) {
-            const int cur = readInt(QStringLiteral("/sys/class/backlight/%1/brightness").arg(m_backlightDev));
-            if (m_backlightSaved < 0 && cur > 0)
-                m_backlightSaved = cur;
-            setBacklight(0);
-        } else if (m_backlightSaved >= 0) {
-            setBacklight(m_backlightSaved);
-            m_backlightSaved = -1;
-        }
-    }
+    // The backlight itself belongs to Display (single writer); we only ask.
+    if (!m_backlightDev.isEmpty())
+        DisplayService::instance()->setPanelBlanked(!on);
     if (m_dpmsBackend == QLatin1String("fbdev") && !m_dpmsPath.isEmpty()) {
         QFile f(m_dpmsPath);
         if (f.open(QIODevice::WriteOnly))
             f.write(on ? "0" : "4"); // FB_BLANK_UNBLANK / FB_BLANK_POWERDOWN
     }
-}
-
-void PowerController::setBacklight(int value)
-{
-    QDBusMessage msg = QDBusMessage::createMethodCall(
-        kLogin, QStringLiteral("/org/freedesktop/login1/session/auto"),
-        QStringLiteral("org.freedesktop.login1.Session"), QStringLiteral("SetBrightness"));
-    msg << QStringLiteral("backlight") << m_backlightDev << static_cast<uint>(qMax(0, value));
-    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(msg), this);
-    connect(w, &QDBusPendingCallWatcher::finished, this, [](QDBusPendingCallWatcher *watcher) {
-        QDBusPendingReply<> r = *watcher;
-        if (r.isError())
-            qWarning("tessera: logind SetBrightness failed: %s", qPrintable(r.error().message()));
-        watcher->deleteLater();
-    });
 }
 
 void PowerController::logindAction(const char *method)

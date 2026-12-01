@@ -300,6 +300,41 @@ private Q_SLOTS:
         QCOMPARE(d->brightness(), 1.0);       // manual again: sensor ignored
     }
 
+    void displayStaysQuietWhileScreenIsOff()
+    {
+        const QString bl = sys(QStringLiteral("sys/class/backlight/panel/brightness"));
+        writeFile(bl, "100");
+        FakeObject sensor(kSensor, kSensorPath, m_address);
+        sensor.init(kSensor, {{"HasAmbientLight", true}, {"LightLevel", 3000.0}, {"LightLevelUnit", "lux"}});
+        QVERIFY(sensor.start());
+        DisplayService *d = DisplayService::instance();
+        d->startReal();
+        QTRY_VERIFY(d->lightSensor());
+        d->setAutoBrightness(true);
+        QTRY_VERIFY(d->brightness() > 0.95);
+        QTRY_COMPARE(readFile(bl), QStringLiteral("200"));
+
+        // Screen off: no polling, gliding or writes, even when the light changes.
+        ShellState::instance()->setProperty("screenOn", false);
+        sensor.setProps(kSensor, {{"LightLevel", 0.0}});
+        QTest::qWait(400);
+        QVERIFY(d->brightness() > 0.95);
+        QCOMPARE(readFile(bl), QStringLiteral("200"));
+
+        // Power asks Display to blank: the panel goes to 0 but our level is kept.
+        d->setPanelBlanked(true);
+        QTRY_COMPARE(readFile(bl), QStringLiteral("0"));
+        QTest::qWait(300);
+        QVERIFY(d->brightness() > 0.95);   // never adopts the 0 as the user's level
+
+        // Wake: the fresh sensor evaluation (dark room) wins over the pre-blank level.
+        ShellState::instance()->setProperty("screenOn", true);
+        d->setPanelBlanked(false);
+        QTRY_VERIFY(d->brightness() < 0.15);
+        QTRY_VERIFY(readFile(bl).toInt() < 30 && readFile(bl).toInt() > 0);
+        d->setAutoBrightness(false);
+    }
+
     void luxCurveIsMonotonic()
     {
         qreal last = 0;
