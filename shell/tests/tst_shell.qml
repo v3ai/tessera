@@ -130,10 +130,12 @@ Item {
         // ---------------------------------------------- appearance cross-fade (F-18)
         // Touch, like the phone: mouse clicks on Control Center tiles also reach the
         // home screen underneath (controlcenter issue, see docs/core-requests/shell.md).
+        // A finger stays down for a few frames, as on the phone.
         function touchTap(x, y) {
             var t = touchEvent(root)
             t.press(0, root, x, y)
             t.commit()
+            wait(60)
             t.release(0, root, x, y)
             t.commit()
         }
@@ -164,14 +166,23 @@ Item {
             verify(!ShellState.appVisible)
             verify(fade.fading, "no cross-fade after the tile tap")
             compare(fade.width, root.width)
-            wait(60)
-            var mid = grey(grabImage(root), spot.x, spot.y)
-            tryVerify(function () { return !fade.fading }, 2000)
+            // Freeze the fade (grabs are slow on the software renderer) and look at
+            // the snapshot alone, the new frame alone and the two half and half.
+            var anim = findChild(shell, "appearanceFadeAnim")
+            anim.pause()
+            wait(800) // the new look settles underneath
+            snap.opacity = 0
             var after = grey(grabImage(root), spot.x, spot.y)
+            snap.opacity = 1
+            var old = grey(grabImage(root), spot.x, spot.y)
+            snap.opacity = 0.5
+            var mid = grey(grabImage(root), spot.x, spot.y)
             verify(Math.abs(before - after) > 0.05, "light and dark look the same at the probe")
-            // Mid-fade the old frame still shows through: strictly between the two.
-            verify(Math.min(before, after) + 0.01 < mid && mid < Math.max(before, after) - 0.01,
-                   "no blend: before " + before + " mid " + mid + " after " + after)
+            verify(Math.abs(old - before) < 0.03, "snapshot is not the old frame: " + old + " vs " + before)
+            verify(Math.abs(mid - (old + after) / 2) < 0.04,
+                   "no blend: old " + old + " mid " + mid + " new " + after)
+            anim.resume()
+            tryVerify(function () { return !fade.fading }, 2000)
 
             // A switch without a fresh tap (schedule, script) is instant.
             ShellState.darkMode = false

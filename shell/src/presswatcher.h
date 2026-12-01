@@ -8,6 +8,7 @@
 #pragma once
 
 #include <QElapsedTimer>
+#include <atomic>
 #include <QObject>
 #include <QPointer>
 #include <QQmlEngine>
@@ -33,6 +34,10 @@ public:
     void setItem(QQuickItem *item);
     int sinceLastPress() const;
     int pressCount() const { return m_count; }
+    // True once the scene graph synchronized after the last press: whatever the
+    // press handler scheduled (a ShaderEffectSource update) is in that frame, and
+    // a state change made now lands only in the next one.
+    Q_INVOKABLE bool syncedSincePress() const { return m_synced.load(); }
 
 Q_SIGNALS:
     void itemChanged();
@@ -46,6 +51,8 @@ private:
 
     QPointer<QQuickItem> m_item;
     QPointer<QQuickWindow> m_window;
+    QMetaObject::Connection m_syncConnection;
     QElapsedTimer m_last;
     int m_count = 0;
+    std::atomic<bool> m_synced{false}; // written on the render thread
 };

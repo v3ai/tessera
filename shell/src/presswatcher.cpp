@@ -12,8 +12,10 @@ PressWatcher::PressWatcher(QObject *parent)
 
 PressWatcher::~PressWatcher()
 {
-    if (m_window)
+    if (m_window) {
         m_window->removeEventFilter(this);
+        disconnect(m_syncConnection);
+    }
 }
 
 QQuickItem *PressWatcher::item() const
@@ -39,11 +41,18 @@ void PressWatcher::attach()
     QQuickWindow *w = m_item ? m_item->window() : nullptr;
     if (w == m_window)
         return;
-    if (m_window)
+    if (m_window) {
         m_window->removeEventFilter(this);
+        disconnect(m_syncConnection);
+    }
     m_window = w;
-    if (m_window)
+    if (m_window) {
         m_window->installEventFilter(this);
+        // Render thread (threaded loop) or GUI thread (basic loop); the GUI thread
+        // is blocked while it runs, so a press is strictly before or after a sync.
+        m_syncConnection = connect(m_window, &QQuickWindow::afterSynchronizing, this,
+                                   [this] { m_synced.store(true); }, Qt::DirectConnection);
+    }
 }
 
 int PressWatcher::sinceLastPress() const
@@ -58,6 +67,7 @@ bool PressWatcher::eventFilter(QObject *watched, QEvent *event)
     case QEvent::MouseButtonPress:
     case QEvent::TabletPress:
         m_last.start();
+        m_synced.store(false);
         ++m_count;
         Q_EMIT pressed();
         break;

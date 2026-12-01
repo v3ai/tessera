@@ -138,7 +138,10 @@ Item {
     }
     property int snapshotAt: -1
     function crossFadeAppearance() {
-        if (snapshotAt !== presses.pressCount || presses.sinceLastPress > appearanceSnapshotMaxAge)
+        // The snapshot is rendered in the first frame after the press; a flip before
+        // that frame (press and release in one event batch) has no old frame to show.
+        if (snapshotAt !== presses.pressCount || presses.sinceLastPress > appearanceSnapshotMaxAge
+                || !presses.syncedSincePress())
             return false
         snapshotAt = -1
         appearanceSnap.opacity = 1
@@ -172,6 +175,7 @@ Item {
         }
         NumberAnimation {
             id: appearanceFadeAnim
+            objectName: "appearanceFadeAnim"
             target: appearanceSnap
             property: "opacity"
             from: 1
