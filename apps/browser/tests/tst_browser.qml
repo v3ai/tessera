@@ -184,18 +184,69 @@ TestCase {
         tryVerify(() => r.currentTab.scrollY > 100, 2000)
         tryVerify(() => r.barCollapse > 0.9, 2000)
         verify(r.barHeight < full - 40)
-        // tapping the slim bar brings it back
+        // tapping the slim bar brings it back (minimised again away from the page end, where the
+        // fling may have brought it back already)
         tryVerify(() => !r.currentTab.engine.flickable.moving, 3000)
+        r.currentTab.engine.flickable.contentY = 200
+        r.currentTab.engine.flickable.contentY = 400
+        tryVerify(() => r.barCollapse > 0.9, 2000)
         mouseClick(find(r, "addressPill"))
         tryVerify(() => r.barCollapse < 0.05, 2000)
-        // scroll down again, then up: it comes back by itself
-        r.currentTab.engine.flickable.contentY = 200
-        wait(100)
-        drag(r.currentTab.engine, 196, 600, 196, 150, 15)
+        // scroll down again (not to the end, where it would come back), then up: it comes back by itself
+        r.currentTab.engine.flickable.contentY = 100
+        wait(500)                                  // not a double click with the tap above
+        drag(r.currentTab.engine, 196, 600, 196, 400, 15)
         tryVerify(() => r.barCollapse > 0.9, 2000)
         drag(r.currentTab.engine, 196, 200, 196, 520, 15)
         tryVerify(() => r.barCollapse < 0.1, 2000)
         tryVerify(() => Math.abs(r.barHeight - full) < 1, 2000)
+    }
+
+    function test_minimiseRules() {
+        const r = make()
+        const f = r.currentTab.engine.flickable
+        verify(f.contentHeight - f.height > 600)
+        f.contentY = 200                                   // down 200: minimised
+        tryCompare(r, "collapseRaw", 1)
+        f.contentY = 190                                   // up 10: stays
+        wait(50)
+        compare(r.collapseRaw, 1)
+        f.contentY = 160                                   // up 30 more (40 > 24): back
+        compare(r.collapseRaw, 0)
+        tryVerify(() => r.barCollapse < 0.01, 2000)
+        f.contentY = 400
+        compare(r.collapseRaw, 1)
+        f.contentY = f.contentHeight - f.height            // the end of the page: back
+        compare(r.collapseRaw, 0)
+        f.contentY = 300
+        f.contentY = 0                                     // the top
+        compare(r.collapseRaw, 0)
+    }
+
+    function test_releaseSettlesTheBar() {
+        const r = make()
+        const e = r.currentTab.engine
+        const f = e.flickable
+        // Slow drag to c < 0.5, rest, lift: back to the full bar.
+        f.contentY = 300
+        r.collapseRaw = 0
+        mousePress(e, 196, 500)
+        for (let i = 1; i <= 9; ++i)
+            mouseMove(e, 196, 500 - i * 4, 30)
+        verify(r.collapseRaw > 0 && r.collapseRaw < 0.5, "partly collapsed: " + r.collapseRaw)
+        wait(250)
+        mouseRelease(e, 196, 464)
+        tryCompare(r, "collapseRaw", 0)
+        // Fast flick that ends at c < 0.5: minimised.
+        tryVerify(() => !f.moving, 3000)
+        f.contentY = 300
+        r.collapseRaw = 0
+        mousePress(e, 196, 500)
+        for (let j = 1; j <= 8; ++j)
+            mouseMove(e, 196, 500 - j * 5, 4)
+        verify(r.collapseRaw < 0.5, "partly collapsed: " + r.collapseRaw)
+        mouseRelease(e, 196, 460, Qt.LeftButton, Qt.NoModifier, 4)
+        tryVerify(() => r.barCollapse > 0.99, 2000)
     }
 
     function test_barStaysFullAtTheTop() {

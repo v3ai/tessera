@@ -3,7 +3,7 @@
 // It implements the same contract as WebPane.qml, so BrowserTab does not care which one it hosts:
 //
 //   in : isPrivate, bottomInset, profiles
-//   out: url, title, loading, progress, canGoBack, canGoForward, scrollY, contentHeight, viewportHeight,
+//   out: url, title, dragging, loading, progress, canGoBack, canGoForward, scrollY, contentHeight, viewportHeight,
 //        article (ReaderExtractor result of the loaded page, or null before a load finished)
 //   fn : load(url), reload(), stop(), goBack(), goForward()
 //   sig: loadFinished(url, title), downloadFinished(name, path, size), newTabRequested(url),
@@ -34,6 +34,7 @@ Item {
     readonly property real contentHeight: flick.contentHeight
     readonly property real viewportHeight: flick.height
     readonly property alias flickable: flick
+    readonly property bool dragging: flick.dragging
 
     signal loadFinished(string url, string title)
     signal downloadFinished(string name, string path, real size)

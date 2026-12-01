@@ -27,6 +27,8 @@ Item {
     readonly property real scrollY: showsStart ? startPage.scrollY : (readerShown ? reader.scrollY : (engine ? engine.scrollY : 0))
     readonly property real contentHeight: showsStart ? startPage.contentHeight : (readerShown ? reader.contentHeight : (engine ? engine.contentHeight : 0))
     readonly property real viewportHeight: height
+    // A finger is on the content (drives the bar's settle on release).
+    readonly property bool dragging: showsStart ? startPage.dragging : (readerShown ? reader.flickable.dragging : (engine ? !!engine.dragging : false))
 
     // ---- reader (spec 5.7)
     readonly property var article: !showsStart && engine && engine.article && engine.article.readable ? engine.article : null

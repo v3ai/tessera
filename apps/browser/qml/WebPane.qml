@@ -23,6 +23,7 @@ Item {
     readonly property real scrollY: view.scrollPosition.y
     readonly property real contentHeight: view.contentsSize.height
     readonly property real viewportHeight: view.height
+    readonly property bool dragging: pullHandler.active
     property var article: null                 // ReaderExtractor result, after each finished load
 
     signal loadFinished(string url, string title)

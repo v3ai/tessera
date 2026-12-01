@@ -53,6 +53,7 @@ Item {
         if (i < 0 || i >= tabsModel.count)
             return
         _lastY = 0
+        _upTravel = 0
         collapseRaw = 0
         currentIndex = i
         _lastY = currentTab ? currentTab.scrollY : 0
@@ -240,21 +241,57 @@ Item {
             store.recordVisit(url, title)
     }
 
-    // ------------------------------------------------------------------ bar collapse
+    // ------------------------------------------------------------------ bar collapse (spec 5.3)
+    // Down: the bar follows the page 1:1 over 56 pt. Up: it waits for 24 pt of upward travel since
+    // the last downward move, then springs back (snappy). It also comes back at the top, at the end
+    // of the page and on short pages. Lifting the finger half way settles it by position and speed.
+    readonly property real collapseDistance: 56
+    readonly property real expandThreshold: 24
+    readonly property real flingSpeed: 300            // pt/s downward that still minimises on release
     readonly property real pageScroll: currentTab ? currentTab.scrollY : 0
+    readonly property bool pageDragging: currentTab ? currentTab.dragging : false
+    property real _upTravel: 0
+    property real _scrollVelocity: 0                   // pt/s, + = content moving up (scrolling down)
+    property real _lastT: 0
+    function _maxScroll() {
+        return currentTab ? Math.max(0, currentTab.contentHeight - currentTab.viewportHeight) : 0
+    }
     onPageScrollChanged: {
         const y = pageScroll
         const dy = y - _lastY
+        const now = Date.now()
+        if (now > _lastT && Math.abs(dy) > 0)
+            _scrollVelocity = dy * 1000 / Math.max(8, now - _lastT)
+        _lastT = now
         _lastY = y
         if (editing || overviewOpen || !currentTab)
             return
-        const maxY = Math.max(0, currentTab.contentHeight - currentTab.viewportHeight)
-        if (y <= 0)
+        const maxY = _maxScroll()
+        if (y <= 0 || maxY < collapseDistance) {          // at the top, or a page too short to bother
             collapseRaw = 0
-        else if (dy < 0 && y > maxY - 1)
-            return                              // bouncing back from the bottom edge
-        else
-            collapseRaw = KitMotion.clamp(collapseRaw + dy / 56, 0, 1)
+            _upTravel = 0
+            return
+        }
+        if (y >= maxY - 2) {                              // the end of the page: the full bar returns
+            collapseRaw = 0
+            _upTravel = 0
+            return
+        }
+        if (dy > 0) {
+            _upTravel = 0
+            collapseRaw = KitMotion.clamp(collapseRaw + dy / collapseDistance, 0, 1)
+        } else if (dy < 0) {
+            _upTravel -= dy
+            if (_upTravel > expandThreshold)
+                collapseRaw = 0
+        }
+    }
+    onPageDraggingChanged: {
+        if (pageDragging || editing || overviewOpen)
+            return
+        const v = Date.now() - _lastT > 100 ? 0 : _scrollVelocity    // the finger rested before lifting
+        if (collapseRaw > 0 && collapseRaw < 1)
+            collapseRaw = (v > flingSpeed || collapseRaw >= 0.5) ? 1 : 0
     }
 
     // ------------------------------------------------------------------ tabs
