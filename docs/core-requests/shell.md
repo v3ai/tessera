@@ -55,16 +55,23 @@ broken there. The shell side is done and works around each one as described.
 - Workaround meanwhile: the notification still opens Messages, on its last screen.
 
 ## xdg_toplevel "suspended" state for apps that are not visible (core / compositor)
-- Status: open
+- Status: partly done in the shell (frame throttling); suspended itself blocked on Qt
 - Need: send the xdg-shell v6 `suspended` state to toplevels that are fully covered or in
   the switcher, so clients stop rendering (apps-media T33 asks for activated + suspended).
 - Why: battery; apps keep drawing frames nobody sees.
 - Proposed API: `AppWindowModel` sets suspended for windows that are not the foreground
   app and not visible in the switcher.
-- Blocker: Qt 6.10's `QWaylandXdgShell` speaks xdg-shell up to v5 and has no suspended
-  state. Needs a Qt update or a hand-written xdg_wm_base v6 implementation.
-- Workaround meanwhile: `activated` is already sent by `AppWindowModel::configure`; frame
-  callbacks are throttled by Qt for hidden surfaces only.
+- Blocker: Qt's `QWaylandXdgShell` (6.10 and 6.12) creates `xdg_wm_base` at version 1 and
+  its `XdgToplevel::State` has no suspended (or tiled) value; raising the global version
+  would not help since the state enum is fixed. Needs Qt support or a hand-written
+  xdg_wm_base v6.
+- Done meanwhile (shell, `src/framethrottle.*`): a surface whose views are all hidden
+  (invisible, transparent, off screen, or the screen is off / locked) gets a placeholder
+  primary view, so `QWaylandOutput` sends it no frame callbacks; it resumes when shown.
+  Clients that pace on frame callbacks (all Qt and GTK apps, mpv, foot) stop drawing.
+  Together with `activated` (already sent by `AppWindowModel::configure`) this is the
+  equivalent of suspended. Logged as "tessera: window N frames paused (hidden)/resumed";
+  covered by ctest `shell.nested_hidden_frames`.
 
 ## Waking from suspend for scheduled alerts (services-system)
 - Status: open
@@ -75,3 +82,68 @@ broken there. The shell side is done and works around each one as described.
 - Proposed API: `Power.setWakeAlarm(qint64 msecsSinceEpoch)` (0 clears) in services; the
   shell would call it from `AlertScheduler::plan()`.
 - Workaround meanwhile: Clock's systemd units stay the fallback for alarms.
+
+## Setup greeting keeps animating after setup (setup)
+- Status: open
+- Need: `HelloPage`'s `GreetingWord { running: page.current }` must also require the
+  assistant to be on screen (`running: page.current && assistant.visible`).
+- Why: device bug W6 (GPU pinned at its maximum clock). `step` is 0 whenever setup is
+  complete, so the hidden hello page cycles its words and drifts its glows forever: the
+  idle home screen rendered ~50 frames/s (`shell.tst_idleframes`).
+- Proposed API: none.
+- Workaround meanwhile: `shell/Main.qml` binds the `greeting` item's `running` to false
+  while the setup slot is invisible.
+
+## Seconds hand springs while nobody can see it (widgets, homescreen)
+- Status: open
+- Need: `AnalogClock` springs `secondAngle` on every `Clock` tick (~25 frames per tick).
+  It should spring only while the clock is on screen and jump (no Behavior) otherwise:
+  page scrolled off (the default clock lives on Today, left of page 0), an app or the lock
+  screen on top, display off, widget picker previews. Homescreen could expose an
+  `onScreen` flag per page/widget host for this.
+- Why: device bug W6. With the default layout every running app and the lock screen kept
+  the shell rendering ~25 frames/s, once per second.
+- Proposed API: `AnalogClock { property bool animated }` (default true) bound by
+  `WidgetHost`/Today to "my page is the current page and home is not covered".
+- Workaround meanwhile: `shell/Main.qml` (`holdHiddenClocks()`) sets the clock's
+  `_ready` (which enables the Behavior) to false while home is covered or Today is
+  scrolled off, re-evaluated on those changes and in edit mode.
+
+## X11 apps need DISPLAY in the app launcher (core: AppModel)
+- Status: open
+- Need: `AppModel::childEnvironment()` sets `DISPLAY` to the value of the
+  `TESSERA_X11_DISPLAY` environment variable when it is set (today it strips `DISPLAY`
+  unconditionally, which is right for the host X server of a nested run).
+- Why: the shell now runs xwayland-satellite on demand (`src/xwaylandsatellite.*`): at
+  start it claims `:N` (lock file + `/tmp/.X11-unix/XN` + abstract socket) and exports
+  `TESSERA_X11_DISPLAY=:N`. X11 apps launched from the Home Screen get no `DISPLAY` and
+  fail to open; D-Bus/systemd activated apps already get it from the shell.
+- Proposed change: in `childEnvironment()`, after removing the host variables,
+  `if (auto d = qEnvironmentVariable("TESSERA_X11_DISPLAY"); !d.isEmpty()) env.insert("DISPLAY", d);`
+- Workaround meanwhile: none for launcher starts; `exportActivationEnvironment` puts
+  `DISPLAY` into the D-Bus and systemd activation environment on the device.
+
+## Do not SIGTERM a shared client process on close (core: AppWindowModel)
+- Status: open
+- Need: `AppWindowModel::close()` must not send SIGTERM/SIGKILL to a client whose pid
+  owns other windows, or that the shell marks as shared (xwayland-satellite serves every
+  X11 window from one connection).
+- Why: an X11 app that ignores WM_DELETE_WINDOW for `killTimeoutMs` would take every
+  X11 app down with satellite. Wayland apps are unaffected.
+- Proposed API: `AppWindowModel.setSharedClientPid(qint64 pid, bool)` (or a
+  `Q_INVOKABLE`), checked in the close timer; for a shared client the close timer
+  only drops the window from the model. The shell calls it with satellite's pid from
+  `XWaylandSatellite::started`.
+- Workaround meanwhile: the shell's `ProcessReaper` (swipe-away ends a process that has
+  no window left) exempts satellite's pid; the core close timer is still a risk.
+
+## Desktop apps whose minimum size exceeds the app area (core: AppSurfaceView)
+- Status: open
+- Need: when a client's committed buffer is larger than the configured app area (it
+  ignored the size because of its own min size), scale it down to fit the app area
+  (keep aspect, top-aligned) instead of cropping, and map input back.
+- Why: the shell configures every toplevel to `Theme.appArea` with Maximized (ctest
+  `shell.nested_desktop_min_size` checks a client asking for 1024x768 min still gets
+  360x740), but some GTK3/X11 apps draw at their minimum anyway; today they are clipped
+  at the right and bottom.
+- Workaround meanwhile: none; most apps honour the maximized size.

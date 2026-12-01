@@ -62,7 +62,7 @@ Item {
             z: 0
             sourceComponent: Component { Wallpaper { variant: "home" } }
         }
-        ShellSlot { name: "homescreen"; z: 10; sourceComponent: Component { HomeScreen {} } }
+        ShellSlot { id: homeSlot; name: "homescreen"; z: 10; sourceComponent: Component { HomeScreen {} } }
         ShellSlot { name: "appwindows"; z: 20; sourceComponent: Component { AppWindowLayer {} } }
     }
 
@@ -104,7 +104,64 @@ Item {
     ShellSlot { name: "controlcenter"; z: 70; sourceComponent: Component { ControlCenter {} } }
     ShellSlot { name: "osd"; z: 80; sourceComponent: Component { Osd {} } }
     ShellSlot { name: "power"; z: 90; sourceComponent: Component { PowerLayer {} } }
-    ShellSlot { name: "setup"; z: 95; sourceComponent: Component { SetupAssistant {} } }
+    ShellSlot { id: setupSlot; name: "setup"; z: 95; sourceComponent: Component { SetupAssistant {} } }
+    // Idle frames go with a Qt race: when every running animation is in a pause phase
+    // (a Kit press highlight's PauseAnimation, a caret blink) QUnifiedTimer stops the
+    // animation driver itself, and stopping that last animation then warns
+    // "QUnifiedTimer::stopAnimationDriver: driver is not running". The always-on setup
+    // greeting used to hide it. A pause that never ends keeps the timer list non-empty;
+    // being a pause it neither runs the driver nor renders frames (shell.tst_idleframes).
+    PauseAnimation {
+        duration: 86400000 // a day: the pause timer wakes once a day
+        loops: Animation.Infinite
+        running: true
+    }
+    // Idle frames (device bug W6): the greeting cycles words (and drifts its glows) whenever
+    // the hello step is current, which it is again after setup finished - hidden, but
+    // the animations keep the scene graph rendering at full rate forever. Hold it while
+    // the assistant is not on screen (requested from setup in docs/core-requests/shell.md).
+    readonly property var setupGreeting: setupSlot.item ? findNamed(setupSlot.item, "greeting") : null
+    Binding {
+        target: shell.setupGreeting
+        property: "running"
+        value: false
+        when: shell.setupGreeting !== null && !setupSlot.item.visible
+        restoreMode: Binding.RestoreBindingOrValue
+    }
+    // Same bug class: the analog clock widget springs its seconds hand on every Clock tick,
+    // ~25 frames a second, also while an app or the lock screen covers the home screen.
+    // Hidden clocks jump instead (one frame per tick): while an app, the lock screen or a
+    // blank display covers the home screen, and on the Today page (left of page 0) while it
+    // is scrolled off. The widget module is asked to do this itself (core-requests/shell.md).
+    readonly property bool homeCovered: (ShellState.appVisible && !ShellState.switcherOpen)
+        || (ShellState.locked && ShellState.lockProgress <= 0) || !ShellState.screenOn
+    readonly property bool todayShown: homeSlot.item !== null && homeSlot.item.pagePosition !== undefined
+        && homeSlot.item.pagePosition < -0.001
+    function holdHiddenClocks() {
+        const home = homeSlot.item
+        if (!home)
+            return
+        const walk = function (item, inToday) {
+            const today = inToday || item.objectName === "todayPage"
+            if (item.objectName === "widgetAnalog" && item._ready !== undefined)
+                item._ready = !homeCovered && item.visible && (!today || todayShown)
+            const kids = item.children
+            for (let i = 0; i < kids.length; ++i)
+                walk(kids[i], today)
+        }
+        walk(home, false)
+    }
+    onHomeCoveredChanged: Qt.callLater(holdHiddenClocks)
+    onTodayShownChanged: Qt.callLater(holdHiddenClocks)
+    Connections {
+        target: homeSlot
+        function onLoaded() { Qt.callLater(shell.holdHiddenClocks) }
+    }
+    // Widgets come and go in edit mode (widget picker previews, added or removed clocks).
+    Connections {
+        target: ShellState
+        function onEditModeChanged() { Qt.callLater(shell.holdHiddenClocks) }
+    }
     ShellSlot { name: "keyboard"; z: 100; sourceComponent: Component { Keyboard {} } }
 
     // Night shift: a warm wash over the whole UI (the panel has no gamma control through logind).
@@ -262,6 +319,20 @@ Item {
         }
         return null
     }
+    // First visual descendant of `item` (or item itself) with that objectName.
+    function findNamed(item, name) {
+        if (!item)
+            return null
+        if (item.objectName === name)
+            return item
+        const kids = item.children
+        for (let i = 0; i < kids.length; ++i) {
+            const hit = findNamed(kids[i], name)
+            if (hit)
+                return hit
+        }
+        return null
+    }
     property var scrollingList: null
     // Returns the list it scrolls (null when nothing on top offers it).
     function scrollToTop() {
@@ -355,5 +426,5 @@ Item {
 
     Binding { target: Backdrops; property: "underlay"; value: underlay }
     Binding { target: Backdrops; property: "wallpaper"; value: wallpaperSlot.item }
-    Component.onCompleted: { Registry.registerObject("shell", shell); syncIdleInhibits() }
+    Component.onCompleted: { Registry.registerObject("shell", shell); syncIdleInhibits(); Qt.callLater(holdHiddenClocks) }
 }

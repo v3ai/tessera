@@ -1,18 +1,22 @@
 # Tessera.Shell + the `tessera` executable. OWNED BY CORE.
+# libwayland-server directly: protocol version and frame fixes on Qt's globals
+# (src/protocolversions.*).
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server)
 tessera_module(shell
     URI Tessera.Shell
     DEPENDS Tessera.Core Tessera.Wallpaper Tessera.HomeScreen Tessera.AppSwitcher Tessera.Search
             Tessera.LockScreen Tessera.Notifications Tessera.StatusBar Tessera.ControlCenter
             Tessera.Osd Tessera.Power Tessera.Setup Tessera.Keyboard Tessera.Services
             QtWayland.Compositor QtWayland.Compositor.XdgShell
-    LIBS Qt6::DBus
-    QT DBus
+    LIBS Qt6::DBus Qt6::WaylandCompositor PkgConfig::WAYLAND_SERVER
+    QT DBus WaylandCompositor
 )
 
 add_executable(tessera main.cpp)
 target_compile_definitions(tessera PRIVATE
     TESSERA_INSTALL_QML_DIR="${CMAKE_INSTALL_PREFIX}/${TESSERA_INSTALL_QMLDIR}")
-target_link_libraries(tessera PRIVATE Qt6::Gui Qt6::Quick Qt6::Qml Qt6::DBus Qt6::WaylandCompositor tessera_core)
+target_link_libraries(tessera PRIVATE Qt6::Gui Qt6::Quick Qt6::Qml Qt6::DBus Qt6::WaylandCompositor tessera_core tessera_shell)
 # All QML modules must be built before the binary is usable.
 add_dependencies(tessera tessera_shell)
 install(TARGETS tessera RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -80,4 +84,92 @@ if(TESSERA_BUILD_TESTS)
         # Qt logs a refused connect() as a category message, not as QWARN.
         FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}|screenshot failed|QObject::connect[(:]"
         TIMEOUT 60)
+endif()
+
+if(TESSERA_BUILD_TESTS)
+    # Several 6 s settle + 2 s count rounds (tests/tst_idleframes.cpp).
+    set_tests_properties(shell.tst_idleframes PROPERTIES TIMEOUT 240)
+
+    # tessera-shellclient (tests/shellclient.c): a raw-protocol client that binds
+    # wl_seat v5 and wl_data_device_manager v3 and reports focus, clipboard, frame
+    # callbacks and close handling. Built when wayland-scanner, libwayland-client
+    # and xdg-shell.xml are available (like tools/testclient's idle client).
+    find_program(TESSERA_WAYLAND_SCANNER wayland-scanner)
+    set(_xdg_xml "")
+    foreach(_d /usr/share/wayland-protocols /usr/local/share/wayland-protocols)
+        if(EXISTS "${_d}/stable/xdg-shell/xdg-shell.xml")
+            set(_xdg_xml "${_d}/stable/xdg-shell/xdg-shell.xml")
+        endif()
+    endforeach()
+    if(TESSERA_WAYLAND_SCANNER AND _xdg_xml)
+        pkg_check_modules(TESSERA_WAYLAND_CLIENT QUIET IMPORTED_TARGET wayland-client)
+    endif()
+    if(TESSERA_WAYLAND_CLIENT_FOUND)
+        enable_language(C)
+        set(_gen "${CMAKE_CURRENT_BINARY_DIR}/shellclient")
+        file(MAKE_DIRECTORY "${_gen}")
+        add_custom_command(OUTPUT "${_gen}/xdg-shell-client-protocol.h" "${_gen}/xdg-shell-protocol.c"
+            COMMAND "${TESSERA_WAYLAND_SCANNER}" client-header "${_xdg_xml}" "${_gen}/xdg-shell-client-protocol.h"
+            COMMAND "${TESSERA_WAYLAND_SCANNER}" private-code "${_xdg_xml}" "${_gen}/xdg-shell-protocol.c"
+            DEPENDS "${_xdg_xml}")
+        add_executable(tessera-shellclient tests/shellclient.c
+                       "${_gen}/xdg-shell-protocol.c" "${_gen}/xdg-shell-client-protocol.h")
+        target_include_directories(tessera-shellclient PRIVATE "${_gen}")
+        target_link_libraries(tessera-shellclient PRIVATE PkgConfig::TESSERA_WAYLAND_CLIENT)
+        set_target_properties(tessera-shellclient PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+        set(_shellclient "$<TARGET_FILE:tessera-shellclient>")
+        # W2 + W3: a newly mapped window gets the keyboard focus (wl_keyboard.enter),
+        # and text copied in one client pastes in another (wl_seat v5,
+        # wl_data_device_manager v3, selection handed over on focus change).
+        add_test(NAME shell.nested_clipboard
+                 COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
+                         --client "${_shellclient} --pair tessera-clip-42"
+                         --expect-log "copier: keyboard enter" --expect-log "copier: activated 1"
+                         --expect-log "copier: selection owned"
+                         --expect-log "copier: keyboard leave" --expect-log "paster: keyboard enter"
+                         --expect-log "paster: pasted 'tessera-clip-42'"
+                         --expect-log "tessera: advertising wl_seat v5"
+                         --forbid-log "need interface version"
+                         "${CMAKE_BINARY_DIR}/test-shots/nested-clipboard.png")
+        # W5 + W6: a window that is not on screen gets no frame callbacks and loses
+        # the activated state; it comes back when the app is shown again.
+        add_test(NAME shell.nested_hidden_frames
+                 COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
+                         --client "${_shellclient} --animate"
+                         --expect-log "animator: frames [0-9]+"
+                         --expect-log "window 1 frames paused \\(hidden\\)"
+                         --expect-log "animator: activated 0"
+                         --expect-log "animator: frames stalled"
+                         --expect-log "window 1 frames resumed"
+                         "${CMAKE_BINARY_DIR}/test-shots/nested-hidden-frames.png")
+        set(_env_shell.nested_hidden_frames "TESSERA_EVAL=2500:ShellState.goHome()|4500:AppWindowModel.activate(1)")
+        # W5: swiping an app away ends its process even if it closes its window and
+        # stays running (and ignores SIGTERM).
+        add_test(NAME shell.nested_reap
+                 COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
+                         --client "${_shellclient} --linger --ignore-term"
+                         --expect-log "linger: window closed, still running"
+                         --expect-log "has no window left, sending SIGTERM"
+                         --expect-log "still alive, sending SIGKILL"
+                         "${CMAKE_BINARY_DIR}/test-shots/nested-reap.png")
+        set(_env_shell.nested_reap "TESSERA_EVAL=2000:AppWindowModel.close(1)" "TESSERA_REAP_GRACE_MS=800")
+        # Desktop apps fill the app area like Tessera apps, even when they ask for a
+        # minimum size larger than the screen (FP4 points -> 360x740 surface units).
+        add_test(NAME shell.nested_desktop_min_size
+                 COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen --scale 2.75
+                         --client "${_shellclient} --min-size 1024x768"
+                         --expect-log "client: configure 360x740"
+                         --forbid-log "client: configure 1024x768"
+                         "${CMAKE_BINARY_DIR}/test-shots/nested-desktop-min-size.png")
+        set(_shellclient_tests shell.nested_clipboard shell.nested_hidden_frames shell.nested_reap
+                               shell.nested_desktop_min_size)
+        foreach(_t IN LISTS _shellclient_tests)
+            set_tests_properties(${_t} PROPERTIES
+                LABELS "shell;compositor"
+                ENVIRONMENT "${_nested_env};BUILD=${CMAKE_BINARY_DIR};DELAY=6500;${_env_${_t}}"
+                FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}|screenshot failed|QObject::connect[(:]|eval failed"
+                TIMEOUT 90)
+        endforeach()
+    endif()
 endif()

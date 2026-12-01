@@ -15,16 +15,24 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQuickWindow>
 #include <QTimer>
 #include <QtWaylandCompositor/QWaylandCompositor>
+#include <QtWaylandCompositor/QWaylandSeat>
+#include <QtWaylandCompositor/QWaylandSurface>
 #include <QtWaylandCompositor/QWaylandViewporter>
 
 #include "appmodel.h"
 #include "appwindowmodel.h"
+#include "clientbuffers.h"
+#include "framethrottle.h"
 #include "hardwarekeys.h"
+#include "processreaper.h"
+#include "protocolversions.h"
 #include "session.h"
 #include "shellstate.h"
+#include "xwaylandsatellite.h"
 
 #include <unistd.h>
 
@@ -82,18 +90,20 @@ static void ensureRuntimeDir()
 // Device session only: tell the session bus (and systemd --user, if any) how
 // D-Bus-activated apps reach us. tessera-session scopes the eglfs variables to
 // tessera, so the bus never hands them to activated apps.
-static void exportActivationEnvironment(const QString &socket)
+static void exportActivationEnvironment(const QString &socket, const QString &x11Display)
 {
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected())
         return;
-    const QMap<QString, QString> env{
+    QMap<QString, QString> env{
         {QStringLiteral("WAYLAND_DISPLAY"), socket},
         {QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("wayland")},
         {QStringLiteral("GDK_BACKEND"), QStringLiteral("wayland")},
         {QStringLiteral("XDG_CURRENT_DESKTOP"), QStringLiteral("Tessera")},
         {QStringLiteral("XDG_SESSION_TYPE"), QStringLiteral("wayland")},
     };
+    if (!x11Display.isEmpty())
+        env.insert(QStringLiteral("DISPLAY"), x11Display);
     qDBusRegisterMetaType<QMap<QString, QString>>();
     QDBusMessage update = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
@@ -137,6 +147,46 @@ static void inhibitPowerKey(QObject *owner)
             qInfo("tessera: logind power key handling inhibited");
         }
         w->deleteLater();
+    });
+}
+
+// AppWindowModel window id showing `surface` (-1 for popups, subsurfaces, unknown).
+static int windowIdOfSurface(const QWaylandSurface *surface)
+{
+    const AppWindowModel *m = AppWindowModel::instance();
+    for (int row = 0; row < m->rowCount(); ++row) {
+        const QVariantMap w = m->get(row);
+        if (w.value(QStringLiteral("surface")).value<QObject *>() == surface)
+            return w.value(QStringLiteral("windowId")).toInt();
+    }
+    return -1;
+}
+
+// --eval "MS:JS": run JavaScript statements with Tessera.Core imported, MS ms after
+// start (scripted compositor tests: go home, lock, close a window, ...).
+static void scheduleEval(QQmlEngine *engine, const QString &spec)
+{
+    const int colon = spec.indexOf(QLatin1Char(':'));
+    bool ok = false;
+    const int ms = colon > 0 ? spec.left(colon).toInt(&ok) : 0;
+    if (!ok || ms < 0) {
+        qWarning("tessera: --eval expects MS:JS, got %s", qPrintable(spec));
+        return;
+    }
+    const QString js = spec.mid(colon + 1);
+    QTimer::singleShot(ms, engine, [engine, js] {
+        QQmlComponent c(engine);
+        c.setData(QByteArrayLiteral("import QtQuick\nimport Tessera.Core\nQtObject { function run() {\n")
+                      + js.toUtf8() + QByteArrayLiteral("\n} }"),
+                  QUrl(QStringLiteral("qrc:/tessera-eval/Eval.qml")));
+        QObject *o = c.create();
+        if (!o) {
+            qWarning("tessera: --eval failed: %s", qPrintable(c.errorString()));
+            return;
+        }
+        QMetaObject::invokeMethod(o, "run");
+        qInfo("tessera: eval done: %s", qPrintable(js));
+        delete o;
     });
 }
 
@@ -189,7 +239,8 @@ int main(int argc, char *argv[])
     QCommandLineOption shotOpt(QStringLiteral("screenshot"), QStringLiteral("Save a screenshot of the output to <path>."), QStringLiteral("path"));
     QCommandLineOption shotDelayOpt(QStringLiteral("screenshot-delay"), QStringLiteral("Delay before --screenshot (ms, default 2000)."), QStringLiteral("ms"), QStringLiteral("2000"));
     QCommandLineOption quitOpt(QStringLiteral("quit-after-screenshot"), QStringLiteral("Exit after writing --screenshot."));
-    parser.addOptions({mockOpt, socketOpt, deviceOpt, execOpt, unlockedOpt, touchesOpt, shotOpt, shotDelayOpt, quitOpt});
+    QCommandLineOption evalOpt(QStringLiteral("eval"), QStringLiteral("Run JavaScript (Tessera.Core imported) MS ms after start (repeatable; tests)."), QStringLiteral("MS:JS"));
+    parser.addOptions({mockOpt, socketOpt, deviceOpt, execOpt, unlockedOpt, touchesOpt, shotOpt, shotDelayOpt, quitOpt, evalOpt});
     parser.process(app);
 
     Session *session = Session::instance();
@@ -210,6 +261,20 @@ int main(int argc, char *argv[])
         ShellState::instance()->setProperty("locked", false);
     HardwareKeys::instance()->install();
 
+    // GPU buffer sharing for clients: linux-dmabuf where Qt has it (Mesa 26 has no
+    // EGL_WL_bind_wayland_display any more), wl_shm always.
+    {
+        const bool software = qgetenv("QT_QUICK_BACKEND") == "software"
+                              || QQuickWindow::graphicsApi() == QSGRendererInterface::Software;
+        const QByteArray chosen = ClientBuffers::configureEnvironment(
+            QCoreApplication::libraryPaths(), QGuiApplication::platformName().toLatin1(), software);
+        QByteArray active = qgetenv("QT_WAYLAND_HARDWARE_INTEGRATION");
+        if (active.isEmpty())
+            active = qgetenv("QT_WAYLAND_CLIENT_BUFFER_INTEGRATION");
+        qInfo("tessera: client buffers: %s%s", active.isEmpty() ? "Qt default" : active.constData(),
+              chosen.isEmpty() ? "" : " (chosen by tessera)");
+    }
+
     QQmlApplicationEngine engine;
     engine.addImportPath(qmlImportDir());
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
@@ -218,16 +283,85 @@ int main(int argc, char *argv[])
     if (engine.rootObjects().isEmpty())
         return 1;
 
-    if (auto *compositor = qobject_cast<QWaylandCompositor *>(engine.rootObjects().constFirst())) {
+    auto *compositor = qobject_cast<QWaylandCompositor *>(engine.rootObjects().constFirst());
+    QQuickWindow *outputWindow = nullptr;
+    for (QWindow *w : QGuiApplication::topLevelWindows())
+        if (w->objectName() == QLatin1String("outputWindow"))
+            outputWindow = qobject_cast<QQuickWindow *>(w);
+    if (compositor) {
         auto *viewporter = new QWaylandViewporter(compositor);
         if (compositor->isCreated())
             viewporter->initialize();
+
+        // wl_seat v5 and wl_data_device_manager v3: the clipboard for clients that
+        // need them (TESSERA_PROTOCOL_VERSIONS=0 keeps Qt's versions).
+        if (qgetenv("TESSERA_PROTOCOL_VERSIONS") != "0") {
+            auto *versions = new ProtocolVersions(compositor, &app);
+            versions->setTarget("wl_seat", 5);
+            versions->setTarget("wl_data_device_manager", 3);
+            versions->install();
+            auto *frames = new PointerFrames(compositor, &app);
+            frames->watch(outputWindow);
+        }
+
+        // Hidden windows get no frame callbacks, so background apps stop drawing and
+        // stop making the shell render (TESSERA_FRAME_THROTTLE=0 turns it off).
+        if (outputWindow && qgetenv("TESSERA_FRAME_THROTTLE") != "0") {
+            auto *throttle = new FrameThrottle(compositor, outputWindow, &app);
+            ShellState *st = ShellState::instance();
+            auto covered = [throttle, st] {
+                const bool lockedOver = st->property("locked").toBool() && st->property("lockProgress").toReal() <= 0;
+                throttle->setBlanked(lockedOver || !st->property("screenOn").toBool());
+            };
+            QObject::connect(st, &ShellState::lockedChanged, throttle, covered);
+            QObject::connect(st, &ShellState::lockProgressChanged, throttle, covered);
+            QObject::connect(st, &ShellState::screenOnChanged, throttle, covered);
+            covered();
+            QObject::connect(throttle, &FrameThrottle::throttledChanged, &app, [](QWaylandSurface *s, bool paused) {
+                const int id = windowIdOfSurface(s);
+                if (id >= 0)
+                    qInfo("tessera: window %d frames %s", id, paused ? "paused (hidden)" : "resumed");
+            });
+        }
+
+        // Seat keyboard focus as clients see it (the model's focus is traced below).
+        if (QWaylandSeat *seat = compositor->defaultSeat()) {
+            QObject::connect(seat, &QWaylandSeat::keyboardFocusChanged, &app,
+                             [](QWaylandSurface *now, QWaylandSurface *) {
+                                 qInfo("tessera: keyboard focus window %d", now ? windowIdOfSurface(now) : -1);
+                             });
+        }
     }
+
+    // An app process left without windows is ended (swipe-away; Camera kept the sensor).
+    auto *reaper = new ProcessReaper(AppWindowModel::instance(), &app);
+    if (const int grace = qEnvironmentVariableIntValue("TESSERA_REAP_GRACE_MS"); grace > 0)
+        reaper->setGraceMs(grace); // tests
+
+    // X11 apps: xwayland-satellite on demand.
+    QString x11Display;
+    if (XWaylandSatellite::wanted(session->mock())) {
+        auto *x11 = new XWaylandSatellite(&app);
+        x11->setEnvironment(AppModel::childEnvironment());
+        QObject::connect(x11, &XWaylandSatellite::started, reaper, [reaper](qint64 pid) { reaper->setExempt(pid, true); });
+        if (x11->start()) {
+            x11Display = x11->display();
+            // The app launcher reads this (core-request: AppModel strips DISPLAY);
+            // D-Bus/systemd activated apps get DISPLAY below.
+            qputenv("TESSERA_X11_DISPLAY", x11Display.toLocal8Bit());
+        }
+    }
+
     qInfo("tessera: serving WAYLAND_DISPLAY=%s%s", qPrintable(socket), session->mock() ? " (mock)" : "");
     if (deviceSession) {
-        exportActivationEnvironment(socket);
+        exportActivationEnvironment(socket, x11Display);
         inhibitPowerKey(&app);
     }
+    // Also from TESSERA_EVAL ("MS:JS|MS:JS"), for scripts that cannot add arguments.
+    QStringList evals = parser.values(evalOpt);
+    evals += qEnvironmentVariable("TESSERA_EVAL").split(QLatin1Char('|'), Qt::SkipEmptyParts);
+    for (const QString &spec : std::as_const(evals))
+        scheduleEval(&engine, spec);
     // One log line per mapped client window, once its app_id is known (clients
     // usually set it right after creating the toplevel). Used by scripts/run-nested.sh.
     QObject::connect(AppWindowModel::instance(), &AppWindowModel::windowAdded, &app, [&app](int id) {

@@ -1,7 +1,7 @@
 # ctest apps.cmake_desktop: the .desktop generation of tessera_add_app().
 #   cmake -DOUT=<scratch dir> -P check_desktop.cmake
 # Writes desktop files through the same helpers tessera_add_app() uses and checks
-# the MimeType= line and the %u / %U Exec argument.
+# the MimeType= line and the %u / %U Exec argument, and the icon variant lookup.
 if(NOT OUT)
     message(FATAL_ERROR "pass -DOUT=<dir>")
 endif()
@@ -60,4 +60,30 @@ tessera_app_write_desktop("${OUT}/plain.desktop" "tessera-app-notes" "org.exampl
 expect_no_line("${OUT}/plain.desktop" "^MimeType=" "plain app")
 expect_line("${OUT}/plain.desktop" "^Exec=tessera-app-notes$" "plain Exec")
 
-message(STATUS "tessera_add_app desktop generation OK")
+
+# 4. Icon appearance variants (installed as <id>-dark.svg / <id>-tinted.svg).
+file(MAKE_DIRECTORY "${OUT}/app/assets" "${OUT}/app/art")
+file(WRITE "${OUT}/app/assets/icon.svg" "<svg/>")
+tessera_app_icon_variants(v "${OUT}/app" "assets/icon.svg" "" "")
+if(NOT v STREQUAL "")
+    message(FATAL_ERROR "icon variants without files: got '${v}'")
+endif()
+file(WRITE "${OUT}/app/assets/icon-dark.svg" "<svg/>")
+file(WRITE "${OUT}/app/assets/icon-tinted.svg" "<svg/>")
+tessera_app_icon_variants(v "${OUT}/app" "assets/icon.svg" "" "")
+if(NOT v STREQUAL "dark;${OUT}/app/assets/icon-dark.svg;tinted;${OUT}/app/assets/icon-tinted.svg")
+    message(FATAL_ERROR "icon variants by convention: got '${v}'")
+endif()
+file(WRITE "${OUT}/app/art/night.svg" "<svg/>")
+tessera_app_icon_variants(v "${OUT}/app" "assets/icon.svg" "art/night.svg" "")
+if(NOT v STREQUAL "dark;${OUT}/app/art/night.svg;tinted;${OUT}/app/assets/icon-tinted.svg")
+    message(FATAL_ERROR "explicit ICON_DARK: got '${v}'")
+endif()
+file(WRITE "${OUT}/app/logo.svg" "<svg/>")
+file(WRITE "${OUT}/app/logo-tinted.svg" "<svg/>")
+tessera_app_icon_variants(v "${OUT}/app" "logo.svg" "" "")
+if(NOT v STREQUAL "tinted;${OUT}/app/logo-tinted.svg")
+    message(FATAL_ERROR "icon variants beside a top-level icon: got '${v}'")
+endif()
+
+message(STATUS "tessera_add_app desktop generation and icon variants OK")
