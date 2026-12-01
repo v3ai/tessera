@@ -1200,6 +1200,10 @@ Item {
             LockFace.mockEnrolled = true
             LockFace.enabled = true
             LockFace.mockLatencyMs = latency === undefined ? 100 : latency
+            // The owner already unlocked with the passcode this boot: services' FaceAuth otherwise
+            // requires the passcode after a restart (biometrics 5.1).
+            LockFace.noteUnlock("passcode")
+            verify(LockFace.allowed, "face unlock allowed (" + LockFace.requireReason + ")")
         }
         function wake() {
             ShellState.screenOn = false
@@ -1220,7 +1224,7 @@ Item {
             var glyph = findChild(lock, "lockGlyph")
             wake()
             compare(LockFace.state, "FaceScanning")
-            compare(LockFace.source.lastReason, "wake")
+            compare(LockFace.lastReason, "wake")
             tryVerify(function() { return LockFace.matched })
             verify(glyph.open)
             tryVerify(function() { return glyph.openAmount > 0.9 })
@@ -1261,7 +1265,7 @@ Item {
             openPad()
             var pad = findChild(lock, "passcodePad")
             // the swipe up started a rescan ("pad"); the user types meanwhile
-            compare(LockFace.source.lastReason, "pad")
+            compare(LockFace.lastReason, "pad")
             tapKey("1"); tapKey("2")
             compare(pad.entered, "12")
             const haptics = Haptics.eventCount
@@ -1276,13 +1280,13 @@ Item {
             LockFace.mockResult = "nomatch"
             openPad()
             tryCompare(LockFace, "state", "FaceFailed")
-            compare(LockFace.source.scanCount, 1)
+            compare(LockFace.scanCount, 1)
             var p = center(findChild(lock, "passcodeCancel"))
             mouseClick(root, p.x, p.y)
             tryCompare(lock, "padShown", 0, 3000)
             openPad()
             wait(50)
-            compare(LockFace.source.scanCount, 2, "reopening the pad rescans once more")
+            compare(LockFace.scanCount, 2, "reopening the pad rescans once more")
             tryCompare(LockFace, "state", "FaceFailed")
             compare(LockFace.failedAttempts, 2)
         }
@@ -1378,7 +1382,7 @@ Item {
             var p = center(findChild(lock, "lockGlyph"))
             mouseClick(root, p.x, p.y)
             compare(LockFace.state, "FaceScanning")
-            compare(LockFace.source.lastReason, "tap")
+            compare(LockFace.lastReason, "tap")
             tryCompare(LockFace, "state", "FaceFailed")
             tryCompare(Haptics, "lastEvent", "notification-error")
             compare(Haptics.eventCount, before + 1)
@@ -1398,10 +1402,11 @@ Item {
             tryCompare(msg, "text", "", 5000)
         }
         function test_blinkHint() {
-            faceOn(1500)
+            // The mock blink resolves latency / 2 after the face: longer than the 1 s hint delay.
+            faceOn(2400)
             LockFace.requireBlink = true
             wake()
-            tryCompare(LockFace, "state", "FaceAwaitingBlink", 3000)
+            tryCompare(LockFace, "state", "FaceAwaitingBlink", 4000)
             var hint = findChild(lock, "lockOpenHint")
             verify(!hint.visible)
             tryVerify(function() { return hint.visible && hint.text === "Blink to unlock" }, 2500)
@@ -1412,6 +1417,9 @@ Item {
         function test_openOnMatchUnlocks() {
             faceOn(100)
             LockFace.openOnMatch = true
+            // Turning Open on Match on is a settings change: the passcode is due once more (5.1 rule 6).
+            LockFace.noteUnlock("passcode")
+            verify(LockFace.allowed)
             wake()
             tryVerify(function() { return !ShellState.locked }, 3000)
             compare(LockFace.state, "FaceIdle")

@@ -39,7 +39,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   `failedAttempts`, `requireBlink`, `openOnMatch`; `scan(reason)`, `cancel()`, `requirePasscode(reason)`,
   `notePasscodeUnlock()`, `noteUnlock(method)`, signal `scanFinished(result)`. Fake/test hooks: `mockEnrolled`,
   `mockAvailable`, `mockResult` ("match" | "nomatch" | "noface" | "dark" | "busy" | "hang"), `mockLatencyMs`, `mockState`,
-  `mockRequireReason`, `resetForTesting()`; `source.lastReason`, `source.scanCount`. Registers its source as Registry
+  `mockRequireReason`, `resetForTesting()` (resets the fake or services' FaceAuth); `lastReason`, `scanCount` (scan starts, either source). Registers its source as Registry
   `"FaceAuth"` when nobody else did (power finds it there).
 - **LockGlyph** (`lockGlyph`, original drawing): padlock at y 50, `open`, `scanning`, `arcShown`, `openAmount`,
   `shakeOffset`, `shake()`, signal `tapped()`; children `lockGlyphShackle`, `lockScanArc`. **FaceGlyph**: the face key icon.

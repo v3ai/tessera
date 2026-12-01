@@ -136,6 +136,10 @@ class LockFace : public QObject
     Q_PROPERTY(int mockLatencyMs READ mockLatencyMs WRITE setMockLatencyMs NOTIFY changed)
     Q_PROPERTY(QString mockState READ mockState WRITE setMockState NOTIFY changed)
     Q_PROPERTY(QString mockRequireReason READ mockRequireReason WRITE setMockRequireReason NOTIFY changed)
+    // Tests: the reason of the last scan that started ("wake" | "tap" | "pad" | "event") and the
+    // number of scans started since resetForTesting(), whichever source runs them.
+    Q_PROPERTY(QString lastReason READ lastReason NOTIFY changed)
+    Q_PROPERTY(int scanCount READ scanCount NOTIFY changed)
 
 public:
     static LockFace *instance();
@@ -175,13 +179,15 @@ public:
     void setMockState(const QString &s);
     QString mockRequireReason() const;
     void setMockRequireReason(const QString &r);
+    QString lastReason() const { return m_lastReason; }
+    int scanCount() const { return m_scanCount; }
 
     Q_INVOKABLE void scan(const QString &reason);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void notePasscodeUnlock();
     Q_INVOKABLE void noteUnlock(const QString &method);
     Q_INVOKABLE void requirePasscode(const QString &reason);
-    // Tests: the fake back to its startup state (no-op for services' FaceAuth).
+    // Tests: the source (fake or services' FaceAuth) back to its startup state.
     Q_INVOKABLE void resetForTesting();
 
 Q_SIGNALS:
@@ -199,4 +205,7 @@ private:
     FaceAuthFake *m_fake = nullptr;
     QPointer<QObject> m_source;
     QList<QMetaObject::Connection> m_conns;
+    bool m_wasScanning = false;
+    QString m_lastReason;
+    int m_scanCount = 0;
 };

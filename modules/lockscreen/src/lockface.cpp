@@ -253,7 +253,19 @@ void LockFace::setSource(QObject *source)
     Q_EMIT changed();
 }
 
-void LockFace::onSourceChanged() { Q_EMIT changed(); }
+void LockFace::onSourceChanged()
+{
+    // Count scan starts here so tests see them for both sources (the fake records "lastReason",
+    // services' FaceAuth "scanReason").
+    const bool now = scanning();
+    if (now && !m_wasScanning) {
+        ++m_scanCount;
+        const QVariant r = lockdyn::read(m_source, "scanReason", QVariant());
+        m_lastReason = r.isValid() ? r.toString() : lockdyn::read(m_source, "lastReason", QString()).toString();
+    }
+    m_wasScanning = now;
+    Q_EMIT changed();
+}
 void LockFace::onScanFinished(const QString &result) { Q_EMIT scanFinished(result); }
 
 #define LF_READ(name, type, conv, def) \
@@ -304,4 +316,10 @@ void LockFace::resetForTesting()
 {
     if (m_source == m_fake)
         m_fake->resetForTesting();
+    else
+        lockdyn::call(m_source, "resetForTesting");
+    m_wasScanning = scanning();
+    m_lastReason.clear();
+    m_scanCount = 0;
+    Q_EMIT changed();
 }

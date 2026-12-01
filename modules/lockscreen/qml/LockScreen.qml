@@ -167,7 +167,9 @@ Item {
     Connections {
         target: LockFace
         function onMatchedChanged() {
-            if (!root.faceMatched || root.exiting || !ShellState.locked)
+            // Read LockFace directly: this handler can run before the faceMatched binding has
+            // seen the same notification (services' FaceAuth signals a match only once).
+            if (!(root.faceOn && LockFace.matched) || root.exiting || !ShellState.locked)
                 return
             if (root.padOpen) {
                 // Matched while the pad is up: the digits go, the layer leaves from the pad (7.1).
