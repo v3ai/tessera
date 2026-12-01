@@ -74,6 +74,8 @@ AppIcon { appId: "org.tessera.mock.notes" }   // rounded tile, any size
 Icon { name: "network-wireless-symbolic"; color: Theme.label }
 ShellText { text: Clock.time; font: Theme.title1 }
 ContinuousRect { radius: Theme.radius.groupedCard; color: Theme.secondaryGroupedBackground }  // smoothed corners
+Glass { id: g; width: 52; height: 52; pressed: tap.pressed  // floating controls; variant "clear" over media,
+        Icon { anchors.centerIn: parent; name: "list-add-symbolic"; color: g.contentColor } }  // tint: primary actions
 VelocityTracker { id: vt }          // vt.addSample(x, y) per move; vt.releaseVelocity() at release
 ScrollPhysics { id: sp; viewportSize: list.height; maximum: list.contentHeight - list.height }
                                     // list.contentY: sp.position; feed touchDown/Move/Up
@@ -127,7 +129,8 @@ icons, placeholder), tst_livesettings, tst_corerequests.
 ## Screens
 
 `screens/` (tessera-shot, scale 2; scenes in `tests/shots/`): `palette-{light,dark,ic-light,ic-dark}.png`,
-`material.png`, `material-rt.png`, `continuous-corners.png`, `cc-icons.png`.
+`material.png`, `material-rt.png`, `continuous-corners.png`, `cc-icons.png`,
+`glass-{light,dark,clear}.png` (the second button is pressed).
 
 ## SettingsStore notes
 

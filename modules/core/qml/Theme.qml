@@ -354,6 +354,19 @@ QtObject {
         readonly property real lightAbove: 0.55
         readonly property int flipDelay: 120                 // ms below/above the threshold before flipping
         readonly property real adaptiveMaxHeight: 120
+        // Software renderer / no blur: near-opaque stand-ins so content stays readable.
+        readonly property color lightFallback: Qt.rgba(0.97, 0.97, 0.98, 0.82)
+        readonly property color darkFallback: Qt.rgba(30 / 255, 30 / 255, 32 / 255, 0.86)
+        readonly property color clearFallback: Qt.rgba(0, 0, 0, 0.25)
+        readonly property color rim: Qt.rgba(1, 1, 1, 0.45)         // specular rim (hairline)
+        readonly property color clearRim: Qt.rgba(1, 1, 1, 0.35)
+        readonly property color glow: Qt.rgba(1, 1, 1, 0.20)        // touch glow
+        readonly property real glowRadius: 66                        // 1.5 x a 44 pt finger
+        readonly property real shadowOffsetY: 2
+        readonly property real shadowBlur: 12
+        readonly property color shadow: Qt.rgba(0, 0, 0, 0.08)
+        readonly property color clearShadow: Qt.rgba(0, 0, 0, 0.12)
+        readonly property real tintedAlpha: 0.85
     }
 
     // ---------------------------------------------------------------- shape [6]

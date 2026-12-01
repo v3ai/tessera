@@ -50,11 +50,14 @@ requests this work resolved, so their owners can mark them done in their own req
 - Why: the appearance switch is a cut today.
 
 ## Glass material (foundations F-16)
-- Status: open (core, not done in this wave)
-- Plan: `Glass` item with the shared half-resolution capture, lens/rim shader (needs a `.qsb`
-  shader build step in `cmake/Tessera.cmake`: `qt_add_shaders` for module shaders, which core
-  cannot add itself), adaptive light/dark, press scale 1.06 with `Motion.bouncy`, software
-  fallback, plus a `shot.glass_gl` ctest. Needs the shader build hook first.
+- Status: partly done. `Glass` has the layers (shadow, light blur, style tint, tinted variant,
+  hairline rim, touch glow), press scale 1.06 / 1.02 with the bouncy release, Reduce Transparency
+  and software fallbacks, tests in tst_core and `screens/glass-*.png`.
+- Still open (core): the refracting lens edge (a fragment shader via `qt_add_shaders` in
+  modules/core/CMakeLists.txt, as the wallpaper module does), the backdrop-adaptive light/dark
+  flip for small elements (8 x 8 luminance sampling with hysteresis), the gradient specular rim,
+  the clear variant's conditional 35 % dim, morph/appear animations, and the `shot.glass_gl`
+  ctest (rim pixels differ from the interior), which needs the lens.
 
 ## Shell text interaction (keyboard K17)
 - Status: open (core, not done in this wave): `TextField` / `TextInteraction` with caret,

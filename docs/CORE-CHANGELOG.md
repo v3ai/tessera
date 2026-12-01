@@ -35,7 +35,9 @@ Adopt at will; nothing was renamed or removed. Details in `modules/core/README.m
   `elevated.*`, `bg()`, `accent` choice, `dim.*`, `shadow.*`, `vibrant*`, material `solid` /
   `darkStyle`, `radius.concentric/capsule/groupedCard/alert/menu`, `hairline`, `pixelAlign()`,
   grid/folder/cc/keyboard tokens, `increaseContrast`, `reduceTransparency`.
-- `Elevation` attached property; `ContinuousRect`; `VelocityTracker`; `ScrollPhysics`.
+- `Elevation` attached property; `ContinuousRect`; `VelocityTracker`; `ScrollPhysics`;
+  `Glass` (regular / clear / tinted, press scale spring and glow, RT and software fallbacks;
+  no lens edge or backdrop-adaptive style yet), `Theme.glass.*`.
 - Motion presets `push page bounceBack momentum fade keyboard ccExpand ccPress sliderRelease press
   thumb lens popIn popOut`, `reducedPreset()`, `effective()`, `decelerationNormal/Fast`.
 - `Session.instantAnimations`, `Session.inputMethodProblem()`.

@@ -21,6 +21,23 @@ Item {
         radius: 20
         source: backdrop
     }
+    Glass {
+        id: glass
+        x: 150
+        y: 520
+        width: 56
+        height: 56
+        source: backdrop
+    }
+    Glass {
+        id: glassBar
+        x: 20
+        y: 600
+        width: 300
+        height: 64
+        source: backdrop
+        variant: "clear"
+    }
     ScrollPhysics {
         id: scroller
         maximum: 5000
@@ -338,6 +355,38 @@ Item {
             compare(scroller.moving, false)
             verify(Math.abs(scroller.position - 998) < 2)
             Session.instantAnimations = false
+        }
+
+        // F-16: Glass software fallback colours and the press spring.
+        function test_glass() {
+            compare(glass.scale, 1)
+            compare(glass.effectsAvailable, false)          // software renderer
+            compare(glass.fillColor, Theme.glass.lightFallback)
+            compare(glass.contentColor, Theme.glass.lightContent)
+            compare(glassBar.fillColor, Theme.glass.clearFallback)
+            compare(glassBar.contentColor, Theme.glass.darkContent)
+            ShellState.darkMode = true
+            compare(glass.fillColor, Theme.glass.darkFallback)
+            compare(glass.contentColor, Theme.glass.darkContent)
+            ShellState.darkMode = false
+            glass.tint = Theme.accent
+            compare(glass.contentColor, Theme.glass.darkContent)
+            glass.tint = "transparent"
+            // press: springs up to 1.06 (small element), bars only to 1.02
+            compare(glass.pressScale, 1.06)
+            compare(glassBar.pressScale, 1.02)
+            glass.pressed = true
+            verify(glass.scale < 1.06)                       // a spring, not a jump
+            tryVerify(() => Math.abs(glass.scale - 1.06) < 0.002, 2000)
+            verify(findChild(glass, "glassGlow").opacity > 0)
+            glass.pressed = false
+            tryVerify(() => Math.abs(glass.scale - 1) < 0.002, 3000)
+            tryCompare(findChild(glass, "glassGlow"), "opacity", 0, 2000)
+            // Reduce Transparency: opaque, no rim
+            SettingsStore.setValue("accessibility.reduceTransparency", true)
+            compare(glass.fillColor.a, 1)
+            compare(findChild(glass, "glassRim").visible, false)
+            SettingsStore.setValue("accessibility.reduceTransparency", false)
         }
 
         function test_clockIsFrozenInTests() {
