@@ -7,7 +7,6 @@
 #include "session.h"
 #include "settingsstore.h"
 
-#include <QCollator>
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
@@ -536,10 +535,10 @@ QList<AppModel::App> AppModel::scanDesktopFiles()
             apps << a;
         }
     }
-    QCollator coll;
-    coll.setCaseSensitivity(Qt::CaseInsensitive);
-    std::sort(apps.begin(), apps.end(), [&](const App &a, const App &b) {
-        const int c = coll.compare(a.entry.name, b.entry.name);
+    // Case-insensitive, locale-aware. Not QCollator: built without ICU, Qt's POSIX collator
+    // ignores case insensitivity and warns on every instance.
+    std::sort(apps.begin(), apps.end(), [](const App &a, const App &b) {
+        const int c = QString::localeAwareCompare(a.entry.name.toCaseFolded(), b.entry.name.toCaseFolded());
         return c != 0 ? c < 0 : a.entry.id < b.entry.id;
     });
     return apps;
