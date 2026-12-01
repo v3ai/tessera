@@ -269,6 +269,7 @@ void ShellState::goHome()
     if (!dismissed) {
         setProperty("homePage", 0);
         Q_EMIT homeRequested();
+        Q_EMIT homePressedWhileHome();
     }
 }
 
@@ -314,12 +315,14 @@ void ShellState::reset()
     setProperty("ccProgress", 0.0);
     setProperty("ncOpen", false);
     setProperty("ncProgress", 0.0);
+    setProperty("ncShown", 0.0);
     setProperty("switcherOpen", false);
     setProperty("switcherProgress", 0.0);
     setProperty("searchOpen", false);
     setProperty("searchProgress", 0.0);
     setProperty("editMode", false);
     setProperty("homePage", 0);
+    setProperty("homePosition", 0.0);
     setProperty("folderOpen", false);
     setProperty("appLibraryOpen", false);
     setProperty("launchOrigin", QRectF());

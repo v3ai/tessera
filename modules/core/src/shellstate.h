@@ -33,7 +33,7 @@ class ShellState : public QObject
     Q_PROPERTY(qreal lockProgress MEMBER m_lockProgress NOTIFY lockProgressChanged)
     // Display on/off (blanked). W: power
     Q_PROPERTY(bool screenOn MEMBER m_screenOn NOTIFY screenOnChanged)
-    // Power-off slider sheet visible. W: power
+    // Power-off slider sheet visible. W: power, controlcenter (opens it from the power control)
     Q_PROPERTY(bool powerMenuOpen MEMBER m_powerMenuOpen NOTIFY powerMenuOpenChanged)
 
     // --- overlays (W: the named module; anyone may set false to dismiss) ------
@@ -41,6 +41,9 @@ class ShellState : public QObject
     Q_PROPERTY(qreal ccProgress MEMBER m_ccProgress NOTIFY ccProgressChanged)     // W: controlcenter
     Q_PROPERTY(bool ncOpen MEMBER m_ncOpen NOTIFY ncOpenChanged)                 // W: notifications
     Q_PROPERTY(qreal ncProgress MEMBER m_ncProgress NOTIFY ncProgressChanged)     // W: notifications
+    // Continuous cover-sheet position while unlocked: 0 = away, 1 = covering the screen (lockscreen 11.1).
+    // The lock screen draws the sheet when locked || ncShown > 0.
+    Q_PROPERTY(qreal ncShown MEMBER m_ncShown NOTIFY ncShownChanged)             // W: notifications
     Q_PROPERTY(bool switcherOpen MEMBER m_switcherOpen NOTIFY switcherOpenChanged) // W: appswitcher
     Q_PROPERTY(qreal switcherProgress MEMBER m_switcherProgress NOTIFY switcherProgressChanged) // W: appswitcher
     Q_PROPERTY(bool searchOpen MEMBER m_searchOpen NOTIFY searchOpenChanged)     // W: homescreen (open), search (close)
@@ -49,6 +52,9 @@ class ShellState : public QObject
     // --- home screen ----------------------------------------------------------
     Q_PROPERTY(bool editMode MEMBER m_editMode NOTIFY editModeChanged)           // W: homescreen
     Q_PROPERTY(int homePage MEMBER m_homePage NOTIFY homePageChanged)            // W: homescreen
+    // Continuous pager position: -1 = Today page, 0 = first app page, n-1 = last page, n = App Library;
+    // fractions while swiping. Lets the wallpaper blur/dim without a module edge (homescreen CORE-4).
+    Q_PROPERTY(qreal homePosition MEMBER m_homePosition NOTIFY homePositionChanged) // W: homescreen
     Q_PROPERTY(bool folderOpen MEMBER m_folderOpen NOTIFY folderOpenChanged)     // W: homescreen
     Q_PROPERTY(bool appLibraryOpen MEMBER m_appLibraryOpen NOTIFY appLibraryOpenChanged) // W: homescreen
     // Scene rect of the icon/row that launched the current app (zoom origin). R: appswitcher (which also clears launchingAppId once the launch resolved).
@@ -101,7 +107,8 @@ class ShellState : public QObject
 
     // --- gesture arbitration --------------------------------------------------
     // Name of the system gesture currently tracking a finger ("" = none).
-    // W: EdgeSwipeArea (core) only. Other EdgeSwipeAreas stay passive while set.
+    // W: EdgeSwipeArea (core); homescreen ("homedrag" while an icon is lifted, cleared on drop).
+    // Exclusive EdgeSwipeAreas stay passive while it names another gesture.
     Q_PROPERTY(QString activeGesture MEMBER m_activeGesture NOTIFY activeGestureChanged)
 
 public:
@@ -180,6 +187,11 @@ Q_SIGNALS:
     void wakeRequested(const QString &reason);
     // goHome() with no app in front: the home screen should show its first page.
     void homeRequested();
+    // The home button/gesture was used while already home with nothing open (same moment as
+    // homeRequested); e.g. the control centre's home-press handling (overlays H-1).
+    void homePressedWhileHome();
+    void ncShownChanged();
+    void homePositionChanged();
     void foregroundAppIdChanged();
     void appVisibleChanged();
     void appFullscreenChanged();
@@ -209,12 +221,14 @@ private:
     qreal m_ccProgress = 0;
     bool m_ncOpen = false;
     qreal m_ncProgress = 0;
+    qreal m_ncShown = 0;
     bool m_switcherOpen = false;
     qreal m_switcherProgress = 0;
     bool m_searchOpen = false;
     qreal m_searchProgress = 0;
     bool m_editMode = false;
     int m_homePage = 0;
+    qreal m_homePosition = 0;
     bool m_folderOpen = false;
     bool m_appLibraryOpen = false;
     QRectF m_launchOrigin;
