@@ -61,7 +61,7 @@ Item {
             engine.cancelAll()
             keyboard.previewVisible = false
             keyboard.target = null
-            tryCompare(keyboard, "presented", false, 1000 * Session.timeoutScale)
+            tryCompare(keyboard, "presented", false, 3000 * Session.timeoutScale)
             // Let the slide spring come to rest: a spring still running into the next test's
             // setup can stop Qt's animation driver twice under load ("stopAnimationDriver:
             // driver is not running", a QWARN that fails the test).
@@ -102,7 +102,7 @@ Item {
 
         function test_hiddenUntilNeeded() {
             keyboard.previewVisible = false
-            tryCompare(keyboard, "presented", false, 1000 * Session.timeoutScale)
+            tryCompare(keyboard, "presented", false, 3000 * Session.timeoutScale)
             var panel = findChild(keyboard, "inputPanel")
             verify(panel)
             verify(!panel.active)
@@ -117,12 +117,12 @@ Item {
             verify(ExternalSettings.begin())
             compare(keyboard.clicksEnabled, true)
             ExternalSettings.writeJson("sound.keyboardClicks", false)
-            tryCompare(keyboard, "clicksEnabled", false, 1000 * Session.timeoutScale)
+            tryCompare(keyboard, "clicksEnabled", false, 3000 * Session.timeoutScale)
             var before = keyboard.soundCount
             type("a")
             compare(keyboard.soundCount, before, "no click while clicks are off")
             ExternalSettings.writeJson("sound.keyboardClicks", true)
-            tryCompare(keyboard, "clicksEnabled", true, 1000 * Session.timeoutScale)
+            tryCompare(keyboard, "clicksEnabled", true, 3000 * Session.timeoutScale)
             type("b")
             compare(keyboard.lastSound, "letter")
             ExternalSettings.end()
@@ -341,12 +341,12 @@ Item {
             type("a")
             compare(Haptics.eventCount, n, "keyboard haptics default off")
             ExternalSettings.writeJson("keyboard.haptics", true)
-            tryCompare(keyboard, "hapticsEnabled", true, 1000 * Session.timeoutScale)
+            tryCompare(keyboard, "hapticsEnabled", true, 3000 * Session.timeoutScale)
             type("b")
             verify(Haptics.eventCount > n)
             compare(Haptics.lastEvent, "selection")
             ExternalSettings.end()
-            tryCompare(keyboard, "hapticsEnabled", false, 1000 * Session.timeoutScale)
+            tryCompare(keyboard, "hapticsEnabled", false, 3000 * Session.timeoutScale)
         }
 
         // ------------------------------------------------------------------ K4 shift, auto-cap, delete, space
@@ -630,7 +630,7 @@ Item {
 
         function test_writesTargetHeightAtSlideStart() {
             keyboard.previewVisible = false
-            tryCompare(keyboard, "presented", false, 1000 * Session.timeoutScale)
+            tryCompare(keyboard, "presented", false, 3000 * Session.timeoutScale)
             tryVerify(function() { return !view.visible }, 2000 * Session.timeoutScale)
             keyboard.previewVisible = true
             compare(ShellState.keyboardVisible, true)
@@ -663,7 +663,7 @@ Item {
 
         function test_reduceMotionFadesInPlace() {
             keyboard.previewVisible = false
-            tryCompare(keyboard, "presented", false, 1000 * Session.timeoutScale)
+            tryCompare(keyboard, "presented", false, 3000 * Session.timeoutScale)
             ShellState.reduceMotion = true
             tryVerify(function() { return !view.visible }, 2000 * Session.timeoutScale)
             keyboard.previewVisible = true
@@ -681,7 +681,7 @@ Item {
             verify(engine.stripRightPressed)
             mouseRelease(root, p.x, p.y)
             verify(!keyboard.previewVisible)
-            tryCompare(keyboard, "presented", false, 1000 * Session.timeoutScale)
+            tryCompare(keyboard, "presented", false, 3000 * Session.timeoutScale)
         }
 
         function test_hideCancelsGestures() {
@@ -690,7 +690,7 @@ Item {
             wait(600)
             verify(findChild(view, "alternatesStrip").visible)
             keyboard.previewVisible = false
-            tryCompare(keyboard, "presented", false, 1000 * Session.timeoutScale)
+            tryCompare(keyboard, "presented", false, 3000 * Session.timeoutScale)
             verify(!engine.alternatesVisible)
             mouseRelease(root, e.x, e.y)
             compare(field.text, "")

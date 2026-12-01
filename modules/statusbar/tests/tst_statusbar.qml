@@ -172,17 +172,17 @@ Item {
             var dnd = findChild(bar, "dndIndicator")
             tryVerify(function() { return !dnd.visible })
             ExternalSettings.writeShellConf("doNotDisturb", true)
-            tryVerify(function() { return dnd.visible && dnd.presence > 0.99 }, 1000 * Session.timeoutScale)
+            tryVerify(function() { return dnd.visible && dnd.presence > 0.99 }, 3000 * Session.timeoutScale)
             ExternalSettings.writeShellConf("doNotDisturb", false)
-            tryVerify(function() { return !dnd.visible }, 1000 * Session.timeoutScale)
+            tryVerify(function() { return !dnd.visible }, 3000 * Session.timeoutScale)
             // Low Power Mode recolours the battery.
             var g = findChild(bar, "batteryGlyph")
             Battery.level = 0.8
             Battery.charging = false
             ExternalSettings.writeShellConf("lowPowerMode", true)
-            tryVerify(function() { return g.fillColor == Theme.yellow }, 1000 * Session.timeoutScale)
+            tryVerify(function() { return g.fillColor == Theme.yellow }, 3000 * Session.timeoutScale)
             ExternalSettings.writeShellConf("lowPowerMode", false)
-            tryVerify(function() { return g.fillColor == bar.foreground }, 1000 * Session.timeoutScale)
+            tryVerify(function() { return g.fillColor == bar.foreground }, 3000 * Session.timeoutScale)
             ExternalSettings.end()
         }
         function test_indicatorsSpringIn() {
@@ -355,12 +355,12 @@ Item {
             var tech = findChild(bar, "technology").font.pixelSize
             verify(ExternalSettings.begin())
             ExternalSettings.writeJson("display.textSize", 6)
-            tryVerify(function () { return LiveSettings.textSize === 6 }, 1000 * Session.timeoutScale)
+            tryVerify(function () { return LiveSettings.textSize === 6 }, 3000 * Session.timeoutScale)
             compare(c.font.pixelSize, size)
             compare(findChild(bar, "technology").font.pixelSize, tech)
             compare(findChild(bar, "batteryPercent").font.pixelSize, 11)
             ExternalSettings.writeJson("display.textSize", 3)
-            tryVerify(function () { return LiveSettings.textSize === 3 }, 1000 * Session.timeoutScale)
+            tryVerify(function () { return LiveSettings.textSize === 3 }, 3000 * Session.timeoutScale)
             ExternalSettings.end()
         }
 

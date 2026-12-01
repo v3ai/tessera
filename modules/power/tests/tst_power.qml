@@ -203,21 +203,21 @@ Item {
         function test_settingsAppChangesAutoLockLive() {
             verify(ExternalSettings.begin())
             ExternalSettings.writeJson("display.autoLock", 120)
-            tryCompare(PowerController, "unlockedTimeoutMs", 120000, 1000 * Session.timeoutScale)
+            tryCompare(PowerController, "unlockedTimeoutMs", 120000, 3000 * Session.timeoutScale)
             ShellState.locked = false
             compare(PowerController.currentTimeoutMs, 120000)
             ExternalSettings.writeJson("display.autoLock", 60)
-            tryCompare(PowerController, "currentTimeoutMs", 60000, 1000 * Session.timeoutScale)
+            tryCompare(PowerController, "currentTimeoutMs", 60000, 3000 * Session.timeoutScale)
             // Short interval really blanks and locks.
             ExternalSettings.writeJson("display.autoLock", 1)
-            tryCompare(PowerController, "unlockedTimeoutMs", 1000, 1000 * Session.timeoutScale)
+            tryCompare(PowerController, "unlockedTimeoutMs", 1000, 3000 * Session.timeoutScale)
             tryCompare(ShellState, "screenOn", false, 3000 * Session.timeoutScale)
             verify(ShellState.locked)
             PowerController.wake()
             ShellState.locked = false
             // "Never": the screen stays on.
             ExternalSettings.writeJson("display.autoLock", 0)
-            tryCompare(PowerController, "unlockedTimeoutMs", 0, 1000 * Session.timeoutScale)
+            tryCompare(PowerController, "unlockedTimeoutMs", 0, 3000 * Session.timeoutScale)
             wait(1500)
             verify(ShellState.screenOn)
             verify(!ShellState.locked)

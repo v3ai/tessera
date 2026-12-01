@@ -784,11 +784,11 @@ Item {
             verify(Passcode.set("2468"))
             const record = ExternalSettings.readJson("passcode")
             Passcode.clear()
-            tryVerify(function() { return !LockAuth.passcodeSet }, 1000 * Session.timeoutScale)
+            tryVerify(function() { return !LockAuth.passcodeSet }, 3000 * Session.timeoutScale)
             compare(LockAuth.digits, 6)
 
             ExternalSettings.writeJson("passcode", record)
-            tryCompare(LockAuth, "passcodeSet", true, 1000 * Session.timeoutScale)
+            tryCompare(LockAuth, "passcodeSet", true, 3000 * Session.timeoutScale)
             compare(LockAuth.digits, 4)
             compare(LockAuth.variableLength, false)
 
@@ -811,7 +811,7 @@ Item {
 
             // Removed in Settings: no code is asked any more.
             ExternalSettings.removeJson("passcode")
-            tryCompare(LockAuth, "passcodeSet", false, 1000 * Session.timeoutScale)
+            tryCompare(LockAuth, "passcodeSet", false, 3000 * Session.timeoutScale)
             compare(LockAuth.digits, 6)
             ExternalSettings.end()
         }

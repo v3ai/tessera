@@ -257,7 +257,7 @@ Item {
         function test_previewsWhenUnlockedHidesBodyWhileLocked() {
             verify(ExternalSettings.begin())
             ExternalSettings.writeJson("notifications.previews", "whenUnlocked")
-            tryCompare(NotificationStore, "previewsMode", "whenUnlocked", 1000 * Session.timeoutScale)
+            tryCompare(NotificationStore, "previewsMode", "whenUnlocked", 3000 * Session.timeoutScale)
             ShellState.locked = true
             NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Alex", body: "See you at 8?" })
             tryCompare(lockList, "count", 1)
@@ -269,9 +269,9 @@ Item {
             compare(findChild(row, "cardTitle").text, "Alex")
             compare(findChild(row, "cardBody").text, "See you at 8?")
             ExternalSettings.writeJson("notifications.previews", "never")
-            tryCompare(findChild(row, "cardBody"), "text", "Notification", 1000 * Session.timeoutScale)
+            tryCompare(findChild(row, "cardBody"), "text", "Notification", 3000 * Session.timeoutScale)
             ExternalSettings.writeJson("notifications.previews", true)
-            tryCompare(NotificationStore, "previewsMode", "always", 1000 * Session.timeoutScale)
+            tryCompare(NotificationStore, "previewsMode", "always", 3000 * Session.timeoutScale)
             ShellState.locked = true
             compare(findChild(row, "cardBody").text, "See you at 8?")
             ExternalSettings.end()
@@ -282,7 +282,7 @@ Item {
         function test_previewsRevealedWhenAuthenticated() {
             verify(ExternalSettings.begin())
             ExternalSettings.writeJson("notifications.previews", "whenUnlocked")
-            tryCompare(NotificationStore, "previewsMode", "whenUnlocked", 1000 * Session.timeoutScale)
+            tryCompare(NotificationStore, "previewsMode", "whenUnlocked", 3000 * Session.timeoutScale)
             ShellState.locked = true
             NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Alex",
                                      body: "See you at eight? The table is booked under my name, and the others come later." })
@@ -467,7 +467,7 @@ Item {
             verify(ExternalSettings.begin())
             // Banners off: still listed, no banner.
             ExternalSettings.writeJson("notifications.apps", { "org.tessera.mock.messages": { allow: true, banners: false, sounds: true } })
-            tryVerify(function () { return !LiveSettings.notificationPrefs(chatApp).banners }, 1000 * Session.timeoutScale)
+            tryVerify(function () { return !LiveSettings.notificationPrefs(chatApp).banners }, 3000 * Session.timeoutScale)
             NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Quiet" })
             wait(300)
             verify(!banners.active)
@@ -480,7 +480,7 @@ Item {
             tryVerify(function () { return !banners.active }, 3000 * Session.timeoutScale)
             // Allow off: dropped, not listed; critical still passes.
             ExternalSettings.writeJson("notifications.apps", { "org.tessera.mock.messages": { allow: false, banners: true, sounds: true } })
-            tryVerify(function () { return !LiveSettings.notificationPrefs(chatApp).allow }, 1000 * Session.timeoutScale)
+            tryVerify(function () { return !LiveSettings.notificationPrefs(chatApp).allow }, 3000 * Session.timeoutScale)
             const before = NotificationStore.count
             NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Dropped" })
             compare(NotificationStore.count, before)
@@ -489,7 +489,7 @@ Item {
             NotificationStore.clear()
             // Sounds off: stored as silent. Allowing again: the next one is listed with a banner.
             ExternalSettings.writeJson("notifications.apps", { "org.tessera.mock.messages": { allow: true, banners: true, sounds: false } })
-            tryVerify(function () { return !LiveSettings.notificationPrefs(chatApp).sounds }, 1000 * Session.timeoutScale)
+            tryVerify(function () { return !LiveSettings.notificationPrefs(chatApp).sounds }, 3000 * Session.timeoutScale)
             const id = NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Hush" })
             compare(NotificationStore.get(id).silent, true)
             ExternalSettings.end()
@@ -501,10 +501,10 @@ Item {
             tryVerify(function () { return banners.active && banner() }, 3000 * Session.timeoutScale)
             compare(findChild(banner(), "cardBody").text, "See you at 8?")
             ExternalSettings.writeJson("notifications.previews", false)
-            tryCompare(findChild(banner(), "cardBody"), "text", "Notification", 1000 * Session.timeoutScale)
+            tryCompare(findChild(banner(), "cardBody"), "text", "Notification", 3000 * Session.timeoutScale)
             compare(findChild(banner(), "cardTitle").text, "Messages")
             ExternalSettings.writeJson("notifications.previews", true)
-            tryCompare(findChild(banner(), "cardBody"), "text", "See you at 8?", 1000 * Session.timeoutScale)
+            tryCompare(findChild(banner(), "cardBody"), "text", "See you at 8?", 3000 * Session.timeoutScale)
             ExternalSettings.end()
             NotificationStore.dismiss(id)
         }

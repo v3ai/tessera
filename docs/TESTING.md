@@ -47,6 +47,13 @@ xvfb-run -a -s '-screen 0 1280x1024x24 +extension GLX' env QT_QPA_PLATFORM=xcb T
   build/bin/tessera-qmltest -input modules/core/tests/tst_core.qml -import build/qml
 ```
 
+**Waiting for a change on disk.** `ExternalSettings` writes the files the way another process
+would, and the shell notices through `QFileSystemWatcher`. Each test process uses 2-3 inotify
+instances; with `scripts/test.sh` running `nproc` tests at once next to a desktop session the
+per-user limit (`fs.inotify.max_user_instances`, often 128) runs out, and Qt then falls back to
+polling once a second. Wait for such a change with at least `3000 * Session.timeoutScale`, never
+1 s (that is one poll interval: it failed about 1 run in 50 under full-suite load).
+
 Run a QML test by hand:
 
 ```sh
