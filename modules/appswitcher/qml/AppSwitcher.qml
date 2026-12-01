@@ -586,24 +586,35 @@ Item {
     Timer {
         id: splashTimeout
         interval: root.splashTimeoutMs
-        onTriggered: {
-            if (root.splashAppId === "")
-                return
-            // The window attached but never put a buffer on screen: same
-            // outcome as an app that never creates a window; send it home.
-            if (root.heroId >= 0) {
-                const c = root.cardOfWindow(root.heroId)
-                if (!c || c.ready)
-                    return
-                AppWindowModel.minimize(root.heroId)
-            } else if (root.heroId !== -2) {
-                return
-            }
-            root.setHeroPreset(Motion.appClose)
-            root.flyHero(root.splashIcon, Motion.appClose)
-            root.animate(sSplash, 1)
-            root.settleAction = "idle"
-            Qt.callLater(root.checkSettled)
+        onTriggered: root.cancelSplash()
+    }
+    // Shrink the splash back into its icon: timeout, failed launch or a home
+    // swipe while no window came (heroId -2), and on timeout also a window that
+    // attached but never put a buffer on screen (sent home, same outcome).
+    function cancelSplash() {
+        if (splashAppId === "" || mode !== "opening")
+            return false
+        if (heroId >= 0) {
+            const c = cardOfWindow(heroId)
+            if (!c || c.ready)
+                return false
+            AppWindowModel.minimize(heroId)
+        } else if (heroId !== -2) {
+            return false
+        }
+        splashTimeout.stop()
+        setHeroPreset(Motion.appClose)
+        flyHero(splashIcon, Motion.appClose)
+        animate(sSplash, 1)
+        settleAction = "idle"
+        Qt.callLater(checkSettled)
+        return true
+    }
+    Connections {
+        target: AppModel
+        function onLaunchFailed(appId, reason) {
+            if (root.splashAppId === appId)
+                root.cancelSplash()
         }
     }
     function cardOfWindow(id) {
@@ -967,6 +978,11 @@ Item {
                 lastActiveId = nb
                 AppWindowModel.activate(nb)
             }
+        }
+        // A swipe while the window-less splash waits for its app cancels it.
+        if (mode === "opening" && heroId === -2 && cancelSplash()) {
+            gKind = ""
+            return
         }
         let id = heroId
         if (mode === "idle")

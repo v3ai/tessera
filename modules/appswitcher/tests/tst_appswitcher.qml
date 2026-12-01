@@ -598,6 +598,33 @@ Item {
             switcher.splashTimeoutMs = 5000
         }
 
+        function test_failedLaunchCancelsTheSplash() {
+            Registry.registerObject("homescreen", fakeHome)
+            ShellState.launchOrigin = Qt.rect(40, 120, 62, 62)
+            ShellState.launchingAppId = "org.tessera.Broken"
+            tryCompare(switcher, "mode", "opening", 1000)
+            compare(switcher.splashAppId, "org.tessera.Broken")
+            AppModel.launch("org.tessera.Broken")      // unknown app: launchFailed
+            tryCompare(switcher, "mode", "idle", 2500)  // well before the 5 s timeout
+            compare(switcher.splashAppId, "")
+        }
+
+        function test_homeSwipeCancelsAWaitingSplash() {
+            Registry.registerObject("homescreen", fakeHome)
+            ShellState.launchOrigin = Qt.rect(40, 120, 62, 62)
+            ShellState.launchingAppId = "org.tessera.Waiting"
+            tryCompare(switcher, "mode", "opening", 1000)
+            compare(switcher.heroId, -2)
+            wait(600)
+            mousePress(root, 196, 848)
+            mouseMove(root, 196, 800); wait(10)
+            mouseMove(root, 196, 600); wait(10)
+            mouseMove(root, 196, 450); wait(10)
+            mouseRelease(root, 196, 450)
+            tryCompare(switcher, "mode", "idle", 2500)
+            compare(switcher.splashAppId, "")
+        }
+
         function test_switcherOpenedFromOutsideAnimatesTheFrontApp() {
             launchAndSettle(notes)
             launchAndSettle(browser)
