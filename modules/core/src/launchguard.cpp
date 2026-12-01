@@ -99,6 +99,12 @@ const QHash<QString, Wrapper> &wrappers()
     return w;
 }
 
+// BusyBox and toybox pick the applet from the name they were started as.
+bool multiCall(const QString &name)
+{
+    return name == QLatin1String("busybox") || name == QLatin1String("toybox");
+}
+
 bool isAssignment(const QString &w)
 {
     static const QRegularExpression re(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*="));
@@ -300,7 +306,7 @@ QString judgeProgram(const QString &name, const Words &args, int depth)
     if (name == QLatin1String("dbus-send") || name == QLatin1String("gdbus") || name == QLatin1String("busctl")
         || name.startsWith(QLatin1String("qdbus")))
         return judgeDbus(name, args);
-    if (name == QLatin1String("busybox") || name == QLatin1String("toybox"))
+    if (multiCall(name))
         return judge(args, depth + 1);
     if (name == QLatin1String("eval"))
         return judgeScript(args.join(QLatin1Char(' ')), depth);
@@ -401,9 +407,16 @@ QString judge(const Words &argvIn, int depth)
     if (argv.isEmpty() || argv.first().isEmpty())
         return {};
     const Words args = argv.mid(1);
-    for (const QString &name : programNames(argv.first()))
-        if (const QString r = judgeProgram(name, args, depth); !r.isEmpty())
+    const QStringList names = programNames(argv.first());
+    for (int i = 0; i < names.size(); ++i) {
+        // A multi-call binary reached through a symlink (/bin/sh -> /bin/busybox on Alpine and
+        // postmarketOS) runs the applet named by argv[0], the link's own name, which is judged
+        // already: its first argument is not an applet name. Only "busybox reboot" runs reboot.
+        if (i > 0 && multiCall(names.at(i)))
+            continue;
+        if (const QString r = judgeProgram(names.at(i), args, depth); !r.isEmpty())
             return r;
+    }
     return {};
 }
 

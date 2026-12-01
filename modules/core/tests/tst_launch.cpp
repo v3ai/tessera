@@ -165,6 +165,57 @@ private Q_SLOTS:
                  QStringLiteral("poweroff"));
     }
 
+    // Alpine / postmarketOS: sh, echo, cat, nohup, timeout and poweroff are all links to one
+    // busybox binary. A link runs the applet of its own name, so "echo reboot" is echo and
+    // "sh -c 'echo poweroff'" runs echo; only the power applets themselves are refused.
+    void busyboxLayout_data()
+    {
+        QTest::addColumn<Argv>("argv");
+        QTest::addColumn<QString>("reason");
+        auto add = [](const char *name, const Argv &argv, const char *reason) {
+            QTest::newRow(name) << argv << QString::fromLatin1(reason);
+        };
+        add("echo in sh", {"sh", "-c", "echo poweroff"}, "");
+        add("wrapper arg", {"nohup", "cat", "reboot"}, "");
+        add("echo", {"echo", "reboot"}, "");
+        add("cat by path", {"@/cat", "poweroff"}, "");
+        add("timeout echo", {"timeout", "5", "echo", "halt"}, "");
+        add("sh script", {"sh", "-c", "echo hi; cat /etc/os-release"}, "");
+        add("poweroff applet", {"poweroff"}, "poweroff");
+        add("poweroff by path", {"@/poweroff"}, "poweroff");
+        add("sh -c reboot", {"sh", "-c", "reboot"}, "reboot");
+        add("nohup reboot", {"nohup", "reboot"}, "reboot");
+        add("timeout poweroff", {"timeout", "5", "poweroff"}, "poweroff");
+        add("busybox applet", {"busybox", "poweroff"}, "poweroff");
+        add("busybox sh", {"busybox", "sh", "-c", "halt"}, "halt");
+        add("sh busybox", {"sh", "-c", "busybox reboot"}, "reboot");
+        add("link to a power applet", {"@/off"}, "poweroff");
+    }
+
+    void busyboxLayout()
+    {
+        QFETCH(Argv, argv);
+        QFETCH(QString, reason);
+        // A fake busybox and its applet links in a directory put first on PATH.
+        const QString bin = m_tmp.filePath(QStringLiteral("busybox-bin"));
+        const QString busybox = bin + QStringLiteral("/busybox");
+        if (!QFileInfo::exists(busybox)) {
+            QVERIFY(write(busybox, "#!/bin/sh\nexit 0\n"));
+            QVERIFY(QFile::setPermissions(busybox, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+            for (const char *applet : {"sh", "echo", "cat", "nohup", "timeout", "poweroff", "reboot", "halt"})
+                QVERIFY(QFile::link(busybox, bin + QLatin1Char('/') + QLatin1String(applet)));
+            QVERIFY(QFile::link(bin + QStringLiteral("/poweroff"), bin + QStringLiteral("/off")));
+        }
+        for (QString &a : argv)
+            if (a.startsWith(QLatin1Char('@')))
+                a = bin + a.mid(1);
+        const QByteArray oldPath = qgetenv("PATH");
+        qputenv("PATH", QFile::encodeName(bin) + ':' + oldPath);
+        const QString r = LaunchGuard::powerCommand(argv);
+        qputenv("PATH", oldPath);
+        QCOMPARE(r, reason);
+    }
+
     void quotesArgvForTheLog()
     {
         QCOMPARE(LaunchGuard::quoteArgv({QStringLiteral("a"), QStringLiteral("b c"), QStringLiteral("d\"e"), QString()}),
