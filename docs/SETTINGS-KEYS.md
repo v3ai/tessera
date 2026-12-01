@@ -1,0 +1,77 @@
+# Settings keys
+
+Every preference the Settings app (`apps/settings`, `PrefsStore`) writes, who consumes it in the running
+shell, and whether a change takes effect without a restart. The shell and the apps never need a restart for
+anything below; a row says "no consumer" where the feature itself does not exist yet.
+
+Two files in `~/.config/tessera/` carry them:
+
+| File | Format | Watched by (in the shell) |
+|------|--------|---------------------------|
+| `settings.json` | JSON, dotted keys, mode 0600, one patched key per write | `SettingsStore` (core), through `LiveSettings` (typed view) |
+| `shell.conf` | INI, flat keys, the persisted part of `ShellState` | `ShellState` (core): merges external edits within ~50 ms, writes back only the key that changed |
+
+Apps (separate processes, no core) watch the same files through `KitSettings` (`apps/kit`): dark mode and
+reduce motion from `shell.conf`; text size, bold text and haptics from `settings.json`.
+
+How a change travels: Settings writes the file -> the watcher in the shell fires -> `ShellState` /
+`LiveSettings` update their properties -> modules bind to those (nothing polls). In the other direction a
+Control Center toggle (or the shell itself, e.g. the auto appearance schedule) changes `ShellState`, which writes
+its own key to `shell.conf`; Settings' `PrefsStore` watches that file and its rows re-read.
+
+End-to-end tests write the files the way Settings does (`ExternalSettings` in core: read, patch one key,
+atomic replace, without touching the in-process singletons) and assert the shell reacts within 1 s.
+
+## shell.conf
+
+| Key | Type | Writer | Consumers | Live? | Test |
+|-----|------|--------|-----------|-------|------|
+| `appearanceMode` | `light` / `dark` / `auto` | Settings > Display, setup, shell | `ShellState.appearanceMode` (applies `darkMode`; `auto` follows 19:00-07:00 and flips `darkMode` at each edge) | yes | `core.tst_livesettings` appearance_* |
+| `darkMode` | bool | Settings > Display, Control Center, setup, the auto schedule | `ShellState.darkMode` -> `Theme.dark` (every module), `KitSettings.dark` -> `KitTheme` (running apps) | yes, also in apps | `core.tst_livesettings` appearance_*, `kit.tst_kitsettings` watchesTheFileForLiveChanges, `controlcenter` tilesFollowAndFeedBack... |
+| `doNotDisturb` | bool | Settings > Focus, Control Center, the Focus schedule | `NotificationStore` (no banners), status bar moon, Notification Center header, Control Center tile | yes | `core` dnd_lowpower..., `statusbar` settingsAppDoNotDisturbShowsTheMoonLive, `controlcenter` |
+| `lowPowerMode` | bool | Settings > Battery, Control Center, power (low battery alert) | `ShellState.lowPowerMode`: status bar battery colour, battery widget, `DisplayService` (auto brightness 20 % dimmer), Control Center tile | yes | `core` dnd_lowpower..., `statusbar`, `controlcenter` |
+| `reduceMotion` | bool | Settings > Accessibility, setup | `ShellState.reduceMotion` -> `Motion.reduced` (core springs and durations), home screen/overlays; `KitSettings.reduceMotion` -> `KitMotion`, `KitSpring` (apps) | yes, also in apps | `core` dnd_lowpower..., `kit.tst_kitsettings` |
+| `rotationLocked` | bool | Control Center (shell) | `ShellState.rotationLocked`, status bar, Settings shows nothing yet | yes (shell -> file) | `controlcenter` tilesFollowAndFeedBack... |
+| `setupComplete` | bool | setup | `ShellState.setupComplete` | n/a (not a Settings key) | - |
+
+## settings.json
+
+| Key | Type | Writer | Consumers | Live? | Test |
+|-----|------|--------|-----------|-------|------|
+| `wallpaper.home`, `wallpaper.lock` | wallpaper id | Settings > Wallpaper (also mirrored in `wallpaper.ini` for older builds) | `WallpaperStore.homeId/lockId` -> `Wallpaper` items (home, lock screen, thumbnails); unknown ids ignored | yes | `wallpaper.tst_wallpaper` settingsAppChangesWallpaperLive |
+| `passcode` | object `{algo, iterations, salt, hash, length}` (written by `Passcode` / `PasscodeStore`) | Settings > Passcode, setup | core `Passcode` (isSet, length); `LockAuth` (lock screen) uses it instead of PAM/mock whenever it is set, with its length | yes (set, change, remove) | `lockscreen.tst_lockscreen` settingsAppPasscodeRecordGuardsUnlockLive |
+| `passcodeBackoff` | object `{failed, until}` | Settings (its own back-off) | none: the lock screen keeps its own counters | no consumer (see gaps) | - |
+| `notifications.apps` | object `{<desktop id>: {allow, banners, sounds}}` (one key, ids contain dots) | Settings > Notifications > app | `NotificationStore.post`: `allow` false drops (critical still passes), `banners` false lists without banner, `sounds` false marks `silent`. Matched by the `desktop-entry` hint only: a sender without it (no app id) is not affected by these switches. Critical notifications (Clock alarms) ignore all three switches | yes (read at post time) | `notifications.tst_notifications` settingsAppPerAppPrefsApplyLive |
+| `notifications.previews` | bool | Settings > Notifications | `NotificationCard` hides the message text everywhere (banners, lock screen, Notification Center) | yes | `notifications` settingsAppPreviewsHideTheBody |
+| `sound.haptics` | bool | Settings > Sounds & Haptics, Accessibility | `Haptics.enabled` (shell, via `LiveSettings`); `KitHaptics` (apps) | yes, also in apps | `core.tst_livesettings` haptics, `kit.tst_kitsettings` followsSettingsJsonLive |
+| `sound.keyboardClicks` | bool | Settings > Sounds & Haptics | `Keyboard.clicksEnabled` (flag only: the keyboard has no key sound yet) | flag live, no sound to apply it to | `keyboard.tst_keyboard` settingsAppKeyboardClicksApplyLive |
+| `sound.lockSound` | bool | Settings > Sounds & Haptics | `LiveSettings.lockSound` (flag only: the shell plays no lock sound yet) | no consumer | `core` sound_keys |
+| `sound.ringtone` | string id | Settings > Ringtone | `LiveSettings.ringtone` (flag only: the shell plays no ringtone yet; feedbackd rings) | no consumer | `core` sound_keys |
+| volume (not a key) | - | Settings > Sounds (`wpctl`/`pactl`, not the store) | `Audio` follows the sound server (`pactl subscribe`), OSD shows it | yes (system level) | `services` audio tests |
+| `focus.scheduled`, `focus.fromHour`, `focus.toHour` | bool, hour 0-23 | Settings > Focus | `LiveSettings`: turns `ShellState.doNotDisturb` on at the window start and off at its end (a manual toggle in between holds until the next edge; enabling the schedule outside the window never clears a manual Do Not Disturb) | yes | `core` focus_schedule_* |
+| `focus.allowCalls`, `focus.repeatCalls` | 0/1/2, bool | Settings > Focus | `LiveSettings.focusAllowCalls/focusRepeatCalls` | exposed, no consumer: the call overlay does not filter yet | `core` focus_options |
+| `display.autoLock` | seconds, 0 = never | Settings > Display > Auto-Lock | `PowerController.unlockedTimeoutMs` (blank + lock after idle; the lock screen keeps its 10 s) | yes | `power.tst_power` settingsAppChangesAutoLockLive |
+| `display.textSize` | 0..6 (3 = normal) | Settings > Display, Accessibility (larger text = 6) | `LiveSettings.textScale` (0.82 ... 1.4) -> `Theme` font tokens (shell), `KitSettings.textScale` -> `KitTheme` (apps) | yes, also in apps | `core` text_size_scales_theme, `kit.tst_kitsettings` |
+| `accessibility.boldText` | bool | Settings > Accessibility | `Theme` / `KitTheme` raise light weights to DemiBold | yes, also in apps | `core` bold_text, `kit.tst_kitsettings` |
+| `accessibility.reduceTransparency` | bool | Settings > Accessibility | `Material.effectsAvailable` false -> opaque fallback tints, no blur | yes | `core` reduce_transparency (property); Material path is the existing software fallback |
+| `accessibility.largerText` | bool | Settings > Accessibility | only a switch state; the effect is `display.textSize` = 6 written next to it | yes (via textSize) | - |
+| `home.labels` | bool | Settings > Home Screen | `HomeItem` label visibility | yes | `homescreen` settingsAppLabelsAndBadgesApplyLive |
+| `home.badges` | bool | Settings > Home Screen | `HomeScreen.badgeFor` (home icons and dock) | yes | same |
+| `home.newApps` | `home` / `library` | Settings > Home Screen | `HomeLayoutModel.reconcile`: apps installed later go to the last page, or only to the App Library | yes (applies to the next install) | `homescreen` settingsAppNewAppsDestinationAppliesLive |
+| `home.suggestions` | bool | Settings > Home Screen | search "Suggested" row | yes | `search` settingsAppSuggestionsToggleApplyLive |
+| `usage` | removed by "Reset Launch History" | Settings > Home Screen, `AppModel` writes it | `AppModel` reloads usage (recents, launch counts, suggestions) | yes | `core` reset_launch_history |
+| `datetime.use24h` | bool | Settings > Date & Time | `Clock.use24h` (status bar, lock screen, widgets) wins over the locale once set | yes | `core` use24h |
+| `datetime.automatic` | bool | Settings > Date & Time | none (the shell cannot set the clock or zone) | no consumer | - |
+| `locale` | BCP-47 tag | Settings > Language & Region | `Session.locale` (applies `QLocale`, `Clock`, date formats) | yes | `core` locale |
+
+## Open gaps
+
+- `passcodeBackoff`: Settings keeps its own failed-attempt count; the lock screen / `Passcode` count in memory and
+  do not share it.
+- `sound.lockSound`, `sound.ringtone`, `sound.keyboardClicks`: exposed (`LiveSettings`, `Keyboard.clicksEnabled`) but the
+  shell plays no sounds yet, so there is nothing to apply them to.
+- `focus.allowCalls`, `focus.repeatCalls`: exposed, the call overlay does not filter by them yet.
+- `datetime.automatic`: no consumer; time zone and clock are not settable from the shell.
+- `Material` with `reduceTransparency` is covered through the property only (tests run on the software renderer, where the
+  fallback tint is already what is drawn).
+- Text size scales font tokens only; layouts that hard-code row heights around text do not grow with it.

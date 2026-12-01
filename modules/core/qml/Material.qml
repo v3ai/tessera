@@ -30,7 +30,9 @@ Item {
     property real strength: 1.0
 
     readonly property var spec: Theme.materials[kind] !== undefined ? Theme.materials[kind] : Theme.materials.regular
-    readonly property bool effectsAvailable: GraphicsInfo.api !== GraphicsInfo.Software
+    // Accessibility > Reduce Transparency turns the blur off: the opaque fallback tint is used.
+    readonly property bool effectsAvailable: !LiveSettings.reduceTransparency
+                                             && GraphicsInfo.api !== GraphicsInfo.Software
                                              && GraphicsInfo.api !== GraphicsInfo.Unknown
                                              && source !== null
     readonly property real _pad: 24

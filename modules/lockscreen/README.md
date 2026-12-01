@@ -41,6 +41,11 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 ## Passcode backend
 
+**Device passcode record (wins when set).** When the shared record `passcode` in `settings.json` exists (written by the Settings app
+or the setup assistant, core `Passcode`), `LockAuth.passcodeSet` is true, the pad takes the record's length (`LockAuth.digits`, no OK
+key) and the code is checked by `Passcode.verifyAsync` (PBKDF2 off the GUI thread, its own back-off); setting, changing or removing
+it in Settings applies at once. Only without a record do PAM / mock below decide.
+
 Mock (`TESSERA_MOCK=1`): code `123456`; passcode off unless `TESSERA_MOCK_PASSCODE=1` (tests/shots set `LockAuth.passcodeSet`).
 Real: PAM service `tessera` (`/etc/pam.d/tessera`, shipped as `packaging/pam.d/tessera` and installed by the build), the typed
 digits are the account password (any length: the pad does not auto-submit with PAM, an OK key does; keep it numeric, the pad has no letters), authenticated on a worker thread (the conversation answers password prompts, ignores

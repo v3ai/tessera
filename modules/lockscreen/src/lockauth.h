@@ -36,7 +36,7 @@ class LockAuth : public QObject
     Q_PROPERTY(bool unavailable READ unavailable CONSTANT)
     Q_PROPERTY(bool degraded READ degraded NOTIFY passcodeSetChanged)
     Q_PROPERTY(QString mockCode READ mockCode CONSTANT)
-    Q_PROPERTY(int digits READ digits CONSTANT)
+    Q_PROPERTY(int digits READ digits NOTIFY passcodeSetChanged)
     // True when the code length is unknown (PAM: it is the account password), so
     // the keypad must not auto-submit and shows an OK key. Mock: false (6 digits).
     // Writable as a test hook.
@@ -58,8 +58,12 @@ public:
     bool unavailable() const { return m_backend == QLatin1String("unavailable"); }
     bool degraded() const { return m_passcodeSet && unavailable(); }
     QString mockCode() const { return QStringLiteral("123456"); }
-    int digits() const { return 6; }
-    bool variableLength() const { return m_variableLength; }
+    // Length of the code the pad collects: the shared passcode record's when there is one, else 6.
+    int digits() const;
+    bool variableLength() const;
+    // True while the device passcode set through Settings / the setup assistant (the shared `passcode`
+    // record in settings.json, core `Passcode`) is what unlocks: it takes over from PAM / mock.
+    static bool recordSet();
     void setVariableLength(bool on);
     bool busy() const { return m_busy; }
     int failedAttempts() const { return m_failed; }

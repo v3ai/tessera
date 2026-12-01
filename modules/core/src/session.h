@@ -28,6 +28,8 @@ class Session : public QObject
     Q_PROPERTY(bool showTouches READ showTouches WRITE setShowTouches NOTIFY showTouchesChanged)
     // ISO date-time the Clock singleton freezes at (TESSERA_FAKE_TIME), "" = real time.
     Q_PROPERTY(QString fakeTime READ fakeTime WRITE setFakeTime NOTIFY fakeTimeChanged)
+    // TESSERA_TEST_TIMEOUT_SCALE (default 1): multiplies the timeouts of the tests on slow runners.
+    Q_PROPERTY(int timeoutScale READ timeoutScale CONSTANT)
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QString configDir READ configDir CONSTANT)
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
@@ -49,6 +51,7 @@ public:
     bool showTouches() const { return m_showTouches; }
     void setShowTouches(bool on);
     QString fakeTime() const { return m_fakeTime; }
+    int timeoutScale() const { return m_timeoutScale; }
     void setFakeTime(const QString &t);
     QString version() const;
     QString configDir() const;
@@ -90,5 +93,6 @@ private:
     QStringList m_disabledSlots;
     bool m_showTouches = false;
     QString m_fakeTime;
+    int m_timeoutScale = 1;
     QString m_locale;
 };

@@ -3,6 +3,7 @@
 
 #include "display.h"
 #include "hardwarekeys.h"
+#include "livesettings.h"
 #include "session.h"
 #include "shellstate.h"
 #include "telephony.h"
@@ -71,6 +72,9 @@ PowerController::PowerController(QObject *parent)
     m_suspend.setSingleShot(true);
     connect(&m_suspend, &QTimer::timeout, this, &PowerController::doSuspend);
     m_suspendEnabled = qgetenv("TESSERA_SUSPEND") == "1";
+    // Settings > Display & Brightness > Auto-Lock (display.autoLock, seconds, 0 = never), live.
+    applyAutoLock();
+    connect(LiveSettings::instance(), &LiveSettings::autoLockSecondsChanged, this, &PowerController::applyAutoLock);
     m_dim.setSingleShot(true);
     connect(&m_dim, &QTimer::timeout, this, &PowerController::onDim);
     m_dpms.setSingleShot(true);
@@ -100,6 +104,15 @@ PowerController::PowerController(QObject *parent)
         else if (!m_dpmsPath.isEmpty())
             m_dpmsBackend = QStringLiteral("fbdev");
     }
+}
+
+void PowerController::applyAutoLock()
+{
+    const int ms = LiveSettings::instance()->autoLockSeconds() * 1000;
+    if (ms == m_unlockedTimeoutMs)
+        return;
+    m_unlockedTimeoutMs = ms;
+    Q_EMIT timeoutsChanged();
 }
 
 int PowerController::currentTimeoutMs() const
@@ -203,6 +216,8 @@ void PowerController::armIdle()
     if (!flag("screenOn"))
         return;
     const int t = currentTimeoutMs();
+    if (t <= 0)
+        return; // auto-lock "never" (only reachable while unlocked)
     m_idle.start(t);
     if (m_dimLeadMs > 0 && t > m_dimLeadMs + 1000)
         m_dim.start(t - m_dimLeadMs);
@@ -233,7 +248,8 @@ void PowerController::onIdle()
 {
     // Inhibitors (video, calls, the power sheet) hold the screen on; look again later.
     if (m_inhibitors > 0 || callBusy() || flag("powerMenuOpen")) {
-        m_idle.start(currentTimeoutMs());
+        if (currentTimeoutMs() > 0)
+            m_idle.start(currentTimeoutMs());
         setDimmed(false);
         return;
     }

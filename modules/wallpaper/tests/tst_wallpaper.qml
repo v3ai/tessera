@@ -21,6 +21,25 @@ Item {
         function init() { ShellState.reset(); WallpaperStore.reset(); Parallax.simulate(false) }
         function cleanup() { ShellState.reset(); WallpaperStore.reset(); Parallax.simulate(false) }
 
+        // The Settings app writes wallpaper.home / wallpaper.lock into settings.json: the shell shows it at once.
+        function test_settingsAppChangesWallpaperLive() {
+            verify(ExternalSettings.begin())
+            compare(WallpaperStore.homeId, "dusk")
+            ExternalSettings.writeJson("wallpaper.home", "tides")
+            tryCompare(WallpaperStore, "homeId", "tides", 1000 * Session.timeoutScale)
+            tryCompare(home, "wallpaperId", "tides", 1000 * Session.timeoutScale)
+            compare(WallpaperStore.lockId, "dusk")
+            compare(lock.wallpaperId, "dusk")
+            ExternalSettings.writeJson("wallpaper.lock", "glow")
+            tryCompare(WallpaperStore, "lockId", "glow", 1000 * Session.timeoutScale)
+            tryCompare(lock, "wallpaperId", "glow", 1000 * Session.timeoutScale)
+            compare(WallpaperStore.homeId, "tides")
+            // An id the shell does not know leaves the selection alone.
+            ExternalSettings.writeJson("wallpaper.home", "no-such-wallpaper")
+            wait(150)
+            compare(WallpaperStore.homeId, "tides")
+            ExternalSettings.end()
+        }
         function test_api() {
             compare(home.variant, "home")
             compare(lock.variant, "lock")

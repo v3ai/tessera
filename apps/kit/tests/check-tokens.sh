@@ -43,7 +43,9 @@ for kit in "$ROOT"/apps/kit/qml/*.qml; do
     while IFS= read -r line; do
         [ -n "$line" ] || continue
         checked=$((checked + 1))
-        if ! printf '%s\n' "$ref_q" | grep -Fxq -- "$line"; then
+        # here-string, not a pipe: with `set -o pipefail`, grep -q exiting at the first match makes printf die
+        # with SIGPIPE on a long reference and the pipeline reports a false "drift" (a flaky ctest)
+        if ! grep -Fxq -- "$line" <<< "$ref_q"; then
             echo "FAIL: $(basename "$kit") drifted from $ref_rel: ${line#*|} (in '${line%%|*}')" >&2
             status=1
         fi
@@ -56,7 +58,7 @@ for kit in "$ROOT"/apps/kit/qml/*.qml; do
         while IFS= read -r line; do
             case "${line#*|}" in
                 "readonly property "*|"property "*)
-                    if ! printf '%s\n' "$kit_q" | grep -Fxq -- "$line"; then
+                    if ! grep -Fxq -- "$line" <<< "$kit_q"; then
                         echo "FAIL: $ref_rel has a token in '$g' that $(basename "$kit") lacks: ${line#*|}" >&2
                         status=1
                     fi ;;

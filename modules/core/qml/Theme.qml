@@ -29,11 +29,15 @@ QtObject {
     readonly property rect appArea: Qt.rect(0, statusBarHeight, screenWidth, screenHeight - statusBarHeight)
 
     // ---------------------------------------------------------------- typography
+    // Settings > Display & Brightness > Text Size and Accessibility > Bold Text, live (LiveSettings).
+    readonly property real textScale: LiveSettings.textScale
+    readonly property bool boldText: LiveSettings.boldText
     readonly property string fontFamily: Qt.fontFamilies().indexOf("Inter") >= 0 ? "Inter" : "sans-serif"
     readonly property string displayFontFamily: Qt.fontFamilies().indexOf("Inter Display") >= 0 ? "Inter Display" : fontFamily
 
     function _font(size, weight, family, spacing) {
-        return Qt.font({ family: family || fontFamily, pixelSize: size, weight: weight,
+        return Qt.font({ family: family || fontFamily, pixelSize: Math.round(size * textScale),
+                         weight: boldText && weight < Font.DemiBold ? Font.DemiBold : weight,
                          letterSpacing: spacing === undefined ? 0 : spacing })
     }
     // Text styles (size/weight follow the common mobile type ramp).

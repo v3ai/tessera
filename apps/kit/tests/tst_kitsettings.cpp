@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -8,6 +11,13 @@
 #include "kithaptics.h"
 #include "kitsettings.h"
 #include "kitspring.h"
+
+// Slow runners (QEMU user emulation in the pmOS package check) set TESSERA_TEST_TIMEOUT_SCALE.
+static int tstScale()
+{
+    const int n = qEnvironmentVariableIntValue("TESSERA_TEST_TIMEOUT_SCALE");
+    return n > 0 ? n : 1;
+}
 
 class TestKitSettings : public QObject
 {
@@ -115,6 +125,40 @@ private Q_SLOTS:
         h.setEnabled(true);
         h.reset();
         QCOMPARE(h.eventCount(), 0);
+    }
+
+    // The Settings app writes text size, bold text and haptics into settings.json: running apps follow.
+    void followsSettingsJsonLive()
+    {
+        auto writeJson = [this](int textSize, bool bold, bool haptics) {
+            QFile f(m_dir.path() + QStringLiteral("/tessera/settings.json"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QJsonDocument(QJsonObject{
+                {QStringLiteral("display"), QJsonObject{{QStringLiteral("textSize"), textSize}}},
+                {QStringLiteral("accessibility"), QJsonObject{{QStringLiteral("boldText"), bold}}},
+                {QStringLiteral("sound"), QJsonObject{{QStringLiteral("haptics"), haptics}}}}).toJson());
+        };
+        writeConf(false);
+        KitSettings s;
+        QCOMPARE(s.textScale(), 1.0);
+        QVERIFY(!s.boldText());
+        QVERIFY(s.hapticsEnabled());
+        QSignalSpy text(&s, &KitSettings::textChanged);
+        writeJson(6, true, false);
+        QTRY_VERIFY_WITH_TIMEOUT(s.textScale() > 1.3, 3000 * tstScale());
+        QVERIFY(s.boldText());
+        QVERIFY(!s.hapticsEnabled());
+        QVERIFY(!KitSettings::systemHaptics());
+        QVERIFY(text.count() >= 1);
+        KitHaptics h;
+        h.selection();
+        QCOMPARE(h.eventCount(), 0); // silenced
+        writeJson(3, false, true);
+        QTRY_VERIFY_WITH_TIMEOUT(s.textScale() == 1.0, 3000 * tstScale());
+        QTRY_VERIFY_WITH_TIMEOUT(s.hapticsEnabled(), 3000 * tstScale());
+        h.selection();
+        QCOMPARE(h.eventCount(), 1);
+        QFile::remove(m_dir.path() + QStringLiteral("/tessera/settings.json"));
     }
 
     void springIntegratesAndSettles()

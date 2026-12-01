@@ -10,7 +10,9 @@ QtObject {
     readonly property bool frozen: Session.fakeTime.length > 0
     property date now: frozen ? new Date(Session.fakeTime) : new Date()
     // 24h unless the locale's short time format uses AM/PM.
-    readonly property bool use24h: Session.locale.length >= 0 && Qt.locale().timeFormat(Locale.ShortFormat).toUpperCase().indexOf("AP") < 0
+    // Settings > Date & Time > 24-Hour Time (LiveSettings.use24hOverride) wins once the user has chosen.
+    readonly property bool use24h: LiveSettings.use24hOverride >= 0 ? LiveSettings.use24hOverride === 1
+        : Session.locale.length >= 0 && Qt.locale().timeFormat(Locale.ShortFormat).toUpperCase().indexOf("AP") < 0
     readonly property string time: Qt.formatTime(now, use24h ? "H:mm" : "h:mm")
     readonly property string longDate: Qt.formatDate(now, "dddd d MMMM")
     readonly property string shortDate: Qt.formatDate(now, "ddd d MMM")

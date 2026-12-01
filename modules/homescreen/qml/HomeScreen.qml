@@ -127,6 +127,7 @@ Item {
     }
     function badgeFor(appId) {
         const s = notificationStore
+        if (!LiveSettings.homeBadges) return 0   // Settings > Home Screen > Show Badges
         return s && s.badges ? (s.badges[appId] || 0) : 0
     }
     Connections {

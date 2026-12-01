@@ -11,6 +11,9 @@ QtObject {
     id: theme
 
     readonly property bool dark: KitSettings.dark
+    // Text Size / Bold Text from Settings (settings.json), followed live like dark mode.
+    readonly property real textScale: KitSettings.textScale
+    readonly property bool boldText: KitSettings.boldText
 
     // @shared-tokens begin modules/core/qml/Theme.qml  (ctest kit.token_sync keeps these lines identical)
     // ---- colors
@@ -43,7 +46,8 @@ QtObject {
     readonly property string displayFontFamily: Qt.fontFamilies().indexOf("Inter Display") >= 0 ? "Inter Display" : fontFamily
 
     function _font(size, weight, family, spacing) {
-    return Qt.font({ family: family || fontFamily, pixelSize: size, weight: weight,
+    return Qt.font({ family: family || fontFamily, pixelSize: Math.round(size * textScale),
+    weight: boldText && weight < Font.DemiBold ? Font.DemiBold : weight,
     letterSpacing: spacing === undefined ? 0 : spacing })
     }
     readonly property font largeTitle: _font(34, Font.Bold, displayFontFamily, 0.2)

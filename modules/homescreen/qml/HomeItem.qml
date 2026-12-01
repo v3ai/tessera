@@ -147,7 +147,7 @@ Item {
         }
         ShellText {
             objectName: "homeLabel"
-            visible: !item.isDock
+            visible: !item.isDock && LiveSettings.homeLabels   // Settings > Home Screen > Show Labels
             anchors.top: iconBox.bottom
             anchors.topMargin: 5
             anchors.horizontalCenter: parent.horizontalCenter

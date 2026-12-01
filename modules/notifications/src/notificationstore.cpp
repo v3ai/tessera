@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "notificationstore.h"
 
+#include "livesettings.h"
 #include "notificationsadaptor.h"
 #include "registry.h"
 #include "session.h"
@@ -267,7 +268,6 @@ int NotificationStore::post(const QVariantMap &f)
 
     Notification n;
     n.id = row >= 0 ? replaces : nextId();
-    dropImage(n.id); // a replaced notification may carry a new picture
     n.appName = clip(f.value(QStringLiteral("appName")).toString(), kMaxAppLen);
     n.appId = clip(f.value(QStringLiteral("appId")).toString(), kMaxAppLen * 2);
     n.summary = clip(f.value(QStringLiteral("summary")).toString(), kMaxSummaryLen * 2).trimmed(); // never markup
@@ -288,6 +288,16 @@ int NotificationStore::post(const QVariantMap &f)
         n.appName = n.appId.isEmpty() ? tr("Notification") : n.appId;
     n.group = n.appId.isEmpty() ? n.appName : n.appId;
     n.time = now();
+    // Settings > Notifications > <app>: Allow (drop), Banners (list only), Sounds (marked silent).
+    // Live: read from the shared store at post time. Critical notifications always get through.
+    const QVariantMap prefs = n.appId.isEmpty() ? QVariantMap() : LiveSettings::instance()->notificationPrefs(n.appId);
+    const bool appAllows = prefs.value(QStringLiteral("allow"), true).toBool();
+    const bool appBanners = prefs.value(QStringLiteral("banners"), true).toBool();
+    if (n.urgency < 2 && !prefs.value(QStringLiteral("sounds"), true).toBool())
+        n.silent = true;
+    if (!appAllows && n.urgency < 2)
+        return int(n.id); // dropped: a replaced card stays as it was, so keep its stored picture too
+    dropImage(n.id);      // a replaced notification may carry a new picture
     if (!raw.isNull())
         n.imagePath = storeImage(n.id, raw);
 
@@ -321,7 +331,7 @@ int NotificationStore::post(const QVariantMap &f)
         Q_EMIT posted(id);
 
     const bool quiet = f.value(QStringLiteral("quiet")).toBool();
-    const bool allowed = n.urgency == 2 || (n.urgency > 0 && !m_dnd && !m_muted.contains(n.group));
+    const bool allowed = n.urgency == 2 || (n.urgency > 0 && !m_dnd && !m_muted.contains(n.group) && appBanners);
     if (!quiet && changed && allowed)
         Q_EMIT banner(id);
     return id;

@@ -4,6 +4,9 @@
 #include "appwindowmodel.h"
 #include "session.h"
 
+#include <QDir>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QJSEngine>
 #include <QMetaProperty>
 #include <QSettings>
@@ -32,18 +35,104 @@ ShellState::ShellState(QObject *parent)
     m_appearanceTimer->setInterval(60 * 1000);
     connect(m_appearanceTimer, &QTimer::timeout, this, &ShellState::evaluateAppearance);
     reset();
-    if (!Session::instance()->ephemeral()) {
-        m_settings = new QSettings(Session::instance()->configDir() + QStringLiteral("/shell.conf"),
-                                   QSettings::IniFormat, this);
-        m_loading = true;
-        loadPersisted();
-        m_loading = false;
-        evaluateAppearance();
-        for (const char *name : kPersisted) {
-            const QMetaProperty p = metaObject()->property(metaObject()->indexOfProperty(name));
-            connect(this, p.notifySignal(), this, metaObject()->method(metaObject()->indexOfMethod("persist()")));
+    // Every persisted property writes just itself when it changes (see persistKey).
+    connect(this, &ShellState::darkModeChanged, this, [this] {
+        // A direct darkMode write (Control Center tile) leaves the fixed modes in step, so Settings shows the truth.
+        // "auto" keeps following the schedule; a loaded/reloaded value is not an edit made here.
+        if (!m_loading && m_appearanceMode != QLatin1String("auto")) {
+            const QString want = m_darkMode ? QStringLiteral("dark") : QStringLiteral("light");
+            if (m_appearanceMode != want) {
+                m_appearanceMode = want;
+                Q_EMIT appearanceModeChanged();
+            }
         }
+        persistKey("darkMode");
+    });
+    connect(this, &ShellState::appearanceModeChanged, this, [this] {
+        if (!m_reloading)
+            persistKey("appearanceMode");
+    });
+    connect(this, &ShellState::doNotDisturbChanged, this, [this] { persistKey("doNotDisturb"); });
+    connect(this, &ShellState::rotationLockedChanged, this, [this] { persistKey("rotationLocked"); });
+    connect(this, &ShellState::lowPowerModeChanged, this, [this] { persistKey("lowPowerMode"); });
+    connect(this, &ShellState::reduceMotionChanged, this, [this] { persistKey("reduceMotion"); });
+    connect(this, &ShellState::setupCompleteChanged, this, [this] { persistKey("setupComplete"); });
+    m_reloadTimer = new QTimer(this);
+    m_reloadTimer->setSingleShot(true);
+    m_reloadTimer->setInterval(30);
+    connect(m_reloadTimer, &QTimer::timeout, this, &ShellState::reloadPersisted);
+    m_watcher = new QFileSystemWatcher(this);
+    connect(m_watcher, &QFileSystemWatcher::fileChanged, this, &ShellState::onConfigFileChanged);
+    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, &ShellState::onConfigFileChanged);
+    if (!Session::instance()->ephemeral())
+        setConfigFile(Session::instance()->configDir() + QStringLiteral("/shell.conf"));
+}
+
+void ShellState::setConfigFile(const QString &path)
+{
+    if (path == m_configPath)
+        return;
+    if (!m_watcher->files().isEmpty())
+        m_watcher->removePaths(m_watcher->files());
+    if (!m_watcher->directories().isEmpty())
+        m_watcher->removePaths(m_watcher->directories());
+    delete m_settings;
+    m_settings = nullptr;
+    m_configPath = path;
+    if (path.isEmpty())
+        return;
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    m_settings = new QSettings(path, QSettings::IniFormat, this);
+    rewatchConfig();
+    m_loading = true;
+    loadPersisted();
+    m_loading = false;
+    evaluateAppearance();
+}
+
+void ShellState::rewatchConfig()
+{
+    if (m_configPath.isEmpty())
+        return;
+    const QString dir = QFileInfo(m_configPath).absolutePath();
+    // QSettings replaces the file atomically: watch the directory as well as the file.
+    if (QFileInfo(dir).isDir() && !m_watcher->directories().contains(dir))
+        m_watcher->addPath(dir);
+    if (QFileInfo::exists(m_configPath) && !m_watcher->files().contains(m_configPath))
+        m_watcher->addPath(m_configPath);
+}
+
+void ShellState::onConfigFileChanged()
+{
+    rewatchConfig();
+    m_reloadTimer->start();
+}
+
+// Another process (the Settings app) edited shell.conf: merge what differs into the live state.
+void ShellState::reloadPersisted()
+{
+    if (!m_settings)
+        return;
+    m_settings->sync();
+    const QString modeBefore = m_appearanceMode;
+    // appearanceMode is applied last and, when it changed, derives darkMode (as a direct write would).
+    m_loading = true;
+    for (const char *name : kPersisted) {
+        if (qstrcmp(name, "appearanceMode") == 0)
+            continue;
+        QVariant v = m_settings->value(QLatin1String(name));
+        const QVariant cur = property(name);
+        if (v.isValid() && v.convert(cur.metaType()) && v != cur)
+            setProperty(name, v);
     }
+    const QString mode = m_settings->value(QStringLiteral("appearanceMode")).toString();
+    m_loading = false;
+    if (!mode.isEmpty() && mode != modeBefore) {
+        m_reloading = true; // the mode came from the file; only the derived darkMode is written back
+        setAppearanceMode(mode);
+        m_reloading = false;
+    } else
+        evaluateAppearance();
 }
 
 void ShellState::loadPersisted()
@@ -55,12 +144,16 @@ void ShellState::loadPersisted()
     }
 }
 
-void ShellState::persist()
+// Writes only the property that changed: rewriting all of them from memory would revert what another
+// process (Settings) changed in the file but this process has not re-read yet.
+void ShellState::persistKey(const QByteArray &name)
 {
-    if (!m_settings)
+    // Values read from the file must not be echoed back: the echo could overwrite a newer write by Settings.
+    if (!m_settings || m_loading)
         return;
-    for (const char *name : kPersisted)
-        m_settings->setValue(QLatin1String(name), property(name));
+    m_settings->setValue(QLatin1String(name), property(name.constData()));
+    m_settings->sync();
+    rewatchConfig();
 }
 
 void ShellState::setForeground(const QString &appId, bool visible, bool fullscreen)

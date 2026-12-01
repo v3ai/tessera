@@ -11,7 +11,7 @@ Page {
 
         ListSection {
             header: "Motion"
-            footer: "Replaces springs and slides with quick fades."+" Takes effect after the shell restarts."
+            footer: "Replaces springs and slides with quick fades."
             ListRow {
                 objectName: "reduceMotion"
                 title: "Reduce Motion"

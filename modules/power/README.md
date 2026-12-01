@@ -50,7 +50,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 ## Acceptance criteria
 
-- Short press blanks + locks (wakes when blanked, on press); idle: blank after 30 s (locks) / 10 s on the lock screen; touch wakes; inhibitors, calls and the power sheet hold the screen on; proximity blanks during calls; incoming call card above the lock screen; suspend opt-in
+- Short press blanks + locks (wakes when blanked, on press); idle: blank after the Settings auto-lock interval (`display.autoLock`, live; default 30 s, 0 = never) (locks) / 10 s on the lock screen; touch wakes; inhibitors, calls and the power sheet hold the screen on; proximity blanks during calls; incoming call card above the lock screen; suspend opt-in
 - Short press locks; long press opens the sheet with a haptic (tests exist)
 - Slide-to-power-off control; calls logind PowerOff/Reboot (mock: logs only)
 - Screen off via KMS DPMS + backlight (the Display service is still a stub; power talks to logind itself)

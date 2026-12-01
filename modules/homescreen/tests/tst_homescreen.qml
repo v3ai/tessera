@@ -731,6 +731,53 @@ Item {
         }
         QtObject { id: fakeStore; property var badges: ({}) }
 
+        // ------------------------------------------------------------ Settings > Home Screen, live
+        function test_settingsAppLabelsAndBadgesApplyLive() {
+            verify(ExternalSettings.begin())
+            const d = home.delegateOf("app:" + phone)
+            const label = find(home.delegateOf("app:" + photos), "homeLabel")   // the phone sits in the dock: no label
+            tryVerify(() => label.visible)
+            home.notificationStore = fakeStore
+            fakeStore.badges = ({ "org.tessera.mock.phone": 3 })
+            tryVerify(() => find(d, "appBadge").visible)
+            ExternalSettings.writeJson("home.labels", false)
+            tryVerify(() => !label.visible, 1000 * Session.timeoutScale)
+            ExternalSettings.writeJson("home.badges", false)
+            tryVerify(() => !find(d, "appBadge").visible, 1000 * Session.timeoutScale)
+            ExternalSettings.writeJson("home.labels", true)
+            ExternalSettings.writeJson("home.badges", true)
+            tryVerify(() => label.visible && find(d, "appBadge").visible, 1000 * Session.timeoutScale)
+            home.notificationStore = null
+            ExternalSettings.end()
+        }
+
+        // New apps go to the last page ("Home Screen") or only into the App Library, as Settings says.
+        function test_settingsAppNewAppsDestinationAppliesLive() {
+            verify(ExternalSettings.begin())
+            const store = home.layoutModel
+            const gone = L.allAppIds(store.layout)[3]
+            // Pretend the app was installed after the layout was saved: on no page and not hidden.
+            function forget() {
+                const next = JSON.parse(JSON.stringify(store.layout))
+                next.pages = next.pages.map(p => p.filter(i => !(i.type === "app" && i.appId === gone)))
+                next.hidden = next.hidden.filter(id => id !== gone)
+                store.commit(next)
+            }
+            ExternalSettings.writeJson("home.newApps", "library")
+            tryVerify(() => !LiveSettings.newAppsToHome, 1000 * Session.timeoutScale)
+            forget()
+            store.reconcile()
+            verify(store.layout.hidden.indexOf(gone) >= 0)
+            verify(L.allAppIds(store.layout).indexOf(gone) < 0)
+            ExternalSettings.writeJson("home.newApps", "home")
+            tryVerify(() => LiveSettings.newAppsToHome, 1000 * Session.timeoutScale)
+            forget()
+            store.reconcile()
+            verify(store.layout.hidden.indexOf(gone) < 0)
+            verify(L.allAppIds(store.layout).indexOf(gone) >= 0)
+            ExternalSettings.end()
+        }
+
         // ------------------------------------------------------------ misc
         function test_launchFromLibraryForwardsSignal() {
             ShellState.appLibraryOpen = true

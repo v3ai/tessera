@@ -7,11 +7,16 @@ Page {
     title: "Display & Brightness"
 
     // "light" | "dark" | "auto" (ShellState.appearanceMode, persisted in shell.conf)
-    readonly property string mode: PrefsStore.shellValue("appearanceMode", "light", PrefsStore.revision)
+    // Not "auto": the card follows darkMode itself, so a toggle elsewhere (Control Center) is shown truthfully.
+    readonly property string storedMode: PrefsStore.shellValue("appearanceMode", "light", PrefsStore.revision)
+    readonly property string mode: storedMode === "auto" ? "auto"
+        : (PrefsStore.shellBool("darkMode", false, PrefsStore.revision) ? "dark" : "light")
     readonly property int textSize: PrefsStore.value("display.textSize", 3, PrefsStore.revision)
     readonly property int autoLock: PrefsStore.value("display.autoLock", 30, PrefsStore.revision)
     property int draftSize: -1           // while the text size slider is held: preview without writing the file
-    readonly property real textScale: 0.85 + 0.075 * (draftSize >= 0 ? draftSize : textSize)
+    // The same steps as the shell (LiveSettings.textScale in core).
+    readonly property var textScales: [0.82, 0.88, 0.94, 1.0, 1.12, 1.25, 1.4]
+    readonly property real textScale: textScales[Math.max(0, Math.min(6, draftSize >= 0 ? draftSize : textSize))]
 
     function setMode(m) {
         PrefsStore.setShellValue("appearanceMode", m)
@@ -29,7 +34,7 @@ Page {
 
         ListSection {
             header: "Appearance"
-            footer: "The shell picks up a new appearance after it restarts."
+            footer: "Automatic switches to dark in the evening and back to light in the morning."
             Item {
                 width: parent.width
                 height: 206
@@ -100,7 +105,7 @@ Page {
                     wrapMode: Text.WordWrap
                     elide: Text.ElideNone
                     font.family: KitTheme.fontFamily
-                    font.pixelSize: KitTheme.body.pixelSize * page.textScale
+                    font.pixelSize: KitTheme.body.pixelSize / KitSettings.textScale * page.textScale   // KitTheme already follows the saved size
                     text: "Text looks like this. Drag the slider to make it larger or smaller."
                 }
             }

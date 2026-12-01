@@ -171,16 +171,19 @@ fixed set of writer modules; everyone may read. The source of truth is the
 | `launchOrigin`, `launchingAppId` | homescreen, applibrary, search, notifications, controlcenter (whoever launches) | icon rect for the launch zoom |
 | `foregroundAppId`, `appVisible`, `appFullscreen` | core (AppWindowModel), read only | the app on screen (`appVisible` = a window is active, even before it sets an app_id) |
 | `keyboardVisible`, `keyboardHeight` | keyboard | OSK geometry |
-| `darkMode` | controlcenter, setup | preference |
-| `doNotDisturb`, `rotationLocked` | controlcenter | preferences |
-| `lowPowerMode` | controlcenter, power | preference |
-| `reduceMotion` | setup (later a settings app) | preference |
+| `darkMode` | controlcenter, setup (and the Settings app, through `shell.conf`, live) | preference |
+| `doNotDisturb` | controlcenter, core (LiveSettings Focus schedule), Settings app (through `shell.conf`, live) | preference |
+| `rotationLocked` | controlcenter | preference |
+| `lowPowerMode` | controlcenter, power, Settings app (through `shell.conf`, live) | preference |
+| `appearanceMode` | setup, Settings app (through `shell.conf`, live); ShellState keeps it at light/dark when `darkMode` is written directly | preference |
+| `reduceMotion` | setup, Settings app (through `shell.conf`, live) | preference |
 | `setupComplete` | setup | first-boot assistant done (persisted) |
 | `orientation` | services (Rotation) | 0/90/180/270 |
 | `activeGesture` | core (EdgeSwipeArea) | name of the gesture that owns the finger |
 
 Methods: `dismissOverlays()`, `goHome()`, `lock()`, `apply(map)`, `reset()`.
-Preferences persist to `~/.config/tessera/shell.conf` unless `TESSERA_EPHEMERAL=1`.
+Preferences persist to `~/.config/tessera/shell.conf` unless `TESSERA_EPHEMERAL=1`; the file is watched, so edits by the Settings
+app apply live and each property writes only its own key. Other Settings keys: `docs/SETTINGS-KEYS.md`.
 
 ## Z-order (shell/Main.qml)
 

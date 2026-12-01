@@ -127,6 +127,7 @@ protected:
 
 private:
     explicit PowerController(QObject *parent = nullptr);
+    void applyAutoLock();
     void armIdle();
     void onIdle();
     void applyScreen(bool on);
@@ -147,7 +148,7 @@ private:
     bool callBusy() const;   // anything but idle
 
     bool m_started = false;
-    int m_unlockedTimeoutMs = 30000;
+    int m_unlockedTimeoutMs = 30000; // 0 = never (Settings auto-lock)
     int m_lockedTimeoutMs = 10000;
     int m_inhibitors = 0;
     bool m_proximityNear = false;

@@ -398,6 +398,18 @@ TestCase {
 
     // ------------------------------------------------------------------ Display
 
+    function test_displayCardFollowsDarkModeToggledElsewhere() {
+        start()
+        const p = open("display")
+        mouseClick(findChild(p, "lightCard"))
+        compare(findChild(p, "lightCard").selected, true)
+        PrefsStore.setShellValue("darkMode", true)      // what the Control Center tile writes
+        tryCompare(findChild(p, "darkCard"), "selected", true)
+        compare(findChild(p, "lightCard").selected, false)
+        PrefsStore.setShellValue("darkMode", false)
+        tryCompare(findChild(p, "lightCard"), "selected", true)
+    }
+
     function test_displayAppearancePreviewsSwitchTheMode() {
         start()
         const p = open("display")

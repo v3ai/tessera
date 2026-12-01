@@ -86,13 +86,13 @@ Item {
             bannerSpy.clear()
             actionSpy.clear()
             closedSpy.clear()
-            tryVerify(function () { return !banners.active }, 3000)
+            tryVerify(function () { return !banners.active }, 3000 * Session.timeoutScale)
         }
         function cleanup() {
             AppWindowModel.closeAll()
             ShellState.reset()
             NotificationStore.clear()
-            tryVerify(function () { return !banners.active }, 3000)
+            tryVerify(function () { return !banners.active }, 3000 * Session.timeoutScale)
             tryVerify(function () { return nc.shown < 0.001 }, 3000)
         }
         function cleanupTestCase() {
@@ -200,7 +200,7 @@ Item {
             verify(Math.abs(banner().y - rest + 55) <= 2)
             wait(120)
             mouseRelease(root, 196, rest + 25 - 55)
-            tryVerify(function () { return !banners.active }, 3000)
+            tryVerify(function () { return !banners.active }, 3000 * Session.timeoutScale)
             // swipe-dismiss leaves the notification in the list
             compare(NotificationStore.get(id).summary, "Alex")
         }
@@ -253,7 +253,7 @@ Item {
             compare(actionSpy.count, 1)
             compare(actionSpy.signalArguments[0][0], id)
             compare(actionSpy.signalArguments[0][1], "reply")
-            tryVerify(function () { return !banners.active }, 3000)
+            tryVerify(function () { return !banners.active }, 3000 * Session.timeoutScale)
         }
 
         function test_tapOpensTheAppAndHidesBannerForForegroundApp() {
@@ -262,13 +262,59 @@ Item {
             compare(ShellState.launchingAppId, "org.tessera.mock.notes")
             tryCompare(AppWindowModel, "count", 1)
             compare(NotificationStore.get(id).summary, undefined) // opened = handled
-            tryVerify(function () { return !banners.active }, 3000)
+            tryVerify(function () { return !banners.active }, 3000 * Session.timeoutScale)
 
             // The app is in front now: its own notifications do not pop up over it.
             tryCompare(ShellState, "foregroundAppId", "org.tessera.mock.notes")
             NotificationStore.post({ appName: "Notes", appId: "org.tessera.mock.notes", summary: "Another" })
             wait(300)
             verify(!banners.active)
+        }
+
+        // Settings > Notifications writes notifications.apps / notifications.previews; the server follows.
+        function test_settingsAppPerAppPrefsApplyLive() {
+            verify(ExternalSettings.begin())
+            // Banners off: still listed, no banner.
+            ExternalSettings.writeJson("notifications.apps", { "org.tessera.mock.messages": { allow: true, banners: false, sounds: true } })
+            tryVerify(function () { return !LiveSettings.notificationPrefs(chatApp).banners }, 1000 * Session.timeoutScale)
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Quiet" })
+            wait(300)
+            verify(!banners.active)
+            compare(bannerSpy.count, 0)
+            compare(NotificationStore.lockModel.count, 1)
+            // Another app is not affected.
+            showBanner({ appName: "Calendar", appId: calApp, summary: "Loud" })
+            verify(banners.active)
+            NotificationStore.clear()
+            tryVerify(function () { return !banners.active }, 3000 * Session.timeoutScale)
+            // Allow off: dropped, not listed; critical still passes.
+            ExternalSettings.writeJson("notifications.apps", { "org.tessera.mock.messages": { allow: false, banners: true, sounds: true } })
+            tryVerify(function () { return !LiveSettings.notificationPrefs(chatApp).allow }, 1000 * Session.timeoutScale)
+            const before = NotificationStore.count
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Dropped" })
+            compare(NotificationStore.count, before)
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Critical", urgency: 2 })
+            compare(NotificationStore.count, before + 1)
+            NotificationStore.clear()
+            // Sounds off: stored as silent. Allowing again: the next one is listed with a banner.
+            ExternalSettings.writeJson("notifications.apps", { "org.tessera.mock.messages": { allow: true, banners: true, sounds: false } })
+            tryVerify(function () { return !LiveSettings.notificationPrefs(chatApp).sounds }, 1000 * Session.timeoutScale)
+            const id = NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Hush" })
+            compare(NotificationStore.get(id).silent, true)
+            ExternalSettings.end()
+        }
+
+        function test_settingsAppPreviewsHideTheBody() {
+            verify(ExternalSettings.begin())
+            const id = chat("Alex", "See you at 8?")
+            tryVerify(function () { return banners.active && banner() }, 3000 * Session.timeoutScale)
+            compare(findChild(banner(), "cardBody").text, "See you at 8?")
+            ExternalSettings.writeJson("notifications.previews", false)
+            tryCompare(findChild(banner(), "cardBody"), "text", "", 1000 * Session.timeoutScale)
+            ExternalSettings.writeJson("notifications.previews", true)
+            tryCompare(findChild(banner(), "cardBody"), "text", "See you at 8?", 1000 * Session.timeoutScale)
+            ExternalSettings.end()
+            NotificationStore.dismiss(id)
         }
 
         function test_doNotDisturbSuppressesBannersButCriticalPasses() {
@@ -285,7 +331,7 @@ Item {
             banners.dwell = 100
             wait(200)
             verify(banners.active)
-            tryVerify(function () { return !banners.active }, 3000)
+            tryVerify(function () { return !banners.active }, 3000 * Session.timeoutScale)
         }
 
         function test_nothingPopsUpWhileLockedOrCenterOpen() {
@@ -595,7 +641,7 @@ Item {
             verify(scrim.visible)
             tryVerify(function () { return scrim.opacity > 0.95 }, 2000)
             mouseClick(root, 196, 820)
-            tryVerify(function () { return !banners.active }, 3000)
+            tryVerify(function () { return !banners.active }, 3000 * Session.timeoutScale)
             verify(!banners.expanded)
             compare(NotificationStore.get(id).summary, "Alex") // still in the list
             tryVerify(function () { return !scrim.visible }, 3000)

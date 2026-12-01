@@ -231,6 +231,30 @@ Item {
             tapItem("appearanceTile"); compare(ShellState.darkMode, !dk)
             tapItem("appearanceTile"); compare(ShellState.darkMode, dk)
         }
+        // Settings and Control Center edit the same shell.conf: each sees the other's change live, and a
+        // toggle here lands in the file (so Settings shows the truth) without undoing the other keys.
+        function test_tilesFollowAndFeedBackToSettingsFile() {
+            verify(ExternalSettings.begin())
+            openCC()
+            // Settings turns Do Not Disturb and Low Power Mode on: the tiles light up.
+            ExternalSettings.writeShellConf("doNotDisturb", true)
+            ExternalSettings.writeShellConf("lowPowerMode", true)
+            tryVerify(function () { return item("dndTile").active && item("lowPowerTile").active }, 1000 * Session.timeoutScale)
+            // A Control Center tap turns Do Not Disturb off: the file says so, Low Power Mode stays.
+            tapItem("dndTile")
+            compare(ShellState.doNotDisturb, false)
+            tryVerify(function () { return String(ExternalSettings.readShellConf("doNotDisturb")) === "false" }, 1000 * Session.timeoutScale)
+            compare(String(ExternalSettings.readShellConf("lowPowerMode")), "true")
+            compare(ShellState.lowPowerMode, true)
+            // Dark mode, rotation lock: shell -> file, and Settings -> tile.
+            tapItem("appearanceTile")
+            tryVerify(function () { return String(ExternalSettings.readShellConf("darkMode")) === "true" }, 1000 * Session.timeoutScale)
+            tapItem("rotationTile")
+            tryVerify(function () { return String(ExternalSettings.readShellConf("rotationLocked")) === "true" }, 1000 * Session.timeoutScale)
+            ExternalSettings.writeShellConf("darkMode", false)
+            tryVerify(function () { return !item("appearanceTile").active }, 1000 * Session.timeoutScale)
+            ExternalSettings.end()
+        }
         function test_tileGivesSelectionHaptic() {
             openCC()
             var n = Haptics.eventCount

@@ -77,6 +77,12 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   (stack, tap to expand, Show Less / Clear All), `NotificationIcon`, `NotificationActions` (singleton:
   `open(notification, originItem)`, `relativeTime(date)`, `weighted(font, weight)`)
 
+## Settings (live)
+
+`notifications.apps` (per app Allow / Banners / Sounds) is read at post time through `LiveSettings.notificationPrefs(appId)`: Allow off drops
+the notification (critical ones always pass), Banners off lists it without a banner, Sounds off marks it `silent`.
+`notifications.previews` off hides the body text in every card (`NotificationCard.shownBody`).
+
 ## ShellState
 
 Reads: locked, ncOpen, ncProgress, doNotDisturb, foregroundAppId, setupComplete

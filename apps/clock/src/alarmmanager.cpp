@@ -604,7 +604,8 @@ void AlarmManager::notify(const QString &title, const QString &body)
                                                     QStringLiteral("/org/freedesktop/Notifications"),
                                                     QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
     m << QStringLiteral("Clock") << uint(0) << QStringLiteral("org.tessera.Clock") << title << body << QStringList()
-      << QVariantMap{{QStringLiteral("urgency"), QVariant::fromValue<uchar>(2)}, {QStringLiteral("category"), QStringLiteral("alarm")}}
+      << QVariantMap{{QStringLiteral("urgency"), QVariant::fromValue<uchar>(2)}, {QStringLiteral("category"), QStringLiteral("alarm")},
+                  {QStringLiteral("desktop-entry"), QStringLiteral("org.tessera.Clock")}}
       << int(-1);
     QDBusConnection::sessionBus().asyncCall(m); // no notification service: the error is ignored
 }

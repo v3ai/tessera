@@ -3,6 +3,7 @@
 
 #include "registry.h"
 #include "session.h"
+#include "settingsstore.h"
 
 #include <QDir>
 #include <QJSEngine>
@@ -122,6 +123,28 @@ WallpaperStore::WallpaperStore(QObject *parent)
     m_persist = !Session::instance()->ephemeral();
     if (m_persist)
         load();
+    // The Settings app writes the choice as wallpaper.home / wallpaper.lock in the shared store (plus
+    // wallpaper.ini for older builds): follow it live, also in ephemeral runs (tests).
+    connect(SettingsStore::instance(), &SettingsStore::changed, this, [this](const QString &key) {
+        if (key.isEmpty() || key == QLatin1String("wallpaper"))
+            applyFromStore();
+    });
+    connect(SettingsStore::instance(), &SettingsStore::pathChanged, this, [this] { applyFromStore(); });
+}
+
+// Take the ids from the shared store when it has them (unknown ids are ignored).
+void WallpaperStore::applyFromStore()
+{
+    SettingsStore *st = SettingsStore::instance();
+    const QString h = st->value(QStringLiteral("wallpaper.home")).toString();
+    const QString l = st->value(QStringLiteral("wallpaper.lock")).toString();
+    const bool persist = m_persist;
+    m_persist = false; // do not write back what we just read
+    if (!h.isEmpty())
+        setHome(h);
+    if (!l.isEmpty())
+        setLock(l);
+    m_persist = persist;
 }
 
 QString WallpaperStore::defaultId() const { return QLatin1String(kDefault); }
@@ -212,6 +235,14 @@ void WallpaperStore::load()
         m_home = h;
     if (has(l))
         m_lock = l;
+    // The shared store wins: it is what the Settings app keeps in step with the INI.
+    SettingsStore *st = SettingsStore::instance();
+    const QString sh = st->value(QStringLiteral("wallpaper.home")).toString();
+    const QString sl = st->value(QStringLiteral("wallpaper.lock")).toString();
+    if (has(sh))
+        m_home = sh;
+    if (has(sl))
+        m_lock = sl;
 }
 
 void WallpaperStore::save() const
@@ -222,4 +253,6 @@ void WallpaperStore::save() const
     QSettings s(QDir(Session::instance()->configDir()).filePath(QStringLiteral("wallpaper.ini")), QSettings::IniFormat);
     s.setValue(QStringLiteral("home"), m_home);
     s.setValue(QStringLiteral("lock"), m_lock);
+    SettingsStore::instance()->setValue(QStringLiteral("wallpaper.home"), m_home);
+    SettingsStore::instance()->setValue(QStringLiteral("wallpaper.lock"), m_lock);
 }

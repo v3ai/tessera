@@ -564,6 +564,17 @@ private Q_SLOTS:
         QTRY_VERIFY(r->mm->log.contains(QStringLiteral("HoldAndAccept:")));
         QTRY_COMPARE(r->mm->calls[w].value(QStringLiteral("State")).toUInt(), 4u);
         QTRY_COMPARE(r->mm->calls[a].value(QStringLiteral("State")).toUInt(), 5u);
+        // The fake changed state; hold() decides from the backend's own view, which it learns through
+        // PropertiesChanged a moment later: wait for it (checking the fake alone raced and failed ~half the runs).
+        auto seen = [&](const QString &id, const QString &state) {
+            for (int i = r->call->count() - 1; i >= 0; --i) {
+                const CallInfo c = r->call->at(i).at(0).value<CallInfo>();
+                if (c.id == id)
+                    return c.state == state;
+            }
+            return false;
+        };
+        QTRY_VERIFY(seen(w, QStringLiteral("active")) && seen(a, QStringLiteral("held")));
         // A held call and an active call: hold swaps, resume with nothing active works too.
         QVERIFY(r->be->hold(w, true));
         QVERIFY(!r->be->hold(w, false));

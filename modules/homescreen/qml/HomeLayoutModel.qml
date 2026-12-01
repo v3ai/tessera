@@ -55,7 +55,7 @@ QtObject {
         if (stored) {
             if (!Array.isArray(stored.hidden)) stored.hidden = []
             if (!stored.nextId) stored.nextId = 1
-            layout = L.reconcile(stored, installedIds())
+            layout = L.reconcile(stored, installedIds(), LiveSettings.newAppsToHome)
         } else {
             layout = L.defaultLayout(installed())
         }
@@ -65,7 +65,7 @@ QtObject {
 
     // Apps were installed/removed: keep the layout in step.
     function reconcile() {
-        const next = L.reconcile(layout, installedIds())
+        const next = L.reconcile(layout, installedIds(), LiveSettings.newAppsToHome)
         if (JSON.stringify(next) !== JSON.stringify(layout))
             commit(next)
     }

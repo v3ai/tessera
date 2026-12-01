@@ -21,6 +21,9 @@
 
 ## Shell / core
 
+**Status (feature/live-settings):** items 1-9 are done (see `docs/SETTINGS-KEYS.md`); item 3 (call filtering), the sound keys
+in item 4 (no sound playback in the shell) and the clock part of item 7 (`datetime.automatic`) are the only parts left.
+
 The keys below are written by Settings into the shell's `settings.json` (patching only its own keys) and need a
 consumer. Until then they are stored and shown but have no effect.
 
