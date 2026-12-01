@@ -96,14 +96,20 @@ void SettingsStore::setPath(const QString &path)
 
 void SettingsStore::rewatch()
 {
-    if (!m_watcher->files().isEmpty())
-        m_watcher->removePaths(m_watcher->files());
-    if (!m_watcher->directories().isEmpty())
-        m_watcher->removePaths(m_watcher->directories());
+    // The directory watch stays in place while the path is the same: dropping and re-adding it on
+    // every change lost a replace (QSaveFile rename) that landed in between, so a second external
+    // write in quick succession went unnoticed. The file watch is renewed every time, since an
+    // atomic replace leaves it on the old inode.
+    const QString dir = m_path.isEmpty() ? QString() : QFileInfo(m_path).absolutePath();
+    QStringList drop = m_watcher->files();
+    for (const QString &d : m_watcher->directories())
+        if (d != dir)
+            drop << d;
+    if (!drop.isEmpty())
+        m_watcher->removePaths(drop);
     if (m_path.isEmpty())
         return;
-    const QString dir = QFileInfo(m_path).absolutePath();
-    if (QFileInfo::exists(dir))
+    if (QFileInfo(dir).isDir() && !m_watcher->directories().contains(dir))
         m_watcher->addPath(dir);
     if (QFileInfo::exists(m_path))
         m_watcher->addPath(m_path);
