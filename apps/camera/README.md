@@ -5,10 +5,12 @@ of what was just captured. Original work; built on Tessera.Kit.
 
 ## Features
 
-* Viewfinder on one of three backends (see "Camera backends" below): Qt Multimedia when it offers a
-  usable camera, otherwise the app's own GStreamer pipeline on libcamera or PipeWire. Raw
-  camera-subsystem V4L2 nodes are never opened. No camera, no permission or no usable backend shows
-  "No camera available" and disables the shutter.
+* Viewfinder on one of three backends (see "Camera backends" below): the app's own GStreamer
+  pipeline on libcamera (then PipeWire) for phone cameras, Qt Multimedia for a plain webcam, each the
+  other's fallback. Raw camera-subsystem V4L2 nodes are never opened. While a camera starts (or waits
+  for a busy one) a spinner shows; when nothing works the screen says "Camera unavailable" with the
+  GStreamer / libcamera / Qt message, its debug detail and a **Retry** button (`cameraRetry`); with no
+  camera at all it says "No camera available". The shutter is disabled meanwhile.
 * Modes carousel `VIDEO  PHOTO` (Photo is the launch mode; Video sits to its left): swipe the
   viewfinder (or the labels) horizontally, or tap a label. Labels are content-sized and fade at the
   strip edges; a swipe moves one mode at most (projected release, a > 500 pt/s flick always tips).
@@ -72,25 +74,56 @@ runs the real pipeline on a GStreamer test pattern (`videotestsrc`).
 
 `CameraSources::probe()` runs once at start (never in mock mode) and picks the backend:
 
-1. **`qt`**: Qt Multimedia lists a camera that is not a raw node (a UVC webcam, a libcamera or
-   PipeWire camera through the Qt GStreamer backend). `RealViewfinder.qml`.
-2. **`libcamera`**: Qt only offers raw nodes but GStreamer has `libcamerasrc`.
-   `PipelineViewfinder.qml` + `PipelineCamera` (C++): `libcamerasrc ! capsfilter ! videoconvert !
-   appsink` into the `VideoOutput`'s sink; frames are wrapped without a copy.
-3. **`pipewire`**: the same with a PipeWire camera node (`pipewiresrc`).
-4. **`none`**: "No camera available".
+1. **`libcamera`**: GStreamer has `libcamerasrc` and the cameras are libcamera ones (the phone).
+   `PipelineViewfinder.qml` + `PipelineCamera` (C++): `libcamerasrc ! <head> ! videoconvert !
+   appsink` into the `VideoOutput`'s sink; frames are wrapped without a copy. Its candidates
+   (`CameraSources.pipelineCandidates(front)`) are the libcamera camera on that side, then the
+   PipeWire node of that side (`pipewiresrc`).
+2. **`pipewire`**: the same when only PipeWire offers cameras (PipeWire first, then libcamera).
+3. **`qt`**: Qt Multimedia, when its camera is a plain V4L2 (UVC) webcam or there is no own
+   pipeline. `RealViewfinder.qml`.
+4. **`none`**: "No camera available"; the probe is repeated four times, 1.5 s apart (a PipeWire
+   node or libcamera device that comes up after the app), and on Retry.
+
+Why not Qt Multimedia for libcamera cameras (it was the first choice up to 0.2.1): its GStreamer
+camera asks the source for one exact format with no converter in front, and libcamera adjusts sizes
+it cannot stream, so it ends in `Internal data stream error ... reason not-negotiated (-4)`; it has no
+flash, zoom or focus control for them either. It stays the last resort (`CameraSources.fallback` is
+`qt`), and the own pipeline is the fallback of a Qt webcam.
 
 A device is *raw* when it is a qcom-camss / other camera-subsystem node (driver or name), when its
 sizes are ISP-like (8191 x 8191) or when its driver is not a webcam driver while libcamera is
 installed. Opening those through V4L2 is what made the phone log
 `Call to S_FMT failed for YUYV @ 8191x8191: Resource busy`.
 
-If the chosen Qt camera errors or produces no frame in 6 s, the screen switches to the pipeline
-(`CameraSources.fallback`). GStreamer is loaded with `dlopen` at run time, so the app builds and runs
-without it (`TESSERA_CAMERA_GSTREAMER=0` disables it). `screens/pipeline-test.png` shows the pipeline on the test pattern.
+When a backend fails (Qt: an error or no frame in 6 s; own pipeline: every attempt failed) the
+screen switches to `CameraSources.fallback` unless that was tried already, and otherwise shows the
+error with Retry. The one in use is released (`vf.release()`) before the next one opens the camera.
+GStreamer is loaded with `dlopen` at run time, so the app builds and runs without it
+(`TESSERA_CAMERA_GSTREAMER=0` disables it). `screens/pipeline-test.png` shows the pipeline on the
+test pattern, `screens/camera-error.png` the error screen.
 
-Pipeline details: the preview is capped at `maxSize` (1920 px, `TESSERA_CAMERA_MAX_SIZE`), first by
-asking the source, then with `videoscale`. Recording restarts the pipeline with a `tee`: H.264 in
+**Attempt ladder** (`PipelineCamera`): for each candidate source, in order,
+
+1. the fixed sizes the GStreamer device lists (within `maxSize`, the three largest),
+2. `fit`: `width/height=[16,maxSize]`, the source picks,
+3. 1280x720 and 640x480,
+4. `any`: whatever the source streams, then `videoconvert ! videoscale` to square pixels within
+   `maxSize` (the preview is capped at 1920 px, `TESSERA_CAMERA_MAX_SIZE`).
+
+An attempt fails when it cannot be linked or started, posts a bus error before its first frame, or
+gives no frame in 6 s (`firstFrameTimeout`). A *busy* camera (`GST_RESOURCE_ERROR_BUSY`, "already in
+use", EBUSY: face unlock, a PipeWire node, an app that has not let go) is tried again on the same
+attempt after 0.5, 1, 2 and 4 s; a stream that dies after it ran is restarted twice. Then `state` is
+`failed` and `errorString` / `errorDetail` / `attemptLog` say why. Going out of front and back, or
+Retry, starts over. The attempt that worked is reused after a recording and after a suspend.
+
+**Logs**: category `tessera.camera` (info, on by default) has every GStreamer device with its caps,
+the backend decision, each attempt's full pipeline description, every bus error with domain, code
+and debug string, and what was retried. `TESSERA_CAMERA_PIPELINE=test-unnegotiated` (and
+`test-large`, `test-busy`) reproduces the failure paths on a desktop.
+
+Recording restarts the pipeline with a `tee`: H.264 in
 fragmented MP4 (`v4l2h264enc`, `x264enc`, `openh264enc`, first that works) or VP8 in WebM, audio from
 the default source (`pulsesrc`, `pipewiresrc`, `autoaudiosrc`). Photos are the last frame converted on
 the CPU and rotated by `CameraSources.rotationFor()` (90 / 270 for sensor cameras, overridable with
@@ -160,15 +193,24 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
   gaps do not), focus loss only after being active, sleep and hidden, suspend while recording saves.
 * `app.camera.tst_pipeline` (QML, skipped without GStreamer `videotestsrc`): the own pipeline streams
   only while active, photo saved, recording saved (with `audiotestsrc`), a broken microphone falls
-  back to video-only with a notice, the whole screen on the pipeline, suspended releases it.
+  back to video-only with a notice, the whole screen on the pipeline, suspended releases it; the
+  attempt ladder on fake sources: a source that only streams 2592x1944 ends on `any` scaled to
+  640x480 (4:3 kept), a caps-less source fails every head with "not-negotiated" in the detail, is
+  reported once and starts over on retry / re-activation, candidates fall through to the next
+  source, a busy camera is waited for on the same attempt, and the screen shows the error, its
+  detail and a working Retry.
 * `app.camera.tst_camerasources` (C++): raw-node classification (camss, ISP sizes, libcamera ids),
-  front / back hints, forced `none`, rotation override, custom-focus flag, photo rotation.
+  front / back hints, forced `none`, rotation override, custom-focus flag, photo rotation, the
+  ladder order, busy-error classification, sizes in device caps, forced test candidates.
 * `app.camera.qml_types`: no Qt types that redeclare Item members (Qt 6.12 load warnings).
 * `app.camera.shot`: smoke screenshot with the mock camera; `app.camera.real_backend`: the real
   QtMultimedia viewfinder loads without QML warnings and degrades to "No camera available".
 
 ## TODO / known gaps
 
+* Device check after the 0.2.1 "data stream error": which attempt streams on the FP4 (and whether
+  the `fit` / listed sizes give a cropped field of view through the software ISP) is only known from
+  a device log (`tessera.camera` lines).
 * Real backends are untested on hardware (no camera here): flash, torch, zoom range, custom focus
   point and the mirrored front preview need a pass on the FP4. The sensor rotation (90 back / 270
   front) and the libcamera camera to front / back mapping are guesses; `TESSERA_CAMERA_ROTATION`
