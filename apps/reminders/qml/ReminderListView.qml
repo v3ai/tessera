@@ -96,6 +96,18 @@ Item {
         { name: "details", text: qsTr("Details"), color: KitTheme.gray }
     ]
 
+    // Section header colour: Overdue in red; in All (and search) the list's own colour.
+    function sectionColor(section) {
+        if (section === qsTr("Overdue"))
+            return KitTheme.red
+        if (filter === "all" || filter === "search") {
+            const l = Reminders.lists.find(x => x.name === section)
+            if (l && KitTheme[l.color] !== undefined)
+                return KitTheme[l.color]
+        }
+        return KitTheme.secondaryLabel
+    }
+
     // ---- quick add / inline edit
     function startAdding() {
         if (!allowAdd || !view.footerItem)
@@ -190,6 +202,7 @@ Item {
             id: head
             required property string section
             objectName: "sectionHeader"
+            readonly property alias label: headText
             width: view.width
             height: section !== "" ? headText.implicitHeight + KitTheme.spacing.xl + KitTheme.spacing.s : KitTheme.spacing.s
             KitText {
@@ -201,7 +214,7 @@ Item {
                 anchors.bottomMargin: KitTheme.spacing.s - 2
                 text: head.section.toUpperCase()
                 font: KitTheme.footnote
-                color: head.section === qsTr("Overdue") ? KitTheme.red : KitTheme.secondaryLabel
+                color: root.sectionColor(head.section)
                 elide: Text.ElideRight
             }
         }

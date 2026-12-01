@@ -395,6 +395,39 @@ TestCase {
         compare(findChild(page, "addFooter").visible, false)
     }
 
+    // ---------------------------------------------------------------- smart list sections
+    function headers(page) {
+        const out = []
+        const walk = (it) => {
+            if (it.objectName === "sectionHeader" && it.visible && it.label.text !== "")
+                out.push(it)
+            for (let i = 0; i < it.children.length; ++i)
+                walk(it.children[i])
+        }
+        walk(page)
+        out.sort((a, b) => a.mapToItem(page, 0, 0).y - b.mapToItem(page, 0, 0).y)
+        return out
+    }
+
+    function test_smartListSections() {
+        const nav = makeStack()
+        let page = openSmart(nav, "today")
+        // seed at 09:30: yesterday's dentist call is overdue, the rest is today by daypart
+        const names = headers(page).map(h => h.label.text)
+        compare(names[0], "OVERDUE")
+        verify(names.indexOf("MORNING") > 0 || names.indexOf("AFTERNOON") > 0 || names.indexOf("TONIGHT") > 0)
+        compare(headers(page)[0].label.color, KitTheme.red)
+        for (let i = 0; i < rows(page).count; ++i)
+            verify(["Overdue", "Morning", "Afternoon", "Tonight"].indexOf(rows(page).get(i).group) >= 0)
+        nav.pop()
+        tryCompare(nav, "depth", 1, 3000)
+        wait(300)
+        page = openSmart(nav, "all")
+        const home = headers(page).filter(h => h.label.text === "HOME")[0]
+        verify(home)
+        compare(home.label.color, KitTheme.green)
+    }
+
     // ---------------------------------------------------------------- list look, completion
     function test_completeThenUndoWithinDelay() {
         const nav = makeStack()

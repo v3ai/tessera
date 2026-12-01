@@ -17,6 +17,14 @@ context menus, search, and desktop notifications for due reminders while the app
   completed rows are hidden (custom list, Today, Scheduled, Flagged, All, search) stays 1.5 s,
   then leaves; tapping again within that window takes it back and nothing is written.
 
+## Smart list sections
+
+* Today: Overdue (red header), Morning (before 12:00 or date only), Afternoon (12:00-17:59),
+  Tonight (from 18:00). Scheduled: Overdue, Today, Tomorrow, each of the next 7 days ("Thursday
+  3 Dec"), then one section per month ("January 2027"). All: one section per list, header in the
+  list colour (no per-section add row yet). Completed: by completion day (Today, Yesterday,
+  weekday, date), newest first. Grouping lives in `ReminderStore::groupFor()`.
+
 ## Quick add and inline edit
 
 * Tapping the empty area below the rows, or the "New Reminder" row, starts a new row (empty
@@ -77,7 +85,7 @@ notification service on the bus nothing is posted.
   sheet edit and create with a date and time, search, list editor, quick add from the empty
   area, Return chaining, blur keeping a typed draft, inline title edit, info button, scrolling
   ending an edit, complete-then-undo within 1.5 s, Show / Clear of completed, list colour on
-  the title and the circle.
+  the title and the circle, smart list section headers (Today dayparts, All in list colours).
 * `app.reminders.shot`: smoke screenshot, fails on any QML warning.
 
 ## Notifications and undo

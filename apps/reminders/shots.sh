@@ -20,6 +20,10 @@ shot() { # name script [extra args]
 }
 WANT=("$@")
 
+shot today '[{"tap":[100,198]},{"wait":900}]'
+shot today-dark '[{"tap":[100,198]},{"wait":900}]' --dark
+shot scheduled '[{"tap":[290,198]},{"wait":900}]'
+shot all '[{"tap":[290,294]},{"wait":900}]'
 shot list-home "[$OPEN_LIST]"
 shot list-home-dark "[$OPEN_LIST]" --dark
 shot complete-mid "$COMPLETE_MID"
