@@ -161,14 +161,20 @@ Item {
         // While held it rides in the middle of the hold gap, just above the content.
         readonly property real centre: root._gapTop + (root._hold > 0 ? root.pull - root._hold / 2 : root.pull / 2)
         y: centre - height / 2
-        // Shown while pulled, refreshing or fading out, and below the top of the gap. Set from
-        // change handlers, not bound: making the spinner visible can tick the hold spring
-        // synchronously, which moves the content and re-enters the binding (binding loop).
+        // Shown while pulled, refreshing or fading out, and below the top of the gap; fades in
+        // over the first 24 pt of pull. Set from change handlers, not bound: changing the
+        // spinner can tick the hold spring synchronously, which moves the content and re-entered
+        // the bindings (binding loops on visible / opacity).
         visible: false
+        opacity: 0
         function _update() {
             const on = (root.pull > 2 || root.refreshing || root._ending) && centre > root._gapTop - 4
+            const o = root._ending ? 0 : (root.refreshing ? 1 : KitMotion.clamp(root.pull / 24, 0, 1))
             if (visible !== on)
                 visible = on
+            fade.enabled = root._ending     // only the end of a refresh fades
+            if (opacity !== o)
+                opacity = o
         }
         onCentreChanged: _update()
         Component.onCompleted: _update()
@@ -179,9 +185,8 @@ Item {
             function on_EndingChanged() { indicator._update() }
             function on_GapTopChanged() { indicator._update() }
         }
-        opacity: root._ending ? 0 : (root.refreshing ? 1 : KitMotion.clamp(root.pull / 24, 0, 1))
         scale: root._ending ? 0.6 : 1
-        Behavior on opacity { enabled: root._ending; NumberAnimation { duration: 200 } }
+        Behavior on opacity { id: fade; enabled: false; NumberAnimation { duration: 200 } }
         Behavior on scale { enabled: root._ending; NumberAnimation { duration: 200 } }
 
         Item {
