@@ -260,10 +260,10 @@ Item {
             transformOrigin: Item.Top
             readonly property real p: root.shown
             readonly property real over: Math.max(0, anim.value - 1) * root.travel
-            // Group: composite the modules as one sheet while p < 1 so they do
-            // not bleed through each other mid-gesture.
-            layer.enabled: p < 1 || scale !== 1
-            layer.smooth: true
+            // No layer: each module fades with its own opacity either way, and
+            // drawing the sheet straight onto the screen gives the same pixels
+            // (premultiplied "over" is associative) without a full-screen offscreen
+            // pass every frame of the gesture; the overshoot scale is drawn natively.
             // Overshoot: the sheet follows the rubber band down and grows a little
             // from the top (spec 4.2).
             scale: ShellState.reduceMotion ? 1 : 1 + CCStyle.overshootScale * Math.max(0, anim.value - 1)

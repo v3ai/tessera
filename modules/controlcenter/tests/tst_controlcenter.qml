@@ -112,6 +112,19 @@ Item {
             verify(veil.visible)
             mouseRelease(root, 340, 160)
         }
+        // Performance guard: the sheet is never rendered through a full-screen layer
+        // (mid-gesture, overshoot or at rest).
+        function test_sheetHasNoOffscreenLayer() {
+            var content = findChild(cc, "ccContent")
+            mousePress(root, 340, 10)
+            for (var y = 40; y <= 700; y += 60) {
+                mouseMove(root, 340, y); wait(20)
+                verify(!content.layer.enabled, "no layer at shown " + cc.shown)
+            }
+            mouseRelease(root, 340, 700)
+            tryVerify(function () { return Math.abs(cc.shown - 1) < 0.01 }, 3000)
+            verify(!content.layer.enabled)
+        }
         function test_shortSlowPullSpringsBack() {
             mousePress(root, 340, 10)
             for (var i = 1; i <= 5; ++i) {
@@ -189,17 +202,6 @@ Item {
             tapItem("airplaneButton"); tapItem("airplaneButton")
             compare(Network.wifiEnabled, false)
             compare(Bluetooth.enabled, true)
-        }
-        function test_contentIsGroupedWhileFading() {
-            ShellState.ccOpen = false
-            var c = item("ccContent")
-            mousePress(root, 330, 2)
-            mouseMove(root, 330, 60); wait(30)
-            mouseMove(root, 330, 120); wait(30)
-            verify(cc.shown > 0.1 && cc.shown < 0.9)
-            compare(c.layer.enabled, true)
-            mouseRelease(root, 330, 120)
-            tryVerify(function () { return !cc.animating })
         }
         function test_sliderPressHintWithoutReadout() {
             openCC()
