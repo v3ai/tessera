@@ -1,0 +1,21 @@
+tessera_add_app(
+    NAME camera
+    TITLE "Camera"
+    DESKTOP_ID org.tessera.Camera
+    ICON assets/icon.svg
+    CATEGORIES "AudioVideo;Video;"
+    COMMENT "Take photos and record video"
+    KEYWORDS camera photo video picture record
+    SHOT_SCRIPT "[{\"wait\":300},{\"tap\":[200,300]},{\"wait\":300}]"
+)
+
+# The real QtMultimedia backend must load and degrade to "No camera available" without warnings
+# (CI has no camera; a developer machine with one just shows its feed).
+if(TESSERA_BUILD_TESTS)
+    add_test(NAME app.camera.real_backend COMMAND tessera-app-camera)
+    set_tests_properties(app.camera.real_backend PROPERTIES
+        LABELS "app;app.camera"
+        ENVIRONMENT "${TESSERA_TEST_ENV};XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config;TESSERA_APP_SHOT=${CMAKE_BINARY_DIR}/test-shots/app-camera-real.png;TESSERA_CAMERA_REAL=1;TESSERA_APP_SHOT_SCRIPT=[{\"wait\":400},{\"expect\":{\"objectName\":\"cameraScreen\",\"property\":\"recording\",\"value\":false}}]"
+        FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}"
+        TIMEOUT 120)
+endif()
