@@ -3,7 +3,7 @@ tessera_add_app(
     TITLE "Contacts"
     DESKTOP_ID org.tessera.Contacts
     ICON assets/icon.svg
-    CATEGORIES "Office;ContactManagement;"
+    CATEGORIES "ContactManagement;Office;"
     COMMENT "Contacts"
     KEYWORDS contacts
     DEV

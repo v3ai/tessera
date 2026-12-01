@@ -785,6 +785,12 @@ Item {
             // genericName / keywords
             const g = L.defaultLayout([{ appId: "org.x.cam", name: "Foo", genericName: "Camera" }])
             compare(g.dock.map(d => d.appId), ["org.x.cam"])
+            // a gallery that merely lists "camera" as a keyword never takes the slot from the
+            // camera app, whichever comes first
+            const gallery = { appId: "org.x.Photos", name: "Photos", keywords: ["photos", "camera"] }
+            const cam = { appId: "org.x.Camera", name: "Camera", keywords: ["camera"] }
+            compare(L.defaultLayout([gallery, cam]).dock.map(d => d.appId), ["org.x.Camera"])
+            compare(L.defaultLayout([cam, gallery]).dock.map(d => d.appId), ["org.x.Camera"])
         }
 
         function test_unhidePlacesAppBack() {

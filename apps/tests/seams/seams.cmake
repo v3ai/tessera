@@ -12,3 +12,4 @@ tessera_seam_test(settings NO_MOCK SOURCES tst_seam_settings.cpp
     LIBS tessera_app_settings tessera_search tessera_core DEFS "")
 add_dependencies(tessera_seam_settings tessera-app-settings)
 tessera_seam_test(photos NO_MOCK SOURCES tst_seam_photos.cpp LIBS tessera_app_camera tessera_app_photos)
+tessera_seam_test(catalog NO_MOCK SOURCES tst_seam_catalog.cpp LIBS tessera_core)

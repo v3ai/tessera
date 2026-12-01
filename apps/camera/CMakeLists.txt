@@ -3,7 +3,7 @@ tessera_add_app(
     TITLE "Camera"
     DESKTOP_ID org.tessera.Camera
     ICON assets/icon.svg
-    CATEGORIES "AudioVideo;Video;"
+    CATEGORIES "Graphics;Photography;Video;AudioVideo;"
     COMMENT "Take photos and record video"
     KEYWORDS camera photo video picture record
     SHOT_SCRIPT "[{\"wait\":300},{\"tap\":[200,300]},{\"wait\":300}]"
