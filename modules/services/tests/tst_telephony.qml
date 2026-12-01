@@ -612,6 +612,49 @@ Item {
             tryVerify(function () { return !findChild(overlay, "incomingCall").visible }, 3000)
         }
 
+        // Minimise: the call goes on, the overlay leaves the screen (the status bar pill stays),
+        // and it comes back on its own for the next ring or never lingers after the call.
+        function test_minimiseParksTheCallScreen() {
+            Telephony.dial("+49 30 1234")
+            tryVerify(function () { return overlay.presence > 0.99 })
+            Telephony.simulateRemoteAnswer()
+            verify(findChild(overlay, "inCallMinimize").visible)
+            tapObject("inCallMinimize")
+            verify(Telephony.callScreenParked)
+            compare(Telephony.callState, "active")        // the call itself is untouched
+            tryVerify(function () { return !overlay.visible })
+            mouseClick(root, 20, 400)                       // and the shell below gets the touches
+            Telephony.unparkCallScreen()
+            tryVerify(function () { return overlay.presence > 0.99 })
+
+            // parked, then the call ends: nothing stays parked for the next call
+            Telephony.parkCallScreen()
+            tryVerify(function () { return !overlay.visible })
+            Telephony.hangup()
+            verify(!Telephony.callScreenParked)
+            Telephony.dial("2")
+            tryVerify(function () { return overlay.presence > 0.99 })
+            Telephony.hangup()
+            tryVerify(function () { return !overlay.visible })
+        }
+
+        function test_ringParksNothingAndUnparks() {
+            Telephony.parkCallScreen()                      // no call: nothing to park
+            verify(!Telephony.callScreenParked)
+            Telephony.dial("1")
+            Telephony.simulateRemoteAnswer()
+            Telephony.parkCallScreen()
+            verify(Telephony.callScreenParked)
+            Telephony.simulateIncomingCall("9", "Waiting")  // a second call rings: full screen again
+            verify(!Telephony.callScreenParked)
+            tryVerify(function () { return overlay.presence > 0.99 })
+            Telephony.parkCallScreen()                      // a ringing screen cannot be parked
+            verify(!Telephony.callScreenParked)
+            Telephony.hangup()
+            Telephony.hangup()
+            tryVerify(function () { return !overlay.visible })
+        }
+
         function test_overlayBlocksTouchesWhileInCall() {
             Telephony.dial("1")
             tryVerify(function () { return overlay.presence > 0.99 })

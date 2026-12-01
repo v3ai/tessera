@@ -146,17 +146,50 @@ void Library::start()
     }
     if (!m_mock) {
         m_watcher = new QFileSystemWatcher(this);
-        QStringList watch = m_roots;
-        watch << m_cameraDir;
-        for (const QString &w : std::as_const(watch))
-            if (QFileInfo(w).isDir())
-                m_watcher->addPath(w);
+        syncWatches();
         connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_rescan.start(); });
     }
     loadState();
     if (!m_mock)
         purgeExpired();
     rescan();
+}
+
+// A watcher sees only the direct children of a folder, and only of folders that existed when it was
+// added. Photos are scanned recursively and Camera's folder may appear later (the first picture ever
+// taken), so after every scan watch the roots, Camera's folder and every folder a photo lives in.
+void Library::syncWatches()
+{
+    if (!m_watcher)
+        return;
+    QSet<QString> want;
+    auto add = [&](const QString &dir) {
+        if (!dir.isEmpty() && QFileInfo(dir).isDir())
+            want.insert(QFileInfo(dir).absoluteFilePath());
+    };
+    for (const QString &r : std::as_const(m_roots))
+        add(r);
+    add(m_cameraDir);
+    for (const Photo &p : std::as_const(m_photos))
+        if (!p.path.startsWith(QLatin1String("mock:")))
+            add(QFileInfo(p.path).absolutePath());
+    constexpr int kMaxWatched = 512; // well below the default inotify limits
+    const QStringList have = m_watcher->directories();
+    QStringList stale;
+    for (const QString &d : have)
+        if (!want.contains(d))
+            stale << d;
+    if (!stale.isEmpty())
+        m_watcher->removePaths(stale);
+    int n = int(m_watcher->directories().size());
+    for (const QString &d : std::as_const(want)) {
+        if (n >= kMaxWatched)
+            break;
+        if (!have.contains(d)) {
+            m_watcher->addPath(d);
+            ++n;
+        }
+    }
 }
 
 void Library::refresh()
@@ -267,6 +300,7 @@ void Library::applyScan(int generation, const QVector<Photo> &photos)
     m_ready = true;
     if (!m_mock)
         pruneMissing();
+    syncWatches();
     touch();
 }
 

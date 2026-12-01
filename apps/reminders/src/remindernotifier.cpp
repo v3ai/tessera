@@ -55,7 +55,8 @@ bool ReminderNotifier::deliver(const QString &summary, const QString &body, cons
     if (!iface.isValid())
         return false;       // no notification service: stay silent, the list still shows it as due
     const QDBusReply<uint> reply = iface.call(QStringLiteral("Notify"), QStringLiteral("Reminders"), 0u,
-                                              QStringLiteral("org.tessera.Reminders"), summary, body, QStringList(),
+                                              QStringLiteral("org.tessera.Reminders"), summary, body,
+                                              QStringList{QStringLiteral("default"), tr("Open")},   // tapping it
                                               QVariantMap{{QStringLiteral("category"), QStringLiteral("reminder")},
                                                           {QStringLiteral("desktop-entry"), QStringLiteral("org.tessera.Reminders")}},
                                               -1);

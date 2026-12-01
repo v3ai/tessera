@@ -255,6 +255,36 @@ Item {
             bar.callPillTapped.disconnect(h); bar.tapped.disconnect(hb)
             Telephony.hangup()
         }
+        // A parked in-call screen: the pill opens the phone app, which carries the call on.
+        function test_callPillOpensPhoneAppWhileCallScreenIsParked() {
+            AppWindowModel.closeAll()
+            Telephony.dial("111"); Telephony.simulateRemoteAnswer()
+            var pill = findChild(bar, "callPill")
+            tryVerify(function() { return bar.callPresence > 0.999 })
+            var p = pill.mapToItem(bar, pill.width / 2, pill.height / 2)
+            var launched = []
+            var h = function(id) { launched.push(id) }
+            AppModel.launched.connect(h)
+            // Not parked: the shell's own call screen is up, the pill has nothing to open.
+            mouseClick(bar, p.x, p.y)
+            compare(launched.length, 0)
+            Telephony.parkCallScreen()
+            verify(Telephony.callScreenParked)
+            mouseClick(bar, p.x, p.y)
+            compare(launched, ["org.tessera.mock.phone"])
+            // No phone app installed: the pill brings the shell's call screen back instead.
+            var saved = bar.callApps
+            bar.callApps = ["org.nobody.Dialer"]
+            mouseClick(bar, p.x, p.y)
+            verify(!Telephony.callScreenParked)
+            bar.callApps = saved
+            // The end of the call clears the parked state.
+            Telephony.parkCallScreen()
+            Telephony.hangup()
+            verify(!Telephony.callScreenParked)
+            AppModel.launched.disconnect(h)
+            AppWindowModel.closeAll()
+        }
         function test_tapEmitsTapped() {
             var n = 0
             var h = function() { n++ }

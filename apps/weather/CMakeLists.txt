@@ -3,7 +3,7 @@ tessera_add_app(
     TITLE "Weather"
     DESKTOP_ID org.tessera.Weather
     ICON assets/icon.svg
-    CATEGORIES "Utility;"
+    CATEGORIES "Science;Utility;"
     COMMENT "Forecasts for the places you care about"
     KEYWORDS weather forecast temperature rain wind sun
     QT Network

@@ -399,6 +399,23 @@ Item {
             verify(card.y > findChild(lock, "lockClock").y + findChild(lock, "lockClock").height)
         }
 
+        // The player's cover art (MPRIS artUrl, a percent-escaped file URI) shows on the card;
+        // odd schemes are dropped and the placeholder glyph comes back.
+        function test_nowPlayingArt() {
+            const img = findChild(lock, "lockMediaArt")
+            verify(img)
+            const saved = Media.artUrl
+            const url = Qt.resolvedUrl("../screens/lock-dark.png").toString()
+            const i = url.lastIndexOf("lock-dark.png")
+            Media.artUrl = url.substring(0, i) + "%6cock-dark.png"   // %6c = "l"
+            tryCompare(img, "status", Image.Ready, 5000)
+            verify(img.visible)
+            Media.artUrl = "data:image/png;base64,AAAA"
+            tryCompare(img, "source", "", 1000)
+            verify(!img.visible)
+            Media.artUrl = saved
+        }
+
         function postDeletable() {
             return NotificationStore.post({ appName: "Messages", appId: "org.example.chat", summary: "Alex",
                                             actions: [{ key: "delete", label: "Delete" }] })

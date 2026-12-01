@@ -13,7 +13,8 @@ Item {
     id: root
     objectName: "callOverlay"
 
-    readonly property bool shown: Telephony.callState !== "idle"
+    // A parked call screen (minimised to the status bar pill) leaves the screen to the rest of the shell.
+    readonly property bool shown: Telephony.callState !== "idle" && !Telephony.callScreenParked
     readonly property bool ringing: Telephony.callState === "ringing"
     // 0..1, springs in/out.
     readonly property real presence: present.value

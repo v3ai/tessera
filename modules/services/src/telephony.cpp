@@ -75,6 +75,7 @@ void Telephony::setBackend(TelephonyBackend *backend)
     m_status = ModemStatus();
     m_currentId.clear();
     m_callState = QStringLiteral("idle");
+    m_callScreenParked = false;
 
     m_backend = backend;
     m_backendName = backend->name();
@@ -154,6 +155,10 @@ void Telephony::recomputeCallState()
     if (state != m_callState) {
         m_callState = state;
         Q_EMIT callStateChanged();
+        // A parked call screen only makes sense for a call that goes on: the end of the call or a
+        // new ring (incoming / waiting) brings the full screen back.
+        if (state == QLatin1String("idle") || state == QLatin1String("ringing"))
+            unparkCallScreen();
     }
     if (idChanged)
         Q_EMIT currentCallChanged();
@@ -166,6 +171,22 @@ void Telephony::recomputeCallState()
         inCall |= st == QLatin1String("dialing") || st == QLatin1String("active") || st == QLatin1String("held");
     }
     m_audio->setInCall(inCall);
+}
+
+void Telephony::parkCallScreen()
+{
+    if (m_callScreenParked || m_callState == QLatin1String("idle") || m_callState == QLatin1String("ringing"))
+        return;
+    m_callScreenParked = true;
+    Q_EMIT callScreenParkedChanged();
+}
+
+void Telephony::unparkCallScreen()
+{
+    if (!m_callScreenParked)
+        return;
+    m_callScreenParked = false;
+    Q_EMIT callScreenParkedChanged();
 }
 
 void Telephony::onCall(const CallInfo &c)

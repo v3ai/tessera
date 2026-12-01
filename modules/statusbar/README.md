@@ -22,7 +22,11 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - `backdropLuminance: real` (0..1) - bind to the surface behind the bar; `lightBackdrop` follows it (> 0.6) unless set explicitly
   - `lightBackdrop: bool` - content turns dark (cross-faded) for a light surface behind the bar
   - `tapped()` - signal: the bar was tapped (shell implements scroll-to-top); not emitted while the bar is hidden
-  - `callPillTapped()` - signal: the call pill was tapped (shell brings the in-call screen back); light haptic
+  - `callPillTapped()` - signal: the call pill was tapped; light haptic. The bar also acts on it by itself
+    (`returnToCall()`): while the shell's in-call screen is parked (`Telephony.callScreenParked`, set by the
+    minimise button of the in-call screen) it launches the first installed app of `callApps`
+    (`org.tessera.Phone`, the mock install's phone), which shows the call from the modem; without one it un-parks the shell's own screen
+  - `callApps: var` - app ids tried by the pill, in order
   - `telephonyAvailable`, `simPresent: bool` - bindings to Telephony, overridable by tests/previews
   - `cameraActive`, `microphoneActive`, `alarmSet`, `locationActive: bool` - privacy dots / indicators with no service yet (core-request)
   - child objectNames: `statusBar`, `clock`, `batteryPercent`, `batteryGlyph`, `batteryFill`, `batteryBolt`, `signalBars`, `wifiGlyph`, `technology`, `callPill`, `privacyDots`, `dndIndicator`, `rotationLockIndicator`, `alarmIndicator`, `locationIndicator`, `airplaneIndicator`, `leftZone`, `rightZone`

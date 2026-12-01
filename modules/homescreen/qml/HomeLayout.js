@@ -120,9 +120,14 @@ function _matchDock(spec, a) {
     if (spec.cats.length && _has(cats, spec.cats) && !_has(cats, spec.not)) return 1
     for (var i = 0; i < spec.ids.length; ++i)
         if (id === spec.ids[i] || id === spec.ids[i] + ".desktop") return 2
-    var hay = (id + " " + (a.name || "") + " " + (a.genericName || "") + " " + (a.keywords || []).join(" ")).toLowerCase()
+    // The app's own id / name beat a mention in its generic name or keywords (a gallery lists
+    // "camera" among its keywords; it must not take the camera slot from the camera app).
+    var own = (id + " " + (a.name || "")).toLowerCase()
+    var more = ((a.genericName || "") + " " + (a.keywords || []).join(" ")).toLowerCase()
     for (var w = 0; w < spec.words.length; ++w)
-        if (hay.indexOf(spec.words[w]) >= 0) return 3
+        if (own.indexOf(spec.words[w]) >= 0) return 3
+    for (w = 0; w < spec.words.length; ++w)
+        if (more.indexOf(spec.words[w]) >= 0) return 4
     return 0
 }
 function defaultLayout(apps) {   // apps: [{appId, name, genericName?, categories?, keywords?}]
