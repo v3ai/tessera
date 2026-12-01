@@ -6,8 +6,53 @@
 #include <QQmlEngine>
 #include <QDir>
 #include <QCoreApplication>
+#include <QTimer>
+
+#include <atomic>
+#include <cstdio>
 
 #include "hardwarekeys.h"
+
+namespace {
+// Qt-internal messages that say nothing about the code under test. ctest fails a test on any
+// QWARN, so these are dropped before QtTest's handler sees them; everything else passes through.
+//  - "QUnifiedTimer::stopAnimationDriver: driver is not running": QUnifiedTimer stops its
+//    animation driver a second time when the last animation of a frame ends after the window's
+//    render loop already stopped it. Seen only on very slow hosts (QEMU in the aarch64 package
+//    check), in tests whose animations end around a window being destroyed or a frame skipped.
+bool benignQtMessage(QtMsgType type, const QString &msg)
+{
+    return type == QtWarningMsg && msg == QLatin1String("QUnifiedTimer::stopAnimationDriver: driver is not running");
+}
+
+std::atomic<QtMessageHandler> g_next{nullptr};
+thread_local bool t_inside = false;
+
+void filterMessages(QtMsgType type, const QMessageLogContext &ctx, const QString &msg)
+{
+    if (benignQtMessage(type, msg))
+        return;
+    const QtMessageHandler next = g_next.load();
+    // QtTest's handler hands messages back to the one it replaced (possibly this one) once it
+    // stopped logging: print those directly instead of going round in circles.
+    if (t_inside || !next) {
+        fprintf(stderr, "%s\n", qPrintable(qFormatLogMessage(type, ctx, msg)));
+        return;
+    }
+    t_inside = true;
+    next(type, ctx, msg);
+    t_inside = false;
+}
+
+// QtTest installs its handler when the first TestCase starts, after the engine exists: put the
+// filter back in front of whatever is installed now.
+void keepFilterInFront()
+{
+    const QtMessageHandler prev = qInstallMessageHandler(filterMessages);
+    if (prev != filterMessages)
+        g_next.store(prev);
+}
+} // namespace
 
 class Setup : public QObject
 {
@@ -21,6 +66,11 @@ public Q_SLOTS:
     {
         const QString dir = qEnvironmentVariable("TESSERA_QML_DIR", QStringLiteral(TESSERA_BUILD_QML_DIR));
         engine->addImportPath(dir);
+        keepFilterInFront();
+        auto *t = new QTimer(engine);
+        t->setInterval(20);
+        connect(t, &QTimer::timeout, this, keepFilterInFront);
+        t->start();
     }
 };
 
