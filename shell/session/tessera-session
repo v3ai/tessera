@@ -47,6 +47,20 @@ unset WAYLAND_DISPLAY DISPLAY
 export XDG_CURRENT_DESKTOP=Tessera
 export XDG_SESSION_TYPE=wayland
 
+# Desktop entries Tessera packages override (e.g. the Bash app ships NoDisplay
+# copies of foot's launchers in <dir>/applications): that data dir goes first
+# in XDG_DATA_DIRS, so the same desktop id there wins over /usr/share. Given to
+# tessera and the apps it starts; not imported into systemd --user.
+xdg_override="${TESSERA_XDG_OVERRIDE_DIR:-/usr/share/tessera/xdg-override}"
+unset TESSERA_XDG_OVERRIDE_DIR
+if [ -d "$xdg_override/applications" ]; then
+    case ":${XDG_DATA_DIRS:-}:" in
+    *":$xdg_override:"*) ;;
+    *) XDG_DATA_DIRS="$xdg_override:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+       export XDG_DATA_DIRS ;;
+    esac
+fi
+
 # Device profile: /etc/tessera/device (one word, e.g. fairphone-fp4), else the
 # postmarketOS deviceinfo codename (profiles are named after pmOS codenames).
 if [ -z "${TESSERA_DEVICE:-}" ] && [ -r /etc/tessera/device ]; then
