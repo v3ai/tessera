@@ -3,4 +3,5 @@
 tessera_module(applibrary
     URI Tessera.AppLibrary
     DEPENDS Tessera.Core
+    SINGLETONS AppCategories.qml
 )

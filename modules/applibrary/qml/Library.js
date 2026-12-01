@@ -43,6 +43,15 @@ function categoryOf(categories) {
     return OTHER
 }
 
+// Display title of a category id ("" if unknown).
+function categoryTitle(id) {
+    for (const c of CATEGORIES)
+        if (c.id === id)
+            return c.title
+    return ""
+}
+function otherCategory() { return OTHER }
+
 function letterOf(name) {
     const c = (name || "").trim().charAt(0).toUpperCase()
     return (c >= "A" && c <= "Z") ? c : "#"
