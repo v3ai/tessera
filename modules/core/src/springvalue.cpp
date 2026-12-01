@@ -5,6 +5,7 @@
 #include "shellstate.h"
 
 #include <QJSValue>
+#include <QPointer>
 #include <QtMath>
 #include <cmath>
 
@@ -18,10 +19,28 @@ SpringTicker::SpringTicker(SpringValue *owner)
 
 void SpringTicker::updateCurrentTime(int currentTime)
 {
+    if (!m_owner) { // the spring was destroyed while running: stop from inside a tick
+        stop();
+        deleteLater();
+        return;
+    }
     const int dtMs = currentTime - m_last;
     m_last = currentTime;
-    if (dtMs > 0)
-        m_owner->step(qMin(dtMs, 64) / 1000.0); // clamp after stalls to avoid jumps
+    if (!m_owner->m_halted && dtMs > 0) {
+        const QPointer<SpringValue> owner(m_owner);
+        owner->m_inTick = true;
+        owner->step(qMin(dtMs, 64) / 1000.0); // clamp after stalls to avoid jumps
+        if (!owner) // destroyed by a settled() handler
+            return;
+        owner->m_inTick = false;
+    }
+    // Stop only from inside a tick: stopping an animation outside the animation driver's tick
+    // (snapTo() from a touch handler, a start and a stop in one call stack) can make the unified
+    // timer stop a driver that is not running ("stopAnimationDriver: driver is not running").
+    if (m_owner->m_halted) {
+        m_owner->m_halted = false;
+        stop();
+    }
 }
 
 SpringValue::SpringValue(QObject *parent)
@@ -39,11 +58,32 @@ qreal SpringValue::effectiveDampingFraction() const
     return ShellState::instance()->property("reduceMotion").toBool() ? qMax<qreal>(1.0, m_damping) : m_damping;
 }
 
-SpringValue::~SpringValue() = default;
+SpringValue::~SpringValue()
+{
+    // Destroying a running animation stops it outside the driver's tick: let the ticker outlive
+    // the spring for one more tick instead.
+    if (m_ticker->state() == QAbstractAnimation::Running) {
+        disconnect(m_ticker, nullptr, this, nullptr);
+        m_ticker->m_owner = nullptr;
+        m_ticker->setParent(nullptr);
+    }
+}
 
 bool SpringValue::running() const
 {
-    return m_ticker->state() == QAbstractAnimation::Running;
+    return m_ticker->state() == QAbstractAnimation::Running && !m_halted;
+}
+
+void SpringValue::halt()
+{
+    if (m_inTick) {
+        m_ticker->stop(); // inside the driver's tick: stopping right away is safe
+        return;
+    }
+    if (m_ticker->state() != QAbstractAnimation::Running || m_halted)
+        return;
+    m_halted = true;
+    Q_EMIT runningChanged();
 }
 
 void SpringValue::setValueInternal(qreal v)
@@ -114,7 +154,7 @@ void SpringValue::setEpsilon(qreal e)
 
 void SpringValue::snapTo(qreal v)
 {
-    m_ticker->stop();
+    halt();
     if (!m_tracking)
         m_tracker.reset();
     m_tracking = true;
@@ -138,7 +178,7 @@ void SpringValue::animateTo(qreal target, const QVariant &velocity)
 
 void SpringValue::jumpToTarget()
 {
-    m_ticker->stop();
+    halt();
     setVelocity(0);
     setValueInternal(m_target);
     Q_EMIT settled();
@@ -146,7 +186,7 @@ void SpringValue::jumpToTarget()
 
 void SpringValue::stop()
 {
-    m_ticker->stop();
+    halt();
     setVelocity(0);
 }
 
@@ -161,10 +201,15 @@ void SpringValue::start()
     if (qAbs(m_value - m_target) < m_epsilon && qAbs(m_velocity) < m_epsilon * 60) {
         setValueInternal(m_target);
         setVelocity(0);
-        m_ticker->stop();
+        halt();
         return;
     }
-    if (!running()) {
+    if (m_ticker->state() == QAbstractAnimation::Running) {
+        if (m_halted) { // a stop was pending: keep the ticker going
+            m_halted = false;
+            Q_EMIT runningChanged();
+        }
+    } else {
         m_ticker->m_last = 0;
         m_ticker->start();
     }
@@ -172,7 +217,7 @@ void SpringValue::start()
 
 void SpringValue::advance(qreal seconds)
 {
-    m_ticker->stop();
+    halt();
     step(seconds);
 }
 
@@ -199,8 +244,7 @@ void SpringValue::step(qreal dt)
     if (done) {
         setVelocity(0);
         setValueInternal(m_target);
-        if (running())
-            m_ticker->stop();
+        halt();
         Q_EMIT settled();
         return;
     }

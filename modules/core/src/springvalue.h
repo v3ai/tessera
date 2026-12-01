@@ -23,7 +23,7 @@ protected:
     void updateCurrentTime(int currentTime) override;
 
 private:
-    SpringValue *m_owner;
+    SpringValue *m_owner; // null once the spring is gone (see ~SpringValue)
     int m_last = 0;
     friend class ::SpringValue;
 };
@@ -107,6 +107,7 @@ private:
     friend class TesseraPrivate::SpringTicker;
     void step(qreal dt);
     void start();
+    void halt();
     void setValueInternal(qreal v);
 
     qreal m_value = 0;
@@ -117,6 +118,8 @@ private:
     qreal m_epsilon = 0.01;
     QVariant m_preset;
     TesseraPrivate::SpringTicker *m_ticker;
+    bool m_halted = false; // stop requested: the ticker stops on its next tick
+    bool m_inTick = false;
 
     // finger velocity tracking (snapTo samples)
     VelocityTracker m_tracker;
