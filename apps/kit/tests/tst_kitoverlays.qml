@@ -10,6 +10,10 @@ TestCase {
     visible: true
     when: windowShown
 
+    function init() {
+        KitHaptics.reset()
+    }
+
     function find(item, name) {
         if (item.objectName === name)
             return item
@@ -189,7 +193,7 @@ TestCase {
         const h = createTemporaryObject(hostComp, tc)
         h.alert.present()
         wait(600)
-        compare(KitHaptics.lastEvent, "notification-warning")
+        compare(KitHaptics.eventCount, 0)          // no haptic by default
         mouseClick(find(h.alert, "alertAction1"))
         compare(h.picked[0], "alert1")
         tryVerify(() => !h.alert.visible, 3000)
@@ -200,6 +204,114 @@ TestCase {
         verify(h.alert.presented)
         mouseClick(find(h.alert, "alertAction0"))
         compare(h.picked[1], "alert0")
+    }
+
+    function test_alertLongTitlesStack() {
+        const h = createTemporaryObject(hostComp, tc)
+        h.alert.actions = [{ text: "Delete Every Photo Forever", destructive: true }, { text: "Keep Them All", bold: true }]
+        h.alert.present()
+        wait(600)
+        verify(!h.alert.sideBySide)
+        const a = find(h.alert, "alertAction0")
+        const b = find(h.alert, "alertAction1")
+        compare(a.x, b.x)
+        verify(a.y !== b.y)
+        verify(b.y < a.y, "primary on top")
+        for (const btn of [a, b]) {
+            const label = btn.children[btn.children.length - 1]
+            verify(label.width <= btn.width, "label fits its button")
+            verify(label.x >= 0 && label.x + label.width <= btn.width)
+        }
+        const card = find(h.alert, "alertCard")
+        verify(a.mapToItem(card, 0, 0).y + a.height <= card.height)
+    }
+
+    function test_alertTwoShortSideBySide() {
+        const h = createTemporaryObject(hostComp, tc)
+        h.alert.actions = [{ text: "Delete", bold: true }, { text: "Cancel", role: "cancel" }]
+        h.alert.present()
+        wait(600)
+        verify(h.alert.sideBySide)
+        const primary = find(h.alert, "alertAction0")
+        const cancel = find(h.alert, "alertAction1")
+        compare(primary.y, cancel.y)
+        verify(cancel.x < primary.x, "cancel leading, primary trailing")
+        // sliding from one button to the other moves the highlight; release picks the second
+        const p0 = cancel.mapToItem(h, cancel.width / 2, cancel.height / 2)
+        const p1 = primary.mapToItem(h, primary.width / 2, primary.height / 2)
+        mousePress(h, p0.x, p0.y)
+        mouseMove(h, (p0.x + p1.x) / 2, p0.y, 20)
+        mouseMove(h, p1.x, p1.y, 20)
+        mouseRelease(h, p1.x, p1.y)
+        compare(h.picked, ["alert0"])
+    }
+
+    function test_alertReturnTriggersPrimary() {
+        const h = createTemporaryObject(hostComp, tc)
+        let cancelled = 0
+        h.alert.cancelled.connect(() => cancelled++)
+        h.alert.actions = [{ text: "Cancel" }, { text: "Save", bold: true }]
+        h.alert.present()
+        wait(300)
+        keyClick(Qt.Key_Return)
+        compare(h.picked, ["alert1"])
+        tryVerify(() => !h.alert.visible, 3000)
+        h.alert.present()
+        wait(300)
+        keyClick(Qt.Key_Escape)
+        compare(h.picked, ["alert1", "alert0"])
+        compare(cancelled, 1)
+    }
+
+    function test_alertNoHapticByDefault() {
+        const h = createTemporaryObject(hostComp, tc)
+        const before = KitHaptics.eventCount
+        h.alert.present()
+        wait(300)
+        compare(KitHaptics.eventCount, before)
+        h.alert.dismiss()
+        tryVerify(() => !h.alert.visible, 3000)
+        h.alert.haptic = "error"
+        h.alert.present()
+        compare(KitHaptics.lastEvent, "notification-error")
+    }
+
+    function test_alertFadesOutWithoutScaleAndIgnoresInput() {
+        const h = createTemporaryObject(hostComp, tc)
+        h.alert.present()
+        wait(600)
+        const card = find(h.alert, "alertCard")
+        const s = card.scale
+        mouseClick(find(h.alert, "alertAction1"))
+        compare(h.picked, ["alert1"])
+        verify(h.alert.visible)                    // still fading
+        compare(card.scale, s)
+        mouseClick(find(h.alert, "alertAction0"))  // no input while fading
+        compare(h.picked, ["alert1"])
+        tryVerify(() => !h.alert.visible, 1000)
+    }
+
+    function test_alertTextFieldsAndLongMessageScroll() {
+        const h = createTemporaryObject(hostComp, tc)
+        h.alert.message = "Lorem ipsum dolor sit amet. ".repeat(80)
+        h.alert.textFields = [{ placeholder: "Name" }]
+        h.alert.requiresText = true
+        h.alert.actions = [{ text: "Cancel" }, { text: "Rename", bold: true }]
+        h.alert.present()
+        wait(400)
+        const card = find(h.alert, "alertCard")
+        verify(card.height <= h.height - 64 + 0.5, "card fits the window")
+        const text = find(h.alert, "alertText")
+        verify(text.interactive, "long text scrolls")
+        const btn = find(h.alert, "alertAction1")
+        const y = btn.mapToItem(h, 0, 0).y
+        verify(y > 0 && y + btn.height < h.height, "buttons stay visible")
+        keyClick(Qt.Key_Return)                    // empty field: no primary
+        verify(h.alert.presented)
+        keyClick("x")
+        compare(h.alert.fieldText(0), "x")
+        keyClick(Qt.Key_Return)
+        compare(h.picked, ["alert1"])
     }
 
     function test_alertWithThreeActionsStacksThem() {
