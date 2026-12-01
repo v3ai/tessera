@@ -159,6 +159,12 @@ void PowerController::start()
             m_wokeOnPress = false;
             return;
         }
+        if (flag("powerMenuOpen")) {
+            // The power sheet is open: the press cancels it and does not also lock.
+            ShellState::instance()->setProperty("powerMenuOpen", false);
+            userActivity();
+            return;
+        }
         if (incomingCall()) {
             // First press silences the ringer, the second declines.
             if (!m_ringSilenced) {

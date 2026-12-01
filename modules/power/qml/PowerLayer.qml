@@ -48,8 +48,7 @@ Item {
         function onPowerLongPress() {
             if (!ShellState.screenOn)
                 return
-            Haptics.impact(Haptics.Heavy)
-            ShellState.powerMenuOpen = true
+            ShellState.powerMenuOpen = true   // the sheet gives the Medium impact as it appears
         }
     }
 

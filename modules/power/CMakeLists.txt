@@ -2,6 +2,7 @@
 # Files are discovered automatically (qml/*.qml, src/*.{h,cpp}, assets/**, tests/tst_*).
 tessera_module(power
     URI Tessera.Power
+    SINGLETONS PowerStyle.qml
     DEPENDS Tessera.Core Tessera.Services
     QT DBus
     LIBS Qt6::DBus

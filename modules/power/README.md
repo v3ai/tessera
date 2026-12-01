@@ -53,6 +53,13 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Short press blanks + locks (wakes when blanked, on press); idle: blank after the Settings auto-lock interval (`display.autoLock`, live; default 30 s, 0 = never) (locks) / 10 s on the lock screen; touch wakes; inhibitors, calls and the power sheet hold the screen on; proximity blanks during calls; incoming call card above the lock screen; suspend opt-in
 - Short press locks; long press opens the sheet with a haptic (tests exist)
 - Slide-to-power-off control; calls logind PowerOff/Reboot (mock: logs only)
+- Power sheet per overlays spec 8: no title; power track at statusBarHeight + 32 (x 24, 64 pt, white knob with a red
+  glyph, shimmering label), Restart capsule 16 pt below, emergency track at 0.62 H, round 64 pt Cancel with its label at
+  H - 56; status bar hidden. Taps outside the controls do nothing. Power off / Restart: heavy impact, the rest fades
+  (0.25 s), the screen fades to black with a spinner (0.5 s), then `powerOff()` / `reboot()`. Dismissed by Cancel, a
+  short power-key press (does not lock), an incoming call or 60 s without touches (`PowerSheet.idleTimeoutMs`).
+  objectNames: `powerSheet`, `powerSlider`, `rebootButton`, `emergencySlider`, `powerCancel`, `powerCancelLabel`,
+  `powerBlackout`, `powerSpinner`, `powerVeil`, `powerScrim`; `PowerSheet.committing` ("", "power", "reboot")
 - Screen off via KMS DPMS + backlight (the Display service is still a stub; power talks to logind itself)
 - Screens: `power-sheet.png` (+ `-light`/`-dark`, `power-sheet-drag-*`), `incoming-call-*.png`, `incoming-call-banner-*.png`, `low-battery-*.png`, `blanked.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L power` passes with no QML warnings
@@ -75,5 +82,10 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 ```sh
 scripts/build.sh && ctest --test-dir build -L power --output-on-failure
 build/bin/tessera-shot --state '{"powerMenuOpen":true,"locked":false}' --after-ms 1200 --out modules/power/screens/power-sheet.png
+for m in light dark; do
+  build/bin/tessera-shot --$m --state '{"powerMenuOpen":true,"locked":false}' --after-ms 1200 --out modules/power/screens/power-sheet-$m.png
+  build/bin/tessera-shot --$m --state '{"powerMenuOpen":true,"locked":false}' --script '[{"wait":1000},{"drag":{"from":[52,108],"to":[200,108],"ms":400,"release":false}},{"wait":100}]' --out modules/power/screens/power-sheet-drag-$m.png
+done
+build/bin/tessera-shot --state '{"powerMenuOpen":true,"locked":false}' --script '[{"wait":1000},{"drag":{"from":[52,108],"to":[200,108],"ms":400,"release":false}},{"wait":100}]' --out modules/power/screens/power-sheet-drag-mid.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```
