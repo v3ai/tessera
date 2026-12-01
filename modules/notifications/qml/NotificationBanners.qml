@@ -5,7 +5,9 @@
 //  * pull down to open the full text and the action buttons,
 //  * tap opens the app behind the notification,
 //  * it leaves by itself after `dwell` ms (not while touched; critical ones stay 3x
-//    longer, an opened one 2x), and a newer banner pushes the old one out,
+//    longer, an opened one 2x; apps set to persistent banners stay until handled),
+//  * a newer banner of the same app/thread updates this one in place (a small
+//    bump); one of another group pushes the old one out and drops in 80 ms later,
 //  * an opened banner sits on a dimmed backdrop: tap outside to dismiss it.
 //
 // Banners are not shown while locked (the lock screen lists them), for the app
@@ -31,6 +33,19 @@ Item {
 
     readonly property real restY: Theme.safeArea.top + Theme.spacing.xs
     readonly property real hiddenY: -(card.height + Theme.spacing.xl)
+    // Springs of 10.3: entry with a slight overshoot, exit without.
+    readonly property var bannerIn: ShellState.reduceMotion ? ({ response: 0.42, dampingFraction: 1.0 })
+                                                            : ({ response: 0.42, dampingFraction: 0.78 })
+    readonly property var bannerOut: ({ response: 0.30, dampingFraction: 1.0 })
+    // Delay of the next banner's entry after the old one started to leave.
+    readonly property int replaceOverlap: 80
+    // Settings > Notifications > <app> > Banner style: "temporary" (default) | "persistent".
+    function isPersistent(d) {
+        if (!d || !d.appId)
+            return false
+        return SettingsStore.valueAt(["notifications", "apps", d.appId, "bannerStyle"], "temporary") === "persistent"
+    }
+    readonly property bool persistent: _current !== null && isPersistent(_current)
 
     readonly property bool _canShow: !ShellState.locked && !ShellState.ncOpen && ShellState.ncProgress === 0
 
@@ -43,7 +58,7 @@ Item {
         if (_current && _current.id === id) {
             // The sender replaced the text: update in place, keep the card where it is.
             _current = d
-            hold.restart()
+            _restartHold()
             return
         }
         // The phone buzzes when something arrives, also when it is locked or the center is
@@ -52,14 +67,52 @@ Item {
             Haptics.notification(d.urgency >= 2 ? Haptics.Warning : Haptics.Success)
         if (!_canShow)
             return
+        if (_current && !_leaving && !_expanded && !drag.active && !finger.active && d.group === _current.group && d.group) {
+            // Same app / thread: the banner shows the newer one in place with a small bump (10.3).
+            NotificationStore.markSeen(_current.id)
+            _current = d
+            if (!ShellState.reduceMotion) {
+                bump.snapTo(0.02)
+                bump.animateTo(0)
+            }
+            _restartHold()
+            return
+        }
         if (_current) {
-            // Newer banner: queue it and let the old card leave unless a finger is on it.
+            // Newer banner of another group: queue it and let the old card leave unless a finger
+            // is on it; the new one drops in `replaceOverlap` ms later while the old one is still going.
             _queue = _queue.concat([d])
-            if (!drag.active)
-                _leave(0)
+            if (!drag.active && !finger.active)
+                _replace()
             return
         }
         _present(d)
+    }
+
+    // The current card hands over to a ghost copy that leaves on its own spring, so the next
+    // banner can start its entry before the old one is gone.
+    function _replace() {
+        if (!_current || _leaving)
+            return
+        ghost.notification = _current
+        ghost.expansion = grow.value
+        ghostSlide.snapTo(slide.value)
+        ghostSlide.animateTo(hiddenY - Theme.spacing.xl)
+        NotificationStore.markSeen(_current.id)
+        _current = null
+        _expanded = false
+        grow.snapTo(0)
+        slide.snapTo(hiddenY)
+        hold.stop()
+        overlap.restart()
+    }
+    Timer { id: overlap; interval: root.replaceOverlap; onTriggered: root._next() }
+
+    function _restartHold() {
+        if (persistent)
+            hold.stop()
+        else
+            hold.restart()
     }
 
     function _present(d) {
@@ -67,9 +120,11 @@ Item {
         _expanded = false
         _leaving = false
         grow.snapTo(0)
+        bump.snapTo(0)
         slide.snapTo(hiddenY)
+        slide.preset = bannerIn
         slide.animateTo(restY)
-        hold.restart()
+        _restartHold()
     }
 
     function _leave(velocity) {
@@ -81,6 +136,7 @@ Item {
             grow.animateTo(0)
         }
         hold.stop()
+        slide.preset = bannerOut
         slide.animateTo(hiddenY, velocity)
         // Already out of sight (a banner replaced before it finished dropping in): no spring to wait for.
         if (!slide.running)
@@ -126,7 +182,7 @@ Item {
         grow.animateTo(on ? 1 : 0)
         if (on)
             Haptics.impact(Haptics.Medium)   // the long look opens
-        hold.restart()
+        _restartHold()
     }
 
     Connections {
@@ -156,6 +212,8 @@ Item {
         interval: root.dwell * (root._current && root._current.urgency >= 2 ? 3 : root._expanded ? 2 : 1)
         running: false
         onTriggered: {
+            if (root.persistent)
+                return
             if (drag.active || tap.pressed)
                 restart()
             else
@@ -171,6 +229,25 @@ Item {
         onSettled: if (root._leaving) root._next()
     }
     SpringValue { id: grow; preset: Motion.snappy }
+    // In-place update bump (1.0 -> 1.02 -> 1.0).
+    SpringValue { id: bump; preset: Motion.snappy }
+    SpringValue { id: ghostSlide; preset: root.bannerOut }
+
+    // The previous banner on its way out while the next one drops in.
+    Item {
+        id: ghostCard
+        objectName: "bannerGhost"
+        x: card.x
+        y: ghostSlide.value
+        width: card.width
+        height: ghost.height
+        visible: ghostSlide.running && y > -height
+        NotificationCard {
+            id: ghost
+            width: parent.width
+            enabled: false
+        }
+    }
 
     // Backdrop while a banner is opened: tap outside the card to send it away.
     Rectangle {
@@ -193,18 +270,21 @@ Item {
     Item {
         id: card
         objectName: "banner"
-        x: Theme.spacing.m
+        x: NotificationActions.platterInset
         y: slide.value
-        width: root.width - 2 * Theme.spacing.m
+        width: root.width - 2 * NotificationActions.platterInset
         height: content.height
         visible: root._current !== null && y > -height
+        // Entry: scale 0.96 -> 1 and fade in over the first 30 % of the drop; bump on in-place updates.
+        readonly property real entry: Motion.clamp((slide.value - root.hiddenY) / Math.max(1, root.restY - root.hiddenY) / 0.3, 0, 1)
+        scale: (ShellState.reduceMotion ? 1 : 0.96 + 0.04 * entry) + bump.value
+        opacity: root._leaving || drag.active ? 1 : entry
 
         NotificationCard {
             id: content
             width: card.width
             notification: root._current || ({})
             expansion: grow.value
-            collapsedLines: 2
             onActionTriggered: (key) => {
                 NotificationStore.invokeAction(root._current.id, key)
                 root._leave(0)
@@ -216,6 +296,8 @@ Item {
             id: tap
             onTapped: root._open()
         }
+        // A finger resting on the banner (a newer one of the same app must not swap it under the finger).
+        PointHandler { id: finger }
 
         DragHandler {
             id: drag

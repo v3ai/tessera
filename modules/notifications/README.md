@@ -121,11 +121,14 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 ## Behavior
 
-- Banner: drops in on a material with a spring, follows the finger 1:1, swipe up (or fling) dismisses,
-  pull down opens the full text and action buttons, tap opens the app, auto-leaves after `dwell`
-  (not while touched; an opened banner stays 2x, a critical one 3x). A pulled-open banner dims the screen
-  behind it: tap outside to send it away. A newer banner collapses and replaces the old one; a replaced
-  notification updates the banner in place. Not shown while locked, while the center is open or being
+- Banner: 371 pt platter at x 11 (four body lines), drops in on `bannerIn` (0.42, 0.78: a slight overshoot,
+  scale 0.96 -> 1 and fade over the first 30 %), leaves on `bannerOut` (0.30, 1.0), follows the finger 1:1, swipe
+  up (or fling) dismisses, pull down opens the full text and action buttons, tap opens the app, auto-leaves after
+  `dwell` (not while touched; an opened banner stays 2x, a critical one 3x; `notifications.apps.<app>.bannerStyle`
+  = "persistent" keeps it until handled, `persistent`). A pulled-open banner dims the screen behind it: tap
+  outside to send it away. A newer banner of the same app / thread (`group`) or a replaced notification updates
+  the banner in place with a 1.02 bump; one of another group sends the old card off (`bannerGhost`) and drops in
+  80 ms later. Not shown while locked, while the center is open or being
   pulled, or for the app that is already in front; banners that were queued meanwhile are dropped (they
   are in the lists). The arrival haptic plays unless `suppress-sound`, also while locked or with the
   center open (a screen wake needs power, see the core-requests).

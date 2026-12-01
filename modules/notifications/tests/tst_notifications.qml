@@ -129,7 +129,8 @@ Item {
         }
         function showBanner(fields) {
             var id = NotificationStore.post(fields)
-            tryVerify(function () { return banners.active && Math.abs(banner().y - banners.restY) < 1.5 }, 3000)
+            tryVerify(function () { return banners.active && Math.abs(banner().y - banners.restY) < 5 }, 3000)
+            tryVerify(function () { return !banners.active || Math.abs(banner().y - banners.restY) < 0.5 }, 3000)
             return id
         }
         function chat(summary, body) {
@@ -495,6 +496,52 @@ Item {
             tryVerify(function () {
                 return banners.active && banners.current.summary === "Second" && Math.abs(banner().y - banners.restY) < 1.5
             }, 4000)
+        }
+
+        // Same app: the banner shows the newer one in place (no exit), with a small bump.
+        function test_sameGroupUpdatesInPlace() {
+            var first = showBanner({ appName: "Messages", appId: chatApp, summary: "One" })
+            var ghost = findChild(banners, "bannerGhost")
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Two" })
+            compare(banners.current.summary, "Two")
+            verify(!ghost.visible)
+            verify(Math.abs(banner().y - banners.restY) < 0.5)
+            verify(banner().scale > 1.005, "bump")
+            verify(NotificationStore.get(first).seen)
+            tryVerify(function () { return Math.abs(banner().scale - 1) < 0.002 }, 2000)
+        }
+
+        // Another app: the old card leaves (ghost) while the new one drops in 80 ms later.
+        function test_otherGroupReplacesWithOverlap() {
+            showBanner({ appName: "Messages", appId: chatApp, summary: "One" })
+            var ghost = findChild(banners, "bannerGhost")
+            NotificationStore.post({ appName: "Calendar", appId: calApp, summary: "Two" })
+            verify(ghost.visible)
+            tryVerify(function () { return banners.current && banners.current.summary === "Two" }, 500)
+            tryVerify(function () { return Math.abs(banner().y - banners.restY) < 5 }, 3000)
+            tryVerify(function () { return !ghost.visible }, 3000)
+        }
+
+        function test_persistentBannerStays() {
+            SettingsStore.setValueAt(["notifications", "apps", chatApp, "bannerStyle"], "persistent")
+            banners.dwell = 300
+            showBanner({ appName: "Messages", appId: chatApp, summary: "Stay" })
+            verify(banners.persistent)
+            wait(1500)   // five dwells
+            verify(banners.active)
+            // swiping it away still works
+            var p = centerOf(banner())
+            dragTo(p.x, p.y, p.x, p.y - 150, 6)
+            mouseRelease(root, p.x, p.y - 150)
+            tryVerify(function () { return !banners.active }, 3000)
+            SettingsStore.setValueAt(["notifications", "apps", chatApp, "bannerStyle"], "temporary")
+        }
+
+        function test_bannerFrameAndFourLines() {
+            showBanner({ appName: "Messages", appId: chatApp, summary: "Alex", body: longBody + " " + longBody + " " + longBody })
+            compare(banner().x, 11)
+            compare(banner().width, 371)
+            verify(findChild(banner(), "cardBody").lineCount >= 4)
         }
 
         function test_replacedNotificationUpdatesBannerInPlace() {
@@ -1123,9 +1170,9 @@ Item {
         }
 
         function test_anOpenedBannerLeavesByItselfLater() {
-            banners.dwell = 400
             showBanner({ appName: "Messages", appId: chatApp, summary: "Alex", body: longBody,
                          actions: [{ key: "reply", label: "Reply" }] })
+            banners.dwell = 400
             openBannerByPulling()
             // opened banners stay twice as long, but not forever
             tryVerify(function () { return !banners.active }, 4000)
