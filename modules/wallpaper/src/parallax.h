@@ -66,5 +66,6 @@ private:
     bool m_enabled = false;
     bool m_haveBase = false;
     qreal m_baseX = 0, m_baseY = 0;
-    qreal m_x = 0, m_y = 0;
+    qreal m_x = 0, m_y = 0;     // published (changes in steps of at least kPublishStep)
+    qreal m_sx = 0, m_sy = 0;   // smoothed tilt, continuous
 };

@@ -13,6 +13,7 @@ Item {
     Wallpaper { id: auto; anchors.fill: parent }
 
     Component { id: thumb; WallpaperThumbnail { width: 96; height: 208 } }
+    SignalSpy { id: tiltSpy; target: Parallax; signalName: "changed" }
 
     TestCase {
         name: "Wallpaper"
@@ -164,6 +165,20 @@ Item {
             verify(art.x >= -2 * home.range - 0.001, "never leaves the oversize margin")
             settleTilt(-4, 3, 30)
             verify(Parallax.x < 0)
+        }
+        // A phone lying still: the sensor jitters by a few hundredths of m/s^2. That must not move
+        // the wallpaper (each move re-renders every blur of it); a real tilt still does.
+        function test_parallaxIgnoresSensorNoise() {
+            Parallax.simulate(true)
+            Parallax.feed(0, 0, 33)
+            tiltSpy.clear()
+            for (var i = 0; i < 120; ++i)
+                Parallax.feed(i % 2 ? 0.04 : -0.04, i % 3 ? 0.03 : -0.03, 50)
+            compare(tiltSpy.count, 0)
+            compare(Parallax.x, 0)
+            settleTilt(1.0, 0, 6)
+            verify(tiltSpy.count > 0)
+            verify(Parallax.x > 0.05, "x " + Parallax.x)
         }
         function test_parallaxRestPoseAdapts() {
             Parallax.simulate(true)
