@@ -43,8 +43,13 @@ pmbootstrap (recommended; it knows the slots and sparse format):
 ```sh
 pmbootstrap flasher flash_rootfs --partition userdata
 pmbootstrap flasher flash_kernel
+pmbootstrap flasher flash_vbmeta      # required: disables verified boot
 fastboot reboot
 ```
+
+**The vbmeta step is required.** The stock Android `vbmeta` still verifies the
+boot partition; without a verification-disabled vbmeta the bootloader rejects
+the postmarketOS boot image and the phone keeps dropping back into fastboot.
 
 Plain fastboot equivalent (FP4 is A/B; pmOS boots slot `a`):
 
@@ -52,13 +57,27 @@ Plain fastboot equivalent (FP4 is A/B; pmOS boots slot `a`):
 fastboot set_active a
 fastboot flash boot_a  boot.img
 fastboot flash userdata fairphone-fp4.img        # sparse image, flashed as-is
-fastboot flash vbmeta_a --disable-verity --disable-verification vbmeta.img   # only if the bootloader refuses to boot, VERIFY
+fastboot flash vbmeta_a vbmeta-disabled.img      # required (see above)
 fastboot reboot
 ```
 
+`vbmeta-disabled.img` is attached to each release. It is the image
+`pmbootstrap flasher flash_vbmeta` generates:
+`avbtool make_vbmeta_image --flags 2 --padding_size 4096 --output vbmeta-disabled.img`
+(flags 2 = verification disabled, no descriptors).
+
+If the phone still returns to fastboot, check the slot state:
+
+```sh
+fastboot getvar all 2>&1 | grep -E 'unlocked|current-slot|slot-unbootable|slot-retry-count|slot-successful'
+```
+
+`unlocked: yes`, `current-slot: a`, `slot-unbootable:a: no` are expected.
+`fastboot set_active a` resets a slot the bootloader marked unbootable.
+
 The partitions pmOS uses on the FP4: `boot_a`/`boot_b` (kernel), `userdata`
 (rootfs, ext4 with a 512 MB `/boot` inside the image: `deviceinfo_boot_size` is 512 MB),
-`vbmeta_*` is left alone unless verification blocks boot. The Android `super`
+`vbmeta_*` gets the verification-disabled image. The Android `super`
 partition and modem/firmware partitions are not touched. To go back to Android
 use Fairphone's official recovery image / "Fairphone OS installer".
 
