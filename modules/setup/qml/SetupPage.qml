@@ -16,6 +16,9 @@ Item {
     property bool primaryEnabled: true
     property string secondaryText
     property bool showBack: true
+    // False while something covers the page (an action sheet): its content, back button and
+    // bottom buttons take no touches.
+    property bool interactive: true
     property bool fadeBottom: true
     // True while this is the settled, visible step.
     readonly property bool current: assistant && assistant.step === index
@@ -62,6 +65,7 @@ Item {
     Item {
         id: backButton
         objectName: "back"
+        enabled: page.interactive
         visible: page.showBack && page.index > 0
         x: 6
         y: Theme.safeArea.top + 4
@@ -119,6 +123,7 @@ Item {
 
     Item {
         id: area
+        enabled: page.interactive
         y: (subtitleText.visible ? subtitleText.y + subtitleText.height : titleText.y + titleText.height) + Theme.spacing.l
         width: page.width
         height: buttons.y - y - Theme.spacing.s
@@ -138,6 +143,7 @@ Item {
 
     Column {
         id: buttons
+        enabled: page.interactive
         x: Theme.margin + Theme.spacing.s
         width: page.width - x * 2
         y: page.height - Theme.safeArea.bottom - Theme.spacing.m - height

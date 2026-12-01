@@ -1,6 +1,8 @@
 // PasscodePage — the passcode is the account password (docs/specs/biometrics.md 4, task SU-1):
-// enter the password chosen when installing, create a 6 digit passcode, confirm it, then
-// `passcodeAuth.changeCode(old, new, "digits")` changes the account password.
+// enter the password chosen when installing, create a passcode, confirm it, then
+// `passcodeAuth.changeCode(old, new, kind)` changes the account password (also used to log in,
+// for sudo and SSH). "Passcode Options" under the keypad picks the format (biometrics 4.1):
+// 4 or 6 digits (submitted on the last digit) or a custom numeric code of 4..32 digits (Next).
 // Phases: "old" -> "create" -> "confirm" -> "saving" -> "set". "Set Up Later" skips it.
 // Nothing is written to settings.json (the legacy pbkdf2 record is gone).
 import QtQuick
@@ -22,32 +24,70 @@ SetupPage {
     // Old password typed on the keyboard (letters) instead of the keypad.
     property bool keyboardMode: false
     property string lastError: ""
-    readonly property int length: 6
+    // Format of the new code: "digits" (4 or 6, auto-submit) or "custom" (4..32 digits, Next).
+    property string newKind: "digits"
+    property int newLength: 6
+    readonly property bool custom: newKind === "custom"
+    // Digits of a fixed-length code; 0 for custom.
+    readonly property int length: custom ? 0 : newLength
     readonly property int maxOld: 32
+    readonly property int minCustom: 4
+    // Length of the code just set (dots of the "set" phase).
+    property int setLength: 6
+    readonly property int dotCount: !custom ? newLength
+                                  : Math.max(minCustom, phase === "set" ? setLength : entry.length)
+    readonly property bool optionsOpen: options.shown
 
     title: phase === "old" ? (codeSet ? qsTr("Enter Your Passcode") : qsTr("Enter Password"))
          : phase === "create" ? qsTr("Create a Passcode")
          : phase === "confirm" || phase === "saving" ? qsTr("Confirm Your Passcode")
          : qsTr("Passcode Set")
-    subtitle: phase === "set" ? qsTr("Your passcode protects this device when it is locked. It is also the password of this phone's account.")
+    subtitle: phase === "set" ? qsTr("Your passcode protects this device when it is locked. It is also the password of this phone's account, for logging in, sudo and SSH.")
             : message.length > 0 ? message
             : phase === "old" ? (codeSet ? qsTr("Enter your current passcode to change it.")
                                          : qsTr("Enter the password you chose when installing."))
-            : phase === "create" ? qsTr("A passcode keeps your data safe when the screen is locked.")
+            : phase === "create" ? (newKind === "digits" && newLength === 4
+                                    ? qsTr("A 4-digit code is much easier to guess. It also becomes the password of this phone's account.")
+                                    : qsTr("A passcode keeps your data safe when the screen is locked."))
+            : custom ? qsTr("Enter the same passcode again.")
+            : newLength === 4 ? qsTr("Enter the same four digits again.")
             : qsTr("Enter the same six digits again.")
-    primaryText: phase === "set" ? qsTr("Continue") : phase === "old" ? qsTr("Next") : ""
-    primaryEnabled: phase !== "old" || entry.length > 0
+    primaryText: phase === "set" ? qsTr("Continue")
+               : phase === "old" || (custom && (phase === "create" || phase === "confirm")) ? qsTr("Next") : ""
+    primaryEnabled: phase === "old" ? entry.length > 0
+                  : phase === "create" || phase === "confirm" ? (!custom || entry.length >= minCustom) && !locked
+                  : true
     secondaryText: phase === "set" ? qsTr("Change Passcode") : qsTr("Set Up Later")
+    // Nothing under the options sheet reacts while it is up or leaving (a tap on a row must not
+    // also press the key or button below it).
+    interactive: !options.visible
 
     function press(digit) {
-        const max = phase === "old" ? maxOld : length
-        if (phase === "set" || entry.length >= max || locked)
+        const max = phase === "old" || custom ? maxOld : length
+        if (phase === "set" || entry.length >= max || locked || optionsOpen)
             return
         Haptics.selection()
         entry += digit
         message = ""
-        if (phase !== "old" && entry.length === length)
+        if (phase !== "old" && !custom && entry.length === length)
             evaluate.restart()
+    }
+    // Custom format: Next submits the new code (4..32 digits).
+    function submitCustom() {
+        if (!custom || (phase !== "create" && phase !== "confirm") || entry.length < minCustom || locked)
+            return
+        Haptics.selection()
+        evaluate.restart()
+    }
+    // "Passcode Options": the format of the new code. Starts the entry over.
+    function chooseFormat(kind, len) {
+        newKind = kind === "custom" ? "custom" : "digits"
+        newLength = kind === "custom" ? 0 : (len === 4 ? 4 : 6)
+        entry = ""
+        first = ""
+        message = ""
+        if (phase === "confirm")
+            phase = "create"
     }
     function erase() {
         if (entry.length === 0 || locked)
@@ -79,6 +119,11 @@ SetupPage {
         first = ""
         oldCode = ""
         message = ""
+        if (!codeSet) {
+            newKind = "digits"
+            newLength = 6
+        }
+        options.hide()
         setKeyboardMode(false)
     }
     function fail(text, toPhase) {
@@ -97,7 +142,7 @@ SetupPage {
 
     onCurrentChanged: if (!current) reset()
     Component.onCompleted: reset()
-    onPrimaryClicked: phase === "old" ? submitOld() : assistant.next()
+    onPrimaryClicked: phase === "old" ? submitOld() : phase === "set" ? assistant.next() : submitCustom()
     onSecondaryClicked: {
         if (phase === "set") {
             // Change it again: the passcode just set is the old password now.
@@ -114,7 +159,7 @@ SetupPage {
 
     Timer {
         id: evaluate
-        interval: 160 // let the sixth dot fill before the page reacts
+        interval: 160 // let the last dot fill before the page reacts
         onTriggered: {
             if (page.phase === "create") {
                 page.first = page.entry
@@ -127,7 +172,7 @@ SetupPage {
             } else {
                 page.phase = "saving"
                 page.lastError = ""
-                page.auth.changeCode(page.oldCode, page.entry, "digits")
+                page.auth.changeCode(page.oldCode, page.entry, page.newKind)
             }
         }
     }
@@ -140,6 +185,7 @@ SetupPage {
             page.lastError = ok ? "" : String(error)
             if (ok) {
                 Haptics.notification(Haptics.Success)
+                page.setLength = page.entry.length
                 page.entry = ""
                 page.first = ""
                 page.oldCode = ""
@@ -172,7 +218,7 @@ SetupPage {
             spacing: Theme.spacing.l
             transform: Translate { x: shake.value }
             Repeater {
-                model: page.length
+                model: page.dotCount
                 Rectangle {
                     required property int index
                     readonly property bool filled: page.phase === "set" || page.phase === "saving"
@@ -299,6 +345,32 @@ SetupPage {
             }
         }
 
+        // The format of the new code (biometrics 4.1), under the keypad before the first digit.
+        ShellText {
+            id: optionsLink
+            objectName: "passcodeOptions"
+            anchors.horizontalCenter: parent.horizontalCenter
+            // Kept in the layout while the new code is typed so the keypad does not move.
+            visible: page.phase === "create" || page.phase === "confirm" || page.phase === "saving"
+            opacity: page.phase === "create" && page.entry.length === 0 && !page.locked
+                     ? (optionsTap.pressed ? 0.4 : 1) : 0
+            text: qsTr("Passcode Options")
+            font: Theme.subheadline
+            color: Theme.accent
+            Accessible.role: Accessible.Button
+            Accessible.name: text
+            Accessible.onPressAction: options.show()
+            TapHandler {
+                id: optionsTap
+                enabled: optionsLink.opacity > 0
+                margin: 12
+                onTapped: {
+                    Haptics.selection()
+                    options.show()
+                }
+            }
+        }
+
         // Face unlock is offered later, from Settings (biometrics spec, SU-1).
         Column {
             id: faceLater
@@ -321,6 +393,131 @@ SetupPage {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 elide: Text.ElideNone
+            }
+        }
+    }
+
+    // ---- "Passcode Options" action sheet: over the whole page, including its buttons.
+    Item {
+        id: options
+        objectName: "passcodeOptionsSheet"
+        parent: page
+        anchors.fill: parent
+        z: 10
+        property bool shown: false
+        visible: sheetIn.value > 0.002
+        function show() { shown = true; sheetIn.animateTo(1) }
+        function hide() { shown = false; sheetIn.animateTo(0) }
+        function choose(kind, len) {
+            hide()
+            Haptics.selection()
+            page.chooseFormat(kind, len)
+        }
+        SpringValue { id: sheetIn; preset: Motion.snappy }
+
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.dim.modal
+            opacity: sheetIn.value
+        }
+        // A tap outside the rows closes the sheet.
+        MouseArea {
+            anchors.fill: parent
+            onClicked: options.hide()
+        }
+        Column {
+            x: Theme.spacing.s
+            width: parent.width - 2 * Theme.spacing.s
+            y: parent.height - Theme.safeArea.bottom - height
+               + (1 - sheetIn.value) * (height + Theme.safeArea.bottom + Theme.spacing.l)
+            spacing: Theme.spacing.s
+
+            component SheetRow: Item {
+                id: sheetRow
+                property string label
+                property bool bold: false
+                property bool last: false
+                signal chosen()
+                width: parent ? parent.width : 0
+                height: 57
+                Accessible.role: Accessible.Button
+                Accessible.name: label
+                Accessible.onPressAction: chosen()
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.label
+                    opacity: rowTap.pressed ? 0.12 : 0
+                }
+                ShellText {
+                    anchors.centerIn: parent
+                    text: sheetRow.label
+                    font: Qt.font({ family: Theme.body.family, pixelSize: Theme.body.pixelSize + 3,
+                                    weight: sheetRow.bold ? Font.DemiBold : Font.Normal })
+                    color: Theme.accent
+                }
+                Rectangle {
+                    visible: !sheetRow.last
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    height: 0.5
+                    color: Theme.separator
+                }
+                TapHandler { id: rowTap; onTapped: sheetRow.chosen() }
+            }
+
+            Rectangle {
+                width: parent.width
+                height: choices.height
+                radius: Theme.radius.large
+                color: Theme.elevated.secondaryBackground
+                Column {
+                    id: choices
+                    width: parent.width
+                    ShellText {
+                        objectName: "passcodeOptionsMessage"
+                        x: Theme.margin
+                        width: parent.width - 2 * Theme.margin
+                        topPadding: Theme.spacing.m
+                        bottomPadding: Theme.spacing.m
+                        text: qsTr("A 4-digit code is much easier to guess. Your passcode is also the password for logging in, sudo and SSH.")
+                        font: Theme.footnote
+                        color: Theme.secondaryLabel
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        elide: Text.ElideNone
+                    }
+                    Rectangle { width: parent.width; height: 0.5; color: Theme.separator }
+                    SheetRow {
+                        objectName: "passcodeOption4"
+                        label: qsTr("4-Digit Numeric Code")
+                        onChosen: options.choose("digits", 4)
+                    }
+                    SheetRow {
+                        objectName: "passcodeOption6"
+                        label: qsTr("6-Digit Numeric Code")
+                        onChosen: options.choose("digits", 6)
+                    }
+                    SheetRow {
+                        objectName: "passcodeOptionCustom"
+                        label: qsTr("Custom Numeric Code")
+                        last: true
+                        onChosen: options.choose("custom", 0)
+                    }
+                }
+            }
+            Rectangle {
+                width: parent.width
+                height: 57
+                radius: Theme.radius.large
+                color: Theme.elevated.secondaryBackground
+                SheetRow {
+                    objectName: "passcodeOptionsCancel"
+                    anchors.fill: parent
+                    label: qsTr("Cancel")
+                    bold: true
+                    last: true
+                    onChosen: options.hide()
+                }
             }
         }
     }
