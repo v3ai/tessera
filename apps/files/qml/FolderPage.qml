@@ -29,7 +29,7 @@ Page {
     flickable: iconView ? grid : list
 
     // ---- actions ---------------------------------------------------------------------------
-    function activate(i, itemPath) {
+    function activate(i, itemPath, fromItem) {
         if (selecting) {
             folder.toggleSelected(i)
             KitHaptics.selection()
@@ -44,7 +44,7 @@ Page {
             }
             return
         }
-        opener.open(itemPath)
+        opener.open(itemPath, fromItem)
     }
     // Extensions hidden unless "Show All Extensions" (the binding re-reads on the preference).
     function nameOf(name, isDir, kind) { return FilesBackend.showExtensions ? name : FilesBackend.displayName(name, isDir, kind) }
@@ -369,9 +369,10 @@ Page {
                     iconColor: KitTheme[swipe.model.colorName] !== undefined ? KitTheme[swipe.model.colorName] : KitTheme.gray
                     chevron: swipe.model.isDir === true && !page.selecting
                     opacity: swipe.model.hidden ? 0.6 : 1
-                    onClicked: page.activate(swipe.index, swipe.model.path)
+                    onClicked: page.activate(swipe.index, swipe.model.path, tile)
                     onLongPressed: (x, y) => page.showMenu(row, x, y, swipe.index)
                     FileTile {
+                        id: tile
                         row: row
                         kind: swipe.model.kind
                         path: swipe.model.path
@@ -505,8 +506,8 @@ Page {
             MouseArea {
                 id: tap
                 anchors.fill: parent
-                onClicked: page.activate(cell.index, cell.model.path)
-                onDoubleClicked: page.activate(cell.index, cell.model.path)
+                onClicked: page.activate(cell.index, cell.model.path, thumb)
+                onDoubleClicked: page.activate(cell.index, cell.model.path, thumb)
                 onPressAndHold: (m) => { KitHaptics.impact(KitHaptics.Medium); page.showMenu(thumb, m.x - thumb.x, m.y - thumb.y, cell.index) }
             }
         }
@@ -563,7 +564,7 @@ Page {
     function buildMoreRows() {
         const rows = []
         const sortIcon = FilesBackend.ascending ? "arrow-up" : "arrow-down"
-        rows.push({ key: "select", text: "Select", icon: "check" })
+        rows.push({ key: "select", text: "Select" })
         if (isTrash) {
             rows.push({ key: "recoverAll", text: "Recover All", icon: "arrow-up" })
             rows.push({ key: "deleteAll", text: "Delete All", icon: "trash", destructive: true })

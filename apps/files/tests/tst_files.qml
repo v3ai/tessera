@@ -87,6 +87,9 @@ TestCase {
         FilesBackend.showHidden = false
         FilesBackend.showExtensions = false
     }
+    function cleanup() {
+        FilesBackend.ascending = true
+    }
 
     function test_browseListsLocationsAndOpensTheHome() {
         const nav = createTemporaryObject(stackComp, tc)
@@ -482,6 +485,95 @@ TestCase {
         compare(info.info.name, "Reading list.md")
         compare(find(info, "infoKind").value, "Text document")
         info.dismiss()
+    }
+
+    function test_previewSwipesHidesChromeAndDragsDownToDismiss() {
+        FilesBackend.ascending = false                 // Sunset, Harbour, Forest, Dunes
+        const nav = openFolderPage(FilesBackend.home + "/Pictures")
+        mouseClick(rowNamed(nav, "Sunset.png"))
+        settle(nav)
+        const page = nav.currentPage
+        compare(page.objectName, "previewPage")
+        verify(page.zooming, "opened from its thumbnail")
+        tryVerify(() => page.zoom > 0.98, 3000)
+        tryCompare(find(page, "previewImage"), "status", 1, 3000)
+        compare(page.siblings.map(p => FilesBackend.baseName(p)), ["Sunset.png", "Harbour.png", "Forest.png", "Dunes.png"])
+
+        // Swipe left: the next image of the folder in its sort order.
+        mousePress(page, 330, 420)
+        for (let x = 310; x >= 60; x -= 50)
+            mouseMove(page, x, 422)
+        mouseRelease(page, 60, 422)
+        tryVerify(() => page.path.endsWith("Harbour.png"), 2000)
+        tryVerify(() => Math.abs(page.swipeX) < 1, 3000)
+        // At the first image a right swipe only rubber-bands back.
+        page.path = page.siblings[0]
+        mousePress(page, 60, 420)
+        for (let x = 100; x <= 330; x += 50)
+            mouseMove(page, x, 422)
+        mouseRelease(page, 330, 422)
+        tryVerify(() => Math.abs(page.swipeX) < 1, 3000)
+        verify(page.path.endsWith("Sunset.png"))
+
+        // A tap hides the chrome on black, another brings it back.
+        mouseClick(page, 196, 420)
+        tryCompare(page, "chromeHidden", true, 1000)
+        tryVerify(() => page.chromeOpacity < 0.02, 2000)
+        compare(String(find(page, "viewerBackground").color), "#000000")
+        tryVerify(() => !find(page, "previewToolbar").visible, 2000)
+        mouseClick(page, 196, 420)
+        tryCompare(page, "chromeHidden", false, 1000)
+
+        // Dragging down 200 pt and letting go closes the preview.
+        mousePress(page, 196, 300)
+        for (let y = 320; y <= 500; y += 30)
+            mouseMove(page, 197, y)
+        mouseMove(page, 197, 500)
+        verify(page.dragDown > 150)
+        mouseRelease(page, 197, 500)
+        tryCompare(nav, "depth", 2, 4000)
+    }
+
+    function test_searchTabFindsFilesEverywhere() {
+        FilesBackend.clearRecentSearches()
+        const win = createTemporaryObject(mainComp, tc)
+        verify(win)
+        wait(300)
+        mouseClick(find(find(win, "tabBar"), "tab2"))
+        compare(win.tab, 2)
+        const stack = find(win, "searchStack")
+        const page = stack.currentPage
+        verify(find(page, "suggested").visible)
+        const field = find(page, "searchField")
+        mouseClick(field)
+        for (const c of "trip")
+            keyClick(c)
+        tryCompare(page, "query", "trip", 1000)
+        wait(100)
+        const rows = findAll(page, "searchResult")
+        const hit = rows.find(r => r.title === "Trip plan.txt")
+        verify(hit, "found " + rows.map(r => r.title))
+        compare(hit.subtitle, "Documents")
+        compare(rows[0].title, "Trip plan.txt", "a name starting with the query comes first")
+        mouseClick(hit)
+        tryCompare(stack, "depth", 2, 3000)
+        compare(FilesBackend.recentSearches[0], "trip")
+        stack.pop()
+        tryCompare(stack, "depth", 1, 3000)
+
+        // A kind token alone lists files of that kind from every location.
+        page.setQuery("")
+        page.setToken("images")
+        wait(100)
+        verify(find(page, "searchToken").visible)
+        const images = page.results
+        verify(images.length >= 6)
+        verify(images.every(r => r.kind === "image"))
+        verify(images.some(r => r.detail === "DCIM"), "the SD card is searched too")
+        mouseClick(find(page, "removeToken"))
+        compare(page.token, "")
+        verify(find(page, "recentSearch-trip"))
+        FilesBackend.clearRecentSearches()
     }
 
     function test_recentsAreGroupedByDayWithoutFolders() {

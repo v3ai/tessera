@@ -19,6 +19,7 @@
 #include <QTemporaryDir>
 #include <QStandardPaths>
 #include <QUrl>
+#include <QCollator>
 #include <QCoreApplication>
 #include <QPointer>
 #include <QThread>
@@ -433,6 +434,9 @@ void FilesBackend::load()
     m_ascending = o.value("ascending").toBool(m_ascending);
     m_showHidden = o.value("showHidden").toBool(m_showHidden);
     m_showExtensions = o.value("showExtensions").toBool(m_showExtensions);
+    m_recentSearches.clear();
+    for (const QJsonValue &v : o.value("recentSearches").toArray())
+        m_recentSearches << v.toString();
     m_recentsClearedAt = qint64(o.value("recentsClearedAt").toDouble());
     for (const QJsonValue &v : o.value("recentsHidden").toArray())
         m_recentsHidden.insert(v.toString());
@@ -453,6 +457,7 @@ void FilesBackend::save() const
                                       {"favorites", QJsonArray::fromStringList(m_favorites)},
                                       {"viewMode", m_viewMode}, {"sortKey", m_sortKey}, {"ascending", m_ascending},
                                       {"showHidden", m_showHidden}, {"showExtensions", m_showExtensions},
+                                      {"recentSearches", QJsonArray::fromStringList(m_recentSearches)},
                                       {"recentsClearedAt", double(m_recentsClearedAt)},
                                       {"recentsHidden", QJsonArray::fromStringList(QStringList(m_recentsHidden.begin(), m_recentsHidden.end()))},
                                       {"recentTimes", [this] {
@@ -749,4 +754,109 @@ bool FilesBackend::renderPdf(const QString &path, int width)
     });
     proc->start();
     return true;
+}
+
+// ----------------------------------------------------------------------------- global search (4.7)
+
+static bool kindMatches(const QString &token, const QString &kind)
+{
+    if (token.isEmpty())
+        return true;
+    if (token == QLatin1String("documents"))
+        return kind == QLatin1String("text") || kind == QLatin1String("pdf");
+    if (token == QLatin1String("images"))
+        return kind == QLatin1String("image");
+    if (token == QLatin1String("pdfs"))
+        return kind == QLatin1String("pdf");
+    if (token == QLatin1String("audio"))
+        return kind == QLatin1String("audio");
+    if (token == QLatin1String("videos"))
+        return kind == QLatin1String("video");
+    if (token == QLatin1String("archives"))
+        return kind == QLatin1String("archive");
+    return false;
+}
+
+QVariantList FilesBackend::search(const QString &query, const QString &kindToken, int limit) const
+{
+    // Every location (the phone and removable media), names first: prefix > substring > a match in
+    // the folder path. Hidden files and the trash are left out. At most `limit` results (400).
+    const QString q = query.trimmed();
+    if (q.isEmpty() && kindToken.isEmpty())
+        return {};
+    QStringList roots{m_home};
+    for (const QVariant &v : externalLocations())
+        roots << v.toMap().value("path").toString();
+    struct Hit { QString path; int rank; };
+    QList<Hit> hits;
+    int scanned = 0;
+    for (const QString &r : roots) {
+        QDirIterator it(r, QDir::AllEntries | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+        while (it.hasNext() && ++scanned < 50000) {
+            const QString p = it.next();
+            const QFileInfo fi = it.fileInfo();
+            if (!m_trashDir.isEmpty() && p.startsWith(m_trashDir + QLatin1Char('/')))
+                continue;
+            const QString kind = filesapp::kindOf(p, fi.isDir());
+            if (!kindToken.isEmpty() && (fi.isDir() || !kindMatches(kindToken, kind)))
+                continue;
+            int rank = 3;
+            if (q.isEmpty())
+                rank = 0;
+            else if (fi.fileName().startsWith(q, Qt::CaseInsensitive))
+                rank = 0;
+            else if (fi.fileName().contains(q, Qt::CaseInsensitive))
+                rank = 1;
+            else if (QDir(r).relativeFilePath(fi.absolutePath()).contains(q, Qt::CaseInsensitive) && !fi.isDir())
+                rank = 2;
+            if (rank > 2)
+                continue;
+            hits.append({p, rank});
+        }
+    }
+    const QCollator coll = filesapp::nameCollator();
+    std::stable_sort(hits.begin(), hits.end(), [&](const Hit &a, const Hit &b) {
+        if (a.rank != b.rank)
+            return a.rank < b.rank;
+        return coll.compare(QFileInfo(a.path).fileName(), QFileInfo(b.path).fileName()) < 0;
+    });
+    QVariantList out;
+    for (const Hit &h : hits) {
+        if (out.size() >= limit)
+            break;
+        QVariantMap m = describe(h.path);
+        // Where it lives: "Documents > Projects" (relative to its location; the location name at its root).
+        QString where;
+        for (const QString &r : roots) {
+            if (h.path.startsWith(r + QLatin1Char('/'))) {
+                where = QDir(r).relativeFilePath(QFileInfo(h.path).absolutePath());
+                if (where == QLatin1String("."))
+                    where = r == m_home ? QStringLiteral("On This Phone") : QFileInfo(r).fileName();
+                break;
+            }
+        }
+        m["detail"] = where.replace(QLatin1Char('/'), QStringLiteral(" > "));
+        out.append(m);
+    }
+    return out;
+}
+
+void FilesBackend::addRecentSearch(const QString &text)
+{
+    const QString t = text.trimmed();
+    if (t.isEmpty())
+        return;
+    m_recentSearches.removeAll(t);
+    m_recentSearches.prepend(t);
+    while (m_recentSearches.size() > 6)
+        m_recentSearches.removeLast();
+    save();
+    emit recentSearchesChanged();
+}
+
+void FilesBackend::clearRecentSearches()
+{
+    m_recentSearches.clear();
+    save();
+    emit recentSearchesChanged();
 }

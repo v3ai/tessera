@@ -39,6 +39,7 @@ class FilesBackend : public QObject
     Q_PROPERTY(QString archiver READ archiver WRITE setArchiver NOTIFY prefsChanged)   // bsdtar | zip+unzip | 7z path
     Q_PROPERTY(QStringList busyPaths READ busyPaths NOTIFY busyChanged)                // archives being written / read
     Q_PROPERTY(bool canUndoTrash READ canUndoTrash NOTIFY changed)
+    Q_PROPERTY(QStringList recentSearches READ recentSearches NOTIFY recentSearchesChanged)            // newest first, max 6
 
 public:
     // Normal construction: reads the environment (TESSERA_MOCK, HOME, XDG_*).
@@ -68,6 +69,13 @@ public:
     void setArchiver(const QString &path);
     QStringList busyPaths() const { return m_busy; }
     bool canUndoTrash() const { return !m_lastTrashed.isEmpty(); }
+    QStringList recentSearches() const { return m_recentSearches; }
+
+    // Global search (Search tab): every location; kindToken one of documents, images, pdfs, audio,
+    // videos, archives (or ""). [{name, path, kind, icon, color, detail "Documents > Projects"}]
+    Q_INVOKABLE QVariantList search(const QString &query, const QString &kindToken = QString(), int limit = 400) const;
+    Q_INVOKABLE void addRecentSearch(const QString &text);
+    Q_INVOKABLE void clearRecentSearches();
 
     // ---- folder view (F5)
     // The name a cell shows: without the extension unless showExtensions, for folders and unknown kinds.
@@ -159,6 +167,7 @@ signals:
     void pdfRendered(const QString &path, const QVariantList &pages);
     void archiveFinished(const QString &result, bool ok, const QString &error);
     void busyChanged();
+    void recentSearchesChanged();
 
 private:
     void init(const QString &home, const QString &stateDir, const QString &trashDir);
@@ -180,6 +189,7 @@ private:
     QList<QPair<QString, QString>> m_lastTrashed;   // (original, in trash)
     QHash<QString, qint64> m_recentTimes;           // opened files: when (ms)
     bool m_showExtensions = false;
+    QStringList m_recentSearches;
     QSet<QString> m_recentsHidden;                  // "Remove from Recents" on a modified-file entry
     qint64 m_recentsClearedAt = 0;                  // "Clear Recents": nothing older shows again
 

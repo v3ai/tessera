@@ -129,7 +129,7 @@ Page {
                                 MouseArea {
                                     id: tap
                                     anchors.fill: parent
-                                    onClicked: opener.open(cell.modelData.path)
+                                    onClicked: opener.open(cell.modelData.path, thumb)
                                     onPressAndHold: (m) => page.showMenu(thumb, m.x - thumb.x, m.y - thumb.y, cell.modelData.path)
                                 }
                             }

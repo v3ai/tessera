@@ -9,7 +9,8 @@ QtObject {
     property real bottomInset: 0            // handed to pushed folders (room for the tab bar)
     signal externalOpened(string path)
 
-    function open(path) {
+    // fromItem (optional): the thumbnail the preview zooms out of.
+    function open(path, fromItem) {
         if (!stack || path === "")
             return
         const kind = FilesBackend.kindOf(path)
@@ -20,7 +21,12 @@ QtObject {
         FilesBackend.addRecent(path)
         // PDFs always preview: rendered pages when a renderer exists, else a card with "Open With…".
         if (kind === "image" || kind === "text" || kind === "pdf") {
-            stack.push(Qt.resolvedUrl("PreviewPage.qml"), { "path": path, "kind": kind })
+            const props = { "path": path, "kind": kind }
+            if (fromItem && kind === "image") {
+                const r = fromItem.mapToItem(stack, 0, 0, fromItem.width, fromItem.height)
+                props.originRect = Qt.rect(r.x, r.y, r.width, r.height)
+            }
+            stack.push(Qt.resolvedUrl("PreviewPage.qml"), props)
         } else {
             FilesBackend.openExternally(path)
             externalOpened(path)
