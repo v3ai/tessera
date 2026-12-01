@@ -94,6 +94,49 @@ that fails (no pmbootstrap sideload support in your setup), copy
 `packages/edge/aarch64/tessera-*.apk` with `scp` and run
 `sudo apk add --allow-untrusted /tmp/tessera-*.apk` on the phone.
 
+## 4a. Apps: install and remove
+
+`postmarketos-ui-tessera` pulls in the core apps. Each app is its own package
+(`tessera-app-<name>`) on top of the shared toolkit `tessera-kit`, so any of them can be
+removed or re-added over SSH (`ssh user@172.16.42.1`):
+
+| Package | App | Notes |
+|---|---|---|
+| `tessera-app-phone` | Phone | ModemManager, callaudiod |
+| `tessera-app-messages` | Messages | SMS over ModemManager |
+| `tessera-app-contacts` | Contacts | |
+| `tessera-app-settings` | Settings | NetworkManager, BlueZ, upower |
+| `tessera-app-camera` | Camera | libcamera, GStreamer, PipeWire |
+| `tessera-app-photos` | Photos | |
+| `tessera-app-clock` | Clock | alarms, timers |
+| `tessera-app-browser` | Browser | Qt WebEngine (large) |
+| `tessera-app-files` | Files | no PDF preview (no Qt PDF in Alpine); PDFs open via xdg-open |
+| `tessera-app-calculator` | Calculator | |
+| `tessera-app-notes` | Notes | |
+| `tessera-app-weather` | Weather | needs network |
+| `tessera-app-music` | Music | Qt Multimedia, GStreamer |
+| `tessera-app-calendar` | Calendar | |
+| `tessera-app-reminders` | Reminders | |
+| `tessera-dev-apps` | Kit Gallery, app template | developer apps, not installed by default |
+
+```sh
+sudo apk add tessera-app-browser          # install (or re-install) one app
+sudo apk del tessera-app-browser          # remove it; the launcher entry disappears
+apk info -vv | grep '^tessera'            # what is installed
+```
+
+`apk del` of an app keeps `tessera-kit` and the shell. Because `postmarketos-ui-tessera`
+depends on the core apps, apk removes that meta package together with the app (it lists
+this before asking). That is harmless, but to keep the rest of the UI pinned, install the
+pieces you want explicitly first:
+
+```sh
+sudo apk add tessera tessera-kit tessera-app-phone tessera-app-messages ...   # the apps you keep
+sudo apk del postmarketos-ui-tessera tessera-app-browser
+```
+
+(The system services the meta package pulled in stay installed.)
+
 ## 5. Logs
 
 Tessera runs under tinydm, which redirects the session output to a file:
@@ -128,7 +171,8 @@ physical VT; see `docs/DEVICE.md` for the bring-up checklist.
   secondary phone: do not rely on this as your only phone.
 - **Camera**: the rear/front cameras are only partly supported (libcamera
   work in progress); **autofocus does not work**, photos are fixed-focus and
-  soft. Tessera ships no camera app.
+  soft. The Camera app (`tessera-app-camera`) uses libcamera through GStreamer/PipeWire and
+  shows "No camera available" when the pipeline cannot start.
 - Cellular data and SMS work via ModemManager; the SIM may need an APN set once.
 - Suspend and wake-on-call/alarm are supported by the kernel but occasionally
   fail to wake the display; the shell has no suspend logic of its own yet.
@@ -140,12 +184,8 @@ physical VT; see `docs/DEVICE.md` for the bring-up checklist.
 
 ## Untested on aarch64
 
-The package build runs the test suite under QEMU, where 10 of 53 tests are
-skipped, so these have no aarch64 coverage yet: applibrary.tst_applibrary,
-search.tst_search, osd.tst_osd, setup.tst_setup, homescreen.tst_homescreen and
-appswitcher.gesture_{flick-home,medium-flick,close-card,relaunch,tap-stop}.
-Keyboard focus in search, setup and overlays in particular may misbehave on the
-phone; please report it. See `packaging/pmos/README.md`.
+See `packaging/pmos/README.md` ("Tests not run on aarch64") for the tests the package
+build skips under QEMU, if any.
 
 ## Built images (this repository state)
 
