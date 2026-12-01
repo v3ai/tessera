@@ -48,12 +48,16 @@ fastboot erase dtbo_a                 # required: see below
 fastboot reboot
 ```
 
-**Erasing `dtbo` is required.** The stock Android device-tree overlays in `dtbo`
-do not apply to the mainline device tree in the postmarketOS boot image, and the
-bootloader then refuses to load it: `fastboot boot boot.img` fails with
-`Failed to load/authenticate boot image: Load Error` and a normal boot falls
-back to fastboot. Erase `dtbo` for the active slot (`dtbo_a`). The original
-`dtbo` is in Fairphone's factory image if you go back to Android.
+**Erasing `dtbo` is required** (postmarketOS wiki): the stock Android device-tree
+overlays in `dtbo` do not apply to the mainline device tree. Erase it for the
+active slot (`dtbo_a`). The original `dtbo` is in Fairphone's factory image if
+you go back to Android.
+
+**Open issue (2026-12-01):** on the first real FP4, `fastboot boot boot.img` fails
+with `Failed to load/authenticate boot image: Load Error` even with vbmeta
+disabled and dtbo erased. The release ships `fp4-boot-tests.tar.zst` (five
+boot-image variants plus `run-tests.sh`, RAM-boot only) to find which property
+the bootloader rejects.
 
 **The vbmeta step is required.** The stock Android `vbmeta` still verifies the
 boot partition; without a verification-disabled vbmeta the bootloader rejects
