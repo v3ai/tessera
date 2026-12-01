@@ -19,4 +19,12 @@ if(TESSERA_BUILD_TESTS)
         LABELS "keyboard"
         SKIP_RETURN_CODE 77
         TIMEOUT 120)
+    # The keyboard's own tests always run with the virtual keyboard input method, also where
+    # the other tests use TESSERA_TEST_IM_MODULE=none (cmake/Tessera.cmake).
+    get_directory_property(_kb_tests TESTS)
+    foreach(t IN LISTS _kb_tests)
+        if(t MATCHES "^keyboard\\.tst_")
+            set_property(TEST "${t}" APPEND PROPERTY ENVIRONMENT "QT_IM_MODULE=qtvirtualkeyboard")
+        endif()
+    endforeach()
 endif()

@@ -23,7 +23,7 @@ if(TESSERA_BUILD_TESTS)
                          --script "${CMAKE_CURRENT_SOURCE_DIR}/tests/search-keyboard.json"
                          --out "${CMAKE_BINARY_DIR}/test-shots/search-keyboard.png")
         set_tests_properties(search.e2e_keyboard PROPERTIES
-            LABELS "search;shot" ENVIRONMENT "${TESSERA_TEST_ENV}" TIMEOUT 90)
+            LABELS "search;shot" ENVIRONMENT "${TESSERA_TEST_VKB_ENV}" TIMEOUT 90)
     else()
         message(STATUS "search: virtual keyboard input context plugin not found, "
                        "search.e2e_keyboard not registered")

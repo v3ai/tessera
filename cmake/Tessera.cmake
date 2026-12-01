@@ -25,18 +25,23 @@
 #   tessera_<name>plugin   QML plugin + qmldir in build/qml/Tessera/<Name>/
 #   tessera_<name>_qmllint qmllint target (cmake --build build --target tessera_<name>_qmllint)
 
+# Input method of the test processes. The pmOS package check sets "none" under QEMU, where the
+# virtual keyboard's Hunspell input method drops all but the first synthetic key of a keyClick
+# sequence. Tests of the keyboard itself use TESSERA_TEST_VKB_ENV, which always has it.
+set(TESSERA_TEST_IM_MODULE "qtvirtualkeyboard" CACHE STRING "QT_IM_MODULE for tests (qtvirtualkeyboard or none)")
 set(TESSERA_TEST_ENV
     "QT_QPA_PLATFORM=offscreen"
     "TESSERA_MOCK=1"
     "TESSERA_EPHEMERAL=1"
     "TESSERA_FAKE_TIME=2026-06-01T10:30:00"
-    "QT_IM_MODULE=qtvirtualkeyboard"
+    "QT_IM_MODULE=${TESSERA_TEST_IM_MODULE}"
     "QT_QUICK_CONTROLS_STYLE=Basic"
     "QT_FORCE_STDERR_LOGGING=1"
     "QML_IMPORT_PATH=${TESSERA_QML_DIR}"
     "TESSERA_QML_DIR=${TESSERA_QML_DIR}"
     "TESSERA_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
 )
+set(TESSERA_TEST_VKB_ENV ${TESSERA_TEST_ENV} "QT_IM_MODULE=qtvirtualkeyboard")
 # Any QML/Qt warning printed during a test fails it (quality bar: no QML warnings).
 # Use TestCase.ignoreWarning() / QTest::ignoreMessage() for intentional ones.
 set(TESSERA_TEST_FAIL_REGEX "QWARN|QCRITICAL|QFATAL|\\.qml:[0-9]+|Binding loop|ReferenceError|TypeError")
