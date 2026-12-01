@@ -173,7 +173,13 @@ private slots:
         put(d.filePath(".hidden"), "h");
         QDir().mkpath(d.filePath("Zed"));
         QDir().mkpath(d.filePath("alpha"));
-        QFile(d.filePath("a2.txt")).setFileTime(QDateTime(QDate(2026, 1, 1), QTime(0, 0)), QFileDevice::FileModificationTime);
+        {
+            // setFileTime() needs an open file; unopened it silently fails and the
+            // date order below then depends on creation timing (flaky under load).
+            QFile old(d.filePath("a2.txt"));
+            QVERIFY(old.open(QIODevice::ReadWrite));
+            QVERIFY(old.setFileTime(QDateTime(QDate(2026, 1, 1), QTime(0, 0)), QFileDevice::FileModificationTime));
+        }
 
         FolderModel m;
         m.setPath(d.path());
