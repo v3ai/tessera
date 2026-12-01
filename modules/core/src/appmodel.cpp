@@ -567,10 +567,27 @@ QStringList AppModel::childEnvironment()
 {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     for (const char *k : {"QT_SCALE_FACTOR", "QT_SCREEN_SCALE_FACTORS", "QT_SCALE_FACTOR_ROUNDING_POLICY",
-                          "QT_QPA_EGLFS_INTEGRATION", "QT_QPA_EGLFS_KMS_CONFIG", "QT_QPA_EGLFS_HIDECURSOR",
-                          "QT_QPA_EGLFS_ALWAYS_SET_MODE", "QT_QPA_GENERIC_PLUGINS", "QT_QUICK_BACKEND",
-                          "QT_IM_MODULE", "QT_IM_MODULES", "QSG_RENDER_LOOP", "QT_WAYLAND_SHELL_INTEGRATION", "DISPLAY"})
+                          "QT_QPA_GENERIC_PLUGINS", "QT_QUICK_BACKEND", "QT_IM_MODULE", "QT_IM_MODULES",
+                          "QSG_RENDER_LOOP", "QT_WAYLAND_SHELL_INTEGRATION", "DISPLAY", "TESSERA_SESSION",
+                          "TESSERA_SOCKET"})
         env.remove(QLatin1String(k));
+    // Every eglfs/KMS variable is the compositor's (apps given them try to drive DRM themselves).
+    const QStringList keys = env.keys();
+    for (const QString &k : keys)
+        if (k.startsWith(QLatin1String("QT_QPA_EGLFS_")))
+            env.remove(k);
+    // X11 apps: the shell's own xwayland-satellite (TESSERA_X11_DISPLAY), else the display the
+    // session's tessera-xwayland.service publishes. Without either, no DISPLAY (a nested run
+    // must not reach the host X server).
+    QString x11 = qEnvironmentVariable("TESSERA_X11_DISPLAY");
+    if (x11.isEmpty()) {
+        const QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+        QFile f(runtime + QStringLiteral("/tessera-xwayland-display"));
+        if (!runtime.isEmpty() && f.open(QIODevice::ReadOnly))
+            x11 = QString::fromLocal8Bit(f.readLine().trimmed());
+    }
+    if (x11.startsWith(QLatin1Char(':')))
+        env.insert(QStringLiteral("DISPLAY"), x11);
     const QString socket = Session::instance()->socketName();
     if (!socket.isEmpty())
         env.insert(QStringLiteral("WAYLAND_DISPLAY"), socket);

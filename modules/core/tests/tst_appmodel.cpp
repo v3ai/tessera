@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <QFile>
 #include <QImage>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include "appmodel.h"
@@ -169,6 +171,51 @@ private Q_SLOTS:
         for (const QString &kv : env)
             QVERIFY2(!kv.startsWith(QLatin1String("QT_SCALE_FACTOR=")), "compositor scale must not leak into apps");
         qunsetenv("QT_SCALE_FACTOR");
+    }
+
+    // Packaging request: nothing of the compositor's eglfs session reaches apps.
+    void childEnvironmentDropsCompositorVariables()
+    {
+        qputenv("QT_QPA_EGLFS_KMS_ATOMIC", "1");
+        qputenv("QT_QPA_EGLFS_INTEGRATION", "eglfs_kms");
+        qputenv("TESSERA_SESSION", "1");
+        qputenv("TESSERA_SOCKET", "wayland-9");
+        const QStringList env = AppModel::childEnvironment();
+        for (const QString &kv : env) {
+            QVERIFY2(!kv.startsWith(QLatin1String("QT_QPA_EGLFS_")), qPrintable(kv));
+            QVERIFY2(!kv.startsWith(QLatin1String("TESSERA_SESSION=")), qPrintable(kv));
+            QVERIFY2(!kv.startsWith(QLatin1String("TESSERA_SOCKET=")), qPrintable(kv));
+        }
+        for (const char *k : {"QT_QPA_EGLFS_KMS_ATOMIC", "QT_QPA_EGLFS_INTEGRATION", "TESSERA_SESSION", "TESSERA_SOCKET"})
+            qunsetenv(k);
+    }
+
+    // Shell and packaging requests: DISPLAY only for the session's own X display.
+    void childEnvironmentDisplay()
+    {
+        QTemporaryDir runtime;
+        QVERIFY(runtime.isValid());
+        const QByteArray oldRuntime = qgetenv("XDG_RUNTIME_DIR");
+        qputenv("XDG_RUNTIME_DIR", QFile::encodeName(runtime.path()));
+        qputenv("DISPLAY", ":42"); // the host's (nested run): never handed on
+        auto display = [] {
+            const QStringList env = AppModel::childEnvironment();
+            for (const QString &kv : env)
+                if (kv.startsWith(QLatin1String("DISPLAY=")))
+                    return kv.mid(8);
+            return QString();
+        };
+        QCOMPARE(display(), QString());
+        QFile f(runtime.path() + QStringLiteral("/tessera-xwayland-display"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(":3\n");
+        f.close();
+        QCOMPARE(display(), QStringLiteral(":3"));
+        qputenv("TESSERA_X11_DISPLAY", ":1"); // the shell's own satellite wins
+        QCOMPARE(display(), QStringLiteral(":1"));
+        qunsetenv("TESSERA_X11_DISPLAY");
+        qunsetenv("DISPLAY");
+        qputenv("XDG_RUNTIME_DIR", oldRuntime);
     }
 
     void appIconRendering()
