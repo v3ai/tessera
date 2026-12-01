@@ -225,5 +225,58 @@ Item {
             compare(t.children[0].parallaxWanted, false)
             compare(t.children[0].zoom, 1)
         }
+
+        // --- blur (WP-1) -------------------------------------------------------
+        function test_blurFollowsFolderAndLibrary() {
+            tryVerify(() => auto.blur < 0.001, 3000)          // an earlier test's folder may still be settling
+            compare(lock.blur, 0)
+            ShellState.folderOpen = true
+            verify(auto.blur < 1, "springs in, no jump: " + auto.blur)
+            tryVerify(() => auto.blur > 5 && auto.blur < 25, 3000)   // seen in between
+            tryVerify(() => Math.abs(auto.blur - 30) < 0.1, 3000)
+            ShellState.folderOpen = false
+            tryVerify(() => auto.blur < 0.05, 3000)
+            ShellState.appLibraryOpen = true
+            tryVerify(() => Math.abs(auto.blur - 30) < 0.1, 3000)
+            ShellState.appLibraryOpen = false
+            tryVerify(() => auto.blur < 0.05, 3000)
+            compare(lock.blur, 0)                              // the lock variant never blurs on its own
+        }
+        function test_searchBlurIsOneToOne() {
+            tryVerify(() => auto.blur < 0.001, 3000)
+            ShellState.searchProgress = 0.25
+            fuzzyCompare(auto.blur, 7.5, 0.001)
+            ShellState.searchProgress = 0.8
+            fuzzyCompare(auto.blur, 24, 0.001)
+            ShellState.searchProgress = 0
+            compare(auto.blur, 0)
+            ShellState.searchOpen = true
+            compare(auto.blur, 30)
+            ShellState.searchOpen = false
+            compare(auto.blur, 0)
+        }
+        function test_softwareRendererDimsInstead() {
+            tryVerify(() => auto.blur < 0.001 && auto.dim < 0.001, 3000)
+            // the test runner uses the software renderer: no GPU effects
+            compare(auto.effectsAvailable, false)
+            const veil = auto.children[auto.children.length - 1]
+            const art = auto.children[0]
+            ShellState.searchProgress = 1
+            fuzzyCompare(auto.veilOpacity, 0.3 + 0.15, 0.001)   // search dim + blur fallback
+            fuzzyCompare(veil.opacity, 0.45, 0.001)
+            compare(art.layer.enabled, false)                  // no effect layer on the software path
+            ShellState.searchProgress = 0.5
+            fuzzyCompare(veil.opacity, 0.15 + 0.075, 0.001)
+            // with effects the blur is a layer effect and the veil is the plain dim
+            auto.effectsAvailable = true
+            verify(art.layer.enabled)
+            fuzzyCompare(veil.opacity, 0.15, 0.001)
+            ShellState.searchProgress = 0
+            verify(!art.layer.enabled)                         // sharp at rest: no layer
+            compare(veil.opacity, 0)
+            auto.effectsAvailable = Qt.binding(() => GraphicsInfo.api !== GraphicsInfo.Software
+                                                      && GraphicsInfo.api !== GraphicsInfo.Unknown
+                                                      && !LiveSettings.reduceTransparency)
+        }
     }
 }

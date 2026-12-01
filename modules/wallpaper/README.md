@@ -24,7 +24,9 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - `wallpaperId: string` - which wallpaper; follows `WallpaperStore.homeId/lockId` for this variant, assignable for previews
   - `dark: bool` - appearance, follows `ShellState.darkMode` (palettes crossfade with a spring)
   - `parallax: bool` - tilt parallax on/off (default on; auto-off under `ShellState.reduceMotion`, while an app covers home, or when no accelerometer exists)
-  - `dim`/`zoom` stay assignable only as overrides for tests/screenshots; no other module writes them or `Backdrops.wallpaper.*`
+  - `blur: real` - blur radius in points. Home computes it itself: springs to 30 while `folderOpen || appLibraryOpen`, and is `30 * searchShown` (1:1 with the search pull). A GPU blur (`MultiEffect`) of the cached art layer, enabled only while blur > 0.2
+  - `effectsAvailable: bool` - GPU blur usable (not the software renderer, no reduce transparency). Without it the blur becomes extra dim: the veil shows `veilOpacity = dim + 0.15 * min(1, blur / 30)`
+  - `dim`/`zoom`/`blur` stay assignable only as overrides for tests/screenshots; no other module writes them or `Backdrops.wallpaper.*`
 
 - **WallpaperThumbnail** `{ wallpaperId, dark }` - static preview for pickers
 - **WallpaperStore** (singleton, C++) - `homeId`, `lockId` (read/write), `setHome(id)`, `setLock(id)`, `setBoth(id)` (unknown ids are rejected, return false), `idFor("home"|"lock")`, `entry(id)`, `ids()`, `has(id)`, `defaultId`, `count`, and `model` (a list model with roles `id name style seed light dark isHome isLock`, ready for a Settings grid). Selection persists in `<configDir>/wallpaper.ini` unless `Session.ephemeral`.
@@ -44,7 +46,7 @@ are ignored. `wallpaper.ini` is still written for older builds and read at start
 
 ## ShellState
 
-Reads: darkMode (dark appearance variant); folderOpen, appLibraryOpen, searchOpen, searchProgress (dim); appVisible, locked, lockProgress (zoom)
+Reads: darkMode (dark appearance variant); folderOpen, appLibraryOpen, searchOpen, searchProgress (dim, blur); appVisible, locked, lockProgress (zoom)
 
 Writes: - (read only)
 
@@ -55,7 +57,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Default wallpapers are original art (generated gradients/shapes or SVG made in-repo); light and dark variants
 - `zoom` and `dim` animate without re-rendering the image (GPU transform only); bool-driven parts spring, finger-driven parts (search pull, unlock drag) follow 1:1
 - Automatic dim/zoom rules above keep working (tests exist); changing a rule is a contract change: update this README and tell the homescreen/appswitcher owners
-- Screens: `wallpaper-home.png`, `wallpaper-lock.png`, `wallpaper-dark.png`
+- Screens: `wallpaper-home.png`, `wallpaper-lock.png`, `wallpaper-dark.png`, `wallpaper-blur.png` (folder open, GL blur)
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L wallpaper` passes with no QML warnings
 - Existing tests in `modules/wallpaper/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/wallpaper/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -77,5 +79,6 @@ scripts/build.sh && ctest --test-dir build -L wallpaper --output-on-failure
 build/bin/tessera-shot --component Tessera.Wallpaper/Wallpaper --out modules/wallpaper/screens/wallpaper-home.png
 build/bin/tessera-shot --component Tessera.Wallpaper/Wallpaper --props '{"variant":"lock","wallpaperId":"tides"}' --out modules/wallpaper/screens/wallpaper-lock.png
 build/bin/tessera-shot --component Tessera.Wallpaper/Wallpaper --dark --props '{"wallpaperId":"orchid"}' --out modules/wallpaper/screens/wallpaper-dark.png
+build/bin/tessera-shot --component Tessera.Wallpaper/Wallpaper --state '{"folderOpen":true}' --after-ms 900 --out modules/wallpaper/screens/wallpaper-blur.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```
