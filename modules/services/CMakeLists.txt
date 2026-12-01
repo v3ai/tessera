@@ -72,3 +72,46 @@ if(TESSERA_PAM_LIBRARY AND TESSERA_PAM_INCLUDE_DIR)
 else()
     message(STATUS "services: libpam not found, passcode PAM backend and tessera-chauthtok disabled")
 endif()
+
+# ---------------------------------------------------------------------------
+# Face unlock (docs/specs/biometrics.md part A).
+# tessera_facecore: OpenCV-free maths + the FaceEngine1 object behind interfaces;
+# always built, so the host tests run without OpenCV or libcamera.
+add_library(tessera_facecore STATIC
+    faced/facecore.cpp faced/facecore.h faced/faceengine.cpp faced/faceengine.h)
+set_target_properties(tessera_facecore PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(tessera_facecore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/faced")
+target_link_libraries(tessera_facecore PUBLIC Qt6::Core Qt6::Gui Qt6::DBus)
+foreach(_t tst_facecore tst_faceengine)
+    if(TARGET tessera_services_${_t})
+        target_link_libraries(tessera_services_${_t} PRIVATE tessera_facecore)
+    endif()
+endforeach()
+
+# tessera-faced: only where OpenCV (dnn + objdetect) and libcamera are found
+# (pmOS: opencv-dev libcamera-dev); skipped cleanly elsewhere.
+find_package(OpenCV 4.8 QUIET COMPONENTS core imgproc dnn objdetect)
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(TESSERA_LIBCAMERA QUIET IMPORTED_TARGET libcamera)
+endif()
+if(OpenCV_FOUND AND TESSERA_LIBCAMERA_FOUND)
+    add_executable(tessera-faced
+        faced/main.cpp
+        faced/camera_libcamera.cpp faced/camera_libcamera.h
+        faced/model_opencv.cpp faced/model_opencv.h)
+    target_link_libraries(tessera-faced PRIVATE tessera_facecore ${OpenCV_LIBS} PkgConfig::TESSERA_LIBCAMERA)
+    target_include_directories(tessera-faced PRIVATE ${OpenCV_INCLUDE_DIRS})
+    # libcamera's headers use `signals` as an identifier.
+    target_compile_definitions(tessera-faced PRIVATE QT_NO_KEYWORDS
+        TESSERA_FACE_MODELS_DIR="${CMAKE_INSTALL_FULL_DATADIR}/tessera/face")
+    install(TARGETS tessera-faced RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/tessera")
+    set(TESSERA_FACED_EXEC "${CMAKE_INSTALL_FULL_LIBEXECDIR}/tessera/tessera-faced")
+    configure_file(faced/org.tessera.FaceEngine1.service.in
+        "${CMAKE_CURRENT_BINARY_DIR}/org.tessera.FaceEngine1.service" @ONLY)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/org.tessera.FaceEngine1.service"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/dbus-1/services")
+    message(STATUS "services: building tessera-faced (OpenCV ${OpenCV_VERSION}, libcamera ${TESSERA_LIBCAMERA_VERSION})")
+else()
+    message(STATUS "services: OpenCV (dnn, objdetect) or libcamera not found, tessera-faced not built")
+endif()
