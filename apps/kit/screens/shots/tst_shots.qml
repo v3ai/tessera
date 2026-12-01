@@ -36,7 +36,7 @@ TestCase {
                 Rectangle {
                     x: 16; width: parent.width - 32; height: 216; radius: 12
                     color: KitTheme.groupedRowBackground
-                    WheelPicker {
+                    KitWheelPicker {
                         anchors.fill: parent
                         columns: [{ model: ["January", "February", "March", "April", "May", "June", "July",
                                             "August", "September", "October", "November", "December"],
@@ -48,7 +48,7 @@ TestCase {
                 Rectangle {
                     x: 16; width: parent.width - 32; height: 216; radius: 12
                     color: KitTheme.groupedRowBackground
-                    WheelPicker {
+                    KitWheelPicker {
                         anchors.fill: parent
                         columns: [{ count: 24, labelAt: (i) => String(i), unit: "hours", alignment: "right", index: 1, width: 150 },
                                   { count: 60, labelAt: (i) => String(i), unit: "min", alignment: "right", index: 30, width: 150 }]
@@ -137,6 +137,60 @@ TestCase {
                 return r
         }
         return null
+    }
+    Component {
+        id: menuScene
+        Rectangle {
+            width: 393
+            height: 807
+            color: KitTheme.groupedBackground
+            property alias row: holdRow
+            property alias menu: cm
+            Item {
+                id: content
+                anchors.fill: parent
+                Column {
+                    y: 40
+                    width: parent.width
+                    spacing: 16
+                    KitText { x: 16; text: "Notes"; font: KitTheme.largeTitle }
+                    Rectangle {
+                        x: 16; width: parent.width - 32; height: 3 * 60; radius: 12
+                        color: KitTheme.groupedRowBackground
+                        clip: true
+                        Column {
+                            width: parent.width
+                            ListRow { title: "Groceries"; subtitle: "Milk, eggs, bread" }
+                            ListRow {
+                                id: holdRow
+                                title: "Trip ideas"
+                                subtitle: "Coast road, two nights"
+                                contextMenu: cm
+                            }
+                            ListRow { title: "Reading list"; subtitle: "Four books"; isLast: true }
+                        }
+                    }
+                }
+            }
+            ContextMenu {
+                id: cm
+                anchors.fill: parent
+                backdropSource: content
+                items: [{ text: "Favourite", icon: "star" },
+                        { inline: true, children: [{ text: "Share copy", icon: "share" }, { text: "Move to folder", icon: "folder" }] },
+                        { text: "Delete", icon: "trash", destructive: true }]
+            }
+        }
+    }
+    function test_context_menu_preview() {
+        const s = createTemporaryObject(menuScene, tc)
+        wait(200)
+        mousePress(s.row, 120, 30)
+        wait(1300)
+        save(s, "context-menu-preview")
+        mouseRelease(s.row, 120, 30)
+        s.menu.dismiss()
+        wait(500)
     }
     function test_pickers_wheels() {
         const s = createTemporaryObject(wheelsScene, tc)

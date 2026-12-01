@@ -5,6 +5,10 @@
 //   ListRow { title: "Delete all"; destructive: true }
 //   ListRow { iconName: "wifi"; iconColor: KitTheme.blue; title: "Wi-Fi" }  coloured icon tile
 // Extra custom trailing content goes into `trailingContent` (default property).
+// Context menu: set `contextMenu` (a ContextMenu) and optionally `contextMenuItems`; holding the
+// row squeezes it from 0.15 s and at 0.5 s lifts it out as a preview with the menu beside it;
+// sliding the same finger onto a row of the menu and lifting chooses it. Rows that open a menu
+// themselves from onLongPressed (popupFrom(row, x, y)) get the same finger scrubbing.
 import QtQuick
 
 Item {
@@ -24,11 +28,37 @@ Item {
     property bool isFirst: false            // set by ListSection
     property real cornerRadius: 0           // set by ListSection (inset sections round the first/last row)
     property bool showSeparator: !isLast
-    readonly property bool pressed: area.pressed && selectable && !showSwitch
+    property Item contextMenu: null         // a ContextMenu: hold the row to open it with a preview
+    property var contextMenuItems: undefined // rows for this row's menu (default: the menu's items)
+    readonly property bool pressed: area.pressed && selectable && !showSwitch && _scrubMenu === null
     default property alias trailingContent: trailing.data
     signal clicked()
     signal toggled(bool on)
     signal longPressed(real x, real y)      // in row coordinates
+
+    // ---- hold: squeeze toward 0.97 from 0.15 s, commit at 0.5 s (only with a context menu)
+    property real _hold: 0
+    property Item _scrubMenu: null          // set by ContextMenu while this row's finger is down
+    function _beginScrub() { area.preventStealing = true }
+    SequentialAnimation {
+        id: holdAnim
+        PauseAnimation { duration: 150 }
+        NumberAnimation { target: row; property: "_hold"; from: 0; to: 1; duration: 350 }
+    }
+    KitSpring { id: squeeze; value: 1; preset: KitMotion.press }
+    on_HoldChanged: if (holdAnim.running) squeeze.snapTo(1 - 0.03 * _hold)
+    function _releaseHold() {
+        holdAnim.stop()
+        _hold = 0
+        if (squeeze.value !== 1)
+            squeeze.animateTo(1, 0)
+    }
+    transform: Scale {
+        origin.x: row.width / 2
+        origin.y: row.height / 2
+        xScale: squeeze.value
+        yScale: squeeze.value
+    }
 
     implicitWidth: parent ? parent.width : 320
     implicitHeight: Math.max(KitTheme.rowHeight, textCol.implicitHeight + 2 * 11)
@@ -58,7 +88,48 @@ Item {
         pressAndHoldInterval: 500
         // The switch handles its own taps; the rest of a switch row toggles it too.
         onClicked: row.clicked()
-        onPressAndHold: (m) => { KitHaptics.impact(KitHaptics.Medium); row.longPressed(m.x, m.y) }
+        property point pressPos
+        property bool holdCancelled: false
+        onPressed: (m) => {
+            pressPos = Qt.point(m.x, m.y)
+            holdCancelled = false
+            if (row.contextMenu)
+                holdAnim.restart()
+        }
+        onPressAndHold: (m) => {
+            if (holdCancelled)
+                return
+            if (row.contextMenu) {
+                row._releaseHold()
+                row.contextMenu.popupFor(row, row.contextMenuItems)
+                return
+            }
+            KitHaptics.impact(KitHaptics.Medium)
+            row.longPressed(m.x, m.y)
+        }
+        onPositionChanged: (m) => {
+            if (row._scrubMenu) {
+                const p = mapToItem(null, m.x, m.y)
+                row._scrubMenu.scrubMove(p.x, p.y)
+            } else if (!holdCancelled && Math.hypot(m.x - pressPos.x, m.y - pressPos.y) > KitTheme.hysteresis) {
+                holdCancelled = true             // moved before the hold committed
+                row._releaseHold()
+            }
+        }
+        onReleased: (m) => {
+            row._releaseHold()
+            if (row._scrubMenu) {
+                const p = mapToItem(null, m.x, m.y)
+                row._scrubMenu.scrubRelease(p.x, p.y)
+                row._scrubMenu = null
+            }
+            preventStealing = false
+        }
+        onCanceled: {
+            row._releaseHold()
+            row._scrubMenu = null
+            preventStealing = false
+        }
     }
 
     Rectangle {

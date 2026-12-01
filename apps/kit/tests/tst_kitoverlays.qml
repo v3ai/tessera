@@ -631,6 +631,130 @@ TestCase {
     }
 
     // ------------------------------------------------------------------ context menu
+    Component {
+        id: rowMenuHost
+        Item {
+            width: 393
+            height: 807
+            property alias row: r
+            property alias menu: cm
+            property alias list: flick
+            property var picked: []
+            Flickable {
+                id: flick
+                anchors.fill: parent
+                contentHeight: 2000
+                Column {
+                    y: 200
+                    width: parent.width
+                    ListRow {
+                        id: r
+                        objectName: "holdRow"
+                        title: "Hold me"
+                        contextMenu: cm
+                    }
+                }
+            }
+            ContextMenu {
+                id: cm
+                anchors.fill: parent
+                items: [{ text: "Delete", icon: "trash", destructive: true }, { text: "Copy", icon: "copy" },
+                        { text: "Share", icon: "share" }, { text: "Hidden", disabled: true }]
+                onTriggered: (i) => picked = picked.concat([i])
+            }
+        }
+    }
+    function test_contextMenuCommitsAt500ms() {
+        const h = createTemporaryObject(rowMenuHost, tc)
+        wait(50)
+        mousePress(h.row, 100, 20)
+        wait(300)
+        verify(!h.menu.presented)
+        verify(h.row.transform[0].xScale < 1, "squeezing: " + h.row.transform[0].xScale)
+        tryVerify(() => h.menu.presented, 400)
+        compare(KitHaptics.lastEvent, "impact-medium")
+        verify(h.menu.previewShown)
+        mouseRelease(h.row, 100, 20)
+        verify(h.menu.presented)                   // release after commit chooses nothing
+        compare(h.picked.length, 0)
+        // destructive last, disabled hidden, declared indexes kept
+        wait(500)
+        const del = find(h.menu, "menuItem0"), copy = find(h.menu, "menuItem1")
+        verify(del.y > copy.y)
+        compare(find(h.menu, "menuItem3"), null)
+        mouseClick(copy)
+        compare(h.picked, [1])
+        tryVerify(() => !h.menu.visible, 3000)
+    }
+    function test_contextMenuMoveCancels() {
+        const h = createTemporaryObject(rowMenuHost, tc)
+        wait(50)
+        mousePress(h.row, 100, 20)
+        wait(200)
+        mouseMove(h.row, 115, 20)
+        wait(500)
+        verify(!h.menu.presented)
+        mouseRelease(h.row, 115, 20)
+        tryVerify(() => h.row.transform[0].xScale === 1, 2000)
+    }
+    function test_contextMenuScrubSelects() {
+        const h = createTemporaryObject(rowMenuHost, tc)
+        wait(50)
+        mousePress(h.row, 100, 20)
+        wait(600)
+        verify(h.menu.presented)
+        wait(400)
+        const share = find(h.menu, "menuItem2")
+        const p = share.mapToItem(h.row, share.width / 2, share.height / 2)
+        mouseMove(h.row, 100, 40, 20)
+        mouseMove(h.row, p.x, (20 + p.y) / 2, 20)
+        mouseMove(h.row, p.x, p.y, 20)
+        compare(KitHaptics.lastEvent, "selection")
+        mouseRelease(h.row, p.x, p.y)
+        compare(h.picked, [2])
+        compare(h.list.contentY, 0)                 // the list did not scroll under the scrub
+    }
+    function test_contextMenuPreviewAboveMenu() {
+        const h = createTemporaryObject(rowMenuHost, tc)
+        wait(50)
+        mousePress(h.row, 100, 20)
+        wait(600)
+        mouseRelease(h.row, 100, 20)
+        wait(600)
+        const preview = find(h.menu, "contextPreview")
+        const card = find(h.menu, "contextMenuCard")
+        const pb = preview.mapToItem(h, 0, preview.height).y
+        verify(card.mapToItem(h, 0, 0).y >= pb + 8, "menu below the preview: " + card.y + " vs " + pb)
+        verify(Math.abs(preview.mapToItem(h, 0, 0).y - 200) < 1, "preview stays where the row is")
+        mouseClick(h, 200, 700)                    // outside
+        verify(!h.menu.presented)
+        tryVerify(() => !h.menu.visible, 3000)
+        compare(h.picked.length, 0)
+    }
+    function test_contextMenuLongListScrolls() {
+        const h = createTemporaryObject(hostComp, tc)
+        const rows = []
+        for (let i = 0; i < 24; ++i)
+            rows.push({ text: "Entry " + i })
+        h.menu.popupAt(100, 100, rows)
+        wait(600)
+        const card = find(h.menu, "contextMenuCard")
+        verify(card.y >= 0 && card.y + card.height <= 807 - KitTheme.safeBottom)
+        verify(card.height < 24 * 44)
+        const last = find(h.menu, "menuItem23")
+        verify(last)
+        compare(find(h.menu, "menuItem0").parent.parent.parent.interactive, true)
+    }
+    function test_contextMenuRowWraps() {
+        const h = createTemporaryObject(hostComp, tc)
+        h.menu.popupAt(100, 100, [{ text: "Move this conversation to the archive folder and mark it read" }, { text: "Short" }])
+        wait(500)
+        verify(find(h.menu, "menuItem0").height > 44)
+        compare(find(h.menu, "menuItem1").height, 44)
+        const card = find(h.menu, "contextMenuCard")
+        verify(card.width <= 280 && card.width >= 180)
+    }
+
     function test_contextMenuPopsNearPointAndPicks() {
         const h = createTemporaryObject(hostComp, tc)
         h.menu.popupAt(100, 300)

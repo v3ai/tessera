@@ -51,3 +51,11 @@
   to touches. Tests that run a sheet without an `AppWindow` (contacts, calendar) leave it under the
   page's nav bar; the sheet header keeps its old geometry (Done centre 44 pt from the top) so they
   keep passing, but wrapping the test stack in an `AppWindow` would be more faithful.
+- The spec's `WheelPicker` ships as `KitWheelPicker`: `apps/clock` has its own
+  `WheelPicker.qml`, and an explicitly imported `Tessera.Kit` type of the same name wins over the
+  app's own file, which broke the clock. When the clock moves to the Kit drum (or renames its
+  file), the Kit can add a `WheelPicker` alias.
+- `ListRow.contextMenu` / `contextMenuItems` give a row the full context menu (0.15 s squeeze,
+  0.5 s lift with a preview, same-finger scrubbing). Rows that keep calling
+  `menu.popupFrom(row, x, y)` from `onLongPressed` get scrubbing too, but no preview; moving
+  10 pt before the hold commits now cancels `longPressed`.
