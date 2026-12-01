@@ -163,7 +163,8 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Screens: `lock.png`, `lock-passcode.png`, `lock-charging.png` (+ `-light`/`-dark` variants, `lock-dragging.png`),
   `lock-stack.png`, `lock-history.png`, `lock-dnd.png`, `lock-media.png`, `lock-media-dark.png`; face/passcode:
   `lock-face-scanning.png`, `lock-face-matched.png` (+ `-dark`), `lock-face-failed.png`, `lock-pad-face.png`,
-  `lock-pad-required.png`, `lock-pad-custom.png`, `lock-pad-lockout.png`, `lock-pad-options.png`
+  `lock-pad-required.png`, `lock-pad-custom.png`, `lock-pad-lockout.png`, `lock-pad-options.png`,
+  `lock-pad-4digit.png` (a 4-digit code set through PasscodeAuth, two digits typed)
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L lockscreen` passes with no QML warnings
 - Existing tests in `modules/lockscreen/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/lockscreen/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -192,5 +193,6 @@ WAKE='{"state":{"screenOn":false}},{"wait":100},{"state":{"screenOn":true}}'
 build/bin/tessera-shot --state '{"locked":true}' --set "{$FACE,\"mockLatencyMs\":5000}}" --script "[$WAKE,{\"wait\":900}]" --out modules/lockscreen/screens/lock-face-scanning.png
 build/bin/tessera-shot --state '{"locked":true}' --set "{$FACE,\"mockLatencyMs\":200}}" --script "[$WAKE,{\"wait\":1200}]" --out modules/lockscreen/screens/lock-face-matched.png
 build/bin/tessera-shot --state '{"locked":true}' --set "{$FACE,\"mockRequireReason\":\"boot\"}}" --script '[{"drag":{"from":[196,845],"to":[196,300],"ms":250}},{"wait":700}]' --out modules/lockscreen/screens/lock-pad-required.png
+build/bin/tessera-shot --state '{"locked":true}' --set '{"Tessera.LockScreen/LockAuth":{"passcodeSet":true}}' --script '[{"js":"PasscodeAuth.changeCode(\"123456\",\"2580\",\"digits\")"},{"drag":{"from":[196,845],"to":[196,300],"ms":250}},{"wait":700},{"tap":[196,289]},{"tap":[196,383]},{"wait":300}]' --out modules/lockscreen/screens/lock-pad-4digit.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

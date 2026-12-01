@@ -38,6 +38,8 @@ Item {
             ExternalSettings.end()
             Passcode.clear()
             LockAuth.reset()
+            if (PasscodeAuth.mockCode !== "123456")         // a test changed the code (Settings path)
+                PasscodeAuth.changeCode(PasscodeAuth.mockCode, "123456", "digits")
             LockAuth.passcodeSet = false
             LockAuth.formatKnown = true
             LockAuth.clearSessionFormat()
@@ -998,6 +1000,66 @@ Item {
             tryCompare(LockAuth, "failedAttempts", 1)
             tryCompare(pad, "entered", "", 3000)
         }
+        // A 4-digit code set in Settings (Auth1 -> services' PasscodeAuth.changeCode, which stores
+        // the format): the pad shows 4 dots, a wrong 4-digit code shakes and counts, and the right
+        // one opens on the 4th digit with nothing else tapped. Delays still apply after 5 failures.
+        function test_fourDigitCodeFromSettings() {
+            verify(LockAuth.delegated, "LockAuth forwards to PasscodeAuth")
+            var change = createTemporaryObject(spyComponent, root, { target: PasscodeAuth, signalName: "changeFinished" })
+            PasscodeAuth.changeCode(PasscodeAuth.mockCode, "2580", "digits")
+            tryCompare(change, "count", 1)
+            compare(change.signalArguments[0][0], true)
+            compare(LockAuth.kind, "digits")
+            compare(LockAuth.digits, 4)
+            verify(LockAuth.formatKnown)
+
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            compare(pad.digits, 4)
+            verify(!pad.variableLength)
+            compare(findChild(pad, "passcodeDots").children.length - 1, 4)   // 4 dots (+ the Repeater)
+            verify(!findChild(lock, "passcodeOk").visible, "no OK key")
+            // wrong: shake, error haptic, all dots empty together
+            typeCode("1111")
+            tryCompare(LockAuth, "failedAttempts", 1)
+            compare(Haptics.lastEvent, "notification-error")
+            var moved = false
+            for (var i = 0; i < 20 && !moved; ++i) {
+                moved = Math.abs(pad.shakeOffset) > 1
+                wait(10)
+            }
+            verify(moved, "the dots shake")
+            tryCompare(pad, "entered", "", 3000)
+            verify(ShellState.locked)
+            // right: three digits do nothing, the fourth opens
+            var verified = createTemporaryObject(spyComponent, root, { target: LockAuth, signalName: "verified" })
+            typeCode("258")
+            wait(50)
+            compare(verified.count, 0)
+            verify(ShellState.locked)
+            tapKey("0")
+            tryCompare(verified, "count", 1)
+            tryVerify(function() { return !ShellState.locked })
+            compare(Haptics.lastEvent, "notification-success")
+            compare(LockAuth.failedAttempts, 0)
+
+            // the escalating delays apply to 4-digit codes too
+            ShellState.locked = true
+            lock._resetState()
+            openPad()
+            pad = findChild(lock, "passcodePad")
+            for (var n = 1; n <= 5; ++n) {
+                typeCode("0000")
+                tryCompare(LockAuth, "failedAttempts", n)
+                tryCompare(pad, "entered", "", 3000)
+            }
+            verify(LockAuth.lockedOut)
+            compare(LockAuth.lockoutRemaining, 60)
+            compare(findChild(lock, "passcodeTitle").text, "Phone Unavailable")
+            tapKey(2)
+            compare(pad.entered, "")
+        }
+
         // Custom format: OK sits in the keypad grid right of 0, above Cancel; disabled while empty.
         function test_customModeShowsOkInGrid() {
             LockAuth.variableLength = true
