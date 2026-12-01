@@ -205,9 +205,9 @@ packaging/pmos/build-local.sh --no-build   # only stage + checksum
 
 The script creates `tessera-<pkgver>.tar.gz`, stages both APKBUILDs in
 `$(pmbootstrap config aports)/temp/`, runs `pmbootstrap checksum` and
-`pmbootstrap build --arch aarch64 --force`. `check()` runs the whole ctest
-suite under QEMU user-mode emulation (`TESSERA_TEST_TIMEOUT_SCALE=4`,
-`LANG=C.UTF-8`). The build is native-under-QEMU (`options="!pmb:crossdirect"`)
+`pmbootstrap build --arch aarch64 --force`. `check()` runs the ctest suite
+under QEMU user-mode emulation (`TESSERA_TEST_TIMEOUT_SCALE=4`, `-LE timing`,
+`LANG=en_US.UTF-8`; see "Tests on aarch64"). The build is native-under-QEMU (`options="!pmb:crossdirect"`)
 because the cross gcc cannot load `liblto_plugin.so`; expect ~10-15 minutes.
 
 Packages end up in `$(pmbootstrap config work)/packages/`.
@@ -229,19 +229,134 @@ carries `pmb:default-systemd`. See `docs/INSTALL-FP4.md` for flashing.
 
 ## Tests on aarch64
 
-`check()` runs the whole ctest suite under QEMU except three tests
-(`appswitcher.gesture_flick-home`, `gesture_medium-flick`, `gesture_relaunch`: flick
-velocity and tap timing come from wall-clock timestamps, so emulation on a busy
-host breaks them; they pass alone on an idle host). See the
-comment above `check()` in `tessera/APKBUILD` for the four environment
-differences from the x86_64 runs and the retry policy. Coverage gaps that result:
+`check()` in `tessera/APKBUILD` runs the whole ctest suite. When pmbootstrap
+builds for aarch64 on an x86_64 host, the chroot runs under QEMU user-mode
+emulation (detected by `_emulated`: pmbootstrap links
+`/usr/bin/qemu-<arch>-static` into foreign chroots). Under QEMU, `check()`
+changes four things, explained in the comment above `check()`:
 
-- Typing through the Qt virtual keyboard input method into text fields is not
-  tested (the tests run with `QT_IM_MODULE=none`, except `modules/keyboard`):
-  under QEMU on Alpine Qt 6.12 the Hunspell input method drops all but the first
-  synthetic key. Verify typing on the phone.
-- Qt PDF is not packaged by Alpine: the Files app is built without PDF preview.
+- `-LE timing`: tests labelled `timing` are not run (list below).
+- `TESSERA_TEST_TIMEOUT_SCALE=4`: the one knob for slow hosts. It multiplies
+  test timeouts (`Session.timeoutScale` in the shell and modules,
+  `KitSettings.timeoutScale` in apps) and the nested-compositor delays
+  (`run-nested.sh` and `TESSERA_EVAL`).
+- `-DTESSERA_TEST_IM_MODULE=none`: under QEMU, Hunspell in the virtual
+  keyboard drops synthetic keys. The keyboard's own tests and
+  `search.e2e_keyboard` keep `qtvirtualkeyboard`.
+- `app.notes.tst_notes` runs in a separate pass that does not fail the build
+  (see "Unresolved").
+
+On aarch64 hardware none of this applies, and every test runs.
+
+### Classification of the first QEMU run
+
+The first run (Qt 6.12, musl, BusyBox) had 20 of 196 tests fail three times
+each. "real" means a bug in Tessera or in the packaging. "timing" means the
+test depended on wall-clock speed.
+
+| Test | Kind | Cause, and what changed |
+|---|---|---|
+| `core.tst_launch` | real | LaunchGuard judged BusyBox applet symlinks (`/sbin/poweroff -> /bin/busybox`) as `busybox` and refused them. Multi-call binaries are now judged by the link name. New fake-busybox rows. |
+| `keyboard.e2e_selftype` | real | The shell withheld text-input focus during the launch zoom, so the client's request to show the panel was dropped. `AppSurfaceView.focusable`; the test client asks again. It never ran on dev hosts (plugin missing). |
+| `search.e2e_keyboard` | real (packaging) | The APKBUILD used `sed` to switch it to `QT_IM_MODULE=none`. That switch is now a CMake option, and this test always keeps the virtual keyboard. |
+| `apps.no_member_overrides` | real | Chromium aborted (SIGTRAP) because `/dev/shm` is not writable in the build chroot. The browser adds `--disable-dev-shm-usage` when it is not writable. |
+| `app.browser.tst_webengine` | real | Same Chromium abort as above. |
+| `app.files.tst_filesbackend` | real | `FilesBackend::remap()` lost the open time of a renamed or moved recent, which then sorted by mtime. The open times (and hidden recents) now move with the file. |
+| `app.files.tst_files` | real (test) | Alpine's Qt has QtPdf, but the tests assumed a build without it. `FilesBackend.pdfBuiltIn`; the tests cover both builds. |
+| `appswitcher.tst_appswitcher` | timing | Qt printed `QUnifiedTimer::stopAnimationDriver: driver is not running`, an internal warning. `tessera-qmltest` now drops exactly that message. |
+| `appswitcher.gesture_home-flick` | timing | The result depends on release velocity measured on the wall clock. Labelled `timing`. |
+| `appswitcher.gesture_arc-right` | timing | The result depends on release velocity measured on the wall clock. Labelled `timing`. |
+| `homescreen.tst_homescreen` | timing | Fade, peek and widget-tap checks took a single sample after a fixed wait. They now watch every frame and wait for rest. |
+| `shell.tst_shell` | timing | The 60 ms test tap ended before the first rendered frame. The tap now waits for a frame. |
+| `shell.nested_hidden_frames` | timing | `TESSERA_EVAL` steps ran on unscaled times, before the client was up. They are now scaled, and auto-lock is turned off so the longer timeline does not lock the idle shell. |
+| `shell.nested_reap` | timing | Same as above: unscaled `TESSERA_EVAL` times, now scaled. |
+| `kit.tst_kitnavigation` | timing | The reduce-motion push check took a single sample after a fixed wait. It now watches every frame. |
+| `kit.tst_kitprogress` | timing | The progress animation check took a single sample after a fixed wait. It now watches every frame. |
+| `kit.tst_kitoverlays` | timing | Two sheet fling tests measure finger velocity. They skip when `TESSERA_TEST_TIMEOUT_SCALE` > 1. |
+| `app.contacts.tst_contacts` | timing | The list was read before it settled, the previous test's view cancelled stale delegates, and timeouts were unscaled. All three are fixed. |
+| `app.weather.tst_weather` | timing | The page-dot spring check took a single sample after 50 ms. It now watches every frame. |
+| `app.notes.tst_notes` | unresolved | Under QEMU, checklist taps did not toggle (see below). |
+
+Two bugs did not show up as failures in that run: the APKBUILD hid them, or
+Alpine's ICU covered them.
+
+- Files sorted names with QCollator numeric mode. That needs ICU and a non-C
+  locale, so the APKBUILD set `LANG=en_US.UTF-8` to get around it. Files,
+  Contacts, Music and the Settings time-zone list now use
+  `KitCollation::naturalCompare`, which is tested with the non-ICU path
+  forced (`kit.tst_kitcollation`, `tst_filesbackend`).
+- `AppModel` used a case-insensitive QCollator, which a Qt without ICU
+  ignores, warning each time.
+
+### Not run under QEMU
+
+Labelled `timing` (`ctest -L timing` lists them):
+`appswitcher.gesture_flick-home`, `gesture_medium-flick`, `gesture_home-flick`,
+`gesture_arc-right`, `gesture_close-card` and `gesture_hard-stop` depend on
+release velocity. `gesture_relaunch`, `gesture_tap-stop` and
+`gesture_quick-grab` depend on pauses of 30 to 60 ms. They run on hardware
+and on the development hosts.
+
+Skipped inside a test when `TESSERA_TEST_TIMEOUT_SCALE` > 1:
+`KitOverlays::test_sheetFlingDownDismisses` and
+`test_sheetNotDismissibleSpringsBack` (finger velocity).
+
+### Unresolved
+
+`app.notes.tst_notes`: in all three QEMU runs, tapping a checklist circle left
+the item unchecked, and an already checked disc never settled at full size.
+These are `test_tappingACheckboxTogglesIt`, `test_tapBetweenItemsTogglesNearest`,
+`test_undoCheckboxToggle`, `test_redo` and `test_checkedCircleUsesTheFilledDisc`.
+The geometry test for the same circles passes. The failure does not reproduce
+on x86_64 with Qt 6.10, also not on one CPU next to busy loops, with
+`QT_IM_MODULE=none`, or at scale 10.
+
+The tests now wait for the toggle. On failure they print the circle's rect,
+its checked and pressed state, the disc's opacity and scale, and the mouse
+areas under the tap. Under QEMU the file runs in a pass that does not fail
+the build, so the next package build will show this state. Check checklist
+taps on the phone (Qt 6.12 there too).
+
+### Failed once under QEMU, passed on retry
+
+`android.tst_waydroid_backend`, `shell.tst_idleframes`, `app.calendar.tst_calendar`,
+`app.messages.tst_messages`, `app.phone.tst_lists`, `app.browser.tst_browser`
+and `keyboard.tst_keyboard` (its failures were the QUnifiedTimer warning, now
+filtered). `--repeat until-pass:3` retries a failing test up to twice. A test
+that fails three times fails the build.
+
+### Coverage gaps under QEMU
+
+- Typing through the virtual keyboard into text fields outside the keyboard
+  module (`QT_IM_MODULE=none` there). Verify typing on the phone.
+- The nine `timing` gestures, the two Kit fling functions and Notes'
+  checklist taps (see above).
 - WebEngine pages are not exercised beyond the app's own mock-engine tests.
+
+### glibc / GNU userland audit
+
+Checked for musl, BusyBox and no-ICU assumptions:
+
+- Process tools: no `ps`, `ip`, `pgrep`, `stat`, `date` or `readlink -f` is
+  called from C++. The shell scripts use only options that BusyBox has.
+- `/proc`: `/proc/<pid>/stat` is parsed after the last `)`, and `boot_id`
+  is read as text.
+- Passwords and accounts: `getpwuid` only, so no NSS is needed (musl reads
+  `/etc/passwd`).
+- `explicit_bzero` exists in musl.
+- No `strerror_r`, `iconv`, `setlocale` or `nl_langinfo`.
+- Fixed:
+  - Collation: QCollator numeric mode and case-insensitive collators
+    (above).
+  - LaunchGuard and BusyBox symlinks (above).
+  - `apps.imports` used GNU `sed \U` and `grep --include`. It now uses awk
+    and find.
+  - `legal.names` needs GNU grep. Before, it reported "clean" when grep
+    rejected its options; it now fails.
+  - Files' Compress needs bsdtar, since BusyBox has `unzip` but no `zip`.
+    `libarchive-tools` is now a dependency of `tessera-app-files` and a
+    checkdepend, so `zipRoundTrip` runs in the package check.
+- Still needs GNU tools on purpose: `legal.names` (GNU grep, a checkdepend).
 
 ## Session and helper tests
 
