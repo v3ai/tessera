@@ -61,6 +61,81 @@ TestCase {
             mouseRelease(item, x1, y1)
     }
 
+    // ---- bottom toolbar
+    Component {
+        id: toolbarPage
+        Page {
+            title: "Folders"
+            toolbar: [
+                NavButton { objectName: "tbFolder"; iconName: "folder"; accessibleName: "New folder" },
+                BarSpacer { flexible: true },
+                NavButton { objectName: "tbShare"; iconName: "share"; accessibleName: "Share" },
+                NavButton { objectName: "tbEdit"; iconName: "pencil"; accessibleName: "Compose" }
+            ]
+            InsetGroupedList {
+                objectName: "list"
+                anchors.fill: parent
+                ListSection {
+                    Repeater {
+                        model: 30
+                        delegate: ListRow { required property int index; title: "Row " + index }
+                    }
+                }
+            }
+        }
+    }
+    Component {
+        id: toolbarStack
+        NavigationStack { width: 393; height: 807; initialItem: toolbarPage }
+    }
+    function test_toolbarLayoutAndInset() {
+        const nav = createTemporaryObject(toolbarStack, tc)
+        const page = nav.currentPage
+        tryVerify(() => page.hasToolbar, 1000)
+        wait(50)
+        const tb = find(page, "toolbar")
+        const top = tb.mapToItem(nav, 0, 0).y
+        compare(top + tb.height, nav.height - KitTheme.floatingInset)
+        compare(tb.height, KitTheme.bottomBarHeight)
+        const list = find(page, "list")
+        compare(list.bottomMargin, nav.height - top + 8)
+        // leading circle at the inset, trailing pair ends at W - inset, 48 pt circles
+        const f = find(page, "tbFolder")
+        compare(f.mapToItem(nav, 0, 0).x, KitTheme.floatingInset)
+        compare(f.width, KitTheme.bottomBarHeight)
+        const e = find(page, "tbEdit")
+        compare(e.mapToItem(nav, e.width, 0).x, nav.width - KitTheme.floatingInset)
+        const s = find(page, "tbShare")
+        compare(s.x + s.width, e.x, "share and compose share one capsule")
+        let clicks = 0
+        e.clicked.connect(() => clicks++)
+        mouseClick(e)
+        compare(clicks, 1)
+    }
+    function test_toolbarSlidesWithItsPage() {
+        const nav = createTemporaryObject(toolbarStack, tc)
+        const root = nav.currentPage
+        tryVerify(() => root.hasToolbar, 1000)
+        const tb = find(root, "toolbar")
+        nav.push(plainPage, {})
+        tryVerify(() => nav.progress > 0.4 && nav.progress < 0.7, 2000)
+        // the plain page has no toolbar: the root's toolbar moves with the root page
+        fuzzyCompare(tb.mapToItem(nav, 0, 0).x, root.x, 0.5)
+        verify(root.x < -10)
+        compare(tb.opacity, 1)
+        tryCompare(nav, "progress", 1, 3000)
+        // both pages with a toolbar: it stays in place and cross-fades
+        nav.pop()
+        tryCompare(nav, "depth", 1, 3000)
+        const second = nav.push(toolbarPage, {})
+        tryVerify(() => nav.progress > 0.3 && nav.progress < 0.7, 2000)
+        const tb2 = find(second, "toolbar")
+        compare(tb2.mapToItem(nav, 0, 0).x, 0)
+        compare(tb.mapToItem(nav, 0, 0).x, 0)
+        verify(tb.opacity < 1)
+        tryCompare(nav, "progress", 1, 3000)
+    }
+
     function test_pushPopAndBackButton() {
         const nav = createTemporaryObject(stackComp, tc)
         compare(nav.depth, 1)

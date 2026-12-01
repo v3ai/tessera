@@ -31,8 +31,33 @@ Item {
     property string tabBarMinimize: "never"  // "never" | "onScrollDown"
     // Content kept clear at the bottom (flickable bottomMargin). Inside a TabView it defaults to
     // the floating tab bar's height (0 for pages that hide the bar).
-    property real bottomInset: _tabView && !hidesTabBar ? _tabView.barInset : 0
+    // With a toolbar: room for the toolbar plus 8 pt.
+    property real bottomInset: hasToolbar ? toolbarBottom + KitTheme.bottomBarHeight + KitTheme.spacing.s
+                                          : (_tabView && !hidesTabBar ? _tabView.barInset : 0)
     property Item _tabView: null
+    // Bottom toolbar: items float at the bottom (48 pt surfaces, grouped like bar items). A
+    // `BarSpacer { flexible: true }` splits them into a leading and a trailing group.
+    //   toolbar: [ NavButton { iconName: "folder" }, BarSpacer { flexible: true }, NavButton { iconName: "pencil" } ]
+    property alias toolbar: toolbarBox.data
+    readonly property bool hasToolbar: _toolbarItems > 0
+    // Distance of the toolbar's bottom edge from the page bottom: floatingInset, 8 above a tab
+    // bar, 8 above the keyboard.
+    readonly property real toolbarBottom: Qt.inputMethod.visible ? KitTheme.spacing.s
+                                        : (_tabView && !hidesTabBar ? _tabView.barInset + KitTheme.spacing.s
+                                                                    : KitTheme.floatingInset)
+    property int _toolbarItems: 0
+    // During a push/pop the toolbar cross-fades in place only when the other page has one too;
+    // otherwise it slides with its page.
+    readonly property bool _toolbarShared: {
+        if (!stack || !stack.pages)
+            return false
+        const ps = stack.pages
+        const i = ps.indexOf(page)
+        if (i < 0)
+            return false
+        const n = i === ps.length - 1 ? ps[i - 1] : ps[i + 1]
+        return n !== undefined && n !== null && n.hasToolbar === true
+    }
     property Flickable flickable: null
     property color backgroundColor: KitTheme.groupedBackground
     // Set by NavigationStack; null when the page is used on its own.
@@ -449,6 +474,101 @@ Item {
         }
     }
 
+    // ------------------------------------------------------------ bottom toolbar
+    Rectangle {
+        // Soft bottom edge effect behind the toolbar while content continues below it.
+        objectName: "toolbarEdge"
+        visible: page.hasToolbar && page.edgeEffect !== "none"
+        z: 9
+        width: page.width
+        height: page.toolbarBottom + KitTheme.bottomBarHeight + KitTheme.edgeFadeExtent
+        y: page.height - height
+        opacity: {
+            const f = page.flickable
+            if (!f)
+                return 1
+            const maxY = f.contentHeight + f.bottomMargin - f.height + f.originY
+            return KitMotion.clamp((maxY - f.contentY) / 12, 0, 1)
+        }
+        gradient: Gradient {
+            GradientStop { position: 0; color: Qt.rgba(page.backgroundColor.r, page.backgroundColor.g, page.backgroundColor.b, 0) }
+            GradientStop { position: 0.6; color: Qt.rgba(page.backgroundColor.r, page.backgroundColor.g, page.backgroundColor.b, 0.85) }
+            GradientStop { position: 1; color: page.backgroundColor }
+        }
+    }
+    Item {
+        id: toolbarLayer
+        objectName: "toolbar"
+        z: 10
+        x: page._toolbarShared ? -page.x : 0
+        y: page.height - page.toolbarBottom - KitTheme.bottomBarHeight
+        width: page.width
+        height: KitTheme.bottomBarHeight
+        opacity: page._toolbarShared ? page._barOpacity : 1
+        Repeater {
+            model: page._toolbarGroups
+            delegate: KitSurface {
+                required property var modelData
+                x: modelData.x
+                width: modelData.w
+                height: KitTheme.bottomBarHeight
+                prominent: modelData.prominent
+                tint: modelData.tint
+                pressed: modelData.single !== null && modelData.single.pressed === true
+            }
+        }
+        Item {
+            id: toolbarBox
+            width: parent.width
+            height: parent.height
+            onChildrenChanged: page._hookBar()
+            onWidthChanged: page._queueBar()
+        }
+    }
+    property var _toolbarGroups: []
+
+    // Lays the toolbar out: items before a flexible BarSpacer from the leading inset, the rest
+    // ending at the trailing inset.
+    function _layoutToolbar() {
+        const kids = toolbarBox.children
+        const lead = []
+        const trail = []
+        let split = false
+        let n = 0
+        for (let i = 0; i < kids.length; ++i) {
+            const k = kids[i]
+            if (k._barSpacer === true && k.flexible === true) {
+                split = true
+                continue
+            }
+            if (k._barSpacer !== true && k.visible)
+                n++
+            ;(split ? trail : lead).push(k)
+        }
+        const h = KitTheme.bottomBarHeight
+        const l = _layoutGroups({ children: lead, height: h }, h)
+        const t = _layoutGroups({ children: trail, height: h }, h)
+        const inset = KitTheme.floatingInset
+        const tx = toolbarBox.width - inset - t.width
+        for (let i = 0; i < lead.length; ++i)
+            lead[i].x += inset
+        for (let i = 0; i < trail.length; ++i)
+            trail[i].x += tx
+        const groups = []
+        for (let g = 0; g < l.groups.length; ++g) {
+            const o = l.groups[g]
+            o.x += inset
+            groups.push(o)
+        }
+        for (let g = 0; g < t.groups.length; ++g) {
+            const o = t.groups[g]
+            o.x += tx
+            groups.push(o)
+        }
+        _toolbarGroups = groups
+        _toolbarItems = n
+    }
+
     // ------------------------------------------------------------ bar item grouping
     property var _leadingGroups: []
     property var _trailingGroups: []
@@ -458,7 +578,7 @@ Item {
     property bool _layoutQueued: false
 
     function _hookBar() {
-        const boxes = [leadingBox, trailingBox]
+        const boxes = [leadingBox, trailingBox, toolbarBox]
         for (let b = 0; b < boxes.length; ++b) {
             const kids = boxes[b].children
             for (let i = 0; i < kids.length; ++i) {
@@ -468,6 +588,8 @@ Item {
                 _hooked.push(k)
                 if (k._inBar !== undefined)
                     k._inBar = true
+                if (boxes[b] === toolbarBox && k._barHeight !== undefined)
+                    k._barHeight = KitTheme.bottomBarHeight
                 k.visibleChanged.connect(page._queueBar)
                 k.implicitWidthChanged.connect(page._queueBar)
                 if (k.textChanged)
@@ -563,5 +685,6 @@ Item {
         _trailingWidth = t.width
         _leadingGroups = l.groups
         _trailingGroups = t.groups
+        _layoutToolbar()
     }
 }
