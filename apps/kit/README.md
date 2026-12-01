@@ -17,8 +17,10 @@ src/kitelevation.*  Elevation      attached `Elevation.elevated`, inherited by e
 src/kitgesture.*    KitGesture     attached claimsHorizontal + claimsAt() for the content back swipe (C++)
 runner/apprunner.*  tessera::runApp   QGuiApplication + engine + the screenshot mode (see apps/README.md)
 qml/                the components below, KitTheme/KitMotion singletons, KitIcons.js
-tests/              tst_kitcontrols / tst_kitnavigation / tst_kitlists / tst_kittabs / tst_kitoverlays / tst_kittext (QML),
-                    tst_kitsettings (C++), check-tokens.sh (ctest kit.token_sync), check-literals.sh (ctest kit.no_literal_radius)
+src/kitclipboard.*  KitClipboard   plain-text system clipboard (C++ singleton)
+tests/              tst_kitcontrols / tst_kitnavigation / tst_kitlists / tst_kittabs / tst_kitoverlays / tst_kittext /
+                    tst_kittextfields (QML), tst_kitsettings (C++), check-tokens.sh (ctest kit.token_sync),
+                    check-literals.sh (ctest kit.no_literal_radius)
 screens/            Kit screenshots: foundations (text sizes, contrast, elevation, reduce transparency/motion) and
                     navigation/lists/tabs scenes (scenes/*.qml loaded via TESSERA_APP_SHOT_QML); make-screens.sh regenerates them
 ```
@@ -42,6 +44,11 @@ screens/            Kit screenshots: foundations (text sizes, contrast, elevatio
 | `Slider` | `from`, `to`, `value`, `stepSize` (ticks + haptic), `ticks`, `neutralValue`, `minIcon` / `maxIcon`, `momentum`, `jumpToTap` (default true for existing callers), `onMoved`. Capsule lens thumb, relative drag, end squash. |
 | `Stepper` | `from`, `to`, `value`, `step` (reals allowed), `onValueModified`; hold to repeat. |
 | `SearchField` | `text`, `placeholder`, `active`, `onTextEdited(t)`, `onAccepted`, `onCancelled`; Cancel slides in while active. |
+| `KitTextField` | Single-line field (spec `docs/specs/keyboard.md` 2.15): `text`, `placeholder` (hidden by text, not by focus), `contentType` ("text", "name", "email", "url", "phone", "number", "decimal", "digits", "password", "search", "username", "oneTimeCode" -> `inputMethodHints`), `returnKey` ("default", "done", "go", "search", "send", "next", "prev", "join", "route", "continue" -> `enterKeyType`; next / prev move focus to the neighbouring kit field), `returnKeyAutoEnable` (no `accepted` while empty), `clearButton` ("never", "whileEditing", "always"), `autocapitalization`, `autocorrection`, `secure` (dots, last character shown 1 s), `leading` / `trailing` items, `style` ("plain" in a row, "rounded" 36 pt), `tint`, `flickable` (kept around the caret; default: nearest Flickable), `shareEnabled` + `onShareRequested`, `extraActions` + `onActionTriggered`, `editor`, `interaction`. Children: `textInput`, `placeholder`, `clearButton`. |
+| `KitTextArea` | Multi-line text, same traits plus `ImhMultiLine`; `scrollable` (own Flickable `textFlickable`, default) or grows inside the page; `readOnly` + `selectable` for selectable read-only text (long press / double tap select, menu Copy / Select All). |
+| `KitTextInteraction` | What both use (put it inside any `TextInput` / `TextEdit`): 2 pt accent caret (solid while typing, blinks after 500 ms), tap / double tap (word) / triple tap (paragraph), long press = caret drag with loupe, drag the caret directly, selection handles (no crossing, finger offset kept), auto-scroll at the edges, pans scroll, keep-caret-visible (8 pt, spring), edit menu per context. Highlight: accent at 0.25 / 0.35, text colour unchanged. objectNames `caret`, `selectionStartHandle`, `selectionEndHandle`, `loupe`, `editMenu`, `editMenu_<id>`, `editMenuMore`. The mouse follows the touch model. |
+| `KitEditMenu`, `KitLoupe` | The capsule menu (`openAt(items, centerX, top, bottom)`, overflow chevron -> list, `onTriggered(id)`) and the magnifier (`show / follow / hide`), hosted in `AppWindow.overlay`. |
+| `KitClipboard` | Plain-text clipboard singleton: `text`, `hasText`, `clear()`. |
 | `TabBar` | `model: [{title, icon, iconPath, badge (-1 = dot), tint}]`, `currentIndex`, `floating` (capsule look with a selection platter; default is the classic strip with the home-indicator inset), `onSelected(i)` (also on reselect), `highlightedIndex`, `dragging`. Tap selects on release (no haptic); press and drag moves the selection with a tick per item. Items `tab<i>`, platter `selectionPlate`. |
 | `TabView` / `Tab` | `Tab { title; icon; iconPath; badge; tint; page: Component }` or `Tab { NavigationStack {...} }`; `currentIndex`, `currentStack`, `preload`, `tabBar`, `barInset`, `select(i)`, `onSelected(i)`, `onReselected(i)`. One stack per tab, created on first selection and kept alive (instant switch); reselect pops to root / scrolls to top; `hidesTabBar` pages slide the floating bar out with the push progress. Max 5 tabs. |
 | `KitSurface`, `BarSpacer` | Floating circle/capsule behind bar, toolbar and tab items (`prominent`, `tint`, `pressed`, `fill`); `BarSpacer { flexible }` breaks bar groups / splits the toolbar. |
@@ -73,7 +80,9 @@ screens/            Kit screenshots: foundations (text sizes, contrast, elevatio
 | `Elevation` | attached: `Elevation.elevated` (set by `Overlay`); `KitTheme.bg(name, Elevation.elevated)` picks the lifted dark backgrounds. |
 
 The gallery (`apps/kitgallery`) shows every one of them; its screenshots are in
-`apps/kitgallery/screens/`.
+`apps/kitgallery/screens/`. The text components are shown by `apps/kit/screens/TextDemo.qml`
+(`apps/kit/screens/make-text-screens.sh`): `kit-textfields.png`, `kit-textfields-dark.png`,
+`kit-selection.png`, `kit-loupe.png`, `kit-editmenu.png`, `kit-editmenu-dark.png`.
 
 ## Tokens: shared with Tessera.Core without linking it
 

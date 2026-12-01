@@ -44,3 +44,61 @@ unless the variable is set.
 - Platform input context plugin on the dev host / package lists: **deferred (packaging).** `packaging/` and CI package lists are not owned by core. Needs `qt6-virtualkeyboard-plugin` (Debian/Ubuntu) and `qt6-qtvirtualkeyboard` + `hunspell` (postmarketOS) added by the packaging owner.
 - Startup warning when `QT_IM_MODULE=qtvirtualkeyboard` cannot load: **deferred.** Requires private QtGui API (`QPlatformInputContextFactory`); no stable public equivalent.
 - Test hook: informational.
+
+## 3. Keyboard spec follow-ups (docs/specs/keyboard.md, implementation wave)
+
+The keyboard module now draws its own keys (KeyboardView + KeyboardEngine) and works
+around everything below locally. Requests, by spec task:
+
+1. **K1 (packaging / CI): input-context plugin, dictionary, emoji font.** Still the reason
+   no real field brings the keyboard up on the dev host. Packages: `qt6-virtualkeyboard-plugin`
+   (Debian/Ubuntu, CI), `qt6-qtvirtualkeyboard`, `hunspell-en-us` (any `/usr/share/hunspell/en_US.dic`
+   works: the keyboard reads the word list directly, outside mock mode), `font-noto-emoji`
+   (postmarketOS) / `fonts-noto-color-emoji` (Debian). With the plugin installed,
+   ctest `keyboard.e2e_selftype` stops skipping and must pass.
+   The hook is implemented: `TESSERA_KEYBOARD_SELFTYPE=<text>` types `<text>` through the
+   keyboard engine once a field first asks for the panel (logs `keyboard: self-typing ...`).
+2. **K7 (shell): home indicator above the keyboard.** The keyboard slot (z 100) covers the
+   app switcher's home indicator (z 30). The keyboard already leaves the bottom
+   `Theme.homeIndicatorHeight` free of touch handling, so the bottom-edge swipe works; the
+   indicator itself is hidden. Proposal: draw the indicator in a non-interactive item above
+   z 100 in `shell/Main.qml`, bound to the app switcher's state (or let the keyboard host a
+   copy if appswitcher exposes `HomeIndicator` publicly).
+3. **K12 (core): settings keys and tokens.**
+   - `LiveSettings`: `keyboard.autoCapitalization`, `keyboard.autoCorrection`,
+     `keyboard.checkSpelling`, `keyboard.capsLock`, `keyboard.predictive`,
+     `keyboard.smartPunctuation`, `keyboard.characterPreview`, `keyboard.periodShortcut`
+     (all default true), `keyboard.haptics` (default **false**), `keyboard.languages`
+     (default `["en_US"]`), plus `docs/SETTINGS-KEYS.md`. Today `qml/KbSettings.qml` reads them
+     with `SettingsStore.value()` + `revision`; switching is a one-file change.
+   - `Motion.keyboard: ({ response: 0.38, dampingFraction: 1.0 })` (local: `KbMotion.present`).
+   - Optional `Theme.keyboard.*` colours (local: `KbStyle`, values from spec 2.3).
+4. **K13 (apps/settings): Keyboard page and "Keyboard Haptics" toggle** writing the keys above.
+5. **K17 (core): shell-side text interaction** (`TextField`, `TextInteraction` with caret,
+   handles, loupe, edit menu) and a floating ghost caret while the trackpad runs. The
+   keyboard moves the caret of in-process fields itself (`InputContext.inputItem.positionAt`)
+   and sends arrow keys to Wayland clients.
+6. **K24 (search, applibrary): field traits.** Set `EnterKey.type: Qt.EnterKeySearch` on the
+   search overlay and App Library fields: the keyboard then shows the web-search layout and
+   an accent "Search" key that is disabled while the field is empty.
+7. **Selection-aware focus routing (appswitcher):** `AppWindowLayer.appInputAllowed` ignores
+   `ccOpen`, the notification center and the power menu. The keyboard now slides away under
+   those overlays without dropping `keyboardVisible`, so no change is required; listed for
+   completeness (spec 3.2 item 5).
+
+## 4. Kit text components (apps/kit, spec K8-K10, K18)
+
+`KitTextField`, `KitTextArea`, `KitTextInteraction`, `KitEditMenu`, `KitLoupe` and
+`KitClipboard` are in Tessera.Kit (apps/kit/README.md). Follow-ups outside my paths:
+
+1. **apps/kitgallery:** a "Text" page using them (the spec names kitgallery screenshots;
+   until then they come from `apps/kit/screens/TextDemo.qml` via
+   `apps/kit/screens/make-text-screens.sh`).
+2. **apps/notes (K19), apps/messages (K25), apps/browser (K26):** replace hand-rolled
+   `TextInput` / `TextEdit` rows with the kit fields; notes must drop
+   `selectedTextColor: "white"`.
+3. **Core (K17):** the same interaction for shell fields; `KitTextInteraction.qml` has no kit
+   dependencies beyond tokens and `KitClipboard`, so it can be ported 1:1.
+4. **Wayland traits:** `returnKeyAutoEnable` and the kit-only return labels (join, route,
+   continue -> Go) cannot cross text-input-v3; the keyboard derives auto-enable from
+   Search / Send.

@@ -2,10 +2,21 @@
 # Files are discovered automatically (qml/*.qml, src/*.{h,cpp}, assets/**, tests/tst_*).
 tessera_module(keyboard
     URI Tessera.Keyboard
-    DEPENDS Tessera.Core QtQuick.VirtualKeyboard
+    DEPENDS Tessera.Core QtQuick.VirtualKeyboard QtQuick.Shapes QtQuick.Effects QtMultimedia
+    SINGLETONS KbStyle.qml KbMotion.qml KbSettings.qml
 )
 
 if(TESSERA_BUILD_TESTS)
     add_executable(tessera-keyboard-client tests/client/main.cpp)
     target_link_libraries(tessera-keyboard-client PRIVATE Qt6::Gui Qt6::Quick Qt6::Qml)
+
+    # End to end: tessera serves the keyboard to a real Wayland client and types into it
+    # (TESSERA_KEYBOARD_SELFTYPE). Skipped (77) when the platform input context plugin
+    # is not installed (docs/core-requests/keyboard.md).
+    add_test(NAME keyboard.e2e_selftype
+             COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tests/e2e-selftype.sh" "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}")
+    set_tests_properties(keyboard.e2e_selftype PROPERTIES
+        LABELS "keyboard"
+        SKIP_RETURN_CODE 77
+        TIMEOUT 120)
 endif()
