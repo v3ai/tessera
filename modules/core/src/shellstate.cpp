@@ -57,6 +57,15 @@ ShellState::ShellState(QObject *parent)
     connect(this, &ShellState::lowPowerModeChanged, this, [this] { persistKey("lowPowerMode"); });
     connect(this, &ShellState::reduceMotionChanged, this, [this] { persistKey("reduceMotion"); });
     connect(this, &ShellState::setupCompleteChanged, this, [this] { persistKey("setupComplete"); });
+    // lockAuthenticated only ever describes the current lock session on a lit screen.
+    connect(this, &ShellState::lockedChanged, this, [this] {
+        if (!m_locked)
+            setLockAuthenticated(false);
+    });
+    connect(this, &ShellState::screenOnChanged, this, [this] {
+        if (!m_screenOn)
+            setLockAuthenticated(false);
+    });
     m_reloadTimer = new QTimer(this);
     m_reloadTimer->setSingleShot(true);
     m_reloadTimer->setInterval(30);
@@ -273,6 +282,16 @@ void ShellState::goHome()
     }
 }
 
+void ShellState::setLockAuthenticated(bool on)
+{
+    if (on && (!m_locked || !m_screenOn))
+        on = false;
+    if (on == m_lockAuthenticated)
+        return;
+    m_lockAuthenticated = on;
+    Q_EMIT lockAuthenticatedChanged();
+}
+
 void ShellState::lock()
 {
     dismissOverlays();
@@ -284,7 +303,14 @@ void ShellState::lock()
 QStringList ShellState::apply(const QVariantMap &values)
 {
     QStringList unknown;
-    for (auto it = values.cbegin(); it != values.cend(); ++it) {
+    // lockAuthenticated depends on locked/screenOn: apply it last (the map iterates alphabetically).
+    QList<QVariantMap::const_iterator> order;
+    for (auto it = values.cbegin(); it != values.cend(); ++it)
+        if (it.key() != QLatin1String("lockAuthenticated"))
+            order << it;
+    if (const auto la = values.constFind(QStringLiteral("lockAuthenticated")); la != values.cend())
+        order << la;
+    for (const auto &it : std::as_const(order)) {
         const int idx = metaObject()->indexOfProperty(it.key().toUtf8().constData());
         if (idx < 0 || !metaObject()->property(idx).isWritable()) {
             unknown << it.key();
@@ -311,6 +337,7 @@ void ShellState::reset()
     setProperty("lockProgress", mock ? 1.0 : 0.0);
     setProperty("screenOn", true);
     setProperty("powerMenuOpen", false);
+    setLockAuthenticated(false);
     setProperty("ccOpen", false);
     setProperty("ccProgress", 0.0);
     setProperty("ncOpen", false);

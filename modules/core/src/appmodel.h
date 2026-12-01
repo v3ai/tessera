@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
+#include <functional>
 
 #include "desktopentry.h"
 
@@ -16,11 +17,37 @@ class QFileSystemWatcher;
 // Session.mock). Sorted by display name. Launching sets WAYLAND_DISPLAY to our
 // compositor socket and strips compositor-only environment.
 //
+// Sources: every Type=Application entry in $XDG_DATA_HOME/applications and
+// $XDG_DATA_DIRS/*/applications (earlier dirs win for the same desktop id; a Hidden entry
+// there masks the later ones), filtered by NoDisplay, Hidden, OnlyShowIn/NotShowIn against
+// $XDG_CURRENT_DESKTOP (default and always including "Tessera") and TryExec. The directories
+// (and their subdirectories; for a missing one, its nearest existing parent) are watched, so
+// installs and removals show up live (500 ms debounce; no model reset when nothing changed).
+//
+// Android apps (Waydroid): waydroid writes ~/.local/share/applications/waydroid.<package>.desktop
+// with Exec=waydroid app launch <package>. Those entries get isAndroid = true and androidPackage;
+// a missing Icon= falls back to ~/.local/share/waydroid/data/icons/<package>.png. Their windows
+// are mapped back by app_id (resolveAppId): an app_id of "waydroid.<package>", "<package>", or
+// either followed by "." / "/" / ":" and more (activity names, task suffixes), maps to the entry
+// with the longest matching package.
+//
+// Launch audit + shutdown safeguard: every process started here is logged at info level
+// (category tessera.launch: desktop id, pid, argv). A command that would power off, reboot,
+// halt or suspend the phone (LaunchGuard, also behind env / sh -c / terminal wrappers) is never
+// started: it is logged as a warning and reported through launchFailed / launchRefused. Only the
+// power module's slider powers off, through logind.
+//
+// Single instance: launch() of an app that already has a window activates that window. Windows
+// match by resolved desktop id, Wayland app_id == desktop id or StartupWMClass (case-insensitive),
+// or the Android prefix rule above. A launch whose process is still starting (alive, no window
+// yet, younger than pendingLaunchMs) is not started a second time either.
+//
 // Roles: appId, name, genericName, comment, icon (theme name or path),
 //        iconSource ("image://tessera/appicon/<appId>"), categories, keywords,
 //        desktopFile, terminal, color (mock tint), glyph (mock symbolic icon),
 //        addedAt, lastLaunched, launchCount,
-//        actions ([{id, name, icon}] from the .desktop file's [Desktop Action x] groups)
+//        actions ([{id, name, icon}] from the .desktop file's [Desktop Action x] groups),
+//        isAndroid, androidPackage, dynamicIcon ("date" for the Calendar: AppIcon draws today's date)
 class AppModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -28,6 +55,8 @@ class AppModel : public QAbstractListModel
     QML_SINGLETON
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(bool mock READ mock CONSTANT)
+    // ms a started process counts as "still starting" for the single-instance rule (default 20000).
+    Q_PROPERTY(int pendingLaunchMs READ pendingLaunchMs WRITE setPendingLaunchMs NOTIFY pendingLaunchMsChanged)
 
 public:
     enum Roles {
@@ -47,6 +76,9 @@ public:
         LastLaunchedRole, // qint64 ms since epoch of the last launch(), 0 = never
         LaunchCountRole,  // launches through launch() (all surfaces), persisted in SettingsStore "usage"
         ActionsRole,      // QVariantList of {id, name, icon}; mock apps have 1-3
+        IsAndroidRole,    // bool: a Waydroid (Android) app
+        AndroidPackageRole, // "com.example.app" for Android apps, else ""
+        DynamicIconRole,  // "date" (Calendar: weekday + day drawn live) or ""
     };
     Q_ENUM(Roles)
 
@@ -55,6 +87,8 @@ public:
         QString color;
         QString glyph;
         qint64 addedAt = 0;
+        QString androidPackage; // non-empty = Android (Waydroid) app
+        QString dynamicIcon;
     };
 
     static AppModel *instance();
@@ -84,8 +118,11 @@ public:
     // Start `appId` with `url` substituted for %u/%U in its Exec line, in the compositor's session
     // environment, tracked like launch() (launch animation, switcher card). Mock: same as launch().
     Q_INVOKABLE bool launchWithUrl(const QString &appId, const QString &url);
-    // Start an arbitrary command line inside our session (dev/tests).
+    // Start an arbitrary command line inside our session (dev/tests). Logged and guarded like launches.
     Q_INVOKABLE bool launchCommand(const QString &commandLine);
+    // Root window (windowId) of a running instance of appId, -1 if none (see "Single instance").
+    Q_INVOKABLE int windowFor(const QString &appId) const;
+    Q_INVOKABLE bool isAndroid(const QString &appId) const;
     Q_INVOKABLE void reload();
     // Usage data shared by home screen, app library and search.
     Q_INVOKABLE int launchCount(const QString &appId) const;
@@ -102,6 +139,22 @@ public:
     const App *find(const QString &appId) const;
     // Environment for child processes.
     static QStringList childEnvironment();
+    // Start argv detached in the app environment, logged and refused for power commands. For C++
+    // modules that start helpers (e.g. a URL opener): use this instead of QProcess::startDetached.
+    // Returns the pid, or -1 (refused or failed; appId's launchFailed is emitted when appId is set).
+    qint64 startCommand(const QStringList &argv, const QString &appId = QString());
+    // Android package of a Waydroid desktop entry ("" when it is not one): Exec=waydroid app launch <pkg>,
+    // or a desktop id "waydroid.<pkg>".
+    static QString androidPackageOf(const DesktopEntry &e);
+    // Tests: replace the process start (argv -> pid, -1 = failure); nullptr restores QProcess.
+    using ProcessStarter = std::function<qint64(const QStringList &argv)>;
+    void setProcessStarter(ProcessStarter starter) { m_starter = std::move(starter); }
+    int pendingLaunchMs() const { return m_pendingLaunchMs; }
+    void setPendingLaunchMs(int ms);
+    // Desktop names OnlyShowIn/NotShowIn are matched against: $XDG_CURRENT_DESKTOP (':' list) + "Tessera".
+    static QStringList currentDesktops();
+    // Directories watched for changes (tests).
+    QStringList watchedPaths() const;
     // Testing hook: override application directories (else XDG dirs / $TESSERA_APPLICATIONS_DIRS).
     void setApplicationDirs(const QStringList &dirs);
 
@@ -111,20 +164,36 @@ Q_SIGNALS:
     void actionLaunched(const QString &appId, const QString &actionId);
     void launchCountChanged(const QString &appId);
     void launchFailed(const QString &appId, const QString &reason);
+    // A launch was refused by the shutdown safeguard (reason e.g. "systemctl poweroff").
+    void launchRefused(const QString &appId, const QStringList &argv, const QString &reason);
+    // A process was started (after the audit log line).
+    void processStarted(const QString &appId, const QStringList &argv, qint64 pid);
+    void pendingLaunchMsChanged();
 
 private:
     explicit AppModel(QObject *parent = nullptr);
     QStringList applicationDirs() const;
     void loadMock();
-    void loadDesktopFiles();
     void recordLaunch(const QString &appId);
     void loadUsage();
     bool startProcess(const QStringList &argv, const QString &appId);
+    void watchDirectories(const QStringList &dirs);
+    bool sameApps(const QList<App> &a, const QList<App> &b) const;
+    QList<App> scanDesktopFiles();
+    // A started process of appId that has no window yet (see pendingLaunchMs).
+    bool launchPending(const QString &appId);
 
     bool m_mock = false;
     QList<App> m_apps;
     QStringList m_dirsOverride;
     QHash<qint64, QString> m_pidToApp;
+    struct Pending {
+        qint64 pid = 0;
+        qint64 startedAt = 0;
+    };
+    QHash<QString, Pending> m_pending;
+    int m_pendingLaunchMs = 20000;
+    ProcessStarter m_starter;
     QFileSystemWatcher *m_watcher = nullptr;
     QTimer m_reloadTimer;
     struct Usage {

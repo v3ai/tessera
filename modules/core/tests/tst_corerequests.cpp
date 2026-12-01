@@ -197,10 +197,12 @@ private Q_SLOTS:
         QCOMPARE(isSet.count(), 1);
         // And once more, picked up by the file watcher alone.
         writeJson(path, QJsonObject{});
-        QTRY_VERIFY(!p->isSet());
+        // File-watcher round trips: generous under a loaded parallel ctest run (inotify instances
+        // are a per-user limit shared with every other process).
+        QTRY_VERIFY_WITH_TIMEOUT(!p->isSet(), 15000);
         QCOMPARE(isSet.count(), 2);
         writeJson(path, QJsonObject{{"passcode", legacyRecord(QStringLiteral("12345678"), 10)}});
-        QTRY_VERIFY(p->isSet());
+        QTRY_VERIFY_WITH_TIMEOUT(p->isSet(), 15000);
         QCOMPARE(p->length(), 8);
         QVERIFY(len.count() >= 1);
         SettingsStore::instance()->setPath(QString());

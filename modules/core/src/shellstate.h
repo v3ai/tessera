@@ -35,6 +35,10 @@ class ShellState : public QObject
     Q_PROPERTY(bool screenOn MEMBER m_screenOn NOTIFY screenOnChanged)
     // Power-off slider sheet visible. W: power, controlcenter (opens it from the power control)
     Q_PROPERTY(bool powerMenuOpen MEMBER m_powerMenuOpen NOTIFY powerMenuOpenChanged)
+    // The owner was recognised (face match) while locked; notifications reveal their previews
+    // (biometrics 7.4, CO-1). W: lockscreen. Only true while locked: core clears it when the device
+    // unlocks or the screen turns off, and ignores a true write while unlocked or blanked.
+    Q_PROPERTY(bool lockAuthenticated READ lockAuthenticated WRITE setLockAuthenticated NOTIFY lockAuthenticatedChanged)
 
     // --- overlays (W: the named module; anyone may set false to dismiss) ------
     Q_PROPERTY(bool ccOpen MEMBER m_ccOpen NOTIFY ccOpenChanged)                 // W: controlcenter
@@ -118,6 +122,8 @@ public:
     QString foregroundAppId() const { return m_foregroundAppId; }
     bool appVisible() const { return m_appVisible; }
     bool appFullscreen() const { return m_appFullscreen; }
+    bool lockAuthenticated() const { return m_lockAuthenticated; }
+    void setLockAuthenticated(bool on);
     // Called by AppWindowModel only.
     void setForeground(const QString &appId, bool visible, bool fullscreen);
 
@@ -165,6 +171,7 @@ Q_SIGNALS:
     void lockProgressChanged();
     void screenOnChanged();
     void powerMenuOpenChanged();
+    void lockAuthenticatedChanged();
     void ccOpenChanged();
     void ccProgressChanged();
     void ncOpenChanged();
@@ -217,6 +224,7 @@ private:
     qreal m_lockProgress = 0;
     bool m_screenOn = true;
     bool m_powerMenuOpen = false;
+    bool m_lockAuthenticated = false;
     bool m_ccOpen = false;
     qreal m_ccProgress = 0;
     bool m_ncOpen = false;

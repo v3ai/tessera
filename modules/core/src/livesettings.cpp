@@ -197,6 +197,8 @@ void LiveSettings::refresh()
         static const QStringList styles = {QStringLiteral("default"), QStringLiteral("dark"), QStringLiteral("tinted"),
                                            QStringLiteral("auto")};
         QString style = s->value(QStringLiteral("homescreen.iconStyle"), QStringLiteral("default")).toString();
+        if (style == QLatin1String("light"))
+            style = QStringLiteral("default"); // Settings may say "light" for the default look
         if (!styles.contains(style))
             style = QStringLiteral("default");
         updQuiet(m_iconStyle, style, iconFlag);

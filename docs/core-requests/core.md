@@ -18,14 +18,40 @@ requests this work resolved, so their owners can mark them done in their own req
 - Why: lockscreen CORE-2, keyboard K12 and foundations F-2/F-29 ask for it; the doc is outside core.
 
 ## Kit adopts the new shared token block
-- Status: open (owner: apps/kit)
-- Need: copy the current shared lines of `Theme.qml` (labels, backgrounds, fills, separators,
-  hues, fonts, `radius.sheet`) into `KitTheme`'s `@shared-tokens` block and the new Motion
-  presets (`push page bounceBack momentum fade`, kit-controls C-1 / motion C5).
-- Why: `kit.token_sync` compares the Kit block line by line with Theme.qml. Until Kit copies the
-  new values, Theme.qml keeps the old lines in a private `_kitPrevious` object so the check stays
-  green.
+- Status: almost done (owner: apps/kit). The Kit's `@shared-tokens` block now copies current
+  Theme.qml lines; core reduced `_kitPrevious` to the one line still needed.
+- Need: move `readonly property color accent: blue` out of KitTheme's `@shared-tokens` block (the
+  Kit's accent is fixed; core's follows `appearance.accent`, so the lines can never be equal).
 - Then: core deletes `_kitPrevious` (one commit, no API change).
+
+## Launch helpers go through AppModel (shutdown safeguard)
+- Status: open (owner: search)
+- Need: `SearchEngine::openExternal()` starts `xdg-open` with its own `QProcess::startDetached`. Use
+  `AppModel::instance()->startCommand({opener, url})` instead (same environment, logged in the session
+  log as `tessera: launch (command) pid N: ...`, refused for power commands).
+- Why: device run task "log every process the shell launches; only the power slider may power off".
+  Every other launch path (launch, launchAction, launchWithUrl, launchCommand / `tessera --exec`) is
+  covered in core.
+
+## Lock screen writes lockAuthenticated (biometrics CO-1 follow-up)
+- Status: open (owners: lockscreen, notifications)
+- Need: lockscreen adds `lockAuthenticated` to its README `Writes:` line and sets
+  `ShellState.lockAuthenticated = true` on a face match while locked (core clears it on unlock and
+  screen off, and ignores it while unlocked); notifications NT-1 reads `ShellState.lockAuthenticated`
+  instead of `FaceAuth.matched`.
+
+## App icon variants: install rules (icons.md)
+- Status: open (owner: apps/cmake, `tessera_add_app()`)
+- Need: install `assets/icon-dark.svg` / `assets/icon-tinted.svg` as
+  `share/icons/hicolor/scalable/apps/<DESKTOP_ID>-dark.svg` / `-tinted.svg`. The shell already finds
+  them both next to an absolute `Icon=` file (build tree) and as theme icons `<id>-dark` / `<id>-tinted`.
+- Optional: `X-Tessera-DynamicIcon=date` in a desktop file makes any calendar app's icon show the date
+  (org.tessera.Calendar does without it).
+
+## Icon style values in Settings
+- Status: open (owner: apps/settings)
+- Need: nothing new; for reference: `homescreen.iconStyle` accepts `default` (or `light`), `dark`,
+  `tinted`, `auto`, and `homescreen.iconTint` a hue 0..359. AppIcon follows both live.
 
 ## Virtual keyboard packaging (keyboard K1)
 - Status: open (owner: packaging / architect: `docs/HOST-DEPS.md`, `docs/TESTING.md`, the
@@ -64,6 +90,11 @@ requests this work resolved, so their owners can mark them done in their own req
   handles, loupe, edit menu and trackpad ghost caret for shell fields.
 
 ## Resolved module requests (owners: mark "Core status: done")
+- icons.md "Dark and tinted app icon variants" (core part: provider + `AppIcon.appearance/tint`,
+  `LiveSettings.iconStyle`; install rules are with apps/cmake, above) and "Live date on the Calendar
+  icon" (`dynamicIcon` "date", `AppIcon` follows `Clock`): `modules/core/screens/app-icons-*.png`.
+- biometrics CO-1: `ShellState.lockAuthenticated`.
+- Device run W4 (single instance) and the launch audit / shutdown safeguard (AppModel, LaunchGuard).
 - overlays C-1 / B1: Icon renders Qt resource paths (`:/`, `qrc:/`); CC tiles show their glyphs
   again (`modules/core/screens/cc-icons.png`).
 - overlays C-2: `Motion.ccExpand/ccPress/sliderRelease`, `Theme.cc.*`, `volumeKeysCenterY`,

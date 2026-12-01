@@ -5,7 +5,9 @@
 #include "safefile.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QFont>
+#include <QLocale>
 #include <QLoggingCategory>
 #include <QMutex>
 #include <QSet>
@@ -142,39 +144,193 @@ static void fillTile(QPainter &p, const QPainterPath &tile, const QColor &tint, 
     p.fillPath(tile, g);
 }
 
+// Near-black tile of the dark and tinted appearances (#1C1C1E -> #121214).
+static void fillDarkTile(QPainter &p, const QPainterPath &tile, int size)
+{
+    QLinearGradient g(0, 0, 0, size);
+    g.setColorAt(0, QColor(0x1c, 0x1c, 0x1e));
+    g.setColorAt(1, QColor(0x12, 0x12, 0x14));
+    p.fillPath(tile, g);
+}
+
+// Glyph colour on a dark tile: the app colour, lightened until it reads on near-black.
+static QColor onDark(const QColor &c)
+{
+    QColor out = c;
+    if (out.lightnessF() < 0.55)
+        out = QColor::fromHslF(out.hslHueF() < 0 ? 0 : out.hslHueF(), out.hslSaturationF(), 0.62);
+    return out;
+}
+
+static QImage renderFile(const QString &path, int size)
+{
+    QImage src(size, size, QImage::Format_ARGB32_Premultiplied);
+    src.fill(Qt::transparent);
+    QPainter sp(&src);
+    sp.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+    if (path.endsWith(QLatin1String(".svg")) || path.endsWith(QLatin1String(".svgz"))) {
+        QSvgRenderer r(SafeFile::readAny(path));
+        if (!r.isValid())
+            return {};
+        r.render(&sp, QRectF(0, 0, size, size));
+    } else {
+        const QImage pic = SafeFile::loadImageAny(path);
+        if (pic.isNull())
+            return {};
+        sp.drawImage(QRect(0, 0, size, size), pic);
+    }
+    return src;
+}
+
+// Luminance only (the tinted contract: lightness encodes hierarchy), alpha kept.
+static void toGrey(QImage &img)
+{
+    for (int y = 0; y < img.height(); ++y) {
+        auto *line = reinterpret_cast<QRgb *>(img.scanLine(y));
+        for (int x = 0; x < img.width(); ++x) {
+            const QRgb px = line[x];
+            const int l = (qRed(px) * 299 + qGreen(px) * 587 + qBlue(px) * 114) / 1000; // premultiplied stays valid
+            line[x] = qRgba(l, l, l, qAlpha(px));
+        }
+    }
+}
+
+// Multiply by the tint (lightened ~10 %): white parts become the tint, greys a darker tint, the
+// near-black tile stays near-black with a trace of the hue. Alpha is preserved.
+static void colourise(QImage &img, const QColor &tint)
+{
+    const QImage alpha = img.copy();
+    QPainter p(&img);
+    p.setCompositionMode(QPainter::CompositionMode_Multiply);
+    p.fillRect(img.rect(), tint.lighter(110));
+    p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+    p.drawImage(0, 0, alpha);
+}
+
+QColor TesseraImageProvider::tintForHue(int hue)
+{
+    return QColor::fromHsv(((hue % 360) + 360) % 360, 150, 255);
+}
+
+QString TesseraImageProvider::variantPath(const QString &icon, const QString &basePath, const QString &variant)
+{
+    if (!basePath.isEmpty()) {
+        const QFileInfo fi(basePath);
+        const QString sibling = fi.path() + QLatin1Char('/') + fi.completeBaseName() + QLatin1Char('-') + variant
+            + QLatin1Char('.') + fi.suffix();
+        if (QFileInfo::exists(sibling))
+            return sibling;
+    }
+    // Theme icons: "<name>-dark" next to "<name>" (hicolor/scalable/apps/<id>-dark.svg).
+    if (!icon.isEmpty() && !icon.contains(QLatin1Char('/')))
+        return IconResolver::instance()->find(icon + QLatin1Char('-') + variant);
+    return {};
+}
+
+QImage TesseraImageProvider::renderDateIcon(const QDate &dateIn, int size, const QString &appearance, const QColor &tintIn)
+{
+    const QDate date = dateIn.isValid() ? dateIn : QDate::currentDate();
+    const bool dark = appearance == QLatin1String("dark");
+    const bool tinted = appearance == QLatin1String("tinted");
+    const QColor tint = tintIn.isValid() ? tintIn : tintForHue(210);
+    QImage img(size, size, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
+    const QPainterPath tile = tilePath(size);
+    QColor weekdayColor, dayColor;
+    if (dark || tinted) {
+        fillDarkTile(p, tile, size);
+        weekdayColor = tinted ? tint.darker(115) : QColor(0xff, 0x45, 0x3a);
+        dayColor = tinted ? tint.lighter(110) : QColor(Qt::white);
+    } else {
+        QLinearGradient g(0, 0, 0, size);
+        g.setColorAt(0, Qt::white);
+        g.setColorAt(1, QColor(0xef, 0xef, 0xf3));
+        p.fillPath(tile, g);
+        weekdayColor = QColor(0xff, 0x3b, 0x30);
+        dayColor = QColor(0x1c, 0x1c, 0x1e);
+    }
+    QString weekday = QLocale().dayName(date.dayOfWeek(), QLocale::ShortFormat).toUpper();
+    weekday.remove(QLatin1Char('.'));
+    QFont wf(QStringLiteral("Inter"));
+    wf.setPixelSize(qMax(6, qRound(size * 0.155)));
+    wf.setWeight(QFont::DemiBold);
+    wf.setLetterSpacing(QFont::AbsoluteSpacing, size * 0.004);
+    p.setFont(wf);
+    p.setPen(weekdayColor);
+    p.drawText(QRectF(0, size * 0.09, size, size * 0.21), Qt::AlignHCenter | Qt::AlignVCenter, weekday);
+    QFont df(QStringLiteral("Inter"));
+    df.setPixelSize(qMax(10, qRound(size * 0.52)));
+    df.setWeight(QFont::Light);
+    df.setLetterSpacing(QFont::AbsoluteSpacing, -size * 0.012);
+    p.setFont(df);
+    p.setPen(dayColor);
+    p.drawText(QRectF(0, size * 0.27, size, size * 0.62), Qt::AlignHCenter | Qt::AlignVCenter,
+               QString::number(date.day()));
+    return img;
+}
+
 QImage TesseraImageProvider::renderAppIcon(const QString &icon, const QColor &tintIn, const QString &glyph,
                                            const QString &name, int size)
 {
+    return renderAppIcon(icon, tintIn, glyph, name, size, AppIconStyle{});
+}
+
+QImage TesseraImageProvider::renderAppIcon(const QString &icon, const QColor &tintIn, const QString &glyph,
+                                           const QString &name, int size, const AppIconStyle &style)
+{
+    const bool dark = style.appearance == QLatin1String("dark");
+    const bool tinted = style.appearance == QLatin1String("tinted");
+    const QColor userTint = style.tint.isValid() ? style.tint : tintForHue(210);
+    if (style.dynamic == QLatin1String("date"))
+        return renderDateIcon(style.date, size, style.appearance, userTint);
+
     QImage img(size, size, QImage::Format_ARGB32_Premultiplied);
     img.fill(Qt::transparent);
     QPainter p(&img);
     p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
     const QPainterPath tile = tilePath(size);
 
-    // 1. Mock / generated icons: tinted tile + white glyph.
-    if (!glyph.isEmpty() || (icon.isEmpty() && tintIn.isValid())) {
+    // 1. Mock / generated icons: tinted tile + white glyph (dark: near-black tile, glyph in the app
+    //    colour; tinted: glyph in the tint colour).
+    if (!glyph.isEmpty()) {
         const QColor tint = tintIn.isValid() ? tintIn : fallbackTint(name);
-        fillTile(p, tile, tint, size);
+        QColor glyphColor = Qt::white;
+        if (dark || tinted) {
+            fillDarkTile(p, tile, size);
+            glyphColor = tinted ? userTint.lighter(110) : onDark(tint);
+        } else {
+            fillTile(p, tile, tint, size);
+        }
         const int gs = qRound(size * 0.54);
-        const QImage g = renderSymbolic(glyph, Qt::white, QSize(gs, gs));
+        const QImage g = renderSymbolic(glyph, glyphColor, QSize(gs, gs));
         p.drawImage((size - gs) / 2, (size - gs) / 2, g);
         return img;
     }
 
-    // 2. Real icon file.
+    // 2. Real icon file (or its appearance variant).
     const QString path = IconResolver::instance()->find(icon);
     QImage src;
     if (!path.isEmpty()) {
-        src = QImage(size, size, QImage::Format_ARGB32_Premultiplied);
-        src.fill(Qt::transparent);
-        QPainter sp(&src);
-        sp.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-        if (path.endsWith(QLatin1String(".svg")) || path.endsWith(QLatin1String(".svgz"))) {
-            QSvgRenderer r(SafeFile::readAny(path));
-            r.render(&sp, QRectF(0, 0, size, size));
-        } else {
-            sp.drawImage(QRect(0, 0, size, size), SafeFile::loadImageAny(path));
+        if (dark) {
+            const QString v = variantPath(icon, path, QStringLiteral("dark"));
+            if (!v.isEmpty())
+                src = renderFile(v, size);
+        } else if (tinted) {
+            QString v = variantPath(icon, path, QStringLiteral("tinted"));
+            if (!v.isEmpty()) {
+                src = renderFile(v, size);
+            } else if (!(v = variantPath(icon, path, QStringLiteral("dark"))).isEmpty()) {
+                src = renderFile(v, size);
+                if (!src.isNull())
+                    toGrey(src);
+            }
+            if (!src.isNull())
+                colourise(src, userTint);
         }
+        if (src.isNull())
+            src = renderFile(path, size);
     }
     if (!src.isNull()) {
         // Full-bleed artwork (opaque corners region) is clipped to the tile;
@@ -197,19 +353,26 @@ QImage TesseraImageProvider::renderAppIcon(const QString &icon, const QColor &ti
     }
 
     // 3. Nothing found: letter tile.
-    fillTile(p, tile, tintIn.isValid() ? tintIn : fallbackTint(name.isEmpty() ? icon : name), size);
+    const QColor letterTint = tintIn.isValid() ? tintIn : fallbackTint(name.isEmpty() ? icon : name);
+    QColor letterColor = Qt::white;
+    if (dark || tinted) {
+        fillDarkTile(p, tile, size);
+        letterColor = tinted ? userTint.lighter(110) : onDark(letterTint);
+    } else {
+        fillTile(p, tile, letterTint, size);
+    }
     QFont f(QStringLiteral("Inter"));
     f.setPixelSize(qRound(size * 0.46));
     f.setWeight(QFont::DemiBold);
     p.setFont(f);
-    p.setPen(Qt::white);
+    p.setPen(letterColor);
     const QString letter = name.isEmpty() ? QStringLiteral("?") : name.left(1).toUpper();
     p.drawText(QRect(0, 0, size, size), Qt::AlignCenter, letter);
     return img;
 }
 
 QString TesseraImageProvider::appIconUrl(const QString &appId, const QString &icon, const QString &color,
-                                         const QString &glyph, const QString &name)
+                                         const QString &glyph, const QString &name, const QString &dynamic)
 {
     QUrlQuery q;
     auto add = [&](const char *k, const QString &v) {
@@ -220,6 +383,7 @@ QString TesseraImageProvider::appIconUrl(const QString &appId, const QString &ic
     add("color", QString(color).remove(QLatin1Char('#')));
     add("glyph", glyph);
     add("name", name);
+    add("dynamic", dynamic);
     QString url = QStringLiteral("image://tessera/appicon/") + QString::fromLatin1(QUrl::toPercentEncoding(appId));
     const QString qs = q.toString(QUrl::FullyEncoded);
     if (!qs.isEmpty())
@@ -257,8 +421,15 @@ QImage TesseraImageProvider::requestImage(const QString &id, QSize *size, const 
         if (s <= 0)
             s = 180;
         const QString color = param("color");
+        AppIconStyle style;
+        style.appearance = param("appearance");
+        const QString tint = param("tint");
+        if (!tint.isEmpty())
+            style.tint = QColor(QLatin1Char('#') + tint);
+        style.dynamic = param("dynamic");
+        style.date = QDate::fromString(param("date"), Qt::ISODate);
         out = renderAppIcon(param("icon"), color.isEmpty() ? QColor() : QColor(QLatin1Char('#') + color),
-                            param("glyph"), param("name"), s);
+                            param("glyph"), param("name"), s, style);
     }
     if (size)
         *size = out.size();

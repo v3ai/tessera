@@ -12,7 +12,9 @@ TestCase {
     width: 100
     height: 100
 
-    readonly property int within: 1000 * Session.timeoutScale
+    // The shell follows within ~50 ms when idle (watcher debounce); a full parallel ctest run on a
+    // loaded machine can delay the file-watcher round trip past a second, so allow three.
+    readonly property int within: 3000 * Session.timeoutScale
 
     // What is in shell.conf right now, as text ("true" / "false").
     function conf(key) { return String(ExternalSettings.readShellConf(key)) }

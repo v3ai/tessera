@@ -122,6 +122,7 @@ DesktopEntry DesktopEntry::parse(const QString &path, const QString &id, const Q
     e.exec = values.value(QStringLiteral("Exec")).second; // unescaped in commandLine()
     e.tryExec = get("TryExec");
     e.startupWmClass = get("StartupWMClass");
+    e.dynamicIcon = get("X-Tessera-DynamicIcon");
     e.categories = getList("Categories");
     e.keywords = getList("Keywords");
     e.mimeTypes = getList("MimeType");

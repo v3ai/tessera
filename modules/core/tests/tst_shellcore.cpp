@@ -73,6 +73,45 @@ private Q_SLOTS:
         QVERIFY(st->property("locked").toBool());
     }
 
+    // biometrics CO-1: lockAuthenticated is only ever true while locked on a lit screen.
+    void lockAuthenticated()
+    {
+        ShellState *st = ShellState::instance();
+        QSignalSpy spy(st, &ShellState::lockAuthenticatedChanged);
+        QVERIFY(!st->property("lockAuthenticated").toBool());
+        // Unlocked (mock default): a match cannot be claimed.
+        QVERIFY(!st->property("locked").toBool());
+        st->setProperty("lockAuthenticated", true);
+        QVERIFY(!st->property("lockAuthenticated").toBool());
+        QCOMPARE(spy.count(), 0);
+
+        st->lock();
+        st->setProperty("lockAuthenticated", true);
+        QVERIFY(st->property("lockAuthenticated").toBool());
+        QCOMPARE(spy.count(), 1);
+        // Unlocking ends it.
+        st->setProperty("locked", false);
+        QVERIFY(!st->property("lockAuthenticated").toBool());
+        QCOMPARE(spy.count(), 2);
+
+        // So does the screen going off; a blanked screen cannot claim it either.
+        st->lock();
+        st->setProperty("lockAuthenticated", true);
+        QVERIFY(st->property("lockAuthenticated").toBool());
+        st->setProperty("screenOn", false);
+        QVERIFY(!st->property("lockAuthenticated").toBool());
+        st->setProperty("lockAuthenticated", true);
+        QVERIFY(!st->property("lockAuthenticated").toBool());
+        st->setProperty("screenOn", true);
+
+        // apply() orders it after locked, whatever the map order; reset() clears it.
+        st->setProperty("locked", false);
+        QVERIFY(st->apply({{QStringLiteral("lockAuthenticated"), true}, {QStringLiteral("locked"), true}}).isEmpty());
+        QVERIFY(st->property("lockAuthenticated").toBool());
+        st->reset();
+        QVERIFY(!st->property("lockAuthenticated").toBool());
+    }
+
     void windowModelMruAndFocus()
     {
         AppWindowModel *m = AppWindowModel::instance();
