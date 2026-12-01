@@ -413,6 +413,8 @@ TestCase {
 
     function localPath(url) { return decodeURIComponent(url.toString().replace(/^file:\/\//, "")) }
 
+    // Built with QtPdf the app renders the pages itself; without it the external renderer does
+    // (a fake pdftoppm here that always writes three pages).
     function test_pdfPreviewShowsRenderedPages() {
         const before = FilesBackend.pdfRenderer
         FilesBackend.pdfRenderer = localPath(Qt.resolvedUrl("fake-pdftoppm.sh"))
@@ -423,7 +425,12 @@ TestCase {
         const page = nav.currentPage
         compare(page.objectName, "previewPage")
         tryCompare(page, "mode", "pdf", 10000)
-        compare(page.pdfCount, 3)
+        if (FilesBackend.pdfBuiltIn) {
+            verify(page.pdfCount > 0)
+            compare(page.pdfCount, FilesBackend.pdfPageCount(FilesBackend.home + "/Documents/Handbook.pdf"))
+        } else {
+            compare(page.pdfCount, 3)
+        }
         const view = find(page, "pdfView")
         verify(view.visible)
         tryVerify(() => findAll(view.contentItem, "pdfPageImage").filter(i => i.status === Image.Ready).length > 0, 5000)
@@ -432,6 +439,8 @@ TestCase {
     }
 
     function test_pdfWithoutRendererOffersOpenWith() {
+        if (FilesBackend.pdfBuiltIn)
+            skip("built with QtPdf: PDFs always render in the app (Open With is in the page menu, test_openWithLaunchesTheChosenApp)")
         const before = FilesBackend.pdfRenderer
         FilesBackend.pdfRenderer = ""
         const nav = openFolderPage(FilesBackend.home + "/Documents")
@@ -475,7 +484,17 @@ TestCase {
         mouseClick(rowNamed(nav, "Invoice March.pdf"))
         settle(nav)
         const page = nav.currentPage
-        mouseClick(find(page, "openButton"))
+        if (FilesBackend.pdfBuiltIn) {
+            // The PDF renders in the app: "Open With…" is the second item of the page menu.
+            compare(page.mode, "pdf")
+            mouseClick(find(nav, "previewMore"))
+            const menu = find(page, "previewMenu")
+            tryVerify(() => menu.presented, 2000)
+            wait(300)
+            mouseClick(find(menu, "menuItem1"))
+        } else {
+            mouseClick(find(page, "openButton"))
+        }
         const sheet = find(page, "openWithSheet")
         tryCompare(sheet, "presented", true, 2000)
         wait(300)

@@ -240,6 +240,15 @@ QString FilesBackend::trashPath() const
     return base + QStringLiteral("/Trash/files");
 }
 
+bool FilesBackend::pdfBuiltIn()
+{
+#ifdef FILES_HAVE_PDF
+    return true;
+#else
+    return false;
+#endif
+}
+
 bool FilesBackend::pdfSupported() const
 {
 #ifdef FILES_HAVE_PDF

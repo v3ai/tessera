@@ -26,6 +26,9 @@ class FilesBackend : public QObject
     Q_PROPERTY(QString home READ home CONSTANT)
     Q_PROPERTY(QString trashPath READ trashPath CONSTANT)
     Q_PROPERTY(bool pdfSupported READ pdfSupported NOTIFY prefsChanged)
+    // Built with QtPdf: PDFs always render in the app (pdfRenderer is not used). Alpine's Qt has
+    // it (qt6-qtwebengine-dev brings Qt6Pdf), many desktop hosts do not.
+    Q_PROPERTY(bool pdfBuiltIn READ pdfBuiltIn CONSTANT)
     // External PDF page renderer (poppler's pdftoppm) used when the app is built without QtPdf.
     // Default: TESSERA_FILES_PDFTOPPM, else pdftoppm from PATH (mock mode: only the variable).
     Q_PROPERTY(QString pdfRenderer READ pdfRenderer WRITE setPdfRenderer NOTIFY prefsChanged)
@@ -51,6 +54,7 @@ public:
     QString home() const { return m_home; }
     QString trashPath() const;
     bool pdfSupported() const;
+    static bool pdfBuiltIn();
     QString pdfRenderer() const { return m_pdfRenderer; }
     void setPdfRenderer(const QString &path);
     QString lastOpened() const { return m_lastOpened; }
