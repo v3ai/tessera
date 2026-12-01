@@ -1,18 +1,25 @@
 // HomeView - the app's root screen: a horizontal pager of LocationViews (swipe between places),
-// page dots and the button that opens the places list. Full bleed, no navigation bar.
+// a floating toolbar (page dots, places button) and the per-metric detail sheet. Full bleed, no
+// navigation bar.
 import QtQuick
+import QtQuick.Effects
 import Tessera.Kit
 import "Sky.js" as Sky
+import "Glyphs.js" as Glyphs
 
 Item {
     id: home
+    objectName: "homeView"
     property var store
     property var stack: null                 // set by NavigationStack
-    property string title: "Forecast"
+    property string title: "Weather"
     property var ids: []                     // location ids, the pager's model
     property alias currentIndex: pager.currentIndex
     readonly property alias pager: pager
+    readonly property alias detailSheet: detail
+    readonly property Item currentView: pager.currentItem
     readonly property bool inForeground: Qt.application.state !== Qt.ApplicationSuspended && Qt.application.state !== Qt.ApplicationHidden
+    readonly property real toolbarHeight: 50
 
     function syncIds() {
         const next = store ? store.locations.map(l => l.id) : []
@@ -22,25 +29,35 @@ Item {
         ids = next
         Qt.callLater(() => { pager.currentIndex = Math.max(0, Math.min(keep, ids.length - 1)); pager.positionViewAtIndex(pager.currentIndex, ListView.SnapPosition) })
     }
-    // Programmatic page change (dot tap, places list): the index jumps at once and the content
-    // springs in from where it was, instead of the ListView's fixed-duration highlight move.
-    property real slide: 0
-    property bool slideSpring: false
-    Behavior on slide {
-        enabled: home.slideSpring
-        KitSpringBehavior { preset: KitMotion.standard }
+
+    // ------------------------------------------------------------ programmatic paging
+    // A dot tap or a pick in the places list moves the pager with a snappy spring. The pager's
+    // range enforcement is off while the spring runs, so the ListView does not fight it.
+    property int _jumpTarget: -1
+    KitSpring {
+        id: pageSpring
+        preset: KitMotion.snappy
+        onValueChanged: if (home._jumpTarget >= 0) pager.contentX = value
+        onSettled: home._finishJump()
     }
     function jumpTo(index) {
-        if (index < 0 || index >= ids.length || index === pager.currentIndex)
+        if (index < 0 || index >= ids.length)
             return
-        const delta = index - pager.currentIndex
-        slideSpring = false
-        pager.highlightMoveDuration = 0
-        pager.currentIndex = index
-        slide = delta * pager.width
-        pager.highlightMoveDuration = Qt.binding(() => KitMotion.reduced ? 0 : 380)
-        slideSpring = true
-        slide = 0
+        if (index === pager.currentIndex && _jumpTarget < 0)
+            return
+        _jumpTarget = index
+        pager.highlightRangeMode = ListView.NoHighlightRange
+        pageSpring.snapTo(pager.contentX)
+        pageSpring.animateTo(pager.originX + index * pager.width, 0)
+    }
+    function _finishJump() {
+        if (_jumpTarget < 0)
+            return
+        const t = _jumpTarget
+        _jumpTarget = -1
+        pager.contentX = pager.originX + t * pager.width
+        pager.currentIndex = t
+        pager.highlightRangeMode = ListView.StrictlyEnforceRange
     }
     function goTo(index) {
         Qt.callLater(() => home.jumpTo(index))
@@ -49,6 +66,9 @@ Item {
         const page = stack.push(Qt.resolvedUrl("LocationsPage.qml"), { store: home.store, pick: home.goTo, current: pager.currentIndex })
         if (page && focusSearch)
             Qt.callLater(() => page.searchField.forceActiveFocus())
+    }
+    function openDetail(locId, metric, day) {
+        detail.open(locId, metric, day)
     }
 
     onStoreChanged: syncIds()
@@ -75,10 +95,10 @@ Item {
         flickDeceleration: 4000
         cacheBuffer: width
         model: home.ids
-        Component.onCompleted: contentItem.transform = slideShift
-        Translate { id: slideShift; x: home.slide }
         onCurrentIndexChanged: if (count > 1) KitHaptics.selection()
+        onMovementStarted: if (home._jumpTarget >= 0) { pageSpring.snapTo(contentX); home._finishJump() }
         delegate: LocationView {
+            id: page
             required property string modelData
             required property int index
             width: pager.width
@@ -86,6 +106,7 @@ Item {
             store: home.store
             locId: modelData
             active: home.inForeground && Math.abs(index - pager.currentIndex) <= 1
+            onDetailRequested: (metric, day) => home.openDetail(page.locId, metric, day)
         }
     }
 
@@ -100,51 +121,87 @@ Item {
         onAction: home.openPlaces(true)
     }
 
-    // ------------------------------------------------------------ bottom bar
+    // ------------------------------------------------------------ floating toolbar
+    // Material over the sky: a blur of the page behind it (GL) and a tint of the current sky's
+    // bottom colour, with a scroll edge fade above it so cards dissolve into the sky instead of
+    // ending at a hard band.
     Item {
         id: bar
         objectName: "bottomBar"
         visible: home.ids.length > 0
         width: parent.width
-        height: 76 + KitTheme.safeBottom
+        height: home.toolbarHeight + KitTheme.safeBottom
         anchors.bottom: parent.bottom
-        Rectangle {
+        readonly property color tint: home.currentView ? home.currentView.skyBottom : KitTheme.groupedBackground
+        readonly property real edgeBand: 16
+        readonly property bool effects: GraphicsInfo.api !== GraphicsInfo.Software
+
+        Loader {
+            objectName: "barBlur"
             anchors.fill: parent
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 0.4; color: Qt.rgba(0.05, 0.1, 0.2, KitTheme.dark ? 0.8 : 0.75) }
-                GradientStop { position: 1.0; color: Qt.rgba(0.05, 0.1, 0.2, KitTheme.dark ? 0.95 : 0.9) }
+            active: bar.effects && bar.visible
+            sourceComponent: Item {
+                ShaderEffectSource {
+                    id: behind
+                    anchors.fill: parent
+                    sourceItem: pager
+                    sourceRect: Qt.rect(0, home.height - bar.height, bar.width, bar.height)
+                    live: true
+                    visible: false
+                }
+                MultiEffect {
+                    anchors.fill: parent
+                    source: behind
+                    blurEnabled: true
+                    blurMax: 32
+                    blur: 1.0
+                }
             }
         }
+        // Scroll edge fade: from nothing at the inner edge to the sky colour at the screen edge.
+        Rectangle {
+            objectName: "barEdge"
+            y: -bar.edgeBand
+            width: parent.width
+            height: parent.height + bar.edgeBand
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.rgba(bar.tint.r, bar.tint.g, bar.tint.b, 0) }
+                GradientStop { position: bar.edgeBand / (bar.height + bar.edgeBand); color: Qt.rgba(bar.tint.r, bar.tint.g, bar.tint.b, bar.effects ? Sky.barTintAlpha : 0.6) }
+                GradientStop { position: 1.0; color: Qt.rgba(bar.tint.r, bar.tint.g, bar.tint.b, bar.effects ? Sky.barTintAlpha + 0.1 : 0.92) }
+            }
+        }
+        MouseArea { anchors.fill: parent }       // the bar swallows taps that miss its buttons
+
         Row {
             id: dots
             objectName: "pageDots"
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 32
-            height: 24
-            spacing: 4
+            height: home.toolbarHeight
+            Accessible.role: Accessible.Indicator
+            Accessible.name: "Page " + (pager.currentIndex + 1) + " of " + home.ids.length
+                             + (home.currentView && home.currentView.loc ? ", " + home.currentView.loc.name : "")
             Repeater {
                 model: home.ids.length
                 delegate: Item {
                     id: dot
                     required property int index
                     objectName: "dot" + index
-                    width: 16
-                    height: 24
-                    readonly property bool on: index === pager.currentIndex
+                    width: 7 + 9
+                    height: home.toolbarHeight
+                    readonly property bool on: index === (home._jumpTarget >= 0 ? home._jumpTarget : pager.currentIndex)
                     Rectangle {
                         anchors.centerIn: parent
-                        width: dot.on ? 9 : 7
-                        height: width
-                        radius: width / 2
+                        width: 7
+                        height: 7
+                        radius: 3.5
                         color: Sky.ink
                         opacity: dot.on ? 1 : 0.4
-                        Behavior on width { KitSpringBehavior { preset: KitMotion.snappy } }
                         Behavior on opacity { KitSpringBehavior { preset: KitMotion.snappy } }
                     }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: home.jumpTo(dot.index)
+                        anchors.topMargin: -4
+                        onClicked: { KitHaptics.selection(); home.jumpTo(dot.index) }
                         onDoubleClicked: home.jumpTo(dot.index)
                     }
                 }
@@ -154,14 +211,17 @@ Item {
             id: listButton
             objectName: "placesButton"
             anchors.right: parent.right
-            anchors.rightMargin: 6
-            y: 24
-            width: 48
-            height: 48
+            anchors.rightMargin: 8
+            y: (home.toolbarHeight - height) / 2
+            width: 44
+            height: 44
+            Accessible.role: Accessible.Button
+            Accessible.name: "Places"
             KitIcon {
                 anchors.centerIn: parent
-                name: "list"
-                size: 24
+                path: Glyphs.list
+                size: 22
+                strokeWidth: 2.2
                 color: Sky.ink
                 opacity: listArea.pressed ? 0.5 : 1
             }
@@ -172,5 +232,12 @@ Item {
                 onDoubleClicked: home.openPlaces(false)
             }
         }
+    }
+
+    DetailSheet {
+        id: detail
+        objectName: "detailSheet"
+        anchors.fill: parent
+        store: home.store
     }
 }

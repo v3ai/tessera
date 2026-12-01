@@ -192,6 +192,47 @@ void WeatherStore::refresh(const QString &id, bool force)
     m_provider->fetchForecast(id, loc.value(QStringLiteral("lat")).toDouble(), loc.value(QStringLiteral("lon")).toDouble());
 }
 
+void WeatherStore::showPreview(const QVariantMap &place)
+{
+    const double lat = place.value(QStringLiteral("lat")).toDouble();
+    const double lon = place.value(QStringLiteral("lon")).toDouble();
+    const QString id = WeatherParser::locationId(lat, lon);
+    if (place.value(QStringLiteral("name")).toString().isEmpty())
+        return;
+    QVariantMap p = place;
+    p.insert(QStringLiteral("id"), id);
+    p.insert(QStringLiteral("lat"), lat);
+    p.insert(QStringLiteral("lon"), lon);
+    m_preview = p;
+    emit previewChanged();
+    if (indexOf(id) >= 0) {                  // already saved: the usual refresh rules
+        refresh(id);
+        return;
+    }
+    if (!m_provider || m_loading.contains(id) || m_forecasts.contains(id))
+        return;
+    m_loading.append(id);
+    emit loadingChanged();
+    m_provider->fetchForecast(id, lat, lon);
+}
+
+void WeatherStore::clearPreview()
+{
+    if (m_preview.isEmpty())
+        return;
+    const QString id = m_preview.value(QStringLiteral("id")).toString();
+    m_preview.clear();
+    emit previewChanged();
+    if (indexOf(id) < 0) {
+        const bool hadForecast = m_forecasts.remove(id) > 0;
+        const bool hadError = m_errors.remove(id) > 0;
+        if (hadForecast)
+            emit forecastsChanged();
+        if (hadError)
+            emit errorsChanged();
+    }
+}
+
 void WeatherStore::refreshAll(bool force)
 {
     const QVariantList copy = m_locations;
@@ -202,7 +243,9 @@ void WeatherStore::refreshAll(bool force)
 void WeatherStore::onForecast(const QString &id, const QVariantMap &forecast)
 {
     m_loading.removeAll(id);
-    if (indexOf(id) < 0) {      // removed while in flight
+    const bool saved = indexOf(id) >= 0;
+    const bool previewed = m_preview.value(QStringLiteral("id")).toString() == id;
+    if (!saved && !previewed) {      // removed (or preview closed) while in flight
         emit loadingChanged();
         return;
     }
@@ -211,7 +254,8 @@ void WeatherStore::onForecast(const QString &id, const QVariantMap &forecast)
     m_forecasts.insert(id, fc);
     if (m_errors.remove(id))
         emit errorsChanged();
-    saveCache(id, fc);
+    if (saved)
+        saveCache(id, fc);
     emit loadingChanged();
     emit forecastsChanged();
 }
@@ -219,6 +263,10 @@ void WeatherStore::onForecast(const QString &id, const QVariantMap &forecast)
 void WeatherStore::onForecastFailed(const QString &id, const QString &message)
 {
     m_loading.removeAll(id);
+    if (indexOf(id) < 0 && m_preview.value(QStringLiteral("id")).toString() != id) {
+        emit loadingChanged();
+        return;
+    }
     m_errors.insert(id, message);
     emit loadingChanged();
     emit errorsChanged();

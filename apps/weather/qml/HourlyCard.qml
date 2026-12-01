@@ -3,6 +3,7 @@ import QtQuick
 import Tessera.Kit
 import "Sky.js" as Sky
 import "Format.js" as Fmt
+import "Glyphs.js" as Glyphs
 
 GlassCard {
     id: card
@@ -10,26 +11,27 @@ GlassCard {
     property real nowLocal: 0
     property bool imperial: false
     title: "Hourly forecast"
-    iconName: "clock"
+    glyph: Glyphs.clock
     readonly property var items: Fmt.hourlyStrip(fc, nowLocal, 25)
     readonly property alias strip: strip
 
     KitText {
         id: summary
         objectName: "hourlySummary"
-        x: 14
-        width: parent.width - 28
+        x: 16
+        width: parent.width - 32
         text: Fmt.summary(card.fc, card.nowLocal, card.imperial)
         font.family: KitTheme.fontFamily
-        font.pixelSize: KitTheme.subheadline.pixelSize
+        font.pixelSize: KitTheme.callout.pixelSize
+        maximumLineCount: 2
         color: Sky.ink
         wrapMode: Text.WordWrap
         elide: Text.ElideNone
     }
     Rectangle {
-        x: 14
+        x: 16
         y: summary.height + 8
-        width: parent.width - 28
+        width: parent.width - 32
         height: KitTheme.hairline
         color: Sky.hairline
     }
@@ -54,8 +56,14 @@ GlassCard {
             required property var modelData
             required property int index
             readonly property bool sun: modelData.type === "sun"
-            width: 56
+            width: 58
             height: strip.height
+            Accessible.role: Accessible.StaticText
+            Accessible.name: cell.sun ? cell.modelData.label + ", " + (cell.modelData.rising ? "sunrise" : "sunset")
+                                      : (cell.index === 0 ? "Now" : Fmt.hhmm(cell.modelData.t)) + ", "
+                                        + Fmt.temp(cell.modelData.temp, card.imperial).replace("°", " degrees") + ", "
+                                        + Fmt.kindWord(cell.modelData.kind)
+                                        + (cell.modelData.pop >= 20 ? ", " + Math.round(cell.modelData.pop) + " percent chance of rain" : "")
             KitText {
                 width: parent.width
                 y: 8
@@ -63,45 +71,44 @@ GlassCard {
                 text: cell.modelData.label
                 font.family: KitTheme.fontFamily
                 font.pixelSize: KitTheme.subheadline.pixelSize
-                font.weight: cell.index === 0 ? Font.DemiBold : Font.Medium
+                font.weight: Font.DemiBold
                 color: Sky.ink
             }
             WeatherIcon {
                 visible: !cell.sun
                 x: (parent.width - size) / 2
                 y: 34
-                size: 28
+                size: 26
                 kind: cell.sun ? "clear" : cell.modelData.kind
                 isDay: cell.sun ? true : cell.modelData.isDay
             }
-            KitIcon {
+            Glyph {
                 visible: cell.sun
                 x: (parent.width - size) / 2
                 y: 34
-                size: 28
-                path: cell.sun && cell.modelData.rising ? "M3 19h18M7 19a5 5 0 0 1 10 0M12 7V3M9.5 5.5L12 3l2.5 2.5M4.9 11.3l1.4 1.4M19.1 11.3l-1.4 1.4"
-                                                         : "M3 19h18M7 19a5 5 0 0 1 10 0M12 3v4M9.5 5L12 7.5 14.5 5M4.9 11.3l1.4 1.4M19.1 11.3l-1.4 1.4"
-                color: "#FFC93C"
+                size: 26
+                path: cell.sun && cell.modelData.rising ? Glyphs.sunrise : Glyphs.sunset
+                color: Sky.sunGlyph
                 strokeWidth: 1.8
             }
             KitText {
-                visible: !cell.sun && cell.modelData.pop >= 30
+                visible: !cell.sun && cell.modelData.pop >= 20
                 width: parent.width
-                y: 64
+                y: 61
                 horizontalAlignment: Text.AlignHCenter
                 text: Math.round(cell.modelData.pop) + "%"
                 font.family: KitTheme.fontFamily
                 font.pixelSize: KitTheme.caption1.pixelSize
                 font.weight: Font.DemiBold
-                color: Sky.ink
+                color: Sky.precipInk
             }
             KitText {
                 width: parent.width
-                y: 76
+                y: 74
                 horizontalAlignment: Text.AlignHCenter
                 text: cell.sun ? (cell.modelData.rising ? "Sunrise" : "Sunset") : Fmt.temp(cell.modelData.temp, card.imperial)
                 font.family: KitTheme.fontFamily
-                font.pixelSize: cell.sun ? 13 : 18
+                font.pixelSize: cell.sun ? KitTheme.footnote.pixelSize : KitTheme.title3.pixelSize
                 font.weight: Font.Medium
                 color: Sky.ink
             }

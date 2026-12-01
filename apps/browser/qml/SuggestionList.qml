@@ -1,5 +1,7 @@
 // SuggestionList - what appears above the address bar while typing: the typed text as "go to" or
 // "search", then matching bookmarks and history. With nothing typed it offers favorites and recent pages.
+// Rows grow upward from the field (best match nearest the thumb); `rows` is in that order: index 0
+// sits at the bottom, and each section's header comes after its rows so it is drawn above them.
 import QtQuick
 import Tessera.Kit
 import "Glyphs.js" as Glyphs
@@ -10,6 +12,7 @@ Item {
     property var store: null
     property string query: ""
     property bool isPrivate: false
+    property bool fromTop: false      // top layout: rows hang below the field in reading order
     readonly property var rows: _rows()
     signal chosen(string url)          // a URL to open
     signal searched(string text)       // free text: resolve to a search or an address
@@ -35,13 +38,36 @@ Item {
             for (const e of fav)
                 out.push({ kind: "bookmark", title: e.title, subtitle: UrlUtil.shortUrl(e.url), url: e.url })
             if (!isPrivate) {
-                const rec = store.historyEntries().slice(0, 4)
+                const seen = {}
+                const rec = store.historyEntries().filter((e) => {      // one row per page
+                    if (seen[e.url])
+                        return false
+                    seen[e.url] = true
+                    return true
+                }).slice(0, 4)
                 if (rec.length > 0)
                     out.push({ kind: "header", title: "Recently Visited", subtitle: "", url: "" })
                 for (const e of rec)
                     out.push({ kind: "history", title: e.title, subtitle: e.subtitle, url: e.url })
             }
         }
+        return fromTop ? out : _nearestFirst(out)
+    }
+    // [header A, a1, a2, header B, b1] -> [a1, a2, header A, b1, header B] (rows before their header).
+    function _nearestFirst(list) {
+        const out = []
+        let header = null
+        for (const r of list) {
+            if (r.kind === "header") {
+                if (header)
+                    out.push(header)
+                header = r
+            } else {
+                out.push(r)
+            }
+        }
+        if (header)
+            out.push(header)
         return out
     }
 
@@ -55,6 +81,7 @@ Item {
         objectName: "suggestionList"
         anchors.fill: parent
         model: root.rows
+        verticalLayoutDirection: root.fromTop ? ListView.TopToBottom : ListView.BottomToTop
         clip: true
         boundsBehavior: Flickable.DragAndOvershootBounds
         keyNavigationEnabled: false

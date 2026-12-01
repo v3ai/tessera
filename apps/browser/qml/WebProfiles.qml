@@ -42,14 +42,31 @@ QtObject {
         root.downloadStarted(name, isPrivate)
     }
 
+    // "Clear History > All History" (spec 5.8): the HTTP cache of the normal profile. Cookies are
+    // not reachable from QML (QWebEngineCookieStore); see docs/core-requests/kit-browser.md.
+    function clearWebsiteData() {
+        normal.clearHttpCache()
+    }
+
+    // User agents for "Request Desktop Website" (spec 5.10): the engine default and the phone one.
+    property string desktopAgent: ""
+    property string mobileAgent: ""
+
     readonly property WebEngineProfile normal: WebEngineProfile {
         storageName: "tessera-browser"
         offTheRecord: false
+        // Phone layouts: the engine's desktop agent with a mobile platform token (spec 5.10).
+        Component.onCompleted: {
+            root.desktopAgent = httpUserAgent
+            root.mobileAgent = BrowserEnv.mobileUserAgent(httpUserAgent)
+            httpUserAgent = root.mobileAgent
+        }
         onDownloadRequested: (download) => root._handle(download, false)
     }
 
     readonly property WebEngineProfile incognito: WebEngineProfile {
         offTheRecord: true
+        Component.onCompleted: httpUserAgent = BrowserEnv.mobileUserAgent(httpUserAgent)
         onDownloadRequested: (download) => root._handle(download, true)
     }
 }

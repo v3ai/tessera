@@ -39,6 +39,20 @@ Mail) can open links through the shell. Proposed: a `MIMETYPES` argument on `tes
 "open URL" launch path in the shell (`Exec=tessera-app-browser %u`; the Browser would then open `%u` in
 a new tab, see "Known gaps" in its README).
 
+Status: worked around locally. `apps/browser/CMakeLists.txt` post-edits the generated `.desktop` files
+(the same way Settings claims `tessera-settings:`) to add `%u` and the MimeType list, and the app
+forwards URLs from a second launch to the running one over the session bus (`org.tessera.Browser`,
+method `Open`). Still wanted: the `MIMETYPES` argument (so the post-edit can go) and the shell's
+"open URL" launch path calling the handler with the URL.
+
+## 7. Permission store (location, camera, microphone)
+
+The Browser asks per site ("<host> would like to use your location") and remembers the answer per host
+in its own `browser.json`. The system-level per-app grant (spec apps-system "Core / shell requests":
+permission store and enforcement) is still missing; when it exists, a site request should first check
+that the Browser itself is allowed, and Settings > Privacy should list the Browser's per-site answers.
+Proposed: `Permissions.check(appId, kind)` / `request(appId, kind)` in Tessera.Kit (backed by the shell).
+
 ## 4. Kit candidates (the Browser builds local versions)
 
 * **Collapsing bottom chrome** (`qml/AddressBar.qml`): a bar that shrinks while the page scrolls down and
@@ -63,3 +77,13 @@ it with `{url, title}`.
 Downloads are written to `~/Downloads` (`QStandardPaths::DownloadLocation`); the app shows its own toast.
 A notification through the shell's notification service ("Download complete", tap opens the Files app)
 would be better when the app is in the background; this needs the Notifications D-Bus API of the shell.
+
+## 8. Engine: clearing cookies from QML
+
+**What**: a small C++ helper (in the app or a shared web module) that exposes
+`QWebEngineProfile::cookieStore()->deleteAllCookies()` for a QML `WebEngineProfile`.
+**Why**: "Clear History > All History" (spec 5.8) should also remove cookies. QML only offers
+`clearHttpCache()`, so the Browser clears the cache and leaves cookies alone. The app can add the
+helper itself (it links QtWebEngineQuick when found), but it needs a device check first because the
+engine is not on the host.
+

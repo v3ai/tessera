@@ -8,7 +8,8 @@ Everything below has a local workaround in `apps/weather`; nothing blocks the ap
 plus a `PageDots` indicator.
 **Why**: Weather, Photos, onboarding and widgets all need it. Weather hand-rolls it with a
 `ListView` (`snapMode: SnapOneItem`, `highlightRangeMode: StrictlyEnforceRange`) and a row of dots,
-so programmatic jumps use the ListView's fixed-duration highlight animation, not a Kit spring.
+so programmatic jumps needed a workaround: Weather now drives `contentX` with a KitSpring while
+the ListView's highlight range is switched off (HomeView.jumpTo).
 **Proposed API**: `PagerView { model; delegate; currentIndex; onPageChanged }`,
 `PageDots { count; index; onSelected(i) }` (dot hit areas >= 44 pt wide in total, haptic tick on change).
 
@@ -35,6 +36,9 @@ screenshots, `TESSERA_APP_SOFTWARE=1`) such shapes ignore the `clip: true` of an
 half-visible hourly cell paints its glyph outside its card in screenshots. Text and rectangles clip
 correctly, and the GL renderer is expected to as well (not verified on device).
 **Proposed**: render icons as `GeometryRenderer` when the renderer is software, or document it.
+**Workaround now**: Weather draws its glyphs with a local `Glyph` item (a Canvas fed the same SVG
+path on the software renderer, KitIcon on GL); `layer.enabled` on the card did not help (blank or
+offset layers on software).
 
 ## 5. Build: `.qsb` shader support in `tessera_add_app`
 
@@ -68,3 +72,13 @@ wall-clock read as UTC). The widgets module may read these read-only until a pro
 **What**: `ListRow`'s full-row `MouseArea` is declared after the trailing content, so a control
 inside (the units `SegmentedControl`) never gets the press unless the row sets `selectable: false`.
 Worth a line in the Kit README, or declare the area below `trailingContent`.
+
+## 9. Kit: card material with backdrop blur for app content
+
+**What**: a `Material`-like item for apps that blurs what is behind it inside the app window (the
+spec's weather cards: ~35 % fill over a blurred sky; also the floating bars in Browser and Files).
+**Why**: without blur the cards need a denser fill (55-60 %) so rain and clouds stay quiet behind
+text. Weather blurs its bottom toolbar on GL with a local ShaderEffectSource + MultiEffect, which
+is per app and costs a full-page source.
+**Proposed API**: `KitMaterial { source: <item behind>; tint; tintAlpha; radius }` that falls back
+to the tint on the software renderer.

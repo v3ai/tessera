@@ -14,23 +14,25 @@ Item {
     implicitHeight: 16
     readonly property real span: Math.max(1, to - from)
     readonly property real x0: (lo - from) / span * width
-    readonly property real x1: Math.max(x0 + height * 0.5, (hi - from) / span * width)
+    readonly property real minSegment: 8
+    readonly property real x1: Math.max(x0 + minSegment, (hi - from) / span * width)
+    readonly property real thickness: 4
 
     Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width
-        height: 5
-        radius: 2.5
-        color: Qt.rgba(1, 1, 1, 0.22)
+        height: bar.thickness
+        radius: height / 2
+        color: Sky.trackColor
     }
     Rectangle {
         id: fill
         objectName: "rangeFill"
         anchors.verticalCenter: parent.verticalCenter
         x: bar.x0
-        width: bar.x1 - bar.x0
-        height: 5
-        radius: 2.5
+        width: Math.min(bar.width - x, bar.x1 - bar.x0)
+        height: bar.thickness
+        radius: height / 2
         gradient: Gradient {
             orientation: Gradient.Horizontal
             GradientStop { position: 0.0; color: Sky.tempColor(bar.lo) }
@@ -42,11 +44,11 @@ Item {
         visible: bar.current !== undefined && bar.current !== null
         anchors.verticalCenter: parent.verticalCenter
         x: Math.max(0, Math.min(bar.width - width, (bar.current - bar.from) / bar.span * bar.width - width / 2))
-        width: 9
-        height: 9
-        radius: 4.5
-        color: "white"
-        border.width: 1.5
-        border.color: Qt.rgba(0, 0, 0, 0.25)
+        width: 7 + 2 * 2
+        height: width
+        radius: width / 2
+        color: Sky.ink
+        border.width: 2
+        border.color: Sky.ringColor
     }
 }

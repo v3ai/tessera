@@ -4,6 +4,7 @@ import Tessera.Kit
 import TesseraApp.Weather
 import "../qml/Format.js" as Fmt
 import "../qml/Sky.js" as Sky
+import "../qml/Glyphs.js" as Glyphs
 
 // Behaviour of the Weather app against the mock provider (TESSERA_MOCK=1, pinned clock):
 // four places - Lisbon (sunny afternoon), Reykjavik (snow), Singapore (storm at night),
@@ -221,6 +222,235 @@ TestCase {
         tryCompare(lisbon, "collapse", 0, 2000)
     }
 
+    // ------------------------------------------------------------------ toolbar, header, cards
+
+    function luminance(c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+
+    function test_bottomBarTintFollowsTheSky() {
+        const a = app()
+        const h = home(a)
+        const bar = findChild(h, "bottomBar")
+        const lisbon = pageItem(a, 0)
+        verify(Qt.colorEqual(bar.tint, Sky.colors(lisbon.kind, lisbon.daylight).bottom))
+        const sunnyTint = String(bar.tint)
+        h.jumpTo(2)
+        tryCompare(h.pager, "currentIndex", 2, 3000)
+        const storm = pageItem(a, 2)
+        compare(storm.kind, "thunder")
+        verify(Qt.colorEqual(bar.tint, Sky.colors(storm.kind, storm.daylight).bottom))
+        verify(!Qt.colorEqual(bar.tint, Qt.color(sunnyTint)))
+        // No dark band: the bar's bottom edge is the sky colour, not a fixed navy.
+        compare(bar.height, 50 + KitTheme.safeBottom)
+        const img = grabImage(h)
+        const px = img.pixel(20, h.height - 4)
+        const sky = Qt.color(Sky.colors(storm.kind, storm.daylight).bottom)
+        verify(Math.abs(px.r - sky.r) < 0.08 && Math.abs(px.g - sky.g) < 0.08 && Math.abs(px.b - sky.b) < 0.08,
+               "bar bottom " + px + " vs sky " + sky)
+    }
+
+    function test_pinnedHeaderHasNoFill() {
+        const a = app()
+        const lisbon = pageItem(a, 0)
+        const header = findChild(lisbon, "pinnedHeader")
+        lisbon.flickable.contentY = 400
+        tryCompare(lisbon, "collapse", 1, 2000)
+        compare(header.children[0].opacity, 0)
+        for (let i = 0; i < header.children.length; ++i) {
+            const c = header.children[i]
+            verify(!(c.color !== undefined && c.visible && c.opacity > 0 && c.color.a > 0 && c.width >= header.width), "opaque fill in the header")
+        }
+        // The sun keeps shining through the header area: its disc is untouched.
+        const sun = findChild(lisbon, "sun")
+        verify(sun.visible)
+        const img = grabImage(lisbon)
+        const p = sun.mapToItem(lisbon, 0, 0)
+        const c = img.pixel(Math.round(p.x), Math.round(p.y))
+        verify(c.r > 0.9 && c.g > 0.8, "sun disc colour at its centre: " + c)
+        // Hero typography and the collapsed line.
+        compare(findChild(lisbon, "cityName").font.pixelSize, 28)
+        compare(findChild(lisbon, "collapsedLine").opacity, 1)
+        compare(findChild(lisbon, "collapsedLine").text, "21°  |  Sunny")
+        lisbon.flickable.contentY = 0
+        tryCompare(lisbon, "collapse", 0, 2000)
+        compare(findChild(lisbon, "cityName").font.pixelSize, 34)
+        compare(findChild(lisbon, "currentTemp").font.pixelSize, 96)
+        compare(findChild(lisbon, "currentTemp").font.weight, Font.ExtraLight)
+    }
+
+    function test_cardStacking() {
+        const a = app()
+        const lisbon = pageItem(a, 0)
+        const daily = findChild(lisbon, "dailyCard")
+        const scroll = lisbon.flickable
+        tryVerify(() => daily.y > 100, 2000)            // laid out below the hourly card
+        const top = (daily.mapToItem(scroll, 0, 0).y + scroll.contentY)
+        // Not stuck while the card is below the header.
+        compare(daily.stuck, false)
+        compare(daily.headerY, 0)
+        // Card top 40 pt above the header line: the header row sticks there, the body shrinks.
+        scroll.contentY = top - lisbon.headerBottom + 40
+        wait(50)
+        verify(daily.stuck)
+        compare(daily.headerY, 40)
+        const headerInView = daily.mapToItem(lisbon, 0, daily.headerY).y
+        verify(Math.abs(headerInView - lisbon.headerBottom) < 0.5, "sticky header at " + headerInView)
+        const body1 = daily.visibleBodyHeight
+        scroll.contentY += 100
+        wait(50)
+        verify(Math.abs(daily.mapToItem(lisbon, 0, daily.headerY).y - lisbon.headerBottom) < 0.5)
+        verify(daily.visibleBodyHeight < body1 - 99)
+        // Scrolled past: the header is pushed away by the next card and the card disappears.
+        scroll.contentY = top + daily.height + 20
+        wait(50)
+        verify(daily.covered)
+        compare(daily.visibleBodyHeight, 0)
+        // Tiles of one row stick together.
+        const uv = findChild(lisbon, "tileUv"), sun = findChild(lisbon, "tileSun")
+        scroll.contentY = (uv.mapToItem(scroll, 0, 0).y + scroll.contentY) - lisbon.headerBottom + 30
+        wait(50)
+        compare(uv.headerY, 30)
+        compare(sun.headerY, 30)
+    }
+
+    function test_cardsSubdueParticles() {
+        const a = app()
+        const h = home(a)
+        h.jumpTo(2)
+        tryCompare(h.pager, "currentIndex", 2, 3000)
+        const storm = pageItem(a, 2)
+        // Particles live in the sky, which is under the scrolling content.
+        const sky = findChild(storm, "sky"), scroll = storm.flickable
+        verify(storm.children.indexOf(sky) < storm.children.indexOf(scroll))
+        verify(sky.z <= scroll.z)
+        // Inside a card (a text-free band at the top of each ten-day row) the rain and the clouds
+        // behind it are reduced to a small luminance range.
+        const daily = findChild(storm, "dailyCard")
+        scroll.contentY = (daily.mapToItem(scroll, 0, 0).y + scroll.contentY) - 140
+        wait(100)
+        const img = grabImage(storm)
+        let worst = 0
+        for (let r = 1; r < 6; ++r) {
+            const row = findChild(daily, "dayRow" + r)
+            const p = row.mapToItem(storm, 0, 0)
+            let lo = 1, hi = 0
+            for (let y = p.y + 3; y < p.y + 9; y += 2) {
+                for (let x = p.x + 18; x < p.x + row.width - 18; x += 3) {
+                    if (x > p.x + 96 && x < p.x + 140)
+                        continue                                   // the condition glyph column
+                    const l = luminance(img.pixel(Math.round(x), Math.round(y)))
+                    lo = Math.min(lo, l)
+                    hi = Math.max(hi, l)
+                }
+            }
+            worst = Math.max(worst, hi - lo)
+        }
+        verify(worst < 0.25, "luminance range inside the card: " + worst)
+    }
+
+    function test_hourlyGlyphsStayInsideTheCard() {
+        const a = app()
+        const lisbon = pageItem(a, 0)
+        const card = findChild(lisbon, "hourlyCard")
+        card.strip.contentX = 200
+        lisbon.flickable.contentY = 260                // stacked: the strip is half clipped as well
+        wait(100)
+        const img = grabImage(lisbon)
+        const skyImg = grabImage(findChild(lisbon, "sky"))
+        const top = card.mapToItem(lisbon, 0, 0).y
+        let diff = 0
+        for (let y = Math.max(0, top); y < top + card.height && y < lisbon.height; y += 2) {
+            for (let x = lisbon.width - 8; x < lisbon.width; x += 2) {
+                const p = img.pixel(x, y), q = skyImg.pixel(x, y)
+                diff = Math.max(diff, Math.abs(p.r - q.r) + Math.abs(p.g - q.g) + Math.abs(p.b - q.b))
+            }
+        }
+        verify(diff < 0.06, "glyphs painted outside the card: " + diff)
+    }
+
+    function test_cardGlyphsMeanWhatTheySay() {
+        const a = app()
+        const lisbon = pageItem(a, 0)
+        const want = { hourlyCard: Glyphs.clock, dailyCard: Glyphs.calendar, tileUv: Glyphs.sunRays,
+                       tileSun: Glyphs.sunset, tileWind: Glyphs.wind, tilePrecip: Glyphs.droplet,
+                       tileFeels: Glyphs.thermometer, tileHumidity: Glyphs.humidity,
+                       tileVisibility: Glyphs.eye, tilePressure: Glyphs.gauge }
+        for (const n in want)
+            compare(findChild(lisbon, n).glyph, want[n], n)
+    }
+
+    function test_dotTapSpringsThePager() {
+        const a = app()
+        const h = home(a)
+        const start = h.pager.contentX
+        const target = start + 2 * h.pager.width
+        mouseClick(findChild(h, "dot2"))
+        wait(50)
+        const mid = h.pager.contentX
+        verify(mid > start + 1 && mid < target - 1, "intermediate contentX " + mid)
+        tryCompare(h.pager, "currentIndex", 2, 3000)
+        tryVerify(() => Math.abs(h.pager.contentX - target) < 0.5, 3000)
+    }
+
+    function test_detailSheetFromTheHourlyCard() {
+        const a = app()
+        const h = home(a)
+        const lisbon = pageItem(a, 0)
+        const card = findChild(lisbon, "hourlyCard")
+        const p = card.mapToItem(tc, 30, 50)             // the summary line, outside the strip
+        mouseClick(tc, p.x, p.y)
+        const sheet = h.detailSheet
+        tryVerify(() => sheet.presented, 2000)
+        compare(sheet.metric, "conditions")
+        compare(sheet.day, 0)
+        compare(findChild(sheet, "detailTitle").text, "Conditions")
+        const chart = findChild(sheet, "detailChart")
+        compare(chart.hours.length, 24)
+        tryVerify(() => Math.abs(sheet.position - sheet.largeY) < 2, 3000)
+        // Scrub across the chart: the hour under the finger follows.
+        compare(chart.scrubHour, -1)
+        const c0 = chart.mapToItem(tc, 20, 120)
+        mousePress(tc, c0.x, c0.y)
+        mouseMove(tc, c0.x + 60, c0.y, 30)
+        const first = chart.scrubHour
+        verify(first > 0)
+        mouseMove(tc, c0.x + 200, c0.y, 30)
+        verify(chart.scrubHour > first)
+        mouseRelease(tc, c0.x + 200, c0.y)
+        compare(chart.scrubHour, -1)
+        // Accessibility: one element per hour.
+        let spoken = 0
+        for (let i = 0; i < chart.children.length; ++i) {
+            const n = chart.children[i].Accessible.name
+            if (n.indexOf("degrees") > 0 && n.indexOf(":") === 2)
+                ++spoken
+        }
+        compare(spoken, 24)
+        // Another day and another metric.
+        mouseClick(findChild(sheet, "dayButton3"))
+        compare(sheet.day, 3)
+        compare(chart.nowLocal, -1)
+        sheet.metric = "precipitation"
+        compare(chart.bars, true)
+        compare(chart.range.hi, 100)
+        sheet.dismiss()
+        tryVerify(() => !sheet.presented, 2000)
+    }
+
+    function test_dayRowOpensThatDay() {
+        const a = app()
+        const h = home(a)
+        const lisbon = pageItem(a, 0)
+        lisbon.flickable.contentY = 200
+        wait(50)
+        const row = findChild(lisbon, "dayRow2")
+        mouseClick(row)
+        tryVerify(() => h.detailSheet.presented, 2000)
+        compare(h.detailSheet.day, 2)
+        tryVerify(() => Math.abs(h.detailSheet.position - h.detailSheet.largeY) < 2, 3000)
+        mouseClick(findChild(h.detailSheet, "detailDone"))
+        tryVerify(() => !h.detailSheet.presented, 2000)
+    }
+
     // ------------------------------------------------------------------ the places list
 
     function openPlaces(a) {
@@ -251,11 +481,22 @@ TestCase {
         tryCompare(home(a).pager, "currentIndex", 1, 3000)
     }
 
+    // Opens the places list's more menu and picks row i.
+    function pickMore(page, i) {
+        mouseClick(findChild(page, "placesMore"))
+        tryCompare(page.moreMenu, "presented", true, 2000)
+        wait(400)
+        const row = findChild(page.moreMenu, "menuItem" + i)
+        verify(row)
+        mouseClick(row)
+        tryCompare(page.moreMenu, "presented", false, 2000)
+    }
+
     function test_unitsSwitchEverywhere() {
         const a = app()
         const page = openPlaces(a)
         compare(a.store.imperial, false)
-        mouseClick(findChild(findChild(page, "unitsControl"), "segment1"))
+        pickMore(page, 2)                                        // Fahrenheit
         compare(a.store.imperial, true)
         compare(findChild(findChild(page, "place0"), "cardTemp").text, "70°")
         a.nav.pop()
@@ -266,32 +507,77 @@ TestCase {
         compare(Fmt.temp(day.max, true) !== Fmt.temp(day.max, false), true)
     }
 
-    function test_searchAndAddAPlace() {
-        const a = app()
-        const page = openPlaces(a)
-        verify(!page.searchMode)
+    function typeSearch(page, text) {
         const field = findChild(page, "searchInput")
         mouseClick(findChild(page, "searchField"))
         field.forceActiveFocus()
-        keyClick("s")
-        keyClick("y")
+        for (const ch of text)
+            keyClick(ch)
+    }
+
+    function test_searchPreviewThenAdd() {
+        const a = app()
+        const page = openPlaces(a)
+        compare(page.title, "Weather")
+        verify(!page.searchMode)
+        typeSearch(page, "Par")
         compare(page.searchMode, true)
+        tryCompare(a.store, "searchQuery", "Par", 2000)
+        waitForResult(page, 0)
+        compare(findChild(page, "result0").title, "Paris")
+        compare(findChild(page, "placesList").visible, false)
+        wait(100)
+        mouseClick(findChild(page, "result0"))
+        // The preview: the full page of Paris in a sheet, nothing saved yet.
+        const sheet = page.previewSheet
+        tryVerify(() => sheet.presented && sheet.visible, 2000)
+        tryVerify(() => Math.abs(sheet.position - sheet.largeY) < 2, 3000)
+        compare(a.store.locations.length, 4)
+        compare(sheet.place.name, "Paris")
+        tryVerify(() => a.store.forecasts[sheet.placeId] !== undefined, 3000)
+        compare(findChild(sheet, "cityName").text, "Paris")
+        verify(findChild(sheet, "hourlyCard").visible)
+        compare(a.nav.depth, 2)
+        // Add: appended, sheet and search closed, the new card flashes.
+        mouseClick(findChild(sheet, "previewAdd"))
+        tryVerify(() => !sheet.presented, 2000)
+        compare(a.store.locations.length, 5)
+        compare(a.store.locations[4].name, "Paris")
+        tryVerify(() => !page.searchMode, 2000)
+        compare(page.flashId, a.store.locations[4].id)
+        tryVerify(() => findChild(findChild(page, "place4"), "flash").visible, 1000)
+        tryCompare(page, "flashId", "", 3000)
+        // Its card opens its page.
+        mouseClick(findChild(page, "place4"))
+        tryCompare(a.nav, "depth", 1, 3000)
+        tryCompare(home(a).pager, "currentIndex", 4, 3000)
+        compare(findChild(pageItem(a, 4), "cityName").text, "Paris")
+    }
+
+    function test_searchPreviewCancelKeepsTheList() {
+        const a = app()
+        const page = openPlaces(a)
+        typeSearch(page, "sy")
         tryCompare(a.store, "searchQuery", "sy", 2000)
         waitForResult(page, 0)
         compare(findChild(page, "result0").title, "Sydney")
         compare(findChild(page, "result0").subtitle, "New South Wales, Australia")
-        compare(findChild(page, "placesList").visible, false)
         wait(100)
         mouseClick(findChild(page, "result0"))
-        tryVerify(() => a.store.locations.length === 5, 2000)
-        tryCompare(a.nav, "depth", 1, 3000)
-        tryCompare(home(a).pager, "currentIndex", 4, 3000)
-        tryVerify(() => a.store.forecasts[a.store.locations[4].id] !== undefined, 3000)
-        const sydney = pageItem(a, 4)
-        compare(findChild(sydney, "cityName").text, "Sydney")
-        verify(sydney.daylight < 0.05)                             // 01:00 there: night
-        verify(findChild(sydney, "moon").visible)
-        verify(findChild(sydney, "sun").visible === false)
+        const sheet = page.previewSheet
+        tryVerify(() => sheet.presented, 2000)
+        tryVerify(() => a.store.forecasts[sheet.placeId] !== undefined, 3000)
+        const view = findChild(sheet, "previewView")
+        verify(view.daylight < 0.05)                             // 01:00 there: night
+        verify(findChild(view, "moon").visible)
+        verify(findChild(view, "sun").visible === false)
+        const id = sheet.placeId
+        tryVerify(() => Math.abs(sheet.position - sheet.largeY) < 2, 3000)
+        mouseClick(findChild(sheet, "previewCancel"))
+        tryVerify(() => !sheet.presented, 2000)
+        compare(a.store.locations.length, 4)
+        tryVerify(() => a.store.forecasts[id] === undefined, 2000)   // the preview is forgotten
+        compare(page.searchMode, true)                              // still searching
     }
 
     function test_searchWithoutMatchesAndTooShort() {
@@ -333,7 +619,8 @@ TestCase {
         const page = openPlaces(a)
         const swipe = findChild(page, "placeSwipe3")
         verify(swipe)
-        drag(Qt.point(300, 560), Qt.point(240, 560), 8)          // a partial drag reveals the action
+        const y = swipe.mapToItem(tc, 0, swipe.height / 2).y
+        drag(Qt.point(300, y), Qt.point(240, y), 8)              // a partial drag reveals the action
         tryVerify(() => swipe.revealed > 20, 2000)
         verify(findChild(swipe, "swipeAction_remove"))
         swipe.trigger("remove")
@@ -342,6 +629,52 @@ TestCase {
         a.nav.pop()
         tryCompare(a.nav, "depth", 1, 3000)
         tryVerify(() => home(a).ids.length === 3, 2000)
+    }
+
+    function test_placeCardsFollowTheSpec() {
+        const a = app()
+        const page = openPlaces(a)
+        const card = findChild(page, "place0")
+        compare(card.height, 116)
+        compare(findChild(page, "place1").y - card.y, 116 + 10)
+        verify(findChild(card, "cardSun").visible)               // Lisbon: clear sky
+        verify(findChild(findChild(page, "place3"), "cardCloud").visible)
+        compare(findChild(card, "cardName").font.weight, Font.Bold)
+    }
+
+    function test_editListReorders() {
+        const a = app()
+        const page = openPlaces(a)
+        pickMore(page, 0)                                        // Edit List
+        tryCompare(page, "editing", true)
+        tryVerify(() => page.editMix > 0.99, 2000)
+        compare(findChild(page, "place0").height, 64)
+        verify(findChild(page, "editRemove0").visible)
+        verify(!findChild(findChild(page, "place0"), "cardTemp").visible)
+        // Drag Oslo (last) by its handle to the top: the others make room, one selection tick per slot.
+        KitHaptics.reset()
+        const handle = findChild(page, "dragHandle3")
+        const p = handle.mapToItem(tc, handle.width / 2, handle.height / 2)
+        mousePress(tc, p.x, p.y)
+        for (let i = 1; i <= 12; ++i)
+            mouseMove(tc, p.x, p.y - 240 * i / 12, 25)
+        tryCompare(page, "dragTo", 0, 1000)
+        verify(findChild(page, "place0").shift > 0)              // Lisbon moved down a row
+        verify(KitHaptics.eventCount >= 3)
+        mouseRelease(tc, p.x, p.y - 240)
+        tryCompare(page, "dragFrom", -1, 1000)
+        compare(a.store.locations.map(l => l.name).join(","), "Oslo,Lisbon,Reykjavik,Singapore")
+        // Remove from the edit list.
+        mouseClick(findChild(page, "editRemove3"))
+        tryCompare(a.store.locations, "length", 3)
+        mouseClick(findChild(page, "placesDone"))
+        tryCompare(page, "editing", false)
+        tryVerify(() => page.editMix < 0.01, 2000)
+        compare(findChild(findChild(page, "place0"), "cardName").text, "Oslo")
+        compare(findChild(page, "place0").height, 116)
+        a.nav.pop()
+        tryCompare(a.nav, "depth", 1, 3000)
+        tryVerify(() => home(a).ids[0] === a.store.locations[0].id, 2000)
     }
 
     function test_longPressMovesToTop() {

@@ -330,6 +330,38 @@ private slots:
         QVERIFY(store.forecasts().isEmpty());
         QVERIFY(store.loading().isEmpty());
     }
+
+    void store_previewLoadsWithoutSaving()
+    {
+        QTemporaryDir dir;
+        auto *fake = new FakeProvider;
+        WeatherStore store;
+        store.configure(fake, dir.path() + "/data", dir.path() + "/cache");
+        const QString id = "10.00,20.00";
+        store.showPreview(place("Alpha", 10, 20));
+        QCOMPARE(store.preview().value("id").toString(), id);
+        QCOMPARE(store.loading(), QStringList({ id }));
+        QVERIFY(store.locations().isEmpty());
+        QString err;
+        emit fake->forecastReady(id, WeatherParser::parseForecast(kFixture, &err));
+        QVERIFY(store.forecasts().contains(id));
+        QVERIFY(QDir(dir.path() + "/cache").entryList(QDir::Files).isEmpty());          // not cached
+        store.clearPreview();
+        QVERIFY(store.preview().isEmpty());
+        QVERIFY(!store.forecasts().contains(id));
+        // An answer that arrives after the preview closed is dropped.
+        store.showPreview(place("Beta", 1, 2));
+        store.clearPreview();
+        emit fake->forecastReady("1.00,2.00", WeatherParser::parseForecast(kFixture, &err));
+        QVERIFY(store.forecasts().isEmpty());
+        // Add while previewing: the forecast stays.
+        store.showPreview(place("Alpha", 10, 20));
+        emit fake->forecastReady(id, WeatherParser::parseForecast(kFixture, &err));
+        QCOMPARE(store.addLocation(store.preview()), 0);
+        store.clearPreview();
+        QVERIFY(store.forecasts().contains(id));
+        QCOMPARE(store.locations().size(), 1);
+    }
 };
 
 QTEST_GUILESS_MAIN(TstWeatherData)

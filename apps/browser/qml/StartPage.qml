@@ -13,6 +13,7 @@ Item {
     property real bottomInset: 0
     readonly property real scrollY: flick.contentY
     readonly property real contentHeight: flick.contentHeight
+    readonly property bool dragging: flick.dragging
     readonly property var favorites: store ? store.bookmarks.slice(0, 8) : []
     readonly property var reading: store ? store.readingList.filter(e => !e.read).slice(0, 3) : []
     signal openUrl(string url)

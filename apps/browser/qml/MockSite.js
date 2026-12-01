@@ -115,3 +115,44 @@ function build(url) {
     }
     return page
 }
+
+function escapeHtml(t) {
+    return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+}
+
+// The HTML a real server would send for `page` (what the reader extractor reads in mock mode).
+// Chrome around the content (navigation, footer, a share box) is there on purpose: the
+// extractor has to leave it out.
+function toHtml(page) {
+    var h = []
+    h.push("<!DOCTYPE html><html><head><title>" + escapeHtml(page.title) + " - " + escapeHtml(page.site) + "</title>")
+    h.push("<meta property=\"og:site_name\" content=\"" + escapeHtml(page.site) + "\">")
+    if (page.kind === "article")
+        h.push("<meta name=\"author\" content=\"The " + escapeHtml(page.site) + " desk\">")
+    h.push("</head><body><header><nav class=\"site-nav\"><a href=\"/\">" + escapeHtml(page.site) + "</a></nav></header>")
+    var i
+    if (page.kind === "article") {
+        h.push("<main><article><h1>" + escapeHtml(page.heading) + "</h1>")
+        for (i = 0; i < page.paras.length; ++i) {
+            if (i === 3)
+                h.push("<h2>" + escapeHtml(titleCase(page.site + " notes")) + "</h2>")
+            if (i === 5)
+                h.push("<blockquote>" + escapeHtml(page.paras[i].split(". ")[0]) + ".</blockquote>")
+            h.push("<p>" + escapeHtml(page.paras[i]) + "</p>")
+        }
+        h.push("<div class=\"share-box\"><p>Share this page with someone who would enjoy it, or save it to read later on a slow afternoon.</p></div>")
+        h.push("</article></main>")
+    } else {
+        h.push("<h1>" + escapeHtml(page.heading) + "</h1>")
+        for (i = 0; i < page.paras.length; ++i)
+            h.push("<p>" + escapeHtml(page.paras[i]) + "</p>")
+        h.push("<ul>")
+        for (i = 0; i < page.links.length; ++i)
+            h.push("<li><a href=\"" + escapeHtml(page.links[i].url) + "\">" + escapeHtml(page.links[i].text) + "</a></li>")
+        for (i = 0; i < page.results.length; ++i)
+            h.push("<li><a href=\"" + escapeHtml(page.results[i].url) + "\">" + escapeHtml(page.results[i].title) + "</a><p>" + escapeHtml(page.results[i].snippet) + "</p></li>")
+        h.push("</ul>")
+    }
+    h.push("<footer><p>" + escapeHtml(page.site) + " is a sample site of the Tessera mock web.</p></footer></body></html>")
+    return h.join("\n")
+}

@@ -77,8 +77,7 @@ void BrowserStore::setHistoryLimit(int n)
     if (n == m_historyLimit)
         return;
     m_historyLimit = n;
-    while (m_history.size() > n)
-        m_history.removeLast();
+    pruneHistory();
     Q_EMIT historyLimitChanged();
     Q_EMIT historyChanged();
     save();
@@ -92,8 +91,16 @@ void BrowserStore::load()
         const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
         m_bookmarks = o.value(QStringLiteral("bookmarks")).toArray().toVariantList();
         m_history = o.value(QStringLiteral("history")).toArray().toVariantList();
+        pruneHistory();
         m_reading = o.value(QStringLiteral("reading")).toArray().toVariantList();
         m_downloads = o.value(QStringLiteral("downloads")).toArray().toVariantList();
+        m_permissions = o.value(QStringLiteral("permissions")).toObject().toVariantMap();
+        m_settings = o.value(QStringLiteral("settings")).toObject().toVariantMap();
+        m_tabs = o.value(QStringLiteral("tabs")).toArray().toVariantList();
+        m_currentTab = o.value(QStringLiteral("currentTab")).toInt();
+        ++m_settingsRevision;
+        Q_EMIT settingsChanged();
+        Q_EMIT permissionsChanged();
         Q_EMIT bookmarksChanged();
         Q_EMIT historyChanged();
         Q_EMIT readingListChanged();
@@ -116,8 +123,34 @@ void BrowserStore::save() const
     o[QStringLiteral("history")] = toJson(m_history);
     o[QStringLiteral("reading")] = toJson(m_reading);
     o[QStringLiteral("downloads")] = toJson(m_downloads);
+    o[QStringLiteral("permissions")] = QJsonObject::fromVariantMap(m_permissions);
+    o[QStringLiteral("settings")] = QJsonObject::fromVariantMap(m_settings);
+    o[QStringLiteral("tabs")] = toJson(m_tabs);
+    o[QStringLiteral("currentTab")] = m_currentTab;
     f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
     f.commit();
+}
+
+// ----------------------------------------------------------------------- tabs
+
+void BrowserStore::setTabs(const QVariantList &tabs, int current)
+{
+    QVariantList clean;
+    for (const QVariant &v : tabs) {
+        const QVariantMap in = v.toMap();
+        if (in.value(QStringLiteral("private")).toBool())
+            continue;
+        QVariantMap t;
+        t[QStringLiteral("url")] = in.value(QStringLiteral("url")).toString();
+        t[QStringLiteral("title")] = in.value(QStringLiteral("title")).toString();
+        clean.append(t);
+    }
+    const int cur = clean.isEmpty() ? 0 : qBound(0, current, int(clean.size()) - 1);
+    if (clean == m_tabs && cur == m_currentTab)
+        return;
+    m_tabs = clean;
+    m_currentTab = cur;
+    save();
 }
 
 // ------------------------------------------------------------------ bookmarks
@@ -164,21 +197,39 @@ void BrowserStore::recordVisit(const QString &url, const QString &title)
         return;
     int visits = 1;
     QString t = title;
-    const int i = indexOfUrl(m_history, url);
-    if (i >= 0) {
+    const QString key = UrlUtil::normalized(url);
+    const QDate today = QDateTime::fromMSecsSinceEpoch(now()).date();
+    for (int i = 0; i < m_history.size(); ++i) {
         const QVariantMap old = m_history.at(i).toMap();
+        const QDate day = QDateTime::fromMSecsSinceEpoch(old.value(QStringLiteral("time")).toLongLong()).date();
+        if (day != today)
+            break;                 // newest first: everything below is from an earlier day
+        if (UrlUtil::normalized(old.value(QStringLiteral("url")).toString()) != key)
+            continue;
         visits = old.value(QStringLiteral("visits")).toInt() + 1;
         if (t.isEmpty())
             t = old.value(QStringLiteral("title")).toString();
         m_history.removeAt(i);
+        break;
     }
     QVariantMap e = entry(url, t, now());
     e[QStringLiteral("visits")] = visits;
     m_history.prepend(e);
-    while (m_history.size() > m_historyLimit)
-        m_history.removeLast();
+    pruneHistory();
     Q_EMIT historyChanged();
     save();
+}
+
+bool BrowserStore::pruneHistory()
+{
+    const int before = m_history.size();
+    const qint64 oldest = now() - qint64(HistoryMaxAgeDays) * 24 * 3600 * 1000;
+    m_history.erase(std::remove_if(m_history.begin(), m_history.end(), [oldest](const QVariant &v) {
+        return v.toMap().value(QStringLiteral("time")).toLongLong() < oldest;
+    }), m_history.end());
+    while (m_history.size() > m_historyLimit)
+        m_history.removeLast();
+    return m_history.size() != before;
 }
 
 QVariantList BrowserStore::historyEntries(const QString &filter) const
@@ -193,19 +244,49 @@ QVariantList BrowserStore::historyEntries(const QString &filter) const
             continue;
         m[QStringLiteral("section")] = sectionFor(QDateTime::fromMSecsSinceEpoch(m.value(QStringLiteral("time")).toLongLong()), nowDt);
         m[QStringLiteral("subtitle")] = UrlUtil::shortUrl(m.value(QStringLiteral("url")).toString());
+        m[QStringLiteral("timeText")] = QLocale().toString(QDateTime::fromMSecsSinceEpoch(m.value(QStringLiteral("time")).toLongLong()).time(), QLocale::ShortFormat);
         out.append(m);
     }
     return out;
 }
 
-void BrowserStore::removeHistory(const QString &url)
+void BrowserStore::removeHistory(const QString &url, qint64 time)
 {
-    const int i = indexOfUrl(m_history, url);
-    if (i < 0)
+    const QString key = UrlUtil::normalized(url);
+    const int before = m_history.size();
+    m_history.erase(std::remove_if(m_history.begin(), m_history.end(), [&](const QVariant &v) {
+        const QVariantMap m = v.toMap();
+        return UrlUtil::normalized(m.value(QStringLiteral("url")).toString()) == key
+            && (time < 0 || m.value(QStringLiteral("time")).toLongLong() == time);
+    }), m_history.end());
+    if (m_history.size() == before)
         return;
-    m_history.removeAt(i);
     Q_EMIT historyChanged();
     save();
+}
+
+int BrowserStore::clearRecentHistory(const QString &range)
+{
+    const QDateTime nowDt = QDateTime::fromMSecsSinceEpoch(now());
+    qint64 since = 0;
+    if (range == QLatin1String("hour"))
+        since = now() - 3600 * 1000;
+    else if (range == QLatin1String("today"))
+        since = QDateTime(nowDt.date(), QTime(0, 0)).toMSecsSinceEpoch();
+    else if (range == QLatin1String("yesterday"))
+        since = QDateTime(nowDt.date().addDays(-1), QTime(0, 0)).toMSecsSinceEpoch();
+    else if (range != QLatin1String("all"))
+        return 0;
+    const int before = m_history.size();
+    m_history.erase(std::remove_if(m_history.begin(), m_history.end(), [since](const QVariant &v) {
+        return v.toMap().value(QStringLiteral("time")).toLongLong() >= since;
+    }), m_history.end());
+    const int removed = before - m_history.size();
+    if (removed > 0) {
+        Q_EMIT historyChanged();
+        save();
+    }
+    return removed;
 }
 
 void BrowserStore::clearHistory()
@@ -346,6 +427,7 @@ QVariantList BrowserStore::suggest(const QString &query, int limit) const
         if (!s)
             continue;
         m[QStringLiteral("kind")] = QStringLiteral("history");
+        seen.insert(key);                        // older days' entries of the same page
         hits.append({ s * 1000 - rank, m });      // recency breaks ties
     }
     // bookmarks scored below the x1000 scale: normalise
@@ -362,6 +444,54 @@ QVariantList BrowserStore::suggest(const QString &query, int limit) const
             break;
     }
     return out;
+}
+
+// ---------------------------------------------------------------- permissions
+
+QString BrowserStore::permission(const QString &host, const QString &kind) const
+{
+    return m_permissions.value(host.toLower() + QLatin1Char(' ') + kind).toString();
+}
+
+void BrowserStore::setPermission(const QString &host, const QString &kind, const QString &decision)
+{
+    const QString key = host.toLower() + QLatin1Char(' ') + kind;
+    if (decision != QLatin1String("allow") && decision != QLatin1String("deny")) {
+        if (!m_permissions.remove(key))
+            return;
+    } else {
+        if (m_permissions.value(key).toString() == decision)
+            return;
+        m_permissions[key] = decision;
+    }
+    Q_EMIT permissionsChanged();
+    save();
+}
+
+void BrowserStore::clearPermissions()
+{
+    if (m_permissions.isEmpty())
+        return;
+    m_permissions.clear();
+    Q_EMIT permissionsChanged();
+    save();
+}
+
+// ------------------------------------------------------------------- settings
+
+QVariant BrowserStore::setting(const QString &key, const QVariant &fallback) const
+{
+    return m_settings.value(key, fallback);
+}
+
+void BrowserStore::setSetting(const QString &key, const QVariant &value)
+{
+    if (m_settings.value(key) == value)
+        return;
+    m_settings[key] = value;
+    ++m_settingsRevision;
+    Q_EMIT settingsChanged();
+    save();
 }
 
 // ----------------------------------------------------------------------- mock
