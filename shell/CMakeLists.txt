@@ -75,6 +75,7 @@ if(TESSERA_BUILD_TESTS)
                          shell.nested_fullscreen shell.nested_dialog ${_inhibit_test} PROPERTIES
         LABELS "shell;compositor"
         ENVIRONMENT "${_nested_env};BUILD=${CMAKE_BINARY_DIR};DELAY=2000"
-        FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}|screenshot failed"
+        # Qt logs a refused connect() as a category message, not as QWARN.
+        FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}|screenshot failed|QObject::connect[(:]"
         TIMEOUT 60)
 endif()

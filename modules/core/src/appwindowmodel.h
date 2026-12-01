@@ -175,6 +175,7 @@ private:
     void touch(int windowId);
     void emitRowChanged(int windowId, const QList<int> &roles);
     void updateSeatFocus();
+    void reassertSeatFocus();
     void updateForeground();
     void updateIdleInhibitors();
     void setParent(int windowId, QWaylandXdgToplevel *parentToplevel);

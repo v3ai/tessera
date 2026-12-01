@@ -416,6 +416,12 @@ bool AppWindowModel::focusAllowed() const
     return !st->property("locked").toBool() && !st->property("searchOpen").toBool();
 }
 
+void AppWindowModel::reassertSeatFocus()
+{
+    if (!focusAllowed())
+        updateSeatFocus();
+}
+
 void AppWindowModel::updateSeatFocus()
 {
     if (!m_compositor || !m_compositor->defaultSeat())
@@ -426,11 +432,11 @@ void AppWindowModel::updateSeatFocus()
         target = m_windows.at(row).surface;
     QWaylandSeat *seat = m_compositor->defaultSeat();
     // While input is not allowed (lock screen, search), nobody may re-grant
-    // the seat focus, e.g. a surface item reacting to a key press.
-    connect(seat, &QWaylandSeat::keyboardFocusChanged, this, [this] {
-        if (!focusAllowed())
-            updateSeatFocus();
-    }, Qt::UniqueConnection);
+    // the seat focus, e.g. a surface item reacting to a key press. A member
+    // slot, not a lambda: Qt::UniqueConnection only de-duplicates member
+    // functions, and this runs on every focus update.
+    connect(seat, &QWaylandSeat::keyboardFocusChanged, this, &AppWindowModel::reassertSeatFocus,
+            Qt::UniqueConnection);
     if (seat->keyboardFocus() != target)
         seat->setKeyboardFocus(target);
 }
