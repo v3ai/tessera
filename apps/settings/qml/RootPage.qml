@@ -397,8 +397,8 @@ Page {
             SRow {
                 objectName: "row-passcode"
                 glyph: "lock"; tint: KitTheme.green
-                title: "Passcode"
-                value: PasscodeStore.isSet ? "On" : "Off"
+                title: AuthClient.faceAvailable ? "Face Unlock & Passcode" : "Passcode"
+                value: AuthClient.passcodeEnabled ? "On" : "Off"
                 chevron: true
                 onClicked: page.open("passcode")
             }

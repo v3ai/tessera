@@ -3,7 +3,7 @@
 The system preferences app: a device card (-> About), search with recents, then Airplane Mode, Wi-Fi,
 Bluetooth, Mobile Data, Battery; General (About with rename, Software Update, Storage, Date & Time, Keyboard,
 Language & Region, Transfer or Reset, Shut Down), Accessibility, Display & Brightness, Home Screen & App Library,
-Wallpaper; Notifications, Sounds & Haptics, Focus; Passcode; Android Apps. Built with Tessera.Kit;
+Wallpaper; Notifications, Sounds & Haptics, Focus; Face Unlock & Passcode; Android Apps. Built with Tessera.Kit;
 Wayland client `org.tessera.Settings`.
 
 ## Deep links
@@ -31,7 +31,8 @@ write re-reads the file and patches only the key it owns (the shell and the setu
 | Wi-Fi | `settings.json` | `wifi.askToJoin` (`ask` / `notify` / `off`, default notify); networks themselves live in NetworkManager |
 | Keyboard | `settings.json` | `keyboard.autoCapitalization`, `.autoCorrection`, `.checkSpelling`, `.capsLock`, `.predictive`, `.smartPunctuation`, `.characterPreview`, `.periodShortcut` (default true), `keyboard.haptics` (default false) |
 | Wallpaper | `wallpaper.ini` (what `WallpaperStore` loads) and `settings.json` | `home`, `lock`; mirrored as `wallpaper.home`, `wallpaper.lock` |
-| Passcode | `settings.json` | `passcode` = `{algo: pbkdf2-sha256, iterations: 100000, salt, hash, length}` exactly as `Passcode` in core writes it |
+| Passcode | the shell (`org.tessera.Auth1`) | the code is the account password (PAM, changed by the shell's helper); Settings stores nothing. Only while the shell has no Auth1 does the old record `passcode` = `{algo: pbkdf2-sha256, iterations: 100000, salt, hash, length}` (as `Passcode` in core writes it) stay in use |
+| Require passcode after | `settings.json` | `lock.requirePasscodeAfter` (seconds: 0, 60, 300, 900, 3600; shown while face unlock is off). Not `passcode.*`: that would nest under the legacy record |
 | Per-app notifications | `settings.json` | `notifications.apps` = `{<desktop id>: {allow, banners, sounds}}` (one key: ids contain dots), `notifications.previews` = `always` / `unlocked` / `never` (an old bool is read as always / never) |
 | Sound | `settings.json` | `sound.volume`, `sound.ringtone`, `sound.keyboardClicks`, `sound.lockSound`, `sound.haptics` |
 | Focus | `settings.json` | `focus.scheduled`, `focus.fromHour`, `focus.toHour`, `focus.allowCalls` (0 everyone, 1 favorites, 2 no one), `focus.repeatCalls` |
@@ -69,6 +70,7 @@ In mock mode (`TESSERA_MOCK=1`, screenshot runs) `PrefsStore` is memory-only: no
 | `StorageService` | `QStorageInfo` + folder sizes on a worker thread: Apps (per-app data folders), Photos, Media, Documents, System, Other | fixed 128 GB split |
 | `TimeService` | systemd-timedated | Europe/Amsterdam, records calls |
 | `AndroidService` | `org.tessera.Android1` on the session bus (object `/org/tessera/Android1`, exported by modules/android in the shell): properties `State`, `Variant`, methods `Setup(s)`, `StartSession`, `StopSession`, `ListApps -> a(sss)`, `RemoveApp(s) -> (b, s)`, `InstallApk(s) -> (b, s)`, signals `SetupProgress(i, s)`, `StateChanged(s)`, `AppsChanged`. Every call is asynchronous; a `QDBusServiceWatcher` follows the service coming and going, and without it the page says "Android apps unavailable" | starts `not-installed`; setup runs 0..100 % in about 2 s, start takes 0.6 s, three apps. `TESSERA_MOCK_ANDROID=absent \| <state>[:<variant>[:<percent>]]` starts it in another state (screenshots) |
+| `AuthClient` | `org.tessera.Auth1` on the session bus (docs/specs/biometrics.md 3.3): `GetState`/`StateChanged(a{sv})`, `VerifyPasscode -> (b, s token, i retryAfter)`, `ChangePasscode(old, new, kind) -> (b, s error)`, `SetPasscodeEnabled`, `SetFaceOptions`, `ResetFace` (token), `EnrolBegin/NextScan/Cancel/Commit` with the unicast `EnrolProgress` / `EnrolPreview` / `EnrolFinished`. All calls asynchronous; the page token lives 290 s and is forgotten when the page closes; preview JPEGs go to `image://face/preview/<serial>` (memory only). While nothing owns Auth1 it falls back to the pbkdf2 record through `PasscodeStore` (no face unlock, no account password) | code `123456`, 6 digits, face available; scripted enrolment (2 s per scan, a generated gradient preview). `TESSERA_MOCK_PASSCODE=1` passcode on, `TESSERA_MOCK_FACE=1` enrolled and on, `TESSERA_MOCK_LEGACY_PASSCODE=1` the "Update Passcode" banner; `AuthClient.mockReset({...})` in tests |
 | `SearchHistory` | the last 6 opened search results in the app's data folder (`search.json`) | memory only |
 
 A missing service never breaks a page: Wi-Fi/Bluetooth/Mobile show their toggle disabled with an explanation.
@@ -76,17 +78,20 @@ A missing service never breaks a page: Wi-Fi/Bluetooth/Mobile show their toggle 
 ## Structure
 
 ```
-src/        prefsstore, passcodestore, wifiservice, androidservice, bluetoothservice, mobileservice, displayservice, audioservice,
+src/        prefsstore, passcodestore, authclient, wifiservice, androidservice, bluetoothservice, mobileservice, displayservice, audioservice,
             systeminfo, appcatalog, deeplink, timeservice, storageservice, searchhistory (C++ QML singletons)
             + common.h (mock switch)
-qml/        Main, RootPage (search, deep links), one *Page per panel, PasscodeSheet (numeric keypad flow),
+qml/        Main, RootPage (search, deep links), one *Page per panel, PasscodeSheet (numeric keypad flows),
+            FaceEnrolSheet + FaceRing (face unlock enrolment, 72-mark ring),
             SRow (ListRow with a local glyph tile or app icon), SliderRow, FieldRow, MenuRow (value + context menu),
             ButtonRow, NetworkRow + WifiBars (Wi-Fi rows), ResultRow (search result with the match in semibold), RowHighlight (search target pulse),
             DeviceCard, CalendarGrid, WheelColumn, Hint, AppearanceCard, WallpaperThumb,
             Catalog.js (panels + search index), Glyphs.js (local line icons), Wallpapers.js, Ringtones.js
 tests/      tst_prefsstore.cpp, tst_passcode.cpp, tst_services.cpp (QtTest), tst_settings.qml (Qt Quick Test),
             tst_wifinm.cpp (the NetworkManager backend against a fake NetworkManager on a private dbus-daemon),
-            tst_android.cpp (mock + the org.tessera.Android1 client against a fake service on a private bus)
+            tst_android.cpp (mock + the org.tessera.Android1 client against a fake service on a private bus),
+            tst_auth.cpp (code rules, mock, legacy fallback, the Auth1 client against a fake Auth1),
+            tst_faceunlock.qml, tst_androidpage.qml (split from tst_settings.qml for the ctest timeout)
 screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
 ```
 
@@ -103,8 +108,14 @@ screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
   require a pointer to member function") and makes no connection at all. The Wi-Fi backend connects the device once
   when it is found and disconnects it when it goes; never add `Qt::UniqueConnection` to a functor connect.
   `tst_wifinm` fails on that warning.
-* The passcode is verified (and derived, when set) on a worker thread; three wrong tries lock nothing, five lock entry
-  for 30 s, then 60 s, then 5 min (persisted, wall clock).
+* **Face Unlock & Passcode** (docs/specs/biometrics.md 8): with a passcode set the page asks for it first (Cancel pops
+  the page) and keeps the Auth1 token while open; actions that lower security (turning the passcode off, Require
+  Blink off, Open on Match on, Reset, enrolment, a longer Require Passcode) reuse the token or ask again. Turning
+  face unlock off and Require Blink on need none. The sheet's modes: `unlock`, `change`, `set` (account password ->
+  new -> verify -> `ChangePasscode`, then `VerifyPasscode` + `SetPasscodeEnabled`), `update` (legacy record), `off`.
+  Delays and failure counts come from Auth1 (1 min after 5 wrong codes, up to an hour).
+* Without Auth1 the old record is verified (and derived, when set) on a worker thread; three wrong tries lock nothing,
+  five lock entry for 30 s, then 60 s, then 5 min (persisted, wall clock).
 * **Search targets**: a `Catalog.searchOnly` entry names the `objectName` of its row (`row`); `RootPage.open(panel,
   row)` pushes the page, scrolls the row into the upper third and pulses it (`RowHighlight`, objectName
   `highlightPulse`, `pulses` counts). Keep those objectNames stable when editing a page.
@@ -132,8 +143,17 @@ screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
   aliases, Wi-Fi sections, signal buckets, scan spinner, Ask to Join, Network page values / Auto-Join / Forget,
   hidden network sheet, Wi-Fi password sheet, wrong password alert, forget by swipe action, Bluetooth pairing alert, SIM PIN sheet,
   per-app notifications, volume slider drag, Focus, appearance cards, brightness/text size, auto-lock, wallpaper
-  home/lock/both, home screen options, accessibility, battery, the full passcode on / change / off flow and the
-  4-digit option, About values, update check, date and language.
+  home/lock/both, home screen options, accessibility, battery, About values, update check, date and language.
+* `tst_faceunlock.qml` (spec 10.2): the page asks for the passcode first, turning it on with the account password and
+  off with or without the token, lockout text, change flow (wrong old, weak-code alert, mismatch, rejected, Passcode
+  Options -> 4 digits, custom with OK), Update Passcode, face rows absent without face support, enrolment to Done
+  turns Phone Unlock on, enrolment errors and cancel, Reset, Require Blink off and Open on Match on need the token,
+  Require Passcode stored, deep link.
+* `tst_androidpage.qml`: "Android apps unavailable" without the service, setup with the variant choice and progress,
+  start/stop and removing an app, deep link and search.
+* `tst_auth`: weak-code list and format rules, mock lockout table and enrolment script, the legacy fallback, and the
+  Auth1 client against a fake Auth1 on a private bus (state, verify, change, token errors, unicast enrolment signals
+  with another session's ignored, engine errors, cancel, the service leaving).
 
 ## TODO / known gaps
 

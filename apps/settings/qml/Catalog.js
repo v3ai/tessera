@@ -60,6 +60,8 @@ var searchOnly = [
     { title: "SIM PIN",           parent: "Mobile Data",          panel: "mobile",        row: "",                  glyph: "mobile",        tint: "green",  keywords: "card lock" },
     { title: "Known Networks",    parent: "Wi-Fi",                panel: "wifi",          row: "",                  glyph: "wifi",          tint: "blue",   keywords: "saved forget" },
     { title: "Change Passcode",   parent: "Passcode",             panel: "passcode",      row: "",                  glyph: "lock",          tint: "green",  keywords: "pin code" },
+    { title: "Require Passcode",  parent: "Passcode",             panel: "passcode",      row: "requireAfterRow",   glyph: "lock",          tint: "green",  keywords: "lock delay grace after minutes" },
+    { title: "Face Unlock",       parent: "Passcode",             panel: "passcode",      row: "faceToggle",        glyph: "face",          tint: "green",  keywords: "face camera biometric unlock enrol" },
     { title: "Time Zone",         parent: "Date & Time",          panel: "datetime",      row: "zoneRow",           glyph: "clock",         tint: "blue",   keywords: "city region" },
     { title: "IMEI",              parent: "About",                panel: "about",         row: "imeiRow",           glyph: "info",          tint: "gray",   keywords: "modem serial" },
     { title: "Device Name",       parent: "About",                panel: "about",         row: "nameRow",           glyph: "info",          tint: "gray",   keywords: "rename hostname phone name" }
