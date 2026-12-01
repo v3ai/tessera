@@ -22,7 +22,8 @@ Text {
     color: KitTheme.label
     elide: Text.ElideRight
     textFormat: Text.PlainText
-    // Fixed line pitch per style (foundations spec 3.5).
-    lineHeightMode: t.leading > 0 ? Text.FixedHeight : Text.ProportionalHeight
+    // Fixed line pitch per style (foundations spec 3.5). A caller that sets a proportional
+    // `lineHeight` (a factor like 1.3; pixel leadings are >= 11) gets proportional spacing.
+    lineHeightMode: t.leading > 0 && t.lineHeight >= 4 ? Text.FixedHeight : Text.ProportionalHeight
     lineHeight: t.leading > 0 ? t.leading : 1.0
 }
