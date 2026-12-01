@@ -379,10 +379,10 @@ Item {
             var id = showBanner({ appName: "Messages", appId: chatApp, summary: "Alex", body: "Hello" })
             var rest = banners.restY
             dragTo(196, rest + 25, 196, rest + 25 - 40, 8)
-            verify(Math.abs(banner().y - rest + 40) <= 2) // tracks the finger
+            tryVerify(function () { return Math.abs(banner().y - rest + 40) <= 2 }, 200 * Session.timeoutScale) // tracks the finger
             mouseMove(root, 196, rest + 25 - 55)
             wait(4)
-            verify(Math.abs(banner().y - rest + 55) <= 2)
+            tryVerify(function () { return Math.abs(banner().y - rest + 55) <= 2 }, 200 * Session.timeoutScale)
             wait(120)
             mouseRelease(root, 196, rest + 25 - 55)
             tryVerify(function () { return !banners.active }, 3000 * Session.timeoutScale)

@@ -360,7 +360,7 @@ private Q_SLOTS:
 
         svc.stopSession();
         QTRY_COMPARE(svc.state(), QStringLiteral("stopped"));
-        QVERIFY(calls().contains(u"session stop"));
+        QTRY_VERIFY_WITH_TIMEOUT(calls().contains(u"session stop"), 20000); // the stop runs as its own process after the state change
     }
 
     void sessionThatDiesIsAnError()
@@ -384,7 +384,7 @@ private Q_SLOTS:
         b.startSession();
         QTRY_COMPARE(b.state(), QStringLiteral("error"));
         QCOMPARE(b.errorMessage(), QStringLiteral("Android did not finish starting"));
-        QVERIFY(calls().contains(u"session stop"));
+        QTRY_VERIFY_WITH_TIMEOUT(calls().contains(u"session stop"), 20000); // the stop runs as its own process after the state change
     }
 };
 
