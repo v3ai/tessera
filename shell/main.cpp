@@ -177,7 +177,9 @@ static void scheduleEval(QQmlEngine *engine, const QString &spec)
         return;
     }
     const QString js = spec.mid(colon + 1);
-    QTimer::singleShot(ms, engine, [engine, js] {
+    // Slow hosts (QEMU in the package check) start clients late: the script's timeline stretches
+    // with TESSERA_TEST_TIMEOUT_SCALE, like run-nested.sh's screenshot delay.
+    QTimer::singleShot(ms * Session::instance()->timeoutScale(), engine, [engine, js] {
         QQmlComponent c(engine);
         c.setData(QByteArrayLiteral("import QtQuick\nimport Tessera.Core\nQtObject { function run() {\n")
                       + js.toUtf8() + QByteArrayLiteral("\n} }"),
