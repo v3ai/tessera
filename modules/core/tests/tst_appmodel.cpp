@@ -113,6 +113,7 @@ private Q_SLOTS:
         const QStringList env = AppModel::childEnvironment();
         QVERIFY(env.contains(QStringLiteral("WAYLAND_DISPLAY=tessera-test-7")));
         QVERIFY(env.contains(QStringLiteral("QT_QPA_PLATFORM=wayland")));
+        QVERIFY(env.contains(QStringLiteral("TESSERA_SHELL_CALL_UI=1")));
         for (const QString &kv : env)
             QVERIFY2(!kv.startsWith(QLatin1String("QT_SCALE_FACTOR=")), "compositor scale must not leak into apps");
         qunsetenv("QT_SCALE_FACTOR");

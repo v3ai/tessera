@@ -314,6 +314,8 @@ QStringList AppModel::childEnvironment()
     env.insert(QStringLiteral("SDL_VIDEODRIVER"), QStringLiteral("wayland"));
     env.insert(QStringLiteral("MOZ_ENABLE_WAYLAND"), QStringLiteral("1"));
     env.insert(QStringLiteral("CLUTTER_BACKEND"), QStringLiteral("wayland"));
+    // The shell draws the in-call screen; telephony apps only dial (apps-comm 3.7, S-1b).
+    env.insert(QStringLiteral("TESSERA_SHELL_CALL_UI"), QStringLiteral("1"));
     if (!env.contains(QStringLiteral("XDG_CURRENT_DESKTOP")))
         env.insert(QStringLiteral("XDG_CURRENT_DESKTOP"), QStringLiteral("Tessera"));
     return env.toStringList();

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // ShellState, AppWindowModel, Haptics, HardwareKeys, Registry, Session.
+#include <QDir>
+#include <QFile>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QWindow>
 
@@ -170,6 +173,27 @@ private Q_SLOTS:
         QCOMPARE(h->eventCount() - before, recorded + 2);
         h->setBackend(old);
         h->resetRateLimit();
+    }
+
+    // Keyboard spec K1: a missing virtual-keyboard plugin is reported, a present one is not.
+    void inputMethodProbe()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("platforminputcontexts")));
+        const QStringList dirs{dir.path()};
+        QVERIFY(Session::inputMethodProblem(QString(), dirs).isEmpty());
+        QVERIFY(Session::inputMethodProblem(QStringLiteral("ibus"), dirs).isEmpty());
+        const QString problem = Session::inputMethodProblem(QStringLiteral("qtvirtualkeyboard"), dirs);
+        QVERIFY(problem.contains(QLatin1String("qtvirtualkeyboard")));
+        QVERIFY(problem.contains(dir.path()));
+        QFile plugin(dir.path() + QStringLiteral("/platforminputcontexts/libqtvirtualkeyboardplugin.so"));
+        QVERIFY(plugin.open(QIODevice::WriteOnly));
+        plugin.close();
+        QVERIFY(Session::inputMethodProblem(QStringLiteral("qtvirtualkeyboard"), dirs).isEmpty());
+        // This process: tests do not request the virtual keyboard.
+        if (qEnvironmentVariable("QT_IM_MODULE").isEmpty())
+            QVERIFY(Session::instance()->inputMethodProblem().isEmpty());
     }
 
     void hapticsPatterns()
