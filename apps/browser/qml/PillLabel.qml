@@ -49,7 +49,7 @@ Item {
         }
         KitText {
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(implicitWidth, root.width - 80)
+            width: Math.min(implicitWidth, root.width - (root.host !== "" ? 80 : 44))
             text: root.host !== "" ? root.host : root.placeholder
             font.family: KitTheme.fontFamily
             font.pixelSize: 16 - root.collapse * 3

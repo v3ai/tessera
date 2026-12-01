@@ -1,6 +1,8 @@
-// AddressBar - the bottom chrome: a pill with the page's domain (tap to type an address, swipe
-// sideways to switch tabs, long press for actions) above a toolbar (back, forward, share,
-// library, tabs). `collapse` (0..1, driven by the page's scroll) shrinks it to a slim domain strip.
+// AddressBar - the bottom chrome. Two layouts (spec 5.1):
+//   "compact" (default)  one floating row: back button, address capsule, more button
+//   "bottom"             the address capsule above a toolbar (back, forward, share, library, tabs)
+// The capsule shows the page's domain (tap to type an address, swipe sideways to switch tabs, long
+// press for actions). `collapse` (0..1, driven by the page's scroll) shrinks it to a slim strip.
 //
 // The root owns all state; this item only draws and reports intents through signals.
 import QtQuick
@@ -12,6 +14,7 @@ Item {
 
     // ---- inputs
     property var tab: null                    // the current BrowserTab
+    property string layout: "compact"         // "compact" | "bottom"
     property bool isPrivate: false
     property real collapse: 0                 // 0 = full bar, 1 = slim strip
     property bool editing: false
@@ -25,9 +28,18 @@ Item {
     // ---- outputs
     readonly property string text: field.text
     readonly property real c: editing ? 0 : collapse
-    readonly property real pillHeight: 44 - 16 * c
-    readonly property real toolbarHeight: 44 * (1 - c) * (1 - editMix)
+    readonly property bool compact: layout === "compact"
+    // Local tokens (spec 5.1, est.).
+    readonly property real sideMargin: 12
+    readonly property real plateSize: 48
+    readonly property real plateGap: 8
+    readonly property real pillHeight: compact ? 48 - 20 * c : 44 - 16 * c
+    readonly property real toolbarHeight: compact ? 0 : 44 * (1 - c) * (1 - editMix)
+    readonly property real bottomGap: compact ? 8 * (1 - c) * (1 - editMix) : 0
     readonly property real topPad: 8 - 4 * c
+    // Compact: the side buttons give way while the bar minimises or the capsule widens for typing.
+    readonly property real sideIn: compact ? Math.max(editMix, KitMotion.clamp(c / 0.6, 0, 1)) : 1
+    readonly property real buttonsOpacity: compact ? Math.max(0, 1 - sideIn) : 0
     readonly property real editMix: _edit.value
     readonly property real swipeOffset: swipe.value
     readonly property bool collapsedLook: c > 0.5
@@ -59,12 +71,13 @@ Item {
     signal shareClicked()
     signal libraryClicked()
     signal tabsClicked()
+    signal moreClicked()
     signal reloadClicked()
     signal readerClicked()
     signal swiped(int direction)              // +1 next tab (or new tab), -1 previous
     signal pillLongPressed(real x, real y)
 
-    height: topPad + pillHeight + toolbarHeight + (KitTheme.safeBottom + (8 - KitTheme.safeBottom) * editMix)
+    height: topPad + pillHeight + toolbarHeight + bottomGap + (KitTheme.safeBottom + (8 - KitTheme.safeBottom) * editMix)
 
     property int _commitDir: 0
 
@@ -100,9 +113,30 @@ Item {
     }
 
     // ---------------------------------------------------------------- chrome
+    // Compact: a scroll edge fade behind the floating plates so page text never fights them
+    // (stands in for the material blur the software renderer cannot do).
+    Rectangle {
+        objectName: "compactFade"
+        visible: bar.compact
+        y: -bar.fadeBand
+        width: parent.width
+        height: parent.height + bar.fadeBand
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Qt.rgba(bar.compactFadeBase.r, bar.compactFadeBase.g, bar.compactFadeBase.b, 0) }
+            GradientStop { position: bar.fadeBand / Math.max(1, bar.height + bar.fadeBand); color: Qt.rgba(bar.compactFadeBase.r, bar.compactFadeBase.g, bar.compactFadeBase.b, 0.7) }
+            GradientStop { position: 1.0; color: Qt.rgba(bar.compactFadeBase.r, bar.compactFadeBase.g, bar.compactFadeBase.b, 0.92) }
+        }
+    }
+    readonly property real fadeBand: 16
+    readonly property color compactFadeBase: isPrivate ? Qt.darker(KitTheme.indigo, KitTheme.dark ? 5 : 3) : KitTheme.background
+
+    // Bottom layout: an opaque strip. Compact: the plates float over the page; the strip only
+    // fades in behind the minimised host text (and while typing).
     Rectangle {
         objectName: "barBackground"
         anchors.fill: parent
+        opacity: bar.compact ? Math.max(KitMotion.clamp((bar.c - 0.3) / 0.5, 0, 1), bar.editMix) : 1
+        visible: opacity > 0.01
         color: KitTheme.background       // opaque base: page text must not shimmer through the chrome
         Rectangle {
             anchors.fill: parent
@@ -119,7 +153,12 @@ Item {
         id: progressBar
         objectName: "progressBar"
         readonly property bool shown: bar.tab !== null && bar.tab.loading
-        width: bar.width * (bar.tab ? bar.tab.progress : 0)
+        // Compact: along the bottom inner edge of the capsule; bottom layout: the bar's top edge.
+        readonly property real inset: bar.compact ? pillArea.height / 2 : 0
+        x: bar.compact ? pillArea.x + inset : 0
+        y: bar.compact ? pillArea.y + pillArea.height - height - 1 : 0
+        z: 1
+        width: (bar.compact ? pillArea.width - 2 * inset : bar.width) * (bar.tab ? bar.tab.progress : 0)
         height: 2.5
         color: KitTheme.accent
         opacity: shown ? 1 : 0
@@ -131,15 +170,19 @@ Item {
     Item {
         id: pillArea
         objectName: "addressPill"
-        x: 12
+        x: bar.compact ? KitMotion.mix(bar.sideMargin + bar.plateSize + bar.plateGap, bar.sideMargin, bar.sideIn) : bar.sideMargin
         y: bar.topPad
-        width: bar.width - 24 - cancelButton.width * bar.editMix
+        width: bar.width - 2 * x - cancelButton.width * bar.editMix
         height: bar.pillHeight
 
         Rectangle {
+            objectName: "pillFill"
             anchors.fill: parent
-            radius: 12 - 2 * bar.c
-            color: bar.isPrivate ? Qt.rgba(1, 1, 1, 0.16) : KitTheme.tertiaryFill
+            radius: bar.compact ? height / 2 : 12 - 2 * bar.c
+            color: bar.compact ? bar.plateColor : (bar.isPrivate ? Qt.rgba(1, 1, 1, 0.16) : KitTheme.tertiaryFill)
+            border.width: bar.compact ? KitTheme.hairline : 0
+            border.color: KitTheme.separator
+            opacity: bar.compact ? 1 - KitMotion.clamp(bar.c * 1.5, 0, 1) * (1 - bar.editMix) : 1
         }
 
         // Everything that slides with the swipe is clipped to the pill.
@@ -325,6 +368,55 @@ Item {
         }
     }
 
+    // ---------------------------------------------------------------- compact side buttons
+    readonly property color plateColor: isPrivate ? Qt.darker(KitTheme.indigo, KitTheme.dark ? 4 : 2.6) : (KitTheme.dark ? "#2C2C2E" : "#FFFFFF")
+    readonly property color plateInk: isPrivate ? "#FFFFFF" : KitTheme.label
+    Repeater {
+        model: bar.compact ? [{ name: "backButton", icon: "chevron-left", left: true }, { name: "moreButton", icon: "ellipsis", left: false }] : []
+        delegate: Item {
+            id: plate
+            required property var modelData
+            objectName: modelData.name
+            readonly property bool isEnabled: modelData.left ? (bar.tab !== null && bar.tab.canGoBack) : true
+            x: modelData.left ? bar.sideMargin : bar.width - bar.sideMargin - width
+            y: bar.topPad
+            width: bar.plateSize
+            height: bar.plateSize
+            opacity: bar.buttonsOpacity
+            visible: opacity > 0.01
+            scale: 1 - 0.2 * bar.sideIn
+            Accessible.role: Accessible.Button
+            Accessible.name: modelData.left ? "Back" : "More"
+            Rectangle {
+                anchors.fill: parent
+                radius: width / 2
+                color: bar.plateColor
+                border.width: KitTheme.hairline
+                border.color: KitTheme.separator
+            }
+            KitIcon {
+                anchors.centerIn: parent
+                name: plate.modelData.icon
+                size: 20
+                strokeWidth: 2.2
+                color: bar.plateInk
+                opacity: plate.isEnabled ? (plateArea.pressed ? 0.5 : 1) : 0.3
+            }
+            MouseArea {
+                id: plateArea
+                anchors.fill: parent
+                enabled: plate.isEnabled && bar.buttonsOpacity > 0.5
+                onClicked: {
+                    KitHaptics.selection()
+                    if (plate.modelData.left)
+                        bar.backClicked()
+                    else
+                        bar.moreClicked()
+                }
+            }
+        }
+    }
+
     // Cancel (typing mode)
     Item {
         id: cancelButton
@@ -352,9 +444,10 @@ Item {
         y: bar.topPad + bar.pillHeight
         width: parent.width
         height: bar.toolbarHeight
+        enabled: !bar.compact
         clip: true
         opacity: Math.max(0, 1 - bar.c * 1.8 - bar.editMix * 2)
-        visible: opacity > 0.01
+        visible: !bar.compact && opacity > 0.01
         readonly property real slot: width / 5
 
         ToolButton {

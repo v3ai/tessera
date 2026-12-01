@@ -18,6 +18,15 @@ TestCase {
             width: 393
             height: 807
             initialTabs: ["https://orchard.example/pruning-in-march", ""]
+            barLayout: "bottom"                  // most cases drive the toolbar; compact has its own
+        }
+    }
+    Component {
+        id: compactComp
+        BrowserRoot {
+            width: 393
+            height: 807
+            initialTabs: ["https://orchard.example/pruning-in-march", ""]
         }
     }
 
@@ -118,10 +127,13 @@ TestCase {
         typeText("harb")
         tryVerify(() => find(r, "suggestion2") !== null, 2000)
         const list = find(r, "suggestionList")
+        // Nearest the field first: the typed text, the best match, then the section header above.
         compare(list.model[0].kind, "search")
-        compare(list.model[2].kind, "bookmark")
-        compare(list.model[2].url, "https://harbor.example/tides")
-        mouseClick(find(r, "suggestion2"))
+        compare(list.model[1].kind, "bookmark")
+        compare(list.model[1].url, "https://harbor.example/tides")
+        compare(list.model[2].kind, "header")
+        verify(find(r, "suggestion1").mapToItem(r, 0, 0).y < find(r, "suggestion0").mapToItem(r, 0, 0).y)
+        mouseClick(find(r, "suggestion1"))
         tryCompare(r, "editing", false)
         loaded(r)
         compare(r.currentTab.url, "https://harbor.example/tides")
@@ -524,6 +536,85 @@ TestCase {
         verify(!r.currentTab.readerActive)
         loaded(r)
         compare(r.currentTab.url, "https://orchard.example/grafting")
+    }
+
+    // ---------------------------------------------------------------- compact layout
+    function makeCompact() {
+        const r = createTemporaryObject(compactComp, tc)
+        verify(r)
+        wait(250)
+        tryVerify(() => !r.currentTab.loading, 4000)
+        return r
+    }
+
+    function test_compactIsTheDefaultLayout() {
+        const r = makeCompact()
+        compare(r.barLayout, "compact")
+        const bar = find(r, "addressBar")
+        const more = find(r, "moreButton")
+        const back = find(r, "backButton")
+        verify(more && more.visible)
+        verify(back && back.visible)
+        verify(!find(bar, "toolbar").visible)
+        // One row: back | capsule | more, all on one line.
+        const pill = find(r, "addressPill")
+        compare(pill.height, 48)
+        compare(back.y, pill.y)
+        verify(back.x + back.width < pill.x && pill.x + pill.width < more.x)
+        // Editing: the capsule widens and the suggestions end at its top edge.
+        mouseClick(pill)
+        settledEdit(r)
+        tryVerify(() => back.opacity < 0.01 && more.opacity < 0.01, 2000)
+        const sugg = find(r, "suggestions")
+        compare(Math.round(sugg.mapToItem(r, 0, sugg.height).y), Math.round(pill.mapToItem(r, 0, 0).y))
+        mouseClick(find(r, "addressCancel"))
+        tryCompare(r, "editing", false)
+    }
+
+    function test_compactMoreMenuAndLayoutSwitch() {
+        const r = makeCompact()
+        const menu = find(r, "pageMenu")
+        mouseClick(find(r, "moreButton"))
+        sheetUp(menu)
+        verify(find(menu, "menuNavigation").visible)
+        compare(find(menu, "menuTabs").value, "2")
+        mouseClick(find(menu, "menuTabs"))
+        tryVerify(() => r.overviewOpen, 2000)
+        r.hideOverview()
+        tryVerify(() => !menu.presented, 2000)
+        wait(400)
+        // Switch to the bottom layout: the toolbar returns, the more button goes.
+        mouseClick(find(r, "moreButton"))
+        sheetUp(menu)
+        const row = find(menu, "layoutBottom")
+        row.clicked()
+        tryCompare(r, "barLayout", "bottom")
+        compare(r.store.setting("browser.layout"), "bottom")
+        verify(find(r, "moreButton") === null)
+        verify(find(find(r, "addressBar"), "toolbar").visible)
+        compare(find(r, "addressPill").height, 44)
+        find(menu, "layoutCompact").clicked()
+        tryCompare(r, "barLayout", "compact")
+        verify(find(r, "moreButton") !== null)
+    }
+
+    function test_compactBackButtonAndMinimise() {
+        const r = makeCompact()
+        const back = find(r, "backButton")
+        verify(!r.currentTab.canGoBack)
+        r.openUrl("https://orchard.example/grafting")
+        loaded(r)
+        tryVerify(() => r.currentTab.canGoBack, 2000)
+        const url = r.currentTab.url
+        mouseClick(back)
+        loaded(r)
+        verify(r.currentTab.url !== url)
+        // Minimised: the side buttons are gone, the strip is the collapsed height.
+        const f = r.currentTab.engine.flickable
+        f.contentY = 200
+        tryVerify(() => r.barCollapse > 0.99, 2000)
+        verify(!back.visible)
+        compare(Math.round(r.barHeight), Math.round(r.collapsedBarHeight))
     }
 
     // ---------------------------------------------------------------- web engine integration

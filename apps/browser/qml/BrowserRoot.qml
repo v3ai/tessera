@@ -30,6 +30,9 @@ Item {
     readonly property real barCollapse: collapse
     readonly property real barHeight: bar.height
     readonly property alias addressBar: bar
+    // Bar layout (spec 5.1 / 5.11): "compact" (default) or "bottom"; kept in browser.json.
+    property string barLayout: store.settingsRevision >= 0 ? store.setting("browser.layout", "compact") : "compact"
+    function setBarLayout(l) { store.setSetting("browser.layout", l) }
 
     // The collapsed bar (slim strip + home indicator): the web content always ends here.
     readonly property real collapsedBarHeight: 4 + 28 + KitTheme.safeBottom
@@ -348,6 +351,7 @@ Item {
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: bar.top
+        anchors.bottomMargin: -bar.topPad                 // ends at the capsule's top edge
         store: root.store
         query: root.typed ? bar.text : ""
         isPrivate: root.currentPrivate
@@ -363,6 +367,7 @@ Item {
         anchors.bottom: parent.bottom
         width: parent.width
         tab: root.currentTab
+        layout: root.barLayout
         isPrivate: root.currentPrivate
         collapse: root.collapse
         editing: root.editing
@@ -393,6 +398,7 @@ Item {
         onShareClicked: pageMenu.present("medium")
         onLibraryClicked: library.show(library.section)
         onTabsClicked: root.showOverview()
+        onMoreClicked: pageMenu.present("medium")
         onSwiped: (dir) => {
             if (dir < 0) {
                 root.selectTab(prevIndex)
@@ -490,6 +496,15 @@ Item {
         onReaderAppearanceRequested: readerLook.present("medium")
         onNewTabRequested: (u) => root.newTab(u, root.currentPrivate, true)
         onSendRequested: root.showToast("Nearby share is not available yet")
+        compact: root.barLayout === "compact"
+        barLayout: root.barLayout
+        tabCount: root.tabCount
+        canGoForward: root.currentTab ? root.currentTab.canGoForward : false
+        onForwardRequested: if (root.currentTab) root.currentTab.goForward()
+        onNewPrivateTabRequested: root.newTab("", true, true)
+        onTabsRequested: root.showOverview()
+        onLibraryRequested: (section) => library.show(section)
+        onLayoutChosen: (l) => root.setBarLayout(l)
     }
 
     ReaderAppearance {

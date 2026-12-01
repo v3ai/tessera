@@ -1,5 +1,7 @@
 // SuggestionList - what appears above the address bar while typing: the typed text as "go to" or
 // "search", then matching bookmarks and history. With nothing typed it offers favorites and recent pages.
+// Rows grow upward from the field (best match nearest the thumb); `rows` is in that order: index 0
+// sits at the bottom, and each section's header comes after its rows so it is drawn above them.
 import QtQuick
 import Tessera.Kit
 import "Glyphs.js" as Glyphs
@@ -42,6 +44,23 @@ Item {
                     out.push({ kind: "history", title: e.title, subtitle: e.subtitle, url: e.url })
             }
         }
+        return _nearestFirst(out)
+    }
+    // [header A, a1, a2, header B, b1] -> [a1, a2, header A, b1, header B] (rows before their header).
+    function _nearestFirst(list) {
+        const out = []
+        let header = null
+        for (const r of list) {
+            if (r.kind === "header") {
+                if (header)
+                    out.push(header)
+                header = r
+            } else {
+                out.push(r)
+            }
+        }
+        if (header)
+            out.push(header)
         return out
     }
 
@@ -55,6 +74,7 @@ Item {
         objectName: "suggestionList"
         anchors.fill: parent
         model: root.rows
+        verticalLayoutDirection: ListView.BottomToTop
         clip: true
         boundsBehavior: Flickable.DragAndOvershootBounds
         keyNavigationEnabled: false
