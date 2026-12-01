@@ -144,17 +144,44 @@ public:
         };
         hook(QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("InterfacesAdded"));
         hook(QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("InterfacesRemoved"));
-        hook(kPropsIf, QStringLiteral("PropertiesChanged"));
+        bus.connect(kBluez, QString(), kPropsIf, QStringLiteral("PropertiesChanged"), this,
+                    SLOT(onProps(QString,QVariantMap,QStringList)));
         refresh();
     }
     bool available() const override { return !m_adapter.isEmpty(); }
     bool enabled() const override { return m_powered; }
-    void setEnabled(bool on) override { setProp(m_adapter, kAdapterIf, QStringLiteral("Powered"), on); }
-    bool discovering() const override { return m_discovering; }
-    void setDiscovering(bool on) override
+    void setEnabled(bool on) override
     {
         if (m_adapter.isEmpty())
             return;
+        QDBusMessage m = QDBusMessage::createMethodCall(kBluez, m_adapter, kPropsIf, QStringLiteral("Set"));
+        m << kAdapterIf << QStringLiteral("Powered") << QVariant::fromValue(QDBusVariant(on));
+        auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m), this);
+        connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, on] {
+            w->deleteLater();
+            // BlueZ answers NotReady to StartDiscovery until the adapter is powered: start on the Set reply.
+            if (on && !w->isError()) {
+                m_powered = true;
+                startDiscoveryIfWanted();
+            }
+            schedule();
+        });
+    }
+    bool discovering() const override { return m_discovering; }
+    void setDiscovering(bool on) override
+    {
+        m_wantDiscovery = on;
+        if (m_adapter.isEmpty() || (on && !m_powered))
+            return;                       // started when the adapter powers up
+        sendDiscovery(on);
+    }
+    void startDiscoveryIfWanted()
+    {
+        if (m_wantDiscovery && m_powered && !m_discovering)
+            sendDiscovery(true);
+    }
+    void sendDiscovery(bool on)
+    {
         QDBusMessage m = QDBusMessage::createMethodCall(kBluez, m_adapter, kAdapterIf,
                                                          on ? QStringLiteral("StartDiscovery") : QStringLiteral("StopDiscovery"));
         QDBusConnection::systemBus().asyncCall(m);
@@ -174,6 +201,11 @@ public:
 
 public Q_SLOTS:
     void schedule() { m_timer.start(); }
+    void onProps(const QString &, const QVariantMap &changed, const QStringList &invalidated)
+    {
+        if (!bluezChangeIsNoise(changed, invalidated))
+            schedule();
+    }
 
 private:
     void setProp(const QString &path, const QString &iface, const QString &name, const QVariant &v)
@@ -191,8 +223,11 @@ private:
         connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, id, action, thenConnect] {
             w->deleteLater();
             const bool ok = !w->isError();
-            if (ok && thenConnect)
+            if (ok && thenConnect) {
+                // Trusted lets headsets and keyboards reconnect on their own later.
+                setProp(id, kDeviceIf, QStringLiteral("Trusted"), true);
                 connectDevice(id);
+            }
             Q_EMIT actionFinished(id, action, ok, ok ? QString() : QStringLiteral("Could not complete"));
             schedule();
         });
@@ -238,10 +273,13 @@ private:
                     devs << d;
                 }
             }
+            const bool wasPowered = m_powered;
             m_adapter = adapter;
             m_powered = powered;
             m_discovering = disc;
             m_devs = devs;
+            if (powered && !wasPowered)
+                startDiscoveryIfWanted();
             Q_EMIT changed();
         });
     }
@@ -249,6 +287,7 @@ private:
     QString m_adapter;
     bool m_powered = false;
     bool m_discovering = false;
+    bool m_wantDiscovery = false;
     QList<BtDevice> m_devs;
     QTimer m_timer;
 };
@@ -256,6 +295,20 @@ private:
 } // namespace
 
 namespace settingsapp {
+bool bluezChangeIsNoise(const QVariantMap &changed, const QStringList &invalidated)
+{
+    static const QStringList noise = {QStringLiteral("RSSI"), QStringLiteral("TxPower"), QStringLiteral("ManufacturerData"),
+                                      QStringLiteral("ServiceData"), QStringLiteral("AdvertisingFlags"), QStringLiteral("AdvertisingData")};
+    if (changed.isEmpty() && invalidated.isEmpty())
+        return false;
+    for (auto it = changed.constBegin(); it != changed.constEnd(); ++it)
+        if (!noise.contains(it.key()))
+            return false;
+    for (const QString &k : invalidated)
+        if (!noise.contains(k))
+            return false;
+    return true;
+}
 std::unique_ptr<BluetoothBackend> makeMockBluetoothBackend() { return std::make_unique<MockBluetooth>(); }
 std::unique_ptr<BluetoothBackend> makeBluezBackend() { return std::make_unique<BluezBackend>(); }
 } // namespace settingsapp

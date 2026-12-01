@@ -20,6 +20,7 @@ Item {
     property real cornerRadius: 0
     readonly property alias slider: slider
     signal moved(real value)
+    signal released(real value)      // the finger lifted: persist here, not on every move
 
     width: parent ? parent.width : 320
     height: 52
@@ -30,7 +31,7 @@ Item {
         width: 22
         height: parent.height
         KitIcon { visible: row.leftGlyph !== ""; anchors.centerIn: parent; path: Glyphs.path(row.leftGlyph); size: 16; color: KitTheme.secondaryLabel }
-        KitText { visible: row.leftText !== ""; anchors.centerIn: parent; text: row.leftText; font.pixelSize: 13; color: KitTheme.secondaryLabel }
+        KitText { visible: row.leftText !== ""; anchors.centerIn: parent; text: row.leftText; font.pixelSize: KitTheme.footnote.pixelSize; color: KitTheme.secondaryLabel }
     }
     Item {
         id: right
@@ -38,7 +39,7 @@ Item {
         width: 26
         height: parent.height
         KitIcon { visible: row.rightGlyph !== ""; anchors.centerIn: parent; path: Glyphs.path(row.rightGlyph); size: 24; color: KitTheme.secondaryLabel }
-        KitText { visible: row.rightText !== ""; anchors.centerIn: parent; text: row.rightText; font.pixelSize: 22; color: KitTheme.secondaryLabel }
+        KitText { visible: row.rightText !== ""; anchors.centerIn: parent; text: row.rightText; font.pixelSize: KitTheme.title2.pixelSize; color: KitTheme.secondaryLabel }
     }
     Slider {
         id: slider
@@ -50,6 +51,7 @@ Item {
         to: row.to
         stepSize: row.stepSize
         onMoved: { row.value = value; row.moved(value) }
+        onPressedChanged: if (!pressed) row.released(value)
         Binding { target: slider; property: "value"; value: row.value }
     }
     Rectangle {

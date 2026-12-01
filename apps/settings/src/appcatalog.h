@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QHash>
 #include <QObject>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
@@ -27,6 +28,7 @@ public:
     Q_INVOKABLE void setPref(const QString &appId, const QString &key, bool value);
 
     // Scan a directory of .desktop files (visible apps only, this app excluded).
+    static QHash<QString, QString> parseDesktopEntry(const QString &path);
     static QVariantList scan(const QStringList &dirs, const QString &exceptId = QString());
 
 Q_SIGNALS:

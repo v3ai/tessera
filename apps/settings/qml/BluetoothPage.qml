@@ -43,7 +43,7 @@ Page {
             objectName: "bluetoothHint"
             mode: "footer"
             text: BluetoothService.available
-                  ? (BluetoothService.enabled ? "This phone is discoverable while this screen is open." : "")
+                  ? ""
                   : "Bluetooth is not available on this device."
         }
 

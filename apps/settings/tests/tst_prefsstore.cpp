@@ -142,6 +142,49 @@ private Q_SLOTS:
         QCOMPARE(ini.value("lock").toString(), QString("glow"));
         QCOMPARE(p.value("wallpaper.lock").toString(), QString("glow"));
     }
+
+    // A file that exists but does not parse (partial write, other writer's bug) must be left alone:
+    // it holds the passcode record.
+    void corruptFileIsNeverOverwritten()
+    {
+        QTemporaryDir dir;
+        PrefsStore p{PrefsStore::Standalone{}};
+        p.setMemoryOnly(false);
+        p.setConfigDir(dir.path());
+        QByteArray bytes = R"({"passcode":{"hash":"ab"},"setup":{"complete":true}})";
+        bytes.append('\x01');
+        {
+            QFile f(p.settingsPath());
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(bytes);
+        }
+        const auto warns = [] { QTest::ignoreMessage(QtWarningMsg, QRegularExpression("settings.json")); };
+        warns();
+        QVERIFY(!p.setValue("sound.volume", 0.3));
+        warns();
+        QVERIFY(!p.writeTopLevel("passcode", QJsonObject{}));
+        warns();
+        QVERIFY(!p.removeTopLevel("passcode"));
+        warns();
+        p.remove("setup.complete");
+        QFile f(p.settingsPath());
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), bytes);
+    }
+
+    void nonObjectTopLevelIsRefused()
+    {
+        QTemporaryDir dir;
+        PrefsStore p{PrefsStore::Standalone{}};
+        p.setMemoryOnly(false);
+        p.setConfigDir(dir.path());
+        QFile f(p.settingsPath());
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("[1,2]");
+        f.close();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("settings.json"));
+        QVERIFY(!p.setValue("a", 1));
+    }
 };
 
 QTEST_GUILESS_MAIN(TstPrefsStore)

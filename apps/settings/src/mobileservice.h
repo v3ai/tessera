@@ -18,8 +18,15 @@ struct ModemInfo {
     QString operatorName;
     QString imei;
     QString number;                // own number when the SIM reports it
-    int pinAttemptsLeft = 3;
+    int pinAttemptsLeft = -1;      // SIM PIN retries left; -1 when the modem does not say
+    bool simBlocked = false;       // SIM PUK required: the SIM needs the carrier's PUK code
+    int pukAttemptsLeft = -1;
 };
+
+// User-facing text for a ModemManager error name (the D-Bus error name of a failed Sim call):
+//   ...IncorrectPassword -> "Incorrect PIN"; ...SimPuk -> "SIM blocked"; ...Busy/Retry -> "Try again";
+//   NotAuthorized and anything else -> "Could not change the SIM".
+QString simErrorText(const QString &dbusErrorName);
 
 class ModemBackend : public QObject
 {
@@ -27,8 +34,11 @@ class ModemBackend : public QObject
 public:
     using QObject::QObject;
     virtual ModemInfo info() const = 0;
+    // "Mobile Data": the cellular connection (autoconnect of the Gsm connections), never the modem radio.
     virtual bool dataEnabled() const = 0;
     virtual void setDataEnabled(bool on) = 0;
+    // The WWAN radio / modem power. Mobile Data must never change this (it carries calls and SMS).
+    virtual bool radioEnabled() const { return true; }
     // Turn the "require PIN" lock on or off (needs the current PIN).
     virtual void setPinLock(const QString &pin, bool enabled) = 0;
     virtual void changePin(const QString &oldPin, const QString &newPin) = 0;
@@ -59,6 +69,8 @@ class MobileService : public QObject
     Q_PROPERTY(QString imei READ imei NOTIFY changed)
     Q_PROPERTY(QString number READ number NOTIFY changed)
     Q_PROPERTY(int pinAttemptsLeft READ pinAttemptsLeft NOTIFY changed)
+    Q_PROPERTY(bool simBlocked READ simBlocked NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
 
 public:
     explicit MobileService(QObject *parent = nullptr);
@@ -76,15 +88,24 @@ public:
     QString number() const { return m_b->info().number; }
     int pinAttemptsLeft() const { return m_b->info().pinAttemptsLeft; }
 
-    Q_INVOKABLE void setPinLock(const QString &pin, bool enabled) { m_b->setPinLock(pin, enabled); }
-    Q_INVOKABLE void changePin(const QString &oldPin, const QString &newPin) { m_b->changePin(oldPin, newPin); }
-    Q_INVOKABLE void unlock(const QString &pin) { m_b->unlock(pin); }
+    bool simBlocked() const { return m_b->info().simBlocked; }
+    bool busy() const { return m_busy; }
+    bool radioEnabled() const { return m_b->radioEnabled(); }
+
+    // One SIM operation at a time: a call while one is in flight is ignored (a repeated wrong PIN
+    // would use up attempts).
+    Q_INVOKABLE void setPinLock(const QString &pin, bool enabled);
+    Q_INVOKABLE void changePin(const QString &oldPin, const QString &newPin);
+    Q_INVOKABLE void unlock(const QString &pin);
 
 Q_SIGNALS:
     void changed();
     void operationFinished(const QString &op, bool ok, const QString &error);
+    void busyChanged();
 
 private:
     void init();
+    bool begin();
+    bool m_busy = false;
     std::unique_ptr<settingsapp::ModemBackend> m_b;
 };

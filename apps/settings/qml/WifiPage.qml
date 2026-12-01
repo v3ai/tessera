@@ -12,6 +12,14 @@ Page {
     property string errorText: ""
     property var curRows: []
 
+    function askPassword(net, message) {
+        page.target = net.ssid
+        page.targetInfo = net
+        password.text = ""
+        password.message = message
+        sheet.present("medium")
+        Qt.callLater(() => passField.focusField())
+    }
     function select(net) {
         page.target = net.ssid
         page.targetInfo = net
@@ -19,9 +27,7 @@ Page {
             actions.title = net.ssid
             actions.present()
         } else if (net.secured && !net.known) {
-            password.text = ""
-            sheet.present("medium")
-            Qt.callLater(() => passField.focusField())
+            page.askPassword(net, "")
         } else {
             WifiService.join(net.ssid)
         }
@@ -33,6 +39,11 @@ Page {
             if (ok) {
                 KitHaptics.notification(KitHaptics.Success)
                 sheet.dismiss()
+            } else if (error === "Incorrect password" && page.targetInfo.secured !== false) {
+                // The saved (or typed) secret is wrong: go straight back to the password sheet.
+                KitHaptics.notification(KitHaptics.Error)
+                page.errorText = error
+                page.askPassword(page.targetInfo.ssid === ssid ? page.targetInfo : { ssid: ssid, secured: true }, "Incorrect password. Try again.")
             } else {
                 KitHaptics.notification(KitHaptics.Error)
                 page.errorText = error
@@ -177,12 +188,13 @@ Page {
             objectName: "sheetJoin"
             text: "Join"
             bold: true
-            enabled: password.text.length >= 8
+            enabled: password.text.length >= 8 && WifiService.joining === ""
             onClicked: WifiService.join(page.target, password.text)
         }
         InsetGroupedList {
             anchors.fill: parent
             Hint { text: page.target; font.weight: Font.DemiBold }
+            Hint { objectName: "passwordError"; visible: password.message !== ""; text: password.message; color: KitTheme.red }
             ListSection {
                 FieldRow {
                     id: passField
@@ -192,7 +204,7 @@ Page {
                     password: true
                     text: password.text
                     onTextEdited: (t) => password.text = t
-                    onAccepted: if (password.text.length >= 8) WifiService.join(page.target, password.text)
+                    onAccepted: if (password.text.length >= 8 && WifiService.joining === "") WifiService.join(page.target, password.text)
                 }
             }
         }
@@ -200,5 +212,6 @@ Page {
     QtObject {
         id: password
         property string text: ""
+        property string message: ""
     }
 }

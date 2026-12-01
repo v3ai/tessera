@@ -8,6 +8,13 @@ Page {
 
     readonly property var palette: [KitTheme.blue, KitTheme.green, KitTheme.orange, KitTheme.red, KitTheme.purple, KitTheme.teal, KitTheme.pink, KitTheme.indigo]
 
+    // A stable colour per app (the same app always gets the same tile, whatever the list order).
+    function tintFor(id) {
+        let h = 0
+        for (let i = 0; i < id.length; ++i)
+            h = (h * 31 + id.charCodeAt(i)) >>> 0
+        return palette[h % palette.length]
+    }
     function summary(id) {
         const p = AppCatalog.prefs(id, PrefsStore.revision)
         if (!p.allow)
@@ -37,8 +44,9 @@ Page {
                     required property var modelData
                     required property int index
                     objectName: "app-" + modelData.name
-                    glyph: "bell"
-                    tint: page.palette[index % page.palette.length]
+                    letter: modelData.name.charAt(0).toUpperCase()
+                    iconSource: modelData.icon ? "file://" + modelData.icon : ""
+                    tint: page.tintFor(modelData.id)
                     title: modelData.name
                     value: page.summary(modelData.id)
                     chevron: true

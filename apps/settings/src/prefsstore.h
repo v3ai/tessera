@@ -74,7 +74,7 @@ Q_SIGNALS:
 
 private:
     explicit PrefsStore(QObject *parent = nullptr);
-    QJsonObject readFile() const;
+    QJsonObject readFile(bool *ok = nullptr) const;
     bool writeFile(const QJsonObject &root);
     void reloadWatches();
     void bump();

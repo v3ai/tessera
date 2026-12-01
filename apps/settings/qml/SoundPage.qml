@@ -9,19 +9,23 @@ Page {
 
     readonly property string ringtone: PrefsStore.value("sound.ringtone", "pulse", PrefsStore.revision)
 
+    Binding { target: AudioService; property: "watching"; value: page.visible }
+
     InsetGroupedList {
         anchors.fill: parent
 
         ListSection {
             header: "Ringer and alerts"
-            footer: "The volume keys on the side change this too."
+            footer: AudioService.available ? "The volume keys on the side change this too." : "No audio output was found on this device."
             SliderRow {
                 objectName: "volumeRow"
                 leftGlyph: "sound"
                 rightGlyph: "sound"
                 stepSize: 0.05
-                value: PrefsStore.value("sound.volume", 0.7, PrefsStore.revision)
-                onMoved: (v) => PrefsStore.setValue("sound.volume", v)
+                value: AudioService.volume
+                enabled: AudioService.available
+                opacity: enabled ? 1 : 0.4
+                onMoved: (v) => AudioService.volume = v
             }
         }
 

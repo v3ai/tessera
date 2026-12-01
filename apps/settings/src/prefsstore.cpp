@@ -7,6 +7,8 @@
 #include <QJSEngine>
 #include <QFile>
 #include <QJsonDocument>
+#include <QJsonParseError>
+#include <QDebug>
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
@@ -84,14 +86,31 @@ QString PrefsStore::settingsPath() const { return m_dir + QStringLiteral("/setti
 QString PrefsStore::shellConfPath() const { return m_dir + QStringLiteral("/shell.conf"); }
 QString PrefsStore::wallpaperIniPath() const { return m_dir + QStringLiteral("/wallpaper.ini"); }
 
-QJsonObject PrefsStore::readFile() const
+// A missing file is an empty document (ok). A file that exists but cannot be opened or parsed is NOT:
+// ok=false, and every writer refuses to write, as the core SettingsStore does, so the passcode record
+// and the rest survive until the file parses again.
+QJsonObject PrefsStore::readFile(bool *ok) const
 {
+    if (ok)
+        *ok = true;
     if (m_memoryOnly)
         return m_mem;
     QFile f(settingsPath());
-    if (!f.open(QIODevice::ReadOnly))
+    if (!f.exists())
         return {};
-    return QJsonDocument::fromJson(f.readAll()).object();
+    auto fail = [&](const QString &why) {
+        if (ok)
+            *ok = false;
+        qWarning().noquote() << "settings.json" << why << "- leaving it untouched";
+        return QJsonObject();
+    };
+    if (!f.open(QIODevice::ReadOnly))
+        return fail(QStringLiteral("cannot be read"));
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject())
+        return fail(QStringLiteral("cannot be parsed"));
+    return doc.object();
 }
 
 QJsonObject PrefsStore::document() const { return readFile(); }
@@ -156,24 +175,37 @@ static QJsonObject removePath(QJsonObject obj, const QStringList &path, int i)
 bool PrefsStore::setValue(const QString &key, const QVariant &v)
 {
     // Re-read first: another writer (the shell, setup) may have changed other keys since we last looked.
-    return writeFile(setPath(readFile(), key.split(QLatin1Char('.')), 0, QJsonValue::fromVariant(v)));
+    bool ok = false;
+    const QJsonObject root = readFile(&ok);
+    if (!ok)
+        return false;
+    return writeFile(setPath(root, key.split(QLatin1Char('.')), 0, QJsonValue::fromVariant(v)));
 }
 
 void PrefsStore::remove(const QString &key)
 {
-    writeFile(removePath(readFile(), key.split(QLatin1Char('.')), 0));
+    bool ok = false;
+    const QJsonObject root = readFile(&ok);
+    if (ok)
+        writeFile(removePath(root, key.split(QLatin1Char('.')), 0));
 }
 
 bool PrefsStore::writeTopLevel(const QString &key, const QJsonObject &obj)
 {
-    QJsonObject root = readFile();
+    bool ok = false;
+    QJsonObject root = readFile(&ok);
+    if (!ok)
+        return false;
     root[key] = obj;
     return writeFile(root);
 }
 
 bool PrefsStore::removeTopLevel(const QString &key)
 {
-    QJsonObject root = readFile();
+    bool ok = false;
+    QJsonObject root = readFile(&ok);
+    if (!ok)
+        return false;
     root.remove(key);
     return writeFile(root);
 }

@@ -133,9 +133,12 @@ TestCase {
     function test_deepLinkOpensPanelsAndReplacesThePreviousOne() {
         start()
         DeepLink.request("tessera-settings://about")
-        tryCompare(nav, "depth", 2, 3000)
+        tryCompare(nav, "depth", 3, 3000)                 // Settings > General > About
         tryCompare(nav, "progress", 1, 3000)
         compare(nav.currentPage.objectName, "aboutPage")
+        nav.pop()
+        tryCompare(nav, "depth", 2, 3000)
+        compare(nav.currentPage.objectName, "generalPage")
         DeepLink.request("tessera-settings:bluetooth")
         tryCompare(nav.currentPage, "objectName", "bluetoothPage", 3000)
         tryCompare(nav, "progress", 1, 3000)
@@ -185,15 +188,42 @@ TestCase {
         compare(findChild(findChild(nav, "row-wifi"), "rowValue").text, "Guest Access")
     }
 
-    function test_wifiWrongPasswordShowsAnAlert() {
+    function test_wifiWrongPasswordAsksAgain() {
         start()
         const p = open("wifi")
+        const sheet = findChild(p, "passwordSheet")
         const alert = findChild(p, "wifiFailure")
-        WifiService.join("Mesh-7F2A", "wrong")
-        tryVerify(() => alert.presented, 3000)
-        compare(alert.title, "Unable to join “Mesh-7F2A”")
-        compare(alert.message, "Incorrect password")
+        mouseClick(findChild(p, "net-Mesh-7F2A"))
+        tryVerify(() => sheet.presented)
+        wait(300)
+        const input = findChild(findChild(p, "passwordField"), "fieldInput")
+        type(input, "wrong")
+        type(input, "-pass")
+        const join = findChild(p, "sheetJoin")
+        tryVerify(() => join.enabled)
+        mouseClick(join)
+        tryVerify(() => WifiService.joining !== "", 1000)
+        compare(join.enabled, false)                     // no second submit while the first is in flight
+        tryVerify(() => WifiService.joining === "", 3000)
+        verify(!alert.presented)
+        compare(findChild(p, "passwordError").text, "Incorrect password. Try again.")
         compare(WifiService.connectedSsid !== "Mesh-7F2A", true)
+    }
+
+    // A saved network whose password changed: joining it fails, the password sheet comes back, success.
+    function test_wifiKnownNetworkWithStaleSecretReprompts() {
+        start()
+        const p = open("wifi")
+        const sheet = findChild(p, "passwordSheet")
+        mouseClick(findChild(p, "net-Atelier-5G"))
+        tryVerify(() => sheet.presented, 3000)
+        compare(findChild(p, "passwordError").text, "Incorrect password. Try again.")
+        wait(300)
+        const input = findChild(findChild(p, "passwordField"), "fieldInput")
+        type(input, "new-secret-1")
+        mouseClick(findChild(p, "sheetJoin"))
+        tryCompare(WifiService, "connectedSsid", "Atelier-5G", 3000)
+        tryVerify(() => !sheet.presented)
     }
 
     function test_wifiForgetKnownNetworkBySwipeAction() {
@@ -308,7 +338,7 @@ TestCase {
         start()
         const p = open("sound")
         findChild(p, "volumeRow").moved(0.35)
-        compare(PrefsStore.value("sound.volume"), 0.35)
+        tryVerify(() => Math.abs(AudioService.volume - 0.35) < 0.001)
         tapSwitch(p, "keyboardClicks")
         compare(PrefsStore.value("sound.keyboardClicks"), false)
         tapSwitch(p, "hapticsToggle")
@@ -341,7 +371,7 @@ TestCase {
         for (let i = 2; i <= 8; ++i)
             mouseMove(slider, slider.width * i / 10, y, 90)
         mouseRelease(slider, slider.width * 0.8, y)
-        const v = PrefsStore.value("sound.volume")
+        const v = AudioService.volume
         verify(v > 0.6 && v < 0.95, "volume " + v)
     }
 
@@ -391,18 +421,23 @@ TestCase {
         verify(Math.abs(DisplayService.brightness - 0.9) < 0.01)
         const ts = findChild(p, "textSizeRow")
         const before = findChild(p, "textPreview").font.pixelSize
-        ts.moved(6)
-        compare(PrefsStore.value("display.textSize"), 6)
+        ts.moved(6)                                      // live preview, nothing written while dragging
+        const stored = PrefsStore.value("display.textSize")
         verify(findChild(p, "textPreview").font.pixelSize > before)
+        compare(PrefsStore.value("display.textSize"), stored)
+        ts.released(6)
+        compare(PrefsStore.value("display.textSize"), 6)
         ts.moved(0)
         verify(findChild(p, "textPreview").font.pixelSize < before)
+        ts.released(0)
+        compare(PrefsStore.value("display.textSize"), 0)
     }
 
     function test_displayAutoLockPicker() {
         start()
         const p = open("display")
         compare(findChild(findChild(p, "autoLockRow"), "rowValue").text, "30 Seconds")
-        mouseClick(findChild(p, "autoLockRow"))
+        findChild(p, "autoLockRow").clicked()          // below the fold since the Appearance footer was added
         tryCompare(nav, "depth", 3, 3000)
         tryCompare(nav, "progress", 1, 3000)
         const a = nav.currentPage

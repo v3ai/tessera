@@ -36,9 +36,12 @@ consumer. Until then they are stored and shown but have no effect.
 6. **Home screen**: `home.newApps`, `home.labels`, `home.badges`, `home.suggestions`.
 7. **Clock format**: `datetime.use24h` should drive `Clock.use24h` (today it follows the locale only); `locale` is written
    as BCP-47 for `Session.restoreLocale()`.
-8. **Live reload of `shell.conf`**: Settings writes `appearanceMode`, `darkMode`, `doNotDisturb`, `lowPowerMode`,
-   `reduceMotion` to `shell.conf`. `ShellState` loads it at startup only; it should watch the file (Kit already does for
-   `darkMode`/`reduceMotion`), or expose `SettingsStore` keys for these so apps need not touch the INI.
+8. **BLOCKING - live reload of `shell.conf`**: Settings writes `appearanceMode`, `darkMode`, `doNotDisturb`, `lowPowerMode`,
+   `reduceMotion` to `shell.conf`. `ShellState` loads it at startup only, and `ShellState::persist()` rewrites every
+   persisted key from memory on any change, so a Control Center toggle silently reverts what Settings wrote (and Kit apps,
+   which do watch the file, can go dark while the shell stays light). `ShellState` must watch `shell.conf` and re-read it
+   (merging, not rewriting stale values), or these keys must move into `SettingsStore`, which the shell already watches.
+   Until then the Settings rows say the change applies after a shell restart.
 9. **Wallpaper selection in the shared store**: `WallpaperStore` reads `wallpaper.ini`; Settings writes that file and mirrors
    `wallpaper.home` / `wallpaper.lock` in `settings.json`. `WallpaperStore` should watch the INI (or move to the store).
 10. **Desktop entry URL handlers**: `tessera_add_app` has no `MIME_TYPES` / `%u` option; Settings patches its generated
@@ -47,3 +50,12 @@ consumer. Until then they are stored and shown but have no effect.
     calls `Device1.Pair()`.
 12. **Wi-Fi/Bluetooth/Modem polkit**: toggling radios, changing the SIM PIN and writing the backlight through logind need the
     user's session to be allowed (postmarketOS default policy does for the active session; unverified on the device).
+13. **Shared passcode back-off**: Settings keeps the failed-attempt count and lock deadline in `settings.json` under
+    `passcodeBackoff` (`{failed, until}`, wall-clock ms). Core's lock screen and the Passcode service should share the same
+    record so guessing in one place counts in the other.
+14. **System volume and brightness polling**: Settings polls `wpctl`/`pactl` and the backlight while its pages are open. A
+    `Audio`/`Display` service in the shell with change signals over D-Bus would remove the polling.
+15. **Early deep-link hook**: `tessera_add_app` main has no pre-engine hook; Settings forwards a second instance's link from a
+    `Q_COREAPP_STARTUP_FUNCTION`. A supported single-instance option in `runApp` would replace that.
+16. **Discoverable Bluetooth**: nothing sets `Adapter1.Discoverable`; the shell should own it (timeout) so Settings can offer
+    "visible to nearby devices while this screen is open".

@@ -40,6 +40,9 @@ Item {
         color: "transparent"
         border.width: 2.5
         border.color: card.selected ? KitTheme.accent : "transparent"
+        // The chosen card settles in with a small spring; the others rest slightly smaller.
+        scale: card.selected ? 1.0 : 0.93
+        Behavior on scale { KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.0005 } }
 
         Item {
             anchors.fill: parent
@@ -77,11 +80,19 @@ Item {
         width: 22
         height: 22
         radius: 11
-        color: card.selected ? KitTheme.accent : "transparent"
+        color: "transparent"
         border.width: card.selected ? 0 : 1.5
         border.color: KitTheme.tertiaryLabel
+        Rectangle {
+            anchors.fill: parent
+            radius: width / 2
+            color: KitTheme.accent
+            scale: card.selected ? 1 : 0
+            Behavior on scale { KitSpringBehavior { preset: KitMotion.bouncy; epsilon: 0.0005 } }
+        }
         KitIcon {
-            visible: card.selected
+            scale: card.selected ? 1 : 0
+            Behavior on scale { KitSpringBehavior { preset: KitMotion.bouncy; epsilon: 0.0005 } }
             anchors.centerIn: parent
             path: Glyphs.path("check")
             size: 14

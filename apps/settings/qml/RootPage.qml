@@ -19,6 +19,12 @@ Page {
         if (stack.depth > 1)
             stack.popToRoot()
         query = ""
+        // Pages that live below General open with General in the back stack.
+        for (let i = 0; i < Catalog.general.length; ++i)
+            if (Catalog.general[i].id === e.id) {
+                stack.push(Qt.resolvedUrl("GeneralPage.qml"))
+                break
+            }
         stack.push(Qt.resolvedUrl(e.page))
         return true
     }

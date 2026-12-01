@@ -5,6 +5,9 @@
 #include "prefsstore.h"
 
 #include <QDir>
+#include <QFile>
+#include <QHash>
+#include <QLocale>
 #include <QJsonObject>
 #include <QSettings>
 #include <QStandardPaths>
@@ -32,6 +35,33 @@ AppCatalog::AppCatalog(QObject *parent)
     m_apps = scan(QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation), kSelf);
 }
 
+// A plain key=value reader for the [Desktop Entry] group. QSettings would split "Name=Foo, Bar" into a
+// list (its INI format treats commas as separators) and the name would come back empty.
+QHash<QString, QString> AppCatalog::parseDesktopEntry(const QString &path)
+{
+    QHash<QString, QString> out;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+        return out;
+    bool inEntry = false;
+    while (!f.atEnd()) {
+        const QString line = QString::fromUtf8(f.readLine()).trimmed();
+        if (line.isEmpty() || line.startsWith(QLatin1Char('#')))
+            continue;
+        if (line.startsWith(QLatin1Char('['))) {
+            inEntry = line == QLatin1String("[Desktop Entry]");
+            continue;
+        }
+        const int eq = line.indexOf(QLatin1Char('='));
+        if (!inEntry || eq <= 0)
+            continue;
+        const QString key = line.left(eq).trimmed();
+        if (!out.contains(key))
+            out.insert(key, line.mid(eq + 1).trimmed());
+    }
+    return out;
+}
+
 QVariantList AppCatalog::scan(const QStringList &dirs, const QString &exceptId)
 {
     QVariantList out;
@@ -42,16 +72,24 @@ QVariantList AppCatalog::scan(const QStringList &dirs, const QString &exceptId)
             const QString id = fn.left(fn.size() - 8);
             if (id == exceptId || seen.contains(id))
                 continue;
-            QSettings s(d.filePath(fn), QSettings::IniFormat);
-            s.beginGroup(QStringLiteral("Desktop Entry"));
-            if (s.value(QStringLiteral("Type")).toString() != QLatin1String("Application") || s.value(QStringLiteral("NoDisplay")).toBool()
-                || s.value(QStringLiteral("Hidden")).toBool())
+            const QHash<QString, QString> e = parseDesktopEntry(d.filePath(fn));
+            if (e.value(QStringLiteral("Type")) != QLatin1String("Application") || e.value(QStringLiteral("NoDisplay")) == QLatin1String("true")
+                || e.value(QStringLiteral("Hidden")) == QLatin1String("true"))
                 continue;
-            const QString name = s.value(QStringLiteral("Name")).toString();
+            // Name[de_DE], then Name[de], then Name
+            const QString loc = QLocale().name();
+            QString name = e.value(QStringLiteral("Name[") + loc + QLatin1Char(']'));
+            if (name.isEmpty())
+                name = e.value(QStringLiteral("Name[") + loc.section(QLatin1Char('_'), 0, 0) + QLatin1Char(']'));
+            if (name.isEmpty())
+                name = e.value(QStringLiteral("Name"));
             if (name.isEmpty())
                 continue;
             seen.insert(id);
-            out << QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("name"), name}};
+            const QString icon = e.value(QStringLiteral("Icon"));
+            out << QVariantMap{{QStringLiteral("id"), id},
+                               {QStringLiteral("name"), name},
+                               {QStringLiteral("icon"), QDir::isAbsolutePath(icon) && QFile::exists(icon) ? icon : QString()}};
         }
     }
     std::sort(out.begin(), out.end(), [](const QVariant &a, const QVariant &b) {

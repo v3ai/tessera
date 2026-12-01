@@ -4,7 +4,7 @@
 #include "prefsstore.h"
 
 #include <QCryptographicHash>
-#include <QElapsedTimer>
+#include <QDateTime>
 #include <QJSEngine>
 #include <QPasswordDigestor>
 #include <QPointer>
@@ -18,11 +18,10 @@ constexpr int kFreeAttempts = 5;
 const QString kAlgo = QStringLiteral("pbkdf2-sha256");
 const QString kLegacyAlgo = QStringLiteral("sha256-iter");
 
-QElapsedTimer &monoClock()
-{
-    static QElapsedTimer t = [] { QElapsedTimer e; e.start(); return e; }();
-    return t;
-}
+const QString kBackoffKey = QStringLiteral("passcodeBackoff");
+constexpr qint64 kMaxLockMs = 300 * 1000;
+
+qint64 nowMs() { return QDateTime::currentMSecsSinceEpoch(); }
 
 QByteArray derive(const QByteArray &salt, const QString &code, int iterations, const QString &algo)
 {
@@ -63,8 +62,31 @@ PasscodeStore *PasscodeStore::create(QQmlEngine *, QJSEngine *)
 PasscodeStore::PasscodeStore(QObject *parent)
     : QObject(parent)
 {
-    monoClock();
     connect(PrefsStore::instance(), &PrefsStore::changed, this, &PasscodeStore::changed);
+    reloadBackoff();
+}
+
+void PasscodeStore::reloadBackoff()
+{
+    const QJsonObject b = PrefsStore::instance()->document().value(kBackoffKey).toObject();
+    m_failed = qMax(0, b.value(QStringLiteral("failed")).toInt());
+    // A deadline further away than the longest back-off means the clock was set back: cap it.
+    m_lockedUntilMs = qMin(qint64(b.value(QStringLiteral("until")).toDouble()), nowMs() + kMaxLockMs);
+    if (m_lockedUntilMs <= nowMs())
+        m_lockedUntilMs = 0;
+    Q_EMIT retryAfterChanged();
+}
+
+void PasscodeStore::saveBackoff()
+{
+    if (m_failed == 0 && m_lockedUntilMs == 0) {
+        PrefsStore::instance()->removeTopLevel(kBackoffKey);
+        return;
+    }
+    QJsonObject b;
+    b[QStringLiteral("failed")] = m_failed;
+    b[QStringLiteral("until")] = double(m_lockedUntilMs);
+    PrefsStore::instance()->writeTopLevel(kBackoffKey, b);
 }
 
 bool PasscodeStore::validCode(const QString &code) const
@@ -116,7 +138,7 @@ int PasscodeStore::retryAfter() const
 {
     if (m_lockedUntilMs == 0)
         return 0;
-    const qint64 ms = m_lockedUntilMs - monoClock().elapsed();
+    const qint64 ms = m_lockedUntilMs - nowMs();
     return ms <= 0 ? 0 : int((ms + 999) / 1000);
 }
 
@@ -124,12 +146,42 @@ bool PasscodeStore::set(const QString &code)
 {
     if (!validCode(code))
         return false;
-    const bool ok = PrefsStore::instance()->writeTopLevel(QStringLiteral("passcode"), makeRecord(code));
+    return store(makeRecord(code));
+}
+
+bool PasscodeStore::store(const QJsonObject &record)
+{
+    const bool ok = PrefsStore::instance()->writeTopLevel(QStringLiteral("passcode"), record);
     m_failed = 0;
     m_lockedUntilMs = 0;
+    saveBackoff();
     Q_EMIT retryAfterChanged();
     Q_EMIT changed();
     return ok;
+}
+
+void PasscodeStore::setAsync(const QString &code)
+{
+    if (!validCode(code) || m_busy) {
+        QMetaObject::invokeMethod(this, [this] { Q_EMIT setFinished(false); }, Qt::QueuedConnection);
+        return;
+    }
+    m_busy = true;
+    QPointer<PasscodeStore> self(this);
+    QThreadPool::globalInstance()->start([self, code] {
+        const QJsonObject rec = makeRecord(code);
+        if (!self)
+            return;
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, rec] {
+                if (!self)
+                    return;
+                self->m_busy = false;
+                Q_EMIT self->setFinished(self->store(rec));
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void PasscodeStore::clear()
@@ -137,6 +189,7 @@ void PasscodeStore::clear()
     PrefsStore::instance()->removeTopLevel(QStringLiteral("passcode"));
     m_failed = 0;
     m_lockedUntilMs = 0;
+    saveBackoff();
     Q_EMIT retryAfterChanged();
     Q_EMIT changed();
 }
@@ -150,8 +203,9 @@ void PasscodeStore::applyResult(bool ok)
         ++m_failed;
         const int s = backoffSeconds(m_failed);
         if (s > 0)
-            m_lockedUntilMs = monoClock().elapsed() + qint64(s) * 1000;
+            m_lockedUntilMs = nowMs() + qint64(s) * 1000;
     }
+    saveBackoff();
     Q_EMIT retryAfterChanged();
 }
 

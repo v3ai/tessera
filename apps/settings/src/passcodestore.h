@@ -14,7 +14,9 @@ class QJSEngine;
 // "sha256-iter" record still verifies. Only the "passcode" key is touched (see PrefsStore).
 //
 // verify() runs the key derivation on a worker thread and answers with verified(ok). After 5 wrong
-// codes in a row it refuses attempts for 30 s, then 60 s, then 5 min (in memory), like the lock screen.
+// codes in a row it refuses attempts for 30 s, then 60 s, then 5 min, like the lock screen. The counter and
+// the deadline (wall clock) are kept in settings.json under "passcodeBackoff", so relaunching Settings does
+// not reset them.
 class PasscodeStore : public QObject
 {
     Q_OBJECT
@@ -36,10 +38,14 @@ public:
 
     Q_INVOKABLE bool validCode(const QString &code) const;
     Q_INVOKABLE bool set(const QString &code);
+    // Key derivation on a worker thread (100k PBKDF2 rounds would stall the UI); answers with setFinished(ok).
+    Q_INVOKABLE void setAsync(const QString &code);
     Q_INVOKABLE void verify(const QString &code);
     // Synchronous (tests, tools): same check and back-off.
     Q_INVOKABLE bool verifySync(const QString &code);
     Q_INVOKABLE void clear();
+    // Re-read the persisted counter and deadline (done once at start-up; tests use it to emulate a relaunch).
+    void reloadBackoff();
 
     // The pure part, usable without a store: derive the record / check a record.
     static QJsonObject makeRecord(const QString &code, const QByteArray &salt = QByteArray());
@@ -49,12 +55,15 @@ Q_SIGNALS:
     void changed();
     void retryAfterChanged();
     void verified(bool ok);
+    void setFinished(bool ok);
 
 private:
     explicit PasscodeStore(QObject *parent = nullptr);
     void applyResult(bool ok);
+    void saveBackoff();
+    bool store(const QJsonObject &record);
 
     int m_failed = 0;
-    qint64 m_lockedUntilMs = 0;   // QDeadline in monotonic ms (0 = not locked)
+    qint64 m_lockedUntilMs = 0;   // wall clock, ms since the epoch (0 = not locked)
     bool m_busy = false;
 };

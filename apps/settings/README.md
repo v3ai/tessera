@@ -10,8 +10,9 @@ Wayland client `org.tessera.Settings`.
 `tessera-settings://<panel>` (also `tessera-settings:<panel>`). The `.desktop` file lists
 `MimeType=x-scheme-handler/tessera-settings;` and `Exec=... %u` (appended by `CMakeLists.txt`, because
 `tessera_add_app` has no option for it). A second process forwards the URL to the running one over the
-session bus (`org.tessera.Settings`, method `Open`) and exits. `DeepLink` (C++) parses the URL; `RootPage.open()`
-pushes the page.
+session bus (`org.tessera.Settings`, method `Open`) and exits; that happens in a `Q_COREAPP_STARTUP_FUNCTION`
+before any QML is loaded, so the second instance never builds a window. `DeepLink` (C++) parses the URL;
+`RootPage.open()` pushes the page (pages below General open with General in the back stack).
 
 Panels: `wifi bluetooth mobile notifications sound focus general about update datetime language display
 wallpaper home accessibility passcode battery`; aliases `privacy` (passcode), `storage` (about), `sounds`,
@@ -35,7 +36,17 @@ write re-reads the file and patches only the key it owns (the shell and the setu
 | Accessibility | `settings.json` | `accessibility.largerText`, `.boldText`, `.reduceTransparency` |
 | Date & language | `settings.json` | `datetime.use24h`, `datetime.automatic`, `locale` (BCP-47, the key `Session.locale` restores) |
 
-Keys the shell does not read yet are listed in `docs/core-requests/kit-settings.md`.
+`PrefsStore` never overwrites a `settings.json` it cannot read or parse (the passcode record lives there): writes
+return false and are skipped, as the core `SettingsStore` does. A missing file is an empty document.
+
+**Not live yet.** `shell.conf` (appearance, Do Not Disturb, Low Power Mode, Reduce Motion) is read by the shell only at
+start-up and `ShellState` rewrites it from memory on its next change, so these switches are stored but reach the shell
+only after a restart (the rows say so). Keys the shell does not read at all are listed in
+`docs/core-requests/kit-settings.md`; until those requests land, text size, auto-lock, the haptics/sound toggles, Focus
+schedule, Home Screen options and notification preferences are stored only.
+
+The passcode back-off (failed count and deadline) is kept in `settings.json` under `passcodeBackoff`, so relaunching
+Settings does not reset it.
 
 In mock mode (`TESSERA_MOCK=1`, screenshot runs) `PrefsStore` is memory-only: nothing is written.
 
@@ -44,9 +55,10 @@ In mock mode (`TESSERA_MOCK=1`, screenshot runs) `PrefsStore` is memory-only: no
 | Service (QML singleton) | Real backend | Mock |
 |--------------------------|--------------|------|
 | `WifiService` | NetworkManager via NetworkManagerQt (compiled in when installed; otherwise "unavailable") | 6 fixed networks, join/forget/scan |
-| `BluetoothService` | BlueZ over system D-Bus (`GetManagedObjects`, `Adapter1`, `Device1`) | paired and nearby devices |
-| `MobileService` | ModemManager over D-Bus (IMEI, operator, signal, SIM PIN lock/change) + NetworkManager `WwanEnabled` for the data switch | one SIM, PIN 1234 |
-| `DisplayService` | sysfs `/sys/class/backlight` for reading, logind `Session.SetBrightness` for writing (sysfs write as fallback) | 60 % |
+| `BluetoothService` | BlueZ over system D-Bus (`GetManagedObjects`, `Adapter1`, `Device1`); discovery starts once the adapter is powered, paired devices are trusted, RSSI-only updates do not refresh the lists | paired and nearby devices |
+| `MobileService` | ModemManager over D-Bus (IMEI, operator, signal, SIM PIN lock/change with retries and PUK state). The data switch is the shell's cellular-data semantics: autoconnect of the Gsm connections plus deactivating the active one (NetworkManagerQt); the WWAN radio is never touched, it carries calls and SMS | one SIM, PIN 1234, 3 tries then PUK |
+| `AudioService` | `wpctl` on `@DEFAULT_AUDIO_SINK@`, `pactl` as fallback; writes coalesced to 60 ms, polled every 2 s while the Sounds page is visible | 70 % |
+| `DisplayService` | sysfs `/sys/class/backlight` for reading, logind `Session.SetBrightness` for writing (sysfs write if logind answers with an error); polled every 3 s while the Display page is visible | 60 % |
 | `SystemInfo` | `/etc/os-release`, device tree / DMI model, `QStorageInfo`, `/sys/class/power_supply` | fixed device |
 | `AppCatalog` | scans `.desktop` files (visible apps) | 7 fixed apps |
 
@@ -55,7 +67,7 @@ A missing service never breaks a page: Wi-Fi/Bluetooth/Mobile show their toggle 
 ## Structure
 
 ```
-src/        prefsstore, passcodestore, wifiservice, bluetoothservice, mobileservice, displayservice,
+src/        prefsstore, passcodestore, wifiservice, bluetoothservice, mobileservice, displayservice, audioservice,
             systeminfo, appcatalog, deeplink (C++ QML singletons) + common.h (mock switch)
 qml/        Main, RootPage (search, deep links), one *Page per panel, PasscodeSheet (numeric keypad flow),
             SRow (ListRow with a local glyph tile), SliderRow, FieldRow, Hint, AppearanceCard, WallpaperThumb,
@@ -73,8 +85,10 @@ screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
   instead of calling `create()` (`PrefsStore`, `PasscodeStore`).
 * **Sections that appear and disappear** (networks, paired devices, passcode on/off) use `Hint` instead of
   `ListSection.header/footer`: a section that starts invisible with a header/footer text trips a Kit binding loop.
-* The passcode is verified on a worker thread; three wrong tries lock nothing, five lock entry for 30 s, then 60 s, then 5 min
-  (in memory, like the lock screen).
+* The passcode is verified (and derived, when set) on a worker thread; three wrong tries lock nothing, five lock entry
+  for 30 s, then 60 s, then 5 min (persisted, wall clock).
+* Sliders write on release (`SliderRow.released`), not on every move; brightness and volume go to the system through
+  the coalescing services.
 
 ## Tests
 
@@ -92,6 +106,7 @@ screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
 
 ## TODO / known gaps
 
+* The phone is not made discoverable while Bluetooth is open (needs `Adapter1.Discoverable` with a timeout).
 * Pairing uses BlueZ `Pair()` and relies on the default agent; no passkey confirmation UI (needs an agent in the shell).
 * Ringtone picker stores the id only (no audio assets, no preview). Per-app battery usage is a placeholder chart.
 * Software Update is a placeholder. Date & Time cannot set the zone or clock yet. Language needs translation catalogs.

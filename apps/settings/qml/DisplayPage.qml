@@ -10,7 +10,8 @@ Page {
     readonly property string mode: PrefsStore.shellValue("appearanceMode", "light", PrefsStore.revision)
     readonly property int textSize: PrefsStore.value("display.textSize", 3, PrefsStore.revision)
     readonly property int autoLock: PrefsStore.value("display.autoLock", 30, PrefsStore.revision)
-    readonly property real textScale: 0.85 + 0.075 * textSize
+    property int draftSize: -1           // while the text size slider is held: preview without writing the file
+    readonly property real textScale: 0.85 + 0.075 * (draftSize >= 0 ? draftSize : textSize)
 
     function setMode(m) {
         PrefsStore.setShellValue("appearanceMode", m)
@@ -28,6 +29,7 @@ Page {
 
         ListSection {
             header: "Appearance"
+            footer: "The shell picks up a new appearance after it restarts."
             Item {
                 width: parent.width
                 height: 206
@@ -52,7 +54,7 @@ Page {
             ListRow {
                 objectName: "autoAppearance"
                 title: "Automatic"
-                subtitle: "Light by day, dark after sunset"
+                subtitle: "Light from 7 AM, dark from 7 PM"
                 showSwitch: true
                 checked: page.mode === "auto"
                 onToggled: (on) => page.setMode(on ? "auto" : (KitTheme.dark ? "dark" : "light"))
@@ -83,7 +85,8 @@ Page {
                 to: 6
                 stepSize: 1
                 value: page.textSize
-                onMoved: (v) => PrefsStore.setValue("display.textSize", Math.round(v))
+                onMoved: (v) => page.draftSize = Math.round(v)
+                onReleased: (v) => { PrefsStore.setValue("display.textSize", Math.round(v)); page.draftSize = -1 }
             }
             Item {
                 width: parent.width
@@ -97,7 +100,7 @@ Page {
                     wrapMode: Text.WordWrap
                     elide: Text.ElideNone
                     font.family: KitTheme.fontFamily
-                    font.pixelSize: 17 * page.textScale
+                    font.pixelSize: KitTheme.body.pixelSize * page.textScale
                     text: "Text looks like this. Drag the slider to make it larger or smaller."
                 }
             }

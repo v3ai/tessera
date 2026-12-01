@@ -31,8 +31,14 @@ Item {
         anchors.fill: art
         radius: art.radius
         color: "transparent"
-        border.width: (thumb.isHome || thumb.isLock) ? 2.5 : 0
+        border.width: 2.5
         border.color: KitTheme.accent
+        // The selection ring fades and settles in with a spring instead of snapping.
+        readonly property bool on: thumb.isHome || thumb.isLock
+        opacity: on ? 1 : 0
+        scale: on ? 1 : 1.04
+        Behavior on opacity { KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.0005 } }
+        Behavior on scale { KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.0005 } }
     }
     Row {
         anchors.bottom: art.bottom
@@ -47,7 +53,7 @@ Item {
                 height: 18
                 radius: 9
                 color: KitTheme.accent
-                KitText { id: tag; anchors.centerIn: parent; text: modelData; font.pixelSize: 11; font.weight: Font.DemiBold; color: "#FFFFFF" }
+                KitText { id: tag; anchors.centerIn: parent; text: modelData; font.pixelSize: KitTheme.caption2.pixelSize; font.weight: Font.DemiBold; color: "#FFFFFF" }
             }
         }
     }

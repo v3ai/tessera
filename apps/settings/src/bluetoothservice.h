@@ -3,6 +3,8 @@
 
 #include <QList>
 #include <QObject>
+#include <QStringList>
+#include <QVariantMap>
 #include <QString>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
@@ -42,6 +44,9 @@ Q_SIGNALS:
 
 std::unique_ptr<BluetoothBackend> makeMockBluetoothBackend();
 std::unique_ptr<BluetoothBackend> makeBluezBackend();
+// True when a PropertiesChanged only carries signal-strength style noise (RSSI, TxPower, ManufacturerData...)
+// that does not change what the lists show; the Bluez backend skips a refresh for those.
+bool bluezChangeIsNoise(const QVariantMap &changed, const QStringList &invalidated);
 
 } // namespace settingsapp
 

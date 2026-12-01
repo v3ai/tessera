@@ -9,6 +9,9 @@
 #include <QDBusMessage>
 #include <QRegularExpression>
 
+#include <cstdlib>
+#include <unistd.h>
+
 namespace {
 const QString kScheme = QStringLiteral("tessera-settings:");
 const QString kService = QStringLiteral("org.tessera.Settings");
@@ -33,6 +36,29 @@ QString DeepLink::panelFromArguments(const QStringList &args)
             return panelOf(a);
     return {};
 }
+
+// Runs while QCoreApplication is being constructed, before any QML is loaded: a second instance started
+// with a settings link hands it to the running one and exits without ever building a window.
+// (The DeepLink singleton is created lazily, long after the window; this is the early hook.)
+static void forwardToRunningInstance()
+{
+    if (settingsapp::mockMode())
+        return;
+    QString panel;
+    const QStringList args = QCoreApplication::arguments();
+    panel = DeepLink::panelFromArguments(args);
+    if (panel.isEmpty())
+        return;
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected() || !bus.interface() || !bus.interface()->isServiceRegistered(kService))
+        return;
+    QDBusMessage m = QDBusMessage::createMethodCall(kService, QStringLiteral("/"), kService, QStringLiteral("Open"));
+    m << (kScheme + panel);
+    const QDBusMessage reply = bus.call(m, QDBus::Block, 2000);
+    if (reply.type() != QDBusMessage::ErrorMessage)
+        _exit(0);
+}
+Q_COREAPP_STARTUP_FUNCTION(forwardToRunningInstance)
 
 DeepLink::DeepLink(QObject *parent)
     : QObject(parent)

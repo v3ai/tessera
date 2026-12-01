@@ -13,6 +13,14 @@
 #include <QDBusVariant>
 #include <QTimer>
 
+#ifdef SETTINGS_HAVE_NETWORKMANAGERQT
+#include <NetworkManagerQt/ActiveConnection>
+#include <NetworkManagerQt/Connection>
+#include <NetworkManagerQt/ConnectionSettings>
+#include <NetworkManagerQt/Manager>
+#include <NetworkManagerQt/Settings>
+#endif
+
 using namespace settingsapp;
 
 namespace {
@@ -30,7 +38,10 @@ public:
         m_info.operatorName = QStringLiteral("Tessera Mobile");
         m_info.imei = QStringLiteral("356938035643809");
         m_info.number = QStringLiteral("+31 6 1234 5678");
+        m_info.pinAttemptsLeft = 3;
+        m_info.pukAttemptsLeft = 10;
     }
+    bool radioEnabled() const override { return m_radio; }
     ModemInfo info() const override { return m_info; }
     bool dataEnabled() const override { return m_data; }
     void setDataEnabled(bool on) override
@@ -50,10 +61,17 @@ private:
     void finish(const QString &op, const QString &pin, F apply)
     {
         QTimer::singleShot(200, this, [this, op, pin, apply] {
+            static const QString kPuk = QStringLiteral("org.freedesktop.ModemManager1.Error.MobileEquipment.SimPuk");
+            static const QString kBad = QStringLiteral("org.freedesktop.ModemManager1.Error.MobileEquipment.IncorrectPassword");
+            if (m_info.simBlocked) {
+                Q_EMIT operationFinished(op, false, simErrorText(kPuk));
+                return;
+            }
             if (pin != m_pin) {
                 m_info.pinAttemptsLeft = qMax(0, m_info.pinAttemptsLeft - 1);
+                m_info.simBlocked = m_info.pinAttemptsLeft == 0;
                 Q_EMIT changed();
-                Q_EMIT operationFinished(op, false, QStringLiteral("Incorrect PIN"));
+                Q_EMIT operationFinished(op, false, simErrorText(m_info.simBlocked ? kPuk : kBad));
                 return;
             }
             m_info.pinAttemptsLeft = 3;
@@ -65,6 +83,7 @@ private:
     ModemInfo m_info;
     QString m_pin = QStringLiteral("1234");
     bool m_data = true;
+    bool m_radio = true;   // never touched by setDataEnabled
 };
 
 // ---------------------------------------------------------------- ModemManager + NetworkManager over D-Bus
@@ -98,11 +117,35 @@ public:
     }
     ModemInfo info() const override { return m_info; }
     bool dataEnabled() const override { return m_data; }
+    // Same semantics as the shell's cellular-data toggle (NmNetworkBackend::setCellularData): flip autoconnect
+    // on the Gsm connections and drop the active one. NetworkManager's WwanEnabled is the modem radio:
+    // switching that off would stop calls and SMS, so it is never written from here.
     void setDataEnabled(bool on) override
     {
-        QDBusMessage m = QDBusMessage::createMethodCall(kNM, QStringLiteral("/org/freedesktop/NetworkManager"), kPropsIf, QStringLiteral("Set"));
-        m << kNM << QStringLiteral("WwanEnabled") << QVariant::fromValue(QDBusVariant(on));
-        QDBusConnection::systemBus().asyncCall(m);
+#ifdef SETTINGS_HAVE_NETWORKMANAGERQT
+        using namespace NetworkManager;
+        const Connection::List conns = listConnections();
+        for (const Connection::Ptr &c : conns) {
+            ConnectionSettings::Ptr cs = c->settings();
+            if (cs->connectionType() != ConnectionSettings::Gsm)
+                continue;
+            if (cs->autoconnect() != on) {
+                cs->setAutoconnect(on);
+                c->update(cs->toMap());
+            }
+        }
+        if (!on) {
+            const ActiveConnection::List actives = activeConnections();
+            for (const ActiveConnection::Ptr &ac : actives)
+                if (ac->type() == ConnectionSettings::Gsm)
+                    deactivateConnection(ac->path());
+        }
+        m_data = on;
+        Q_EMIT changed();
+        schedule();
+#else
+        Q_UNUSED(on)
+#endif
     }
     void setPinLock(const QString &pin, bool enabled) override
     {
@@ -118,6 +161,24 @@ public Q_SLOTS:
     void schedule() { m_timer.start(); }
 
 private:
+    static bool computeData()
+    {
+#ifdef SETTINGS_HAVE_NETWORKMANAGERQT
+        using namespace NetworkManager;
+        bool any = false;
+        for (const Connection::Ptr &c : listConnections()) {
+            ConnectionSettings::Ptr cs = c->settings();
+            if (cs->connectionType() != ConnectionSettings::Gsm)
+                continue;
+            any = true;
+            if (cs->autoconnect())
+                return true;
+        }
+        return !any;
+#else
+        return false;
+#endif
+    }
     void simCall(const QString &op, const QString &method, const QVariantList &args)
     {
         if (m_simPath.isEmpty()) {
@@ -130,7 +191,7 @@ private:
         connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, op] {
             w->deleteLater();
             const bool ok = !w->isError();
-            Q_EMIT operationFinished(op, ok, ok ? QString() : QStringLiteral("Incorrect PIN"));
+            Q_EMIT operationFinished(op, ok, ok ? QString() : simErrorText(w->error().name()));
             schedule();
         });
     }
@@ -154,9 +215,22 @@ private:
                     info.present = true;
                     sim = qvariant_cast<QDBusObjectPath>(mp.value(QStringLiteral("Sim"))).path();
                     info.simPresent = !sim.isEmpty() && sim != QLatin1String("/");
-                    info.simLocked = mp.value(QStringLiteral("UnlockRequired")).toUInt() == 2; // MM_MODEM_LOCK_SIM_PIN
+                    const uint req = mp.value(QStringLiteral("UnlockRequired")).toUInt();
+                    info.simLocked = req == 2;                // MM_MODEM_LOCK_SIM_PIN
+                    info.simBlocked = req == 4;               // MM_MODEM_LOCK_SIM_PUK
+                    const QVariant rv = mp.value(QStringLiteral("UnlockRetries"));
+                    if (rv.canConvert<QDBusArgument>()) {
+                        const QMap<uint, uint> retries = qdbus_cast<QMap<uint, uint>>(rv.value<QDBusArgument>());
+                        if (retries.contains(2))
+                            info.pinAttemptsLeft = int(retries.value(2));
+                        if (retries.contains(4))
+                            info.pukAttemptsLeft = int(retries.value(4));
+                    }
                     info.pinLockEnabled = (g.value(QStringLiteral("EnabledFacilityLocks")).toUInt() & 1u) != 0; // SIM facility
+                    // Modem3gpp is not exported while the SIM is PIN-locked; EquipmentIdentifier always is.
                     info.imei = g.value(QStringLiteral("Imei")).toString();
+                    if (info.imei.isEmpty())
+                        info.imei = mp.value(QStringLiteral("EquipmentIdentifier")).toString();
                     info.operatorName = g.value(QStringLiteral("OperatorName")).toString();
                     const QDBusArgument q = qvariant_cast<QDBusArgument>(mp.value(QStringLiteral("SignalQuality")));
                     if (q.currentType() == QDBusArgument::StructureType) {
@@ -175,15 +249,8 @@ private:
             }
             m_info = info;
             m_simPath = sim;
-            QDBusMessage get = QDBusMessage::createMethodCall(kNM, QStringLiteral("/org/freedesktop/NetworkManager"), kPropsIf, QStringLiteral("Get"));
-            get << kNM << QStringLiteral("WwanEnabled");
-            auto *w2 = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(get), this);
-            connect(w2, &QDBusPendingCallWatcher::finished, this, [this, w2] {
-                w2->deleteLater();
-                QDBusPendingReply<QDBusVariant> rr = *w2;
-                m_data = rr.isError() ? false : rr.value().variant().toBool();
-                Q_EMIT changed();
-            });
+            m_data = computeData();
+            Q_EMIT changed();
         });
     }
 
@@ -198,6 +265,17 @@ private:
 namespace settingsapp {
 std::unique_ptr<ModemBackend> makeMockModemBackend() { return std::make_unique<MockModem>(); }
 std::unique_ptr<ModemBackend> makeModemManagerBackend() { return std::make_unique<MmModem>(); }
+
+QString simErrorText(const QString &name)
+{
+    if (name.contains(QLatin1String("IncorrectPassword")))
+        return QStringLiteral("Incorrect PIN");
+    if (name.contains(QLatin1String("SimPuk")))
+        return QStringLiteral("SIM blocked");
+    if (name.endsWith(QLatin1String("Busy")) || name.endsWith(QLatin1String("Retry")))
+        return QStringLiteral("Try again");
+    return QStringLiteral("Could not change the SIM");
+}
 } // namespace settingsapp
 
 MobileService::MobileService(QObject *parent)
@@ -218,7 +296,38 @@ void MobileService::init()
 {
     m_b->setParent(this);
     connect(m_b.get(), &ModemBackend::changed, this, &MobileService::changed);
-    connect(m_b.get(), &ModemBackend::operationFinished, this, &MobileService::operationFinished);
+    connect(m_b.get(), &ModemBackend::operationFinished, this, [this](const QString &op, bool ok, const QString &err) {
+        m_busy = false;
+        Q_EMIT busyChanged();
+        Q_EMIT operationFinished(op, ok, err);
+    });
+}
+
+bool MobileService::begin()
+{
+    if (m_busy)
+        return false;
+    m_busy = true;
+    Q_EMIT busyChanged();
+    return true;
+}
+
+void MobileService::setPinLock(const QString &pin, bool enabled)
+{
+    if (begin())
+        m_b->setPinLock(pin, enabled);
+}
+
+void MobileService::changePin(const QString &oldPin, const QString &newPin)
+{
+    if (begin())
+        m_b->changePin(oldPin, newPin);
+}
+
+void MobileService::unlock(const QString &pin)
+{
+    if (begin())
+        m_b->unlock(pin);
 }
 
 #include "mobileservice.moc"

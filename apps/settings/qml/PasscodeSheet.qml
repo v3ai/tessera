@@ -54,6 +54,8 @@ Sheet {
     }
     function fail(msg) {
         KitHaptics.notification(KitHaptics.Error)
+        if (!KitMotion.reduced)
+            shake.restart()
         error = msg
         entry = ""
         busy = false
@@ -70,17 +72,26 @@ Sheet {
             firstEntry = ""
             stage = "enter"
             fail("Passcodes did not match. Try again.")
-        } else if (PasscodeStore.set(entry)) {
-            KitHaptics.notification(KitHaptics.Success)
-            finished(true)
-            dismiss()
         } else {
-            fail("The passcode could not be saved.")
+            busy = true                      // the key derivation runs off the UI thread
+            PasscodeStore.setAsync(entry)
         }
     }
 
     Connections {
         target: PasscodeStore
+        function onSetFinished(ok) {
+            if (!sheet.presented || !sheet.busy)
+                return
+            sheet.busy = false
+            if (ok) {
+                KitHaptics.notification(KitHaptics.Success)
+                sheet.finished(true)
+                sheet.dismiss()
+            } else {
+                sheet.fail("The passcode could not be saved.")
+            }
+        }
         function onVerified(ok) {
             if (!sheet.presented || sheet.stage !== "old")
                 return
@@ -118,6 +129,16 @@ Sheet {
             objectName: "passcodeDots"
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 14
+            transform: Translate { id: dotsShift }
+            // A wrong code shakes the dots sideways, like the lock screen.
+            SequentialAnimation {
+                id: shake
+                NumberAnimation { target: dotsShift; property: "x"; to: -14; duration: 50 }
+                NumberAnimation { target: dotsShift; property: "x"; to: 12; duration: 70 }
+                NumberAnimation { target: dotsShift; property: "x"; to: -9; duration: 70 }
+                NumberAnimation { target: dotsShift; property: "x"; to: 5; duration: 60 }
+                NumberAnimation { target: dotsShift; property: "x"; to: 0; duration: 60 }
+            }
             Repeater {
                 model: sheet.length
                 delegate: Rectangle {
@@ -164,7 +185,7 @@ Sheet {
                         visible: key.modelData !== "<" && key.modelData !== ""
                         anchors.centerIn: parent
                         text: key.modelData
-                        font.pixelSize: 30
+                        font.pixelSize: KitTheme.title1.pixelSize
                         font.weight: Font.Normal
                     }
                     KitIcon {

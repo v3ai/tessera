@@ -35,6 +35,8 @@ public:
             {QStringLiteral("Fernweh 5G"), 92, true, true, true, true},
             {QStringLiteral("Cafe Lumen"), 71, false, false, false, true},
             {QStringLiteral("Hexagon-2G"), 58, true, true, false, true},
+            // Saved, but the router's password changed since: the stored secret is stale.
+            {QStringLiteral("Atelier-5G"), 63, true, true, false, true},
             {QStringLiteral("Guest Access"), 44, true, false, false, true},
             {QStringLiteral("Mesh-7F2A"), 27, true, false, false, true},
             {QStringLiteral("Office Mesh"), 0, true, true, false, false},
@@ -74,11 +76,16 @@ public:
             for (auto &n : m_nets) {
                 if (n.ssid != ssid)
                     continue;
-                const bool ok = !n.secured || n.known || (!password.isEmpty() && password != QLatin1String("wrong"));
+                const bool stale = n.ssid == QLatin1String("Atelier-5G") && !m_secretFixed;
+                const bool ok = !n.secured
+                    || (n.known && !stale && !password.startsWith(QLatin1String("wrong")))
+                    || (!password.isEmpty() && !password.startsWith(QLatin1String("wrong")));
                 if (!ok) {
                     Q_EMIT joinFinished(ssid, false, QStringLiteral("Incorrect password"));
                     return;
                 }
+                if (n.ssid == QLatin1String("Atelier-5G"))
+                    m_secretFixed = true;
                 for (auto &o : m_nets)
                     o.connected = false;
                 n.connected = true;
@@ -110,6 +117,7 @@ public:
 
 private:
     bool m_on = true;
+    bool m_secretFixed = false;
     bool m_scanning = false;
     QList<WifiNetwork> m_nets;
 };
@@ -428,6 +436,10 @@ QString WifiService::connectedSsid() const
 
 void WifiService::join(const QString &ssid, const QString &password)
 {
+    // One join at a time: a double tap would add-and-activate twice and the second call deletes the
+    // profile the first one just created.
+    if (!m_joining.isEmpty())
+        return;
     m_joining = ssid;
     m_error.clear();
     Q_EMIT changed();

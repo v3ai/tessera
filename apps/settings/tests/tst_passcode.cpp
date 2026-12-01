@@ -3,6 +3,7 @@
 #include "prefsstore.h"
 
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QJsonObject>
 #include <QPasswordDigestor>
 #include <QSignalSpy>
@@ -111,6 +112,19 @@ private Q_SLOTS:
         QCOMPARE(p->failedAttempts(), 0);
     }
 
+    void setAsyncDerivesOffTheMainThread()
+    {
+        auto *p = PasscodeStore::instance();
+        QSignalSpy spy(p, &PasscodeStore::setFinished);
+        p->setAsync("24680");
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 5000);
+        QVERIFY(spy.takeFirst().at(0).toBool());
+        QVERIFY(p->verifySync("24680"));
+        p->setAsync("12");                       // invalid
+        QTRY_COMPARE(spy.count(), 1);
+        QVERIFY(!spy.takeFirst().at(0).toBool());
+    }
+
     // 5 wrong codes in a row lock attempts for 30 s, even for the right code.
     void backoff()
     {
@@ -123,6 +137,13 @@ private Q_SLOTS:
         QCOMPARE(p->failedAttempts(), 5);
         QVERIFY(p->retryAfter() > 25 && p->retryAfter() <= 30);
         QVERIFY(!p->verifySync("9999"));
+        // The deadline survives a relaunch: it is in settings.json, not only in memory.
+        const QJsonObject b = PrefsStore::instance()->document().value("passcodeBackoff").toObject();
+        QCOMPARE(b.value("failed").toInt(), 5);
+        QVERIFY(qint64(b.value("until").toDouble()) > QDateTime::currentMSecsSinceEpoch());
+        p->reloadBackoff();
+        QCOMPARE(p->failedAttempts(), 5);
+        QVERIFY(p->retryAfter() > 25 && p->retryAfter() <= 30);
         // Setting a new passcode resets the counters.
         QVERIFY(p->set("9999"));
         QCOMPARE(p->retryAfter(), 0);

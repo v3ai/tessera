@@ -44,6 +44,31 @@ private Q_SLOTS:
         QCOMPARE(w.knownNetworks().first().toMap().value("ssid").toString(), QString("Office Mesh"));
     }
 
+    void wifiJoinIgnoredWhileJoining()
+    {
+        WifiService w(makeMockWifiBackend());
+        QSignalSpy done(&w, &WifiService::joinFinished);
+        w.join("Guest Access", "correct horse");
+        w.join("Guest Access", "correct horse");   // double tap
+        QTRY_COMPARE(done.count(), 1);
+        QTest::qWait(700);
+        QCOMPARE(done.count(), 1);
+    }
+
+    void wifiStaleSavedSecretFailsUntilANewOneIsGiven()
+    {
+        WifiService w(makeMockWifiBackend());
+        QSignalSpy done(&w, &WifiService::joinFinished);
+        w.join("Atelier-5G");
+        QTRY_COMPARE(done.count(), 1);
+        QVERIFY(!done.at(0).at(1).toBool());
+        QCOMPARE(done.at(0).at(2).toString(), QString("Incorrect password"));
+        w.join("Atelier-5G", "new-secret-1");
+        QTRY_COMPARE(done.count(), 2);
+        QVERIFY(done.at(1).at(1).toBool());
+        QCOMPARE(w.connectedSsid(), QString("Atelier-5G"));
+    }
+
     void wifiJoinNeedsAPasswordForNewSecuredNetworks()
     {
         WifiService w(makeMockWifiBackend());
@@ -146,6 +171,15 @@ private Q_SLOTS:
         QVERIFY(b.discovering());
     }
 
+    void bluezNoiseIsIgnored()
+    {
+        QVERIFY(bluezChangeIsNoise({{"RSSI", -60}}, {}));
+        QVERIFY(bluezChangeIsNoise({{"RSSI", -60}, {"TxPower", 4}}, {"ManufacturerData"}));
+        QVERIFY(!bluezChangeIsNoise({{"RSSI", -60}, {"Connected", true}}, {}));
+        QVERIFY(!bluezChangeIsNoise({{"Powered", true}}, {}));
+        QVERIFY(!bluezChangeIsNoise({}, {"Alias"}));
+    }
+
     // ---- Mobile (SIM PIN)
     void mobileSimPin()
     {
@@ -174,12 +208,50 @@ private Q_SLOTS:
         QVERIFY(!done.at(0).at(1).toBool());
     }
 
+    // Three wrong PINs block the SIM (PUK); the counter is reported, operations are serialised.
+    void mobilePukAndBusy()
+    {
+        MobileService m(makeMockModemBackend());
+        QCOMPARE(m.pinAttemptsLeft(), 3);
+        QSignalSpy done(&m, &MobileService::operationFinished);
+        m.setPinLock("0000", true);
+        QVERIFY(m.busy());
+        m.setPinLock("0000", true);             // double submit: ignored, uses no second attempt
+        QTRY_COMPARE(done.count(), 1);
+        QVERIFY(!m.busy());
+        QCOMPARE(m.pinAttemptsLeft(), 2);
+        QCOMPARE(done.at(0).at(2).toString(), QString("Incorrect PIN"));
+        m.setPinLock("0000", true);
+        QTRY_COMPARE(done.count(), 2);
+        QCOMPARE(m.pinAttemptsLeft(), 1);
+        QVERIFY(!m.simBlocked());
+        m.setPinLock("0000", true);
+        QTRY_COMPARE(done.count(), 3);
+        QVERIFY(m.simBlocked());
+        QCOMPARE(done.at(2).at(2).toString(), QString("SIM blocked"));
+        m.setPinLock("1234", true);             // even the right PIN no longer works
+        QTRY_COMPARE(done.count(), 4);
+        QVERIFY(!done.at(3).at(1).toBool());
+        QVERIFY(!m.pinLockEnabled());
+    }
+
+    void simErrorNames()
+    {
+        const QString p = "org.freedesktop.ModemManager1.Error.MobileEquipment.";
+        QCOMPARE(simErrorText(p + "IncorrectPassword"), QString("Incorrect PIN"));
+        QCOMPARE(simErrorText(p + "SimPuk"), QString("SIM blocked"));
+        QCOMPARE(simErrorText("org.freedesktop.ModemManager1.Error.Core.Retry"), QString("Try again"));
+        QCOMPARE(simErrorText("org.freedesktop.ModemManager1.Error.Core.Unauthorized"), QString("Could not change the SIM"));
+        QCOMPARE(simErrorText("org.freedesktop.DBus.Error.AccessDenied"), QString("Could not change the SIM"));
+    }
+
     void mobileDataAndIdentity()
     {
         MobileService m(makeMockModemBackend());
         QVERIFY(m.dataEnabled());
         m.setDataEnabled(false);
         QVERIFY(!m.dataEnabled());
+        QVERIFY(m.radioEnabled());              // Mobile Data off must not power the modem down (calls, SMS)
         QCOMPARE(m.imei().size(), 15);
         QVERIFY(!m.operatorName().isEmpty());
         QVERIFY(m.signal() > 0);
@@ -264,10 +336,12 @@ private Q_SLOTS:
         desktop("org.t.Hidden", "Name=Hidden\nNoDisplay=true\n");
         desktop("org.tessera.Settings", "Name=Settings\n");
         desktop("org.t.Nameless", "");
+        desktop("org.t.Comma", "Name=Foo, Bar\nName[xx]=Oops\n");        // a comma must not eat the name
         const QVariantList apps = AppCatalog::scan({dir.path()}, "org.tessera.Settings");
-        QCOMPARE(apps.size(), 2);
+        QCOMPARE(apps.size(), 3);
+        QCOMPARE(apps[1].toMap().value("name").toString(), QString("Foo, Bar"));
         QCOMPARE(apps[0].toMap().value("name").toString(), QString("Alpha"));
-        QCOMPARE(apps[1].toMap().value("id").toString(), QString("org.t.Zeta"));
+        QCOMPARE(apps[2].toMap().value("id").toString(), QString("org.t.Zeta"));
     }
 
     void notificationPrefsKeepDottedIdsWhole()

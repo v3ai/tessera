@@ -6,6 +6,9 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileSystemWatcher>
@@ -73,17 +76,33 @@ public:
                 QStringLiteral("org.freedesktop.login1.Session"), QStringLiteral("SetBrightness"));
             m << QStringLiteral("backlight") << m_name << uint(v);
             if (QDBusConnection::systemBus().isConnected()) {
-                QDBusConnection::systemBus().asyncCall(m);
+                auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m), this);
+                connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, v] {
+                    w->deleteLater();
+                    if (w->isError()) {
+                        qWarning().noquote() << "logind SetBrightness failed:" << w->error().message() << "- writing sysfs directly";
+                        writeSysfs(v);
+                    } else {
+                        Q_EMIT changed();
+                    }
+                });
                 return;
             }
         }
-        QFile f(m_dir + QStringLiteral("/brightness")); // works when udev gave the user write access
-        if (f.open(QIODevice::WriteOnly))
-            f.write(QByteArray::number(v));
-        Q_EMIT changed();
+        writeSysfs(v);
     }
 
 private:
+    void writeSysfs(int v)
+    {
+        QFile f(m_dir + QStringLiteral("/brightness")); // works when udev gave the user write access
+        if (f.open(QIODevice::WriteOnly))
+            f.write(QByteArray::number(v));
+        else
+            qWarning().noquote() << "cannot write" << f.fileName() << f.errorString();
+        Q_EMIT changed();
+    }
+
     bool m_logind;
     QString m_name;
     QString m_dir;
@@ -129,8 +148,22 @@ void DisplayService::init()
     m_write.setSingleShot(true);
     m_write.setInterval(60);
     connect(&m_write, &QTimer::timeout, this, [this] {
-        if (m_shown >= 0)
-            m_b->setRaw(qRound(m_shown * m_b->max()));
+        if (m_shown >= 0) {
+            const qreal v = m_shown;
+            m_shown = -1;          // the backend now holds it; external changes show through again
+            m_b->setRaw(qRound(v * m_b->max()));
+            m_lastRaw = qRound(v * m_b->max());
+        }
+    });
+    m_poll.setInterval(3000);
+    connect(&m_poll, &QTimer::timeout, this, [this] {
+        if (m_write.isActive())
+            return;
+        const int r = m_b->raw();
+        if (r != m_lastRaw) {
+            m_lastRaw = r;
+            Q_EMIT changed();
+        }
     });
 }
 
@@ -150,4 +183,17 @@ void DisplayService::setBrightness(qreal v)
     Q_EMIT changed();
     if (!m_write.isActive())
         m_write.start();
+}
+
+void DisplayService::setWatching(bool on)
+{
+    if (on == m_poll.isActive())
+        return;
+    if (on) {
+        m_lastRaw = m_b->raw();
+        m_poll.start();
+    } else {
+        m_poll.stop();
+    }
+    Q_EMIT watchingChanged();
 }

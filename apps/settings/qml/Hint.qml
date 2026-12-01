@@ -31,7 +31,7 @@ Item {
         width: hint.width - hint._side - KitTheme.margin
         text: hint.text
         font.family: KitTheme.fontFamily
-        font.pixelSize: 13
+        font.pixelSize: KitTheme.footnote.pixelSize
         font.letterSpacing: -0.1
         color: KitTheme.secondaryLabel
         wrapMode: Text.WordWrap

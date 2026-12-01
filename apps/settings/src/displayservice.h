@@ -39,6 +39,7 @@ class DisplayService : public QObject
     QML_SINGLETON
     Q_PROPERTY(bool available READ available NOTIFY changed)
     Q_PROPERTY(qreal brightness READ brightness WRITE setBrightness NOTIFY changed)
+    Q_PROPERTY(bool watching READ watching WRITE setWatching NOTIFY watchingChanged)
 
 public:
     explicit DisplayService(QObject *parent = nullptr);
@@ -47,13 +48,20 @@ public:
     bool available() const { return m_b->available(); }
     qreal brightness() const;
     void setBrightness(qreal v);
+    // While true the backlight is re-read every 3 s (sysfs writes by the shell or auto-brightness raise no
+    // inotify event), so the slider follows external changes.
+    bool watching() const { return m_poll.isActive(); }
+    void setWatching(bool on);
 
 Q_SIGNALS:
     void changed();
+    void watchingChanged();
 
 private:
     void init();
     std::unique_ptr<settingsapp::BacklightBackend> m_b;
     qreal m_shown = -1;   // value the slider set, until the backend reports back
     QTimer m_write;
+    QTimer m_poll;
+    int m_lastRaw = -1;
 };

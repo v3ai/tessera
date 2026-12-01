@@ -58,7 +58,7 @@ Page {
         }
 
         ListSection {
-            footer: "Low Power Mode lowers brightness limits and background activity until the next full charge."
+            footer: "Low Power Mode lowers brightness limits and background activity until the next full charge."+" Takes effect after the shell restarts."
             ListRow {
                 objectName: "lowPowerToggle"
                 title: "Low Power Mode"

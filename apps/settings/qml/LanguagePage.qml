@@ -6,7 +6,13 @@ Page {
     objectName: "languagePage"
     title: "Language & Region"
 
-    readonly property string current: PrefsStore.value("locale", "en-US", PrefsStore.revision)
+    // Same fallback as the shell's Session.restoreLocale: setup.language[-setup.region] until a locale is chosen.
+    readonly property string setupTag: {
+        const lang = PrefsStore.value("setup.language", "", PrefsStore.revision)
+        const region = PrefsStore.value("setup.region", "", PrefsStore.revision)
+        return lang === "" ? "" : (region === "" ? lang : lang + "-" + region)
+    }
+    readonly property string current: PrefsStore.value("locale", setupTag !== "" ? setupTag : "en-US", PrefsStore.revision)
     readonly property var locales: [
         { tag: "en-US", name: "English", region: "United States" },
         { tag: "en-GB", name: "English", region: "United Kingdom" },
