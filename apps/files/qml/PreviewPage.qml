@@ -149,6 +149,9 @@ Page {
         objectName: "imageBox"
         anchors.fill: parent
         visible: page.mode === "image"
+        // Horizontal drags page between images (and pan a zoomed one): keep the stack's
+        // content back swipe off the viewer; the left-edge swipe still goes back.
+        KitGesture.claimsHorizontal: visible
         // While zooming the page stays put although the stack slides it in.
         transform: Translate { x: page.zooming ? -page.x : 0 }
         readonly property real downProgress: Math.min(1, page.dragDown / 300)
