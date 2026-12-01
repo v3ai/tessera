@@ -225,6 +225,7 @@ modules/services/README.md. What other owners need to do:
   `ShellState.powerMenuOpen`, an explicit `FaceAuth.requirePasscode("lockdown")` is harmless.
 
 ### D. Spec wording (docs owner)
+- Status: done (integration: spec 3.3 / 3.4 updated)
 - The FaceEngine1 scan option `noFaceTimeoutMs` (spec 3.4 / 6.3) is implemented as
   `noFaceLimitMs`: the spelled-out name contains a video-call trademark that `legal.names`
   rejects. Please rename it in docs/specs/biometrics.md.
@@ -233,7 +234,7 @@ modules/services/README.md. What other owners need to do:
   GetInfo key `alternate`; Auth1 errors `.NotAuthorized`, `.NotAllowed`, `.Unavailable`, `.Busy`.
 
 ### E. Packaging (PK-1, PK-2, PK-3)
-- Status: open
+- Status: done (packaging: options="suid", chmod 4755, pam.d tessera + tessera-passwd, tessera-face subpackage, 50-tessera-time.rules in postmarketos-ui-tessera)
 - `tessera` APKBUILD: install `build/bin/tessera-chauthtok` (CMake installs it to
   `/usr/libexec/tessera/tessera-chauthtok`), then `chmod 4755` it in `package()`,
   `options="suid"`; ship `/etc/pam.d/tessera` with `nodelay` on the auth line and

@@ -85,7 +85,7 @@
   notifications change; the lock screen then writes ShellState instead.
 
 ## PAM `nodelay` for the lock screen service (biometrics spec 4.2, task PK-1)
-- Status: open (packaging)
+- Status: done (packaging/pam.d/tessera)
 - Need: `packaging/pam.d/tessera` auth line `auth required pam_unix.so nodelay`, with the comment
   `# nodelay: Tessera applies its own escalating delays (docs/specs/biometrics.md 4.6).`
 - Why: pam_unix sleeps about 2 s after a wrong password; together with the shell's own 1 min .. 1 h delays a wrong

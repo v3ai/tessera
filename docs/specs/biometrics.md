@@ -220,8 +220,17 @@ token.
 | `SetFaceOptions(s token, a{sv} opts)` | yes; except turning `enabled` off or `requireBlink` on, which need none | keys `enabled`, `requireBlink`, `openOnMatch`; enabling needs `faceEnrolled` and `passcodeEnabled` |
 | `ResetFace(s token)` | yes | deletes templates, sets `enabled` false |
 | `EnrolBegin(s token) -> u session` | yes | starts an enrolment; preview frames go to the caller only (3.4) |
+| `EnrolBeginAlternate(s token) -> u session` | yes | Tessera extension (SV-4): enrols an alternate appearance (second template set); needs `faceEnrolled` |
 | `EnrolNextScan(u session)`, `EnrolCancel(u session)`, `EnrolCommit(u session)` | session | proxied to the engine |
 | Signals `EnrolProgress(u session, u scan, ay ticks72, s guidance, (dddd) faceBox)`, `EnrolPreview(u session, ay jpeg)`, `EnrolFinished(u session, b ok, s reason)` | | sent as **unicast** signals to the session owner only |
+
+Errors (`org.tessera.Auth1.Error.*`): `Locked` (every method while locked), `NotAuthorized` (missing,
+expired or foreign token; not the enrolment session's owner), `NotAllowed` (enabling face without a
+passcode or enrolment, unknown option, alternate without enrolment), `Unavailable` (no engine / camera /
+models), `Busy` (an enrolment runs). Clients treat `NotAuthorized` and any name containing `Token` as
+"ask for the passcode again"; `EnrolFinished(session, false, "cancelled")` after `EnrolCancel` is a quiet
+cancel. `EnrolProgress` guidance `scanComplete` marks a finished scan (all 72 ticks lit) and
+`stall:<octant>` (0 = right, counter-clockwise) the emptiest octant of a stalled one.
 
 ### 3.4 `org.tessera.FaceEngine1` (session bus, tessera-faced, object `/org/tessera/FaceEngine1`)
 
@@ -234,13 +243,15 @@ The daemon accepts calls only from the unique name that owns `org.tessera.Auth1`
 | `GetInfo() -> a{sv}` | `cameraFound` b, `cameraId` s, `modelsFound` b, `enrolled` b, `templates` i, `modelId` s, `needsReenrol` b, `version` s |
 | `Prepare()` | load models now (async; `Prepared(b ok)` signal). Idempotent |
 | `Release()` | unload models, close camera |
-| `Scan(a{sv} opts) -> u id` | opts: `timeoutMs` (4000), `noFaceTimeoutMs` (2500), `maxCameraMs` (6000, hard cap), `requireBlink` b, `reason` s. A new Scan cancels the running one |
+| `Scan(a{sv} opts) -> u id` | opts: `timeoutMs` (4000), `noFaceLimitMs` (2500), `maxCameraMs` (6000, hard cap), `requireBlink` b, `reason` s. A new Scan cancels the running one |
 | `CancelScan(u id)` | closes the camera within 100 ms |
 | signal `ScanState(u id, s state)` | `starting`, `searching`, `faceFound`, `awaitingBlink`, `matched`, `failed`, `noFace`, `tooDark`, `cameraBusy`, `cameraError`, `noModels`, `cancelled` |
 | signal `ScanResult(u id, s result, d bestScore, b blinkSeen, i elapsedMs)` | final; `result` is one of the last eight states above |
 | `EnrolBegin(s previewDest) -> u`, `EnrolNextScan(u)`, `EnrolCommit(u)`, `EnrolCancel(u)` | 6.8. `previewDest` = unique name that receives unicast preview frames |
 | signals `EnrolProgress`, `EnrolPreview`, `EnrolFinished` | as in 3.3; Preview is unicast to `previewDest` |
 | `DeleteTemplates()` | removes the file and overwrites the in-memory vectors with zeros |
+| `EnrolBeginAlternate(s previewDest) -> u` | Tessera extension (SV-4): like `EnrolBegin`, for the alternate appearance; `GetInfo` reports it as `alternate` b |
+| `AddAdaptive(u scanId) -> b` | Tessera extension (6.9): adds the near miss of scan `scanId` as an adaptive template; the shell calls it when the passcode follows that failed scan |
 
 Lifecycle: activated on first call; the shell calls `Prepare()` when the phone locks (face enabled) and
 `Release()` 30 s after an unlock; the daemon exits after 300 s with no models loaded and no call.
@@ -587,12 +598,12 @@ On the resting lock screen there is no text for these; the padlock simply stays 
 ```
 starting -> searching --face seen--> faceFound --2 of 3 frames >= T--> (requireBlink? awaitingBlink) -> matched
     |            |                        |                                        |
-    |            +--noFaceTimeout (2.5 s)--> noFace                                +--blink window over--> failed
+    |            +--noFaceLimit (2.5 s)---> noFace                                +--blink window over--> failed
     |                                     +--timeout (4.0 s from first face)--> failed
     +--busy/error--> cameraBusy / cameraError         any state --CancelScan--> cancelled
 ```
 
-`timeoutMs` runs from the first detected face; `noFaceTimeoutMs` from the first settled frame;
+`timeoutMs` runs from the first detected face; `noFaceLimitMs` from the first settled frame;
 `maxCameraMs` (6 s) caps the whole camera session.
 
 ### 6.4 Templates and matching rule
