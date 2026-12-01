@@ -50,5 +50,8 @@ private:
     QVariantMap m_props;
     bool m_available = false;
     int m_generation = 0;
+    // Changes heard while a GetAll is in flight: they are newer than its answer.
+    QVariantMap m_changedSinceFetch;
+    QStringList m_invalidatedSinceFetch;
     QDBusServiceWatcher *m_watcher = nullptr;
 };
