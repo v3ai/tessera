@@ -11,15 +11,16 @@ Page {
     readonly property var recent: {
         const a = Library.albums.slice()
         a.sort((x, y) => y.year - x.year)
-        return a.slice(0, 6)
+        return a.slice(0, 12)
     }
     function go(file, props) {
         if (page.stack)
             page.stack.push(Qt.resolvedUrl(file), props)
     }
 
+    // Edit: choosing the rows is not built yet; the sheet says so and offers a rescan.
     trailing: Item {
-        implicitWidth: 44
+        implicitWidth: Math.max(44, editButton.implicitWidth)
         implicitHeight: 44
         Spinner {
             anchors.centerIn: parent
@@ -27,13 +28,24 @@ Page {
             running: Library.scanning
         }
         NavButton {
+            id: editButton
+            objectName: "editButton"
             anchors.fill: parent
             visible: !Library.scanning
-            iconName: "refresh"
+            text: "Edit"
             tint: KitTheme.pink
-            objectName: "rescanButton"
-            onClicked: Library.rescan()
+            onClicked: editSheet.present()
         }
+    }
+    ActionSheet {
+        id: editSheet
+        objectName: "editSheet"
+        z: 10
+        anchors.fill: parent
+        title: "Library"
+        message: "Choosing which rows show here is not available yet. Pull the list down to look for new music."
+        actions: [{ text: "Look for New Music" }]
+        onTriggered: Library.rescan()
     }
 
     InsetGroupedList {
@@ -44,6 +56,7 @@ Page {
         bottomPadding: Chrome.bottomInset + KitTheme.spacing.l
 
         ListSection {
+            inset: false
             CategoryRow {
                 objectName: "playlistsRow"
                 title: "Playlists"
@@ -56,7 +69,7 @@ Page {
                 objectName: "artistsRow"
                 title: "Artists"
                 glyph: "mic"
-                tint: KitTheme.orange
+                tint: KitTheme.pink
                 value: String(Library.artists.length)
                 onClicked: page.go("ArtistsPage.qml", {})
             }
@@ -64,7 +77,7 @@ Page {
                 objectName: "albumsRow"
                 title: "Albums"
                 glyph: "disc"
-                tint: KitTheme.red
+                tint: KitTheme.pink
                 value: String(Library.albums.length)
                 onClicked: page.go("AlbumsPage.qml", {})
             }
@@ -72,7 +85,7 @@ Page {
                 objectName: "songsRow"
                 title: "Songs"
                 glyph: "note"
-                tint: KitTheme.blue
+                tint: KitTheme.pink
                 value: String(Library.trackCount)
                 onClicked: page.go("SongsPage.qml", {})
             }
@@ -92,6 +105,14 @@ Page {
             albums: page.recent
             onAlbumClicked: (album) => page.go("AlbumPage.qml", { albumId: album.id })
         }
+    }
+
+    // Pull down to look for new music.
+    PullToRefresh {
+        objectName: "libraryRefresh"
+        flickable: list
+        refreshing: Library.scanning
+        onRefresh: Library.rescan()
     }
 
     EmptyState {

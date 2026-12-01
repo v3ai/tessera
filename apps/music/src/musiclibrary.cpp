@@ -140,6 +140,8 @@ void MusicLibrary::load()
 
 void MusicLibrary::rescan()
 {
+    ++m_rescanRequests;
+    emit rescanRequested();
     if (m_mock || m_scanning)
         return;
     if (!QFileInfo(m_root).isDir()) {

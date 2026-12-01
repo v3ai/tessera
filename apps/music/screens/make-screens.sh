@@ -27,3 +27,4 @@ shot nowplaying-drag "$OPEN,{\"drag\":{\"from\":[196,300],\"to\":[196,520],\"ms\
 shot nowplaying-open-drag "$PLAY,{\"drag\":{\"from\":[196,703],\"to\":[196,430],\"ms\":500,\"release\":false}},{\"wait\":60}"
 both queue "$OPEN,{\"tap\":[296,756]},{\"wait\":900}"
 both lyrics-empty "$OPEN,{\"tap\":[96,756]},{\"wait\":900}"
+shot library-pull '{"drag":{"from":[196,300],"to":[196,480],"ms":500,"release":false}},{"wait":60}'

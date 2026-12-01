@@ -94,9 +94,38 @@ TestCase {
         compare(find(page(c), "songsRow").value, String(Library.trackCount))
         compare(find(page(c), "playlistsRow").value, String(Library.playlists.length))
         verify(Library.trackCount > 30)
-        compare(findAll(page(c), "albumTile").length, 6)       // recently added
+        compare(findAll(page(c), "albumTile").length, Math.min(12, Library.albums.length))  // recently added
         verify(!find(page(c), "emptyLibrary").visible)
         verify(!c.mini.visible)
+    }
+
+    // Rows: accent glyph (no tile), 48 pt; Edit instead of a rescan glyph; pull down rescans.
+    function test_libraryRootRowsEditAndPullToRefresh() {
+        const c = make()
+        const p = page(c)
+        const row = find(p, "albumsRow")
+        compare(row.height, 48)
+        verify(find(row, "rowGlyph"))
+        verify(!find(p, "rescanButton"))
+        // Edit says what it will do and offers a rescan
+        const before = Library.rescanRequests
+        mouseClick(find(p, "editButton"))
+        const sheet = find(c, "editSheet") || find(p, "editSheet")
+        tryVerify(() => sheet.presented, 2000)
+        wait(400)
+        const a0 = find(sheet, "action0")
+        mouseClick(a0)
+        compare(Library.rescanRequests, before + 1)
+        tryVerify(() => !sheet.presented, 2000)
+        wait(300)
+        // pull down past the threshold and let go
+        const list = find(p, "libraryList")
+        const start = list.mapToItem(tc, list.width / 2, 200)
+        mousePress(tc, start.x, start.y)
+        for (let i = 1; i <= 12; ++i)
+            mouseMove(tc, start.x, start.y + 20 * i, 30)
+        mouseRelease(tc, start.x, start.y + 240)
+        tryCompare(Library, "rescanRequests", before + 2, 2000)
     }
 
     function test_albumsGridOpensAnAlbumWithItsTracks() {

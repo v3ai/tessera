@@ -10,7 +10,9 @@ and Control Center can show and control playback.
   reads the tags itself (no TagLib), pulls embedded cover pictures out into a cache, and keeps an index so the next
   start is instant (the scan then runs again in the background and picks up changes by size + mtime).
   Missing tags fall back to the path: `Artist/Album/03 - Title.ext`.
-* **Pages**: Library root (four rows + Recently Added grid), Artists (indexed list) -> Artist (Play/Shuffle, albums,
+* **Pages**: Library root (four plain rows, 48 pt, accent glyph without a tile, 20 pt title; Recently Added grid of
+  up to 12 albums; `Edit` top right opens a sheet: row choice is not built yet, it offers a rescan; **pull the list down
+  to rescan** (Kit `PullToRefresh`, spinner while scanning)), Artists (indexed list) -> Artist (Play/Shuffle, albums,
   songs), Albums (2-column grid) -> Album (cover, Play/Shuffle, numbered tracks), Songs (indexed list), Playlists ->
   Playlist, Search (artists, albums, songs).
 * **Gestures**: large titles that collapse, edge swipe back, swipe actions on songs (Play Next, Queue; Remove in
@@ -84,14 +86,15 @@ songs that are gone.
   drag, flick), now playing (transport, art shrink, relative scrubber and volume drags, bottom row, always dark, dismiss
   by dragging the artwork, small drag springs back, a drag on the scrubber does not dismiss), queue (header morph,
   shuffle / repeat cycle, reorder by the handle, swipe to remove, jump), lyrics placeholder and exclusivity, edge swipe back, swipe actions, context menu,
-  playlist create / add / remove / delete, search (typing, results, no results, artist result), tab switching, go to album.
+  playlist create / add / remove / delete, Library root rows (48 pt, glyph) + Edit sheet rescan + pull to refresh
+  (`Library.rescanRequests`), search (typing, results, no results, artist result), tab switching, go to album.
 * `app.music.shot`: the app starts headless without any QML warning.
 
 ## Screenshots
 
 `screens/` (made with `apps/tools/app-shot.sh music ... [--dark]`; `screens/make-screens.sh` regenerates the player
 ones): library, albums, album, songs, playlists, search, mini player, now playing (+ paused, mid-drag down, mid-drag up
-from the mini player), queue, lyrics placeholder, each in light and dark (`*-dark.png`) where it matters. Now Playing
+from the mini player), queue, lyrics placeholder, library-pull (pulled past the refresh threshold), each in light and dark (`*-dark.png`) where it matters. Now Playing
 looks the same in both.
 
 ## TODO / known gaps
