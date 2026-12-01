@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "searchengine.h"
 
+#include <cmath>
+#include <QDateTime>
+#include <QSet>
+
 #include "appmodel.h"
 #include "calculator.h"
 #include "registry.h"
@@ -163,7 +167,7 @@ void SearchEngine::noteQuery(const QString &query)
     if (q.isEmpty()) return;
     m_recents.removeIf([&](const QString &r) { return r.compare(q, Qt::CaseInsensitive) == 0; });
     m_recents.prepend(q);
-    while (m_recents.size() > 6)
+    while (m_recents.size() > 5)
         m_recents.removeLast();
     save();
     Q_EMIT recentsChanged();
@@ -206,6 +210,14 @@ void SearchEngine::load()
     for (const QString &k : s.childKeys())
         m_launches.insert(k, s.value(k).toInt());
     s.endGroup();
+    s.beginGroup(QStringLiteral("launchTimes"));
+    for (const QString &k : s.childKeys()) {
+        QList<qint64> times;
+        for (const QString &t : s.value(k).toString().split(u',', Qt::SkipEmptyParts))
+            times << t.toLongLong();
+        m_launchTimes.insert(k, times);
+    }
+    s.endGroup();
     m_recents = s.value(QStringLiteral("recents/list")).toStringList();
 }
 
@@ -219,13 +231,72 @@ void SearchEngine::save() const
     for (auto it = m_launches.cbegin(); it != m_launches.cend(); ++it)
         s.setValue(it.key(), it.value());
     s.endGroup();
+    s.remove(QStringLiteral("launchTimes"));
+    s.beginGroup(QStringLiteral("launchTimes"));
+    for (auto it = m_launchTimes.cbegin(); it != m_launchTimes.cend(); ++it) {
+        QStringList parts;
+        for (qint64 t : it.value())
+            parts << QString::number(t);
+        s.setValue(it.key(), parts.join(u','));
+    }
+    s.endGroup();
     s.setValue(QStringLiteral("recents/list"), m_recents);
 }
 
 void SearchEngine::resetLaunchCounts()
 {
     m_launches.clear();
+    m_launchTimes.clear();
     save();
+}
+
+void SearchEngine::noteLaunchAt(const QString &appId, qint64 msSinceEpoch)
+{
+    if (appId.isEmpty())
+        return;
+    constexpr qint64 window = 14LL * 24 * 3600 * 1000;
+    QList<qint64> &times = m_launchTimes[appId];
+    times << msSinceEpoch;
+    const qint64 newest = *std::max_element(times.cbegin(), times.cend());
+    times.removeIf([&](qint64 t) { return newest - t > window; });
+}
+
+double SearchEngine::suggestionScore(const QString &appId, qint64 nowMs) const
+{
+    if (nowMs <= 0)
+        nowMs = QDateTime::currentMSecsSinceEpoch();
+    constexpr double day = 24.0 * 3600 * 1000;
+    QList<qint64> times = m_launchTimes.value(appId);
+    // launches from other surfaces (home screen, app library) that core records
+    const qint64 last = AppModel::instance()->lastLaunched(appId);
+    if (last > 0 && !times.contains(last))
+        times << last;
+    double score = 0;
+    QSet<qint64> sameHourDays;
+    const qint64 nowTod = qint64(QDateTime::fromMSecsSinceEpoch(nowMs).time().msecsSinceStartOfDay());
+    const qint64 today = QDateTime::fromMSecsSinceEpoch(nowMs).date().toJulianDay();
+    for (qint64 t : times) {
+        const double age = (nowMs - t) / day;
+        if (age < 0 || age > 14)
+            continue;
+        score += std::pow(0.5, age / 3.0);
+        const QDateTime dt = QDateTime::fromMSecsSinceEpoch(t);
+        const qint64 d = dt.date().toJulianDay();
+        qint64 diff = qAbs(qint64(dt.time().msecsSinceStartOfDay()) - nowTod);
+        diff = qMin(diff, qint64(day) - diff);
+        if (d < today && diff <= 3600 * 1000)
+            sameHourDays.insert(d);
+    }
+    if (sameHourDays.size() >= 3)
+        score += 1;
+    return score;
+}
+
+int SearchEngine::sectionLimit(const QString &sectionId)
+{
+    if (sectionId == u"apps") return 4;
+    if (sectionId == u"settings" || sectionId == u"contacts" || sectionId == u"files") return 3;
+    return 1;   // top hit, calculation, web
 }
 
 void SearchEngine::loadContacts()
@@ -384,7 +455,7 @@ QVariantMap SearchEngine::search(const QString &query)
                 rest << v;
         if (!rest.isEmpty())
             sections << QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("title"), title},
-                                    {QStringLiteral("items"), rest}};
+                                    {QStringLiteral("items"), rest}, {QStringLiteral("limit"), sectionLimit(id)}};
     };
     addSection(QStringLiteral("calc"), QStringLiteral("Calculation"), calc);
     addSection(QStringLiteral("apps"), QStringLiteral("Applications"), apps);
@@ -395,7 +466,7 @@ QVariantMap SearchEngine::search(const QString &query)
                    QString(), QStringLiteral("web-browser-symbolic"), 1);
     web.insert(QStringLiteral("url"), m_webUrlTemplate.arg(QString::fromLatin1(QUrl::toPercentEncoding(q))));
     sections << QVariantMap{{QStringLiteral("id"), QStringLiteral("web")}, {QStringLiteral("title"), QString()},
-                            {QStringLiteral("items"), QVariantList{web}}};
+                            {QStringLiteral("items"), QVariantList{web}}, {QStringLiteral("limit"), 1}};
 
     result[QStringLiteral("sections")] = sections;
     return result;
@@ -403,8 +474,8 @@ QVariantMap SearchEngine::search(const QString &query)
 
 QVariantList SearchEngine::suggestions(int limit)
 {
-    // Most launched first; apps never launched are ordered like a typical dock
-    // (phone, messages, browser, camera, ...) so a fresh profile is still useful.
+    // Recency score first (ties alphabetical); apps without history are ordered like
+    // a typical dock (phone, messages, browser, camera, ...), then alphabetically.
     static const QStringList dockOrder = {u"phone"_s, u"call"_s, u"message"_s, u"sms"_s, u"browser"_s,
                                           u"web"_s, u"camera"_s, u"music"_s, u"photo"_s, u"mail"_s};
     auto dockRank = [&](const QVariantMap &m) {
@@ -414,12 +485,24 @@ QVariantList SearchEngine::suggestions(int limit)
             if (hay.contains(dockOrder.at(i))) return i;
         return int(dockOrder.size());
     };
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
     QVariantList apps = appRows(QString(), 0);
+    QHash<QString, double> scores;
+    for (const QVariant &v : apps) {
+        const QString id = v.toMap().value(QStringLiteral("appId")).toString();
+        scores.insert(id, suggestionScore(id, now));
+    }
     std::stable_sort(apps.begin(), apps.end(), [&](const QVariant &a, const QVariant &b) {
         const auto am = a.toMap(), bm = b.toMap();
-        const int al = am.value(QStringLiteral("launches")).toInt(), bl = bm.value(QStringLiteral("launches")).toInt();
-        if (al != bl) return al > bl;
-        return dockRank(am) < dockRank(bm);
+        const double as = scores.value(am.value(QStringLiteral("appId")).toString());
+        const double bs = scores.value(bm.value(QStringLiteral("appId")).toString());
+        if (std::abs(as - bs) > 1e-9) return as > bs;
+        if (as <= 0) {
+            const int ad = dockRank(am), bd = dockRank(bm);
+            if (ad != bd) return ad < bd;
+        }
+        return am.value(QStringLiteral("title")).toString().compare(bm.value(QStringLiteral("title")).toString(),
+                                                                     Qt::CaseInsensitive) < 0;
     });
     if (limit > 0 && apps.size() > limit)
         apps = apps.mid(0, limit);
@@ -453,6 +536,7 @@ bool SearchEngine::activate(const QVariantMap &r)
         const bool ok = AppModel::instance()->launch(id);
         if (ok) {
             m_launches[id] += 1;
+            noteLaunchAt(id, QDateTime::currentMSecsSinceEpoch());
             save();
         }
         return ok;

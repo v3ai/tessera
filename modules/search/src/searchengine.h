@@ -41,8 +41,16 @@ public:
     // { query, topHit (map or null), sections: [{ id, title, items: [row] }] }
     // The top hit is not repeated inside its section.
     Q_INVOKABLE QVariantMap search(const QString &query);
-    // Suggested apps for an empty query: most launched first, then defaults.
-    Q_INVOKABLE QVariantList suggestions(int limit = 4);
+    // Suggested apps for an empty query (overlays spec 9.4): highest suggestionScore first,
+    // ties alphabetical; apps without history follow in dock order, then alphabetical.
+    Q_INVOKABLE QVariantList suggestions(int limit = 8);
+    // sum over launches in the last 14 days of 0.5^(age_days / 3), +1 when the app was
+    // launched within +-1 h of the current time of day on 3 or more earlier days.
+    Q_INVOKABLE double suggestionScore(const QString &appId, qint64 nowMs = 0) const;
+    // Test hook / history import: record a launch of `appId` at `msSinceEpoch`.
+    Q_INVOKABLE void noteLaunchAt(const QString &appId, qint64 msSinceEpoch);
+    // Rows a section shows before "Show More" (spec 9.5).
+    Q_INVOKABLE static int sectionLimit(const QString &sectionId);
     // Launch/open a row. Apps count as a launch. Returns false if nothing was started.
     Q_INVOKABLE bool activate(const QVariantMap &row);
     // Start the scheme handler (xdg-open) with the child environment, not the compositor's. Ignores mock mode.
@@ -80,6 +88,7 @@ private:
     struct Contact { QString name, number; };
     QList<Contact> m_contacts;
     QHash<QString, int> m_launches;
+    QHash<QString, QList<qint64>> m_launchTimes;   // ms since epoch, last 14 days
     QStringList m_recents;
     bool m_settingsAvailable = true;
     bool m_contactsOverridden = false;

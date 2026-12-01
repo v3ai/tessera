@@ -53,3 +53,12 @@
 - Meanwhile: `modules/search/tests/search-keyboard.json` (tap the Search pill, expect `searchOpen` and
   `keyboardVisible`, then Cancel and expect both false) is registered as ctest `search.e2e_keyboard` only when CMake
   finds the plugin, so it runs wherever it can pass. `tst_search` covers the focus path.
+
+## Settings shortcuts removed from the zero-query state (SR-2)
+- Status: info
+- The overlays spec 9.4 says the empty field shows suggestions and recent searches only. The idle
+  "Settings" shortcuts and their test (`test_quickSettingsOpenDeepLink`) were removed; settings stay
+  reachable as search results (`settingsDeepLink` in tst_searchengine still covers the deep link).
+  `SearchEngine.quickSettings()` is kept for callers outside search.
+- Launch history: suggestions also count `AppModel.lastLaunched()` so launches from the home screen
+  help; a full per-launch history from core (timestamps of every launch) would make the ranking exact.

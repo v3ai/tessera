@@ -11,13 +11,16 @@ Item {
     property bool last: false
     property bool live: true          // false while its section is fading out
     property bool copied: false       // calculator row: result was copied to the clipboard
+    property string query: ""         // the part of the title that matches is drawn brighter
+    readonly property string plainTitle: result.title || ""
     readonly property string resultKind: result.kind || ""
     readonly property string resultId: result.id || ""
     readonly property bool pressed: tap.pressed
     signal activated()
 
     width: parent ? parent.width : 0
-    height: big ? 72 : 56
+    // spec 9.5: 52 pt single line, 60 pt with a subtitle, 76 pt top hit
+    height: big ? 76 : ((result.subtitle || copied) ? 60 : 52)
 
     Rectangle {
         anchors.fill: parent
@@ -26,7 +29,19 @@ Item {
         Behavior on opacity { NumberAnimation { duration: Motion.fast } }
     }
 
-    readonly property real iconSize: big ? 48 : 36
+    readonly property real iconSize: big ? 52 : 36
+
+    // Title as styled text: the matched part at full white, the rest at 85 %.
+    function esc(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
+    readonly property string titleMarkup: {
+        const t = plainTitle
+        const q = query.trim()
+        const i = q.length > 0 ? t.toLowerCase().indexOf(q.toLowerCase()) : -1
+        if (i < 0 || resultKind === "calc" || resultKind === "web")
+            return esc(t)
+        return esc(t.slice(0, i)) + "<font color=\"" + Theme.onWallpaper + "\">" + esc(t.slice(i, i + q.length))
+               + "</font>" + esc(t.slice(i + q.length))
+    }
 
     Item {
         id: iconSlot
@@ -67,10 +82,17 @@ Item {
 
         ShellText {
             objectName: "rowTitle"
+            readonly property string plain: root.plainTitle
+            readonly property bool emphasised: textFormat === Text.StyledText && text !== root.esc(root.plainTitle)
             width: parent.width
-            text: root.result.title || ""
-            font: root.resultKind === "calc" ? Theme.title2 : root.big ? Theme.title3 : Theme.body
-            color: Theme.onWallpaper
+            textFormat: Text.StyledText
+            text: root.titleMarkup
+            font.family: (root.resultKind === "calc" ? Theme.title2 : root.big ? Theme.title3 : Theme.body).family
+            font.pixelSize: (root.resultKind === "calc" ? Theme.title2 : root.big ? Theme.title3 : Theme.body).pixelSize
+            font.weight: root.big ? Font.DemiBold
+                                  : (root.resultKind === "calc" ? Theme.title2 : Theme.body).weight
+            // unmatched part: 85 % white
+            color: Qt.rgba(Theme.onWallpaper.r, Theme.onWallpaper.g, Theme.onWallpaper.b, 0.85)
         }
         ShellText {
             visible: text.length > 0

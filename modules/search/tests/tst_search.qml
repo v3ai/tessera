@@ -374,14 +374,55 @@ Item {
             search.query = ""
             tryCompare(idle, "opacity", 1, 3000)
         }
-        function test_quickSettingsOpenDeepLink() {
+        // ---------------------------------------------------------- SR-2 (spec 9.4 / 9.5)
+        function test_zeroQueryHasNoSettingsAndEightSuggestions() {
             openSearch()
-            var q = allByName(search, "quickSettings")[0]
-            verify(q.visible)
-            var rs = allByName(q, "resultRow")
-            verify(rs.length > 0)
-            clickCenter(rs[0])
-            compare(SearchEngine.lastAction.indexOf("setting:tessera-settings:"), 0)
+            compare(allByName(search, "quickSettings").length, 0)
+            var n = 0
+            var sug = allByName(search, "suggestions")[0]
+            function count(it) {
+                if (it.objectName && it.objectName.indexOf("suggestion_") === 0) n++
+                for (var k = 0; k < it.children.length; ++k) count(it.children[k])
+            }
+            count(sug)
+            compare(n, 8)
+        }
+        function test_noResultsShowsWebRow() {
+            openSearch()
+            search.query = "zzzz"
+            var nr = allByName(search, "noResults")[0]
+            tryVerify(function () { return nr.visible })
+            compare(nr.text, "No Results")
+            verify(rowFor("web") !== null)
+            search.query = "notes"
+            tryVerify(function () { return !nr.visible })
+        }
+        function test_showMoreAndLess() {
+            openSearch()
+            search.query = "o"
+            tryVerify(function () { return allByName(search, "section_apps").length > 0 })
+            var sec = allByName(search, "section_apps")[0]
+            tryVerify(function () { return sec.visibleItems.length === 4 })
+            verify(sec.shownData.items.length > 4)
+            var more = allByName(sec, "showMore_apps")[0]
+            tryVerify(function () { return more.visible })
+            compare(more.text, "Show More")
+            clickCenter(more)
+            compare(sec.visibleItems.length, sec.shownData.items.length)
+            compare(more.text, "Show Less")
+            clickCenter(more)
+            compare(sec.visibleItems.length, 4)
+        }
+        function test_matchEmphasisAndGoKey() {
+            openSearch()
+            search.query = "not"
+            tryVerify(function () { return rowFor("app", "org.tessera.mock.notes") !== null })
+            var row = rowFor("app", "org.tessera.mock.notes")
+            var title = allByName(row, "rowTitle")[0]
+            verify(title.text.indexOf("<font") >= 0, title.text)
+            compare(title.plain, "Notes")
+            var input = allByName(search, "searchInput")[0]
+            compare(input.EnterKey.type, Qt.EnterKeyGo)
         }
         function test_reduceMotionSnaps() {
             ShellState.reduceMotion = true
