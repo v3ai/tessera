@@ -19,6 +19,8 @@ Item {
     // The glass is drawn by an outer Material when this is false (banner owns one).
     property bool drawBackground: true
 
+    // Settings > Notifications > Show Previews off: the text of the message stays out of every card.
+    readonly property string shownBody: LiveSettings.notificationPreviews ? (notification.body || "") : ""
     readonly property bool onDark: style === "dark"
     readonly property color primary: onDark ? Theme.onWallpaper : Theme.label
     readonly property color secondary: onDark ? Theme.onWallpaperSecondary : Theme.secondaryLabel
@@ -124,14 +126,14 @@ Item {
             id: bodyBox
             y: head.height + 1
             width: column.width
-            height: (root.notification.body || "").length > 0
+            height: root.shownBody.length > 0
                     ? root.restBodyHeight + (root.fullBodyHeight - root.restBodyHeight) * root.expansion : 0
             clip: true
             ShellText {
                 id: bodyText
                 objectName: "cardBody"
                 width: bodyBox.width
-                text: root.notification.body || ""
+                text: root.shownBody
                 font: Theme.subheadline
                 color: root.primary
                 wrapMode: Text.Wrap

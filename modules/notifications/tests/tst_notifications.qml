@@ -271,6 +271,52 @@ Item {
             verify(!banners.active)
         }
 
+        // Settings > Notifications writes notifications.apps / notifications.previews; the server follows.
+        function test_settingsAppPerAppPrefsApplyLive() {
+            verify(ExternalSettings.begin())
+            // Banners off: still listed, no banner.
+            ExternalSettings.writeJson("notifications.apps", { "org.tessera.mock.messages": { allow: true, banners: false, sounds: true } })
+            tryVerify(function () { return !LiveSettings.notificationPrefs(chatApp).banners }, 1000)
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Quiet" })
+            wait(300)
+            verify(!banners.active)
+            compare(bannerSpy.count, 0)
+            compare(NotificationStore.lockModel.count, 1)
+            // Another app is not affected.
+            showBanner({ appName: "Calendar", appId: calApp, summary: "Loud" })
+            verify(banners.active)
+            NotificationStore.clear()
+            tryVerify(function () { return !banners.active }, 3000)
+            // Allow off: dropped, not listed; critical still passes.
+            ExternalSettings.writeJson("notifications.apps", { "org.tessera.mock.messages": { allow: false, banners: true, sounds: true } })
+            tryVerify(function () { return !LiveSettings.notificationPrefs(chatApp).allow }, 1000)
+            const before = NotificationStore.count
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Dropped" })
+            compare(NotificationStore.count, before)
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Critical", urgency: 2 })
+            compare(NotificationStore.count, before + 1)
+            NotificationStore.clear()
+            // Sounds off: stored as silent. Allowing again: the next one is listed with a banner.
+            ExternalSettings.writeJson("notifications.apps", { "org.tessera.mock.messages": { allow: true, banners: true, sounds: false } })
+            tryVerify(function () { return !LiveSettings.notificationPrefs(chatApp).sounds }, 1000)
+            const id = NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Hush" })
+            compare(NotificationStore.get(id).silent, true)
+            ExternalSettings.end()
+        }
+
+        function test_settingsAppPreviewsHideTheBody() {
+            verify(ExternalSettings.begin())
+            const id = chat("Alex", "See you at 8?")
+            tryVerify(function () { return banners.active && banner() }, 3000)
+            compare(findChild(banner(), "cardBody").text, "See you at 8?")
+            ExternalSettings.writeJson("notifications.previews", false)
+            tryCompare(findChild(banner(), "cardBody"), "text", "", 1000)
+            ExternalSettings.writeJson("notifications.previews", true)
+            tryCompare(findChild(banner(), "cardBody"), "text", "See you at 8?", 1000)
+            ExternalSettings.end()
+            NotificationStore.dismiss(id)
+        }
+
         function test_doNotDisturbSuppressesBannersButCriticalPasses() {
             ShellState.doNotDisturb = true
             NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Shh" })
