@@ -123,8 +123,9 @@ consumer. Until then they are stored and shown but have no effect.
     (a) `EnrolProgress` reports a finished scan with `guidance = "scanComplete"` (all 72 ticks lit); Settings then
         shows "First scan complete." / calls `EnrolCommit` after scan 2. A stalled scan reports `stall:<octant>`
         (0 = right, counter-clockwise), which draws the pulsing chevron.
-    (b) Token errors are D-Bus errors whose name contains `Token` (e.g. `org.tessera.Auth1.Error.InvalidToken`);
-        other failures end in a camelCase reason (`...Error.CameraBusy` -> `cameraBusy`).
+    (b) Token errors are D-Bus errors whose name contains `Token` (e.g. `org.tessera.Auth1.Error.InvalidToken`)
+        or is `org.tessera.Auth1.Error.NotAuthorized` (what the shell's AuthService sends; integration: AuthClient
+        accepts both); other failures end in a camelCase reason (`...Error.CameraBusy` -> `cameraBusy`).
     (c) `EnrolFinished(session, false, "cancelled")` after `EnrolCancel` is treated as a quiet cancel.
     (d) Any `GetState().backend` value is treated as Auth1; `legacy` is reserved for Settings' own fallback.
     Until the shell exports Auth1, Settings falls back to the pbkdf2 record through `PasscodeStore` (no face unlock, no

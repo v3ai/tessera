@@ -556,9 +556,10 @@ private:
     static QString reasonOf(const QDBusMessage &r)
     {
         // org.tessera.Auth1.Error.CameraBusy -> cameraBusy; any token error (missing, expired, wrong
-        // caller) -> token, so the page asks for the passcode again.
+        // caller) -> token, so the page asks for the passcode again. The shell's AuthService names
+        // those NotAuthorized (services README); names containing "Token" are accepted as well.
         QString n = r.errorName().section(QLatin1Char('.'), -1);
-        if (n.contains(QLatin1String("Token"), Qt::CaseInsensitive))
+        if (n.contains(QLatin1String("Token"), Qt::CaseInsensitive) || n == QLatin1String("NotAuthorized"))
             return QStringLiteral("token");
         if (!n.isEmpty())
             n[0] = n[0].toLower();
