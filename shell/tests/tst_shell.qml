@@ -127,6 +127,78 @@ Item {
             verify(slotZ("appswitcher") < slotZ("lockscreen"))
         }
 
+        // ---------------------------------------------- appearance cross-fade (F-18)
+        // Touch, like the phone: mouse clicks on Control Center tiles also reach the
+        // home screen underneath (controlcenter issue, see docs/core-requests/shell.md).
+        function touchTap(x, y) {
+            var t = touchEvent(root)
+            t.press(0, root, x, y)
+            t.commit()
+            t.release(0, root, x, y)
+            t.commit()
+        }
+        function grey(img, x, y) {
+            var c = img.pixel(x, y)
+            return (c.r + c.g + c.b) / 3
+        }
+        function test_appearanceCrossFadesFromTheTapThatFlipsIt() {
+            ShellState.setupComplete = true
+            ShellState.locked = false
+            ShellState.darkMode = false
+            ShellState.ccOpen = true
+            var cc = findChild(shell, "slot.controlcenter").item
+            var tile = findChild(cc, "appearanceTile")
+            verify(tile)
+            wait(800) // CC settles
+            var fade = findChild(shell, "appearanceFade")
+            var snap = findChild(shell, "appearanceSnapshot")
+            verify(fade && snap)
+            verify(!fade.fading)
+            compare(fade.width, 0)    // idle: clipped to nothing
+            var p = tile.mapToItem(root, tile.width / 2, tile.height / 2)
+            var spot = { x: 196, y: 780 }
+            var before = grey(grabImage(root), spot.x, spot.y)
+
+            touchTap(p.x, p.y)
+            compare(ShellState.darkMode, true)
+            verify(!ShellState.appVisible)
+            verify(fade.fading, "no cross-fade after the tile tap")
+            compare(fade.width, root.width)
+            wait(60)
+            var mid = grey(grabImage(root), spot.x, spot.y)
+            tryVerify(function () { return !fade.fading }, 2000)
+            var after = grey(grabImage(root), spot.x, spot.y)
+            verify(Math.abs(before - after) > 0.05, "light and dark look the same at the probe")
+            // Mid-fade the old frame still shows through: strictly between the two.
+            verify(Math.min(before, after) + 0.01 < mid && mid < Math.max(before, after) - 0.01,
+                   "no blend: before " + before + " mid " + mid + " after " + after)
+
+            // A switch without a fresh tap (schedule, script) is instant.
+            ShellState.darkMode = false
+            verify(!fade.fading)
+
+            // Reduce Motion keeps the fade, shorter.
+            ShellState.reduceMotion = true
+            compare(shell.appearanceFadeMs, 150)
+            touchTap(p.x, p.y)
+            compare(ShellState.darkMode, true)
+            verify(fade.fading)
+            tryVerify(function () { return !fade.fading }, 1000)
+            ShellState.ccOpen = false
+        }
+
+        function test_noSnapshotWorkOutsideLikelyFlips() {
+            ShellState.setupComplete = true
+            ShellState.locked = false
+            AppModel.launch("org.tessera.mock.music")
+            var fade = findChild(shell, "appearanceFade")
+            var count = shell.snapshotAt
+            mouseClick(root, 196, 400)
+            compare(shell.snapshotAt, count)     // ordinary taps never render a snapshot
+            ShellState.darkMode = !ShellState.darkMode
+            verify(!fade.fading)
+        }
+
         function test_backdropsWired() {
             compare(Backdrops.underlay, findChild(shell, "underlay"))
             compare(Backdrops.wallpaper, findChild(shell, "slot.wallpaper").item)

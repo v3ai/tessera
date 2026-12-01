@@ -13,6 +13,7 @@ exist only to wire modules together and never form public API for modules
 | Status bar content colour follows what is behind it: `BackdropSampler` composites every slot under the bar band (underlay, search, switcher, lock screen, NC, call) and binds `StatusBar.backdropLuminance`; `lightBackdrop` uses hysteresis (dark above 0.62, light below 0.48). Resampled on state changes (lock, app, NC, search, switcher, folder, App Library, appearance, wallpaper, screen on), once at once and once after transitions settle; nothing per frame. | `src/backdropsampler.*`, `Main.qml` | overlays 3.4 |
 | Texts while Messages is closed: `SmsNotifier` posts one notification per conversation on `Telephony.messageReceived` when no `org.tessera.Messages` window exists (title = vCard name or the number, body = text, appId Messages, category `im.received`; `hintsFor(id)` gives the D-Bus-style hints incl. `x-tessera-conversation`). Tap -> `AppModel.launchWithUrl(Messages, "--conversation=<key>")`. Never deletes modem SMS. Not handled yet: per-conversation mute (the shell cannot see Messages' settings). The argument reaches the app once Messages declares `MIME_TYPES` (Exec `%u`) and the Kit runner forwards it to a running instance (apps-comm R-2, M-2). | `src/smsnotifier.*`, `Main.qml` | apps-comm 5.6 |
 | Home indicator over the keyboard: while `keyboardVisible` (unlocked, setup done, no NC/CC/power menu) the `appswitcher` slot moves from z 30 to 101, above the keyboard (100). Idle it only draws the indicator and the 24 pt bottom-edge strip, so keys keep their taps and a swipe from the bottom edge still goes home. | `Main.qml` | keyboard 4 (K7) |
+| Light/dark cross-fade: `PressWatcher` sees every press in the output window (client surfaces too) without taking it; while a switch is likely (Control Center open, Settings app in front, setup running) each press refreshes a `live: false` ShaderEffectSource snapshot of the whole shell (clipped to nothing while idle). When `darkMode` flips within 1.5 s of that press, the snapshot fades out over the new look (300 ms ease-out, 150 ms under Reduce Motion). One snapshot serves one switch; other switches (schedule, scripts) are instant. | `src/presswatcher.*`, `Main.qml` | foundations 4.10 (F-18) |
 | Status bar tap: `shell.scrollToTop()` springs the topmost shell list (Notification Center, else search results) to its top. Apps get nothing (no protocol). | `Main.qml` | overlays 3.8 |
 
 ## Tests and screenshots
@@ -20,6 +21,9 @@ exist only to wire modules together and never form public API for modules
 - `tests/tst_shell.qml` (slots, wake, idle inhibit, calls, status bar backdrop and tap, SMS notifications)
 - `tests/tst_shellparts.cpp` (pure C++ helpers)
 - nested compositor ctests (`shell.nested_*`, see CMakeLists.txt)
+- `screens/appearance-crossfade-mid.png`: Control Center, 100 ms after a tap on the
+  appearance tile (GL): the light frame still shows through the dark one.
+  `build/bin/tessera-shot --backend xvfb --state '{"locked":false,"setupComplete":true,"ccOpen":true}' --script '[{"wait":600},{"tap":[60,370]},{"wait":100},{"shot":"shell/screens/appearance-crossfade-mid.png"},{"wait":700},{"expect":{"darkMode":true,"appVisible":false}}]' --out /tmp/after.png`
 - `screens/home-indicator-over-keyboard.png`: Notes (mock) with a grey stand-in for the
   keyboard panel (the host has no virtual keyboard plugin; script: create a 291 pt
   Rectangle in `Registry.object("slot.keyboard")` and set `ShellState.keyboardVisible`)

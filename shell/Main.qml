@@ -119,6 +119,69 @@ Item {
         Behavior on opacity { NumberAnimation { duration: Motion.slow } }
     }
 
+    // ------------------------------------------- appearance cross-fade (foundations 4.10)
+    // Switching light/dark fades the old frame out over the new one. The old frame
+    // has to exist before the switch, and a property change gives no warning, so a
+    // snapshot of the whole shell (client surfaces included) is refreshed on every
+    // press while a switch is likely: Control Center open, the Settings app in front,
+    // setup running. The flip then happens on that tap's release. A snapshot serves
+    // one switch; switches without a fresh one (schedule, scripts) are instant.
+    // Fades are kept under Reduce Motion, only shorter.
+    readonly property int appearanceFadeMs: ShellState.reduceMotion ? 150 : 300  // spec 4.10 (est.)
+    readonly property int appearanceSnapshotMaxAge: 1500
+    readonly property bool appearanceMayFlip: ShellState.ccOpen || !ShellState.setupComplete
+        || ShellState.foregroundAppId === "org.tessera.Settings"
+    PressWatcher {
+        id: presses
+        item: shell
+        onPressed: if (shell.appearanceMayFlip) { appearanceSnap.scheduleUpdate(); shell.snapshotAt = presses.pressCount }
+    }
+    property int snapshotAt: -1
+    function crossFadeAppearance() {
+        if (snapshotAt !== presses.pressCount || presses.sinceLastPress > appearanceSnapshotMaxAge)
+            return false
+        snapshotAt = -1
+        appearanceSnap.opacity = 1
+        appearanceFade.fading = true
+        appearanceFadeAnim.restart()
+        return true
+    }
+    Connections {
+        target: ShellState
+        function onDarkModeChanged() { shell.crossFadeAppearance() }
+    }
+    // Idle it is clipped to nothing (no cost) but stays in the scene, so the snapshot
+    // texture is rendered whenever scheduleUpdate() asks for it.
+    Item {
+        id: appearanceFade
+        objectName: "appearanceFade"
+        property bool fading: false
+        z: 108
+        width: fading ? shell.width : 0
+        height: fading ? shell.height : 0
+        clip: true
+        enabled: false
+        ShaderEffectSource {
+            id: appearanceSnap
+            objectName: "appearanceSnapshot"
+            width: shell.width
+            height: shell.height
+            sourceItem: shell
+            recursive: true   // the snapshot is part of what it captures (clipped away while idle)
+            live: false
+        }
+        NumberAnimation {
+            id: appearanceFadeAnim
+            target: appearanceSnap
+            property: "opacity"
+            from: 1
+            to: 0
+            duration: shell.appearanceFadeMs
+            easing.type: Motion.easeOut
+            onFinished: appearanceFade.fading = false
+        }
+    }
+
     ShellSlot { name: "touches"; z: 110; sourceComponent: Component { TouchVisualizer {} } }
 
     // ------------------------------------------------ status bar backdrop (3.4)
