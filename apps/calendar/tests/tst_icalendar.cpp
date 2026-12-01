@@ -369,6 +369,44 @@ private Q_SLOTS:
         QCOMPARE(CalendarStore::rruleForKey(QStringLiteral("custom"), QStringLiteral("FREQ=DAILY;COUNT=3")), QStringLiteral("FREQ=DAILY;COUNT=3"));
     }
 
+    void endRepeatUntil()
+    {
+        const QString r = CalendarStore::rruleForKey(QStringLiteral("weekly"), QString(), QStringLiteral("2027-01-31"));
+        QCOMPARE(r, QStringLiteral("FREQ=WEEKLY;UNTIL=20270131"));
+        // the key survives an end date, and the end date can be read back
+        QCOMPARE(CalendarStore::repeatKey(r), QStringLiteral("weekly"));
+        QCOMPARE(CalendarStore::repeatUntil(r), QStringLiteral("2027-01-31"));
+        QVERIFY(CalendarStore::repeatUntil(QStringLiteral("FREQ=DAILY")).isEmpty());
+        QCOMPARE(CalendarStore::rruleForKey(QStringLiteral("biweekly"), QString(), QStringLiteral("2027-02-01")),
+                 QStringLiteral("FREQ=WEEKLY;INTERVAL=2;UNTIL=20270201"));
+        // the series stops on that day (inclusive)
+        const CalEvent e = makeEvent(dt(2026, 12, 7, 18, 0), 60, r);
+        const QList<QDate> d = days(e, dt(2027, 1, 1), dt(2027, 3, 1));
+        QCOMPARE(d.size(), 4);                           // 4, 11, 18, 25 Jan; 1 Feb is past the end
+        QCOMPARE(d.last(), QDate(2027, 1, 25));
+    }
+
+    void secondAlertRoundTrip()
+    {
+        Calendar c;
+        c.name = QStringLiteral("Alerts");
+        CalEvent e = makeEvent(dt(2026, 12, 3, 10, 0), 30, QString());
+        e.uid = QStringLiteral("two@x");
+        e.summary = QStringLiteral("Two alerts");
+        e.alertMinutes = 60;
+        e.alert2Minutes = 5;
+        c.events << e;
+        const QByteArray bytes = write(c);
+        QCOMPARE(bytes.count("BEGIN:VALARM"), 2);
+        const Calendar r = parse(bytes);
+        QCOMPARE(r.events.at(0).alertMinutes, 60);
+        QCOMPARE(r.events.at(0).alert2Minutes, 5);
+        // a single alarm leaves the second one empty
+        e.alert2Minutes = -1;
+        c.events[0] = e;
+        QCOMPARE(parse(write(c)).events.at(0).alert2Minutes, -1);
+    }
+
     void mockSeedIsDeterministic()
     {
         CalendarStore s;                  // TESSERA_MOCK=1 from initTestCase

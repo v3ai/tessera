@@ -325,6 +325,7 @@ QVariantMap CalendarStore::eventData(const QString &uid) const
                 m[QStringLiteral("end")] = ev.end;
                 m[QStringLiteral("rrule")] = ev.rule.toString();
                 m[QStringLiteral("alert")] = ev.alertMinutes;
+                m[QStringLiteral("alert2")] = ev.alert2Minutes;
                 return m;
             }
     return {};
@@ -379,6 +380,8 @@ QString CalendarStore::saveEvent(const QVariantMap &d)
     ev.rule = ical::Rule::parse(d.value(QStringLiteral("rrule")).toString());
     // changing the start moves the exceptions with the series: keep only those still matching
     ev.alertMinutes = d.contains(QStringLiteral("alert")) ? d.value(QStringLiteral("alert")).toInt() : -1;
+    ev.alert2Minutes = ev.alertMinutes >= 0 && d.contains(QStringLiteral("alert2"))
+                           ? d.value(QStringLiteral("alert2")).toInt() : -1;
     ev.stamp = QDateTime::currentDateTimeUtc();
     target->events << ev;
     changed(dirty);
@@ -504,7 +507,7 @@ QString CalendarStore::repeatKey(const QString &rrule)
     if (rrule.isEmpty())
         return QStringLiteral("none");
     const ical::Rule r = ical::Rule::parse(rrule);
-    const bool plain = r.count == 0 && !r.until.isValid() && r.byDay.isEmpty() && r.byMonthDay.isEmpty();
+    const bool plain = r.count == 0 && r.byDay.isEmpty() && r.byMonthDay.isEmpty();
     if (plain && r.interval == 1) {
         switch (r.freq) {
         case ical::Rule::Daily: return QStringLiteral("daily");
@@ -519,15 +522,31 @@ QString CalendarStore::repeatKey(const QString &rrule)
     return QStringLiteral("custom");
 }
 
-QString CalendarStore::rruleForKey(const QString &key, const QString &current)
+QString CalendarStore::rruleForKey(const QString &key, const QString &current, const QString &untilIso)
 {
-    if (key == QLatin1String("daily")) return QStringLiteral("FREQ=DAILY");
-    if (key == QLatin1String("weekly")) return QStringLiteral("FREQ=WEEKLY");
-    if (key == QLatin1String("biweekly")) return QStringLiteral("FREQ=WEEKLY;INTERVAL=2");
-    if (key == QLatin1String("monthly")) return QStringLiteral("FREQ=MONTHLY");
-    if (key == QLatin1String("yearly")) return QStringLiteral("FREQ=YEARLY");
-    if (key == QLatin1String("custom")) return current;
-    return {};
+    const QDate until = QDate::fromString(untilIso, Qt::ISODate);
+    QString base;
+    if (key == QLatin1String("daily")) base = QStringLiteral("FREQ=DAILY");
+    else if (key == QLatin1String("weekly")) base = QStringLiteral("FREQ=WEEKLY");
+    else if (key == QLatin1String("biweekly")) base = QStringLiteral("FREQ=WEEKLY;INTERVAL=2");
+    else if (key == QLatin1String("monthly")) base = QStringLiteral("FREQ=MONTHLY");
+    else if (key == QLatin1String("yearly")) base = QStringLiteral("FREQ=YEARLY");
+    else if (key == QLatin1String("custom")) base = current;
+    if (base.isEmpty())
+        return {};
+    ical::Rule r = ical::Rule::parse(base);
+    if (key != QLatin1String("custom") || until.isValid()) {
+        r.until = until;
+        if (until.isValid())
+            r.count = 0;
+    }
+    return r.toString();
+}
+
+QString CalendarStore::repeatUntil(const QString &rrule)
+{
+    const QDate d = rrule.isEmpty() ? QDate() : ical::Rule::parse(rrule).until;
+    return d.isValid() ? d.toString(Qt::ISODate) : QString();
 }
 
 // ---------------------------------------------------------------- mock data

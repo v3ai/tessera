@@ -96,3 +96,17 @@ Path: `$XDG_DATA_HOME/tessera/calendar/upcoming.json` (UTF-8, pretty printed). N
 
 Calendar chrome is red. Until `AppWindow.tint` exists (KIT-1) every Calendar `NavButton`
 sets `tint: KitTheme.red` explicitly. Remove those once the window tint is read by Kit.
+
+## Kit: Sheet that can refuse a dismissal (CAL-3)
+
+The event editor must not close on a drag-down while it has unsaved changes (it shows "Discard
+Changes" / "Keep Editing" instead). `Sheet` always dismisses and then emits `dismissed()`, so the
+editor sets the sheet's private `_target` back and presents again from where it was let go.
+Proposed: `Sheet.canDismiss: bool` (when false a drag past the threshold springs back) plus a
+`dismissRequested()` signal for the app to ask.
+
+## Kit: DatePill / InlineCalendar (KIT-2)
+
+The editor's date and time pills, `InlineCalendar.qml` (month grid with chevrons, selected day as a
+filled circle) and the time-only mode of `DateTimeWheels` are local. They map onto the planned Kit
+`DatePill`, `InlineCalendar` and `TimeWheel`; Reminders' `CalendarPicker` is the same widget.

@@ -220,14 +220,15 @@ TestCase {
         compare(editor.endDt.getTime() - editor.startDt.getTime(), dur)
         compare(editor.endDt.getHours(), 16)
         // All-day toggle hides the time wheels
-        mouseClick(findChild(nav, "startRow"))
+        mouseClick(findChild(nav, "startTimePill"))
         tryCompare(findChild(nav, "startWheelHolder"), "height", 190, 3000)
         verify(findChild(nav, "hourWheel").visible)
         mouseClick(findChild(nav, "allDayRow"))
         compare(editor.allDay, true)
-        verify(!findChild(nav, "hourWheel").visible)
-        mouseClick(findChild(nav, "editorCancel"))
-        tryCompare(editor, "presented", false, 3000)
+        tryVerify(() => !findChild(nav, "hourWheel").visible, 3000)
+        // the time pills collapse on all-day
+        tryCompare(findChild(nav, "startTimePill"), "visible", false, 3000)
+        discard(nav, editor)
     }
 
     function test_wheelDragChangesTime() {
@@ -235,7 +236,7 @@ TestCase {
         mouseClick(findChild(nav, "addButton"))
         wait(700)
         const editor = findChild(nav, "eventEditor")
-        mouseClick(findChild(nav, "startRow"))
+        mouseClick(findChild(nav, "startTimePill"))
         tryCompare(findChild(nav, "startWheelHolder"), "height", 190, 3000)
         const hour = findChild(nav, "hourWheel")
         const start = editor.startDt.getHours()
@@ -248,7 +249,157 @@ TestCase {
         mouseRelease(tc, p.x, p.y - 72)
         wait(700)
         verify(editor.startDt.getHours() !== start)
+        discard(nav, editor)
+    }
+
+    // ------------------------------------------------------------ editor pills and validation
+    // Cancel with changes asks first; confirm "Discard Changes".
+    function discard(nav, editor) {
         mouseClick(findChild(nav, "editorCancel"))
+        const sheet = findChild(nav, "discardSheet")
+        tryVerify(() => sheet.presented, 2000)
+        wait(300)
+        mouseClick(findChild(sheet, "action0"))
+        tryCompare(editor, "presented", false, 3000)
+    }
+    function openEditor(nav) {
+        mouseClick(findChild(nav, "addButton"))
+        const editor = findChild(nav, "eventEditor")
+        tryVerify(() => editor.presented, 2000)
+        wait(600)
+        return editor
+    }
+
+    function test_defaultStartNextHour() {
+        const nav = create()
+        const editor = openEditor(nav)
+        // now is 09:41 on Monday 30 Nov: 10:00 - 11:00
+        compare(editor.startDt.getDate(), 30)
+        compare(editor.startDt.getHours(), 10)
+        compare(editor.startDt.getMinutes(), 0)
+        compare(editor.endDt.getTime() - editor.startDt.getTime(), 3600000)
+        compare(findChild(findChild(nav, "startTimePill"), "pillText").text, Qt.formatTime(editor.startDt, Qt.locale().timeFormat(1)))
+        // the title is focused for a new event and Add needs one
+        tryVerify(() => findChild(findChild(nav, "titleField"), "fieldInput").activeFocus, 2000)
+        compare(findChild(nav, "editorSave").enabled, false)
+        keyClick("G")
+        compare(findChild(nav, "editorSave").enabled, true)
+        discard(nav, editor)
+        // another day starts at 09:00
+        editor.openNew(new Date(2026, 11, 3))
+        compare(editor.startDt.getHours(), 9)
+        mouseClick(findChild(nav, "editorCancel"))      // no changes: closes at once
+        tryCompare(editor, "presented", false, 3000)
+    }
+
+    function test_endBeforeStartDisablesAdd() {
+        const nav = create()
+        const editor = openEditor(nav)
+        findChild(nav, "titleField").text = "Backwards"
+        verify(findChild(nav, "editorSave").enabled)
+        // pick the day before in the end pill's calendar
+        mouseClick(findChild(nav, "endDatePill"))
+        const holder = findChild(nav, "endCalendarHolder")
+        tryVerify(() => Math.abs(holder.height - holder.openHeight) < 0.5, 3000)
+        mouseClick(findChild(holder, "calDay_29"))
+        compare(editor.endDt.getDate(), 29)
+        verify(!editor.endOk)
+        compare(findChild(nav, "editorSave").enabled, false)
+        const endText = findChild(findChild(nav, "endDatePill"), "pillText")
+        verify(endText.font.strikeout)
+        compare(endText.color, KitTheme.red)
+        verify(!findChild(findChild(nav, "startDatePill"), "pillText").font.strikeout)
+        // fixing it re-enables Add
+        mouseClick(findChild(holder, "calDay_30"))
+        verify(editor.endOk)
+        verify(findChild(nav, "editorSave").enabled)
+        verify(!endText.font.strikeout)
+        discard(nav, editor)
+    }
+
+    function test_datePillPicksDayKeepingTime() {
+        const nav = create()
+        const editor = openEditor(nav)
+        mouseClick(findChild(nav, "startDatePill"))
+        const holder = findChild(nav, "startCalendarHolder")
+        tryVerify(() => Math.abs(holder.height - holder.openHeight) < 0.5, 3000)
+        mouseClick(findChild(holder, "calNext"))
+        compare(findChild(holder, "calMonthTitle").text.indexOf("December"), 0)
+        mouseClick(findChild(holder, "calDay_4"))
+        compare(editor.startDt.getMonth(), 11)
+        compare(editor.startDt.getDate(), 4)
+        compare(editor.startDt.getHours(), 10)
+        compare(editor.endDt.getDate(), 4)                // the end follows
+        discard(nav, editor)
+    }
+
+    function test_cancelWithChangesAsks() {
+        const nav = create()
+        const editor = openEditor(nav)
+        findChild(nav, "titleField").text = "Draft"
+        mouseClick(findChild(nav, "editorCancel"))
+        const sheet = findChild(nav, "discardSheet")
+        tryVerify(() => sheet.presented, 2000)
+        verify(editor.presented)
+        wait(300)
+        // Keep Editing: still open with the text
+        mouseClick(findChild(sheet, "cancel"))
+        tryVerify(() => !sheet.presented, 2000)
+        verify(editor.presented)
+        compare(findChild(nav, "titleField").text, "Draft")
+        // dragging the sheet down with changes brings it back and asks again
+        editor.dismiss()
+        tryVerify(() => sheet.presented, 2000)
+        verify(editor.presented)
+        wait(300)
+        mouseClick(findChild(sheet, "action0"))
+        tryCompare(editor, "presented", false, 3000)
+        compare(CalendarStore.occurrencesFor(new Date(2026, 10, 30), 1)[0].filter(o => o.title === "Draft").length, 0)
+    }
+
+    function test_secondAlertSaved() {
+        const nav = create()
+        const editor = openEditor(nav)
+        findChild(nav, "titleField").text = "Two alerts"
+        verify(!findChild(nav, "alert2Row").visible)
+        mouseClick(findChild(nav, "alertRow"))
+        wait(150)
+        mouseClick(findChild(nav, "alert_60"))
+        wait(100)
+        verify(findChild(nav, "alert2Row").visible)
+        mouseClick(findChild(nav, "alert2Row"))
+        wait(150)
+        mouseClick(findChild(nav, "alert2_10"))
+        wait(100)
+        compare(editor.alert2Min, 10)
+        // end repeat on a date
+        mouseClick(findChild(nav, "repeatRow"))
+        wait(150)
+        mouseClick(findChild(nav, "repeat_weekly"))
+        wait(100)
+        mouseClick(findChild(nav, "endRepeatRow"))
+        wait(150)
+        mouseClick(findChild(nav, "endRepeat_date"))
+        verify(editor.repeatEnd !== null)
+        editor.repeatEnd = new Date(2026, 11, 21)
+        mouseClick(findChild(nav, "editorSave"))
+        tryCompare(editor, "presented", false, 3000)
+        const made = CalendarStore.occurrencesFor(new Date(2026, 10, 30), 1)[0].filter(o => o.title === "Two alerts")[0]
+        verify(made)
+        const data = CalendarStore.eventData(made.uid)
+        compare(data.alert, 60)
+        compare(data.alert2, 10)
+        compare(data.rrule, "FREQ=WEEKLY;UNTIL=20261221")
+        // weekly until the 21st: Mondays 30 Nov, 7, 14, 21 Dec; not the 28th
+        compare(CalendarStore.occurrencesFor(new Date(2026, 11, 21), 1)[0].filter(o => o.title === "Two alerts").length, 1)
+        compare(CalendarStore.occurrencesFor(new Date(2026, 11, 28), 1)[0].filter(o => o.title === "Two alerts").length, 0)
+        // reopening shows both alerts and the end date
+        editor.openEdit(made.uid)
+        compare(editor.alert2Min, 10)
+        compare(editor.repeatEnd.getDate(), 21)
+        compare(findChild(nav, "editorSave").text, "Done")
+        mouseClick(findChild(nav, "editorCancel"))
+        tryCompare(editor, "presented", false, 3000)
     }
 
     function test_swipeDeleteRemovesEvent() {

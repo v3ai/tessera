@@ -44,6 +44,7 @@ struct CalEvent
     Rule rule;
     QList<QDate> exdates;       // excluded occurrence dates
     int alertMinutes = -1;      // minutes before start; -1 = none
+    int alert2Minutes = -1;     // second alert (a second VALARM); -1 = none
     QStringList extra;          // unparsed property lines (unfolded), preserved on write
     QDateTime stamp;            // DTSTAMP / LAST-MODIFIED, UTC
 
