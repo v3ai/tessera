@@ -16,6 +16,7 @@ depends="
 	callaudiod
 	feedbackd
 	font-inter
+	font-noto-emoji
 	iio-sensor-proxy
 	linux-pam
 	modemmanager
@@ -32,6 +33,21 @@ depends="
 	postmarketos-base-ui-qt-wayland
 	postmarketos-base-ui-udev
 	tessera
+	tessera-app-browser
+	tessera-app-calculator
+	tessera-app-calendar
+	tessera-app-camera
+	tessera-app-clock
+	tessera-app-contacts
+	tessera-app-files
+	tessera-app-messages
+	tessera-app-music
+	tessera-app-notes
+	tessera-app-phone
+	tessera-app-photos
+	tessera-app-reminders
+	tessera-app-settings
+	tessera-app-weather
 	tinydm
 	upower
 	wireplumber

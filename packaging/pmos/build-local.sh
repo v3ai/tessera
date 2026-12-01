@@ -35,3 +35,9 @@ echo "staged $rev as tessera-$ver.tar.gz in $tmp"
 pmbootstrap -y checksum tessera postmarketos-ui-tessera
 [ "$build" -eq 1 ] || exit 0
 pmbootstrap -y build --arch aarch64 --force tessera postmarketos-ui-tessera
+
+# Report what was produced: tessera, its subpackages (tessera-*) and the UI package.
+work="$(pmbootstrap config work)"
+echo "apks built (bytes, path):"
+find "$work/packages" -path '*/aarch64/*' \( -name 'tessera-*.apk' -o -name 'postmarketos-ui-tessera-*.apk' \) \
+    -newer "$tmp/tessera/tessera-$ver.tar.gz" -exec ls -l {} + | awk '{printf "%10d  %s\n", $5, $NF}' | sort -k2
