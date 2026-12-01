@@ -25,7 +25,7 @@ requests this work resolved, so their owners can mark them done in their own req
 - Then: core deletes `_kitPrevious` (one commit, no API change).
 
 ## Launch helpers go through AppModel (shutdown safeguard)
-- Status: open (owner: search)
+- Status: done (integration: `SearchEngine::openExternal()` calls `startCommand`)
 - Need: `SearchEngine::openExternal()` starts `xdg-open` with its own `QProcess::startDetached`. Use
   `AppModel::instance()->startCommand({opener, url})` instead (same environment, logged in the session
   log as `tessera: launch (command) pid N: ...`, refused for power commands).

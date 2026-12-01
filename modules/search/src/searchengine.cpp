@@ -516,13 +516,9 @@ bool SearchEngine::openExternal(const QUrl &url)
 {
     if (!url.isValid() || url.isEmpty())
         return false;
-    QProcess p;
-    p.setProgram(qEnvironmentVariable("TESSERA_XDG_OPEN", QStringLiteral("xdg-open")));
-    p.setArguments({url.toString(QUrl::FullyEncoded)});
-    p.setEnvironment(AppModel::childEnvironment());
-    p.setWorkingDirectory(QDir::homePath());
-    p.setStandardInputFile(QProcess::nullDevice());
-    return p.startDetached();
+    // Through AppModel so the opener start is logged and guarded like every other launch.
+    const QString opener = qEnvironmentVariable("TESSERA_XDG_OPEN", QStringLiteral("xdg-open"));
+    return AppModel::instance()->startCommand({opener, url.toString(QUrl::FullyEncoded)}) > 0;
 }
 
 bool SearchEngine::activate(const QVariantMap &r)
