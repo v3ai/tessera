@@ -108,11 +108,17 @@ use Fairphone's official recovery image / "Fairphone OS installer".
 - User: `user`, **password `147147`** (also the lock screen passcode: the PAM
   service `tessera` checks the account password). SSH over USB networking:
   `ssh user@172.16.42.1` (the phone is the DHCP server, the PC gets 172.16.42.2).
-- Change the password: `ssh user@172.16.42.1`, then `passwd`. Use digits only (any length):
-  the lock keypad has no letters; confirm with its OK key.
-  The lock screen follows immediately because it uses PAM. There is no settings UI for
-  the passcode yet. It is on by default when the PAM service is installed; to disable it
-  set `passcode=false` under `[lock]` in `~/.config/tessera/lockscreen.conf`.
+- Change the passcode (= the account password, also used for SSH and the console):
+  Settings > Passcode. Settings goes through the setuid helper
+  `/usr/libexec/tessera/tessera-chauthtok` and the PAM service `tessera-passwd`, which
+  accept 4 or more digits. Over SSH, `passwd` works too, but the distribution's own
+  `passwd` rules want at least 6 characters. Use digits only: the lock keypad has no
+  letters. The lock screen follows immediately because it uses PAM.
+  Forgot it? It is also the SSH password, so the way back in is `sudo passwd user` from
+  an SSH session that is still open, or reflashing.
+- Time: the phone has no usable battery-backed clock, so after a reboot it shows the
+  last saved time until `systemd-timesyncd` reaches an NTP server. Connect Wi-Fi or
+  mobile data once and check `timedatectl` (`System clock synchronized: yes`).
 - Wi-Fi: `nmcli device wifi connect <SSID> password <pw>` over USB networking.
 - Expected: Tessera lock screen, swipe up, home screen. Status bar clears the
   waterdrop notch. If the screen stays black, SSH in and read the log (below).
@@ -123,7 +129,8 @@ From the build host (aarch64 packages are in `$(pmbootstrap config work)/package
 
 ```sh
 packaging/pmos/build-local.sh                  # commit first; builds tessera + UI package
-pmbootstrap sideload --host 172.16.42.1 --user user tessera postmarketos-ui-tessera
+pmbootstrap sideload --host 172.16.42.1 --user user tessera postmarketos-ui-tessera \
+    tessera-face tessera-android
 ssh user@172.16.42.1 'sudo systemctl restart tinydm'     # restarts the session
 ```
 
@@ -175,6 +182,28 @@ sudo apk del postmarketos-ui-tessera tessera-app-browser
 
 (The system services the meta package pulled in stay installed.)
 
+## 4b. Android apps (Waydroid)
+
+`tessera-android` (pulled in by the UI package) installs Waydroid and enables its
+container service, but not the Android system itself (several hundred MB). Settings
+downloads it when you turn Android apps on (choose the plain or the Google-apps
+variant); it runs `pkexec /usr/libexec/tessera/tessera-android-setup vanilla|gapps`,
+which the active session user may do without a password. By hand over SSH:
+
+```sh
+sudo /usr/libexec/tessera/tessera-android-setup vanilla    # or gapps; needs network
+systemctl status waydroid-container                         # active (running)
+waydroid status
+```
+
+Not needed? `sudo apk del tessera-android` (removes the UI meta package with it, see 4a).
+
+## 4c. Face unlock models
+
+`tessera-face` carries the face engine and its two models (YuNet detector, SFace
+recogniser, from the OpenCV model zoo; licences in `/usr/share/licenses/tessera-face/`).
+Nothing is downloaded on the phone. Face data stays in `~/.local/share/tessera/face/`.
+
 ## 5. Logs
 
 Tessera runs under tinydm, which redirects the session output to a file:
@@ -184,6 +213,8 @@ less ~/.local/state/tinydm.log        # current session (stdout + stderr of tess
 less ~/.local/state/tinydm.log.old    # previous session
 journalctl -b -u tinydm               # service start/stop, crashes, restarts
 journalctl --user -b                  # user services: pipewire, wireplumber, dbus, feedbackd ...
+systemctl --user status tessera-session.target graphical-session.target xdg-desktop-portal
+journalctl --user -b -u tessera-xwayland -u tessera-faced -u xdg-desktop-portal-gtk
 journalctl -b -u ModemManager -u NetworkManager -u bluetooth
 dmesg | tail -n 100                   # kernel (needs sudo)
 ```
