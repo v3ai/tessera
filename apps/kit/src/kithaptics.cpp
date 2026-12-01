@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kithaptics.h"
 
+#include "kitsettings.h"
+
 #include <QCoreApplication>
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -113,7 +115,8 @@ void KitHaptics::reset()
 
 void KitHaptics::trigger(const QString &event)
 {
-    if (!m_enabled)
+    // Settings > Sounds & Haptics > System Haptics (settings.json sound.haptics) silences every app.
+    if (!m_enabled || !KitSettings::systemHaptics())
         return;
     m_lastEvent = event;
     ++m_count;
