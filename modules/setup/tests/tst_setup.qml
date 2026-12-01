@@ -86,6 +86,9 @@ Item {
             wait(30) // positioners lay out lazily once a page becomes visible
         }
         function typeCode(digits) {
+            // A phase change shows and hides rows of the page: the keypad moves when the column
+            // lays out again (polish), which a slow host may not have done before the first tap.
+            verify(waitForPolish(root.Window.window, 2000 * Session.timeoutScale), "passcode page laid out")
             for (var i = 0; i < digits.length; ++i)
                 tapIn("page_passcode", "key" + digits[i])
         }
