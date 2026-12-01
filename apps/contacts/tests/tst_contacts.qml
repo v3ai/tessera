@@ -40,13 +40,27 @@ TestCase {
         return out
     }
     function init() {
-        ContactStore.loadMock()
+        // The previous test's stack is only deleteLater'd: let it go before the store resets,
+        // or its list cancels delegates for rows that no longer exist ("DelegateModel::cancel:
+        // index out range"). The filter goes first so the reload builds the full list once.
+        wait(0)
         ContactStore.filter = ""
+        ContactStore.loadMock()
     }
     function start() {
         const nav = createTemporaryObject(stackComp, tc)
         verify(nav)
-        wait(250)           // first polish pass and the list header layout
+        // At rest: rows laid out, the list at its top, nothing moving (not a fixed wait: slow hosts).
+        const list = findChild(nav, "contactList")
+        let prev = NaN
+        tryVerify(() => {
+            const rows = list ? findAll(list, "contactRow") : []
+            const y = list ? list.contentY : NaN
+            const still = y === prev
+            prev = y
+            return (rows.length > 0 || ContactStore.count === 0) && still && !list.moving && list.atYBeginning !== false
+        }, 3000 * KitSettings.timeoutScale, "the contact list settles")
+        wait(50)
         return nav
     }
     function firstRow(nav) {
@@ -72,8 +86,8 @@ TestCase {
     }
     function openDetail(nav) {
         mouseClick(firstRow(nav))
-        tryCompare(nav, "depth", 2, 3000)
-        tryCompare(nav, "progress", 1, 3000)
+        tryCompare(nav, "depth", 2, 3000 * KitSettings.timeoutScale)
+        tryCompare(nav, "progress", 1, 3000 * KitSettings.timeoutScale)
         return nav.currentPage
     }
 
@@ -83,7 +97,7 @@ TestCase {
         compare(list.count, ContactStore.count)
         verify(list.count >= 30)
         // The large title and search field are visible at rest (header not scrolled away).
-        tryVerify(() => findChild(nav, "searchField").mapToItem(nav, 0, 0).y > 90, 3000)
+        tryVerify(() => findChild(nav, "searchField").mapToItem(nav, 0, 0).y > 90, 3000 * KitSettings.timeoutScale)
         verify(findChild(nav, "myCard").mapToItem(nav, 0, 0).y > 90)
         compare(findChild(nav, "myCardName").text, "Sam Rivera")
         compare(firstRow(nav).parent.parent.parent.model.bold, "Abernathy")
@@ -111,14 +125,14 @@ TestCase {
         compare(card.height, ContactsTokens.myCardRowHeight)
         list.positionViewAtEnd()
         wait(100)
-        tryCompare(findChild(nav, "contactCount"), "text", ContactStore.totalCount + " Contacts", 2000)
+        tryCompare(findChild(nav, "contactCount"), "text", ContactStore.totalCount + " Contacts", 2000 * KitSettings.timeoutScale)
         findChild(nav, "listPage").jumpTo("M")
         wait(50)
         const sticky = findChild(nav, "stickyHeader")
         verify(!sticky.visible)                       // M's own header sits right under the bar
         list.contentY += 30
         wait(50)
-        tryVerify(() => sticky.visible, 2000)
+        tryVerify(() => sticky.visible, 2000 * KitSettings.timeoutScale)
         compare(sticky.letter, "M")
     }
 
@@ -194,7 +208,7 @@ TestCase {
         verify(findChild(page, "shareRow"))
         verify(findChild(page, "sendMessageRow"))
         nav.pop()
-        tryCompare(nav, "depth", 1, 3000)
+        tryCompare(nav, "depth", 1, 3000 * KitSettings.timeoutScale)
     }
 
     function test_severalNumbersAskWhichOneToCall() {
@@ -208,7 +222,7 @@ TestCase {
         compare(findChild(page, "birthdayRow").value, "15 March 1988")
         mouseClick(findChild(page, "actionCall"))
         const chooser = findChild(page, "numberChooser")
-        tryCompare(chooser, "presented", true, 2000)
+        tryCompare(chooser, "presented", true, 2000 * KitSettings.timeoutScale)
         compare(chooser._active[1].text, "work  +1 555 0111")
         wait(400)
         mouseClick(findChild(chooser, "menuItem1"))
@@ -220,8 +234,8 @@ TestCase {
         const before = ContactStore.totalCount
         mouseClick(findChild(nav, "addButton"))
         const sheet = findChild(nav, "listEdit")
-        tryCompare(sheet, "presented", true, 2000)
-        tryCompare(sheet, "position", sheet.largeY, 3000)
+        tryCompare(sheet, "presented", true, 2000 * KitSettings.timeoutScale)
+        tryCompare(sheet, "position", sheet.largeY, 3000 * KitSettings.timeoutScale)
         compare(sheet.title, "New Contact")
         compare(findChild(sheet, "editDone").enabled, false)     // nothing to save yet
         typeInto(findChild(sheet, "fieldGiven"), "Nia")
@@ -243,7 +257,7 @@ TestCase {
         compare(c.phones[0].type, "mobile")
         compare(c.phones[0].value, "5551234")
         compare(c.emails[0].value, "nia@quill.example")
-        tryCompare(sheet, "presented", false, 2000)
+        tryCompare(sheet, "presented", false, 2000 * KitSettings.timeoutScale)
         tryCompare(nav, "depth", 2, 3000)                 // the new card is shown
         compare(nav.currentPage.uid, uid)
     }
@@ -253,7 +267,7 @@ TestCase {
         const nav = start()
         mouseClick(findChild(nav, "addButton"))
         const sheet = findChild(nav, "listEdit")
-        tryCompare(sheet, "position", sheet.largeY, 3000)
+        tryCompare(sheet, "position", sheet.largeY, 3000 * KitSettings.timeoutScale)
         wait(100)
         const field = findChild(sheet, "fieldGiven")
         verify(field.visible)
@@ -263,7 +277,7 @@ TestCase {
         verify(c.r + c.g + c.b > 0.5, "the first field is drawn, not black: " + c)
         compare(Qt.colorEqual(c, KitTheme.groupedRowBackground), true)
         sheet.dismiss()
-        tryCompare(sheet, "presented", false, 2000)
+        tryCompare(sheet, "presented", false, 2000 * KitSettings.timeoutScale)
     }
 
     function test_editChangesLabelAddressAndBirthday() {
@@ -274,7 +288,7 @@ TestCase {
         const uid = page.uid
         mouseClick(findChild(page, "editButton"))
         const sheet = findChild(page, "cardEdit")
-        tryCompare(sheet, "position", sheet.largeY, 3000)
+        tryCompare(sheet, "position", sheet.largeY, 3000 * KitSettings.timeoutScale)
         compare(sheet.title, "")
         compare(findChild(sheet, "editDone").enabled, false)      // nothing changed yet
         // The form is exactly as tall as its content (no phantom space below the last row).
@@ -284,7 +298,7 @@ TestCase {
         verify(form.contentHeight - bottom < form.bottomPadding + KitTheme.spacing.xxl + 40, "contentHeight " + form.contentHeight + " bottom " + bottom)
         // Relabel the first phone through the label picker.
         mouseClick(findAll(sheet, "typeButton").filter(b => b.visible)[0])
-        tryCompare(findChild(sheet, "typePicker"), "presented", true, 2000)
+        tryCompare(findChild(sheet, "typePicker"), "presented", true, 2000 * KitSettings.timeoutScale)
         wait(500)
         mouseClick(findChild(sheet, "action2"))          // mobile, home, work, ...
         verify(findChild(sheet, "editDone").enabled)
@@ -293,7 +307,7 @@ TestCase {
         mouseClick(findChild(second, "removeButton"))
         verify(second.deleting)
         const delBtn = findChild(second, "deleteButton")
-        tryVerify(() => delBtn.visible && delBtn.x <= second.width - delBtn.width + 1, 2000)
+        tryVerify(() => delBtn.visible && delBtn.x <= second.width - delBtn.width + 1, 2000 * KitSettings.timeoutScale)
         mouseClick(delBtn)
         typeInto(findChild(sheet, "fieldCompany"), " Ltd")
         const plus = findChild(findChild(sheet, "bdMonthStepper"), "stepperPlus")
@@ -308,7 +322,7 @@ TestCase {
         compare(c.addresses.length, 1)                  // untouched
         compare(c.note.length > 0, true)
         compare(c.extra.length, 0)
-        tryCompare(sheet, "presented", false, 2000)
+        tryCompare(sheet, "presented", false, 2000 * KitSettings.timeoutScale)
         // The detail page shows the new data.
         compare(findAll(page, "phoneRow").length, 1)
     }
@@ -321,7 +335,7 @@ TestCase {
         compare(swipe.actions.length, 1)
         swipe.trigger("delete")
         const confirm = findChild(nav, "confirmDelete")
-        tryCompare(confirm, "presented", true, 2000)
+        tryCompare(confirm, "presented", true, 2000 * KitSettings.timeoutScale)
         compare(ContactStore.totalCount, total)           // not yet
         wait(300)
         mouseClick(findChild(confirm, "action0"))
@@ -337,18 +351,18 @@ TestCase {
         verify(findChild(page, "deleteRow") === null)
         mouseClick(findChild(page, "editButton"))
         const sheet = findChild(page, "cardEdit")
-        tryCompare(sheet, "position", sheet.largeY, 3000)
+        tryCompare(sheet, "position", sheet.largeY, 3000 * KitSettings.timeoutScale)
         const del = findChild(sheet, "editDelete")
         verify(del.visible)
         reveal(sheet, del)
         mouseClick(del)
         const confirm = findChild(sheet, "confirmDeleteContact")
-        tryCompare(confirm, "presented", true, 2000)
+        tryCompare(confirm, "presented", true, 2000 * KitSettings.timeoutScale)
         compare(ContactStore.totalCount, total)
         wait(300)
         mouseClick(findChild(confirm, "action0"))
         compare(ContactStore.totalCount, total - 1)
-        tryCompare(nav, "depth", 1, 3000)
+        tryCompare(nav, "depth", 1, 3000 * KitSettings.timeoutScale)
     }
 
     // C-5: changes are never lost silently.
@@ -358,28 +372,28 @@ TestCase {
         const uid = page.uid
         mouseClick(findChild(page, "editButton"))
         const sheet = findChild(page, "cardEdit")
-        tryCompare(sheet, "position", sheet.largeY, 3000)
+        tryCompare(sheet, "position", sheet.largeY, 3000 * KitSettings.timeoutScale)
         mouseClick(findChild(sheet, "editCancel"))          // no changes: closes
-        tryCompare(sheet, "presented", false, 2000)
+        tryCompare(sheet, "presented", false, 2000 * KitSettings.timeoutScale)
         mouseClick(findChild(page, "editButton"))
-        tryCompare(sheet, "position", sheet.largeY, 3000)
+        tryCompare(sheet, "position", sheet.largeY, 3000 * KitSettings.timeoutScale)
         typeInto(findChild(sheet, "fieldCompany"), "Acme")
         verify(sheet.dirty)
         mouseClick(findChild(sheet, "editCancel"))
         const ask = findChild(sheet, "discardSheet")
-        tryCompare(ask, "presented", true, 2000)
+        tryCompare(ask, "presented", true, 2000 * KitSettings.timeoutScale)
         verify(sheet.presented)
         wait(300)
         mouseClick(findChild(ask, "cancel"))                 // Keep Editing
-        tryCompare(ask, "presented", false, 2000)
+        tryCompare(ask, "presented", false, 2000 * KitSettings.timeoutScale)
         verify(sheet.presented)
         // A drag down (the sheet dismisses itself) comes back up and asks as well.
         sheet.dismiss()
-        tryCompare(ask, "presented", true, 2000)
-        tryCompare(sheet, "presented", true, 2000)
+        tryCompare(ask, "presented", true, 2000 * KitSettings.timeoutScale)
+        tryCompare(sheet, "presented", true, 2000 * KitSettings.timeoutScale)
         wait(300)
         mouseClick(findChild(ask, "action0"))                // Discard Changes
-        tryCompare(sheet, "presented", false, 2000)
+        tryCompare(sheet, "presented", false, 2000 * KitSettings.timeoutScale)
         compare(ContactStore.contact(uid).org || "", "")
     }
 
@@ -391,11 +405,11 @@ TestCase {
         const page = openDetail(nav)
         mouseClick(findChild(page, "editButton"))
         const sheet = findChild(page, "cardEdit")
-        tryCompare(sheet, "position", sheet.largeY, 3000)
+        tryCompare(sheet, "position", sheet.largeY, 3000 * KitSettings.timeoutScale)
         const f = findChild(sheet, "phoneField0")
         mouseClick(findChild(f, "removeButton"))
         verify(f.deleting)
-        tryVerify(() => findChild(f, "deleteButton").visible, 1000)
+        tryVerify(() => findChild(f, "deleteButton").visible, 1000 * KitSettings.timeoutScale)
         mouseClick(f, f.width / 2, f.height / 2)
         verify(!f.deleting)
         compare(findAll(sheet, "fieldInput").length > 0, true)
@@ -411,7 +425,7 @@ TestCase {
         const page = openDetail(nav)
         mouseClick(findChild(page, "editButton"))
         const sheet = findChild(page, "cardEdit")
-        tryCompare(sheet, "position", sheet.largeY, 3000)
+        tryCompare(sheet, "position", sheet.largeY, 3000 * KitSettings.timeoutScale)
         const given = findChild(sheet, "fieldGiven")
         given.focusField()
         verify(given.active)
@@ -439,7 +453,7 @@ TestCase {
         const page = openDetail(nav)
         mouseClick(findChild(page, "editButton"))
         const sheet = findChild(page, "cardEdit")
-        tryCompare(sheet, "position", sheet.largeY, 3000)
+        tryCompare(sheet, "position", sheet.largeY, 3000 * KitSettings.timeoutScale)
         const hints = (name) => findChild(findChild(sheet, name), "fieldInput").inputMethodHints
         compare(findChild(sheet, "fieldGiven").contentType, "name")
         verify(hints("fieldGiven") & Qt.ImhPreferUppercase)
@@ -458,32 +472,32 @@ TestCase {
         // new?tel= opens a prefilled new-contact sheet
         list.openUri("x-tessera-contact:new?tel=5550100&name=Parcel%20Desk")
         const sheet = findChild(nav, "listEdit")
-        tryCompare(sheet, "presented", true, 2000)
+        tryCompare(sheet, "presented", true, 2000 * KitSettings.timeoutScale)
         compare(sheet.title, "New Contact")
         compare(findChild(sheet, "phoneField0").text, "5550100")
         compare(sheet.given, "Parcel")
         compare(sheet.family, "Desk")
         verify(findChild(sheet, "editDone").enabled)
         sheet.close()
-        tryCompare(sheet, "presented", false, 2000)
+        tryCompare(sheet, "presented", false, 2000 * KitSettings.timeoutScale)
         // <uid>?edit=1: the card with its edit sheet
         list.openUri("x-tessera-contact:mock-ada?edit=1")
-        tryCompare(nav, "depth", 2, 3000)
+        tryCompare(nav, "depth", 2, 3000 * KitSettings.timeoutScale)
         compare(nav.currentPage.uid, "mock-ada")
         const edit = findChild(nav.currentPage, "cardEdit")
-        tryCompare(edit, "presented", true, 2000)
+        tryCompare(edit, "presented", true, 2000 * KitSettings.timeoutScale)
         edit.close()
         // add?tel=: pick a contact, then its edit sheet with the number added
         list.openUri("x-tessera-contact:add?tel=5550177")
-        tryCompare(nav, "depth", 1, 3000)
+        tryCompare(nav, "depth", 1, 3000 * KitSettings.timeoutScale)
         verify(findChild(nav, "pickBanner").visible)
         compare(findChild(nav, "scrubber").visible, false)
         const row = firstRow(nav)
         mouseClick(row)
-        tryCompare(nav, "depth", 2, 3000)
+        tryCompare(nav, "depth", 2, 3000 * KitSettings.timeoutScale)
         const card = nav.currentPage
         const e2 = findChild(card, "cardEdit")
-        tryCompare(e2, "presented", true, 2000)
+        tryCompare(e2, "presented", true, 2000 * KitSettings.timeoutScale)
         const n = card.phones.length
         compare(findChild(e2, "phoneField" + n).text, "5550177")
         verify(e2.dirty)
@@ -509,22 +523,22 @@ TestCase {
         wait(100)
         mouseClick(findChild(page, "addressRow"))
         compare(ContactStore.lastOpened.indexOf("copy:14 Cobble Lane"), 0)
-        tryVerify(() => findChild(page, "toast").visible, 1000)
+        tryVerify(() => findChild(page, "toast").visible, 1000 * KitSettings.timeoutScale)
         compare(findChild(page, "toastText").text, "Copied")
     }
 
     function test_myCardCanBeEdited() {
         const nav = start()
         mouseClick(findChild(nav, "myCard"))
-        tryCompare(nav, "depth", 2, 3000)
-        tryCompare(nav, "progress", 1, 3000)
+        tryCompare(nav, "depth", 2, 3000 * KitSettings.timeoutScale)
+        tryCompare(nav, "progress", 1, 3000 * KitSettings.timeoutScale)
         const page = nav.currentPage
         compare(findChild(page, "detailName").text, "Sam Rivera")
         verify(findChild(page, "deleteRow") === null)
         verify(!findChild(page, "actionGroup").visible)
         mouseClick(findChild(page, "editButton"))
         const sheet = findChild(page, "cardEdit")
-        tryCompare(sheet, "position", sheet.largeY, 3000)
+        tryCompare(sheet, "position", sheet.largeY, 3000 * KitSettings.timeoutScale)
         compare(sheet.title, "My Card")
         typeInto(findChild(sheet, "fieldJobTitle"), "Cartographer")
         mouseClick(findChild(sheet, "editDone"))
@@ -539,7 +553,7 @@ TestCase {
         compare(findChild(nav, "myCardName").text, "Add My Card")
         mouseClick(findChild(nav, "myCard"))
         const sheet = findChild(nav, "listEdit")
-        tryCompare(sheet, "presented", true, 2000)
+        tryCompare(sheet, "presented", true, 2000 * KitSettings.timeoutScale)
         compare(sheet.title, "My Card")
         compare(nav.depth, 1)
     }
@@ -549,11 +563,11 @@ TestCase {
         const before = ContactStore.totalCount
         mouseClick(findChild(nav, "moreButton"))
         const more = findChild(nav, "moreSheet")
-        tryCompare(more, "presented", true, 2000)
+        tryCompare(more, "presented", true, 2000 * KitSettings.timeoutScale)
         wait(300)
         mouseClick(findChild(more, "action0"))           // Import
         const imp = findChild(nav, "importSheet")
-        tryCompare(imp, "position", imp.mediumY, 3000)
+        tryCompare(imp, "position", imp.mediumY, 3000 * KitSettings.timeoutScale)
         const rows = findAll(imp, "importFile")
         verify(rows.length >= 1)
         let sample = null
@@ -564,28 +578,29 @@ TestCase {
         mouseClick(sample)
         compare(ContactStore.totalCount, before + 2)
         const notice = findChild(nav, "notice")
-        tryCompare(notice, "title", "Imported 2 contacts", 2000)
+        tryCompare(notice, "title", "Imported 2 contacts", 2000 * KitSettings.timeoutScale)
         wait(500)
-        tryCompare(imp, "presented", false, 2000)
+        tryCompare(imp, "presented", false, 2000 * KitSettings.timeoutScale)
 
         mouseClick(findChild(notice, "alertAction0"))     // dismiss the result alert
-        tryCompare(notice, "presented", false, 2000)
+        tryCompare(notice, "presented", false, 2000 * KitSettings.timeoutScale)
         mouseClick(findChild(nav, "moreButton"))
-        tryCompare(more, "presented", true, 2000)
+        tryCompare(more, "presented", true, 2000 * KitSettings.timeoutScale)
         wait(300)
         mouseClick(findChild(more, "action1"))           // Export all
-        tryCompare(notice, "title", "Exported " + (before + 2) + " contacts", 2000)
+        tryCompare(notice, "title", "Exported " + (before + 2) + " contacts", 2000 * KitSettings.timeoutScale)
         verify(notice.message.endsWith("Contacts.vcf"))
     }
 
     function test_longPressOffersContextMenu() {
         const nav = start()
         const row = firstRow(nav)
-        mousePress(row, 100, 20)
-        wait(900)
-        mouseRelease(row, 100, 20)
         const menu = findChild(nav, "rowMenu")
-        tryCompare(menu, "presented", true, 2000)
+        mousePress(row, 100, 20)
+        // The menu opens while the finger is still down; a fixed hold can end too early on a
+        // slow host.
+        tryCompare(menu, "presented", true, 3000 * KitSettings.timeoutScale)
+        mouseRelease(row, 100, 20)
         compare(menu._active.map(r => r.text).join(","), "Call,Message,Share,Delete Contact")
     }
 
