@@ -21,6 +21,11 @@ Item {
         radius: 20
         source: backdrop
     }
+    ScrollPhysics {
+        id: scroller
+        maximum: 5000
+        viewportSize: 807
+    }
     SpringValue {
         id: spring
         preset: Motion.snappy
@@ -317,6 +322,22 @@ Item {
             pressIcon.pressed = false
             verify(shade.opacity > 0)              // fades out
             tryCompare(shade, "opacity", 0, 1000)
+        }
+
+        // C3: the scroll engine runs on the animation driver; instantAnimations finishes at once.
+        function test_scrollPhysicsDriven() {
+            scroller.position = 0
+            scroller.release(1000)
+            verify(scroller.moving)
+            tryVerify(() => !scroller.moving, 5000)
+            verify(Math.abs(scroller.position - 499) < 5, scroller.position)
+            Session.instantAnimations = true
+            scroller.scrollTo(0)
+            compare(scroller.position, 0)
+            scroller.release(2000)
+            compare(scroller.moving, false)
+            verify(Math.abs(scroller.position - 998) < 2)
+            Session.instantAnimations = false
         }
 
         function test_clockIsFrozenInTests() {
