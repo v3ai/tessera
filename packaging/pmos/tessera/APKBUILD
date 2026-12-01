@@ -379,6 +379,9 @@ android() {
 	mkdir -p "$subpkgdir"/usr/lib/systemd/system-preset
 	echo "enable waydroid-container.service" \
 		> "$subpkgdir"/usr/lib/systemd/system-preset/50-tessera-android.preset
+	# Memory / CPU / IO limits of the container (docs/specs/android.md 8).
+	install -Dm644 "$a"/waydroid-container-tessera.conf \
+		"$subpkgdir"/usr/lib/systemd/system/waydroid-container.service.d/50-tessera.conf
 }
 
 dev_apps() {
