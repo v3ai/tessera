@@ -237,9 +237,9 @@ Item {
             visible: page.edgeEffect === "soft"
             anchors.fill: parent
             gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.alpha(page.backgroundColor, 0.94) }
-                GradientStop { position: 0.45; color: Qt.alpha(page.backgroundColor, 0.86) }
-                GradientStop { position: 0.72; color: Qt.alpha(page.backgroundColor, 0.55) }
+                GradientStop { position: 0.0; color: Qt.alpha(page.backgroundColor, 0.98) }
+                GradientStop { position: 0.5; color: Qt.alpha(page.backgroundColor, 0.94) }
+                GradientStop { position: 0.75; color: Qt.alpha(page.backgroundColor, 0.6) }
                 GradientStop { position: 1.0; color: Qt.alpha(page.backgroundColor, 0.0) }
             }
         }
