@@ -2,7 +2,7 @@
 maintainer="Tessera developers <tessera@example.invalid>"
 pkgname=postmarketos-ui-tessera
 pkgver=0.1.0
-pkgrel=0
+pkgrel=1
 pkgdesc="(Wayland) Tessera, a touch-first phone shell (experimental)"
 url="https://example.invalid/tessera" # placeholder until the project is published
 arch="noarch"
@@ -65,10 +65,29 @@ _pmb_groups="
 	"
 subpackages="$pkgname-openrc"
 install="$pkgname.post-install $pkgname.post-upgrade"
+# Boot splash (Plymouth theme "tessera", original artwork from
+# packaging/branding/, PNGs made by packaging/branding/render.sh). It is
+# selected with a kernel command line drop-in (plymouth.splash=tessera) rather
+# than by editing /etc/plymouth/plymouthd.conf (owned by plymouth) or
+# plymouthd.defaults (owned by postmarketos-bootsplash). The theme lands in
+# initramfs-extra because postmarketos-bootsplash lists all of
+# /usr/share/plymouth there; the mkinitfs-triggers file makes the mkinitfs
+# trigger rebuild the initramfs and boot.img (with the new command line) on
+# install, upgrade and removal.
 source="
 	70-tessera.rules
 	session.conf
 	tessera.preset
+	30-tessera-splash.conf
+	tessera.plymouth
+	tessera.script
+	splash-chips.png
+	splash-tile-0.png
+	splash-tile-1.png
+	splash-tile-2.png
+	splash-tile-3.png
+	splash-tile-4.png
+	splash-wordmark.png
 	"
 options="!check pmb:drm pmb:default-systemd pmb:support-openrc pmb:support-systemd" # meta package
 
@@ -78,6 +97,18 @@ package() {
 		"$pkgdir"/usr/lib/udev/rules.d/70-tessera.rules
 	install -Dm644 "$srcdir"/tessera.preset \
 		"$pkgdir"/usr/lib/systemd/system-preset/50-tessera.preset
+
+	local theme="$pkgdir"/usr/share/plymouth/themes/tessera
+	install -Dm644 "$srcdir"/tessera.plymouth "$theme"/tessera.plymouth
+	install -Dm644 "$srcdir"/tessera.script "$theme"/tessera.script
+	local img
+	for img in chips tile-0 tile-1 tile-2 tile-3 tile-4 wordmark; do
+		install -Dm644 "$srcdir"/splash-$img.png "$theme"/$img.png
+	done
+	install -Dm644 "$srcdir"/30-tessera-splash.conf \
+		"$pkgdir"/usr/lib/kernel-cmdline.d/30-tessera-splash.conf
+	mkdir -p "$pkgdir"/usr/share/mkinitfs-triggers
+	touch "$pkgdir"/usr/share/mkinitfs-triggers/tessera-splash
 }
 
 openrc() {
@@ -96,6 +127,16 @@ openrc() {
 }
 
 sha512sums="
+SKIP
+SKIP
+SKIP
+SKIP
+SKIP
+SKIP
+SKIP
+SKIP
+SKIP
+SKIP
 SKIP
 SKIP
 SKIP

@@ -19,7 +19,58 @@ Two source packages:
   with DRM/input access), ships a udev rule making backlight and torch LEDs
   writable by group `video`, and puts the default user in `video`, `input`,
   `feedbackd`. `/etc/pam.d/tessera` (lock screen passcode = account password)
-  is installed by `tessera`.
+  is installed by `tessera`. It also ships the Tessera boot splash (below).
+
+## Boot splash
+
+What the FP4 shows from power-on to the shell, and who draws it:
+
+1. **Bootloader** (Fairphone ABL): the Fairphone logo and the "unlocked
+   bootloader" warning. They live in firmware partitions; we do not touch them.
+2. **Kernel, early initramfs**: nothing of ours yet. The kernel has
+   `CONFIG_LOGO=y`; `logo.nologo` (our command line drop-in) keeps the
+   framebuffer console from drawing its boot logo. The pmOS initramfs has no
+   splash of its own (no pbsplash any more).
+3. **initramfs-extra**: `init_2nd.sh` starts `plymouthd --mode=boot` and sends
+   "Loading" / errors with `plymouth display-message` / `update --status`.
+   Plymouth, its script plugin and *all of* `/usr/share/plymouth` are put in
+   initramfs-extra by `postmarketos-bootsplash`
+   (`/usr/share/mkinitfs/files-extra/30-postmarketos-bootsplash.files`).
+4. **Rootfs, systemd**: the same plymouthd keeps running through switch-root
+   ("Starting") until `plymouth-quit-wait.service`, which `tinydm.service`
+   waits for, i.e. until the Tessera session starts.
+5. **Shutdown / reboot**: `plymouth-poweroff/reboot.service` from the rootfs.
+
+Every Plymouth stage used pmOS's theme `pmos-spin` (the distribution default
+in `/usr/share/plymouth/plymouthd.defaults`, owned by
+`postmarketos-bootsplash`). `postmarketos-ui-tessera` replaces it without
+touching any other package's file:
+
+- `/usr/share/plymouth/themes/tessera/`: script theme `tessera`
+  (`tessera.plymouth`, `tessera.script`, PNG layers rendered from
+  `packaging/branding/` by `packaging/branding/render.sh`). The tiles of the
+  logo fade in one by one, then a soft dimming wave runs along the "T" while
+  the system boots; messages, warnings (yellow), errors (red, tiles dimmed)
+  and password prompts are shown under it.
+- `/usr/lib/kernel-cmdline.d/30-tessera-splash.conf`:
+  `plymouth.splash=tessera logo.nologo`. `plymouth.splash=` wins over
+  `/etc/plymouth/plymouthd.conf` and `plymouthd.defaults`; if the theme were
+  missing Plymouth falls back to them. `generate-kernel-cmdline` (run by
+  boot-deploy) merges the drop-in into the command line baked into `boot.img`.
+- `/usr/share/mkinitfs-triggers/tessera-splash`: a file in a directory the
+  `postmarketos-mkinitfs` apk trigger watches, so installing, upgrading or
+  removing the package regenerates initramfs-extra (theme) and `boot.img`
+  (command line). The trigger's own watch on `/usr/share/plymouth` does not
+  cover the `themes/tessera/` subdirectory. On the phone, boot-deploy then
+  flashes the new boot.img itself (`deviceinfo_flash_kernel_on_update`).
+
+`pmbootstrap install` skips the trigger and runs `mkinitfs` once at the end, so
+a fresh image gets both. Check on the phone:
+`cat /proc/cmdline` (has `plymouth.splash=tessera`), and
+`plymouth-set-default-theme` still prints `pmos-spin` (expected: the command
+line overrides it). To go back to pmos-spin, mask the drop-in with an empty
+`/etc/kernel-cmdline.d/30-tessera-splash.conf` (UAPI drop-ins in `/etc`
+replace same-named ones in `/usr/lib`) and run `sudo mkinitfs`.
 
 ## Build for aarch64 (Fairphone 4)
 
