@@ -763,6 +763,72 @@ TestCase {
         compare(r.currentIndex, 3)
     }
 
+    // ---------------------------------------------------------------- find, text size, desktop site (B9)
+    function test_findOnPage() {
+        const r = make()
+        r.addressBar.shareClicked()
+        const menu = find(r, "pageMenu")
+        sheetUp(menu)
+        mouseClick(find(menu, "menuFind"))
+        tryCompare(r, "findActive", true)
+        const fb = find(r, "findBar")
+        tryVerify(() => fb.opacity > 0.99 && find(r, "addressBar").opacity < 0.01, 2000)
+        tryVerify(() => find(fb, "findField").activeFocus, 2000)
+        typeText("the")
+        const engine = r.currentTab.engine
+        tryVerify(() => engine.findMatches > 2, 2000)
+        compare(find(fb, "findCount").text, "1 of " + engine.findMatches)
+        mouseClick(find(fb, "findNext"))
+        compare(engine.findCurrent, 2)
+        mouseClick(find(fb, "findPrevious"))
+        wait(400)
+        mouseClick(find(fb, "findPrevious"))
+        compare(engine.findCurrent, engine.findMatches)   // wraps around
+        keyClick(Qt.Key_A, Qt.ControlModifier)
+        typeText("zzzz")
+        tryCompare(engine, "findMatches", 0)
+        compare(find(fb, "findCount").text, "No matches")
+        mouseClick(find(fb, "findDone"))
+        tryCompare(r, "findActive", false)
+        tryVerify(() => find(r, "addressBar").opacity > 0.99, 2000)
+    }
+
+    function test_textSizeAndDesktopSiteArePerHost() {
+        const r = make()
+        const engine = r.currentTab.engine
+        const para = find(engine, "mockPara0")
+        const size = para.font.pixelSize
+        r.addressBar.shareClicked()
+        const menu = find(r, "pageMenu")
+        sheetUp(menu)
+        compare(find(menu, "textZoomLabel").text, "100 %")
+        mouseClick(find(menu, "textLarger"))
+        tryCompare(find(menu, "textZoomLabel"), "text", "115 %")
+        wait(400)
+        mouseClick(find(menu, "textLarger"))
+        tryCompare(find(menu, "textZoomLabel"), "text", "125 %")
+        compare(r.store.setting("browser.zoom.orchard.example"), 1.25)
+        tryCompare(engine, "zoomFactor", 1.25)
+        verify(para.font.pixelSize > size)
+        // Desktop site for this host only.
+        mouseClick(find(menu, "menuDesktop"))
+        tryVerify(() => !menu.presented, 2000)
+        tryCompare(engine, "desktopMode", true)
+        loaded(r)
+        verify(find(engine, "mockDesktop").visible)
+        compare(r.store.setting("browser.desktop.orchard.example"), true)
+        r.openUrl("https://kiln.example/")
+        loaded(r)
+        compare(engine.desktopMode, false)
+        compare(engine.zoomFactor, 1)
+        r.openUrl("https://orchard.example/grafting")
+        loaded(r)
+        compare(engine.desktopMode, true)
+        compare(engine.zoomFactor, 1.25)
+        r.store.setSetting("browser.zoom.orchard.example", 1)
+        r.store.setSetting("browser.desktop.orchard.example", false)
+    }
+
     // ---------------------------------------------------------------- compact layout
     function makeCompact() {
         const r = createTemporaryObject(compactComp, tc)

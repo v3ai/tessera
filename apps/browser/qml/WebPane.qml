@@ -13,6 +13,46 @@ Item {
     property bool isPrivate: false
     property real bottomInset: 0
     property var profiles: null              // WebProfiles.qml instance
+    property real zoomFactor: 1                 // per-host text size (spec 5.9 / 5.10)
+    property bool desktopMode: false            // per-host "Request Desktop Website"
+    // The profile's user agent is shared by its tabs: switch it right before this view loads.
+    function _applyAgent() {
+        if (profiles && view.profile && profiles.mobileAgent !== undefined && profiles.mobileAgent !== "")
+            view.profile.httpUserAgent = desktopMode ? profiles.desktopAgent : profiles.mobileAgent
+    }
+    onDesktopModeChanged: { _applyAgent(); if (view.url.toString() !== "") view.reload() }
+
+    // ---- find on page
+    property int findMatches: 0
+    property int findCurrent: 0
+    function findText(text, backward) {
+        view.findText(text, backward ? WebEngineView.FindBackward : 0)
+    }
+    function stopFind() {
+        view.findText("")
+        findMatches = 0
+        findCurrent = 0
+    }
+    // ---- back / forward lists ([{url, title, offset}], nearest first, at most 10)
+    readonly property var backList: _history(-1)
+    readonly property var forwardList: _history(1)
+    function _history(dir) {
+        void view.url                            // re-read after every navigation
+        const h = view.history
+        const m = h ? (dir < 0 ? h.backItems : h.forwardItems) : null
+        const out = []
+        if (!m)
+            return out
+        const n = m.rowCount()
+        for (let k = 0; k < n && out.length < 10; ++k) {
+            const row = dir < 0 ? n - 1 - k : k
+            const ix = m.index(row, 0)
+            out.push({ url: String(m.data(ix, 257 /* UrlRole */)), title: String(m.data(ix, 258 /* TitleRole */)),
+                       offset: dir * (k + 1) })
+        }
+        return out
+    }
+    function goBackOrForward(offset) { view.goBackOrForward(offset) }
 
     readonly property string url: view.url.toString()
     readonly property string title: view.title
@@ -37,8 +77,8 @@ Item {
     // ignoreUnknownSignals; the old one is ignored when the new one exists.
     readonly property bool _newPermissionApi: typeof view.permissionRequested === "function"
 
-    function load(u) { view.url = u }
-    function reload() { view.reload() }
+    function load(u) { _applyAgent(); view.url = u }
+    function reload() { _applyAgent(); view.reload() }
     function stop() { view.stop() }
     function goBack() { view.goBack() }
     function goForward() { view.goForward() }
@@ -48,6 +88,12 @@ Item {
         anchors.fill: parent
         anchors.bottomMargin: root.bottomInset
         profile: root.profiles ? (root.isPrivate ? root.profiles.incognito : root.profiles.normal) : null
+
+        zoomFactor: root.zoomFactor
+        onFindTextFinished: (result) => {
+            root.findMatches = result.numberOfMatches
+            root.findCurrent = result.activeMatch
+        }
 
         settings.javascriptCanOpenWindows: false
         settings.fullScreenSupportEnabled: false

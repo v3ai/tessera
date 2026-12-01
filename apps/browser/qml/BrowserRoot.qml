@@ -308,6 +308,46 @@ Item {
     }
     Component.onDestruction: saveTabs()
 
+    // ------------------------------------------------------------------ find, text size, desktop site
+    property bool findActive: false
+    function startFind() {
+        if (!currentTab || currentTab.showsStart)
+            return
+        if (editing)
+            endEditing()
+        collapseRaw = 0
+        findActive = true
+        findBar.open()
+    }
+    // Per-host text size (50-300 %) and desktop user agent, kept in browser.json settings.
+    readonly property var zoomSteps: [0.5, 0.75, 0.85, 1, 1.15, 1.25, 1.5, 1.75, 2, 2.5, 3]
+    function zoomFor(host) {
+        return host !== "" && store.settingsRevision >= 0 ? Number(store.setting("browser.zoom." + host, 1)) : 1
+    }
+    function desktopFor(host) {
+        return host !== "" && store.settingsRevision >= 0 && store.setting("browser.desktop." + host, false) === true
+    }
+    function stepZoom(dir) {
+        const host = currentTab ? currentTab.host : ""
+        if (host === "")
+            return
+        const z = zoomFor(host)
+        let i = 0
+        for (let k = 0; k < zoomSteps.length; ++k)
+            if (Math.abs(zoomSteps[k] - z) < Math.abs(zoomSteps[i] - z))
+                i = k
+        i = Math.max(0, Math.min(zoomSteps.length - 1, i + dir))
+        store.setSetting("browser.zoom." + host, zoomSteps[i])
+    }
+    function toggleDesktop() {
+        const host = currentTab ? currentTab.host : ""
+        if (host === "")
+            return
+        const on = !desktopFor(host)
+        store.setSetting("browser.desktop." + host, on)
+        showToast(on ? "Desktop website" : "Mobile website")
+    }
+
     // ------------------------------------------------------------------ tab persistence
     property bool _ready: false
     function saveTabs() {
@@ -332,7 +372,12 @@ Item {
         interval: 400
         onTriggered: root.saveTabs()
     }
-    onCurrentIndexChanged: if (_ready) saveTimer.restart()
+    onCurrentIndexChanged: {
+        if (_ready)
+            saveTimer.restart()
+        if (findActive)
+            findBar.close()
+    }
     Connections {
         target: tabsModel
         function onCountChanged() { if (root._ready) saveTimer.restart() }
@@ -469,6 +514,8 @@ Item {
                 initialUrl: startUrl
                 restoredTitle: savedTitle
                 deferred: lazy
+                zoomFactor: root.zoomFor(tabItem.host)
+                desktopMode: root.desktopFor(tabItem.host)
                 current: index === root.currentIndex
                 profiles: profileLoader.item
                 store: root.store
@@ -555,8 +602,8 @@ Item {
         onMoreClicked: pageMenu.present("medium")
         onSwipedUp: root.showOverview()
         onTabsLongPressed: (item) => root.showTabsMenu(item)
-        opacity: 1 - KitMotion.clamp(root.overviewProgress * 2, 0, 1)
-        enabled: !root.overviewOpen
+        opacity: (1 - KitMotion.clamp(root.overviewProgress * 2, 0, 1)) * (1 - findBar.opacity)
+        enabled: !root.overviewOpen && !root.findActive
         onSwiped: (dir) => {
             if (dir < 0) {
                 root.selectTab(prevIndex)
@@ -729,6 +776,25 @@ Item {
         onTabsRequested: root.showOverview()
         onLibraryRequested: (section) => library.show(section)
         onLayoutChosen: (l) => root.setBarLayout(l)
+        readonly property real zoom: root.currentTab ? root.zoomFor(root.currentTab.host) : 1
+        zoomPercent: Math.round(zoom * 100)
+        canZoomOut: zoom > root.zoomSteps[0]
+        canZoomIn: zoom < root.zoomSteps[root.zoomSteps.length - 1]
+        desktopMode: root.currentTab ? root.desktopFor(root.currentTab.host) : false
+        onFindRequested: root.startFind()
+        onZoomStep: (dir) => root.stepZoom(dir)
+        onDesktopToggled: root.toggleDesktop()
+    }
+
+    // Find on page: replaces the address bar while active (spec 5.9).
+    FindBar {
+        id: findBar
+        objectName: "findBar"
+        anchors.bottom: parent.bottom
+        width: parent.width
+        tab: root.currentTab
+        active: root.findActive
+        onDone: root.findActive = false
     }
 
     ReaderAppearance {

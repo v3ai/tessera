@@ -25,6 +25,8 @@ Item {
     property var profiles: null
     property var store: null
     property real bottomInset: 0              // collapsed address bar + home indicator
+    property real zoomFactor: 1               // per-host text size (1 = 100 %)
+    property bool desktopMode: false          // per-host desktop user agent
 
     readonly property Item engine: loader.item
     readonly property bool started: _started
@@ -90,6 +92,11 @@ Item {
         if (engine && engine.canGoForward)
             engine.goForward()
     }
+    function goBackOrForward(offset) { if (engine) engine.goBackOrForward(offset) }
+    readonly property var backList: engine && engine.backList ? engine.backList : []
+    readonly property var forwardList: engine && engine.forwardList ? engine.forwardList : []
+    function findText(text, backward) { if (engine && !showsStart) engine.findText(text, backward) }
+    function stopFind() { if (engine) engine.stopFind() }
 
     signal readerDetected()                    // a load finished on a readable page
     onReaderAvailableChanged: {
@@ -131,6 +138,8 @@ Item {
     }
     Binding { target: loader.item; property: "bottomInset"; value: tab.bottomInset; when: loader.item !== null }
     Binding { target: loader.item; property: "profiles"; value: tab.profiles; when: loader.item !== null }
+    Binding { target: loader.item; property: "zoomFactor"; value: tab.zoomFactor; when: loader.item !== null }
+    Binding { target: loader.item; property: "desktopMode"; value: tab.desktopMode; when: loader.item !== null }
     Connections {
         target: loader.item
         ignoreUnknownSignals: true      // downloadFinished exists only on the mock PageView; the engine path reports through WebProfiles

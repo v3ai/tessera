@@ -29,6 +29,14 @@ Sheet {
     signal readerAppearanceRequested()
     signal newTabRequested(string url)
     signal sendRequested()
+    // Find, text size and desktop site (spec 5.9).
+    property int zoomPercent: 100
+    property bool canZoomOut: true
+    property bool canZoomIn: true
+    property bool desktopMode: false
+    signal findRequested()
+    signal zoomStep(int dir)
+    signal desktopToggled()
 
     title: UrlUtil.displayHost(pageUrl) !== "" ? UrlUtil.displayHost(pageUrl) : (compact ? "Browser" : "Share")
     detents: ["medium", "large"]
@@ -139,6 +147,54 @@ Sheet {
                     }
                     sheet.dismiss()
                 }
+            }
+            ListRow {
+                objectName: "menuFind"
+                title: "Find on Page"
+                iconName: "search"
+                iconColor: KitTheme.gray
+                onClicked: { sheet.dismiss(); sheet.findRequested() }
+            }
+            ListRow {
+                objectName: "menuTextSize"
+                title: "Text Size"
+                iconName: "list"
+                iconColor: KitTheme.blue
+                selectable: false                    // the buttons inside take the taps
+                Row {
+                    spacing: KitTheme.spacing.xs
+                    NavButton {
+                        objectName: "textSmaller"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "A−"
+                        enabled: sheet.canZoomOut
+                        onClicked: { KitHaptics.selection(); sheet.zoomStep(-1) }
+                    }
+                    KitText {
+                        objectName: "textZoomLabel"
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 52
+                        horizontalAlignment: Text.AlignHCenter
+                        text: sheet.zoomPercent + " %"
+                        color: KitTheme.secondaryLabel
+                        elide: Text.ElideNone
+                    }
+                    NavButton {
+                        objectName: "textLarger"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "A+"
+                        bold: true
+                        enabled: sheet.canZoomIn
+                        onClicked: { KitHaptics.selection(); sheet.zoomStep(1) }
+                    }
+                }
+            }
+            ListRow {
+                objectName: "menuDesktop"
+                title: sheet.desktopMode ? "Request Mobile Website" : "Request Desktop Website"
+                iconName: "globe"
+                iconColor: KitTheme.indigo
+                onClicked: { sheet.dismiss(); sheet.desktopToggled() }
             }
             ListRow {
                 objectName: "menuDownloads"

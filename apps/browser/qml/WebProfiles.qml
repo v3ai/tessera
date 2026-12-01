@@ -48,11 +48,19 @@ QtObject {
         normal.clearHttpCache()
     }
 
+    // User agents for "Request Desktop Website" (spec 5.10): the engine default and the phone one.
+    property string desktopAgent: ""
+    property string mobileAgent: ""
+
     readonly property WebEngineProfile normal: WebEngineProfile {
         storageName: "tessera-browser"
         offTheRecord: false
         // Phone layouts: the engine's desktop agent with a mobile platform token (spec 5.10).
-        Component.onCompleted: httpUserAgent = BrowserEnv.mobileUserAgent(httpUserAgent)
+        Component.onCompleted: {
+            root.desktopAgent = httpUserAgent
+            root.mobileAgent = BrowserEnv.mobileUserAgent(httpUserAgent)
+            httpUserAgent = root.mobileAgent
+        }
         onDownloadRequested: (download) => root._handle(download, false)
     }
 
