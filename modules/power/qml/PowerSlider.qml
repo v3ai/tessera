@@ -15,9 +15,11 @@ Item {
     property string text
     property string icon: "system-shutdown-symbolic"
     property color knobColor: Theme.tileOn
-    property color glyphColor: Theme.tileGlyphOn
-    // Where the knob must be released, 0..1 of its travel.
-    property real threshold: 0.85
+    property color glyphColor: Theme.red
+    // Where the knob must be released, 0..1 of its travel; disarms below threshold - 0.04.
+    property real threshold: 0.9
+    // A highlight band sweeps the label (the hint that it slides).
+    property bool shimmer: true
     property bool enabled: true
     readonly property real progress: travel > 0 ? Motion.clamp(spring.value / travel, 0, 1) : 0
     readonly property bool dragging: drag.active
@@ -57,27 +59,65 @@ Item {
         objectName: "sliderTrack"
         anchors.fill: parent
         radius: height / 2
-        color: Theme.tileOff
+        color: PowerStyle.glass
     }
 
-    ShellText {
-        objectName: "sliderLabel"
-        anchors.centerIn: parent
-        anchors.horizontalCenterOffset: (knob.width + root.inset) / 2
-        text: root.text
-        font: Theme.title3
-        color: Theme.onWallpaper
+    // Label centred in the track area right of the knob; fades as the knob moves.
+    Item {
+        id: labelBox
+        objectName: "sliderLabelBox"
+        x: root.inset + knob.width
+        width: root.width - x - root.inset
+        height: root.height
         opacity: Motion.clamp(1 - root.progress * 2.2, 0, 1)
+        ShellText {
+            id: label
+            objectName: "sliderLabel"
+            anchors.centerIn: parent
+            text: root.text
+            font: Theme.title3
+            color: Theme.onWallpaper
+            opacity: PowerStyle.labelBaseOpacity
+        }
+        // Shimmer: a bright copy of the label seen through a moving band.
+        Item {
+            id: band
+            objectName: "sliderShimmer"
+            visible: root.shimmer && root.visible
+            readonly property real bandWidth: PowerStyle.shimmerWidth
+            property real phase: 0
+            x: label.x - bandWidth + phase * (label.width + bandWidth)
+            y: label.y
+            width: bandWidth
+            height: label.height
+            clip: true
+            ShellText {
+                x: label.x - band.x
+                text: root.text
+                font: Theme.title3
+                color: Theme.onWallpaper
+                // brightest in the middle of the band
+                opacity: 1
+            }
+            NumberAnimation on phase {
+                running: band.visible && !ShellState.reduceMotion && root.progress < 0.01
+                loops: Animation.Infinite
+                from: 0; to: 1
+                duration: PowerStyle.shimmerPeriodMs
+            }
+        }
     }
 
+    // White 25 % fill behind the knob as it moves.
     Rectangle {
+        objectName: "sliderFill"
         anchors.verticalCenter: parent.verticalCenter
         x: root.inset
         height: knob.height
         width: knob.x + knob.width - root.inset
         radius: height / 2
-        color: root.knobColor
-        opacity: 0.25 * root.progress
+        color: PowerStyle.fill
+        opacity: root.progress > 0 ? 1 : 0
     }
 
     Rectangle {
@@ -94,7 +134,7 @@ Item {
         Icon {
             anchors.centerIn: parent
             name: root.icon
-            size: Theme.iconSize.medium
+            size: PowerStyle.knobGlyph
             color: root.glyphColor
         }
     }

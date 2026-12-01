@@ -22,8 +22,12 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - sets `AppWindowModel.windowSize` / `fullscreenSize` (points; minus the keyboard while it serves an app)
   - routes focus: the `focused` window gets `takeFocus()` only while unlocked and search is closed; otherwise focus leaves app surfaces (keep this when animating)
 - **AppSwitcher**
-  - child objectNames: `homeIndicator`, `homeGesture` (tests rely on them)
+  - child objectNames: `homeIndicator`, `homeGesture`, `noRecentApps`, `indicatorRevealZone`; per card
+    `switcherCard`, `cardBody`, `cardLabel`, `cardDim`, `cardShadow` (tests rely on them)
   - cards: root windows only (`parentWindowId < 0`)
+  - layout (readonly): `cardScale` (0.66), `cardW`/`cardH`, `cardRadius` (26), `focusX` (0.567 W), `cardCenterY`
+    (0.49 H), `step`, `scrollPos`, `focusIndex` (= scrollPos / step), `fq(q)` / `fqInv(f)` (layout curve)
+  - `appFullscreen` (defaults to `ShellState.appFullscreen`, overridable), `indicatorHideMs` (3000)
 
 ## ShellState
 
@@ -39,8 +43,20 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Swipe up and pause -> card switcher; flick cards up to close; tap card to activate
 - Horizontal swipe on home indicator switches to previous/next app
 - App launch zooms from ShellState.launchOrigin; going home zooms back to `Registry.object("homescreen").iconRect(appId)`, falling back to a centred shrink when that rect is empty (app launched from search, a notification or the switcher, or icon on another page)
-- Home indicator hides while `appFullscreen` (the gesture still works)
-- Screens: `switcher.png`, `app-open.png`, `home-gesture-mid.png` (use --script)
+- Home indicator: 100 % in normal apps (no idle dimming); in full-screen apps shown on entry, hidden after 3 s
+  without touches in the bottom 60 pt, back on any touch there; fades with the card during a gesture; hidden in the
+  switcher and on the home screen; dark/light by the content's luminance with hysteresis (0.62 / 0.48)
+- Bottom-edge gestures work on the home screen too (unlocked, setup done, no CC/NC/search/power sheet): swipe up and
+  pause opens the switcher (cards rise from below, newest in focus; "No recent apps" without apps), a quick flick up
+  calls `ShellState.goHome()` (closes a folder / app library / edit mode, else page 1), a swipe right brings the newest
+  app in from the left
+- Switcher layout per spec 6.1: newest card rightmost and on top, focus at 0.567 W, asymmetric spacing (+0.76 / -0.26 /
+  -0.10 card widths), same y, older cards slightly smaller and dimmed, 26 pt corners, shadows, labels above the top-left
+  (fading for piled cards). Opened from an app the previous app is in focus and the current one peeks in at the right.
+- Pause detection by deceleration (hard stop arms at once, < 60 pt/s for 100 ms arms gently); an up-then-sideways fling
+  (arc) switches to the neighbour app
+- Screens: `switcher.png`, `switcher-dark.png`, `switcher-from-home.png`, `app-open.png`, `home-gesture-mid.png`,
+  `home-gesture-mid-dark.png`, `home-paused.png`, `quick-switch-mid.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L appswitcher` passes with no QML warnings
 - Existing tests in `modules/appswitcher/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/appswitcher/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -48,7 +64,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 ## iOS behaviors
 
 - [x] Window follows finger (scale + translate + corner radius) during the home gesture; sideways 1:1
-- [x] Pause detection (~150 ms rest, haptic) -> switcher cards with spring layout
+- [x] Pause detection by deceleration (hard stop / gentle stop, haptic) -> switcher cards with spring layout
 - [x] Velocity decides on release: moving up -> home, moving down -> back into the app, a nearly still
   finger (or the 150 ms pause) -> switcher; after the pause the card keeps following the finger and can be
   dragged back down into the app
@@ -57,8 +73,10 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - [x] Tapping an icon during the close zoom launches with a zoom; a splash (window colour + icon) zooms
   from the tap until the client maps its first buffer (5 s timeout shrinks back)
 - [x] The app keeps keyboard focus and its size during drags and quick switches
-- [x] Switcher row: older apps to the left (overlapping, parallax on the right), newer on top
-- [x] Indicator auto-dims after 3 s in an app, light/dark follows the content
+- [x] Switcher row: older apps pile up to the left, newer on top; previous app in focus when opened from an app
+- [x] Indicator always shown in apps, auto-hides only in full screen, light/dark follows the content
+- [x] Home screen: swipe up and hold opens the switcher, swipe right brings the newest app, flick = home again
+- [x] Arc switch (up then sideways fling)
 - [x] Quick app switching along the bottom edge (rubber band without a neighbour)
 - [x] Flick a card up to close, tap a card to zoom it open, tap the background / swipe up to go home
 - [x] Launch zoom from the icon rect, close zoom into the icon (centred fade when no icon rect)
@@ -88,7 +106,7 @@ scaled/translated, so clients never relayout) whenever anything but `idle` happe
 
 ## Tests
 
-- `tests/tst_appswitcher.qml`: 39 behavior tests (drags with timing, flick vs pause vs cancel, switcher
+- `tests/tst_appswitcher.qml`: behavior tests (drags with timing, flick vs pause vs cancel, switcher
   scroll/close/tap, quick switch, interrupt mid-flight, launch origin, reduceMotion, lock).
 - `tests/gestures/*.json`: scripted end-to-end gestures with `expect` steps through the whole shell
   (`appswitcher.gesture_*` ctests, run with `tessera-shot --backend software --strict`).
@@ -97,9 +115,12 @@ scaled/translated, so clients never relayout) whenever anything but `idle` happe
 
 ```sh
 scripts/build.sh && ctest --test-dir build -L appswitcher --output-on-failure
-build/bin/tessera-shot --windows browser,notes --state '{"switcherOpen":true}' --out modules/appswitcher/screens/switcher.png
+build/bin/tessera-shot --windows phone,browser,notes,mail --state '{"switcherOpen":true}' --after-ms 1200 --out modules/appswitcher/screens/switcher.png
+build/bin/tessera-shot --dark --windows phone,browser,notes,mail --state '{"switcherOpen":true}' --after-ms 1200 --out modules/appswitcher/screens/switcher-dark.png
+build/bin/tessera-shot --windows phone,browser,notes --script '[{"js":"ShellState.goHome()"},{"wait":900},{"state":{"switcherOpen":true}},{"wait":1000}]' --out modules/appswitcher/screens/switcher-from-home.png
 build/bin/tessera-shot --windows notes --out modules/appswitcher/screens/app-open.png
-build/bin/tessera-shot --windows notes --script '[{"drag":{"from":[196,848],"to":[196,600],"ms":300,"release":false}}]' --out modules/appswitcher/screens/home-gesture-mid.png
+build/bin/tessera-shot --windows notes --script '[{"drag":{"from":[196,848],"to":[196,782],"ms":200,"release":false}},{"wait":300}]' --out modules/appswitcher/screens/home-gesture-mid.png
+build/bin/tessera-shot --windows notes --script '[{"drag":{"from":[196,848],"to":[196,600],"ms":300,"release":false}},{"wait":700}]' --out modules/appswitcher/screens/home-paused.png
 build/bin/tessera-shot --windows browser,notes --script modules/appswitcher/tests/gestures/pause-switcher.json --out /tmp/x.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

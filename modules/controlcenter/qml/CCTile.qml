@@ -16,6 +16,8 @@ Item {
     property real glyphSize: Theme.iconSize.tileGlyph
     property real cornerRadius: Theme.radius.tile
     property bool dimmed: false
+    // Action buttons (timer, calculator, camera): no on state; press darkens.
+    property bool momentary: false
     readonly property bool pressed: tap.pressed
     // Pressed tiles shrink a little; modules may grow instead (see pressedScale).
     property real pressedScale: 0.92
@@ -23,18 +25,23 @@ Item {
     signal clicked()
     signal longPressed()
 
-    opacity: dimmed ? 0.4 : 1
+    // Opening reveal (ControlCenter row stagger) multiplies in.
+    property real reveal: 1
+    opacity: (dimmed ? 0.4 : 1) * reveal
     scale: tap.pressed ? pressedScale : 1
     Behavior on scale { SpringBehavior { preset: Motion.snappy } }
 
     Rectangle {
         anchors.fill: parent
         radius: root.circle ? Math.min(width, height) / 2 : root.cornerRadius
-        color: root.active ? root.activeColor : root.inactiveColor
-        Behavior on color { ColorAnimation { duration: Motion.fast } }
+        color: root.active ? root.activeColor
+             : (root.momentary && tap.pressed) ? CCStyle.momentaryPressed : root.inactiveColor
+        border.width: (root.active || root.inactiveColor.a === 0) ? 0 : CCStyle.glassStroke
+        border.color: CCStyle.hairline
+        Behavior on color { ColorAnimation { duration: CCStyle.fillFadeMs } }
     }
 
-    Icon {
+    CCGlyph {
         anchors.centerIn: parent
         name: root.icon
         size: root.glyphSize

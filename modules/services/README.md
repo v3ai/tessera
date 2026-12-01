@@ -47,8 +47,46 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - mock only (false on a real backend; the properties above cannot be assigned, drive them with these): simulateIncomingCall/RemoteAnswer/RemoteHangup/Sms/Signal/Sim, simulateModem({available, simPresent, operatorName, technology, roaming}), simulateModemPresent/SimPresent, advanceClock, resetMock
   - ModemManager: calls arrive through Voice.CallAdded/CallDeleted and messages through Messaging.Added/Deleted (the ObjectManager only exports modems); a waiting call is answered with Voice.HoldAndAccept / HangupAndAccept
   - QML (module Tessera.Services): `CallOverlay` (the shell layer: IncomingCall with slide-to-answer, InCallScreen), `SlideToAnswer`
+    - In-call screen (apps-comm spec 3.7): 3 x 2 grid of 76 pt buttons, columns at W/2 -/+ 106, row 2 centre at H - 113,
+      row 1 112 pt above. objectNames (with `row`/`column` properties): `callSpeaker` `callMute` `callKeypad` /
+      `callHold` `callEnd` `callMessage`; also `inCallName`, `inCallStatus`, `inCallAvatar` (known contacts),
+      `inCallMinimize`, `dtmfKeypad`, `dtmfTyped`, `key0`..`key#`, `hideKeypad`, `callControls`.
+    - After a placed or answered call ends, "Call Ended" (or "Call Failed") stays for 1.2 s with the buttons
+      disabled, then the screen slides down (`CallOverlay.ended`). A missed ring has no ended state.
+    - Message opens `sms:<number>` (handler of `x-scheme-handler/sms`, else Messages) and parks the call screen;
+      `InCallScreen.lastMessageUri` records it.
 - **Flashlight** (backend "mock", "sysfs" or "none")
   - available, on, intensity, levels
+
+## Call log and proximity (apps-comm S-2, S-4)
+
+- `Telephony.callLogPath()` / `setCallLogPath(path)` / `callLog()`: every finished call (rings nobody
+  answered as "missed") is appended to `$XDG_DATA_HOME/tessera/calls.json` as
+  `{id, number, name, direction: "out" | "in" | "missed", time (start, ms), duration (s)}`, newest last,
+  at most 500 rows. Not written in mock or ephemeral sessions unless a path is set. The Phone app merges it
+  by `id` (apps/phone follow-up).
+- `Display.proximitySensor`, `proximityNear`, `blankedByProximity`: while a call is dialing, active or held,
+  Display claims iio-sensor-proxy's proximity sensor (`ClaimProximity`) and takes the panel dark while
+  something is near; a ringing phone is never blanked. `Display.simulateProximity(near)` (mock only).
+
+## Live activities (lockscreen spec 13.1, SV-1)
+
+- `LiveActivities` (C++ `LiveActivityStore`, a list model, newest first; roles `activityId`, `appId`,
+  `appName`, `iconName`, `template`, `attributes`, `activityState`, `relevance`, `staleTime`, `stale`,
+  `phase`, `startTime`, `endTime`, `dismissAt`, `accent`, `background`, `actions`).
+- `start(appId, template, attributes, state, relevance, staleMs, options)` -> id (0 + `lastError` when
+  rejected), `update(id, state, alert, staleMs)`, `end(id, finalState, dismissMs)` (0 default 4 h, -1 now),
+  `dismiss(id)` (user swipe, emits `dismissed`), `invokeAction(id, key)` (emits `actionInvoked`), `get(id)`.
+- Templates: progress, timer, score, call, media, generic. Limits: attributes + state <= 4 KB, 5 live per
+  app, 2 actions, auto-end 8 h after start, ended ones stay <= 4 h and never past 12 h after start; stale
+  after `staleTime` until fresh data arrives.
+- An alerting update while locked calls `ShellState.requestWake("activity")`; `alerted(id)` lets the
+  notifications module show a banner when unlocked.
+- D-Bus: `org.tessera.LiveActivities1` at `/org/tessera/LiveActivities` (session bus, not in mock mode):
+  `Start(s app_id, s template, a{sv} attributes, a{sv} state, d relevance, x stale_ms) -> u`,
+  `Update(u id, a{sv} state, b alert, x stale_ms)`, `End(u id, a{sv} final_state, x dismiss_ms)`, signals
+  `ActionInvoked(u id, s key)`, `Dismissed(u id)`; rejected calls return `InvalidArgs`.
+- Mock: `TESSERA_MOCK_LIVE=1` seeds a timer and a delivery. Tests: `setNow(ms)` / `advanceClock(ms)`.
 
 ## ShellState
 
@@ -66,7 +104,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - API additions are fine; renames/removals need a core-request
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L services` passes with no QML warnings
 - Existing tests in `modules/services/tests/` keep passing (extend them, do not delete assertions without a core-request)
-- Screenshots committed to `modules/services/screens/` (light + dark where relevant), made with `tessera-shot` listed here; the Commands block below writes them: `telephony-incoming-{light,dark}.png`, `telephony-incall-{light,dark}.png`, `telephony-waiting-{light,dark}.png`, `telephony-slide-mid.png`
+- Screenshots committed to `modules/services/screens/` (light + dark where relevant), made with `tessera-shot` listed here; the Commands block below writes them: `telephony-incoming-{light,dark}.png`, `telephony-incall-{light,dark}.png`, `telephony-ended.png`, `telephony-keypad.png`, `telephony-waiting-{light,dark}.png`, `telephony-slide-mid.png`
 
 ## iOS behaviors TODO
 
@@ -98,6 +136,10 @@ for m in light dark; do
     '[{"js":"Telephony.simulateIncomingCall(\"+49 151 5550123\", \"Maya Lindqvist\")"},{"wait":900}]'
   build/bin/tessera-shot $C --$m --after-ms 300 --out modules/services/screens/telephony-incall-$m.png --script \
     '[{"js":"Telephony.dial(\"+49 30 1234567\"); Telephony.simulateRemoteAnswer(); Telephony.advanceClock(125000)"},{"wait":1200}]'
+  build/bin/tessera-shot $C --dark --after-ms 0 --out modules/services/screens/telephony-ended.png --script \
+    '[{"js":"Telephony.simulateIncomingCall(\"+49 151 5550123\", \"Maya Lindqvist\"); Telephony.accept(); Telephony.advanceClock(65000)"},{"wait":1200},{"js":"Telephony.hangup()"},{"wait":400}]'
+  build/bin/tessera-shot $C --dark --after-ms 300 --out modules/services/screens/telephony-keypad.png --script \
+    '[{"js":"Telephony.dial(\"+49 30 1234567\"); Telephony.simulateRemoteAnswer()"},{"wait":900},{"tap":[302,626]},{"wait":500},{"tap":[196,442]},{"tap":[302,442]},{"wait":300}]'
   build/bin/tessera-shot $C --$m --after-ms 300 --out modules/services/screens/telephony-waiting-$m.png --script \
     '[{"js":"Telephony.dial(\"+49 30 1234567\"); Telephony.simulateRemoteAnswer(); Telephony.simulateIncomingCall(\"+49 151 5550123\", \"Maya Lindqvist\")"},{"wait":900}]'
 done

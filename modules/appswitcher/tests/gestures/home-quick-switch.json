@@ -1,0 +1,9 @@
+[
+  {"wait": 700},
+  {"js": "ShellState.goHome()"},
+  {"wait": 900},
+  {"drag": {"from": [40, 846], "to": [320, 846], "ms": 220}},
+  {"wait": 900},
+  {"expect": {"appVisible": true, "foregroundAppId": "org.tessera.mock.notes", "switcherOpen": false}},
+  {"expectWindows": 2}
+]

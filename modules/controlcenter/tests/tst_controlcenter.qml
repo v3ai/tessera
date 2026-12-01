@@ -201,19 +201,96 @@ Item {
             mouseRelease(root, 330, 120)
             tryVerify(function () { return !cc.animating })
         }
-        function test_sliderReadoutOnPress() {
+        function test_sliderPressHintWithoutReadout() {
             openCC()
             var s = item("brightnessSlider")
-            var r = findChild(s, "sliderReadout")
-            compare(r.opacity, 0)
+            verify(!findChild(s, "sliderReadout"), "no readout (spec 4.6)")
             var p = center(s)
             mousePress(root, p.x, p.y)
-            mouseMove(root, p.x, p.y - 20); wait(20)
-            mouseMove(root, p.x, p.y - 40)
-            tryVerify(function () { return r.opacity > 0.9 })
-            verify(s.scale > 1.04)
-            mouseRelease(root, p.x, p.y - 40)
-            tryVerify(function () { return r.opacity === 0 })
+            tryVerify(function () { return s.scale > 1.03 })     // grows toward 1.04 before any drag
+            verify(s.scale <= 1.041)
+            mouseRelease(root, p.x, p.y)
+            tryVerify(function () { return Math.abs(s.scale - 1) < 0.002 })
+        }
+        function test_sliderOverDragStretchesAndOneRigidHaptic() {
+            openCC()
+            Audio.muted = false
+            Audio.volume = 0.6
+            var s = item("volumeSlider")
+            var track = findChild(s, "sliderTrack")
+            var p = center(s)
+            var n = Haptics.eventCount
+            mousePress(root, p.x, p.y)
+            for (var i = 1; i <= 16; ++i) { mouseMove(root, p.x, p.y - i * 12); wait(5) }
+            compare(Audio.volume, 1)
+            verify(track.scaleY > 1.01, "stretched past the top: " + track.scaleY)
+            verify(track.scaleY <= 1.12)
+            verify(s.stretchX < 1)
+            // exactly one Rigid haptic on arrival, no detents on the way
+            compare(Haptics.eventCount, n + 1)
+            compare(Haptics.lastEvent, "impact-rigid")
+            mouseRelease(root, p.x, p.y - 192)
+            tryVerify(function () { return Math.abs(track.scaleY - 1) < 0.001 }, 3000)
+        }
+        function test_sliderNoDetents() {
+            openCC()
+            Display.brightness = 0.2
+            var s = item("brightnessSlider")
+            var p = center(s)
+            var n = Haptics.eventCount
+            mousePress(root, p.x, p.y)
+            for (var i = 1; i <= 10; ++i) { mouseMove(root, p.x, p.y - i * 8); wait(5) }
+            mouseRelease(root, p.x, p.y - 80)
+            verify(Display.brightness > 0.6 && Display.brightness < 0.99)
+            compare(Haptics.eventCount, n)
+        }
+        function test_longPressExpandsBrightness() {
+            openCC()
+            var s = item("brightnessSlider")
+            var p = center(s)
+            mousePress(root, p.x, p.y)
+            tryVerify(function () { return cc.expanded }, 2000)
+            mouseRelease(root, p.x, p.y)
+            compare(cc.expandedSlider, "brightness")
+            var ex = item("ccSliderExpanded")
+            tryVerify(function () { return ex.visible && !cc.animating }, 3000)
+            compare(ex.width, 320); compare(ex.height, 440)
+            compare(findChild(ex, "expandedSliderTitle").text, "Brightness")
+            var tall = findChild(ex, "expandedSlider")
+            compare(tall.width, 112); compare(tall.height, 300)
+            // the toggles work
+            var dark = ShellState.darkMode
+            var t = findChild(ex, "appearanceToggle")
+            var tp = t.mapToItem(root, t.width / 2, 28)
+            mouseClick(root, tp.x, tp.y)
+            compare(ShellState.darkMode, !dark)
+            ShellState.darkMode = dark
+            verify(!findChild(ex, "autoBrightnessToggle").enabled)
+            // dragging the tall slider sets the brightness
+            Display.brightness = 0.5
+            var c = center(tall)
+            mousePress(root, c.x, c.y)
+            for (var i = 1; i <= 6; ++i) { mouseMove(root, c.x, c.y + i * 10); wait(5) }
+            mouseRelease(root, c.x, c.y + 60)
+            fuzzyCompare(Display.brightness, 0.5 - 60 / 300, 0.05)
+            // a tap outside the platter collapses
+            mouseClick(root, 20, root.height - 40)
+            tryVerify(function () { return !cc.expanded && !ex.visible }, 3000)
+            verify(ShellState.ccOpen)
+        }
+        function test_longPressExpandsVolumeWithOutputs() {
+            openCC()
+            var s = item("volumeSlider")
+            var p = center(s)
+            mousePress(root, p.x, p.y)
+            tryVerify(function () { return cc.expandedSlider === "volume" }, 2000)
+            mouseRelease(root, p.x, p.y)
+            var ex = item("ccSliderExpanded")
+            tryVerify(function () { return ex.visible && !cc.animating }, 3000)
+            verify(findChild(ex, "outputList").visible)
+            verify(!findChild(ex, "brightnessToggles").visible)
+            ShellState.ccOpen = false
+            tryVerify(function () { return !ex.visible }, 3000)
         }
         function test_stateTiles() {
             openCC()
@@ -231,6 +308,83 @@ Item {
             tapItem("appearanceTile"); compare(ShellState.darkMode, !dk)
             tapItem("appearanceTile"); compare(ShellState.darkMode, dk)
         }
+        // ---- grid and page-1 arrangement (spec 4.3 / 4.4, CC-2) on the FP4 (393 pt)
+        function test_gridGeometryFp4() {
+            openCC()
+            function rect(name) {
+                var it = item(name)
+                var p = it.mapToItem(cc, 0, 0)
+                return [Math.round(p.x * 2) / 2, Math.round(p.y * 2) / 2, it.width, it.height]
+            }
+            // m = (393 - 4 * 68 - 3 * 16) / 2 = 36.5; rows at 100 + 84 r
+            var expect = {
+                ccConnectivity: [36.5, 100, 152, 152], ccMedia: [204.5, 100, 152, 152],
+                rotationTile: [36.5, 268, 68, 68], ringerTile: [120.5, 268, 68, 68],
+                brightnessSlider: [204.5, 268, 68, 152], volumeSlider: [288.5, 268, 68, 152],
+                dndTile: [36.5, 352, 152, 68],
+                flashlightTile: [36.5, 436, 68, 68], timerTile: [120.5, 436, 68, 68],
+                calculatorTile: [204.5, 436, 68, 68], cameraTile: [288.5, 436, 68, 68],
+                appearanceTile: [36.5, 520, 68, 68], nightShiftTile: [120.5, 520, 68, 68],
+                lowPowerTile: [204.5, 520, 68, 68]
+            }
+            for (var n in expect) {
+                var r = rect(n)
+                for (var k = 0; k < 4; ++k)
+                    fuzzyCompare(r[k], expect[n][k], 0.01, n + " [" + k + "] " + r + " vs " + expect[n])
+            }
+        }
+        function test_shapes() {
+            openCC()
+            verify(item("rotationTile").circle)
+            verify(item("flashlightTile").circle)
+            compare(item("brightnessSlider").radius, 34)     // capsule
+            compare(item("ccMedia").radius, 30)
+            compare(item("ccConnectivity").radius, 30)
+            compare(findChild(item("dndTile"), "wideToggleFill").radius, 34)
+        }
+        function test_ringerTogglesSilentMode() {
+            openCC()
+            var was = Audio.silentMode
+            Audio.silentMode = false
+            verify(!item("ringerSlash").visible)
+            tapItem("ringerTile")
+            verify(Audio.silentMode)
+            verify(item("ringerTile").active)
+            verify(item("ringerSlash").visible)
+            tapItem("ringerTile")
+            verify(!Audio.silentMode)
+            Audio.silentMode = was
+        }
+        function test_dndWideToggleTitleAndValue() {
+            openCC()
+            ShellState.doNotDisturb = false
+            var t = item("dndTile")
+            compare(findChild(t, "wideToggleTitle").text, "Do Not Disturb")
+            compare(findChild(t, "wideToggleValue").text, "Off")
+            tapItem("dndTile")
+            verify(ShellState.doNotDisturb)
+            compare(findChild(t, "wideToggleValue").text, "On")
+            tryCompare(findChild(t, "wideToggleFill"), "color", Theme.tileOn)   // 0.15 s cross-fade
+        }
+        function test_onStateIsWhiteWithTintedGlyph() {
+            openCC()
+            ShellState.rotationLocked = true
+            var t = item("rotationTile")
+            compare(t.activeColor, Theme.tileOn)
+            compare(t.activeGlyph, Theme.red)
+            ShellState.rotationLocked = false
+        }
+        function test_lockedAppControlsKeepTheirCells() {
+            openCC()
+            var camX = item("cameraTile").x
+            var flashX = item("flashlightTile").x
+            ShellState.locked = true
+            verify(!item("timerTile").visible)
+            compare(item("flashlightTile").x, flashX)
+            compare(item("cameraTile").x, camX)
+            ShellState.locked = false
+        }
+
         // Settings and Control Center edit the same shell.conf: each sees the other's change live, and a
         // toggle here lands in the file (so Settings shows the truth) without undoing the other keys.
         function test_tilesFollowAndFeedBackToSettingsFile() {
@@ -276,6 +430,93 @@ Item {
             tapItem("mediaPlayPause")
             compare(Media.playing, !playing)
             verify(ShellState.ccOpen)
+        }
+
+        // ---- opening choreography (spec 4.2, CC-4)
+        function test_rowsRevealWithAStagger() {
+            cc._track(0.3)          // finger at 30 % of the pull (same path as the drag)
+            compare(cc.shown, 0.3)
+            var top = item("ccMedia"), row3 = item("dndTile"), row4 = item("flashlightTile")
+            verify(top.opacity > row3.opacity, top.opacity + " > " + row3.opacity)
+            verify(row3.opacity > row4.opacity || row4.opacity === 0)
+            verify(cc.rowScale(0) > cc.rowScale(3))
+            verify(cc.rowShift(0) > cc.rowShift(3))       // lower rows start further up
+            // status row waits until p 0.3
+            compare(item("ccStatusRow").opacity, 0)
+            cc._track(0.55)
+            verify(item("ccStatusRow").opacity > 0.4)
+            cc._track(0)
+        }
+        function test_rowsSettleFullyOpen() {
+            openCC()
+            for (var r = 0; r <= 4; ++r) {
+                compare(cc.rowOpacity(r), 1)
+                compare(cc.rowScale(r), 1)
+                compare(cc.rowShift(r), 0)
+            }
+            compare(item("ccContent").scale, 1)
+        }
+        function test_reduceMotionCrossFadesOnly() {
+            ShellState.reduceMotion = true
+            cc._track(0.3)          // finger at 30 % of the pull (same path as the drag)
+            compare(cc.shown, 0.3)
+            compare(cc.rowScale(3), 1)
+            compare(cc.rowShift(3), 0)
+            verify(item("ccMedia").opacity > 0 && item("ccMedia").opacity < 1)
+            cc._track(0)
+            ShellState.reduceMotion = false
+        }
+        function test_connectivityPressHintAndCancel() {
+            openCC()
+            var m = item("ccConnectivity")
+            var p = m.mapToItem(root, m.width / 2, 6)       // module background, between buttons
+            mousePress(root, p.x, p.y)
+            tryVerify(function () { return m.scale > 1.05 })
+            verify(m.scale <= 1.061)
+            mouseMove(root, p.x, p.y + 4)
+            verify(m.scale > 1.04, "small movement keeps the hint")
+            mouseMove(root, p.x, p.y + 16)
+            tryVerify(function () { return m.scale < 1.01 }, 1000, "10 pt movement cancels the hint")
+            mouseRelease(root, p.x, p.y + 16)
+            verify(!cc.expanded)
+        }
+
+        // ---- media module (spec 4.7, CC-6)
+        function test_mediaNotPlayingIsInert() {
+            openCC()
+            var had = Media.hasPlayer
+            var playing = Media.playing
+            Media.hasPlayer = false
+            compare(item("mediaTitle").text, "Not Playing")
+            verify(!item("mediaArtist").visible || item("mediaArtist").text === "")
+            var tr = item("mediaTransport")
+            fuzzyCompare(tr.opacity, 0.3, 0.001)
+            verify(!tr.enabled)
+            tapItem("mediaPlayPause")
+            compare(Media.playing, playing, "transport is inert")
+            Media.hasPlayer = had
+            compare(item("mediaTitle").text, Media.title)
+            verify(tr.enabled)
+            compare(tr.opacity, 1)
+        }
+        function test_mediaLayout() {
+            openCC()
+            Media.hasPlayer = true
+            var m = item("ccMedia")
+            var art = item("ccMediaArtBox")
+            compare(art.width, 48); compare(art.radius, 10)
+            compare(art.x, 16); compare(art.y, 16)
+            // title under the artwork
+            var t = item("mediaTitleBox")
+            verify(t.mapToItem(m, 0, 0).y >= art.y + art.height)
+            // transport evenly spread across the padded width, 18 pt above the bottom
+            var prev = item("mediaPrevious"), play = item("mediaPlayPause"), next = item("mediaNext")
+            var pc = prev.mapToItem(m, prev.width / 2, 0).x, mc = play.mapToItem(m, play.width / 2, 0).x
+            var nc = next.mapToItem(m, next.width / 2, 0).x
+            fuzzyCompare(mc - pc, nc - mc, 0.5)
+            fuzzyCompare(mc, m.width / 2, 0.5)
+            var glyphBottom = play.mapToItem(m, 0, play.height / 2).y + 14
+            fuzzyCompare(m.height - glyphBottom, 18, 0.5)
         }
 
         // ------------------------------------------------------------- sliders
@@ -417,6 +658,95 @@ Item {
             mouseRelease(root, 40, 770)
             compare(below.drags, 0)
             compare(below.taps, 0)
+        }
+
+        // ------------------------------------------------------------- glyphs
+        // Regression guard: every tile and slider glyph loads and draws something
+        // (module SVGs once rendered empty when the icon provider rejected qrc paths).
+        function inked(it) {
+            var img = grabImage(it)
+            for (var y = 0; y < img.height; y += 2) {
+                for (var x = 0; x < img.width; x += 2) {
+                    if (img.pixel(x, y).a > 0.3)
+                        return true
+                }
+            }
+            return false
+        }
+        function test_everyGlyphLoads() {
+            openCC()
+            var names = ["rotationTile", "dndTile", "appearanceTile", "nightShiftTile", "flashlightTile",
+                         "timerTile", "calculatorTile", "cameraTile", "lowPowerTile",
+                         "brightnessSlider", "volumeSlider"]
+            for (var i = 0; i < names.length; ++i) {
+                var g = findChild(item(names[i]), "glyphImage")
+                verify(g !== null, names[i] + " has a glyph image")
+                tryCompare(g, "status", Image.Ready, 2000)
+                verify(g.parent.name.length > 0, names[i] + " names a glyph")
+                if (g.parent.bundled)
+                    verify(inked(g), names[i] + " glyph " + g.parent.name + " is drawn")
+            }
+        }
+
+        // ---- CC status row and chrome row (spec 4.3, CC-3)
+        function test_statusRowShowsRotationLockAndBattery() {
+            openCC()
+            var row = item("ccStatusRow")
+            verify(row.visible)
+            verify(row.height === 44)
+            var rl = item("rotationLockIndicator")
+            ShellState.rotationLocked = false
+            verify(!rl.visible)
+            ShellState.rotationLocked = true
+            verify(rl.visible)
+            ShellState.doNotDisturb = true
+            verify(item("ccDndIndicator").visible)
+            var level = Battery.level
+            Battery.level = 0.64
+            compare(item("ccBatteryPercent").text, "64%")
+            Battery.level = level
+            // right ear stays inside the screen with the edge inset
+            var right = item("ccStatusRight")
+            var p = right.mapToItem(cc, 0, 0)
+            verify(p.x + right.width <= cc.width - 23.5, p.x + right.width)
+        }
+        function test_statusRowCarrierAndAirplane() {
+            openCC()
+            var row = item("ccStatusRow")
+            var oldCarrier = row.carrier, oldSim = row.simPresent, oldAvail = row.telephonyAvailable
+            row.telephonyAvailable = true
+            row.simPresent = true
+            row.carrier = ""
+            compare(item("ccCarrier").text, "Mobile")
+            row.carrier = "Netz"
+            compare(item("ccCarrier").text, "Netz")
+            row.simPresent = false
+            compare(item("ccCarrier").text, "No SIM")
+            verify(!item("ccSignalBars").visible)
+            Network.airplaneMode = true
+            verify(item("ccAirplane").visible)
+            verify(!item("ccCarrier").visible)
+            row.carrier = oldCarrier; row.simPresent = oldSim; row.telephonyAvailable = oldAvail
+        }
+        function test_alarmIndicatorAndHiddenPowerButton() {
+            openCC()
+            verify(!item("alarmIndicator").visible)
+            cc.alarmSet = true
+            verify(item("alarmIndicator").visible)
+            cc.alarmSet = false
+            // hidden until controlcenter may open the power sheet (core-request)
+            verify(!item("ccPowerButton").visible)
+            cc.powerButtonEnabled = true
+            var fired = 0
+            var f = function () { ++fired }
+            cc.powerRequested.connect(f)
+            tryVerify(function () { return item("ccPowerButton").visible })
+            var b = item("ccPowerButton")
+            var c = b.mapToItem(cc, b.width / 2, b.height / 2)
+            mouseClick(cc, c.x, c.y)
+            compare(fired, 1)
+            cc.powerRequested.disconnect(f)
+            cc.powerButtonEnabled = false
         }
 
         // MPRIS art is a URI: a percent-escaped file path must still load (the

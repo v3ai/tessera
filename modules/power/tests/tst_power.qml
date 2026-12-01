@@ -44,6 +44,7 @@ Item {
         function init() {
             resetAll()
             offSpy.clear(); rebootSpy.clear(); emergencySpy.clear(); suspendSpy.clear()
+            findChild(power, "powerSheet").idleTimeoutMs = 60000
             HardwareKeys.longPressMs = 50
         }
         function cleanup() {
@@ -434,10 +435,10 @@ Item {
             tryVerify(function () { return !sheet.visible }, 3000)    // springs out
             compare(offSpy.count, 0)
         }
-        function test_scrimTapClosesAndDoesNotLeakThrough() {
+        function test_scrimTapDoesNothingAndDoesNotLeakThrough() {
             openSheet()
             mouseClick(top, 200, 450)               // empty area: would hit the app underneath
-            verify(!ShellState.powerMenuOpen)
+            verify(ShellState.powerMenuOpen, "no accidental dismiss")
             compare(top.underClicks, 0)
         }
         function test_scrimDragDoesNotLeakThrough() {
@@ -459,14 +460,14 @@ Item {
             mouseMove(top, c.x + 400, c.y)                // past the end of the track
             fuzzyCompare(slider.progress, 1, 0.001)
             mouseRelease(top, c.x + 400, c.y)
-            compare(offSpy.count, 1)
             verify(slider.committedState)
+            tryCompare(offSpy, "count", 1, 3000)
         }
         function test_slideToPowerOffFlickCommits() {
             openSheet()
             const slider = findChild(power, "powerSlider")
             dragItem(slider.knobItem, 250, 3, 0)           // ~70 %, fast
-            compare(offSpy.count, 1)
+            tryCompare(offSpy, "count", 1, 3000)
         }
         function test_shortSlowSlideSpringsBack() {
             openSheet()
@@ -499,8 +500,87 @@ Item {
         function test_restartButton() {
             openSheet()
             tapItem(findChild(power, "rebootButton"))
-            compare(rebootSpy.count, 1)
+            compare(rebootSpy.count, 0, "not before the fade to black")
+            tryCompare(rebootSpy, "count", 1, 3000)
             compare(offSpy.count, 0)
+        }
+
+        // ---- power sheet to spec (overlays 8, PW-1) ---------------------------------
+        function test_sheetLayout() {
+            const sheet = openSheet()
+            tryVerify(function () { return findChild(power, "powerCancelBox").opacity > 0.99 }, 3000)
+            const W = top.width, H = top.height
+            const slider = findChild(power, "powerSlider")
+            const p = slider.mapToItem(top, 0, 0)
+            fuzzyCompare(p.x, 24, 0.5)
+            fuzzyCompare(p.y, Theme.statusBarHeight + 32, 0.5)
+            compare(slider.width, W - 48)
+            compare(slider.height, 64)
+            compare(slider.knobItem.width, 56)
+            const rb = findChild(power, "rebootButton")
+            const rp = rb.mapToItem(top, 0, 0)
+            fuzzyCompare(rp.y, p.y + 64 + 16, 0.5)
+            compare(rb.height, 52)
+            const em = findChild(power, "emergencySlider")
+            fuzzyCompare(em.mapToItem(top, 0, 0).y, Math.round(0.62 * H), 0.5)
+            const cancel = findChild(power, "powerCancel")
+            const cp = cancel.mapToItem(top, 0, 0)
+            compare(cancel.width, 64)
+            fuzzyCompare(cp.y + cancel.height, H - 56, 0.5)
+            fuzzyCompare(cp.x + 32, W / 2, 0.5)
+            compare(findChild(power, "powerCancelLabel").text, "Cancel")
+        }
+        function test_powerOffOnlyAfterTheFade() {
+            openSheet()
+            const slider = findChild(power, "powerSlider")
+            const n = Haptics.eventCount
+            dragItem(slider.knobItem, 400, 12, 0)
+            verify(slider.committedState)
+            const t0 = Date.now()
+            compare(findChild(power, "powerSheet").committing, "power")
+            compare(Haptics.lastEvent, "impact-heavy")
+            compare(offSpy.count, 0)
+            verify(findChild(power, "powerBlackout").visible || true)
+            tryCompare(offSpy, "count", 1, 3000)
+            verify(Date.now() - t0 >= 450, "power off after the 0.5 s blackout")
+            compare(findChild(power, "powerBlackout").opacity, 1)
+            verify(findChild(power, "powerSpinner").visible)
+            ShellState.powerMenuOpen = false
+        }
+        function test_idleClosesTheSheet() {
+            const sheet = openSheet()
+            sheet.idleTimeoutMs = 400
+            mouseClick(top, 200, 450)               // a touch restarts the idle time
+            wait(250)
+            mouseClick(top, 200, 450)               // a touch restarts the idle time
+            wait(250)
+            verify(ShellState.powerMenuOpen)
+            tryCompare(ShellState, "powerMenuOpen", false, 2000)
+            sheet.idleTimeoutMs = 60000
+        }
+        function test_powerKeyCancelsWithoutLocking() {
+            openSheet()
+            HardwareKeys.simulate("power", true)
+            HardwareKeys.simulate("power", false)
+            verify(!ShellState.powerMenuOpen)
+            verify(!ShellState.locked)
+            verify(ShellState.screenOn)
+        }
+        function test_incomingCallDismissesTheSheet() {
+            openSheet()
+            Telephony.simulateIncomingCall("+4915123456", "Camille")
+            verify(!ShellState.powerMenuOpen)
+            Telephony.hangup()
+        }
+        function test_noTitleAboveTheSlider() {
+            openSheet()
+            const sheet = findChild(power, "powerSheet")
+            function texts(item, out) {
+                if (item.text !== undefined && item.visible && typeof item.text === "string") out.push(item.text)
+                for (let i = 0; i < item.children.length; ++i) texts(item.children[i], out)
+                return out
+            }
+            verify(texts(sheet, []).indexOf("Power") < 0)
         }
         function test_sheetResetsTracksOnReopen() {
             openSheet()

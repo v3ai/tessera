@@ -26,7 +26,7 @@ Item {
     // (see docs/core-requests/statusbar.md); owners of those features set them.
     property bool cameraActive: false
     property bool microphoneActive: false
-    property bool alarmSet: false
+    property bool alarmSet: false            // shown in the Control Center status row, not here
     property bool locationActive: false
 
     // Emitted when the bar is tapped (shell: scroll the foreground app to top).
@@ -73,6 +73,63 @@ Item {
     readonly property int signalLevel: simMissing ? 0 : Math.max(0, Math.min(4, Math.ceil(Telephony.signalStrength * 4 - 0.05)))
     readonly property int wifiLevel: Math.max(1, Math.min(3, Math.ceil(Network.wifiStrength * 3 - 0.05)))
     readonly property int batteryPercent: Math.round(Battery.level * 100)
+    // Settings "battery percentage" (default on; no settings key yet, see core-request).
+    property bool showBatteryPercent: true
+
+    // ---- locked / cover sheet (lockscreen spec 18, SB-1): the big clock is on
+    // screen, so the left ear names the network instead of repeating the time.
+    // A call keeps its pill and time.
+    readonly property bool carrierMode: (ShellState.locked || ShellState.ncOpen) && !inCall
+    property string carrierName: Telephony.operatorName
+    readonly property string carrierText: Network.airplaneMode ? ""
+        : (telephonyAvailable && !simPresent) ? qsTr("No SIM")
+        : (telephonyAvailable && carrierName.length > 0) ? carrierName
+        : telephonyAvailable ? qsTr("Mobile")
+        : wifiShown ? Network.wifiSsid : ""
+
+    // ---- fixed styles (foundations 3.6, F-21): the bar never follows the text
+    // size setting, and the clock uses tabular figures so it does not jitter.
+    readonly property real fixedClockSize: 16
+    readonly property real fixedClockSpacing: -0.2
+    readonly property real fixedSmallSize: 11
+    readonly property real fixedCarrierSize: 15
+
+    // ---- layout (spec 3.1)
+    readonly property real contentCentreY: 23
+    readonly property real edgeInset: 20
+    readonly property real rightGap: 5
+    readonly property real earPadding: 12
+    readonly property bool wifiShown: Network.wifiEnabled && Network.wifiConnected
+    readonly property bool technologyWanted: cellularShown && !simMissing && !wifiShown
+                                             && Network.cellularEnabled && technology.length > 0
+    // Overflow (spec 3.2): drop the technology label, then move the privacy dot to
+    // the left ear, then draw Wi-Fi with two arcs. Battery and cellular never drop.
+    readonly property real rightAvailable: (width - rightZoneX) - 2 * earPadding
+    function _rightWidth(withTech, withPrivacy, wifiArcs) {
+        const items = []
+        if (withPrivacy && privacyActive) items.push(6)
+        if (Network.airplaneMode) items.push(14)
+        if (cellularShown) items.push(simMissing ? 40 : 17)
+        if (withTech && technologyWanted) items.push(technology.length * 7)
+        if (wifiShown) items.push(wifiArcs >= 3 ? 15.5 : 11)
+        if (Battery.present) items.push(27)
+        let w = 0
+        for (let i = 0; i < items.length; ++i) w += items[i]
+        return w + Math.max(0, items.length - 1) * rightGap
+    }
+    readonly property bool dropTechnology: _rightWidth(true, true, 3) > rightAvailable
+    readonly property bool privacyInLeftEar: _rightWidth(false, true, 3) > rightAvailable
+    readonly property bool wifiTwoArcs: _rightWidth(false, false, 3) > rightAvailable
+    // In a call the pill alternates between the call text and the clock every 4 s.
+    property real durationShown: 1
+    Behavior on durationShown { NumberAnimation { duration: Math.round(300 * Motion.timeScale) } }
+    Timer {
+        interval: 4000
+        repeat: true
+        running: root.inCall && Telephony.callState === "active"
+        onRunningChanged: if (!running) root.durationShown = 1
+        onTriggered: root.durationShown = root.durationShown > 0.5 ? 0 : 1
+    }
 
     // Fade driven by the Control Center pull: 1 -> 0 over the first half of it.
     readonly property real pullFade: ShellState.ccOpen ? 0 : Motion.clamp(1 - ShellState.ccProgress * 2, 0, 1)
@@ -83,7 +140,8 @@ Item {
         width: parent.width
         height: Theme.statusBarHeight
         opacity: root.pullFade
-        visible: !ShellState.ccOpen && !ShellState.appFullscreen && opacity > 0.001
+        // hidden under the power sheet as well (overlays spec 8.2)
+        visible: !ShellState.ccOpen && !ShellState.appFullscreen && !ShellState.powerMenuOpen && opacity > 0.001
 
         TapHandler {
             id: barTap
@@ -92,7 +150,7 @@ Item {
             onTapped: root.tapped()
         }
 
-        // ------------------------------------------------------------ left zone
+        // ------------------------------------------------------------ left ear
         Item {
             id: leftZone
             objectName: "leftZone"
@@ -100,99 +158,86 @@ Item {
             width: root.leftZoneWidth
             height: parent.height
 
-            ShellText {
-                id: clock
-                objectName: "clock"
-                anchors.verticalCenter: parent.verticalCenter
-                x: root.hasCutout ? (leftZone.width - width) / 2 : 28
-                text: Clock.time
-                font: Theme.statusBar
-                color: root.foreground
-                opacity: 1 - root.callPresence
-                scale: Motion.mix(1, 0.9, root.callPresence)
-            }
-
-            Rectangle {
-                id: pill
-                objectName: "callPill"
-                property real pressedScale: 1
-                Behavior on pressedScale { SpringBehavior { preset: Motion.snappy } }
-                anchors.verticalCenter: parent.verticalCenter
-                x: root.hasCutout ? Math.max(8, (leftZone.width - width) / 2) : 14
-                height: 24
-                width: Math.min(pillRow.implicitWidth + 16, leftZone.width - 12)
-                radius: height / 2
-                color: Theme.green
-                opacity: root.callPresence
-                scale: Motion.mix(0.9, 1, root.callPresence) * pressedScale
-                visible: root.inCall || opacity > 0.001
-
-                TapHandler {
-                    objectName: "callPillTap"
-                    gesturePolicy: TapHandler.ReleaseWithinBounds
-                    onPressedChanged: if (pressed) pill.pressedScale = 0.94; else pill.pressedScale = 1
-                    onTapped: {
-                        Haptics.impact(Haptics.Light)
-                        root.callPillTapped()
-                        root.returnToCall()
-                    }
-                }
-                Row {
-                    id: pillRow
-                    anchors.centerIn: parent
-                    spacing: 4
-                    Icon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        name: "call-start-symbolic"
-                        color: "#FFFFFF"
-                        size: 13
-                    }
-                    ShellText {
-                        anchors.verticalCenter: parent.verticalCenter
-                        objectName: "callText"
-                        text: root.callText
-                        font: Theme.footnote
-                        color: "#FFFFFF"
-                    }
-                }
-            }
-        }
-
-        // ----------------------------------------------------------- right zone
-        Item {
-            id: rightZone
-            objectName: "rightZone"
-            x: root.rightZoneX
-            width: root.width - root.rightZoneX
-            height: parent.height
-
+            // Clock, then one mode glyph 4 pt right of it (DND wins over location),
+            // and the privacy dot when the right ear overflows. Centred in the ear.
             Row {
-                id: rightRow
-                objectName: "rightRow"
-                anchors.verticalCenter: parent.verticalCenter
-                // Centred in the zone, but never wider than it.
-                x: Math.max(4, (rightZone.width - width) / 2)
+                id: leftGroup
+                objectName: "leftGroup"
+                y: root.contentCentreY - height / 2
+                x: root.hasCutout ? Math.max(root.edgeInset, (leftZone.width - width) / 2) : 28
                 spacing: 4
 
-                // Privacy dots: camera green, microphone orange.
-                Row {
-                    objectName: "privacyDots"
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 3
-                    visible: cameraDot.active || microphoneDot.active
-                    Presence {
-                        id: cameraDot
-                        objectName: "cameraDot"
-                        anchors.verticalCenter: parent.verticalCenter
-                        shown: root.cameraActive
-                        Rectangle { width: 7; height: 7; radius: 3.5; color: Theme.green }
+                Item {
+                    id: clockBox
+                    width: root.carrierMode ? carrierLabel.implicitWidth
+                         : Math.max(clock.implicitWidth, root.inCall ? callText.implicitWidth : 0)
+                    height: clock.implicitHeight
+                    // Call pill: a green capsule behind the clock (spec 3.5).
+                    Rectangle {
+                        id: pill
+                        objectName: "callPill"
+                        property real pressedScale: 1
+                        Behavior on pressedScale { SpringBehavior { preset: Motion.snappy } }
+                        anchors.centerIn: parent
+                        height: 24
+                        width: Math.min(clockBox.width + 16, leftZone.width - 2 * 6)
+                        radius: height / 2
+                        color: Theme.green
+                        opacity: root.callPresence
+                        scale: Motion.mix(0.9, 1, root.callPresence) * pressedScale
+                        visible: root.inCall || opacity > 0.001
+
+                        TapHandler {
+                            objectName: "callPillTap"
+                            gesturePolicy: TapHandler.ReleaseWithinBounds
+                            onPressedChanged: if (pressed) pill.pressedScale = 0.94; else pill.pressedScale = 1
+                            onTapped: {
+                                Haptics.impact(Haptics.Light)
+                                root.callPillTapped()
+                                root.returnToCall()
+                            }
+                        }
                     }
-                    Presence {
-                        id: microphoneDot
-                        objectName: "microphoneDot"
+                    ShellText {
+                        id: clock
+                        objectName: "clock"
+                        anchors.centerIn: parent
+                        text: Clock.time
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.fixedClockSize
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: root.fixedClockSpacing
+                        font.features: { "tnum": 1 }
+                        color: root.inCall ? Theme.onWallpaper : root.foreground
+                        opacity: 1 - root.callPresence * root.durationShown
+                        visible: !root.carrierMode
+                    }
+                    ShellText {
+                        id: carrierLabel
+                        objectName: "carrierLabel"
+                        anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        shown: root.microphoneActive
-                        Rectangle { width: 7; height: 7; radius: 3.5; color: Theme.orange }
+                        visible: root.carrierMode
+                        text: root.carrierText
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.fixedCarrierSize
+                        font.weight: Font.DemiBold
+                        color: root.foreground
+                    }
+                    // Call duration (or "Calling" / "On hold") alternating with the clock.
+                    ShellText {
+                        id: callText
+                        objectName: "callText"
+                        anchors.centerIn: parent
+                        text: root.callText
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.fixedClockSize
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: root.fixedClockSpacing
+                        font.features: { "tnum": 1 }
+                        color: Theme.onWallpaper
+                        opacity: root.callPresence * root.durationShown
+                        visible: opacity > 0.001
                     }
                 }
 
@@ -203,23 +248,46 @@ Item {
                     IndicatorGlyph { kind: "moon"; color: root.foreground }
                 }
                 Presence {
-                    objectName: "rotationLockIndicator"
-                    anchors.verticalCenter: parent.verticalCenter
-                    shown: ShellState.rotationLocked
-                    IndicatorGlyph { kind: "rotationLock"; color: root.foreground }
-                }
-                Presence {
-                    objectName: "alarmIndicator"
-                    anchors.verticalCenter: parent.verticalCenter
-                    shown: root.alarmSet
-                    IndicatorGlyph { kind: "alarm"; color: root.foreground }
-                }
-                Presence {
                     objectName: "locationIndicator"
                     anchors.verticalCenter: parent.verticalCenter
-                    shown: root.locationActive
+                    shown: root.locationActive && !ShellState.doNotDisturb
                     IndicatorGlyph { kind: "location"; color: root.foreground }
                 }
+                Loader {
+                    objectName: "privacyLeftSlot"
+                    anchors.verticalCenter: parent.verticalCenter
+                    active: root.privacyInLeftEar && root.privacyActive
+                    sourceComponent: privacyDotComponent
+                }
+            }
+        }
+
+        // ----------------------------------------------------------- right ear
+        Item {
+            id: rightZone
+            objectName: "rightZone"
+            x: root.rightZoneX
+            width: root.width - root.rightZoneX
+            height: parent.height
+
+            Row {
+                id: rightRow
+                objectName: "rightRow"
+                y: root.contentCentreY - height / 2
+                // Centred in the ear, never closer than the edge inset.
+                x: Math.max(4, Math.min((rightZone.width - width) / 2, rightZone.width - width - root.edgeInset))
+                spacing: root.rightGap
+
+                // Privacy dot: green camera wins over orange microphone.
+                Loader {
+                    objectName: "privacyDots"
+                    anchors.verticalCenter: parent.verticalCenter
+                    active: root.privacyActive && !root.privacyInLeftEar
+                    visible: active
+                    sourceComponent: privacyDotComponent
+                }
+
+                // Airplane replaces the bars.
                 Presence {
                     objectName: "airplaneIndicator"
                     anchors.verticalCenter: parent.verticalCenter
@@ -227,55 +295,86 @@ Item {
                     IndicatorGlyph { kind: "airplane"; color: root.foreground }
                 }
 
-                // Cellular: bars + technology, or "No SIM".
-                Row {
+                // Cellular: bars, or "No SIM".
+                Item {
+                    id: cellular
                     objectName: "cellular"
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 3
                     visible: root.cellularShown
+                    width: root.simMissing ? noSim.implicitWidth : bars.implicitWidth
+                    height: 12
                     SignalBars {
+                        id: bars
                         anchors.verticalCenter: parent.verticalCenter
+                        visible: !root.simMissing
                         level: root.signalLevel
                         color: root.foreground
                     }
                     ShellText {
-                        objectName: "technology"
+                        id: noSim
+                        objectName: "noSim"
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.simMissing ? qsTr("No SIM") : root.technology
-                        visible: text.length > 0
-                        font: Theme.caption2
+                        visible: root.simMissing
+                        text: qsTr("No SIM")
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.fixedSmallSize
                         color: root.foreground
                     }
+                }
+
+                // Technology label only without Wi-Fi, with mobile data on, if it fits.
+                ShellText {
+                    id: tech
+                    objectName: "technology"
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.technology
+                    visible: root.technologyWanted && !root.dropTechnology
+                    font.family: Theme.fontFamily
+                    font.pixelSize: root.fixedSmallSize
+                    font.weight: Font.DemiBold
+                    color: root.foreground
                 }
 
                 WifiGlyph {
+                    id: wifi
                     anchors.verticalCenter: parent.verticalCenter
                     level: root.wifiLevel
+                    arcs: root.wifiTwoArcs ? 2 : 3
                     color: root.foreground
-                    visible: Network.wifiEnabled && Network.wifiConnected
+                    visible: root.wifiShown
                 }
 
-                // Battery: percent beside the glyph.
-                Row {
+                // Battery with the percentage inside.
+                Item {
                     objectName: "battery"
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 3
                     visible: Battery.present
-                    ShellText {
-                        objectName: "batteryPercent"
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: root.batteryPercent + "%"
-                        font: Theme.caption2
-                        color: root.foreground
-                    }
-                    BatteryGlyph {
-                        anchors.verticalCenter: parent.verticalCenter
-                        level: Battery.level
-                        charging: Battery.charging
-                        lowPower: ShellState.lowPowerMode
-                        color: root.foreground
-                    }
+                    width: batteryGlyph.implicitWidth
+                    height: batteryGlyph.implicitHeight
+                BatteryGlyph {
+                    id: batteryGlyph
+                    level: Battery.level
+                    charging: Battery.charging
+                    lowPower: ShellState.lowPowerMode
+                    showPercent: root.showBatteryPercent
+                    color: root.foreground
+                    knockColor: root.lightBackdrop ? Theme.onWallpaper : "#000000"
                 }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: privacyDotComponent
+        Item {
+            width: 6
+            height: 6
+            Rectangle {
+                objectName: root.cameraActive ? "cameraDot" : "microphoneDot"
+                anchors.fill: parent
+                radius: 3
+                color: root.cameraActive ? Theme.green : Theme.orange
             }
         }
     }

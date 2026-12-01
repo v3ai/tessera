@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Calculator (safe parser), unit conversion and the federated SearchEngine.
+#include <cmath>
+#include <QDateTime>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
@@ -22,7 +24,11 @@ class TestSearchEngine : public QObject
     }
 
 private Q_SLOTS:
-    void init() { SearchEngine::instance()->resetLaunchCounts(); }
+    void init()
+    {
+        SearchEngine::instance()->resetLaunchCounts();
+        AppModel::instance()->clearUsage();
+    }
 
     // ------------------------------------------------------------ calculator
     void calcArithmetic_data()
@@ -156,6 +162,67 @@ private Q_SLOTS:
         QCOMPARE(s.first().toMap().value(QStringLiteral("appId")).toString(), QStringLiteral("org.tessera.mock.weather"));
         AppWindowModelCleanup();
     }
+    // ---- zero-query suggestions and section caps (overlays spec 9.4 / 9.5, SR-2)
+    void suggestionScoreDecaysWithAge()
+    {
+        auto *e = SearchEngine::instance();
+        const qint64 now = QDateTime::fromString(QStringLiteral("2026-06-10T12:00:00"), Qt::ISODate).toMSecsSinceEpoch();
+        const qint64 day = 24LL * 3600 * 1000;
+        const QString a = QStringLiteral("org.tessera.mock.notes");
+        e->noteLaunchAt(a, now);                       // 1.0
+        QCOMPARE(e->suggestionScore(a, now), 1.0);
+        e->noteLaunchAt(a, now - 3 * day);             // + 0.5
+        QVERIFY(qAbs(e->suggestionScore(a, now) - 1.5) < 1e-9);
+        e->noteLaunchAt(a, now - 20 * day);            // older than 14 days: ignored
+        QVERIFY(qAbs(e->suggestionScore(a, now) - 1.5) < 1e-9);
+    }
+    void suggestionScoreTimeOfDayBonus()
+    {
+        auto *e = SearchEngine::instance();
+        const qint64 now = QDateTime::fromString(QStringLiteral("2026-06-10T08:00:00"), Qt::ISODate).toMSecsSinceEpoch();
+        const qint64 day = 24LL * 3600 * 1000;
+        const QString a = QStringLiteral("org.tessera.mock.weather");
+        // launched around 8:00 on three earlier days
+        e->noteLaunchAt(a, now - 1 * day + 20 * 60 * 1000);
+        e->noteLaunchAt(a, now - 2 * day - 30 * 60 * 1000);
+        e->noteLaunchAt(a, now - 4 * day);
+        const double base = std::pow(0.5, (1 * day - 20 * 60 * 1000) / double(day) / 3.0)
+                          + std::pow(0.5, (2 * day + 30 * 60 * 1000) / double(day) / 3.0)
+                          + std::pow(0.5, 4.0 / 3.0);
+        QVERIFY(qAbs(e->suggestionScore(a, now) - (base + 1)) < 1e-6);
+        // two days only: no bonus
+        const QString b = QStringLiteral("org.tessera.mock.maps");
+        e->noteLaunchAt(b, now - 1 * day);
+        e->noteLaunchAt(b, now - 2 * day);
+        QVERIFY(qAbs(e->suggestionScore(b, now) - (std::pow(0.5, 1 / 3.0) + std::pow(0.5, 2 / 3.0))) < 1e-6);
+    }
+    void suggestionsAreEightRankedThenDock()
+    {
+        auto *e = SearchEngine::instance();
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        e->noteLaunchAt(QStringLiteral("org.tessera.mock.weather"), now - 3600 * 1000);
+        e->noteLaunchAt(QStringLiteral("org.tessera.mock.maps"), now - 5LL * 24 * 3600 * 1000);
+        const auto s = e->suggestions(8);
+        QCOMPARE(s.size(), 8);
+        QCOMPARE(s.at(0).toMap().value(QStringLiteral("appId")).toString(), QStringLiteral("org.tessera.mock.weather"));
+        QCOMPARE(s.at(1).toMap().value(QStringLiteral("appId")).toString(), QStringLiteral("org.tessera.mock.maps"));
+        // then the dock-like default order: phone first
+        QCOMPARE(s.at(2).toMap().value(QStringLiteral("appId")).toString(), QStringLiteral("org.tessera.mock.phone"));
+    }
+    void sectionCaps()
+    {
+        QCOMPARE(SearchEngine::sectionLimit(QStringLiteral("apps")), 4);
+        QCOMPARE(SearchEngine::sectionLimit(QStringLiteral("settings")), 3);
+        QCOMPARE(SearchEngine::sectionLimit(QStringLiteral("contacts")), 3);
+        QCOMPARE(SearchEngine::sectionLimit(QStringLiteral("calc")), 1);
+        QCOMPARE(SearchEngine::sectionLimit(QStringLiteral("web")), 1);
+        // sections carry their cap; the full item list stays for "Show More"
+        const auto r = SearchEngine::instance()->search(QStringLiteral("o"));
+        const auto apps = section(r, QStringLiteral("apps"));
+        QCOMPARE(apps.value(QStringLiteral("limit")).toInt(), 4);
+        QVERIFY(apps.value(QStringLiteral("items")).toList().size() > 4);
+        QCOMPARE(section(r, QStringLiteral("web")).value(QStringLiteral("limit")).toInt(), 1);
+    }
     void settingsDeepLink()
     {
         auto *e = SearchEngine::instance();
@@ -220,7 +287,7 @@ private Q_SLOTS:
         QCOMPARE(e->recents(), (QStringList{QStringLiteral("NOTES"), QStringLiteral("Mail")}));
         for (int i = 0; i < 10; ++i)
             e->noteQuery(QStringLiteral("q%1").arg(i));
-        QCOMPARE(e->recents().size(), 6);
+        QCOMPARE(e->recents().size(), 5);   // spec 9.4: up to 5
         e->clearRecents();
         QVERIFY(e->recents().isEmpty());
     }

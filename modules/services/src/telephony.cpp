@@ -7,7 +7,15 @@
 #include "registry.h"
 #include "session.h"
 
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QJSEngine>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
 #include <QVariantMap>
 
 Telephony *Telephony::instance()
@@ -48,6 +56,9 @@ Telephony::Telephony(QObject *parent)
     Registry::instance()->registerObject(QStringLiteral("Telephony"), this);
 
     const bool mockMode = Session::instance()->mock();
+    // Mock calls never reach the real log; an ephemeral session writes nothing.
+    if (!mockMode && !Session::instance()->ephemeral())
+        m_callLogPath = Session::instance()->dataDir() + QStringLiteral("/calls.json");
     m_audio = new CallAudio(mockMode, qEnvironmentVariable("TESSERA_CALLAUDIO_BUS"), this);
     connect(m_audio, &CallAudio::changed, this, &Telephony::audioChanged);
     connect(m_calls, &CallModel::durationTick, this, &Telephony::callDurationChanged);
@@ -210,7 +221,56 @@ void Telephony::onCallEnded(const QString &id)
     const bool answered = m_answered.take(id);
     m_calls->remove(id);
     recomputeCallState();
+    appendCallLog(info, duration, answered);
     Q_EMIT callEnded(info.number, duration, info.direction == QLatin1String("incoming"), answered);
+}
+
+void Telephony::setCallLogPath(const QString &path)
+{
+    m_callLogPath = path;
+}
+
+QVariantList Telephony::callLog() const
+{
+    if (m_callLogPath.isEmpty())
+        return {};
+    QFile f(m_callLogPath);
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    return QJsonDocument::fromJson(f.readAll()).array().toVariantList();
+}
+
+void Telephony::appendCallLog(const CallInfo &info, int duration, bool answered)
+{
+    if (m_callLogPath.isEmpty() || info.number.isEmpty())
+        return;
+    const bool incoming = info.direction == QLatin1String("incoming");
+    const qint64 start = info.startedAt.isValid() ? info.startedAt.toMSecsSinceEpoch()
+                                                  : QDateTime::currentMSecsSinceEpoch() - qint64(duration) * 1000;
+    QJsonObject row{
+        {QStringLiteral("id"), QStringLiteral("%1-%2").arg(start).arg(info.number)},
+        {QStringLiteral("number"), info.number},
+        {QStringLiteral("name"), info.name},
+        {QStringLiteral("direction"), !incoming ? QStringLiteral("out") : answered ? QStringLiteral("in")
+                                                                                   : QStringLiteral("missed")},
+        {QStringLiteral("time"), start},
+        {QStringLiteral("duration"), answered ? duration : 0},
+    };
+    QJsonArray rows;
+    {
+        QFile in(m_callLogPath);
+        if (in.open(QIODevice::ReadOnly))
+            rows = QJsonDocument::fromJson(in.readAll()).array();
+    }
+    rows.append(row);
+    while (rows.size() > kCallLogMax)
+        rows.removeFirst();
+    QDir().mkpath(QFileInfo(m_callLogPath).absolutePath());
+    QSaveFile out(m_callLogPath);
+    if (!out.open(QIODevice::WriteOnly))
+        return;
+    out.write(QJsonDocument(rows).toJson(QJsonDocument::Indented));
+    out.commit();
 }
 
 QString Telephony::currentNumber() const

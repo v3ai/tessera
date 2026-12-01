@@ -39,3 +39,21 @@ ShellSlot { name: "statusbar"; z: 60; sourceComponent: Component { StatusBar {
 - Shell integration: the `call` slot is mounted (services.md). Wiring `backdropLuminance` and `onTapped` is deferred.
 - 7. `CallOverlay.present()`: **declined for core** (services).
 - 8. `simulateSimPresent(bool)`: **already done** by the integration pass.
+
+## Battery percentage setting (overlays SB-1)
+- Status: open
+- Need: a `LiveSettings.batteryPercentage` (bool, default true) written by Settings > Battery.
+- Why: the percentage is drawn inside the battery body only when the setting is on (spec 3.3).
+- Workaround meanwhile: `StatusBar.showBatteryPercent` (default true) for the shell to bind.
+
+## Scroll to top (motion S1, needs core C4)
+- Status: open
+- Need: `AppWindowModel.requestScrollToTop()` (core C4) so a tap on the bar reaches the foreground app.
+- Why: motion spec S1; the bar already emits `tapped()` (excluding the call pill).
+- Workaround meanwhile: none in the bar; the shell may connect `tapped()` once C4 lands.
+
+## Text size in tessera-shot (F-21 screenshot)
+- Status: open
+- Need: a way to set `LiveSettings.textSize` from `tessera-shot --set` (it is read-only from shell.conf).
+- Why: foundations F-21 asks for `statusbar-ax.png` at the largest text size; the behaviour is covered by
+  `test_clockIsTabularAndIgnoresTextSize` meanwhile.

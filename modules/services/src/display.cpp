@@ -7,6 +7,7 @@
 #include "session.h"
 #include "shellstate.h"
 #include "sysbus.h"
+#include "telephony.h"
 
 #include <QFileSystemWatcher>
 #include <QJSEngine>
@@ -60,27 +61,88 @@ DisplayService::DisplayService(QObject *parent)
             sensorChanged();
     });
     connect(ShellState::instance(), &ShellState::screenOnChanged, this, &DisplayService::activeChanged);
+    connect(Telephony::instance(), &Telephony::callStateChanged, this, &DisplayService::updateProximity);
     if (!Session::instance()->mock())
         startReal();
 }
 
-bool DisplayService::active() const
+bool DisplayService::callLive() const
 {
-    return !m_blanked && ShellState::instance()->property("screenOn").toBool();
+    const QString s = Telephony::instance()->callState();
+    return s == u"dialing" || s == u"active" || s == u"held";
 }
 
-void DisplayService::setPanelBlanked(bool blanked)
+bool DisplayService::simulateProximity(bool near)
 {
-    if (blanked == m_blanked)
+    if (m_backend != u"mock")
+        return false;
+    const bool changed = !m_proxSensor || near != m_proxNear;
+    m_proxSensor = true;
+    m_proxNear = near;
+    if (changed)
+        Q_EMIT proximityChanged();
+    updateProximity();
+    return true;
+}
+
+// Claim the sensor only while a call is live (it costs power), and blank the
+// panel while something is near it.
+void DisplayService::updateProximity()
+{
+    const bool live = callLive();
+    if (m_sensor && m_sensor->available()) {
+        const bool has = m_sensor->value(QStringLiteral("HasProximity")).toBool();
+        if (has != m_proxSensor) {
+            m_proxSensor = has;
+            Q_EMIT proximityChanged();
+        }
+        const bool want = live && has;
+        if (want && !m_proxClaimed) {
+            m_sensor->call(QStringLiteral("ClaimProximity"));
+            m_proxClaimed = true;
+        } else if (!want && m_proxClaimed) {
+            m_sensor->call(QStringLiteral("ReleaseProximity"));
+            m_proxClaimed = false;
+        }
+        const bool near = m_sensor->value(QStringLiteral("ProximityNear")).toBool();
+        if (near != m_proxNear) {
+            m_proxNear = near;
+            Q_EMIT proximityChanged();
+        }
+    }
+    const bool blank = live && m_proxSensor && m_proxNear;
+    if (blank == m_proxBlanked)
         return;
-    m_blanked = blanked;
-    if (blanked && m_dev.valid()) {
+    const bool wasDark = m_blanked || m_proxBlanked;
+    m_proxBlanked = blank;
+    applyDark(wasDark);
+    Q_EMIT blankedByProximityChanged();
+}
+
+void DisplayService::applyDark(bool wasDark)
+{
+    const bool dark = m_blanked || m_proxBlanked;
+    if (dark && !wasDark && m_dev.valid()) {
         // Take the panel dark ourselves; m_brightness stays as the level to restore.
         m_writeTimer->stop();
         m_glideTimer->stop();
         SysfsLed::writeBrightness(m_dev, 0);
     }
     activeChanged();
+}
+
+bool DisplayService::active() const
+{
+    return !m_blanked && !m_proxBlanked && ShellState::instance()->property("screenOn").toBool();
+}
+
+void DisplayService::setPanelBlanked(bool blanked)
+{
+    if (blanked == m_blanked)
+        return;
+    const bool wasDark = m_blanked || m_proxBlanked;
+    m_blanked = blanked;
+    applyDark(wasDark);
 }
 
 void DisplayService::activeChanged()
@@ -155,10 +217,15 @@ void DisplayService::startReal()
     m_lux = 0;
     m_sensor = new PropWatcher(SysBus::connection(SysBus::System, QStringLiteral("display")), kSensorService,
                                kSensorPath, kSensorService, this);
-    connect(m_sensor, &PropWatcher::changed, this, [this] { sensorChanged(); });
-    connect(m_sensor, &PropWatcher::availableChanged, this, [this] {
-        m_claimed = false; // a restarted proxy has forgotten our claim
+    connect(m_sensor, &PropWatcher::changed, this, [this] {
         sensorChanged();
+        updateProximity();
+    });
+    connect(m_sensor, &PropWatcher::availableChanged, this, [this] {
+        m_claimed = false; // a restarted proxy has forgotten our claims
+        m_proxClaimed = false;
+        sensorChanged();
+        updateProximity();
     });
     Q_EMIT backendChanged();
     Q_EMIT availableChanged();

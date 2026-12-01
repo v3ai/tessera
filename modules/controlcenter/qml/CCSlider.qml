@@ -1,6 +1,9 @@
-// CCSlider — tall vertical slider (brightness, volume). Drag anywhere on it:
-// the fill follows the finger 1:1 relative to where the touch began, grows
-// from the bottom, ticks a haptic when it reaches either end.
+// CCSlider — tall vertical slider (brightness, volume), overlays spec 4.6.
+// Drag anywhere on it: the fill follows the finger 1:1 relative to where the
+// touch began (a tap never jumps). Past either end the slider stretches along
+// its long axis with a rubber band, anchored at the opposite end, and springs
+// back on release. One Rigid impact when the value arrives at 0 or 1, no
+// detents, no readout. A press grows it a little; a long press asks to expand.
 import QtQuick
 import Tessera.Core
 
@@ -8,67 +11,132 @@ Item {
     id: root
 
     property real value: 0              // 0..1, bound by the owner
-    property string icon
-    property real glyphSize: Theme.iconSize.tileGlyph
-    readonly property bool pressed: drag.active
+    property string icon                // glyph name; "sun" draws the brightness sun
+    property real glyphSize: CCStyle.sliderGlyph
+    property bool expandable: true      // long press emits expandRequested()
+    property real radius: Theme.radius.xlarge
+    readonly property bool pressed: drag.active || press.pressed
     readonly property real _h: Math.max(1, height)
-    readonly property real _r: Theme.radius.xlarge
+    readonly property real _r: Math.min(radius, width / 2)
+    // Over-drag stretch along the long axis (1 at rest).
+    readonly property real stretchY: stretch.value
+    readonly property real stretchX: 1 - (stretch.value - 1) * 0.25
 
     signal moved(real value)
+    signal expandRequested()
 
-    // Press-to-expand: the whole slider grows and a level readout appears.
-    scale: drag.active ? 1.06 : 1
-    Behavior on scale { SpringBehavior { preset: Motion.snappy } }
+    Accessible.role: Accessible.Slider
+    Accessible.name: icon === "sun" ? qsTr("Brightness") : qsTr("Volume")
 
-    Rectangle {
-        id: track
-        objectName: "sliderTrack"
+    // Press hint: grows to 1.04 while pressed (before or during a drag).
+    scale: pressed ? CCStyle.pressScale : 1
+    Behavior on scale { SpringBehavior { preset: CCStyle.pressPreset } }
+
+    SpringValue { id: stretch; preset: CCStyle.releasePreset; Component.onCompleted: snapTo(1) }
+    // true: stretching upward (anchored at the bottom), false: downward
+    property bool _stretchUp: true
+
+    Item {
+        id: body
         anchors.fill: parent
-        radius: root._r
-        color: Theme.tileOff
-        border.width: 0.5
-        border.color: Qt.rgba(1, 1, 1, 0.14)
-    }
+        transform: Scale {
+            origin.x: root.width / 2
+            origin.y: root._stretchUp ? root.height : 0
+            xScale: root.stretchX
+            yScale: root.stretchY
+        }
 
-    // Fill: flat top, rounded bottom; the top corners round off as it nears full.
-    Rectangle {
-        id: fill
-        objectName: "sliderFill"
-        anchors.bottom: parent.bottom
-        width: parent.width
-        height: root.value * root._h
-        color: Theme.tileOn
-        bottomLeftRadius: Math.min(root._r, height / 2)
-        bottomRightRadius: bottomLeftRadius
-        topLeftRadius: Math.max(0, Math.min(root._r, height - (root._h - root._r)))
-        topRightRadius: topLeftRadius
-    }
+        Rectangle {
+            id: track
+            objectName: "sliderTrack"
+            // the stretch the track is drawn with (tests)
+            readonly property real scaleY: root.stretchY
+            anchors.fill: parent
+            radius: root._r
+            color: Theme.tileOff
+            border.width: 0.5
+            border.color: CCStyle.hairline
+        }
 
-    Icon {
-        objectName: "sliderIcon"
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: Theme.spacing.l
-        name: root.icon
-        size: root.glyphSize
-        color: fill.height > Theme.spacing.l + root.glyphSize / 2 ? Qt.rgba(0.3, 0.3, 0.33, 1) : Theme.tileGlyphOff
-    }
+        // Fill: flat top, rounded bottom; the top corners round off as it nears full.
+        Rectangle {
+            id: fill
+            objectName: "sliderFill"
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: root.value * root._h
+            color: Theme.tileOn
+            bottomLeftRadius: Math.min(root._r, height / 2)
+            bottomRightRadius: bottomLeftRadius
+            topLeftRadius: Math.max(0, Math.min(root._r, height - (root._h - root._r)))
+            topRightRadius: topLeftRadius
+        }
 
-    ShellText {
-        objectName: "sliderReadout"
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        anchors.topMargin: Theme.spacing.l
-        text: Math.round(root.value * 100) + "%"
-        font: Theme.caption1
-        color: fill.height > root._h - Theme.spacing.xxxl ? Qt.rgba(0.3, 0.3, 0.33, 1) : Theme.onWallpaper
-        opacity: drag.active ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 120 } }
+        // Glyph 18 pt above the bottom; dark grey once the fill top passes its centre.
+        readonly property real glyphCentreY: root.height - CCStyle.sliderGlyphBottom - root.glyphSize / 2
+        readonly property color glyphColor: fill.height > root.height - glyphCentreY ? CCStyle.coveredGlyph
+                                                                                    : Theme.tileGlyphOff
+        CCGlyph {
+            objectName: "sliderIcon"
+            visible: root.icon !== "sun"
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: body.glyphCentreY - root.glyphSize / 2
+            name: root.icon
+            size: root.glyphSize
+            color: body.glyphColor
+        }
+        // Brightness: a sun whose rays lengthen with the value.
+        Item {
+            id: sun
+            objectName: "sliderSun"
+            visible: root.icon === "sun"
+            width: root.glyphSize
+            height: root.glyphSize
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: body.glyphCentreY - height / 2
+            readonly property real rayLength: Motion.mix(2, 4.5, Motion.clamp(root.value, 0, 1))
+            readonly property real core: root.glyphSize * 0.36
+            Rectangle {
+                anchors.centerIn: parent
+                width: sun.core
+                height: width
+                radius: width / 2
+                color: body.glyphColor
+            }
+            Repeater {
+                model: 8
+                delegate: Item {
+                    required property int index
+                    anchors.fill: parent
+                    rotation: index * 45
+                    Rectangle {
+                        width: 2
+                        radius: 1
+                        height: sun.rayLength
+                        x: (parent.width - width) / 2
+                        y: parent.height / 2 - sun.core / 2 - 2 - height
+                        color: body.glyphColor
+                    }
+                }
+            }
+        }
     }
 
     property real _start: 0
     property bool _atEnd: false
-    property int _detent: 0
+
+    // Press (hint) and long press (expand).
+    // Press (hint) and long press (expand). Drag-threshold policy: the grab stays
+    // passive, so the drag below takes over as soon as the finger moves.
+    TapHandler {
+        id: press
+        longPressThreshold: CCStyle.longPressSeconds
+        gesturePolicy: TapHandler.DragThreshold
+        onLongPressed: if (root.expandable && !drag.active) {
+            Haptics.impact(Haptics.Medium)
+            root.expandRequested()
+        }
+    }
 
     DragHandler {
         id: drag
@@ -79,21 +147,26 @@ Item {
         grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersAndItems
         onActiveChanged: {
             if (active) {
+                stretch.stop()
                 root._start = root.value
                 root._atEnd = root.value <= 0 || root.value >= 1
-                root._detent = Math.round(root.value * 4)
+            } else {
+                stretch.animateTo(1, stretch.velocity)
             }
         }
         onActiveTranslationChanged: {
-            var v = Motion.clamp(root._start - activeTranslation.y / root._h, 0, 1)
-            var end = v <= 0 || v >= 1
+            const raw = root._start - activeTranslation.y / root._h
+            const v = Motion.clamp(raw, 0, 1)
+            const end = v <= 0 || v >= 1
             if (end && !root._atEnd)
                 Haptics.impact(Haptics.Rigid)
             root._atEnd = end
-            var d = Math.round(v * 4)
-            if (d !== root._detent && !end)
-                Haptics.impact(Haptics.Light)
-            root._detent = d
+            // past the end: stretch, anchored at the opposite end
+            const over = raw > 1 ? (raw - 1) * root._h : raw < 0 ? -raw * root._h : 0
+            if (over > 0)
+                root._stretchUp = raw > 1
+            const L = CCStyle.sliderStretchLength
+            stretch.snapTo(1 + CCStyle.sliderStretch * Motion.rubberBand(over, L) / L)
             if (v !== root.value)
                 root.moved(v)
         }

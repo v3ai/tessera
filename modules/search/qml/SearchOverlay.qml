@@ -62,7 +62,7 @@ Item {
             if (ShellState.searchOpen) {
                 SearchEngine.refresh()   // contacts added since last open, settings handler
                 // Focus now (not when the spring ends) so the keyboard rises with the field.
-                field.forceActiveFocus()
+                root.focusField()
             } else {
                 field.focus = false
                 Qt.inputMethod.hide()
@@ -75,7 +75,15 @@ Item {
         prog.snapTo(ShellState.searchOpen ? 1 : ShellState.searchProgress)
         kb.snapTo(ShellState.keyboardHeight)
         if (ShellState.searchOpen)
-            field.forceActiveFocus()
+            focusField()
+    }
+    // Give the field keyboard focus and ask for the on-screen keyboard: a
+    // programmatic focus change alone does not raise the input panel.
+    property int focusRequests: 0   // keyboard requests since load (tests)
+    function focusField() {
+        ++focusRequests
+        field.forceActiveFocus()
+        Qt.inputMethod.show()
     }
     onShownChanged: {
         if (shown <= 0.001 && field.text.length > 0)
@@ -112,7 +120,7 @@ Item {
         ShellState.searchProgress = 0
         ShellState.searchOpen = open
         if (open) {
-            field.forceActiveFocus()
+            focusField()
             prog.animateTo(1, v)
         } else {
             prog.animateTo(0, v)
@@ -204,6 +212,7 @@ Item {
                     selectedTextColor: Theme.onWallpaper
                     clip: true
                     inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                    EnterKey.type: Qt.EnterKeyGo
                     Keys.onReturnPressed: root.activateDefault()
                     Keys.onEnterPressed: root.activateDefault()
                     Keys.onEscapePressed: root.dismiss()
@@ -273,8 +282,7 @@ Item {
                     id: idle
                     objectName: "idleState"
                     readonly property bool present: field.text.trim().length === 0
-                    readonly property var suggestionModel: SearchEngine.suggestions(4)
-                    readonly property var quick: SearchEngine.quickSettings(3)
+                    readonly property var suggestionModel: { SearchEngine.recents; return SearchEngine.suggestions(8) }
                     width: parent.width
                     height: (idleColumn.height + Theme.spacing.l) * idleAppear.value
                     visible: idleAppear.value > 0.001
@@ -299,12 +307,15 @@ Item {
                             SectionHeader { text: "Suggested" }
                             Rectangle {
                                 width: parent.width
-                                height: 104
+                                height: sugGrid.height + 2 * Theme.spacing.m
                                 radius: Theme.radius.large
                                 color: Theme.tileOff
-                                Row {
+                                Grid {
+                                    id: sugGrid
                                     anchors.centerIn: parent
-                                    spacing: Theme.spacing.l
+                                    columns: 4
+                                    rowSpacing: Theme.spacing.s
+                                    columnSpacing: Math.max(0, (parent.width - 4 * 64 - 2 * Theme.spacing.m) / 3)
                                     Repeater {
                                         model: suggested.suggestionModel
                                         delegate: Item {
@@ -420,39 +431,19 @@ Item {
                             }
                         }
 
-                        Column {
-                            id: quickSettings
-                            objectName: "quickSettings"
-                            visible: idle.quick.length > 0
-                            width: parent.width
-                            spacing: Theme.spacing.s
-
-                            SectionHeader { text: "Settings" }
-                            Rectangle {
-                                width: parent.width
-                                height: quickColumn.height
-                                radius: Theme.radius.large
-                                color: Theme.tileOff
-                                clip: true
-                                Column {
-                                    id: quickColumn
-                                    width: parent.width
-                                    Repeater {
-                                        model: idle.quick
-                                        delegate: SearchRow {
-                                            id: qrow
-                                            required property var modelData
-                                            required property int index
-                                            result: modelData
-                                            live: idle.present
-                                            last: index === idle.quick.length - 1
-                                            onActivated: root.open(modelData, qrow)
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     }
+                }
+
+                // Nothing but the web row matched.
+                ShellText {
+                    objectName: "noResults"
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    visible: field.text.trim().length > 0 && !root.results.topHit
+                             && root.results.sections.length <= 1
+                    text: qsTr("No Results")
+                    font: Theme.title3
+                    color: Theme.onWallpaperSecondary
                 }
 
                 // Result sections: persistent slots so a section fades/slides in and out
@@ -465,14 +456,21 @@ Item {
                         required property string modelData
                         readonly property var sectionData: root.sectionById(modelData)
                         readonly property bool present: sectionData !== null
-                        property var shownData: ({ id: modelData, title: "", items: [] })
+                        property var shownData: ({ id: modelData, title: "", items: [], limit: 1 })
+                        property bool more: false          // "Show More" pressed
+                        readonly property int cap: shownData.limit || 1
+                        readonly property bool hasMore: shownData.items.length > cap
+                        readonly property var visibleItems: more ? shownData.items : shownData.items.slice(0, cap)
                         objectName: present ? "section_" + modelData : ""
                         width: column.width
                         height: (secColumn.height + Theme.spacing.l) * appear.value
                         visible: appear.value > 0.001
                         opacity: Motion.clamp(appear.value, 0, 1)
                         onSectionDataChanged: if (sectionData) shownData = sectionData
-                        onPresentChanged: root.springTo(appear, present ? 1 : 0)
+                        onPresentChanged: {
+                            if (!present) more = false
+                            root.springTo(appear, present ? 1 : 0)
+                        }
                         Component.onCompleted: {
                             if (sectionData) shownData = sectionData
                             appear.snapTo(present ? 1 : 0)
@@ -485,7 +483,24 @@ Item {
                             y: (1 - appear.value) * -10
                             spacing: Theme.spacing.s
 
-                            SectionHeader { text: sec.shownData.title; visible: text.length > 0 }
+                            Item {
+                                width: parent.width
+                                height: secHeader.implicitHeight
+                                visible: sec.shownData.title.length > 0
+                                SectionHeader { id: secHeader; text: sec.shownData.title }
+                                ShellText {
+                                    objectName: "showMore_" + sec.modelData
+                                    visible: sec.hasMore
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: Theme.spacing.s
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: sec.more ? qsTr("Show Less") : qsTr("Show More")
+                                    font: Theme.footnote
+                                    color: Theme.onWallpaperSecondary
+                                    opacity: moreTap.pressed ? 0.5 : 1
+                                    TapHandler { id: moreTap; onTapped: sec.more = !sec.more }
+                                }
+                            }
                             Rectangle {
                                 width: parent.width
                                 height: itemsColumn.height
@@ -496,7 +511,7 @@ Item {
                                     id: itemsColumn
                                     width: parent.width
                                     Repeater {
-                                        model: sec.shownData.items
+                                        model: sec.visibleItems
                                         delegate: SearchRow {
                                             id: srow
                                             required property var modelData
@@ -506,7 +521,8 @@ Item {
                                             big: sec.modelData === "top"
                                             copied: root.copiedId !== "" && modelData.kind === "calc"
                                                     && modelData.id === root.copiedId
-                                            last: index === sec.shownData.items.length - 1
+                                            query: field.text
+                                            last: index === sec.visibleItems.length - 1
                                             onActivated: root.open(modelData, srow)
                                         }
                                     }
@@ -538,7 +554,7 @@ Item {
         const r = results
         const out = []
         if (r.topHit)
-            out.push({ id: "top", title: "Top Hit", items: [r.topHit] })
+            out.push({ id: "top", title: "", items: [r.topHit], limit: 1 })   // spec 9.5: no header, just the row
         return out.concat(r.sections)
     }
 

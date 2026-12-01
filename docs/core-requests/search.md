@@ -37,3 +37,28 @@
 - Contacts service: **declined for core** (services).
 - Launch counts / usage store: **done.** `AppModel.launchCount/lastLaunched/recentApps` (see applibrary.md). Search can drop its own counts.
 - Pull-down hand-off contract: **confirmed as documented**; core did not change `searchProgress` semantics.
+
+## Virtual keyboard input context in the test/dev environment (SR-1)
+- Status: open (harness / packaging, not code)
+- Finding: with `QT_IM_MODULE=qtvirtualkeyboard` the shell loads the `QtQuick.VirtualKeyboard` QML module and registers
+  the InputPanel, but the **platform input context plugin** `platforminputcontexts/libqtvirtualkeyboardplugin.so` is not
+  installed on the dev host (Debian splits it into `qt6-virtualkeyboard-plugin`). Qt then falls back to the compose
+  context, `Qt.inputMethod.show()` is a no-op and `ShellState.keyboardVisible` can never become true, in the shell
+  as well as in tessera-shot. Search focus is correct: `searchInput` has active focus synchronously when
+  `searchOpen` turns true, and search now also calls `Qt.inputMethod.show()` (a programmatic focus change alone
+  does not raise the panel on every platform).
+- Need: `qt6-virtualkeyboard-plugin` added to the documented dev/CI dependencies (README / docs/TESTING.md / CI image)
+  and to the device image's package list (postmarketOS: `qt6-qtvirtualkeyboard` ships it); optionally tessera-shot
+  printing a warning when `QT_IM_MODULE=qtvirtualkeyboard` but no such input context could be created.
+- Meanwhile: `modules/search/tests/search-keyboard.json` (tap the Search pill, expect `searchOpen` and
+  `keyboardVisible`, then Cancel and expect both false) is registered as ctest `search.e2e_keyboard` only when CMake
+  finds the plugin, so it runs wherever it can pass. `tst_search` covers the focus path.
+
+## Settings shortcuts removed from the zero-query state (SR-2)
+- Status: info
+- The overlays spec 9.4 says the empty field shows suggestions and recent searches only. The idle
+  "Settings" shortcuts and their test (`test_quickSettingsOpenDeepLink`) were removed; settings stay
+  reachable as search results (`settingsDeepLink` in tst_searchengine still covers the deep link).
+  `SearchEngine.quickSettings()` is kept for callers outside search.
+- Launch history: suggestions also count `AppModel.lastLaunched()` so launches from the home screen
+  help; a full per-launch history from core (timestamps of every launch) would make the ranking exact.

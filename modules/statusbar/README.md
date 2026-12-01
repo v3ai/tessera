@@ -57,10 +57,22 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 - [x] Battery glyph with fill level, charging bolt, low-power yellow, low-battery red
 - [x] Cellular signal bars + technology label
 - [x] Wifi strength arcs
-- [x] Indicators: DND moon, rotation lock, alarm, location
+- [x] Item set per overlays spec 3.2: left ear = clock + one mode glyph (DND moon wins over the location arrow);
+      right ear = privacy dot (green camera wins over orange microphone), cellular bars (airplane glyph replaces them,
+      "No SIM" without a SIM), technology label only without Wi-Fi and with mobile data on, Wi-Fi only when connected,
+      battery with the percentage inside the body (knocked out of the fill; `showBatteryPercent`, default on) and the
+      charging bolt left of it. Rotation lock and alarm are not on the bar (Control Center status row).
+- [x] Overflow: technology label drops first, then the privacy dot moves to the left ear, then Wi-Fi draws two arcs;
+      battery and cellular never drop (`dropTechnology`, `privacyInLeftEar`, `wifiTwoArcs`)
+- [x] Content centred at y 23, 20 pt minimum edge inset, 5 pt gaps
+- [x] Locked or cover sheet open: the left ear shows the carrier (`carrierLabel`: operator, "Mobile", "No SIM",
+      or the Wi-Fi network without telephony) instead of the time; a call keeps its pill (lockscreen SB-1)
+- [x] Fixed styles (foundations F-21): clock, call text, technology and "No SIM" ignore the text size setting;
+      the clock and battery number use tabular figures
 - [x] Tap status bar -> `tapped()` signal (the shell/app protocol for scroll-to-top is a core-request)
-- [x] Call pill shows mm:ss ("Calling" while dialing, "On hold"), tappable, springs in/out against the clock
-- [ ] Battery percentage toggle / charging animation (later)
+- [x] Call pill: a green capsule behind the clock (springs in, never pushes it), alternating every 4 s between the call
+      duration and the clock ("Calling" while dialing, "On hold"), tappable
+- [x] Charging bolt scales in; battery percentage toggle property (`showBatteryPercent`; settings key is a core-request)
 - [x] Fade out as CC is pulled
 
 ## Commands
@@ -70,6 +82,12 @@ scripts/build.sh && ctest --test-dir build -L statusbar --output-on-failure
 build/bin/tessera-shot --out modules/statusbar/screens/statusbar-home.png
 build/bin/tessera-shot --windows notes --out modules/statusbar/screens/statusbar-app-light.png
 build/bin/tessera-shot --set '{"Battery":{"level":0.08}}' --out modules/statusbar/screens/statusbar-lowbattery.png
+build/bin/tessera-shot --dark --windows notes --out modules/statusbar/screens/statusbar-app-dark.png
+build/bin/tessera-shot --script '[{"js":"Telephony.dial(\"5550100\"); Telephony.simulateRemoteAnswer(); Telephony.advanceClock(65000); Telephony.parkCallScreen()"},{"wait":900}]' --out modules/statusbar/screens/statusbar-call.png
+build/bin/tessera-shot --state '{"doNotDisturb":true}' --set '{"Network":{"wifiConnected":false},"Battery":{"charging":true,"level":0.55}}' --out modules/statusbar/screens/statusbar-indicators-light.png
+build/bin/tessera-shot --dark --state '{"doNotDisturb":true}' --set '{"Network":{"wifiConnected":false},"Battery":{"charging":true,"level":0.55}}' --out modules/statusbar/screens/statusbar-indicators-dark.png
+build/bin/tessera-shot --dark --windows notes --set '{"Battery":{"charging":true,"level":0.35}}' --out modules/statusbar/screens/statusbar-charging-dark.png
+build/bin/tessera-shot --state '{"locked":true}' --after-ms 800 --out modules/statusbar/screens/statusbar-locked.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```
 
