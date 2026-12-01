@@ -103,6 +103,19 @@ Item {
             newTab("", false, false)
         collapseRaw = 0
     }
+    // Closes every tab of index's group except that one.
+    function closeOtherTabs(index) {
+        if (index < 0 || index >= tabsModel.count)
+            return
+        const keepId = tabsModel.get(index).tabId
+        const priv = tabsModel.get(index).privateTab
+        for (let i = tabsModel.count - 1; i >= 0; --i)
+            if (tabsModel.get(i).privateTab === priv && tabsModel.get(i).tabId !== keepId)
+                closeTab(i)
+        for (let j = 0; j < tabsModel.count; ++j)
+            if (tabsModel.get(j).tabId === keepId)
+                currentIndex = j
+    }
     function openUrl(text) {
         if (BrowserEnv.isExternalScheme(text.trim())) {
             openExternal(text.trim())
@@ -174,11 +187,67 @@ Item {
         if (editing)
             endEditing()
         overview.privateGroup = currentPrivate
+        overview.revealCard(currentIndex)
+        _aimZoom(currentIndex)
         _overviewOpen = true
         Qt.callLater(overview.refreshThumbnails)
         thumbTimer.restart()
     }
-    function hideOverview() { _overviewOpen = false }
+    function hideOverview() {
+        if (_overviewOpen)
+            _aimZoom(currentIndex)
+        _overviewOpen = false
+    }
+
+    // Zoom between the page and its card (spec 5.5): the tab layer scales into / out of the card's
+    // thumbnail frame while the overview fades in over its background.
+    property rect _zoomRect: Qt.rect(0, 0, width, height)
+    readonly property bool zoomTransition: !KitMotion.reduced && GraphicsInfo.api !== GraphicsInfo.Software
+    function _aimZoom(i) {
+        overview.zoomIndex = i
+        const r = overview.cardRect(i)
+        _zoomRect = r ? r : Qt.rect(width * 0.25, height * 0.25, width * 0.5, height * 0.5)
+    }
+    // Tabs menu: long press on Done or on the toolbar's tabs button.
+    function showTabsMenu(item) {
+        const n = groupIndices(currentPrivate).length
+        tabsMenu.popupFrom(item, item.width / 2, 0, [
+            { text: n === 1 ? "Close This Tab" : "Close All " + n + " Tabs", icon: "xmark", destructive: true },
+            { text: "New Tab", icon: "plus" },
+            { text: "New Private Tab", icon: "lock" }
+        ])
+    }
+    function closeGroup(priv) {
+        for (let i = tabsModel.count - 1; i >= 0; --i)
+            if (tabsModel.get(i).privateTab === priv)
+                closeTab(i)
+    }
+    // Arrange By (card menu): sorts one group by title or website, keeping its slots in the list.
+    function arrangeTabs(priv, byHost) {
+        const slots = groupIndices(priv)
+        const currentId = tabsModel.get(currentIndex).tabId
+        const key = (i) => {
+            const t = tabItems[i]
+            return t ? (byHost ? t.host : t.displayTitle).toLowerCase() : ""
+        }
+        const order = slots.slice().sort((a, b) => key(a) < key(b) ? -1 : (key(a) > key(b) ? 1 : a - b))
+        const ids = order.map((i) => tabsModel.get(i).tabId)
+        for (let k = 0; k < slots.length; ++k) {
+            let from = -1
+            for (let j = 0; j < tabsModel.count; ++j)
+                if (tabsModel.get(j).tabId === ids[k])
+                    from = j
+            if (from !== slots[k])
+                tabsModel.move(from, slots[k], 1)
+        }
+        const items = []
+        for (let m = 0; m < tabRepeater.count; ++m)
+            items.push(tabRepeater.itemAt(m))
+        tabItems = items
+        for (let c = 0; c < tabsModel.count; ++c)
+            if (tabsModel.get(c).tabId === currentId)
+                currentIndex = c
+    }
 
     // ------------------------------------------------------------------ reader
     // Appearance is shared by all tabs and kept in browser.json (`browser.reader.*`). The theme
@@ -300,10 +369,29 @@ Item {
     // ------------------------------------------------------------------ tabs
     ListModel { id: tabsModel }
 
+    Rectangle {
+        objectName: "overviewBackground"
+        anchors.fill: parent
+        color: overview.backgroundColor
+        opacity: KitMotion.clamp(root.overviewProgress * 1.4, 0, 1)
+        visible: opacity > 0.005
+    }
+
     Item {
         id: tabLayer
         objectName: "tabLayer"
         anchors.fill: parent
+        readonly property real p: KitMotion.clamp(root.overviewProgress, 0, 1.05)
+        readonly property real zoomScale: 1 + (root._zoomRect.width / Math.max(1, root.width) - 1) * p
+        // Reduced motion (and the software renderer, whose partial repaints leave icon trails under
+        // a scaling transform): a plain cross-fade instead of the zoom.
+        opacity: root.zoomTransition ? KitMotion.clamp((1 - p) / 0.15, 0, 1) : 1 - KitMotion.clamp(p, 0, 1)
+        // Hidden pages still feed the GL thumbnails; the software renderer would paint their icons.
+        visible: opacity > 0.005 || GraphicsInfo.api !== GraphicsInfo.Software
+        transform: [
+            Scale { xScale: root.zoomTransition ? tabLayer.zoomScale : 1; yScale: xScale },
+            Translate { x: root.zoomTransition ? root._zoomRect.x * tabLayer.p : 0; y: root.zoomTransition ? root._zoomRect.y * tabLayer.p : 0 }
+        ]
         Repeater {
             id: tabRepeater
             model: tabsModel
@@ -316,6 +404,7 @@ Item {
                 anchors.fill: parent
                 // While the overview is open every tab is shown (behind it) so thumbnails can be captured.
                 visible: index === root.currentIndex || root.overviewOpen
+                z: index === root.currentIndex ? 1 : 0
                 isPrivate: privateTab
                 initialUrl: startUrl
                 profiles: profileLoader.item
@@ -399,6 +488,10 @@ Item {
         onLibraryClicked: library.show(library.section)
         onTabsClicked: root.showOverview()
         onMoreClicked: pageMenu.present("medium")
+        onSwipedUp: root.showOverview()
+        onTabsLongPressed: (item) => root.showTabsMenu(item)
+        opacity: 1 - KitMotion.clamp(root.overviewProgress * 2, 0, 1)
+        enabled: !root.overviewOpen
         onSwiped: (dir) => {
             if (dir < 0) {
                 root.selectTab(prevIndex)
@@ -426,10 +519,22 @@ Item {
         tabItems: root.tabItems
         currentIndex: root.currentIndex
         progress: root.overviewProgress
+        zoom: root.zoomTransition
         onSelected: (i) => { root.selectTab(i); root.hideOverview() }
+        onDoneLongPressed: (item) => root.showTabsMenu(item)
         onCloseTab: (i) => root.closeTab(i)
         onNewTab: (priv) => { root.newTab("", priv, true); root.hideOverview() }
         onGroupSelected: (priv) => overview.privateGroup = priv
+        onCardLongPressed: (i, card, x, y) => {
+            cardMenu.target = i
+            cardMenu.popupFrom(card, x, y, [
+                { text: "Copy Link", icon: "copy" },
+                { text: "Close Other Tabs", icon: "xmark" },
+                { text: "Arrange Tabs by Title", icon: "list" },
+                { text: "Arrange Tabs by Website", icon: "globe" },
+                { text: "Close Tab", icon: "trash", destructive: true }
+            ])
+        }
         onDone: {
             if (overview.privateGroup !== root.currentPrivate) {
                 const g = root.groupIndices(overview.privateGroup)
@@ -466,6 +571,58 @@ Item {
                 root.showToast(on ? "Bookmark added" : "Bookmark removed")
             }
         }
+    }
+
+    // Long press on a card in the tab overview (spec 5.5).
+    ContextMenu {
+        id: cardMenu
+        objectName: "cardMenu"
+        anchors.fill: parent
+        property int target: -1
+        onTriggered: (i) => {
+            const t = cardMenu.target
+            if (t < 0 || t >= root.tabsModel.count)
+                return
+            if (i === 0) {
+                const item = root.tabItems[t]
+                BrowserEnv.copyText(item ? item.url : "")
+                root.showToast("Link copied")
+            } else if (i === 1) {
+                root.closeOtherTabs(t)
+            } else if (i === 2 || i === 3) {
+                root.arrangeTabs(root.tabsModel.get(t).privateTab, i === 3)
+            } else {
+                root.closeTab(t)
+            }
+        }
+    }
+
+    ContextMenu {
+        id: tabsMenu
+        objectName: "tabsMenu"
+        anchors.fill: parent
+        onTriggered: (i) => {
+            if (i === 0) {
+                const n = root.groupIndices(root.currentPrivate).length
+                if (n > 1) {
+                    closeAllAlert.title = "Close All " + n + " Tabs?"
+                    closeAllAlert.present()
+                } else {
+                    root.closeTab(root.currentIndex)
+                }
+            } else {
+                root.newTab("", i === 2, true)
+                root.hideOverview()
+            }
+        }
+    }
+    Alert {
+        id: closeAllAlert
+        objectName: "closeAllAlert"
+        message: "Closed tabs cannot be reopened from this list."
+        anchors.fill: parent
+        actions: [{ text: "Cancel" }, { text: "Close All", destructive: true, bold: true }]
+        onTriggered: (i) => { if (i === 1) root.closeGroup(root.currentPrivate) }
     }
 
     LibrarySheet {

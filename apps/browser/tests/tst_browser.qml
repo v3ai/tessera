@@ -340,13 +340,107 @@ TestCase {
         verify(r.currentTab.showsStart)
     }
 
+    // Opens a ContextMenu by tapping (or long pressing) `item` and picks row i.
+    function pickMenu(r, item, menuName, i, hold) {
+        if (hold) {
+            mousePress(item)
+            wait(1000)
+            mouseRelease(item)
+        } else {
+            mouseClick(item)
+        }
+        const menu = find(r, menuName)
+        tryVerify(() => menu.presented, 2000)
+        wait(400)
+        const row = find(menu, "menuItem" + i)
+        verify(row)
+        mouseClick(row)
+        tryVerify(() => !menu.presented, 2000)
+        return row
+    }
+
+    function test_swipeUpOnTheBarOpensTheOverview() {
+        const r = make()
+        const pill = find(r, "addressPill")
+        drag(pill, pill.width / 2, pill.height / 2, pill.width / 2, pill.height / 2 - 120, 10)
+        tryCompare(r, "overviewOpen", true)
+        verify(!r.editing)
+        const ov = find(r, "tabOverview")
+        tryVerify(() => ov.progress > 0.99, 3000)
+        // The page zoomed into the current card's frame and the card took over.
+        const card = find(r, "tabCard0")
+        const thumb = find(card, "tabCardThumb")
+        const p = thumb.mapToItem(r, 0, 0)
+        compare(Math.round(r._zoomRect.x), Math.round(p.x))
+        compare(Math.round(r._zoomRect.y), Math.round(p.y))
+        compare(Math.round(r._zoomRect.width), Math.round(thumb.width))
+        // Window aspect ratio, title under the thumbnail.
+        verify(Math.abs(thumb.height / thumb.width - r.height / r.width) < 0.02)
+        verify(find(card, "tabCardTitle").mapToItem(card, 0, 0).y > thumb.height)
+        tryVerify(() => card.opacity > 0.99, 2000)
+        compare(find(r, "overviewGroupLabel").text, "2 Tabs")
+        // a short drag does nothing
+        mouseClick(find(r, "overviewDone"))
+        tryVerify(() => ov.progress < 0.01, 3000)
+        drag(pill, pill.width / 2, pill.height / 2, pill.width / 2, pill.height / 2 - 20, 10)
+        wait(300)
+        verify(!r.overviewOpen)
+    }
+
+    function test_cardMenuClosesOtherTabsAndArranges() {
+        const r = make()
+        r.newTab("https://atlas.example/", false, false)
+        r.newTab("https://kiln.example/", false, false)
+        compare(r.tabCount, 4)
+        r.showOverview()
+        tryVerify(() => find(r, "tabOverview").progress > 0.99, 3000)
+        // Arrange by website: atlas, kiln, orchard, then the start page (no host) first.
+        const card = find(r, "tabCard0")
+        mousePress(card, 60, 100)
+        wait(1000)
+        mouseRelease(card, 60, 100)
+        const menu = find(r, "cardMenu")
+        tryVerify(() => menu.presented, 2000)
+        compare(find(menu, "menuItem1").children[2].text, "Close Other Tabs")
+        wait(400)
+        mouseClick(find(menu, "menuItem3"))
+        tryVerify(() => !menu.presented, 2000)
+        const hosts = r.tabItems.map((t) => t.host)
+        compare(hosts, ["", "atlas.example", "kiln.example", "orchard.example"])
+        compare(r.currentTab.host, "orchard.example")       // the current tab stays current
+        // Close Other Tabs on the kiln card.
+        const kiln = find(r, "tabCard2")
+        mousePress(kiln, 60, 100)
+        wait(1000)
+        mouseRelease(kiln, 60, 100)
+        tryVerify(() => menu.presented, 2000)
+        wait(400)
+        mouseClick(find(menu, "menuItem1"))
+        tryCompare(r, "tabCount", 1)
+        compare(r.currentTab.host, "kiln.example")
+    }
+
+    function test_doneLongPressClosesAllTabs() {
+        const r = make()
+        r.showOverview()
+        tryVerify(() => find(r, "tabOverview").progress > 0.99, 3000)
+        pickMenu(r, find(r, "overviewDone"), "tabsMenu", 0, true)
+        const alert = find(r, "closeAllAlert")
+        tryVerify(() => alert.presented, 2000)
+        compare(alert.title, "Close All 2 Tabs?")
+        wait(400)
+        mouseClick(find(alert, "alertAction1"))
+        tryCompare(r, "tabCount", 1)
+        verify(r.currentTab.showsStart)
+    }
+
     // ---------------------------------------------------------------- private mode
     function test_privateTabsLeaveNoHistory() {
         const r = make()
         const before = r.store.historyCount
         r.showOverview()
         tryVerify(() => find(r, "tabOverview").progress > 0.95, 3000)
-        mouseClick(find(find(r, "overviewGroups"), "segment1"))
+        pickMenu(r, find(r, "overviewGroups"), "groupMenu", 1)
         tryCompare(find(r, "tabOverview"), "privateGroup", true)
         verify(find(r, "overviewEmpty").visible)
         mouseClick(find(r, "overviewNew"))

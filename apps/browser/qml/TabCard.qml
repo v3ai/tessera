@@ -1,5 +1,6 @@
-// TabCard - one tab in the overview grid: title bar with a close button over a live thumbnail.
-// Drag it sideways to close it (it follows the finger and flies off past the threshold).
+// TabCard - one tab in the overview grid (spec 5.5): a thumbnail with the window's aspect ratio and a
+// close button in its corner, the favicon and title on a strip below it. Drag it sideways to close
+// it (it follows the finger and flies off past the threshold); long press for the card menu.
 // Thumbnails need the GL renderer; with the software renderer a plate with the site's initial is drawn.
 import QtQuick
 import QtQuick.Effects
@@ -16,11 +17,24 @@ Item {
     readonly property string host: tabItem ? tabItem.host : ""
     readonly property string title: tabItem ? tabItem.displayTitle : ""
     readonly property real dragX: drag.value
+    readonly property alias thumbnail: thumb
     signal selected()
     signal closeRequested()
+    signal longPressed(real x, real y)
+
+    // Local tokens (spec 5.5, est.).
+    readonly property real thumbRadius: 16
+    readonly property real titleGap: 8
+    readonly property real titleHeight: 18
+    readonly property real closeSize: 24
+    readonly property real closeInset: 8
+    readonly property real outlineWidth: 3
+    readonly property real closeFraction: 0.4      // of the card width
+    readonly property real closeSpeed: 600         // pt/s
 
     readonly property bool _gl: GraphicsInfo.api !== GraphicsInfo.Software
     readonly property var _palette: [KitTheme.blue, KitTheme.green, KitTheme.orange, KitTheme.pink, KitTheme.teal, KitTheme.indigo, KitTheme.purple]
+    readonly property color plateColor: host !== "" ? _palette[Mock.hash(host) % _palette.length] : KitTheme.gray
 
     function refresh() { if (thumbLoader.item) thumbLoader.item.refresh() }
     function close() {
@@ -30,7 +44,7 @@ Item {
     property bool _closing: false
 
     width: 172
-    height: 34 + thumbHeight + 6
+    height: thumbHeight + titleGap + titleHeight
 
     KitSpring {
         id: drag
@@ -52,87 +66,54 @@ Item {
             objectName: "tabCardTap"
             anchors.fill: parent
             onClicked: card.selected()
+            onPressAndHold: (mouse) => card.longPressed(mouse.x, mouse.y)
         }
 
+        // Current tab: an accent outline just outside the thumbnail.
         Rectangle {
-            id: plate
-            anchors.fill: parent
-            radius: 16
-            color: KitTheme.tertiaryBackground
-            border.width: card.current ? 2.5 : KitTheme.hairline
-            border.color: card.current ? KitTheme.accent : KitTheme.separator
+            objectName: "tabCardOutline"
+            visible: card.current
+            x: thumb.x - card.outlineWidth - 1
+            y: thumb.y - card.outlineWidth - 1
+            width: thumb.width + 2 * (card.outlineWidth + 1)
+            height: thumb.height + 2 * (card.outlineWidth + 1)
+            radius: card.thumbRadius + card.outlineWidth + 1
+            color: "transparent"
+            border.width: card.outlineWidth
+            border.color: KitTheme.accent
         }
 
-        Row {
-            x: 10
-            width: parent.width - 20
-            height: 34
-            spacing: 6
-            KitText {
-                objectName: "tabCardTitle"
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - 28 - 6
-                text: card.title
-                font.family: KitTheme.fontFamily
-                font.pixelSize: 13
-                font.weight: Font.DemiBold
-            }
-            Item {
-                objectName: "tabCardClose"
-                anchors.verticalCenter: parent.verticalCenter
-                width: 28
-                height: 34
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: 20
-                    height: 20
-                    radius: 10
-                    color: KitTheme.fill
-                    KitIcon { anchors.centerIn: parent; name: "xmark"; size: 11; strokeWidth: 3; color: KitTheme.secondaryLabel }
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -8
-                    onClicked: { KitHaptics.impact(KitHaptics.Light); card.close() }
-                }
-            }
-        }
-
-        // Thumbnail area, rounded inside the card.
         Item {
             id: thumb
-            x: 6
-            y: 34
-            width: parent.width - 12
+            objectName: "tabCardThumb"
+            width: parent.width
             height: card.thumbHeight
 
-            // Software renderer: an initial on a tinted plate.
+            // Software renderer (or no tab yet): an initial on a tinted plate.
             Rectangle {
                 anchors.fill: parent
-                radius: 11
+                radius: card.thumbRadius
                 visible: !card._gl || card.tabItem === null
-                color: card.tabItem && card.tabItem.showsStart ? KitTheme.secondaryBackground
-                       : Qt.tint(KitTheme.background, Qt.rgba(plateColor.r, plateColor.g, plateColor.b, KitTheme.dark ? 0.35 : 0.2))
-                readonly property color plateColor: card.host !== "" ? card._palette[Mock.hash(card.host) % card._palette.length] : KitTheme.gray
-                Column {
+                border.width: KitTheme.hairline
+                border.color: KitTheme.separator
+                color: card.tabItem && card.tabItem.showsStart
+                       ? (card.isPrivate ? Qt.darker(KitTheme.indigo, KitTheme.dark ? 4 : 2.6) : KitTheme.secondaryBackground)
+                       : Qt.tint(KitTheme.background, Qt.rgba(card.plateColor.r, card.plateColor.g, card.plateColor.b, KitTheme.dark ? 0.35 : 0.2))
+                KitIcon {
                     anchors.centerIn: parent
-                    spacing: 6
-                    KitIcon {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        visible: card.host === ""
-                        name: card.isPrivate ? "moon" : "star"
-                        size: 34
-                        color: KitTheme.secondaryLabel
-                    }
-                    KitText {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        visible: card.host !== ""
-                        text: card.host.charAt(0).toUpperCase()
-                        font.family: KitTheme.fontFamily
-                        font.pixelSize: 54
-                        font.weight: Font.DemiBold
-                        color: parent.parent.plateColor
-                    }
+                    visible: card.host === ""
+                    name: card.isPrivate ? "moon" : "star"
+                    size: 34
+                    color: card.isPrivate ? Qt.rgba(1, 1, 1, 0.7) : KitTheme.secondaryLabel
+                }
+                KitText {
+                    anchors.centerIn: parent
+                    visible: card.host !== ""
+                    text: card.host.charAt(0).toUpperCase()
+                    font.family: KitTheme.fontFamily
+                    font.pixelSize: 54
+                    font.weight: Font.DemiBold
+                    color: card.plateColor
                 }
             }
 
@@ -156,7 +137,7 @@ Item {
                         anchors.fill: parent
                         visible: false
                         layer.enabled: true
-                        Rectangle { anchors.fill: parent; radius: 11 }
+                        Rectangle { anchors.fill: parent; radius: card.thumbRadius }
                     }
                     MultiEffect {
                         anchors.fill: parent
@@ -166,8 +147,73 @@ Item {
                     }
                 }
             }
+
+            // Close: a 24 pt material circle in the top right corner, 44 pt target.
+            Item {
+                objectName: "tabCardClose"
+                x: parent.width - card.closeInset - card.closeSize
+                y: card.closeInset
+                width: card.closeSize
+                height: card.closeSize
+                Rectangle {
+                    anchors.fill: parent
+                    radius: width / 2
+                    color: KitTheme.chromeFill
+                    border.width: KitTheme.hairline
+                    border.color: KitTheme.separator
+                    KitIcon { anchors.centerIn: parent; name: "xmark"; size: 10; strokeWidth: 3; color: KitTheme.secondaryLabel }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -(44 - card.closeSize) / 2
+                    onClicked: { KitHaptics.impact(KitHaptics.Light); card.close() }
+                }
+            }
         }
 
+        // Title strip below the thumbnail: favicon plate + one line of title.
+        Row {
+            y: thumb.height + card.titleGap
+            width: parent.width
+            height: card.titleHeight
+            spacing: 6
+            Rectangle {
+                objectName: "tabCardFavicon"
+                anchors.verticalCenter: parent.verticalCenter
+                width: 16
+                height: 16
+                radius: 4
+                color: card.host !== "" ? card.plateColor : KitTheme.gray
+                KitText {
+                    anchors.centerIn: parent
+                    text: card.host !== "" ? card.host.charAt(0).toUpperCase() : ""
+                    font.family: KitTheme.fontFamily
+                    font.pixelSize: 10
+                    font.weight: Font.Bold
+                    color: "white"
+                }
+                KitIcon {
+                    anchors.centerIn: parent
+                    visible: card.host === ""
+                    name: card.isPrivate ? "moon" : "star"
+                    size: 10
+                    color: "white"
+                }
+            }
+            KitText {
+                objectName: "tabCardTitle"
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 16 - parent.spacing
+                text: card.title
+                font.family: KitTheme.fontFamily
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                color: card.isPrivate ? "white" : KitTheme.label
+                horizontalAlignment: Text.AlignLeft
+            }
+        }
+
+        // Sideways swipe closes: past 40 % of the card width or faster than 600 pt/s, else springs back.
         DragHandler {
             id: swipeClose
             target: null
@@ -178,11 +224,13 @@ Item {
                     return
                 }
                 const v = centroid.velocity.x
-                const projected = KitMotion.project(drag.value, v)
-                if (Math.abs(projected) > card.width * 0.65) {
+                const far = Math.abs(drag.value) > card.width * card.closeFraction
+                const fast = Math.abs(v) > card.closeSpeed && Math.sign(v) === Math.sign(drag.value)
+                if (far || fast) {
                     KitHaptics.impact(KitHaptics.Light)
                     card._closing = true
-                    drag.animateTo(projected < 0 ? -card.width * 1.4 : card.width * 1.4, v)
+                    const dir = drag.value !== 0 ? Math.sign(drag.value) : Math.sign(v)
+                    drag.animateTo(dir < 0 ? -card.width * 1.4 : card.width * 1.4, v)
                 } else {
                     drag.animateTo(0, v)
                 }

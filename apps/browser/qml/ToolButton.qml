@@ -11,6 +11,7 @@ Item {
     property color tint: KitTheme.accent
     property alias content: extra.data      // custom glyph instead of the icon (tabs counter)
     signal clicked()
+    signal pressAndHold()
 
     implicitWidth: 56
     implicitHeight: 44
@@ -34,5 +35,6 @@ Item {
         id: area
         anchors.fill: parent
         onClicked: { KitHaptics.selection(); root.clicked() }
+        onPressAndHold: root.pressAndHold()
     }
 }

@@ -71,7 +71,9 @@ Item {
     signal shareClicked()
     signal libraryClicked()
     signal tabsClicked()
+    signal tabsLongPressed(Item item)
     signal moreClicked()
+    signal swipedUp()                         // swipe up on the bar: the tab overview
     signal reloadClicked()
     signal readerClicked()
     signal swiped(int direction)              // +1 next tab (or new tab), -1 previous
@@ -333,6 +335,29 @@ Item {
             onLongPressed: if (!bar.collapsedLook) bar.pillLongPressed(point.position.x + pillArea.x, pillArea.y)
         }
 
+        // Swipe up on the capsule: past 60 pt or faster than 600 pt/s upward opens the tab overview
+        // (spec 5.4; est. values).
+        DragHandler {
+            id: upDrag
+            enabled: !bar.editing && !bar.collapsedLook
+            target: null
+            xAxis.enabled: false
+            property real travel: 0
+            property real speed: 0
+            onTranslationChanged: if (active) { travel = -translation.y; speed = -centroid.velocity.y }
+            onActiveChanged: {
+                if (active) {
+                    travel = 0
+                    speed = 0
+                    return
+                }
+                if (travel > 60 || speed > 600) {
+                    KitHaptics.impact(KitHaptics.Light)
+                    bar.swipedUp()
+                }
+            }
+        }
+
         DragHandler {
             id: swipeDrag
             enabled: !bar.editing && !bar.collapsedLook
@@ -491,6 +516,7 @@ Item {
             height: 44
             onDark: bar.isPrivate
             onClicked: bar.tabsClicked()
+            onPressAndHold: bar.tabsLongPressed(this)
             content: Rectangle {
                 anchors.centerIn: parent
                 width: 24
