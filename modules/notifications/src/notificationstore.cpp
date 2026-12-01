@@ -268,7 +268,6 @@ int NotificationStore::post(const QVariantMap &f)
 
     Notification n;
     n.id = row >= 0 ? replaces : nextId();
-    dropImage(n.id); // a replaced notification may carry a new picture
     n.appName = clip(f.value(QStringLiteral("appName")).toString(), kMaxAppLen);
     n.appId = clip(f.value(QStringLiteral("appId")).toString(), kMaxAppLen * 2);
     n.summary = clip(f.value(QStringLiteral("summary")).toString(), kMaxSummaryLen * 2).trimmed(); // never markup
@@ -294,10 +293,11 @@ int NotificationStore::post(const QVariantMap &f)
     const QVariantMap prefs = n.appId.isEmpty() ? QVariantMap() : LiveSettings::instance()->notificationPrefs(n.appId);
     const bool appAllows = prefs.value(QStringLiteral("allow"), true).toBool();
     const bool appBanners = prefs.value(QStringLiteral("banners"), true).toBool();
-    if (!prefs.value(QStringLiteral("sounds"), true).toBool())
+    if (n.urgency < 2 && !prefs.value(QStringLiteral("sounds"), true).toBool())
         n.silent = true;
     if (!appAllows && n.urgency < 2)
-        return int(n.id);
+        return int(n.id); // dropped: a replaced card stays as it was, so keep its stored picture too
+    dropImage(n.id);      // a replaced notification may carry a new picture
     if (!raw.isNull())
         n.imagePath = storeImage(n.id, raw);
 

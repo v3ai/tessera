@@ -12,7 +12,7 @@ TestCase {
     width: 100
     height: 100
 
-    readonly property int within: 1000
+    readonly property int within: 1000 * Session.timeoutScale
 
     // What is in shell.conf right now, as text ("true" / "false").
     function conf(key) { return String(ExternalSettings.readShellConf(key)) }
@@ -201,6 +201,33 @@ TestCase {
         tryCompare(LiveSettings, "focusScheduled", true, within)
         wait(100)
         compare(ShellState.doNotDisturb, true)
+    }
+
+    function test_focus_option_change_leaves_manual_dnd_off_inside_window() {
+        ExternalSettings.writeJson("focus.fromHour", 9)
+        ExternalSettings.writeJson("focus.toHour", 12)
+        ExternalSettings.writeJson("focus.scheduled", true)
+        tryCompare(ShellState, "doNotDisturb", true, within)
+        ShellState.doNotDisturb = false             // the user switches it off inside the window
+        ExternalSettings.writeJson("focus.allowCalls", 2)
+        tryCompare(LiveSettings, "focusAllowCalls", 2, within)
+        ExternalSettings.writeJson("focus.repeatCalls", false)
+        tryCompare(LiveSettings, "focusRepeatCalls", false, within)
+        wait(100)
+        compare(ShellState.doNotDisturb, false)
+    }
+
+    function test_control_center_style_dark_toggle_keeps_appearance_mode_in_step() {
+        ShellState.appearanceMode = "light"
+        ShellState.darkMode = true                  // the Control Center tile
+        compare(ShellState.appearanceMode, "dark")
+        tryVerify(() => conf("appearanceMode") === "dark", within)
+        ShellState.darkMode = false
+        compare(ShellState.appearanceMode, "light")
+        tryVerify(() => conf("appearanceMode") === "light", within)
+        ShellState.appearanceMode = "auto"
+        ShellState.darkMode = !ShellState.darkMode  // auto keeps following the schedule
+        compare(ShellState.appearanceMode, "auto")
     }
 
     function test_focus_options() {

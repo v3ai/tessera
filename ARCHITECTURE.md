@@ -172,8 +172,10 @@ fixed set of writer modules; everyone may read. The source of truth is the
 | `foregroundAppId`, `appVisible`, `appFullscreen` | core (AppWindowModel), read only | the app on screen (`appVisible` = a window is active, even before it sets an app_id) |
 | `keyboardVisible`, `keyboardHeight` | keyboard | OSK geometry |
 | `darkMode` | controlcenter, setup (and the Settings app, through `shell.conf`, live) | preference |
-| `doNotDisturb`, `rotationLocked` | controlcenter | preferences |
-| `lowPowerMode` | controlcenter, power | preference |
+| `doNotDisturb` | controlcenter, core (LiveSettings Focus schedule), Settings app (through `shell.conf`, live) | preference |
+| `rotationLocked` | controlcenter | preference |
+| `lowPowerMode` | controlcenter, power, Settings app (through `shell.conf`, live) | preference |
+| `appearanceMode` | setup, Settings app (through `shell.conf`, live); ShellState keeps it at light/dark when `darkMode` is written directly | preference |
 | `reduceMotion` | setup, Settings app (through `shell.conf`, live) | preference |
 | `setupComplete` | setup | first-boot assistant done (persisted) |
 | `orientation` | services (Rotation) | 0/90/180/270 |

@@ -9,6 +9,13 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+// Slow runners (QEMU user emulation in the pmOS package check) set TESSERA_TEST_TIMEOUT_SCALE.
+static int tstScale()
+{
+    const int n = qEnvironmentVariableIntValue("TESSERA_TEST_TIMEOUT_SCALE");
+    return n > 0 ? n : 1;
+}
+
 class TstPrefsStore : public QObject
 {
     Q_OBJECT
@@ -89,7 +96,7 @@ private Q_SLOTS:
         QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
         f.write(QJsonDocument(root).toJson());
         f.close();
-        QTRY_VERIFY_WITH_TIMEOUT(spy.count() > 0, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() > 0, 3000 * tstScale());
         QCOMPARE(p.value("x.y").toInt(), 2);
     }
 
@@ -110,8 +117,8 @@ private Q_SLOTS:
             shell.setValue("darkMode", true);
             shell.sync();
         }
-        QTRY_VERIFY_WITH_TIMEOUT(spy.count() > 0, 3000);
-        QTRY_VERIFY_WITH_TIMEOUT(p.shellBool("doNotDisturb"), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() > 0, 3000 * tstScale());
+        QTRY_VERIFY_WITH_TIMEOUT(p.shellBool("doNotDisturb"), 3000 * tstScale());
         QVERIFY(p.shellBool("darkMode"));
     }
 

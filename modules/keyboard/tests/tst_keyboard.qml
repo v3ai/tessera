@@ -20,9 +20,9 @@ Item {
             verify(ExternalSettings.begin())
             compare(keyboard.clicksEnabled, true)
             ExternalSettings.writeJson("sound.keyboardClicks", false)
-            tryCompare(keyboard, "clicksEnabled", false, 1000)
+            tryCompare(keyboard, "clicksEnabled", false, 1000 * Session.timeoutScale)
             ExternalSettings.writeJson("sound.keyboardClicks", true)
-            tryCompare(keyboard, "clicksEnabled", true, 1000)
+            tryCompare(keyboard, "clicksEnabled", true, 1000 * Session.timeoutScale)
             ExternalSettings.end()
         }
 

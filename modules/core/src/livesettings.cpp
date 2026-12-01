@@ -89,7 +89,7 @@ void LiveSettings::evaluateFocus()
 void LiveSettings::refresh()
 {
     SettingsStore *s = SettingsStore::instance();
-    bool focusFlag = false, homeFlag = false, notifFlag = false, any = false;
+    bool focusFlag = false, focusScheduleFlag = false, homeFlag = false, notifFlag = false, any = false;
 
     auto upd = [&](auto &member, const auto &value, void (LiveSettings::*sig)()) {
         if (member == value)
@@ -127,9 +127,11 @@ void LiveSettings::refresh()
     upd(m_use24h, s->contains(QStringLiteral("datetime.use24h")) ? (s->value(QStringLiteral("datetime.use24h")).toBool() ? 1 : 0) : -1,
         &LiveSettings::use24hOverrideChanged);
 
-    updQuiet(m_focusScheduled, s->value(QStringLiteral("focus.scheduled"), false).toBool(), focusFlag);
-    updQuiet(m_focusFrom, qBound(0, s->value(QStringLiteral("focus.fromHour"), 22).toInt(), 23), focusFlag);
-    updQuiet(m_focusTo, qBound(0, s->value(QStringLiteral("focus.toHour"), 7).toInt(), 23), focusFlag);
+    updQuiet(m_focusScheduled, s->value(QStringLiteral("focus.scheduled"), false).toBool(), focusScheduleFlag);
+    updQuiet(m_focusFrom, qBound(0, s->value(QStringLiteral("focus.fromHour"), 22).toInt(), 23), focusScheduleFlag);
+    updQuiet(m_focusTo, qBound(0, s->value(QStringLiteral("focus.toHour"), 7).toInt(), 23), focusScheduleFlag);
+    if (focusScheduleFlag)
+        focusFlag = true;
     updQuiet(m_focusAllowCalls, s->value(QStringLiteral("focus.allowCalls"), 1).toInt(), focusFlag);
     updQuiet(m_focusRepeatCalls, s->value(QStringLiteral("focus.repeatCalls"), true).toBool(), focusFlag);
 
@@ -159,7 +161,8 @@ void LiveSettings::refresh()
     const QString tag = s->value(QStringLiteral("locale")).toString();
     if (!tag.isEmpty() && tag != Session::instance()->locale())
         Session::instance()->setLocale(tag);
-    if (focusFlag) {
+    // Only a schedule change is a "first look"; option changes must not re-force a manual DND-off.
+    if (focusScheduleFlag) {
         m_lastFocus = -1;
         evaluateFocus();
     }

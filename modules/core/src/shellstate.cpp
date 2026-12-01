@@ -36,8 +36,22 @@ ShellState::ShellState(QObject *parent)
     connect(m_appearanceTimer, &QTimer::timeout, this, &ShellState::evaluateAppearance);
     reset();
     // Every persisted property writes just itself when it changes (see persistKey).
-    connect(this, &ShellState::darkModeChanged, this, [this] { persistKey("darkMode"); });
-    connect(this, &ShellState::appearanceModeChanged, this, [this] { persistKey("appearanceMode"); });
+    connect(this, &ShellState::darkModeChanged, this, [this] {
+        // A direct darkMode write (Control Center tile) leaves the fixed modes in step, so Settings shows the truth.
+        // "auto" keeps following the schedule; a loaded/reloaded value is not an edit made here.
+        if (!m_loading && m_appearanceMode != QLatin1String("auto")) {
+            const QString want = m_darkMode ? QStringLiteral("dark") : QStringLiteral("light");
+            if (m_appearanceMode != want) {
+                m_appearanceMode = want;
+                Q_EMIT appearanceModeChanged();
+            }
+        }
+        persistKey("darkMode");
+    });
+    connect(this, &ShellState::appearanceModeChanged, this, [this] {
+        if (!m_reloading)
+            persistKey("appearanceMode");
+    });
     connect(this, &ShellState::doNotDisturbChanged, this, [this] { persistKey("doNotDisturb"); });
     connect(this, &ShellState::rotationLockedChanged, this, [this] { persistKey("rotationLocked"); });
     connect(this, &ShellState::lowPowerModeChanged, this, [this] { persistKey("lowPowerMode"); });
@@ -113,9 +127,11 @@ void ShellState::reloadPersisted()
     }
     const QString mode = m_settings->value(QStringLiteral("appearanceMode")).toString();
     m_loading = false;
-    if (!mode.isEmpty() && mode != modeBefore)
+    if (!mode.isEmpty() && mode != modeBefore) {
+        m_reloading = true; // the mode came from the file; only the derived darkMode is written back
         setAppearanceMode(mode);
-    else
+        m_reloading = false;
+    } else
         evaluateAppearance();
 }
 
@@ -132,7 +148,8 @@ void ShellState::loadPersisted()
 // process (Settings) changed in the file but this process has not re-read yet.
 void ShellState::persistKey(const QByteArray &name)
 {
-    if (!m_settings)
+    // Values read from the file must not be echoed back: the echo could overwrite a newer write by Settings.
+    if (!m_settings || m_loading)
         return;
     m_settings->setValue(QLatin1String(name), property(name.constData()));
     m_settings->sync();

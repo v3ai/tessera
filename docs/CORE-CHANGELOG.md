@@ -4,6 +4,13 @@ Changes to `modules/core`, `shell/` and `cmake/` that modules may adopt. Each
 request's outcome is recorded in `docs/core-requests/<module>.md` under
 "Core status".
 
+## live settings fixes
+
+- `Session.timeoutScale` (from `TESSERA_TEST_TIMEOUT_SCALE`, default 1): tests multiply their waits by it.
+- `ShellState`: writing `darkMode` directly keeps `appearanceMode` at light/dark (not while "auto"); values
+  read from `shell.conf` are no longer written back.
+- `LiveSettings`: only a change of the Focus schedule keys re-evaluates the schedule, not the call options.
+
 ## core/requests wave
 
 New C++ singletons (Tessera.Core, all with tests in `modules/core/tests/tst_corerequests.cpp`):

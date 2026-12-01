@@ -5,6 +5,7 @@
 #include "shellstate.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QJSEngine>
 #include <QJSValue>
 #include <QJsonDocument>
@@ -100,10 +101,32 @@ bool ExternalSettings::writeShellConf(const QString &key, const QVariant &value)
 {
     if (!m_dir)
         return false;
-    QSettings s(m_dir->filePath(QStringLiteral("shell.conf")), QSettings::IniFormat);
-    s.setValue(key, value);
-    s.sync();
-    return s.status() == QSettings::NoError;
+    // Like another process would: patch a private copy through its own QSettings, then replace the file
+    // atomically. Writing through a QSettings on the real path would update the in-process QConfFile that
+    // ShellState shares, hiding a stale-cache bug (the shell must notice the change on disk itself).
+    const QString path = m_dir->filePath(QStringLiteral("shell.conf"));
+    const QString tmp = path + QStringLiteral(".tmp");
+    QFile::remove(tmp);
+    if (QFileInfo::exists(path) && !QFile::copy(path, tmp))
+        return false;
+    {
+        QSettings s(tmp, QSettings::IniFormat);
+        s.setValue(key, value);
+        s.sync();
+        if (s.status() != QSettings::NoError)
+            return false;
+    }
+    QFile in(tmp);
+    if (!in.open(QIODevice::ReadOnly))
+        return false;
+    QSaveFile out(path);
+    out.setDirectWriteFallback(false);
+    if (!out.open(QIODevice::WriteOnly))
+        return false;
+    out.write(in.readAll());
+    in.close();
+    QFile::remove(tmp);
+    return out.commit();
 }
 
 bool ExternalSettings::writeWallpaperIni(const QString &key, const QString &value)

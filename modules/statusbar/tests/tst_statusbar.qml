@@ -169,17 +169,17 @@ Item {
             var dnd = findChild(bar, "dndIndicator")
             tryVerify(function() { return !dnd.visible })
             ExternalSettings.writeShellConf("doNotDisturb", true)
-            tryVerify(function() { return dnd.visible && dnd.presence > 0.99 }, 1000)
+            tryVerify(function() { return dnd.visible && dnd.presence > 0.99 }, 1000 * Session.timeoutScale)
             ExternalSettings.writeShellConf("doNotDisturb", false)
-            tryVerify(function() { return !dnd.visible }, 1000)
+            tryVerify(function() { return !dnd.visible }, 1000 * Session.timeoutScale)
             // Low Power Mode recolours the battery.
             var g = findChild(bar, "batteryGlyph")
             Battery.level = 0.8
             Battery.charging = false
             ExternalSettings.writeShellConf("lowPowerMode", true)
-            tryVerify(function() { return g.fillColor == Theme.yellow }, 1000)
+            tryVerify(function() { return g.fillColor == Theme.yellow }, 1000 * Session.timeoutScale)
             ExternalSettings.writeShellConf("lowPowerMode", false)
-            tryVerify(function() { return g.fillColor == bar.foreground }, 1000)
+            tryVerify(function() { return g.fillColor == bar.foreground }, 1000 * Session.timeoutScale)
             ExternalSettings.end()
         }
         function test_indicatorsSpringIn() {

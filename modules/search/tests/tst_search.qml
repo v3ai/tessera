@@ -187,9 +187,9 @@ Item {
             openSearch()
             verify(allByName(search, "suggestions")[0].visible)
             ExternalSettings.writeJson("home.suggestions", false)
-            tryVerify(function () { return !allByName(search, "suggestions")[0].visible }, 1000)
+            tryVerify(function () { return !allByName(search, "suggestions")[0].visible }, 1000 * Session.timeoutScale)
             ExternalSettings.writeJson("home.suggestions", true)
-            tryVerify(function () { return allByName(search, "suggestions")[0].visible }, 1000)
+            tryVerify(function () { return allByName(search, "suggestions")[0].visible }, 1000 * Session.timeoutScale)
             ExternalSettings.end()
         }
         function test_suggestionsAndTapLaunch() {

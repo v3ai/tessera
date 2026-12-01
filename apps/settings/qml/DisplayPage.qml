@@ -7,7 +7,10 @@ Page {
     title: "Display & Brightness"
 
     // "light" | "dark" | "auto" (ShellState.appearanceMode, persisted in shell.conf)
-    readonly property string mode: PrefsStore.shellValue("appearanceMode", "light", PrefsStore.revision)
+    // Not "auto": the card follows darkMode itself, so a toggle elsewhere (Control Center) is shown truthfully.
+    readonly property string storedMode: PrefsStore.shellValue("appearanceMode", "light", PrefsStore.revision)
+    readonly property string mode: storedMode === "auto" ? "auto"
+        : (PrefsStore.shellBool("darkMode", false, PrefsStore.revision) ? "dark" : "light")
     readonly property int textSize: PrefsStore.value("display.textSize", 3, PrefsStore.revision)
     readonly property int autoLock: PrefsStore.value("display.autoLock", 30, PrefsStore.revision)
     property int draftSize: -1           // while the text size slider is held: preview without writing the file

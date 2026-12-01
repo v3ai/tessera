@@ -84,14 +84,14 @@ class ShellState : public QObject
     Q_PROPERTY(qreal keyboardHeight MEMBER m_keyboardHeight NOTIFY keyboardHeightChanged)   // W: keyboard
 
     // --- preferences (persisted unless Session.ephemeral) --------------------
-    Q_PROPERTY(bool darkMode MEMBER m_darkMode NOTIFY darkModeChanged)           // W: controlcenter, setup
+    Q_PROPERTY(bool darkMode MEMBER m_darkMode NOTIFY darkModeChanged)           // W: controlcenter, setup; the Settings app through shell.conf (live)
     // "light" | "dark" | "auto". Setting it applies darkMode at once; "auto" then follows the
     // day/night schedule (dark 19:00-07:00) by flipping darkMode at each switch, so a manual
-    // toggle in between holds until the next switch. W: setup; the Settings app through shell.conf (live)
+    // toggle in between holds until the next switch. W: setup; the Settings app through shell.conf (live); ShellState itself keeps it at light/dark when darkMode is written directly (not while "auto")
     Q_PROPERTY(QString appearanceMode MEMBER m_appearanceMode WRITE setAppearanceMode NOTIFY appearanceModeChanged)
-    Q_PROPERTY(bool doNotDisturb MEMBER m_doNotDisturb NOTIFY doNotDisturbChanged) // W: controlcenter
+    Q_PROPERTY(bool doNotDisturb MEMBER m_doNotDisturb NOTIFY doNotDisturbChanged) // W: controlcenter, core (LiveSettings Focus schedule); the Settings app through shell.conf
     Q_PROPERTY(bool rotationLocked MEMBER m_rotationLocked NOTIFY rotationLockedChanged) // W: controlcenter
-    Q_PROPERTY(bool lowPowerMode MEMBER m_lowPowerMode NOTIFY lowPowerModeChanged) // W: controlcenter, power
+    Q_PROPERTY(bool lowPowerMode MEMBER m_lowPowerMode NOTIFY lowPowerModeChanged) // W: controlcenter, power; the Settings app through shell.conf
     Q_PROPERTY(bool reduceMotion MEMBER m_reduceMotion NOTIFY reduceMotionChanged) // W: setup (later: settings)
     Q_PROPERTY(bool setupComplete MEMBER m_setupComplete NOTIFY setupCompleteChanged) // W: setup
 
@@ -225,6 +225,7 @@ private:
     QString m_appearanceMode = QStringLiteral("light");
     int m_lastNight = -1;
     bool m_loading = false;
+    bool m_reloading = false;
     QTimer *m_appearanceTimer = nullptr;
     QString m_foregroundAppId;
     bool m_appVisible = false;

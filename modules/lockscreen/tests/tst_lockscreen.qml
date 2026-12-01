@@ -177,7 +177,7 @@ Item {
             verify(moved)
             // ...then the entry clears and the pad settles
             tryCompare(pad, "entered", "")
-            tryVerify(function() { return Math.abs(pad.shakeOffset) < 0.5 }, 3000)
+            tryVerify(function() { return Math.abs(pad.shakeOffset) < 0.5 }, 3000 * Session.timeoutScale)
             // and a right code still works afterwards
             typeCode("123456")
             tryVerify(function() { return !ShellState.locked })
@@ -435,11 +435,11 @@ Item {
             verify(Passcode.set("2468"))
             const record = ExternalSettings.readJson("passcode")
             Passcode.clear()
-            tryVerify(function() { return !LockAuth.passcodeSet }, 1000)
+            tryVerify(function() { return !LockAuth.passcodeSet }, 1000 * Session.timeoutScale)
             compare(LockAuth.digits, 6)
 
             ExternalSettings.writeJson("passcode", record)
-            tryCompare(LockAuth, "passcodeSet", true, 1000)
+            tryCompare(LockAuth, "passcodeSet", true, 1000 * Session.timeoutScale)
             compare(LockAuth.digits, 4)
             compare(LockAuth.variableLength, false)
 
@@ -450,19 +450,19 @@ Item {
             compare(actionSpy.count, 0)
             verify(lock.padOpen)
             typeCode("1111")                                  // wrong: stays locked
-            tryCompare(LockAuth, "failedAttempts", 1, 3000)
+            tryCompare(LockAuth, "failedAttempts", 1, 3000 * Session.timeoutScale)
             verify(ShellState.locked)
             var pad = findChild(lock, "passcodePad")
             tryCompare(pad, "entered", "")
-            tryVerify(function() { return Math.abs(pad.shakeOffset) < 0.5 }, 3000)
+            tryVerify(function() { return Math.abs(pad.shakeOffset) < 0.5 }, 3000 * Session.timeoutScale)
             typeCode("2468")
-            tryVerify(function() { return !ShellState.locked }, 3000)
-            tryCompare(actionSpy, "count", 1, 3000)
+            tryVerify(function() { return !ShellState.locked }, 3000 * Session.timeoutScale)
+            tryCompare(actionSpy, "count", 1, 3000 * Session.timeoutScale)
             compare(LockAuth.failedAttempts, 0)
 
             // Removed in Settings: no code is asked any more.
             ExternalSettings.removeJson("passcode")
-            tryCompare(LockAuth, "passcodeSet", false, 1000)
+            tryCompare(LockAuth, "passcodeSet", false, 1000 * Session.timeoutScale)
             compare(LockAuth.digits, 6)
             ExternalSettings.end()
         }

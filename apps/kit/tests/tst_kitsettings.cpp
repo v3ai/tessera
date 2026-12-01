@@ -12,6 +12,13 @@
 #include "kitsettings.h"
 #include "kitspring.h"
 
+// Slow runners (QEMU user emulation in the pmOS package check) set TESSERA_TEST_TIMEOUT_SCALE.
+static int tstScale()
+{
+    const int n = qEnvironmentVariableIntValue("TESSERA_TEST_TIMEOUT_SCALE");
+    return n > 0 ? n : 1;
+}
+
 class TestKitSettings : public QObject
 {
     Q_OBJECT
@@ -138,7 +145,7 @@ private Q_SLOTS:
         QVERIFY(s.hapticsEnabled());
         QSignalSpy text(&s, &KitSettings::textChanged);
         writeJson(6, true, false);
-        QTRY_VERIFY_WITH_TIMEOUT(s.textScale() > 1.3, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(s.textScale() > 1.3, 3000 * tstScale());
         QVERIFY(s.boldText());
         QVERIFY(!s.hapticsEnabled());
         QVERIFY(!KitSettings::systemHaptics());
@@ -147,8 +154,8 @@ private Q_SLOTS:
         h.selection();
         QCOMPARE(h.eventCount(), 0); // silenced
         writeJson(3, false, true);
-        QTRY_VERIFY_WITH_TIMEOUT(s.textScale() == 1.0, 3000);
-        QTRY_VERIFY_WITH_TIMEOUT(s.hapticsEnabled(), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(s.textScale() == 1.0, 3000 * tstScale());
+        QTRY_VERIFY_WITH_TIMEOUT(s.hapticsEnabled(), 3000 * tstScale());
         h.selection();
         QCOMPARE(h.eventCount(), 1);
         QFile::remove(m_dir.path() + QStringLiteral("/tessera/settings.json"));
