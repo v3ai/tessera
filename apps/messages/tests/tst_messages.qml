@@ -289,7 +289,7 @@ TestCase {
         tryVerify(() => page.reveal > 40, 1000)
         verify(page.reveal < 120)                     // rubber band past 64 pt
         const t = findChild(page, "timeLabel0")
-        verify(t && t.opacity > 0.5)
+        verify(t && t.opacity > 0.9)                 // fully shown from 64 pt on
         mouseRelease(list, 160, 402)
         tryVerify(() => page.reveal < 0.5, 2000)
     }

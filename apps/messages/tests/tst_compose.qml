@@ -167,6 +167,28 @@ TestCase {
         compare(sheet.tokens.length, 0)
     }
 
+    // M-7 acceptance: "Maya", Return -> one token; Backspace twice removes it.
+    function test_nameReturnMakesOneTokenAndBackspaceTwiceRemovesIt() {
+        const h = make()
+        const sheet = openCompose(h)
+        const field = findChild(sheet, "toField")
+        mouseClick(field)
+        for (const c of "Maya")
+            keyClick(c)
+        const rows = findAll(sheet, "recipientRow", [])
+        verify(rows.length >= 1)
+        verify(rows[0].modelData.number.indexOf(" ") > 0)         // formatted numbers in suggestions
+        keyClick(Qt.Key_Return)
+        compare(sheet.tokens.length, 1)
+        compare(sheet.tokens[0].name, "Maya Chen")
+        field.forceActiveFocus()
+        keyClick(Qt.Key_Backspace)
+        compare(sheet.tokens.length, 1)
+        compare(sheet.selectedToken, 0)
+        keyClick(Qt.Key_Backspace)
+        compare(sheet.tokens.length, 0)
+    }
+
     function test_plusListsAllContacts() {
         const h = make()
         const sheet = openCompose(h)
