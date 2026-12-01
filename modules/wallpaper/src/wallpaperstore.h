@@ -88,6 +88,7 @@ private:
     explicit WallpaperStore(QObject *parent = nullptr);
     int indexOf(const QString &id) const;
     void load();
+    void applyFromStore();
     void save() const;
 
     WallpaperCatalog m_catalog;
