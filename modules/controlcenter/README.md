@@ -19,7 +19,8 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 - **ControlCenter**
   - `shown: real` (readonly 0..1)
-  - `overshoot: real` (readonly, > 0 while rubber-banding past fully open), `expanded: bool` (connectivity module zoomed), `animating: bool`
+  - `overshoot: real` (readonly, > 0 while rubber-banding past fully open), `expanded: bool` (connectivity module or a slider zoomed), `expandedSlider: string` ("", "brightness", "volume"), `animating: bool`
+  - child objectNames: `ccSliderExpanded` (platter), inside it `expandedSlider`, `expandedSliderTitle`, `brightnessToggles` (`appearanceToggle`, `nightLightToggle`, `autoBrightnessToggle`), `outputList`/`outputRow`; per slider `sliderTrack` (with `scaleY`), `sliderFill`, `sliderIcon`, `sliderSun`
   - child objectName: `ccGesture`
 
 ## ShellState
@@ -57,7 +58,7 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 - One interruptible spring (`SpringValue`) drives the panel. Opening: `EdgeSwipeArea` (top edge, right 45%) feeds it 1:1, release projects velocity. Closing: swipe up on empty space (sliders and tiles keep their own drags) or tap empty space. Past fully open the pull rubber-bands (`overshoot`).
 - Content is composited as one layer while fading/scaling (group opacity). Airplane mode turns wifi and bluetooth off and restores them when it ends. Veil (`Material` overlay) blur and strength and the content's fade/scale-from-top-right grow with progress.
 - Layout (393 pt): connectivity 2x2 + now-playing, 2x2 toggles (rotation lock, do-not-disturb, appearance, night shift) + brightness/volume sliders, small row (flashlight, timer, calculator, camera, low power).
-- Tiles scale on press with a spring and tick `Haptics.selection()`. Sliders: press-to-expand (grow + percent readout), light haptic detents every quarter, relative drag anywhere, fill from the bottom, `Haptics.impact(Rigid)` on reaching min/max, volume icon follows the level, brightness glyph grows.
+- Tiles scale on press with a spring and tick `Haptics.selection()`. Sliders (spec 4.6): press hint (scale 1.04), long press 0.4 s expands into a 320 x 440 platter (tall 112 x 300 slider; brightness: Appearance / Night light / Auto toggles; volume: output list stub), relative drag anywhere, fill from the bottom, no readout and no detents, one `Haptics.impact(Rigid)` on reaching min/max, over-drag stretches the slider along its axis (rubber band, up to 12 %, narrowing by a quarter of that) and springs back on release, volume glyph by level (0.33 / 0.66), brightness sun whose rays lengthen with the value, glyph turns dark grey once covered by the fill.
 - Long-press anything in the connectivity module: it zooms into a full-width module with Airplane/Mobile Data/Wi-Fi/Bluetooth/Hotspot/VPN (read-only) switches; tapping the Wi-Fi/Bluetooth label drills into the network / device list from the services. Tap outside collapses, then closes.
 - Timer/calculator/camera resolve to the mock app ids or to `AppModel.search`; they are hidden while `ShellState.locked` (and when no such app exists).
 - Own glyphs (original work) in `assets/`: flashlight, timer, appearance, moon, sun.
@@ -70,5 +71,8 @@ build/bin/tessera-shot --state '{"ccOpen":true}' --out modules/controlcenter/scr
 build/bin/tessera-shot --state '{"ccOpen":true}' --dark --out modules/controlcenter/screens/cc-dark.png
 build/bin/tessera-shot --script '[{"drag":{"from":[350,4],"to":[350,300],"ms":250,"release":false}}]' --out modules/controlcenter/screens/cc-pull-mid.png
 build/bin/tessera-shot --state '{"ccOpen":true}' --script '[{"wait":600},{"drag":{"from":[242,380],"to":[242,280],"ms":400,"release":false}},{"wait":200}]' --out modules/controlcenter/screens/cc-brightness-drag.png   # no OSD HUD while CC is open
+build/bin/tessera-shot --state '{"ccOpen":true}' --script '[{"wait":600},{"press":[242,330]},{"wait":900},{"release":[242,330]},{"wait":700}]' --out modules/controlcenter/screens/cc-brightness-expanded.png
+build/bin/tessera-shot --dark --state '{"ccOpen":true}' --script '[{"wait":600},{"press":[333,330]},{"wait":900},{"release":[333,330]},{"wait":700}]' --out modules/controlcenter/screens/cc-volume-expanded.png
+build/bin/tessera-shot --state '{"ccOpen":true}' --script '[{"wait":800},{"js":"Audio.volume = 0.5"},{"drag":{"from":[333,380],"to":[333,280],"ms":400,"release":false}},{"move":[333,150],"ms":300,"steps":15}]' --out modules/controlcenter/screens/cc-slider-stretch.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

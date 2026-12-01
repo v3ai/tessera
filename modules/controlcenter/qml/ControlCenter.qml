@@ -19,8 +19,10 @@ Item {
     readonly property real overshoot: Math.max(0, anim.value - 1)
     // True while the panel or the zoom spring is still moving.
     readonly property bool animating: anim.running || zoom.running
-    // True while a module is blown up (long-press on connectivity).
-    readonly property bool expanded: _expanded
+    // True while a module is blown up (long press on connectivity or a slider).
+    readonly property bool expanded: _expanded || _sliderKind !== ""
+    // "" | "brightness" | "volume": the slider blown up by a long press.
+    readonly property string expandedSlider: _sliderKind
 
     // ---------------------------------------------------------------- geometry
     readonly property real travel: 300          // px of finger travel for progress 1
@@ -37,6 +39,8 @@ Item {
 
     // ---------------------------------------------------------------- state
     property bool _expanded: false
+    property string _sliderKind: ""
+    property string _sliderShown: "brightness"     // kept while the platter zooms out
     property bool _dragging: false
     property real _base: 0
     property real _closeDy: 0
@@ -50,6 +54,11 @@ Item {
         id: zoom
         preset: Motion.snappy
     }
+    SpringValue {
+        id: sliderZoom
+        preset: Motion.snappy
+    }
+    readonly property real _dim: Math.max(zoom.value, sliderZoom.value)
 
     Connections {
         target: ShellState
@@ -68,7 +77,18 @@ Item {
         _expanded = true
         zoom.animateTo(1)
     }
+    function expandSlider(kind) {
+        if (_expanded || _sliderKind !== "")
+            return
+        _sliderShown = kind
+        _sliderKind = kind
+        sliderZoom.animateTo(1)
+    }
     function collapse() {
+        if (_sliderKind !== "") {
+            _sliderKind = ""
+            sliderZoom.animateTo(0)
+        }
         if (!_expanded)
             return
         _expanded = false
@@ -157,6 +177,11 @@ Item {
                             root.collapse()
                         return
                     }
+                    if (root._sliderKind !== "") {
+                        if (!sliderExpanded.contains(content.mapToItem(sliderExpanded, p.x, p.y)))
+                            root.collapse()
+                        return
+                    }
                     var modules = [connectivity, mediaModule, toggleGrid, brightnessSlider, volumeSlider, smallRow]
                     for (var i = 0; i < modules.length; ++i) {
                         if (modules[i].visible && modules[i].contains(content.mapToItem(modules[i], p.x, p.y)))
@@ -226,9 +251,9 @@ Item {
                 id: others
                 width: parent.width
                 height: parent.height
-                opacity: 1 - 0.9 * zoom.value
-                scale: 1 - 0.04 * zoom.value
-                enabled: !root._expanded
+                opacity: 1 - 0.9 * root._dim
+                scale: 1 - 0.04 * root._dim
+                enabled: !root.expanded
 
                 CCMedia {
                     id: mediaModule
@@ -284,8 +309,8 @@ Item {
                     width: root._u; height: root._half
                     value: Display.brightness
                     icon: "sun"
-                    glyphSize: Motion.map(value, 0, 1, 20, 28)
                     onMoved: (v) => Display.brightness = Math.max(0.01, v)
+                    onExpandRequested: root.expandSlider("brightness")
                 }
                 CCSlider {
                     id: volumeSlider
@@ -294,14 +319,15 @@ Item {
                     width: root._u; height: root._half
                     value: Audio.muted ? 0 : Audio.volume
                     icon: value <= 0 ? "audio-volume-muted-symbolic"
-                        : value < 0.34 ? "audio-volume-low-symbolic"
-                        : value < 0.67 ? "audio-volume-medium-symbolic"
+                        : value < 0.33 ? "audio-volume-low-symbolic"
+                        : value < 0.66 ? "audio-volume-medium-symbolic"
                         : "audio-volume-high-symbolic"
                     onMoved: (v) => {
                         if (v > 0 && Audio.muted)
                             Audio.muted = false
                         Audio.volume = v
                     }
+                    onExpandRequested: root.expandSlider("volume")
                 }
 
                 // Small tiles row
@@ -359,8 +385,8 @@ Item {
                 objectName: "ccConnectivity"
                 x: root._x0; y: root._y0
                 width: root._half; height: root._half
-                opacity: 1 - Motion.clamp(zoom.value * 3, 0, 1)
-                enabled: !root._expanded
+                opacity: (1 - Motion.clamp(zoom.value * 3, 0, 1)) * (1 - 0.9 * sliderZoom.value)
+                enabled: !root.expanded
                 onExpandRequested: root.expand()
             }
 
@@ -379,6 +405,28 @@ Item {
                 transform: Scale {
                     xScale: Motion.mix(connectivity.width / expandedView.tw, 1, expandedView.e)
                     yScale: Motion.mix(connectivity.height / expandedView.th, 1, expandedView.e)
+                }
+                contentOpacity: Motion.map(e, 0.3, 0.8, 0, 1)
+                opacity: Motion.map(e, 0, 0.15, 0, 1)
+            }
+
+            // Zoomed slider: a 320 x 440 platter centred on screen, grown from the slider.
+            CCSliderExpanded {
+                id: sliderExpanded
+                objectName: "ccSliderExpanded"
+                readonly property real e: sliderZoom.value
+                readonly property Item from: root._sliderShown === "volume" ? volumeSlider : brightnessSlider
+                readonly property real tx: (root.width - CCStyle.platterWidth) / 2
+                readonly property real ty: Math.max(root._y0, (root.height - CCStyle.platterHeight) / 2)
+                kind: root._sliderShown
+                width: CCStyle.platterWidth; height: CCStyle.platterHeight
+                visible: e > 0.001
+                enabled: root._sliderKind !== ""
+                x: Motion.mix(from.x, tx, e)
+                y: Motion.mix(from.y, ty, e)
+                transform: Scale {
+                    xScale: Motion.mix(sliderExpanded.from.width / CCStyle.platterWidth, 1, sliderExpanded.e)
+                    yScale: Motion.mix(sliderExpanded.from.height / CCStyle.platterHeight, 1, sliderExpanded.e)
                 }
                 contentOpacity: Motion.map(e, 0.3, 0.8, 0, 1)
                 opacity: Motion.map(e, 0, 0.15, 0, 1)

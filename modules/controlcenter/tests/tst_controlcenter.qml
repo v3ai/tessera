@@ -201,19 +201,96 @@ Item {
             mouseRelease(root, 330, 120)
             tryVerify(function () { return !cc.animating })
         }
-        function test_sliderReadoutOnPress() {
+        function test_sliderPressHintWithoutReadout() {
             openCC()
             var s = item("brightnessSlider")
-            var r = findChild(s, "sliderReadout")
-            compare(r.opacity, 0)
+            verify(!findChild(s, "sliderReadout"), "no readout (spec 4.6)")
             var p = center(s)
             mousePress(root, p.x, p.y)
-            mouseMove(root, p.x, p.y - 20); wait(20)
-            mouseMove(root, p.x, p.y - 40)
-            tryVerify(function () { return r.opacity > 0.9 })
-            verify(s.scale > 1.04)
-            mouseRelease(root, p.x, p.y - 40)
-            tryVerify(function () { return r.opacity === 0 })
+            tryVerify(function () { return s.scale > 1.03 })     // grows toward 1.04 before any drag
+            verify(s.scale <= 1.041)
+            mouseRelease(root, p.x, p.y)
+            tryVerify(function () { return Math.abs(s.scale - 1) < 0.002 })
+        }
+        function test_sliderOverDragStretchesAndOneRigidHaptic() {
+            openCC()
+            Audio.muted = false
+            Audio.volume = 0.6
+            var s = item("volumeSlider")
+            var track = findChild(s, "sliderTrack")
+            var p = center(s)
+            var n = Haptics.eventCount
+            mousePress(root, p.x, p.y)
+            for (var i = 1; i <= 16; ++i) { mouseMove(root, p.x, p.y - i * 12); wait(5) }
+            compare(Audio.volume, 1)
+            verify(track.scaleY > 1.01, "stretched past the top: " + track.scaleY)
+            verify(track.scaleY <= 1.12)
+            verify(s.stretchX < 1)
+            // exactly one Rigid haptic on arrival, no detents on the way
+            compare(Haptics.eventCount, n + 1)
+            compare(Haptics.lastEvent, "impact-rigid")
+            mouseRelease(root, p.x, p.y - 192)
+            tryVerify(function () { return Math.abs(track.scaleY - 1) < 0.001 }, 3000)
+        }
+        function test_sliderNoDetents() {
+            openCC()
+            Display.brightness = 0.2
+            var s = item("brightnessSlider")
+            var p = center(s)
+            var n = Haptics.eventCount
+            mousePress(root, p.x, p.y)
+            for (var i = 1; i <= 10; ++i) { mouseMove(root, p.x, p.y - i * 8); wait(5) }
+            mouseRelease(root, p.x, p.y - 80)
+            verify(Display.brightness > 0.6 && Display.brightness < 0.99)
+            compare(Haptics.eventCount, n)
+        }
+        function test_longPressExpandsBrightness() {
+            openCC()
+            var s = item("brightnessSlider")
+            var p = center(s)
+            mousePress(root, p.x, p.y)
+            tryVerify(function () { return cc.expanded }, 2000)
+            mouseRelease(root, p.x, p.y)
+            compare(cc.expandedSlider, "brightness")
+            var ex = item("ccSliderExpanded")
+            tryVerify(function () { return ex.visible && !cc.animating }, 3000)
+            compare(ex.width, 320); compare(ex.height, 440)
+            compare(findChild(ex, "expandedSliderTitle").text, "Brightness")
+            var tall = findChild(ex, "expandedSlider")
+            compare(tall.width, 112); compare(tall.height, 300)
+            // the toggles work
+            var dark = ShellState.darkMode
+            var t = findChild(ex, "appearanceToggle")
+            var tp = t.mapToItem(root, t.width / 2, 28)
+            mouseClick(root, tp.x, tp.y)
+            compare(ShellState.darkMode, !dark)
+            ShellState.darkMode = dark
+            verify(!findChild(ex, "autoBrightnessToggle").enabled)
+            // dragging the tall slider sets the brightness
+            Display.brightness = 0.5
+            var c = center(tall)
+            mousePress(root, c.x, c.y)
+            for (var i = 1; i <= 6; ++i) { mouseMove(root, c.x, c.y + i * 10); wait(5) }
+            mouseRelease(root, c.x, c.y + 60)
+            fuzzyCompare(Display.brightness, 0.5 - 60 / 300, 0.05)
+            // a tap outside the platter collapses
+            mouseClick(root, 20, root.height - 40)
+            tryVerify(function () { return !cc.expanded && !ex.visible }, 3000)
+            verify(ShellState.ccOpen)
+        }
+        function test_longPressExpandsVolumeWithOutputs() {
+            openCC()
+            var s = item("volumeSlider")
+            var p = center(s)
+            mousePress(root, p.x, p.y)
+            tryVerify(function () { return cc.expandedSlider === "volume" }, 2000)
+            mouseRelease(root, p.x, p.y)
+            var ex = item("ccSliderExpanded")
+            tryVerify(function () { return ex.visible && !cc.animating }, 3000)
+            verify(findChild(ex, "outputList").visible)
+            verify(!findChild(ex, "brightnessToggles").visible)
+            ShellState.ccOpen = false
+            tryVerify(function () { return !ex.visible }, 3000)
         }
         function test_stateTiles() {
             openCC()
