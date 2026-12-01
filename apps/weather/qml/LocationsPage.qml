@@ -7,7 +7,7 @@ import "Format.js" as Fmt
 
 Page {
     id: page
-    title: "Places"
+    title: "Weather"
     backTitle: "Forecast"
     property var store
     property var pick: function (index) { }       // called with the index of the place to show
@@ -18,6 +18,9 @@ Page {
     readonly property bool searchPending: searchText.length >= 2 && (debounce.running || store.searching || store.searchQuery !== searchText)
     readonly property alias searchField: search
     readonly property alias contextMenu: menu
+    readonly property alias previewSheet: preview
+    // The card of a place that was just added flashes its outline (spec 6.9).
+    property string flashId: ""
 
     function select(index) {
         KitHaptics.selection()
@@ -98,6 +101,17 @@ Page {
                                 imperial: page.store.imperial
                                 nowLocal: fc ? Fmt.localNow(fc, page.store.nowMs()) : 0
                                 onClicked: page.select(slot.index)
+                                Rectangle {
+                                    objectName: "flash"
+                                    anchors.fill: parent
+                                    radius: KitTheme.radius.large
+                                    color: "transparent"
+                                    border.width: 3
+                                    border.color: KitTheme.accent
+                                    opacity: page.flashId === slot.modelData.id ? 1 : 0
+                                    visible: opacity > 0.01
+                                    Behavior on opacity { NumberAnimation { duration: KitMotion.normal } }
+                                }
                                 onLongPressed: (x, y) => {
                                     menu.target = slot.index
                                     menu.rows = slot.index === 0 ? [{ text: "Remove", icon: "trash", destructive: true }]
@@ -162,10 +176,13 @@ Page {
                             strokeWidth: 2.4
                             color: hit.known ? KitTheme.secondaryLabel : KitTheme.accent
                         }
+                        // A saved place opens its page; a new one opens the preview sheet first.
                         onClicked: {
-                            const i = page.store.addLocation(modelData)
-                            KitHaptics.notification(KitHaptics.Success)
-                            page.select(i)
+                            const i = page.store.indexOf(modelData.id)
+                            if (i >= 0)
+                                page.select(i)
+                            else
+                                preview.open(modelData)
                         }
                     }
                 }
@@ -206,6 +223,33 @@ Page {
                 color: KitTheme.tertiaryLabel
             }
         }
+    }
+
+    PreviewSheet {
+        id: preview
+        objectName: "previewSheet"
+        anchors.fill: parent
+        store: page.store
+        onAdded: (i) => {
+            debounce.stop()
+            search.cancel()
+            page.store.clearSearch()
+            const loc = page.store.locations[i]
+            if (!loc)
+                return
+            page.flashId = loc.id
+            flashTimer.restart()
+            Qt.callLater(() => {
+                const card = places.children[i]
+                if (card)
+                    flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, card.mapToItem(col, 0, 0).y - KitTheme.margin))
+            })
+        }
+    }
+    Timer {
+        id: flashTimer
+        interval: 1200
+        onTriggered: page.flashId = ""
     }
 
     ContextMenu {

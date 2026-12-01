@@ -24,7 +24,10 @@ skies (sunny afternoon, snow, thunderstorm at night, rain at dusk).
   with condition glyphs), Precipitation (bars), Wind, UV, Feels Like, Humidity, Visibility,
   Pressure.
 * Places: tap a card to show it, swipe it left to remove, long press for "Move to top" / "Remove".
-  Type in the search field to find a city (Open-Meteo geocoding) and tap the result to add it.
+  Type in the search field to find a city (Open-Meteo geocoding). Tapping a new result opens a
+  **preview sheet** with its full page (nothing saved yet): "Cancel" forgets it, "Add" appends the
+  place, closes the sheet and the search and flashes the new card. A result that is already saved
+  opens its page directly.
   The **Units** row switches metric (C, km/h, mm, km, hPa) and imperial (F, mph, in, mi, inHg).
   Default unit rule: on first run (no saved choice) a real device follows the system locale
   (imperial only for the US measurement system, metric otherwise); with TESSERA_MOCK=1 and no
@@ -93,12 +96,12 @@ With `TESSERA_MOCK=1` nothing is read or written.
   clouds stay subdued behind text. Stacked bodies are hard-clipped at the header (no 8 pt soft fade).
 * The pressure trend (rising / falling / steady) is computed from the hourly pressure (+-0.8 hPa
   over 3 h); Open-Meteo has no trend field.
-* Not done yet: search preview sheet (W7), the taller places cards with edit mode and the zoom
+* The places list is titled "Weather" but has no more menu yet. Not done yet: the taller places cards with edit mode and the zoom
   transition (W8), units sheet (W12), current location (W13), Air Quality / Averages / Moon tiles
   (W14), GL sky upgrade (W11).
 
 ## Screenshots
 
 `screens/` (apps/tools/app-shot.sh weather, scale 2): `home`, `collapsing`, `stacking`,
-`tiles`, `tiles2`, `detail`, `snow`, `storm-night`, `dusk-rain`, `places`, `search`, each
+`tiles`, `tiles2`, `detail`, `preview`, `snow`, `storm-night`, `dusk-rain`, `places`, `search`, each
 `-light` and `-dark`.

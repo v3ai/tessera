@@ -32,6 +32,9 @@ class WeatherStore : public QObject, public QQmlParserStatus
     Q_PROPERTY(bool searching READ searching NOTIFY searchChanged)
     Q_PROPERTY(QString searchError READ searchError NOTIFY searchChanged)
     Q_PROPERTY(QString searchQuery READ searchQuery NOTIFY searchChanged)
+    // The search result shown in the preview sheet ({} when none); its forecast lives in
+    // `forecasts` under its id while previewed, but nothing is saved until addLocation().
+    Q_PROPERTY(QVariantMap preview READ preview NOTIFY previewChanged)
 
 public:
     explicit WeatherStore(QObject *parent = nullptr);
@@ -54,6 +57,7 @@ public:
     bool searching() const { return m_searching; }
     QString searchError() const { return m_searchError; }
     QString searchQuery() const { return m_query; }
+    QVariantMap preview() const { return m_preview; }
 
     Q_INVOKABLE qint64 nowMs() const;                          // UTC ms; fixed in mock mode
     Q_INVOKABLE int indexOf(const QString &id) const;
@@ -65,6 +69,10 @@ public:
     Q_INVOKABLE void search(const QString &query);
     Q_INVOKABLE void clearSearch();
     Q_INVOKABLE bool isStale(const QString &id) const;
+    // Loads the forecast of a search result without saving the place.
+    Q_INVOKABLE void showPreview(const QVariantMap &place);
+    // Forgets the preview (and its forecast, unless the place was added meanwhile).
+    Q_INVOKABLE void clearPreview();
 
     static constexpr qint64 kFreshMs = 10 * 60 * 1000;
 
@@ -79,6 +87,7 @@ signals:
     void imperialChanged();
     void providerChanged();
     void searchChanged();
+    void previewChanged();
 
 private:
     void setProvider(WeatherProvider *p);
@@ -103,4 +112,5 @@ private:
     bool m_searching = false;
     QString m_searchError;
     QString m_query;
+    QVariantMap m_preview;
 };

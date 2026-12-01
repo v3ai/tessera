@@ -496,32 +496,77 @@ TestCase {
         compare(Fmt.temp(day.max, true) !== Fmt.temp(day.max, false), true)
     }
 
-    function test_searchAndAddAPlace() {
-        const a = app()
-        const page = openPlaces(a)
-        verify(!page.searchMode)
+    function typeSearch(page, text) {
         const field = findChild(page, "searchInput")
         mouseClick(findChild(page, "searchField"))
         field.forceActiveFocus()
-        keyClick("s")
-        keyClick("y")
+        for (const ch of text)
+            keyClick(ch)
+    }
+
+    function test_searchPreviewThenAdd() {
+        const a = app()
+        const page = openPlaces(a)
+        compare(page.title, "Weather")
+        verify(!page.searchMode)
+        typeSearch(page, "Par")
         compare(page.searchMode, true)
+        tryCompare(a.store, "searchQuery", "Par", 2000)
+        waitForResult(page, 0)
+        compare(findChild(page, "result0").title, "Paris")
+        compare(findChild(page, "placesList").visible, false)
+        wait(100)
+        mouseClick(findChild(page, "result0"))
+        // The preview: the full page of Paris in a sheet, nothing saved yet.
+        const sheet = page.previewSheet
+        tryVerify(() => sheet.presented && sheet.visible, 2000)
+        tryVerify(() => Math.abs(sheet.position - sheet.largeY) < 2, 3000)
+        compare(a.store.locations.length, 4)
+        compare(sheet.place.name, "Paris")
+        tryVerify(() => a.store.forecasts[sheet.placeId] !== undefined, 3000)
+        compare(findChild(sheet, "cityName").text, "Paris")
+        verify(findChild(sheet, "hourlyCard").visible)
+        compare(a.nav.depth, 2)
+        // Add: appended, sheet and search closed, the new card flashes.
+        mouseClick(findChild(sheet, "previewAdd"))
+        tryVerify(() => !sheet.presented, 2000)
+        compare(a.store.locations.length, 5)
+        compare(a.store.locations[4].name, "Paris")
+        tryVerify(() => !page.searchMode, 2000)
+        compare(page.flashId, a.store.locations[4].id)
+        tryVerify(() => findChild(findChild(page, "place4"), "flash").visible, 1000)
+        tryCompare(page, "flashId", "", 3000)
+        // Its card opens its page.
+        mouseClick(findChild(page, "place4"))
+        tryCompare(a.nav, "depth", 1, 3000)
+        tryCompare(home(a).pager, "currentIndex", 4, 3000)
+        compare(findChild(pageItem(a, 4), "cityName").text, "Paris")
+    }
+
+    function test_searchPreviewCancelKeepsTheList() {
+        const a = app()
+        const page = openPlaces(a)
+        typeSearch(page, "sy")
         tryCompare(a.store, "searchQuery", "sy", 2000)
         waitForResult(page, 0)
         compare(findChild(page, "result0").title, "Sydney")
         compare(findChild(page, "result0").subtitle, "New South Wales, Australia")
-        compare(findChild(page, "placesList").visible, false)
         wait(100)
         mouseClick(findChild(page, "result0"))
-        tryVerify(() => a.store.locations.length === 5, 2000)
-        tryCompare(a.nav, "depth", 1, 3000)
-        tryCompare(home(a).pager, "currentIndex", 4, 3000)
-        tryVerify(() => a.store.forecasts[a.store.locations[4].id] !== undefined, 3000)
-        const sydney = pageItem(a, 4)
-        compare(findChild(sydney, "cityName").text, "Sydney")
-        verify(sydney.daylight < 0.05)                             // 01:00 there: night
-        verify(findChild(sydney, "moon").visible)
-        verify(findChild(sydney, "sun").visible === false)
+        const sheet = page.previewSheet
+        tryVerify(() => sheet.presented, 2000)
+        tryVerify(() => a.store.forecasts[sheet.placeId] !== undefined, 3000)
+        const view = findChild(sheet, "previewView")
+        verify(view.daylight < 0.05)                             // 01:00 there: night
+        verify(findChild(view, "moon").visible)
+        verify(findChild(view, "sun").visible === false)
+        const id = sheet.placeId
+        tryVerify(() => Math.abs(sheet.position - sheet.largeY) < 2, 3000)
+        mouseClick(findChild(sheet, "previewCancel"))
+        tryVerify(() => !sheet.presented, 2000)
+        compare(a.store.locations.length, 4)
+        tryVerify(() => a.store.forecasts[id] === undefined, 2000)   // the preview is forgotten
+        compare(page.searchMode, true)                              // still searching
     }
 
     function test_searchWithoutMatchesAndTooShort() {
