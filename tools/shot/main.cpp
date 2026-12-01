@@ -109,6 +109,7 @@ struct Options {
 
 pid_t g_xvfb = 0;
 int g_warnings = 0;
+QStringList g_warningTexts; // the first few, repeated in the --strict failure
 // When rendering at the device's own scale, crop to its panel size (393 pt *
 // 2.75 rounds to 1081 px; the FP4 panel is 1080 px, exactly like on hardware).
 QSize g_cropTo;
@@ -131,8 +132,10 @@ void messageHandler(QtMsgType type, const QMessageLogContext &ctx, const QString
     const bool upstreamNoise = type == QtWarningMsg
         && (msg.contains(QLatin1String("Member contentWidth of the object PopupList_QMLTYPE"))
             || msg.contains(QLatin1String("Member enabled of the object PowerSlider_QMLTYPE")));
-    if (!upstreamNoise && (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg))
-        ++g_warnings;
+    if (!upstreamNoise && (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)) {
+        if (++g_warnings <= 5)
+            g_warningTexts << msg;
+    }
     if (g_prevHandler)
         g_prevHandler(type, ctx, msg);
 }
@@ -708,7 +711,8 @@ int main(int argc, char **argv)
                img.height(), qPrintable(backend), apiName);
         fflush(stdout);
         if (o.strict && g_warnings > 0)
-            fail(4, QStringLiteral("%1 warning(s) printed (--strict)").arg(g_warnings));
+            fail(4, QStringLiteral("%1 warning(s) printed (--strict), first:\n  %2")
+                        .arg(g_warnings).arg(g_warningTexts.join(QStringLiteral("\n  "))));
         QCoreApplication::exit(0);
     };
 
