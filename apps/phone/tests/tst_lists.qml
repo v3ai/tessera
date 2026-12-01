@@ -143,7 +143,11 @@ PhoneTestCase {
         r.callLog.add("+1 555 0101", "", "missed", 0, t - 60000)
         openTab(r, 1)
         const page = find(r, "recentsPage")
-        mouseClick(find(recentRow(page, "+1 555 0101"), "infoButton"))
+        // The rows grow in when Recents first shows, and a row clips its info button: tap once
+        // the row is whole (a slow host is still growing it after openTab()).
+        const row = recentRow(page, "+1 555 0101")
+        tryCompare(row, "height", PhoneTokens.phoneRowHeight, 2000 * KitSettings.timeoutScale)
+        mouseClick(find(row, "infoButton"))
         const card = pushed("recentsStack", r)
         compare(card.objectName, "contactCard")
         compare(find(card, "cardName").text, "Amir Haddad")
@@ -407,6 +411,8 @@ PhoneTestCase {
         openTab(r, 2)
         const page = find(r, "contactsPage")
         const total = r.contacts.count
+        tryVerify(() => listFilled(find(page, "contactsList")), 3000 * KitSettings.timeoutScale,
+                  "the contacts list created its rows")
         find(page, "contactsSearch").textEdited("weber")
         compare(r.contacts.count, 1)
         compare(find(page, "myCardRow").visible, false)

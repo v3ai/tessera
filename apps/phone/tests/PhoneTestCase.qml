@@ -81,9 +81,23 @@ TestCase {
     function settle(r) { wait(600) }    // overlays and pushes come to rest
     function pushed(stackName, r) {
         const stack = find(r, stackName)
-        tryCompare(stack, "depth", 2, 3000)
-        tryCompare(stack, "progress", 1, 3000)
+        tryCompare(stack, "depth", 2, 3000 * KitSettings.timeoutScale)
+        tryCompare(stack, "progress", 1, 3000 * KitSettings.timeoutScale)
         return stack.currentPage
+    }
+    // The view has every delegate it wants (rows on screen and in its cache buffer), so no row is
+    // still being created in the background. A filter that resets the model while one is would
+    // make the view cancel it by its old index: "DelegateModel::cancel: index out range".
+    function listFilled(view) {
+        let last = -1
+        for (let i = 0; i < view.count; ++i) {
+            if (view.itemAtIndex(i))
+                last = i
+        }
+        if (last === view.count - 1)
+            return true
+        const item = view.itemAtIndex(last)
+        return item !== null && item.y + item.height > view.contentY + view.height + view.cacheBuffer
     }
     // The Recents delegate currently showing the row with this number (row indexes go stale).
     function recentRow(page, number) {
