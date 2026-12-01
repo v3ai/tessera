@@ -53,7 +53,7 @@ TestCase {
             property alias picker: wp
             property var settledLog: []
             property var movedLog: []
-            WheelPicker {
+            KitWheelPicker {
                 id: wp
                 objectName: "wheel"
                 y: 92

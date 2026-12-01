@@ -280,7 +280,7 @@ Item {
     }
 
     // ---- month / year wheels (tap the title)
-    WheelPicker {
+    KitWheelPicker {
         id: monthYear
         objectName: "calendarWheels"
         y: weekdays.y

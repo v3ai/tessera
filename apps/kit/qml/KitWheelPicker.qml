@@ -1,6 +1,6 @@
-// WheelPicker - one or more drum columns of rows; the row in the centre band is the value.
+// KitWheelPicker - one or more drum columns of rows; the row in the centre band is the value.
 //
-//   WheelPicker {
+//   KitWheelPicker {
 //       columns: [{ model: ["Small", "Medium", "Large"] },                          // a list
 //                 { count: 24, labelAt: (i) => String(i), wrap: true, unit: "hours",
 //                   alignment: "right", index: 8 },                                   // generated

@@ -233,7 +233,7 @@ Item {
     }
     Component {
         id: wheelsComp
-        WheelPicker {
+        KitWheelPicker {
             objectName: "dateWheels"
             columns: root._columns
             isEnabled: (c, i) => root._enabled(c, i)
@@ -435,7 +435,7 @@ Item {
     }
     // Hour / minute (/ AM-PM) wheels editing the time of `date` (inline time and the time popover).
     readonly property var _timeKinds: use24h ? ["hour", "minute"] : ["hour", "minute", "ampm"]
-    component TimeWheels: WheelPicker {
+    component TimeWheels: KitWheelPicker {
         property bool commitOnSettle: false
         height: 216
         columns: root._timeKinds.map((k) => root._columnFor(k))
