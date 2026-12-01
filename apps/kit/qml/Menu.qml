@@ -130,10 +130,10 @@ Popover {
             y: 8
             width: parent.width - 16
             height: backRow.height + subPanel.height
-            KitShadow { anchors.fill: parent; radius: 16; kind: "panel" }
+            KitShadow { anchors.fill: parent; radius: KitTheme.panelRadius - 6; kind: "panel" }
             Rectangle {
                 anchors.fill: parent
-                radius: 16
+                radius: KitTheme.panelRadius - 6       // concentric with the menu card (8 pt inset)
                 color: KitTheme.materialFallback
             }
             Item {

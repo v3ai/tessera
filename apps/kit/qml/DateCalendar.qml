@@ -157,9 +157,7 @@ Item {
                 width: weekdays.width / 7
                 horizontalAlignment: Text.AlignHCenter
                 text: root.locale.dayName((root._firstWeekday + index) % 7, Locale.ShortFormat).toUpperCase()
-                font.family: KitTheme.fontFamily
-                font.pixelSize: Math.round(13 * KitTheme.textScale)
-                font.weight: Font.DemiBold
+                font: KitTheme.styleFont("footnote", Font.DemiBold)
                 color: KitTheme.tertiaryLabel
             }
         }
@@ -340,7 +338,7 @@ Item {
                     anchors.centerIn: parent
                     width: 40
                     height: 40
-                    radius: 20
+                    radius: width / 2
                     color: cell.isToday ? KitTheme.accent
                          : Qt.rgba(KitTheme.accent.r, KitTheme.accent.g, KitTheme.accent.b, KitTheme.dark ? 0.25 : 0.12)
                     scale: cell.selected ? 1 : 0.6

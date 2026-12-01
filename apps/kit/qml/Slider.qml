@@ -187,7 +187,7 @@ Item {
                 y: (groove.height - height) / 2
                 width: 4
                 height: 4
-                radius: 2
+                radius: width / 2
                 color: p <= root._pos ? Qt.rgba(1, 1, 1, 0.6) : KitTheme.tertiaryLabel
             }
         }

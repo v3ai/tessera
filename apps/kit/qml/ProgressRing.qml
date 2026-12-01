@@ -91,7 +91,7 @@ Item {
             anchors.centerIn: parent
             width: root.size / 4
             height: width
-            radius: 1.5
+            radius: width / 6
             color: root.tint
         }
     }

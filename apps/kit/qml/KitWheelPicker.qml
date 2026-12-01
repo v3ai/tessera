@@ -107,7 +107,7 @@ Item {
         width: parent.width - 16
         height: root.rowHeight
         y: (parent.height - height) / 2
-        radius: 10
+        radius: KitTheme.radius.medium - 2
         color: root.bandColor
     }
 
