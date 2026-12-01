@@ -4,6 +4,11 @@
 // drags it 1:1 (rubber-banded at the ends); on release it springs to the page the flick
 // projects to. All input of the page area is handled by the touch handlers of `stage` (hit
 // tested against the items' actual geometry), so any gesture can interrupt any animation.
+//
+// Layers (bottom to top): `content` (zooms out on launch / in on unlock) holds `stage` (the
+// home content, blurred behind the long-press menu and folders), the peek veil and the lift
+// layers (the long-pressed item, drawn sharp above the blur). Menu, folder, dialogs and the
+// widget gallery sit above `content`.
 import QtQuick
 import QtQml
 import QtQuick.Effects
@@ -21,13 +26,14 @@ Item {
     // ---------------------------------------------------------------- public API
     // Scene rect of appId's icon if it is on the current page, in the dock, or in the open folder,
     // else an empty rect. The app close zoom targets it via Registry.object("homescreen").iconRect().
+    // The rect is the icon's resting place (the launch zoom of the home content is not applied).
     function iconRect(appId) {
         // Today and the App Library show no home icons: the caller falls back to its own rect.
         if (pos.value < -0.5 || pos.value > pageCount - 0.5) return Qt.rect(0, 0, 0, 0)
         const key = "app:" + appId
         let d = delegateOf(key)
         if (d && d.visible && ((d.isDock && dockOpacity > 0.5) || (!d.isDock && d.page === Math.round(pos.value))))
-            return d.iconBox.mapToItem(null, 0, 0, d.iconBox.width, d.iconBox.height)
+            return restRect(d.iconBox)
         const f = store.find(key)
         if (f && f.where === "folder") {
             const fid = store.layout.pages[f.page][f.index].id
@@ -37,7 +43,7 @@ Item {
             }
             d = delegateOf(fid)
             if (d && d.visible && d.page === Math.round(pos.value))
-                return d.iconBox.mapToItem(null, 0, 0, d.iconBox.width, d.iconBox.height)
+                return restRect(d.iconBox)
         }
         return Qt.rect(0, 0, 0, 0)
     }
@@ -48,6 +54,35 @@ Item {
         return store.unhide(appId, p)
     }
     function addWidget(widget, size) { store.addWidget(widget, size, Math.max(0, Math.min(store.pageCount - 1, Math.round(pos.value)))) }
+    // An app dragged in from another surface (the App Library): page to the last home page, enter
+    // edit mode and continue as a normal pick-up under the finger (scene point). kind: "app".
+    function beginExternalDrag(kind, payload, scenePoint) {
+        if (kind !== "app" || AppModel.indexOf(payload) < 0) return false
+        const p = mapFromItem(null, scenePoint.x, scenePoint.y)
+        dismissTransient()
+        if (!ShellState.editMode) ShellState.editMode = true
+        goToPage(store.pageCount - 1)
+        const key = "app:" + payload
+        const lastPage = store.pageCount - 1
+        let base = store.layout
+        if (!L.find(base, key)) base = L.unhide(base, payload, lastPage)
+        dragLayout = L.move(base, key, lastPage, 9999, -1)
+        _srcPage = -1
+        grabOffset = Qt.point(cellW / 2, iconSize / 2)
+        mergeTarget = ""
+        _pendingKey = ""
+        _appliedKey = ""
+        dragKey = key
+        externalDrag = true
+        Haptics.impact(Haptics.Light)
+        updateDrag(Qt.point(p.x, p.y))
+        return true
+    }
+    // The finger of an external drag moved / lifted (scene coordinates).
+    function moveExternalDrag(scenePoint) { if (externalDrag) { const p = mapFromItem(null, scenePoint.x, scenePoint.y); updateDrag(Qt.point(p.x, p.y)) } }
+    function endExternalDrag() { if (externalDrag) { externalDrag = false; endItemDrag() } }
+    property bool externalDrag: false
+
     readonly property alias layoutModel: store
     readonly property real pagePosition: pos.value          // fractional page (-1 Today ... n App Library)
     readonly property int currentPage: targetPage
@@ -58,6 +93,7 @@ Item {
         Registry.registerObject("homescreen", root)
         pos.snapTo(ShellState.appLibraryOpen ? store.pageCount : Math.min(ShellState.homePage, store.pageCount - 1))
         targetPage = Math.round(pos.value)
+        unlockSpring.snapTo(ShellState.locked ? Motion.clamp(ShellState.lockProgress, 0, 1) : 1)
         syncKeys()
     }
     Component.onDestruction: {
@@ -66,34 +102,56 @@ Item {
     }
 
     // ---------------------------------------------------------------- geometry
-    readonly property real iconSize: Theme.iconSize.app
-    readonly property real gridX0: Theme.spacing.xl
-    readonly property real cellW: (width - 2 * gridX0) / Theme.grid.columns
-    // Local layout tokens (a core-request asks for Theme.grid equivalents), all derived from Theme.
-    readonly property real rowH: iconSize + Theme.spacing.xxxl + Theme.spacing.xxs
-    readonly property real gridY0: Theme.safeArea.top + Theme.spacing.xxxl
+    // Home grid (spec 2.2; local tokens until core has Theme.grid.columnPitch/rowPitch/top, see
+    // docs/core-requests/homescreen.md): 60 pt icons, 90 pt columns, 98 pt rows, first row at 72.
+    readonly property real iconSize: 60
+    readonly property real cellW: 90                                    // column pitch (slot width)
+    readonly property real rowH: 98                                     // row pitch
+    // Left edge of column 0's slot; the icon is centred in it (icon left edge 31.5 on 393 pt).
+    readonly property real gridX0: (width - (Theme.grid.columns - 1) * cellW - iconSize) / 2 - (cellW - iconSize) / 2
+    readonly property real gridY0: 72
+    readonly property real widgetOverhang: 4
+    readonly property real labelMaxWidth: cellW - 10
     readonly property int dockSlots: Theme.grid.dockSlots
-    readonly property real dockH: iconSize + Theme.spacing.xxl + Theme.spacing.xs
-    readonly property real dockInset: Theme.spacing.s
+    readonly property real dockInset: 12
+    readonly property real dockH: 92
+    readonly property real dockSide: 12
     readonly property real dockTop: height - dockInset - dockH
-    readonly property real widgetGap: Theme.spacing.l                  // same as Tessera.Widgets' WidgetFrame
-    readonly property real edgeZone: cellW * 0.45                      // drag-to-flip zone at the screen edges
-    readonly property real editBarY: Theme.safeArea.top - Theme.spacing.xs
-    readonly property real editBarH: Theme.spacing.xxxl - Theme.spacing.xs
-    // Widget frames use square cells (cellW) like WidgetFrame; they sit at the top of their row span.
-    function widgetWidth(w) { return w * cellW - widgetGap }
-    function widgetHeight(h) { return h * cellW - widgetGap }
+    readonly property real dockRadius: Math.max(26, Theme.displayCornerRadius - dockInset)
+    readonly property real edgeZone: 24                                 // drag-to-flip zone at the screen edges
+    readonly property real editBarY: Theme.statusBarHeight + 6
+    readonly property real editBarH: 32
+    // Widget frames span whole cells: 8 pt wider than the icons they cover, icon top to icon bottom.
+    function widgetWidth(w) { return (w - 1) * cellW + iconSize + 2 * widgetOverhang }
+    function widgetHeight(h) { return (h - 1) * rowH + iconSize }
     readonly property real dockIconY: dockTop + (dockH - iconSize) / 2
     readonly property real dockX0: gridX0
+    // Dock slot x (slot width cellW, icon centred): 4 items on the grid columns, fewer spread evenly.
+    function dockSlotX(i, n) {
+        if (n >= dockSlots) return gridX0 + i * cellW
+        const span = width - 2 * dockSide
+        return dockSide + span * (i + 0.5) / Math.max(1, n) - cellW / 2
+    }
+    function dockIndexAt(x, n) {
+        let best = 0, bestD = 1e9
+        for (let i = 0; i < n; ++i) {
+            const d = Math.abs(dockSlotX(i, n) + cellW / 2 - x)
+            if (d < bestD) { bestD = d; best = i }
+        }
+        return best
+    }
     readonly property real pagerOffset: pos.value * width
-    readonly property real pillY: dockTop - Theme.spacing.m - pill.height
-    readonly property real dotsY: ShellState.editMode ? pillY + Theme.spacing.m : pillY - Theme.spacing.xxl
+    readonly property real pillY: dockTop - 17 - 30
     // Integer span of pages the pager currently shows (grid items off this span are culled).
     readonly property int pageLo: Math.floor(pos.value + 1e-6)
     readonly property int pageHi: Math.ceil(pos.value - 1e-6)
     readonly property alias pageLayer: pageLayerItem
     readonly property alias dockLayer: dockLayerItem
+    readonly property alias liftLayer: liftLayerItem
+    readonly property alias liftDockLayer: liftDockLayerItem
     readonly property bool editing: ShellState.editMode
+    readonly property bool effectsAvailable: GraphicsInfo.api !== GraphicsInfo.Software && GraphicsInfo.api !== GraphicsInfo.Unknown
+    readonly property var badgeSpring: ({ response: 0.35, dampingFraction: 0.7 })
 
     // ---------------------------------------------------------------- layout
     HomeLayoutModel { id: store }
@@ -130,9 +188,21 @@ Item {
         if (!LiveSettings.homeBadges) return 0   // Settings > Home Screen > Show Badges
         return s && s.badges ? (s.badges[appId] || 0) : 0
     }
+    // A folder's badge is the sum of its apps' badges.
+    function folderBadge(apps) {
+        let n = 0
+        for (const a of apps || []) n += badgeFor(a)
+        return n
+    }
     Connections {
         target: Registry
         function onObjectRegistered(name, object) { if (name === "NotificationStore") root.notificationStore = object }
+    }
+    // Resting rect of an item in scene coordinates, without the launch zoom of `content`.
+    function restRect(it) {
+        const r = it.mapToItem(content, 0, 0, it.width, it.height)
+        const p = root.mapToItem(null, r.x, r.y)
+        return Qt.rect(p.x, p.y, r.width, r.height)
     }
 
     // ---------------------------------------------------------------- pager
@@ -145,14 +215,14 @@ Item {
     property int targetPage: 0
     function minPage() { return editing ? 0 : -1 }
     function maxPage() { return editing ? pageCount - 1 : pageCount }
-    function goToPage(p) {
+    function goToPage(p, instant) {
         p = Motion.clamp(p, minPage(), maxPage())
         targetPage = p
         const home = Motion.clamp(p, 0, store.pageCount - 1)
         if (ShellState.homePage !== home) ShellState.homePage = home
         const lib = p === pageCount && !editing
         if (ShellState.appLibraryOpen !== lib) ShellState.appLibraryOpen = lib
-        if (ShellState.reduceMotion) pos.snapTo(p)
+        if (ShellState.reduceMotion || instant) pos.snapTo(p)
         else pos.animateTo(p)
     }
     function dismissTransient() {
@@ -177,16 +247,27 @@ Item {
                 root.cancelDrag()
                 menu.open = false
                 root.pickerOpen = false
-                if (root.dragLayout === null) store.tidy()
+                if (root.dragLayout === null) store.tidy()     // empty pages go when editing ends
                 if (root.targetPage > root.pageCount - 1 && !ShellState.appLibraryOpen) root.goToPage(root.pageCount - 1)
             } else {
                 menu.open = false
+                today.editing = false
                 if (root.targetPage < 0 || root.targetPage >= root.pageCount) root.goToPage(Motion.clamp(root.targetPage, 0, root.pageCount - 1))
             }
         }
-        // anything that takes over the screen dismisses transient sheets
-        function onAppVisibleChanged() { root.dismissTransient() }
-        function onLockedChanged() { root.dismissTransient() }
+        // anything that takes over the screen dismisses transient sheets; a held item goes back
+        function onAppVisibleChanged() {
+            root.dismissTransient()
+            if (ShellState.appVisible) root.abortDrag()
+            root.onAppVisibility()
+        }
+        function onLockedChanged() {
+            root.dismissTransient()
+            if (ShellState.locked) root.abortDrag()
+            root.onLockChange()
+        }
+        function onLockProgressChanged() { if (ShellState.locked) unlockSpring.snapTo(Motion.clamp(ShellState.lockProgress, 0, 1)) }
+        function onScreenOnChanged() { if (!ShellState.screenOn) { root.abortDrag(); root.closeFolder() } }
         function onCcOpenChanged() { root.dismissTransient() }
         function onNcOpenChanged() { root.dismissTransient() }
         function onSwitcherOpenChanged() { root.dismissTransient() }
@@ -201,340 +282,549 @@ Item {
                 root.closeFolder()
             }
         }
+        // Home key / gesture while home is visible (core sets homePage = 0 itself when nothing was open).
+        function onHomeRequested() {
+            today.editing = false
+            if (root.targetPage !== 0) root.goToPage(0)
+        }
     }
     onPageCountChanged: {
         if (ShellState.appLibraryOpen) { if (targetPage !== pageCount) goToPage(pageCount) }
         else if (targetPage > maxPage()) goToPage(maxPage())
     }
 
-
-    // Dock, dots and pill fade out towards the App Library and towards Today.
+    // Dock and page control fade out towards the App Library and towards Today.
     readonly property real dockOpacity: (1 - Motion.clamp(pos.value - (pageCount - 1), 0, 1)) * (1 - Motion.clamp(-pos.value, 0, 1))
+    // The dock also slides down 24 pt over the first half page towards Today / the App Library.
+    readonly property real dockSlide: 24 * Motion.clamp(2 * Math.max(pos.value - (pageCount - 1), -pos.value, 0), 0, 1)
     property string pressKey: ""      // item key (or "pill") under the finger, for press feedback
     property string folderKey: ""     // open folder item id ("" = none)
     property var folderApps: []
     property string folderName: ""
     property rect folderOrigin: Qt.rect(0, 0, 0, 0)
     property bool pickerOpen: false
+    property string pickerTarget: "home"   // "home" or "today": where the gallery adds
     readonly property bool overlayUp: menu.open || folderView.open || folderView.dragOutActive || confirm.open || pickerOpen
 
-    // ---------------------------------------------------------------- content (blurred behind overlays)
+    // ---------------------------------------------------------------- page control faces
+    // Dots while the pager moves (and 1.5 s after), while scrubbing and in edit mode; else Search.
+    // The 1.5 s hold is an animation, not a Timer: a Timer (re)started from the pager spring's
+    // settle trips Qt's animation driver.
+    property real dotsHoldLeft: 0
+    readonly property bool dotsHold: dotsHoldLeft > 0
+    readonly property bool pagerTravel: stage.dragMode === "pager" || pagerMoving
+    onPagerTravelChanged: {
+        dotsHoldAnim.stop()
+        if (pagerTravel) dotsHoldLeft = 1
+        else dotsHoldAnim.start()
+    }
+    NumberAnimation { id: dotsHoldAnim; target: root; property: "dotsHoldLeft"; from: 1; to: 0; duration: 1500 }
+    readonly property bool dotsFace: editing || (pageCount > 1 && (dotsHold || pagerTravel || stage.dragMode === "scrub"))
+
+    // ---------------------------------------------------------------- long-press peek and lift
+    // peek: 0 -> 1 between 0.15 s and 0.5 s of holding still on an item (then the menu commits).
+    readonly property bool peekCandidate: tapH.pressed && !stage.ignorePress && !stage.caught && stage.dragMode === ""
+                                          && !editing && !menu.open && pressKey !== "" && pressKey.indexOf(":") > 0
+                                          && pressKey.indexOf("today:") !== 0
+    readonly property real peekRaw: peekCandidate ? Motion.clamp((tapH.timeHeld - 0.15) / 0.35, 0, 1) : 0
+    onPeekRawChanged: { if (peekRaw > 0) peekSpring.snapTo(peekRaw); else peekSpring.animateTo(0) }
+    SpringValue { id: peekSpring; preset: Motion.snappy }
+    readonly property real peekProgress: peekSpring.value
+    property string peekKey: ""
+    onPeekCandidateChanged: if (peekCandidate) peekKey = pressKey
+    readonly property bool menuCommitted: menu.open
+    // The item drawn sharp above the blur: the peeked item, then the menu's item until it closed.
+    readonly property string liftKey: (menu.open || menu.shown > 0.02) ? menuKey : (peekSpring.value > 0.001 ? peekKey : "")
+
+    // ---------------------------------------------------------------- launch / close / unlock zoom
+    // 0 = home content at rest, 1 = zoomed out behind an app (scale 1.12 about the icon, faded).
+    SpringValue { id: zoomSpring; preset: Motion.appLaunch }
+    // 0 = locked (content scaled 1.25 and transparent) .. 1 = unlocked.
+    readonly property var unlockPreset: ({ response: 0.5, dampingFraction: 0.85 })
+    SpringValue { id: unlockSpring; preset: root.unlockPreset }
+    // Reduce motion: no scale, a plain 200 ms crossfade (local token, see core-request).
+    readonly property int reducedFade: 200
+    property real fadeOpacity: ShellState.appVisible || (ShellState.locked && ShellState.lockProgress < 1) ? 0 : 1
+    Behavior on fadeOpacity { NumberAnimation { duration: root.reducedFade } }
+    property point zoomCenter: Qt.point(width / 2, height / 2)
+    property string frontApp: ""
+    readonly property real launchZoom: zoomSpring.value
+    readonly property real unlockProgress: unlockSpring.value
+    readonly property bool contentVisible: !ShellState.appVisible && !ShellState.locked && zoomSpring.value < 0.5
+    // The launched app's icon hides while its window is out of it.
+    readonly property string launchHiddenApp: !ShellState.reduceMotion && zoomSpring.value > 0.05 ? frontApp : ""
+    function onAppVisibility() {
+        if (ShellState.appVisible) {
+            frontApp = ShellState.launchingAppId !== "" ? ShellState.launchingAppId : ShellState.foregroundAppId
+            const o = ShellState.launchOrigin
+            const local = mapFromItem(null, o.x + o.width / 2, o.y + o.height / 2)
+            zoomCenter = o.width > 0 ? Qt.point(local.x, local.y) : Qt.point(width / 2, height / 2)
+            zoomSpring.preset = Motion.appLaunch
+            if (ShellState.reduceMotion) zoomSpring.snapTo(1)
+            else zoomSpring.animateTo(1)
+        } else {
+            const r = frontApp !== "" ? iconRect(frontApp) : Qt.rect(0, 0, 0, 0)
+            if (r.width > 0) {
+                const local = mapFromItem(null, r.x + r.width / 2, r.y + r.height / 2)
+                zoomCenter = Qt.point(local.x, local.y)
+            } else {
+                zoomCenter = Qt.point(width / 2, height / 2)
+            }
+            zoomSpring.preset = Motion.appClose
+            if (ShellState.reduceMotion) zoomSpring.snapTo(0)
+            else zoomSpring.animateTo(0)
+        }
+    }
+    Connections {
+        target: ShellState
+        function onForegroundAppIdChanged() { if (ShellState.appVisible && ShellState.foregroundAppId !== "") root.frontApp = ShellState.foregroundAppId }
+    }
+    function onLockChange() {
+        if (ShellState.locked) unlockSpring.snapTo(Motion.clamp(ShellState.lockProgress, 0, 1))
+        else if (ShellState.reduceMotion) unlockSpring.snapTo(1)
+        else unlockSpring.animateTo(1)
+    }
+
+    // ---------------------------------------------------------------- content
     Item {
-        id: stage
-        objectName: "homeStage"
+        id: content
+        objectName: "homeContent"
         anchors.fill: parent
-        readonly property real focusProgress: Math.max(menu.shown, folderView.shown)
-        layer.enabled: focusProgress > 0.01 && GraphicsInfo.api !== GraphicsInfo.Software && GraphicsInfo.api !== GraphicsInfo.Unknown
-        layer.effect: MultiEffect {
-            blurEnabled: true
-            blur: stage.focusProgress
-            blurMax: 28
-            brightness: -0.08 * stage.focusProgress
-        }
+        readonly property real zoomScale: ShellState.reduceMotion ? 1 : Motion.mix(1, 1.12, zoomSpring.value)
+        readonly property real unlockScale: ShellState.reduceMotion ? 1 : Motion.mix(1.25, 1, unlockSpring.value)
+        opacity: ShellState.reduceMotion ? root.fadeOpacity
+                                         : Motion.clamp(1 - zoomSpring.value, 0, 1) * Motion.clamp(unlockSpring.value, 0, 1)
+        visible: opacity > 0.002
+        transform: [
+            Scale { origin.x: root.zoomCenter.x; origin.y: root.zoomCenter.y; xScale: content.zoomScale; yScale: content.zoomScale },
+            Scale { origin.x: root.width / 2; origin.y: root.height / 2; xScale: content.unlockScale; yScale: content.unlockScale }
+        ]
 
+        // Today page background: the wallpaper blurs and dims as the Today page comes in
+        // (local until the wallpaper can read the pager position, CORE-4).
         Material {
-            id: platter
-            objectName: "dock"
-            x: 12
-            y: root.dockTop
-            width: root.width - 24
-            height: root.dockH
-            kind: "dock"
+            id: todayVeil
+            objectName: "todayVeil"
+            anchors.fill: parent
+            kind: "regular"
             source: Backdrops.wallpaper
-            radius: Theme.radius.dock
-            opacity: root.dockOpacity
+            tint: Qt.rgba(0, 0, 0, 0.2)
+            opacity: Motion.clamp(-pos.value, 0, 1)
             visible: opacity > 0.01
         }
 
-        TodayPage {
-            id: today
-            objectName: "todayPage"
-            home: root
-            x: (-1 - pos.value) * root.width
-            width: root.width
-            height: root.height
-            visible: pos.value < -0.001
-        }
-        AppLibrary {
-            id: library
-            objectName: "appLibraryPage"
-            x: (root.pageCount - pos.value) * root.width
-            width: root.width
-            height: root.height
-            visible: pos.value > root.pageCount - 1 + 0.001
-            onLaunchRequested: (appId) => root.launchRequested(appId)
-        }
-
-        Item { id: dockLayerItem; objectName: "dockLayer"; anchors.fill: parent; z: 1 }
-        // All grid items live here, so paging moves one node instead of rewriting every item's x.
-        Item { id: pageLayerItem; objectName: "pageLayer"; width: parent.width; height: parent.height; x: -root.pagerOffset; z: 2 }
-
-        // Not a Repeater: delegates are parented to the page or dock layer by HomeItem itself.
-        Instantiator {
-            id: items
-            model: keys
-            delegate: HomeItem { home: root }
-        }
-
-        PageDots {
-            id: dots
-            objectName: "pageDots"
-            count: root.pageCount
-            position: Motion.clamp(pos.value, 0, root.pageCount - 1)
-            x: (root.width - width) / 2
-            y: root.dotsY
-            opacity: root.dockOpacity
-            Behavior on y { SpringBehavior { preset: Motion.standard } }
-        }
-        SearchPill {
-            id: pill
-            objectName: "searchPill"
-            x: (root.width - width) / 2
-            y: root.pillY
-            opacity: root.editing ? 0 : root.dockOpacity
-            visible: opacity > 0.01
-            pressed: root.pressKey === "pill"
-            Behavior on opacity { NumberAnimation { duration: Motion.fast } }
-        }
-
-        // Edit mode controls: add widget (left), Done (right).
         Item {
-            id: editBar
-            objectName: "editBar"
-            width: root.width
-            height: root.editBarH
-            y: root.editBarY
-            opacity: root.editing ? 1 : 0
-            visible: opacity > 0.01
-            Behavior on opacity { NumberAnimation { duration: Motion.normal } }
+            id: stage
+            objectName: "homeStage"
+            anchors.fill: parent
+            // Blur (pt) and dim of the home content behind the peek / menu / folder.
+            readonly property real blurRadius: Math.max(root.peekProgress * 6, menu.shown * 24, folderView.shown * 30)
+            readonly property real focusProgress: Math.max(menu.shown, folderView.shown, root.peekProgress * 0.25)
+            scale: 1 - 0.04 * folderView.shown
+            layer.enabled: blurRadius > 0.2 && root.effectsAvailable
+            layer.effect: MultiEffect {
+                blurEnabled: true
+                blur: Math.min(1, stage.blurRadius / 32)
+                blurMax: 32
+            }
+
+            Material {
+                id: platter
+                objectName: "dock"
+                x: root.dockSide
+                y: root.dockTop + root.dockSlide
+                width: root.width - 2 * root.dockSide
+                height: root.dockH
+                kind: "dock"
+                source: Backdrops.wallpaper
+                radius: root.dockRadius
+                opacity: root.dockOpacity
+                visible: opacity > 0.01
+            }
+
+            TodayPage {
+                id: today
+                objectName: "todayPage"
+                home: root
+                x: (-1 - pos.value) * root.width
+                width: root.width
+                height: root.height
+                visible: pos.value < -0.001
+            }
+            AppLibrary {
+                id: library
+                objectName: "appLibraryPage"
+                x: (root.pageCount - pos.value) * root.width
+                width: root.width
+                height: root.height
+                visible: pos.value > root.pageCount - 1 + 0.001
+                onLaunchRequested: (appId) => root.launchRequested(appId)
+            }
+
+            Item { id: dockLayerItem; objectName: "dockLayer"; anchors.fill: parent; z: 1; y: root.dockSlide }
+            // All grid items live here, so paging moves one node instead of rewriting every item's x.
+            Item { id: pageLayerItem; objectName: "pageLayer"; width: parent.width; height: parent.height; x: -root.pagerOffset; z: 2 }
+
+            // Not a Repeater: delegates are parented to the page or dock layer by HomeItem itself.
+            Instantiator {
+                id: items
+                model: keys
+                delegate: HomeItem { home: root }
+            }
+
+            PageControl {
+                id: pageControl
+                objectName: "pageControl"
+                z: 3
+                count: root.pageCount
+                position: Motion.clamp(pos.value, 0, root.pageCount - 1)
+                dots: root.dotsFace
+                capsule: root.editing || stage.dragMode === "scrub" || root.pressKey === "dots"
+                pressed: root.pressKey === "pill"
+                x: (root.width - width) / 2
+                y: root.pillY + root.dockSlide
+                opacity: root.dockOpacity
+                visible: opacity > 0.01
+                Accessible.role: root.dotsFace ? Accessible.Slider : Accessible.Button
+                Accessible.name: root.dotsFace ? qsTr("Page %1 of %2").arg(root.targetPage + 1).arg(root.pageCount) : qsTr("Search")
+                Accessible.onIncreaseAction: root.goToPage(Math.min(root.pageCount - 1, root.targetPage + 1))
+                Accessible.onDecreaseAction: root.goToPage(Math.max(0, root.targetPage - 1))
+                Accessible.onPressAction: if (!root.dotsFace) ShellState.searchOpen = true
+            }
+
+            // Edit mode controls: add widget (left), Done (right), at y 50..82 below the status band.
             Item {
-                id: plusButton
-                objectName: "addWidgetButton"
-                x: Theme.margin
-                width: 44
-                height: parent.height
-                scale: root.pressKey === "plus" ? 0.94 : 1
+                id: editBar
+                objectName: "editBar"
+                z: 3
+                width: root.width
+                height: root.editBarH
+                y: root.editBarY
+                opacity: root.editing ? 1 : 0
+                scale: root.editing ? 1 : 0.9
+                visible: opacity > 0.01
+                Behavior on opacity { NumberAnimation { duration: Motion.fast } }
                 Behavior on scale { SpringBehavior { preset: Motion.snappy } }
-                Material { anchors.fill: parent; kind: "dock"; source: Backdrops.wallpaper; radius: height / 2 }
-                Icon { anchors.centerIn: parent; name: "list-add-symbolic"; size: 16; color: Theme.onWallpaper }
+                Item {
+                    id: plusButton
+                    objectName: "addWidgetButton"
+                    x: Theme.margin
+                    width: 44
+                    height: parent.height
+                    scale: root.pressKey === "plus" ? 0.94 : 1
+                    Behavior on scale { SpringBehavior { preset: Motion.snappy } }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Add widget")
+                    Accessible.onPressAction: root.openPicker("home")
+                    Material { anchors.fill: parent; kind: "dock"; source: Backdrops.wallpaper; radius: height / 2 }
+                    Icon { anchors.centerIn: parent; name: "list-add-symbolic"; size: 16; color: Theme.onWallpaper }
+                }
+                Item {
+                    id: doneButton
+                    objectName: "doneButton"
+                    x: root.width - Theme.margin - width
+                    width: Math.max(64, doneText.implicitWidth + 28)
+                    height: parent.height
+                    scale: root.pressKey === "done" ? 0.94 : 1
+                    Behavior on scale { SpringBehavior { preset: Motion.snappy } }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Done")
+                    Accessible.onPressAction: ShellState.editMode = false
+                    Material { anchors.fill: parent; kind: "dock"; source: Backdrops.wallpaper; radius: height / 2 }
+                    ShellText { id: doneText; anchors.centerIn: parent; text: qsTr("Done"); font: Theme.headline; color: Theme.onWallpaper }
+                }
             }
-            Item {
-                id: doneButton
-                objectName: "doneButton"
-                x: root.width - Theme.margin - width
-                width: 64
-                height: parent.height
-                scale: root.pressKey === "done" ? 0.94 : 1
-                Behavior on scale { SpringBehavior { preset: Motion.snappy } }
-                Material { anchors.fill: parent; kind: "dock"; source: Backdrops.wallpaper; radius: height / 2 }
-                ShellText { anchors.centerIn: parent; text: qsTr("Done"); font: Theme.headline; color: Theme.onWallpaper }
-            }
-        }
 
-        // ------------------------------------------------------------ input
-        property bool ignorePress: false
-        property bool caught: false
-        property bool moved: false
-        property string armedKey: ""
-        property string dragMode: ""      // "", "pager", "search", "item", "scrub"
-        property real pageStart: 0
-        property real lastMoveMs: 0
-        property real lastTy: 0
-        property real searchV: 0
-        property bool pastDetent: false
-        property int scrubPage: -99
+            // ------------------------------------------------------------ input
+            property bool ignorePress: false
+            property bool caught: false
+            property bool moved: false
+            property string armedKey: ""
+            property string dragMode: ""      // "", "pager", "search", "item", "scrub", "stack", "today"
+            property real pageStart: 0
+            property real lastMoveMs: 0
+            property real lastTy: 0
+            property real searchV: 0
+            property real trackV: 0
+            property bool pastDetent: false
+            property int scrubPage: -99
+            property var stackItem: null
+            property point pressPoint: Qt.point(0, 0)
 
-        function rectOf(item) { return Qt.rect(item.x, item.y, item.width, item.height) }
-        function inRect(p, r, grow) {
-            const g = grow || 0
-            return p.x >= r.x - g && p.x <= r.x + r.width + g && p.y >= r.y - g && p.y <= r.y + r.height + g
-        }
-        function regionAt(p) {   // chrome regions: "done", "plus", "pill", "dots" or ""
-            if (root.editing) {
-                if (root.minusAt(p) !== "") return ""      // a remove badge wins over the chrome above it
-                if (inRect(p, Qt.rect(doneButton.x, editBar.y, doneButton.width, editBar.height), 4)) return "done"
-                if (inRect(p, Qt.rect(plusButton.x, editBar.y, plusButton.width, editBar.height), 4)) return "plus"
+            function inRect(p, r, grow) {
+                const g = grow || 0
+                return p.x >= r.x - g && p.x <= r.x + r.width + g && p.y >= r.y - g && p.y <= r.y + r.height + g
             }
-            if (root.dockOpacity > 0.5) {
-                if (!root.editing && inRect(p, Qt.rect(pill.x, pill.y, pill.width, pill.height), 10)) return "pill"
-                if (inRect(p, Qt.rect(dots.x, dots.y, dots.width, dots.height), 16)) return "dots"
+            function regionAt(p) {   // chrome regions: "done", "plus", "pill", "dots" or ""
+                if (root.editing) {
+                    // on a button: the button; in the touch slop around it, a remove badge wins
+                    const done = Qt.rect(doneButton.x, editBar.y, doneButton.width, editBar.height)
+                    const plus = Qt.rect(plusButton.x, editBar.y, plusButton.width, editBar.height)
+                    if (root.minusAt(p, true) !== "") return ""     // on the drawn badge itself
+                    if (inRect(p, done)) return "done"
+                    if (inRect(p, plus)) return "plus"
+                    if (root.minusAt(p) !== "") return ""
+                    if (inRect(p, done, 6)) return "done"
+                    if (inRect(p, plus, 6)) return "plus"
+                }
+                if (root.dockOpacity > 0.5) {
+                    // 44 pt tall touch target around the 30 pt capsule
+                    const r = Qt.rect(pageControl.x, pageControl.y, pageControl.width, pageControl.height)
+                    if (inRect(p, r, 8)) return root.dotsFace ? "dots" : "pill"
+                }
+                return ""
             }
-            return ""
-        }
 
-        TapHandler {
-            id: tapH
-            longPressThreshold: 0.5
-            onPressedChanged: {
-                if (pressed) {
-                    stage.ignorePress = root.overlayUp
-                    stage.caught = false
-                    stage.moved = false
-                    stage.armedKey = ""
-                    if (stage.ignorePress) return
-                    if (root.pagerMoving) {    // catch a page that is still moving
-                        pos.stop()
-                        stage.caught = true
+            TapHandler {
+                id: tapH
+                longPressThreshold: 0.5
+                onPressedChanged: {
+                    if (pressed) {
+                        stage.ignorePress = root.overlayUp
+                        stage.caught = false
+                        stage.moved = false
+                        stage.armedKey = ""
+                        stage.pressPoint = point.position
+                        if (stage.ignorePress) return
+                        if (root.pagerMoving) {    // catch a page that is still moving
+                            pos.stop()
+                            stage.caught = true
+                        }
+                        const r = stage.regionAt(point.position)
+                        root.pressKey = r !== "" ? r : (stage.caught ? "" : root.hit(point.position))
+                    } else {
+                        root.pressKey = ""
+                        holdTimer.stop()
+                        stage.armedKey = ""
+                        if (stage.caught && stage.dragMode === "") root.settleNearest()
+                        // picked up by holding still after the menu, released without moving: drop
+                        if (root.dragKey !== "" && stage.dragMode === "" && !root.externalDrag && !folderView.dragOutActive)
+                            root.endItemDrag()
                     }
-                    const r = stage.regionAt(point.position)
-                    root.pressKey = r !== "" && r !== "dots" ? r : (r === "" ? root.hit(point.position) : "")
-                } else {
-                    root.pressKey = ""
-                    stage.armedKey = ""
-                    if (stage.caught && stage.dragMode === "") root.settleNearest()
+                }
+                onTapped: (point) => {
+                    if (stage.ignorePress) return
+                    if (stage.caught) { stage.caught = false; root.settleNearest(); return }
+                    root.handleTap(point.position)
+                }
+                onLongPressed: {
+                    if (stage.ignorePress || stage.caught) return
+                    root.handleLongPress(point.position)
                 }
             }
-            onTapped: (point) => {
-                if (stage.ignorePress) return
-                if (stage.caught) { stage.caught = false; root.settleNearest(); return }
-                root.handleTap(point.position)
+            DragHandler {
+                id: dragH
+                target: null
+                onActiveChanged: {
+                    if (active) stage.dragBegan(centroid.pressPosition, centroid.position)
+                    else stage.dragEnded()
+                }
+                onTranslationChanged: if (active) stage.dragMoved(translation, centroid.position)
             }
-            onLongPressed: {
-                if (stage.ignorePress || stage.caught) return
-                root.handleLongPress(point.position)
+            // Finger velocity (pt/s along one axis), smoothed; 0 when it rested > 80 ms before lifting.
+            function track(v1) {
+                const now = Date.now()
+                if (now > lastMoveMs) trackV = 0.6 * trackV + 0.4 * (v1 - lastTy) / ((now - lastMoveMs) / 1000)
+                lastTy = v1
+                lastMoveMs = now
             }
-        }
-        DragHandler {
-            id: dragH
-            target: null
-            onActiveChanged: {
-                if (active) stage.dragBegan(centroid.pressPosition, centroid.position)
-                else stage.dragEnded()
+            function releaseVelocity() { return Date.now() - lastMoveMs > 80 ? 0 : trackV }
+
+            function dragBegan(press, cur) {
+                dragMode = ""
+                if (ignorePress) return
+                root.pressKey = ""
+                holdTimer.stop()
+                if (root.dragKey !== "") {    // already picked up by holding: it follows the finger
+                    dragMode = "item"
+                    root.updateDrag(cur)
+                    return
+                }
+                const key = root.hit(press)
+                if (menu.open) {
+                    if (armedKey !== "" && key === armedKey && root.isMovable(key)) {
+                        ShellState.editMode = true
+                        menu.open = false
+                        dragMode = "item"
+                        root.beginDrag(key, cur, press)
+                        Haptics.impact(Haptics.Light)
+                    }
+                    return
+                }
+                if (root.editing && key !== "" && root.isMovable(key)) {
+                    dragMode = "item"
+                    root.beginDrag(key, cur, press)
+                    return
+                }
+                if (regionAt(press) === "dots") {
+                    dragMode = "scrub"
+                    scrubPage = -99
+                    moved = true
+                    dragMoved(Qt.point(0, 0), cur)
+                    return
+                }
+                const dx = cur.x - press.x, dy = cur.y - press.y
+                lastMoveMs = Date.now()
+                trackV = 0
+                if (Math.abs(dx) >= Math.abs(dy)) {
+                    dragMode = "pager"
+                    pageStart = pos.value
+                    pos.stop()
+                    lastTy = 0
+                    return
+                }
+                // vertical: a stack pages itself, the Today page scrolls, anything else pulls search
+                const d = key !== "" ? root.delegateOf(key) : null
+                if (!root.editing && d && d.kind === "widget" && d.widgetHost.stack && d.widgetHost.stack.count > 1) {
+                    dragMode = "stack"
+                    stackItem = d.widgetHost.stack
+                    stackItem.beginExternalDrag()
+                    lastTy = 0
+                    return
+                }
+                if (pos.value < -0.5 && pos.value > -1.5) {
+                    dragMode = "today"
+                    today.scrollBegin()
+                    lastTy = 0
+                    return
+                }
+                if (dy > 0 && !root.editing && !ShellState.searchOpen && ShellState.searchProgress === 0
+                           && pos.value > -0.5 && pos.value < root.pageCount - 0.5) {
+                    dragMode = "search"
+                    lastTy = 0
+                    searchV = 0
+                    pastDetent = false
+                }
             }
-            onTranslationChanged: if (active) stage.dragMoved(translation, centroid.position)
+            function dragMoved(tr, cur) {
+                if (dragMode === "pager") {
+                    let raw = pageStart - tr.x / root.width
+                    const lo = root.minPage(), hi = root.maxPage()
+                    if (raw < lo) raw = lo - Motion.rubberBand((lo - raw) * root.width, root.width) / root.width
+                    else if (raw > hi) raw = hi + Motion.rubberBand((raw - hi) * root.width, root.width) / root.width
+                    pos.snapTo(raw)
+                    lastMoveMs = Date.now()
+                } else if (dragMode === "search") {
+                    const p = Motion.clamp(tr.y / root.searchTravel, 0, 1)
+                    const now = Date.now()
+                    if (now > lastMoveMs) searchV = 0.6 * searchV + 0.4 * ((tr.y - lastTy) / root.searchTravel) / ((now - lastMoveMs) / 1000)
+                    lastTy = tr.y
+                    lastMoveMs = now
+                    ShellState.searchProgress = p
+                    const past = p > 0.5
+                    if (past !== pastDetent) { pastDetent = past; Haptics.selection() }
+                } else if (dragMode === "item") {
+                    root.updateDrag(Qt.point(cur.x, cur.y))
+                } else if (dragMode === "scrub") {
+                    const page = pageControl.indexAt(cur.x - pageControl.x)
+                    if (page !== scrubPage) {
+                        if (scrubPage !== -99) Haptics.selection()
+                        scrubPage = page
+                        root.goToPage(page, true)     // scrubbing jumps, no page slide
+                    }
+                } else if (dragMode === "stack") {
+                    track(tr.y)
+                    stackItem.externalDragTo(tr.y)
+                } else if (dragMode === "today") {
+                    track(tr.y)
+                    today.scrollTo(tr.y)
+                }
+            }
+            function dragEnded() {
+                const mode = dragMode
+                dragMode = ""
+                if (mode === "pager") {
+                    const v = Date.now() - lastMoveMs > 90 ? 0 : pos.velocity
+                    const base = Math.round(pageStart)
+                    const t = Motion.clamp(Math.round(Motion.project(pos.value, v)), base - 1, base + 1)
+                    root.goToPage(t)
+                } else if (mode === "search") {
+                    const v = Date.now() - lastMoveMs > 90 ? 0 : searchV
+                    const p = ShellState.searchProgress
+                    const open = p > 0.2 && Motion.project(p, v, 0.99) > 0.5
+                    ShellState.searchOpen = open
+                    ShellState.searchProgress = 0
+                } else if (mode === "item") {
+                    if (!root.externalDrag) root.endItemDrag()
+                } else if (mode === "stack") {
+                    if (stackItem) stackItem.endExternalDrag(releaseVelocity())
+                    stackItem = null
+                } else if (mode === "today") {
+                    today.scrollEnd(releaseVelocity())
+                }
+                if (caught && mode === "") root.settleNearest()
+            }
         }
 
-        function dragBegan(press, cur) {
-            dragMode = ""
-            if (ignorePress) return
-            root.pressKey = ""
-            const key = root.hit(press)
-            if (menu.open) {
-                if (armedKey !== "" && key === armedKey) {
-                    ShellState.editMode = true
-                    menu.open = false
-                    dragMode = "item"
-                    root.beginDrag(key, cur)
-                }
-                return
-            }
-            if (root.editing && key !== "") {
-                dragMode = "item"
-                root.beginDrag(key, cur)
-                return
-            }
-            if (regionAt(press) === "dots") {
-                dragMode = "scrub"
-                scrubPage = -99
-                moved = true
-                dragMoved(Qt.point(0, 0), cur)
-                return
-            }
-            const dx = cur.x - press.x, dy = cur.y - press.y
-            if (Math.abs(dx) >= Math.abs(dy)) {
-                dragMode = "pager"
-                pageStart = pos.value
-                pos.stop()
-                lastMoveMs = Date.now()
-            } else if (dy > 0 && !root.editing && !ShellState.searchOpen && ShellState.searchProgress === 0
-                       && pos.value > -0.5 && pos.value < root.pageCount - 0.5) {
-                dragMode = "search"
-                lastTy = 0
-                searchV = 0
-                pastDetent = false
-                lastMoveMs = Date.now()
-            }
+        // Peek / menu veil over the (blurred) home content; the lifted item sits above it.
+        Rectangle {
+            id: peekVeil
+            objectName: "peekVeil"
+            anchors.fill: parent
+            color: "black"
+            opacity: Math.max(root.peekProgress * 0.1, menu.shown * 0.25)
+                     + (root.effectsAvailable ? 0 : 0.1 * Math.min(1, stage.blurRadius / 24))
+            visible: opacity > 0.002
         }
-        function dragMoved(tr, cur) {
-            if (dragMode === "pager") {
-                let raw = pageStart - tr.x / root.width
-                const lo = root.minPage(), hi = root.maxPage()
-                if (raw < lo) raw = lo - Motion.rubberBand((lo - raw) * root.width, root.width) / root.width
-                else if (raw > hi) raw = hi + Motion.rubberBand((raw - hi) * root.width, root.width) / root.width
-                pos.snapTo(raw)
-                lastMoveMs = Date.now()
-            } else if (dragMode === "search") {
-                const p = Motion.clamp(tr.y / root.searchTravel, 0, 1)
-                const now = Date.now()
-                if (now > lastMoveMs) searchV = 0.6 * searchV + 0.4 * ((tr.y - lastTy) / root.searchTravel) / ((now - lastMoveMs) / 1000)
-                lastTy = tr.y
-                lastMoveMs = now
-                ShellState.searchProgress = p
-                const past = p > 0.5
-                if (past !== pastDetent) { pastDetent = past; Haptics.selection() }
-            } else if (dragMode === "item") {
-                root.updateDrag(Qt.point(cur.x, cur.y))
-            } else if (dragMode === "scrub") {
-                const page = dots.indexAt(cur.x - dots.x)
-                if (page !== scrubPage) {
-                    if (scrubPage !== -99) Haptics.selection()
-                    scrubPage = page
-                    root.goToPage(page)
-                }
-            }
-        }
-        function dragEnded() {
-            const mode = dragMode
-            dragMode = ""
-            if (mode === "pager") {
-                const v = Date.now() - lastMoveMs > 90 ? 0 : pos.velocity
-                const base = Math.round(pageStart)
-                const t = Motion.clamp(Math.round(Motion.project(pos.value, v)), base - 1, base + 1)
-                root.goToPage(t)
-            } else if (mode === "search") {
-                const v = Date.now() - lastMoveMs > 90 ? 0 : searchV
-                const p = ShellState.searchProgress
-                const open = p > 0.2 && Motion.project(p, v, 0.99) > 0.5
-                ShellState.searchOpen = open
-                ShellState.searchProgress = 0
-            } else if (mode === "item") {
-                root.endItemDrag()
-            }
-            if (caught && mode === "") root.settleNearest()
-        }
+        Item { id: liftDockLayerItem; objectName: "liftDockLayer"; anchors.fill: parent; y: root.dockSlide }
+        Item { id: liftLayerItem; objectName: "liftLayer"; width: parent.width; height: parent.height; x: -root.pagerOffset }
     }
 
     readonly property real searchTravel: 260
-    property alias dotsItem: dots
+    property alias dotsItem: pageControl
 
     // ---------------------------------------------------------------- hit testing and taps
-    // Key of the item under p (scene coordinates), "" if none.
+    // Key of the item under p (scene coordinates), "" if none. Today widgets: "today:<id>".
     function hit(p) {
+        if (pos.value < -0.5 && pos.value > -1.5) {
+            const t = today.hitAt(p)
+            return t.kind === "widget" ? "today:" + t.id : ""
+        }
         for (let i = 0; i < items.count; ++i) {
             const d = items.objectAt(i)
             if (!d || !d.visible || d.kind === "" || d.dragging) continue
             if (d.isDock && dockOpacity < 0.5) continue
-            let h = d.kind === "widget" ? d.height : (d.isDock ? dockH : iconSize + 24)
-            let y0 = d.kind === "widget" || !d.isDock ? d.y : dockTop
-            const x0 = d.sceneX()
-            if (p.x >= x0 && p.x <= x0 + d.width && p.y >= y0 && p.y <= y0 + h)
+            if (!d.isDock && d.page !== Math.round(pos.value)) continue
+            const r = d.hitRect
+            const x0 = d.sceneX() + r.x, y0 = d.y + r.y + (d.isDock ? dockSlide : 0)
+            if (p.x >= x0 && p.x <= x0 + r.width && p.y >= y0 && p.y <= y0 + r.height)
                 return d.key
         }
         return ""
     }
-    // Key of the item whose remove badge is under p (edit mode), "".
-    function minusAt(p) {
+    function isMovable(key) { return key.indexOf("today:") !== 0 }
+    // Key of the item whose remove badge is under p (edit mode), "". The touch target is 44 x 44;
+    // `onBadge`: only the drawn 22 pt badge (plus 2 pt).
+    function minusAt(p, onBadge) {
         for (let i = 0; i < items.count; ++i) {
             const d = items.objectAt(i)
             if (!d || !d.visible || d.kind === "" || d.dragging) continue
             if (d.isDock ? dockOpacity < 0.5 : d.page !== Math.round(pos.value)) continue
             const m = d.mapFromItem(root, p.x, p.y)
             const mr = d.minusRect
-            if (m.x >= mr.x && m.x <= mr.x + mr.width && m.y >= mr.y && m.y <= mr.y + mr.height) return d.key
+            if (onBadge) {
+                if (Math.hypot(m.x - (mr.x + mr.width / 2), m.y - (mr.y + mr.height / 2)) <= 13) return d.key
+            } else if (m.x >= mr.x && m.x <= mr.x + mr.width && m.y >= mr.y && m.y <= mr.y + mr.height) {
+                return d.key
+            }
         }
         return ""
     }
     function handleTap(p) {
+        if (pos.value < -0.5 && pos.value > -1.5) { handleTodayTap(p); return }
+        const r = stage.regionAt(p)
+        if (r === "done") { Haptics.selection(); ShellState.editMode = false; return }
+        if (r === "plus") { openPicker("home"); return }
         if (editing) {
             const mk = minusAt(p)
             if (mk !== "") { requestRemove(mk); return }
         }
-        const r = stage.regionAt(p)
-        if (r === "done") { Haptics.selection(); ShellState.editMode = false; return }
-        if (r === "plus") { pickerOpen = true; return }
         if (r === "pill") { ShellState.searchOpen = true; return }
         if (r === "dots") {
-            goToPage(dots.indexAt(p.x - dots.x))
+            // left / right of the current dot: previous / next page
+            const cur = Motion.clamp(targetPage, 0, pageCount - 1)
+            const dotX = pageControl.x + pageControl.dotsFace.x + (cur + 0.5) * pageControl.dotsFace.pitch
+            goToPage(p.x < dotX ? cur - 1 : cur + 1)
             Haptics.selection()
             return
         }
@@ -543,14 +833,23 @@ Item {
             if (editing) ShellState.editMode = false      // tap on empty wallpaper leaves edit mode
             return
         }
-        const d = delegateOf(key)
-        if (!d) return
         if (editing) {
-            if (d.kind === "folder") openFolder(key)
+            const d = delegateOf(key)
+            if (d && d.kind === "folder") openFolder(key)
             return
         }
-        if (d.kind === "app") launch(d.appId, d.iconBox.mapToItem(null, 0, 0, d.iconBox.width, d.iconBox.height))
+        activate(key)
+    }
+    // Launch / open what an item stands for (tap, accessibility press, tap on the lifted item).
+    function activate(key) {
+        const d = delegateOf(key)
+        if (!d) return
+        if (d.kind === "app") launch(d.appId, restRect(d.iconBox))
         else if (d.kind === "folder") openFolder(key)
+        else if (d.kind === "widget") {
+            const appId = W.WidgetCatalog.appFor(d.widgetId, d.widgetItem)
+            if (appId !== "") launch(appId, restRect(d.widgetHost))
+        }
     }
     function launch(appId, rect) {
         ShellState.launchOrigin = rect
@@ -558,59 +857,134 @@ Item {
         launchRequested(appId)
         AppModel.launch(appId)
     }
+    function openPicker(target) {
+        pickerTarget = target
+        pickerOpen = true
+    }
 
-    // ---------------------------------------------------------------- long press menu
+    // ---------------------------------------------------------------- Today page input
+    function handleTodayTap(p) {
+        const t = today.hitAt(p)
+        if (t.kind === "search") { ShellState.searchOpen = true; return }
+        if (t.kind === "edit") { Haptics.selection(); today.editing = !today.editing; return }
+        if (t.kind === "add") { openPicker("today"); return }
+        if (t.kind === "minus") { requestRemove("today:" + t.id); return }
+        if (t.kind === "widget" && !today.editing) {
+            const h = today.widgetItem(t.id)
+            const appId = h ? W.WidgetCatalog.appFor(h.host.widgetId, h.host.item) : ""
+            if (appId !== "") launch(appId, restRect(h))
+            return
+        }
+        if (t.kind === "" && today.editing) today.editing = false
+    }
+
+    // ---------------------------------------------------------------- long press
     property string menuKey: ""
+    // After the menu commits, holding still 1 s more enters edit mode with the item picked up.
+    Timer {
+        id: holdTimer
+        interval: 1000
+        onTriggered: {
+            if (!tapH.pressed || !menu.open || stage.armedKey === "" || !root.isMovable(stage.armedKey)) return
+            const key = stage.armedKey
+            ShellState.editMode = true
+            menu.open = false
+            root.beginDrag(key, stage.pressPoint)
+        }
+    }
     function handleLongPress(p) {
         if (editing || overlayUp) return
+        const onHomePage = pos.value > -0.5 && pos.value < pageCount - 0.5
         const key = hit(p)
-        if (key === "") return
+        if (key === "") {
+            // empty wallpaper of a home page: edit mode
+            if (onHomePage && stage.regionAt(p) === "") {
+                Haptics.impact(Haptics.Light)
+                ShellState.editMode = true
+            }
+            return
+        }
+        if (!isMovable(key)) return
         const d = delegateOf(key)
         if (!d) return
         menuKey = key
         stage.armedKey = key
         pressKey = ""
-        menu.isWidget = d.kind === "widget"
-        menu.appId = d.kind === "app" ? d.appId : ""
-        menu.folderApps = d.kind === "folder" ? d.itemData.apps : []
-        menu.itemRect = d.kind === "widget" ? d.mapToItem(root, 0, 0, d.width, d.height)
-                                            : d.iconBox.mapToItem(root, 0, 0, d.iconBox.width, d.iconBox.height)
-        menu.actions = [
-            { id: "edit", label: qsTr("Edit Home Screen"), icon: "document-edit-symbolic" },
-            d.kind === "widget" ? { id: "remove", label: qsTr("Remove Widget"), icon: "list-remove-symbolic", destructive: true }
-            : d.kind === "folder" ? { id: "remove", label: qsTr("Remove Folder"), icon: "list-remove-symbolic", destructive: true }
-            : { id: "remove", label: qsTr("Remove App"), icon: "list-remove-symbolic", destructive: true }
-        ]
+        // the item's resting rect (without the peek scale it has right now)
+        const r = d.kind === "widget" ? d.widgetHost : d.iconBox
+        const rp = r.mapToItem(d, 0, 0)
+        menu.itemRect = Qt.rect(d.sceneX() + rp.x, d.y + rp.y + (d.isDock ? dockSlide : 0), r.width, r.height)
+        menu.anchor = d.isDock ? (d.slot.col < d.slot.dockCount / 2 ? "left" : "right")
+                    : (d.kind === "widget" && d.slot.w >= 4) ? "center"
+                    : (d.slot.col + d.slot.w / 2 <= 2 ? "left" : "right")
+        menu.rows = menuRows(d)
         Haptics.impact(Haptics.Medium)
         menu.open = true
+        holdTimer.restart()
+    }
+    // Menu rows for an item, nearest the item first (spec 5.2).
+    function menuRows(d) {
+        const edit = { id: "edit", label: qsTr("Edit Home Screen"), icon: "document-edit-symbolic" }
+        if (d.kind === "folder")
+            return [{ id: "rename", label: qsTr("Rename"), icon: "document-edit-symbolic" }, edit,
+                    { id: "remove", label: qsTr("Remove Folder"), icon: "list-remove-symbolic", destructive: true }]
+        if (d.kind === "widget") {
+            if (d.widgetId === "stack")
+                return [edit, { id: "remove", label: qsTr("Remove Stack"), icon: "list-remove-symbolic", destructive: true }]
+            const rows = []
+            const sizes = W.WidgetCatalog.sizes(d.widgetId)
+            if (sizes.length > 1) rows.push({ id: "sizes", type: "sizes", sizes: sizes, current: d.itemData.size, label: qsTr("Size") })
+            rows.push(edit)
+            rows.push({ id: "remove", label: qsTr("Remove Widget"), icon: "list-remove-symbolic", destructive: true })
+            return rows
+        }
+        return [edit, { id: "remove", label: qsTr("Remove App"), icon: "list-remove-symbolic", destructive: true }]
     }
     ContextMenu {
         id: menu
         objectName: "contextMenu"
         z: 10
         anchors.fill: parent
+        onOpenChanged: if (!open) holdTimer.stop()
         onDismissed: open = false
-        onTriggered: (id) => {
+        onLiftedTapped: {
+            open = false
+            root.activate(root.menuKey)
+        }
+        onTriggered: (id, arg) => {
             open = false
             if (id === "edit") ShellState.editMode = true
             else if (id === "remove") root.requestRemove(root.menuKey)
+            else if (id === "rename") { root.openFolder(root.menuKey); folderView.beginRename() }
+            else if (id === "size") { store.resizeWidget(root.menuKey, arg); Haptics.impact(Haptics.Light) }
         }
     }
 
     // ---------------------------------------------------------------- remove
     property string removeKey: ""
     function requestRemove(key) {
+        if (key.indexOf("today:") === 0) {
+            removeKey = key
+            confirm.title = qsTr("Remove widget?")
+            confirm.message = ""
+            confirm.confirmText = qsTr("Remove")
+            confirm.open = true
+            return
+        }
         const it = store.item(key)
         if (!it) return
-        if (it.type === "widget") { store.remove(key); Haptics.impact(Haptics.Light); return }
         removeKey = key
-        if (it.type === "app") {
+        if (it.type === "widget") {
+            confirm.title = it.widget === "stack" ? qsTr("Remove stack?") : qsTr("Remove widget?")
+            confirm.message = ""
+            confirm.confirmText = qsTr("Remove")
+        } else if (it.type === "app") {
             confirm.title = qsTr("Remove “%1”?").arg(AppModel.app(it.appId).name)
-            confirm.message = qsTr("It stays installed and remains in the App Library.")
+            confirm.message = qsTr("It stays in the App Library.")
             confirm.confirmText = qsTr("Remove from Home Screen")
         } else {
             confirm.title = qsTr("Remove folder “%1”?").arg(it.name)
-            confirm.message = qsTr("Its apps move to the end of your pages.")
+            confirm.message = qsTr("Its apps stay in the App Library.")
             confirm.confirmText = qsTr("Remove Folder")
         }
         confirm.open = true
@@ -621,16 +995,16 @@ Item {
         z: 30
         anchors.fill: parent
         onConfirmed: {
-            if (root.removeKey !== "") {
-                if (folderView.open && root.removeKey.indexOf("app:") === 0 && store.find(root.removeKey) && store.find(root.removeKey).where === "folder") {
-                    store.remove(root.removeKey)
-                    root.refreshFolder()
-                } else {
-                    store.remove(root.removeKey)
-                }
-                Haptics.notification(Haptics.Success)
-            }
+            const key = root.removeKey
             root.removeKey = ""
+            if (key === "") return
+            if (key.indexOf("today:") === 0) store.removeToday(key.substring(6))
+            else {
+                const inFolder = folderView.open && key.indexOf("app:") === 0 && store.find(key) && store.find(key).where === "folder"
+                store.remove(key)
+                if (inFolder) root.refreshFolder()
+            }
+            Haptics.impact(Haptics.Light)
         }
         onCanceled: root.removeKey = ""
     }
@@ -692,7 +1066,11 @@ Item {
         z: 40
         anchors.fill: parent
         onOpenChanged: root.pickerOpen = open
-        onAddRequested: (widget, size) => root.addWidget(widget, size)
+        onAddRequested: (widget, size) => {
+            if (root.pickerTarget === "today") store.addTodayWidget(widget, size)
+            else root.addWidget(widget, size)
+            Haptics.impact(Haptics.Light)
+        }
     }
     Binding { target: picker; property: "open"; value: root.pickerOpen }
 
@@ -708,14 +1086,18 @@ Item {
     property string _appliedKey: ""
     property int _edgeWant: 0
 
-    function beginDrag(key, finger) {
+    // finger: where the finger is now; grab: where it pressed (default: finger), so the item keeps
+    // its offset to the finger from the moment it was touched.
+    function beginDrag(key, finger, grab) {
         const d = delegateOf(key)
         if (!d) return
         dragLayout = store.layout
         const f = L.find(dragLayout, key)
         _srcPage = f && f.where !== "dock" ? f.page : -1
-        grabOffset = Qt.point(finger.x - d.x, finger.y - d.y)
-        dragOrigin = Qt.point(d.x, d.y)
+        const sx = d.sceneX(), sy = d.y + (d.isDock ? dockSlide : 0)
+        const g = grab === undefined ? finger : grab
+        grabOffset = Qt.point(g.x - sx, g.y - sy)
+        dragOrigin = Qt.point(sx, sy)
         mergeTarget = ""
         _pendingKey = ""
         _appliedKey = ""
@@ -746,35 +1128,45 @@ Item {
         if (want !== _edgeWant) {
             _edgeWant = want
             edgeTimer.stop()
+            edgeTimer.interval = 550
             if (want !== 0) edgeTimer.restart()
         }
-        computeCandidate(finger)
+        computeCandidate()
     }
-    function computeCandidate(finger) {
+    // Candidate from the dragged item's centre (spec 8.2).
+    function computeCandidate() {
         const dragged = L.itemById(dragLayout, dragKey)
         if (!dragged) return
-        // the dock
-        if (dragged.type === "app" && finger.y > dockTop - 6) {
+        const d = delegateOf(dragKey)
+        const cw = d ? d.width : cellW
+        const hgt = dragged.type === "widget" ? widgetHeight(L.spanOf(dragged).h) : iconSize
+        const c = Qt.point(dragOrigin.x + cw / 2, dragOrigin.y + hgt / 2)
+        // over the status band or the edit bar: keep the last candidate
+        if (c.y < editBarY + editBarH) { candTimer.stop(); _pendingKey = ""; return }
+        // the dock (apps only)
+        if (dragged.type === "app" && c.y > dockTop - 6) {
             const others = dragLayout.dock.filter(i => i.id !== dragKey)
             if (others.length < L.DOCK_MAX) {
-                const n = others.length + 1
-                const x0 = dockX0 + (dockSlots - n) * cellW / 2
-                setCandidate({ kind: "dock", index: Motion.clamp(Math.floor((finger.x - x0) / cellW), 0, n - 1) })
-                return
+                setCandidate({ kind: "dock", index: dockIndexAt(c.x, others.length + 1) })
+            } else {
+                candTimer.stop()        // full dock: nothing shifts; a drop keeps the last grid slot
+                _pendingKey = ""
             }
+            return
         }
         const page = Motion.clamp(targetPage, 0, dragLayout.pages.length)
-        const px = finger.x - (page - pos.value) * width - gridX0
-        const py = finger.y - gridY0
+        const px = c.x - (page - pos.value) * width - gridX0
+        const py = c.y - gridY0
         const rest = (dragLayout.pages[page] || []).filter(i => i.id !== dragKey)
         const res = L.pack(rest)
         if (dragged.type === "app") {
+            // the central 60 % (36 x 36) of another app or folder tile: merge
             const shown = L.pack(dragLayout.pages[page] || [])
             for (const s of shown.slots) {
                 if (s.item.id === dragKey || s.w !== 1 || s.h !== 1 || (s.item.type !== "app" && s.item.type !== "folder")) continue
                 if (s.item.type === "folder" && s.item.apps.length >= L.FOLDER_MAX) continue
                 const cx = (s.col + 0.5) * cellW, cy = s.row * rowH + iconSize / 2
-                if (Math.hypot(px - cx, py - cy) < iconSize * 0.42) {
+                if (Math.abs(px - cx) <= iconSize * 0.3 && Math.abs(py - cy) <= iconSize * 0.3) {
                     setCandidate({ kind: "merge", target: s.item.id })
                     return
                 }
@@ -808,9 +1200,11 @@ Item {
         const k = c.kind + ":" + (c.page === undefined ? "" : c.page) + ":" + (c.index === undefined ? "" : c.index) + ":" + (c.target || "")
         if (k === _appliedKey) { candTimer.stop(); _pendingKey = ""; return }
         if (k === _pendingKey) return
+        // leaving a merge target shrinks its platter back at once
+        if (mergeTarget !== "" && c.kind !== "merge") { mergeTarget = ""; _appliedKey = "" }
         _pendingKey = k
         _pending = c
-        candTimer.interval = c.kind === "merge" ? 450 : 90
+        candTimer.interval = c.kind === "merge" ? 450 : 100
         candTimer.restart()
     }
     function applyCandidate() {
@@ -838,7 +1232,7 @@ Item {
             // a new page may be started only from a page that holds more than the dragged item
             if (t > last) {
                 const others = (root.dragLayout.pages[last] || []).filter(i => i.id !== root.dragKey)
-                if (others.length === 0) return
+                if (others.length === 0 || last + 1 >= L.MAX_PAGES) return
                 t = last + 1
             }
             if (t < 0) return
@@ -847,8 +1241,9 @@ Item {
             else pos.animateTo(t)
             Haptics.selection()
             root._appliedKey = ""
-            root.computeCandidate(root._finger)
-            edgeTimer.restart()
+            root.computeCandidate()
+            interval = 700          // keeps flipping while held
+            restart()
         }
     }
     function endItemDrag() {
@@ -856,16 +1251,25 @@ Item {
         candTimer.stop()
         edgeTimer.stop()
         _edgeWant = 0
+        externalDrag = false
         if (_pendingKey !== "" && _pending && _pending.kind !== "merge") applyCandidate()
         const key = dragKey
         const merge = mergeTarget
         let next = dragLayout
         if (merge !== "") {
-            const t = L.itemById(store.layout, merge)
-            if (t && t.type === "folder") next = L.addToFolder(store.layout, merge, key)
-            else if (t) next = L.createFolder(store.layout, merge, key, L.categoryName(AppModel.app(t.appId).categories))
+            const base = L.find(store.layout, key) ? store.layout : L.normalize(L.clone(dragLayout))
+            const t = L.itemById(base, merge)
+            if (t && t.type === "folder") next = L.addToFolder(base, merge, key)
+            else if (t) {
+                const da = L.itemById(base, key)
+                const name = AppCategories.folderName(da && da.appId ? AppModel.app(da.appId).categories : [],
+                                                      AppModel.app(t.appId).categories)
+                next = L.createFolder(base, merge, key, name)
+            }
+            Haptics.notification(Haptics.Success)
         } else {
             next = L.normalize(L.clone(dragLayout))
+            Haptics.impact(Haptics.Light)
         }
         mergeTarget = ""
         store.commit(next)
@@ -873,8 +1277,20 @@ Item {
         dragKey = ""
         dragLayout = null
         const pg = store.find(key)
-        goToPage(pg && pg.where !== "dock" ? pg.page : Motion.clamp(targetPage, 0, store.pageCount - 1))
-        Haptics.impact(Haptics.Light)
+        goToPage(pg && pg.where !== "dock" && pg.page !== undefined ? pg.page : Motion.clamp(targetPage, 0, store.pageCount - 1))
     }
+    // Leaving edit mode commits a drag in progress.
     function cancelDrag() { if (dragKey !== "") endItemDrag() }
+    // Lock, screen off or an app coming to front during a drag: the item goes back where it was.
+    function abortDrag() {
+        if (dragKey === "") return
+        candTimer.stop()
+        edgeTimer.stop()
+        _edgeWant = 0
+        externalDrag = false
+        mergeTarget = ""
+        dragLayout = null
+        dragKey = ""
+        if (ShellState.editMode) ShellState.editMode = false
+    }
 }

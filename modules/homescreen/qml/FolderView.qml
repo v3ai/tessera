@@ -1,6 +1,7 @@
-// FolderView - an open folder: a material panel that zooms out of the folder icon, with a
-// title above it and the folder's apps in a 3-column grid. Everything is driven by one
-// spring (`shown`), so opening and closing can be reversed at any moment.
+// FolderView - an open folder: a fixed 312 x 312 panel that grows out of the folder tile, the
+// folder name above it, and the apps in 3 x 3 pages that page horizontally (dots when there is
+// more than one page). One spring (`shown`) drives the zoom, so opening and closing can be
+// reversed at any moment; a second spring (`pagePosition`) drives the folder pages.
 import QtQuick
 import Tessera.Core
 
@@ -27,47 +28,71 @@ Item {
     signal removeRequested(string appId)
     signal reordered(string appId, int index)
 
-    // Local metrics derived from Theme (a core-request asks for folder tokens).
-    readonly property real cellW: Theme.iconSize.app + Theme.spacing.xxxl - Theme.spacing.xxs
-    readonly property real cellH: Theme.iconSize.app + Theme.spacing.xxxl + Theme.spacing.s
-    readonly property real padX: Theme.spacing.xl
-    readonly property real padTop: Theme.spacing.xl
-    readonly property real padBottom: Theme.spacing.m
-    readonly property int rows: Math.max(1, Math.ceil(order.length / 3))
-    readonly property real panelW: 3 * cellW + 2 * padX
-    readonly property real panelH: rows * cellH + padTop + padBottom
-    readonly property real panelX: (width - panelW) / 2
-    readonly property real panelY: Math.max(Theme.safeArea.top + 80, (height - panelH) * 0.4)
-    readonly property real _s0: originRect.width > 0 ? originRect.width / panelW : 0.2
+    // Panel metrics (spec 7.3; local until core has Theme.folder.panel and pitches).
+    readonly property real panelSize: 312
+    readonly property real cellW: 92
+    readonly property real cellH: 98
+    readonly property real iconSize: 60
+    readonly property int perPage: 9
+    readonly property real gridX0: (panelSize - 3 * cellW) / 2
+    readonly property real gridY0: 14
+    readonly property real panelRadius: 38
+    readonly property real panelW: panelSize
+    readonly property real panelH: panelSize
+    readonly property real panelX: (width - panelSize) / 2
+    // vertical centre at 45 % of the screen height
+    readonly property real panelY: height * 0.45 - panelSize / 2
+    readonly property real _s0: originRect.width > 0 ? originRect.width / panelSize : 0.2
     readonly property rect panelRect: Qt.rect(panelX, panelY, panelW, panelH)
+    readonly property int pageCount: Math.max(1, Math.ceil(order.length / perPage))
+    readonly property int currentPage: Math.round(fpos.value)
+    readonly property real pagePosition: fpos.value
 
     visible: active || dragOutActive
     // stays enabled while a dragged app has left the panel (the finger is still ours)
     property bool dragOutActive: false
     enabled: open || dragOutActive
 
+    readonly property var openSpring: ({ response: 0.45, dampingFraction: 0.85 })
+    readonly property var closeSpring: ({ response: 0.4, dampingFraction: 1.0 })
+    readonly property var pageSpring: ({ response: 0.36, dampingFraction: 1.0 })
     onOpenChanged: {
-        if (open) order = apps
+        if (open) { order = apps; fpos.snapTo(0) }
+        prog.preset = open ? openSpring : closeSpring
         if (ShellState.reduceMotion) prog.snapTo(open ? 1 : 0)
         else prog.animateTo(open ? 1 : 0)
         if (!open) { dragApp = ""; titleField.focus = false }
     }
     onAppsChanged: if (dragApp === "") order = apps
-    SpringValue { id: prog; preset: Motion.appLaunch }
+    onPageCountChanged: if (fpos.value > pageCount - 1) goToPage(pageCount - 1)
+    SpringValue { id: prog; preset: root.openSpring }
+    SpringValue { id: fpos; preset: root.pageSpring }
+
+    function goToPage(p) {
+        p = Motion.clamp(p, 0, pageCount - 1)
+        if (ShellState.reduceMotion) fpos.snapTo(p)
+        else fpos.animateTo(p)
+    }
+    // Rename: the title becomes an editable field.
+    function beginRename() {
+        titleField.forceActiveFocus()
+        titleField.selectAll()
+    }
 
     // Icon rect of one of the folder's apps (scene), for the launch zoom.
     function iconRectOf(appId) {
         for (let i = 0; i < cells.count; ++i) {
             const c = cells.itemAt(i)
-            if (c && c.appId === appId)
+            if (c && c.appId === appId && c.onPage)
                 return c.iconBox.mapToItem(null, 0, 0, c.iconBox.width, c.iconBox.height)
         }
         return Qt.rect(0, 0, 0, 0)
     }
-    function cellIndexAt(local) {   // index for a point in `zoom` coordinates, clamped to existing cells
-        const col = Motion.clamp(Math.floor((local.x - padX) / cellW), 0, 2)
-        const row = Motion.clamp(Math.floor((local.y - padTop) / cellH), 0, rows - 1)
-        return Math.min(order.length - 1, row * 3 + col)
+    // Order index for a point in panel coordinates on the current page, clamped to existing cells.
+    function cellIndexAt(local) {
+        const col = Motion.clamp(Math.floor((local.x - gridX0) / cellW), 0, 2)
+        const row = Motion.clamp(Math.floor((local.y - gridY0) / cellH), 0, 2)
+        return Math.min(order.length - 1, currentPage * perPage + row * 3 + col)
     }
 
     // Scrim: tapping outside the panel closes.
@@ -81,8 +106,67 @@ Item {
         }
     }
 
+    // Folder name: plain title, an editable rounded field in edit mode / while renaming.
+    Item {
+        id: titleBox
+        readonly property bool editable: ShellState.editMode || titleField.activeFocus
+        width: root.panelW - 32
+        height: 44
+        x: root.panelX + 16
+        // baseline 20 pt above the panel
+        y: root.panelY - 20 - titleField.baselineOffset - (height - titleField.height) / 2
+        opacity: Motion.clamp((root.shown - 0.5) * 2, 0, 1)
+        visible: opacity > 0.01
+        Material {
+            anchors.fill: parent
+            kind: "thin"
+            source: Backdrops.wallpaper
+            radius: 10
+            opacity: titleBox.editable ? 1 : 0
+            visible: opacity > 0.01
+            Behavior on opacity { NumberAnimation { duration: Motion.fast } }
+        }
+        TextInput {
+            id: titleField
+            objectName: "homeFolderTitle"
+            anchors.verticalCenter: parent.verticalCenter
+            x: 12
+            width: parent.width - 24 - (clearTitle.visible ? clearTitle.width : 0)
+            horizontalAlignment: TextInput.AlignHCenter
+            text: root.name
+            font: Theme.title1
+            color: Theme.onWallpaper
+            clip: true
+            selectByMouse: false
+            inputMethodHints: Qt.ImhNoPredictiveText
+            onEditingFinished: {
+                focus = false
+                if (text.trim().length > 0 && text !== root.name) root.renamed(text.trim())
+                else text = root.name
+            }
+            Keys.onReturnPressed: editingFinished()
+        }
+        Icon {
+            id: clearTitle
+            visible: titleField.activeFocus && titleField.text.length > 0
+            anchors.right: parent.right
+            anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            name: "edit-clear-symbolic"
+            size: 18
+            color: Theme.onWallpaperSecondary
+            TapHandler { onTapped: titleField.text = "" }
+        }
+        // Tapping the title edits it (the folder stays open under the keyboard).
+        TapHandler {
+            enabled: titleBox.editable && !titleField.activeFocus
+            onTapped: root.beginRename()
+        }
+    }
+
     Item {
         id: zoom
+        objectName: "folderPanel"
         x: root.panelX + (root.originRect.x + root.originRect.width / 2 - (root.panelX + root.panelW / 2)) * (1 - root.shown)
         y: root.panelY + (root.originRect.y + root.originRect.height / 2 - (root.panelY + root.panelH / 2)) * (1 - root.shown)
         width: root.panelW
@@ -95,126 +179,145 @@ Item {
             anchors.fill: parent
             kind: "regular"
             source: Backdrops.wallpaper
-            radius: Theme.radius.folder
+            radius: root.panelRadius
         }
-        Rectangle {   // keeps the white labels readable on light wallpapers
+        Rectangle {   // light veil in light mode, dark in dark mode, over the blurred home
             anchors.fill: parent
-            radius: Theme.radius.folder
-            color: Qt.rgba(0, 0, 0, Theme.dark ? 0.12 : 0.22)
+            radius: root.panelRadius
+            color: Theme.dark ? Qt.rgba(0, 0, 0, 0.35) : Qt.rgba(1, 1, 1, 0.3)
         }
 
-        TextInput {
-            id: titleField
-            objectName: "homeFolderTitle"
-            anchors.bottom: parent.top
-            anchors.bottomMargin: Theme.spacing.m
-            width: parent.width
-            horizontalAlignment: TextInput.AlignHCenter
-            text: root.name
-            font: Theme.title2
-            color: Theme.onWallpaper
-            selectByMouse: false
-            inputMethodHints: Qt.ImhNoPredictiveText
-            onEditingFinished: {
-                focus = false
-                if (text.trim().length > 0 && text !== root.name) root.renamed(text.trim())
-                else text = root.name
-            }
-            Keys.onReturnPressed: editingFinished()
-        }
-        // Tapping the title edits it (the folder stays open under the keyboard).
-        TapHandler {
-            parent: titleField
-            onTapped: { titleField.forceActiveFocus(); titleField.selectAll() }
-        }
-
-        Repeater {
-            id: cells
-            model: root.apps
-            delegate: Item {
-                id: cell
-                required property string modelData
-                readonly property string appId: modelData
-                readonly property int idx: root.order.indexOf(appId)
-                readonly property bool dragging: root.dragApp === appId
-                readonly property bool editing: ShellState.editMode
-                property alias iconBox: iconBox
-                property point dragPos: Qt.point(0, 0)
-                visible: idx >= 0
-                width: root.cellW
-                height: root.cellH
-                x: dragging ? dragPos.x : root.padX + (Math.max(0, idx) % 3) * root.cellW
-                y: dragging ? dragPos.y : root.padTop + Math.floor(Math.max(0, idx) / 3) * root.cellH
-                z: dragging ? 10 : 0
-                scale: dragging ? 1.1 : 1
-                Behavior on x { enabled: !cell.dragging; SpringBehavior { preset: Motion.snappy } }
-                Behavior on y { enabled: !cell.dragging; SpringBehavior { preset: Motion.snappy } }
-                Behavior on scale { SpringBehavior { preset: Motion.snappy } }
-
-                Item {
-                    id: wiggle
-                    anchors.fill: parent
-                    property real jig: 0
-                    rotation: cell.editing && !cell.dragging ? jig : 0
-                    Behavior on rotation { enabled: !cell.editing; SpringBehavior { preset: Motion.snappy } }
-                    SequentialAnimation {
-                        running: cell.editing && !cell.dragging && !ShellState.reduceMotion && root.active
-                        loops: Animation.Infinite
-                        NumberAnimation { target: wiggle; property: "jig"; to: 1.5; duration: 104 + (cell.idx * 7) % 30; easing.type: Easing.InOutSine }
-                        NumberAnimation { target: wiggle; property: "jig"; to: -1.5; duration: 112 + (cell.idx * 11) % 30; easing.type: Easing.InOutSine }
+        // folder pages (clipped to the panel)
+        Item {
+            id: pagesClip
+            anchors.fill: parent
+            clip: true
+            Repeater {
+                id: cells
+                model: root.apps
+                delegate: Item {
+                    id: cell
+                    required property string modelData
+                    readonly property string appId: modelData
+                    readonly property int idx: root.order.indexOf(appId)
+                    readonly property int cellPage: Math.floor(Math.max(0, idx) / root.perPage)
+                    readonly property int slotIdx: Math.max(0, idx) % root.perPage
+                    readonly property bool dragging: root.dragApp === appId
+                    readonly property bool editing: ShellState.editMode
+                    readonly property bool onPage: cellPage === root.currentPage
+                    property alias iconBox: iconBox
+                    property point dragPos: Qt.point(0, 0)
+                    visible: idx >= 0 && (dragging || Math.abs(cellPage - fpos.value) < 1)
+                    width: root.cellW
+                    height: root.cellH
+                    readonly property real restX: (cellPage - fpos.value) * root.panelW + slotX
+                    x: dragging ? dragPos.x : restX + dropX.value
+                    y: dragging ? dragPos.y : slotY + dropY.value
+                    // a dropped app springs from the finger into its slot
+                    SpringValue { id: dropX; preset: Motion.bouncy }
+                    SpringValue { id: dropY; preset: Motion.bouncy }
+                    onDraggingChanged: if (!dragging) {
+                        dropX.snapTo(dragPos.x - restX); dropX.animateTo(0)
+                        dropY.snapTo(dragPos.y - slotY); dropY.animateTo(0)
                     }
+                    z: dragging ? 10 : 0
+                    scale: dragging ? 1.15 : 1
+                    Behavior on scale { SpringBehavior { preset: Motion.snappy } }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: AppModel.app(cell.appId).name || ""
+                    // slot changes spring; paging moves with the pager directly
+                    property real slotX: root.gridX0 + (slotIdx % 3) * root.cellW
+                    property real slotY: root.gridY0 + Math.floor(slotIdx / 3) * root.cellH
+                    Behavior on slotX { SpringBehavior { preset: Motion.snappy } }
+                    Behavior on slotY { SpringBehavior { preset: Motion.snappy } }
+
                     Item {
-                        id: iconBox
-                        objectName: "folderIcon"
-                        width: Theme.iconSize.app
-                        height: Theme.iconSize.app
-                        x: (parent.width - width) / 2
-                        AppIcon { anchors.fill: parent; appId: cell.appId; size: parent.width }
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: Theme.radius.icon(width)
-                            color: Qt.rgba(0, 0, 0, 0.35)
-                            opacity: cell.pressedDown ? 1 : 0
+                        id: wiggle
+                        anchors.fill: parent
+                        readonly property bool jiggling: cell.editing && !cell.dragging && !ShellState.reduceMotion && root.active
+                        property real amp: jiggling ? 1 : 0
+                        Behavior on amp { SpringBehavior { preset: Motion.interactive } }
+                        property real phase: 0
+                        NumberAnimation on phase {
+                            running: wiggle.jiggling
+                            from: 0; to: 2 * Math.PI
+                            loops: Animation.Infinite
+                            duration: 240 + (cell.appId.length * 7) % 40
+                        }
+                        rotation: amp * 1.8 * Math.sin(phase + cell.appId.length)
+                        Item {
+                            id: iconBox
+                            objectName: "folderIcon"
+                            width: root.iconSize
+                            height: root.iconSize
+                            x: (parent.width - width) / 2
+                            AppIcon { anchors.fill: parent; appId: cell.appId; size: parent.width }
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: Theme.radius.icon(width)
+                                color: Qt.rgba(0, 0, 0, 0.2)
+                                opacity: cell.pressedDown ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: Motion.fast } }
+                            }
+                        }
+                        ShellText {
+                            anchors.top: iconBox.bottom
+                            anchors.topMargin: 5
+                            width: parent.width - 8
+                            x: 4
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                            text: AppModel.app(cell.appId).name || ""
+                            font: Theme.iconLabel
+                            color: Theme.onWallpaper
+                            style: Text.Raised
+                            styleColor: Qt.rgba(0, 0, 0, 0.3)
+                            // labels fade in during the last 40 % of the zoom
+                            opacity: cell.dragging ? 0 : Motion.clamp((root.shown - 0.6) / 0.4, 0, 1)
+                        }
+                        Item {
+                            id: minus
+                            objectName: "folderMinus"
+                            x: iconBox.x + 4 - width / 2
+                            y: 4 - height / 2
+                            width: 22
+                            height: 22
+                            opacity: cell.editing && !cell.dragging ? 1 : 0
+                            visible: opacity > 0.01
                             Behavior on opacity { NumberAnimation { duration: Motion.fast } }
+                            Material { anchors.fill: parent; kind: "thick"; source: Backdrops.wallpaper; radius: width / 2; live: minus.visible }
+                            Rectangle { anchors.centerIn: parent; width: 10; height: 2; radius: 1; color: Theme.label }
                         }
                     }
-                    ShellText {
-                        anchors.top: iconBox.bottom
-                        anchors.topMargin: 5
-                        width: parent.width - 8
-                        x: 4
-                        horizontalAlignment: Text.AlignHCenter
-                        text: AppModel.app(cell.appId).name
-                        font: Theme.iconLabel
-                        color: Theme.onWallpaper
-                    }
-                    Rectangle {
-                        id: minus
-                        objectName: "folderMinus"
-                        x: iconBox.x - 6
-                        y: -6
-                        width: 24
-                        height: 24
-                        radius: 12
-                        color: Qt.rgba(0.42, 0.42, 0.45, 0.92)
-                        border.width: 1
-                        border.color: Qt.rgba(1, 1, 1, 0.25)
-                        opacity: cell.editing && !cell.dragging ? 1 : 0
-                        visible: opacity > 0.01
-                        Behavior on opacity { NumberAnimation { duration: Motion.fast } }
-                        Rectangle { anchors.centerIn: parent; width: 11; height: 2.5; radius: 1.25; color: "#FFFFFF" }
-                    }
+                    property bool pressedDown: false
                 }
-                property bool pressedDown: false
+            }
+        }
+
+        // page dots (7 pt, white), 12 pt above the bottom edge when there is more than one page
+        Row {
+            objectName: "folderDots"
+            visible: root.pageCount > 1
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: parent.height - 12 - 7
+            spacing: 9
+            Repeater {
+                model: root.pageCount
+                Rectangle {
+                    required property int index
+                    width: 7; height: 7; radius: 3.5
+                    color: Theme.onWallpaper
+                    opacity: 0.35 + 0.65 * Math.max(0, 1 - Math.abs(fpos.value - index))
+                }
             }
         }
 
         // ---- input inside the panel
         property string pressApp: ""
-        function cellAt(p) {   // p in zoom coordinates -> appId or ""
+        function cellAt(p) {   // p in panel coordinates -> appId or ""
             for (let i = 0; i < cells.count; ++i) {
                 const c = cells.itemAt(i)
-                if (c && c.visible && p.x >= c.x && p.x <= c.x + c.width && p.y >= c.y && p.y <= c.y + c.height)
+                if (c && c.visible && c.onPage && p.x >= c.x && p.x <= c.x + c.width && p.y >= c.y && p.y <= c.y + c.height)
                     return c.appId
             }
             return ""
@@ -230,12 +333,14 @@ Item {
             longPressThreshold: 0.5
             onPressedChanged: {
                 if (pressed) {
+                    if (fpos.running) fpos.stop()
                     zoom.pressApp = zoom.cellAt(point.pressPosition)
                     const c = zoom.cellItem(zoom.pressApp)
                     if (c) c.pressedDown = true
                 } else {
                     const c = zoom.cellItem(zoom.pressApp)
                     if (c) c.pressedDown = false
+                    if (!zoom.paging && Math.abs(fpos.value - Math.round(fpos.value)) > 0.001) root.goToPage(Math.round(fpos.value))
                 }
             }
             onTapped: (point) => {
@@ -243,9 +348,9 @@ Item {
                 if (app === "") return
                 const c = zoom.cellItem(app)
                 if (ShellState.editMode) {
-                    // minus badge area
+                    // minus badge area (44 x 44 around the badge)
                     const m = c.mapFromItem(zoom, point.position.x, point.position.y)
-                    if (m.x < c.iconBox.x + 12 && m.y < 22) root.removeRequested(app)
+                    if (m.x < c.iconBox.x + 26 && m.y < 26) root.removeRequested(app)
                     return
                 }
                 root.launchRequested(app, root.iconRectOf(app))
@@ -258,6 +363,9 @@ Item {
                 }
             }
         }
+        property bool paging: false
+        property real pageStart: 0
+        property real lastMoveMs: 0
         DragHandler {
             id: drag
             target: null
@@ -272,15 +380,51 @@ Item {
                         zoom._grab = Qt.point(centroid.pressPosition.x - c.x, centroid.pressPosition.y - c.y)
                         root.dragApp = app
                         Haptics.impact(Haptics.Light)
+                    } else if (Math.abs(translation.x) >= Math.abs(translation.y)) {
+                        zoom.paging = true
+                        zoom.pageStart = fpos.value
+                        fpos.stop()
                     }
                 } else {
                     zoom.armed = false
+                    if (zoom.paging) {
+                        zoom.paging = false
+                        const v = Date.now() - zoom.lastMoveMs > 80 ? 0 : -centroid.velocity.x / root.panelW
+                        const base = Math.round(zoom.pageStart)
+                        root.goToPage(Motion.clamp(Math.round(Motion.project(fpos.value, v)), base - 1, base + 1))
+                    }
                     zoom.finishDrag()
                 }
             }
-            onTranslationChanged: if (active && (root.dragApp !== "" || root.dragOutActive)) zoom.moveDrag()
+            onTranslationChanged: {
+                if (!active) return
+                if (zoom.paging) {
+                    let raw = zoom.pageStart - translation.x / root.panelW
+                    const hi = root.pageCount - 1
+                    if (raw < 0) raw = -Motion.rubberBand(-raw * root.panelW, root.panelW) / root.panelW
+                    else if (raw > hi) raw = hi + Motion.rubberBand((raw - hi) * root.panelW, root.panelW) / root.panelW
+                    fpos.snapTo(raw)
+                    zoom.lastMoveMs = Date.now()
+                } else if (root.dragApp !== "" || root.dragOutActive) {
+                    zoom.moveDrag()
+                }
+            }
         }
         property point _grab: Qt.point(0, 0)
+        property int _edgeWant: 0
+        Timer {
+            id: edgeFlip
+            interval: 550
+            onTriggered: {
+                if (root.dragApp === "" || zoom._edgeWant === 0) return
+                const t = root.currentPage + zoom._edgeWant
+                if (t < 0 || t > root.pageCount - 1) return
+                root.goToPage(t)
+                Haptics.selection()
+                interval = 700
+                restart()
+            }
+        }
         function moveDrag() {
             // The finger in home coordinates: the panel itself is scaling and moving while it closes.
             const sp = drag.centroid.scenePosition
@@ -293,14 +437,26 @@ Item {
             if (!c) return
             const p = Qt.point(drag.centroid.position.x, drag.centroid.position.y)
             c.dragPos = Qt.point(p.x - _grab.x, p.y - _grab.y)
-            const inside = p.x >= -14 && p.x <= zoom.width + 14 && p.y >= -14 && p.y <= zoom.height + 14
+            // past the panel bounds by 24 pt: the folder closes and the app continues on the home grid
+            const out = 24
+            const inside = p.x >= -out && p.x <= zoom.width + out && p.y >= -out && p.y <= zoom.height + out
             if (!inside) {
+                edgeFlip.stop()
+                zoom._edgeWant = 0
                 root.dragOutActive = true
                 const app = root.dragApp
                 root.dragApp = ""
                 root.home.beginDragOut(app, Qt.point(fp.x, fp.y), Qt.point(root.home.cellW / 2, root.home.iconSize / 2))
                 root.closeRequested()
                 return
+            }
+            // holding at the panel's left/right edge flips folder pages
+            const want = p.x < 20 ? -1 : (p.x > zoom.width - 20 ? 1 : 0)
+            if (want !== zoom._edgeWant) {
+                zoom._edgeWant = want
+                edgeFlip.stop()
+                edgeFlip.interval = 550
+                if (want !== 0) edgeFlip.restart()
             }
             const idx = root.cellIndexAt(p)
             const cur = root.order.indexOf(root.dragApp)
@@ -313,6 +469,8 @@ Item {
             }
         }
         function finishDrag() {
+            edgeFlip.stop()
+            zoom._edgeWant = 0
             if (root.dragOutActive) {
                 root.dragOutActive = false
                 root.home.endItemDrag()
