@@ -16,7 +16,8 @@ var panels = [
     { id: "notifications", title: "Notifications",        page: "NotificationsPage.qml", glyph: "bell",          tint: "red",    keywords: "alerts banners sounds allow apps previews" },
     { id: "sound",         title: "Sounds & Haptics",     page: "SoundPage.qml",         glyph: "sound",         tint: "pink",   keywords: "volume ringtone ringer keyboard clicks vibration haptics" },
     { id: "focus",         title: "Focus",                page: "FocusPage.qml",         glyph: "moon",          tint: "indigo", keywords: "do not disturb quiet silence schedule calls" },
-    { id: "passcode",      title: "Passcode",             page: "PasscodePage.qml",      glyph: "lock",          tint: "green",  keywords: "security pin code lock privacy unlock" }
+    { id: "passcode",      title: "Passcode",             page: "PasscodePage.qml",      glyph: "lock",          tint: "green",  keywords: "security pin code lock privacy unlock face" },
+    { id: "android",       title: "Android Apps",         page: "AndroidPage.qml",       glyph: "package",       tint: "green",  keywords: "apk play store google container waydroid f-droid" }
 ]
 
 // Pages that live below General (reached by their own deep link as well).
@@ -36,7 +37,7 @@ var nested = [
 ]
 
 // Deep-link aliases: tessera-settings:privacy, ...
-var aliases = { privacy: "passcode", sounds: "sound", dnd: "focus", "do-not-disturb": "focus", cellular: "mobile",
+var aliases = { privacy: "passcode", faceunlock: "passcode", face: "passcode", sounds: "sound", dnd: "focus", "do-not-disturb": "focus", cellular: "mobile",
                 brightness: "display", appearance: "display", "software-update": "update", language: "language" }
 
 var searchOnly = [

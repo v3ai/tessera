@@ -1,0 +1,279 @@
+import QtQuick
+import Tessera.Kit
+import "Glyphs.js" as Glyphs
+
+// Settings > Android Apps: set up the Android container (with or without Google Play), start and stop
+// it, list and remove the Android apps installed in it. Everything goes through AndroidService
+// (org.tessera.Android1 in the shell; a mock in TESSERA_MOCK=1). Without the service the page says so.
+Page {
+    id: page
+    objectName: "androidPage"
+    title: "Android Apps"
+
+    readonly property string st: AndroidService.state
+    readonly property bool running: st === "running" || st === "starting"
+    property string chosen: "vanilla"            // variant picked in the setup sheet
+    property var removing: ({})                 // the app the remove sheet is about
+
+    function variantName(v) {
+        return v === "gapps" ? "With Google Play" : (v === "vanilla" ? "Without Google" : "")
+    }
+    function stateText(s) {
+        switch (s) {
+        case "running": return "Running"
+        case "starting": return "Starting…"
+        case "stopped": return "Stopped"
+        case "error": return "Not Working"
+        default: return ""
+        }
+    }
+    function beginSetup() {
+        page.chosen = "vanilla"
+        setupSheet.present("large")
+    }
+    function confirmRemove(app) {
+        page.removing = app
+        removeSheet.title = "Remove “" + app.label + "”?"
+        removeSheet.present()
+    }
+
+    Connections {
+        target: AndroidService
+        function onFinished(op, ok, message) {
+            if (ok) {
+                if (op === "remove" || op === "setup")
+                    KitHaptics.notification(KitHaptics.Success)
+                return
+            }
+            KitHaptics.notification(KitHaptics.Error)
+            failure.title = op === "setup" ? "Couldn’t Set Up Android Apps"
+                          : op === "remove" ? "Couldn’t Remove the App"
+                          : op === "start" ? "Couldn’t Start Android" : "Something Went Wrong"
+            failure.message = message
+            failure.present()
+        }
+    }
+
+    InsetGroupedList {
+        id: list
+        anchors.fill: parent
+
+        // ------------------------------------------------ header: what this is
+        Item {
+            objectName: "androidIntro"
+            width: parent.width
+            height: introCol.implicitHeight + KitTheme.spacing.xl
+            Column {
+                id: introCol
+                x: KitTheme.margin * 2
+                width: parent.width - 4 * KitTheme.margin
+                spacing: KitTheme.spacing.m
+                topPadding: KitTheme.spacing.s
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 64
+                    height: 64
+                    radius: 15
+                    color: KitTheme.green
+                    KitIcon { anchors.centerIn: parent; path: Glyphs.path("package"); size: 38; strokeWidth: 2; color: "#FFFFFF" }
+                }
+                KitText {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    font: KitTheme.subheadline
+                    color: KitTheme.secondaryLabel
+                    text: "Run apps made for Android next to your other apps. They run in a separate Android system with its own storage."
+                }
+            }
+        }
+
+        // ------------------------------------------------ no service
+        EmptyState {
+            objectName: "androidUnavailable"
+            visible: !AndroidService.available
+            width: parent.width
+            height: visible ? 220 : 0
+            iconName: "info"
+            title: "Android apps unavailable"
+            message: "Android support is not installed on this phone, or its service is not running."
+        }
+
+        // ------------------------------------------------ unsupported hardware / kernel
+        ListSection {
+            visible: AndroidService.available && page.st === "unsupported"
+            ListRow {
+                objectName: "androidUnsupported"
+                title: "Not Supported on This Phone"
+                selectable: false
+            }
+        }
+        Hint {
+            visible: AndroidService.available && page.st === "unsupported"
+            mode: "footer"
+            text: AndroidService.available && page.st === "unsupported" ? "The system kernel lacks what the Android container needs (binder)." : ""
+        }
+
+        // ------------------------------------------------ not set up yet
+        ListSection {
+            visible: AndroidService.available && page.st === "not-installed"
+            ButtonRow {
+                objectName: "androidSetup"
+                text: "Set Up Android Apps"
+                enabled: AndroidService.busy === ""
+                onClicked: page.beginSetup()
+            }
+        }
+        Hint {
+            visible: AndroidService.available && page.st === "not-installed"
+            mode: "footer"
+            text: AndroidService.available && page.st === "not-installed"
+                  ? "Setup downloads the Android system (several hundred megabytes). Connect to Wi-Fi first." : ""
+        }
+
+        // ------------------------------------------------ installing
+        ListSection {
+            visible: page.st === "installing"
+            Item {
+                objectName: "androidInstalling"
+                width: parent.width
+                height: 76
+                ProgressBar {
+                    objectName: "androidProgress"
+                    x: KitTheme.margin
+                    width: parent.width - 2 * KitTheme.margin
+                    anchors.verticalCenter: parent.verticalCenter
+                    progress: AndroidService.progress / 100
+                    label: AndroidService.progressMessage !== "" ? AndroidService.progressMessage : "Preparing…"
+                    valueText: AndroidService.progress + "%"
+                }
+            }
+        }
+        Hint {
+            visible: page.st === "installing"
+            mode: "footer"
+            text: page.st === "installing" ? "You can leave this screen; setup continues in the background." : ""
+        }
+
+        // ------------------------------------------------ installed: on/off and the system
+        ListSection {
+            visible: AndroidService.installed
+            ListRow {
+                objectName: "androidRunning"
+                title: "Android"
+                subtitle: page.stateText(page.st)
+                showSwitch: true
+                checked: page.running
+                enabled: AndroidService.busy === "" && page.st !== "starting"
+                onToggled: (on) => { KitHaptics.selection(); if (on) AndroidService.start(); else AndroidService.stop() }
+            }
+            ListRow {
+                objectName: "androidVariant"
+                title: "System"
+                value: page.variantName(AndroidService.variant)
+                selectable: false
+            }
+        }
+        Hint {
+            visible: AndroidService.installed
+            mode: "footer"
+            text: !AndroidService.installed ? ""
+                  : page.st === "error" ? "Android stopped working. Turn it on again to retry."
+                  : "Android starts by itself when you open one of its apps. Turn it off to save power and memory."
+        }
+
+        Hint { visible: AndroidService.installed; mode: "header"; text: "Installed Apps" }
+        ListSection {
+            objectName: "androidApps"
+            visible: AndroidService.installed
+            Repeater {
+                model: AndroidService.installed ? AndroidService.apps : []
+                delegate: ListRow {
+                    required property var modelData
+                    objectName: "androidApp-" + modelData.package
+                    title: modelData.label
+                    subtitle: modelData.package
+                    chevron: false
+                    onClicked: page.confirmRemove(modelData)
+                    KitText {
+                        objectName: "removeLabel"
+                        text: AndroidService.busy === "remove" && page.removing.package === modelData.package ? "Removing…" : "Remove"
+                        color: KitTheme.red
+                        font: KitTheme.body
+                    }
+                }
+            }
+            ListRow {
+                objectName: "androidNoApps"
+                visible: AndroidService.apps.length === 0
+                title: "No Android Apps"
+                selectable: false
+            }
+        }
+        Hint {
+            visible: AndroidService.installed
+            mode: "footer"
+            text: !AndroidService.installed ? ""
+                  : AndroidService.variant === "gapps" ? "Install apps from the Play Store. They show up in the App Library like any other app."
+                  : "Install apps from F-Droid or from APK files. They show up in the App Library like any other app."
+        }
+    }
+
+    // ---------------------------------------------------------------- setup: choose the variant
+    Sheet {
+        id: setupSheet
+        objectName: "androidSetupSheet"
+        anchors.fill: parent
+        title: "Set Up Android Apps"
+        detents: ["large"]
+        leading: NavButton { objectName: "androidSetupCancel"; text: "Cancel"; onClicked: setupSheet.dismiss() }
+        trailing: NavButton {
+            objectName: "androidSetupStart"
+            text: "Set Up"
+            bold: true
+            enabled: AndroidService.busy === ""
+            onClicked: { AndroidService.setup(page.chosen); setupSheet.dismiss() }
+        }
+        InsetGroupedList {
+            anchors.fill: parent
+            Hint { text: "Choose the Android system to install. You can set it up again later to switch." }
+            ListSection {
+                ListRow {
+                    objectName: "variant-vanilla"
+                    title: "Without Google"
+                    subtitle: "Open-source Android. Get apps from F-Droid or APK files."
+                    checkmark: page.chosen === "vanilla"
+                    onClicked: { page.chosen = "vanilla"; KitHaptics.selection() }
+                }
+                ListRow {
+                    objectName: "variant-gapps"
+                    title: "With Google Play"
+                    subtitle: "Adds Google Play services and the Play Store. Needs a Google account."
+                    checkmark: page.chosen === "gapps"
+                    onClicked: { page.chosen = "gapps"; KitHaptics.selection() }
+                }
+            }
+            Hint {
+                objectName: "variantWarning"
+                mode: "footer"
+                text: "Some apps check that they run on a certified phone. Banking and payment apps, and streaming apps that protect their videos (DRM), may refuse to start or to play here, with either choice. Google Play does not make this phone certified."
+            }
+        }
+    }
+
+    ActionSheet {
+        id: removeSheet
+        objectName: "androidRemoveSheet"
+        anchors.fill: parent
+        message: "The app and its data are deleted from the Android system."
+        actions: [{ text: "Remove App", destructive: true }]
+        onTriggered: (i) => { if (i === 0) AndroidService.removeApp(page.removing.package) }
+    }
+
+    Alert {
+        id: failure
+        objectName: "androidFailure"
+        anchors.fill: parent
+        actions: [{ text: "OK", bold: true }]
+    }
+}

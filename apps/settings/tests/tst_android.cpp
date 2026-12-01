@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// AndroidService: the mock, and the org.tessera.Android1 client against a fake service on a private
+// session bus (its own dbus-daemon), including the service being absent, appearing and leaving.
+#include "androidservice.h"
+
+#include <QDBusArgument>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusMetaType>
+#include <QProcess>
+#include <QSignalSpy>
+#include <QStandardPaths>
+#include <QtTest>
+
+using namespace settingsapp;
+
+struct FakeApp {
+    QString package, label, desktopId;
+};
+Q_DECLARE_METATYPE(FakeApp)
+QDBusArgument &operator<<(QDBusArgument &a, const FakeApp &app)
+{
+    a.beginStructure();
+    a << app.package << app.label << app.desktopId;
+    a.endStructure();
+    return a;
+}
+const QDBusArgument &operator>>(const QDBusArgument &a, FakeApp &app)
+{
+    a.beginStructure();
+    a >> app.package >> app.label >> app.desktopId;
+    a.endStructure();
+    return a;
+}
+
+// org.tessera.Android1 as modules/android exports it (interface from the task brief).
+class FakeAndroid : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.tessera.Android1")
+    Q_PROPERTY(QString State READ state)
+    Q_PROPERTY(QString Variant READ variant)
+public:
+    explicit FakeAndroid(QDBusConnection bus)
+        : m_bus(bus)
+    {
+    }
+    QString state() const { return m_state; }
+    QString variant() const { return m_variant; }
+
+    QStringList calls;
+    QList<FakeApp> apps{{"org.fdroid.fdroid", "F-Droid", "waydroid.org.fdroid.fdroid.desktop"},
+                        {"net.example.atlas", "Atlas", "waydroid.net.example.atlas.desktop"}};
+    bool refuseRemove = false;
+
+    void setState(const QString &s)
+    {
+        m_state = s;
+        emitSignal(QStringLiteral("StateChanged"), {s});
+        propsChanged({{QStringLiteral("State"), s}});
+    }
+    void setVariant(const QString &v)
+    {
+        m_variant = v;
+        propsChanged({{QStringLiteral("Variant"), v}});
+    }
+    void progress(int p, const QString &msg) { emitSignal(QStringLiteral("SetupProgress"), {p, msg}); }
+    void appsChanged() { emitSignal(QStringLiteral("AppsChanged"), {}); }
+
+public Q_SLOTS:
+    Q_SCRIPTABLE void Setup(const QString &variant) { calls << "Setup " + variant; }
+    Q_SCRIPTABLE bool InstallApk(const QString &path, QString &message)
+    {
+        calls << "InstallApk " + path;
+        message = QStringLiteral("installed");
+        return true;
+    }
+    Q_SCRIPTABLE bool RemoveApp(const QString &package, QString &message)
+    {
+        calls << "RemoveApp " + package;
+        if (refuseRemove) {
+            message = QStringLiteral("Android is busy");
+            return false;
+        }
+        apps.erase(std::remove_if(apps.begin(), apps.end(), [&](const FakeApp &a) { return a.package == package; }), apps.end());
+        appsChanged();
+        return true;
+    }
+    Q_SCRIPTABLE void StartSession()
+    {
+        calls << QStringLiteral("StartSession");
+        setState(QStringLiteral("running"));
+    }
+    Q_SCRIPTABLE void StopSession()
+    {
+        calls << QStringLiteral("StopSession");
+        setState(QStringLiteral("stopped"));
+    }
+    Q_SCRIPTABLE QList<FakeApp> ListApps()
+    {
+        calls << QStringLiteral("ListApps");
+        return apps;
+    }
+
+private:
+    void emitSignal(const QString &name, const QVariantList &args)
+    {
+        QDBusMessage s = QDBusMessage::createSignal(QStringLiteral("/org/tessera/Android1"), QStringLiteral("org.tessera.Android1"), name);
+        s.setArguments(args);
+        m_bus.send(s);
+    }
+    void propsChanged(const QVariantMap &m)
+    {
+        QDBusMessage s = QDBusMessage::createSignal(QStringLiteral("/org/tessera/Android1"), QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                    QStringLiteral("PropertiesChanged"));
+        s.setArguments({QStringLiteral("org.tessera.Android1"), m, QStringList()});
+        m_bus.send(s);
+    }
+    QDBusConnection m_bus;
+    QString m_state = QStringLiteral("not-installed");
+    QString m_variant;
+};
+
+static QStringList labels(const AndroidService &s)
+{
+    QStringList out;
+    for (const QVariant &v : s.apps())
+        out << v.toMap().value(QStringLiteral("label")).toString();
+    return out;
+}
+
+class TstAndroid : public QObject
+{
+    Q_OBJECT
+    QProcess m_daemon;
+    QString m_address;
+
+private Q_SLOTS:
+    // ---- mock (what tests and screenshots use)
+    void mockSetsUpStartsAndRemoves()
+    {
+        AndroidService s(makeMockAndroidBackend());
+        QVERIFY(s.available());
+        QCOMPARE(s.state(), QStringLiteral("not-installed"));
+        QVERIFY(!s.installed());
+        s.setup(QStringLiteral("nonsense"));          // only the two variants exist
+        QCOMPARE(s.busy(), QString());
+        QSignalSpy done(&s, &AndroidService::finished);
+        s.setup(QStringLiteral("vanilla"));
+        QCOMPARE(s.busy(), QStringLiteral("setup"));
+        QTRY_COMPARE(s.state(), QStringLiteral("installing"));
+        QTRY_VERIFY(s.progress() > 0);
+        QVERIFY(!s.progressMessage().isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(s.state(), QStringLiteral("stopped"), 5000);
+        QCOMPARE(s.variant(), QStringLiteral("vanilla"));
+        QVERIFY(s.installed());
+        QCOMPARE(s.progress(), 0);
+        QCOMPARE(labels(s), QStringList{QStringLiteral("F-Droid")});
+        s.start();
+        QTRY_COMPARE(s.state(), QStringLiteral("running"));
+        s.removeApp(QStringLiteral("org.fdroid.fdroid"));
+        QTRY_VERIFY(s.apps().isEmpty());
+        QCOMPARE(done.last().at(0).toString(), QStringLiteral("remove"));
+        QVERIFY(done.last().at(1).toBool());
+        s.stop();
+        QTRY_COMPARE(s.state(), QStringLiteral("stopped"));
+        s.mockReset(QStringLiteral("absent"));      // only works on the singleton built in mock mode
+        QVERIFY(s.available());
+    }
+
+    // ---- the D-Bus client
+    void initTestCase()
+    {
+        const QString daemon = QStandardPaths::findExecutable(QStringLiteral("dbus-daemon"));
+        if (daemon.isEmpty())
+            QSKIP("dbus-daemon not installed");
+        qDBusRegisterMetaType<FakeApp>();
+        qDBusRegisterMetaType<QList<FakeApp>>();
+        m_daemon.start(daemon, {QStringLiteral("--session"), QStringLiteral("--nofork"), QStringLiteral("--nopidfile"), QStringLiteral("--print-address=1")});
+        QVERIFY(m_daemon.waitForStarted());
+        QTRY_VERIFY(m_daemon.canReadLine());
+        m_address = QString::fromUtf8(m_daemon.readLine()).trimmed();
+        // Before the session bus is first used: the client talks to this daemon only.
+        qputenv("DBUS_SESSION_BUS_ADDRESS", m_address.toUtf8());
+        QVERIFY(QDBusConnection::sessionBus().isConnected());
+    }
+    void cleanupTestCase()
+    {
+        m_daemon.kill();
+        m_daemon.waitForFinished();
+    }
+
+    void clientWithoutTheServiceIsGraceful()
+    {
+        AndroidService s(makeDbusAndroidBackend());
+        QTest::qWait(200);
+        QVERIFY(!s.available());
+        QCOMPARE(s.state(), QString());
+        QVERIFY(!s.installed());
+        QSignalSpy done(&s, &AndroidService::finished);
+        s.setup(QStringLiteral("vanilla"));
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(done.first().at(1).toBool(), false);
+        QCOMPARE(done.first().at(2).toString(), QStringLiteral("Android apps unavailable"));
+        QCOMPARE(s.busy(), QString());
+    }
+
+    void clientFollowsTheService()
+    {
+        QDBusConnection bus = QDBusConnection::connectToBus(m_address, QStringLiteral("fakeandroid"));
+        QVERIFY(bus.isConnected());
+        FakeAndroid fake(bus);
+
+        AndroidService s(makeDbusAndroidBackend());
+        QTest::qWait(100);
+        QVERIFY(!s.available());
+        // The service shows up after Settings started (the shell restarted, or Android support was enabled).
+        QVERIFY(bus.registerObject(QStringLiteral("/org/tessera/Android1"), &fake,
+                                   QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportAllProperties));
+        QVERIFY(bus.registerService(QStringLiteral("org.tessera.Android1")));
+        QTRY_VERIFY(s.available());
+        QTRY_COMPARE(s.state(), QStringLiteral("not-installed"));
+
+        // Setup: the call, then progress and state arrive as signals.
+        QSignalSpy done(&s, &AndroidService::finished);
+        s.setup(QStringLiteral("gapps"));
+        QTRY_COMPARE(done.count(), 1);
+        QVERIFY(done.first().at(1).toBool());
+        QCOMPARE(fake.calls.filter(QStringLiteral("Setup")), QStringList{QStringLiteral("Setup gapps")});
+        fake.setState(QStringLiteral("installing"));
+        fake.progress(40, QStringLiteral("Downloading"));
+        QTRY_COMPARE(s.progress(), 40);
+        QCOMPARE(s.progressMessage(), QStringLiteral("Downloading"));
+        QTRY_COMPARE(s.state(), QStringLiteral("installing"));
+        fake.setVariant(QStringLiteral("gapps"));
+        fake.setState(QStringLiteral("stopped"));
+        QTRY_COMPARE(s.state(), QStringLiteral("stopped"));
+        QTRY_COMPARE(s.variant(), QStringLiteral("gapps"));
+        QVERIFY(s.installed());
+        QCOMPARE(s.progress(), 0);
+        // ListApps (a(sss)) after the state change, sorted by label.
+        QTRY_COMPARE(labels(s), (QStringList{QStringLiteral("Atlas"), QStringLiteral("F-Droid")}));
+        QCOMPARE(s.apps().first().toMap().value("desktopId").toString(), QStringLiteral("waydroid.net.example.atlas.desktop"));
+
+        // AppsChanged makes it fetch again.
+        fake.apps.append({"org.example.maps", "Maps", "waydroid.org.example.maps.desktop"});
+        fake.appsChanged();
+        QTRY_COMPARE(s.apps().size(), 3);
+
+        // Start / stop.
+        s.start();
+        QTRY_COMPARE(s.state(), QStringLiteral("running"));
+        QVERIFY(fake.calls.contains(QStringLiteral("StartSession")));
+        s.stop();
+        QTRY_COMPARE(s.state(), QStringLiteral("stopped"));
+
+        // RemoveApp answers (b ok, s message).
+        s.removeApp(QStringLiteral("org.example.maps"));
+        QTRY_VERIFY(done.count() >= 4);
+        QTRY_COMPARE(s.apps().size(), 2);
+        QVERIFY(fake.calls.contains(QStringLiteral("RemoveApp org.example.maps")));
+        fake.refuseRemove = true;
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("RemoveApp.*refused")));
+        const int before = done.count();
+        s.removeApp(QStringLiteral("org.fdroid.fdroid"));
+        QTRY_COMPARE(done.count(), before + 1);
+        QCOMPARE(done.last().at(1).toBool(), false);
+        QCOMPARE(done.last().at(2).toString(), QStringLiteral("Android is busy"));
+        QCOMPARE(s.lastError(), QStringLiteral("Android is busy"));
+        QCOMPARE(s.apps().size(), 2);
+
+        // InstallApk passes the path through.
+        s.installApk(QStringLiteral("/home/user/Downloads/app.apk"));
+        QTRY_VERIFY(fake.calls.contains(QStringLiteral("InstallApk /home/user/Downloads/app.apk")));
+
+        // The service leaves the bus (shell restart): the page falls back to "unavailable".
+        QVERIFY(bus.unregisterService(QStringLiteral("org.tessera.Android1")));
+        QTRY_VERIFY(!s.available());
+        QCOMPARE(s.state(), QString());
+        QVERIFY(s.apps().isEmpty());
+        bus.unregisterObject(QStringLiteral("/org/tessera/Android1"));
+        QDBusConnection::disconnectFromBus(QStringLiteral("fakeandroid"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TstAndroid)
+#include "tst_android.moc"

@@ -403,5 +403,17 @@ Page {
                 onClicked: page.open("passcode")
             }
         }
+        ListSection {
+            visible: !page.searchView
+            SRow {
+                objectName: "row-android"
+                glyph: "package"; tint: KitTheme.green
+                title: "Android Apps"
+                value: !AndroidService.available ? "" : (AndroidService.state === "running" ? "On"
+                       : (AndroidService.installed ? "Off" : (AndroidService.state === "installing" ? AndroidService.progress + "%" : "")))
+                chevron: true
+                onClicked: page.open("android")
+            }
+        }
     }
 }

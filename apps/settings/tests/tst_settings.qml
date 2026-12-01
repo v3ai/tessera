@@ -75,6 +75,7 @@ TestCase {
         PrefsStore.setShellValue("airplaneMode", false)
         BluetoothService.enabled = true
         MobileService.setRadioEnabled(true)
+        AndroidService.mockReset("not-installed")
     }
 
     // ------------------------------------------------------------------ root and search
@@ -867,6 +868,88 @@ TestCase {
         compare(PrefsStore.shellBool("lowPowerMode"), true)
         tapSwitch(p, "lowPowerToggle")
         compare(PrefsStore.shellBool("lowPowerMode"), false)
+    }
+
+    // ------------------------------------------------------------------ Android Apps
+
+    function test_androidUnavailableWithoutTheService() {
+        AndroidService.mockReset("absent")
+        start()
+        compare(findChild(findChild(nav, "row-android"), "rowValue").text, "")
+        const p = open("android")
+        compare(p.objectName, "androidPage")
+        const empty = findChild(p, "androidUnavailable")
+        verify(empty.visible)
+        compare(empty.title, "Android apps unavailable")
+        verify(!findChild(p, "androidSetup").visible)
+        verify(!findChild(p, "androidRunning").visible)
+    }
+
+    function test_androidSetupWithVariantChoiceAndProgress() {
+        start()
+        const p = open("android")
+        verify(!findChild(p, "androidUnavailable").visible)
+        const setup = findChild(p, "androidSetup")
+        verify(setup.visible)
+        mouseClick(setup)
+        const sheet = findChild(p, "androidSetupSheet")
+        tryVerify(() => sheet.presented)
+        tryVerify(() => sheet.position < sheet.largeY + 1, 3000)
+        verify(findChild(sheet, "variant-vanilla").checkmark)          // the default
+        // The choice says what may not work, whichever is picked.
+        verify(findChild(sheet, "variantWarning").text.indexOf("Banking") >= 0)
+        verify(findChild(sheet, "variantWarning").text.indexOf("DRM") >= 0)
+        mouseClick(findChild(sheet, "variant-gapps"))
+        verify(findChild(sheet, "variant-gapps").checkmark)
+        verify(!findChild(sheet, "variant-vanilla").checkmark)
+        mouseClick(findChild(sheet, "androidSetupStart"))
+        tryVerify(() => !sheet.presented)
+        tryCompare(AndroidService, "state", "installing", 2000)
+        const bar = findChild(p, "androidProgress")
+        tryVerify(() => bar.visible && AndroidService.progress > 0, 2000)
+        verify(AndroidService.progressMessage !== "")
+        tryCompare(AndroidService, "state", "stopped", 6000)
+        compare(AndroidService.variant, "gapps")
+        tryVerify(() => findChild(p, "androidRunning").visible)
+        compare(findChild(findChild(p, "androidVariant"), "rowValue").text, "With Google Play")
+        wait(100)
+        compare(findChild(findChild(nav, "row-android"), "rowValue").text, "Off")
+    }
+
+    function test_androidStartStopAndRemoveAnApp() {
+        AndroidService.mockReset("stopped", "vanilla")
+        start()
+        const p = open("android")
+        const app = findChild(p, "androidApp-org.fdroid.fdroid")
+        verify(app && app.visible)
+        verify(findChild(p, "androidApp-net.example.transit"))
+        verify(!findChild(p, "androidNoApps").visible)
+        tapSwitch(p, "androidRunning")
+        tryCompare(AndroidService, "state", "running", 2000)
+        tryVerify(() => sw(p, "androidRunning").checked)
+        wait(100)
+        compare(findChild(findChild(nav, "row-android"), "rowValue").text, "On")
+        mouseClick(app)
+        const sheet = findChild(p, "androidRemoveSheet")
+        tryVerify(() => sheet.presented)
+        compare(sheet.title, "Remove “F-Droid”?")
+        wait(400)
+        mouseClick(findChild(sheet, "action0"))
+        tryVerify(() => AndroidService.apps.every((a) => a.package !== "org.fdroid.fdroid"), 3000)
+        compare(AndroidService.apps.length, 2)
+        tryVerify(() => !sheet.visible, 3000)             // the sheet is gone before the next tap
+        tapSwitch(p, "androidRunning")
+        tryCompare(AndroidService, "state", "stopped", 2000)
+    }
+
+    function test_androidDeepLinkAndSearch() {
+        start()
+        root().query = "android"
+        wait(50)
+        verify(findChild(nav, "result-Android Apps"))
+        root().query = ""
+        DeepLink.request("tessera-settings://android")
+        tryCompare(nav.currentPage, "objectName", "androidPage", 3000)
     }
 
     // ------------------------------------------------------------------ Passcode

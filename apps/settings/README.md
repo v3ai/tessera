@@ -3,7 +3,7 @@
 The system preferences app: a device card (-> About), search with recents, then Airplane Mode, Wi-Fi,
 Bluetooth, Mobile Data, Battery; General (About with rename, Software Update, Storage, Date & Time, Keyboard,
 Language & Region, Transfer or Reset, Shut Down), Accessibility, Display & Brightness, Home Screen & App Library,
-Wallpaper; Notifications, Sounds & Haptics, Focus; Passcode. Built with Tessera.Kit;
+Wallpaper; Notifications, Sounds & Haptics, Focus; Passcode; Android Apps. Built with Tessera.Kit;
 Wayland client `org.tessera.Settings`.
 
 ## Deep links
@@ -16,7 +16,7 @@ before any QML is loaded, so the second instance never builds a window. `DeepLin
 `RootPage.open()` pushes the page (pages below General open with General in the back stack).
 
 Panels: `wifi bluetooth mobile notifications sound focus general about update storage datetime keyboard language
-reset display displaytext wallpaper home accessibility passcode battery airplane`; aliases `privacy` (passcode),
+reset display displaytext wallpaper home accessibility passcode battery airplane android`; aliases `privacy`, `faceunlock`, `face` (passcode),
 `sounds`, `dnd`, `cellular`, `brightness`, `appearance`. The shell's own list (`SettingsLinks.panels`) is covered.
 
 ## Where things are stored
@@ -68,6 +68,7 @@ In mock mode (`TESSERA_MOCK=1`, screenshot runs) `PrefsStore` is memory-only: no
 | `AppCatalog` | scans `.desktop` files (visible apps), icons resolved from hicolor / pixmaps (`AppCatalog.icon(id)`) | 7 apps Tessera ships (names and icons from the built `.desktop` files) |
 | `StorageService` | `QStorageInfo` + folder sizes on a worker thread: Apps (per-app data folders), Photos, Media, Documents, System, Other | fixed 128 GB split |
 | `TimeService` | systemd-timedated | Europe/Amsterdam, records calls |
+| `AndroidService` | `org.tessera.Android1` on the session bus (object `/org/tessera/Android1`, exported by modules/android in the shell): properties `State`, `Variant`, methods `Setup(s)`, `StartSession`, `StopSession`, `ListApps -> a(sss)`, `RemoveApp(s) -> (b, s)`, `InstallApk(s) -> (b, s)`, signals `SetupProgress(i, s)`, `StateChanged(s)`, `AppsChanged`. Every call is asynchronous; a `QDBusServiceWatcher` follows the service coming and going, and without it the page says "Android apps unavailable" | starts `not-installed`; setup runs 0..100 % in about 2 s, start takes 0.6 s, three apps. `TESSERA_MOCK_ANDROID=absent \| <state>[:<variant>[:<percent>]]` starts it in another state (screenshots) |
 | `SearchHistory` | the last 6 opened search results in the app's data folder (`search.json`) | memory only |
 
 A missing service never breaks a page: Wi-Fi/Bluetooth/Mobile show their toggle disabled with an explanation.
@@ -75,7 +76,7 @@ A missing service never breaks a page: Wi-Fi/Bluetooth/Mobile show their toggle 
 ## Structure
 
 ```
-src/        prefsstore, passcodestore, wifiservice, bluetoothservice, mobileservice, displayservice, audioservice,
+src/        prefsstore, passcodestore, wifiservice, androidservice, bluetoothservice, mobileservice, displayservice, audioservice,
             systeminfo, appcatalog, deeplink, timeservice, storageservice, searchhistory (C++ QML singletons)
             + common.h (mock switch)
 qml/        Main, RootPage (search, deep links), one *Page per panel, PasscodeSheet (numeric keypad flow),
@@ -84,7 +85,8 @@ qml/        Main, RootPage (search, deep links), one *Page per panel, PasscodeSh
             DeviceCard, CalendarGrid, WheelColumn, Hint, AppearanceCard, WallpaperThumb,
             Catalog.js (panels + search index), Glyphs.js (local line icons), Wallpapers.js, Ringtones.js
 tests/      tst_prefsstore.cpp, tst_passcode.cpp, tst_services.cpp (QtTest), tst_settings.qml (Qt Quick Test),
-            tst_wifinm.cpp (the NetworkManager backend against a fake NetworkManager on a private dbus-daemon)
+            tst_wifinm.cpp (the NetworkManager backend against a fake NetworkManager on a private dbus-daemon),
+            tst_android.cpp (mock + the org.tessera.Android1 client against a fake service on a private bus)
 screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
 ```
 
