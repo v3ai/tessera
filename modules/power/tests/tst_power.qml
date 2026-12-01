@@ -212,6 +212,29 @@ Item {
             compare(ShellState.activeGesture, "")
             verify(!ShellState.screenOn)                      // the lift is not a wake tap
         }
+        // Both blanking fixes together: the render gate hides the windows while
+        // the panel is off, and the release of a gesture begun before the blank
+        // must still reach the (hidden) window that holds its grab.
+        function test_blankMidGestureWithRenderGateReleasesGesture() {
+            ShellState.activeGesture = ""
+            PowerController.renderGateEnabled = true
+            mousePress(top, 80, 4)
+            mouseMove(top, 80, 100)
+            mouseMove(top, 80, 200)
+            verify(edgeArea.active)
+            PowerController.sleepNow()
+            tryCompare(PowerController, "renderGated", true, 3000)
+            verify(!ShellState.screenOn)
+            mouseMove(top, 80, 300)
+            mouseRelease(top, 80, 300)
+            verify(!edgeArea.active)
+            compare(ShellState.activeGesture, "")
+            verify(!ShellState.screenOn)
+            compare(PowerController.renderGated, true)
+            PowerController.wake()
+            tryCompare(PowerController, "renderGated", false, 3000)
+            PowerController.renderGateEnabled = false
+        }
         function test_dragOnBlankedScreenDoesNotWake() {
             PowerController.sleepNow()
             mousePress(top, 100, 100)
