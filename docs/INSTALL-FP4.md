@@ -44,8 +44,16 @@ pmbootstrap (recommended; it knows the slots and sparse format):
 pmbootstrap flasher flash_rootfs --partition userdata
 pmbootstrap flasher flash_kernel
 pmbootstrap flasher flash_vbmeta      # required: disables verified boot
+fastboot erase dtbo_a                 # required: see below
 fastboot reboot
 ```
+
+**Erasing `dtbo` is required.** The stock Android device-tree overlays in `dtbo`
+do not apply to the mainline device tree in the postmarketOS boot image, and the
+bootloader then refuses to load it: `fastboot boot boot.img` fails with
+`Failed to load/authenticate boot image: Load Error` and a normal boot falls
+back to fastboot. Erase `dtbo` for the active slot (`dtbo_a`). The original
+`dtbo` is in Fairphone's factory image if you go back to Android.
 
 **The vbmeta step is required.** The stock Android `vbmeta` still verifies the
 boot partition; without a verification-disabled vbmeta the bootloader rejects
@@ -58,6 +66,7 @@ fastboot set_active a
 fastboot flash boot_a  boot.img
 fastboot flash userdata fairphone-fp4.img        # sparse image, flashed as-is
 fastboot flash vbmeta_a vbmeta-disabled.img      # required (see above)
+fastboot erase dtbo_a                            # required (see above)
 fastboot reboot
 ```
 
