@@ -173,6 +173,7 @@ private:
     QVector<Album> m_albums;
     QHash<QString, PhotoEdit> m_edits;
     QVariantList m_years, m_months, m_albumList;
+    void syncWatches();
     QFileSystemWatcher *m_watcher = nullptr;
     QTimer m_rescan;
 };
