@@ -16,6 +16,7 @@ Item {
     property string locId
     property var place: null                 // preview of an unsaved place (search): {id, name, ...}
     property bool active: true               // visible in the pager and the app is in the foreground
+    property bool onScreen: true             // some of it is inside the pager right now (sky animates)
     readonly property var loc: {
         if (place)
             return place
@@ -56,6 +57,7 @@ Item {
         kind: view.kind
         daylight: view.daylight
         running: view.active && view.fc !== null
+        onScreen: view.onScreen
     }
 
     // ------------------------------------------------------------ content
