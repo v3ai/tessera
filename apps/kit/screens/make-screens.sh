@@ -41,3 +41,13 @@ gallery sheet-large "$(go presentation),{\"tap\":[200,162]},{\"wait\":1000},{\"c
 gallery context-menu-soft "$(go presentation),{\"longpress\":[120,300],\"ms\":700},{\"wait\":900}"
 gallery context-menu "$(go presentation),{\"longpress\":[120,300],\"ms\":700},{\"wait\":900}" --gl
 echo "screens written to $HERE"
+
+# Components without a gallery page: scenes in shots/tst_shots.qml (software renderer, scale 2).
+if [ ${#ONLY[@]} -eq 0 ] || printf '%s\n' "${ONLY[@]}" | grep -q '^pickers\|^menus\|^progress\|^buttons\|^shots$'; then
+    funcs=()
+    for n in "${ONLY[@]}"; do [ "$n" != shots ] && funcs+=("KitShots::test_${n//-/_}"); done
+    QT_QPA_PLATFORM=offscreen TESSERA_MOCK=1 QT_QUICK_CONTROLS_STYLE=Basic \
+        XDG_CONFIG_HOME="${BUILD:-$ROOT/build}/test-config" \
+        "${BUILD:-$ROOT/build}/bin/tessera-qmltest" -input "$HERE/shots/tst_shots.qml" \
+        -import "${BUILD:-$ROOT/build}/qml" "${funcs[@]}" 2>&1 | grep -E "saved|FAIL" || true
+fi
