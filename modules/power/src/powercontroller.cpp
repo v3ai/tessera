@@ -568,6 +568,22 @@ bool PowerController::eventFilter(QObject *watched, QEvent *event)
     case QEvent::TouchUpdate:
     case QEvent::TouchEnd:
     case QEvent::TouchCancel: {
+        // A touch/mouse sequence that began while the screen was on must see its
+        // end, or the handler holding the grab never deactivates (stuck edge
+        // gesture, stuck touch in a client). Let it through, wake logic aside.
+        bool &live = (t >= QEvent::TouchBegin && t <= QEvent::TouchCancel) ? m_liveTouch : m_liveMouse;
+        const bool isEnd = t == QEvent::MouseButtonRelease || t == QEvent::TouchEnd || t == QEvent::TouchCancel;
+        const bool isBegin = t == QEvent::MouseButtonPress || t == QEvent::TouchBegin;
+        if (flag("screenOn")) {
+            if (isBegin)
+                live = true;
+            else if (isEnd)
+                live = false;
+        } else if (live) {
+            if (isEnd)
+                live = false;
+            return false;
+        }
         if (!flag("screenOn")) {
             // A blanked panel wakes on a tap (press and release close together
             // in time and place), not on every touch: a pocket must not light
