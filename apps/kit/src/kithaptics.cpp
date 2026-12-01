@@ -44,9 +44,10 @@ const QHash<QString, Pattern> &patterns()
         {QStringLiteral("impact-heavy"), {{1.0, 20}}},
         {QStringLiteral("impact-soft"), {{0.4, 18}}},
         {QStringLiteral("impact-rigid"), {{0.8, 8}}},
-        {QStringLiteral("notification-success"), {{0.6, 12}, {0.0, 70}, {0.8, 14}}},
-        {QStringLiteral("notification-warning"), {{0.8, 14}, {0.0, 90}, {0.5, 12}}},
-        {QStringLiteral("notification-error"), {{0.8, 12}, {0.0, 50}, {0.8, 12}, {0.0, 50}, {1.0, 16}}},
+        // Success: two pulses, the second stronger. Warning: two, the second weaker. Error: four.
+        {QStringLiteral("notification-success"), {{0.6, 12}, {0.0, 70}, {0.85, 14}}},
+        {QStringLiteral("notification-warning"), {{0.85, 14}, {0.0, 90}, {0.5, 12}}},
+        {QStringLiteral("notification-error"), {{0.75, 12}, {0.0, 50}, {0.75, 12}, {0.0, 50}, {1.0, 18}, {0.0, 60}, {0.5, 10}}},
     };
     return p;
 }
@@ -73,6 +74,7 @@ KitHaptics::KitHaptics(QObject *parent)
 {
     qDBusRegisterMetaType<Pulse>();
     qDBusRegisterMetaType<Pattern>();
+    m_clock.start();
     m_mock = qEnvironmentVariable("TESSERA_MOCK") == QLatin1String("1") || qEnvironmentVariableIsSet("TESSERA_APP_SHOT")
         || QCoreApplication::applicationName().isEmpty();
 }
@@ -108,16 +110,33 @@ void KitHaptics::notification(int type)
 
 void KitHaptics::reset()
 {
+    m_lastAny = -1;
+    m_lastImpact.clear();
     m_count = 0;
     m_lastEvent.clear();
     Q_EMIT triggered(QString());
 }
 
-void KitHaptics::trigger(const QString &event)
+void KitHaptics::trigger(const QString &eventName)
 {
     // Settings > Sounds & Haptics > System Haptics (settings.json sound.haptics) silences every app.
     if (!m_enabled || !KitSettings::systemHaptics())
         return;
+    const QString event = eventName == QLatin1String("long-press") ? QStringLiteral("impact-medium") : eventName;
+    // Rate limits (motion spec 6.4): a selection tick within 35 ms of the previous haptic and an
+    // impact within 50 ms of the previous impact of the same style are dropped (fast wheel
+    // spins, repeated threshold crossings). Notifications always play.
+    const qint64 now = m_clock.elapsed();
+    if (event == QLatin1String("selection")) {
+        if (m_lastAny >= 0 && now - m_lastAny < 35)
+            return;
+    } else if (event.startsWith(QLatin1String("impact-"))) {
+        const qint64 last = m_lastImpact.value(event, -1);
+        if (last >= 0 && now - last < 50)
+            return;
+        m_lastImpact.insert(event, now);
+    }
+    m_lastAny = now;
     m_lastEvent = event;
     ++m_count;
     Q_EMIT triggered(event);

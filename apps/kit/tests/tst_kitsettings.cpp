@@ -211,6 +211,159 @@ private Q_SLOTS:
         sp.advance(0.05);
         QVERIFY(sp.value() > 10);
     }
+
+    // Foundations spec 3.4: the per-style table, its 11 pt floor and the accessibility steps.
+    void textSizeTable()
+    {
+        QCOMPARE(KitSettings::tableSize(QStringLiteral("caption2"), 0), 11);
+        QCOMPARE(KitSettings::tableSize(QStringLiteral("caption1"), 0), 11);
+        QCOMPARE(KitSettings::tableSize(QStringLiteral("body"), 3), 17);
+        QCOMPARE(KitSettings::tableLeading(QStringLiteral("body"), 3), 22);
+        QCOMPARE(KitSettings::tableSize(QStringLiteral("body"), 6), 23);
+        QCOMPARE(KitSettings::tableSize(QStringLiteral("body"), 11), 53);
+        QCOMPARE(KitSettings::tableLeading(QStringLiteral("body"), 11), 62);
+        QCOMPARE(KitSettings::tableSize(QStringLiteral("largeTitle"), 11), 60);
+        QCOMPARE(KitSettings::tableSize(QStringLiteral("caption2"), 11), 40);
+        QCOMPARE(KitSettings::tableSize(QStringLiteral("nonsense"), 3), 17); // unknown = body
+        for (const char *style : {"largeTitle", "title1", "title2", "title3", "headline", "body", "callout",
+                                  "subheadline", "footnote", "caption1", "caption2"}) {
+            for (int step = 0; step < 12; ++step) {
+                QVERIFY(KitSettings::tableSize(QLatin1String(style), step) >= 11);
+                QVERIFY(KitSettings::tableLeading(QLatin1String(style), step) >= KitSettings::tableSize(QLatin1String(style), step));
+                if (step > 0)
+                    QVERIFY(KitSettings::tableSize(QLatin1String(style), step) >= KitSettings::tableSize(QLatin1String(style), step - 1));
+            }
+        }
+    }
+
+    void largerTextUnlocksAccessibilitySteps()
+    {
+        auto writeJson = [this](int textSize, bool larger) {
+            QFile f(m_dir.path() + QStringLiteral("/tessera/settings.json"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QJsonDocument(QJsonObject{
+                {QStringLiteral("display"), QJsonObject{{QStringLiteral("textSize"), textSize}}},
+                {QStringLiteral("accessibility"), QJsonObject{{QStringLiteral("largerText"), larger}}}}).toJson());
+        };
+        writeConf(false);
+        writeJson(11, false);
+        KitSettings s;
+        QCOMPARE(s.textStep(), 6); // clamped without "Larger accessibility sizes"
+        QCOMPARE(s.styleSize(QStringLiteral("body")), 23);
+        writeJson(11, true);
+        s.reload();
+        QCOMPARE(s.textStep(), 11);
+        QVERIFY(s.largerText());
+        QCOMPARE(s.styleSize(QStringLiteral("body")), 53);
+        QCOMPARE(s.styleLeading(QStringLiteral("body")), 62);
+        QCOMPARE(s.styleSize(QStringLiteral("largeTitle")), 60);
+        QCOMPARE(s.textScale(), 53 / 17.0);
+        writeJson(0, false);
+        s.reload();
+        QCOMPARE(s.textStep(), 0);
+        QCOMPARE(s.styleSize(QStringLiteral("caption2")), 11);
+        QFile::remove(m_dir.path() + QStringLiteral("/tessera/settings.json"));
+    }
+
+    void readsAccessibilityDisplayOptions()
+    {
+        QFile f(m_dir.path() + QStringLiteral("/tessera/settings.json"));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("accessibility"),
+                                           QJsonObject{{QStringLiteral("reduceTransparency"), true},
+                                                       {QStringLiteral("increaseContrast"), true},
+                                                       {QStringLiteral("buttonShapes"), true},
+                                                       {QStringLiteral("onOffLabels"), true},
+                                                       {QStringLiteral("differentiateWithoutColor"), true}}}})
+                    .toJson());
+        f.close();
+        writeConf(false);
+        KitSettings s;
+        QVERIFY(s.reduceTransparency());
+        QVERIFY(s.increaseContrast());
+        QVERIFY(s.buttonShapes());
+        QVERIFY(s.onOffLabels());
+        QVERIFY(s.differentiateWithoutColor());
+        // Test overrides beat the file and go away again.
+        QSignalSpy a11y(&s, &KitSettings::accessibilityChanged);
+        s.setOverride(QStringLiteral("accessibility.reduceTransparency"), false);
+        QVERIFY(!s.reduceTransparency());
+        QCOMPARE(a11y.count(), 1);
+        s.clearOverrides();
+        QVERIFY(s.reduceTransparency());
+        QFile::remove(f.fileName());
+        s.reload();
+        QVERIFY(!s.reduceTransparency());
+        QVERIFY(!s.increaseContrast());
+    }
+
+    void environmentSettingsForScreenshots()
+    {
+        writeConf(false);
+        qputenv("TESSERA_KIT_SETTINGS", R"({"display":{"textSize":9},"accessibility":{"largerText":true,"boldText":true}})");
+        KitSettings s;
+        qunsetenv("TESSERA_KIT_SETTINGS");
+        QCOMPARE(s.textStep(), 9);
+        QVERIFY(s.boldText());
+    }
+
+    void instantAnimationsMakeSpringsJump()
+    {
+        KitSettings s;
+        s.setInstantAnimations(true);
+        KitSpring sp;
+        sp.snapTo(0);
+        sp.animateTo(100, 0);
+        QCOMPARE(sp.value(), 100.0);
+        QVERIFY(!sp.running());
+        s.setInstantAnimations(false);
+        sp.animateTo(0, 0);
+        QVERIFY(sp.running());
+    }
+
+    // Motion spec 2.4: a finger that rests before lifting hands over no velocity.
+    void springReleaseVelocityRestRule()
+    {
+        KitSpring sp;
+        sp.setPreset(QVariantMap{{QStringLiteral("response"), 0.4}, {QStringLiteral("dampingFraction"), 1.0}});
+        for (int i = 0; i <= 5; ++i) {
+            sp.snapTo(i * 10);
+            QTest::qWait(10);
+        }
+        QVERIFY(sp.releaseVelocity() > 300); // ~1000 units/s while moving
+        QTest::qWait(120);
+        QCOMPARE(sp.releaseVelocity(), 0.0);
+        sp.animateTo(0);
+        QCOMPARE(sp.velocity(), 0.0);
+        // A moving finger does fling.
+        for (int i = 0; i <= 5; ++i) {
+            sp.snapTo(i * 10);
+            QTest::qWait(10);
+        }
+        sp.animateTo(100);
+        QVERIFY(sp.velocity() > 300);
+    }
+
+    void hapticsAreRateLimited()
+    {
+        KitHaptics h;
+        for (int i = 0; i < 10; ++i) {
+            h.selection();
+            QTest::qWait(5);
+        }
+        QVERIFY2(h.eventCount() >= 1 && h.eventCount() <= 2, qPrintable(QString::number(h.eventCount())));
+        h.reset();
+        h.impact(KitHaptics::Light);
+        h.impact(KitHaptics::Light); // same style within 50 ms: dropped
+        h.impact(KitHaptics::Medium);
+        QCOMPARE(h.eventCount(), 2);
+        h.notification(KitHaptics::Error); // never dropped
+        h.notification(KitHaptics::Error);
+        QCOMPARE(h.eventCount(), 4);
+        h.reset();
+        h.trigger(QStringLiteral("long-press"));
+        QCOMPARE(h.lastEvent(), QStringLiteral("impact-medium"));
+    }
 };
 
 QTEST_MAIN(TestKitSettings)

@@ -45,7 +45,8 @@ class KitSpring : public QObject
     Q_PROPERTY(bool running READ running NOTIFY runningChanged)
     // Rest threshold in value units (velocity threshold = 60 * epsilon). Use ~0.0005 for 0..1 values.
     Q_PROPERTY(qreal epsilon READ epsilon WRITE setEpsilon NOTIFY epsilonChanged)
-    // When true (default) animateTo() jumps to the target if the shell asks for reduced motion.
+    // When true (default) the spring never overshoots while the shell asks for reduced motion
+    // (damping fraction clamped to >= 1; the response is unchanged).
     Q_PROPERTY(bool honorReduceMotion READ honorReduceMotion WRITE setHonorReduceMotion NOTIFY honorReduceMotionChanged)
 
 public:
@@ -69,8 +70,12 @@ public:
     void setPreset(const QVariant &preset);
 
     Q_INVOKABLE void snapTo(qreal v);
-    // velocity (units/s): omit to use the tracked finger velocity of the last snapTo() calls.
+    // velocity (units/s): omit to use the tracked finger velocity of the last snapTo() calls
+    // (0 when the newest sample is older than 80 ms: a finger that rested does not fling).
     Q_INVOKABLE void animateTo(qreal target, const QVariant &velocity = QVariant());
+    // The velocity a release now would hand over (units/s): tracked over the last 100 ms of
+    // snapTo() samples, 0 if the finger has rested for 80 ms. Read it for release decisions.
+    Q_INVOKABLE qreal releaseVelocity() const;
     Q_INVOKABLE void stop();
     // Manual stepping for deterministic tests.
     Q_INVOKABLE void advance(qreal seconds);
