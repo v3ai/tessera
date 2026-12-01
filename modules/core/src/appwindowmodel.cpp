@@ -2,7 +2,11 @@
 #include "appwindowmodel.h"
 
 #include "appmodel.h"
+#include "session.h"
 #include "shellstate.h"
+
+#include <QDBusConnection>
+#include <QDBusMessage>
 
 #include <QJSEngine>
 #include <QTimer>
@@ -628,4 +632,21 @@ void AppWindowModel::removeWindow(int windowId)
         }
     }
     setActive(next);
+}
+
+bool AppWindowModel::requestScrollToTop()
+{
+    ShellState *st = ShellState::instance();
+    const QString appId = st->property("appVisible").toBool() ? st->property("foregroundAppId").toString() : QString();
+    Q_EMIT scrollToTopRequested(appId);
+    if (appId.isEmpty())
+        return false;
+    QDBusMessage msg = QDBusMessage::createSignal(QStringLiteral("/org/tessera/Shell1"),
+                                                  QStringLiteral("org.tessera.Shell1"), QStringLiteral("ScrollToTop"));
+    msg << appId;
+    if (m_busSender)
+        return m_busSender(msg);
+    if (Session::instance()->mock())
+        return false;
+    return QDBusConnection::sessionBus().send(msg);
 }

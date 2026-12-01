@@ -116,6 +116,33 @@ TestCase {
         tryCompare(Theme.body, "pixelSize", base, within)
     }
 
+    // keyboard K12: the keyboard keys of spec 2.23 apply live.
+    function test_keyboard_keys() {
+        const keys = {
+            "keyboard.autoCapitalization": "keyboardAutoCapitalization",
+            "keyboard.autoCorrection": "keyboardAutoCorrection",
+            "keyboard.predictive": "keyboardPredictive",
+            "keyboard.capsLock": "keyboardCapsLock",
+            "keyboard.periodShortcut": "keyboardPeriodShortcut",
+            "keyboard.smartPunctuation": "keyboardSmartPunctuation",
+            "keyboard.characterPreview": "keyboardCharacterPreview",
+            "keyboard.slideToType": "keyboardSlideToType",
+            "sound.keyboardHaptics": "keyboardHaptics"
+        }
+        compare(LiveSettings.keyboardHaptics, false)     // off by default
+        compare(LiveSettings.keyboardAutoCapitalization, true)
+        for (const k in keys) {
+            const prop = keys[k]
+            const was = LiveSettings[prop]
+            ExternalSettings.writeJson(k, !was)
+            tryCompare(LiveSettings, prop, !was, within)
+            ExternalSettings.writeJson(k, was)
+            tryCompare(LiveSettings, prop, was, within)
+        }
+        compare(Motion.keyboard.response, 0.38)
+        compare(Motion.keyboard.dampingFraction, 1.0)
+    }
+
     function test_bold_text() {
         compare(Theme.body.weight, Font.Normal)
         ExternalSettings.writeJson("accessibility.boldText", true)

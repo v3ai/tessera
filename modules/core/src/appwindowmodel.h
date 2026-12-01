@@ -4,6 +4,7 @@
 #include <QAbstractListModel>
 #include <QPointer>
 #include <QSizeF>
+#include <functional>
 #include <QtQml/qqmlregistration.h>
 
 class QQmlEngine;
@@ -12,6 +13,7 @@ class QWaylandCompositor;
 class QWaylandXdgSurface;
 class QWaylandXdgToplevel;
 class QWaylandSurface;
+class QDBusMessage;
 
 // The window manager model: every app toplevel (xdg-shell) in MRU order
 // (row 0 = most recently active). "Home" means activeWindowId == -1.
@@ -129,6 +131,15 @@ public:
     Q_INVOKABLE void setIdleInhibit(int windowId, bool inhibit);
 
     Q_INVOKABLE int rowOf(int windowId) const;
+    // Status bar tap (motion spec 3.7): asks the foreground app to scroll its primary list to the top.
+    // Sends org.tessera.Shell1.ScrollToTop(s appId) on the session bus from /org/tessera/Shell1 when an
+    // app is in the foreground (not in mock mode unless a test sender is installed), and always emits
+    // scrollToTopRequested(appId) for shell surfaces ("" = no app: e.g. Notification Center's list).
+    // Returns true when the bus signal was sent.
+    Q_INVOKABLE bool requestScrollToTop();
+    // Tests: replace the session-bus send (nullptr restores it).
+    using BusSender = std::function<bool(const QDBusMessage &)>;
+    void setBusSender(BusSender sender) { m_busSender = std::move(sender); }
     // Root (app) window of appId or -1.
     Q_INVOKABLE int findByAppId(const QString &appId) const;
     Q_INVOKABLE QVariantMap get(int row) const;
@@ -147,6 +158,7 @@ Q_SIGNALS:
     void idleInhibitorsChanged();
     void windowAdded(int windowId);
     void windowRemoved(int windowId);
+    void scrollToTopRequested(const QString &appId);
 
 private:
     explicit AppWindowModel(QObject *parent = nullptr);
@@ -195,4 +207,5 @@ private:
     int m_killTimeoutMs = 3000;
     int m_idleInhibitors = 0;
     QPointer<QWaylandCompositor> m_compositor;
+    BusSender m_busSender;
 };

@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QDBusMessage>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -194,6 +195,39 @@ private Q_SLOTS:
         // This process: tests do not request the virtual keyboard.
         if (qEnvironmentVariable("QT_IM_MODULE").isEmpty())
             QVERIFY(Session::instance()->inputMethodProblem().isEmpty());
+    }
+
+    // Motion spec 3.7 / C4: status bar tap -> ScrollToTop(appId) for the foreground app only.
+    void scrollToTopRequest()
+    {
+        AppWindowModel *w = AppWindowModel::instance();
+        QList<QDBusMessage> sent;
+        w->setBusSender([&](const QDBusMessage &m) {
+            sent << m;
+            return true;
+        });
+        QSignalSpy qml(w, &AppWindowModel::scrollToTopRequested);
+        // No app in front: QML signal for shell surfaces, nothing on the bus.
+        QVERIFY(!w->requestScrollToTop());
+        QCOMPARE(sent.size(), 0);
+        QCOMPARE(qml.count(), 1);
+        QCOMPARE(qml.last().at(0).toString(), QString());
+        w->addMockWindow(QStringLiteral("org.tessera.mock.notes"));
+        QVERIFY(ShellState::instance()->property("appVisible").toBool());
+        QVERIFY(w->requestScrollToTop());
+        QCOMPARE(sent.size(), 1);
+        QCOMPARE(sent.first().type(), QDBusMessage::SignalMessage);
+        QCOMPARE(sent.first().interface(), QStringLiteral("org.tessera.Shell1"));
+        QCOMPARE(sent.first().path(), QStringLiteral("/org/tessera/Shell1"));
+        QCOMPARE(sent.first().member(), QStringLiteral("ScrollToTop"));
+        QCOMPARE(sent.first().arguments(), QVariantList{QStringLiteral("org.tessera.mock.notes")});
+        QCOMPARE(qml.last().at(0).toString(), QStringLiteral("org.tessera.mock.notes"));
+        // Minimized (home in front): no bus signal.
+        w->minimizeAll();
+        QVERIFY(!w->requestScrollToTop());
+        QCOMPARE(sent.size(), 1);
+        w->setBusSender(nullptr);
+        w->closeAll();
     }
 
     void hapticsPatterns()
