@@ -61,19 +61,30 @@ bool KitGesture::itemClaims(QQuickItem *item)
     return false;
 }
 
-bool KitGesture::claimsAt(QQuickItem *root, qreal x, qreal y) const
+// Every visible item under the point counts, not only the topmost child at each level: pages hold
+// full-size helper items (bar layers, loaders) above their content, and a childAt() walk would stop
+// in those and never reach the slider or viewer underneath.
+static bool claimsBelow(QQuickItem *item, const QPointF &p, int depth)
 {
-    QQuickItem *it = root;
-    QPointF p(x, y);
-    int guard = 0;
-    while (it && guard++ < 256) {
-        if (it != root && itemClaims(it))
+    if (depth > 64)
+        return false;
+    const bool inside = item->contains(p);
+    if (item->clip() && !inside)
+        return false;
+    const QList<QQuickItem *> kids = item->childItems();
+    for (QQuickItem *child : kids) {
+        if (!child->isVisible() || !child->isEnabled())
+            continue;
+        const QPointF cp = item->mapToItem(child, p);
+        if (child->contains(cp) && KitGesture::itemClaims(child))
             return true;
-        QQuickItem *child = it->childAt(p.x(), p.y());
-        if (!child)
-            break;
-        p = it->mapToItem(child, p);
-        it = child;
+        if (claimsBelow(child, cp, depth + 1))
+            return true;
     }
     return false;
+}
+
+bool KitGesture::claimsAt(QQuickItem *root, qreal x, qreal y) const
+{
+    return root && claimsBelow(root, QPointF(x, y), 0);
 }
