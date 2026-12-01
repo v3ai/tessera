@@ -9,7 +9,10 @@
 //     20  appwindows          Tessera.AppSwitcher    AppWindowLayer
 //   overlays:
 //     25  search              Tessera.Search         SearchOverlay
-//     30  appswitcher         Tessera.AppSwitcher    AppSwitcher (cards + home gesture)
+//     30  appswitcher         Tessera.AppSwitcher    AppSwitcher (cards + home gesture);
+//                                                    101 while the keyboard is up over an app, so the
+//                                                    home indicator and bottom-edge swipe stay on top
+
 //     40  lockscreen          Tessera.LockScreen     LockScreen
 //     50  notificationcenter  Tessera.Notifications  NotificationCenter
 //     55  call                Tessera.Services       CallOverlay (above the lock screen and every panel, below the status bar)
@@ -64,7 +67,18 @@ Item {
     }
 
     ShellSlot { id: searchSlot; name: "search"; z: 25; sourceComponent: Component { SearchOverlay {} } }
-    ShellSlot { id: switcherSlot; name: "appswitcher"; z: 30; sourceComponent: Component { AppSwitcher {} } }
+    // The keyboard (z 100) covers the bottom edge. While it is up and nothing that sits
+    // between the two layers is open, the switcher - idle it draws only the home indicator
+    // and the bottom-edge strip, the rest passes touches through - moves above it, so the
+    // indicator stays visible and a swipe from the bottom still goes home (keyboard spec 4, K7).
+    readonly property bool switcherOverKeyboard: ShellState.keyboardVisible && ShellState.setupComplete
+        && !ShellState.locked && !ShellState.ncOpen && !ShellState.ccOpen && !ShellState.powerMenuOpen
+    ShellSlot {
+        id: switcherSlot
+        name: "appswitcher"
+        z: shell.switcherOverKeyboard ? 101 : 30
+        sourceComponent: Component { AppSwitcher {} }
+    }
     ShellSlot { id: lockSlot; name: "lockscreen"; z: 40; sourceComponent: Component { LockScreen {} } }
     ShellSlot { id: ncSlot; name: "notificationcenter"; z: 50; sourceComponent: Component { NotificationCenter {} } }
     // While power shows its compact banner for an unlocked incoming call, the full-screen call view stays hidden.

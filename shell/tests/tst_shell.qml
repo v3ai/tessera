@@ -82,6 +82,51 @@ Item {
             }
         }
 
+        // A stand-in for the keyboard's key area (the stock panel needs a plugin the
+        // test host may lack): takes every press in the bottom 300 pt.
+        Component {
+            id: fakeKeys
+            MouseArea {
+                property int clicks: 0
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 300
+                onClicked: clicks++
+            }
+        }
+
+        function test_homeIndicatorAndSwipeStayAboveKeyboard() {
+            ShellState.setupComplete = true
+            ShellState.locked = false
+            AppModel.launch("org.tessera.mock.music")
+            verify(ShellState.appVisible)
+            var keyboardSlot = findChild(shell, "slot.keyboard")
+            var keys = createTemporaryObject(fakeKeys, keyboardSlot.item)
+            ShellState.keyboardVisible = true
+            verify(slotZ("appswitcher") > slotZ("keyboard"))
+            var indicator = findChild(findChild(shell, "slot.appswitcher").item, "homeIndicator")
+            verify(indicator.visible)
+            // Keys above the edge strip still get their taps ...
+            mouseClick(root, 196, 700)
+            compare(keys.clicks, 1)
+            // ... and a swipe from the very bottom goes home.
+            mousePress(root, 196, 845)
+            for (var i = 1; i <= 10; ++i) {
+                mouseMove(root, 196, 845 - i * 15)
+                wait(5)
+            }
+            mouseRelease(root, 196, 695)
+            verify(!ShellState.appVisible)
+            compare(keys.clicks, 1)
+            // Overlays that sit between the two layers keep the keyboard order.
+            ShellState.ncOpen = true
+            verify(slotZ("appswitcher") < slotZ("keyboard"))
+            ShellState.ncOpen = false
+            ShellState.keyboardVisible = false
+            verify(slotZ("appswitcher") < slotZ("lockscreen"))
+        }
+
         function test_backdropsWired() {
             compare(Backdrops.underlay, findChild(shell, "underlay"))
             compare(Backdrops.wallpaper, findChild(shell, "slot.wallpaper").item)
