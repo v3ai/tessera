@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <QDateTime>
 #include <QObject>
 #include <QTimer>
+#include <QVariant>
 #include <QtQml/qqmlregistration.h>
 
 class QQmlEngine;
@@ -37,6 +37,10 @@ class LockAuth : public QObject
     Q_PROPERTY(bool degraded READ degraded NOTIFY passcodeSetChanged)
     Q_PROPERTY(QString mockCode READ mockCode CONSTANT)
     Q_PROPERTY(int digits READ digits CONSTANT)
+    // True when the code length is unknown (PAM: it is the account password), so
+    // the keypad must not auto-submit and shows an OK key. Mock: false (6 digits).
+    // Writable as a test hook.
+    Q_PROPERTY(bool variableLength READ variableLength WRITE setVariableLength NOTIFY variableLengthChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(int failedAttempts READ failedAttempts NOTIFY failedAttemptsChanged)
     Q_PROPERTY(bool lockedOut READ lockedOut NOTIFY lockoutChanged)
@@ -55,13 +59,26 @@ public:
     bool degraded() const { return m_passcodeSet && unavailable(); }
     QString mockCode() const { return QStringLiteral("123456"); }
     int digits() const { return 6; }
+    bool variableLength() const { return m_variableLength; }
+    void setVariableLength(bool on);
     bool busy() const { return m_busy; }
     int failedAttempts() const { return m_failed; }
     bool lockedOut() const;
     int lockoutRemaining() const;
 
+    // Milliseconds left of a persisted lockout. Pure (no clock access) so it can be
+    // unit-tested. Same boot: the saved end on CLOCK_BOOTTIME, clamped to the step
+    // for `failed` so no corrupt value can extend it. A different boot (boottime
+    // restarted, wall clock untrusted): the full step again, never the wall clock.
+    static qint64 restoredRemainingMs(int failed, qreal scale, const QString &savedBootId,
+                                      const QString &currentBootId, qint64 savedEndMs, qint64 nowMs);
+    // Test hook: replace the monotonic clock (ms). nullptr restores CLOCK_BOOTTIME.
+    static void setClockForTesting(qint64 (*clock)());
+
     // Seconds of lockout imposed after the n-th consecutive failure (0 = none).
     Q_INVOKABLE static int lockoutSecondsFor(int failures);
+    /// Startup value of passcodeSet: the configured value if present, else on when the PAM backend works.
+    static bool initialPasscodeSet(const QString &backend, const QVariant &configured);
     // Check a code; the result arrives through `verified(ok)`. Ignored while
     // busy or locked out.
     Q_INVOKABLE void verify(const QString &code);
@@ -79,6 +96,7 @@ Q_SIGNALS:
     void busyChanged();
     void failedAttemptsChanged();
     void lockoutChanged();
+    void variableLengthChanged();
     void verified(bool ok);
 
 private:
@@ -93,6 +111,7 @@ private:
     bool m_busy = false;
     int m_failed = 0;
     qreal m_lockoutScale = 1.0;
-    QDateTime m_lockoutEnd;
+    bool m_variableLength = false;
+    qint64 m_lockoutEndMs = 0; // monotonic (CLOCK_BOOTTIME) ms; 0 = none
     QTimer m_tick;
 };

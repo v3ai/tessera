@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Calculator (safe parser), unit conversion and the federated SearchEngine.
+#include <QFile>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include "appmodel.h"
@@ -237,6 +239,56 @@ private Q_SLOTS:
     {
         QVERIFY(!SearchEngine::instance()->activate({{"kind", "bogus"}}));
         QVERIFY(!SearchEngine::instance()->activate({{"kind", "app"}}));
+    }
+    // Web and tel links start the scheme handler as a Wayland client of ours, not
+    // with the compositor's own environment (eglfs, 2.75 scale, in-process OSK).
+    void externalOpenUsesChildEnvironment()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString out = dir.filePath(QStringLiteral("seen"));
+        const QString fake = dir.filePath(QStringLiteral("xdg-open"));
+        {
+            QFile f(fake);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QStringLiteral("#!/bin/sh\n{ echo \"ARG=$1\"; env; } > \"%1.tmp\" && mv \"%1.tmp\" \"%1\"\n")
+                        .arg(out).toUtf8());
+            f.close();
+            QVERIFY(f.setPermissions(f.permissions() | QFileDevice::ExeOwner));
+        }
+        const QList<QByteArray> keys = {"TESSERA_XDG_OPEN", "QT_QPA_PLATFORM", "QT_SCALE_FACTOR",
+                                        "QT_IM_MODULE", "QT_QPA_EGLFS_INTEGRATION"};
+        QHash<QByteArray, QByteArray> saved;
+        for (const QByteArray &k : keys)
+            if (qEnvironmentVariableIsSet(k.constData()))
+                saved.insert(k, qgetenv(k.constData()));
+        qputenv("TESSERA_XDG_OPEN", fake.toUtf8());
+        qputenv("QT_QPA_PLATFORM", "eglfs");
+        qputenv("QT_SCALE_FACTOR", "2.75");
+        qputenv("QT_IM_MODULE", "qtvirtualkeyboard");
+        qputenv("QT_QPA_EGLFS_INTEGRATION", "eglfs_kms");
+
+        const bool started = SearchEngine::openExternal(QUrl(QStringLiteral("https://example.org/a?b=c")));
+
+        for (const QByteArray &k : keys) {
+            if (saved.contains(k))
+                qputenv(k.constData(), saved.value(k));
+            else
+                qunsetenv(k.constData());
+        }
+        QVERIFY(started);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(out), 5000);
+        QFile f(out);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QStringList lines = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'));
+        QVERIFY(lines.contains(QStringLiteral("ARG=https://example.org/a?b=c")));
+        QVERIFY(lines.contains(QStringLiteral("QT_QPA_PLATFORM=wayland")));
+        for (const QString &line : lines) {
+            QVERIFY2(!line.startsWith(QLatin1String("QT_SCALE_FACTOR=")), qPrintable(line));
+            QVERIFY2(!line.startsWith(QLatin1String("QT_IM_MODULE=")), qPrintable(line));
+            QVERIFY2(!line.startsWith(QLatin1String("QT_QPA_EGLFS_INTEGRATION=")), qPrintable(line));
+        }
+        QVERIFY(!SearchEngine::openExternal(QUrl()));
     }
 
 private:

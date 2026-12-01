@@ -8,6 +8,17 @@ Item {
     width: 393
     height: 851
 
+    // Stand-in for the home screen / app below the overlay.
+    Item {
+        id: below
+        anchors.fill: parent
+        property bool armed: false
+        property int taps: 0
+        property int drags: 0
+        TapHandler { enabled: below.armed; onTapped: below.taps++ }
+        DragHandler { target: null; enabled: below.armed; onActiveChanged: if (active) below.drags++ }
+    }
+
     // The list as the lock screen uses it, below the banner area.
     LockScreenNotifications { id: lockList; x: 0; y: 120; width: root.width; height: 700 }
     NotificationCenter { id: nc; anchors.fill: parent }
@@ -386,7 +397,12 @@ Item {
         function test_tapOutsideTheCardsClosesTheCenter() {
             ShellState.ncOpen = true
             tryVerify(function () { return nc.shown > 0.995 }, 3000)
-            mouseClick(root, 196, 700)
+            mouseClick(root, 196, 700)    // empty part of the list
+            verify(!ShellState.ncOpen)
+            tryVerify(function () { return nc.shown < 0.002 }, 3000)
+            ShellState.ncOpen = true
+            tryVerify(function () { return nc.shown > 0.995 }, 3000)
+            mouseClick(root, 196, 820)    // below the list
             verify(!ShellState.ncOpen)
             tryVerify(function () { return nc.shown < 0.002 }, 3000)
         }
@@ -578,7 +594,7 @@ Item {
             var scrim = findChild(banners, "bannerScrim")
             verify(scrim.visible)
             tryVerify(function () { return scrim.opacity > 0.95 }, 2000)
-            mouseClick(root, 196, 700)
+            mouseClick(root, 196, 820)
             tryVerify(function () { return !banners.active }, 3000)
             verify(!banners.expanded)
             compare(NotificationStore.get(id).summary, "Alex") // still in the list
@@ -752,5 +768,63 @@ Item {
             verify(ShellState.ncOpen, "the tap also closed the center")
         }
 
+        function test_overlayDragBlockerLeavesListScrolling() {
+            var ids = []
+            for (var k = 0; k < 12; ++k)
+                ids.push(NotificationStore.notify("Tests", "Scroll " + k, "body", "", "org.example.Scroll" + k))
+            ShellState.ncOpen = true
+            tryCompare(nc, "shown", 1, 3000)
+            var list = findChild(nc, "notificationList")
+            verify(list !== null)
+            verify(list.contentHeight > list.height, "list overflows")
+            var p = list.mapToItem(root, list.width / 2, list.height - 40)
+            mousePress(root, p.x, p.y)
+            for (var y = p.y; y > p.y - 200; y -= 25) { mouseMove(root, p.x, y); wait(10) }
+            mouseRelease(root, p.x, p.y - 200)
+            var scrolled = list.contentY
+            for (var d = 0; d < ids.length; ++d)
+                NotificationStore.dismiss(ids[d])
+            verify(scrolled > 50, "list scrolled: " + scrolled)
+            ShellState.ncOpen = false
+            tryCompare(nc, "shown", 0, 3000)
+        }
+        function test_overlayBlocksInputToLowerLayers() {
+            ShellState.ncOpen = true
+            tryCompare(nc, "shown", 1, 3000)
+            below.taps = 0; below.drags = 0; below.armed = true
+            mousePress(root, 196, 560)
+            mouseMove(root, 196, 650); mouseMove(root, 196, 750); mouseMove(root, 196, 800)
+            mouseRelease(root, 196, 800)
+            compare(below.drags, 0)
+            compare(below.taps, 0)
+            ShellState.ncOpen = true
+            tryCompare(nc, "shown", 1, 3000)
+            mousePress(root, 300, 700)
+            mouseMove(root, 200, 705); mouseMove(root, 100, 710); mouseMove(root, 20, 712)
+            mouseRelease(root, 20, 712)
+            compare(below.drags, 0)
+            compare(below.taps, 0, "after sideways drag")
+            below.armed = false
+            ShellState.ncOpen = false
+            tryCompare(nc, "shown", 0, 3000)
+        }
+
+        function test_overlayTapDoesNotReachLowerLayers() {
+            // Below the list, on the empty part of the list under a card, and on
+            // the clock header: every tap closes the sheet, none leaks below.
+            var id = NotificationStore.notify("Tests", "Leak", "body", "", "org.example.Leak")
+            var ys = [820, 700, 400, 60]
+            for (var i = 0; i < ys.length; ++i) {
+                ShellState.ncOpen = true
+                tryCompare(nc, "shown", 1, 3000)
+                below.taps = 0; below.drags = 0; below.armed = true
+                mouseClick(root, 196, ys[i])
+                compare(below.taps, 0, "tap at y " + ys[i])
+                below.armed = false
+                ShellState.ncOpen = false
+                tryCompare(nc, "shown", 0, 3000)
+            }
+            NotificationStore.dismiss(id)
+        }
     }
 }

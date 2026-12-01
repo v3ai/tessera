@@ -3,6 +3,8 @@
 
 #include <QDBusUnixFileDescriptor>
 #include <QObject>
+#include <QPointer>
+#include <QWindow>
 #include <QPointF>
 #include <QTimer>
 #include <QVariantMap>
@@ -54,6 +56,10 @@ class PowerController : public QObject
     Q_PROPERTY(int suspendDelayMs MEMBER m_suspendDelayMs NOTIFY suspendEnabledChanged)
     Q_PROPERTY(bool incomingCall READ incomingCall NOTIFY incomingCallChanged)
     Q_PROPERTY(QString dpmsBackend READ dpmsBackend CONSTANT)
+    // True while windows are hidden because the panel is off (no rendering, no
+    // page flips on a dead CRTC). Automatic on kms; renderGateEnabled forces it.
+    Q_PROPERTY(bool renderGated READ renderGated NOTIFY renderGatedChanged)
+    Q_PROPERTY(bool renderGateEnabled MEMBER m_renderGateEnabled NOTIFY renderGatedChanged)
 
 public:
     static PowerController *instance();
@@ -68,6 +74,7 @@ public:
     bool incomingCall() const;
     QString dpmsBackend() const { return m_dpmsBackend; }
     bool suspendEnabled() const { return m_suspendEnabled; }
+    bool renderGated() const { return m_renderGated; }
     void setSuspendEnabled(bool on);
     bool dimmed() const { return m_dimmed; }
     bool ringSilenced() const { return m_ringSilenced; }
@@ -109,6 +116,7 @@ Q_SIGNALS:
     void tapToWakeChanged();
     void dimmedChanged();
     void ringSilencedChanged();
+    void renderGatedChanged();
     void powerOffRequested();
     void rebootRequested();
     void emergencyRequested();
@@ -132,7 +140,7 @@ private:
     void onDim();
     void setDimmed(bool on);
     void applyHardware(bool on);
-    void setBacklight(int value);
+    void setRenderGate(bool gated);
     void logindAction(const char *method);
     void doSuspend();
     bool callActive() const; // dialing, active or held (an ear may be on the phone)
@@ -156,6 +164,8 @@ private:
     bool m_proxWanted = false;
     bool m_proxConnected = false;
     bool m_tapActive = false;
+    bool m_liveTouch = false; // sequence began while the screen was on
+    bool m_liveMouse = false;
     QPointF m_tapPos;
     qint64 m_tapTime = 0;
     qint64 m_lastPowerPress = 0;
@@ -166,7 +176,9 @@ private:
     QString m_dpmsBackend;
     QString m_dpmsPath;
     bool m_kms = false;
+    bool m_renderGateEnabled = false;
+    bool m_renderGated = false;
+    QList<QPointer<QWindow>> m_gatedWindows;
     QString m_backlightDev;
-    int m_backlightSaved = -1;
     QDBusUnixFileDescriptor m_sleepFd;
 };

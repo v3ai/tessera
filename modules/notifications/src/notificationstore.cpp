@@ -41,6 +41,10 @@ QImage decodeImageData(const QVariant &v)
     if (!v.canConvert<QDBusArgument>())
         return {};
     const QDBusArgument arg = qvariant_cast<QDBusArgument>(v);
+    // QtDBus does not type-check streaming: a wrong struct makes libdbus abort() the process.
+    if (arg.currentType() != QDBusArgument::StructureType
+        || arg.currentSignature() != QLatin1String("(iiibiiay)"))
+        return {};
     int w = 0, h = 0, stride = 0, bits = 0, channels = 0;
     bool alpha = false;
     QByteArray data;
@@ -59,6 +63,31 @@ QImage decodeImageData(const QVariant &v)
 }
 
 constexpr int kMaxNotifications = 200;
+constexpr int kMaxActions = 8;
+constexpr int kMaxKeyLen = 64;
+constexpr int kMaxLabelLen = 64;
+constexpr int kMaxAppLen = 64;
+constexpr int kMaxSummaryLen = 256;
+constexpr int kMaxBodyLen = 4096;
+
+QString clip(const QString &s, int max)
+{
+    return s.size() > max ? s.left(max) : s;
+}
+
+QVariantList clampActions(const QVariantList &in)
+{
+    QVariantList out;
+    for (const QVariant &v : in) {
+        if (out.size() >= kMaxActions)
+            break;
+        QVariantMap m = v.toMap();
+        m[QStringLiteral("key")] = clip(m.value(QStringLiteral("key")).toString(), kMaxKeyLen);
+        m[QStringLiteral("label")] = clip(m.value(QStringLiteral("label")).toString(), kMaxLabelLen);
+        out.append(m);
+    }
+    return out;
+}
 constexpr int kTransientLifetimeMs = 8000;
 const char kBusName[] = "org.freedesktop.Notifications";
 const char kBusPath[] = "/org/freedesktop/Notifications";
@@ -239,16 +268,18 @@ int NotificationStore::post(const QVariantMap &f)
     Notification n;
     n.id = row >= 0 ? replaces : nextId();
     dropImage(n.id); // a replaced notification may carry a new picture
-    n.appName = f.value(QStringLiteral("appName")).toString();
-    n.appId = f.value(QStringLiteral("appId")).toString();
-    n.summary = f.value(QStringLiteral("summary")).toString().trimmed(); // never markup
-    n.body = sanitize(f.value(QStringLiteral("body")).toString());
+    n.appName = clip(f.value(QStringLiteral("appName")).toString(), kMaxAppLen);
+    n.appId = clip(f.value(QStringLiteral("appId")).toString(), kMaxAppLen * 2);
+    n.summary = clip(f.value(QStringLiteral("summary")).toString(), kMaxSummaryLen * 2).trimmed(); // never markup
+    n.summary = clip(n.summary, kMaxSummaryLen);
+    n.body = sanitize(clip(f.value(QStringLiteral("body")).toString(), kMaxBodyLen * 2));
+    n.body = clip(n.body, kMaxBodyLen);
     n.iconName = localPath(f.value(QStringLiteral("iconName")).toString());
     n.imagePath = localPath(f.value(QStringLiteral("imagePath")).toString());
     const QImage raw = f.value(QStringLiteral("rawImage")).value<QImage>();
-    n.category = f.value(QStringLiteral("category")).toString();
+    n.category = clip(f.value(QStringLiteral("category")).toString(), kMaxAppLen);
     n.urgency = qBound(0, f.value(QStringLiteral("urgency"), 1).toInt(), 2);
-    n.actions = f.value(QStringLiteral("actions")).toList();
+    n.actions = clampActions(f.value(QStringLiteral("actions")).toList());
     n.transient = f.value(QStringLiteral("transient")).toBool();
     n.resident = f.value(QStringLiteral("resident")).toBool();
     n.silent = f.value(QStringLiteral("silent")).toBool();
@@ -332,7 +363,7 @@ uint NotificationStore::dbusNotify(const QString &appName, uint replacesId, cons
     f[QStringLiteral("silent")] = hints.value(QStringLiteral("suppress-sound")).toBool();
 
     QVariantList acts;
-    for (qsizetype i = 0; i + 1 < actions.size(); i += 2)
+    for (qsizetype i = 0; i + 1 < actions.size() && acts.size() < kMaxActions; i += 2)
         acts.append(QVariantMap{{QStringLiteral("key"), actions.at(i)}, {QStringLiteral("label"), actions.at(i + 1)}});
     f[QStringLiteral("actions")] = acts;
     return uint(post(f));
@@ -550,12 +581,17 @@ void NotificationStore::saveNow()
                            {QStringLiteral("nextId"), qint64(m_nextId)},
                            {QStringLiteral("muted"), muted},
                            {QStringLiteral("items"), items}};
-    QDir().mkpath(QFileInfo(m_path).absolutePath());
+    const QString dirPath = QFileInfo(m_path).absolutePath();
+    if (!QFileInfo::exists(dirPath)) {
+        QDir().mkpath(dirPath);
+        QFile::setPermissions(dirPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    }
     QSaveFile f(m_path);
     if (!f.open(QIODevice::WriteOnly)) {
         qCWarning(lcNotif) << "cannot write" << m_path << f.errorString();
         return;
     }
+    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     f.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
     f.commit();
 }
@@ -585,6 +621,11 @@ void NotificationStore::load()
         QVariantMap m = items.at(i).toObject().toVariantMap();
         m[QStringLiteral("time")] = QDateTime::fromString(m.value(QStringLiteral("time")).toString(), Qt::ISODateWithMs);
         Notification n = Notification::fromMap(m);
+        n.appName = clip(n.appName, kMaxAppLen);
+        n.summary = clip(n.summary, kMaxSummaryLen);
+        n.body = clip(n.body, kMaxBodyLen);
+        n.category = clip(n.category, kMaxAppLen);
+        n.actions = clampActions(n.actions);
         if (n.id == 0 || m_model->indexOfId(n.id) >= 0)
             continue;
         if (n.expiresAt > 0 && n.expiresAt <= nowMs)

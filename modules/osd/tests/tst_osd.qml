@@ -24,6 +24,8 @@ Item {
             tryVerify(function() { return !findChild(osd, "osdToast").visible && !findChild(osd, "osdHud").visible }, 4000)
         }
         function cleanup() {
+            // a failing test must not leak its key side into the next one
+            osd.keySide = "right"
             osd.hideDelay = 1500
             osd.toastDelay = 2000
             ShellState.reset()
@@ -47,6 +49,7 @@ Item {
         function test_pillSlidesInFromRightEdge() {
             var hud = findChild(osd, "osdHud")
             tryVerify(function() { return !hud.visible }, 3000)
+            osd.hideDelay = 3000
             HardwareKeys.click("volumeDown")
             tryVerify(function() { return hud.x + hud.width <= osd.width }, 2000)
             tryVerify(function() { return hud.opacity >= 0.99 }, 2000)
@@ -137,12 +140,15 @@ Item {
 
         function test_keySideLeft() {
             var hud = findChild(osd, "osdHud")
+            osd.hideDelay = 3000
             osd.keySide = "left"
             tryVerify(function() { return !hud.visible }, 3000)
             HardwareKeys.click("volumeUp")
-            tryVerify(function() { return hud.opacity >= 0.99 }, 2000)
+            // Opacity saturates at 2/3 of the slide, while the pill is still
+            // partly off-screen: wait for the slide itself, not the fade.
+            tryVerify(function() { return hud.opacity >= 0.99 && hud.x >= 0 }, 2000)
             verify(hud.x < osd.width / 2)
-            verify(hud.x >= 0)
+            osd.hide()
             osd.keySide = "right"
             tryVerify(function() { return !hud.visible }, 3000)
         }

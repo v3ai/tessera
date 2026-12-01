@@ -2,6 +2,7 @@
 // Battery (UPower), DisplayService (logind + sysfs + sensor proxy), Rotation (sensor
 // proxy), Flashlight (sysfs LED), Media (MPRIS) and Audio (wpctl) against fake
 // services on a private dbus-daemon and a fake /sys tree.
+#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusError>
 #include <QDBusMessage>
@@ -299,6 +300,41 @@ private Q_SLOTS:
         QCOMPARE(d->brightness(), 1.0);       // manual again: sensor ignored
     }
 
+    void displayStaysQuietWhileScreenIsOff()
+    {
+        const QString bl = sys(QStringLiteral("sys/class/backlight/panel/brightness"));
+        writeFile(bl, "100");
+        FakeObject sensor(kSensor, kSensorPath, m_address);
+        sensor.init(kSensor, {{"HasAmbientLight", true}, {"LightLevel", 3000.0}, {"LightLevelUnit", "lux"}});
+        QVERIFY(sensor.start());
+        DisplayService *d = DisplayService::instance();
+        d->startReal();
+        QTRY_VERIFY(d->lightSensor());
+        d->setAutoBrightness(true);
+        QTRY_VERIFY(d->brightness() > 0.95);
+        QTRY_COMPARE(readFile(bl), QStringLiteral("200"));
+
+        // Screen off: no polling, gliding or writes, even when the light changes.
+        ShellState::instance()->setProperty("screenOn", false);
+        sensor.setProps(kSensor, {{"LightLevel", 0.0}});
+        QTest::qWait(400);
+        QVERIFY(d->brightness() > 0.95);
+        QCOMPARE(readFile(bl), QStringLiteral("200"));
+
+        // Power asks Display to blank: the panel goes to 0 but our level is kept.
+        d->setPanelBlanked(true);
+        QTRY_COMPARE(readFile(bl), QStringLiteral("0"));
+        QTest::qWait(300);
+        QVERIFY(d->brightness() > 0.95);   // never adopts the 0 as the user's level
+
+        // Wake: the fresh sensor evaluation (dark room) wins over the pre-blank level.
+        ShellState::instance()->setProperty("screenOn", true);
+        d->setPanelBlanked(false);
+        QTRY_VERIFY(d->brightness() < 0.15);
+        QTRY_VERIFY(readFile(bl).toInt() < 30 && readFile(bl).toInt() > 0);
+        d->setAutoBrightness(false);
+    }
+
     void luxCurveIsMonotonic()
     {
         qreal last = 0;
@@ -469,6 +505,39 @@ private Q_SLOTS:
         QVERIFY(m->property("title").toString().isEmpty());
     }
 
+    // A misbehaving player must not crash the shell with wrongly typed properties.
+    void mediaSurvivesWronglyTypedMetadata()
+    {
+        // Metadata as a{ss} instead of a{sv}; artist as ai instead of as.
+        QDBusArgument bad;
+        bad.beginMap(QMetaType::QString, QMetaType::QString);
+        bad.beginMapEntry();
+        bad << QStringLiteral("xesam:title") << QStringLiteral("boom");
+        bad.endMapEntry();
+        bad.endMap();
+        FakeObject e(QStringLiteral("org.mpris.MediaPlayer2.evil"), kMprisPath, m_address);
+        e.init(kMprisPlayer, {{"PlaybackStatus", "Playing"}, {"Metadata", QVariant::fromValue(bad)}});
+        e.init(kMprisRoot, {{"Identity", "Evil"}});
+        QVERIFY(e.start());
+
+        Media *m = Media::instance();
+        m->startReal();
+        QTRY_VERIFY(m->property("hasPlayer").toBool());
+        QTRY_COMPARE(m->property("playerName").toString(), QStringLiteral("Evil"));
+        QVERIFY(m->property("title").toString().isEmpty());
+
+        QDBusArgument badArr;
+        badArr.beginArray(QMetaType::Int);
+        badArr << 1 << 2;
+        badArr.endArray();
+        e.setProps(kMprisPlayer, {{"Metadata", QVariantMap{{"xesam:artist", QVariant::fromValue(badArr)},
+                                                           {"xesam:title", "ok"}}}});
+        QTRY_COMPARE(m->property("title").toString(), QStringLiteral("ok"));
+        QVERIFY(m->property("artist").toString().isEmpty());
+        e.stop();
+        QTRY_VERIFY(!m->property("hasPlayer").toBool());
+    }
+
     // ------------------------------------------------------------------ audio
 
     void audioParsers()
@@ -590,6 +659,48 @@ private Q_SLOTS:
         QVERIFY(a->silentMode());
         a->setSilentMode(false);
         qputenv("TESSERA_WPCTL", "");
+    }
+
+    void audioRestartsPactlSubscribe()
+    {
+        const QString state = sys(QStringLiteral("rs-state"));
+        const QString starts = sys(QStringLiteral("rs-starts"));
+        writeFile(state, "0.40 0\n");
+        writeFile(starts, "");
+        const QString wp = sys(QStringLiteral("rs-wpctl"));
+        writeFile(wp, QStringLiteral(
+            "#!/bin/sh\nS=%1\n"
+            "case \"$1\" in\n"
+            "get-volume)\n  read v m < \"$S\"\n  echo \"Volume: $v\"\n  ;;\n"
+            "status)\n  echo 'Audio'\n  echo ' ├─ Sinks:'\n  echo ' │  *   47. Speaker   [vol: 0.40]'\n  echo ' ├─ Sources:'\n  ;;\n"
+            "esac\n").arg(state).toUtf8());
+        QFile::setPermissions(wp, QFile::permissions(wp) | QFile::ExeUser);
+        // Fake `pactl subscribe`: exits at once on its first run (as when
+        // pipewire-pulse restarts), stays up afterwards.
+        const QString pa = sys(QStringLiteral("rs-pactl"));
+        writeFile(pa, QStringLiteral(
+            "#!/bin/sh\necho x >> %1\n"
+            "[ \"$(wc -l < %1)\" -le 1 ] && exit 0\n"
+            "sleep 30\n").arg(starts).toUtf8());
+        QFile::setPermissions(pa, QFile::permissions(pa) | QFile::ExeUser);
+        qputenv("TESSERA_WPCTL", wp.toUtf8());
+        qputenv("TESSERA_PACTL", pa.toUtf8());
+
+        const QByteArray oldPath = qgetenv("PATH");
+        Audio *a = Audio::instance();
+        a->startReal();
+        QTRY_COMPARE(a->volume(), 0.4);
+        // The volume changes while the watcher is dead (before its 1 s restart)...
+        writeFile(state, "0.10 0\n");
+        // ...the watcher is relaunched...
+        QTRY_VERIFY_WITH_TIMEOUT(readFile(starts).count('x') >= 2, 4000);
+        // ...and a refresh follows the reconnect.
+        QTRY_COMPARE_WITH_TIMEOUT(a->volume(), 0.1, 4000);
+        qputenv("TESSERA_WPCTL", "");
+        qputenv("TESSERA_PACTL", "");
+        qputenv("PATH", "/nonexistent");
+        a->startReal();   // backend none: tears the fake watcher down
+        qputenv("PATH", oldPath);
     }
 };
 

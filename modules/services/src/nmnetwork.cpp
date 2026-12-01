@@ -16,6 +16,7 @@
 #include <NetworkManagerQt/AccessPoint>
 #include <NetworkManagerQt/ActiveConnection>
 #include <NetworkManagerQt/Connection>
+#include <NetworkManagerQt/GsmSetting>
 #include <NetworkManagerQt/ConnectionSettings>
 #include <NetworkManagerQt/Ipv4Setting>
 #include <NetworkManagerQt/Manager>
@@ -134,14 +135,22 @@ NmNetworkBackend::NmNetworkBackend(QObject *parent)
 #endif
 }
 
+bool NmNetworkBackend::claimWired(QObject *o)
+{
+    if (!o || m_wired.contains(o))
+        return false;
+    m_wired.insert(o);
+    connect(o, &QObject::destroyed, this, [this](QObject *gone) { m_wired.remove(gone); });
+    return true;
+}
+
 #ifdef TESSERA_HAVE_NETWORKMANAGERQT
 
 void NmNetworkBackend::wireDevices()
 {
     if (!serviceRunning())
         return;
-    if (auto dev = wifiDevice(); dev && !m_wired.contains(dev->uni())) {
-        m_wired.insert(dev->uni());
+    if (auto dev = wifiDevice(); dev && claimWired(dev.data())) {
         connect(dev.data(), &WirelessDevice::networkAppeared, this, [this] { wireDevices(); scheduleRebuild(); });
         connect(dev.data(), &WirelessDevice::networkDisappeared, this, [this] { scheduleRebuild(); });
         connect(dev.data(), &WirelessDevice::activeAccessPointChanged, this, [this] { scheduleRebuild(); });
@@ -151,10 +160,8 @@ void NmNetworkBackend::wireDevices()
     if (auto dev = wifiDevice()) {
         const auto nets = dev->networks();
         for (const WirelessNetwork::Ptr &net : nets) {
-            const QString key = dev->uni() + QLatin1Char('|') + net->ssid();
-            if (m_wired.contains(key))
+            if (!claimWired(net.data()))
                 continue;
-            m_wired.insert(key);
             connect(net.data(), &WirelessNetwork::signalStrengthChanged, this, [this] { scheduleRebuild(); });
             connect(net.data(), &WirelessNetwork::referenceAccessPointChanged, this, [this] { scheduleRebuild(); });
         }
@@ -190,7 +197,7 @@ void NmNetworkBackend::rebuild()
                 gsmAuto = gsmAuto || cs->autoconnect();
             }
         }
-        s.cellularData = anyGsm ? gsmAuto : true;
+        s.cellularData = cellularDataState(anyGsm, gsmAuto);
         s.hotspotSsid = hotspotSsid;
         s.hotspotPassword = pskStore().value(QStringLiteral("hotspot/psk")).toString();
         if (hotspotConn && s.hotspotPassword.isEmpty())
@@ -250,6 +257,19 @@ void NmNetworkBackend::setWwanRadio(bool on)
         setWwanEnabled(on);
 }
 
+QMap<QString, QVariantMap> NmNetworkBackend::newGsmConnection()
+{
+    ConnectionSettings cs(ConnectionSettings::Gsm);
+    cs.setId(QStringLiteral("Mobile data"));
+    cs.setUuid(ConnectionSettings::createNewUuid());
+    cs.setAutoconnect(true);
+    auto gsm = cs.setting(Setting::Gsm).staticCast<GsmSetting>();
+    gsm->setInitialized(true);
+    gsm->setNumber(QStringLiteral("*99#"));
+    gsm->setApn(QString()); // empty: ModemManager picks the APN from mobile-broadband-provider-info
+    return cs.toMap();
+}
+
 void NmNetworkBackend::setCellularData(bool on)
 {
     if (!m_available)
@@ -270,11 +290,15 @@ void NmNetworkBackend::setCellularData(bool on)
             if (ac->type() == ConnectionSettings::Gsm)
                 deactivateConnection(ac->path());
     } else if (auto modem = modemDevice()) {
+        bool found = false;
         for (const Connection::Ptr &c : conns)
             if (c->settings()->connectionType() == ConnectionSettings::Gsm) {
                 activateConnection(c->path(), modem->uni(), QString());
+                found = true;
                 break;
             }
+        if (!found) // fresh install: nothing created a GSM profile yet
+            addAndActivateConnection(newGsmConnection(), modem->uni(), QString());
     }
     scheduleRebuild();
 }

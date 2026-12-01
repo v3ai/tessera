@@ -347,7 +347,15 @@ void MmTelephony::onSmsAdded(const QDBusMessage &msg)
 {
     if (msg.path() != m_modem)
         return;
-    fetchObject(msg.arguments().value(0).value<QDBusObjectPath>().path(), kISms);
+    const QString path = msg.arguments().value(0).value<QDBusObjectPath>().path();
+    // ModemManager replays every SMS kept in modem/SIM storage while the modem is
+    // being enabled (state < ENABLED). Those are old messages, not new arrivals.
+    // Judge by the state at announcement time: the async property read below may
+    // complete after the modem reached ENABLED.
+    const int state = m_objects.value(m_modem).value(kIModem).value(QStringLiteral("State"), 0).toInt();
+    if (state < 6)
+        m_knownSms.insert(path);
+    fetchObject(path, kISms);
 }
 
 void MmTelephony::onSmsDeleted(const QDBusMessage &msg)

@@ -39,6 +39,7 @@ AppWindowModel::AppWindowModel(QObject *parent)
             activate(id);
         }
         updateSeatFocus();
+        updateIdleInhibitors();
     });
     connect(st, &ShellState::searchOpenChanged, this, &AppWindowModel::updateSeatFocus);
 }
@@ -359,20 +360,31 @@ void AppWindowModel::addXdgToplevel(QObject *xdgSurfaceObj, QObject *toplevelObj
     connect(toplevel, &QWaylandXdgToplevel::unsetMaximized, this, reconfigure, Qt::QueuedConnection);
     connect(toplevel, &QWaylandXdgToplevel::setMinimized, this, [this, id] { minimize(id); });
 
-    if (w.surface)
+    if (w.surface) {
         connect(w.surface, &QWaylandSurface::surfaceDestroyed, this, [this, id] { removeWindow(id); });
+        connect(w.surface, &QWaylandSurface::inhibitsIdleChanged, this, [this] { updateIdleInhibitors(); });
+    }
     connect(xdgSurface, &QObject::destroyed, this, [this, id] { removeWindow(id); });
     // A client may destroy only the role object (xdg_toplevel) and keep the surface.
     connect(toplevel, &QObject::destroyed, this, [this, id] { removeWindow(id); });
 
     insertFront(w);
-    if (ShellState::instance()->property("locked").toBool()) {
-        // Never take focus or the foreground behind the lock screen; show it on unlock.
-        m_pendingId = id;
-        configure(m_windows.at(rowOf(id)));
-    } else {
-        setActive(id);
-    }
+    updateIdleInhibitors();
+    // get_toplevel and set_parent normally arrive in one request batch, i.e.
+    // after this call. Activate and configure only once the batch has been
+    // processed, so a dialog is never briefly activated as a root app window.
+    QMetaObject::invokeMethod(this, [this, id] {
+        const int row = rowOf(id);
+        if (row < 0)
+            return;
+        if (ShellState::instance()->property("locked").toBool()) {
+            // Never take focus or the foreground behind the lock screen; show it on unlock.
+            m_pendingId = id;
+            configure(m_windows.at(row));
+        } else {
+            setActive(id);
+        }
+    }, Qt::QueuedConnection);
 }
 
 int AppWindowModel::addMockWindow(const QString &appId, const QString &title, const QString &color)
@@ -405,6 +417,12 @@ bool AppWindowModel::focusAllowed() const
     return !st->property("locked").toBool() && !st->property("searchOpen").toBool();
 }
 
+void AppWindowModel::reassertSeatFocus()
+{
+    if (!focusAllowed())
+        updateSeatFocus();
+}
+
 void AppWindowModel::updateSeatFocus()
 {
     if (!m_compositor || !m_compositor->defaultSeat())
@@ -414,8 +432,45 @@ void AppWindowModel::updateSeatFocus()
     if (row >= 0 && focusAllowed())
         target = m_windows.at(row).surface;
     QWaylandSeat *seat = m_compositor->defaultSeat();
+    // While input is not allowed (lock screen, search), nobody may re-grant
+    // the seat focus, e.g. a surface item reacting to a key press. A member
+    // slot, not a lambda: Qt::UniqueConnection only de-duplicates member
+    // functions, and this runs on every focus update.
+    connect(seat, &QWaylandSeat::keyboardFocusChanged, this, &AppWindowModel::reassertSeatFocus,
+            Qt::UniqueConnection);
     if (seat->keyboardFocus() != target)
         seat->setKeyboardFocus(target);
+}
+
+void AppWindowModel::setIdleInhibit(int windowId, bool inhibit)
+{
+    const int row = rowOf(windowId);
+    if (row < 0 || m_windows.at(row).mockInhibit == inhibit)
+        return;
+    m_windows[row].mockInhibit = inhibit;
+    updateIdleInhibitors();
+}
+
+// Only windows the user can see keep the screen awake: the active root and its
+// dialogs. A video app sent home, covered by the lock screen or gone stops
+// inhibiting (zwp_idle_inhibit_v1: not honored for a surface that is not visible).
+void AppWindowModel::updateIdleInhibitors()
+{
+    int n = 0;
+    const bool locked = ShellState::instance()->property("locked").toBool();
+    for (const Window &w : std::as_const(m_windows)) {
+        if (locked)
+            break;
+        if (m_activeId < 0 || rootOf(w.id) != m_activeId)
+            continue;
+        if (w.mockInhibit || (w.surface && w.surface->inhibitsIdle()))
+            ++n;
+    }
+    if (n == m_idleInhibitors)
+        return;
+    m_idleInhibitors = n;
+    qInfo("tessera: idle inhibitors %d", n);
+    Q_EMIT idleInhibitorsChanged();
 }
 
 void AppWindowModel::updateForeground()
@@ -457,6 +512,7 @@ void AppWindowModel::setActive(int windowId)
         }
     }
     updateSeatFocus();
+    updateIdleInhibitors();
     if (oldRoot != root)
         Q_EMIT activeChanged();
     if (oldFocus != focus)
@@ -553,6 +609,7 @@ void AppWindowModel::removeWindow(int windowId)
     }
     Q_EMIT countChanged();
     Q_EMIT windowRemoved(windowId);
+    updateIdleInhibitors();
 
     if (windowId != m_activeId && windowId != m_focusId)
         return;

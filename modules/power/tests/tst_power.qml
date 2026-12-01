@@ -13,6 +13,7 @@ Item {
     property int underClicks: 0
     MouseArea { anchors.fill: parent; onClicked: top.underClicks++ }
 
+    EdgeSwipeArea { id: edgeArea; name: "t-edge"; edge: EdgeSwipeArea.TopEdge; travel: 300 }
     PowerLayer { id: power; anchors.fill: parent }
 
     SignalSpy { id: offSpy; target: PowerController; signalName: "powerOffRequested" }
@@ -98,6 +99,23 @@ Item {
             // Mock mode / test host: no KMS, no backlight, nothing writable.
             compare(PowerController.dpmsBackend, "none")
         }
+        function test_dpmsOffStopsRenderingWindows() {
+            // Rendering must stop before the panel goes off: a flip event on an
+            // inactive CRTC is rejected by the kernel (-EINVAL).
+            const win = Qt.createQmlObject('import QtQuick; import QtQuick.Window; Window { width: 50; height: 50 }', top)
+            win.visible = true
+            tryVerify(function () { return win.visible }, 2000)
+            PowerController.renderGateEnabled = true
+            compare(PowerController.renderGated, false)
+            PowerController.sleepNow()
+            tryCompare(PowerController, "renderGated", true, 3000)
+            verify(!win.visible)
+            PowerController.wake()
+            tryCompare(PowerController, "renderGated", false, 3000)
+            verify(win.visible)
+            PowerController.renderGateEnabled = false
+            win.destroy()
+        }
         function test_powerKeyWakesOnPressAndStaysLocked() {
             HardwareKeys.click("power")
             verify(!ShellState.screenOn)
@@ -178,6 +196,44 @@ Item {
             verify(ShellState.screenOn)
             verify(ShellState.locked)
             compare(top.underClicks, 0)
+        }
+        function test_blankMidGestureReleasesGesture() {
+            ShellState.activeGesture = ""
+            mousePress(top, 80, 4)
+            mouseMove(top, 80, 100)
+            mouseMove(top, 80, 200)
+            verify(edgeArea.active)
+            compare(ShellState.activeGesture, "t-edge")
+            PowerController.sleepNow()
+            verify(!ShellState.screenOn)
+            mouseMove(top, 80, 300)
+            mouseRelease(top, 80, 300)
+            verify(!edgeArea.active)
+            compare(ShellState.activeGesture, "")
+            verify(!ShellState.screenOn)                      // the lift is not a wake tap
+        }
+        // Both blanking fixes together: the render gate hides the windows while
+        // the panel is off, and the release of a gesture begun before the blank
+        // must still reach the (hidden) window that holds its grab.
+        function test_blankMidGestureWithRenderGateReleasesGesture() {
+            ShellState.activeGesture = ""
+            PowerController.renderGateEnabled = true
+            mousePress(top, 80, 4)
+            mouseMove(top, 80, 100)
+            mouseMove(top, 80, 200)
+            verify(edgeArea.active)
+            PowerController.sleepNow()
+            tryCompare(PowerController, "renderGated", true, 3000)
+            verify(!ShellState.screenOn)
+            mouseMove(top, 80, 300)
+            mouseRelease(top, 80, 300)
+            verify(!edgeArea.active)
+            compare(ShellState.activeGesture, "")
+            verify(!ShellState.screenOn)
+            compare(PowerController.renderGated, true)
+            PowerController.wake()
+            tryCompare(PowerController, "renderGated", false, 3000)
+            PowerController.renderGateEnabled = false
         }
         function test_dragOnBlankedScreenDoesNotWake() {
             PowerController.sleepNow()

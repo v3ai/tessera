@@ -70,9 +70,11 @@ use Fairphone's official recovery image / "Fairphone OS installer".
 - User: `user`, **password `147147`** (also the lock screen passcode: the PAM
   service `tessera` checks the account password). SSH over USB networking:
   `ssh user@172.16.42.1` (the phone is the DHCP server, the PC gets 172.16.42.2).
-- Change the password: `ssh user@172.16.42.1`, then `passwd`.
-  Or on the phone: Settings > passcode (it changes the same account password).
-  The lock screen follows immediately because it uses PAM.
+- Change the password: `ssh user@172.16.42.1`, then `passwd`. Use digits only (any length):
+  the lock keypad has no letters; confirm with its OK key.
+  The lock screen follows immediately because it uses PAM. There is no settings UI for
+  the passcode yet. It is on by default when the PAM service is installed; to disable it
+  set `passcode=false` under `[lock]` in `~/.config/tessera/lockscreen.conf`.
 - Wi-Fi: `nmcli device wifi connect <SSID> password <pw>` over USB networking.
 - Expected: Tessera lock screen, swipe up, home screen. Status bar clears the
   waterdrop notch. If the screen stays black, SSH in and read the log (below).

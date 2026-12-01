@@ -40,6 +40,14 @@ public:
     void setBrightness(qreal b);
     void setAutoBrightness(bool a);
 
+    // Power asks Display to take the panel dark (and bring it back) instead of
+    // writing the backlight itself: Display is the only backlight writer.
+    // While the screen is off (ShellState.screenOn) or blanked Display neither
+    // polls, glides nor writes; on wake it re-applies its own target and
+    // re-evaluates the light sensor.
+    void setPanelBlanked(bool blanked);
+    bool active() const;
+
     // (Re)select the real backend (sysfs + sensor proxy); mock values are dropped.
     void startReal();
 
@@ -62,6 +70,7 @@ private:
     void updateClaim();
     void glide();
     void rereadBrightness();
+    void activeChanged();
     QString m_backend = QStringLiteral("mock");
     qreal m_brightness;
     bool m_autoBrightness;
@@ -76,6 +85,8 @@ private:
     QFileSystemWatcher *m_watcher = nullptr;
     QTimer *m_pollTimer = nullptr;
     bool m_claimed = false;
+    bool m_blanked = false; // Power asked for a dark panel
+    bool m_wasActive = true;
     SysfsLed::Device m_dev;
     PropWatcher *m_sensor = nullptr;
     QTimer *m_writeTimer = nullptr;

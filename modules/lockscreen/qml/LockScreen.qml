@@ -29,6 +29,8 @@ Item {
     readonly property real lift: layerLift.value
     // App to open right after the next successful unlock (camera button).
     property string pendingAppId: ""
+    // Notification action to send after the next successful unlock.
+    property var pendingAction: null
     readonly property real travel: height * 0.4
 
     // The camera button fired (after the unlock, if one is needed).
@@ -54,6 +56,7 @@ Item {
         layerLift.snapTo(0)
         pad.snapTo(0)
         keypad.clear()
+        pendingAction = null
         // Failures and lockout deliberately survive a re-lock; only a correct code clears them.
     }
 
@@ -66,6 +69,7 @@ Item {
         padOpen = false
         keypad.clear()
         pendingAppId = ""
+        pendingAction = null
         pad.animateTo(0)
         layerLift.animateTo(0)
     }
@@ -80,7 +84,9 @@ Item {
     function _finishUnlock() {
         exiting = false
         const app = pendingAppId
+        const action = pendingAction
         pendingAppId = ""
+        pendingAction = null
         padOpen = false
         ShellState.locked = false
         ShellState.lockProgress = 0
@@ -89,6 +95,8 @@ Item {
         keypad.clear()
         if (app.length > 0)
             AppModel.launch(app)
+        if (action)
+            NotificationStore.invokeAction(action.id, action.key)
     }
 
     // Swipe-up entry point: with a passcode the keypad comes first.
@@ -273,6 +281,15 @@ Item {
             opacity: 1 - root.padShown
             visible: opacity > 0.01 && count > 0
             interactive: contentHeight > avail
+            // Acting on a notification needs the same authentication as unlocking.
+            onLockedActionRequested: (id, key) => {
+                if (LockAuth.passcodeSet) {
+                    root.pendingAction = { id: id, key: key }
+                    root.requestUnlock(0)
+                } else {
+                    NotificationStore.invokeAction(id, key)
+                }
+            }
         }
 
         // ---- now playing, sits on top of the notification stack
@@ -382,6 +399,7 @@ Item {
             visible: opacity > 0.01
             enabled: root.padOpen && !root.exiting
             digits: LockAuth.digits
+            variableLength: LockAuth.variableLength
             keysEnabled: root.padOpen && !LockAuth.lockedOut && !LockAuth.busy && !root.exiting
             message: LockAuth.lockedOut
                      ? qsTr("Try again in %1").arg(root._lockoutText(LockAuth.lockoutRemaining))

@@ -39,6 +39,7 @@ private Q_SLOTS:
 private:
     void setAvailable(bool on);
     void refresh();
+    void startService();
     void applyState(const QVariantMap &p);
     void call(const QString &method, const QVariant &arg);
 
@@ -46,6 +47,7 @@ private:
     QDBusConnection m_bus;
     QDBusServiceWatcher *m_watcher = nullptr;
     bool m_available = false;
+    bool m_starting = false;
     bool m_speaker = false;
     bool m_muted = false;
     bool m_inCall = false;

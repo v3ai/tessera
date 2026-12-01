@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "powercontroller.h"
 
+#include "display.h"
 #include "hardwarekeys.h"
 #include "session.h"
 #include "shellstate.h"
@@ -27,6 +28,8 @@
 #include <QTouchEvent>
 #include <QJSEngine>
 #include <QKeyEvent>
+#include <QPointer>
+#include <QQuickWindow>
 
 namespace {
 bool flag(const char *name) { return ShellState::instance()->property(name).toBool(); }
@@ -43,16 +46,6 @@ QString firstBacklight()
     const QDir d(QStringLiteral("/sys/class/backlight"));
     const auto names = d.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
     return names.isEmpty() ? QString() : names.first();
-}
-
-int readInt(const QString &path)
-{
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly))
-        return -1;
-    bool ok = false;
-    const int v = f.readAll().trimmed().toInt(&ok);
-    return ok ? v : -1;
 }
 }
 
@@ -308,6 +301,11 @@ void PowerController::setSuspendEnabled(bool on)
 // Switch the physical panel. Never touches ShellState.
 void PowerController::applyHardware(bool on)
 {
+    // Scene-graph rendering must stop before the CRTC goes inactive: the kernel
+    // rejects atomic commits that ask for a flip event on an off CRTC (-EINVAL),
+    // which wedges Qt's flip wait and leaks GBM buffers. Resume after power-on.
+    if (!on)
+        setRenderGate(true);
 #ifdef TESSERA_HAVE_QPA
     if (m_kms) {
         if (QScreen *s = QGuiApplication::primaryScreen()) {
@@ -316,37 +314,45 @@ void PowerController::applyHardware(bool on)
         }
     }
 #endif
-    if (!m_backlightDev.isEmpty()) {
-        if (!on) {
-            const int cur = readInt(QStringLiteral("/sys/class/backlight/%1/brightness").arg(m_backlightDev));
-            if (m_backlightSaved < 0 && cur > 0)
-                m_backlightSaved = cur;
-            setBacklight(0);
-        } else if (m_backlightSaved >= 0) {
-            setBacklight(m_backlightSaved);
-            m_backlightSaved = -1;
-        }
-    }
+    // The backlight itself belongs to Display (single writer); we only ask.
+    if (!m_backlightDev.isEmpty())
+        DisplayService::instance()->setPanelBlanked(!on);
     if (m_dpmsBackend == QLatin1String("fbdev") && !m_dpmsPath.isEmpty()) {
         QFile f(m_dpmsPath);
         if (f.open(QIODevice::WriteOnly))
             f.write(on ? "0" : "4"); // FB_BLANK_UNBLANK / FB_BLANK_POWERDOWN
     }
+    if (on)
+        setRenderGate(false);
 }
 
-void PowerController::setBacklight(int value)
+// Hide every visible QQuickWindow (stops rendering and page flips) while the
+// panel is off, and show the same windows again on wake. Only active on the
+// kms backend (or when renderGateEnabled is set, for tests).
+void PowerController::setRenderGate(bool gated)
 {
-    QDBusMessage msg = QDBusMessage::createMethodCall(
-        kLogin, QStringLiteral("/org/freedesktop/login1/session/auto"),
-        QStringLiteral("org.freedesktop.login1.Session"), QStringLiteral("SetBrightness"));
-    msg << QStringLiteral("backlight") << m_backlightDev << static_cast<uint>(qMax(0, value));
-    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(msg), this);
-    connect(w, &QDBusPendingCallWatcher::finished, this, [](QDBusPendingCallWatcher *watcher) {
-        QDBusPendingReply<> r = *watcher;
-        if (r.isError())
-            qWarning("tessera: logind SetBrightness failed: %s", qPrintable(r.error().message()));
-        watcher->deleteLater();
-    });
+    if (!m_renderGateEnabled && !m_kms)
+        return;
+    if (gated == m_renderGated)
+        return;
+    if (gated) {
+        m_gatedWindows.clear();
+        const auto wins = QGuiApplication::topLevelWindows();
+        for (QWindow *w : wins) {
+            if (qobject_cast<QQuickWindow *>(w) && w->isVisible()) {
+                m_gatedWindows.append(w);
+                w->setVisible(false);
+            }
+        }
+    } else {
+        for (const QPointer<QWindow> &w : std::as_const(m_gatedWindows)) {
+            if (w)
+                w->setVisible(true);
+        }
+        m_gatedWindows.clear();
+    }
+    m_renderGated = gated;
+    Q_EMIT renderGatedChanged();
 }
 
 void PowerController::logindAction(const char *method)
@@ -590,6 +596,22 @@ bool PowerController::eventFilter(QObject *watched, QEvent *event)
     case QEvent::TouchUpdate:
     case QEvent::TouchEnd:
     case QEvent::TouchCancel: {
+        // A touch/mouse sequence that began while the screen was on must see its
+        // end, or the handler holding the grab never deactivates (stuck edge
+        // gesture, stuck touch in a client). Let it through, wake logic aside.
+        bool &live = (t >= QEvent::TouchBegin && t <= QEvent::TouchCancel) ? m_liveTouch : m_liveMouse;
+        const bool isEnd = t == QEvent::MouseButtonRelease || t == QEvent::TouchEnd || t == QEvent::TouchCancel;
+        const bool isBegin = t == QEvent::MouseButtonPress || t == QEvent::TouchBegin;
+        if (flag("screenOn")) {
+            if (isBegin)
+                live = true;
+            else if (isEnd)
+                live = false;
+        } else if (live) {
+            if (isEnd)
+                live = false;
+            return false;
+        }
         if (!flag("screenOn")) {
             // A blanked panel wakes on a tap (press and release close together
             // in time and place), not on every touch: a pocket must not light

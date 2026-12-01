@@ -16,6 +16,8 @@
 # --expect-size WxH fail unless the test client settles at that configured size.
 # --expect-log RE   fail unless some output line matches the extended regex RE
 #                   (repeatable).
+# --forbid-log RE   fail if any output line matches the extended regex RE
+#                   (repeatable).
 # --expect-final-focus RE
 #                   fail unless the last "tessera: focus window ..." line matches RE.
 # TESSERA_TEST_TIMEOUT_SCALE=N multiplies the screenshot delay (default 1).
@@ -36,6 +38,7 @@ DELAY=$((DELAY * TIMEOUT_SCALE))
 SCALE=""
 EXPECT_SIZE=""
 EXPECT_LOGS=()
+FORBID_LOGS=()
 EXPECT_FOCUS=""
 
 while [ $# -gt 0 ]; do
@@ -45,6 +48,7 @@ while [ $# -gt 0 ]; do
         --scale) SCALE="$2"; shift 2 ;;
         --expect-size) EXPECT_SIZE="$2"; shift 2 ;;
         --expect-log) EXPECT_LOGS+=("$2"); shift 2 ;;
+        --forbid-log) FORBID_LOGS+=("$2"); shift 2 ;;
         --expect-final-focus) EXPECT_FOCUS="$2"; shift 2 ;;
         -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
         *) OUT="$1"; shift ;;
@@ -128,6 +132,10 @@ fi
 for re in "${EXPECT_LOGS[@]:-}"; do
     [ -z "$re" ] && continue
     grep -qE -- "$re" "$LOG" || { echo "run-nested: no output line matches: $re" >&2; exit 1; }
+done
+for re in "${FORBID_LOGS[@]:-}"; do
+    [ -z "$re" ] && continue
+    ! grep -qE -- "$re" "$LOG" || { echo "run-nested: forbidden output line matches: $re" >&2; exit 1; }
 done
 if [ -n "$EXPECT_FOCUS" ]; then
     last="$(grep 'tessera: focus window' "$LOG" | tail -n 1)"

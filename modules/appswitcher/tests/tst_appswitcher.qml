@@ -8,7 +8,16 @@ Item {
     width: 393
     height: 851
 
-    AppWindowLayer { id: layer; anchors.fill: parent }
+    AppWindowLayer {
+        id: layer; anchors.fill: parent
+        Item {
+            id: probe
+            property int pressed: 0
+            width: 10; height: 10
+            focus: true
+            Keys.onPressed: pressed++
+        }
+    }
     AppSwitcher { id: switcher; anchors.fill: parent }
 
     // Stand-in for the home screen: one icon at a known place.
@@ -304,6 +313,16 @@ Item {
             verify(!ShellState.switcherOpen)
         }
 
+        function test_windowsVanishingFromOutsideLeavesTheSwitcher() {
+            openSwitcher(2)
+            verify(ShellState.switcherOpen)
+            AppWindowModel.closeAll()
+            tryCompare(AppWindowModel, "count", 0, 3000)
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(!ShellState.switcherOpen)
+            compare(switcher.cardCount, 0)
+        }
+
         function test_tapCardOpensItWithZoom() {
             openSwitcher(3)
             // MRU: phone (front), browser, notes. Tap the one peeking on the left.
@@ -317,6 +336,18 @@ Item {
             compare(AppWindowModel.activeWindowId, wid)
             compare(AppWindowModel.count, 3)
             fuzzyCompare(switcher.heroS, 1, 0.01)
+        }
+
+        function test_externalActivationWhileSwitcherOpenLeavesSwitcher() {
+            openSwitcher(2)
+            // Something above the switcher (banner tap) launches/activates another app.
+            AppModel.launch(phone)
+            tryCompare(switcher, "mode", "opening")
+            verify(!ShellState.switcherOpen)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.window(AppWindowModel.activeWindowId).appId, phone)
+            fuzzyCompare(switcher.heroS, 1, 0.01)
+            verify(!ShellState.switcherOpen)
         }
 
         function test_tapBackgroundGoesHome() {
@@ -550,6 +581,69 @@ Item {
             compare(AppWindowModel.window(AppWindowModel.activeWindowId).appId, notes)
         }
 
+        function test_splashEndsWhenTheWindowNeverMaps() {
+            Registry.registerObject("homescreen", fakeHome)
+            // The mock window is "mapped" at once; make the test window unmapped.
+            switcher.splashTimeoutMs = 300
+            ShellState.launchOrigin = Qt.rect(40, 120, 62, 62)
+            ShellState.launchingAppId = notes
+            tryCompare(switcher, "mode", "opening", 1000)
+            switcher.neverMapForTest = true
+            AppModel.launch(notes)
+            tryVerify(function () { return switcher.heroId >= 0 }, 1000)
+            tryCompare(switcher, "mode", "idle", 4000)
+            compare(switcher.splashAppId, "")
+            verify(!SwitcherState.overlay)
+            switcher.neverMapForTest = false
+            switcher.splashTimeoutMs = 5000
+        }
+
+        function test_failedLaunchCancelsTheSplash() {
+            Registry.registerObject("homescreen", fakeHome)
+            ShellState.launchOrigin = Qt.rect(40, 120, 62, 62)
+            ShellState.launchingAppId = "org.tessera.Broken"
+            tryCompare(switcher, "mode", "opening", 1000)
+            compare(switcher.splashAppId, "org.tessera.Broken")
+            AppModel.launch("org.tessera.Broken")      // unknown app: launchFailed
+            tryCompare(switcher, "mode", "idle", 2500)  // well before the 5 s timeout
+            compare(switcher.splashAppId, "")
+            compare(ShellState.launchingAppId, "", "failed launch resolved: stale id cleared")
+        }
+
+        function test_homeSwipeCancelsAWaitingSplash() {
+            Registry.registerObject("homescreen", fakeHome)
+            ShellState.launchOrigin = Qt.rect(40, 120, 62, 62)
+            ShellState.launchingAppId = "org.tessera.Waiting"
+            tryCompare(switcher, "mode", "opening", 1000)
+            compare(switcher.heroId, -2)
+            wait(600)
+            mousePress(root, 196, 848)
+            mouseMove(root, 196, 800); wait(10)
+            mouseMove(root, 196, 600); wait(10)
+            mouseMove(root, 196, 450); wait(10)
+            mouseRelease(root, 196, 450)
+            tryCompare(switcher, "mode", "idle", 2500)
+            compare(switcher.splashAppId, "")
+            compare(ShellState.launchingAppId, "", "cancelled launch resolved: stale id cleared")
+        }
+
+        function test_splashRestartsForSameIconRelaunch() {
+            Registry.registerObject("homescreen", fakeHome)
+            const r = Qt.rect(40, 120, 62, 62)
+            ShellState.beginLaunch(notes, r)
+            tryCompare(switcher, "mode", "opening", 1000)
+            compare(switcher.splashAppId, notes)
+            AppModel.launch(notes)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(ShellState.launchingAppId, "", "launch resolved: stale id cleared")
+            AppWindowModel.closeAll()
+            tryCompare(switcher, "mode", "idle", 3000)
+            // Same icon, same app, identical origin: only launchSerial changes.
+            ShellState.beginLaunch(notes, r)
+            tryCompare(switcher, "mode", "opening", 1000)
+            compare(switcher.splashAppId, notes)
+        }
+
         function test_switcherOpenedFromOutsideAnimatesTheFrontApp() {
             launchAndSettle(notes)
             launchAndSettle(browser)
@@ -602,6 +696,20 @@ Item {
             verify(pill.visible)
             ShellState.locked = true
             verify(!pill.visible)
+            ShellState.locked = false
+        }
+
+        // A key press must not reach an app surface (stood in for by a focus
+        // item inside the layer) once the device is locked.
+        function test_lockDropsFocusFromAppLayer() {
+            launchAndSettle(notes)
+            probe.forceActiveFocus()
+            verify(probe.activeFocus)
+            probe.pressed = 0
+            ShellState.locked = true
+            tryVerify(function() { return !probe.activeFocus }, 2000)
+            keyClick(Qt.Key_A)
+            compare(probe.pressed, 0)
             ShellState.locked = false
         }
     }

@@ -18,6 +18,11 @@ install(PROGRAMS session/tessera-session DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES session/tessera.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/wayland-sessions)
 
 if(TESSERA_BUILD_TESTS)
+    # tessera-session must pick eglfs even if the login profile exports
+    # QT_QPA_PLATFORM=wayland (postmarketos-base-ui-qt-wayland).
+    add_test(NAME shell.session_qpa
+             COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/session_qpa_test.sh"
+                     "${CMAKE_CURRENT_SOURCE_DIR}/session/tessera-session")
     # The compositor path: tessera (offscreen QPA) launches a real Wayland client
     # and must map it as an app window. run-nested.sh exits non-zero if tessera
     # fails, the client never maps, the screenshot is missing or the configured
@@ -52,12 +57,25 @@ if(TESSERA_BUILD_TESTS)
              COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
                      --client "$<TARGET_FILE:tessera-testclient> --dialog"
                      --expect-log "focus window 2 \\(app window 1\\)" --expect-log "dialog closed"
+                     --forbid-log "app window 2\\)"
                      --expect-final-focus "focus window 1 \\(app window 1\\)"
                      "${CMAKE_BINARY_DIR}/test-shots/nested-dialog.png")
+    # A client holding a zwp_idle_inhibitor_v1 (video player) must reach the
+    # window model as an idle inhibitor (and so PowerController).
+    get_property(_have_inhibit GLOBAL PROPERTY TESSERA_HAVE_IDLECLIENT)
+    if(_have_inhibit)
+        add_test(NAME shell.nested_idle_inhibit
+                 COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
+                         --client "$<TARGET_FILE:tessera-idleclient>"
+                         --expect-log "tessera: idle inhibitors 1"
+                         "${CMAKE_BINARY_DIR}/test-shots/nested-idle-inhibit.png")
+        set(_inhibit_test shell.nested_idle_inhibit)
+    endif()
     set_tests_properties(shell.nested_client shell.nested_client_hidpi shell.nested_maximized
-                         shell.nested_fullscreen shell.nested_dialog PROPERTIES
+                         shell.nested_fullscreen shell.nested_dialog ${_inhibit_test} PROPERTIES
         LABELS "shell;compositor"
         ENVIRONMENT "${_nested_env};BUILD=${CMAKE_BINARY_DIR};DELAY=2000"
-        FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}|screenshot failed"
+        # Qt logs a refused connect() as a category message, not as QWARN.
+        FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}|screenshot failed|QObject::connect[(:]"
         TIMEOUT 60)
 endif()

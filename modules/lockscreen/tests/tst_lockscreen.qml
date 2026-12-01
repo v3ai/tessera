@@ -3,6 +3,7 @@ import QtTest
 import Tessera.Core
 import Tessera.Services
 import Tessera.LockScreen
+import Tessera.Notifications
 
 Item {
     id: root
@@ -10,6 +11,7 @@ Item {
     height: 851
 
     LockScreen { id: lock; anchors.fill: parent }
+    SignalSpy { id: actionSpy; target: NotificationStore; signalName: "actionInvoked" }
 
     TestCase {
         name: "LockScreen"
@@ -177,6 +179,34 @@ Item {
             // and a right code still works afterwards
             typeCode("123456")
             tryVerify(function() { return !ShellState.locked })
+        }
+
+        // PAM: the code is the account password, length unknown. No auto-submit
+        // at 6 digits; an OK key submits whatever was typed.
+        function test_variableLengthNeedsOk() {
+            LockAuth.variableLength = true
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            typeCode("123456")
+            wait(100)
+            verify(ShellState.locked)
+            compare(LockAuth.failedAttempts, 0)
+            compare(pad.entered, "123456")
+            typeCode("78")
+            compare(pad.entered, "12345678") // beyond 6 digits
+            var ok = center(findChild(lock, "passcodeOk"))
+            mouseClick(root, ok.x, ok.y)
+            tryCompare(LockAuth, "failedAttempts", 1) // mock code is 123456: 8 digits wrong
+            LockAuth.variableLength = false
+        }
+        function test_variableLengthOkSubmitsCorrectCode() {
+            LockAuth.variableLength = true
+            openPad()
+            typeCode("123456")
+            var ok = center(findChild(lock, "passcodeOk"))
+            mouseClick(root, ok.x, ok.y)
+            tryVerify(function() { return !ShellState.locked })
+            LockAuth.variableLength = false
         }
 
         function test_deleteKeyAndDots() {
@@ -365,6 +395,56 @@ Item {
             var list = findChild(lock, "lockNotifications")
             verify(card.y + card.height <= list.y)
             verify(card.y > findChild(lock, "lockClock").y + findChild(lock, "lockClock").height)
+        }
+
+        function postDeletable() {
+            return NotificationStore.post({ appName: "Messages", appId: "org.example.chat", summary: "Alex",
+                                            actions: [{ key: "delete", label: "Delete" }] })
+        }
+        function tapAction() {
+            var list = findChild(lock, "lockNotifications")
+            list.showExpanded(NotificationStore.get(list.expandedNotification ? list.expandedNotification.id : actionId), null)
+            tryVerify(function() { return list.expandedCardItem.expansion > 0.9 })
+            var p = center(findChild(list.expandedCardItem, "action.delete"))
+            mouseClick(root, p.x, p.y)
+            tryVerify(function() { return !list.expandedOpen }, 3000)
+        }
+        property int actionId: 0
+
+        function test_lockedActionNeedsPasscode() {
+            LockAuth.passcodeSet = true
+            actionId = postDeletable()
+            actionSpy.clear()
+            tapAction()
+            wait(100)
+            compare(actionSpy.count, 0)
+            verify(lock.padOpen)
+            verify(ShellState.locked)
+            typeCode("123456")
+            tryVerify(function() { return !ShellState.locked })
+            tryCompare(actionSpy, "count", 1)
+            compare(actionSpy.signalArguments[0][1], "delete")
+        }
+
+        function test_lockedActionDroppedWhenPadCancelled() {
+            LockAuth.passcodeSet = true
+            actionId = postDeletable()
+            actionSpy.clear()
+            tapAction()
+            verify(lock.padOpen)
+            var p = center(findChild(lock, "passcodeCancel"))
+            mouseClick(root, p.x, p.y)
+            tryVerify(function() { return !lock.padOpen })
+            ShellState.locked = false
+            wait(50)
+            compare(actionSpy.count, 0)
+        }
+
+        function test_lockedActionWithoutPasscodeStillWorks() {
+            actionId = postDeletable()
+            actionSpy.clear()
+            tapAction()
+            tryCompare(actionSpy, "count", 1)
         }
 
         function test_notificationsListPresent() {

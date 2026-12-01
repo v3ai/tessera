@@ -450,7 +450,39 @@ private Q_SLOTS:
         // Already failed when we first look (no reason known): finishes at once, not after 45 s.
         QVERIFY(NmNetworkBackend::classifyActivation(AC::Deactivated, AC::UknownReason).finished);
     }
+
+    void cellularDataNeedsProfile()
+    {
+        QVERIFY(!NmNetworkBackend::cellularDataState(false, false)); // no GSM profile: off, not "on"
+        QVERIFY(!NmNetworkBackend::cellularDataState(false, true));
+        QVERIFY(!NmNetworkBackend::cellularDataState(true, false));
+        QVERIFY(NmNetworkBackend::cellularDataState(true, true));
+    }
+
+    void newGsmProfileHasAutoApn()
+    {
+        const auto m = NmNetworkBackend::newGsmConnection();
+        QCOMPARE(m.value("connection").value("type").toString(), QString("gsm"));
+        QVERIFY(m.contains("gsm"));
+        QVERIFY(m.value("gsm").value("apn").toString().isEmpty());
+        QVERIFY(m.value("connection").value("autoconnect", true).toBool()); // NM omits the default (true)
+    }
 #endif
+
+    void wiredBookkeepingSurvivesObjectRecreation()
+    {
+        // NM restart / network reappearing: a new object (possibly at the same address) must be wired again.
+        NmNetworkBackend be;
+        auto *a = new QObject;
+        QVERIFY(be.claimWired(a));
+        QVERIFY(!be.claimWired(a));
+        delete a;
+        for (int i = 0; i < 20; ++i) {
+            auto *b = new QObject;
+            QVERIFY(be.claimWired(b));
+            delete b;
+        }
+    }
 
     void bluetoothUnavailable()
     {

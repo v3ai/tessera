@@ -6,7 +6,9 @@
 
 #include "networkbackend.h"
 
+#include <QMap>
 #include <QSet>
+#include <QVariantMap>
 #include <QSharedPointer>
 #include <QTimer>
 
@@ -45,6 +47,20 @@ public:
     // Pure mapping of an ActiveConnection state/reason (ints of the NM enums) to a verdict.
     static ActivationOutcome classifyActivation(int state, int reason);
 
+    // Bookkeeping of objects whose signals we follow, keyed on object identity (NetworkManagerQt
+    // recreates Device/WirelessNetwork objects with the same path/ssid after an NM restart or a
+    // network reappearing). Returns true the first time a live object is seen; the entry is
+    // dropped when the object is destroyed.
+    bool claimWired(QObject *o);
+
+    // Mobile data counts as on only when a GSM profile exists and autoconnects; with no
+    // profile there is no bearer to bring up, so it must read off (and the toggle creates one).
+    static bool cellularDataState(bool anyGsm, bool gsmAutoconnect) { return anyGsm && gsmAutoconnect; }
+#ifdef TESSERA_HAVE_NETWORKMANAGERQT
+    // Settings map for a new GSM profile with an automatic (empty) APN, for AddAndActivateConnection.
+    static QMap<QString, QVariantMap> newGsmConnection();
+#endif
+
 private:
 #ifdef TESSERA_HAVE_NETWORKMANAGERQT
     void recoverHotspotPsk(const QSharedPointer<NetworkManager::Connection> &c);
@@ -58,5 +74,5 @@ private:
     bool m_available = false;
     NetworkSnapshot m_snap;
     QTimer m_debounce;
-    QSet<QString> m_wired; // device/network objects whose signals we already follow
+    QSet<QObject *> m_wired; // device/network objects whose signals we already follow
 };

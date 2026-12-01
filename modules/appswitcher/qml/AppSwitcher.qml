@@ -132,6 +132,10 @@ Item {
         relayout()
         if (heroId >= 0 && indexOfCard(heroId) < 0)
             abortToIdle()
+        // Every window went away without a card flick (crash, OOM kill,
+        // closeAll): nothing left to show, so leave the switcher.
+        if (mode === "switcher" && liveCount === 0 && cardModel.count === 0)
+            Qt.callLater(function () { if (root.mode === "switcher" && root.liveCount === 0) root.zoomHome(-1, true) })
     }
     function relayout() {
         const s = []
@@ -458,12 +462,21 @@ Item {
         if (mode === "opening" && heroId === -2 && cur >= 0 && AppWindowModel.window(cur).appId === splashAppId) {
             syncCards()
             heroId = cur
+            ShellState.launchingAppId = "" // launch resolved
             return
         }
         // Another app was activated while the previous zoom is still flying
         // (go home, tap an icon at once): drop the old zoom and launch.
         if ((mode === "closing" || mode === "opening" || mode === "resuming") && cur >= 0 && cur !== heroId)
             finishIdle()
+        // Something above the open switcher (banner tap, a client raising
+        // itself) activated another window: leave the switcher into it. A
+        // change caused by closing the previous window is not external.
+        if (mode === "switcher" && cur >= 0 && cur !== prev && AppWindowModel.rowOf(prev) >= 0) {
+            syncCards()
+            zoomOpen(cur)
+            return
+        }
         if (mode !== "idle")
             return
         dropStack()
@@ -481,7 +494,10 @@ Item {
         const o = ShellState.launchOrigin
         begin(id)
         mode = "opening"
-        if (ShellState.launchingAppId === win.appId && o.width > 0) {
+        const fromLauncher = ShellState.launchingAppId === win.appId && o.width > 0
+        if (ShellState.launchingAppId === win.appId)
+            ShellState.launchingAppId = "" // consumed: later activations must not zoom from this icon
+        if (fromLauncher) {
             const p = root.mapFromItem(null, o.x, o.y)
             const s0 = o.width / rest.w
             heroIconId = win.appId
@@ -515,8 +531,9 @@ Item {
     property string splashAppId: ""
     Connections {
         target: ShellState
-        function onLaunchingAppIdChanged() { Qt.callLater(root.maybeSplash) }
-        function onLaunchOriginChanged() { Qt.callLater(root.maybeSplash) }
+        // launchSerial bumps on every launch request, even an identical one
+        // (same icon again), which the value-change signals would miss.
+        function onLaunchSerialChanged() { Qt.callLater(root.maybeSplash) }
     }
     function maybeSplash() {
         const appId = ShellState.launchingAppId
@@ -568,18 +585,43 @@ Item {
             Qt.callLater(root.checkSettled)
         }
     }
+    property int splashTimeoutMs: 5000
+    property bool neverMapForTest: false   // tests: treat every window as unmapped
     // An app that never maps: shrink back into its icon.
     Timer {
         id: splashTimeout
-        interval: 5000
-        onTriggered: {
-            if (root.splashAppId === "" || root.heroId !== -2)
-                return
-            root.setHeroPreset(Motion.appClose)
-            root.flyHero(root.splashIcon, Motion.appClose)
-            root.animate(sSplash, 1)
-            root.settleAction = "idle"
-            Qt.callLater(root.checkSettled)
+        interval: root.splashTimeoutMs
+        onTriggered: root.cancelSplash()
+    }
+    // Shrink the splash back into its icon: timeout, failed launch or a home
+    // swipe while no window came (heroId -2), and on timeout also a window that
+    // attached but never put a buffer on screen (sent home, same outcome).
+    function cancelSplash() {
+        if (splashAppId === "" || mode !== "opening")
+            return false
+        if (heroId >= 0) {
+            const c = cardOfWindow(heroId)
+            if (!c || c.ready)
+                return false
+            AppWindowModel.minimize(heroId)
+        } else if (heroId !== -2) {
+            return false
+        }
+        splashTimeout.stop()
+        if (ShellState.launchingAppId === splashAppId)
+            ShellState.launchingAppId = "" // launch resolved: failed, timed out or cancelled
+        setHeroPreset(Motion.appClose)
+        flyHero(splashIcon, Motion.appClose)
+        animate(sSplash, 1)
+        settleAction = "idle"
+        Qt.callLater(checkSettled)
+        return true
+    }
+    Connections {
+        target: AppModel
+        function onLaunchFailed(appId, reason) {
+            if (root.splashAppId === appId)
+                root.cancelSplash()
         }
     }
     function cardOfWindow(id) {
@@ -943,6 +985,11 @@ Item {
                 lastActiveId = nb
                 AppWindowModel.activate(nb)
             }
+        }
+        // A swipe while the window-less splash waits for its app cancels it.
+        if (mode === "opening" && heroId === -2 && cancelSplash()) {
+            gKind = ""
+            return
         }
         let id = heroId
         if (mode === "idle")
