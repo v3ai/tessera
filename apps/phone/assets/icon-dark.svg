@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tessera Phone app icon (dark appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1C1C1E"/><stop offset="1" stop-color="#121214"/></linearGradient>
+    <linearGradient id="glyph" x1="-230" y1="-230" x2="230" y2="230" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5CDD72"/><stop offset="1" stop-color="#2BC24B"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <path d="M0 170C190 170 318 80 334 -40C340 -95 330 -125 300 -140L210 -178C180 -190 160 -180 158 -150L150 -60C145 -20 110 10 60 22Q0 34 -60 22C-110 10 -145 -20 -150 -60L-158 -150C-160 -180 -180 -190 -210 -178L-300 -140C-330 -125 -340 -95 -334 -40C-318 80 -190 170 0 170Z" fill="url(#glyph)" transform="translate(520 508) rotate(45) scale(0.86)"/>
+</svg>

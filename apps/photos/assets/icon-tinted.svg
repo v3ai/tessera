@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tessera Photos app icon (tinted appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1C1C1E"/><stop offset="1" stop-color="#121214"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <ellipse cx="512" cy="366" rx="186" ry="98" fill="#FFFFFF" fill-opacity="0.9" transform="rotate(-62 512 366)"/>
+  <ellipse cx="638.4" cy="439" rx="186" ry="98" fill="#D2D2D2" fill-opacity="0.9" transform="rotate(-2 638.4 439)"/>
+  <ellipse cx="638.4" cy="585" rx="186" ry="98" fill="#A8A8A8" fill-opacity="0.9" transform="rotate(58 638.4 585)"/>
+  <ellipse cx="512" cy="658" rx="186" ry="98" fill="#E6E6E6" fill-opacity="0.9" transform="rotate(118 512 658)"/>
+  <ellipse cx="385.6" cy="585" rx="186" ry="98" fill="#BCBCBC" fill-opacity="0.9" transform="rotate(178 385.6 585)"/>
+  <ellipse cx="385.6" cy="439" rx="186" ry="98" fill="#949494" fill-opacity="0.9" transform="rotate(238 385.6 439)"/>
+</svg>

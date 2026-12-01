@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tessera Reminders app icon (dark appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1C1C1E"/><stop offset="1" stop-color="#121214"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <circle cx="290" cy="316" r="68" fill="none" stroke="#0A84FF" stroke-width="22"/>
+  <circle cx="290" cy="316" r="38" fill="#0A84FF"/>
+  <rect x="412" y="290" width="394" height="52" rx="26" fill="#48484A"/>
+  <circle cx="290" cy="512" r="68" fill="none" stroke="#FF3B30" stroke-width="22"/>
+  <circle cx="290" cy="512" r="38" fill="#FF3B30"/>
+  <rect x="412" y="486" width="340" height="52" rx="26" fill="#48484A"/>
+  <circle cx="290" cy="708" r="68" fill="none" stroke="#FF9500" stroke-width="22"/>
+  <circle cx="290" cy="708" r="38" fill="#FF9500"/>
+  <rect x="412" y="682" width="368" height="52" rx="26" fill="#48484A"/>
+</svg>

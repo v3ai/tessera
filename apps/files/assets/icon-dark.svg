@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tessera Files app icon (dark appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1C1C1E"/><stop offset="1" stop-color="#121214"/></linearGradient>
+    <linearGradient id="back" x1="0" y1="280" x2="0" y2="760" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2F8FF5"/><stop offset="1" stop-color="#1666D9"/></linearGradient>
+    <linearGradient id="front" x1="0" y1="400" x2="0" y2="760" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#62BBFF"/><stop offset="1" stop-color="#2A86F2"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <path d="M254 284H410A40 40 0 0 1 442 300L476 344H770A56 56 0 0 1 826 400V704A56 56 0 0 1 770 760H254A56 56 0 0 1 198 704V340A56 56 0 0 1 254 284Z" fill="url(#back)"/>
+  <rect x="198" y="408" width="628" height="352" rx="56" fill="url(#front)"/>
+  <rect x="198" y="408" width="628" height="10" rx="5" fill="#FFFFFF" fill-opacity="0.35"/>
+</svg>

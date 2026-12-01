@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tessera Notes app icon (tinted appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1C1C1E"/><stop offset="1" stop-color="#121214"/></linearGradient>
+    <linearGradient id="band" x1="0" y1="0" x2="0" y2="300" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#EBEBEB"/><stop offset="1" stop-color="#E1E1E1"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <rect width="1024" height="300" fill="url(#band)"/>
+  <rect y="292" width="1024" height="8" fill="#D2D2D2" fill-opacity="0.8"/>
+  <rect x="146" y="458" width="732" height="24" rx="12" fill="#999999"/>
+  <rect x="146" y="608" width="732" height="24" rx="12" fill="#999999"/>
+  <rect x="146" y="758" width="732" height="24" rx="12" fill="#999999"/>
+</svg>

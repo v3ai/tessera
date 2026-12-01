@@ -1,29 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Original work for Tessera: Calculator icon. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<!-- Tessera Calculator app icon (default appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3A3A3F"/>
-      <stop offset="1" stop-color="#17171A"/>
-    </linearGradient>
-    <linearGradient id="amber" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFB02E"/>
-      <stop offset="1" stop-color="#FF8A00"/>
-    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#46464A"/><stop offset="1" stop-color="#1E1E20"/></linearGradient>
+    <linearGradient id="key" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9C9CA2"/><stop offset="1" stop-color="#7C7C82"/></linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFAE2E"/><stop offset="1" stop-color="#FF8A00"/></linearGradient>
   </defs>
-  <rect width="128" height="128" fill="url(#bg)"/>
-  <rect x="22" y="20" width="84" height="26" rx="8" fill="#0C0C0E"/>
-  <rect x="68" y="29" width="30" height="8" rx="4" fill="#F4F4F6"/>
-  <circle cx="35" cy="64" r="9" fill="#8E8E96"/>
-  <circle cx="64" cy="64" r="9" fill="#8E8E96"/>
-  <circle cx="93" cy="64" r="9" fill="url(#amber)"/>
-  <circle cx="35" cy="86" r="9" fill="#55555B"/>
-  <circle cx="64" cy="86" r="9" fill="#55555B"/>
-  <circle cx="93" cy="86" r="9" fill="url(#amber)"/>
-  <circle cx="35" cy="108" r="9" fill="#55555B"/>
-  <circle cx="64" cy="108" r="9" fill="#55555B"/>
-  <circle cx="93" cy="108" r="9" fill="url(#amber)"/>
-  <path d="M88.5 64h9M93 59.5v9" stroke="#2A1A00" stroke-width="2.4" stroke-linecap="round"/>
-  <path d="M88.5 86h9" stroke="#2A1A00" stroke-width="2.4" stroke-linecap="round"/>
-  <path d="M88.5 106.5h9M88.5 109.5h9" stroke="#2A1A00" stroke-width="2.2" stroke-linecap="round"/>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <rect x="228" y="228" width="262" height="262" rx="78" fill="url(#key)"/>
+  <rect x="534" y="228" width="262" height="262" rx="78" fill="url(#key)"/>
+  <rect x="228" y="534" width="262" height="262" rx="78" fill="url(#key)"/>
+  <rect x="534" y="534" width="262" height="262" rx="78" fill="url(#amber)"/>
+  <path d="M301 359H417M359 301V417M607 359H723M313.8 619.8L404.2 710.2M404.2 619.8L313.8 710.2" stroke="#FFFFFF" stroke-width="40" stroke-linecap="round" fill="none"/>
+  <path d="M607 639H723M607 691H723" stroke="#FFFFFF" stroke-width="40" stroke-linecap="round" fill="none"/>
 </svg>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tessera Clock app icon (dark appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1C1C1E"/><stop offset="1" stop-color="#121214"/></linearGradient>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C2C2E"/><stop offset="1" stop-color="#232325"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <circle cx="512" cy="512" r="404" fill="url(#face)"/>
+  <path d="M551.9 132.1L549.2 158M591.4 138.3L586 163.8M630 148.7L622 173.4M667.4 163L656.8 186.8M736.5 203L721.3 224M767.6 228.1L750.2 247.4M795.9 256.4L776.6 273.8M821 287.5L800 302.7M861 356.6L837.2 367.2M875.3 394L850.6 402M885.7 432.6L860.2 438M891.9 472.1L866 474.8M891.9 551.9L866 549.2M885.7 591.4L860.2 586M875.3 630L850.6 622M861 667.4L837.2 656.8M821 736.5L800 721.3M795.9 767.6L776.6 750.2M767.6 795.9L750.2 776.6M736.5 821L721.3 800M667.4 861L656.8 837.2M630 875.3L622 850.6M591.4 885.7L586 860.2M551.9 891.9L549.2 866M472.1 891.9L474.8 866M432.6 885.7L438 860.2M394 875.3L402 850.6M356.6 861L367.2 837.2M287.5 821L302.7 800M256.4 795.9L273.8 776.6M228.1 767.6L247.4 750.2M203 736.5L224 721.3M163 667.4L186.8 656.8M148.7 630L173.4 622M138.3 591.4L163.8 586M132.1 551.9L158 549.2M132.1 472.1L158 474.8M138.3 432.6L163.8 438M148.7 394L173.4 402M163 356.6L186.8 367.2M203 287.5L224 302.7M228.1 256.4L247.4 273.8M256.4 228.1L273.8 247.4M287.5 203L302.7 224M356.6 163L367.2 186.8M394 148.7L402 173.4M432.6 138.3L438 163.8M472.1 132.1L474.8 158" stroke="#8E8E93" stroke-width="7" stroke-linecap="round"/>
+  <path d="M512 130L512 196M703 181.2L679 222.7M842.8 321L801.3 345M894 512L828 512M842.8 703L801.3 679M703 842.8L679 801.3M512 894L512 828M321 842.8L345 801.3M181.2 703L222.7 679M130 512L196 512M181.2 321L222.7 345M321 181.2L345 222.7" stroke="#F2F2F7" stroke-width="20" stroke-linecap="round"/>
+  <path d="M512 512L342.2 395.3" stroke="#F2F2F7" stroke-width="38" stroke-linecap="round"/>
+  <path d="M512 512L768.6 345.3" stroke="#F2F2F7" stroke-width="30" stroke-linecap="round"/>
+  <path d="M519.3 442.4L477.5 840.2" stroke="#FF9500" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="512" cy="512" r="26" fill="#F2F2F7"/>
+  <circle cx="512" cy="512" r="13" fill="#FF9500"/>
+</svg>

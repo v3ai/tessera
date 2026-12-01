@@ -1,13 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Original work for Tessera: Phone app icon. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<!-- Tessera Phone app icon (default appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#4FD97B"/>
-      <stop offset="1" stop-color="#1FA24F"/>
-    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#67E27C"/><stop offset="1" stop-color="#1FAF41"/></linearGradient>
   </defs>
-  <rect width="128" height="128" fill="url(#bg)"/>
-  <path d="M41 27h17l8 21-11 8a58 58 0 0 0 26 26l8-11 21 8v17a10 10 0 0 1-11 10C66 105 21 60 31 38a10 10 0 0 1 10-11z"
-        fill="#FFFFFF"/>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <path d="M0 170C190 170 318 80 334 -40C340 -95 330 -125 300 -140L210 -178C180 -190 160 -180 158 -150L150 -60C145 -20 110 10 60 22Q0 34 -60 22C-110 10 -145 -20 -150 -60L-158 -150C-160 -180 -180 -190 -210 -178L-300 -140C-330 -125 -340 -95 -334 -40C-318 80 -190 170 0 170Z" fill="#FFFFFF" transform="translate(520 508) rotate(45) scale(0.86)"/>
 </svg>

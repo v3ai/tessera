@@ -1,15 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Original work for Tessera: template app icon. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<!-- Tessera Template app icon (default appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#6E7BF2"/>
-      <stop offset="1" stop-color="#3B46C4"/>
-    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7C84F6"/><stop offset="1" stop-color="#464DD3"/></linearGradient>
   </defs>
-  <rect width="128" height="128" fill="url(#bg)"/>
-  <rect x="30" y="34" width="68" height="60" rx="10" fill="#FFFFFF" fill-opacity="0.95"/>
-  <rect x="40" y="46" width="30" height="6" rx="3" fill="#4B56D6"/>
-  <rect x="40" y="60" width="48" height="5" rx="2.5" fill="#B7BDF5"/>
-  <rect x="40" y="72" width="40" height="5" rx="2.5" fill="#B7BDF5"/>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <rect x="300" y="300" width="424" height="424" rx="116" fill="none" stroke="#FFFFFF" stroke-width="56"/>
+  <path d="M512 420V604M420 512H604" stroke="#FFFFFF" stroke-width="56" stroke-linecap="round"/>
 </svg>

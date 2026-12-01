@@ -1,22 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Original work for Tessera: Contacts app icon. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<!-- Tessera Contacts app icon (default appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#9AA3B2"/>
-      <stop offset="1" stop-color="#626C7E"/>
-    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C7CAD1"/><stop offset="1" stop-color="#8C919B"/></linearGradient>
+    <clipPath id="avatar"><circle cx="512" cy="512" r="318"/></clipPath>
   </defs>
-  <rect width="128" height="128" fill="url(#bg)"/>
-  <!-- index tabs on the right edge -->
-  <g fill="#FFFFFF" fill-opacity="0.55">
-    <rect x="104" y="22" width="14" height="9" rx="4.5"/>
-    <rect x="104" y="38" width="14" height="9" rx="4.5"/>
-    <rect x="104" y="54" width="14" height="9" rx="4.5"/>
-    <rect x="104" y="70" width="14" height="9" rx="4.5"/>
-    <rect x="104" y="86" width="14" height="9" rx="4.5"/>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <circle cx="512" cy="512" r="318" fill="#FFFFFF" fill-opacity="0.2"/>
+  <g clip-path="url(#avatar)" fill="#FFFFFF">
+    <circle cx="512" cy="408" r="142"/>
+    <ellipse cx="512" cy="866" rx="306" ry="250"/>
   </g>
-  <!-- person silhouette -->
-  <circle cx="58" cy="50" r="17" fill="#FFFFFF"/>
-  <path d="M24 106 C24 82 38 72 58 72 C78 72 92 82 92 106 Z" fill="#FFFFFF"/>
 </svg>

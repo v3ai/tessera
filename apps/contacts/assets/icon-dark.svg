@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tessera Contacts app icon (dark appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1C1C1E"/><stop offset="1" stop-color="#121214"/></linearGradient>
+    <clipPath id="avatar"><circle cx="512" cy="512" r="318"/></clipPath>
+    <linearGradient id="glyph" x1="0" y1="260" x2="0" y2="830" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#C7CAD1"/><stop offset="1" stop-color="#9EA3AC"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <circle cx="512" cy="512" r="318" fill="#8E929B" fill-opacity="0.2"/>
+  <g clip-path="url(#avatar)" fill="url(#glyph)">
+    <circle cx="512" cy="408" r="142"/>
+    <ellipse cx="512" cy="866" rx="306" ry="250"/>
+  </g>
+</svg>
