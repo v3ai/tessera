@@ -1,0 +1,8 @@
+# Tessera: change the account password from Settings (tessera-chauthtok).
+# Used by the setuid helper /usr/libexec/tessera/tessera-chauthtok, which only
+# changes the password of the user who runs it; installed to /etc/pam.d/tessera-passwd.
+# minlen=4: a 4-digit passcode is allowed (the distribution's passwd stack wants 6+).
+# sha512: musl's crypt has no yescrypt; matches the distribution's hashes.
+auth     required pam_unix.so
+account  required pam_unix.so
+password required pam_unix.so sha512 shadow minlen=4
