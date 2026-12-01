@@ -62,6 +62,11 @@ Item {
             root.recordingSaved(_recPath)
     }
     function focusAt(x, y) { }
+    // Exposure bias (EV) and the focus / exposure lock: recorded for tests.
+    property real exposureBias: 0
+    property bool locked: false
+    function setExposureBias(ev) { exposureBias = ev }
+    function setLocked(on) { locked = on }
 
     property string _recPath
 

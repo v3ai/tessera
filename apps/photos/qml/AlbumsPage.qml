@@ -35,81 +35,67 @@ Page {
             y: KitTheme.spacing.s
             width: flick.width
 
-            KitText {
-                x: KitTheme.margin
-                width: parent.width - 2 * KitTheme.margin
+            // Section header with See All.
+            Item {
+                width: parent.width
                 height: 34
-                verticalAlignment: Text.AlignVCenter
-                text: "My Albums"
-                font: KitTheme.title2
-            }
-
-            Grid {
-                id: grid
-                x: KitTheme.margin
-                columns: 2
-                spacing: KitTheme.spacing.m
-                rowSpacing: KitTheme.spacing.l
-                readonly property real cardW: (flick.width - 2 * KitTheme.margin - spacing) / 2
-                Repeater {
-                    model: Library.albums
-                    delegate: Item {
-                        id: card
-                        required property int index
-                        required property var modelData
-                        objectName: "albumCard" + index
-                        width: grid.cardW
-                        height: grid.cardW + 44
-                        Rectangle {
-                            id: cover
-                            width: parent.width
-                            height: parent.width
-                            radius: KitTheme.radius.medium + 2
-                            color: KitTheme.tertiaryFill
-                            clip: true
-                            scale: cardArea.pressed ? 0.96 : 1
-                            Behavior on scale { KitSpringBehavior { preset: KitMotion.snappy } }
-                            Image {
-                                anchors.fill: parent
-                                visible: card.modelData.cover !== ""
-                                source: card.modelData.cover
-                                asynchronous: true
-                                fillMode: Image.PreserveAspectCrop
-                                sourceSize.width: 420
-                                sourceSize.height: 420
-                            }
-                            KitIcon {
-                                anchors.centerIn: parent
-                                visible: card.modelData.cover === ""
-                                name: "folder"
-                                size: 40
-                                strokeWidth: 1.5
-                                color: KitTheme.tertiaryLabel
-                            }
-                        }
-                        Column {
-                            y: cover.height + 6
-                            width: parent.width
-                            KitText {
-                                width: parent.width
-                                text: card.modelData.name
-                                font: KitTheme.callout
-                            }
-                            KitText {
-                                width: parent.width
-                                text: String(card.modelData.count)
-                                font: KitTheme.subheadline
-                                color: KitTheme.secondaryLabel
-                            }
-                        }
-                        MouseArea {
-                            id: cardArea
-                            anchors.fill: parent
-                            function open() { page.openCollection("album", card.modelData.id, card.modelData.name) }
-                            onClicked: open()
-                            onDoubleClicked: open()
+                KitText {
+                    x: KitTheme.margin
+                    height: parent.height
+                    verticalAlignment: Text.AlignVCenter
+                    text: "My Albums"
+                    font: KitTheme.title2
+                }
+                KitText {
+                    id: seeAll
+                    objectName: "seeAllAlbums"
+                    visible: Library.albums.length > 0
+                    anchors.right: parent.right
+                    anchors.rightMargin: KitTheme.margin
+                    height: parent.height
+                    verticalAlignment: Text.AlignVCenter
+                    text: "See All"
+                    font: KitTheme.body
+                    color: KitTheme.accent
+                    opacity: seeAllArea.pressed ? 0.5 : 1
+                    MouseArea {
+                        id: seeAllArea
+                        anchors.fill: parent
+                        anchors.margins: -8
+                        onClicked: {
+                            if (page.stack)
+                                page.stack.push(Qt.resolvedUrl("AllAlbumsPage.qml"), { backTitle: "Albums" })
                         }
                     }
+                }
+            }
+
+            // Two rows of 170 pt tiles, scrolling sideways (one row with a single album).
+            GridView {
+                id: albumRows
+                objectName: "albumRows"
+                width: parent.width
+                readonly property real tile: 170
+                readonly property int rows: Library.albums.length > 1 ? 2 : 1
+                visible: Library.albums.length > 0
+                height: visible ? rows * cellHeight : 0
+                flow: GridView.FlowTopToBottom
+                cellWidth: tile + 12
+                cellHeight: tile + 44 + 12
+                leftMargin: KitTheme.margin
+                rightMargin: KitTheme.margin - 12
+                clip: true
+                interactive: contentWidth > width
+                boundsBehavior: Flickable.DragAndOvershootBounds
+                flickableDirection: Flickable.HorizontalFlick
+                model: Library.albums
+                delegate: AlbumTile {
+                    required property int index
+                    required property var modelData
+                    objectName: "albumCard" + index
+                    album: modelData
+                    size: albumRows.tile
+                    onClicked: page.openCollection("album", modelData.id, modelData.name)
                 }
             }
 

@@ -94,9 +94,38 @@ TestCase {
         compare(find(page(c), "songsRow").value, String(Library.trackCount))
         compare(find(page(c), "playlistsRow").value, String(Library.playlists.length))
         verify(Library.trackCount > 30)
-        compare(findAll(page(c), "albumTile").length, 6)       // recently added
+        compare(findAll(page(c), "albumTile").length, Math.min(12, Library.albums.length))  // recently added
         verify(!find(page(c), "emptyLibrary").visible)
         verify(!c.mini.visible)
+    }
+
+    // Rows: accent glyph (no tile), 48 pt; Edit instead of a rescan glyph; pull down rescans.
+    function test_libraryRootRowsEditAndPullToRefresh() {
+        const c = make()
+        const p = page(c)
+        const row = find(p, "albumsRow")
+        compare(row.height, 48)
+        verify(find(row, "rowGlyph"))
+        verify(!find(p, "rescanButton"))
+        // Edit says what it will do and offers a rescan
+        const before = Library.rescanRequests
+        mouseClick(find(p, "editButton"))
+        const sheet = find(c, "editSheet") || find(p, "editSheet")
+        tryVerify(() => sheet.presented, 2000)
+        wait(400)
+        const a0 = find(sheet, "action0")
+        mouseClick(a0)
+        compare(Library.rescanRequests, before + 1)
+        tryVerify(() => !sheet.presented, 2000)
+        wait(300)
+        // pull down past the threshold and let go
+        const list = find(p, "libraryList")
+        const start = list.mapToItem(tc, list.width / 2, 200)
+        mousePress(tc, start.x, start.y)
+        for (let i = 1; i <= 12; ++i)
+            mouseMove(tc, start.x, start.y + 20 * i, 30)
+        mouseRelease(tc, start.x, start.y + 240)
+        tryCompare(Library, "rescanRequests", before + 2, 2000)
     }
 
     function test_albumsGridOpensAnAlbumWithItsTracks() {
@@ -219,7 +248,7 @@ TestCase {
         verify(!c.nowPlaying.presented)
         mouseClick(find(c.mini, "miniCard"), 100, 28)
         tryVerify(() => c.nowPlaying.presented, 2000)
-        tryVerify(() => c.nowPlaying.sheet.position < 300, 3000)
+        tryVerify(() => c.nowPlaying.progress > 0.9995, 3000)
         compare(find(c.nowPlaying, "npTitle").text, Player.current.title)
         compare(find(c.nowPlaying, "npArtist").text, Player.current.artist)
     }
@@ -228,7 +257,7 @@ TestCase {
         const c = make()
         startAlbum(c)
         c.nowPlaying.open()
-        tryVerify(() => c.nowPlaying.sheet.position < 300, 3000)
+        tryVerify(() => c.nowPlaying.progress > 0.9995, 3000)
         const np = c.nowPlaying
         const first = Player.current.title
         // pause / resume
@@ -246,33 +275,328 @@ TestCase {
         tryVerify(() => find(np, "bigArt").scale < 0.9, 3000)
         mouseClick(find(np, "playPauseButton"))
         tryVerify(() => find(np, "bigArt").scale > 0.97, 3000)
-        // scrub to the middle
-        const area = find(np, "scrubArea")
-        mouseClick(area, area.width / 2, 10)
-        verify(Math.abs(Player.position - Player.duration / 2) < Player.duration * 0.03)
-        compare(find(np, "elapsed").text, Library.formatDuration(Player.position))
-        // volume
+        // a tap on the scrubber does nothing (relative sliders)
+        const scrub = find(np, "scrubber")
+        const before = Player.position
+        mouseClick(scrub, scrub.width * 0.9, scrub.height / 2)
+        verify(Math.abs(Player.position - before) < Player.duration * 0.02)
+        compare(find(np, "elapsedLabel").text, Library.formatDuration(Player.position))
+        // volume: drag left by a quarter of the track lowers it by a quarter
         const vol = find(np, "volumeSlider")
-        mouseClick(vol, vol.width * 0.25, vol.height / 2)
-        verify(Player.volume < 0.5)
+        mousePress(vol, vol.width * 0.5, vol.height / 2)
+        for (let i = 1; i <= 6; ++i)
+            mouseMove(vol, vol.width * (0.5 - 0.25 * i / 6), vol.height / 2, 30)
+        mouseRelease(vol, vol.width * 0.25, vol.height / 2)
+        verify(Math.abs(Player.volume - 0.55) < 0.03)
+    }
+
+    function test_scrubberRelativeDrag() {
+        const c = make()
+        startAlbum(c)
+        c.nowPlaying.open()
+        tryVerify(() => c.nowPlaying.progress > 0.9995, 3000)
+        const np = c.nowPlaying
+        Player.pause()
+        Player.seek(Player.duration * 0.2)
+        const scrub = find(np, "scrubber")
+        const w = scrub.track.width
+        const start = Player.position / Player.duration
+        // Press at 50 % of the track (not where the value is) and move 30 pt right.
+        mousePress(scrub, w * 0.5, scrub.height / 2)
+        for (let i = 1; i <= 6; ++i)
+            mouseMove(scrub, w * 0.5 + 5 * i, scrub.height / 2, 40)
+        verify(scrub.dragging)
+        // The track thickens and the labels show the scrub position.
+        tryVerify(() => scrub.track.height > 11, 2000)
+        compare(find(np, "elapsedLabel").text, Library.formatDuration((start + 30 / w) * Player.duration))
+        mouseRelease(scrub, w * 0.5 + 30, scrub.height / 2)
+        const expected = (start + 30 / w) * Player.duration
+        verify(Math.abs(Player.position - expected) < Player.duration * 0.005)
+        verify(Math.abs(Player.position - Player.duration * 0.5) > Player.duration * 0.1)
+        tryVerify(() => scrub.track.height < 7.5, 2000)
+    }
+
+    function test_bottomRowButtons() {
+        const c = make()
+        startAlbum(c)
+        c.nowPlaying.open()
+        tryVerify(() => c.nowPlaying.progress > 0.9995, 3000)
+        const np = c.nowPlaying
+        const row = find(np, "bottomRow")
+        const lyr = find(np, "lyricsToggle"), out = find(np, "outputButton"), q = find(np, "queueToggle")
+        verify(lyr && out && q)
+        // Lyrics, Play on, Queue at W/2 - 100, W/2, W/2 + 100; bottom 21 + 8 pt above the card bottom.
+        const cx = (it) => it.mapToItem(np, it.width / 2, 0).x
+        verify(Math.abs(cx(lyr) - (393 / 2 - 100)) < 1)
+        verify(Math.abs(cx(out) - 393 / 2) < 1)
+        verify(Math.abs(cx(q) - (393 / 2 + 100)) < 1)
+        const bottom = row.mapToItem(np, 0, row.height).y
+        verify(Math.abs(bottom - (807 - KitTheme.safeBottom - 8)) < 1)
+        // Shuffle / repeat are no longer in the bottom row.
+        verify(find(row, "shuffleToggle") === null)
+        verify(find(row, "repeatToggle") === null)
+        // Play on shows this phone.
+        mouseClick(out)
+        tryVerify(() => find(np, "outputMenu").visible, 1000)
+        mouseClick(find(np, "outputMenu"), 20, 20)
+        tryVerify(() => !find(np, "outputMenu").visible, 2000)
+    }
+
+    function test_nowPlayingIsAlwaysDark() {
+        const c = make()
+        startAlbum(c)
+        c.nowPlaying.open()
+        tryVerify(() => c.nowPlaying.progress > 0.9995, 3000)
+        const np = c.nowPlaying
+        verify(np.primary.hslLightness <= 0.33)
+        verify(np.secondary.hslLightness <= 0.33)
+        compare(find(np, "npTitle").color, Qt.color("white"))
+    }
+
+    // ---------------------------------------------------------------- the card: drag and morph
+
+    function test_dismissByDraggingArtwork() {
+        const c = make()
+        startAlbum(c)
+        c.nowPlaying.open()
+        tryVerify(() => c.nowPlaying.progress > 0.9995, 3000)
+        const np = c.nowPlaying
+        const art = find(np, "bigArt")
+        const p = art.mapToItem(tc, art.width / 2, art.height / 2)
+        mousePress(tc, p.x, p.y)
+        for (let i = 1; i <= 8; ++i)
+            mouseMove(tc, p.x, p.y + 25 * i, 80)
+        // follows the finger 1:1 (the card's top edge moved by the finger travel)
+        verify(Math.abs(np.card.y - (10 + 200)) < 12)
+        mouseRelease(tc, p.x, p.y + 200)
+        tryCompare(np, "presented", false, 2000)
+        tryVerify(() => !np.visible, 3000)
+        tryVerify(() => c.mini.opacity > 0.99, 2000)
+    }
+
+    function test_dragBelowThresholdSpringsBack() {
+        const c = make()
+        startAlbum(c)
+        c.nowPlaying.open()
+        tryVerify(() => c.nowPlaying.progress > 0.9995, 3000)
+        const np = c.nowPlaying
+        const art = find(np, "bigArt")
+        const p = art.mapToItem(tc, art.width / 2, art.height / 2)
+        mousePress(tc, p.x, p.y)
+        for (let i = 1; i <= 6; ++i)
+            mouseMove(tc, p.x, p.y + 10 * i, 80)
+        wait(150)
+        mouseRelease(tc, p.x, p.y + 60)
+        verify(np.presented)
+        tryVerify(() => np.progress > 0.99 && Math.abs(np.card.y - 10) < 1, 3000)
+    }
+
+    function test_dragOnScrubberDoesNotDismiss() {
+        const c = make()
+        startAlbum(c)
+        c.nowPlaying.open()
+        tryVerify(() => c.nowPlaying.progress > 0.9995, 3000)
+        const np = c.nowPlaying
+        const scrub = find(np, "scrubber")
+        const p = scrub.mapToItem(tc, scrub.width / 2, scrub.height / 2)
+        mousePress(tc, p.x, p.y)
+        for (let i = 1; i <= 8; ++i)
+            mouseMove(tc, p.x, p.y + 25 * i, 80)
+        mouseRelease(tc, p.x, p.y + 200)
+        wait(300)
+        verify(np.presented)
+        verify(np.progress > 0.99)
+    }
+
+    function test_miniDragOpens1to1() {
+        const c = make()
+        startAlbum(c)
+        const np = c.nowPlaying
+        const card = find(c.mini, "miniCard")
+        const p = card.mapToItem(tc, card.width / 2, card.height / 2)
+        mousePress(tc, p.x, p.y)
+        for (let i = 1; i <= 6; ++i)
+            mouseMove(tc, p.x, p.y - 25 * i, 80)
+        // the card's top edge is under the finger
+        verify(np.dragging)
+        verify(Math.abs(np.card.y - (p.y - 150)) <= 2)
+        // the artwork is part way between the mini art and the big art
+        const art = find(np, "bigArt")
+        verify(art.width > 36 && art.width < 330)
+        // rest, then let go: 150 of ~650 pt is less than 35 % of the travel, so it goes back down
+        wait(200)
+        mouseRelease(tc, p.x, p.y - 150)
+        tryVerify(() => !np.dragging, 1000)
+        tryVerify(() => !np.visible, 3000)
+        verify(!np.presented)
+    }
+
+    function test_flickOpens() {
+        const c = make()
+        startAlbum(c)
+        const np = c.nowPlaying
+        const card = find(c.mini, "miniCard")
+        const p = card.mapToItem(tc, card.width / 2, card.height / 2)
+        mousePress(tc, p.x, p.y)
+        mouseMove(tc, p.x, p.y - 20, 16)
+        mouseMove(tc, p.x, p.y - 50, 16)
+        mouseMove(tc, p.x, p.y - 90, 16)
+        mouseRelease(tc, p.x, p.y - 90, Qt.LeftButton, Qt.NoModifier, 10)
+        tryCompare(np, "presented", true, 1000)
+        tryVerify(() => np.progress > 0.99, 3000)
+    }
+
+    function test_miniPlayerGeometryAndTap() {
+        const c = make()
+        startAlbum(c)
+        const card = find(c.mini, "miniCard")
+        const tl = card.mapToItem(c, 0, 0)
+        compare(tl.x, 12)
+        compare(card.width, 393 - 24)
+        compare(card.height, 52)
+        compare(card.radius, 26)
+        // 8 pt above the tab bar
+        verify(Math.abs(tl.y + card.height + 8 - c.tabBar.mapToItem(c, 0, 0).y) < 0.5)
+        const art = find(c.mini, "miniArt")
+        compare(art.width, 36)
+        compare(art.mapToItem(card, 0, 0).x, 8)
+        // tap (not on a control) opens
+        mouseClick(card, 120, 26)
+        tryCompare(c.nowPlaying, "presented", true, 1000)
+        tryVerify(() => c.nowPlaying.progress > 0.9995, 3000)
+        // the content behind is scaled and the mini player has faded
+        verify(Math.abs(find(c, "musicContent").scale - 0.94) < 0.005)
+        verify(c.mini.opacity < 0.01)
+        // the grabber closes it
+        mouseClick(find(c.nowPlaying, "grabber"))
+        tryCompare(c.nowPlaying, "presented", false, 1000)
+        tryVerify(() => !c.nowPlaying.visible, 3000)
+    }
+
+    // ---------------------------------------------------------------- queue and lyrics
+
+    function openPane(c, toggle) {
+        c.nowPlaying.open()
+        tryVerify(() => c.nowPlaying.progress > 0.9995, 3000)
+        mouseClick(find(c.nowPlaying, toggle))
+        tryVerify(() => c.nowPlaying.paneProgress > 0.9995, 3000)
+        return c.nowPlaying
+    }
+
+    function test_queueHeaderShowsCurrent() {
+        const c = make()
+        startAlbum(c)
+        const np = openPane(c, "queueToggle")
+        const header = find(np, "queueHeader")
+        verify(header.visible && header.opacity > 0.95)
+        compare(find(header, "headerTitle").text, Player.current.title)
+        // the artwork moved into the 64 pt header
+        const art = find(np, "bigArt")
+        verify(Math.abs(art.width - 64) < 1)
+        const a = art.mapToItem(np.card, 0, 0)
+        verify(Math.abs(a.x - 28) < 1 && Math.abs(a.y - 40) < 1)
+        compare(find(np, "queueSource").text, "From " + Player.current.album)
+        // closing the queue reverses the morph
+        mouseClick(find(np, "queueToggle"))
+        tryVerify(() => np.paneProgress < 0.01, 3000)
+        tryVerify(() => art.width > 300, 3000)
+    }
+
+    function test_repeatCycleInQueue() {
+        const c = make()
+        startAlbum(c)
+        const np = openPane(c, "queueToggle")
+        mouseClick(find(np, "shuffleToggle"))
+        verify(Player.shuffle)
+        mouseClick(find(np, "shuffleToggle"))
+        verify(!Player.shuffle)
+        const rep = find(np, "repeatToggle")
+        mouseClick(rep)
+        compare(Player.repeat, 1)
+        verify(rep.active)
+        mouseClick(rep)
+        compare(Player.repeat, 2)
+        compare(rep.badge, "1")
+        mouseClick(rep)
+        compare(Player.repeat, 0)
+        verify(!rep.active)
+    }
+
+    function test_reorderMovesItem() {
+        const c = make()
+        startAlbum(c)
+        const np = openPane(c, "queueToggle")
+        const first = Player.upNext[0].title
+        const second = Player.upNext[1].title
+        const third = Player.upNext[2].title
+        tryVerify(() => findAll(np, "queueHandle").length >= 3, 2000)
+        const h = findAll(np, "queueHandle")[0]
+        const p = h.mapToItem(tc, h.width / 2, h.height / 2)
+        mousePress(tc, p.x, p.y)
+        for (let i = 1; i <= 8; ++i)
+            mouseMove(tc, p.x, p.y + 14 * i, 80)
+        mouseRelease(tc, p.x, p.y + 112)
+        compare(Player.upNext[0].title, second)
+        compare(Player.upNext[1].title, third)
+        compare(Player.upNext[2].title, first)
+        verify(np.presented)
+    }
+
+    function test_queueSwipeRemoves() {
+        const c = make()
+        startAlbum(c)
+        const np = openPane(c, "queueToggle")
+        const n = Player.upNext.length
+        const second = Player.upNext[1].title
+        tryVerify(() => findAll(np, "queueRow").length >= 2, 2000)
+        // nothing red at rest
+        const removes = findAll(np, "queueRemove")
+        for (let i = 0; i < removes.length; ++i)
+            verify(!removes[i].visible)
+        const row = findAll(np, "queueRow")[0]
+        const p = row.mapToItem(tc, row.width / 2, row.height / 2)
+        mousePress(tc, p.x, p.y)
+        for (let i = 1; i <= 6; ++i)
+            mouseMove(tc, p.x - 18 * i, p.y, 80)
+        mouseRelease(tc, p.x - 108, p.y)
+        const rm = findAll(np, "queueRemove")[0]
+        tryVerify(() => rm.visible && Math.abs(rm.width - 88) < 1, 2000)
+        mouseClick(rm)
+        compare(Player.upNext.length, n - 1)
+        compare(Player.upNext[0].title, second)
+    }
+
+    function test_lyricsPlaceholder() {
+        const c = make()
+        startAlbum(c)
+        const np = openPane(c, "lyricsToggle")
+        verify(np.showLyrics)
+        tryVerify(() => find(np, "lyricsEmpty").visible && find(np, "lyricsPane").opacity > 0.95, 2000)
+        verify(find(np, "lyricsToggle").active)
+    }
+
+    function test_lyricsAndQueueExclusive() {
+        const c = make()
+        startAlbum(c)
+        const np = openPane(c, "lyricsToggle")
+        mouseClick(find(np, "queueToggle"))
+        verify(np.showQueue)
+        verify(!np.showLyrics)
+        tryVerify(() => find(np, "lyricsPane").opacity < 0.01 && find(np, "queuePane").opacity > 0.95, 3000)
+        mouseClick(find(np, "lyricsToggle"))
+        verify(np.showLyrics)
+        verify(!np.showQueue)
+        mouseClick(find(np, "lyricsToggle"))
+        verify(!np.showLyrics)
+        tryVerify(() => np.paneProgress < 0.01, 3000)
     }
 
     function test_nowPlayingShuffleRepeatAndQueue() {
         const c = make()
         const album = startAlbum(c)
         c.nowPlaying.open()
-        tryVerify(() => c.nowPlaying.sheet.position < 300, 3000)
+        tryVerify(() => c.nowPlaying.progress > 0.9995, 3000)
         const np = c.nowPlaying
-        mouseClick(find(np, "shuffleToggle"))
-        verify(Player.shuffle)
-        mouseClick(find(np, "shuffleToggle"))
-        verify(!Player.shuffle)
-        mouseClick(find(np, "repeatToggle"))
-        compare(Player.repeat, 1)
-        mouseClick(find(np, "repeatToggle"))
-        compare(Player.repeat, 2)
-        mouseClick(find(np, "repeatToggle"))
-        compare(Player.repeat, 0)
         // queue
         verify(find(np, "queuePane").opacity < 0.1)
         mouseClick(find(np, "queueToggle"))
@@ -435,7 +759,7 @@ TestCase {
         const c = make()
         startAlbum(c)
         c.nowPlaying.open()
-        tryVerify(() => c.nowPlaying.sheet.position < 300, 3000)
+        tryVerify(() => c.nowPlaying.progress > 0.9995, 3000)
         c.tab = 1
         Chrome.showAlbum(Player.current.albumId)
         compare(c.tab, 0)

@@ -1,8 +1,8 @@
 import QtQuick
 import Tessera.Kit
 
-// A ListRow look-alike whose colour tile carries one of the app glyphs (ListRow only takes Kit icon
-// names): "Playlists", "Artists", ... on the Library page.
+// A Library root row ("Playlists", "Artists", ...): a 22 pt accent glyph (no colour tile), a 20 pt
+// title, optional count and a chevron; 48 pt tall, separator inset to the title.
 Item {
     id: row
     property string title
@@ -17,10 +17,10 @@ Item {
     signal clicked()
 
     implicitWidth: parent ? parent.width : 320
-    implicitHeight: KitTheme.rowHeight + 2
+    implicitHeight: 48
     width: parent ? parent.width : implicitWidth
 
-    readonly property real textLeft: KitTheme.margin + KitTheme.iconTile + KitTheme.spacing.m
+    readonly property real textLeft: KitTheme.margin + 22 + 14
 
     Rectangle {
         anchors.fill: parent
@@ -32,19 +32,13 @@ Item {
         opacity: row.pressed ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: row.pressed ? 0 : KitMotion.normal } }
     }
-    Rectangle {
+    Glyph {
+        objectName: "rowGlyph"
         x: KitTheme.margin
         anchors.verticalCenter: parent.verticalCenter
-        width: KitTheme.iconTile
-        height: KitTheme.iconTile
-        radius: 7
+        glyph: row.glyph
+        size: 22
         color: row.tint
-        Glyph {
-            anchors.centerIn: parent
-            glyph: row.glyph
-            size: 18
-            color: "#FFFFFF"
-        }
     }
     KitText {
         objectName: "rowTitle"
@@ -52,6 +46,8 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: trailingRow.x - x - KitTheme.spacing.s
         text: row.title
+        font.family: KitTheme.fontFamily
+        font.pixelSize: 20
     }
     Row {
         id: trailingRow

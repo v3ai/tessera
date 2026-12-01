@@ -61,6 +61,7 @@ Page {
         columns: 3
         selecting: page.selecting
         showFavoriteBadge: !page.isDeleted
+        showDaysLeft: page.isDeleted
         footerText: photos.count === 0 ? "" : (page.isDeleted ? "Photos are removed for good after 30 days." : photos.count + (photos.count === 1 ? " Photo" : " Photos"))
         Component.onCompleted: placeTimer.start()      // after the Page's own scroll-to-top
         Timer {

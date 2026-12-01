@@ -18,6 +18,7 @@
 #include <QQmlEngine>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QThreadPool>
 #include <algorithm>
@@ -199,6 +200,7 @@ void Library::refresh()
 
 void Library::reset()
 {
+    m_mockSettings.clear();
     loadState();
     rescan();
 }
@@ -783,7 +785,43 @@ QVariantMap Library::edit(const QString &path) const
     m[QStringLiteral("h")] = e.crop.height();
     m[QStringLiteral("enhance")] = e.enhance;
     m[QStringLiteral("edited")] = !e.isIdentity();
+    m[QStringLiteral("straighten")] = e.straighten;
+    m[QStringLiteral("flip")] = e.flipH;
+    QVariantMap adj;
+    for (auto it = e.adjust.cbegin(); it != e.adjust.cend(); ++it)
+        adj.insert(it.key(), it.value());
+    m[QStringLiteral("adjust")] = adj;
+    m[QStringLiteral("filter")] = e.filter;
+    m[QStringLiteral("filterAmount")] = e.filterAmount;
+    m[QStringLiteral("spec")] = e.toSpec();
     return m;
+}
+
+void Library::setEditSpec(const QString &path, const QString &spec)
+{
+    PhotoEdit e = PhotoEdit::fromSpec(spec);
+    if (e.crop.width() < 0.02 || e.crop.height() < 0.02)
+        e.crop = QRectF(0, 0, 1, 1);
+    if (e.isIdentity())
+        m_edits.remove(path);
+    else
+        m_edits.insert(path, e);
+    touch();
+}
+
+QString Library::normalizeSpec(const QString &spec) const
+{
+    return PhotoEdit::fromSpec(spec).toSpec();
+}
+
+QString Library::editThumbUrl(const QString &path, const QString &spec) const
+{
+    return QStringLiteral("image://photos/") + PhotoImageProvider::makeId(QStringLiteral("t"), normalizeSpec(spec), path);
+}
+
+QString Library::editUrl(const QString &path, const QString &spec) const
+{
+    return QStringLiteral("image://photos/") + PhotoImageProvider::makeId(QStringLiteral("f"), normalizeSpec(spec), path);
 }
 
 void Library::setEdit(const QString &path, int rotation, qreal x, qreal y, qreal w, qreal h, bool enhance)
@@ -938,4 +976,30 @@ void Library::saveState()
         f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
         f.commit();
     }
+}
+
+QString Library::settingsPath() const
+{
+    const QString env = qEnvironmentVariable("TESSERA_PHOTOS_SETTINGS");
+    if (!env.isEmpty())
+        return env;
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/tessera/photos.conf");
+}
+
+QVariant Library::setting(const QString &key, const QVariant &fallback) const
+{
+    if (m_mock)
+        return m_mockSettings.value(key, fallback);
+    QSettings s(settingsPath(), QSettings::IniFormat);
+    return s.value(key, fallback);
+}
+
+void Library::setSetting(const QString &key, const QVariant &value)
+{
+    if (m_mock) {
+        m_mockSettings.insert(key, value);
+        return;
+    }
+    QSettings s(settingsPath(), QSettings::IniFormat);
+    s.setValue(key, value);
 }

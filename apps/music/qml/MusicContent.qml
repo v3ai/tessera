@@ -2,7 +2,9 @@ import QtQuick
 import Tessera.Kit
 import TesseraApp.Music
 
-// The app UI (a plain Item so tests can create it without a window): Library and Search tabs, a mini player above the tab bar, the full player as a sheet.
+// The app UI (a plain Item so tests can create it without a window): Library and Search tabs, a
+// mini player above the tab bar, and the full player as a card that grows out of it. While the card
+// is up the content behind scales to 0.94 about its top centre and dims (both follow its progress).
 Item {
     id: win
     implicitWidth: 393
@@ -37,14 +39,27 @@ Item {
         libraryStack.push(Qt.resolvedUrl(file), props)
     }
 
-    Item {
+    // Behind the scaled content.
+    Rectangle {
         anchors.fill: parent
+        color: "black"
+        visible: np.progress > 0.001
+    }
+
+    Item {
+        id: content
+        objectName: "musicContent"
+        anchors.fill: parent
+        transformOrigin: Item.Top
+        scale: 1 - 0.06 * KitMotion.clamp(np.progress, 0, 1)
 
         NavigationStack {
             id: libraryStack
             objectName: "libraryStack"
             anchors.fill: parent
             visible: win.tab === 0
+            // A pull on the mini player passes over the lists: they must not take the drag over.
+            enabled: !np.dragging
             initialItem: Component { LibraryPage { } }
         }
         NavigationStack {
@@ -52,6 +67,7 @@ Item {
             objectName: "searchStack"
             anchors.fill: parent
             visible: win.tab === 1
+            enabled: !np.dragging
             initialItem: Component { SearchPage { } }
         }
 
@@ -59,9 +75,13 @@ Item {
             id: mini
             width: parent.width
             y: tabBar.y - height
-            visible: Player.active
-            opacity: Player.active ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: KitMotion.normal } }
+            nowPlaying: np
+            // Stays visible (if transparent) while a drag it started runs: hiding it would cancel the grab.
+            visible: Player.active && (opacity > 0.001 || np.dragging)
+            // Fades out over the first 20 % of the card's progress.
+            property real shown: Player.active ? 1 : 0
+            Behavior on shown { NumberAnimation { duration: KitMotion.normal } }
+            opacity: shown * (1 - KitMotion.clamp(np.progress / 0.2, 0, 1))
             onExpand: np.open()
         }
 
@@ -83,9 +103,17 @@ Item {
         }
     }
 
-    NowPlaying {
-        id: np
-        objectName: "nowPlayingHost"
+    // Dim behind the card.
+    Rectangle {
         anchors.fill: parent
+        color: "black"
+        opacity: 0.3 * KitMotion.clamp(np.progress, 0, 1)
+        visible: opacity > 0.001
+    }
+
+    NowPlayingCard {
+        id: np
+        anchors.fill: parent
+        miniPlayer: mini
     }
 }

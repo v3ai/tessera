@@ -34,6 +34,8 @@ class MusicLibrary : public QObject
     Q_PROPERTY(QVariantList artists READ artists NOTIFY changed)
     Q_PROPERTY(QVariantList playlists READ playlists NOTIFY playlistsChanged)
     Q_PROPERTY(int trackCount READ trackCount NOTIFY changed)
+    // How many times a rescan was asked for (pull to refresh, Scan Again); counts in mock mode too.
+    Q_PROPERTY(int rescanRequests READ rescanRequests NOTIFY rescanRequested)
 
 public:
     explicit MusicLibrary(QObject *parent = nullptr);
@@ -51,6 +53,7 @@ public:
     QVariantList artists() const { return m_artists; }
     QVariantList playlists() const { return m_playlists; }
     int trackCount() const { return m_tracks.size(); }
+    int rescanRequests() const { return m_rescanRequests; }
 
     // Load the cached index (if any), then rescan in the background. Mock: loads the fake data.
     Q_INVOKABLE void load();
@@ -82,6 +85,7 @@ public:
     Q_INVOKABLE static QString formatTotal(qint64 ms);
 
 Q_SIGNALS:
+    void rescanRequested();
     void changed();
     void rootPathChanged();
     void scanningChanged();
@@ -105,6 +109,7 @@ private:
 
     bool m_mock = false;
     bool m_scanning = false;
+    int m_rescanRequests = 0;
     bool m_loaded = false;
     QString m_root;
     QString m_dataDir;
