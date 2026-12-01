@@ -47,6 +47,10 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Hides 1.5 s after the last key or 2 s after the finger lifts; a horizontal flick toward the edge hides it at once;
   red silent badge while the ringer is off (expanded); Reduce Motion: fades only
 - Toasts dismiss on tap or swipe up
+- Toast style (overlays spec 7.4, OSD-3): 40 pt capsule, top edge at status bar + 6 pt, 16 pt padding, 18 pt
+  glyph, 8 pt gap, DemiBold text, light / dark glass; silent mode shows a red slashed bell (drawn here,
+  original work), the ringer a plain bell; appears from 20 pt above at scale 0.9 with the bouncy spring,
+  a replacing toast pulses 6 %; Reduce Motion fades only
 - Screens: `osd-volume.png`, `osd-volume-held.png`, `osd-volume-dark.png`, `osd-volume-held-dark.png`, `osd-toast.png`, `osd-toast-dark.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L osd` passes with no QML warnings
 - Existing tests in `modules/osd/tests/` keep passing (extend them, do not delete assertions without a core-request)
@@ -67,5 +71,7 @@ scripts/build.sh && ctest --test-dir build -L osd --output-on-failure
 build/bin/tessera-shot --script '[{"key":"volumeUp"},{"wait":700}]' --out modules/osd/screens/osd-volume.png
 build/bin/tessera-shot --dark --script '[{"key":"volumeUp"},{"wait":700}]' --out modules/osd/screens/osd-volume-dark.png
 build/bin/tessera-shot --script '[{"key":"volumeUp"},{"wait":700},{"drag":{"from":[360,320],"to":[360,280],"ms":300,"release":false}},{"wait":400}]' --out modules/osd/screens/osd-volume-held.png
+build/bin/tessera-shot --script '[{"wait":600},{"js":"Audio.silentMode = true"},{"wait":700}]' --out modules/osd/screens/osd-toast.png
+build/bin/tessera-shot --dark --script '[{"wait":600},{"js":"Audio.silentMode = true"},{"wait":700}]' --out modules/osd/screens/osd-toast-dark.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

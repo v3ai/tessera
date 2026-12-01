@@ -36,6 +36,7 @@ Item {
     property bool _shown: false
     property bool _dragging: false
     property string _toastIcon: ""
+    property bool _toastSlashed: false
     property bool _volumeMoved: false
     property bool _limitBuzzed: false
 
@@ -58,10 +59,11 @@ Item {
         toastShown = false
         toastAppear.animateTo(0)
     }
-    function toast(text, icon) {
+    function toast(text, icon, slashed) {
         if (toastShown) { toastPulse.snapTo(0.06); toastPulse.animateTo(0) }
         toastText = text
         _toastIcon = icon || ""
+        _toastSlashed = !!slashed
         toastShown = true
         toastAppear.animateTo(1)
         toastTimer.restart()
@@ -147,7 +149,7 @@ Item {
         function onMutedChanged() { root._volumeMoved = true }
         function onSilentModeChanged() {
             root.toast(Audio.silentMode ? qsTr("Silent mode") : qsTr("Ringer on"),
-                       Audio.silentMode ? "notifications-disabled-symbolic" : "notification-symbolic")
+                       "bell", Audio.silentMode)
         }
     }
     Connections {
@@ -216,11 +218,15 @@ Item {
         objectName: "osdToast"
         text: root.toastText
         iconName: root._toastIcon
+        slashed: root._toastSlashed
         visible: root.toastShown || toastAppear.value > 0.005
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Theme.statusBarHeight + Theme.spacing.s - (1 - toastAppear.value) * (height + Theme.statusBarHeight)
-        opacity: Math.min(1, toastAppear.value * 1.5)
-        scale: 0.9 + 0.1 * Math.min(1, toastAppear.value) + toastPulse.value
+        // Spec 7.4: top edge at statusBarHeight + 6, appears from 20 pt above at
+        // scale 0.9 with the bouncy spring; Reduce Motion fades only.
+        readonly property real restY: Theme.statusBarHeight + 6
+        y: ShellState.reduceMotion ? restY : restY - (1 - toastAppear.value) * 20
+        opacity: Motion.clamp(toastAppear.value * 1.5, 0, 1)
+        scale: ShellState.reduceMotion ? 1 : 0.9 + 0.1 * Math.min(1, toastAppear.value) + toastPulse.value
 
         MouseArea {
             objectName: "osdToastTouch"

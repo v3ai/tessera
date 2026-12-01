@@ -125,6 +125,32 @@ Item {
             compare(osd.toastText, "Orientation lock off")
         }
 
+        // ---- toast restyle (overlays spec 7.4, OSD-3)
+        function test_toastGeometryAndSlashedBell() {
+            var toast = findChild(osd, "osdToast")
+            Audio.silentMode = true
+            tryVerify(function() { return Math.abs(toast.y - (Theme.statusBarHeight + 6)) < 0.5 }, 2000)
+            compare(toast.height, 40)
+            verify(findChild(toast, "osdToastSlash").visible, "silent: slashed bell")
+            compare(findChild(toast, "osdToastText").font.weight, Font.DemiBold)
+            var glyph = findChild(toast, "osdToastGlyph")
+            compare(glyph.width, 18)
+            var p = glyph.mapToItem(toast, 0, 0)
+            fuzzyCompare(p.x, 16, 0.5)                          // 16 pt padding
+            Audio.silentMode = false
+            verify(!findChild(toast, "osdToastSlash").visible, "ringer on: plain bell")
+            osd.dismissToast()
+        }
+        function test_toastReduceMotionFadesOnly() {
+            ShellState.reduceMotion = true
+            var toast = findChild(osd, "osdToast")
+            osd.toast("Hello", "")
+            compare(toast.scale, 1)
+            compare(toast.y, Theme.statusBarHeight + 6)
+            osd.dismissToast()
+            ShellState.reduceMotion = false
+        }
+
         function test_genericToast() {
             osd.toast("Hello", "")
             compare(findChild(osd, "osdToastText").text, "Hello")
