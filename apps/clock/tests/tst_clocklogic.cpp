@@ -30,6 +30,7 @@ private slots:
     void repeatLabels();
     void unitFiles();
     void toneIsAValidWav();
+    void stopwatchResumesAfterRestart();
 
     void managerPersistsAlarms();
     void managerFiresAndSwitchesOffOneTimeAlarm();
@@ -427,4 +428,34 @@ void TstClockLogic::staleInstanceDoesNotOverwrite()
 }
 
 QTEST_GUILESS_MAIN(TstClockLogic)
+// The persisted state is all a fresh process needs: with a fake clock the face continues where
+// it was, a paused one stays put, and broken input is cleaned up.
+void TstClockLogic::stopwatchResumesAfterRestart()
+{
+    const qint64 t0 = 1'800'000'000'000LL;
+    QVariantMap saved{{"running", true}, {"startedAt", double(t0)}, {"accumulated", 5000.0},
+                      {"laps", QVariantList{QVariantMap{{"lap", 1200.0}, {"total", 1200.0}},
+                                            QVariantMap{{"lap", 2300.0}, {"total", 3500.0}}}}};
+    // "restart": nothing but the map survives; three seconds later the face reads 8 s
+    const QVariantMap restored = ClockLogic::normalizeStopwatch(saved, t0 + 3000);
+    QCOMPARE(ClockLogic::stopwatchElapsed(restored, t0 + 3000), 8000);
+    QCOMPARE(ClockLogic::stopwatchElapsed(restored, t0 + 60000), 65000);
+    QCOMPARE(restored.value("laps").toList().size(), 2);
+    QCOMPARE(restored.value("lastLapTotal").toLongLong(), 3500);
+    QCOMPARE(restored.value("laps").toList().at(1).toMap().value("lap").toLongLong(), 2300);
+    // paused: time does not move
+    saved["running"] = false;
+    QCOMPARE(ClockLogic::stopwatchElapsed(saved, t0 + 99999), 5000);
+    QCOMPARE(ClockLogic::normalizeStopwatch(saved, t0).value("startedAt").toLongLong(), 0);
+    // the wall clock went back: never negative, never in the future
+    saved["running"] = true;
+    QCOMPARE(ClockLogic::stopwatchElapsed(saved, t0 - 5000), 5000);
+    // garbage
+    const QVariantMap junk{{"accumulated", -40.0}, {"laps", QVariantList{QVariantMap{{"total", 900.0}}, QVariantMap{{"total", 100.0}}}}};
+    const QVariantMap clean = ClockLogic::normalizeStopwatch(junk, t0);
+    QCOMPARE(clean.value("accumulated").toLongLong(), 0);
+    QCOMPARE(clean.value("laps").toList().size(), 1);
+    QCOMPARE(ClockLogic::stopwatchElapsed({}, t0), 0);
+}
+
 #include "tst_clocklogic.moc"

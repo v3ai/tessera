@@ -41,6 +41,13 @@ QByteArray timerUnit(const QString &id, qint64 fireMs, const QString &zone, cons
 QByteArray serviceUnit(const QString &id, const QString &exe, const QString &kind = QStringLiteral("alarm"));
 QString unitBaseName(const QString &id, const QString &kind = QStringLiteral("alarm"));
 
+// Stopwatch state as persisted: {running, startedAt (ms since epoch, wall clock), accumulated (ms
+// before the current run), laps [{lap, total}] oldest first, lastLapTotal}. normalizeStopwatch()
+// drops garbage (negative values, a start in the future after the clock went back is clamped to
+// `nowMs`); stopwatchElapsed() is the time on the face at `nowMs`.
+QVariantMap normalizeStopwatch(const QVariantMap &state, qint64 nowMs);
+qint64 stopwatchElapsed(const QVariantMap &state, qint64 nowMs);
+
 // Short alarm tone as a 16-bit mono WAV.
 QByteArray alarmToneWav();
 

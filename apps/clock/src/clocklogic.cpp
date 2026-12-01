@@ -255,6 +255,39 @@ QByteArray serviceUnit(const QString &id, const QString &exe, const QString &kin
         .toUtf8();
 }
 
+QVariantMap normalizeStopwatch(const QVariantMap &state, qint64 nowMs)
+{
+    const bool running = state.value(QStringLiteral("running")).toBool();
+    qint64 startedAt = state.value(QStringLiteral("startedAt")).toLongLong();
+    if (running && (startedAt <= 0 || startedAt > nowMs))
+        startedAt = nowMs;
+    const qint64 accumulated = qMax<qint64>(0, state.value(QStringLiteral("accumulated")).toLongLong());
+    QVariantList laps;
+    qint64 lastTotal = 0;
+    for (const QVariant &v : state.value(QStringLiteral("laps")).toList()) {
+        const QVariantMap m = v.toMap();
+        const qint64 total = m.value(QStringLiteral("total")).toLongLong();
+        if (total < lastTotal)
+            break;                                  // out of order: keep what is consistent
+        laps.append(QVariantMap{{QStringLiteral("lap"), double(total - lastTotal)}, {QStringLiteral("total"), double(total)}});
+        lastTotal = total;
+    }
+    return {{QStringLiteral("running"), running},
+            {QStringLiteral("startedAt"), double(running ? startedAt : 0)},
+            {QStringLiteral("accumulated"), double(accumulated)},
+            {QStringLiteral("laps"), laps},
+            {QStringLiteral("lastLapTotal"), double(lastTotal)}};
+}
+
+qint64 stopwatchElapsed(const QVariantMap &state, qint64 nowMs)
+{
+    const QVariantMap s = normalizeStopwatch(state, nowMs);
+    qint64 e = s.value(QStringLiteral("accumulated")).toLongLong();
+    if (s.value(QStringLiteral("running")).toBool())
+        e += nowMs - s.value(QStringLiteral("startedAt")).toLongLong();
+    return e;
+}
+
 QByteArray alarmToneWav()
 {
     constexpr int rate = 22050;

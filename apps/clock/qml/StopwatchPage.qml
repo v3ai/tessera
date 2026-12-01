@@ -18,12 +18,31 @@ Page {
 
     function _now() { return Date.now() }
     function _update() { elapsed = accumulated + (running ? _now() - startedAt : 0) }
+    // The state is saved on every change (start, stop, lap, reset) and restored when the page is
+    // created, so a run keeps going while the app is closed (wall-clock start time).
+    function _save() {
+        ClockCore.saveStopwatch(running || accumulated > 0 || laps.length > 0
+                                ? { running: running, startedAt: startedAt, accumulated: accumulated,
+                                    laps: laps, lastLapTotal: lastLapTotal }
+                                : {})
+    }
+    function _restore() {
+        const s = ClockCore.loadStopwatch()
+        accumulated = s.accumulated || 0
+        startedAt = s.startedAt || 0
+        laps = s.laps || []
+        lastLapTotal = s.lastLapTotal || 0
+        running = !!s.running
+        _update()
+    }
+    Component.onCompleted: _restore()
     function start() {
         if (running)
             return
         startedAt = _now()
         running = true
         _update()
+        _save()
     }
     function stop() {
         if (!running)
@@ -31,6 +50,7 @@ Page {
         _update()
         accumulated = elapsed
         running = false
+        _save()
     }
     function toggle() { running ? stop() : start() }
     function lap() {
@@ -41,6 +61,7 @@ Page {
         next.push({ lap: elapsed - lastLapTotal, total: elapsed })
         lastLapTotal = elapsed
         laps = next
+        _save()
     }
     function reset() {
         if (running)
@@ -49,6 +70,7 @@ Page {
         elapsed = 0
         lastLapTotal = 0
         laps = []
+        _save()
     }
     // Rows newest first: the lap in progress, then the finished ones; best green, worst red.
     readonly property var rows: {

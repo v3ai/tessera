@@ -75,7 +75,8 @@ zero on the first field).
 
 ## Data
 
-`$XDG_DATA_HOME/tessera-app-clock/clock.json` (Qt `AppDataLocation`): `{"alarms":[{id,hour,minute,days:[1..7],label,enabled,snooze}], "cities":[{name,zone,country}]}`.
+`$XDG_DATA_HOME/tessera-app-clock/clock.json` (Qt `AppDataLocation`): `{"alarms":[{id,hour,minute,days:[1..7],label,enabled,snooze}], "cities":[{name,zone,country}], "stopwatch":{running,startedAt,accumulated,laps:[{lap,total}],lastLapTotal}}`.
+The stopwatch is saved on start / stop / lap / reset with a wall-clock start time, so a run keeps going while the app is closed.
 Days are Qt day-of-week numbers (1 = Monday). Each writer re-reads the file and patches only its key.
 
 ## Tests

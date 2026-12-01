@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QJsonValue>
 #include <QObject>
 #include <QTimer>
 #include <QVariantList>
@@ -42,6 +43,11 @@ public:
     Q_INVOKABLE QVariantList loadCities();
     Q_INVOKABLE void saveCities(const QVariantList &cities);
 
+    // Stopwatch state (see ClockLogic::normalizeStopwatch), stored next to the cities so a run
+    // survives closing the app. Memory only in mock mode. `{}` clears it.
+    Q_INVOKABLE QVariantMap loadStopwatch() const;
+    Q_INVOKABLE void saveStopwatch(const QVariantMap &state);
+
 signals:
     void tick();
 
@@ -50,5 +56,7 @@ private:
     bool m_use24h = true;
     QString m_localZone;
     QVariantList m_mockCities;
+    QVariantMap m_mockStopwatch;
+    void writeKey(const QString &key, const QJsonValue &value);
     QTimer m_timer;
 };

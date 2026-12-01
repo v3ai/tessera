@@ -53,6 +53,7 @@ TestCase {
         KitSettings.darkOverride = -1
         AlarmManager.stopRinging()
         AlarmManager.clearEvents()
+        ClockCore.saveStopwatch({})
     }
     // Let springs settle before the temporary objects go away (a destroyed running animation warns).
     function cleanup() { wait(300) }
@@ -380,6 +381,39 @@ TestCase {
         compare(p.timers.length, before + 1)
         compare(p.timers[0].total, 330000)
         p.remove(p.timers[0].id)
+    }
+
+    // ------------------------------------------------------------ stopwatch persistence
+    function test_stopwatchSurvivesRecreation() {
+        let p = page(swComp)
+        p.start()
+        wait(250)
+        p.lap()
+        wait(150)
+        const lapsBefore = p.laps.length
+        const started = p.startedAt
+        // the page (and with it the app) goes away
+        p.stack.destroy()
+        wait(300)
+        p = page(swComp)
+        verify(p.running)
+        compare(p.startedAt, started)
+        compare(p.laps.length, lapsBefore)
+        verify(p.elapsed >= 400)
+        // stopped and reset states come back as well
+        p.stop()
+        const held = p.elapsed
+        p.stack.destroy()
+        wait(300)
+        p = page(swComp)
+        verify(!p.running)
+        compare(p.elapsed, held)
+        p.reset()
+        p.stack.destroy()
+        wait(300)
+        p = page(swComp)
+        compare(p.elapsed, 0)
+        compare(p.laps.length, 0)
     }
 
     // ------------------------------------------------------------ tint and formats
