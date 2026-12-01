@@ -2,6 +2,8 @@
 #pragma once
 
 #include <QList>
+#include <QLoggingCategory>
+#include <QSize>
 #include <QString>
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +15,10 @@
 // app builds its own `libcamerasrc` / `pipewiresrc` pipeline instead. GStreamer is loaded with
 // dlopen so the app builds without its headers and still runs (with "No camera") where it is not
 // installed. Only ABI-stable public structs of GStreamer 1.x are mirrored here.
+// "tessera.camera" (info on by default): devices, every pipeline tried and every bus error with
+// its debug string, so a device log says exactly what failed.
+Q_DECLARE_LOGGING_CATEGORY(lcCamera)
+
 namespace gstrt {
 
 using gboolean = int;
@@ -117,6 +123,8 @@ struct Api {
     char *(*deviceGetDisplayName)(Device *);
     Structure *(*deviceGetProperties)(Device *);
     Element *(*deviceCreateElement)(Device *, const char *);
+    Caps *(*deviceGetCaps)(Device *);
+    char *(*capsToString)(const Caps *);
     // gstreamer-app
     Sample *(*appSinkTryPullSample)(Element *, ClockTime);
     // glib / gobject
@@ -124,6 +132,7 @@ struct Api {
     void (*gErrorFree)(GErrorMirror *);
     void (*gListFree)(GListMirror *);
     const char *(*gTypeName)(GType);
+    const char *(*gQuarkToString)(std::uint32_t);
 };
 
 // GStreamer, loaded and initialised once (thread safe); nullptr when it is not installed or
@@ -133,6 +142,13 @@ const Api *api();
 bool hasElement(const char *factory);
 // Message text of a GError (freed).
 QString takeError(GErrorMirror *error);
+// A GError taken apart (freed): domain ("gst-resource-error-quark", ...), code and message.
+struct ErrorInfo {
+    QString domain;
+    int code = 0;
+    QString message;
+};
+ErrorInfo takeErrorInfo(GErrorMirror *error);
 // Type flags of a bus message (GST_MESSAGE_TYPE).
 unsigned messageType(Message *message);
 // Name of the element that posted a message ("" when unknown).
@@ -146,9 +162,16 @@ struct DeviceInfo {
     QString driver;            // v4l2: kernel driver ("uvcvideo", "qcom-camss", ...)
     QString location;          // "front", "back", "external" or ""
     int rotation = -1;         // sensor mounting rotation in degrees, -1 unknown
-    Device *device = nullptr;  // referenced for the life of the process
+    QString caps;              // what the provider says the device can stream (for logs)
+    QList<QSize> sizes;        // fixed frame sizes found in those caps, largest first
+    Device *device = nullptr;  // referenced until the list is probed again
 };
-// Probes the video source providers once and caches the result (GUI thread).
-const QList<DeviceInfo> &videoDevices();
+// Probes the video source providers once and caches the result (GUI thread). `refresh` probes
+// again (a PipeWire camera node or a libcamera device that was not there at start); elements made
+// from the old devices stay valid, the old DeviceInfo::device pointers do not.
+const QList<DeviceInfo> &videoDevices(bool refresh = false);
+// Fixed frame sizes in a caps string ("width=(int)1920, height=(int)1080"), largest first, no
+// duplicates. Ranges are left out: they say nothing about what the sensor really gives.
+QList<QSize> sizesInCaps(const QString &caps);
 
 } // namespace gstrt

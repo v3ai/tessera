@@ -3,9 +3,13 @@
 
 #include <QLibrary>
 #include <QLoggingCategory>
+#include <QRegularExpression>
+#include <algorithm>
 #include <mutex>
 
 Q_LOGGING_CATEGORY(lcGstRuntime, "tessera.camera.gstreamer", QtWarningMsg)
+// What a device run needs to tell what failed: devices, pipelines, bus errors. On by default.
+Q_LOGGING_CATEGORY(lcCamera, "tessera.camera", QtInfoMsg)
 
 namespace gstrt {
 
@@ -69,11 +73,14 @@ Api *load()
     ok &= resolve(gst, "gst_device_get_display_name", a.deviceGetDisplayName);
     ok &= resolve(gst, "gst_device_get_properties", a.deviceGetProperties);
     ok &= resolve(gst, "gst_device_create_element", a.deviceCreateElement);
+    ok &= resolve(gst, "gst_device_get_caps", a.deviceGetCaps);
+    ok &= resolve(gst, "gst_caps_to_string", a.capsToString);
     ok &= resolve(app, "gst_app_sink_try_pull_sample", a.appSinkTryPullSample);
     ok &= resolve(glib, "g_free", a.gFree);
     ok &= resolve(glib, "g_error_free", a.gErrorFree);
     ok &= resolve(glib, "g_list_free", a.gListFree);
     ok &= resolve(gobject, "g_type_name", a.gTypeName);
+    ok &= resolve(glib, "g_quark_to_string", a.gQuarkToString);
     if (!ok)
         return nullptr;
     GErrorMirror *err = nullptr;
@@ -119,6 +126,19 @@ QString takeError(GErrorMirror *error)
     return s;
 }
 
+ErrorInfo takeErrorInfo(GErrorMirror *error)
+{
+    ErrorInfo info;
+    if (!error)
+        return info;
+    const Api *a = api();
+    const char *domain = a ? a->gQuarkToString(error->domain) : nullptr;
+    info.domain = QString::fromUtf8(domain ? domain : "");
+    info.code = error->code;
+    info.message = takeError(error);
+    return info;
+}
+
 unsigned messageType(Message *message)
 {
     return message ? reinterpret_cast<MessageMirror *>(message)->type : 0u;
@@ -142,16 +162,36 @@ static QString structString(const Api *a, Structure *s, const char *key)
     return v ? QString::fromUtf8(v) : QString();
 }
 
-const QList<DeviceInfo> &videoDevices()
+QList<QSize> sizesInCaps(const QString &caps)
+{
+    static const QRegularExpression re(QStringLiteral("width=\\(int\\)(\\d+), height=\\(int\\)(\\d+)"));
+    QList<QSize> sizes;
+    for (auto it = re.globalMatch(caps); it.hasNext();) {
+        const QRegularExpressionMatch m = it.next();
+        const QSize s(m.captured(1).toInt(), m.captured(2).toInt());
+        if (!s.isEmpty() && !sizes.contains(s))
+            sizes.append(s);
+    }
+    std::stable_sort(sizes.begin(), sizes.end(), [](const QSize &x, const QSize &y) {
+        return qint64(x.width()) * x.height() > qint64(y.width()) * y.height();
+    });
+    return sizes;
+}
+
+const QList<DeviceInfo> &videoDevices(bool refresh)
 {
     static QList<DeviceInfo> list;
     static bool probed = false;
-    if (probed)
+    if (probed && !refresh)
         return list;
     probed = true;
     const Api *a = api();
     if (!a)
         return list;
+    for (const DeviceInfo &old : std::as_const(list))
+        if (old.device)
+            a->objectUnref(old.device);
+    list.clear();
     void *monitor = a->deviceMonitorNew();
     if (!monitor)
         return list;
@@ -193,8 +233,15 @@ const QList<DeviceInfo> &videoDevices()
             info.rotation = r.toInt();
         if (props)
             a->structureFree(props);
-        qCDebug(lcGstRuntime, "video source '%s' (%s%s%s)", qPrintable(info.name), qPrintable(info.kind),
-               info.path.isEmpty() ? "" : ", ", qPrintable(info.path));
+        if (Caps *caps = a->deviceGetCaps(dev)) {
+            char *text = a->capsToString(caps);
+            info.caps = QString::fromUtf8(text ? text : "");
+            a->gFree(text);
+            a->miniObjectUnref(caps);
+            info.sizes = sizesInCaps(info.caps);
+        }
+        qCInfo(lcCamera, "video source '%s' (%s%s%s) caps: %s", qPrintable(info.name), qPrintable(info.kind),
+               info.path.isEmpty() ? "" : ", ", qPrintable(info.path), qPrintable(info.caps.left(600)));
         list.append(info);
     }
     a->gListFree(devices);

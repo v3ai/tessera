@@ -7,8 +7,7 @@
 #include <QLoggingCategory>
 #include <QMediaDevices>
 #include <QRegularExpression>
-
-Q_LOGGING_CATEGORY(lcSources, "tessera.camera.sources", QtWarningMsg)
+#include <QVariantMap>
 
 namespace {
 
@@ -79,17 +78,29 @@ int CameraSources::positionHint(const QString &description, const QString &locat
 
 void CameraSources::probe()
 {
+    probeWith(false);
+}
+
+void CameraSources::reprobe()
+{
+    probeWith(true);
+}
+
+void CameraSources::probeWith(bool refresh)
+{
     m_qt.clear();
     m_pipeline.clear();
     m_report.clear();
     m_fallback.clear();
 
     const QString forced = qEnvironmentVariable("TESSERA_CAMERA_PIPELINE").trimmed().toLower();
+    // "test" and the misbehaving test sources ("test-unnegotiated", ...; see PipelineCamera).
+    const bool forcedTest = forced == QLatin1String("test") || forced.startsWith(QLatin1String("test-"));
 
     // GStreamer's own view (also tells which Qt devices are raw nodes and which are libcamera).
     QList<gstrt::DeviceInfo> gst;
-    if (forced != QLatin1String("test") && forced != QLatin1String("none"))
-        gst = gstrt::videoDevices();
+    if (!forcedTest && forced != QLatin1String("none"))
+        gst = gstrt::videoDevices(refresh);
     bool libcameraPresent = false;
     for (const gstrt::DeviceInfo &g : gst) {
         if (g.kind == QLatin1String("libcamera") || g.kind == QLatin1String("pipewire"))
@@ -100,8 +111,11 @@ void CameraSources::probe()
             e.kind = g.kind;
             e.position = positionHint(g.name, g.location);
             e.rotation = g.rotation;
+            e.sizes = g.sizes;
             m_pipeline.append(e);
         }
+        m_report << QStringLiteral("gstreamer device '%1': %2%3").arg(g.name, g.kind,
+                                                                       g.driver.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(g.driver));
     }
     // libcamera devices first (in-process, no extra hop), then PipeWire ones.
     std::stable_sort(m_pipeline.begin(), m_pipeline.end(),
@@ -142,8 +156,6 @@ void CameraSources::probe()
         std::stable_sort(m_qt.begin(), m_qt.end(),
                          [](const Entry &a, const Entry &b) { return rank(a.kind) < rank(b.kind); });
     }
-    for (const Entry &e : std::as_const(m_pipeline))
-        m_report << QStringLiteral("gstreamer '%1': %2").arg(e.name, e.kind);
 
     // The own pipeline: libcamerasrc when libcamera cameras were seen (or nothing was seen at all:
     // its device provider may be missing), else pipewiresrc when PipeWire offers a camera.
@@ -158,22 +170,30 @@ void CameraSources::probe()
     else if (pipewireDevices && PipelineCamera::sourceAvailable(QStringLiteral("pipewire")))
         own = QStringLiteral("pipewire");
 
-    if (forced == QLatin1String("test")) {
+    if (forcedTest) {
         m_backend = PipelineCamera::sourceAvailable(forced) ? forced : QStringLiteral("none");
         Entry e;
-        e.name = QStringLiteral("test");
-        e.kind = QStringLiteral("test");
+        e.name = forced;
+        e.kind = forced;
         m_pipeline = { e };
     } else if (forced == QLatin1String("none")) {
         m_backend = QStringLiteral("none");
     } else if (forced == QLatin1String("libcamera") || forced == QLatin1String("pipewire")) {
         m_backend = PipelineCamera::sourceAvailable(forced) ? forced : QStringLiteral("none");
-    } else if (!m_qt.isEmpty()) {
+    } else if (forced == QLatin1String("qt")) {
+        m_backend = m_qt.isEmpty() ? QStringLiteral("none") : QStringLiteral("qt");
+        m_fallback = own;
+    } else if (!m_qt.isEmpty() && (m_qt.first().kind == QLatin1String("v4l2") || own.isEmpty())) {
+        // A webcam (or no own pipeline here): Qt Multimedia first.
         m_backend = QStringLiteral("qt");
         m_fallback = own;
     } else {
+        // libcamera / PipeWire cameras: the own pipeline first, Qt Multimedia as the last resort.
         m_backend = own.isEmpty() ? QStringLiteral("none") : own;
+        if (!own.isEmpty() && !m_qt.isEmpty())
+            m_fallback = QStringLiteral("qt");
     }
+    m_allPipeline = m_pipeline;
     if (m_backend == QLatin1String("libcamera") || m_backend == QLatin1String("pipewire")) {
         // Only devices of the chosen kind can be flipped between.
         QList<Entry> same;
@@ -185,7 +205,7 @@ void CameraSources::probe()
     m_report << QStringLiteral("backend %1%2").arg(m_backend,
                                                    m_fallback.isEmpty() ? QString() : QStringLiteral(" (fallback %1)").arg(m_fallback));
     for (const QString &line : std::as_const(m_report))
-        qCDebug(lcSources, "%s", qPrintable(line));
+        qCInfo(lcCamera, "sources: %s", qPrintable(line));
     m_probed = true;
     emit changed();
 }
@@ -233,6 +253,42 @@ QString CameraSources::pipelineDevice(bool front) const
     if (i < 0 || m_pipeline.at(i).kind == QLatin1String("test"))
         return QString();
     return m_pipeline.at(i).name;
+}
+
+QVariantList CameraSources::pipelineCandidates(bool front) const
+{
+    QVariantList list;
+    if (m_backend.startsWith(QLatin1String("test")) || m_backend == QLatin1String("none") || m_backend.isEmpty()) {
+        if (m_backend.startsWith(QLatin1String("test")))
+            list << QVariantMap { { QStringLiteral("source"), m_backend }, { QStringLiteral("device"), QString() } };
+        return list;
+    }
+    // The chosen kind first (libcamera when there is one), then the other.
+    QStringList kinds { QStringLiteral("libcamera"), QStringLiteral("pipewire") };
+    if (m_backend == QLatin1String("pipewire") || (m_backend == QLatin1String("qt") && m_fallback == QLatin1String("pipewire")))
+        kinds = QStringList { QStringLiteral("pipewire"), QStringLiteral("libcamera") };
+    for (const QString &kind : std::as_const(kinds)) {
+        if (!PipelineCamera::sourceAvailable(kind))
+            continue;
+        QList<Entry> same;
+        for (const Entry &e : std::as_const(m_allPipeline))
+            if (e.kind == kind)
+                same << e;
+        const int i = pick(same, front);
+        if (i < 0) {
+            // libcamerasrc without a device provider still opens the first camera.
+            if (kind == QLatin1String("libcamera") && m_allPipeline.isEmpty())
+                list << QVariantMap { { QStringLiteral("source"), kind }, { QStringLiteral("device"), QString() } };
+            continue;
+        }
+        QVariantList sizes;
+        for (const QSize &s : same.at(i).sizes)
+            sizes << s;
+        list << QVariantMap { { QStringLiteral("source"), kind },
+                              { QStringLiteral("device"), same.at(i).name },
+                              { QStringLiteral("sizes"), sizes } };
+    }
+    return list;
 }
 
 QString CameraSources::kindFor(bool front) const
@@ -306,4 +362,9 @@ bool CameraSources::hasCustomFocus(int supportedFeatures)
 bool CameraSources::cameraHasCustomFocus(QCamera *camera)
 {
     return camera && camera->supportedFeatures().testFlag(QCamera::Feature::CustomFocusPoint);
+}
+
+void CameraSources::log(const QString &line)
+{
+    qCInfo(lcCamera, "%s", qPrintable(line));
 }

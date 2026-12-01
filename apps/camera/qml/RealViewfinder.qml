@@ -18,7 +18,14 @@ Item {
     readonly property real zoom: ctl ? ctl.zoom : 1
     readonly property bool videoMode: ctl ? ctl.mode === "video" : false
     readonly property bool hasDevice: sources.qtDeviceCount > 0
-    readonly property bool available: hasDevice && cam.error === Camera.NoError
+    readonly property bool available: hasDevice && cam.error === Camera.NoError && errorText === ""
+    // Why there is no picture ("" while it works): the Qt Multimedia error or the watchdog.
+    property string errorText: ""
+    readonly property string errorDetail: errorText !== "" ? "Qt Multimedia, " + cam.cameraDevice.description : ""
+    readonly property bool starting: false
+    // Stops for good (before another backend takes the camera).
+    property bool released: false
+    property bool _restarting: false
     readonly property bool canFlip: hasDevice && sources.qtDeviceCount > 1
     readonly property bool flashSupported: available && (cam.isFlashModeSupported(Camera.FlashOn) || cam.isTorchModeSupported(Camera.TorchOn))
     // QCamera::Feature::CustomFocusPoint, checked in C++: Qt 6.12 has no `Camera.Feature` in QML.
@@ -78,6 +85,12 @@ Item {
         _recStart = Date.now()
         recorder.record()
     }
+    function retry() {
+        errorText = ""
+        _restarting = true
+        Qt.callLater(() => { root._restarting = false })
+    }
+    function release() { released = true }
     function stopRecording() {
         if (recorder.recorderState !== MediaRecorder.StoppedState)
             recorder.stop()
@@ -115,7 +128,8 @@ Item {
         id: session
         camera: Camera {
             id: cam
-            active: root.ctl ? root.ctl.running && root.hasDevice : false
+            active: root.ctl ? root.ctl.running && root.hasDevice && !root.released && !root._restarting
+                               && root.errorText === "" : false
             // Only what CameraSources allows: never the default device, which can be a raw
             // camera-subsystem node.
             cameraDevice: root.sources.qtDevice(root.front)
@@ -126,8 +140,11 @@ Item {
             // A bounded stream (<= 1920 px): Qt otherwise asks for the largest size the device lists.
             onCameraDeviceChanged: root._applyFormat()
             onErrorOccurred: (error, errorString) => {
-                if (root.ctl && root.ctl.running)
-                    root.backendFailed(errorString)
+                root.sources.log("qt camera '" + cameraDevice.description + "' error " + error + ": " + errorString)
+                if (root.ctl && root.ctl.running && !root.released) {
+                    root.errorText = errorString !== "" ? errorString : "The camera could not be started"
+                    root.backendFailed(root.errorText)
+                }
             }
             onActiveChanged: {
                 root._frames = 0
@@ -223,8 +240,11 @@ Item {
         id: watchdog
         interval: 6000
         onTriggered: {
-            if (cam.active && root._frames === 0 && root.ctl && root.ctl.running)
-                root.backendFailed("No picture from the camera")
+            if (cam.active && root._frames === 0 && root.ctl && root.ctl.running && !root.released) {
+                root.sources.log("qt camera '" + cam.cameraDevice.description + "': no frame in 6 s")
+                root.errorText = "No picture from the camera"
+                root.backendFailed(root.errorText)
+            }
         }
     }
 

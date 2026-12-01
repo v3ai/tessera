@@ -10,6 +10,11 @@ Item {
     readonly property bool front: ctl ? ctl.front : false
     readonly property real zoom: ctl ? ctl.zoom : 1
     readonly property bool available: true
+    readonly property string errorText: ""
+    readonly property string errorDetail: ""
+    readonly property bool starting: false
+    function retry() { }
+    function release() { }
     readonly property real minZoom: 1
     readonly property real maxZoom: videoMode ? hwMaxZoom : (hwMaxZoom >= 2 ? hwMaxZoom : (digitalCapable ? 4 : hwMaxZoom))
     readonly property real digitalZoom: digitalCapable ? zoom / Math.min(zoom, hwMaxZoom) : 1
