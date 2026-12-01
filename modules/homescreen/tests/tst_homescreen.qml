@@ -88,8 +88,9 @@ Item {
                 const same = prev !== null && Math.abs(r.x - prev.x) < 0.01 && Math.abs(r.y - prev.y) < 0.01
                              && r.width > 0 && Math.abs(r.width - prev.width) < 0.01
                 prev = r
-                return same && !home.pagerMoving && !home.overlayUp
-            }, 5000, "the home screen settles")
+                // Two equal looks alone pass between two slow frames: also every item at its target.
+                return same && !home.pagerMoving && !home.overlayUp && itemsSettled()
+            }, 5000 * Session.timeoutScale, "the home screen settles")
             return item.mapToItem(root, 0, 0, item.width, item.height)
         }
         function drag(x0, y0, x1, y1, steps, release, delay) {
