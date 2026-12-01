@@ -18,6 +18,7 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QTimer>
 #include <QtWaylandCompositor/QWaylandCompositor>
@@ -30,10 +31,12 @@
 #include "clientbuffers.h"
 #include "framethrottle.h"
 #include "hardwarekeys.h"
+#include "incubationcontroller.h"
 #include "processreaper.h"
 #include "protocolversions.h"
 #include "session.h"
 #include "shellstate.h"
+#include "startuptrace.h"
 #include "xwaylandsatellite.h"
 
 #include <memory>
@@ -232,6 +235,7 @@ static void publishX11DisplayFile(const QString &display, QCoreApplication *app)
 
 int main(int argc, char *argv[])
 {
+    StartupTrace::markMain();
     // Environment that must exist before QGuiApplication.
     if (hasArg(argc, argv, "--mock"))
         qputenv("TESSERA_MOCK", "1");
@@ -317,6 +321,9 @@ int main(int argc, char *argv[])
 
     QQmlApplicationEngine engine;
     engine.addImportPath(qmlImportDir());
+    // Asynchronous creation (the slots Main defers past the first frame) in slices between
+    // events, without rendering a frame per slice (src/incubationcontroller.h).
+    engine.setIncubationController(new IncubationController(&app));
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.loadFromModule("Tessera.Shell", "Compositor");
@@ -328,6 +335,14 @@ int main(int argc, char *argv[])
     for (QWindow *w : QGuiApplication::topLevelWindows())
         if (w->objectName() == QLatin1String("outputWindow"))
             outputWindow = qobject_cast<QQuickWindow *>(w);
+    // Boot time on the log ("tessera: startup: ..."): Main is a visual child of the output window.
+    QQuickItem *shellRoot = nullptr;
+    if (outputWindow) {
+        for (QQuickItem *c : outputWindow->contentItem()->childItems())
+            if (c->objectName() == QLatin1String("shell"))
+                shellRoot = c;
+    }
+    (new StartupTrace(&app))->shellCreated(outputWindow, shellRoot);
     if (compositor) {
         auto *viewporter = new QWaylandViewporter(compositor);
         if (compositor->isCreated())
