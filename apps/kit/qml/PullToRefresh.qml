@@ -23,7 +23,22 @@ Item {
 
     readonly property Item _page: _findPage(flickable)
     // Scroll offset from the resting position, excluding the hold (negative = pulled down).
-    readonly property real _s: flickable ? flickable.contentY - flickable.originY + flickable.topMargin - _hold : 0
+    // Updated from change signals, not a binding: the hold spring can tick synchronously while
+    // the spinner's properties are being written, and a bound offset re-entered those bindings
+    // (binding loops on the spinner's opacity / visible).
+    property real _s: 0
+    function _updateS() {
+        const f = flickable
+        _s = f ? f.contentY - f.originY + f.topMargin - _hold : 0
+    }
+    onFlickableChanged: _updateS()
+    on_HoldChanged: _updateS()
+    Connections {
+        target: root.flickable
+        function onContentYChanged() { root._updateS() }
+        function onOriginYChanged() { root._updateS() }
+        function onTopMarginChanged() { root._updateS() }
+    }
     // Distance the content is pulled below its resting top edge.
     readonly property real pull: Math.max(0, -_s)
     readonly property real progress: KitMotion.clamp(pull / threshold, 0, 1)
@@ -146,8 +161,24 @@ Item {
         // While held it rides in the middle of the hold gap, just above the content.
         readonly property real centre: root._gapTop + (root._hold > 0 ? root.pull - root._hold / 2 : root.pull / 2)
         y: centre - height / 2
-        visible: (root.pull > 2 || root.refreshing || root._ending) && opacity > 0.01
-                 && centre > root._gapTop - 4
+        // Shown while pulled, refreshing or fading out, and below the top of the gap. Set from
+        // change handlers, not bound: making the spinner visible can tick the hold spring
+        // synchronously, which moves the content and re-enters the binding (binding loop).
+        visible: false
+        function _update() {
+            const on = (root.pull > 2 || root.refreshing || root._ending) && centre > root._gapTop - 4
+            if (visible !== on)
+                visible = on
+        }
+        onCentreChanged: _update()
+        Component.onCompleted: _update()
+        Connections {
+            target: root
+            function onPullChanged() { indicator._update() }
+            function onRefreshingChanged() { indicator._update() }
+            function on_EndingChanged() { indicator._update() }
+            function on_GapTopChanged() { indicator._update() }
+        }
         opacity: root._ending ? 0 : (root.refreshing ? 1 : KitMotion.clamp(root.pull / 24, 0, 1))
         scale: root._ending ? 0.6 : 1
         Behavior on opacity { enabled: root._ending; NumberAnimation { duration: 200 } }
