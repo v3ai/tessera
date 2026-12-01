@@ -201,6 +201,7 @@ app apply live and each property writes only its own key. Other Settings keys: `
  30 appswitcher         Tessera.AppSwitcher  home indicator, home/switcher gestures
  25 search              Tessera.Search
   0 underlay            ── Backdrops.underlay: the source blurred by Materials ──
+      21 android        Tessera.Android      (AndroidLaunchSplash)
       20 appwindows     Tessera.AppSwitcher (AppWindowLayer)
       10 homescreen     Tessera.HomeScreen
        0 wallpaper      Tessera.Wallpaper    (Backdrops.wallpaper)

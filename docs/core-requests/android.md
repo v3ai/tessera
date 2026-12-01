@@ -3,7 +3,7 @@
 Spec: `docs/specs/android.md`. Module README: `modules/android/README.md`.
 
 ## Shell: load Tessera.Android, own org.tessera.Android1 from start, add the "android" slot
-- Status: open
+- Status: done (shell wiring, ARCHITECTURE z-order table)
 - Need (exact change, shell owner):
   1. `shell/CMakeLists.txt`: add `Tessera.Android` to the `DEPENDS` list of `tessera_module(shell ...)`.
   2. `shell/Main.qml`: `import Tessera.Android` next to the other module imports.

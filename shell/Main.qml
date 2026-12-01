@@ -7,6 +7,7 @@
 //      0  wallpaper           Tessera.Wallpaper      Wallpaper
 //     10  homescreen          Tessera.HomeScreen     HomeScreen  (embeds AppLibrary, widgets)
 //     20  appwindows          Tessera.AppSwitcher    AppWindowLayer
+//     21  android             Tessera.Android        AndroidLaunchSplash (covers the app area while Android boots)
 //   overlays:
 //     25  search              Tessera.Search         SearchOverlay
 //     30  appswitcher         Tessera.AppSwitcher    AppSwitcher (cards + home gesture);
@@ -40,6 +41,7 @@ import Tessera.Power
 import Tessera.Setup
 import Tessera.Keyboard
 import Tessera.Services
+import Tessera.Android
 
 Item {
     id: shell
@@ -49,7 +51,7 @@ Item {
 
     // Instantiate the service singletons eagerly so their side effects
     // (hardware key wiring, registry entries, D-Bus watchers) exist from the start.
-    readonly property var services: [Battery, Network, Bluetooth, Audio, Display, Rotation, Media, Telephony, Flashlight]
+    readonly property var services: [Battery, Network, Bluetooth, Audio, Display, Rotation, Media, Telephony, Flashlight, Android]
 
     Item {
         id: underlay
@@ -64,6 +66,7 @@ Item {
         }
         ShellSlot { id: homeSlot; name: "homescreen"; z: 10; sourceComponent: Component { HomeScreen {} } }
         ShellSlot { name: "appwindows"; z: 20; sourceComponent: Component { AppWindowLayer {} } }
+        ShellSlot { name: "android"; z: 21; sourceComponent: Component { AndroidLaunchSplash {} } }
     }
 
     ShellSlot { id: searchSlot; name: "search"; z: 25; sourceComponent: Component { SearchOverlay {} } }
