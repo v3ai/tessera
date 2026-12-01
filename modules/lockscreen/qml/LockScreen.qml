@@ -101,6 +101,114 @@ Item {
 
     visible: ShellState.locked || exiting
 
+    // ---- face unlock (biometrics spec 7)
+    // Face unlock is on (the padlock shows; closed while the passcode is required).
+    readonly property bool faceOn: LockFace.available && LockFace.enabled && LockFace.enrolled && LockAuth.passcodeSet
+    readonly property bool faceMatched: faceOn && LockFace.matched
+    // Unlocking needs the pad: a passcode is set and no face match is waiting.
+    readonly property bool needsPasscode: LockAuth.passcodeSet && !faceMatched
+    // How the current unlock was earned ("passcode" | "face" | "none").
+    property string _unlockMethod: "none"
+    // The running scan was started by the user (padlock tap, pad face key): a failure buzzes.
+    property bool _userScan: false
+    // The pad rescans once per opening (swipe up).
+    property bool _padRescanned: false
+    // "Face unlock unavailable" on the pad for 3 s after a scan hit a busy camera / darkness.
+    property bool faceUnavailableShown: false
+    Timer { id: faceUnavailableTimer; interval: 3000; onTriggered: root.faceUnavailableShown = false }
+    // A match reveals "When Unlocked" notification previews (7.4; until core has
+    // ShellState.lockAuthenticated, docs/core-requests/lockscreen.md).
+    Binding {
+        target: NotificationStore
+        property: "lockAuthenticated"
+        value: root.faceMatched && ShellState.locked
+    }
+    // "Blink to unlock" after 1 s of waiting for a blink.
+    property bool blinkHintShown: false
+    Timer { id: blinkHintTimer; interval: 1000; onTriggered: root.blinkHintShown = LockFace.state === "FaceAwaitingBlink" }
+
+    function faceScan(reason) {
+        if (!LockFace.allowed || LockFace.scanning || faceMatched)
+            return
+        _userScan = reason === "tap" || reason === "pad"
+        LockFace.scan(reason)
+    }
+    // Pad message line text for a face policy reason (5.3).
+    function faceReasonText(reason) {
+        switch (reason) {
+        case "boot": return qsTr("Your passcode is required after a restart")
+        case "idle": return qsTr("Your passcode is required after 48 hours")
+        case "passcodeAge": return qsTr("Your passcode is required to keep face unlock on")
+        case "faceFailures": return qsTr("Face not recognized. Enter your passcode.")
+        case "lockdown": return qsTr("Your passcode is required")
+        case "settings": return qsTr("Your passcode is required to use face unlock")
+        case "model": return qsTr("Set up face unlock again in Settings")
+        default: return ""
+        }
+    }
+    function failedText(n) {
+        return n === 1 ? qsTr("1 Failed Passcode Attempt") : qsTr("%1 Failed Passcode Attempts").arg(n)
+    }
+    // Pad message line, by precedence: delay > failures > face reason > face unavailable (4.7).
+    readonly property string padMessage: {
+        if (LockAuth.lockedOut)
+            return _lockoutText(LockAuth.lockoutRemaining)
+        if (LockAuth.failedAttempts > 0)
+            return failedText(LockAuth.failedAttempts)
+        if (faceOn && LockFace.passcodeRequired)
+            return faceReasonText(LockFace.requireReason)
+        if (faceUnavailableShown)
+            return qsTr("Face unlock unavailable")
+        return ""
+    }
+    // The format is assumed and two codes were wrong: "Passcode Options" replaces the count (4.1).
+    readonly property bool padOptionsAvailable: !LockAuth.lockedOut && !LockAuth.formatKnown && LockAuth.failedAttempts >= 2
+
+    Connections {
+        target: LockFace
+        function onMatchedChanged() {
+            if (!root.faceMatched || root.exiting || !ShellState.locked)
+                return
+            if (root.padOpen) {
+                // Matched while the pad is up: the digits go, the layer leaves from the pad (7.1).
+                keypad.clear()
+                root._unlockMethod = "face"
+                root.unlock(0)
+            } else if (LockFace.openOnMatch) {
+                // Open on Match (LS-3): unlock from rest at once.
+                root._unlockMethod = "face"
+                root.unlock(0)
+            } else {
+                // Open padlock, "Swipe up to open" and one bounce of the home indicator.
+                root.hintShown = false
+                hintBounce.snapTo(0)
+                hintBounce.animateTo(12)
+                hintDrop.restart()
+            }
+        }
+        function onStateChanged() {
+            if (LockFace.state === "FaceAwaitingBlink") {
+                blinkHintTimer.restart()
+            } else {
+                blinkHintTimer.stop()
+                root.blinkHintShown = false
+            }
+        }
+        function onScanFinished(result) {
+            const user = root._userScan
+            root._userScan = false
+            if (result === "failed") {
+                lockGlyph.shake()
+                // Only a scan the user asked for buzzes (the phone may lie on a table, 7.5).
+                if (user)
+                    Haptics.notification(Haptics.Error)
+            } else if (result === "cameraBusy" || result === "tooDark") {
+                root.faceUnavailableShown = true
+                faceUnavailableTimer.restart()
+            }
+        }
+    }
+
     // ------------------------------------------------------------ state ---
     SpringValue {
         id: layerLift
@@ -122,9 +230,13 @@ Item {
         layerLift.snapTo(0)
         pad.snapTo(0)
         ShellState.lockProgress = 0   // the layer covers the screen (snapTo(0) may not have changed it)
-        keypad.clear()
+        keypad.resetMode()
         ShellState.pendingLaunchAppId = ""
         NotificationStore.dropPending()
+        _unlockMethod = "none"
+        _userScan = false
+        _padRescanned = false
+        faceUnavailableShown = false
         // Failures and lockout deliberately survive a re-lock; only a correct code clears them.
     }
 
@@ -132,11 +244,18 @@ Item {
         padOpen = true
         pad.animateTo(1, velocity === undefined ? 0 : velocity / travel)
         layerLift.animateTo(0)
+        // Swiping up rescans once (no automatic scan otherwise: 5.4).
+        if (!_padRescanned && LockFace.allowed && !LockFace.scanning) {
+            _padRescanned = true
+            faceScan("pad")
+            _userScan = false
+        }
     }
     // Cancel: whatever waited for the unlock (an app to open, a notification tap or action) is dropped.
     function closePad() {
         padOpen = false
-        keypad.clear()
+        _padRescanned = false
+        keypad.resetMode()
         ShellState.pendingLaunchAppId = ""
         NotificationStore.dropPending()
         pad.animateTo(0)
@@ -157,11 +276,15 @@ Item {
         const app = ShellState.pendingLaunchAppId
         ShellState.pendingLaunchAppId = ""
         padOpen = false
+        // The passcode path already reported itself (notePasscodeUnlock on the right code).
+        if (_unlockMethod !== "passcode")
+            LockFace.noteUnlock(_unlockMethod)
+        _unlockMethod = "none"
         ShellState.locked = false
         ShellState.lockProgress = 0
         layerLift.snapTo(0)
         pad.snapTo(0)
-        keypad.clear()
+        keypad.resetMode()
         // Everything the lock screen listed has been seen: it moves to the history section.
         NotificationStore.markAllSeen()
         if (app.length > 0 && AppModel.indexOf(app) >= 0) {
@@ -173,10 +296,13 @@ Item {
 
     // Swipe-up entry point: with a passcode the keypad comes first.
     function requestUnlock(velocity) {
-        if (LockAuth.passcodeSet)
+        if (needsPasscode) {
             openPad(velocity)
-        else
+        } else {
+            // A face match unlocks with no pad (the "no passcode" path, 7.1).
+            _unlockMethod = faceMatched ? "face" : "none"
             unlock(velocity)
+        }
     }
 
     function _cameraAppId() {
@@ -246,10 +372,16 @@ Item {
     Connections {
         target: LockAuth
         function onVerified(ok) {
-            if (!root.padOpen)
+            if (!root.padOpen || root.exiting)
                 return
             if (ok) {
-                // No success haptic: the layer flying away is the feedback.
+                // Quiet success haptic, the dots stay filled while the layer leaves (4.4).
+                keypad.accept()
+                // Teach the format (only its length is stored) when it was assumed or chosen (4.1).
+                if (!LockAuth.formatKnown || LockAuth.sessionFormat !== "")
+                    LockAuth.learnFormat(keypad.lastSubmitted)
+                LockFace.notePasscodeUnlock()
+                root._unlockMethod = "passcode"
                 root.unlock(0)
             } else {
                 keypad.reject()
@@ -435,7 +567,7 @@ Item {
             }
             // Acting on a notification needs the same authentication as unlocking.
             onLockedActionRequested: (id, key) => {
-                if (LockAuth.passcodeSet)
+                if (root.needsPasscode)
                     NotificationStore.requestUnlock(id, key)
                 else
                     NotificationStore.invokeAction(id, key)
@@ -569,14 +701,58 @@ Item {
             enabled: root.padOpen && !root.exiting
             digits: LockAuth.digits
             variableLength: LockAuth.variableLength
-            keysEnabled: root.padOpen && !LockAuth.lockedOut && !LockAuth.busy && !root.exiting
+            keysEnabled: root.padOpen && !LockAuth.lockedOut && !root.exiting
+            busy: LockAuth.busy
+            dimmed: LockAuth.lockedOut
             title: LockAuth.lockedOut ? qsTr("Phone Unavailable") : qsTr("Enter Passcode")
-            message: LockAuth.lockedOut
-                     ? qsTr("Try again in %1").arg(root._lockoutText(LockAuth.lockoutRemaining))
-                     : (LockAuth.failedAttempts > 0
-                        ? qsTr("%n failed passcode attempt(s)", "", LockAuth.failedAttempts) : "")
+            message: root.padMessage
+            optionsAvailable: root.padOptionsAvailable
+            backdropSource: lockWallpaper
+            // Face key: when face unlock may be tried now; hidden during a passcode delay (4.7, 7.6).
+            faceKeyVisible: LockFace.allowed && !LockAuth.lockedOut
+            faceScanning: LockFace.scanning
+            faceDimmed: LockFace.state === "FaceCameraBusy" || LockFace.state === "FaceTooDark"
             onCompleted: (code) => LockAuth.verify(code)
             onCancelled: root.closePad()
+            onFaceRequested: root.faceScan("pad")
+            onFormatChosen: (kind, length) => LockAuth.chooseFormat(kind, length)
+        }
+
+        // ---- padlock (face unlock on): closed, scanning, open on a match (7.2)
+        LockGlyph {
+            id: lockGlyph
+            objectName: "lockGlyph"
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 50
+            visible: root.faceOn && opacity > 0.01
+            // Not shown on the pad (a match there unlocks straight away).
+            opacity: 1 - root.padShown
+            open: root.faceMatched
+            scanning: LockFace.scanning
+            Accessible.role: Accessible.Button
+            Accessible.name: open ? qsTr("Unlocked") : qsTr("Locked")
+            Accessible.onPressAction: root.faceScan("tap")
+            onTapped: {
+                if (root._gestureEnabled && !root.faceMatched)
+                    root.faceScan("tap")
+            }
+        }
+
+        // ---- "Swipe up to open" (matched) / "Blink to unlock" (waiting for a blink), 7.3
+        ShellText {
+            objectName: "lockOpenHint"
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: homeIndicator.y - 16 - height
+            text: root.faceMatched ? qsTr("Swipe up to open") : qsTr("Blink to unlock")
+            Accessible.role: Accessible.StaticText
+            Accessible.name: root.faceMatched ? qsTr("Unlocked. Swipe up to open.") : text
+            font: Theme.subheadline
+            color: Theme.onWallpaperSecondary
+            opacity: openHintFade.value * (1 - root.padShown)
+            visible: opacity > 0.01
+            readonly property bool wanted: root.faceMatched || (root.faceOn && root.blinkHintShown)
+            onWantedChanged: openHintFade.animateTo(wanted ? 1 : 0)
+            SpringValue { id: openHintFade; preset: Motion.fade }
         }
 
         // ---- "Swipe up to unlock" hint (tap on empty wallpaper)
@@ -587,7 +763,7 @@ Item {
             text: qsTr("Swipe up to unlock")
             font: Theme.subheadline
             color: Theme.onWallpaperSecondary
-            opacity: hintFade.value * (1 - root.padShown)
+            opacity: hintFade.value * (1 - root.padShown) * (root.faceMatched ? 0 : 1)
             visible: opacity > 0.01
         }
 
@@ -646,8 +822,12 @@ Item {
         }
     }
 
+    // "Try again in 1 minute" / "... N minutes" / "... 1 hour": rounded up, minutes below an hour (4.7).
     function _lockoutText(seconds) {
-        return seconds >= 60 ? qsTr("%1 min").arg(Math.ceil(seconds / 60)) : qsTr("%1 s").arg(seconds)
+        const minutes = Math.max(1, Math.ceil(seconds / 60))
+        if (minutes >= 60)
+            return qsTr("Try again in 1 hour")
+        return minutes === 1 ? qsTr("Try again in 1 minute") : qsTr("Try again in %1 minutes").arg(minutes)
     }
 
     // ---------------------------------------------------------- gesture ---
@@ -666,7 +846,7 @@ Item {
     function _dragMoved(distance) {
         if (_sideways)
             return
-        if (LockAuth.passcodeSet) {
+        if (needsPasscode) {
             // The layer follows the finger a little (rubber-banded)
             // while the keypad and its veil arrive underneath.
             const d = Math.max(0, distance)
@@ -720,7 +900,8 @@ Item {
     Item {
         id: middleZone
         objectName: "lockMiddleZone"
-        y: Theme.safeArea.top
+        // Starts under the padlock (and its 44 pt hit area) while face unlock is on.
+        y: root.faceOn ? lockGlyph.y + lockGlyph.height + 11 : Theme.safeArea.top
         width: root.width
         height: Math.max(0, root.contentTop - y)
         TapHandler {

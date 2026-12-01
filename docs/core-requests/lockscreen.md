@@ -18,7 +18,7 @@
 - Workaround meanwhile: mock only.
 
 ## Setting the passcode
-- Status: open
+- Status: done (setup changes the account password through services' PasscodeAuth, task SU-1; Settings ST-1)
 - Need: a settings UI (setup assistant or a settings app) to enable `LockAuth.passcodeSet`; today it is the `[lock] passcode=true` key in `lockscreen.conf`.
 - Workaround meanwhile: edit the file; PAM service `tessera` must exist (see modules/lockscreen/README.md).
 
@@ -74,3 +74,32 @@
 - Why: the now playing platter has previous / next and an output button; in mock mode they have no visible effect.
 - Workaround meanwhile: the platter emits `transportInvoked(action)` / `outputRequested()`; the output button does nothing else.
 
+
+## ShellState.lockAuthenticated (biometrics spec 7.4, task CO-1)
+- Status: open
+- Need: `ShellState.lockAuthenticated` (bool, written by lockscreen: true while locked and face-matched, false
+  on screen off / unlock), then add it to the lockscreen README `Writes:` line.
+- Why: notifications reveals "When Unlocked" previews after a match without depending on the lock screen.
+- Workaround meanwhile: the lock screen binds `NotificationStore.lockAuthenticated` to `LockFace.matched && locked`.
+  `NotificationStore` already follows `ShellState.lockAuthenticated` by name once it exists, so the switch needs no
+  notifications change; the lock screen then writes ShellState instead.
+
+## PAM `nodelay` for the lock screen service (biometrics spec 4.2, task PK-1)
+- Status: open (packaging)
+- Need: `packaging/pam.d/tessera` auth line `auth required pam_unix.so nodelay`, with the comment
+  `# nodelay: Tessera applies its own escalating delays (docs/specs/biometrics.md 4.6).`
+- Why: pam_unix sleeps about 2 s after a wrong password; together with the shell's own 1 min .. 1 h delays a wrong
+  code feels hung. `LockAuth` also sets a no-op `PAM_FAIL_DELAY` callback (guarded by `#ifdef PAM_FAIL_DELAY`),
+  which covers Linux-PAM, but the service file should say it too.
+
+## services' FaceAuth / PasscodeAuth (biometrics spec 3.5, 3.6)
+- Status: info for the services owner / architect
+- `LockAuth` and `LockFace` look up `Tessera.Services/PasscodeAuth` and `Tessera.Services/FaceAuth` with
+  `QQmlEngine::singletonInstance` when the engine creates them and forward everything (no link dependency, nothing
+  to wire). Names they rely on: FaceAuth `state` (enum keys `FaceIdle` .. `FaceError`), `scanning`, `matched`,
+  `allowed`, `requireReason`, `failedAttempts`, `openOnMatch`, `requireBlink`, `scan(reason)`, `cancel()`,
+  `requirePasscode(reason)`, `notePasscodeUnlock()`, `noteUnlock(method)`, signal `scanFinished(result)`;
+  PasscodeAuth as spec 3.6 (`verify` -> `verified`, `learnFormat`, `reset`, `kind`, `digits`, `formatKnown`,
+  `busy`, `failedAttempts`, `lockedOut`, `lockoutRemaining`).
+- Until then the built-in fallbacks (PAM / legacy record / mock for passcodes, a fake for face) keep the lock
+  screen, power and setup working; the fake also registers itself as Registry `"FaceAuth"`.
