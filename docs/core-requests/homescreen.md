@@ -103,3 +103,17 @@
 - What: a QML `Timer` (re)started from a handler of `SpringValue.running` / `settled` makes Qt print
   `QUnifiedTimer::stopAnimationDriver: driver is not running` in tests. The page control's 1.5 s dots hold is a
   `NumberAnimation` for that reason. Proposed: emit those signals after the tick (queued).
+
+## Shared wallpaper blur in Material (paging performance)
+- Status: done on `fix/homescreen-paging-perf` (core files touched: `Material.qml`, `Backdrops.qml`); core owner please review
+- What: every `Material { source: Backdrops.wallpaper }` used to capture its own padded rect of the wallpaper and run a
+  full MultiEffect blur (capture + blur levels + composite, ~5-7 offscreen passes) whenever its rect moved. On a page
+  swipe that happened on every frame for every widget and folder tile, ~20 passes per frame on average and 50-60 while
+  two pages with widgets were on screen (measured with `QSG_RENDER_TIMING=1`, scripted swipes under Xvfb), which the
+  Adreno 619 at 1080x2340 cannot keep at 60 fps.
+- Now: Materials over the wallpaper (`Material.shared`) share one blurred copy of the whole wallpaper per
+  (blur, saturation, blurMax), made by `Backdrops.acquireBlur()` / `releaseBlur()` (`Backdrops.sharedBlurCount` for tests).
+  It re-renders only when the wallpaper changes; a moving Material re-renders one small textured pass. Paging now averages
+  ~4 passes per frame (main pass + the moving tiles). Look unchanged (screenshots compared with a 3 % fuzz).
+- Follow-ups for core: document `Material.shared` and `Backdrops.acquireBlur` in the core README; a GL-path test in
+  tst_core (the QML tests run on the software renderer, where Materials draw their fallback and never share).
