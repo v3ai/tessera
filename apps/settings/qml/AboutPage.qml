@@ -12,7 +12,13 @@ Page {
         anchors.fill: parent
 
         ListSection {
-            ListRow { objectName: "nameRow"; title: "Name"; value: SystemInfo.deviceName; selectable: false }
+            ListRow {
+                objectName: "nameRow"
+                title: "Name"
+                value: SystemInfo.deviceName
+                chevron: true
+                onClicked: page.stack.push(Qt.resolvedUrl("RenamePage.qml"))
+            }
             ListRow { objectName: "modelRow"; title: "Model"; value: SystemInfo.model; selectable: false }
             ListRow { objectName: "osRow"; title: "Software"; value: SystemInfo.osName + " " + SystemInfo.osVersion; selectable: false }
             ListRow { objectName: "kernelRow"; title: "Kernel"; value: SystemInfo.kernel; selectable: false }

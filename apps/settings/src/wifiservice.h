@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 #include <memory>
@@ -37,6 +38,12 @@ public:
     virtual void join(const QString &ssid, const QString &password) = 0;
     virtual void disconnectFromNetwork() = 0;
     virtual void forget(const QString &ssid) = 0;
+    // Network page: {configureIp, ipv4Address, subnetMask, router, configureDns, dns, autoJoin}. The address
+    // values are filled for the current network only.
+    virtual QVariantMap details(const QString &ssid) const = 0;
+    virtual void setAutoJoin(const QString &ssid, bool on) = 0;
+    // "Other...": a network that does not broadcast its name. An empty password means an open network.
+    virtual void joinHidden(const QString &ssid, const QString &password) = 0;
 Q_SIGNALS:
     void changed();
     void joinFinished(const QString &ssid, bool ok, const QString &error);
@@ -57,6 +64,7 @@ class WifiService : public QObject
     Q_PROPERTY(bool scanning READ scanning NOTIFY changed)
     Q_PROPERTY(QVariantList networks READ networks NOTIFY changed)      // visible, strongest first
     Q_PROPERTY(QVariantList knownNetworks READ knownNetworks NOTIFY changed) // saved, out of range
+    Q_PROPERTY(QVariantList known READ known NOTIFY changed)                 // every saved network, by name
     Q_PROPERTY(QString connectedSsid READ connectedSsid NOTIFY changed)
     Q_PROPERTY(QString joining READ joining NOTIFY changed)
     Q_PROPERTY(QString lastError READ lastError NOTIFY changed)
@@ -72,6 +80,7 @@ public:
     bool scanning() const { return m_b->scanning(); }
     QVariantList networks() const;
     QVariantList knownNetworks() const;
+    QVariantList known() const;
     QString connectedSsid() const;
     QString joining() const { return m_joining; }
     QString lastError() const { return m_error; }
@@ -80,6 +89,9 @@ public:
     Q_INVOKABLE void join(const QString &ssid, const QString &password = QString());
     Q_INVOKABLE void disconnectFromNetwork() { m_b->disconnectFromNetwork(); }
     Q_INVOKABLE void forget(const QString &ssid) { m_b->forget(ssid); }
+    Q_INVOKABLE QVariantMap details(const QString &ssid) const { return m_b->details(ssid); }
+    Q_INVOKABLE void setAutoJoin(const QString &ssid, bool on) { m_b->setAutoJoin(ssid, on); }
+    Q_INVOKABLE void joinHidden(const QString &ssid, const QString &password = QString());
 
 Q_SIGNALS:
     void changed();

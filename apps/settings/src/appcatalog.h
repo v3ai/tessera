@@ -26,10 +26,16 @@ public:
     // {allow, banners, sounds}, each defaulting to true.
     Q_INVOKABLE QVariantMap prefs(const QString &appId, const QVariant &dependency = QVariant()) const;
     Q_INVOKABLE void setPref(const QString &appId, const QString &key, bool value);
+    // Absolute path of the app's icon file ("" when none is found): the real tile, not a letter.
+    Q_INVOKABLE QString icon(const QString &appId) const;
 
     // Scan a directory of .desktop files (visible apps only, this app excluded).
     static QHash<QString, QString> parseDesktopEntry(const QString &path);
     static QVariantList scan(const QStringList &dirs, const QString &exceptId = QString());
+    // An Icon= value as a file: absolute paths as they are, names through the hicolor theme and pixmaps.
+    static QString resolveIcon(const QString &icon, const QStringList &dataDirs);
+    // The apps the mock catalog lists: only apps Tessera ships (ids of apps/<name>).
+    static QStringList mockIds();
 
 Q_SIGNALS:
     void appsChanged();

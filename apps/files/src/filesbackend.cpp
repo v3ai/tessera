@@ -3,7 +3,11 @@
 #include "fileops.h"
 
 #include <QCryptographicHash>
+#include <algorithm>
+#include <QMetaObject>
 #include <QDir>
+#include <QDirIterator>
+#include <QSet>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
@@ -15,6 +19,10 @@
 #include <QTemporaryDir>
 #include <QStandardPaths>
 #include <QUrl>
+#include <QCollator>
+#include <QCoreApplication>
+#include <QPointer>
+#include <QThread>
 #include <QTimeZone>
 
 #ifdef FILES_HAVE_PDF
@@ -106,6 +114,17 @@ FilesBackend::FilesBackend(QObject *parent)
         init(m_tmp->path() + QStringLiteral("/Phone"), QString(), QString());
     } else {
         init(QDir::homePath(), QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), QString());
+        // Items deleted more than 30 days ago go for good, at launch and off the UI thread. The
+        // worker only gets copies; the result comes back through a guarded queued call.
+        const QString files = trashPath(), info = infoDir();
+        const QDateTime at = now();
+        QPointer<FilesBackend> self(this);
+        QThread *t = QThread::create([files, info, at, self] {
+            if (purgeTrashDir(files, info, at, 30) > 0)
+                QMetaObject::invokeMethod(qApp, [self] { if (self) self->bump(); }, Qt::QueuedConnection);
+        });
+        connect(t, &QThread::finished, t, &QObject::deleteLater);
+        t->start(QThread::LowPriority);
     }
 }
 
@@ -121,16 +140,31 @@ void FilesBackend::init(const QString &home, const QString &stateDir, const QStr
     m_stateDir = stateDir;
     m_trashDir = trashDir;
     if (m_mock) {
+        m_viewMode = QStringLiteral("icons");
+        m_now = QDateTime(QDate(2026, 3, 14), QTime(18, 0), QTimeZone::UTC);
         seedMock();
         m_trashDir = QFileInfo(m_home).absolutePath() + QStringLiteral("/Trash");
         QDir().mkpath(m_trashDir);
+        seedMockTrash();
         m_externalRoots = {QFileInfo(m_home).absolutePath() + QStringLiteral("/media")};
     } else {
         m_externalRoots = {QStringLiteral("/run/media/") + qEnvironmentVariable("USER"), QStringLiteral("/media/") + qEnvironmentVariable("USER"),
                            QStringLiteral("/run/media")};
         load();
     }
-    m_cacheDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/pdf");
+    m_cacheDir = m_mock ? QFileInfo(m_home).absolutePath() + QStringLiteral("/cache/pdf")
+                        : QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/pdf");
+    m_pdfRenderer = qEnvironmentVariable("TESSERA_FILES_PDFTOPPM");
+    if (m_pdfRenderer.isEmpty() && !m_mock)
+        m_pdfRenderer = QStandardPaths::findExecutable(QStringLiteral("pdftoppm"));
+}
+
+void FilesBackend::setPdfRenderer(const QString &path)
+{
+    if (path == m_pdfRenderer)
+        return;
+    m_pdfRenderer = path;
+    emit prefsChanged();
 }
 
 void FilesBackend::seedMock()
@@ -179,6 +213,22 @@ void FilesBackend::seedMock()
     m_favorites = {h + "/Documents/Projects", h + "/Pictures/Sunset.png", h + "/Documents/Trip plan.txt"};
 }
 
+void FilesBackend::seedMockTrash()
+{
+    // Two deleted items with their .trashinfo: one recent, one about to expire.
+    const QString h = m_home;
+    auto trashed = [&](const QString &original, int daysAgo, const QByteArray &data) {
+        const QString in = m_trashDir + QLatin1Char('/') + QFileInfo(original).fileName();
+        writeFile(in, data, m_now.addDays(-daysAgo));
+        const QDateTime saved = m_now;
+        m_now = saved.addDays(-daysAgo);
+        writeTrashInfo(original, in);
+        m_now = saved;
+    };
+    trashed(h + "/Documents/Old draft.txt", 3, "An early draft of the trip plan.\n");
+    trashed(h + "/Documents/Projects/Shed/sketch.txt", 27, "Shed: 2 x 1.5 m, lean-to roof.\n");
+}
+
 QString FilesBackend::trashPath() const
 {
     if (!m_trashDir.isEmpty())
@@ -194,7 +244,7 @@ bool FilesBackend::pdfSupported() const
 #ifdef FILES_HAVE_PDF
     return true;
 #else
-    return false;
+    return !m_pdfRenderer.isEmpty();
 #endif
 }
 
@@ -258,10 +308,47 @@ static QVariantMap describe(const QString &path)
 
 QVariantList FilesBackend::recents() const
 {
-    QVariantList out;
+    // Opened files (with the time they were opened, else their mtime) and files modified in the
+    // last 30 days in the standard folders; folders never; newest first; at most 200.
+    struct E { QString path; qint64 time; };
+    QList<E> all;
+    QSet<QString> seen;
     for (const QString &p : m_recents) {
-        if (QFileInfo::exists(p))
-            out.append(describe(p));
+        const QFileInfo fi(p);
+        if (!fi.exists() || fi.isDir() || seen.contains(p))
+            continue;
+        seen.insert(p);
+        all.append({p, m_recentTimes.value(p, fi.lastModified().toMSecsSinceEpoch())});
+    }
+    const qint64 since = qMax(now().addDays(-30).toMSecsSinceEpoch(), m_recentsClearedAt);
+    static const char *dirs[] = {"Documents", "Downloads", "Pictures", "Music", "Videos", "Desktop"};
+    for (const char *d : dirs) {
+        QDirIterator it(m_home + QLatin1Char('/') + QLatin1String(d), QDir::Files | QDir::NoDotAndDotDot,
+                        QDirIterator::Subdirectories);
+        int scanned = 0;
+        while (it.hasNext() && ++scanned < 5000) {
+            const QString p = QDir::cleanPath(it.next());
+            const QFileInfo fi = it.fileInfo();
+            if (fi.fileName().startsWith(QLatin1Char('.')) || seen.contains(p) || m_recentsHidden.contains(p))
+                continue;
+            const qint64 t = fi.lastModified().toMSecsSinceEpoch();
+            if (t < since)
+                continue;
+            seen.insert(p);
+            all.append({p, t});
+        }
+    }
+    std::stable_sort(all.begin(), all.end(), [](const E &a, const E &b) { return a.time > b.time; });
+    QVariantList out;
+    for (const E &e : all) {
+        if (out.size() >= 200)
+            break;
+        QVariantMap m = describe(e.path);
+        const QDateTime t = QDateTime::fromMSecsSinceEpoch(e.time);
+        m["time"] = e.time;
+        m["group"] = groupFor(t);
+        m["modifiedText"] = formatDate(t, now());
+        out.append(m);
     }
     return out;
 }
@@ -288,23 +375,31 @@ void FilesBackend::addRecent(const QString &path)
         return;
     m_recents.removeAll(p);
     m_recents.prepend(p);
+    m_recentsHidden.remove(p);
+    m_recentTimes.insert(p, now().toMSecsSinceEpoch());
     while (m_recents.size() > kMaxRecents)
-        m_recents.removeLast();
+        m_recentTimes.remove(m_recents.takeLast());
     save();
     bump();
 }
 
 void FilesBackend::removeRecent(const QString &path)
 {
-    if (m_recents.removeAll(QDir::cleanPath(path)) > 0) {
-        save();
-        bump();
-    }
+    // Also hides it from the "recently modified" part until it is opened again.
+    const QString p = QDir::cleanPath(path);
+    m_recents.removeAll(p);
+    m_recentTimes.remove(p);
+    m_recentsHidden.insert(p);
+    save();
+    bump();
 }
 
 void FilesBackend::clearRecents()
 {
     m_recents.clear();
+    m_recentTimes.clear();
+    m_recentsHidden.clear();
+    m_recentsClearedAt = now().toMSecsSinceEpoch();
     save();
     bump();
 }
@@ -338,6 +433,16 @@ void FilesBackend::load()
     m_sortKey = o.value("sortKey").toString(m_sortKey);
     m_ascending = o.value("ascending").toBool(m_ascending);
     m_showHidden = o.value("showHidden").toBool(m_showHidden);
+    m_showExtensions = o.value("showExtensions").toBool(m_showExtensions);
+    m_recentSearches.clear();
+    for (const QJsonValue &v : o.value("recentSearches").toArray())
+        m_recentSearches << v.toString();
+    m_recentsClearedAt = qint64(o.value("recentsClearedAt").toDouble());
+    for (const QJsonValue &v : o.value("recentsHidden").toArray())
+        m_recentsHidden.insert(v.toString());
+    const QJsonObject times = o.value("recentTimes").toObject();
+    for (auto it = times.begin(); it != times.end(); ++it)
+        m_recentTimes.insert(it.key(), qint64(it.value().toDouble()));
 }
 
 void FilesBackend::save() const
@@ -351,7 +456,16 @@ void FilesBackend::save() const
     f.write(QJsonDocument(QJsonObject{{"recents", QJsonArray::fromStringList(m_recents)},
                                       {"favorites", QJsonArray::fromStringList(m_favorites)},
                                       {"viewMode", m_viewMode}, {"sortKey", m_sortKey}, {"ascending", m_ascending},
-                                      {"showHidden", m_showHidden}}).toJson(QJsonDocument::Compact));
+                                      {"showHidden", m_showHidden}, {"showExtensions", m_showExtensions},
+                                      {"recentSearches", QJsonArray::fromStringList(m_recentSearches)},
+                                      {"recentsClearedAt", double(m_recentsClearedAt)},
+                                      {"recentsHidden", QJsonArray::fromStringList(QStringList(m_recentsHidden.begin(), m_recentsHidden.end()))},
+                                      {"recentTimes", [this] {
+                                           QJsonObject t;
+                                           for (auto it = m_recentTimes.begin(); it != m_recentTimes.end(); ++it)
+                                               t.insert(it.key(), double(it.value()));
+                                           return t;
+                                       }()}}).toJson(QJsonDocument::Compact));
 }
 
 void FilesBackend::setViewMode(const QString &v)
@@ -475,18 +589,24 @@ QString FilesBackend::move(const QStringList &paths, const QString &destDir)
 QString FilesBackend::trash(const QStringList &paths)
 {
     QStringList errs;
+    m_lastTrashed.clear();
     for (const QString &p : paths) {
         OpResult r;
+        const QString original = QFileInfo(p).absoluteFilePath();
         if (m_trashDir.isEmpty()) {
             r = filesapp::trash(p);          // never falls back to deleting: the UI asks first (deletePermanently)
         } else {
             QDir().mkpath(m_trashDir);
             r = filesapp::moveTo(p, m_trashDir);
+            if (r.ok)
+                writeTrashInfo(original, r.path);
         }
-        if (!r.ok)
+        if (!r.ok) {
             errs << r.error;
-        else
+        } else {
+            m_lastTrashed.append({original, r.path});
             remap(QDir::cleanPath(p), QString());
+        }
     }
     return finishOps(errs);
 }
@@ -582,4 +702,161 @@ QUrl FilesBackend::pdfPage(const QString &path, int page, int width) const
     Q_UNUSED(path) Q_UNUSED(page) Q_UNUSED(width)
     return {};
 #endif
+}
+
+bool FilesBackend::renderPdf(const QString &path, int width)
+{
+    if (m_pdfRenderer.isEmpty() || !QFileInfo(path).isFile())
+        return false;
+    const QFileInfo fi(path);
+    const QString key = QString::fromLatin1(QCryptographicHash::hash((path + QString::number(fi.lastModified().toSecsSinceEpoch())
+                                                                       + QString::number(fi.size()) + QString::number(width)).toUtf8(),
+                                                                      QCryptographicHash::Sha1).toHex());
+    const QString dir = m_cacheDir + QLatin1Char('/') + key;
+    // pdftoppm names pages <prefix>-1.png or <prefix>-01.png (padded to the page count's width).
+    const auto collect = [dir] {
+        QDir d(dir);
+        QFileInfoList files = d.entryInfoList({QStringLiteral("page-*.png")}, QDir::Files);
+        const auto num = [](const QFileInfo &f) { return f.completeBaseName().section(QLatin1Char('-'), -1).toInt(); };
+        std::sort(files.begin(), files.end(), [&num](const QFileInfo &a, const QFileInfo &b) { return num(a) < num(b); });
+        QVariantList out;
+        for (const QFileInfo &f : files)
+            out << QUrl::fromLocalFile(f.absoluteFilePath());
+        return out;
+    };
+    if (QFileInfo::exists(dir + QStringLiteral("/done"))) {
+        const QVariantList pages = collect();
+        QMetaObject::invokeMethod(this, [this, path, pages] { emit pdfRendered(path, pages); }, Qt::QueuedConnection);
+        return true;
+    }
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    auto *proc = new QProcess(this);
+    proc->setProgram(m_pdfRenderer);
+    proc->setArguments({QStringLiteral("-png"), QStringLiteral("-scale-to-x"), QString::number(qMax(100, width)),
+                        QStringLiteral("-scale-to-y"), QStringLiteral("-1"), QStringLiteral("-f"), QStringLiteral("1"),
+                        QStringLiteral("-l"), QStringLiteral("20"), path, dir + QStringLiteral("/page")});
+    connect(proc, &QProcess::finished, this, [this, proc, path, dir, collect](int code, QProcess::ExitStatus st) {
+        proc->deleteLater();
+        const QVariantList pages = (st == QProcess::NormalExit && code == 0) ? collect() : QVariantList();
+        if (!pages.isEmpty()) {
+            QFile done(dir + QStringLiteral("/done"));
+            if (done.open(QIODevice::WriteOnly))
+                done.close();
+        }
+        emit pdfRendered(path, pages);
+    });
+    connect(proc, &QProcess::errorOccurred, this, [this, proc, path](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart)
+            return;                       // finished() follows for the other errors
+        proc->deleteLater();
+        emit pdfRendered(path, {});
+    });
+    proc->start();
+    return true;
+}
+
+// ----------------------------------------------------------------------------- global search (4.7)
+
+static bool kindMatches(const QString &token, const QString &kind)
+{
+    if (token.isEmpty())
+        return true;
+    if (token == QLatin1String("documents"))
+        return kind == QLatin1String("text") || kind == QLatin1String("pdf");
+    if (token == QLatin1String("images"))
+        return kind == QLatin1String("image");
+    if (token == QLatin1String("pdfs"))
+        return kind == QLatin1String("pdf");
+    if (token == QLatin1String("audio"))
+        return kind == QLatin1String("audio");
+    if (token == QLatin1String("videos"))
+        return kind == QLatin1String("video");
+    if (token == QLatin1String("archives"))
+        return kind == QLatin1String("archive");
+    return false;
+}
+
+QVariantList FilesBackend::search(const QString &query, const QString &kindToken, int limit) const
+{
+    // Every location (the phone and removable media), names first: prefix > substring > a match in
+    // the folder path. Hidden files and the trash are left out. At most `limit` results (400).
+    const QString q = query.trimmed();
+    if (q.isEmpty() && kindToken.isEmpty())
+        return {};
+    QStringList roots{m_home};
+    for (const QVariant &v : externalLocations())
+        roots << v.toMap().value("path").toString();
+    struct Hit { QString path; int rank; };
+    QList<Hit> hits;
+    int scanned = 0;
+    for (const QString &r : roots) {
+        QDirIterator it(r, QDir::AllEntries | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+        while (it.hasNext() && ++scanned < 50000) {
+            const QString p = it.next();
+            const QFileInfo fi = it.fileInfo();
+            if (!m_trashDir.isEmpty() && p.startsWith(m_trashDir + QLatin1Char('/')))
+                continue;
+            const QString kind = filesapp::kindOf(p, fi.isDir());
+            if (!kindToken.isEmpty() && (fi.isDir() || !kindMatches(kindToken, kind)))
+                continue;
+            int rank = 3;
+            if (q.isEmpty())
+                rank = 0;
+            else if (fi.fileName().startsWith(q, Qt::CaseInsensitive))
+                rank = 0;
+            else if (fi.fileName().contains(q, Qt::CaseInsensitive))
+                rank = 1;
+            else if (QDir(r).relativeFilePath(fi.absolutePath()).contains(q, Qt::CaseInsensitive) && !fi.isDir())
+                rank = 2;
+            if (rank > 2)
+                continue;
+            hits.append({p, rank});
+        }
+    }
+    const QCollator coll = filesapp::nameCollator();
+    std::stable_sort(hits.begin(), hits.end(), [&](const Hit &a, const Hit &b) {
+        if (a.rank != b.rank)
+            return a.rank < b.rank;
+        return coll.compare(QFileInfo(a.path).fileName(), QFileInfo(b.path).fileName()) < 0;
+    });
+    QVariantList out;
+    for (const Hit &h : hits) {
+        if (out.size() >= limit)
+            break;
+        QVariantMap m = describe(h.path);
+        // Where it lives: "Documents > Projects" (relative to its location; the location name at its root).
+        QString where;
+        for (const QString &r : roots) {
+            if (h.path.startsWith(r + QLatin1Char('/'))) {
+                where = QDir(r).relativeFilePath(QFileInfo(h.path).absolutePath());
+                if (where == QLatin1String("."))
+                    where = r == m_home ? QStringLiteral("On This Phone") : QFileInfo(r).fileName();
+                break;
+            }
+        }
+        m["detail"] = where.replace(QLatin1Char('/'), QStringLiteral(" > "));
+        out.append(m);
+    }
+    return out;
+}
+
+void FilesBackend::addRecentSearch(const QString &text)
+{
+    const QString t = text.trimmed();
+    if (t.isEmpty())
+        return;
+    m_recentSearches.removeAll(t);
+    m_recentSearches.prepend(t);
+    while (m_recentSearches.size() > 6)
+        m_recentSearches.removeLast();
+    save();
+    emit recentSearchesChanged();
+}
+
+void FilesBackend::clearRecentSearches()
+{
+    m_recentSearches.clear();
+    save();
+    emit recentSearchesChanged();
 }

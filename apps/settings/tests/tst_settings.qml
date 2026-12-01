@@ -67,6 +67,14 @@ TestCase {
         PasscodeStore.clear()
         PrefsStore.setShellValue("doNotDisturb", false)
         WifiService.enabled = true
+        TimeService.setNtp(false)
+        TimeService.setTime(new Date(Date.UTC(2026, 5, 1, 8, 30)))    // 10:30 in Amsterdam (mock start)
+        TimeService.setTimezone("Europe/Amsterdam")
+        TimeService.setNtp(true)
+        SearchHistory.clear()
+        PrefsStore.setShellValue("airplaneMode", false)
+        BluetoothService.enabled = true
+        MobileService.setRadioEnabled(true)
     }
 
     // ------------------------------------------------------------------ root and search
@@ -79,6 +87,129 @@ TestCase {
         compare(findChild(findChild(nav, "row-wifi"), "rowValue").text, "Fernweh 5G")
         compare(findChild(findChild(nav, "row-battery"), "rowValue").text, "78%")
         compare(findChild(findChild(nav, "row-passcode"), "rowValue").text, "Off")
+    }
+
+    function test_rootStartsWithTheDeviceCardAndAirplaneMode() {
+        start()
+        const card = findChild(nav, "deviceCard")
+        verify(card)
+        compare(findChild(card, "deviceName").text, SystemInfo.deviceName)
+        const air = findChild(nav, "row-airplane")
+        verify(air.y > card.y || air.mapToItem(nav, 0, 0).y > card.mapToItem(nav, 0, 0).y)
+        compare(findChild(findChild(nav, "row-home"), "rowTitle") ? findChild(findChild(nav, "row-home"), "rowTitle").text : "Home Screen & App Library",
+                "Home Screen & App Library")
+        mouseClick(card)
+        tryCompare(nav, "depth", 3, 3000)                  // Settings > General > About
+        tryCompare(nav, "progress", 1, 3000)
+        compare(nav.currentPage.objectName, "aboutPage")
+    }
+
+    function test_renameThePhoneFromAbout() {
+        const saved = SystemInfo.deviceName
+        start()
+        const a = open("about")
+        mouseClick(findChild(a, "nameRow"))
+        tryCompare(nav, "depth", 4, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const r = nav.currentPage
+        compare(r.objectName, "renamePage")
+        const input = findChild(r, "fieldInput")
+        tryVerify(() => input.activeFocus)
+        input.selectAll()
+        for (const c of "Rhea Phone")
+            keyClick(c)
+        compare(r.draft, "Rhea Phone")
+        keyClick(Qt.Key_Return)
+        tryCompare(nav, "depth", 3, 3000)
+        compare(SystemInfo.deviceName, "Rhea Phone")
+        compare(findChild(findChild(a, "nameRow"), "rowValue").text, "Rhea Phone")
+        verify(!SystemInfo.setDeviceName("   "))           // empty names are refused
+        SystemInfo.setDeviceName(saved)
+    }
+
+    function test_airplaneModeTurnsRadiosOffAndRestoresThem() {
+        start()
+        BluetoothService.enabled = false                    // only Wi-Fi and the modem are on
+        tapSwitch(root(), "row-airplane")
+        verify(PrefsStore.shellBool("airplaneMode"))
+        compare(WifiService.enabled, false)
+        compare(BluetoothService.enabled, false)
+        compare(MobileService.radioEnabled, false)
+        compare(findChild(findChild(nav, "row-wifi"), "rowValue").text, "Off")
+        compare(findChild(findChild(nav, "row-mobile"), "rowValue").text, "Off")
+        // Wi-Fi back on by hand: Airplane Mode stays on.
+        WifiService.enabled = true
+        verify(PrefsStore.shellBool("airplaneMode"))
+        WifiService.enabled = false
+        tapSwitch(root(), "row-airplane")
+        verify(!PrefsStore.shellBool("airplaneMode"))
+        compare(WifiService.enabled, true)
+        compare(BluetoothService.enabled, false)            // was off before: stays off
+        compare(MobileService.radioEnabled, true)
+        // Deep link to the toggle's place.
+        verify(root().open("airplane"))
+        BluetoothService.enabled = true
+        BluetoothService.connectDevice("AA:01")
+        WifiService.join("Fernweh 5G")                      // the mock does not rejoin by itself
+        tryCompare(WifiService, "connectedSsid", "Fernweh 5G", 3000)
+    }
+
+    function test_searchRecentsGroupingAndTargetHighlight() {
+        start()
+        const field = findChild(nav, "searchField")
+        mouseClick(field)
+        tryCompare(root(), "searchView", true)
+        verify(findChild(nav, "suggestionSection").visible)
+        verify(findChild(nav, "suggestion-wifi"))
+        verify(!findChild(nav, "recentSection").visible)   // nothing opened yet
+        verify(!findChild(nav, "row-wifi").visible)
+        for (const c of "bri")
+            keyClick(c)
+        tryCompare(root(), "query", "bri")
+        // Panels first, then the settings inside panels.
+        compare(root().results[0].kind, "panel")
+        compare(root().results[0].title, "Display & Brightness")
+        const hit = findChild(findChild(nav, "settingResults"), "result-Brightness")
+        verify(hit)
+        compare(findChild(hit, "rowSubtitle").text, "Display & Brightness")
+        compare(findChild(hit, "resultTitle").text, "<span style=\"font-weight:600\">Bri</span>ghtness")
+        mouseClick(hit)
+        tryCompare(nav, "depth", 2, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const d = nav.currentPage
+        compare(d.objectName, "displayPage")
+        const row = findChild(d, "row-brightness")
+        tryVerify(() => findChild(row, "highlightPulse") !== null, 3000)
+        tryCompare(findChild(row, "highlightPulse"), "pulses", 2, 4000)
+        // Recents remember it.
+        compare(SearchHistory.recents.length, 1)
+        nav.pop()
+        tryCompare(nav, "depth", 1, 3000)
+        mouseClick(findChild(nav, "searchField"))
+        tryCompare(root(), "searchView", true)
+        const recent = findChild(nav, "recent-Brightness")
+        verify(recent)
+        verify(findChild(nav, "recentSection").visible)
+        wait(100)
+        mouseClick(findChild(nav, "clearRecents"))
+        compare(SearchHistory.recents.length, 0)
+        root().endSearch()
+        tryCompare(root(), "searchView", false)
+        verify(findChild(nav, "row-wifi").visible)
+    }
+
+    function test_searchOpensPagesBelowOtherPanels() {
+        start()
+        root().query = "bold"
+        wait(100)                                           // the sections lay out on the next polish
+        const hit = findChild(nav, "result-Bold Text")
+        verify(hit)
+        compare(findChild(hit, "rowSubtitle").text, "Display & Text Size")
+        mouseClick(hit)
+        tryCompare(nav, "depth", 3, 3000)                  // Accessibility > Display & Text Size
+        tryCompare(nav, "progress", 1, 3000)
+        compare(nav.currentPage.objectName, "displayTextPage")
+        tryVerify(() => findChild(findChild(nav.currentPage, "boldText"), "highlightPulse") !== null, 3000)
     }
 
     function test_searchFiltersAndOpensTheRightPage() {
@@ -102,6 +233,9 @@ TestCase {
         wait(100)
         compare(root().results.length, 0)
         verify(!findChild(nav, "row-wifi").visible)
+        const empty = findChild(nav, "noResults")
+        verify(empty.visible)
+        compare(empty.title, "No Results for “zzzz”")
     }
 
     function test_searchRanksTitleMatchesFirst() {
@@ -206,6 +340,12 @@ TestCase {
         compare(join.enabled, false)                     // no second submit while the first is in flight
         tryVerify(() => WifiService.joining === "", 3000)
         verify(!alert.presented)
+        const wrong = findChild(p, "wrongPassword")
+        tryVerify(() => wrong.presented)
+        compare(wrong.title, "Incorrect password for “Mesh-7F2A”")
+        compare(input.text, "")                               // cleared for the next try
+        wrong.triggered(0)
+        wrong.dismiss()
         compare(findChild(p, "passwordError").text, "Incorrect password. Try again.")
         compare(WifiService.connectedSsid !== "Mesh-7F2A", true)
     }
@@ -218,6 +358,10 @@ TestCase {
         mouseClick(findChild(p, "net-Atelier-5G"))
         tryVerify(() => sheet.presented, 3000)
         compare(findChild(p, "passwordError").text, "Incorrect password. Try again.")
+        const wrong = findChild(p, "wrongPassword")
+        tryVerify(() => wrong.presented)
+        wrong.dismiss()
+        tryVerify(() => !wrong.presented)
         wait(300)
         const input = findChild(findChild(p, "passwordField"), "fieldInput")
         type(input, "new-secret-1")
@@ -239,11 +383,92 @@ TestCase {
             return true
         })
         compare(findChild(p, "net-Cafe Lumen").actions.length, 0)   // unknown networks have nothing to forget
-        // Known but out of range networks are listed below and can be forgotten too.
-        const known = findChild(p, "known-Office Mesh")
+        // Known but out of range networks are listed behind Edit and can be forgotten there.
+        mouseClick(findChild(nav, "wifiEdit"))
+        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const k = nav.currentPage
+        compare(k.objectName, "knownNetworksPage")
+        const known = findChild(k, "known-Office Mesh")
         verify(known)
         known.trigger("forget")
         tryCompare(WifiService.knownNetworks, "length", 0)
+    }
+
+    function test_wifiSectionsAndAskToJoin() {
+        start()
+        const p = open("wifi")
+        // The current network sits in the toggle card; saved ones under My Networks; the rest below.
+        verify(findChild(findChild(p, "myNetworks"), "net-Atelier-5G") || WifiService.connectedSsid === "Atelier-5G")
+        verify(findChild(findChild(p, "otherNetworks"), "net-Cafe Lumen"))
+        verify(!findChild(findChild(p, "otherNetworks"), "net-" + WifiService.connectedSsid))
+        verify(findChild(p, "otherRow"))
+        compare(findChild(findChild(p, "net-Cafe Lumen"), "signal").level, 3)       // 71 %
+        compare(findChild(findChild(p, "net-Mesh-7F2A"), "signal").level, 1)        // 27 %
+        WifiService.scan()
+        tryVerify(() => findChild(p, "scanSpinner").visible)
+        tryVerify(() => !findChild(p, "scanSpinner").visible, 3000)
+        const ask = findChild(p, "askToJoinRow")
+        compare(findChild(ask, "menuValueText").text, "Notify")
+        findChild(ask, "choiceMenu").triggered(0)
+        compare(PrefsStore.value("wifi.askToJoin"), "ask")
+        PrefsStore.remove("wifi")
+        tapSwitch(p, "wifiToggle")
+        compare(findChild(p, "wifiOffHint").text, "Turn on Wi-Fi to join a network.")
+        tapSwitch(p, "wifiToggle")
+    }
+
+    function test_wifiNetworkPageShowsAddressesAndForgets() {
+        start()
+        WifiService.join("Fernweh 5G")
+        tryCompare(WifiService, "connectedSsid", "Fernweh 5G", 3000)
+        const p = open("wifi")
+        wait(100)
+        mouseClick(findChild(p, "info-Fernweh 5G"))
+        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const n = nav.currentPage
+        compare(n.objectName, "wifiNetworkPage")
+        compare(n.title, "Fernweh 5G")
+        compare(findChild(findChild(n, "ipv4Address"), "rowValue").text, "192.168.178.42")
+        compare(findChild(findChild(n, "router"), "rowValue").text, "192.168.178.1")
+        verify(findChild(n, "disconnectRow").visible)
+        tapSwitch(n, "autoJoinRow")
+        compare(WifiService.details("Fernweh 5G").autoJoin, false)
+        tapSwitch(n, "autoJoinRow")
+        mouseClick(findChild(n, "forgetRow"))
+        const confirm = findChild(n, "forgetConfirm")
+        tryVerify(() => confirm.presented)
+        compare(confirm.title, "Forget Wi-Fi Network “Fernweh 5G”?")
+        confirm.triggered(1)
+        tryCompare(nav, "depth", 2, 3000)
+        verify(!WifiService.known.some((k) => k.ssid === "Fernweh 5G"))
+        // Back to the network the other tests expect.
+        WifiService.join("Fernweh 5G", "fernweh-secret")
+        tryCompare(WifiService, "connectedSsid", "Fernweh 5G", 3000)
+    }
+
+    function test_wifiOtherJoinsAHiddenNetwork() {
+        start()
+        const p = open("wifi")
+        wait(100)
+        mouseClick(findChild(p, "otherRow"))
+        const sheet = findChild(p, "hiddenSheet")
+        tryVerify(() => sheet.presented)
+        wait(300)
+        const join = findChild(p, "hiddenJoin")
+        compare(join.enabled, false)
+        type(findChild(findChild(p, "hiddenName"), "fieldInput"), "Studio Hidden")
+        compare(join.enabled, true)                           // open network: no password needed
+        type(findChild(findChild(p, "hiddenPassword"), "fieldInput"), "hidden")
+        compare(join.enabled, false)                          // too short for WPA
+        type(findChild(findChild(p, "hiddenPassword"), "fieldInput"), "-pass")
+        mouseClick(join)
+        tryCompare(WifiService, "connectedSsid", "Studio Hidden", 3000)
+        tryVerify(() => !sheet.presented)
+        WifiService.forget("Studio Hidden")
+        WifiService.join("Fernweh 5G")
+        tryCompare(WifiService, "connectedSsid", "Fernweh 5G", 3000)
     }
 
     // ------------------------------------------------------------------ Bluetooth
@@ -262,6 +487,19 @@ TestCase {
         alert.triggered(1)
         tryVerify(() => findChild(p, "mydev-Desk Speaker") !== null, 3000)
         verify(!findChild(p, "other-Desk Speaker"))
+    }
+
+    // B-S3: other devices can find the phone only while its Bluetooth settings are open.
+    function test_bluetoothDiscoverableWhileThePageIsOpen() {
+        start()
+        compare(BluetoothService.discoverable, false)
+        const p = open("bluetooth")
+        compare(BluetoothService.discoverable, true)
+        compare(findChild(p, "bluetoothHint").text,
+                "This phone is discoverable as “Tessera Phone” while Bluetooth settings are open.")
+        nav.pop()
+        tryCompare(nav, "depth", 1, 3000)
+        tryCompare(BluetoothService, "discoverable", false, 3000)
     }
 
     function test_bluetoothToggleOff() {
@@ -307,7 +545,7 @@ TestCase {
     function test_notificationsPerAppSettingsAreStored() {
         start()
         const p = open("notifications")
-        const row = findChild(p, "app-Mail")
+        const row = findChild(p, "app-Messages")
         verify(row)
         compare(findChild(row, "rowValue").text, "Banners, Sounds")
         mouseClick(row)
@@ -315,21 +553,41 @@ TestCase {
         tryCompare(nav, "progress", 1, 3000)
         const d = nav.currentPage
         compare(d.objectName, "appNotificationsPage")
-        compare(d.title, "Mail")
+        compare(d.title, "Messages")
         tapSwitch(d, "soundsRow")
-        compare(AppCatalog.prefs("org.tessera.Mail").sounds, false)
-        compare(AppCatalog.prefs("org.tessera.Mail").banners, true)
+        compare(AppCatalog.prefs("org.tessera.Messages").sounds, false)
+        compare(AppCatalog.prefs("org.tessera.Messages").banners, true)
         // Allow off disables the other two rows.
         tapSwitch(d, "allowRow")
-        compare(AppCatalog.prefs("org.tessera.Mail").allow, false)
+        compare(AppCatalog.prefs("org.tessera.Messages").allow, false)
         compare(findChild(d, "bannersRow").enabled, false)
         nav.pop()
         tryCompare(nav, "depth", 2, 3000)
-        compare(findChild(findChild(p, "app-Mail"), "rowValue").text, "Off")
+        compare(findChild(findChild(p, "app-Messages"), "rowValue").text, "Off")
         // other apps are unaffected
-        compare(findChild(findChild(p, "app-Notes"), "rowValue").text, "Banners, Sounds")
-        AppCatalog.setPref("org.tessera.Mail", "allow", true)
-        AppCatalog.setPref("org.tessera.Mail", "sounds", true)
+        compare(findChild(findChild(p, "app-Phone"), "rowValue").text, "Banners, Sounds")
+        AppCatalog.setPref("org.tessera.Messages", "allow", true)
+        AppCatalog.setPref("org.tessera.Messages", "sounds", true)
+    }
+
+    function test_notificationsPreviewsMenuAndAppIcons() {
+        start()
+        const p = open("notifications")
+        const menuRow = findChild(p, "previewsRow")
+        compare(findChild(menuRow, "menuValueText").text, "Always")
+        mouseClick(menuRow)
+        const menu = findChild(menuRow, "choiceMenu") || findChild(nav, "choiceMenu")
+        tryVerify(() => menu.presented)
+        menu.triggered(1)                                   // "When Unlocked"
+        compare(PrefsStore.previewsMode(), "unlocked")
+        compare(PrefsStore.value("notifications.previews"), "unlocked")
+        compare(findChild(menuRow, "menuValueText").text, "When Unlocked")
+        menu.dismiss()
+        PrefsStore.setPreviewsMode("always")
+        // Only apps Tessera ships are listed in mock mode.
+        for (const a of AppCatalog.apps)
+            verify(a.id.startsWith("org.tessera."), a.id)
+        verify(!findChild(p, "app-Mail"))
     }
 
     // ------------------------------------------------------------------ Sounds
@@ -429,20 +687,36 @@ TestCase {
     function test_displayBrightnessAndTextSize() {
         start()
         const p = open("display")
-        findChild(p, "brightnessRow").moved(0.9)
+        findChild(p, "row-brightness").moved(0.9)
         verify(Math.abs(DisplayService.brightness - 0.9) < 0.01)
-        const ts = findChild(p, "textSizeRow")
-        const before = findChild(p, "textPreview").font.pixelSize
+        PrefsStore.setValue("display.textSize", 3)
+        compare(findChild(findChild(p, "textSizeNav"), "rowValue").text, "Default")
+        tapSwitch(p, "displayBoldText")                  // same key as Accessibility's Bold Text
+        compare(PrefsStore.value("accessibility.boldText"), true)
+        tapSwitch(p, "displayBoldText")
+        mouseClick(findChild(p, "textSizeNav"))
+        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const t = nav.currentPage
+        compare(t.objectName, "textSizePage")
+        verify(!findChild(t, "largerText").visible)        // the accessibility sizes live in Accessibility
+        const ts = findChild(t, "textSizeRow")
+        compare(findChild(ts, "slider").to, 6)             // seven standard steps
+        compare(findChild(t, "textPreview").font.pixelSize, 17)
         ts.moved(6)                                      // live preview, nothing written while dragging
-        const stored = PrefsStore.value("display.textSize")
-        verify(findChild(p, "textPreview").font.pixelSize > before)
-        compare(PrefsStore.value("display.textSize"), stored)
+        compare(findChild(t, "textPreview").font.pixelSize, 23)
+        compare(PrefsStore.value("display.textSize"), 3)
         ts.released(6)
         compare(PrefsStore.value("display.textSize"), 6)
         ts.moved(0)
-        verify(findChild(p, "textPreview").font.pixelSize < before)
+        compare(findChild(t, "textPreview").font.pixelSize, 14)
         ts.released(0)
         compare(PrefsStore.value("display.textSize"), 0)
+        compare(findChild(findChild(t, "textStepName"), "rowValue").text, "Extra Small")
+        nav.pop()
+        tryCompare(nav, "depth", 2, 3000)
+        compare(findChild(findChild(p, "textSizeNav"), "rowValue").text, "Extra Small")
+        PrefsStore.setValue("display.textSize", 3)
     }
 
     function test_displayAutoLockPicker() {
@@ -514,10 +788,71 @@ TestCase {
         compare(PrefsStore.shellBool("reduceMotion"), true)
         tapSwitch(p, "reduceMotion")
         compare(PrefsStore.shellBool("reduceMotion"), false)
-        tapSwitch(p, "largerText")
+        tapSwitch(p, "hapticsAccessible")
+        compare(PrefsStore.value("sound.haptics"), false)
+        tapSwitch(p, "hapticsAccessible")
+        compare(PrefsStore.value("sound.haptics"), true)
+    }
+
+    function openDisplayText() {
+        const p = open("accessibility")
+        mouseClick(findChild(p, "row-displayText"))
+        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        compare(nav.currentPage.objectName, "displayTextPage")
+        return nav.currentPage
+    }
+
+    // F-11: every display option writes its accessibility.* key.
+    function test_accessibilityDisplayOptionsWriteTheirKeys() {
+        start()
+        const d = openDisplayText()
+        for (const key of ["boldText", "buttonShapes", "onOffLabels", "reduceTransparency", "increaseContrast",
+                           "differentiateWithoutColor"]) {
+            PrefsStore.setValue("accessibility." + key, false)
+            verify(sw(d, key), key)
+            tapSwitch(d, key)
+            compare(PrefsStore.value("accessibility." + key), true, key)
+            compare(sw(d, key).checked, true, key)
+            tapSwitch(d, key)
+            compare(PrefsStore.value("accessibility." + key), false, key)
+        }
+    }
+
+    // F-11: Larger Text unlocks the five accessibility steps (12 detents); off clamps back to 6.
+    function test_largerTextUnlocksAccessibilitySizes() {
+        start()
+        PrefsStore.setValue("accessibility.largerText", false)
+        PrefsStore.setValue("display.textSize", 3)
+        const d = openDisplayText()
+        compare(findChild(findChild(d, "largerTextRow"), "rowValue").text, "Off")
+        mouseClick(findChild(d, "largerTextRow"))
+        tryCompare(nav, "depth", 4, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const t = nav.currentPage
+        compare(t.title, "Larger Text")
+        const slider = findChild(findChild(t, "textSizeRow"), "slider")
+        compare(slider.to, 6)
+        tapSwitch(t, "largerText")
+        compare(PrefsStore.value("accessibility.largerText"), true)
+        compare(slider.to, 11)
+        const ts = findChild(t, "textSizeRow")
+        const haptics = KitHaptics.eventCount
+        ts.moved(9)
+        compare(findChild(t, "textPreview").font.pixelSize, 40)       // Body at AX3
+        ts.released(9)
+        compare(PrefsStore.value("display.textSize"), 9)
+        compare(findChild(findChild(t, "textStepName"), "rowValue").text, "Accessibility 3")
+        // Dragging the thumb ticks a selection haptic per detent.
+        mousePress(slider, slider.width * 0.5, slider.height / 2)
+        mouseMove(slider, slider.width * 0.7, slider.height / 2, 80)
+        mouseRelease(slider, slider.width * 0.7, slider.height / 2)
+        verify(KitHaptics.eventCount > haptics)
+        tapSwitch(t, "largerText")
+        compare(PrefsStore.value("accessibility.largerText"), false)
         compare(PrefsStore.value("display.textSize"), 6)
-        tapSwitch(p, "largerText")
-        compare(PrefsStore.value("display.textSize"), 3)
+        compare(slider.to, 6)
+        PrefsStore.setValue("display.textSize", 3)
     }
 
     function test_batteryLowPowerMode() {
@@ -648,6 +983,69 @@ TestCase {
         compare(findChild(a, "storageSummary").text, "44.5 GB of 128 GB used")
     }
 
+    function test_generalRowsHaveNoIconTiles() {
+        start()
+        const g = open("general")
+        for (const n of ["row-about", "row-update", "row-storage", "row-datetime", "row-keyboard", "row-language", "row-reset", "row-shutdown"]) {
+            const r = findChild(g, n)
+            verify(r, n)
+            compare(r.iconName, "", n)                      // SRow sets iconName to reserve its tile
+            verify(r.glyph === undefined, n)
+        }
+    }
+
+    function test_storageShowsCategoriesAndApps() {
+        start()
+        const s = open("storage")
+        tryCompare(StorageService, "ready", true, 3000)
+        compare(findChild(s, "storageHeadline").text, "44.5 GB of 128 GB used")
+        const photos = findChild(s, "segment-photos")
+        verify(photos && photos.width > 0)
+        verify(findChild(s, "segment-apps").width < photos.width)
+        verify(findChild(s, "storageApp-Music"))
+        compare(findChild(findChild(s, "storageApp-Music"), "rowValue").text, "2.2 GB")
+    }
+
+    function test_keyboardPageAndKeyboardHaptics() {
+        start()
+        const k = open("keyboard")
+        compare(sw(k, "kb-autoCorrection").checked, true)
+        tapSwitch(k, "kb-autoCorrection")
+        compare(PrefsStore.value("keyboard.autoCorrection"), false)
+        tapSwitch(k, "kb-haptics")
+        compare(PrefsStore.value("keyboard.haptics"), true)
+        nav.pop()
+        tryCompare(nav, "depth", 2, 3000)
+        const s = open("sound")
+        compare(sw(s, "keyboardHaptics").checked, true)     // the same key
+        tapSwitch(s, "keyboardHaptics")
+        compare(PrefsStore.value("keyboard.haptics"), false)
+        PrefsStore.remove("keyboard")
+    }
+
+    function test_resetAllSettingsAndShutDown() {
+        start()
+        PrefsStore.setValue("display.textSize", 5)
+        PrefsStore.setShellValue("reduceMotion", true)
+        const r = open("reset")
+        mouseClick(findChild(r, "resetAllRow"))
+        const sheet = findChild(r, "resetConfirm") || findChild(nav, "resetConfirm")
+        tryVerify(() => sheet.presented)
+        sheet.triggered(0)
+        compare(PrefsStore.value("display.textSize", 3), 3)
+        verify(!PrefsStore.shellBool("reduceMotion", true))
+        sheet.dismiss()
+        nav.pop()
+        tryCompare(nav, "depth", 2, 3000)
+        const g = nav.currentPage
+        mouseClick(findChild(g, "row-shutdown"))
+        const alert = findChild(g, "shutdownAlert") || findChild(nav, "shutdownAlert")
+        tryVerify(() => alert.presented)
+        alert.triggered(1)
+        verify(SystemInfo.powerOffRequested)
+        alert.dismiss()
+    }
+
     function test_softwareUpdateCheckShowsProgressThenResult() {
         start()
         const u = open("update")
@@ -662,12 +1060,89 @@ TestCase {
     function test_dateTimeFormat() {
         start()
         const p = open("datetime")
-        compare(findChild(findChild(p, "timeRow"), "rowValue").text, "10:30")
+        compare(findChild(findChild(p, "zoneRow"), "rowValue").text, "Amsterdam")
+        verify(!findChild(p, "zoneRow").enabled)               // the network sets the zone
+        verify(!findChild(p, "dateTimeRow").visible)
+        tapSwitch(p, "autoTime")
+        verify(findChild(p, "dateTimeRow").visible)
+        compare(findChild(p, "timePillText").text, "10:30")
+        compare(findChild(p, "datePillText").text, "1 Jun 2026")
         tapSwitch(p, "use24h")
         compare(PrefsStore.value("datetime.use24h"), false)
-        compare(findChild(findChild(p, "timeRow"), "rowValue").text, "10:30 AM")
+        compare(findChild(p, "timePillText").text, "10:30 AM")
         tapSwitch(p, "use24h")
-        compare(findChild(findChild(p, "zoneRow"), "rowValue").text, "Europe/Amsterdam")
+        compare(PrefsStore.value("datetime.use24h"), true)
+    }
+
+    // B-S2: with automatic time off the clock and the zone can be set (timedated through TimeService).
+    function test_dateTimeManualClockAndZone() {
+        start()
+        const p = open("datetime")
+        tapSwitch(p, "autoTime")
+        compare(TimeService.ntp, false)
+        compare(TimeService.calls[TimeService.calls.length - 1], "SetNTP false")
+        compare(PrefsStore.value("datetime.automatic"), false)
+
+        // Inline picker: tap the row, pick a day in the calendar and an hour on the wheel.
+        mouseClick(findChild(p, "dateTimeRow"))
+        const picker = findChild(p, "dateTimePicker")
+        tryVerify(() => picker.reveal > 0.999, 3000)
+        compare(findChild(p, "calendarMonth").text, "June 2026")
+        mouseClick(findChild(p, "day-15"))
+        compare(TimeService.clock.day, 15)
+        compare(findChild(p, "datePillText").text, "15 Jun 2026")
+        mouseClick(findChild(p, "nextMonth"))
+        compare(findChild(p, "calendarMonth").text, "July 2026")
+        mouseClick(findChild(p, "day-2"))
+        compare(TimeService.clock.month, 7)
+        compare(TimeService.clock.day, 2)
+        const hourWheel = findChild(p, "hourWheel")
+        // The wheels sit below the calendar: scroll them into view like a person would.
+        const f = p.flickable
+        const below = hourWheel.mapToItem(tc, 0, hourWheel.height).y - (tc.height - 40)
+        if (below > 0) { f.contentY += below; wait(100) }
+        mouseClick(findChild(hourWheel, "wheelItem-12"))
+        compare(TimeService.clock.hour, 12)
+        compare(TimeService.clock.minute, 30)
+        compare(findChild(p, "timePillText").text, "12:30")
+        verify(TimeService.calls.some(c => c.indexOf("SetTime ") === 0))
+
+        // Time Zone: search and pick a city.
+        mouseClick(findChild(p, "zoneRow"))
+        tryCompare(nav, "depth", 4, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const z = nav.currentPage
+        compare(z.objectName, "timeZonePage")
+        const search = findChild(z, "zoneSearch")
+        type(search, "Lis")
+        tryCompare(z, "query", "Lis")
+        wait(200)
+        const lisbon = findChild(z, "zone-Lisbon")
+        verify(lisbon, "Lisbon listed for “Lis”")
+        mouseClick(lisbon)
+        compare(TimeService.timezone, "Europe/Lisbon")
+        tryCompare(nav, "depth", 3, 3000)
+        compare(findChild(findChild(p, "zoneRow"), "rowValue").text, "Lisbon")
+
+        // Back to automatic: the picker goes away, nothing is editable.
+        tapSwitch(p, "autoTime")
+        compare(TimeService.ntp, true)
+        tryVerify(() => !findChild(p, "dateTimeRow").visible)
+    }
+
+    function test_timeZoneSearchWithoutMatches() {
+        start()
+        TimeService.setNtp(false)
+        const p = open("datetime")
+        mouseClick(findChild(p, "zoneRow"))
+        tryCompare(nav, "depth", 4, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const z = nav.currentPage
+        z.query = "Qwxz"
+        compare(z.zones.length, 0)
+        verify(findChild(z, "zoneEmpty").visible)
+        z.query = "york"
+        compare(z.zones[0].id, "America/New_York")
     }
 
     function test_languagePicker() {

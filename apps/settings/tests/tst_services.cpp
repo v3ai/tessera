@@ -5,12 +5,18 @@
 #include "displayservice.h"
 #include "mobileservice.h"
 #include "prefsstore.h"
+#include "searchhistory.h"
+#include "storageservice.h"
 #include "systeminfo.h"
+#include "timeservice.h"
 #include "wifiservice.h"
 
+#include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <QtTest>
 
 using namespace settingsapp;
@@ -122,6 +128,32 @@ private Q_SLOTS:
         QCOMPARE(w.networks().size(), 0);
     }
 
+    void wifiDetailsAutoJoinAndHiddenNetworks()
+    {
+        WifiService w(makeMockWifiBackend());
+        const QVariantMap cur = w.details("Fernweh 5G");
+        QCOMPARE(cur.value("ipv4Address").toString(), QString("192.168.178.42"));
+        QCOMPARE(cur.value("configureIp").toString(), QString("Automatic"));
+        QVERIFY(cur.value("autoJoin").toBool());
+        QVERIFY(!w.details("Hexagon-2G").contains("ipv4Address"));    // not the current network
+        w.setAutoJoin("Hexagon-2G", false);
+        QVERIFY(!w.details("Hexagon-2G").value("autoJoin").toBool());
+        // Every saved network, sorted by name, in range or not.
+        QStringList known;
+        for (const QVariant &v : w.known())
+            known << v.toMap().value("ssid").toString();
+        QCOMPARE(known, QStringList({"Atelier-5G", "Fernweh 5G", "Hexagon-2G", "Office Mesh"}));
+        QSignalSpy done(&w, &WifiService::joinFinished);
+        w.joinHidden("Nope", "whatever-1");
+        QTRY_COMPARE(done.count(), 1);
+        QVERIFY(!done.at(0).at(1).toBool());
+        w.joinHidden("Studio Hidden", "hidden-pass");
+        QCOMPARE(w.joining(), QString("Studio Hidden"));
+        QTRY_COMPARE(done.count(), 2);
+        QVERIFY(done.at(1).at(1).toBool());
+        QCOMPARE(w.connectedSsid(), QString("Studio Hidden"));
+    }
+
     void wifiScanReportsProgress()
     {
         WifiService w(makeMockWifiBackend());
@@ -169,6 +201,72 @@ private Q_SLOTS:
         QCOMPARE(b.myDevices().size(), 0);
         b.setEnabled(true);                     // turning it on starts a search
         QVERIFY(b.discovering());
+    }
+
+    void bluetoothDiscoverable()
+    {
+        BluetoothService b(makeMockBluetoothBackend());
+        QSignalSpy changed(&b, &BluetoothService::changed);
+        QVERIFY(!b.discoverable());
+        b.setDiscoverable(true);
+        QVERIFY(b.discoverable());
+        QVERIFY(changed.count() > 0);
+        b.setDiscoverable(false);
+        QVERIFY(!b.discoverable());
+    }
+
+    // ---- Date & time (timedated behind TimeBackend; the mock records the calls)
+    void timeServiceCallsAndRules()
+    {
+        TimeService t(makeMockTimeBackend());
+        QVERIFY(t.available());
+        QCOMPARE(t.timezone(), QString("Europe/Amsterdam"));
+        QCOMPARE(t.timezoneCity(), QString("Amsterdam"));
+        QVERIFY(t.ntp());
+        QCOMPARE(t.clock().value("hour").toInt(), 10);
+
+        // The network owns the clock while NTP is on: SetTime fails.
+        QSignalSpy failed(&t, &TimeService::failed);
+        t.setTimeOfDay(9, 15);
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(t.clock().value("hour").toInt(), 10);
+
+        t.setNtp(false);
+        QVERIFY(!t.ntp());
+        t.setTimeOfDay(9, 15);
+        QCOMPARE(t.clock().value("hour").toInt(), 9);
+        QCOMPARE(t.clock().value("minute").toInt(), 15);
+        t.setDate(2027, 2, 28);
+        QCOMPARE(t.clock().value("year").toInt(), 2027);
+        QCOMPARE(t.clock().value("day").toInt(), 28);
+        QCOMPARE(t.clock().value("hour").toInt(), 9);          // date change keeps the time of day
+
+        t.setTimezone("Europe/Lisbon");
+        QCOMPARE(t.timezone(), QString("Europe/Lisbon"));
+        QCOMPARE(t.clock().value("hour").toInt(), 8);          // same instant, one hour west
+        t.setTimezone("Not/AZone");
+        QCOMPARE(t.timezone(), QString("Europe/Lisbon"));
+        QCOMPARE(failed.count(), 2);
+
+        const QStringList calls = t.calls();
+        QCOMPARE(calls.first(), QString("SetTime 2026-06-01T07:15:00Z"));
+        QVERIFY(calls.contains("SetNTP false"));
+        QVERIFY(calls.contains("SetTimezone Europe/Lisbon"));
+    }
+
+    void timeZoneNamesAndSearch()
+    {
+        QCOMPARE(zoneCity("America/Argentina/Buenos_Aires"), QString("Buenos Aires"));
+        QCOMPARE(zoneRegion("America/Argentina/Buenos_Aires"), QString("America, Argentina"));
+        QCOMPARE(zoneOffsetText("Asia/Kolkata", QDateTime(QDate(2026, 1, 1), QTime(0, 0), QTimeZone::UTC)), QString("GMT+5:30"));
+        QCOMPARE(zoneOffsetText("Europe/Lisbon", QDateTime(QDate(2026, 1, 1), QTime(0, 0), QTimeZone::UTC)), QString("GMT"));
+        TimeService t(makeMockTimeBackend());
+        const QVariantList lis = t.zones("Lis");
+        QVERIFY(!lis.isEmpty());
+        QCOMPARE(lis.first().toMap().value("id").toString(), QString("Europe/Lisbon"));
+        QVERIFY(t.zones("Qwxz").isEmpty());
+        for (const QVariant &z : t.zones(QString()))
+            QVERIFY(!z.toMap().value("id").toString().startsWith("Etc/"));
     }
 
     void bluezNoiseIsIgnored()
@@ -257,6 +355,18 @@ private Q_SLOTS:
         QVERIFY(m.signal() > 0);
     }
 
+    void modemRadioForAirplaneMode()
+    {
+        MobileService m(makeMockModemBackend());
+        QSignalSpy changed(&m, &MobileService::changed);
+        m.setRadioEnabled(false);
+        QVERIFY(!m.radioEnabled());
+        QVERIFY(m.dataEnabled());               // the data switch keeps its own state
+        QCOMPARE(changed.count(), 1);
+        m.setRadioEnabled(true);
+        QVERIFY(m.radioEnabled());
+    }
+
     // ---- Brightness through a fake sysfs backlight
     void brightnessWritesSysfs()
     {
@@ -342,6 +452,116 @@ private Q_SLOTS:
         QCOMPARE(apps[1].toMap().value("name").toString(), QString("Foo, Bar"));
         QCOMPARE(apps[0].toMap().value("name").toString(), QString("Alpha"));
         QCOMPARE(apps[2].toMap().value("id").toString(), QString("org.t.Zeta"));
+    }
+
+    void catalogResolvesIconsAndMocksOnlyShippedApps()
+    {
+        QTemporaryDir dir;
+        QDir().mkpath(dir.filePath("icons/hicolor/48x48/apps"));
+        QDir().mkpath(dir.filePath("icons/hicolor/scalable/apps"));
+        QDir().mkpath(dir.filePath("pixmaps"));
+        writeFile(dir.filePath("icons/hicolor/48x48/apps/org.t.A.png"), "png");
+        writeFile(dir.filePath("icons/hicolor/scalable/apps/org.t.A.svg"), "<svg/>");
+        writeFile(dir.filePath("pixmaps/org.t.B.png"), "png");
+        QCOMPARE(AppCatalog::resolveIcon("org.t.A", {dir.path()}), dir.filePath("icons/hicolor/scalable/apps/org.t.A.svg"));
+        QCOMPARE(AppCatalog::resolveIcon("org.t.B", {dir.path()}), dir.filePath("pixmaps/org.t.B.png"));
+        QCOMPARE(AppCatalog::resolveIcon("org.t.C", {dir.path()}), QString());
+        QCOMPARE(AppCatalog::resolveIcon(dir.filePath("pixmaps/org.t.B.png"), {}), dir.filePath("pixmaps/org.t.B.png"));
+        // Every mock id is an app this tree builds (its .desktop file is generated next to the binaries).
+        const QStringList ids = AppCatalog::mockIds();
+        QVERIFY(!ids.isEmpty());
+        const QString built = QCoreApplication::applicationDirPath() + "/../share/applications/";
+        for (const QString &id : ids)
+            QVERIFY2(QFile::exists(built + id + ".desktop"), qPrintable(id));
+        QVERIFY(!ids.contains("org.tessera.Mail"));
+    }
+
+    void storageCategoriesAndPerAppData()
+    {
+        QTemporaryDir home;
+        writeFile(home.filePath("Pictures/a.jpg"), QByteArray(3000, 'x'));
+        writeFile(home.filePath("DCIM/b.jpg"), QByteArray(2000, 'x'));
+        writeFile(home.filePath("Music/c.ogg"), QByteArray(1500, 'x'));
+        writeFile(home.filePath("Documents/d.txt"), QByteArray(700, 'x'));
+        writeFile(home.filePath(".local/share/org.t.Notes/db"), QByteArray(400, 'x'));
+        writeFile(home.filePath(".cache/Notes/thumbs"), QByteArray(100, 'x'));
+        writeFile(home.filePath(".config/Other/x"), QByteArray(50, 'x'));
+        StorageService::Input in;
+        in.home = home.path();
+        in.root = home.path();
+        in.apps = {QVariantMap{{"id", "org.t.Notes"}, {"name", "Notes"}, {"icon", ""}},
+                   QVariantMap{{"id", "org.t.Empty"}, {"name", "Empty"}, {"icon", ""}}};
+        const StorageService::Result r = StorageService::compute(in);
+        QVERIFY(r.total > 0);
+        QHash<QString, qint64> cat;
+        for (const QVariant &v : r.categories)
+            cat.insert(v.toMap().value("id").toString(), v.toMap().value("bytes").toLongLong());
+        QCOMPARE(cat.value("photos"), 5000);
+        QCOMPARE(cat.value("media"), 1500);
+        QCOMPARE(cat.value("documents"), 700);
+        QCOMPARE(cat.value("apps"), 500);                 // both data folders of Notes
+        QCOMPARE(r.apps.size(), 2);
+        QCOMPARE(r.apps[0].toMap().value("name").toString(), QString("Notes"));   // largest first
+        QCOMPARE(r.apps[0].toMap().value("bytes").toLongLong(), 500);
+        QCOMPARE(StorageService::treeBytes(home.filePath("nothing")), 0);
+    }
+
+    void storageRefreshRunsOnAWorker()
+    {
+        QTemporaryDir home;
+        writeFile(home.filePath("Videos/v.mp4"), QByteArray(1234, 'x'));
+        StorageService s;
+        StorageService::Input in;
+        in.home = home.path();
+        in.root = home.path();
+        s.setInput(in);
+        QSignalSpy changed(&s, &StorageService::changed);
+        s.refresh();
+        QVERIFY(!s.ready());
+        QTRY_VERIFY(s.ready());
+        QCOMPARE(s.categories().at(2).toMap().value("bytes").toLongLong(), 1234);   // media
+    }
+
+    void searchHistoryKeepsTheNewestSix()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath("sub/search.json");
+        {
+            SearchHistory h;
+            h.setFile(file);
+            for (int i = 0; i < 8; ++i)
+                h.add({{"title", QString("T%1").arg(i)}, {"panel", "display"}, {"rank", 3}});
+            h.add({{"title", "T4"}, {"panel", "display"}});              // again: moves to the front
+            QCOMPARE(h.recents().size(), 6);
+            QCOMPARE(h.recents().at(0).toMap().value("title").toString(), QString("T4"));
+            QCOMPARE(h.recents().at(1).toMap().value("title").toString(), QString("T7"));
+            QVERIFY(!h.recents().at(1).toMap().contains("rank"));
+            h.removeAt(1);
+            QCOMPARE(h.recents().size(), 5);
+        }
+        SearchHistory again;
+        again.setFile(file);                                             // persisted
+        QCOMPARE(again.recents().size(), 5);
+        again.clear();
+        SearchHistory third;
+        third.setFile(file);
+        QCOMPARE(third.recents().size(), 0);
+    }
+
+    void deviceNameAndPowerOffInMockMode()
+    {
+        QCOMPARE(SystemInfo::hostnameFor("  Rhea's Phone (2) "), QString("rhea-s-phone-2"));
+        QCOMPARE(SystemInfo::hostnameFor(QString(80, 'a')).size(), 63);
+        qputenv("TESSERA_MOCK", "1");
+        SystemInfo s;
+        QSignalSpy named(&s, &SystemInfo::deviceNameChanged);
+        QVERIFY(s.setDeviceName("Work Phone"));
+        QCOMPARE(s.deviceName(), QString("Work Phone"));
+        QCOMPARE(named.count(), 1);
+        QVERIFY(!s.setDeviceName(""));
+        QVERIFY(!s.powerOffRequested());
+        s.powerOff();
+        QVERIFY(s.powerOffRequested());
     }
 
     void notificationPrefsKeepDottedIdsWhole()

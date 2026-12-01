@@ -1,24 +1,32 @@
 import QtQuick
 
-// Opens a path the way the app does everywhere: folders push a folder page, images, text and
-// (when QtPdf is built in) PDFs push the preview, everything else goes to xdg-open.
+// Opens a path the way the app does everywhere: folders push a folder page, images, text and PDFs
+// push the preview, everything else goes to xdg-open.
 QtObject {
     id: opener
 
     property var stack: null
+    property real bottomInset: 0            // handed to pushed folders (room for the tab bar)
     signal externalOpened(string path)
 
-    function open(path) {
+    // fromItem (optional): the thumbnail the preview zooms out of.
+    function open(path, fromItem) {
         if (!stack || path === "")
             return
         const kind = FilesBackend.kindOf(path)
         if (kind === "folder") {
-            stack.push(Qt.resolvedUrl("FolderPage.qml"), { "path": path })
+            stack.push(Qt.resolvedUrl("FolderPage.qml"), { "path": path, "bottomInset": bottomInset })
             return
         }
         FilesBackend.addRecent(path)
-        if (kind === "image" || kind === "text" || (kind === "pdf" && FilesBackend.pdfSupported)) {
-            stack.push(Qt.resolvedUrl("PreviewPage.qml"), { "path": path, "kind": kind })
+        // PDFs always preview: rendered pages when a renderer exists, else a card with "Open With…".
+        if (kind === "image" || kind === "text" || kind === "pdf") {
+            const props = { "path": path, "kind": kind }
+            if (fromItem && kind === "image") {
+                const r = fromItem.mapToItem(stack, 0, 0, fromItem.width, fromItem.height)
+                props.originRect = Qt.rect(r.x, r.y, r.width, r.height)
+            }
+            stack.push(Qt.resolvedUrl("PreviewPage.qml"), props)
         } else {
             FilesBackend.openExternally(path)
             externalOpened(path)
@@ -27,6 +35,6 @@ QtObject {
 
     function showInFolder(path) {
         if (stack)
-            stack.push(Qt.resolvedUrl("FolderPage.qml"), { "path": FilesBackend.parentOf(path) })
+            stack.push(Qt.resolvedUrl("FolderPage.qml"), { "path": FilesBackend.parentOf(path), "bottomInset": bottomInset })
     }
 }

@@ -8,7 +8,7 @@ Page {
 
     readonly property var palette: [KitTheme.blue, KitTheme.green, KitTheme.orange, KitTheme.red, KitTheme.purple, KitTheme.teal, KitTheme.pink, KitTheme.indigo]
 
-    // A stable colour per app (the same app always gets the same tile, whatever the list order).
+    // A stable colour per app for apps without an icon file (the same app always gets the same tile).
     function tintFor(id) {
         let h = 0
         for (let i = 0; i < id.length; ++i)
@@ -26,13 +26,14 @@ Page {
         anchors.fill: parent
 
         ListSection {
-            footer: "Notification settings are stored per app and applied by the shell."
-            ListRow {
+            footer: "Previews show the text of a notification. “When Unlocked” hides it on the Lock Screen."
+            MenuRow {
                 objectName: "previewsRow"
                 title: "Show Previews"
-                showSwitch: true
-                checked: PrefsStore.value("notifications.previews", true, PrefsStore.revision)
-                onToggled: (on) => PrefsStore.setValue("notifications.previews", on)
+                choices: [{ value: "always", text: "Always" }, { value: "unlocked", text: "When Unlocked" },
+                          { value: "never", text: "Never" }]
+                current: PrefsStore.previewsMode(PrefsStore.revision)
+                onPicked: (v) => PrefsStore.setPreviewsMode(v)
             }
         }
 
@@ -46,7 +47,7 @@ Page {
                     objectName: "app-" + modelData.name
                     letter: modelData.name.charAt(0).toUpperCase()
                     iconSource: modelData.icon ? "file://" + modelData.icon : ""
-                    tint: page.tintFor(modelData.id)
+                    tint: modelData.icon ? "transparent" : page.tintFor(modelData.id)
                     title: modelData.name
                     value: page.summary(modelData.id)
                     chevron: true

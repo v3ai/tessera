@@ -5,25 +5,43 @@ reference platform's document browser.
 
 ## What it does
 
+* **Tabs**: Recents, Browse and Search, each with its own navigation stack. The tab bar stays in
+  pushed folders and steps aside under the full-screen preview and in selection mode.
 * **Browse tab**: Locations (On This Phone, removable media under `/run/media/$USER` and
-  `/media/$USER`, Trash), Favorites, Folders (Downloads, Documents, Pictures, Music, Videos when
-  they exist) and a Tags placeholder section (disabled rows, "coming soon").
-* **Recents tab**: files opened through the app, newest first; long press for Open / Show in
-  Folder / Remove; Clear.
-* **Folder page**: large title that collapses, swipe-back, inset grouped list **or** icon grid
-  (image thumbnails), search field (recursive, case-insensitive, capped at 400 hits, shows where
-  a result lives), sort (name, date, size, kind; ascending/descending; folders always first),
-  hidden files toggle, **multi-select** with a bottom toolbar (Move, Copy, Duplicate, Delete),
-  swipe actions (Delete, Move), **context menu** per item (Open, Select, Rename, Duplicate, Copy to,
-  Move to, Add to / Remove from Favorites, Get Info, Delete), New Folder, delete confirmation sheet.
-  View mode, sort and hidden-files choice are remembered (`state.json`).
-* **Destination picker** (sheet) replaces drag and drop: walk the folder tree (or the locations
-  list), "Move Here" / "Copy Here"; a folder cannot be moved or copied into itself.
-* **Quick look**: images (pinch, drag, double tap), text (plain and markdown source, first 200 kB),
-  PDF pages when built with QtPdf (otherwise PDFs go to `xdg-open`). Other files open directly
-  through `xdg-open` with a small toast.
-* **Trash**: deleting moves to the freedesktop trash (`QFile::moveToTrash`); when the file system
-  has none the item is deleted outright. Inside the Trash folder "Delete" is permanent.
+  `/media/$USER`, Recently Deleted), Favorites, Folders (Downloads, Documents, Pictures, Music,
+  Videos when they exist) and a Tags placeholder section.
+* **Recents tab**: files opened through the app plus files changed in the last 30 days in the
+  standard folders (never folders), newest first, in an icon grid (or a list) grouped Today,
+  Yesterday, Previous 7 Days, Previous 30 Days and then by month. Long press: Open / Show in
+  Enclosing Folder / Remove from Recents; more menu: Icons, List, Clear Recents.
+* **Search tab**: one field over every location (names starting with the query first, then
+  substrings, then folder-path matches; max 400), subtitles show where a file lives
+  ("Documents > Projects"); Recent Searches (max 6, kept in `state.json`) and Suggested kinds
+  (Documents, Images, PDFs, Audio, Videos, Archives) that become a token narrowing the results.
+* **Folder page**: icons by default (or a list), footer "N items, X GB available", extensions
+  hidden unless Show All Extensions is on. More menu in this order: Select, New Folder, Icons/List,
+  Name/Kind/Date/Size (the current key carries an up/down arrow; choosing it again flips the
+  order), Show All Extensions, Show Hidden Files. Per-folder search, multi-select with a bottom
+  toolbar, swipe actions, a context menu (Preview/Open, Rename, Duplicate, Compress, Copy, Move,
+  Favorites, Get Info, Select, Delete).
+* **Inline rename**: the base name is selected; a refused name ("A file with this name already
+  exists.", "Names can’t contain “/”.") shakes the field and shows the reason underneath. New
+  Folder creates "untitled folder" ("untitled folder 2", ...) and opens it for renaming.
+* **Archives**: Compress makes `Name.zip` (`Archive.zip` for several items), tapping an archive
+  expands it into a folder next to it; both run `bsdtar`, `7z` or `zip`/`unzip` in a `QProcess`
+  with a spinner on the item. Unique names use the space-number form ("Photos 2").
+* **Delete**: a single item goes to the trash at once with an Undo toast; several items, items in
+  the trash and file systems without a trash ask first.
+* **Destination picker** (sheet): walk the folder tree, "Move Here" / "Copy Here", New Folder.
+* **Preview**: images zoom out of their thumbnail, swipe left/right to the other images of the
+  folder in its sort order (rubber band at the ends), drag down to shrink and dismiss back into the
+  cell, tap to hide the chrome on a black background, pinch / double tap to zoom; more menu (Get
+  Info, Open With…, Delete) and a bottom toolbar (Open With…, Info, Delete). Text (first 200 kB),
+  PDF pages (QtPdf or `pdftoppm`), a card with "Open With…" for anything else.
+* **Recently Deleted**: freedesktop trash with `.trashinfo` (the mock writes them too); "N days"
+  left as subtitle, footer about the 30-day limit, Recover (recreates a missing folder, unique
+  name on a clash), Delete Now, Recover All / Delete All, and a purge of items older than 30 days at
+  launch on a worker thread (only items whose date can be read).
 
 ## Structure
 
@@ -35,9 +53,11 @@ src/foldermodel.*   FolderModel: QAbstractListModel of one directory (+ recursiv
 src/filesbackend.*  FilesBackend singleton: places, recents, favourites, preferences, operations with
                     bookkeeping (renames/moves/deletes rewrite recents and favourites), readText, xdg-open, PDF
 qml/Main.qml        AppWindow -> FilesApp (two NavigationStacks + TabBar that slides away in folders)
-qml/BrowsePage, RecentsPage, FolderPage, PreviewPage
-qml/NameSheet, DestinationSheet, InfoSheet, ViewSheet, Toast, FileOpener, FileGlyph, SelectionCheck,
-    BarButton, NameField (text field), RowSwipe (local SwipeActions copy)
+src/filesextra.cpp  FilesBackend: folder footer, display names, recents groups, inline-rename checks,
+                    untitled folders, archives (QProcess), trash recover/purge/undo
+qml/BrowsePage, RecentsPage, SearchPage, FolderPage, PreviewPage
+qml/NameSheet, DestinationSheet, InfoSheet, Toast (optional Undo action), InlineRename, FileOpener,
+    FileGlyph, FileTile, SelectionCheck, BarButton, NameField (text field), RowSwipe (local SwipeActions copy)
 tests/              tst_filesbackend.cpp (QtTest), tst_files.qml (Qt Quick Test)
 screens/            light and dark screenshots made with apps/tools/app-shot.sh
 ```
@@ -53,28 +73,44 @@ screens/            light and dark screenshots made with apps/tools/app-shot.sh
 
 ## Tests
 
-* `app.files.tst_filesbackend` (13 cases): kinds and names, unique names, folder creation,
-  rename, duplicate/copy/move (name clashes, into-itself refusal, same-folder move), delete and
-  trash, info and date/size formatting, `FolderModel` listing/sorting/hidden/folders-only,
-  recursive search, selection and path change, directory watching, backend bookkeeping across
-  restart (recents, favourites, remap on rename/move/delete, error aggregation), text reading,
-  open recording, mock tree.
-* `app.files.tst_files` (QML, 16 cases): browse locations and open the phone root, folder push
-  and back, recursive search and empty state, selection mode with delete confirmation, rename
-  and clash error, new folder, move through the destination picker, text and image preview,
-  unknown file types go to the opener, icon view and sort, context-menu content and Get Info,
-  recents tab and favourites, tab switching with the tab bar sliding away in folders.
+* `app.files.tst_filesbackend` (QtTest): kinds and names, unique names, folder creation, rename,
+  duplicate/copy/move, delete and trash, info and formatting, `FolderModel` listing/sorting/search/
+  selection/watching, backend bookkeeping across restart, PDF through a fake renderer, display
+  names and day groups, untitled folders and rename checks, modified-file recents (remove/clear),
+  trash recover into a recreated folder / purge / undo / recover all / empty, and a zip round trip
+  (compress, expand to "Photos 2", a broken archive leaves nothing behind; skipped without an
+  archiver).
+* `app.files.tst_files` (Qt Quick Test): browse, folder push and back, search, selection with
+  delete confirmation, rename sheet, New Folder with inline rename, inline rename clash and slash
+  errors, delete with Undo, footer and Show All Extensions, Recently Deleted days left and Recover,
+  destination picker, text/image/PDF previews, preview swipe / chrome toggle / drag-down dismiss,
+  icon view and sort, context menu and Get Info, grouped recents, Search tab (query, recent
+  searches, kind token), tab switching.
 * `app.files.shot` smoke screenshot (fails on any QML warning).
+
+## Screens
+
+`documents-icons`, `recents`, `trash`, `image-preview`, `search-tab`, `search-tab-results` (each
+with `-dark`), `image-preview-chrome-hidden`, `more-menu`, and the older browse / list / sheet
+shots.
 
 ## Known gaps / TODO
 
-* No global search on the Browse tab (search is per folder, recursive below it).
+* The Search tab runs on the UI thread (capped at 50 000 entries walked, 400 results); results do
+  not stream in yet and there is no spinner. The kind token is a chip under the field, not inside
+  it (Kit SearchField has no tokens), so backspace does not remove it.
+* The search field sits at the top of the Search tab, not at the bottom (needs the Kit floating tab
+  bar with a search tab).
+* Preview: swiping pages between images only (not text); the zoom from a list row starts from its
+  small tile. The stack still slides the page in underneath (the content is pinned, but the nav bar
+  fades in afterwards); a push without transition in Kit would remove that.
+* The more menus have no group separators (Kit ContextMenu has none).
 * Tags are a placeholder.
 * PDF preview needs QtPdf; it is not installed in the development environment, so that code path
   is compiled out and untested here (PDFs open with `xdg-open`).
-* Destination picker has no "New Folder" button; no drag and drop (by design: picker instead).
+* No drag and drop (by design: the destination picker instead).
 * Real device: removable media is looked up in `/run/media/$USER`, `/media/$USER`, `/run/media`;
-  no mount/eject handling. Trash has no "Put Back" and no restore.
+  no mount/eject handling.
 * Text files over 200 kB are truncated in the preview. No editing.
 * "Open With…" uses `xdg-open` only (no share sheet yet). Deleting from storage without a trash asks for a second, explicit "Delete Permanently" confirmation; nothing is ever deleted silently.
 * Haptics follow the Kit patterns; untested on a device.

@@ -110,10 +110,17 @@ public:
             }
         Q_EMIT changed();
     }
+    bool discoverable() const override { return m_discoverable; }
+    void setDiscoverable(bool on) override
+    {
+        m_discoverable = on;
+        Q_EMIT changed();
+    }
 
 private:
     bool m_on = true;
     bool m_disc = false;
+    bool m_discoverable = false;
     QList<BtDevice> m_devs;
     QList<BtDevice> m_nearby;
 };
@@ -198,6 +205,22 @@ public:
         m << QVariant::fromValue(QDBusObjectPath(id));
         QDBusConnection::systemBus().asyncCall(m);
     }
+    bool discoverable() const override { return m_discoverable; }
+    void setDiscoverable(bool on) override
+    {
+        m_wantDiscoverable = on;
+        applyDiscoverable();
+    }
+    void applyDiscoverable()
+    {
+        if (m_adapter.isEmpty())
+            return;                       // applied once the adapter shows up
+        if (m_wantDiscoverable)           // 0 = no timeout: we switch it off ourselves when the page closes
+            setProp(m_adapter, kAdapterIf, QStringLiteral("DiscoverableTimeout"), QVariant::fromValue(quint32(0)));
+        setProp(m_adapter, kAdapterIf, QStringLiteral("Discoverable"), m_wantDiscoverable);
+        m_discoverable = m_wantDiscoverable;
+        Q_EMIT changed();
+    }
 
 public Q_SLOTS:
     void schedule() { m_timer.start(); }
@@ -252,6 +275,7 @@ private:
                     adapter = path;
                     powered = it.value().value(kAdapterIf).value(QStringLiteral("Powered")).toBool();
                     disc = it.value().value(kAdapterIf).value(QStringLiteral("Discovering")).toBool();
+                    m_discoverable = it.value().value(kAdapterIf).value(QStringLiteral("Discoverable")).toBool();
                 }
                 if (it.value().contains(kDeviceIf)) {
                     const QVariantMap p = it.value().value(kDeviceIf);
@@ -274,12 +298,15 @@ private:
                 }
             }
             const bool wasPowered = m_powered;
+            const bool adapterAppeared = m_adapter.isEmpty() && !adapter.isEmpty();
             m_adapter = adapter;
             m_powered = powered;
             m_discovering = disc;
             m_devs = devs;
             if (powered && !wasPowered)
                 startDiscoveryIfWanted();
+            if (adapterAppeared && m_wantDiscoverable != m_discoverable)
+                applyDiscoverable();
             Q_EMIT changed();
         });
     }
@@ -288,6 +315,8 @@ private:
     bool m_powered = false;
     bool m_discovering = false;
     bool m_wantDiscovery = false;
+    bool m_discoverable = false;
+    bool m_wantDiscoverable = false;
     QList<BtDevice> m_devs;
     QTimer m_timer;
 };

@@ -1,28 +1,146 @@
 import QtQuick
 import Tessera.Kit
 
-// Quick look: images (pinch, double tap), text, PDF pages (when QtPdf is built in);
-// anything else shows a card with an "Open" button that hands the file to xdg-open.
+// Quick look (4.8): images (pinch, double tap, swipe to the neighbours in the folder's sort order,
+// drag down to dismiss, tap to hide the chrome on black), text, PDF pages (QtPdf or pdftoppm);
+// anything else shows a card with an "Open With…" button that hands the file to xdg-open.
+// Opened from a thumbnail (`originRect`, stack coordinates) the image zooms out of it and back.
 Page {
     id: page
     objectName: "previewPage"
     property string path
     property string kind: "other"
+    property rect originRect: Qt.rect(0, 0, 0, 0)
+    property bool chromeHidden: false
+    readonly property color viewerBlack: "#000000"         // the spec's black viewer background (no Kit token)
+    property real bottomInset: 0
+    readonly property bool hidesTabBar: true               // full-screen viewer
     readonly property var meta: FilesBackend.fileInfo(path)
     property var text: ({ "ok": false, "text": "", "truncated": false })
-    readonly property int pdfPages: kind === "pdf" ? FilesBackend.pdfPageCount(path) : 0
-    readonly property string mode: kind === "image" ? "image" : (kind === "text" && text.ok ? "text" : (pdfPages > 0 ? "pdf" : "card"))
+    readonly property int pdfPages: kind === "pdf" ? FilesBackend.pdfPageCount(path) : 0      // QtPdf builds
+    property var pdfImages: []              // pages rendered by the external renderer (no QtPdf)
+    property bool pdfRendering: false
+    readonly property int pdfCount: pdfPages > 0 ? pdfPages : pdfImages.length
+    readonly property string mode: kind === "image" ? "image"
+                                 : (kind === "text" && text.ok ? "text"
+                                 : (pdfCount > 0 ? "pdf" : (pdfRendering ? "loading" : "card")))
 
     title: FilesBackend.baseName(path)
     largeTitle: false
-    backgroundColor: mode === "image" ? KitTheme.background : KitTheme.groupedBackground
+    // The viewer draws its own background (it fades during zoom and drag-down).
+    backgroundColor: mode === "image" ? "transparent" : KitTheme.groupedBackground
 
-    Component.onCompleted: { if (kind === "text") text = FilesBackend.readText(path) }
+    Component.onCompleted: {
+        if (kind === "text")
+            text = FilesBackend.readText(path)
+        else if (kind === "pdf" && pdfPages === 0)
+            pdfRendering = FilesBackend.renderPdf(path, 900)
+        for (let i = 0; i < children.length; ++i)
+            if (children[i].objectName === "navBar")
+                _navBar = children[i]
+        if (zooming) {
+            zoom = 0                        // jump to the cell, then spring out of it
+            _zoomAnimated = true
+            zoom = 1
+        }
+    }
+
+    // ---- chrome: the nav bar and the bottom toolbar fade together (0.2 s feel, snappy spring)
+    property Item _navBar: null
+    property real chromeOpacity: chromeHidden || zoom < 0.98 ? 0 : 1
+    Behavior on chromeOpacity { KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.002 } }
+    Binding { target: page._navBar; property: "opacity"; value: page.chromeOpacity; when: page._navBar !== null }
+    Binding { target: page._navBar; property: "visible"; value: page.chromeOpacity > 0.01; when: page._navBar !== null }
+    function toggleChrome() {
+        chromeHidden = !chromeHidden
+    }
+
+    // ---- neighbours: images of the same folder in the current sort order
+    FolderModel {
+        id: siblingsModel
+        path: FilesBackend.parentOf(page.path)
+        sortKey: FilesBackend.sortKey
+        ascending: FilesBackend.ascending
+        showHidden: FilesBackend.showHidden
+    }
+    readonly property var siblings: {
+        const out = []
+        for (let i = 0; i < siblingsModel.count; ++i) {
+            const r = siblingsModel.get(i)
+            if (r.kind === "image")
+                out.push(r.path)
+        }
+        return out
+    }
+    readonly property int siblingIndex: siblings.indexOf(path)
+    function neighbour(dir) {
+        const i = siblingIndex + dir
+        return siblingIndex >= 0 && i >= 0 && i < siblings.length ? siblings[i] : ""
+    }
+
+    // ---- zoom from / to the cell
+    readonly property bool zooming: originRect.width > 0 && kind === "image"
+    property real zoom: 1                   // 0 = at the cell, 1 = full screen
+    property bool _zoomAnimated: false
+    property bool _closing: false
+    Behavior on zoom { enabled: page._zoomAnimated; KitSpringBehavior { preset: KitMotion.smooth; epsilon: 0.002 } }
+    onZoomChanged: if (_closing && zoom < 0.02 && stack) { _closing = false; stack.pop() }
+    function dismiss() {
+        if (zooming) {
+            _closing = true
+            zoom = 0
+        } else if (stack) {
+            stack.pop()
+        }
+    }
+
+    // ---- gesture state
+    property real swipeX: 0                 // horizontal paging offset
+    property real dragDown: 0               // vertical dismiss offset
+    property bool _settling: false
+    Behavior on swipeX { enabled: !pager.active && !page._jump; KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.05 } }
+    Behavior on dragDown { enabled: !pager.active; KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.05 } }
+    property bool _jump: false
+    function go(dir) {
+        const next = neighbour(dir)
+        if (next === "")
+            return false
+        resetZoom()
+        _jump = true
+        swipeX = swipeX + dir * imageBox.width
+        path = next
+        _jump = false
+        swipeX = 0
+        KitHaptics.selection()
+        return true
+    }
+    Connections {
+        target: FilesBackend
+        function onPdfRendered(p, pages) {
+            if (p !== page.path)
+                return
+            page.pdfImages = pages
+            page.pdfRendering = false
+        }
+    }
 
     trailing: NavButton {
-        objectName: "openExternal"
-        iconName: "share"
-        onClicked: { FilesBackend.openExternally(page.path); toast.show("Opening in another app") }
+        objectName: "previewMore"
+        iconName: "ellipsis"
+        onClicked: previewMenu.popupAt(page.width - 24, KitTheme.navBarHeight + 8)
+    }
+    function openWith() {
+        FilesBackend.openExternally(page.path)
+        toast.show("Opening in another app")
+    }
+    function deleteCurrent() {
+        const gone = page.path
+        const next = page.neighbour(1) !== "" ? page.neighbour(1) : page.neighbour(-1)
+        if (FilesBackend.trash([gone]) !== "")
+            return
+        KitHaptics.notification(KitHaptics.Success)
+        if (next !== "") page.path = next
+        else if (page.stack) page.stack.pop()
     }
 
     // ---- image ----
@@ -31,12 +149,83 @@ Page {
         objectName: "imageBox"
         anchors.fill: parent
         visible: page.mode === "image"
-        clip: true
+        // While zooming the page stays put although the stack slides it in.
+        transform: Translate { x: page.zooming ? -page.x : 0 }
+        readonly property real downProgress: Math.min(1, page.dragDown / 300)
+        Rectangle {
+            objectName: "viewerBackground"
+            anchors.fill: parent
+            color: page.chromeHidden ? page.viewerBlack : KitTheme.background
+            opacity: page.zoom * (1 - imageBox.downProgress)
+        }
+        DragHandler {
+            id: pager
+            objectName: "pager"
+            target: null
+            enabled: img.scale <= 1.02 && page.zoom > 0.98
+            property string axis: ""
+            onActiveChanged: {
+                if (active) {
+                    axis = ""
+                    return
+                }
+                const vx = centroid.velocity.x, vy = centroid.velocity.y
+                if (axis === "x") {
+                    const dir = page.swipeX < 0 ? 1 : -1
+                    if ((Math.abs(page.swipeX) > imageBox.width / 2 || Math.abs(vx) > 500) && Math.sign(vx || -dir) === -dir && page.go(dir))
+                        return
+                    page.swipeX = 0
+                } else if (axis === "y") {
+                    if (page.dragDown > 120 || vy > 800) {
+                        page.dismiss()
+                        if (page.zooming)
+                            page.dragDown = 0
+                        return
+                    }
+                    page.dragDown = 0
+                }
+            }
+            onTranslationChanged: {
+                if (axis === "") {
+                    if (Math.abs(translation.x) > 10 && Math.abs(translation.x) > Math.abs(translation.y))
+                        axis = "x"
+                    else if (translation.y > 10 && translation.y > Math.abs(translation.x))
+                        axis = "y"
+                    else
+                        return
+                }
+                if (axis === "x") {
+                    const t = translation.x
+                    const blocked = page.neighbour(t < 0 ? 1 : -1) === ""
+                    page.swipeX = blocked ? t * 0.5 : t           // rubber band at the ends
+                } else {
+                    page.dragDown = Math.max(0, translation.y)
+                }
+            }
+        }
+        // Single tap: chrome; double tap: zoom (the single tap waits for a possible second one).
+        Timer { id: singleTap; interval: 260; onTriggered: page.toggleChrome() }
+        TapHandler {
+            onTapped: singleTap.restart()
+            onDoubleTapped: { singleTap.stop(); img.scale > 1.02 ? page.resetZoom() : (img.scale = 2.5) }
+        }
         Item {
             id: stage
-            y: page.headerHeight
+            readonly property real fullY: page.headerHeight
+            readonly property real fullH: imageBox.height - page.headerHeight - KitTheme.safeBottom
+            y: fullY
             width: parent.width
-            height: parent.height - page.headerHeight - KitTheme.safeBottom
+            height: fullH
+            // Zoom from the cell: scale and move the stage between the cell rect and full screen.
+            readonly property real zs: page.zooming ? page.originRect.width / width + (1 - page.originRect.width / width) * page.zoom : 1
+            readonly property real downScale: 1 - 0.4 * imageBox.downProgress
+            transform: [
+                Scale { origin.x: stage.width / 2; origin.y: stage.height / 2; xScale: stage.zs * stage.downScale; yScale: stage.zs * stage.downScale },
+                Translate {
+                    x: page.swipeX + (page.zooming ? (1 - page.zoom) * (page.originRect.x + page.originRect.width / 2 - stage.width / 2) : 0)
+                    y: page.dragDown * 0.8 + (page.zooming ? (1 - page.zoom) * (page.originRect.y + page.originRect.height / 2 - stage.fullY - stage.height / 2) : 0)
+                }
+            ]
             Image {
                 id: img
                 objectName: "previewImage"
@@ -61,9 +250,6 @@ Page {
                 DragHandler {
                     target: img
                     enabled: img.scale > 1.02
-                }
-                TapHandler {
-                    onDoubleTapped: img.scale > 1.02 ? page.resetZoom() : (img.scale = 2.5)
                 }
                 Behavior on scale { enabled: !pinch.active; KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.0005 } }
                 Behavior on x { enabled: !pinch.active; KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.05 } }
@@ -125,8 +311,9 @@ Page {
         visible: page.mode === "pdf"
         clip: true
         spacing: KitTheme.spacing.m
+        topMargin: page.headerHeight + KitTheme.spacing.m
         bottomMargin: KitTheme.safeBottom + KitTheme.margin
-        model: page.mode === "pdf" ? page.pdfPages : 0
+        model: page.mode === "pdf" ? page.pdfCount : 0
         boundsBehavior: Flickable.DragAndOvershootBounds
         delegate: Item {
             required property int index
@@ -137,12 +324,19 @@ Page {
                 x: KitTheme.margin
                 width: parent.width - 2 * KitTheme.margin
                 height: parent.height
-                source: FilesBackend.pdfPage(page.path, parent.index, 900)
+                objectName: "pdfPageImage"
+                source: page.pdfImages.length > 0 ? page.pdfImages[parent.index] : FilesBackend.pdfPage(page.path, parent.index, 900)
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
                 cache: false
             }
         }
+    }
+
+    Spinner {
+        objectName: "pdfSpinner"
+        anchors.centerIn: parent
+        visible: page.mode === "loading"
     }
 
     // ---- fallback card ----
@@ -181,7 +375,7 @@ Page {
                 visible: page.kind === "pdf"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: "Previews of PDF files are not available here. Use Open With… to read it in another app."
+                text: "There is no PDF renderer on this phone. Use Open With… to read it in another app."
                 color: KitTheme.secondaryLabel
                 font: KitTheme.footnote
                 wrapMode: Text.WordWrap
@@ -193,6 +387,49 @@ Page {
                 onClicked: { FilesBackend.openExternally(page.path); toast.show("Opening in another app") }
             }
         }
+    }
+
+    // ---- bottom toolbar: Open With… / Info / Delete
+    Rectangle {
+        id: toolbar
+        objectName: "previewToolbar"
+        visible: page.mode === "image" && page.chromeOpacity > 0.01
+        opacity: page.chromeOpacity
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: KitTheme.tabBarHeight + KitTheme.safeBottom
+        color: KitTheme.chromeFill
+        z: 5
+        Rectangle { width: parent.width; height: KitTheme.hairline; color: KitTheme.separator }
+        Row {
+            width: parent.width
+            height: KitTheme.tabBarHeight
+            BarButton { objectName: "previewShare"; width: parent.width / 3; text: "Open With…"; iconName: "share"
+                onClicked: page.openWith() }
+            BarButton { objectName: "previewInfo"; width: parent.width / 3; text: "Info"; iconName: "info"
+                onClicked: infoSheet.show(page.path) }
+            BarButton { objectName: "previewDelete"; width: parent.width / 3; text: "Delete"; iconName: "trash"; destructive: true
+                onClicked: page.deleteCurrent() }
+        }
+    }
+    InfoSheet { id: infoSheet; anchors.fill: parent; z: 20 }
+    ContextMenu {
+        id: previewMenu
+        objectName: "previewMenu"
+        anchors.fill: parent
+        z: 21
+        items: [{ text: "Get Info", icon: "info" }, { text: "Open With…", icon: "share" },
+                { text: "Delete", icon: "trash", destructive: true }]
+        onTriggered: (i) => {
+            if (i === 0) infoSheet.show(page.path)
+            else if (i === 1) page.openWith()
+            else page.deleteCurrent()
+        }
+    }
+
+    onPathChanged: {
+        if (kind === "text")
+            text = FilesBackend.readText(path)
     }
 
     Toast { id: toast }

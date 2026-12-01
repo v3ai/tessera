@@ -3,7 +3,12 @@
 
 #include "common.h"
 
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
+#include <QDBusVariant>
 #include <QDir>
+#include <QRegularExpression>
 #include <QFile>
 #include <QHostInfo>
 #include <QStorageInfo>
@@ -82,6 +87,18 @@ SystemInfo::SystemInfo(QObject *parent)
         return;
     }
     m_deviceName = QHostInfo::localHostName();
+    {
+        // The pretty name ("Rhea's Phone") when hostnamed has one.
+        QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.hostname1"), QStringLiteral("/org/freedesktop/hostname1"),
+                                                         QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+        m << QStringLiteral("org.freedesktop.hostname1") << QStringLiteral("PrettyHostname");
+        const QDBusMessage r = QDBusConnection::systemBus().call(m, QDBus::Block, 500);
+        if (r.type() == QDBusMessage::ReplyMessage && !r.arguments().isEmpty()) {
+            const QString pretty = r.arguments().first().value<QDBusVariant>().variant().toString();
+            if (!pretty.isEmpty())
+                m_deviceName = pretty;
+        }
+    }
     m_model = readLine(QStringLiteral("/sys/firmware/devicetree/base/model"));
     m_model.remove(QChar(0));
     if (m_model.isEmpty())
@@ -143,3 +160,53 @@ QString SystemInfo::formatBytes(qint64 bytes) const
         return QStringLiteral("%1 GB").arg(gb, 0, 'f', 1);
     return QStringLiteral("%1 MB").arg(qRound(bytes / 1e6));
 }
+
+QString SystemInfo::hostnameFor(const QString &name)
+{
+    QString h = name.toLower();
+    h.replace(QRegularExpression(QStringLiteral("[^a-z0-9]+")), QStringLiteral("-"));
+    while (h.startsWith(QLatin1Char('-')))
+        h.remove(0, 1);
+    while (h.endsWith(QLatin1Char('-')))
+        h.chop(1);
+    return h.left(63);
+}
+
+bool SystemInfo::setDeviceName(const QString &name)
+{
+    const QString n = name.trimmed();
+    if (n.isEmpty())
+        return false;
+    if (!settingsapp::mockMode()) {
+        const auto call = [](const QString &method, const QString &value) {
+            QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.hostname1"), QStringLiteral("/org/freedesktop/hostname1"),
+                                                             QStringLiteral("org.freedesktop.hostname1"), method);
+            m << value << true;
+            m.setInteractiveAuthorizationAllowed(true);
+            QDBusConnection::systemBus().asyncCall(m);
+        };
+        call(QStringLiteral("SetPrettyHostname"), n);
+        const QString host = hostnameFor(n);
+        if (!host.isEmpty())
+            call(QStringLiteral("SetStaticHostname"), host);
+    }
+    if (n != m_deviceName) {
+        m_deviceName = n;
+        Q_EMIT deviceNameChanged();
+    }
+    return true;
+}
+
+void SystemInfo::powerOff()
+{
+    m_powerOff = true;
+    Q_EMIT powerOffRequestedChanged();
+    if (settingsapp::mockMode())
+        return;
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1"),
+                                                     QStringLiteral("org.freedesktop.login1.Manager"), QStringLiteral("PowerOff"));
+    m << true;
+    m.setInteractiveAuthorizationAllowed(true);
+    QDBusConnection::systemBus().asyncCall(m);
+}
+

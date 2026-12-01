@@ -2,7 +2,9 @@
 // runs on a temp dir; the freedesktop trash is redirected into it through XDG_DATA_HOME.
 #include <QDir>
 #include <QFile>
+#include <QImage>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -208,6 +210,32 @@ private slots:
         m.setFoldersOnly(false);
     }
 
+    // The phone runs the app with LANG=C.UTF-8: names must still sort numerically ("a2" < "a10").
+    void numericSortUnderTheCLocale()
+    {
+        const QByteArray oldLang = qgetenv("LANG");
+        qputenv("LANG", "C.UTF-8");
+        QLocale::setDefault(QLocale::c());
+        QCOMPARE(QLocale().name(), QString("C"));
+        QCOMPARE(sortLocale().language(), QLocale::English);
+        const QCollator coll = nameCollator();
+        QVERIFY(coll.compare("a2", "a10") < 0);
+        QVERIFY(coll.compare("File 9.txt", "file 10.txt") < 0);
+
+        QTemporaryDir d;
+        for (const char *n : {"a10.txt", "a2.txt", "a1.txt", "B3.txt", "b20.txt"})
+            put(d.filePath(n));
+        FolderModel m;
+        m.setPath(d.path());
+        QStringList order;
+        for (int i = 0; i < m.count(); ++i)
+            order << m.get(i)["name"].toString();
+        QCOMPARE(order, QStringList({"a1.txt", "a2.txt", "a10.txt", "B3.txt", "b20.txt"}));
+
+        QLocale::setDefault(QLocale::system());
+        qputenv("LANG", oldLang);
+    }
+
     void folderModelSearchAndSelection()
     {
         QTemporaryDir d;
@@ -336,6 +364,46 @@ private slots:
         QCOMPARE(again.favorites().size(), 1);
     }
 
+    // Without QtPdf, PDFs are rendered by an external pdftoppm into cached page images.
+    void pdfThroughTheExternalRenderer()
+    {
+        QTemporaryDir d;
+        const QString home = d.filePath("home");
+        put(home + "/doc.pdf", "%PDF-1.4 not really");
+        FilesBackend b(home, QString(), d.filePath("trash"));
+        b.setCacheDir(d.filePath("cache"));
+
+        b.setPdfRenderer(QString());
+#ifndef FILES_HAVE_PDF
+        QVERIFY(!b.pdfSupported());
+#endif
+        QVERIFY(!b.renderPdf(home + "/doc.pdf", 400));        // nothing to render with: the UI shows its card
+
+        const QString fake = QFINDTESTDATA("fake-pdftoppm.sh");
+        QVERIFY(!fake.isEmpty());
+        b.setPdfRenderer(fake);
+        QVERIFY(b.pdfSupported());
+        QSignalSpy spy(&b, &FilesBackend::pdfRendered);
+        QVERIFY(b.renderPdf(home + "/doc.pdf", 400));
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 10000);
+        QCOMPARE(spy.at(0).at(0).toString(), home + "/doc.pdf");
+        const QVariantList pages = spy.at(0).at(1).toList();
+        QCOMPARE(pages.size(), 3);
+        QVERIFY(pages.at(0).toUrl().toLocalFile().endsWith("page-1.png"));
+        QVERIFY(!QImage(pages.at(2).toUrl().toLocalFile()).isNull());
+
+        // The second request is answered from the cache, without running the renderer.
+        b.setPdfRenderer(d.filePath("no-such-renderer"));
+        QVERIFY(b.renderPdf(home + "/doc.pdf", 400));
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 2, 5000);
+        QCOMPARE(spy.at(1).at(1).toList().size(), 3);
+
+        // A renderer that cannot start reports an empty page list (never a silent no-op).
+        QVERIFY(b.renderPdf(home + "/doc.pdf", 500));
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 3, 5000);
+        QVERIFY(spy.at(2).at(1).toList().isEmpty());
+    }
+
     void backendQueriesAndOpen()
     {
         QTemporaryDir d;
@@ -360,6 +428,153 @@ private slots:
         QCOMPARE(opened.count(), 1);
         QCOMPARE(b.lastOpened(), home + "/t.txt");
         QVERIFY(b.pdfPageCount(home + "/t.txt") == 0);
+    }
+
+    void viewHelpersAndRecentGroups()
+    {
+        QTemporaryDir d;
+        FilesBackend b(d.filePath("home"), QString(), d.filePath("trash"));
+        QCOMPARE(b.displayName("Trip plan.txt", false, "text"), QString("Trip plan"));
+        QCOMPARE(b.displayName("archive.tar", true, "folder"), QString("archive.tar"));
+        QCOMPARE(b.displayName("README", false, "other"), QString("README"));
+        b.setShowExtensions(true);
+        QCOMPARE(b.displayName("Trip plan.txt", false, "text"), QString("Trip plan.txt"));
+
+        const QDateTime now(QDate(2026, 3, 14), QTime(12, 0));
+        b.setNow(now);
+        QCOMPARE(b.groupFor(now.addSecs(-3600)), QString("Today"));
+        QCOMPARE(b.groupFor(now.addDays(-1)), QString("Yesterday"));
+        QCOMPARE(b.groupFor(now.addDays(-5)), QString("Previous 7 Days"));
+        QCOMPARE(b.groupFor(now.addDays(-20)), QString("Previous 30 Days"));
+        QCOMPARE(b.groupFor(QDateTime(QDate(2026, 1, 3), QTime(9, 0))), QString("January"));
+        QCOMPARE(b.groupFor(QDateTime(QDate(2025, 11, 3), QTime(9, 0))), QString("November 2025"));
+
+        QVERIFY(b.footerText(d.path(), 3).startsWith("3 items, "));
+        QVERIFY(b.footerText(d.path(), 3).endsWith(" available"));
+        QVERIFY(b.footerText(d.path(), 1).startsWith("1 item, "));
+    }
+
+    void untitledFoldersAndRenameChecks()
+    {
+        QTemporaryDir d;
+        const QString home = d.filePath("home");
+        put(home + "/Documents/a.txt");
+        put(home + "/Documents/b.txt");
+        FilesBackend b(home, QString(), d.filePath("trash"));
+        QCOMPARE(b.makeUntitledFolder(home + "/Documents"), home + "/Documents/untitled folder");
+        QCOMPARE(b.makeUntitledFolder(home + "/Documents"), home + "/Documents/untitled folder 2");
+        QVERIFY(QFileInfo(home + "/Documents/untitled folder 2").isDir());
+        QCOMPARE(b.renameProblem(home + "/Documents/a.txt", "b.txt"), QString("A file with this name already exists."));
+        QCOMPARE(b.renameProblem(home + "/Documents/a.txt", "x/y"), QString("Names can’t contain “/”."));
+        QVERIFY(!b.renameProblem(home + "/Documents/a.txt", "  ").isEmpty());
+        QCOMPARE(b.renameProblem(home + "/Documents/a.txt", "a.txt"), QString());
+        QCOMPARE(b.renameProblem(home + "/Documents/a.txt", "c.txt"), QString());
+    }
+
+    void recentsListModifiedFilesButNoFolders()
+    {
+        QTemporaryDir d;
+        const QString home = d.filePath("home");
+        put(home + "/Downloads/new.txt");
+        put(home + "/Downloads/.hidden");
+        put(home + "/Elsewhere/outside.txt");
+        QDir().mkpath(home + "/Documents/Empty");
+        FilesBackend b(home, QString(), d.filePath("trash"));
+        QVariantList r = b.recents();
+        QCOMPARE(r.size(), 1);
+        QCOMPARE(r.first().toMap()["name"].toString(), QString("new.txt"));
+        QCOMPARE(r.first().toMap()["group"].toString(), QString("Today"));
+        b.removeRecent(home + "/Downloads/new.txt");          // hidden until opened again
+        QCOMPARE(b.recents().size(), 0);
+        b.addRecent(home + "/Downloads/new.txt");
+        QCOMPARE(b.recents().size(), 1);
+        b.setNow(QDateTime::currentDateTime().addDays(45));    // a month and a half later
+        b.clearRecents();
+        QCOMPARE(b.recents().size(), 0);
+    }
+
+    void trashPutsBackAndPurges()
+    {
+        QTemporaryDir d;
+        const QString home = d.filePath("home");
+        put(home + "/Documents/Shed/sketch.txt", "shed");
+        put(home + "/Documents/old.txt", "old");
+        put(home + "/Documents/undo.txt", "undo");
+        FilesBackend b(home, QString(), d.filePath("trash"));
+        const QDateTime now(QDate(2026, 3, 14), QTime(12, 0));
+        b.setNow(now.addDays(-40));
+        QCOMPARE(b.trash({home + "/Documents/old.txt"}), QString());
+        b.setNow(now.addDays(-27));
+        QCOMPARE(b.trash({home + "/Documents/Shed/sketch.txt"}), QString());
+        b.setNow(now);
+        QVERIFY(b.trashHasDates());
+        const QVariantMap info = b.trashInfo(d.filePath("trash/sketch.txt"));
+        QCOMPARE(info["originalPath"].toString(), home + "/Documents/Shed/sketch.txt");
+        QCOMPARE(info["daysLeft"].toInt(), 3);
+
+        // The folder it came from is gone: putting it back recreates it.
+        QVERIFY(QDir(home + "/Documents/Shed").removeRecursively());
+        QCOMPARE(b.recover({d.filePath("trash/sketch.txt")}), QString());
+        QVERIFY(QFileInfo(home + "/Documents/Shed/sketch.txt").isFile());
+        QVERIFY(!QFileInfo::exists(d.filePath("trash/sketch.txt")));
+        QVERIFY(!QFileInfo::exists(d.filePath("trash-info/sketch.txt.trashinfo")));
+
+        // Older than 30 days: purged.
+        QCOMPARE(b.purgeTrash(30), 1);
+        QVERIFY(!QFileInfo::exists(d.filePath("trash/old.txt")));
+
+        // Undo the last delete.
+        QCOMPARE(b.trash({home + "/Documents/undo.txt"}), QString());
+        QVERIFY(b.canUndoTrash());
+        QCOMPARE(b.undoTrash(), QString());
+        QVERIFY(QFileInfo(home + "/Documents/undo.txt").isFile());
+        QVERIFY(!b.canUndoTrash());
+
+        // Recover All and Empty.
+        QCOMPARE(b.trash({home + "/Documents/undo.txt"}), QString());
+        QCOMPARE(b.recoverAll(), QString());
+        QVERIFY(QFileInfo(home + "/Documents/undo.txt").isFile());
+        QCOMPARE(b.trash({home + "/Documents/undo.txt"}), QString());
+        QCOMPARE(b.emptyTrash(), QString());
+        QCOMPARE(QDir(d.filePath("trash")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size(), 0);
+    }
+
+    void zipRoundTrip()
+    {
+        const bool haveTool = !QStandardPaths::findExecutable("bsdtar").isEmpty() || !QStandardPaths::findExecutable("7z").isEmpty()
+                              || (!QStandardPaths::findExecutable("zip").isEmpty() && !QStandardPaths::findExecutable("unzip").isEmpty());
+        if (!haveTool)
+            QSKIP("no archiver on this machine (bsdtar, 7z or zip/unzip)");
+        QTemporaryDir d;
+        const QString home = d.filePath("home");
+        put(home + "/Documents/Photos/one.txt", "first");
+        put(home + "/Documents/Photos/sub/two.txt", "second");
+        FilesBackend b(home, QString(), d.filePath("trash"));
+        QSignalSpy done(&b, &FilesBackend::archiveFinished);
+        QVERIFY(b.compress({home + "/Documents/Photos"}));
+        QVERIFY(b.busyPaths().contains(home + "/Documents/Photos"));
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 20000);
+        QCOMPARE(done.at(0).at(0).toString(), home + "/Documents/Photos.zip");
+        QVERIFY2(done.at(0).at(1).toBool(), qPrintable(done.at(0).at(2).toString()));
+        QVERIFY(b.busyPaths().isEmpty());
+        QCOMPARE(b.kindOf(home + "/Documents/Photos.zip"), QString("archive"));
+
+        // Expanding next to the original gives "Photos 2" with the same content.
+        QVERIFY(b.expand(home + "/Documents/Photos.zip"));
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 2, 20000);
+        QVERIFY2(done.at(1).at(1).toBool(), qPrintable(done.at(1).at(2).toString()));
+        const QString out = done.at(1).at(0).toString();
+        QCOMPARE(out, home + "/Documents/Photos 2");
+        QFile f(out + "/Photos/sub/two.txt");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), QByteArray("second"));
+
+        // A broken archive reports failure and leaves nothing behind.
+        put(home + "/Documents/broken.zip", "not a zip");
+        QVERIFY(b.expand(home + "/Documents/broken.zip"));
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 3, 20000);
+        QVERIFY(!done.at(2).at(1).toBool());
+        QVERIFY(!QFileInfo::exists(home + "/Documents/broken"));
     }
 
     void mockSeed()

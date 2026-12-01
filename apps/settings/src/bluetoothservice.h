@@ -37,6 +37,9 @@ public:
     virtual void connectDevice(const QString &id) = 0;
     virtual void disconnectDevice(const QString &id) = 0;
     virtual void unpair(const QString &id) = 0;
+    // Visible to other devices (Adapter1.Discoverable, no timeout) while the Bluetooth page is open.
+    virtual bool discoverable() const = 0;
+    virtual void setDiscoverable(bool on) = 0;
 Q_SIGNALS:
     void changed();
     void actionFinished(const QString &id, const QString &action, bool ok, const QString &error);
@@ -61,6 +64,7 @@ class BluetoothService : public QObject
     Q_PROPERTY(QVariantList myDevices READ myDevices NOTIFY changed)
     Q_PROPERTY(QVariantList otherDevices READ otherDevices NOTIFY changed)
     Q_PROPERTY(QString busyId READ busyId NOTIFY changed)
+    Q_PROPERTY(bool discoverable READ discoverable NOTIFY changed)
 
 public:
     explicit BluetoothService(QObject *parent = nullptr);
@@ -73,6 +77,7 @@ public:
     QVariantList myDevices() const;
     QVariantList otherDevices() const;
     QString busyId() const { return m_busy; }
+    bool discoverable() const { return m_b->discoverable(); }
 
     Q_INVOKABLE void startDiscovery() { m_b->setDiscovering(true); }
     Q_INVOKABLE void stopDiscovery() { m_b->setDiscovering(false); }
@@ -80,6 +85,7 @@ public:
     Q_INVOKABLE void connectDevice(const QString &id);
     Q_INVOKABLE void disconnectDevice(const QString &id) { m_b->disconnectDevice(id); }
     Q_INVOKABLE void unpair(const QString &id) { m_b->unpair(id); }
+    Q_INVOKABLE void setDiscoverable(bool on) { m_b->setDiscoverable(on); }
 
 Q_SIGNALS:
     void changed();

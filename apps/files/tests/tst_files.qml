@@ -85,6 +85,10 @@ TestCase {
         FilesBackend.sortKey = "name"
         FilesBackend.ascending = true
         FilesBackend.showHidden = false
+        FilesBackend.showExtensions = false
+    }
+    function cleanup() {
+        FilesBackend.ascending = true
     }
 
     function test_browseListsLocationsAndOpensTheHome() {
@@ -206,17 +210,114 @@ TestCase {
     function test_newFolderThroughTheMenu() {
         const nav = openFolderPage(FilesBackend.home + "/Videos")
         const page = nav.currentPage
-        page.askNewFolder()
-        const sheet = find(page, "nameSheet")
-        tryCompare(sheet, "presented", true, 2000)
-        wait(500)
-        compare(sheet.title, "New Folder")
-        compare(find(sheet, "nameDone").enabled, false, "empty name cannot be submitted")
-        sheet.text = "Holiday"
-        mouseClick(find(sheet, "nameDone"))
-        wait(400)
+        // "untitled folder" is created at once and its name opens for editing in place.
+        mouseClick(find(nav, "moreButton"))
+        const menu = find(page, "moreMenu")
+        tryVerify(() => menu.presented)
+        wait(300)
+        compare(page.moreRows[1].key, "newFolder")
+        mouseClick(find(menu, "menuItem1"))
+        tryVerify(() => FilesBackend.exists(FilesBackend.home + "/Videos/untitled folder"))
+        compare(page.renamingPath, FilesBackend.home + "/Videos/untitled folder")
+        const input = find(rowNamed(nav, "untitled folder"), "renameInput")
+        verify(input)
+        tryVerify(() => input.activeFocus)
+        input.selectAll()
+        for (const c of "Holiday")
+            keyClick(c)
+        keyClick(Qt.Key_Return)
+        wait(300)
+        compare(page.renamingPath, "")
         verify(rowNamed(nav, "Holiday"))
         verify(rowNamed(nav, "Holiday").model.isDir)
+        // With "untitled folder" taken, the next one is "untitled folder 2".
+        FilesBackend.makeFolder(page.path, "untitled folder")
+        page.newFolder()
+        verify(FilesBackend.exists(FilesBackend.home + "/Videos/untitled folder 2"))
+        page.cancelRename()
+    }
+
+    function test_inlineRenameRefusesClashesAndSlashes() {
+        const nav = openFolderPage(FilesBackend.home + "/Documents")
+        const page = nav.currentPage
+        const p = FilesBackend.home + "/Documents/Reading list.md"
+        page.beginRename(p)
+        wait(200)
+        const input = find(rowNamed(nav, "Reading list.md"), "renameInput")
+        tryVerify(() => input.activeFocus)
+        compare(input.selectedText, "Reading list")           // the extension is not selected
+        input.selectAll()
+        for (const c of "Trip plan.txt")
+            keyClick(c)
+        keyClick(Qt.Key_Return)
+        const err = find(rowNamed(nav, "Reading list.md"), "renameError")
+        tryVerify(() => err.visible)
+        compare(err.text, "A file with this name already exists.")
+        compare(page.renamingPath, p)                          // still editing
+        input.selectAll()
+        keyClick("a"); keyClick("/"); keyClick("b")
+        keyClick(Qt.Key_Return)
+        compare(page.renameErrorText, "Names can’t contain “/”.")
+        keyClick(Qt.Key_Escape)
+        compare(page.renamingPath, "")
+        verify(FilesBackend.exists(p))
+    }
+
+    function test_deleteMovesToTrashWithUndo() {
+        const nav = openFolderPage(FilesBackend.home + "/Videos")
+        const page = nav.currentPage
+        const p = FilesBackend.home + "/Videos/clip.mp4"
+        page.deleteItems([p])
+        verify(!FilesBackend.exists(p))
+        verify(!find(page, "deleteSheet").presented)          // a single item: no confirmation
+        const toast = find(page, "toast")
+        tryVerify(() => toast.shown)
+        compare(find(toast, "toastText").text, "Moved “clip.mp4” to the Trash")
+        wait(300)
+        mouseClick(find(toast, "undoButton"))
+        tryVerify(() => FilesBackend.exists(p))
+        tryVerify(() => rowNamed(nav, "clip.mp4"))
+    }
+
+    function test_folderFooterAndExtensions() {
+        const nav = openFolderPage(FilesBackend.home + "/Documents")
+        const page = nav.currentPage
+        const footer = find(find(nav, "folderList"), "folderFooter")
+        verify(footer)
+        compare(footer.text, "7 items, 41.8 GB available")
+        FilesBackend.viewMode = "icons"
+        wait(200)
+        const label = () => findAll(find(nav, "folderGrid").contentItem, "fileCell")
+            .find(c => c.model.name === "Trip plan.txt")
+        compare(find(label(), "cellName").text, "Trip plan")
+        mouseClick(find(nav, "moreButton"))
+        const menu = find(page, "moreMenu")
+        tryVerify(() => menu.presented)
+        wait(300)
+        compare(page.moreRows.map(r => r.key), ["select", "newFolder", "icons", "list", "sort-name", "sort-kind", "sort-date",
+                                               "sort-size", "extensions", "hidden"])
+        compare(page.moreRows[2].icon, "check")                // Icons is current
+        compare(page.moreRows[4].icon, "arrow-up")             // Name, ascending
+        mouseClick(find(menu, "menuItem8"))                    // Show All Extensions
+        tryCompare(FilesBackend, "showExtensions", true)
+        compare(find(label(), "cellName").text, "Trip plan.txt")
+        page.moreAction("sort-name")                           // the current key again flips the order
+        compare(FilesBackend.ascending, false)
+        FilesBackend.viewMode = "list"
+    }
+
+    function test_trashShowsDaysLeftAndRecovers() {
+        const nav = openFolderPage(FilesBackend.trashPath)
+        const page = nav.currentPage
+        compare(page.title, "Recently Deleted")
+        const row = rowNamed(nav, "sketch.txt")
+        verify(row)
+        compare(find(row, "rowSubtitle") ? find(row, "rowSubtitle").text : page.trashSubtitle(row.model.path, ""), "3 days")
+        compare(find(find(nav, "folderList"), "folderFooter").text, "Items are deleted permanently after 30 days.")
+        page.recover([row.model.path])
+        // The folder it came from no longer existed: it is recreated.
+        verify(FilesBackend.exists(FilesBackend.home + "/Documents/Projects/Shed/sketch.txt"))
+        verify(!rowNamed(nav, "sketch.txt"))
     }
 
     function test_destinationPickerNewFolder() {
@@ -310,6 +411,43 @@ TestCase {
         verify(find(nav.currentPage, "toastText").text !== "")
     }
 
+    function localPath(url) { return decodeURIComponent(url.toString().replace(/^file:\/\//, "")) }
+
+    function test_pdfPreviewShowsRenderedPages() {
+        const before = FilesBackend.pdfRenderer
+        FilesBackend.pdfRenderer = localPath(Qt.resolvedUrl("fake-pdftoppm.sh"))
+        const nav = openFolderPage(FilesBackend.home + "/Documents")
+        mouseClick(rowNamed(nav, "Handbook.pdf"))
+        compare(nav.depth, 3)
+        settle(nav)
+        const page = nav.currentPage
+        compare(page.objectName, "previewPage")
+        tryCompare(page, "mode", "pdf", 10000)
+        compare(page.pdfCount, 3)
+        const view = find(page, "pdfView")
+        verify(view.visible)
+        tryVerify(() => findAll(view.contentItem, "pdfPageImage").filter(i => i.status === Image.Ready).length > 0, 5000)
+        verify(!find(page, "previewCard").visible)
+        FilesBackend.pdfRenderer = before
+    }
+
+    function test_pdfWithoutRendererOffersOpenWith() {
+        const before = FilesBackend.pdfRenderer
+        FilesBackend.pdfRenderer = ""
+        const nav = openFolderPage(FilesBackend.home + "/Documents")
+        mouseClick(rowNamed(nav, "Invoice March.pdf"))
+        compare(nav.depth, 3, "a PDF never silently goes nowhere")
+        settle(nav)
+        const page = nav.currentPage
+        compare(page.mode, "card")
+        verify(find(page, "previewCard").visible)
+        const open = find(page, "openButton")
+        verify(open.visible)
+        mouseClick(open)
+        compare(FilesBackend.lastOpened, FilesBackend.home + "/Documents/Invoice March.pdf")
+        FilesBackend.pdfRenderer = before
+    }
+
     function test_iconViewAndSort() {
         const nav = openFolderPage(FilesBackend.home + "/Pictures")
         const page = nav.currentPage
@@ -340,13 +478,117 @@ TestCase {
         const menu = find(page, "itemMenu")
         wait(500)
         verify(menu.presented)
-        compare(menu.keys, ["open", "select", "rename", "duplicate", "copy", "move", "favorite", "info", "delete"])
+        compare(menu.keys, ["open", "rename", "duplicate", "compress", "copy", "move", "favorite", "info", "select", "delete"])
         mouseClick(find(menu, "menuItem7"))           // Get Info
         const info = find(page, "infoSheet")
         tryCompare(info, "presented", true, 2000)
         compare(info.info.name, "Reading list.md")
         compare(find(info, "infoKind").value, "Text document")
         info.dismiss()
+    }
+
+    function test_previewSwipesHidesChromeAndDragsDownToDismiss() {
+        FilesBackend.ascending = false                 // Sunset, Harbour, Forest, Dunes
+        const nav = openFolderPage(FilesBackend.home + "/Pictures")
+        mouseClick(rowNamed(nav, "Sunset.png"))
+        settle(nav)
+        const page = nav.currentPage
+        compare(page.objectName, "previewPage")
+        verify(page.zooming, "opened from its thumbnail")
+        tryVerify(() => page.zoom > 0.98, 3000)
+        tryCompare(find(page, "previewImage"), "status", 1, 3000)
+        compare(page.siblings.map(p => FilesBackend.baseName(p)), ["Sunset.png", "Harbour.png", "Forest.png", "Dunes.png"])
+
+        // Swipe left: the next image of the folder in its sort order.
+        mousePress(page, 330, 420)
+        for (let x = 310; x >= 60; x -= 50)
+            mouseMove(page, x, 422)
+        mouseRelease(page, 60, 422)
+        tryVerify(() => page.path.endsWith("Harbour.png"), 2000)
+        tryVerify(() => Math.abs(page.swipeX) < 1, 3000)
+        // At the first image a right swipe only rubber-bands back.
+        page.path = page.siblings[0]
+        mousePress(page, 60, 420)
+        for (let x = 100; x <= 330; x += 50)
+            mouseMove(page, x, 422)
+        mouseRelease(page, 330, 422)
+        tryVerify(() => Math.abs(page.swipeX) < 1, 3000)
+        verify(page.path.endsWith("Sunset.png"))
+
+        // A tap hides the chrome on black, another brings it back.
+        mouseClick(page, 196, 420)
+        tryCompare(page, "chromeHidden", true, 1000)
+        tryVerify(() => page.chromeOpacity < 0.02, 2000)
+        compare(String(find(page, "viewerBackground").color), "#000000")
+        tryVerify(() => !find(page, "previewToolbar").visible, 2000)
+        mouseClick(page, 196, 420)
+        tryCompare(page, "chromeHidden", false, 1000)
+
+        // Dragging down 200 pt and letting go closes the preview.
+        mousePress(page, 196, 300)
+        for (let y = 320; y <= 500; y += 30)
+            mouseMove(page, 197, y)
+        mouseMove(page, 197, 500)
+        verify(page.dragDown > 150)
+        mouseRelease(page, 197, 500)
+        tryCompare(nav, "depth", 2, 4000)
+    }
+
+    function test_searchTabFindsFilesEverywhere() {
+        FilesBackend.clearRecentSearches()
+        const win = createTemporaryObject(mainComp, tc)
+        verify(win)
+        wait(300)
+        mouseClick(find(find(win, "tabBar"), "tab2"))
+        compare(win.tab, 2)
+        const stack = find(win, "searchStack")
+        const page = stack.currentPage
+        verify(find(page, "suggested").visible)
+        const field = find(page, "searchField")
+        mouseClick(field)
+        for (const c of "trip")
+            keyClick(c)
+        tryCompare(page, "query", "trip", 1000)
+        wait(100)
+        const rows = findAll(page, "searchResult")
+        const hit = rows.find(r => r.title === "Trip plan.txt")
+        verify(hit, "found " + rows.map(r => r.title))
+        compare(hit.subtitle, "Documents")
+        compare(rows[0].title, "Trip plan.txt", "a name starting with the query comes first")
+        mouseClick(hit)
+        tryCompare(stack, "depth", 2, 3000)
+        compare(FilesBackend.recentSearches[0], "trip")
+        stack.pop()
+        tryCompare(stack, "depth", 1, 3000)
+
+        // A kind token alone lists files of that kind from every location.
+        page.setQuery("")
+        page.setToken("images")
+        wait(100)
+        verify(find(page, "searchToken").visible)
+        const images = page.results
+        verify(images.length >= 6)
+        verify(images.every(r => r.kind === "image"))
+        verify(images.some(r => r.detail === "DCIM"), "the SD card is searched too")
+        mouseClick(find(page, "removeToken"))
+        compare(page.token, "")
+        verify(find(page, "recentSearch-trip"))
+        FilesBackend.clearRecentSearches()
+    }
+
+    function test_recentsAreGroupedByDayWithoutFolders() {
+        const nav = createTemporaryObject(recentsComp, tc)
+        verify(nav)
+        wait(250)
+        const page = nav.currentPage
+        compare(page.groupTitles[0], "Today")
+        verify(page.groupTitles.indexOf("Previous 7 Days") > 0)
+        verify(page.groupTitles.indexOf("Previous 30 Days") > page.groupTitles.indexOf("Previous 7 Days"))
+        verify(page.items.every(it => it.isDir === false))
+        // Modified lately in a standard folder without having been opened: listed.
+        verify(page.items.some(it => it.name === "firmware-notes.txt"))
+        verify(!page.items.some(it => it.name === "mixtape.ogg"))       // 60 days old
+        compare(findAll(nav, "recentGroup").length, page.groups.length)
     }
 
     function test_recentsTabShowsOpenedFilesAndFavoritesToggle() {
@@ -367,7 +609,7 @@ TestCase {
         tryVerify(() => findAll(nav, "recentRow").filter(r => r.visible).length === before - 1, 2000)
     }
 
-    function test_mainWindowSwitchesTabsAndHidesTheTabBarInFolders() {
+    function test_mainWindowKeepsTheTabBarInFolders() {
         const win = createTemporaryObject(mainComp, tc)
         verify(win)
         wait(300)
@@ -379,10 +621,28 @@ TestCase {
         mouseClick(find(bar, "tab1"))
         compare(win.tab, 1)
         const stack = find(win, "browseStack")
-        mouseClick(find(stack, "place_downloads"))
+        mouseClick(find(stack, "place_documents"))
         tryCompare(stack, "depth", 2, 3000)
-        tryVerify(() => bar.y >= win.height - 1, 3000)
+        settle(stack)
+        // The bar stays docked in pushed folders and the folder leaves room for it.
+        verify(bar.visible)
+        compare(bar.y, win.height - bar.height)
+        const folderPage = stack.currentPage
+        compare(folderPage.bottomInset, win.tabsHeight)
+        compare(find(folderPage, "folderList").bottomPadding, win.tabsHeight + KitTheme.spacing.l)
+        // Selection mode: the selection toolbar takes the bar's place.
+        folderPage.setSelecting(true)
+        tryVerify(() => !bar.visible, 3000)
+        folderPage.setSelecting(false)
+        tryCompare(bar, "y", win.height - bar.height, 3000)
+        // The preview is full screen.
+        mouseClick(rowNamed(stack, "Trip plan.txt"))
+        tryCompare(stack, "depth", 3, 3000)
+        tryVerify(() => !bar.visible, 3000)
         stack.pop()
-        tryVerify(() => bar.y < win.height - bar.height + 2, 3000)
+        tryCompare(bar, "y", win.height - bar.height, 3000)
+        // Tapping the current tab pops to its root.
+        mouseClick(find(bar, "tab1"))
+        tryCompare(stack, "depth", 1, 3000)
     }
 }

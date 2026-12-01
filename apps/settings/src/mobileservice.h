@@ -39,6 +39,8 @@ public:
     virtual void setDataEnabled(bool on) = 0;
     // The WWAN radio / modem power. Mobile Data must never change this (it carries calls and SMS).
     virtual bool radioEnabled() const { return true; }
+    // Airplane Mode only: modem power low (radio off) / on (ModemManager SetPowerState).
+    virtual void setRadioEnabled(bool) {}
     // Turn the "require PIN" lock on or off (needs the current PIN).
     virtual void setPinLock(const QString &pin, bool enabled) = 0;
     virtual void changePin(const QString &oldPin, const QString &newPin) = 0;
@@ -71,6 +73,7 @@ class MobileService : public QObject
     Q_PROPERTY(int pinAttemptsLeft READ pinAttemptsLeft NOTIFY changed)
     Q_PROPERTY(bool simBlocked READ simBlocked NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(bool radioEnabled READ radioEnabled NOTIFY changed)
 
 public:
     explicit MobileService(QObject *parent = nullptr);
@@ -91,6 +94,7 @@ public:
     bool simBlocked() const { return m_b->info().simBlocked; }
     bool busy() const { return m_busy; }
     bool radioEnabled() const { return m_b->radioEnabled(); }
+    Q_INVOKABLE void setRadioEnabled(bool on) { m_b->setRadioEnabled(on); }
 
     // One SIM operation at a time: a call while one is in flight is ignored (a repeated wrong PIN
     // would use up attempts).

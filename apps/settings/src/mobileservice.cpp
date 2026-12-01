@@ -42,6 +42,13 @@ public:
         m_info.pukAttemptsLeft = 10;
     }
     bool radioEnabled() const override { return m_radio; }
+    void setRadioEnabled(bool on) override
+    {
+        if (m_radio == on)
+            return;
+        m_radio = on;
+        Q_EMIT changed();
+    }
     ModemInfo info() const override { return m_info; }
     bool dataEnabled() const override { return m_data; }
     void setDataEnabled(bool on) override
@@ -117,6 +124,18 @@ public:
     }
     ModemInfo info() const override { return m_info; }
     bool dataEnabled() const override { return m_data; }
+    bool radioEnabled() const override { return m_radioOn; }
+    void setRadioEnabled(bool on) override
+    {
+        if (m_modemPath.isEmpty())
+            return;
+        QDBusMessage m = QDBusMessage::createMethodCall(kMM, m_modemPath, kModemIf, QStringLiteral("SetPowerState"));
+        m << uint(on ? 3 : 2);                           // MM_MODEM_POWER_STATE_ON / _LOW
+        m.setInteractiveAuthorizationAllowed(true);
+        QDBusConnection::systemBus().asyncCall(m);
+        m_radioOn = on;
+        Q_EMIT changed();
+    }
     // Same semantics as the shell's cellular-data toggle (NmNetworkBackend::setCellularData): flip autoconnect
     // on the Gsm connections and drop the active one. NetworkManager's WwanEnabled is the modem radio:
     // switching that off would stop calls and SMS, so it is never written from here.
@@ -213,6 +232,8 @@ private:
                     const QVariantMap mp = it.value().value(kModemIf);
                     const QVariantMap g = it.value().value(kGppIf);
                     info.present = true;
+                    m_modemPath = it.key().path();
+                    m_radioOn = mp.value(QStringLiteral("PowerState"), 3u).toUInt() >= 3;
                     sim = qvariant_cast<QDBusObjectPath>(mp.value(QStringLiteral("Sim"))).path();
                     info.simPresent = !sim.isEmpty() && sim != QLatin1String("/");
                     const uint req = mp.value(QStringLiteral("UnlockRequired")).toUInt();
@@ -256,6 +277,8 @@ private:
 
     ModemInfo m_info;
     QString m_simPath;
+    QString m_modemPath;
+    bool m_radioOn = true;
     bool m_data = false;
     QTimer m_timer;
 };

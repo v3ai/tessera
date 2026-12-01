@@ -132,9 +132,7 @@ void FolderModel::scheduleReload()
 
 void FolderModel::sortEntries()
 {
-    QCollator coll;
-    coll.setNumericMode(true);
-    coll.setCaseSensitivity(Qt::CaseInsensitive);
+    const QCollator coll = filesapp::nameCollator();
     const bool asc = m_ascending;
     const QString key = m_sortKey;
     std::stable_sort(m_entries.begin(), m_entries.end(), [&](const Entry &a, const Entry &b) {

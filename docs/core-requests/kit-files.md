@@ -67,3 +67,56 @@ Files does not parse launch arguments yet.
 
 "Share" in Files is `xdg-open`. A system share sheet (list of targets from `.desktop` MimeType) would let
 Files hand files to Messages / Mail. Needs a launch API from apps to the shell.
+
+## 10. Packaging: `poppler-utils` runtime dependency (F3 of docs/specs/apps-system.md)
+
+*What*: add `poppler-utils` (it provides `pdftoppm`) to the Files app's runtime `depends` in the
+APKBUILD. *Why*: QtPdf is not packaged on Alpine, so on the phone PDFs are previewed by rendering the
+first 20 pages with `pdftoppm` into `~/.cache/<app>/pdf/<hash>/page-N.png`. Without the binary the
+preview shows the file card with "Open With…" instead (never a silent no-op). The renderer path can be
+overridden with `TESSERA_FILES_PDFTOPPM`.
+
+## 11. Kit: inline title collides with a long back title
+
+*What*: in `Page`, the inline title is centred with a fixed 100 pt side inset and the back button text
+is not elided, so "‹ Documents" overlaps "Invoice March.pdf". Spec (apps-system 2.1): elide the back
+title to 12 characters and fall back to the chevron alone when it would collide with the inline title.
+*Workaround*: none in the app yet (the preview top bar is being reworked anyway).
+
+
+## 12. Packaging: an archiver for Compress / expand (F6)
+
+*What*: add `libarchive-tools` (it provides `bsdtar`) to the Files app's runtime `depends`. *Why*:
+Compress and tapping an archive run `bsdtar -a -cf` / `bsdtar -xf` in a `QProcess`; without it the
+app falls back to `7z`, then `zip`/`unzip`, and otherwise shows "There is no program to make
+archives on this phone." The tool can be pinned with the `FilesBackend.archiver` property.
+
+## 13. Kit: ContextMenu group separators and check/arrow accessories
+
+*What*: `ContextMenu` rows `{ separator: true }` (an 8 pt grey gap between groups) and a trailing
+accessory distinct from the icon (`accessory: "check" | "arrow-up" | "arrow-down"`). *Why*: the
+Files more menu (apps-system 4.3) groups Select / New Folder | Icons / List | Name / Kind / Date /
+Size | Show All Extensions / Show Hidden Files, and marks the current view with a check and the
+sort key with an arrow. *Workaround*: one flat list; the check / arrow use the row icon slot, and
+rows without a state have no icon.
+
+## 14. Kit: NavigationStack push without the slide (zoom transitions)
+
+*What*: `push(source, props, { animated: false })` (and the same for `pop`), or a `transition:
+"none"` page property. *Why*: the preview (4.8) zooms out of the tapped thumbnail and back into it;
+with the slide running underneath, the page counter-translates its content by `-page.x` and hides
+its nav bar until the zoom has finished, and the stack's edge shadow still sweeps across. *Workaround*:
+in `PreviewPage.qml` (`zooming`, `_closing`).
+
+## 15. Kit: Page bar visibility
+
+*What*: `Page.barHidden` (fades the nav bar, gives up its hit area). *Why*: tapping the preview hides
+all chrome. *Workaround*: the preview looks up its child with `objectName: "navBar"` and binds its
+opacity / visible.
+
+## 16. Kit: SearchField tokens and the floating search tab (F9)
+
+*What*: tokens inside `SearchField` (rounded 6 pt chips, removed with backspace) and the floating
+tab bar's trailing search circle that focuses a bottom field (2.6). *Why*: the Files Search tab
+(4.7). *Workaround*: a third plain tab with the field at the top and the token as a chip under it
+with a tap-to-remove.
