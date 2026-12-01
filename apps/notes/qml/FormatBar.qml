@@ -52,14 +52,14 @@ Item {
             anchors.centerIn: parent
             path: fb.path
             size: 22
-            color: fb.active ? NotesTheme.onTint : KitTheme.label
+            color: fb.active ? NotesTheme.tintLabel : KitTheme.label
         }
         KitText {
             visible: fb.label !== ""
             anchors.centerIn: parent
             text: fb.label
             elide: Text.ElideNone
-            color: fb.active ? NotesTheme.onTint : KitTheme.label
+            color: fb.active ? NotesTheme.tintLabel : KitTheme.label
             font.family: fb.labelStyle === -1 ? "serif" : KitTheme.fontFamily
             font.pixelSize: KitTheme.title3.pixelSize - 1
             font.weight: fb.labelStyle === -1 ? Font.Normal : Font.Bold

@@ -9,7 +9,7 @@ QtObject {
     readonly property color tint: KitTheme.yellow
     readonly property color barTint: KitTheme.dark ? KitTheme.yellow : "#C99A00"
     // Glyphs on a tint fill (format toggles): yellow is too light for white glyphs.
-    readonly property color onTint: Qt.rgba(0, 0, 0, 0.85)
+    readonly property color tintLabel: Qt.rgba(0, 0, 0, 0.85)
     // Text selection: a translucent tint wash behind label-coloured text.
     readonly property color selection: Qt.rgba(tint.r, tint.g, tint.b, KitTheme.dark ? 0.45 : 0.38)
 
