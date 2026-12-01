@@ -472,7 +472,9 @@ Item {
             var p = m.mapToItem(root, m.width / 2, 6)       // module background, between buttons
             mousePress(root, p.x, p.y)
             tryVerify(function () { return m.scale > 1.05 })
-            verify(m.scale <= 1.061)
+            // 6 % hint; the press spring (damping 0.75) overshoots by ~3 % of that, so a poll that
+            // lands on the overshoot under load reads up to ~1.0617.
+            verify(m.scale <= 1.064, "scale " + m.scale)
             mouseMove(root, p.x, p.y + 4)
             verify(m.scale > 1.04, "small movement keeps the hint")
             mouseMove(root, p.x, p.y + 16)
