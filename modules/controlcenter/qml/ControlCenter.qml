@@ -136,60 +136,72 @@ Item {
             blur: spec.blur * Motion.map(root.shown, 0, 0.5, 0.55, 1)
         }
 
-        // Close by tapping empty space...
-        TapHandler {
-            id: outsideTap
-            // A press that outlasts this is a long press (it may have just expanded a module), not a tap.
-            longPressThreshold: 0.3
-            onTapped: (point) => {
-                var p = overlay.mapToItem(content, point.position.x, point.position.y)
-                if (root._expanded) {
-                    if (!expandedView.contains(content.mapToItem(expandedView, p.x, p.y)))
-                        root.collapse()
-                    return
-                }
-                var modules = [connectivity, mediaModule, toggleGrid, brightnessSlider, volumeSlider, smallRow]
-                for (var i = 0; i < modules.length; ++i) {
-                    if (modules[i].visible && modules[i].contains(content.mapToItem(modules[i], p.x, p.y)))
-                        return
-                }
-                ShellState.ccOpen = false
-            }
-        }
+        // Swallow every press so the sequence never reaches the home screen or
+        // app below (its own handlers close and drag).
+        MouseArea {
+            objectName: "ccInputShield"
+            anchors.fill: parent
+            enabled: ShellState.ccOpen || root.shown > 0.001
+            acceptedButtons: Qt.AllButtons
+            hoverEnabled: false
+            onWheel: (w) => w.accepted = true
 
-        // ...or by swiping up (anywhere not owned by a slider or button).
-        DragHandler {
-            id: closeDrag
-            target: null
-            xAxis.enabled: false
-            enabled: ShellState.ccOpen
-            dragThreshold: Theme.edge.dragThreshold
-            grabPermissions: PointerHandler.CanTakeOverFromItems
-            property real vel: 0
-            property real lastY: 0
-            property real lastT: 0
-            onActiveChanged: {
-                if (active) {
-                    root._beginDrag()
-                    vel = 0; lastY = 0; lastT = Date.now()
-                } else {
-                    var rest = Date.now() - lastT > 80
-                    root._endDrag(root._base + root._closeDy / root.travel, rest ? 0 : vel, 0.62)
+            // Close by tapping empty space...
+            TapHandler {
+                id: outsideTap
+                // A press that outlasts this is a long press (it may have just expanded a module), not a tap.
+                longPressThreshold: 0.3
+                onTapped: (point) => {
+                    var p = overlay.mapToItem(content, point.position.x, point.position.y)
+                    if (root._expanded) {
+                        if (!expandedView.contains(content.mapToItem(expandedView, p.x, p.y)))
+                            root.collapse()
+                        return
+                    }
+                    var modules = [connectivity, mediaModule, toggleGrid, brightnessSlider, volumeSlider, smallRow]
+                    for (var i = 0; i < modules.length; ++i) {
+                        if (modules[i].visible && modules[i].contains(content.mapToItem(modules[i], p.x, p.y)))
+                            return
+                    }
+                    ShellState.ccOpen = false
                 }
             }
-            onActiveTranslationChanged: {
-                if (!active)
-                    return
-                root._closeDy = activeTranslation.y
-                var now = Date.now()
-                var dt = (now - lastT) / 1000
-                if (dt > 0.002) {
-                    var v = (activeTranslation.y - lastY) / dt
-                    vel = dt > 0.1 ? v : 0.6 * v + 0.4 * vel
-                    lastY = activeTranslation.y
-                    lastT = now
+
+            // ...or by swiping up (anywhere not owned by a slider or button).
+            DragHandler {
+                id: closeDrag
+                target: null
+                // Both axes: a sideways drag must be claimed here too, or the home
+                // screen underneath pages (only the vertical part moves the sheet).
+                enabled: ShellState.ccOpen
+                dragThreshold: Theme.edge.dragThreshold
+                grabPermissions: PointerHandler.CanTakeOverFromItems
+                property real vel: 0
+                property real lastY: 0
+                property real lastT: 0
+                onActiveChanged: {
+                    if (active) {
+                        root._beginDrag()
+                        vel = 0; lastY = 0; lastT = Date.now()
+                    } else {
+                        var rest = Date.now() - lastT > 80
+                        root._endDrag(root._base + root._closeDy / root.travel, rest ? 0 : vel, 0.62)
+                    }
                 }
-                root._track(root._base + activeTranslation.y / root.travel)
+                onActiveTranslationChanged: {
+                    if (!active)
+                        return
+                    root._closeDy = activeTranslation.y
+                    var now = Date.now()
+                    var dt = (now - lastT) / 1000
+                    if (dt > 0.002) {
+                        var v = (activeTranslation.y - lastY) / dt
+                        vel = dt > 0.1 ? v : 0.6 * v + 0.4 * vel
+                        lastY = activeTranslation.y
+                        lastT = now
+                    }
+                    root._track(root._base + activeTranslation.y / root.travel)
+                }
             }
         }
 

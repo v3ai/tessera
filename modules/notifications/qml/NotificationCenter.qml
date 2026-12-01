@@ -68,6 +68,7 @@ Item {
         id: closeGesture
         objectName: "ncCloseGesture"
         name: "notificationcenter-close"
+        z: 1   // above the sheet: sees the press first, so the sheet's drag blocker cannot beat it
         edge: EdgeSwipeArea.BottomEdge
         travel: root.travel
         enabled: ShellState.ncOpen && !ShellState.locked
@@ -102,8 +103,20 @@ Item {
             strength: Motion.map(root.shown, 0, 0.25, 0, 1)
         }
 
-        // Taps outside the cards close the sheet.
-        TapHandler { onTapped: ShellState.ncOpen = false }
+        // Accept the press so the home screen below never gets the sequence.
+        MouseArea {
+            objectName: "ncInputShield"
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            // Taps outside the cards close the sheet.
+            TapHandler { onTapped: ShellState.ncOpen = false }
+            // Claim drags that nothing above wants, so the home screen (and Search)
+            // below never see them.
+            DragHandler {
+                target: null
+                grabPermissions: PointerHandler.CanTakeOverFromItems
+            }
+        }
 
         // The content trails the curtain a little (parallax) so it is readable while pulling.
         Item {
