@@ -26,6 +26,8 @@ class KitSettings : public QObject
     Q_PROPERTY(bool dark READ dark NOTIFY darkChanged)
     Q_PROPERTY(int darkOverride READ darkOverride WRITE setDarkOverride NOTIFY darkChanged)
     Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY reduceMotionChanged)
+    // Tests / gallery: -1 follow shell.conf, 0 off, 1 on.
+    Q_PROPERTY(int reduceMotionOverride READ reduceMotionOverride WRITE setReduceMotionOverride NOTIFY reduceMotionChanged)
     Q_PROPERTY(qreal textScale READ textScale NOTIFY textChanged)
     Q_PROPERTY(bool boldText READ boldText NOTIFY textChanged)
     Q_PROPERTY(bool hapticsEnabled READ hapticsEnabled NOTIFY hapticsEnabledChanged)
@@ -38,7 +40,9 @@ public:
     bool dark() const;
     int darkOverride() const { return m_darkOverride; }
     void setDarkOverride(int v);
-    bool reduceMotion() const { return m_reduceMotion; }
+    bool reduceMotion() const { return m_reduceMotionOverride >= 0 ? m_reduceMotionOverride == 1 : m_reduceMotion; }
+    int reduceMotionOverride() const { return m_reduceMotionOverride; }
+    void setReduceMotionOverride(int v);
     qreal textScale() const;
     bool boldText() const { return m_bold; }
     bool hapticsEnabled() const { return m_haptics; }
@@ -68,6 +72,7 @@ private:
     bool m_mock = false;
     bool m_ignoreFile = false;
     int m_darkOverride = -1;
+    int m_reduceMotionOverride = -1;
     int m_envDark = -1;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;

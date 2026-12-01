@@ -188,6 +188,156 @@ TestCase {
         compare(h.picked[2], "action-cancel")
     }
 
+    function test_actionSheetManyActionsScroll() {
+        const h = createTemporaryObject(hostComp, tc)
+        const many = []
+        for (let i = 0; i < 13; ++i)
+            many.push({ text: "Choice " + i })
+        h.action.actions = many
+        h.action.present()
+        wait(700)
+        const stack = find(h.action, "actionSheetStack")
+        verify(stack.mapToItem(h, 0, 0).y >= 16, "top " + stack.mapToItem(h, 0, 0).y)
+        const first = find(h.action, "action0")
+        verify(first.mapToItem(h, 0, 0).y >= 0)
+        const cancel = find(h.action, "cancel")
+        verify(cancel.mapToItem(h, 0, 0).y + cancel.height <= h.height)
+        const scroll = find(h.action, "actionSheetScroll")
+        verify(scroll.interactive)
+        compare(scroll.contentY, 0)
+        // flick up: the last choice comes into view inside the panel
+        const p = scroll.mapToItem(h, scroll.width / 2, scroll.height - 20)
+        mousePress(h, p.x, p.y)
+        for (let i = 1; i <= 10; ++i)
+            mouseMove(h, p.x, p.y - 50 * i, 16)
+        mouseRelease(h, p.x, p.y - 500)
+        tryVerify(() => !scroll.moving, 3000)
+        const last = find(h.action, "action12")
+        const ly = last.mapToItem(scroll, 0, 0).y
+        verify(ly >= 0 && ly + last.height <= scroll.height + 1, "last visible at " + ly)
+        compare(h.picked.length, 0)              // flicking chose nothing
+    }
+
+    function test_actionSheetDestructiveFirstKeepsIndexes() {
+        const h = createTemporaryObject(hostComp, tc)
+        h.action.actions = [{ text: "Archive" }, { text: "Delete", destructive: true }, { text: "Nope", role: "cancel" }]
+        h.action.present()
+        wait(700)
+        const archive = find(h.action, "action0")
+        const del = find(h.action, "action1")
+        verify(del.y < archive.y, "destructive first")
+        compare(find(h.action, "action2"), null)          // the cancel role is the Cancel button
+        mouseClick(archive)
+        compare(h.picked, ["action0"])
+        h.action.present()
+        wait(600)
+        keyClick(Qt.Key_Escape)
+        compare(h.picked, ["action0", "action-cancel"])
+    }
+
+    Component {
+        id: anchoredHost
+        Item {
+            width: 393
+            height: 807
+            property alias action: action
+            property alias source: src
+            property var picked: []
+            Rectangle { id: src; x: 280; y: 120; width: 90; height: 44; color: "#ccc" }
+            ActionSheet {
+                id: action
+                anchors.fill: parent
+                title: "Discard draft?"
+                actions: [{ text: "Discard", destructive: true }, { text: "Save draft" }, { text: "Cancel", role: "cancel" }]
+                onTriggered: (i) => picked = picked.concat(["action" + i])
+                onCancelled: picked = picked.concat(["cancel"])
+            }
+        }
+    }
+    function test_actionSheetAnchoredNoCancel() {
+        const h = createTemporaryObject(anchoredHost, tc)
+        h.action.present(h.source)
+        verify(h.action.anchored)
+        wait(700)
+        verify(!find(h.action, "cancel").visible || !find(h.action, "actionSheetStack").visible)
+        mouseClick(h, 40, 600)                  // outside
+        compare(h.picked, ["cancel"])
+        tryVerify(() => !h.action.visible, 3000)
+    }
+    function test_actionSheetAnchoredBelowSource() {
+        const h = createTemporaryObject(anchoredHost, tc)
+        h.action.present(h.source)
+        wait(700)
+        const card = find(h.action, "popoverCard")
+        const r = card.mapToItem(h, 0, 0)
+        verify(r.y >= 120 + 44 + 8 - 0.5, "below the source: " + r.y)
+        // trailing third: trailing edges aligned (clamped to the 8 pt margin)
+        verify(Math.abs(r.x + card.width - Math.min(370, 393 - 8)) < 1, "trailing aligned: " + (r.x + card.width))
+        const discard = find(h.action, "action0")
+        mouseClick(discard)
+        compare(h.picked, ["action0"])
+    }
+
+    // ------------------------------------------------------------------ popover
+    Component {
+        id: popHost
+        Item {
+            width: 393
+            height: 807
+            property alias pop: pop
+            Popover {
+                id: pop
+                anchors.fill: parent
+                preferredWidth: 200
+                Rectangle { width: pop.cardWidth; height: 300; color: "#eee" }
+            }
+        }
+    }
+    function test_popoverPlacementBelowAboveClamp() {
+        const h = createTemporaryObject(popHost, tc)
+        const card = h.pop.card
+        // 1. room below, source in the leading third: below, leading edges aligned
+        h.pop.openAt(Qt.rect(20, 100, 60, 40))
+        wait(500)
+        verify(!h.pop.above)
+        compare(card.y, 148)
+        compare(card.x, 20)
+        h.pop.close()
+        tryVerify(() => !h.pop.visible, 3000)
+        // 2. near the bottom, centred source: above, centred
+        h.pop.openAt(Qt.rect(170, 700, 60, 40))
+        wait(500)
+        verify(h.pop.above)
+        compare(card.y + card.height, 692)
+        compare(card.x, 100)
+        h.pop.close()
+        tryVerify(() => !h.pop.visible, 3000)
+        // 3. trailing source at the window edge: clamped to the 8 pt margin, content scrolls when
+        //    neither side has room
+        h.height = 450
+        h.pop.openAt(Qt.rect(360, 200, 40, 40))
+        wait(500)
+        compare(card.x + card.width, 393 - 8)
+        verify(card.height < 300 && h.pop.flickable.interactive)
+        verify(card.y >= 8 && card.y + card.height <= 450 - KitTheme.safeBottom - 8 + 0.5)
+    }
+    function test_popoverReducedMotionFades() {
+        KitSettings.reduceMotionOverride = 1
+        const h = createTemporaryObject(popHost, tc)
+        h.pop.openAt(Qt.rect(20, 100, 60, 40))
+        wait(40)
+        const card = h.pop.card
+        compare(card.transform[0].xScale, 1)
+        verify(card.opacity < 1, "fading in: " + card.opacity)
+        tryVerify(() => card.opacity === 1, 1000)
+        let tapped = 0
+        h.pop.dismissedOutside.connect(() => tapped++)
+        mouseClick(h, 300, 700)
+        compare(tapped, 1)
+        tryVerify(() => !h.pop.visible, 1000)
+        KitSettings.reduceMotionOverride = -1
+    }
+
     // ------------------------------------------------------------------ alert
     function test_alertButtons() {
         const h = createTemporaryObject(hostComp, tc)

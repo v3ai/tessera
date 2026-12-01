@@ -76,6 +76,15 @@ void KitSettings::setDarkOverride(int v)
     Q_EMIT darkChanged();
 }
 
+void KitSettings::setReduceMotionOverride(int v)
+{
+    v = qBound(-1, v, 1);
+    if (v == m_reduceMotionOverride)
+        return;
+    m_reduceMotionOverride = v;
+    Q_EMIT reduceMotionChanged();
+}
+
 void KitSettings::reload()
 {
     if (m_ignoreFile)
