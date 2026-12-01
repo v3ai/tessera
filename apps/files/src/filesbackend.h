@@ -22,7 +22,10 @@ class FilesBackend : public QObject
     Q_PROPERTY(bool mock READ mock CONSTANT)
     Q_PROPERTY(QString home READ home CONSTANT)
     Q_PROPERTY(QString trashPath READ trashPath CONSTANT)
-    Q_PROPERTY(bool pdfSupported READ pdfSupported CONSTANT)
+    Q_PROPERTY(bool pdfSupported READ pdfSupported NOTIFY prefsChanged)
+    // External PDF page renderer (poppler's pdftoppm) used when the app is built without QtPdf.
+    // Default: TESSERA_FILES_PDFTOPPM, else pdftoppm from PATH (mock mode: only the variable).
+    Q_PROPERTY(QString pdfRenderer READ pdfRenderer WRITE setPdfRenderer NOTIFY prefsChanged)
     Q_PROPERTY(QString lastOpened READ lastOpened NOTIFY opened)
     Q_PROPERTY(QString viewMode READ viewMode WRITE setViewMode NOTIFY prefsChanged)       // "list" | "icons"
     Q_PROPERTY(QString sortKey READ sortKey WRITE setSortKey NOTIFY prefsChanged)           // name | date | size | kind
@@ -40,6 +43,8 @@ public:
     QString home() const { return m_home; }
     QString trashPath() const;
     bool pdfSupported() const;
+    QString pdfRenderer() const { return m_pdfRenderer; }
+    void setPdfRenderer(const QString &path);
     QString lastOpened() const { return m_lastOpened; }
     int revision() const { return m_revision; }
     QString viewMode() const { return m_viewMode; }
@@ -87,15 +92,21 @@ public:
     // PDF preview (QtPdf when built with it).
     Q_INVOKABLE int pdfPageCount(const QString &path) const;
     Q_INVOKABLE QUrl pdfPage(const QString &path, int page, int width) const;
+    // Without QtPdf: renders the first pages through pdfRenderer into the cache, asynchronously;
+    // pdfRendered(path, [page image urls]) follows (an empty list when nothing could be rendered).
+    // Returns false (and signals nothing) when there is no renderer.
+    Q_INVOKABLE bool renderPdf(const QString &path, int width);
 
     // Test hooks.
     void setExternalRoots(const QStringList &roots) { m_externalRoots = roots; }
     void setDryRunOpen(bool on) { m_dryRunOpen = on; }
+    void setCacheDir(const QString &dir) { m_cacheDir = dir; }
 
 signals:
     void changed();
     void prefsChanged();
     void opened(const QString &path);
+    void pdfRendered(const QString &path, const QVariantList &pages);
 
 private:
     void init(const QString &home, const QString &stateDir, const QString &trashDir);
@@ -108,7 +119,7 @@ private:
 
     bool m_mock = false, m_dryRunOpen = false;
     std::unique_ptr<QTemporaryDir> m_tmp;
-    QString m_home, m_stateDir, m_trashDir, m_lastOpened, m_cacheDir;
+    QString m_home, m_stateDir, m_trashDir, m_lastOpened, m_cacheDir, m_pdfRenderer;
     QStringList m_recents, m_favorites, m_externalRoots;
     int m_revision = 0;
     QString m_viewMode = QStringLiteral("list"), m_sortKey = QStringLiteral("name");

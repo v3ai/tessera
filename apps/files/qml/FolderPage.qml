@@ -10,6 +10,9 @@ Page {
     property real bottomInset: 0
     readonly property bool isTrash: path.indexOf(FilesBackend.trashPath) === 0
     property bool selecting: false
+    readonly property bool hidesTabBar: selecting          // the selection toolbar replaces the tab bar
+    // Room below the content: the selection toolbar, else the tab bar (bottomInset), else the home indicator.
+    readonly property real barInset: selecting ? toolbarHeight : Math.max(bottomInset, KitTheme.safeBottom)
     readonly property int selectedCount: folder.selectionCount
     readonly property bool iconView: FilesBackend.viewMode === "icons"
     property var _target: []                // paths an open sheet / menu acts on
@@ -143,6 +146,7 @@ Page {
     FileOpener {
         id: opener
         stack: page.stack
+        bottomInset: page.bottomInset
         onExternalOpened: toast.show("Opening in another app")
     }
 
@@ -204,7 +208,7 @@ Page {
         anchors.fill: parent
         visible: !page.iconView
         model: folder
-        bottomPadding: (page.selecting ? page.toolbarHeight : KitTheme.safeBottom) + KitTheme.spacing.l + page.bottomInset
+        bottomPadding: page.barInset + KitTheme.spacing.l
         header: searchHeader
         rowDelegate: Component {
             RowSwipe {
@@ -254,7 +258,7 @@ Page {
         cellWidth: Math.floor(width / 3)
         cellHeight: 124
         leftMargin: 0
-        bottomMargin: (page.selecting ? page.toolbarHeight : KitTheme.safeBottom) + KitTheme.spacing.l + page.bottomInset
+        bottomMargin: page.barInset + KitTheme.spacing.l
         boundsBehavior: Flickable.DragAndOvershootBounds
         delegate: Item {
             id: cell
@@ -346,7 +350,7 @@ Page {
         }
     }
 
-    Toast { id: toast; bottomOffset: (page.selecting ? page.toolbarHeight : KitTheme.safeBottom) + 24 + page.bottomInset }
+    Toast { id: toast; bottomOffset: page.barInset + 24 }
 
     // ---- overlays (declared here, they lift themselves into the window overlay) ---------------
     ContextMenu {

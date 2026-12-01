@@ -1,14 +1,17 @@
 import QtQuick
 import Tessera.Kit
 
-// Two tabs, each with its own navigation stack so a tab keeps its place. The tab bar slides away
-// while a folder or preview is pushed (full-height lists, like a document browser).
+// Two tabs, each with its own navigation stack so a tab keeps its place. The tab bar stays
+// visible while folders are pushed; it steps aside only for the full-screen preview and while
+// a folder is in selection mode (its own toolbar takes the bar's place). Pages opt out with
+// `hidesTabBar: true`.
 Item {
     id: root
 
     property int tab: 1                     // 0 Recents, 1 Browse
     readonly property Item currentStack: tab === 0 ? recentsStack : browseStack
-    readonly property bool tabsHidden: currentStack.depth > 1
+    readonly property Item topPage: currentStack.currentPage   // (not "currentPage": tests treat that as a stack)
+    readonly property bool tabsHidden: topPage !== null && topPage.hidesTabBar === true
     readonly property real tabsHeight: KitTheme.tabBarHeight + KitTheme.safeBottom
 
     NavigationStack {
@@ -31,6 +34,7 @@ Item {
         objectName: "tabBar"
         width: parent.width
         y: root.tabsHidden ? parent.height : parent.height - height
+        visible: y < parent.height - 0.5
         Behavior on y { KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.5 } }
         model: [{ title: "Recents", icon: "clock" }, { title: "Browse", icon: "folder" }]
         currentIndex: root.tab

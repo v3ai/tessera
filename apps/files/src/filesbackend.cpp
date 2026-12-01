@@ -3,6 +3,8 @@
 #include "fileops.h"
 
 #include <QCryptographicHash>
+#include <algorithm>
+#include <QMetaObject>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -130,7 +132,19 @@ void FilesBackend::init(const QString &home, const QString &stateDir, const QStr
                            QStringLiteral("/run/media")};
         load();
     }
-    m_cacheDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/pdf");
+    m_cacheDir = m_mock ? QFileInfo(m_home).absolutePath() + QStringLiteral("/cache/pdf")
+                        : QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/pdf");
+    m_pdfRenderer = qEnvironmentVariable("TESSERA_FILES_PDFTOPPM");
+    if (m_pdfRenderer.isEmpty() && !m_mock)
+        m_pdfRenderer = QStandardPaths::findExecutable(QStringLiteral("pdftoppm"));
+}
+
+void FilesBackend::setPdfRenderer(const QString &path)
+{
+    if (path == m_pdfRenderer)
+        return;
+    m_pdfRenderer = path;
+    emit prefsChanged();
 }
 
 void FilesBackend::seedMock()
@@ -194,7 +208,7 @@ bool FilesBackend::pdfSupported() const
 #ifdef FILES_HAVE_PDF
     return true;
 #else
-    return false;
+    return !m_pdfRenderer.isEmpty();
 #endif
 }
 
@@ -582,4 +596,56 @@ QUrl FilesBackend::pdfPage(const QString &path, int page, int width) const
     Q_UNUSED(path) Q_UNUSED(page) Q_UNUSED(width)
     return {};
 #endif
+}
+
+bool FilesBackend::renderPdf(const QString &path, int width)
+{
+    if (m_pdfRenderer.isEmpty() || !QFileInfo(path).isFile())
+        return false;
+    const QFileInfo fi(path);
+    const QString key = QString::fromLatin1(QCryptographicHash::hash((path + QString::number(fi.lastModified().toSecsSinceEpoch())
+                                                                       + QString::number(fi.size()) + QString::number(width)).toUtf8(),
+                                                                      QCryptographicHash::Sha1).toHex());
+    const QString dir = m_cacheDir + QLatin1Char('/') + key;
+    // pdftoppm names pages <prefix>-1.png or <prefix>-01.png (padded to the page count's width).
+    const auto collect = [dir] {
+        QDir d(dir);
+        QFileInfoList files = d.entryInfoList({QStringLiteral("page-*.png")}, QDir::Files);
+        const auto num = [](const QFileInfo &f) { return f.completeBaseName().section(QLatin1Char('-'), -1).toInt(); };
+        std::sort(files.begin(), files.end(), [&num](const QFileInfo &a, const QFileInfo &b) { return num(a) < num(b); });
+        QVariantList out;
+        for (const QFileInfo &f : files)
+            out << QUrl::fromLocalFile(f.absoluteFilePath());
+        return out;
+    };
+    if (QFileInfo::exists(dir + QStringLiteral("/done"))) {
+        const QVariantList pages = collect();
+        QMetaObject::invokeMethod(this, [this, path, pages] { emit pdfRendered(path, pages); }, Qt::QueuedConnection);
+        return true;
+    }
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    auto *proc = new QProcess(this);
+    proc->setProgram(m_pdfRenderer);
+    proc->setArguments({QStringLiteral("-png"), QStringLiteral("-scale-to-x"), QString::number(qMax(100, width)),
+                        QStringLiteral("-scale-to-y"), QStringLiteral("-1"), QStringLiteral("-f"), QStringLiteral("1"),
+                        QStringLiteral("-l"), QStringLiteral("20"), path, dir + QStringLiteral("/page")});
+    connect(proc, &QProcess::finished, this, [this, proc, path, dir, collect](int code, QProcess::ExitStatus st) {
+        proc->deleteLater();
+        const QVariantList pages = (st == QProcess::NormalExit && code == 0) ? collect() : QVariantList();
+        if (!pages.isEmpty()) {
+            QFile done(dir + QStringLiteral("/done"));
+            if (done.open(QIODevice::WriteOnly))
+                done.close();
+        }
+        emit pdfRendered(path, pages);
+    });
+    connect(proc, &QProcess::errorOccurred, this, [this, proc, path](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart)
+            return;                       // finished() follows for the other errors
+        proc->deleteLater();
+        emit pdfRendered(path, {});
+    });
+    proc->start();
+    return true;
 }

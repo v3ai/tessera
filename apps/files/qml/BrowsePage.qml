@@ -13,11 +13,12 @@ Page {
     readonly property var favorites: FilesBackend.revision >= 0 ? FilesBackend.favorites() : []
 
     function tint(name) { return KitTheme[name] !== undefined ? KitTheme[name] : KitTheme.gray }
-    function openFolder(path) { page.stack.push(Qt.resolvedUrl("FolderPage.qml"), { "path": path }) }
+    function openFolder(path) { page.stack.push(Qt.resolvedUrl("FolderPage.qml"), { "path": path, "bottomInset": page.bottomInset }) }
 
     FileOpener {
         id: opener
         stack: page.stack
+        bottomInset: page.bottomInset
         onExternalOpened: toast.show("Opening in another app")
     }
 

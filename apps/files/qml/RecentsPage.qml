@@ -15,6 +15,7 @@ Page {
     FileOpener {
         id: opener
         stack: page.stack
+        bottomInset: page.bottomInset
         onExternalOpened: toast.show("Opening in another app")
     }
 

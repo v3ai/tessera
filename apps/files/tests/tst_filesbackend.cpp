@@ -2,6 +2,7 @@
 // runs on a temp dir; the freedesktop trash is redirected into it through XDG_DATA_HOME.
 #include <QDir>
 #include <QFile>
+#include <QImage>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -208,6 +209,32 @@ private slots:
         m.setFoldersOnly(false);
     }
 
+    // The phone runs the app with LANG=C.UTF-8: names must still sort numerically ("a2" < "a10").
+    void numericSortUnderTheCLocale()
+    {
+        const QByteArray oldLang = qgetenv("LANG");
+        qputenv("LANG", "C.UTF-8");
+        QLocale::setDefault(QLocale::c());
+        QCOMPARE(QLocale().name(), QString("C"));
+        QCOMPARE(sortLocale().language(), QLocale::English);
+        const QCollator coll = nameCollator();
+        QVERIFY(coll.compare("a2", "a10") < 0);
+        QVERIFY(coll.compare("File 9.txt", "file 10.txt") < 0);
+
+        QTemporaryDir d;
+        for (const char *n : {"a10.txt", "a2.txt", "a1.txt", "B3.txt", "b20.txt"})
+            put(d.filePath(n));
+        FolderModel m;
+        m.setPath(d.path());
+        QStringList order;
+        for (int i = 0; i < m.count(); ++i)
+            order << m.get(i)["name"].toString();
+        QCOMPARE(order, QStringList({"a1.txt", "a2.txt", "a10.txt", "B3.txt", "b20.txt"}));
+
+        QLocale::setDefault(QLocale::system());
+        qputenv("LANG", oldLang);
+    }
+
     void folderModelSearchAndSelection()
     {
         QTemporaryDir d;
@@ -334,6 +361,46 @@ private slots:
         FilesBackend again(home, state, d.filePath("trash"));
         QVERIFY(again.isFavorite(home + "/Documents/New"));
         QCOMPARE(again.favorites().size(), 1);
+    }
+
+    // Without QtPdf, PDFs are rendered by an external pdftoppm into cached page images.
+    void pdfThroughTheExternalRenderer()
+    {
+        QTemporaryDir d;
+        const QString home = d.filePath("home");
+        put(home + "/doc.pdf", "%PDF-1.4 not really");
+        FilesBackend b(home, QString(), d.filePath("trash"));
+        b.setCacheDir(d.filePath("cache"));
+
+        b.setPdfRenderer(QString());
+#ifndef FILES_HAVE_PDF
+        QVERIFY(!b.pdfSupported());
+#endif
+        QVERIFY(!b.renderPdf(home + "/doc.pdf", 400));        // nothing to render with: the UI shows its card
+
+        const QString fake = QFINDTESTDATA("fake-pdftoppm.sh");
+        QVERIFY(!fake.isEmpty());
+        b.setPdfRenderer(fake);
+        QVERIFY(b.pdfSupported());
+        QSignalSpy spy(&b, &FilesBackend::pdfRendered);
+        QVERIFY(b.renderPdf(home + "/doc.pdf", 400));
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 10000);
+        QCOMPARE(spy.at(0).at(0).toString(), home + "/doc.pdf");
+        const QVariantList pages = spy.at(0).at(1).toList();
+        QCOMPARE(pages.size(), 3);
+        QVERIFY(pages.at(0).toUrl().toLocalFile().endsWith("page-1.png"));
+        QVERIFY(!QImage(pages.at(2).toUrl().toLocalFile()).isNull());
+
+        // The second request is answered from the cache, without running the renderer.
+        b.setPdfRenderer(d.filePath("no-such-renderer"));
+        QVERIFY(b.renderPdf(home + "/doc.pdf", 400));
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 2, 5000);
+        QCOMPARE(spy.at(1).at(1).toList().size(), 3);
+
+        // A renderer that cannot start reports an empty page list (never a silent no-op).
+        QVERIFY(b.renderPdf(home + "/doc.pdf", 500));
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 3, 5000);
+        QVERIFY(spy.at(2).at(1).toList().isEmpty());
     }
 
     void backendQueriesAndOpen()

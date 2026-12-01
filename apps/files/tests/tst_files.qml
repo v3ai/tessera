@@ -310,6 +310,43 @@ TestCase {
         verify(find(nav.currentPage, "toastText").text !== "")
     }
 
+    function localPath(url) { return decodeURIComponent(url.toString().replace(/^file:\/\//, "")) }
+
+    function test_pdfPreviewShowsRenderedPages() {
+        const before = FilesBackend.pdfRenderer
+        FilesBackend.pdfRenderer = localPath(Qt.resolvedUrl("fake-pdftoppm.sh"))
+        const nav = openFolderPage(FilesBackend.home + "/Documents")
+        mouseClick(rowNamed(nav, "Handbook.pdf"))
+        compare(nav.depth, 3)
+        settle(nav)
+        const page = nav.currentPage
+        compare(page.objectName, "previewPage")
+        tryCompare(page, "mode", "pdf", 10000)
+        compare(page.pdfCount, 3)
+        const view = find(page, "pdfView")
+        verify(view.visible)
+        tryVerify(() => findAll(view.contentItem, "pdfPageImage").filter(i => i.status === Image.Ready).length > 0, 5000)
+        verify(!find(page, "previewCard").visible)
+        FilesBackend.pdfRenderer = before
+    }
+
+    function test_pdfWithoutRendererOffersOpenWith() {
+        const before = FilesBackend.pdfRenderer
+        FilesBackend.pdfRenderer = ""
+        const nav = openFolderPage(FilesBackend.home + "/Documents")
+        mouseClick(rowNamed(nav, "Invoice March.pdf"))
+        compare(nav.depth, 3, "a PDF never silently goes nowhere")
+        settle(nav)
+        const page = nav.currentPage
+        compare(page.mode, "card")
+        verify(find(page, "previewCard").visible)
+        const open = find(page, "openButton")
+        verify(open.visible)
+        mouseClick(open)
+        compare(FilesBackend.lastOpened, FilesBackend.home + "/Documents/Invoice March.pdf")
+        FilesBackend.pdfRenderer = before
+    }
+
     function test_iconViewAndSort() {
         const nav = openFolderPage(FilesBackend.home + "/Pictures")
         const page = nav.currentPage
@@ -367,7 +404,7 @@ TestCase {
         tryVerify(() => findAll(nav, "recentRow").filter(r => r.visible).length === before - 1, 2000)
     }
 
-    function test_mainWindowSwitchesTabsAndHidesTheTabBarInFolders() {
+    function test_mainWindowKeepsTheTabBarInFolders() {
         const win = createTemporaryObject(mainComp, tc)
         verify(win)
         wait(300)
@@ -379,10 +416,28 @@ TestCase {
         mouseClick(find(bar, "tab1"))
         compare(win.tab, 1)
         const stack = find(win, "browseStack")
-        mouseClick(find(stack, "place_downloads"))
+        mouseClick(find(stack, "place_documents"))
         tryCompare(stack, "depth", 2, 3000)
-        tryVerify(() => bar.y >= win.height - 1, 3000)
+        settle(stack)
+        // The bar stays docked in pushed folders and the folder leaves room for it.
+        verify(bar.visible)
+        compare(bar.y, win.height - bar.height)
+        const folderPage = stack.currentPage
+        compare(folderPage.bottomInset, win.tabsHeight)
+        compare(find(folderPage, "folderList").bottomPadding, win.tabsHeight + KitTheme.spacing.l)
+        // Selection mode: the selection toolbar takes the bar's place.
+        folderPage.setSelecting(true)
+        tryVerify(() => !bar.visible, 3000)
+        folderPage.setSelecting(false)
+        tryCompare(bar, "y", win.height - bar.height, 3000)
+        // The preview is full screen.
+        mouseClick(rowNamed(stack, "Trip plan.txt"))
+        tryCompare(stack, "depth", 3, 3000)
+        tryVerify(() => !bar.visible, 3000)
         stack.pop()
-        tryVerify(() => bar.y < win.height - bar.height + 2, 3000)
+        tryCompare(bar, "y", win.height - bar.height, 3000)
+        // Tapping the current tab pops to its root.
+        mouseClick(find(bar, "tab1"))
+        tryCompare(stack, "depth", 1, 3000)
     }
 }

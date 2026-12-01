@@ -8,16 +8,37 @@ Page {
     objectName: "previewPage"
     property string path
     property string kind: "other"
+    property real bottomInset: 0
+    readonly property bool hidesTabBar: true               // full-screen viewer
     readonly property var meta: FilesBackend.fileInfo(path)
     property var text: ({ "ok": false, "text": "", "truncated": false })
-    readonly property int pdfPages: kind === "pdf" ? FilesBackend.pdfPageCount(path) : 0
-    readonly property string mode: kind === "image" ? "image" : (kind === "text" && text.ok ? "text" : (pdfPages > 0 ? "pdf" : "card"))
+    readonly property int pdfPages: kind === "pdf" ? FilesBackend.pdfPageCount(path) : 0      // QtPdf builds
+    property var pdfImages: []              // pages rendered by the external renderer (no QtPdf)
+    property bool pdfRendering: false
+    readonly property int pdfCount: pdfPages > 0 ? pdfPages : pdfImages.length
+    readonly property string mode: kind === "image" ? "image"
+                                 : (kind === "text" && text.ok ? "text"
+                                 : (pdfCount > 0 ? "pdf" : (pdfRendering ? "loading" : "card")))
 
     title: FilesBackend.baseName(path)
     largeTitle: false
     backgroundColor: mode === "image" ? KitTheme.background : KitTheme.groupedBackground
 
-    Component.onCompleted: { if (kind === "text") text = FilesBackend.readText(path) }
+    Component.onCompleted: {
+        if (kind === "text")
+            text = FilesBackend.readText(path)
+        else if (kind === "pdf" && pdfPages === 0)
+            pdfRendering = FilesBackend.renderPdf(path, 900)
+    }
+    Connections {
+        target: FilesBackend
+        function onPdfRendered(p, pages) {
+            if (p !== page.path)
+                return
+            page.pdfImages = pages
+            page.pdfRendering = false
+        }
+    }
 
     trailing: NavButton {
         objectName: "openExternal"
@@ -125,8 +146,9 @@ Page {
         visible: page.mode === "pdf"
         clip: true
         spacing: KitTheme.spacing.m
+        topMargin: page.headerHeight + KitTheme.spacing.m
         bottomMargin: KitTheme.safeBottom + KitTheme.margin
-        model: page.mode === "pdf" ? page.pdfPages : 0
+        model: page.mode === "pdf" ? page.pdfCount : 0
         boundsBehavior: Flickable.DragAndOvershootBounds
         delegate: Item {
             required property int index
@@ -137,12 +159,19 @@ Page {
                 x: KitTheme.margin
                 width: parent.width - 2 * KitTheme.margin
                 height: parent.height
-                source: FilesBackend.pdfPage(page.path, parent.index, 900)
+                objectName: "pdfPageImage"
+                source: page.pdfImages.length > 0 ? page.pdfImages[parent.index] : FilesBackend.pdfPage(page.path, parent.index, 900)
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
                 cache: false
             }
         }
+    }
+
+    Spinner {
+        objectName: "pdfSpinner"
+        anchors.centerIn: parent
+        visible: page.mode === "loading"
     }
 
     // ---- fallback card ----
@@ -181,7 +210,7 @@ Page {
                 visible: page.kind === "pdf"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: "Previews of PDF files are not available here. Use Open With… to read it in another app."
+                text: "There is no PDF renderer on this phone. Use Open With… to read it in another app."
                 color: KitTheme.secondaryLabel
                 font: KitTheme.footnote
                 wrapMode: Text.WordWrap

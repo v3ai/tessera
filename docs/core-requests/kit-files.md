@@ -67,3 +67,19 @@ Files does not parse launch arguments yet.
 
 "Share" in Files is `xdg-open`. A system share sheet (list of targets from `.desktop` MimeType) would let
 Files hand files to Messages / Mail. Needs a launch API from apps to the shell.
+
+## 10. Packaging: `poppler-utils` runtime dependency (F3 of docs/specs/apps-system.md)
+
+*What*: add `poppler-utils` (it provides `pdftoppm`) to the Files app's runtime `depends` in the
+APKBUILD. *Why*: QtPdf is not packaged on Alpine, so on the phone PDFs are previewed by rendering the
+first 20 pages with `pdftoppm` into `~/.cache/<app>/pdf/<hash>/page-N.png`. Without the binary the
+preview shows the file card with "Open With…" instead (never a silent no-op). The renderer path can be
+overridden with `TESSERA_FILES_PDFTOPPM`.
+
+## 11. Kit: inline title collides with a long back title
+
+*What*: in `Page`, the inline title is centred with a fixed 100 pt side inset and the back button text
+is not elided, so "‹ Documents" overlaps "Invoice March.pdf". Spec (apps-system 2.1): elide the back
+title to 12 characters and fall back to the chevron alone when it would collide with the inline title.
+*Workaround*: none in the app yet (the preview top bar is being reworked anyway).
+

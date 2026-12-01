@@ -1,11 +1,12 @@
 import QtQuick
 
-// Opens a path the way the app does everywhere: folders push a folder page, images, text and
-// (when QtPdf is built in) PDFs push the preview, everything else goes to xdg-open.
+// Opens a path the way the app does everywhere: folders push a folder page, images, text and PDFs
+// push the preview, everything else goes to xdg-open.
 QtObject {
     id: opener
 
     property var stack: null
+    property real bottomInset: 0            // handed to pushed folders (room for the tab bar)
     signal externalOpened(string path)
 
     function open(path) {
@@ -13,11 +14,12 @@ QtObject {
             return
         const kind = FilesBackend.kindOf(path)
         if (kind === "folder") {
-            stack.push(Qt.resolvedUrl("FolderPage.qml"), { "path": path })
+            stack.push(Qt.resolvedUrl("FolderPage.qml"), { "path": path, "bottomInset": bottomInset })
             return
         }
         FilesBackend.addRecent(path)
-        if (kind === "image" || kind === "text" || (kind === "pdf" && FilesBackend.pdfSupported)) {
+        // PDFs always preview: rendered pages when a renderer exists, else a card with "Open With…".
+        if (kind === "image" || kind === "text" || kind === "pdf") {
             stack.push(Qt.resolvedUrl("PreviewPage.qml"), { "path": path, "kind": kind })
         } else {
             FilesBackend.openExternally(path)
@@ -27,6 +29,6 @@ QtObject {
 
     function showInFolder(path) {
         if (stack)
-            stack.push(Qt.resolvedUrl("FolderPage.qml"), { "path": FilesBackend.parentOf(path) })
+            stack.push(Qt.resolvedUrl("FolderPage.qml"), { "path": FilesBackend.parentOf(path), "bottomInset": bottomInset })
     }
 }
