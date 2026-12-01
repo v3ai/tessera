@@ -130,7 +130,7 @@ consumer. Until then they are stored and shown but have no effect.
     (d) Any `GetState().backend` value is treated as Auth1; `legacy` is reserved for Settings' own fallback.
     Until the shell exports Auth1, Settings falls back to the pbkdf2 record through `PasscodeStore` (no face unlock, no
     account password; the record is still written there, since it is what today's lock screen verifies).
-27. **Require passcode after (lockscreen)**: `settings.json` `lock.requirePasscodeAfter` (seconds: 0, 60, 300, 900,
+27. **Require passcode after (lockscreen)** (done: the lock screen honours it, SETTINGS-KEYS.md lists it): `settings.json` `lock.requirePasscodeAfter` (seconds: 0, 60, 300, 900,
     3600; default 0). The row is shown while face unlock is off. The lock screen should skip the pad when the phone
     was locked for less than that long (and never after a reboot). Needs a line in `docs/SETTINGS-KEYS.md`.
 28. **Forced-dark Kit palette**: the enrolment sheet is always dark (spec 8.3) and uses local colour tokens for its

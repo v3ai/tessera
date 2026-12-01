@@ -105,8 +105,40 @@ Item {
     // Face unlock is on (the padlock shows; closed while the passcode is required).
     readonly property bool faceOn: LockFace.available && LockFace.enabled && LockFace.enrolled && LockAuth.passcodeSet
     readonly property bool faceMatched: faceOn && LockFace.matched
-    // Unlocking needs the pad: a passcode is set and no face match is waiting.
-    readonly property bool needsPasscode: LockAuth.passcodeSet && !faceMatched
+    // Unlocking needs the pad: a passcode is set, no face match is waiting and the phone is not
+    // within its "Require Passcode" grace period.
+    readonly property bool needsPasscode: LockAuth.passcodeSet && !faceMatched && !inGracePeriod
+
+    // ---- Require Passcode after (settings.json lock.requirePasscodeAfter, seconds; kit-settings
+    // request 27). Locked for less than that, the swipe opens without the pad. Never after a
+    // restart (an unlock in this session comes first), never while locked out or after the power
+    // menu's lockdown, and the wall clock (it runs on in suspend) as well as a timer (it cannot be
+    // set back) must both still be inside the period.
+    readonly property int requirePasscodeAfter: {
+        const v = SettingsStore.revision >= 0 ? Number(SettingsStore.value("lock.requirePasscodeAfter", 0)) : 0
+        return isFinite(v) && v > 0 ? Math.min(v, 3600) : 0
+    }
+    property bool _unlockedThisSession: false
+    property bool _graceRunning: false
+    property real _graceUntil: 0
+    readonly property bool inGracePeriod: _graceRunning && requirePasscodeAfter > 0 && !LockAuth.lockedOut
+                                          && LockFace.requireReason !== "lockdown"
+    Timer { id: graceTimer; onTriggered: root._graceRunning = false }
+    function _startGrace() {
+        graceTimer.stop()
+        _graceRunning = _unlockedThisSession && requirePasscodeAfter > 0
+        if (!_graceRunning)
+            return
+        _graceUntil = Date.now() + requirePasscodeAfter * 1000
+        graceTimer.interval = requirePasscodeAfter * 1000
+        graceTimer.start()
+    }
+    function _checkGrace() {
+        if (_graceRunning && Date.now() >= _graceUntil) {
+            graceTimer.stop()
+            _graceRunning = false
+        }
+    }
     // How the current unlock was earned ("passcode" | "face" | "none").
     property string _unlockMethod: "none"
     // The running scan was started by the user (padlock tap, pad face key): a failure buzzes.
@@ -298,6 +330,7 @@ Item {
 
     // Swipe-up entry point: with a passcode the keypad comes first.
     function requestUnlock(velocity) {
+        _checkGrace()
         if (needsPasscode) {
             openPad(velocity)
         } else {
@@ -354,13 +387,20 @@ Item {
     Connections {
         target: ShellState
         function onLockedChanged() {
-            if (ShellState.locked)
+            if (ShellState.locked) {
                 root._resetState()
+                root._startGrace()
+            } else {
+                root._unlockedThisSession = true
+                graceTimer.stop()
+                root._graceRunning = false
+            }
         }
         function onScreenOnChanged() {
             // A blanked screen forgets a half-typed code.
             if (!ShellState.screenOn && root.padOpen && !root.exiting)
                 root.closePad()
+            root._checkGrace()
         }
     }
     // A notification on the lock screen was tapped (or acted on): unlock, then continue.

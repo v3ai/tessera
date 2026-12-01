@@ -60,6 +60,7 @@ atomic replace, without touching the in-process singletons) and assert the shell
 | `home.newApps` | `home` / `library` | Settings > Home Screen | `HomeLayoutModel.reconcile`: apps installed later go to the last page, or only to the App Library | yes (applies to the next install) | `homescreen` settingsAppNewAppsDestinationAppliesLive |
 | `home.suggestions` | bool | Settings > Home Screen | search "Suggested" row | yes | `search` settingsAppSuggestionsToggleApplyLive |
 | `usage` | removed by "Reset Launch History" | Settings > Home Screen, `AppModel` writes it | `AppModel` reloads usage (recents, launch counts, suggestions) | yes | `core` reset_launch_history |
+| `lock.requirePasscodeAfter` | int seconds: 0 (immediately), 60, 300, 900, 3600 | Settings > Face Unlock & Passcode (shown while face unlock is off) | lock screen: a lock shorter than this opens without the pad; never before the first unlock after a restart, never while locked out or after the power menu's lockdown | yes | `lockscreen.tst_lockscreen` requirePasscodeAfter* |
 | `datetime.use24h` | bool | Settings > Date & Time | `Clock.use24h` (status bar, lock screen, widgets) wins over the locale once set | yes | `core` use24h |
 | `datetime.automatic` | bool | Settings > Date & Time | none (the shell cannot set the clock or zone) | no consumer | - |
 | `locale` | BCP-47 tag | Settings > Language & Region | `Session.locale` (applies `QLocale`, `Clock`, date formats) | yes | `core` locale |

@@ -77,6 +77,51 @@ Item {
             tryVerify(function() { return lock.padOpen && lock.padShown > 0.99 })
         }
 
+        // Require Passcode after (lock.requirePasscodeAfter): a short lock opens without the pad,
+        // but never before the first unlock of the session and never once the period is over.
+        function test_requirePasscodeAfterGrace() {
+            LockAuth.passcodeSet = true
+            SettingsStore.setValue("lock.requirePasscodeAfter", 60)
+            lock._unlockedThisSession = false
+            ShellState.locked = false
+            ShellState.locked = true
+            verify(lock.inGracePeriod)
+            verify(!lock.needsPasscode)
+            swipeUp(840, 640, 10)
+            mouseRelease(root, 196, 640)
+            tryVerify(function() { return !ShellState.locked })
+            verify(!lock.padOpen)
+            // the period is over (the wall clock ran on while suspended)
+            ShellState.locked = true
+            verify(lock.inGracePeriod)
+            lock._graceUntil = Date.now() - 1
+            ShellState.screenOn = false
+            ShellState.screenOn = true
+            verify(!lock.inGracePeriod)
+            verify(lock.needsPasscode)
+            // the power menu's lockdown ends it at once
+            ShellState.locked = false
+            ShellState.locked = true
+            verify(lock.inGracePeriod)
+            LockFace.requirePasscode("lockdown")
+            verify(!lock.inGracePeriod)
+            // off: the pad every time
+            SettingsStore.setValue("lock.requirePasscodeAfter", 0)
+            ShellState.locked = false
+            ShellState.locked = true
+            verify(lock.needsPasscode)
+            SettingsStore.remove("lock.requirePasscodeAfter")
+        }
+        function test_requirePasscodeAfterNeedsAnUnlockFirst() {
+            LockAuth.passcodeSet = true
+            SettingsStore.setValue("lock.requirePasscodeAfter", 300)
+            lock._unlockedThisSession = false
+            lock._startGrace()          // the first lock after a restart
+            verify(!lock.inGracePeriod)
+            verify(lock.needsPasscode)
+            SettingsStore.remove("lock.requirePasscodeAfter")
+        }
+
         function test_visibleOnlyWhenLocked() {
             ShellState.locked = false
             verify(!lock.visible)
