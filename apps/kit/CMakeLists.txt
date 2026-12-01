@@ -38,7 +38,8 @@ if(NOT _oldlist STREQUAL "${kit_cpp}")
 endif()
 
 target_include_directories(tessera_kit PUBLIC "$<BUILD_INTERFACE:${src}/src>")
-target_link_libraries(tessera_kit PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
+# QuickControls2 only for QQuickAttachedPropertyPropagator (Elevation); no Controls style is loaded.
+target_link_libraries(tessera_kit PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus)
 
 install(TARGETS tessera_kit LIBRARY DESTINATION "${TESSERA_INSTALL_LIBDIR}")
 install(TARGETS tessera_kitplugin LIBRARY DESTINATION "${TESSERA_INSTALL_QMLDIR}/Tessera/Kit")
@@ -57,6 +58,8 @@ if(TESSERA_BUILD_TESTS)
     tessera_register_tests(kit tessera_kit)
     add_test(NAME kit.token_sync COMMAND "${src}/tests/check-tokens.sh" "${CMAKE_SOURCE_DIR}")
     set_tests_properties(kit.token_sync PROPERTIES LABELS "kit")
+    add_test(NAME kit.no_literal_radius COMMAND "${src}/tests/check-literals.sh" "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(kit.no_literal_radius PROPERTIES LABELS "kit")
     add_test(NAME apps.imports COMMAND "${src}/tests/check-imports.sh" "${CMAKE_SOURCE_DIR}")
     set_tests_properties(apps.imports PROPERTIES LABELS "kit")
     # Hermetic: never read the developer's real shell.conf (dark mode / reduce motion).

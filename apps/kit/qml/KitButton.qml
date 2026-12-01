@@ -21,7 +21,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: root.compact ? KitTheme.radius.medium - 2 : 14
+        radius: root.compact ? KitTheme.radius.medium - 2 : KitTheme.radius.button
         visible: root.style !== "plain"
         color: root.style === "filled" ? root.tint : Qt.rgba(root.tint.r, root.tint.g, root.tint.b, 0.14)
     }
@@ -40,7 +40,7 @@ Item {
             id: label
             text: root.text
             font: root.style === "plain" ? KitTheme.body : KitTheme.headline
-            color: root.style === "filled" ? "#FFFFFF" : root.tint
+            color: root.style === "filled" ? KitTheme.accentForeground : root.tint
             anchors.verticalCenter: parent.verticalCenter
         }
     }

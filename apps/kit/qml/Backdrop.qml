@@ -1,5 +1,6 @@
 // Backdrop - blurred copy of `source` with a tint on top (used behind menus and sheets).
-// Software renderer: no blur, the fallback tint alone.
+// Software renderer: no blur, the fallback tint alone. Reduce Transparency: an opaque elevated
+// background, no blur (foundations spec 5.2, 9).
 //   Backdrop { anchors.fill: parent; source: appContent }   // appContent is a SIBLING, never an ancestor
 import QtQuick
 import QtQuick.Effects
@@ -10,7 +11,9 @@ Item {
     property color tint: Qt.rgba(0, 0, 0, KitTheme.dark ? 0.35 : 0.22)
     property color fallbackTint: Qt.rgba(0, 0, 0, KitTheme.dark ? 0.55 : 0.40)
     property real blurAmount: 1.0
-    readonly property bool effects: GraphicsInfo.api !== GraphicsInfo.Software && source !== null
+    // Opaque replacement used with Reduce Transparency.
+    property color solid: KitTheme.bg("secondary", true)
+    readonly property bool effects: GraphicsInfo.api !== GraphicsInfo.Software && source !== null && !KitTheme.reduceTransparency
 
     Loader {
         anchors.fill: parent
@@ -34,7 +37,8 @@ Item {
         }
     }
     Rectangle {
+        objectName: "backdropTint"
         anchors.fill: parent
-        color: root.effects ? root.tint : root.fallbackTint
+        color: KitTheme.reduceTransparency ? root.solid : root.effects ? root.tint : root.fallbackTint
     }
 }

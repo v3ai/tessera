@@ -12,6 +12,7 @@ TestCase {
 
     function init() {
         KitSettings.darkOverride = -1
+        KitSettings.clearOverrides()
         KitHaptics.reset()
     }
 
@@ -226,6 +227,37 @@ TestCase {
             mouseMove(s, x, 20)
         mouseRelease(s, 20, 20)
         compare(name, "del")
+    }
+
+    // Motion spec 4.6 / K6: a light impact at each full-swipe threshold crossing, none on release.
+    function test_swipeActionsFullSwipeHaptics() {
+        const s = createTemporaryObject(swipeComp, tc)
+        let name = ""
+        s.triggered.connect((n) => name = n)
+        KitHaptics.reset()
+        mousePress(s, 380, 20)
+        for (let x = 380; x >= 140; x -= 12)          // past 55 % of 393
+            mouseMove(s, x, 20, 20)
+        verify(s.fullSwipeArmed)
+        compare(KitHaptics.eventCount, 1)
+        compare(KitHaptics.lastEvent, "impact-light")
+        for (let x = 140; x <= 300; x += 12)           // back under the threshold
+            mouseMove(s, x, 20, 20)
+        verify(!s.fullSwipeArmed)
+        compare(KitHaptics.eventCount, 2)
+        mouseRelease(s, 300, 20)
+        compare(KitHaptics.eventCount, 2)
+        compare(name, "")
+        // Crossing again and releasing past the threshold runs the action without another haptic.
+        s.close()
+        tryVerify(() => s.revealed < 1, 2000)
+        mousePress(s, 380, 20)
+        for (let x = 380; x >= 60; x -= 16)
+            mouseMove(s, x, 20, 20)
+        const before = KitHaptics.eventCount
+        mouseRelease(s, 60, 20)
+        compare(name, "del")
+        compare(KitHaptics.eventCount, before)
     }
 
     // ------------------------------------------------------------------ search

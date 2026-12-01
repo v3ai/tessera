@@ -13,7 +13,7 @@ Item {
     id: root
     property var actions: []
     property real actionWidth: 78
-    property color background: KitTheme.groupedRowBackground
+    property color background: KitTheme.bg("secondaryGrouped", root.Elevation.elevated)
     property bool isLast: false             // set by ListSection
     property bool isFirst: false
     property real cornerRadius: 0
@@ -21,7 +21,12 @@ Item {
     readonly property real revealed: -spring.value
     readonly property bool opened: spring.target < 0
     readonly property real maxReveal: actions.length * actionWidth
+    // Dragged past this fraction of the row width, releasing runs the first action (full swipe).
+    property real fullSwipeFraction: 0.55
+    readonly property bool fullSwipeArmed: _beyond
     signal triggered(string name)
+
+    property bool _beyond: false
 
     implicitWidth: parent ? parent.width : 320
     implicitHeight: holder.childrenRect.height
@@ -53,7 +58,7 @@ Item {
     function open() { spring.animateTo(-maxReveal, 0) }
     function close() { spring.animateTo(0, 0) }
     function trigger(name) {
-        KitHaptics.impact(KitHaptics.Medium)
+        _beyond = false
         close()
         triggered(name)
     }
@@ -62,6 +67,8 @@ Item {
     Row {
         anchors.right: parent.right
         height: parent.height
+        // Hidden at rest: on rounded cards the buttons would show as a coloured fringe at the corners.
+        visible: root.revealed > 0.5
         Repeater {
             model: root.actions
             delegate: Rectangle {
@@ -78,9 +85,8 @@ Item {
                 KitText {
                     anchors.centerIn: parent
                     text: modelData.text
-                    color: "#FFFFFF"
-                    font.pixelSize: 15
-                    font.weight: Font.Medium
+                    color: KitTheme.accentForeground
+                    font: KitTheme.styleFont("subheadline", Font.Medium)
                     elide: Text.ElideNone
                 }
                 MouseArea {
@@ -118,14 +124,15 @@ Item {
                     start = spring.value
                     return
                 }
-                const v = centroid.velocity.x
+                // Release velocity tracked by the spring from the finger samples (0 after a rest).
+                const v = spring.releaseVelocity()
                 const projected = KitMotion.project(spring.value, v)
-                if (-spring.value > root.width * 0.62 && root.actions.length > 0) {
-                    root.trigger(root.actions[0].name)
-                } else if (projected < -root.maxReveal * 0.5 || spring.value < -root.maxReveal * 0.5) {
-                    spring.animateTo(-root.maxReveal, v)
+                if (root._beyond && root.actions.length > 0) {
+                    root.trigger(root.actions[0].name)      // no extra haptic: the crossing had one
+                } else if (projected < -root.maxReveal * 0.5) {
+                    spring.animateTo(-root.maxReveal)
                 } else {
-                    spring.animateTo(0, v)
+                    spring.animateTo(0)
                 }
             }
             onTranslationChanged: {
@@ -135,6 +142,12 @@ Item {
                 if (x > 0)
                     x = KitMotion.rubberBand(x, 80)
                 spring.snapTo(Math.max(x, -root.width))
+                // Full-swipe threshold: a light impact at each crossing, while the finger is down.
+                const beyond = root.actions.length > 0 && -spring.value > root.width * root.fullSwipeFraction
+                if (beyond !== root._beyond) {
+                    root._beyond = beyond
+                    KitHaptics.impact(KitHaptics.Light)
+                }
             }
         }
     }

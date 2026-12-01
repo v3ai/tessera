@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QElapsedTimer>
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
@@ -34,7 +36,10 @@ public:
     Q_INVOKABLE void selection();
     Q_INVOKABLE void impact(int style = Medium);
     Q_INVOKABLE void notification(int type = Success);
+    // Event name: selection, impact-<light|medium|heavy|soft|rigid>, notification-<...>;
+    // "long-press" is an alias of impact-medium. Rate limited (see trigger()).
     Q_INVOKABLE void trigger(const QString &event);
+    // Clears the recorded events and the rate limiter (tests).
     Q_INVOKABLE void reset();
 
 Q_SIGNALS:
@@ -49,4 +54,7 @@ private:
     bool m_vibrateUnsupported = false;
     QString m_lastEvent;
     int m_count = 0;
+    QElapsedTimer m_clock;
+    qint64 m_lastAny = -1;
+    QHash<QString, qint64> m_lastImpact;
 };

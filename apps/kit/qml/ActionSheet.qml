@@ -33,7 +33,6 @@ Overlay {
     function present() {
         _attach()
         _shown = true
-        KitHaptics.impact(KitHaptics.Light)
         spring.animateTo(1, 0)
     }
     function dismiss() {
@@ -49,8 +48,8 @@ Overlay {
 
     Rectangle {
         anchors.fill: parent
-        color: "#000000"
-        opacity: spring.value * (KitTheme.dark ? 0.55 : 0.35)
+        color: KitTheme.dim.modal
+        opacity: KitMotion.clamp(spring.value, 0, 1)
         MouseArea {
             anchors.fill: parent
             enabled: root._shown
@@ -63,14 +62,17 @@ Overlay {
         objectName: "actionSheetStack"
         width: parent.width - 2 * KitTheme.spacing.s
         x: KitTheme.spacing.s
-        y: root.height - (height + KitTheme.safeBottom + KitTheme.spacing.s) * spring.value
+        // Reduce motion: the sheet sits at its place and fades in instead of sliding up.
+        y: KitMotion.reduced ? root.height - (height + KitTheme.safeBottom + KitTheme.spacing.s)
+                             : root.height - (height + KitTheme.safeBottom + KitTheme.spacing.s) * spring.value
+        opacity: KitMotion.reduced ? KitMotion.clamp(spring.value, 0, 1) : 1
         spacing: KitTheme.spacing.s
 
         Rectangle {
             width: parent.width
             height: group.height
-            radius: 14
-            color: KitTheme.dark ? "#2C2C2E" : "#F6F6F8"
+            radius: KitTheme.radius.menu
+            color: KitTheme.bg("secondaryGrouped", root.Elevation.elevated)
             clip: true
             Column {
                 id: group
@@ -89,9 +91,8 @@ Overlay {
                             visible: root.title !== ""
                             horizontalAlignment: Text.AlignHCenter
                             text: root.title
-                            font.family: KitTheme.fontFamily
-                            font.pixelSize: 13
-                            font.weight: Font.DemiBold
+                            textStyle: "footnote"
+                            emphasized: true
                             color: KitTheme.secondaryLabel
                             wrapMode: Text.WordWrap
                             elide: Text.ElideNone
@@ -101,7 +102,7 @@ Overlay {
                             visible: root.message !== ""
                             horizontalAlignment: Text.AlignHCenter
                             text: root.message
-                            font: KitTheme.footnote
+                            textStyle: "footnote"
                             color: KitTheme.secondaryLabel
                             wrapMode: Text.WordWrap
                             elide: Text.ElideNone
@@ -116,7 +117,7 @@ Overlay {
                         required property var modelData
                         objectName: "action" + index
                         width: group.width
-                        height: 56
+                        height: Math.max(56, actLabel.implicitHeight + 2 * KitTheme.spacing.m)
                         Rectangle {
                             width: parent.width
                             height: KitTheme.hairline
@@ -129,11 +130,14 @@ Overlay {
                             opacity: tap.pressed ? 1 : 0
                         }
                         KitText {
+                            id: actLabel
                             anchors.centerIn: parent
+                            width: Math.min(implicitWidth, parent.width - 2 * KitTheme.spacing.l)
+                            horizontalAlignment: Text.AlignHCenter
                             text: modelData.text
-                            font.family: KitTheme.fontFamily
-                            font.pixelSize: 20
+                            textStyle: "title3"
                             color: modelData.destructive ? KitTheme.red : KitTheme.accent
+                            wrapMode: Text.WordWrap
                             elide: Text.ElideNone
                         }
                         MouseArea { id: tap; anchors.fill: parent; onClicked: root._pick(act.index) }
@@ -144,16 +148,19 @@ Overlay {
         Rectangle {
             objectName: "cancel"
             width: parent.width
-            height: 56
-            radius: 14
-            color: KitTheme.dark ? "#2C2C2E" : "#FFFFFF"
+            height: Math.max(56, cancelLabel.implicitHeight + 2 * KitTheme.spacing.m)
+            radius: KitTheme.radius.menu
+            color: KitTheme.bg("secondaryGrouped", root.Elevation.elevated)
             KitText {
+                id: cancelLabel
                 anchors.centerIn: parent
+                width: Math.min(implicitWidth, parent.width - 2 * KitTheme.spacing.l)
+                horizontalAlignment: Text.AlignHCenter
                 text: root.cancelText
-                font.family: KitTheme.fontFamily
-                font.pixelSize: 20
-                font.weight: Font.DemiBold
+                textStyle: "title3"
+                emphasized: true
                 color: KitTheme.accent
+                wrapMode: Text.WordWrap
                 elide: Text.ElideNone
             }
             Rectangle {

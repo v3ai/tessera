@@ -32,6 +32,9 @@ ListView {
 
     clip: true
     boundsBehavior: Flickable.DragAndOvershootBounds
+    // Fling feel closer to the exponential decay of motion spec 4 (K2; full physics: K7).
+    maximumFlickVelocity: 5000
+    flickDeceleration: 2500
     bottomMargin: bottomPadding
     cacheBuffer: 400
     section.property: sectionProperty
@@ -42,7 +45,7 @@ ListView {
         parent: view
         z: -1
         anchors.fill: parent
-        color: KitTheme.groupedBackground
+        color: KitTheme.bg("grouped", view.Elevation.elevated)
     }
 
     section.delegate: Item {
@@ -72,19 +75,19 @@ ListView {
         objectName: "groupedCell"
         readonly property bool isFirst: index === 0 || ListView.previousSection !== ListView.section
         readonly property bool isLast: index === view.count - 1 || ListView.nextSection !== ListView.section
-        readonly property real radius: view.inset ? KitTheme.radius.medium + 2 : 0
+        readonly property real radius: view.inset ? KitTheme.radius.groupedCard : 0
         readonly property real side: view.inset ? KitTheme.insetMargin : 0
         property Item rowItem: null
 
         width: view.width
         height: rowItem ? rowItem.height : 0
 
-        Rectangle {
+        ContinuousRect {
             objectName: "cellCard"
             x: cell.side
             width: parent.width - 2 * cell.side
             height: parent.height
-            color: KitTheme.groupedRowBackground
+            color: KitTheme.bg("secondaryGrouped", view.Elevation.elevated)
             topLeftRadius: cell.isFirst ? cell.radius : 0
             topRightRadius: cell.isFirst ? cell.radius : 0
             bottomLeftRadius: cell.isLast ? cell.radius : 0

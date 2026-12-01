@@ -15,6 +15,9 @@ Flickable {
     contentWidth: width
     contentHeight: col.height + topPadding + bottomPadding
     boundsBehavior: Flickable.DragAndOvershootBounds
+    // Fling feel closer to the exponential decay of motion spec 4 (K2; full physics: K7).
+    maximumFlickVelocity: 5000
+    flickDeceleration: 2500
     flickableDirection: Flickable.VerticalFlick
     clip: true
 
@@ -23,7 +26,7 @@ Flickable {
         parent: list
         z: -1
         anchors.fill: parent
-        color: KitTheme.groupedBackground
+        color: KitTheme.bg("grouped", list.Elevation.elevated)
     }
     Column {
         id: col

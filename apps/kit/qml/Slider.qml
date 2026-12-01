@@ -29,12 +29,12 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width
         height: 4
-        radius: 2
+        radius: height / 2
         color: KitTheme.fill
         Rectangle {
             width: thumb.x + thumb.width / 2
             height: parent.height
-            radius: 2
+            radius: height / 2
             color: root.tint
         }
     }
@@ -43,7 +43,7 @@ Item {
         objectName: "sliderThumb"
         width: 28
         height: 28
-        radius: 14
+        radius: width / 2
         anchors.verticalCenter: parent.verticalCenter
         x: root.position * root._track
         color: "#FFFFFF"

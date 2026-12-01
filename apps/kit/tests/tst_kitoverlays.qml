@@ -104,6 +104,166 @@ TestCase {
         mouseRelease(item, x1, y1)
     }
 
+    function init() {
+        KitSettings.clearOverrides()
+        KitSettings.darkOverride = -1
+        KitSettings.instantAnimations = false
+        KitHaptics.reset()
+    }
+    function cleanupTestCase() {
+        KitSettings.clearOverrides()
+        KitSettings.darkOverride = -1
+    }
+
+    Component {
+        id: sheetListComp
+        Item {
+            width: 393
+            height: 807
+            property alias sheet: sheet
+            property alias outsideRow: outsideRow
+            ListRow { id: outsideRow; title: "Outside" }
+            Sheet {
+                id: sheet
+                anchors.fill: parent
+                title: "List"
+                InsetGroupedList {
+                    anchors.fill: parent
+                    ListSection {
+                        objectName: "sheetSection"
+                        ListRow { objectName: "sheetRow"; title: "Inside"; value: "1" }
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ foundations
+    // Foundations spec 4.6: a list inside a presented sheet draws elevated backgrounds in dark.
+    function test_rowInsidePresentedSheetIsElevatedInDark() {
+        KitSettings.darkOverride = 1
+        const h = createTemporaryObject(sheetListComp, tc)
+        h.sheet.present("large")
+        tryVerify(() => Math.abs(h.sheet.position - h.sheet.largeY) < 1, 3000)
+        const row = find(h.sheet, "sheetRow")
+        verify(row.Elevation.elevated)
+        verify(Qt.colorEqual(row.backgroundColor, Qt.rgba(44 / 255, 44 / 255, 46 / 255, 1)), "row bg " + row.backgroundColor)
+        verify(Qt.colorEqual(find(h.sheet, "sheetSection").cardColor, row.backgroundColor))
+        // Base level outside the sheet.
+        verify(!h.outsideRow.Elevation.elevated)
+        verify(Qt.colorEqual(h.outsideRow.backgroundColor, Qt.rgba(28 / 255, 28 / 255, 30 / 255, 1)))
+        // Light: elevated = base.
+        KitSettings.darkOverride = 0
+        verify(Qt.colorEqual(row.backgroundColor, "#FFFFFF"))
+        // Increase Contrast in dark uses the IC gray ramp.
+        KitSettings.darkOverride = 1
+        KitSettings.setOverride("accessibility.increaseContrast", true)
+        verify(Qt.colorEqual(row.backgroundColor, Qt.rgba(54 / 255, 54 / 255, 56 / 255, 1)), "IC row bg " + row.backgroundColor)
+    }
+
+    // Foundations spec 5.2 / 9: Reduce Transparency makes the menu backdrop opaque.
+    function test_contextMenuBackdropOpaqueWithReduceTransparency() {
+        const h = createTemporaryObject(hostComp, tc)
+        h.menu.popupAt(100, 300)
+        wait(300)
+        const tint = find(find(h.menu, "contextMenuBackdrop"), "backdropTint")
+        verify(tint.color.a < 1)
+        KitSettings.setOverride("accessibility.reduceTransparency", true)
+        compare(tint.color.a, 1)
+        verify(Qt.colorEqual(tint.color, KitTheme.bg("secondary", true)))
+        h.menu.dismiss()
+    }
+
+    // ------------------------------------------------------------------ motion
+    // Motion spec 6.3: presenting overlays plays no haptic (the context menu bloom does).
+    function test_presentationsPlayNoHaptics() {
+        const h = createTemporaryObject(hostComp, tc)
+        h.sheet.present("medium")
+        wait(100)
+        h.sheet.setDetent("large")
+        h.action.present()
+        h.alert.present()
+        wait(300)
+        compare(KitHaptics.eventCount, 0)
+        h.menu.popupAt(100, 300)
+        compare(KitHaptics.lastEvent, "impact-medium")
+    }
+
+    // A tap-initiated presentation never overshoots its detent (zeta 1).
+    function test_sheetPresentDoesNotOvershoot() {
+        const h = createTemporaryObject(hostComp, tc)
+        const s = h.sheet
+        let minY = 1e9
+        const watch = () => { minY = Math.min(minY, s.position) }
+        s.positionChanged.connect(watch)
+        s.present("medium")
+        tryVerify(() => !s.visible || Math.abs(s.position - s.mediumY) < 0.01, 3000)
+        wait(300)
+        s.positionChanged.disconnect(watch)
+        verify(minY >= s.mediumY - 0.05, "overshoot to " + minY + " (detent " + s.mediumY + ")")
+    }
+
+    // Motion spec 2.4 / K1: a slow drag that rests before lifting does not fling.
+    function test_sheetSlowDragAndRestStaysAtDetent() {
+        const h = createTemporaryObject(hostComp, tc)
+        const s = h.sheet
+        s.present("medium")
+        tryVerify(() => Math.abs(s.position - s.mediumY) < 1, 3000)
+        const y0 = s.mediumY + 20
+        mousePress(h, 200, y0)
+        for (let i = 1; i <= 10; ++i)
+            mouseMove(h, 200, y0 + 8 * i, 60)
+        wait(300)
+        mouseRelease(h, 200, y0 + 80)
+        tryVerify(() => Math.abs(s.position - s.mediumY) < 1, 3000)
+        verify(s.presented)
+        compare(s.detent, "medium")
+    }
+
+    // A fast downward fling from the lowest detent dismisses.
+    function test_sheetFlingDownDismisses() {
+        const h = createTemporaryObject(hostComp, tc)
+        const s = h.sheet
+        s.present("medium")
+        tryVerify(() => Math.abs(s.position - s.mediumY) < 1, 3000)
+        const y0 = s.mediumY + 20
+        mousePress(h, 200, y0)
+        for (let i = 1; i <= 6; ++i)
+            mouseMove(h, 200, y0 + 10 * i, 8)       // ~1250 pt/s
+        mouseRelease(h, 200, y0 + 60)
+        verify(!s.presented)
+        tryVerify(() => !s.visible, 3000)
+    }
+
+    // Motion spec 7.1 / K5: with reduce motion a sheet fades in at its detent.
+    function test_sheetFadesWithReduceMotion() {
+        KitSettings.setOverride("reduceMotion", true)
+        const h = createTemporaryObject(hostComp, tc)
+        const s = h.sheet
+        s.present("medium")
+        compare(s.position, s.mediumY)            // at the detent immediately: no slide
+        wait(80)
+        verify(s.fade > 0 && s.fade < 1, "fading in: " + s.fade)
+        tryCompare(s, "fade", 1, 3000)
+        s.dismiss()
+        wait(80)
+        compare(s.position, s.mediumY)
+        verify(s.fade < 1)
+        tryVerify(() => !s.visible, 3000)
+        compare(s.position, s.hiddenY)
+    }
+
+    function test_alertDoesNotScaleWithReduceMotion() {
+        KitSettings.setOverride("reduceMotion", true)
+        const h = createTemporaryObject(hostComp, tc)
+        h.alert.present()
+        wait(60)
+        const card = find(h.alert, "alertCard")
+        compare(card.scale, 1)
+        verify(card.opacity > 0)
+        tryCompare(card, "opacity", 1, 3000)
+    }
+
     // ------------------------------------------------------------------ sheet
     function test_sheetPresentsAtMediumAndDismissesOnDimTap() {
         const h = createTemporaryObject(hostComp, tc)
@@ -187,9 +347,10 @@ TestCase {
     // ------------------------------------------------------------------ alert
     function test_alertButtons() {
         const h = createTemporaryObject(hostComp, tc)
+        KitHaptics.reset()
         h.alert.present()
         wait(600)
-        compare(KitHaptics.lastEvent, "notification-warning")
+        compare(KitHaptics.eventCount, 0)        // presenting an alert plays no haptic
         mouseClick(find(h.alert, "alertAction1"))
         compare(h.picked[0], "alert1")
         tryVerify(() => !h.alert.visible, 3000)

@@ -29,7 +29,7 @@ Item {
         objectName: "toggleKnob"
         width: root.pressed ? 33 : 27
         height: 27
-        radius: 13.5
+        radius: height / 2
         y: 2
         color: "#FFFFFF"
         border.width: KitTheme.hairline

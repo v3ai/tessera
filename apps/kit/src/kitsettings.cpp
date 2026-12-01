@@ -12,12 +12,59 @@
 
 namespace {
 std::atomic<bool> g_haptics{true};
-const qreal kTextScale[] = {0.82, 0.88, 0.94, 1.0, 1.12, 1.25, 1.4}; // keep equal to LiveSettings (core)
+std::atomic<bool> g_instant{false};
+
+// Foundations spec 3.4: size / leading per style and step (0 xSmall .. 3 Large .. 6 xxxLarge,
+// 7..11 AX1..AX5). The table is the source of truth: no interpolation, 11 pt floor.
+struct StyleRow {
+    const char *name;
+    int size[12];
+    int leading[12];
+};
+const StyleRow kStyles[] = {
+    {"largeTitle", {31, 32, 33, 34, 36, 38, 40, 44, 48, 52, 56, 60}, {38, 39, 40, 41, 43, 46, 48, 52, 57, 61, 66, 70}},
+    {"title1", {25, 26, 27, 28, 30, 32, 34, 38, 43, 48, 53, 58}, {31, 32, 33, 34, 37, 39, 41, 46, 51, 57, 62, 68}},
+    {"title2", {19, 20, 21, 22, 24, 26, 28, 34, 39, 44, 50, 56}, {24, 25, 26, 28, 30, 32, 34, 41, 47, 52, 59, 66}},
+    {"title3", {17, 18, 19, 20, 22, 24, 26, 31, 37, 43, 49, 55}, {22, 23, 24, 25, 28, 30, 32, 38, 44, 51, 58, 65}},
+    {"headline", {14, 15, 16, 17, 19, 21, 23, 28, 33, 40, 47, 53}, {19, 20, 21, 22, 24, 26, 29, 34, 40, 48, 56, 62}},
+    {"body", {14, 15, 16, 17, 19, 21, 23, 28, 33, 40, 47, 53}, {19, 20, 21, 22, 24, 26, 29, 34, 40, 48, 56, 62}},
+    {"callout", {13, 14, 15, 16, 18, 20, 22, 26, 32, 38, 44, 51}, {18, 19, 20, 21, 23, 25, 28, 32, 39, 46, 52, 60}},
+    {"subheadline", {12, 13, 14, 15, 17, 19, 21, 25, 30, 36, 42, 49}, {16, 18, 19, 20, 22, 24, 28, 31, 37, 43, 50, 58}},
+    {"footnote", {12, 12, 12, 13, 15, 17, 19, 23, 27, 33, 38, 44}, {16, 16, 16, 18, 20, 22, 24, 29, 33, 40, 46, 52}},
+    {"caption1", {11, 11, 11, 12, 14, 16, 18, 22, 26, 32, 37, 43}, {13, 13, 13, 16, 19, 21, 23, 28, 32, 39, 44, 51}},
+    {"caption2", {11, 11, 11, 11, 13, 15, 17, 20, 24, 29, 34, 40}, {13, 13, 13, 13, 18, 20, 22, 25, 30, 35, 41, 48}},
+};
+
+const StyleRow &styleRow(const QString &style)
+{
+    for (const StyleRow &r : kStyles) {
+        if (style == QLatin1String(r.name))
+            return r;
+    }
+    return kStyles[5]; // body
 }
 
-bool KitSettings::systemHaptics() { return g_haptics.load(); }
+void flatten(const QJsonObject &o, const QString &prefix, QVariantMap &out)
+{
+    for (auto it = o.begin(); it != o.end(); ++it) {
+        const QString key = prefix.isEmpty() ? it.key() : prefix + QLatin1Char('.') + it.key();
+        if (it.value().isObject())
+            flatten(it.value().toObject(), key, out);
+        else
+            out.insert(key, it.value().toVariant());
+    }
+}
+} // namespace
 
-qreal KitSettings::textScale() const { return kTextScale[qBound(0, m_textSize, 6)]; }
+bool KitSettings::systemHaptics() { return g_haptics.load(); }
+bool KitSettings::systemInstantAnimations() { return g_instant.load(); }
+
+int KitSettings::tableSize(const QString &style, int step) { return styleRow(style).size[qBound(0, step, 11)]; }
+int KitSettings::tableLeading(const QString &style, int step) { return styleRow(style).leading[qBound(0, step, 11)]; }
+int KitSettings::styleSize(const QString &style, int step) const { return tableSize(style, step < 0 ? m_textStep : step); }
+int KitSettings::styleLeading(const QString &style, int step) const { return tableLeading(style, step < 0 ? m_textStep : step); }
+
+qreal KitSettings::textScale() const { return tableSize(QStringLiteral("body"), m_textStep) / 17.0; }
 
 KitSettings::KitSettings(QObject *parent)
     : QObject(parent)
@@ -25,6 +72,13 @@ KitSettings::KitSettings(QObject *parent)
     m_mock = qEnvironmentVariable("TESSERA_MOCK") == QLatin1String("1") || qEnvironmentVariableIsSet("TESSERA_APP_SHOT");
     if (qEnvironmentVariableIsSet("TESSERA_KIT_DARK"))
         m_envDark = qEnvironmentVariableIntValue("TESSERA_KIT_DARK") ? 1 : 0;
+    if (qEnvironmentVariableIntValue("TESSERA_INSTANT_ANIMATIONS") > 0) {
+        m_instant = true;
+        g_instant.store(true);
+    }
+    const QByteArray envJson = qgetenv("TESSERA_KIT_SETTINGS");
+    if (!envJson.isEmpty())
+        flatten(QJsonDocument::fromJson(envJson).object(), QString(), m_envValues);
 
     // Screenshots and ephemeral runs are hermetic: they must not depend on the developer's own
     // shell.conf. TESSERA_KIT_FOLLOW_SHELL=1 opts back in.
@@ -56,6 +110,7 @@ KitSettings::KitSettings(QObject *parent)
     if (QFileInfo::exists(m_jsonFile))
         m_watcher.addPath(m_jsonFile);
     reload();
+    apply();
 }
 
 bool KitSettings::dark() const
@@ -76,43 +131,114 @@ void KitSettings::setDarkOverride(int v)
     Q_EMIT darkChanged();
 }
 
+void KitSettings::setInstantAnimations(bool on)
+{
+    g_instant.store(on);
+    if (on == m_instant)
+        return;
+    m_instant = on;
+    Q_EMIT instantAnimationsChanged();
+}
+
+QVariant KitSettings::value(const QString &key, const QVariant &fallback) const
+{
+    auto it = m_overrides.constFind(key);
+    if (it != m_overrides.constEnd())
+        return *it;
+    it = m_envValues.constFind(key);
+    if (it != m_envValues.constEnd())
+        return *it;
+    it = m_fileValues.constFind(key);
+    if (it != m_fileValues.constEnd())
+        return *it;
+    return fallback;
+}
+
+void KitSettings::setOverride(const QString &key, const QVariant &v)
+{
+    if (!v.isValid() || v.isNull())
+        m_overrides.remove(key);
+    else
+        m_overrides.insert(key, v);
+    apply();
+}
+
+void KitSettings::clearOverrides()
+{
+    if (m_overrides.isEmpty())
+        return;
+    m_overrides.clear();
+    apply();
+}
+
+// Recompute the effective values from file, environment and overrides; notify what changed.
+void KitSettings::apply()
+{
+    const bool larger = value(QStringLiteral("accessibility.largerText"), false).toBool();
+    int step = qBound(0, value(QStringLiteral("display.textSize"), 3).toInt(), 11);
+    if (!larger && step > 6)
+        step = 6;
+    const bool bold = value(QStringLiteral("accessibility.boldText"), false).toBool();
+    if (step != m_textStep || larger != m_largerText || bold != m_bold) {
+        m_textStep = step;
+        m_largerText = larger;
+        m_bold = bold;
+        Q_EMIT textChanged();
+    }
+
+    const bool rt = value(QStringLiteral("accessibility.reduceTransparency"), false).toBool();
+    const bool ic = value(QStringLiteral("accessibility.increaseContrast"), false).toBool();
+    const bool shapes = value(QStringLiteral("accessibility.buttonShapes"), false).toBool();
+    const bool onOff = value(QStringLiteral("accessibility.onOffLabels"), false).toBool();
+    const bool dwc = value(QStringLiteral("accessibility.differentiateWithoutColor"), false).toBool();
+    if (rt != m_reduceTransparency || ic != m_increaseContrast || shapes != m_buttonShapes || onOff != m_onOffLabels
+        || dwc != m_dwc) {
+        m_reduceTransparency = rt;
+        m_increaseContrast = ic;
+        m_buttonShapes = shapes;
+        m_onOffLabels = onOff;
+        m_dwc = dwc;
+        Q_EMIT accessibilityChanged();
+    }
+
+    const bool rm = value(QStringLiteral("reduceMotion"), false).toBool();
+    if (rm != m_reduceMotion) {
+        m_reduceMotion = rm;
+        Q_EMIT reduceMotionChanged();
+    }
+
+    const bool haptics = value(QStringLiteral("sound.haptics"), true).toBool();
+    g_haptics.store(haptics);
+    if (haptics != m_haptics) {
+        m_haptics = haptics;
+        Q_EMIT hapticsEnabledChanged();
+    }
+}
+
 void KitSettings::reload()
 {
     if (m_ignoreFile)
         return;
     reloadJson();
-    if (!QFileInfo::exists(m_file))
-        return;
-    QSettings s(m_file, QSettings::IniFormat);
-    const bool beforeDark = dark();
-    m_fileDark = s.value(QStringLiteral("darkMode"), false).toBool();
-    if (beforeDark != dark())
-        Q_EMIT darkChanged();
-    const bool rm = s.value(QStringLiteral("reduceMotion"), false).toBool();
-    if (rm != m_reduceMotion) {
-        m_reduceMotion = rm;
-        Q_EMIT reduceMotionChanged();
+    if (QFileInfo::exists(m_file)) {
+        QSettings s(m_file, QSettings::IniFormat);
+        const bool beforeDark = dark();
+        m_fileDark = s.value(QStringLiteral("darkMode"), false).toBool();
+        if (beforeDark != dark())
+            Q_EMIT darkChanged();
+        m_fileValues.insert(QStringLiteral("reduceMotion"), s.value(QStringLiteral("reduceMotion"), false).toBool());
     }
+    apply();
 }
 
-// settings.json: display.textSize, accessibility.boldText, sound.haptics (all optional).
+// settings.json: display.textSize, accessibility.*, sound.haptics (all optional).
 void KitSettings::reloadJson()
 {
     QJsonObject root;
     QFile f(m_jsonFile);
     if (f.open(QIODevice::ReadOnly))
         root = QJsonDocument::fromJson(f.readAll()).object();
-    const int size = qBound(0, root.value(QStringLiteral("display")).toObject().value(QStringLiteral("textSize")).toInt(3), 6);
-    const bool bold = root.value(QStringLiteral("accessibility")).toObject().value(QStringLiteral("boldText")).toBool(false);
-    const bool haptics = root.value(QStringLiteral("sound")).toObject().value(QStringLiteral("haptics")).toBool(true);
-    if (size != m_textSize || bold != m_bold) {
-        m_textSize = size;
-        m_bold = bold;
-        Q_EMIT textChanged();
-    }
-    if (haptics != m_haptics) {
-        m_haptics = haptics;
-        g_haptics.store(haptics);
-        Q_EMIT hapticsEnabledChanged();
-    }
+    m_fileValues.clear();
+    flatten(root, QString(), m_fileValues);
+    m_fileValues.remove(QStringLiteral("reduceMotion"));
 }

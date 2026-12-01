@@ -11,12 +11,15 @@ Owner: kit team. App agents only use it (APPS-AGENTS.md); requests go to `docs/c
 
 ```
 src/kitspring.*     KitSpring      damped spring with finger-velocity hand-off (C++)
-src/kitsettings.*   KitSettings    dark / reduceMotion from the shell's shell.conf, live (C++ singleton)
-src/kithaptics.*    KitHaptics     feedbackd over D-Bus, no-op + recorded in mock (C++ singleton)
+src/kitsettings.*   KitSettings    dark, reduce motion, text size table, accessibility display options, live (C++ singleton)
+src/kithaptics.*    KitHaptics     feedbackd over D-Bus, rate limited, no-op + recorded in mock (C++ singleton)
+src/kitelevation.*  Elevation      attached `Elevation.elevated`, inherited by every item below (sheets, alerts, menus)
 runner/apprunner.*  tessera::runApp   QGuiApplication + engine + the screenshot mode (see apps/README.md)
 qml/                the components below, KitTheme/KitMotion singletons, KitIcons.js
-tests/              tst_kitcontrols / tst_kitnavigation / tst_kitoverlays (QML), tst_kitsettings (C++),
-                    check-tokens.sh (ctest kit.token_sync)
+tests/              tst_kitcontrols / tst_kitnavigation / tst_kitoverlays / tst_kittext (QML), tst_kitsettings (C++),
+                    check-tokens.sh (ctest kit.token_sync), check-literals.sh (ctest kit.no_literal_radius)
+screens/            foundations screenshots (text sizes, contrast, elevation, reduce transparency/motion);
+                    make-screens.sh regenerates them
 ```
 
 ## Components
@@ -47,10 +50,13 @@ tests/              tst_kitcontrols / tst_kitnavigation / tst_kitoverlays (QML),
 | `Avatar` | `name` (initials + stable colour), `source`, `size`. |
 | `Badge` | `count` (99+), `dot`, `showZero`, `tint`. |
 | `KitButton` | `text`, `iconName`, `style: "filled"\|"tinted"\|"plain"`, `destructive`, `compact`. |
-| `KitText`, `KitIcon`, `Spinner`, `Backdrop` | Text with the default style; 36 original line icons (`KitIcons.js`; unknown names fall back to "info"); activity indicator; blur + tint over a source item. |
+| `KitText` | Text in a text style: `textStyle` ("body", "headline", "footnote", ... see Typography), `emphasized`; fixed leading per style. Setting `font:` directly still works (natural line pitch). |
+| `ContinuousRect` | Rounded rectangle with continuous (smoothed) corners: `radius`, `topLeftRadius` ... (-1 = `radius`), `smoothing` (0.6), `color`, `borderWidth`, `borderColor`. Cards, sheets, alerts. |
+| `KitIcon`, `Spinner`, `Backdrop` | 36 original line icons (`KitIcons.js`; unknown names fall back to "info"); activity indicator; blur + tint over a source item. |
 | `KitTheme`, `KitMotion` | tokens and spring presets (singletons). |
-| `KitSpring`, `KitSpringBehavior` | gesture springs (`snapTo` while dragging, `animateTo(target, velocity?)` on release) and a `Behavior`-style spring. |
-| `KitSettings`, `KitHaptics` | `dark`, `reduceMotion`, `darkOverride`; `selection()`, `impact(style)`, `notification(type)`. |
+| `KitSpring`, `KitSpringBehavior` | gesture springs (`snapTo` while dragging, `animateTo(target, velocity?)` on release; without a velocity it uses `releaseVelocity()`, which is 0 when the finger rested > 80 ms) and a `Behavior`-style spring. |
+| `KitSettings`, `KitHaptics` | `dark`, `reduceMotion`, `darkOverride`, `instantAnimations`, `textStep`, `largerText`, `boldText`, `reduceTransparency`, `increaseContrast`, `buttonShapes`, `onOffLabels`, `differentiateWithoutColor`, `setOverride(key, value)`, `clearOverrides()`; `selection()`, `impact(style)`, `notification(type)`. |
+| `Elevation` | attached: `Elevation.elevated` (set by `Overlay`); `KitTheme.bg(name, Elevation.elevated)` picks the lifted dark backgrounds. |
 
 The gallery (`apps/kitgallery`) shows every one of them; its screenshots are in
 `apps/kitgallery/screens/`.
@@ -59,7 +65,9 @@ The gallery (`apps/kitgallery`) shows every one of them; its screenshots are in
 
 `KitTheme.qml` / `KitMotion.qml` contain a block between `@shared-tokens begin <file>` and
 `@shared-tokens end` markers: verbatim lines of `modules/core/qml/Theme.qml` (colours incl. the
-accent palette, Inter type ramp, radii, spacing) and `Motion.qml` (spring presets). ctest
+accent palette, Inter type ramp, radii, spacing) and `Motion.qml` (spring presets). The Kit leads
+core on the foundations spec (type table, colour set, radii, presets), so the changed tokens sit
+outside the block until core adopts them (docs/core-requests/kit-foundation.md). ctest
 **`kit.token_sync`** (`tests/check-tokens.sh`) fails if any of those lines no longer exists
 verbatim and in order in the core file, or if the core file has a property line inside that span
 that the Kit block lacks. When core changes a token: copy the new line into the Kit block. Kit-only
@@ -78,16 +86,41 @@ where declared. `hosted: false` opts out.
 `KitSettings` reads `$XDG_CONFIG_HOME/tessera/shell.conf` (`darkMode`, `reduceMotion`; the file the
 shell persists its preferences to) and watches it, so every running app flips when the user toggles
 dark mode in Control Center. Overrides: `KitSettings.darkOverride` (0/1, -1 = follow) and the
-environment variable `TESSERA_KIT_DARK=0|1`. `KitMotion.reduced` collapses durations. `KitSpring.animateTo()` jumps straight to the target and
-`KitSpringBehavior` becomes very stiff when reduce motion is on, so components need no
-branches of their own. In screenshot mode (`TESSERA_APP_SHOT`) `shell.conf` is ignored unless
+environment variable `TESSERA_KIT_DARK=0|1`. Reduce motion clamps every `KitSpring` to critical
+damping (no overshoot, never a jump); sliding presentations (push, sheet, action sheet) cross-fade in
+place and alerts/menus do not scale. Tests that want no animation at all set
+`TESSERA_INSTANT_ANIMATIONS=1` or `KitSettings.instantAnimations = true`: springs jump and
+`KitMotion` durations are 0. In screenshot mode (`TESSERA_APP_SHOT`) `shell.conf` is ignored unless
 `TESSERA_KIT_FOLLOW_SHELL=1`; ctest runs use `XDG_CONFIG_HOME=<build>/test-config`.
+
+## Typography, colour, shape (foundations spec)
+
+* Text size: `display.textSize` 0..11 from settings.json (3 = default; 7..11 need
+  `accessibility.largerText`, else clamp to 6). `KitTheme.largeTitle` ... `caption2` (plus
+  `*Regular` for the emphasized titles) are fonts from the 12 x 11 table; `KitTheme.leading.<style>`,
+  `textStyle(name, {emphasized, tight, loose, maxStep, tabular})`, `scaled(value, style)`,
+  `isAccessibilitySize` (step >= 7). Bar buttons cap at step 6 (`chromeMaxStep`), the tab bar label
+  and badge are fixed (`KitTheme.fixed`). Bold Text raises every weight one step (`KitTheme.weight(w)`).
+  Tracking follows the Inter curve for the final size (`KitTheme.tracking(size)`).
+* Colour: labels, fills, backgrounds (`bg(name, elevated)`), separators, palette `red` ... `brown`,
+  `gray` ... `gray6`, all with dark and Increase Contrast variants. `accentForeground` /
+  `foregroundOn(color)` for text on tinted fills. `dim.modal` behind alerts and sheets.
+* Reduce transparency: `Backdrop` and bars draw opaque `chromeFill`.
+* Shape: `KitTheme.radius.*` (`groupedCard`, `alert`, `menu`, `button`, `iconTile`, `capsule(h)`,
+  `concentric(outer, inset, fallback)`), `hairline` (one device pixel), `safeBottom` 34.
+  ctest `kit.no_literal_radius` rejects numeric `radius:` / `font.pixelSize:` / `Font.<Weight>` in qml/.
+* Rows and alerts stack at accessibility sizes (value under the title, alert buttons vertical).
+* Screenshots with other settings: `TESSERA_KIT_SETTINGS='{"display":{"textSize":9},"accessibility":{"largerText":true}}'`
+  (same shape as settings.json; also `reduceMotion`, `dark`).
 
 ## Haptics
 
 `KitHaptics` talks to feedbackd (`org.sigxcpu.Feedback`: `Haptic.Vibrate` patterns, falling back to
 `TriggerFeedback` theme events). With `TESSERA_MOCK=1`, in screenshot mode, or without a session bus
 nothing is sent; `lastEvent` / `eventCount` record what would have happened (tests assert on them).
+Rate limits (motion spec): a selection tick within 35 ms of any haptic is dropped, an impact of the
+same style within 50 ms is dropped, notifications always play. Presentations (sheet, alert, action
+sheet, back swipe) play no haptic; `impact("long-press")` = medium.
 
 ## Adding a component
 

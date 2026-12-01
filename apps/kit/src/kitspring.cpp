@@ -146,16 +146,28 @@ qreal KitSpring::trackedVelocity() const
     return dt > 0 ? (b.v - a.v) * 1000.0 / dt : 0;
 }
 
+qreal KitSpring::releaseVelocity() const
+{
+    // Rest rule (motion spec 2.4): a finger that stopped before lifting never flings.
+    if (m_sampleCount < 2 || m_clock.elapsed() - m_samples[m_sampleCount - 1].t > 80)
+        return 0;
+    return trackedVelocity();
+}
+
 void KitSpring::animateTo(qreal target, const QVariant &velocity)
 {
     if (velocity.isValid() && !velocity.isNull())
         setVelocity(velocity.toReal());
+    else if (m_sampleCount > 0)
+        setVelocity(releaseVelocity()); // hand-off from the finger samples of snapTo()
     m_sampleCount = 0;
     if (m_target != target) {
         m_target = target;
         Q_EMIT targetChanged();
     }
-    if (reduceMotion() || (qAbs(m_value - m_target) < m_epsilon && qAbs(m_velocity) < m_epsilon * 60)) {
+    // Tests: instant animations jump straight to the target. Reduce motion does not: it removes
+    // the bounce (step() clamps the damping to >= 1) but keeps the motion continuous.
+    if (KitSettings::systemInstantAnimations() || (qAbs(m_value - m_target) < m_epsilon && qAbs(m_velocity) < m_epsilon * 60)) {
         setValueInternal(m_target);
         setVelocity(0);
         m_ticker->stop();
@@ -184,7 +196,7 @@ void KitSpring::step(qreal dt)
 {
     const qreal omega = 2.0 * M_PI / m_response;
     const qreal k = omega * omega;
-    const qreal c = 2.0 * m_damping * omega;
+    const qreal c = 2.0 * (reduceMotion() ? qMax<qreal>(1.0, m_damping) : m_damping) * omega;
     qreal x = m_value - m_target;
     qreal v = m_velocity;
     const int n = qMax(1, int(std::ceil(dt * 480.0)));

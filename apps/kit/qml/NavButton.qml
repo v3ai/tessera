@@ -35,9 +35,9 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: root.text
             color: root.tint
-            font.family: KitTheme.fontFamily
-            font.pixelSize: 17
-            font.weight: root.bold ? Font.DemiBold : Font.Normal
+            objectName: "navButtonLabel"
+            // Bar buttons follow the text size up to xxxLarge (foundations spec 3.4).
+            font: root.bold ? KitTheme.barButtonEmphasized : KitTheme.barButton
             elide: Text.ElideNone
         }
     }

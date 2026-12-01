@@ -17,6 +17,9 @@ import QtQuick.Window
 Item {
     id: base
     property bool hosted: true
+    // Overlays float above the base level: lists and cards inside them draw the elevated
+    // (lighter in dark) backgrounds (foundations spec 4.6).
+    Elevation.elevated: true
     // The item the overlay should blur / cover (the window's content layer), or null.
     readonly property Item windowContent: Window.window && Window.window.contentRoot ? Window.window.contentRoot : null
 
