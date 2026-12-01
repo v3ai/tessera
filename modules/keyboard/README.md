@@ -132,7 +132,26 @@ target-height writes, hide debounce, overlays, reduce motion, hide button, cance
 predictive bar + auto-correction + revert + learning, candidate tap, case pattern,
 corrections off, alternates (grow right / left, cancel band), trackpad (in-process caret and
 arrow keys), space moved = space, emoji page (category jump, commit, frequently used, ABC),
-emoji delete, skin tones, smart dash, sentence starters.
+emoji delete, skin tones, smart dash, sentence starters, layer switches keep the key caps.
+
+`tests/tst_wordpredictor.cpp`: edit distance, corrections and completions, answers with an
+80k word (synthetic, hermetic) dictionary pinned to the plain scan, and timing guards
+(lookups and load, best of several runs).
+
+## Performance
+
+- Lookups (`WordPredictor::suggest`, on the GUI thread on every key press) skip the edit
+  distance for words whose letter sets differ in more than two letters (a per-word letter
+  mask computed at load), compute the distance without heap allocations and stop collecting
+  completions once the best `max` are in (the scan goes by rank). Same answers. Host, 80k
+  words: 15.4 -> 4.2 ms for six typical words, 7.4 -> 1.1 ms for the slowest (a long
+  misspelling).
+- The word list (built-in + system hunspell) loads on a worker thread when the engine is
+  created or the language changes, instead of on the GUI thread at the first key press.
+- `KeyboardView` keeps a pool of key caps that only grows: a layer or layout switch (123,
+  #+=, ABC, a new field) rebinds the caps instead of destroying and creating ~35 items with
+  texts and glyph shapes: 5.2 -> 1.1 ms per switch on the host. The engine's `keys` and
+  `pressedKeys` lists are converted to JS once per change for all caps.
 
 ## Screens
 

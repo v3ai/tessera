@@ -4,10 +4,13 @@
 #include <QFile>
 #include <QTextStream>
 #include <algorithm>
+#include <bit>
+#include <memory>
 
 namespace {
 
-void addWords(QVector<QString> &words, QHash<QString, int> &rank, QIODevice &dev, bool hunspell)
+void addWords(QVector<QString> &words, QHash<QString, int> &rank, QVector<quint32> &masks,
+              QIODevice &dev, bool hunspell)
 {
     QTextStream in(&dev);
     bool first = true;
@@ -42,6 +45,7 @@ void addWords(QVector<QString> &words, QHash<QString, int> &rank, QIODevice &dev
             continue;
         rank.insert(w, int(words.size()));
         words.append(w);
+        masks.append(WordPredictor::letterMask(w));
     }
 }
 
@@ -65,16 +69,30 @@ void WordPredictor::load(const QString &language, bool systemDictionary)
     m_language = language;
     m_words.clear();
     m_rank.clear();
+    m_letters.clear();
     QFile builtin(QStringLiteral(":/qt/qml/Tessera/Keyboard/assets/words/%1.txt").arg(language));
     if (!builtin.open(QIODevice::ReadOnly))
         builtin.setFileName(QStringLiteral(":/qt/qml/Tessera/Keyboard/assets/words/en_US.txt"));
     if (builtin.isOpen() || builtin.open(QIODevice::ReadOnly))
-        addWords(m_words, m_rank, builtin, false);
+        addWords(m_words, m_rank, m_letters, builtin, false);
     if (systemDictionary) {
         QFile dic(QStringLiteral("/usr/share/hunspell/%1.dic").arg(language));
         if (dic.open(QIODevice::ReadOnly))
-            addWords(m_words, m_rank, dic, true);
+            addWords(m_words, m_rank, m_letters, dic, true);
     }
+}
+
+void WordPredictor::adoptWords(WordPredictor &&other)
+{
+    m_language = std::move(other.m_language);
+    m_words = std::move(other.m_words);
+    m_rank = std::move(other.m_rank);
+    m_letters = std::move(other.m_letters);
+}
+
+void WordPredictor::addDictionary(QIODevice &dev, bool hunspell)
+{
+    addWords(m_words, m_rank, m_letters, dev, hunspell);
 }
 
 bool WordPredictor::isKnown(const QString &word) const
@@ -128,30 +146,51 @@ QString WordPredictor::matchCase(const QString &model, const QString &word)
     return word;
 }
 
+quint32 WordPredictor::letterMask(const QString &word)
+{
+    quint32 mask = 0;
+    for (const QChar c : word)
+        mask |= 1u << (c.unicode() % 32);
+    return mask;
+}
+
 int WordPredictor::distance(const QString &a, const QString &b, int limit)
 {
     const int n = int(a.size()), m = int(b.size());
     if (std::abs(n - m) > limit)
         return limit + 1;
-    // Rows of the optimal-string-alignment DP: prev2, prev, cur.
-    QVector<int> prev2(m + 1), prev(m + 1), cur(m + 1);
+    // Rows of the optimal-string-alignment DP: prev2, prev, cur. Called for most of the
+    // dictionary on every key press, so the rows live on the stack for normal words.
+    constexpr int kStack = 64;
+    int stackRows[3 * kStack];
+    std::unique_ptr<int[]> heapRows;
+    int *rows = stackRows;
+    if (m + 1 > kStack) {
+        heapRows.reset(new int[3 * (m + 1)]);
+        rows = heapRows.get();
+    }
+    int *prev2 = rows, *prev = rows + (m + 1), *cur = rows + 2 * (m + 1);
+    const QChar *pa = a.constData(), *pb = b.constData();
     for (int j = 0; j <= m; ++j)
         prev[j] = j;
     for (int i = 1; i <= n; ++i) {
         cur[0] = i;
         int rowMin = cur[0];
+        const QChar ai = pa[i - 1];
         for (int j = 1; j <= m; ++j) {
-            const int cost = a.at(i - 1) == b.at(j - 1) ? 0 : 1;
+            const int cost = ai == pb[j - 1] ? 0 : 1;
             int v = std::min({ prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost });
-            if (i > 1 && j > 1 && a.at(i - 1) == b.at(j - 2) && a.at(i - 2) == b.at(j - 1))
+            if (i > 1 && j > 1 && ai == pb[j - 2] && pa[i - 2] == pb[j - 1])
                 v = std::min(v, prev2[j - 2] + 1);
             cur[j] = v;
             rowMin = std::min(rowMin, v);
         }
         if (rowMin > limit)
             return limit + 1;
-        std::swap(prev2, prev);
-        std::swap(prev, cur);
+        int *t = prev2;
+        prev2 = prev;
+        prev = cur;
+        cur = t;
     }
     return std::min(prev[m], limit + 1);
 }
@@ -179,17 +218,26 @@ WordPredictor::Suggestions WordPredictor::suggest(const QString &typed, int max)
     QVector<Cand> corrections;
     QVector<Cand> completions;
     const int nWords = int(m_words.size());
-    auto consider = [&](const QString &w, int rank) {
+    const quint32 typedLetters = letterMask(lower);
+    auto consider = [&](const QString &w, int rank, quint32 letters) {
         if (w == lower)
             return;
         if (w.startsWith(lower)) {
-            completions.append({ w, rank, rank });
+            // The scan goes by rank (score), so the first `max` completions are the best.
+            if (completions.size() < max)
+                completions.append({ w, rank, rank });
             return;
         }
         if (!correctable)
             return;
         // Short words: only same-length fixes (swapped / mistyped letters).
         if (lower.size() <= 3 && w.size() != lower.size())
+            return;
+        if (std::abs(int(w.size()) - int(lower.size())) > 2)
+            return;
+        // Two edits change at most two letters of either word: more letters that only
+        // one of them has cannot be within distance 2 (skips the DP for most words).
+        if (std::popcount(typedLetters & ~letters) > 2 || std::popcount(letters & ~typedLetters) > 2)
             return;
         const int d = distance(lower, w, 2);
         if (d <= 2) {
@@ -201,10 +249,10 @@ WordPredictor::Suggestions WordPredictor::suggest(const QString &typed, int max)
         }
     };
     for (int i = 0; i < nWords; ++i)
-        consider(m_words.at(i), i);
+        consider(m_words.at(i), i, m_letters.at(i));
     for (const QString &w : m_learnedList) {
         if (!m_rank.contains(w))
-            consider(w, nWords);
+            consider(w, nWords, letterMask(w));
     }
     auto byScore = [](const Cand &a, const Cand &b) { return a.score < b.score; };
     std::stable_sort(corrections.begin(), corrections.end(), byScore);
