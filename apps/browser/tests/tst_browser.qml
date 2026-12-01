@@ -47,6 +47,8 @@ TestCase {
             mouseMove(item, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, 20)
         mouseRelease(item, x1, y1)
     }
+    // The title of a Kit menu row (MenuPanel rows name themselves for accessibility).
+    function rowText(row) { return row.Accessible.name }
     function make() {
         const r = createTemporaryObject(rootComp, tc)
         verify(r)
@@ -401,7 +403,7 @@ TestCase {
         mouseRelease(card, 60, 100)
         const menu = find(r, "cardMenu")
         tryVerify(() => menu.presented, 2000)
-        compare(find(menu, "menuItem1").children[2].text, "Close Other Tabs")
+        compare(rowText(find(menu, "menuItem1")), "Close Other Tabs")
         wait(400)
         mouseClick(find(menu, "menuItem3"))
         tryVerify(() => !menu.presented, 2000)
@@ -546,7 +548,7 @@ TestCase {
         wait(400)
         const item = find(page, "menuItem1")
         verify(item)
-        compare(item.children[2].text, "Open in Private Tab")
+        compare(rowText(item), "Open in Private Tab")
         mouseClick(item)
         tryVerify(() => !find(r, "librarySheet").presented, 2000)
         verify(r.currentPrivate)
@@ -648,6 +650,9 @@ TestCase {
         sheetUp(menu)
         verify(find(menu, "menuReaderAppearance").visible)
         compare(find(menu, "menuReader").title, "Hide Reader")
+        // The row sits below the medium detent with the Kit's row metrics: pull the sheet up first.
+        menu.setDetent("large")
+        sheetUp(menu)
         mouseClick(find(menu, "menuReaderAppearance"))
         const look = find(r, "readerAppearance")
         sheetUp(look)
@@ -847,7 +852,7 @@ TestCase {
         mouseRelease(button)
         const menu = find(r, "historyMenu")
         tryVerify(() => menu.presented, 2000)
-        compare(find(menu, "menuItem0").children[2].text, "Tides · harbor.example")
+        compare(rowText(find(menu, "menuItem0")), "Tides · harbor.example")
         wait(400)
         mouseClick(find(menu, "menuItem1"))                        // two steps back: kiln
         loaded(r)
