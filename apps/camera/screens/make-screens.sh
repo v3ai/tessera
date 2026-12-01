@@ -6,8 +6,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SHOT="$HERE/../../tools/app-shot.sh"
 EXTRA=("$@")
 
-# Mock captures live in a temp dir; start from an empty library so the thumbnail is deterministic.
-rm -rf /tmp/tessera-camera-mock
+# Mock captures live in a private temp dir per run: every shot starts with an empty library and
+# default settings.
 
 shot() { # name script [options...]
     local name="$1" script="$2"; shift 2
@@ -15,8 +15,9 @@ shot() { # name script [options...]
 }
 
 SHUTTER='{"tap":[196,730]}'
-VIDEO='{"tap":[280,658]},{"wait":700}'
-SQUARE='{"tap":[364,658]},{"wait":700}'
+VIDEO='{"tap":[124,660]},{"wait":900}'
+ASPECT='{"tap":[98,30]},{"wait":900}'
+REVIEW="$SHUTTER,{\"wait\":1200},{\"tap\":[56,730]},{\"wait\":900}"
 
 shot photo-empty '{"wait":100}'
 shot photo "$SHUTTER,{\"wait\":900}"
@@ -25,8 +26,12 @@ shot photo-options '{"tap":[44,30]},{"tap":[44,30]},{"tap":[196,30]},{"tap":[349
 shot photo-zoom '{"tap":[216,549]},{"wait":900}'
 shot photo-focus '{"tap":[130,250]},{"wait":250}'
 shot photo-timer '{"tap":[196,30]},{"tap":[196,730]},{"wait":400}'
+shot photo-square "$ASPECT"
+shot photo-16x9 "$ASPECT,$ASPECT"
 shot video-mode "$VIDEO"
 shot video-recording "$VIDEO,{\"tap\":[196,730]},{\"wait\":2300}"
-shot square-mode "$SQUARE"
-shot mode-swipe '{"drag":{"from":[300,300],"to":[220,300],"ms":300,"release":false}},{"wait":150}'
+shot mode-swipe '{"drag":{"from":[100,300],"to":[180,300],"ms":300,"release":false}},{"wait":150}'
 shot flash-flip '{"tap":[349,730]},{"wait":120}'
+shot review "$REVIEW"
+shot review-dark "$REVIEW" --dark
+shot review-drag "$REVIEW,{\"drag\":{\"from\":[196,360],\"to\":[230,560],\"ms\":500,\"release\":false}},{\"wait\":100}"

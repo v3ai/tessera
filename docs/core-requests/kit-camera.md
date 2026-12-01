@@ -78,3 +78,17 @@ Qt cannot write EXIF. Camera bakes the EXIF orientation into the pixels and re-e
 has to crop or rotate, so those photos lose their other tags (time, camera). A small C++ helper in the
 platform (for example through `libexif`) that copies the tags over when an image is rewritten would
 let Camera keep them.
+
+## 10. Shared zoomable image view and hero motion tokens (Kit)
+
+The capture review (`qml/CaptureReview.qml`) pages, zooms and flies photos back into the
+thumbnail exactly like the Photos viewer. Until the Kit has a shared `ZoomView` (spec
+apps-media T31) Camera keeps a local copy of the Photos page as `qml/ReviewPhoto.qml`. It also
+defines the hero springs locally; once Photos uses them as well they belong in `KitMotion`:
+`heroOpen (0.42, 0.90)`, `heroTap (0.42, 1.0)`, `heroFlick (0.45, 0.80)` (spec T32).
+
+## 11. Opening Photos on a capture (follow-up to 2)
+
+The thumbnail no longer launches anything: it opens the in-app capture review. The review has a
+hidden `All Photos` button (`reviewAllPhotos`) that calls `MediaStore::openInPhotos(file)`; it is
+shown once the shell can launch Photos with a file (request 2, spec T33/T34).

@@ -1,4 +1,5 @@
-// CameraScreen - the whole app: viewfinder, top options, zoom pill, mode carousel, shutter row.
+// CameraScreen - the whole app: viewfinder, top options, zoom pill, mode carousel, shutter row,
+// and the in-app capture review behind the last-capture thumbnail.
 //
 // The camera chrome is black in light and dark alike (the viewfinder is the content); only the
 // accents (yellow = on, red = recording) come from KitTheme.
@@ -12,8 +13,10 @@ Item {
     objectName: "cameraScreen"
 
     readonly property MediaStore store: mediaStore
-    readonly property var modeIds: ["photo", "video", "square"]
-    readonly property string mode: modeIds[carousel.currentIndex]
+    readonly property string mode: carousel.modes[carousel.currentIndex].id
+    // Photo frame shape: "4:3" (default), "1:1", "16:9". Video is always 9:16. Persisted.
+    property string aspect: "4:3"
+    readonly property var aspects: ["4:3", "1:1", "16:9"]
     property bool front: false
     property string flash: "off"           // "off" | "auto" | "on"
     property int timerSeconds: 0           // 0 | 3 | 10
@@ -22,11 +25,16 @@ Item {
     property int countdown: 0              // > 0 while the self-timer runs
     readonly property bool recording: vf ? vf.recording : false
     property int recSeconds: 0
+    // Hold-to-record in Photo mode (a press on the shutter held >= 350 ms).
+    property bool holdRecording: false
     // The sensor only streams while the app is in the foreground. The compositor does not send
     // activated / suspended states yet (core request), so the window being visible counts too; the
     // shell (or a test) can also set `backgrounded` itself.
     property bool backgrounded: false
+    // The software renderer cannot afford the live preview under the capture review.
+    readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
     readonly property bool running: !backgrounded
+                                     && !(review.open && software)
                                      && Qt.application.state !== Qt.ApplicationSuspended
                                      && Qt.application.state !== Qt.ApplicationHidden
                                      && (!Window.window || (Window.window.visible && Window.window.visibility !== Window.Minimized && Window.window.visibility !== Window.Hidden))
@@ -34,14 +42,41 @@ Item {
     readonly property bool cameraReady: vf ? vf.available : false
     readonly property string message: toast.text
 
-    // Frame geometry per mode (springs between them).
+    // Frame geometry per mode / aspect (springs between them): 4:3 under the 60 pt top bar, 1:1
+    // centred in the 4:3 area, 16:9 photo and video top-aligned and tall (the bottom chrome then
+    // overlays the frame on a scrim).
     readonly property real controlsHeight: 222
-    readonly property real photoHeight: Math.min(width * 4 / 3, height - controlsHeight - 60)
-    readonly property real frameTargetY: mode === "video" ? 0 : (mode === "square" ? 60 + (photoHeight - width) / 2 : 60)
-    readonly property real frameTargetH: mode === "video" ? height - controlsHeight + 17 : (mode === "square" ? width : photoHeight)
+    readonly property real topBarHeight: 60
+    readonly property real photoHeight: Math.min(width * 4 / 3, height - controlsHeight - topBarHeight)
+    readonly property real tallHeight: Math.min(width * 16 / 9, height)
+    readonly property bool tallFrame: mode === "video" || aspect === "16:9"
+    readonly property real frameTargetY: tallFrame ? 0 : (aspect === "1:1" ? topBarHeight + (photoHeight - width) / 2 : topBarHeight)
+    readonly property real frameTargetH: tallFrame ? tallHeight : (aspect === "1:1" ? width : photoHeight)
+    // Portrait h / w of what is saved: the crop applied to photos after capture.
+    readonly property real captureAspect: aspect === "1:1" ? 1 : (aspect === "16:9" ? 16 / 9 : 0)
     readonly property real shutterCenterY: height - KitTheme.safeBottom - 18 - shutter.height / 2
 
-    function setMode(i) { carousel.select(i) }
+    // Index (0 = Video, 1 = Photo) or id. "square" is the old Square mode: Photo with the 1:1
+    // aspect (kept for one release so older scripts keep working).
+    function setMode(m) {
+        if (m === "square") {
+            carousel.select(carousel.indexOf("photo"))
+            setAspect("1:1")
+            return
+        }
+        carousel.select(typeof m === "string" ? carousel.indexOf(m) : m)
+    }
+    function setAspect(a) {
+        if (aspects.indexOf(a) < 0 || a === aspect)
+            return
+        freezeFrame()
+        aspect = a
+        store.setSetting("aspect", a)
+    }
+    function cycleAspect() {
+        setAspect(aspects[(aspects.indexOf(aspect) + 1) % aspects.length])
+        KitHaptics.selection()
+    }
     function setZoom(z) {
         const hi = vf ? vf.maxZoom : 1
         const lo = vf ? vf.minZoom : 1
@@ -79,14 +114,17 @@ Item {
     Component.onDestruction: finalizeRecording()
     function cycleFlash() {
         flash = flash === "off" ? "auto" : (flash === "auto" ? "on" : "off")
+        store.setSetting("flash", flash)
         KitHaptics.selection()
     }
     function cycleTimer() {
         timerSeconds = timerSeconds === 0 ? 3 : (timerSeconds === 3 ? 10 : 0)
+        store.setSetting("timer", timerSeconds)
         KitHaptics.selection()
     }
     function toggleGrid() {
         grid = !grid
+        store.setSetting("grid", grid)
         KitHaptics.selection()
     }
     function flip() {
@@ -98,6 +136,27 @@ Item {
         flipSpring.animateTo(0)
     }
     function tick() { recSeconds += 1 }
+    // Keeps the current frame up (dimmed) while the backend switches to a new configuration.
+    function freezeFrame() {
+        if (!cameraReady || !settled || !viewfinderLoader.item)
+            return
+        viewfinderLoader.grabToImage(function (result) {
+            freezeImage.source = result.url
+            freezeS.snapTo(1)
+            thaw.restart()
+        })
+    }
+    // Pop the thumbnail in with the new capture.
+    function openReview() {
+        if (review.open || root.store.latest.toString() === "")
+            return
+        KitHaptics.selection()
+        review.show()
+    }
+    function popThumbnail() {
+        thumbPop.snapTo(0)
+        thumbPop.animateTo(1, 0)
+    }
     function popFocusSquare() {
         focusSquare.opacity = 1
         focusSpring.snapTo(1.4)
@@ -145,9 +204,10 @@ Item {
             return
         }
         KitHaptics.impact()
-        shutterFeedback.restart()
+        blinkS.snapTo(0.85)
+        blinkS.animateTo(0, 0)
         // Per request: what to do with this file once it is saved.
-        pending[path] = { square: mode === "square", zoom: vf.digitalZoom }
+        pending[path] = { aspect: captureAspect, zoom: vf.digitalZoom }
         vf.capturePhoto(path)
     }
     function startVideo() {
@@ -167,7 +227,7 @@ Item {
         vf.stopRecording()
     }
 
-    property var pending: ({})             // path -> { square, zoom } of captures in flight
+    property var pending: ({})             // path -> { aspect, zoom } of captures in flight
 
     clip: true
 
@@ -202,6 +262,35 @@ Item {
             }
             onLoaded: item.ctl = root
             onStatusChanged: if (status === Loader.Error) root.loadFailed = true
+        }
+
+        // Mode / aspect switch: the last frame stays up, dimmed (the software renderer has no blur),
+        // while the frame springs to its new shape; it cross-fades back to live once the backend
+        // runs the new configuration (150..600 ms).
+        Item {
+            id: freeze
+            objectName: "freezeFrame"
+            anchors.fill: parent
+            opacity: freezeS.value
+            visible: opacity > 0.01
+            readonly property bool active: freezeS.target > 0.5
+            Image {
+                id: freezeImage
+                anchors.fill: parent
+                fillMode: Image.PreserveAspectCrop
+                cache: false
+            }
+            Rectangle {
+                anchors.fill: parent
+                color: "black"
+                opacity: 0.6
+            }
+            KitSpring { id: freezeS; value: 0; preset: KitMotion.smooth; epsilon: 0.0005 }
+            Timer {
+                id: thaw
+                interval: 350        // est.: the mock backend is ready at once, a real one in 150..600 ms
+                onTriggered: freezeS.animateTo(0, 0)
+            }
         }
 
         // Stands in for the blur of a built-in camera's flip.
@@ -242,11 +331,23 @@ Item {
             }
         }
 
-        // Top scrim keeps the option icons readable over a bright full-screen video frame.
+        // Tall frames (video, 16:9): the bottom chrome overlays the frame on a 60 % scrim.
+        Rectangle {
+            objectName: "bottomScrim"
+            y: root.topBarHeight + root.photoHeight - frame.y
+            width: parent.width
+            height: Math.max(0, frame.height - y)
+            color: "black"
+            opacity: root.tallFrame ? 0.6 : 0
+            visible: opacity > 0.01
+            Behavior on opacity { NumberAnimation { duration: KitMotion.normal } }
+        }
+
+        // Top scrim keeps the option icons readable over a bright full-screen frame.
         Rectangle {
             width: parent.width
             height: 110
-            opacity: root.mode === "video" ? 1 : 0
+            opacity: root.tallFrame ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: KitMotion.normal } }
             gradient: Gradient {
                 GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0.55) }
@@ -283,18 +384,16 @@ Item {
             }
         }
 
-        // Flash-white feedback and shutter blink.
+        // Shutter blink: the frame goes black (85 %) at once and springs back. (A white flash reads
+        // as a flash firing.)
         Rectangle {
-            id: whiteout
-            objectName: "whiteout"
+            id: blink
+            objectName: "shutterBlink"
             anchors.fill: parent
-            color: "white"
-            opacity: 0
-        }
-        SequentialAnimation {
-            id: shutterFeedback
-            NumberAnimation { target: whiteout; property: "opacity"; to: root.flash === "on" ? 1.0 : 0.85; duration: Math.round(KitMotion.fast / 4) }
-            NumberAnimation { target: whiteout; property: "opacity"; to: 0; duration: KitMotion.slow }
+            color: "black"
+            opacity: blinkS.value
+            visible: opacity > 0.005
+            KitSpring { id: blinkS; value: 0; preset: KitMotion.snappy; epsilon: 0.0005 }
         }
 
         // Self-timer countdown.
@@ -424,7 +523,17 @@ Item {
     property int flipSign: 1
     readonly property real flipX: Math.max(0, Math.min(1, flipSpring.value))
     KitSpring { id: flipSpring; preset: KitMotion.smooth; epsilon: 0.0005 }
-    Component.onCompleted: { root.settled = true; flipSpring.snapTo(1) }
+    Component.onCompleted: {
+        // Persisted settings (mode is not: the camera always launches in Photo).
+        const a = store.setting("aspect", "4:3")
+        aspect = aspects.indexOf(a) >= 0 ? a : "4:3"
+        grid = String(store.setting("grid", false)) === "true"
+        timerSeconds = Number(store.setting("timer", 0)) || 0
+        const f = String(store.setting("flash", "off"))
+        flash = ["off", "auto", "on"].indexOf(f) >= 0 ? f : "off"
+        root.settled = true
+        flipSpring.snapTo(1)
+    }
     Connections {
         target: flipSpring
         function onValueChanged() {
@@ -471,6 +580,41 @@ Item {
                 active: root.flash !== "off"
                 enabled: !root.cameraReady || (root.vf && root.vf.flashSupported)
                 onClicked: root.cycleFlash()
+            }
+            // Aspect (text button) until the options strip holds it.
+            Item {
+                id: aspectButton
+                objectName: "aspectButton"
+                width: 52
+                height: 44
+                x: 98 - width / 2
+                visible: root.mode === "photo"
+                Accessible.role: Accessible.Button
+                Accessible.name: "Aspect ratio, " + root.aspect
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: aspectText.implicitWidth + 14
+                    height: 24
+                    radius: 6
+                    color: "transparent"
+                    border.width: 1.5
+                    border.color: aspectTouch.pressed ? Qt.rgba(1, 1, 1, 0.5) : "white"
+                    Text {
+                        id: aspectText
+                        anchors.centerIn: parent
+                        text: root.aspect
+                        font.family: KitTheme.fontFamily
+                        font.pixelSize: Math.min(KitTheme.caption1.pixelSize, 12 * 1.3)
+                        font.weight: Font.DemiBold
+                        color: "white"
+                    }
+                }
+                MouseArea {
+                    id: aspectTouch
+                    anchors.fill: parent
+                    onClicked: root.cycleAspect()
+                    onDoubleClicked: root.cycleAspect()
+                }
             }
             OptionButton {
                 objectName: "timerButton"
@@ -536,14 +680,14 @@ Item {
     Rectangle {
         id: toastPill
         anchors.horizontalCenter: parent.horizontalCenter
-        y: topBar.y + topBar.height + 8
+        y: carousel.y - height - 10
         width: toast.implicitWidth + 28
-        height: 32
-        radius: 16
-        color: Qt.rgba(0.12, 0.12, 0.13, 0.9)
+        height: 30
+        radius: 15
+        color: Qt.rgba(0, 0, 0, 0.6)
         opacity: toast.text !== "" ? 1 : 0
         visible: opacity > 0.01
-        z: 5
+        z: 101
         Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
         Text {
             id: toast
@@ -560,7 +704,8 @@ Item {
         id: zoomPill
         objectName: "zoomPill"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: frame.y + frame.height - height - 14
+        // 14 pt above the frame bottom; over a tall frame, above the mode strip instead.
+        y: Math.min(frame.y + frame.height, carousel.y - 4) - height - 14
         width: zoomRow.implicitWidth + 8
         height: 42
         radius: height / 2
@@ -620,6 +765,7 @@ Item {
         enabled: !root.recording && root.countdown === 0
         Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
         opacity: enabled ? 1 : 0
+        onSelected: root.freezeFrame()
     }
 
     ShutterButton {
@@ -634,94 +780,70 @@ Item {
         onClicked: root.shutterTap()
     }
 
-    // Last capture: opens Photos.
+    // Last capture: opens the capture review. Shows the newest photo or a video's poster frame;
+    // empty library: a dark rounded square.
     Item {
         id: thumb
         objectName: "thumbnail"
-        width: 56
-        height: 56
-        x: 28
+        width: 50
+        height: 50
+        x: 56 - width / 2
         y: root.shutterCenterY - height / 2
-        scale: (thumbTouch.pressed ? 0.9 : 1) * thumbBump.value
-        opacity: root.recording ? 0.0 : 1
+        readonly property url preview: root.store.latestPreview
+        scale: (thumbTouch.pressed ? 0.9 : 1) * (0.6 + 0.4 * thumbPop.value)
+        opacity: root.recording || root.holdRecording ? 0.0 : 1
         visible: opacity > 0.01
-        Behavior on scale { KitSpringBehavior { preset: KitMotion.snappy } }
         Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
-        KitSpring { id: thumbBump; preset: KitMotion.bouncy; epsilon: 0.0005 }
-        Component.onCompleted: { thumbBump.snapTo(1) }
+        KitSpring { id: thumbPop; value: 1; preset: KitMotion.bouncy; epsilon: 0.0005 }
+        Accessible.role: Accessible.Button
+        Accessible.name: root.store.latestIsVideo ? "Last video" : "Last photo"
 
         Rectangle {
             anchors.fill: parent
-            radius: 12
-            color: Qt.rgba(1, 1, 1, 0.14)
-            border.width: 1
-            border.color: Qt.rgba(1, 1, 1, 0.25)
-            KitIcon {
-                anchors.centerIn: parent
-                visible: root.store.latest.toString() === ""
-                name: "tray"
-                size: 22
-                color: Qt.rgba(1, 1, 1, 0.5)
-            }
+            radius: 10
+            color: Qt.rgba(1, 1, 1, 0.12)
         }
-        Item {
-            id: thumbClip
+        Image {
+            id: thumbImage
+            objectName: "thumbnailImage"
             anchors.fill: parent
-            visible: root.store.latest.toString() !== ""
-            // Rounded clip without layer effects: a mask-free approach, the image sits in an
-            // item whose corners are covered by the surrounding border below.
-            Image {
-                id: thumbImage
-                objectName: "thumbnailImage"
-                anchors.fill: parent
-                visible: !root.store.latestIsVideo
-                source: root.store.latestIsVideo ? "" : root.store.latest
-                sourceSize.width: 168
-                sourceSize.height: 168
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                cache: false
-            }
-            Rectangle {
-                anchors.fill: parent
-                visible: root.store.latestIsVideo
-                color: Qt.rgba(0.16, 0.16, 0.18, 1)
-                KitIcon {
-                    anchors.centerIn: parent
-                    path: "M8 5 L19 12 L8 19 Z"
-                    filled: true
-                    size: 22
-                    color: "white"
-                }
-            }
+            source: thumb.preview
+            sourceSize.width: 150
+            sourceSize.height: 150
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            cache: false
+            visible: thumb.preview.toString() !== ""
+            opacity: KitMotion.clamp(thumbPop.value, 0, 1)
         }
         // Corner mask: the black outside of a rounded rect (even-odd) keeps the image rounded on
         // any renderer, without layer effects.
         Shape {
             anchors.fill: parent
-            visible: thumbClip.visible
+            visible: thumbImage.visible
             preferredRendererType: Shape.CurveRenderer
             ShapePath {
                 fillColor: "black"
                 strokeColor: "transparent"
                 fillRule: ShapePath.OddEvenFill
-                PathSvg { path: "M-1 -1 H57 V57 H-1 Z M12 0 H44 A12 12 0 0 1 56 12 V44 A12 12 0 0 1 44 56 H12 A12 12 0 0 1 0 44 V12 A12 12 0 0 1 12 0 Z" }
+                PathSvg { path: "M-1 -1 H51 V51 H-1 Z M10 0 H40 A10 10 0 0 1 50 10 V40 A10 10 0 0 1 40 50 H10 A10 10 0 0 1 0 40 V10 A10 10 0 0 1 10 0 Z" }
             }
         }
         Rectangle {
             anchors.fill: parent
-            radius: 12
+            radius: 10
             color: "transparent"
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.35)
-            visible: thumbClip.visible
+            visible: thumbImage.visible
         }
         MouseArea {
             id: thumbTouch
             anchors.fill: parent
             anchors.margins: -6
-            onClicked: { KitHaptics.selection(); root.store.openInPhotos() }
-            onDoubleClicked: { KitHaptics.selection(); root.store.openInPhotos() }
+            enabled: root.store.latest.toString() !== ""
+            onClicked: root.openReview()
+            onDoubleClicked: root.openReview()
         }
     }
 
@@ -767,9 +889,9 @@ Item {
     Connections {
         target: root.vf
         function onPhotoSaved(path) {
-            const job = root.pending[path] || { square: false, zoom: 1 }
+            const job = root.pending[path] || { aspect: 0, zoom: 1 }
             delete root.pending[path]
-            root.store.processCapture(path, job.square, job.zoom)
+            root.store.processCapture(path, false, job.zoom, job.aspect)
         }
         function onPhotoFailed(path, message) {
             if (path !== "") {
@@ -783,9 +905,13 @@ Item {
                 root.store.writePlaceholder(path)
             root.store.release(path)
             root.store.refresh()
+            // Poster frame: the last viewfinder frame, written next to the video.
+            const videoPath = path
+            viewfinderLoader.grabToImage(function (result) {
+                root.store.savePoster(videoPath, result.image)
+                root.popThumbnail()
+            })
             root.showMessage("Video saved")
-            thumbBump.snapTo(1.3)
-            thumbBump.animateTo(1)
         }
         function onFailed(message) { root.fail(message) }
         function onNotice(message) { root.showMessage(message) }
@@ -801,8 +927,7 @@ Item {
             if (!ok)
                 root.showMessage("The photo could not be processed")
             root.store.refresh()
-            thumbBump.snapTo(1.3)
-            thumbBump.animateTo(1)
+            root.popThumbnail()
         }
     }
 
@@ -836,4 +961,14 @@ Item {
     }
     // A recording that ends by itself (error, storage full) must stop the clock too.
     onRecordingChanged: { if (!recording) recTick.stop() }
+
+    // ---- capture review (above everything) ----
+    CaptureReview {
+        id: review
+        anchors.fill: parent
+        z: 100
+        store: root.store
+        thumbnail: thumb
+        onMessage: (text) => root.showMessage(text)
+    }
 }

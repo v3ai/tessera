@@ -39,6 +39,12 @@ TestCase {
         mouseRelease(item, x1, y1)
     }
 
+    MediaStore { id: settingsStore }
+    // Settings persist per process: every test starts from the defaults.
+    function init() {
+        settingsStore.clearSettings()
+    }
+
     function make() {
         const s = createTemporaryObject(screenComp, tc)
         verify(s)
@@ -61,28 +67,87 @@ TestCase {
     function test_swipeChangesModeAndResizesFrame() {
         const s = make()
         const frame = find(s, "frame")
-        const photoH = frame.height
-        drag(s, 300, 300, 100, 300)
-        tryCompare(s, "mode", "video", 3000)
-        tryVerify(function () { return frame.height > photoH + 40 }, 3000)
-        tryCompare(frame, "y", 0, 3000)
-        drag(s, 300, 300, 100, 300)
-        tryCompare(s, "mode", "square", 3000)
-        tryVerify(function () { return Math.abs(frame.height - 393) < 1 }, 3000)
-        // Past the last mode: it stays.
-        drag(s, 300, 300, 100, 300)
-        wait(300)
-        compare(s.mode, "square")
+        tryVerify(function () { return Math.abs(frame.height - 524) < 1 && Math.abs(frame.y - 60) < 1 }, 3000)
+        // Video sits left of Photo: swipe right from Photo.
         drag(s, 100, 300, 300, 300)
         tryCompare(s, "mode", "video", 3000)
+        tryVerify(function () { return Math.abs(frame.height - 699) < 1 }, 3000)
+        tryCompare(frame, "y", 0, 3000)
+        // Past the first mode: it stays.
+        drag(s, 100, 300, 300, 300)
+        wait(300)
+        compare(s.mode, "video")
+        drag(s, 300, 300, 100, 300)
+        tryCompare(s, "mode", "photo", 3000)
+        tryVerify(function () { return Math.abs(frame.height - 524) < 1 }, 3000)
+        // Past the last mode (Photo): it stays.
+        drag(s, 300, 300, 100, 300)
+        wait(300)
+        compare(s.mode, "photo")
+    }
+
+    function test_modeOrderAndLabels() {
+        const s = make()
+        const v = find(s, "mode_video"), p = find(s, "mode_photo")
+        verify(v && p)
+        verify(v.x < p.x)
+        verify(find(s, "mode_square") === null)
+        // Content-sized: the gap between the labels' texts is the same whatever their widths.
+        verify(Math.abs((p.x + 8) - (v.x + v.width - 8) - 26) < 2)
     }
 
     function test_tapLabelSelectsMode() {
         const s = make()
-        mouseClick(find(s, "mode_square"))
-        tryCompare(s, "mode", "square", 2000)
+        mouseClick(find(s, "mode_video"))
+        tryCompare(s, "mode", "video", 2000)
         mouseClick(find(s, "mode_photo"))
         tryCompare(s, "mode", "photo", 2000)
+    }
+
+    function test_aspectCyclesFrameHeights() {
+        const s = make()
+        const frame = find(s, "frame")
+        compare(s.aspect, "4:3")
+        mouseClick(find(s, "aspectButton"))
+        compare(s.aspect, "1:1")
+        tryVerify(function () { return Math.abs(frame.height - 393) < 1 && Math.abs(frame.y - 125.5) < 1 }, 3000)
+        mouseClick(find(s, "aspectButton"))
+        compare(s.aspect, "16:9")
+        tryVerify(function () { return Math.abs(frame.height - 699) < 1 && Math.abs(frame.y) < 1 }, 3000)
+        verify(find(s, "bottomScrim").visible)
+        mouseClick(find(s, "aspectButton"))
+        compare(s.aspect, "4:3")
+        tryVerify(function () { return Math.abs(frame.height - 524) < 1 && Math.abs(frame.y - 60) < 1 }, 3000)
+        // The old Square mode is an alias for Photo + 1:1.
+        s.setMode("square")
+        compare(s.mode, "photo")
+        compare(s.aspect, "1:1")
+    }
+
+    function test_modeSwitchFreezesTheFrame() {
+        const s = make()
+        const freeze = find(s, "freezeFrame")
+        verify(!freeze.visible)
+        mouseClick(find(s, "mode_video"))
+        tryVerify(function () { return freeze.visible }, 1000)
+        // ... and goes back to live (150..600 ms + fade).
+        tryVerify(function () { return !freeze.visible }, 2000)
+    }
+
+    function test_settingsSurviveRecreatingTheScreen() {
+        let s = make()
+        mouseClick(find(s, "aspectButton"))
+        mouseClick(find(s, "gridButton"))
+        mouseClick(find(s, "timerButton"))
+        mouseClick(find(s, "flashButton"))
+        s.destroy()
+        wait(50)
+        s = make()
+        compare(s.aspect, "1:1")
+        verify(s.grid)
+        compare(s.timerSeconds, 3)
+        compare(s.flash, "auto")
+        compare(s.mode, "photo")
     }
 
     function test_optionsCycle() {
@@ -151,12 +216,118 @@ TestCase {
         tryCompare(find(s, "thumbnailImage"), "status", Image.Ready, 3000)
     }
 
-    function test_thumbnailOpensPhotos() {
+    function test_emptyThumbnailDoesNothing() {
         const s = make()
+        compare(s.store.latest.toString(), "")
+        verify(!find(s, "thumbnailImage").visible)
+        mouseClick(find(s, "thumbnail"))
+        wait(100)
+        verify(!find(s, "captureReview").open)
+    }
+
+    function takeAndOpenReview(s) {
         mouseClick(find(s, "shutter"))
         tryVerify(function () { return s.store.latest.toString() !== "" }, 5000)
+        tryCompare(find(s, "thumbnailImage"), "status", Image.Ready, 3000)
+        wait(400)
         mouseClick(find(s, "thumbnail"))
-        compare(s.store.lastOpened, s.store.latest)
+        const r = find(s, "captureReview")
+        tryCompare(r, "open", true, 1000)
+        tryVerify(function () { return r.progress > 0.99 }, 3000)
+        return r
+    }
+
+    function test_reviewOpensOnThumbnail() {
+        const s = make()
+        const r = takeAndOpenReview(s)
+        verify(r.visible)
+        compare(r.count, 1)
+        compare(r.currentUrl, s.store.latest)
+        // The hand-off stays inside the app: nothing is launched.
+        compare(s.store.lastOpened.toString(), "")
+        // Done flies it back.
+        mouseClick(find(s, "reviewDone"))
+        compare(r.open, false)
+        tryVerify(function () { return !r.visible }, 3000)
+    }
+
+    function test_reviewSwipeDownCloses() {
+        const s = make()
+        const r = takeAndOpenReview(s)
+        mousePress(s, 196, 360)
+        for (let i = 1; i <= 8; ++i)
+            mouseMove(s, 196, 360 + 25 * i, 80)
+        mouseRelease(s, 196, 560)
+        tryCompare(r, "open", false, 2000)
+        tryVerify(function () { return !r.visible }, 3000)
+        verify(find(s, "thumbnail").visible)
+    }
+
+    function test_reviewSmallDragSpringsBack() {
+        const s = make()
+        const r = takeAndOpenReview(s)
+        mousePress(s, 196, 360)
+        for (let i = 1; i <= 6; ++i)
+            mouseMove(s, 196, 360 + 8 * i, 80)
+        wait(200)
+        mouseRelease(s, 196, 408)
+        wait(800)
+        verify(r.open)
+        tryCompare(r, "dragging", false, 2000)
+    }
+
+    function test_reviewPagesNewestFirst() {
+        const s = make()
+        mouseClick(find(s, "shutter"))
+        tryVerify(function () { return s.store.photos().length === 1 }, 5000)
+        wait(1100)                                  // distinct modification times
+        mouseClick(find(s, "shutter"))
+        tryVerify(function () { return s.store.photos().length === 2 }, 5000)
+        wait(400)
+        const r = takeAndOpenReviewNoShot(s)
+        compare(r.count, 2)
+        compare(r.index, 0)
+        compare(r.currentUrl, s.store.latest)
+        const pager = find(s, "reviewPager")
+        pager.currentIndex = 1
+        compare(r.index, 1)
+        verify(r.currentUrl !== s.store.latest)
+    }
+    function takeAndOpenReviewNoShot(s) {
+        mouseClick(find(s, "thumbnail"))
+        const r = find(s, "captureReview")
+        tryCompare(r, "open", true, 1000)
+        tryVerify(function () { return r.progress > 0.99 }, 3000)
+        return r
+    }
+
+    function test_reviewDelete() {
+        const s = make()
+        const r = takeAndOpenReview(s)
+        mouseClick(find(s, "reviewDelete"))
+        const sheet = find(s, "reviewDeleteSheet")
+        tryCompare(sheet, "presented", true, 1000)
+        wait(400)
+        mouseClick(find(sheet, "action0"))
+        tryCompare(s.store, "latest", "", 2000)
+        compare(s.store.photos().length, 0)
+        // Nothing left: the review closes.
+        tryCompare(r, "open", false, 1000)
+        tryVerify(function () { return !r.visible }, 3000)
+    }
+
+    function test_videoCaptureGetsAPosterFrame() {
+        const s = make()
+        mouseClick(find(s, "mode_video"))
+        tryCompare(s, "mode", "video", 2000)
+        mouseClick(find(s, "shutter"))
+        tryCompare(s, "recording", true, 2000)
+        wait(300)
+        mouseClick(find(s, "shutter"))
+        tryCompare(s, "recording", false, 2000)
+        tryVerify(function () { return s.store.latestIsVideo && s.store.latestPreview.toString() !== "" }, 3000)
+        verify(s.store.latestPreview.toString().indexOf("/.posters/") > 0)
+        tryCompare(find(s, "thumbnailImage"), "status", Image.Ready, 3000)
     }
 
     function test_selfTimerCountsDownThenCaptures() {
@@ -185,8 +356,8 @@ TestCase {
 
     function test_squarePhotoIsSquare() {
         const s = make()
-        mouseClick(find(s, "mode_square"))
-        tryCompare(s, "mode", "square", 2000)
+        s.setAspect("1:1")
+        compare(s.aspect, "1:1")
         tryVerify(function () { return Math.abs(find(s, "frame").height - 393) < 1 }, 3000)
         mouseClick(find(s, "shutter"))
         tryVerify(function () { return s.store.latest.toString() !== "" }, 5000)
@@ -250,11 +421,10 @@ TestCase {
 
     function test_squareThenPhotoKeepsEachModesCrop() {
         const s = make()
-        mouseClick(find(s, "mode_square"))
-        tryCompare(s, "mode", "square", 2000)
+        s.setAspect("1:1")
         tryVerify(function () { return Math.abs(find(s, "frame").height - 393) < 1 }, 3000)
         s.takePhoto()                                  // square, tracked per request
-        s.setMode(0)
+        s.setAspect("4:3")
         compare(s.mode, "photo")
         s.takePhoto()                                  // 3:4, right behind it: must not turn the crop off
         tryVerify(function () { return s.store.photos().length === 2 }, 5000)
