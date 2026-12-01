@@ -16,7 +16,8 @@ var panels = [
     { id: "notifications", title: "Notifications",        page: "NotificationsPage.qml", glyph: "bell",          tint: "red",    keywords: "alerts banners sounds allow apps previews" },
     { id: "sound",         title: "Sounds & Haptics",     page: "SoundPage.qml",         glyph: "sound",         tint: "pink",   keywords: "volume ringtone ringer keyboard clicks vibration haptics" },
     { id: "focus",         title: "Focus",                page: "FocusPage.qml",         glyph: "moon",          tint: "indigo", keywords: "do not disturb quiet silence schedule calls" },
-    { id: "passcode",      title: "Passcode",             page: "PasscodePage.qml",      glyph: "lock",          tint: "green",  keywords: "security pin code lock privacy unlock" }
+    { id: "passcode",      title: "Passcode",             page: "PasscodePage.qml",      glyph: "lock",          tint: "green",  keywords: "security pin code lock privacy unlock face" },
+    { id: "android",       title: "Android Apps",         page: "AndroidPage.qml",       glyph: "package",       tint: "green",  keywords: "apk play store google container waydroid f-droid" }
 ]
 
 // Pages that live below General (reached by their own deep link as well).
@@ -36,7 +37,7 @@ var nested = [
 ]
 
 // Deep-link aliases: tessera-settings:privacy, ...
-var aliases = { privacy: "passcode", sounds: "sound", dnd: "focus", "do-not-disturb": "focus", cellular: "mobile",
+var aliases = { privacy: "passcode", faceunlock: "passcode", face: "passcode", sounds: "sound", dnd: "focus", "do-not-disturb": "focus", cellular: "mobile",
                 brightness: "display", appearance: "display", "software-update": "update", language: "language" }
 
 var searchOnly = [
@@ -59,6 +60,8 @@ var searchOnly = [
     { title: "SIM PIN",           parent: "Mobile Data",          panel: "mobile",        row: "",                  glyph: "mobile",        tint: "green",  keywords: "card lock" },
     { title: "Known Networks",    parent: "Wi-Fi",                panel: "wifi",          row: "",                  glyph: "wifi",          tint: "blue",   keywords: "saved forget" },
     { title: "Change Passcode",   parent: "Passcode",             panel: "passcode",      row: "",                  glyph: "lock",          tint: "green",  keywords: "pin code" },
+    { title: "Require Passcode",  parent: "Passcode",             panel: "passcode",      row: "requireAfterRow",   glyph: "lock",          tint: "green",  keywords: "lock delay grace after minutes" },
+    { title: "Face Unlock",       parent: "Passcode",             panel: "passcode",      row: "faceToggle",        glyph: "face",          tint: "green",  keywords: "face camera biometric unlock enrol" },
     { title: "Time Zone",         parent: "Date & Time",          panel: "datetime",      row: "zoneRow",           glyph: "clock",         tint: "blue",   keywords: "city region" },
     { title: "IMEI",              parent: "About",                panel: "about",         row: "imeiRow",           glyph: "info",          tint: "gray",   keywords: "modem serial" },
     { title: "Device Name",       parent: "About",                panel: "about",         row: "nameRow",           glyph: "info",          tint: "gray",   keywords: "rename hostname phone name" }

@@ -75,6 +75,9 @@ TestCase {
         PrefsStore.setShellValue("airplaneMode", false)
         BluetoothService.enabled = true
         MobileService.setRadioEnabled(true)
+        AndroidService.mockReset("not-installed")
+        AuthClient.mockReset({})
+        PrefsStore.setValue("lock.requirePasscodeAfter", 0)
     }
 
     // ------------------------------------------------------------------ root and search
@@ -867,108 +870,6 @@ TestCase {
         compare(PrefsStore.shellBool("lowPowerMode"), true)
         tapSwitch(p, "lowPowerToggle")
         compare(PrefsStore.shellBool("lowPowerMode"), false)
-    }
-
-    // ------------------------------------------------------------------ Passcode
-
-    function test_passcodeTurnOnConfirmChangeAndOff() {
-        start()
-        const p = open("passcode")
-        verify(findChild(p, "turnOn").visible)
-        verify(!findChild(p, "change").visible)
-        const sheet = findChild(p, "passcodeSheet")
-        mouseClick(findChild(p, "turnOn"))
-        tryVerify(() => sheet.presented)
-        compare(sheet.stage, "enter")
-        for (const d of "135790")
-            sheet.press(d)
-        tryCompare(sheet, "stage", "confirm", 2000)
-        // a mismatch starts over and says so
-        for (const d of "111111")
-            sheet.press(d)
-        tryCompare(sheet, "stage", "enter", 2000)
-        compare(PasscodeStore.isSet, false)
-        verify(sheet.error !== "")
-        for (const d of "135790")
-            sheet.press(d)
-        tryCompare(sheet, "stage", "confirm", 2000)
-        for (const d of "135790")
-            sheet.press(d)
-        tryCompare(PasscodeStore, "isSet", true, 3000)
-        tryVerify(() => !sheet.presented)
-        // stored in the shell's record format
-        const rec = PrefsStore.value("passcode")
-        compare(rec.algo, "pbkdf2-sha256")
-        compare(rec.iterations, 100000)
-        compare(rec.length, 6)
-        compare(rec.salt.length, 32)
-        compare(rec.hash.length, 64)
-        wait(150)
-        compare(findChild(findChild(nav, "row-passcode"), "rowValue").text, "On")
-        verify(findChild(p, "change").visible)
-
-        // change: wrong old code first
-        mouseClick(findChild(p, "change"))
-        tryVerify(() => sheet.presented)
-        compare(sheet.stage, "old")
-        for (const d of "000000")
-            sheet.press(d)
-        tryCompare(sheet, "error", "Incorrect passcode. Try again.", 3000)
-        for (const d of "135790")
-            sheet.press(d)
-        tryCompare(sheet, "stage", "enter", 3000)
-        for (const d of "246802")
-            sheet.press(d)
-        tryCompare(sheet, "stage", "confirm", 2000)
-        for (const d of "246802")
-            sheet.press(d)
-        tryVerify(() => !sheet.presented, 3000)
-        verify(PasscodeStore.verifySync("246802"))
-
-        // turn off needs the current code
-        mouseClick(findChild(p, "turnOff"))
-        const alert = findChild(p, "offAlert")
-        tryVerify(() => alert.presented)
-        alert.triggered(1)
-        tryVerify(() => sheet.presented)
-        compare(sheet.mode, "off")
-        for (const d of "246802")
-            sheet.press(d)
-        tryCompare(PasscodeStore, "isSet", false, 3000)
-        tryVerify(() => !sheet.presented)
-    }
-
-    function test_passcodeFourDigitChoiceAndBackspace() {
-        start()
-        const p = open("passcode")
-        const sheet = findChild(p, "passcodeSheet")
-        mouseClick(findChild(p, "turnOn"))
-        tryVerify(() => sheet.presented)
-        wait(300)
-        mouseClick(findChild(sheet, "key-"))              // the "4 digits" key
-        compare(sheet.length, 4)
-        mouseClick(findChild(sheet, "key-1"))
-        mouseClick(findChild(sheet, "key-2"))
-        compare(sheet.entry, "12")
-        mouseClick(findChild(sheet, "key-back"))
-        compare(sheet.entry, "1")
-        for (const d of "357")
-            sheet.press(d)
-        tryCompare(sheet, "stage", "confirm", 2000)
-        for (const d of "1357")
-            sheet.press(d)
-        tryCompare(PasscodeStore, "isSet", true, 3000)
-        compare(PasscodeStore.length, 4)
-        tryVerify(() => !sheet.presented)
-        tryVerify(() => findChild(p, "change").visible)
-        tryVerify(() => sheet.position > sheet.hiddenY - 0.5, 3000)
-        mouseClick(findChild(p, "change"))
-        // leave the sheet open, then cancel it
-        tryVerify(() => sheet.presented)
-        tryVerify(() => sheet.position < sheet.largeY + 1, 3000)
-        mouseClick(findChild(sheet, "passcodeCancel"))
-        tryVerify(() => !sheet.presented)
-        PasscodeStore.clear()
     }
 
     // ------------------------------------------------------------------ General

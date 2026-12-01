@@ -3,6 +3,8 @@
 
 #include "common.h"
 
+#include <QLoggingCategory>
+#include <QRegularExpression>
 #include <QSet>
 #include <QTimer>
 #include <algorithm>
@@ -23,6 +25,8 @@
 #endif
 
 using namespace settingsapp;
+
+Q_LOGGING_CATEGORY(lcWifi, "tessera.settings.wifi")
 
 namespace {
 
@@ -179,11 +183,16 @@ public:
         connect(n, &Notifier::activeConnectionsChanged, this, [this] { schedule(); });
         connect(n, &Notifier::deviceAdded, this, [this] { hook(); schedule(); });
         connect(n, &Notifier::deviceRemoved, this, [this] { hook(); schedule(); });
+        // NetworkManager can restart (or start after Settings): pick the device up again then.
+        connect(n, &Notifier::serviceAppeared, this, [this] { hook(); schedule(); });
+        connect(n, &Notifier::serviceDisappeared, this, [this] { hook(); schedule(); });
         connect(settingsNotifier(), &SettingsNotifier::connectionAdded, this, [this] { schedule(); });
         connect(settingsNotifier(), &SettingsNotifier::connectionRemoved, this, [this] { schedule(); });
         m_timer.setSingleShot(true);
         m_timer.setInterval(120);
         connect(&m_timer, &QTimer::timeout, this, [this] { rebuild(); });
+        m_scanTimer.setSingleShot(true);
+        connect(&m_scanTimer, &QTimer::timeout, this, [this] { endScan(); });
         hook();
         rebuild();
     }
@@ -197,13 +206,16 @@ public:
             return;
         m_scanning = true;
         Q_EMIT changed();
+        // The scan ends when NetworkManager bumps LastScan (lastScanChanged); the timer is the fallback for
+        // a refused request (NM rate-limits scans) or an old daemon without LastScan.
+        m_scanTimer.start(8000);
         auto *w = new QDBusPendingCallWatcher(m_dev->requestScan(), this);
         connect(w, &QDBusPendingCallWatcher::finished, this, [this, w] {
             w->deleteLater();
-            QTimer::singleShot(2500, this, [this] {
-                m_scanning = false;
-                rebuild();
-            });
+            if (w->isError()) {
+                qCInfo(lcWifi) << "scan request refused:" << w->error().name() << w->error().message();
+                m_scanTimer.start(1500);
+            }
         });
     }
     QList<WifiNetwork> networks() const override { return m_list; }
@@ -220,42 +232,24 @@ public:
             Q_EMIT joinFinished(ssid, false, QStringLiteral("Network not found"));
             return;
         }
+        const Sec sec = securityOf(ap);
+        if (sec == Sec::Enterprise) {
+            Q_EMIT joinFinished(ssid, false, QStringLiteral("This network needs a username and certificate, which Settings cannot set up yet."));
+            return;
+        }
         const Connection::List saved = savedFor(ssid);
+        const quint64 id = begin(ssid);
         QDBusPendingCall call = [&]() -> QDBusPendingCall {
-            if (!saved.isEmpty() && password.isEmpty())
+            if (!saved.isEmpty() && (password.isEmpty() || !securedSec(sec)))
                 return activateConnection(saved.first()->path(), m_dev->uni(), ap->uni());
+            // A new password for a saved network: replace the profile (its secret is what failed).
             for (const Connection::Ptr &c : saved)
                 c->remove();
             ConnectionSettings cs(ConnectionSettings::Wireless);
-            cs.setId(ssid);
-            cs.setUuid(ConnectionSettings::createNewUuid());
-            cs.setAutoconnect(true);
-            auto ws = cs.setting(Setting::Wireless).staticCast<WirelessSetting>();
-            ws->setInitialized(true);
-            ws->setSsid(ssid.toUtf8());
-            if (secured(ap)) {
-                ws->setSecurity(QStringLiteral("802-11-wireless-security"));
-                auto sec = cs.setting(Setting::WirelessSecurity).staticCast<WirelessSecuritySetting>();
-                sec->setInitialized(true);
-                const bool saeOnly = (ap->rsnFlags() & AccessPoint::KeyMgmtSAE) && !(ap->rsnFlags() & AccessPoint::KeyMgmtPsk);
-                sec->setKeyMgmt(saeOnly ? WirelessSecuritySetting::SAE : WirelessSecuritySetting::WpaPsk);
-                sec->setPsk(password);
-                sec->setPskFlags(Setting::None);
-            }
+            fillProfile(cs, ssid, sec, password, false);
             return addAndActivateConnection(cs.toMap(), m_dev->uni(), ap->uni());
         }();
-        auto *w = new QDBusPendingCallWatcher(call, this);
-        connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, ssid] {
-            w->deleteLater();
-            if (w->isError()) {
-                Q_EMIT joinFinished(ssid, false, QStringLiteral("Could not connect"));
-                return;
-            }
-            const auto args = w->reply().arguments();
-            const QString active = qvariant_cast<QDBusObjectPath>(args.last()).path();
-            const QString created = args.size() > 1 ? qvariant_cast<QDBusObjectPath>(args.first()).path() : QString();
-            track(ssid, active, created);
-        });
+        watch(call, id);
     }
     void disconnectFromNetwork() override
     {
@@ -315,56 +309,113 @@ public:
             return;
         }
         ConnectionSettings cs(ConnectionSettings::Wireless);
+        fillProfile(cs, ssid, password.isEmpty() ? Sec::Open : Sec::Psk, password, true);
+        const quint64 id = begin(ssid);
+        watch(addAndActivateConnection(cs.toMap(), m_dev->uni(), QStringLiteral("/")), id);
+    }
+
+private:
+    // How a network is protected, from its access point's flags.
+    enum class Sec { Open, Owe, Wep, Psk, Sae, Enterprise };
+    static Sec securityOf(const AccessPoint::Ptr &ap)
+    {
+        if (!ap)
+            return Sec::Open;
+        const auto f = ap->wpaFlags() | ap->rsnFlags();
+        if (f & AccessPoint::KeyMgmtPsk)
+            return Sec::Psk;
+        if (f & AccessPoint::KeyMgmtSAE)
+            return Sec::Sae;
+        if (f & (AccessPoint::KeyMgmt8021x | AccessPoint::KeyMgmtEapSuiteB192))
+            return Sec::Enterprise;
+        if (f & (AccessPoint::KeyMgmtOWE | AccessPoint::KeyMgmtOWETM))
+            return Sec::Owe;        // "enhanced open": encrypted, but no password
+        if (ap->capabilities() & AccessPoint::Privacy)
+            return Sec::Wep;
+        return Sec::Open;
+    }
+    static bool securedSec(Sec s) { return s != Sec::Open && s != Sec::Owe; }
+
+    // A profile NetworkManager can activate on its own later (autoconnect, secret stored with the profile:
+    // there is no secret agent in the session, so an agent-owned secret could never be asked for).
+    static void fillProfile(ConnectionSettings &cs, const QString &ssid, Sec sec, const QString &password, bool hidden)
+    {
         cs.setId(ssid);
         cs.setUuid(ConnectionSettings::createNewUuid());
         cs.setAutoconnect(true);
         auto ws = cs.setting(Setting::Wireless).staticCast<WirelessSetting>();
         ws->setInitialized(true);
         ws->setSsid(ssid.toUtf8());
-        ws->setHidden(true);
-        if (!password.isEmpty()) {
-            ws->setSecurity(QStringLiteral("802-11-wireless-security"));
-            auto sec = cs.setting(Setting::WirelessSecurity).staticCast<WirelessSecuritySetting>();
-            sec->setInitialized(true);
-            sec->setKeyMgmt(WirelessSecuritySetting::WpaPsk);
-            sec->setPsk(password);
-            sec->setPskFlags(Setting::None);
+        ws->setMode(WirelessSetting::Infrastructure);
+        if (hidden)
+            ws->setHidden(true);
+        if (sec == Sec::Open)
+            return;
+        auto s = cs.setting(Setting::WirelessSecurity).staticCast<WirelessSecuritySetting>();
+        s->setInitialized(true);
+        switch (sec) {
+        case Sec::Owe:
+            s->setKeyMgmt(WirelessSecuritySetting::OWE);
+            break;
+        case Sec::Wep: {
+            s->setKeyMgmt(WirelessSecuritySetting::Wep);
+            static const QRegularExpression hex(QStringLiteral("^([0-9A-Fa-f]{10}|[0-9A-Fa-f]{26})$"));
+            // 5 or 13 characters (or 10 / 26 hex digits) are the key itself, anything else a passphrase.
+            const bool key = hex.match(password).hasMatch() || password.size() == 5 || password.size() == 13;
+            s->setWepKeyType(key ? WirelessSecuritySetting::Hex : WirelessSecuritySetting::Passphrase);
+            s->setWepKey0(password);
+            s->setWepKeyFlags(Setting::None);
+            break;
         }
-        auto *w = new QDBusPendingCallWatcher(addAndActivateConnection(cs.toMap(), m_dev->uni(), QStringLiteral("/")), this);
-        connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, ssid] {
-            w->deleteLater();
-            if (w->isError()) {
-                Q_EMIT joinFinished(ssid, false, QStringLiteral("Could not connect"));
-                return;
-            }
-            const auto args = w->reply().arguments();
-            const QString active = qvariant_cast<QDBusObjectPath>(args.last()).path();
-            const QString created = args.size() > 1 ? qvariant_cast<QDBusObjectPath>(args.first()).path() : QString();
-            track(ssid, active, created);
-        });
+        default:
+            s->setKeyMgmt(sec == Sec::Sae ? WirelessSecuritySetting::SAE : WirelessSecuritySetting::WpaPsk);
+            s->setPsk(password);
+            s->setPskFlags(Setting::None);
+            break;
+        }
     }
 
-private:
-    static bool secured(const AccessPoint::Ptr &ap)
-    {
-        return ap && (ap->capabilities() & AccessPoint::Privacy || ap->wpaFlags() || ap->rsnFlags());
-    }
     void hook()
     {
-        m_dev.clear();
+        WirelessDevice::Ptr dev;
         for (const Device::Ptr &d : networkInterfaces()) {
             if (d->type() == Device::Wifi) {
-                m_dev = d.objectCast<WirelessDevice>();
+                dev = d.objectCast<WirelessDevice>();
                 break;
             }
         }
-        if (m_dev) {
-            connect(m_dev.data(), &WirelessDevice::networkAppeared, this, [this] { schedule(); }, Qt::UniqueConnection);
-            connect(m_dev.data(), &WirelessDevice::networkDisappeared, this, [this] { schedule(); }, Qt::UniqueConnection);
-            connect(m_dev.data(), &WirelessDevice::activeAccessPointChanged, this, [this] { schedule(); }, Qt::UniqueConnection);
-        }
+        if (dev == m_dev)
+            return;
+        // Device signals go to plain lambdas: Qt::UniqueConnection cannot work with functors (Qt refuses the
+        // connection outright: "unique connections require a pointer to member function"), so a device is
+        // connected exactly once here and disconnected when it goes away.
+        if (m_dev)
+            QObject::disconnect(m_dev.data(), nullptr, this, nullptr);
+        m_dev = dev;
+        if (!m_dev)
+            return;
+        WirelessDevice *d = m_dev.data();
+        connect(d, &WirelessDevice::networkAppeared, this, [this] { schedule(); });
+        connect(d, &WirelessDevice::networkDisappeared, this, [this] { schedule(); });
+        connect(d, &WirelessDevice::accessPointAppeared, this, [this] { schedule(); });
+        connect(d, &WirelessDevice::accessPointDisappeared, this, [this] { schedule(); });
+        connect(d, &WirelessDevice::activeAccessPointChanged, this, [this] { schedule(); });
+        connect(d, &WirelessDevice::lastScanChanged, this, [this] { endScan(); });
+        connect(d, &Device::stateChanged, this, [this](Device::State now, Device::State, Device::StateChangeReason reason) {
+            onDeviceState(now, reason);
+            schedule();
+        });
     }
     void schedule() { m_timer.start(); }
+    void endScan()
+    {
+        m_scanTimer.stop();
+        if (m_scanning) {
+            m_scanning = false;
+            Q_EMIT changed();
+        }
+        schedule();
+    }
     static QString ssidOf(const Connection::Ptr &c)
     {
         auto ws = c->settings()->setting(Setting::Wireless).dynamicCast<WirelessSetting>();
@@ -390,7 +441,8 @@ private:
         QString active;
         if (m_dev) {
             if (AccessPoint::Ptr ap = m_dev->activeAccessPoint())
-                active = ap->ssid();
+                if (m_dev->state() == Device::Activated)
+                    active = ap->ssid();
             QSet<QString> known;
             for (const Connection::Ptr &c : listConnections())
                 if (c->settings()->connectionType() == ConnectionSettings::Wireless && !isAp(c))
@@ -402,13 +454,13 @@ private:
                 WifiNetwork w;
                 w.ssid = n->ssid();
                 w.strength = n->signalStrength();
-                w.secured = secured(n->referenceAccessPoint());
+                w.secured = securedSec(securityOf(n->referenceAccessPoint()));
                 w.known = known.contains(w.ssid);
                 w.connected = w.ssid == active;
                 out << w;
             }
             for (const QString &k : known) {
-                if (seen.contains(k))
+                if (seen.contains(k) || k.isEmpty())
                     continue;
                 WifiNetwork w;
                 w.ssid = k;
@@ -421,36 +473,146 @@ private:
         m_list = out;
         Q_EMIT changed();
     }
-    void track(const QString &ssid, const QString &activePath, const QString &created)
+
+    // ---- one join at a time (WifiService enforces it): its outcome comes from whichever NetworkManager
+    // reports first, the active connection's state or the device's state (the device carries the precise
+    // reason: a wrong WPA password ends as NoSecrets / supplicant disconnect on the device, while the active
+    // connection only says "device disconnected").
+    quint64 begin(const QString &ssid)
     {
-        auto ac = QSharedPointer<ActiveConnection>::create(activePath);
-        auto done = QSharedPointer<bool>::create(false);
-        auto finish = [this, ssid, ac, done, created](bool ok, const QString &err) {
-            if (*done)
+        m_pend = Pending{};
+        m_pend.ssid = ssid;
+        m_pend.id = ++m_seq;
+        m_pend.open = true;
+        m_pend.secured = true;
+        if (m_dev)
+            if (WirelessNetwork::Ptr n = m_dev->findNetwork(ssid))
+                m_pend.secured = securedSec(securityOf(n->referenceAccessPoint()));
+        const quint64 id = m_pend.id;
+        QTimer::singleShot(45000, this, [this, id] { finish(id, false, QStringLiteral("Connection timed out")); });
+        return id;
+    }
+    void watch(const QDBusPendingCall &call, quint64 id)
+    {
+        auto *w = new QDBusPendingCallWatcher(call, this);
+        connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, id] {
+            w->deleteLater();
+            if (w->isError()) {
+                qCWarning(lcWifi) << "joining" << m_pend.ssid << "failed:" << w->error().name() << w->error().message();
+                finish(id, false, describe(w->error()));
                 return;
-            *done = true;
-            if (!ok && !created.isEmpty())
-                if (auto c = findConnection(created))
-                    c->remove();
-            Q_EMIT joinFinished(ssid, ok, err);
-            schedule();
-        };
-        connect(ac.data(), &ActiveConnection::stateChangedReason, this, [finish](ActiveConnection::State st, ActiveConnection::Reason reason) {
-            if (st == ActiveConnection::Activated)
-                finish(true, QString());
-            else if (st == ActiveConnection::Deactivated || st == ActiveConnection::Deactivating) {
-                const bool pw = reason == ActiveConnection::NoSecrets || reason == ActiveConnection::LoginFailed;
-                finish(false, pw ? QStringLiteral("Incorrect password") : QStringLiteral("Could not connect"));
             }
+            // AddAndActivateConnection answers (path, active connection), ActivateConnection (active connection).
+            const auto args = w->reply().arguments();
+            const QString active = args.isEmpty() ? QString() : qvariant_cast<QDBusObjectPath>(args.last()).path();
+            const QString created = args.size() > 1 ? qvariant_cast<QDBusObjectPath>(args.first()).path() : QString();
+            if (m_pend.id != id)
+                return;
+            m_pend.created = created;
+            if (!m_pend.open) {
+                // The device already failed before the reply arrived: drop the profile we just made.
+                if (!m_pend.ok && !created.isEmpty())
+                    if (auto c = findConnection(created))
+                        c->remove();
+                return;
+            }
+            trackActive(id, active);
         });
-        if (ac->state() == ActiveConnection::Activated)
-            finish(true, QString());
-        QTimer::singleShot(45000, this, [finish] { finish(false, QStringLiteral("Connection timed out")); });
+    }
+    void trackActive(quint64 id, const QString &path)
+    {
+        if (path.isEmpty() || path == QLatin1String("/"))
+            return;
+        m_pend.ac = QSharedPointer<ActiveConnection>::create(path);
+        connect(m_pend.ac.data(), &ActiveConnection::stateChangedReason, this,
+                [this, id](ActiveConnection::State st, ActiveConnection::Reason reason) { onActiveState(id, st, reason); });
+        onActiveState(id, m_pend.ac->state(), ActiveConnection::None);
+    }
+    void onActiveState(quint64 id, ActiveConnection::State st, ActiveConnection::Reason reason)
+    {
+        if (st == ActiveConnection::Activated) {
+            finish(id, true, QString());
+        } else if (st == ActiveConnection::Deactivated || st == ActiveConnection::Deactivating) {
+            const bool pw = reason == ActiveConnection::NoSecrets || reason == ActiveConnection::LoginFailed
+                || isPasswordReason(m_pend.deviceReason);
+            finish(id, false, pw && m_pend.secured ? QStringLiteral("Incorrect password") : reasonText(m_pend.deviceReason));
+        }
+    }
+    void onDeviceState(Device::State now, Device::StateChangeReason reason)
+    {
+        if (!m_pend.open)
+            return;
+        if (reason != Device::NoReason && reason != Device::UnknownReason)
+            m_pend.deviceReason = reason;
+        if (now == Device::Failed) {
+            finish(m_pend.id, false, isPasswordReason(reason) && m_pend.secured ? QStringLiteral("Incorrect password") : reasonText(reason));
+        } else if (now == Device::Activated && m_dev) {
+            AccessPoint::Ptr ap = m_dev->activeAccessPoint();
+            if (ap && ap->ssid() == m_pend.ssid)
+                finish(m_pend.id, true, QString());
+        }
+    }
+    void finish(quint64 id, bool ok, const QString &err)
+    {
+        if (!m_pend.open || m_pend.id != id)
+            return;
+        m_pend.open = false;
+        m_pend.ok = ok;
+        if (!ok) {
+            qCWarning(lcWifi) << "could not join" << m_pend.ssid << ":" << err << "(device reason" << int(m_pend.deviceReason) << ")";
+            if (!m_pend.created.isEmpty())
+                if (auto c = findConnection(m_pend.created))
+                    c->remove();
+        }
+        m_pend.ac.reset();
+        Q_EMIT joinFinished(m_pend.ssid, ok, err);
+        schedule();
+    }
+    static bool isPasswordReason(Device::StateChangeReason r)
+    {
+        return r == Device::NoSecretsReason || r == Device::AuthSupplicantDisconnectReason || r == Device::AuthSupplicantFailedReason
+            || r == Device::AuthSupplicantTimeoutReason;
+    }
+    static QString reasonText(Device::StateChangeReason r)
+    {
+        switch (r) {
+        case Device::SsidNotFound:
+            return QStringLiteral("Network not found");
+        case Device::DhcpStartFailedReason:
+        case Device::DhcpErrorReason:
+        case Device::DhcpFailedReason:
+        case Device::ConfigUnavailableReason:
+            return QStringLiteral("The network did not hand out an address");
+        default:
+            return QStringLiteral("Could not connect");
+        }
+    }
+    static QString describe(const QDBusError &e)
+    {
+        const QString n = e.name();
+        if (n.contains(QLatin1String("PermissionDenied")) || n.contains(QLatin1String("NotAuthorized")) || n.contains(QLatin1String("AccessDenied")))
+            return QStringLiteral("Not allowed to change Wi-Fi networks");
+        if (n.contains(QLatin1String("InvalidProperty")) || n.contains(QLatin1String("InvalidSetting")) || n.contains(QLatin1String("MissingProperty")))
+            return QStringLiteral("Incorrect password");
+        return QStringLiteral("Could not connect");
     }
 
+    struct Pending {
+        QString ssid;
+        QString created;
+        QSharedPointer<ActiveConnection> ac;
+        Device::StateChangeReason deviceReason = Device::NoReason;
+        quint64 id = 0;
+        bool open = false;
+        bool ok = false;
+        bool secured = true;
+    };
+    Pending m_pend;
+    quint64 m_seq = 0;
     WirelessDevice::Ptr m_dev;
     QList<WifiNetwork> m_list;
     QTimer m_timer;
+    QTimer m_scanTimer;
     bool m_scanning = false;
 };
 
