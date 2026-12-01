@@ -28,7 +28,7 @@ PhoneTestCase {
         for (let i = 0; i < 6; ++i) {
             const col = i % 3, row = Math.floor(i / 3)
             fuzzyCompare(centers[i].x, screen.width / 2 + (col - 1) * 106, 0.5)
-            fuzzyCompare(centers[i].y, H - 21 - 92 - (row === 0 ? 112 : 0), 0.5)
+            fuzzyCompare(centers[i].y, H - KitTheme.safeBottom - 92 - (row === 0 ? 112 : 0), 0.5)
         }
         compare(find(screen, "callAvatar").visible, true)
         compare(find(screen, "callAvatar").size, 96)
