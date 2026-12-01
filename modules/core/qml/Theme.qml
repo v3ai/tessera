@@ -539,48 +539,11 @@ QtObject {
     }
 
     // ---------------------------------------------------------------- Kit token sync (not API)
-    // The previous values of the lines apps/kit/qml/KitTheme.qml copies verbatim (ctest kit.token_sync).
-    // Kept here until the Kit adopts the new token lines above (docs/core-requests/core.md); do not use.
+    // The Kit adopted the current token lines; its shared block (apps/kit/qml/KitTheme.qml) still has
+    // `accent: blue` (the Kit's accent is fixed, core's follows appearance.accent). This keeps that one
+    // line matching for ctest kit.token_sync until the Kit moves it out of the block
+    // (docs/core-requests/core.md); do not use.
     readonly property var _kitPrevious: QtObject {
-        readonly property color secondaryLabel: dark ? Qt.rgba(0.92, 0.92, 0.96, 0.60) : Qt.rgba(0.24, 0.24, 0.26, 0.60)
-        readonly property color tertiaryLabel: dark ? Qt.rgba(0.92, 0.92, 0.96, 0.30) : Qt.rgba(0.24, 0.24, 0.26, 0.30)
-        readonly property color quaternaryLabel: dark ? Qt.rgba(0.92, 0.92, 0.96, 0.16) : Qt.rgba(0.24, 0.24, 0.26, 0.18)
-        readonly property color secondaryBackground: dark ? "#1C1C1E" : "#F2F2F7"
-        readonly property color tertiaryBackground: dark ? "#2C2C2E" : "#FFFFFF"
-        readonly property color groupedBackground: dark ? "#000000" : "#F2F2F7"
-        readonly property color fill: dark ? Qt.rgba(0.47, 0.47, 0.50, 0.36) : Qt.rgba(0.47, 0.47, 0.50, 0.20)
-        readonly property color secondaryFill: dark ? Qt.rgba(0.47, 0.47, 0.50, 0.32) : Qt.rgba(0.47, 0.47, 0.50, 0.16)
-        readonly property color tertiaryFill: dark ? Qt.rgba(0.46, 0.46, 0.50, 0.24) : Qt.rgba(0.46, 0.46, 0.50, 0.12)
-        readonly property color separator: dark ? Qt.rgba(0.33, 0.33, 0.35, 0.65) : Qt.rgba(0.24, 0.24, 0.26, 0.29)
         readonly property color accent: blue
-        readonly property color blue: dark ? "#3B8CFF" : "#2F7BF6"
-        readonly property color green: dark ? "#3BD16F" : "#30C25A"
-        readonly property color red: dark ? "#FF5147" : "#F43D35"
-        readonly property color orange: dark ? "#FFA21A" : "#FF9300"
-        readonly property color yellow: dark ? "#FFD60F" : "#FFCB00"
-        readonly property color teal: dark ? "#45C8E0" : "#2FB0CC"
-        readonly property color indigo: dark ? "#6C68FF" : "#5753D9"
-        readonly property color purple: dark ? "#C25CF2" : "#A64BDA"
-        readonly property color pink: dark ? "#FF4069" : "#F52C5A"
-        readonly property color gray: "#8E8E93"
-        function _font(size, weight, family, spacing) {
-            return Qt.font({ family: family || fontFamily, pixelSize: Math.round(size * textScale),
-                             weight: boldText && weight < Font.DemiBold ? Font.DemiBold : weight,
-                             letterSpacing: spacing === undefined ? 0 : spacing })
-        }
-        readonly property font largeTitle: _font(34, Font.Bold, displayFontFamily, 0.2)
-        readonly property font title1: _font(28, Font.Bold, displayFontFamily, 0.2)
-        readonly property font title2: _font(22, Font.Bold, displayFontFamily, 0.1)
-        readonly property font title3: _font(20, Font.DemiBold)
-        readonly property font headline: _font(17, Font.DemiBold, undefined, -0.3)
-        readonly property font body: _font(17, Font.Normal, undefined, -0.3)
-        readonly property font callout: _font(16, Font.Normal, undefined, -0.2)
-        readonly property font subheadline: _font(15, Font.Normal, undefined, -0.2)
-        readonly property font footnote: _font(13, Font.Normal, undefined, -0.1)
-        readonly property font caption1: _font(12, Font.Normal)
-        readonly property font caption2: _font(11, Font.Normal, undefined, 0.05)
-        readonly property QtObject radius: QtObject {
-            readonly property real sheet: 12
-        }
     }
 }
