@@ -440,6 +440,39 @@ TestCase {
         tryCompare(r, "dragging", false, 2000)
     }
 
+    // Two-finger pinch about (cx, cy): the fingers start `d0` apart and end `d1` apart.
+    function pinchTouch(item, cx, cy, d0, d1, steps) {
+        const te = touchEvent(item)
+        te.press(0, item, cx - d0 / 2, cy).press(1, item, cx + d0 / 2, cy).commit()
+        for (let i = 1; i <= steps; ++i) {
+            const d = d0 + (d1 - d0) * i / steps
+            te.move(0, item, cx - d / 2, cy).move(1, item, cx + d / 2, cy).commit()
+            wait(16)
+        }
+        te.release(0, item, cx - d1 / 2, cy).release(1, item, cx + d1 / 2, cy).commit()
+    }
+
+    // The review page zooms with a pinch (PinchHandler; the pager must not take the spread for a
+    // page swipe) and rubber-bands back from below 1x.
+    function test_reviewPinchZooms() {
+        const s = make()
+        const r = takeAndOpenReview(s)
+        const pager = find(s, "reviewPager")
+        const page = pager.currentItem
+        verify(page)
+        tryVerify(function () { return r.heroMode === false }, 3000)
+        pinchTouch(s, 196, 400, 60, 240, 8)
+        tryVerify(function () { return page.zoomed }, 3000)
+        verify(page.zoom > 1.2, "spread zooms in, got " + page.zoom)
+        compare(pager.currentIndex, 0)
+        verify(r.open)
+        page.resetZoom()
+        tryVerify(function () { return !page.zoomed }, 2000)
+        pinchTouch(s, 196, 400, 240, 60, 8)
+        tryVerify(function () { return Math.abs(page.zoom - 1) < 0.02 }, 3000)
+        verify(r.open)
+    }
+
     function test_reviewPagesNewestFirst() {
         const s = make()
         mouseClick(find(s, "shutter"))

@@ -76,29 +76,43 @@ Item {
         onValueChanged: root._apply()
     }
 
-    PinchArea {
-        id: pinch
+    // Pinch through a PinchHandler on a plain Item, not a PinchArea: QQuickPinchArea declares its
+    // own `enabled`, which Qt 6.12 reports at load as overriding Item.enabled.
+    Item {
+        id: pinchArea
         anchors.fill: parent
-        property real startZoom: 1
-        onPinchStarted: (p) => {
-            zs.stop()
-            startZoom = zs.value
-            root._anchor(p.center.x, p.center.y)
-        }
-        onPinchUpdated: (p) => {
-            root._ax = p.center.x
-            root._ay = p.center.y
-            // Past the limits the photo resists like a rubber band.
-            let z = startZoom * p.scale
-            if (z < 1)
-                z = 1 - KitMotion.rubberBand(1 - z, 1, 0.9) * 0.45
-            else if (z > root.maxZoom)
-                z = root.maxZoom + KitMotion.rubberBand(z - root.maxZoom, root.maxZoom, 0.5) * 0.3
-            zs.snapTo(z)
-        }
-        onPinchFinished: {
-            if (zs.value < 1 || zs.value > root.maxZoom)
-                zs.animateTo(KitMotion.clamp(zs.value, 1, root.maxZoom), 0)
+
+        PinchHandler {
+            id: pinch
+            objectName: "zoomPinch"
+            target: null
+            // Like PinchArea: take the points as soon as two fingers move, so the views and
+            // cells below never see a click or a drag, and keep them (no hand-over to a pager).
+            dragThreshold: 2
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
+            property real startZoom: 1
+            onActiveChanged: {
+                if (active) {
+                    zs.stop()
+                    startZoom = zs.value
+                    root._anchor(centroid.position.x, centroid.position.y)
+                } else if (zs.value < 1 || zs.value > root.maxZoom) {
+                    zs.animateTo(KitMotion.clamp(zs.value, 1, root.maxZoom), 0)
+                }
+            }
+            onActiveScaleChanged: {
+                if (!active)
+                    return
+                root._ax = centroid.position.x
+                root._ay = centroid.position.y
+                // Past the limits the photo resists like a rubber band.
+                let z = startZoom * activeScale
+                if (z < 1)
+                    z = 1 - KitMotion.rubberBand(1 - z, 1, 0.9) * 0.45
+                else if (z > root.maxZoom)
+                    z = root.maxZoom + KitMotion.rubberBand(z - root.maxZoom, root.maxZoom, 0.5) * 0.3
+                zs.snapTo(z)
+            }
         }
 
         Flickable {
