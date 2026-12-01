@@ -65,3 +65,35 @@ Until then Music only supports remove (swipe) and "Play Next" / "Add to Queue".
 * A background-playback permission: when the shell parks the app (swiped away or suspended) playback stops with the
   process. If the shell wants music to continue, it needs to keep the process alive for apps that hold an MPRIS name
   in the `Playing` state.
+
+## 9. Sheet body drag and a morphing card (Kit)
+
+**What.** Now Playing must be dismissable by dragging anywhere on it and must grow out of the mini player. The Kit
+`Sheet` only drags by its header and cannot morph from another item, so Music now has its own `NowPlayingCard.qml`
+(one progress spring drives the card position, the artwork morph, the fade-in and the scale/dim of the content
+behind). Spec apps-media T31.
+
+**Proposed API.** `Sheet { bodyDrag: true }` that hands a downward drag over when the content Flickable is at its
+top, plus `presentFrom(item)` for an origin rectangle; or a generic `ExpandingCard { origin; progress }`.
+
+## 10. Media motion tokens and slider (Kit)
+
+**What.** Music uses local spring pairs: tap open/close `(0.50, 1.0)`, flick close `(0.50, 0.80)`, spring back
+`(0.40, 0.90)`, paused art `(0.45, 0.72)`, and a knob-less relative media slider (`MediaSlider.qml`: 7 -> 12 pt,
+relative drag, taps ignored). Camera and Photos use the same hero pairs.
+
+**Proposed API.** `KitMotion.heroOpen / heroFlick` (spec T32) and `Slider { style: "media"; relative: true }`.
+
+## 11. System output volume and outputs (services)
+
+**What.** The volume slider drives the player volume and "Play on" only lists this phone. On the device the slider
+should drive the system output volume and follow the hardware keys, and Play on should list PipeWire sinks /
+headphones; headphones unplugged should pause. Spec T35: a D-Bus `org.tessera.Audio` with `Volume`, `SetVolume`,
+`RouteChanged`, `FocusLost(resumable)`.
+
+## 12. Chrome material for floating capsules (Kit)
+
+**What.** The mini player capsule should be a blurred material on GL. On the software renderer `chromeFill` (94 %)
+still lets list text read through, so Music paints `groupedRowBackground` tinted with `chromeFill` (opaque).
+
+**Proposed API.** `KitMaterial { }` with an opaque software fallback.
