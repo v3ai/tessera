@@ -20,10 +20,16 @@ struct Notification
     QString iconName;   // app_icon argument (icon name or file path)
     QString imagePath;  // image-path hint
     QString category;
-    QString group;      // grouping key: appId, else appName
+    QString appKey;     // the app: appId, else appName (mutes and per-app settings use it)
+    QString thread;     // x-tessera-thread hint: its own group inside the app ("" = none)
+    QString group;      // grouping key: appKey, or appKey + "/" + thread
+    QString level = QStringLiteral("active"); // interruption level: passive, active, time-sensitive, critical
+    QString hiddenBody; // x-tessera-hidden-body: shown instead of "Notification" when previews are hidden
+    bool seen = false;      // listed on the lock screen until seen (unlock, banner shown, center opened)
+    bool silenced = false;  // arrived quietly because of Do Not Disturb or a mute
     QDateTime time;
     int urgency = 1;    // 0 low, 1 normal, 2 critical
-    QVariantList actions; // [{key, label}]
+    QVariantList actions; // [{key, label, destructive, auth}]
     bool transient = false; // banner only: never kept in the history, never persisted
     bool resident = false;  // survives an action invocation
     bool silent = false;    // suppress-sound hint: no haptic tick
@@ -48,7 +54,7 @@ public:
     enum Role {
         IdRole = Qt::UserRole + 1, AppIdRole, AppNameRole, SummaryRole, BodyRole, IconNameRole,
         ImagePathRole, CategoryRole, GroupRole, TimeRole, UrgencyRole, ActionsRole, TransientRole,
-        ResidentRole, SilentRole
+        ResidentRole, SilentRole, AppKeyRole, ThreadRole, LevelRole, HiddenBodyRole, SeenRole, SilencedRole
     };
     explicit NotificationModel(QObject *parent = nullptr);
 
@@ -67,6 +73,8 @@ public:
     void replace(int row, const Notification &n);
     void removeAt(int row);
     void clearAll();
+    // Marks the rows seen; returns how many changed.
+    int setSeen(const QList<int> &rows);
 
 Q_SIGNALS:
     void countChanged();
@@ -75,10 +83,13 @@ private:
     QList<Notification> m_items;
 };
 
-// The history grouped by app, newest group first, transient notifications left
-// out. This is what the lock screen and the Notification Center list.
-// Roles: key, appId, appName, iconName, count, latestTime, latestSummary,
-// latestBody, urgency (max), items (list of notification maps, newest first).
+// Notifications grouped by app (or app thread), newest group first, transient
+// notifications left out. Filters: All, Recent (not seen yet: the lock screen),
+// History (seen), Sections (recent groups, then history groups: one list for the
+// lock screen and the Notification Center with a history section).
+// Roles: key (unique in the model), groupKey (the store's grouping key), history,
+// appId, appName, appKey, iconName, count, latestTime, latestSummary, latestBody,
+// urgency (max), items (list of notification maps, newest first).
 class NotificationGroupModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -86,11 +97,12 @@ class NotificationGroupModel : public QAbstractListModel
     Q_PROPERTY(int count READ count NOTIFY countChanged)
 
 public:
+    enum Filter { All, Recent, History, Sections };
     enum Role {
         KeyRole = Qt::UserRole + 1, AppIdRole, AppNameRole, IconNameRole, CountRole, LatestTimeRole,
-        LatestSummaryRole, LatestBodyRole, UrgencyRole, ItemsRole
+        LatestSummaryRole, LatestBodyRole, UrgencyRole, ItemsRole, GroupKeyRole, HistoryRole, AppKeyRole
     };
-    explicit NotificationGroupModel(NotificationModel *source, QObject *parent = nullptr);
+    explicit NotificationGroupModel(NotificationModel *source, Filter filter = All, QObject *parent = nullptr);
 
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
@@ -105,7 +117,8 @@ Q_SIGNALS:
 private:
     struct Group
     {
-        QString key, appId, appName, iconName, latestSummary, latestBody;
+        QString key, groupKey, appId, appName, appKey, iconName, latestSummary, latestBody;
+        bool history = false;
         int count = 0;
         int urgency = 0;
         QDateTime latestTime;
@@ -116,5 +129,6 @@ private:
     QList<Group> compute() const;
 
     NotificationModel *m_source;
+    Filter m_filter;
     QList<Group> m_groups;
 };

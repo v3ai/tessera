@@ -5,6 +5,8 @@
 #include "notificationsadaptor.h"
 #include "registry.h"
 #include "session.h"
+#include "settingslinks.h"
+#include "settingsstore.h"
 #include "shellstate.h"
 
 #include <QDBusConnectionInterface>
@@ -76,17 +78,41 @@ QString clip(const QString &s, int max)
     return s.size() > max ? s.left(max) : s;
 }
 
-QVariantList clampActions(const QVariantList &in)
+// destructive / auth: action keys flagged by the x-tessera-action-destructive / -auth hints.
+QVariantList clampActions(const QVariantList &in, const QStringList &destructive = {}, const QStringList &auth = {})
 {
     QVariantList out;
     for (const QVariant &v : in) {
         if (out.size() >= kMaxActions)
             break;
-        QVariantMap m = v.toMap();
-        m[QStringLiteral("key")] = clip(m.value(QStringLiteral("key")).toString(), kMaxKeyLen);
-        m[QStringLiteral("label")] = clip(m.value(QStringLiteral("label")).toString(), kMaxLabelLen);
+        const QVariantMap src = v.toMap();
+        QVariantMap m;
+        m[QStringLiteral("key")] = clip(src.value(QStringLiteral("key")).toString(), kMaxKeyLen);
+        m[QStringLiteral("label")] = clip(src.value(QStringLiteral("label")).toString(), kMaxLabelLen);
+        const QString key = m.value(QStringLiteral("key")).toString();
+        m[QStringLiteral("destructive")] = src.value(QStringLiteral("destructive")).toBool() || destructive.contains(key);
+        m[QStringLiteral("auth")] = src.value(QStringLiteral("auth")).toBool() || auth.contains(key);
         out.append(m);
     }
+    return out;
+}
+
+// A hint that is a list of strings: "as" on the bus, a QStringList / list from QML, or "a,b".
+QStringList stringList(const QVariant &v)
+{
+    if (v.canConvert<QDBusArgument>()) {
+        const QDBusArgument arg = qvariant_cast<QDBusArgument>(v);
+        if (arg.currentSignature() != QLatin1String("as"))
+            return {};
+        QStringList l;
+        arg >> l;
+        return l;
+    }
+    if (v.typeId() == QMetaType::QString)
+        return v.toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
+    QStringList out;
+    for (const QVariant &e : v.toList())
+        out.append(e.toString());
     return out;
 }
 constexpr int kTransientLifetimeMs = 8000;
@@ -97,8 +123,19 @@ const char kBusPath[] = "/org/freedesktop/Notifications";
 NotificationStore::NotificationStore(QObject *parent)
     : QObject(parent)
     , m_model(new NotificationModel(this))
-    , m_groups(new NotificationGroupModel(m_model, this))
+    , m_groups(new NotificationGroupModel(m_model, NotificationGroupModel::All, this))
+    , m_sections(new NotificationGroupModel(m_model, NotificationGroupModel::Sections, this))
+    , m_recent(new NotificationGroupModel(m_model, NotificationGroupModel::Recent, this))
+    , m_history(new NotificationGroupModel(m_model, NotificationGroupModel::History, this))
 {
+    // recentCount / historyCount / silencedCount follow every change of the list.
+    auto counts = [this] { Q_EMIT seenChanged(); };
+    connect(m_model, &QAbstractItemModel::rowsInserted, this, counts);
+    connect(m_model, &QAbstractItemModel::rowsRemoved, this, counts);
+    connect(m_model, &QAbstractItemModel::dataChanged, this, counts);
+    connect(m_model, &QAbstractItemModel::modelReset, this, counts);
+    m_muteTimer.setSingleShot(true);
+    connect(&m_muteTimer, &QTimer::timeout, this, &NotificationStore::expireMutes);
     m_expiry.setSingleShot(true);
     connect(&m_expiry, &QTimer::timeout, this, [this] {
         const qint64 t = QDateTime::currentMSecsSinceEpoch();
@@ -124,6 +161,68 @@ NotificationStore::NotificationStore(QObject *parent)
     connect(state, &ShellState::doNotDisturbChanged, this, [this, state] {
         setDoNotDisturb(state->property("doNotDisturb").toBool());
     });
+    m_locked = state->property("locked").toBool();
+    connect(state, &ShellState::lockedChanged, this, [this, state] {
+        const bool locked = state->property("locked").toBool();
+        if (locked == m_locked)
+            return;
+        const bool before = previewsHidden();
+        m_locked = locked;
+        if (before != previewsHidden())
+            Q_EMIT previewsChanged();
+    });
+    readPreviews();
+    connect(SettingsStore::instance(), &SettingsStore::revisionChanged, this, &NotificationStore::readPreviews);
+}
+
+// ------------------------------------------------------------- previews
+
+void NotificationStore::readPreviews()
+{
+    const QVariant v = SettingsStore::instance()->value(QStringLiteral("notifications.previews"));
+    QString mode = QStringLiteral("whenUnlocked");
+    if (v.typeId() == QMetaType::Bool) {
+        mode = v.toBool() ? QStringLiteral("always") : QStringLiteral("never");
+    } else if (v.isValid()) {
+        const QString s = v.toString();
+        if (s == QLatin1String("always") || s == QLatin1String("never") || s == QLatin1String("whenUnlocked"))
+            mode = s;
+        else if (s == QLatin1String("true") || s == QLatin1String("false"))
+            mode = s == QLatin1String("true") ? QStringLiteral("always") : QStringLiteral("never");
+    }
+    if (mode == m_previewsMode)
+        return;
+    m_previewsMode = mode;
+    Q_EMIT previewsChanged();
+}
+
+bool NotificationStore::previewsHidden() const
+{
+    return m_previewsMode == QLatin1String("never") || (m_previewsMode == QLatin1String("whenUnlocked") && m_locked);
+}
+
+int NotificationStore::recentCount() const
+{
+    int n = 0;
+    for (const Notification &x : m_model->items())
+        n += (!x.transient && !x.seen) ? 1 : 0;
+    return n;
+}
+
+int NotificationStore::historyCount() const
+{
+    int n = 0;
+    for (const Notification &x : m_model->items())
+        n += (!x.transient && x.seen) ? 1 : 0;
+    return n;
+}
+
+int NotificationStore::silencedCount() const
+{
+    int n = 0;
+    for (const Notification &x : m_model->items())
+        n += (!x.transient && !x.seen && x.silenced) ? 1 : 0;
+    return n;
 }
 
 NotificationStore::~NotificationStore()
@@ -160,6 +259,8 @@ NotificationStore *NotificationStore::create(QQmlEngine *, QJSEngine *)
 
 QDateTime NotificationStore::now() const
 {
+    if (m_nowOverride.isValid())
+        return m_nowOverride;
     const QString fake = Session::instance()->fakeTime();
     if (!fake.isEmpty()) {
         const QDateTime d = QDateTime::fromString(fake, Qt::ISODate);
@@ -237,16 +338,119 @@ void NotificationStore::setDoNotDisturb(bool on)
     Q_EMIT doNotDisturbChanged();
 }
 
-void NotificationStore::setMuted(const QString &appId, bool muted)
+// ------------------------------------------------------------------- mutes
+
+bool NotificationStore::isMuted(const QString &appId) const
 {
-    if (appId.isEmpty() || m_muted.contains(appId) == muted)
+    const auto it = m_muted.constFind(appId);
+    return it != m_muted.cend() && (it.value() == 0 || it.value() > now().toMSecsSinceEpoch());
+}
+
+double NotificationStore::mutedUntil(const QString &appId) const
+{
+    return isMuted(appId) ? double(m_muted.value(appId)) : -1.0;
+}
+
+QStringList NotificationStore::mutedApps() const
+{
+    QStringList out;
+    for (auto it = m_muted.cbegin(); it != m_muted.cend(); ++it)
+        if (isMuted(it.key()))
+            out.append(it.key());
+    out.sort();
+    return out;
+}
+
+void NotificationStore::setMuted(const QString &appId, const QVariant &until)
+{
+    if (appId.isEmpty())
         return;
-    if (muted)
-        m_muted.insert(appId);
-    else
+    qint64 end = -1; // -1: unmute
+    if (until.typeId() == QMetaType::Bool)
+        end = until.toBool() ? 0 : -1;
+    else if (until.isValid())
+        end = qMax<qint64>(0, qint64(until.toDouble()));
+    if (end > 0 && end <= now().toMSecsSinceEpoch())
+        end = -1; // already over
+    const bool had = m_muted.contains(appId);
+    if (end < 0) {
+        if (!had)
+            return;
         m_muted.remove(appId);
+    } else {
+        if (had && m_muted.value(appId) == end)
+            return;
+        m_muted.insert(appId, end);
+    }
+    scheduleMuteExpiry();
     Q_EMIT mutedChanged();
     scheduleSave();
+}
+
+void NotificationStore::expireMutes()
+{
+    const qint64 t = now().toMSecsSinceEpoch();
+    bool changed = false;
+    for (auto it = m_muted.begin(); it != m_muted.end();) {
+        if (it.value() > 0 && it.value() <= t) {
+            it = m_muted.erase(it);
+            changed = true;
+        } else {
+            ++it;
+        }
+    }
+    scheduleMuteExpiry();
+    if (changed) {
+        Q_EMIT mutedChanged();
+        scheduleSave();
+    }
+}
+
+void NotificationStore::scheduleMuteExpiry()
+{
+    qint64 next = 0;
+    for (auto it = m_muted.cbegin(); it != m_muted.cend(); ++it)
+        if (it.value() > 0 && (next == 0 || it.value() < next))
+            next = it.value();
+    if (next == 0) {
+        m_muteTimer.stop();
+        return;
+    }
+    const qint64 wait = qBound<qint64>(1, next - now().toMSecsSinceEpoch(), qint64(24) * 3600 * 1000);
+    m_muteTimer.start(int(wait));
+}
+
+void NotificationStore::setNowOverride(const QDateTime &t)
+{
+    m_nowOverride = t;
+    expireMutes();
+}
+
+// ------------------------------------------------------------------- seen
+
+void NotificationStore::markSeen(int id)
+{
+    const int row = m_model->indexOfId(uint(id));
+    if (row >= 0 && m_model->setSeen({row}) > 0)
+        scheduleSave();
+}
+
+void NotificationStore::markAllSeen()
+{
+    QList<int> rows;
+    for (int i = 0; i < m_model->count(); ++i)
+        rows.append(i);
+    if (m_model->setSeen(rows) > 0)
+        scheduleSave();
+}
+
+QString NotificationStore::levelFor(int urgency, const QString &hint)
+{
+    if (hint == QLatin1String("passive") || hint == QLatin1String("active") || hint == QLatin1String("critical"))
+        return hint;
+    if (hint == QLatin1String("time-sensitive") || hint == QLatin1String("timeSensitive"))
+        return QStringLiteral("time-sensitive");
+    return urgency <= 0 ? QStringLiteral("passive") : urgency >= 2 ? QStringLiteral("critical") : QStringLiteral("active");
 }
 
 // --------------------------------------------------------------------- post
@@ -279,14 +483,22 @@ int NotificationStore::post(const QVariantMap &f)
     const QImage raw = f.value(QStringLiteral("rawImage")).value<QImage>();
     n.category = clip(f.value(QStringLiteral("category")).toString(), kMaxAppLen);
     n.urgency = qBound(0, f.value(QStringLiteral("urgency"), 1).toInt(), 2);
-    n.actions = clampActions(f.value(QStringLiteral("actions")).toList());
+    n.level = levelFor(n.urgency, f.value(QStringLiteral("interruption")).toString());
+    if (n.level == QLatin1String("critical"))
+        n.urgency = 2;
+    n.thread = clip(f.value(QStringLiteral("thread")).toString(), kMaxAppLen);
+    n.hiddenBody = clip(f.value(QStringLiteral("hiddenBody")).toString(), kMaxSummaryLen);
+    n.actions = clampActions(f.value(QStringLiteral("actions")).toList(),
+                             stringList(f.value(QStringLiteral("destructiveActions"))),
+                             stringList(f.value(QStringLiteral("authActions"))));
     n.transient = f.value(QStringLiteral("transient")).toBool();
     n.resident = f.value(QStringLiteral("resident")).toBool();
     n.silent = f.value(QStringLiteral("silent")).toBool();
     n.expireTimeout = f.value(QStringLiteral("expireTimeout"), -1).toInt();
     if (n.appName.isEmpty())
         n.appName = n.appId.isEmpty() ? tr("Notification") : n.appId;
-    n.group = n.appId.isEmpty() ? n.appName : n.appId;
+    n.appKey = n.appId.isEmpty() ? n.appName : n.appId;
+    n.group = n.thread.isEmpty() ? n.appKey : n.appKey + QLatin1Char('/') + n.thread;
     n.time = now();
     // Settings > Notifications > <app>: Allow (drop), Banners (list only), Sounds (marked silent).
     // Live: read from the shared store at post time. Critical notifications always get through.
@@ -310,10 +522,26 @@ int NotificationStore::post(const QVariantMap &f)
         n.expiresAt = nowMs + kTransientLifetimeMs;
     }
 
+    // Delivery policy (interruption levels): passive never pops up; active is held back by Do Not
+    // Disturb, a mute or the app's Banners switch; time-sensitive passes Do Not Disturb (Focus
+    // setting focus.allowTimeSensitive, on by default); critical always passes.
+    const bool muted = isMuted(n.appKey);
+    const bool allowTimeSensitive = SettingsStore::instance()->value(QStringLiteral("focus.allowTimeSensitive"), true).toBool();
+    bool allowed = false;
+    if (n.level == QLatin1String("critical"))
+        allowed = true;
+    else if (n.level == QLatin1String("time-sensitive"))
+        allowed = !muted && appBanners && (!m_dnd || allowTimeSensitive);
+    else if (n.level == QLatin1String("active"))
+        allowed = !muted && appBanners && !m_dnd;
+    n.silenced = !allowed && n.level != QLatin1String("passive") && (m_dnd || muted);
+
     bool changed = true;
     if (row >= 0) {
         const Notification &old = m_model->items().at(row);
         changed = old.summary != n.summary || old.body != n.body;
+        if (!changed)
+            n.seen = old.seen;   // only news goes back to the lock screen
         m_model->replace(row, n);
     } else {
         m_model->prepend(n);
@@ -331,7 +559,6 @@ int NotificationStore::post(const QVariantMap &f)
         Q_EMIT posted(id);
 
     const bool quiet = f.value(QStringLiteral("quiet")).toBool();
-    const bool allowed = n.urgency == 2 || (n.urgency > 0 && !m_dnd && !m_muted.contains(n.group) && appBanners);
     if (!quiet && changed && allowed)
         Q_EMIT banner(id);
     return id;
@@ -371,6 +598,12 @@ uint NotificationStore::dbusNotify(const QString &appName, uint replacesId, cons
     f[QStringLiteral("transient")] = hints.value(QStringLiteral("transient")).toBool();
     f[QStringLiteral("resident")] = hints.value(QStringLiteral("resident")).toBool();
     f[QStringLiteral("silent")] = hints.value(QStringLiteral("suppress-sound")).toBool();
+    // Tessera extensions (spec lockscreen.md 6.1, 9, 12.1).
+    f[QStringLiteral("interruption")] = hints.value(QStringLiteral("x-tessera-interruption")).toString();
+    f[QStringLiteral("thread")] = hints.value(QStringLiteral("x-tessera-thread")).toString();
+    f[QStringLiteral("hiddenBody")] = hints.value(QStringLiteral("x-tessera-hidden-body")).toString();
+    f[QStringLiteral("destructiveActions")] = stringList(hints.value(QStringLiteral("x-tessera-action-destructive")));
+    f[QStringLiteral("authActions")] = stringList(hints.value(QStringLiteral("x-tessera-action-auth")));
 
     QVariantList acts;
     for (qsizetype i = 0; i + 1 < actions.size() && acts.size() < kMaxActions; i += 2)
@@ -437,12 +670,21 @@ void NotificationStore::clear()
 
 void NotificationStore::clearGroup(const QString &key)
 {
+    const QString suffix = QStringLiteral("#history");
+    const bool historyOnly = key.endsWith(suffix);
+    const QString group = historyOnly ? key.chopped(suffix.size()) : key;
     QList<uint> ids;
     for (const Notification &n : m_model->items())
-        if (n.group == key)
+        if (n.group == group && (!historyOnly || n.seen))
             ids.append(n.id);
     for (uint id : ids)
         close(id, Dismissed);
+}
+
+void NotificationStore::clearIds(const QVariantList &ids)
+{
+    for (const QVariant &v : ids)
+        close(v.toUInt(), Dismissed);
 }
 
 void NotificationStore::invokeAction(int id, const QString &key)
@@ -470,6 +712,43 @@ void NotificationStore::activate(int id)
         invokeAction(id, QStringLiteral("default"));
     else
         close(uint(id), Dismissed);
+}
+
+void NotificationStore::requestUnlock(int id, const QString &key)
+{
+    if (m_model->indexOfId(uint(id)) < 0)
+        return;
+    m_pendingId = uint(id);
+    m_pendingKey = key;
+    Q_EMIT pendingChanged();
+    Q_EMIT unlockRequested(id);
+}
+
+void NotificationStore::runPending()
+{
+    const uint id = m_pendingId;
+    const QString key = m_pendingKey;
+    dropPending();
+    if (id == 0)
+        return;
+    if (key == QLatin1String("tessera:settings")) {
+        // "Notification settings" from the Options menu of a locked notification.
+        SettingsLinks::instance()->open(QStringLiteral("notifications"));
+        return;
+    }
+    if (key.isEmpty())
+        activate(int(id));
+    else
+        invokeAction(int(id), key);
+}
+
+void NotificationStore::dropPending()
+{
+    if (m_pendingId == 0 && m_pendingKey.isEmpty())
+        return;
+    m_pendingId = 0;
+    m_pendingKey.clear();
+    Q_EMIT pendingChanged();
 }
 
 QVariantMap NotificationStore::get(int id) const
@@ -584,9 +863,14 @@ void NotificationStore::saveNow()
     for (const Notification &n : list)
         if (!n.transient)
             items.append(QJsonObject::fromVariantMap(n.toMap()));
+    // Mutes until unmuted as plain strings (the old format), timed ones as {app, until}.
     QJsonArray muted;
-    for (const QString &m : std::as_const(m_muted))
-        muted.append(m);
+    for (auto it = m_muted.cbegin(); it != m_muted.cend(); ++it) {
+        if (it.value() == 0)
+            muted.append(it.key());
+        else
+            muted.append(QJsonObject{{QStringLiteral("app"), it.key()}, {QStringLiteral("until"), it.value()}});
+    }
     const QJsonObject root{{QStringLiteral("version"), 1},
                            {QStringLiteral("nextId"), qint64(m_nextId)},
                            {QStringLiteral("muted"), muted},
@@ -619,8 +903,17 @@ void NotificationStore::load()
     }
     const QJsonObject root = doc.object();
     m_muted.clear();
-    for (const QJsonValue &v : root.value(QStringLiteral("muted")).toArray())
-        m_muted.insert(v.toString());
+    for (const QJsonValue &v : root.value(QStringLiteral("muted")).toArray()) {
+        if (v.isString() && !v.toString().isEmpty()) {
+            m_muted.insert(v.toString(), 0);
+        } else if (v.isObject()) {
+            const QString app = v.toObject().value(QStringLiteral("app")).toString();
+            const qint64 until = v.toObject().value(QStringLiteral("until")).toInteger();
+            if (!app.isEmpty() && until > now().toMSecsSinceEpoch())
+                m_muted.insert(app, until);
+        }
+    }
+    scheduleMuteExpiry();
     Q_EMIT mutedChanged();
 
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();

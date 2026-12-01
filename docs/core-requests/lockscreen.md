@@ -8,10 +8,9 @@
 - Workaround meanwhile: `locked` turns false when the layer has left; `lockProgress` runs 0 -> 1 during the exit.
 
 ## Pending launch after unlock (notifications, camera)
-- Status: open
-- Need: shared `ShellState.pendingLaunchAppId` (see docs/core-requests/notifications.md). The lock screen already does this privately for its camera button (`pendingAppId`).
-- Workaround meanwhile: tapping a notification on the lock screen still does nothing. The camera button now prefers an exact camera appId/name over the first search hit.
-- Priority: high.
+- Status: adopted. The lock screen launches `ShellState.pendingLaunchAppId` after a successful unlock (through
+  `ShellState.beginLaunch`) and then runs `NotificationStore.runPending()`; cancelling clears both. The camera button uses the
+  same property (the private `pendingAppId` is gone).
 
 ## Flashlight backend and camera app
 - Status: open
@@ -29,3 +28,49 @@
 - Pending launch after unlock: **done.** `ShellState.pendingLaunchAppId` (string). Notifications set it and ask to unlock; the lock screen launches it after a successful unlock and clears it (also clears it when the unlock is cancelled). `ShellState.reset()` clears it. The modules' README `Writes:` lines must list it when they adopt it.
 - Flashlight backend: **declined for core** (services).
 - Setting the passcode: **done in core.** New `Passcode` singleton (see setup.md). A settings UI is still needed to call `Passcode.set()` after setup.
+
+## EdgeSwipeArea axis lock (spec lockscreen.md 2.4, task CORE-1)
+- Status: open
+- Need: `EdgeSwipeArea.axisLock` (default true for vertical edges): when the first 6 pt of motion are outside the 1.2 cone the
+  area does not activate (or gives its grab up) so a sideways DragHandler under it gets the drag.
+- Why: the unlock areas take the grab with `CanTakeOverFromAnything` even for sideways drags (side swipes on the lock screen,
+  P2) and then only ignore the motion.
+- Workaround meanwhile: the unlock areas no longer cover the notification list (bottom zone + empty wallpaper above the list),
+  and a drag whose start is mostly sideways (|lateral| > 1.2 |distance|) never lifts the layer.
+
+## Lock clock size and layout grid (spec lockscreen.md 3.1)
+- Status: open
+- Need: `Theme.lockClock` at 108 pt (today 96 pt), plus layout tokens for the lock grid if other modules (cover sheet,
+  always-on) should share them: date line top 76, clock cap top 98, content list bottom `screenHeight - 128`.
+- Why: the spec's grid; the lock screen keeps a local `clockFont` (108 pt, same family/weight/tracking as `Theme.lockClock`).
+- Workaround meanwhile: local `LockScreen.clockFont`, `dateTop`, `clockTop`, `clockBottom`, `listBottom`.
+
+## ShellState.ncShown and the cover sheet (spec lockscreen.md 11.1, task CORE-2)
+- Status: open
+- Need: `ShellState.ncShown` (real 0..1, written by notifications) for the position of the cover sheet; the lock screen would
+  draw the sheet (`locked || ncShown > 0`, `y = -(1 - ncShown) * height` while unlocked) and NotificationCenter stops drawing its
+  own (`drawsSheet: false`).
+- Why: one surface for the lock screen and the Notification Center (same clock, list, controls).
+- Workaround meanwhile: NotificationCenter keeps drawing its own sheet; the shared list component (`LockScreenNotifications`)
+  already carries the history header, so both look alike. `test_coverSheetFollowsNcShown` waits for this.
+
+## Settings keys (docs/SETTINGS-KEYS.md)
+- Status: open
+- Need: document `notifications.lockDisplay` ("count" | "stack" | "list", default "stack", read by the lock screen) and
+  `sound.keyboardHaptics` (bool, default false: passcode key ticks).
+- Workaround meanwhile: read with defaults through `SettingsStore`.
+
+## Emergency dialer
+- Status: open
+- Need: a way to start an emergency call screen from the lock screen (services/telephony or a dialer app with an
+  "emergency" entry point).
+- Why: the passcode pad's bottom row has an Emergency button (4.3); it stays hidden (`PasscodePad.emergencyAvailable`) until
+  something can handle it.
+
+## Media mock transport and output picker (spec lockscreen.md 3.6)
+- Status: open
+- Need (services): the mock `Media.next()` / `previous()` change to another mock track (today they do nothing in mock
+  mode), and an output list (`Media.outputs`, `Media.setOutput(id)`) for the "Play on" button.
+- Why: the now playing platter has previous / next and an output button; in mock mode they have no visible effect.
+- Workaround meanwhile: the platter emits `transportInvoked(action)` / `outputRequested()`; the output button does nothing else.
+

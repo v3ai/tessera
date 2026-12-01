@@ -15,6 +15,12 @@ QVariantMap Notification::toMap() const
         {QStringLiteral("imagePath"), imagePath},
         {QStringLiteral("category"), category},
         {QStringLiteral("group"), group},
+        {QStringLiteral("appKey"), appKey},
+        {QStringLiteral("thread"), thread},
+        {QStringLiteral("level"), level},
+        {QStringLiteral("hiddenBody"), hiddenBody},
+        {QStringLiteral("seen"), seen},
+        {QStringLiteral("silenced"), silenced},
         {QStringLiteral("time"), time},
         {QStringLiteral("urgency"), urgency},
         {QStringLiteral("actions"), actions},
@@ -38,6 +44,14 @@ Notification Notification::fromMap(const QVariantMap &m)
     n.imagePath = m.value(QStringLiteral("imagePath")).toString();
     n.category = m.value(QStringLiteral("category")).toString();
     n.group = m.value(QStringLiteral("group")).toString();
+    n.appKey = m.value(QStringLiteral("appKey")).toString();
+    if (n.appKey.isEmpty())
+        n.appKey = n.appId.isEmpty() ? n.appName : n.appId;
+    n.thread = m.value(QStringLiteral("thread")).toString();
+    n.level = m.value(QStringLiteral("level"), QStringLiteral("active")).toString();
+    n.hiddenBody = m.value(QStringLiteral("hiddenBody")).toString();
+    n.seen = m.value(QStringLiteral("seen")).toBool();
+    n.silenced = m.value(QStringLiteral("silenced")).toBool();
     n.time = m.value(QStringLiteral("time")).toDateTime();
     n.urgency = qBound(0, m.value(QStringLiteral("urgency"), 1).toInt(), 2);
     n.actions = m.value(QStringLiteral("actions")).toList();
@@ -68,7 +82,8 @@ QHash<int, QByteArray> NotificationModel::roleNames() const
         {BodyRole, "body"}, {IconNameRole, "iconName"}, {ImagePathRole, "imagePath"},
         {CategoryRole, "category"}, {GroupRole, "group"}, {TimeRole, "time"}, {UrgencyRole, "urgency"},
         {ActionsRole, "actions"}, {TransientRole, "transient"}, {ResidentRole, "resident"},
-        {SilentRole, "silent"},
+        {SilentRole, "silent"}, {AppKeyRole, "appKey"}, {ThreadRole, "thread"}, {LevelRole, "level"},
+        {HiddenBodyRole, "hiddenBody"}, {SeenRole, "seen"}, {SilencedRole, "silenced"},
     };
 }
 
@@ -93,6 +108,12 @@ QVariant NotificationModel::data(const QModelIndex &index, int role) const
     case TransientRole: return n.transient;
     case ResidentRole: return n.resident;
     case SilentRole: return n.silent;
+    case AppKeyRole: return n.appKey;
+    case ThreadRole: return n.thread;
+    case LevelRole: return n.level;
+    case HiddenBodyRole: return n.hiddenBody;
+    case SeenRole: return n.seen;
+    case SilencedRole: return n.silenced;
     default: return {};
     }
 }
@@ -153,18 +174,36 @@ void NotificationModel::clearAll()
     Q_EMIT countChanged();
 }
 
+int NotificationModel::setSeen(const QList<int> &rows)
+{
+    int changed = 0;
+    int first = -1, last = -1;
+    for (int row : rows) {
+        if (row < 0 || row >= m_items.size() || m_items.at(row).seen)
+            continue;
+        m_items[row].seen = true;
+        ++changed;
+        first = first < 0 ? row : qMin(first, row);
+        last = qMax(last, row);
+    }
+    if (changed > 0)
+        Q_EMIT dataChanged(index(first), index(last), {SeenRole});
+    return changed;
+}
+
 // ------------------------------------------------------- NotificationGroupModel
 
 bool NotificationGroupModel::Group::sameAs(const Group &o) const
 {
-    return key == o.key && appId == o.appId && appName == o.appName && iconName == o.iconName
+    return key == o.key && groupKey == o.groupKey && history == o.history && appKey == o.appKey && appId == o.appId && appName == o.appName && iconName == o.iconName
            && count == o.count && urgency == o.urgency && latestTime == o.latestTime
            && latestSummary == o.latestSummary && latestBody == o.latestBody && items == o.items;
 }
 
-NotificationGroupModel::NotificationGroupModel(NotificationModel *source, QObject *parent)
+NotificationGroupModel::NotificationGroupModel(NotificationModel *source, Filter filter, QObject *parent)
     : QAbstractListModel(parent)
     , m_source(source)
+    , m_filter(filter)
 {
     auto rb = [this] { rebuild(); };
     connect(source, &QAbstractItemModel::rowsInserted, this, rb);
@@ -186,6 +225,7 @@ QHash<int, QByteArray> NotificationGroupModel::roleNames() const
         {KeyRole, "key"}, {AppIdRole, "appId"}, {AppNameRole, "appName"}, {IconNameRole, "iconName"},
         {CountRole, "count"}, {LatestTimeRole, "latestTime"}, {LatestSummaryRole, "latestSummary"},
         {LatestBodyRole, "latestBody"}, {UrgencyRole, "urgency"}, {ItemsRole, "items"},
+        {GroupKeyRole, "groupKey"}, {HistoryRole, "history"}, {AppKeyRole, "appKey"},
     };
 }
 
@@ -205,6 +245,9 @@ QVariant NotificationGroupModel::data(const QModelIndex &index, int role) const
     case LatestBodyRole: return g.latestBody;
     case UrgencyRole: return g.urgency;
     case ItemsRole: return g.items;
+    case GroupKeyRole: return g.groupKey;
+    case HistoryRole: return g.history;
+    case AppKeyRole: return g.appKey;
     default: return {};
     }
 }
@@ -218,33 +261,47 @@ QVariantMap NotificationGroupModel::get(int row) const
             {QStringLiteral("appName"), g.appName}, {QStringLiteral("iconName"), g.iconName},
             {QStringLiteral("count"), g.count}, {QStringLiteral("latestTime"), g.latestTime},
             {QStringLiteral("latestSummary"), g.latestSummary}, {QStringLiteral("latestBody"), g.latestBody},
-            {QStringLiteral("urgency"), g.urgency}, {QStringLiteral("items"), g.items}};
+            {QStringLiteral("urgency"), g.urgency}, {QStringLiteral("items"), g.items},
+            {QStringLiteral("groupKey"), g.groupKey}, {QStringLiteral("history"), g.history},
+            {QStringLiteral("appKey"), g.appKey}};
 }
 
 QList<NotificationGroupModel::Group> NotificationGroupModel::compute() const
 {
     QList<Group> out;
-    for (const Notification &n : m_source->items()) {
-        if (n.transient)
-            continue;
-        auto it = std::find_if(out.begin(), out.end(), [&](const Group &g) { return g.key == n.group; });
-        if (it == out.end()) {
-            Group g;
-            g.key = n.group;
-            g.appId = n.appId;
-            g.appName = n.appName;
-            g.iconName = n.iconName;
-            g.latestTime = n.time;
-            g.latestSummary = n.summary;
-            g.latestBody = n.body;
-            out.append(g);
-            it = out.end() - 1;
+    // One pass per section: recent (not seen) first, then history (seen). All has a single pass.
+    const QList<bool> passes = m_filter == All ? QList<bool>{false}
+                               : m_filter == Recent ? QList<bool>{false}
+                               : m_filter == History ? QList<bool>{true}
+                                                     : QList<bool>{false, true};
+    for (const bool historyPass : passes) {
+        const qsizetype passStart = out.size();
+        for (const Notification &n : m_source->items()) {
+            if (n.transient || (m_filter != All && n.seen != historyPass))
+                continue;
+            const QString key = (m_filter == Sections && historyPass) ? n.group + QStringLiteral("#history") : n.group;
+            auto it = std::find_if(out.begin() + passStart, out.end(), [&](const Group &g) { return g.key == key; });
+            if (it == out.end()) {
+                Group g;
+                g.key = key;
+                g.groupKey = n.group;
+                g.history = historyPass;
+                g.appId = n.appId;
+                g.appName = n.appName;
+                g.appKey = n.appKey;
+                g.iconName = n.iconName;
+                g.latestTime = n.time;
+                g.latestSummary = n.summary;
+                g.latestBody = n.body;
+                out.append(g);
+                it = out.end() - 1;
+            }
+            it->count++;
+            it->urgency = qMax(it->urgency, n.urgency);
+            if (it->iconName.isEmpty())
+                it->iconName = n.iconName;
+            it->items.append(n.toMap());
         }
-        it->count++;
-        it->urgency = qMax(it->urgency, n.urgency);
-        if (it->iconName.isEmpty())
-            it->iconName = n.iconName;
-        it->items.append(n.toMap());
     }
     return out;
 }

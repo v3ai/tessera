@@ -11,6 +11,7 @@
 // wallpaper can zoom the home screen into place. `locked` flips to false once
 // the layer has left, so that zoom is not cut short.
 import QtQuick
+import QtQuick.Effects
 import Tessera.Core
 import Tessera.Services
 import Tessera.Wallpaper
@@ -27,11 +28,73 @@ Item {
     readonly property real padShown: pad.value
     // How far the layer is lifted, px (0 = resting, height = gone).
     readonly property real lift: layerLift.value
-    // App to open right after the next successful unlock (camera button).
-    property string pendingAppId: ""
-    // Notification action to send after the next successful unlock.
-    property var pendingAction: null
     readonly property real travel: height * 0.4
+    // Bottom strip where an upward drag unlocks (spec: 80 pt, quick controls and home indicator).
+    readonly property real unlockZone: 80
+    // Bottom edge of the content list (live activities, now playing, notifications).
+    readonly property real listBottom: height - 128
+    // How long the charging line replaces the date (on connect, on wake, on a tap on the clock).
+    property int chargingDwell: 4000
+    // Top of the content block (now playing / notifications); above it is empty wallpaper.
+    readonly property real contentTop: mediaCard.visible ? mediaCard.y : notificationsTop
+    readonly property real notificationsTop: pile.visible ? pile.y : (notifications.visible ? notifications.y : listBottom)
+
+    // ---- layout grid (spec lockscreen.md 3.1, FP4 points)
+    readonly property real dateTop: 76
+    readonly property real clockTop: 98
+    // The clock block ends here; the content may grow up to `freeTop` (24 pt below it).
+    readonly property real clockBottom: 190
+    readonly property real freeTop: clockBottom + 24
+    // 108 pt clock (Theme.lockClock is 96 pt: local token, see docs/core-requests/lockscreen.md).
+    readonly property font clockFont: Qt.font({ family: Theme.lockClock.family, pixelSize: 108,
+                                                weight: Theme.lockClock.weight, letterSpacing: Theme.lockClock.letterSpacing })
+
+    // ---- recent notifications: display modes and history (3.7, 11.3)
+    // Settings notifications.lockDisplay: "count" | "stack" (default) | "list".
+    readonly property string displayMode: {
+        // (the revision is used, so the compiled binding keeps the dependency)
+        var m = SettingsStore.revision >= 0 ? SettingsStore.value("notifications.lockDisplay", "stack") : ""
+        return m === "count" || m === "list" ? m : "stack"
+    }
+    // A tap on the pile / the count shows the list until the next lock.
+    property bool listForced: false
+    // History revealed by an upward drag on the middle of the screen or the list.
+    property bool historyShown: false
+    readonly property string effectiveMode: historyShown || listForced ? "list"
+                                          : (displayMode === "stack" && NotificationStore.recentCount <= 1 ? "list" : displayMode)
+    // "Swipe up to unlock" after a tap on empty wallpaper (4.5).
+    property bool hintShown: false
+
+    function showHistory(on) {
+        if (historyShown === on)
+            return
+        historyShown = on
+        if (on)
+            notifications.positionViewAtBeginning()
+    }
+    function showHint() {
+        hintShown = true
+        hintTimer.restart()
+        hintBounce.snapTo(0)
+        hintBounce.animateTo(12)
+        hintDrop.restart()
+    }
+    Timer { id: hintTimer; interval: 2500; onTriggered: root.hintShown = false }
+    Timer { id: hintDrop; interval: 120; onTriggered: hintBounce.animateTo(0) }
+    SpringValue { id: hintBounce; response: 0.40; dampingFraction: 0.55 }
+    SpringValue { id: hintFade; preset: Motion.snappy }
+    onHintShownChanged: hintFade.animateTo(hintShown ? 1 : 0)
+
+    // The newest recent notification (top of the pile).
+    property var _newest: ({})
+    function _refreshNewest() {
+        var m = NotificationStore.recentModel
+        _newest = m.count > 0 && m.get(0).items && m.get(0).items.length > 0 ? m.get(0).items[0] : ({})
+    }
+    Connections {
+        target: NotificationStore
+        function onSeenChanged() { Qt.callLater(root._refreshNewest) }
+    }
 
     // The camera button fired (after the unlock, if one is needed).
     signal cameraRequested()
@@ -53,10 +116,15 @@ Item {
     function _resetState() {
         exiting = false
         padOpen = false
+        listForced = false
+        historyShown = false
+        hintShown = false
         layerLift.snapTo(0)
         pad.snapTo(0)
+        ShellState.lockProgress = 0   // the layer covers the screen (snapTo(0) may not have changed it)
         keypad.clear()
-        pendingAction = null
+        ShellState.pendingLaunchAppId = ""
+        NotificationStore.dropPending()
         // Failures and lockout deliberately survive a re-lock; only a correct code clears them.
     }
 
@@ -65,11 +133,12 @@ Item {
         pad.animateTo(1, velocity === undefined ? 0 : velocity / travel)
         layerLift.animateTo(0)
     }
+    // Cancel: whatever waited for the unlock (an app to open, a notification tap or action) is dropped.
     function closePad() {
         padOpen = false
         keypad.clear()
-        pendingAppId = ""
-        pendingAction = null
+        ShellState.pendingLaunchAppId = ""
+        NotificationStore.dropPending()
         pad.animateTo(0)
         layerLift.animateTo(0)
     }
@@ -81,22 +150,25 @@ Item {
         exiting = true
         layerLift.animateTo(height + 80, velocity === undefined ? 0 : velocity)
     }
+    // The layer has left: unlocked. Then whatever asked for the unlock continues: the pending app
+    // opens (launch zoom from where it was tapped), then the pending notification tap / action runs.
     function _finishUnlock() {
         exiting = false
-        const app = pendingAppId
-        const action = pendingAction
-        pendingAppId = ""
-        pendingAction = null
+        const app = ShellState.pendingLaunchAppId
+        ShellState.pendingLaunchAppId = ""
         padOpen = false
         ShellState.locked = false
         ShellState.lockProgress = 0
         layerLift.snapTo(0)
         pad.snapTo(0)
         keypad.clear()
-        if (app.length > 0)
+        // Everything the lock screen listed has been seen: it moves to the history section.
+        NotificationStore.markAllSeen()
+        if (app.length > 0 && AppModel.indexOf(app) >= 0) {
+            ShellState.beginLaunch(app, ShellState.launchOrigin)
             AppModel.launch(app)
-        if (action)
-            NotificationStore.invokeAction(action.id, action.key)
+        }
+        NotificationStore.runPending()
     }
 
     // Swipe-up entry point: with a passcode the keypad comes first.
@@ -121,10 +193,28 @@ Item {
         }
         return best
     }
+    // The app behind the playing player (by its name), opened after the unlock.
+    function _mediaAppId() {
+        const name = String(Media.playerName || "").toLowerCase()
+        if (name.length === 0)
+            return ""
+        const hits = AppModel.search(name, 12)
+        for (let i = 0; i < hits.length; ++i) {
+            if (String(hits[i].name).toLowerCase() === name || String(hits[i].appId).toLowerCase().endsWith("." + name))
+                return hits[i].appId
+        }
+        return hits.length > 0 ? hits[0].appId : ""
+    }
+    function openMediaApp() {
+        const id = _mediaAppId()
+        if (id.length === 0)
+            return
+        ShellState.pendingLaunchAppId = id
+        requestUnlock(0)
+    }
     function openCamera() {
-        Haptics.impact(Haptics.Medium)
         cameraRequested()
-        pendingAppId = _cameraAppId()
+        ShellState.pendingLaunchAppId = _cameraAppId()
         requestUnlock(0)
     }
     function toggleFlashlight() {
@@ -145,13 +235,21 @@ Item {
                 root.closePad()
         }
     }
+    // A notification on the lock screen was tapped (or acted on): unlock, then continue.
+    Connections {
+        target: NotificationStore
+        function onUnlockRequested(id) {
+            if (ShellState.locked && !root.exiting)
+                root.requestUnlock(0)
+        }
+    }
     Connections {
         target: LockAuth
         function onVerified(ok) {
             if (!root.padOpen)
                 return
             if (ok) {
-                Haptics.notification(Haptics.Success)
+                // No success haptic: the layer flying away is the feedback.
                 root.unlock(0)
             } else {
                 keypad.reject()
@@ -172,6 +270,7 @@ Item {
         y: -root.lift
 
         Wallpaper {
+            id: lockWallpaper
             anchors.fill: parent
             variant: "lock"
         }
@@ -195,11 +294,23 @@ Item {
                 GradientStop { position: 1; color: Qt.rgba(0, 0, 0, ShellState.darkMode ? 0.5 : 0.3) }
             }
         }
-        // Extra veil behind the keypad, and in dark mode generally.
+        // Extra veil in dark mode.
         Rectangle {
             anchors.fill: parent
             color: "black"
-            opacity: (ShellState.darkMode ? 0.12 : 0) + 0.38 * root.padShown
+            opacity: ShellState.darkMode ? 0.12 : 0
+        }
+        // Behind the keypad: the lock wallpaper blurred and darkened (38 % light / 50 % dark),
+        // crossfading in with the pad (4.3). A local blur of the wallpaper item: the lock layer
+        // is not part of Backdrops.underlay. The software renderer shows the flat tint.
+        Material {
+            objectName: "passcodeBackdrop"
+            anchors.fill: parent
+            source: lockWallpaper
+            kind: "overlay"
+            tint: Qt.rgba(0, 0, 0, ShellState.darkMode ? 0.50 : 0.38)
+            strength: root.padShown
+            visible: root.padShown > 0.002
         }
 
         // Swallow touches so nothing underneath reacts while locked.
@@ -244,154 +355,180 @@ Item {
             }
         }
 
-        // ---- date + clock
-        Column {
+        // ---- date + clock (date line top 76, clock top 98, 108 pt)
+        FontMetrics { id: clockMetrics; font: root.clockFont }
+        Item {
             id: clockBlock
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: Theme.safeArea.top + 30 - 36 * root.padShown
-            spacing: -6
+            width: parent.width
+            y: -36 * root.padShown
+            height: root.clockBottom
             opacity: 1 - root.padShown
             visible: opacity > 0.01
-            ShellText {
-                objectName: "lockDate"
+            // Date line; the charging line takes its place for a few seconds (crossfade).
+            Item {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: Clock.longDate
-                font: Theme.lockDate
-                color: Theme.onWallpaperSecondary
+                y: root.dateTop
+                width: Math.max(dateText.implicitWidth, chargingLine.implicitWidth)
+                height: 26
+                ShellText {
+                    id: dateText
+                    objectName: "lockDate"
+                    anchors.centerIn: parent
+                    text: Clock.longDate
+                    font: Theme.lockDate
+                    color: Theme.onWallpaperSecondary
+                    opacity: 1 - chargingFade.value
+                }
+                ChargingLine {
+                    id: chargingLine
+                    objectName: "lockCharging"
+                    anchors.centerIn: parent
+                    level: Battery.level
+                    opacity: chargingFade.value
+                    visible: opacity > 0.01
+                }
             }
             ShellText {
                 objectName: "lockClock"
+                Accessible.role: Accessible.StaticText
+                Accessible.name: Clock.time + ", " + dateText.text
                 anchors.horizontalCenter: parent.horizontalCenter
+                // The digits' cap top sits at clockTop.
+                y: root.clockTop - Math.max(0, clockMetrics.ascent + clockMetrics.tightBoundingRect("0").y)
                 text: Clock.time
-                font: Theme.lockClock
+                font: root.clockFont
                 color: Theme.onWallpaper
+                // A tap on the clock while charging shows the charging line again.
+                TapHandler {
+                    objectName: "lockClockTap"
+                    enabled: Battery.charging
+                    onTapped: root.showCharging()
+                }
             }
         }
 
         // ---- notifications, stacked from the bottom edge upwards
+        // Recent notifications only; with the history revealed, everything (recent, then the
+        // "Notification Center" header and the history groups) fills the free area.
         LockScreenNotifications {
             id: notifications
             objectName: "lockNotifications"
             x: 0
             width: parent.width
-            readonly property real listTop: clockBlock.y + clockBlock.height + Theme.spacing.m
-            readonly property real avail: layer.height - 128 - listTop - (mediaCard.visible ? mediaCard.height + Theme.spacing.m : 0)
-            height: Math.min(contentHeight, avail)
-            y: layer.height - 128 - height
+            backdropSource: lockWallpaper
+            readonly property real avail: root.listBottom - root.freeTop - (mediaCard.visible ? mediaCard.height + Theme.spacing.m : 0)
+            model: root.historyShown ? NotificationStore.lockModel : NotificationStore.recentModel
+            height: root.historyShown ? avail : Math.min(contentHeight, avail)
+            y: root.listBottom - height
             opacity: 1 - root.padShown
-            visible: opacity > 0.01 && count > 0
-            interactive: contentHeight > avail
+            visible: opacity > 0.01 && count > 0 && root.effectiveMode === "list"
+            interactive: root.historyShown || contentHeight > avail
+            // Scrolling down past the top of the history hides it again.
+            onContentYChanged: if (root.historyShown && dragging && contentY < originY - 60) root.showHistory(false)
+            // Content scrolled under the top edge fades out over 24 pt (GL only: the software
+            // renderer has no shader effects, it clips).
+            readonly property bool fadeTop: contentY > originY + 1 && GraphicsInfo.api !== GraphicsInfo.Software
+            layer.enabled: fadeTop
+            layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: fadeMask
+            }
             // Acting on a notification needs the same authentication as unlocking.
             onLockedActionRequested: (id, key) => {
-                if (LockAuth.passcodeSet) {
-                    root.pendingAction = { id: id, key: key }
-                    root.requestUnlock(0)
-                } else {
+                if (LockAuth.passcodeSet)
+                    NotificationStore.requestUnlock(id, key)
+                else
                     NotificationStore.invokeAction(id, key)
+            }
+        }
+
+        Item {
+            id: fadeMask
+            width: notifications.width
+            height: notifications.height
+            visible: false
+            layer.enabled: notifications.fadeTop
+            Rectangle {
+                width: parent.width
+                height: 24
+                gradient: Gradient {
+                    GradientStop { position: 0; color: "transparent" }
+                    GradientStop { position: 1; color: "black" }
+                }
+            }
+            Rectangle { y: 24; width: parent.width; height: parent.height - 24; color: "black" }
+        }
+
+        // "No Older Notifications" while the (empty) history is revealed.
+        ShellText {
+            objectName: "lockNoHistory"
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: root.freeTop + Theme.spacing.xl
+            visible: root.historyShown && NotificationStore.historyCount === 0 && root.padShown < 0.01
+            text: qsTr("No Older Notifications")
+            font: NotificationActions.weighted(Theme.subheadline, Font.DemiBold)
+            color: Theme.onWallpaperSecondary
+        }
+
+        // ---- stack / count display modes of the recent notifications
+        LockNotificationPile {
+            id: pile
+            objectName: "lockPile"
+            width: parent.width
+            y: root.listBottom - height
+            mode: root.effectiveMode === "count" ? "count" : "stack"
+            count: NotificationStore.recentCount
+            notification: root._newest
+            opacity: 1 - root.padShown
+            visible: opacity > 0.01 && count > 0 && root.effectiveMode !== "list"
+            onTapped: root.listForced = true
+        }
+
+        // ---- Do Not Disturb pill: 8 pt above the content, or at 691 when there is none
+        Item {
+            id: focusPill
+            objectName: "lockFocusPill"
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: (root.contentTop < root.listBottom ? root.contentTop - 8 : root.listBottom - 32) - height
+            visible: ShellState.doNotDisturb && opacity > 0.01
+            opacity: 1 - root.padShown
+            width: pillRow.implicitWidth + 2 * Theme.spacing.m
+            height: 30
+            Material { anchors.fill: parent; kind: "ultraThin"; radius: height / 2 }
+            Row {
+                id: pillRow
+                anchors.centerIn: parent
+                spacing: Theme.spacing.xs
+                Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "weather-clear-night-symbolic"
+                    size: 14
+                    color: Theme.label
+                }
+                ShellText {
+                    objectName: "lockFocusText"
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: NotificationStore.silencedCount > 0
+                          ? qsTr("Do Not Disturb · %1 silenced").arg(NotificationStore.silencedCount)
+                          : qsTr("Do Not Disturb")
+                    font: NotificationActions.weighted(Theme.footnote, Font.DemiBold)
+                    color: Theme.label
                 }
             }
         }
 
-        // ---- now playing, sits on top of the notification stack
-        Rectangle {
+        // ---- now playing, sits on top of the notification stack (3.6)
+        LockMediaPlatter {
             id: mediaCard
-            objectName: "lockMedia"
-            x: Theme.margin
-            width: layer.width - 2 * Theme.margin
-            height: 72
-            y: (notifications.visible ? notifications.y - Theme.spacing.m : layer.height - 128) - height
-            radius: Theme.radius.large
-            color: Qt.rgba(0.1, 0.1, 0.12, ShellState.darkMode ? 0.55 : 0.4)
-            border.width: 0.5
-            border.color: Qt.rgba(1, 1, 1, 0.16)
+            x: NotificationActions.platterInset
+            width: layer.width - 2 * NotificationActions.platterInset
+            y: (root.notificationsTop < root.listBottom ? root.notificationsTop - Theme.spacing.m : root.listBottom) - height
+            // Compact while the list is busy.
+            compact: NotificationStore.recentCount >= 3 || root.historyShown
+            backdropSource: lockWallpaper
             opacity: 1 - root.padShown
             visible: Media.hasPlayer && opacity > 0.01
-
-            Rectangle {
-                id: art
-                x: Theme.spacing.m
-                anchors.verticalCenter: parent.verticalCenter
-                width: 46
-                height: 46
-                radius: Theme.radius.small
-                color: Qt.rgba(1, 1, 1, 0.18)
-                clip: true
-                // Cover art of the playing track (MPRIS mpris:artUrl). Local files go through
-                // the shell's image provider (regular files, size capped, off the GUI thread),
-                // remote art is fetched by Qt, any other scheme is dropped. Same rules as the
-                // Control Center media module.
-                function artSource(url) {
-                    if (!url)
-                        return ""
-                    if (url.indexOf("file://") === 0) {
-                        try {
-                            return "image://tessera/file/art?path=" + encodeURIComponent(decodeURIComponent(url.substring(7)))
-                        } catch (e) {
-                            return ""   // malformed escape
-                        }
-                    }
-                    return /^https?:\/\//.test(url) ? url : ""
-                }
-                Image {
-                    id: artImage
-                    objectName: "lockMediaArt"
-                    anchors.fill: parent
-                    asynchronous: true
-                    source: Media.hasPlayer ? art.artSource(Media.artUrl) : ""
-                    sourceSize: Qt.size(92, 92)
-                    fillMode: Image.PreserveAspectCrop
-                    visible: status === Image.Ready
-                }
-                Icon {
-                    anchors.centerIn: parent
-                    name: "audio-x-generic-symbolic"
-                    size: 22
-                    color: Theme.onWallpaper
-                    visible: artImage.status !== Image.Ready
-                }
-            }
-            Column {
-                anchors.left: art.right
-                anchors.leftMargin: Theme.spacing.m
-                anchors.right: playButton.left
-                anchors.rightMargin: Theme.spacing.s
-                anchors.verticalCenter: parent.verticalCenter
-                ShellText {
-                    objectName: "lockMediaTitle"
-                    width: parent.width
-                    text: Media.title
-                    elide: Text.ElideRight
-                    font: Theme.headline
-                    color: Theme.onWallpaper
-                }
-                ShellText {
-                    width: parent.width
-                    text: Media.artist
-                    elide: Text.ElideRight
-                    font: Theme.subheadline
-                    color: Theme.onWallpaperSecondary
-                }
-            }
-            Item {
-                id: playButton
-                objectName: "lockMediaPlay"
-                anchors.right: parent.right
-                anchors.rightMargin: Theme.spacing.s
-                anchors.verticalCenter: parent.verticalCenter
-                width: 48
-                height: 48
-                opacity: playTap.pressed ? 0.5 : 1
-                Icon {
-                    anchors.centerIn: parent
-                    name: Media.playing ? "media-playback-pause-symbolic" : "media-playback-start-symbolic"
-                    size: 24
-                    color: Theme.onWallpaper
-                }
-                TapHandler {
-                    id: playTap
-                    onTapped: { Haptics.selection(); Media.playPause() }
-                }
-            }
+            onOpenRequested: root.openMediaApp()
         }
 
         // ---- quick buttons
@@ -400,6 +537,8 @@ Item {
             objectName: "flashlightButton"
             glyph: "flashlight"
             active: Flashlight.on
+            label: qsTr("Flashlight")
+            stateText: Flashlight.on ? qsTr("on") : qsTr("off")
             x: 46
             y: layer.height - 50 - 52
             opacity: 1 - root.padShown
@@ -410,6 +549,7 @@ Item {
             id: cameraButton
             objectName: "cameraButton"
             glyph: "camera-photo-symbolic"
+            label: qsTr("Camera")
             x: layer.width - 46 - width
             y: layer.height - 50 - 52
             opacity: 1 - root.padShown
@@ -421,14 +561,16 @@ Item {
         PasscodePad {
             id: keypad
             objectName: "passcodePad"
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: Math.max(Theme.safeArea.top + 40, (layer.height - height) / 2 - 20) + 70 * (1 - root.padShown)
+            width: layer.width
+            height: layer.height
+            y: 70 * (1 - root.padShown)
             opacity: root.padShown
             visible: opacity > 0.01
             enabled: root.padOpen && !root.exiting
             digits: LockAuth.digits
             variableLength: LockAuth.variableLength
             keysEnabled: root.padOpen && !LockAuth.lockedOut && !LockAuth.busy && !root.exiting
+            title: LockAuth.lockedOut ? qsTr("Phone Unavailable") : qsTr("Enter Passcode")
             message: LockAuth.lockedOut
                      ? qsTr("Try again in %1").arg(root._lockoutText(LockAuth.lockoutRemaining))
                      : (LockAuth.failedAttempts > 0
@@ -437,12 +579,25 @@ Item {
             onCancelled: root.closePad()
         }
 
+        // ---- "Swipe up to unlock" hint (tap on empty wallpaper)
+        ShellText {
+            objectName: "lockHint"
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: homeIndicator.y - 16 - height
+            text: qsTr("Swipe up to unlock")
+            font: Theme.subheadline
+            color: Theme.onWallpaperSecondary
+            opacity: hintFade.value * (1 - root.padShown)
+            visible: opacity > 0.01
+        }
+
         // ---- home indicator
         Rectangle {
+            id: homeIndicator
             objectName: "lockHomeIndicator"
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: 8
+            anchors.bottomMargin: 8 + hintBounce.value
             width: 134
             height: 5
             radius: 2.5
@@ -451,55 +606,155 @@ Item {
         }
     }
 
+    // ------------------------------------------------------- charging ---
+    // "Charging, 82%" replaces the date for `chargingDwell` ms when the charger is connected,
+    // when the screen wakes while charging and on a tap on the clock.
+    property bool chargingShown: false
+    SpringValue { id: chargingFade; preset: Motion.snappy }
+    onChargingShownChanged: chargingFade.animateTo(chargingShown ? 1 : 0)
+    Timer {
+        id: chargingTimer
+        interval: root.chargingDwell
+        onTriggered: root.chargingShown = false
+    }
+    function showCharging() {
+        if (!Battery.charging)
+            return
+        chargingShown = true
+        chargingTimer.restart()
+    }
+    Connections {
+        target: Battery
+        function onChargingChanged() {
+            if (Battery.charging) {
+                root.showCharging()
+            } else {
+                chargingTimer.stop()
+                root.chargingShown = false
+            }
+        }
+    }
+    Connections {
+        target: ShellState
+        function onScreenOnChanged() { if (ShellState.screenOn && ShellState.locked) root.showCharging() }
+    }
+    Component.onCompleted: {
+        _refreshNewest()
+        if (ShellState.locked) {
+            ShellState.lockProgress = 0
+            showCharging()
+        }
+    }
+
     function _lockoutText(seconds) {
         return seconds >= 60 ? qsTr("%1 min").arg(Math.ceil(seconds / 60)) : qsTr("%1 s").arg(seconds)
     }
 
     // ---------------------------------------------------------- gesture ---
-    // Anywhere on screen: a full-height "bottom edge" area, so it takes part
-    // in the shell's gesture arbitration (control center still wins at the top).
+    // Upward drags unlock from the bottom zone (quick controls, home indicator: an EdgeSwipeArea,
+    // so it takes part in the shell's gesture arbitration) and from empty wallpaper above the
+    // content list. A drag that starts on the list belongs to the list (row swipes, scrolling),
+    // and a mostly horizontal drag never lifts the layer (axis lock).
+    property real _base: 0
+    property bool _sideways: false
+    function _dragStarted(distance, lateral) {
+        layerLift.stop()
+        pad.stop()
+        _base = layerLift.value
+        _sideways = Math.abs(lateral) > 1.2 * Math.abs(distance)
+    }
+    function _dragMoved(distance) {
+        if (_sideways)
+            return
+        if (LockAuth.passcodeSet) {
+            // The layer follows the finger a little (rubber-banded)
+            // while the keypad and its veil arrive underneath.
+            const d = Math.max(0, distance)
+            layerLift.snapTo(Motion.rubberBand(d, root.height * 0.15))
+            pad.snapTo(Motion.clamp(d / (root.travel * 0.9), 0, 1))
+        } else {
+            const raw = _base + distance
+            // Pulling down rubber-bands; pulling up is 1:1.
+            layerLift.snapTo(raw >= 0 ? raw : -Motion.rubberBand(-raw, root.height * 0.2))
+        }
+    }
+    function _dragReleased(distance, velocity) {
+        const commit = !_sideways && distance > Theme.edge.dragThreshold
+                       && (Motion.project(distance, velocity) > root.travel * 0.5 || velocity > 1000)
+        _sideways = false
+        if (commit) {
+            root.requestUnlock(velocity)
+        } else {
+            layerLift.animateTo(0, velocity)
+            pad.animateTo(0)
+        }
+    }
+    function _dragCanceled() {
+        _sideways = false
+        layerLift.animateTo(0)
+        pad.animateTo(0)
+    }
+    readonly property bool _gestureEnabled: root.visible && ShellState.locked && !root.exiting && !root.padOpen
+
+    // Bottom zone: the unlock strip plus the empty wallpaper between it and the list.
     EdgeSwipeArea {
         id: swipe
         objectName: "unlockGesture"
         name: "unlock"
+        // Unlock without the swipe (screen readers, switch access).
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Unlock")
+        Accessible.onPressAction: root.requestUnlock(0)
         edge: EdgeSwipeArea.BottomEdge
-        thickness: root.height
+        thickness: Math.max(root.unlockZone, root.height - root.listBottom)
         travel: root.travel
-        enabled: root.visible && ShellState.locked && !root.exiting && !root.padOpen
-
-        property real _base: 0
-
-        onStarted: {
-            layerLift.stop()
-            pad.stop()
-            _base = layerLift.value
+        enabled: root._gestureEnabled
+        onStarted: root._dragStarted(distance, lateral)
+        onMoved: root._dragMoved(distance)
+        onReleased: (velocity) => root._dragReleased(distance, velocity)
+        onCanceled: root._dragCanceled()
+    }
+    // Empty wallpaper between the clock and the top of the content list: an upward drag reveals the
+    // notification history (11.3), it never unlocks; a downward drag rubber-bands the layer (or hides
+    // the history again); a tap shows the "Swipe up to unlock" hint.
+    Item {
+        id: middleZone
+        objectName: "lockMiddleZone"
+        y: Theme.safeArea.top
+        width: root.width
+        height: Math.max(0, root.contentTop - y)
+        TapHandler {
+            enabled: root._gestureEnabled
+            onTapped: root.showHint()
         }
-        onMoved: {
-            if (LockAuth.passcodeSet) {
-                // The layer follows the finger a little (rubber-banded)
-                // while the keypad and its veil arrive underneath.
-                const d = Math.max(0, distance)
-                layerLift.snapTo(Motion.rubberBand(d, root.height * 0.15))
-                pad.snapTo(Motion.clamp(d / (root.travel * 0.9), 0, 1))
-            } else {
-                const raw = _base + distance
-                // Pulling down rubber-bands; pulling up is 1:1.
-                layerLift.snapTo(raw >= 0 ? raw : -Motion.rubberBand(-raw, root.height * 0.2))
+        EdgeSwipeArea {
+            id: middleSwipe
+            objectName: "historyGesture"
+            name: "lock-history"
+            edge: EdgeSwipeArea.BottomEdge
+            thickness: middleZone.height
+            travel: root.travel
+            enabled: root._gestureEnabled && middleZone.height > 0
+            property bool _down: false
+            onStarted: {
+                root._dragStarted(distance, lateral)
+                _down = distance < 0
             }
-        }
-        onReleased: (velocity) => {
-            const commit = Motion.project(distance, velocity) > root.travel * 0.5
-                           && distance > Theme.edge.dragThreshold
-            if (commit) {
-                root.requestUnlock(velocity)
-            } else {
-                layerLift.animateTo(0, velocity)
-                pad.animateTo(0)
+            onMoved: {
+                if (distance < 0 && !root.historyShown)
+                    root._dragMoved(distance)
             }
-        }
-        onCanceled: {
-            layerLift.animateTo(0)
-            pad.animateTo(0)
+            onReleased: (velocity) => {
+                const sideways = root._sideways
+                root._dragCanceled()
+                if (sideways)
+                    return
+                if (distance > 40 || velocity > 300)
+                    root.showHistory(true)
+                else if (distance < -40 || velocity < -300)
+                    root.showHistory(false)
+            }
+            onCanceled: root._dragCanceled()
         }
     }
 }

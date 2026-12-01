@@ -1,14 +1,17 @@
-// NotificationGroup - all notifications of one app. Collapsed it is the newest
-// card with the edges of the older ones peeking out below; expanded (tap the
-// stack) every card is listed under a "Show Less / Clear All" header.
-// The change between the two is one spring, so it can be reversed mid-flight.
+// NotificationGroup - all notifications of one app (or one thread of an app).
+// Collapsed it is the newest card with up to two blank platters peeking out
+// below (inset 10 / 20 pt, 8 pt each); expanded (tap the stack) every card is
+// listed under a header with the app name, "Show less" and a clear circle that
+// turns into a "Clear" capsule on the first tap and clears on the second
+// (spec lockscreen.md 6.2-6.4). The change between the two is one spring, so it
+// can be reversed mid-flight.
 import QtQuick
 import Tessera.Core
 
 Item {
     id: root
 
-    // One row of NotificationGroupModel (key, appName, count, items, ...).
+    // One row of NotificationGroupModel (key, groupKey, history, appName, count, items, ...).
     property var group: ({})
     property bool expanded: false
     property string style: "material"
@@ -17,14 +20,17 @@ Item {
     readonly property int count: items.length
     readonly property real peekGap: NotificationActions.peekGap
     readonly property int peekCount: Math.min(count - 1, 2)
-    readonly property real headerHeight: NotificationActions.groupHeaderHeight
-    readonly property real spacing: Theme.spacing.s
+    readonly property real headerHeight: NotificationActions.groupHeaderHeight + NotificationActions.groupHeaderGap
+    readonly property real spacing: NotificationActions.platterGap
     readonly property real progress: Math.max(0, Math.min(1, spring.value))
-    readonly property bool onDark: style === "dark"
+    // First tap on the clear circle arms it (a "Clear" capsule for 3 s), the second clears.
+    property bool clearArmed: false
 
     signal toggled(bool expanded)
     signal openRequested(var notification, Item origin)
     signal expandRequested(var notification, Item origin)
+    signal optionsRequested(var notification, Item anchor)
+    signal swipeStarted(Item row)
 
     property real _expandedHeight: 0
     property real _collapsedHeight: 0
@@ -35,10 +41,39 @@ Item {
 
     SpringValue {
         id: spring
-        preset: Motion.snappy
+        preset: NotificationActions.stackSpring
         Component.onCompleted: snapTo(root.expanded ? 1 : 0)
     }
-    onExpandedChanged: spring.animateTo(expanded ? 1 : 0)
+    onExpandedChanged: {
+        spring.animateTo(expanded ? 1 : 0)
+        clearArmed = false
+    }
+
+    // Close every swiped-open row except `keep`.
+    function closeRows(keep) {
+        for (var i = 0; i < rows.count; ++i) {
+            var r = rows.itemAt(i)
+            if (r && r !== keep && !r.clearing)
+                r.close()
+        }
+    }
+
+    // Second tap on the armed capsule: the cards slide out right to left, 30 ms apart.
+    function clearAll() {
+        clearArmed = false
+        var n = 0
+        for (var i = 0; i < rows.count; ++i) {
+            var r = rows.itemAt(i)
+            if (r && !r.clearing)
+                r.clearLater(30 * n++)
+        }
+    }
+    Timer {
+        id: disarm
+        interval: NotificationActions.clearConfirmMs
+        running: root.clearArmed
+        onTriggered: root.clearArmed = false
+    }
 
     // The rows are a ListModel of ids that is diffed against `items`, so row delegates (and
     // their springs, swipe state and pending clears) survive every update of the group.
@@ -89,8 +124,7 @@ Item {
     function clearRow(nid, wholeGroup) {
         // wholeGroup: the ids that were stacked when the swipe started (newer ones are kept)
         var ids = wholeGroup || [nid]
-        for (var i = 0; i < ids.length; ++i)
-            NotificationStore.dismiss(ids[i])
+        NotificationStore.clearIds(ids)
         syncRows()
     }
     onItemsChanged: syncRows()
@@ -112,8 +146,9 @@ Item {
     }
     onPeekCountChanged: relayout()
 
-    // Edges of the older cards behind the newest one. Only the strip below the
-    // newest card is drawn (the cards are translucent).
+    // Blank platters of the older cards behind the newest one: same material at
+    // 0.75 / 0.5 opacity. Only the strip below the newest card is drawn (the cards
+    // are translucent).
     Repeater {
         model: root.peekCount
         delegate: Item {
@@ -123,80 +158,107 @@ Item {
             readonly property real cardHeight: Theme.radius.banner * 2 + Theme.spacing.xs
             objectName: "stackPeek" + depth
             z: -10 - depth
-            x: depth * 12
+            x: depth * NotificationActions.peekInset
             width: root.width - 2 * x
             y: root._firstHeight - 2
             height: 2 + depth * root.peekGap
             clip: true
-            opacity: 1 - root.progress
+            opacity: (depth === 1 ? 0.75 : 0.5) * (1 - root.progress)
+            visible: opacity > 0.01
 
-            Rectangle {
+            Item {
                 y: peek.height - peek.cardHeight
                 width: peek.width
                 height: peek.cardHeight
-                radius: Theme.radius.banner
-                color: root.onDark ? Qt.rgba(1, 1, 1, 0.11 - 0.025 * peek.depth) : Theme.fill
-                border.width: 0.5
-                border.color: root.onDark ? NotificationActions.glassPeekEdge : Theme.separator
+                Material { anchors.fill: parent; kind: "regular"; radius: Theme.radius.banner }
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.radius.banner
+                    color: "transparent"
+                    border.width: 0.5
+                    border.color: Theme.separator
+                }
             }
         }
     }
 
-    // Header, visible while expanded.
+    // Header, visible while expanded: app name, "Show less", clear circle.
     Item {
         id: header
         objectName: "groupHeader"
         width: root.width
-        height: root.headerHeight
+        height: NotificationActions.groupHeaderHeight
         opacity: root.progress
         visible: root.progress > 0.01
 
         ShellText {
+            objectName: "groupTitle"
             anchors.left: parent.left
             anchors.leftMargin: Theme.spacing.xs
+            anchors.right: buttonsRow.left
+            anchors.rightMargin: Theme.spacing.s
             anchors.verticalCenter: parent.verticalCenter
-            text: (root.group.appName || "").toUpperCase()
-            font: NotificationActions.weighted(Theme.caption1, Font.DemiBold)
-            color: root.onDark ? Theme.onWallpaperSecondary : Theme.secondaryLabel
+            text: root.group.appName || ""
+            elide: Text.ElideRight
+            font: Theme.title3
+            color: Theme.onWallpaper
         }
         Row {
+            id: buttonsRow
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.spacing.s
-            Rectangle {
+            Item {
                 objectName: "showLess"
                 height: NotificationActions.smallPillHeight
                 width: lessLabel.implicitWidth + 2 * Theme.spacing.m
-                radius: height / 2
-                color: root.onDark ? NotificationActions.glassButton : Theme.fill
+                Material { anchors.fill: parent; kind: "ultraThin"; radius: height / 2 }
                 ShellText {
                     id: lessLabel
                     anchors.centerIn: parent
-                    text: qsTr("Show Less")
-                    font: NotificationActions.weighted(Theme.footnote, Font.Medium)
-                    color: root.onDark ? Theme.onWallpaper : Theme.label
+                    text: qsTr("Show less")
+                    font: NotificationActions.weighted(Theme.footnote, Font.DemiBold)
+                    color: Theme.label
                 }
                 TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; enabled: root.expanded; onTapped: root.toggled(false) }
             }
-            Rectangle {
+            // Two-step clear: a circle with a cross, then a "Clear" capsule for 3 s.
+            Item {
+                id: clearCircle
                 objectName: "clearGroup"
+                readonly property real armedWidth: clearLabel.implicitWidth + 2 * Theme.spacing.m
                 height: NotificationActions.smallPillHeight
-                width: clearLabel.implicitWidth + 2 * Theme.spacing.m
-                radius: height / 2
-                color: root.onDark ? NotificationActions.glassButton : Theme.fill
+                width: height + (armedWidth - height) * Math.max(0, arm.value)
+                SpringValue { id: arm; preset: NotificationActions.menuSpring }
+                Connections {
+                    target: root
+                    function onClearArmedChanged() { arm.animateTo(root.clearArmed ? 1 : 0) }
+                }
+                Material { anchors.fill: parent; kind: "ultraThin"; radius: height / 2 }
+                Icon {
+                    anchors.centerIn: parent
+                    name: "window-close-symbolic"
+                    size: 12
+                    color: Theme.label
+                    opacity: 1 - arm.value
+                }
                 ShellText {
                     id: clearLabel
+                    objectName: "clearGroupLabel"
                     anchors.centerIn: parent
-                    text: qsTr("Clear All")
-                    font: NotificationActions.weighted(Theme.footnote, Font.Medium)
-                    color: root.onDark ? Theme.onWallpaper : Theme.label
+                    text: qsTr("Clear")
+                    font: NotificationActions.weighted(Theme.footnote, Font.DemiBold)
+                    color: Theme.label
+                    opacity: arm.value
                 }
                 TapHandler {
-            gesturePolicy: TapHandler.ReleaseWithinBounds
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
                     enabled: root.expanded
                     onTapped: {
-                        Haptics.impact(Haptics.Light)
-                        NotificationStore.clearGroup(root.group.key)
+                        if (root.clearArmed)
+                            root.clearAll()
+                        else
+                            root.clearArmed = true
                     }
                 }
             }
@@ -218,12 +280,14 @@ Item {
             objectName: "notificationRow"
             style: root.style
             width: root.width
-            // The newest card is always visible; older ones fade in while expanding.
+            // The newest card is always visible; older ones fade in during the first 40 %.
             y: index === 0 ? root.headerHeight * root.progress
                            : Motion.mix(0, expandedY, root.progress)
             z: -index
-            opacity: index === 0 ? 1 : root.progress
+            opacity: index === 0 ? 1 : Motion.clamp(root.progress / 0.4, 0, 1)
             visible: index === 0 || root.progress > 0.01
+            // A collapsed stack swipes as a whole through its top card.
+            swipeEnabled: index === 0 || root.expanded
             onHeightChanged: root.relayout()
             Component.onCompleted: notification = root._byId[nid] || ({})
 
@@ -240,12 +304,13 @@ Item {
             onTapped: {
                 if (root.count > 1 && !root.expanded) {
                     root.toggled(true)
-                    Haptics.selection()
                 } else {
                     root.openRequested(row.notification, row.icon)
                 }
             }
             onExpandRequested: root.expandRequested(row.notification, row.cardItem)
+            onOptionsRequested: root.optionsRequested(row.notification, row.cardItem)
+            onSwipeStarted: root.swipeStarted(row)
             // Swiping a collapsed stack clears what the stack held when the swipe started.
             property var sweep: null
             onClearingChanged: {

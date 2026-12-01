@@ -15,7 +15,15 @@ Item {
     property int holdMs: 400
     readonly property bool pressed: tap.pressed
     readonly property real scaleValue: _scale.value
+    // Spoken name ("Flashlight", "Camera") and state ("off").
+    property string label: ""
+    property string stateText: ""
     signal activated()
+
+    Accessible.role: Accessible.Button
+    Accessible.name: (stateText.length > 0 ? label + ", " + stateText : label) + ". " + qsTr("Hold to activate")
+    // Assistive tech has no press-and-hold: its press action activates directly.
+    Accessible.onPressAction: activated()
 
     width: 50
     height: 50

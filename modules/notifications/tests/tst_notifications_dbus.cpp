@@ -568,6 +568,130 @@ private Q_SLOTS:
         QVERIFY(m_store->mutedApps().isEmpty());
     }
 
+    // Tessera hints: interruption level, thread groups, hidden-preview text, destructive / auth actions.
+    void tesseraHintsAreParsed()
+    {
+        QSignalSpy banners(m_store, &NotificationStore::banner);
+        const uint passive = notify(QStringLiteral("Chat"), 0, QStringLiteral("quiet"), {}, {},
+                                    {{QStringLiteral("x-tessera-interruption"), QStringLiteral("passive")}});
+        QCOMPARE(m_store->get(int(passive)).value("level").toString(), QStringLiteral("passive"));
+        QCOMPARE(banners.count(), 0);
+
+        const uint low = notify(QStringLiteral("Chat"), 0, QStringLiteral("low"), {}, {},
+                                {{QStringLiteral("urgency"), QVariant::fromValue(uchar(0))}});
+        QCOMPARE(m_store->get(int(low)).value("level").toString(), QStringLiteral("passive"));
+
+        m_store->setDoNotDisturb(true);
+        const uint ts = notify(QStringLiteral("Calendar"), 0, QStringLiteral("Leave now"), {}, {},
+                               {{QStringLiteral("x-tessera-interruption"), QStringLiteral("time-sensitive")}});
+        QCOMPARE(m_store->get(int(ts)).value("level").toString(), QStringLiteral("time-sensitive"));
+        QCOMPARE(banners.count(), 1); // passes Do Not Disturb
+        const uint quiet = notify(QStringLiteral("Calendar"), 0, QStringLiteral("Later"));
+        QCOMPARE(banners.count(), 1);
+        QVERIFY(m_store->get(int(quiet)).value("silenced").toBool());
+        QCOMPARE(m_store->silencedCount(), 1);
+        m_store->setDoNotDisturb(false);
+
+        const QVariantMap hints{
+            {QStringLiteral("desktop-entry"), QStringLiteral("org.example.Chat")},
+            {QStringLiteral("x-tessera-thread"), QStringLiteral("alex")},
+            {QStringLiteral("x-tessera-hidden-body"), QStringLiteral("New message")},
+            {QStringLiteral("x-tessera-action-destructive"), QStringList{QStringLiteral("delete")}},
+            {QStringLiteral("x-tessera-action-auth"), QStringLiteral("reply,delete")},
+        };
+        const uint id = notify(QStringLiteral("Chat"), 0, QStringLiteral("Alex"), QStringLiteral("Hi"),
+                               {QStringLiteral("reply"), QStringLiteral("Reply"), QStringLiteral("delete"),
+                                QStringLiteral("Delete"), QStringLiteral("seen"), QStringLiteral("Mark read")},
+                               hints);
+        const QVariantMap n = m_store->get(int(id));
+        QCOMPARE(n.value("thread").toString(), QStringLiteral("alex"));
+        QCOMPARE(n.value("group").toString(), QStringLiteral("org.example.Chat/alex"));
+        QCOMPARE(n.value("appKey").toString(), QStringLiteral("org.example.Chat"));
+        QCOMPARE(n.value("hiddenBody").toString(), QStringLiteral("New message"));
+        const QVariantList acts = n.value("actions").toList();
+        QCOMPARE(acts.size(), 3);
+        QCOMPARE(acts.at(0).toMap().value("auth").toBool(), true);
+        QCOMPARE(acts.at(0).toMap().value("destructive").toBool(), false);
+        QCOMPARE(acts.at(1).toMap().value("destructive").toBool(), true);
+        QCOMPARE(acts.at(1).toMap().value("auth").toBool(), true);
+        QCOMPARE(acts.at(2).toMap().value("auth").toBool(), false);
+    }
+
+    // Timed mutes end by themselves (store clock), survive a restart, and a mute that already
+    // ended is not loaded back.
+    void timedMuteExpires()
+    {
+        const QDateTime start = QDateTime::fromString(QStringLiteral("2026-06-01T10:30:00"), Qt::ISODate);
+        m_store->setNowOverride(start);
+        const QString app = QStringLiteral("org.example.Noisy");
+        QSignalSpy spy(m_store, &NotificationStore::mutedChanged);
+        m_store->setMuted(app, double(start.addSecs(3600).toMSecsSinceEpoch()));
+        QVERIFY(m_store->isMuted(app));
+        QCOMPARE(qint64(m_store->mutedUntil(app)), start.addSecs(3600).toMSecsSinceEpoch());
+        QSignalSpy banners(m_store, &NotificationStore::banner);
+        m_store->post({{QStringLiteral("appName"), QStringLiteral("Noisy")}, {QStringLiteral("appId"), app},
+                       {QStringLiteral("summary"), QStringLiteral("x")}});
+        QCOMPARE(banners.count(), 0);
+
+        m_store->setNowOverride(start.addSecs(1800));
+        QVERIFY(m_store->isMuted(app));
+        const int before = spy.count();
+        m_store->setNowOverride(start.addSecs(3601));
+        QVERIFY(!m_store->isMuted(app));
+        QVERIFY(!m_store->mutedApps().contains(app));
+        QCOMPARE(spy.count(), before + 1);
+        m_store->post({{QStringLiteral("appName"), QStringLiteral("Noisy")}, {QStringLiteral("appId"), app},
+                       {QStringLiteral("summary"), QStringLiteral("y")}});
+        QCOMPARE(banners.count(), 1);
+
+        // persistence: a timed mute and one until unmuted
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("n.json"));
+        {
+            NotificationStore a(nullptr);
+            a.setNowOverride(start);
+            a.setStoragePath(path);
+            a.setMuted(app, double(start.addSecs(600).toMSecsSinceEpoch()));
+            a.setMuted(QStringLiteral("org.example.Forever"), true);
+            a.saveNow();
+        }
+        {
+            NotificationStore b(nullptr);
+            b.setNowOverride(start.addSecs(60));
+            b.setStoragePath(path);
+            QVERIFY(b.isMuted(app));
+            QCOMPARE(b.mutedUntil(QStringLiteral("org.example.Forever")), 0.0);
+        }
+        {
+            NotificationStore c(nullptr);
+            c.setNowOverride(start.addSecs(900));
+            c.setStoragePath(path);
+            QVERIFY(!c.isMuted(app));
+            QVERIFY(c.isMuted(QStringLiteral("org.example.Forever")));
+        }
+        m_store->setNowOverride(QDateTime());
+    }
+
+    // Seen state: markAllSeen moves everything to history; a replaced notification with new text is news.
+    void seenAndHistory()
+    {
+        const uint a = notify(QStringLiteral("Chat"), 0, QStringLiteral("one"));
+        notify(QStringLiteral("Mail"), 0, QStringLiteral("two"));
+        QCOMPARE(m_store->recentCount(), 2);
+        QCOMPARE(m_store->recent()->count(), 2);
+        m_store->markAllSeen();
+        QCOMPARE(m_store->recentCount(), 0);
+        QCOMPARE(m_store->historyCount(), 2);
+        QCOMPARE(m_store->history()->count(), 2);
+        QCOMPARE(m_store->sections()->count(), 2);
+        notify(QStringLiteral("Chat"), a, QStringLiteral("one"));          // same text: stays seen
+        QCOMPARE(m_store->recentCount(), 0);
+        notify(QStringLiteral("Chat"), a, QStringLiteral("one, edited")); // news
+        QCOMPARE(m_store->recentCount(), 1);
+        QCOMPARE(m_store->sections()->get(0).value("history").toBool(), false);
+        QCOMPARE(m_store->sections()->get(1).value("history").toBool(), true);
+    }
+
     // Keep these two last: they move the bus name around.
     void secondDaemonWaitsInQueueAndTakesOverWhenTheNameIsFree()
     {

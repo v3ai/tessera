@@ -15,8 +15,16 @@ Item {
         property bool armed: false
         property int taps: 0
         property int drags: 0
+        property int greedyDrags: 0
         TapHandler { enabled: below.armed; onTapped: below.taps++ }
         DragHandler { target: null; enabled: below.armed; onActiveChanged: if (active) below.drags++ }
+        // Like a system edge gesture or the home Search pull: may take over from anything.
+        DragHandler {
+            target: null
+            enabled: below.armed
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
+            onActiveChanged: if (active) below.greedyDrags++
+        }
     }
 
     // The list as the lock screen uses it, below the banner area.
@@ -83,12 +91,15 @@ Item {
             NotificationStore.setMuted(chatApp, false)
             NotificationStore.setMuted(calApp, false)
             banners.dwell = 60000
+            lockList.collapseAll()
             bannerSpy.clear()
             actionSpy.clear()
             closedSpy.clear()
             tryVerify(function () { return !banners.active }, 3000 * Session.timeoutScale)
         }
         function cleanup() {
+            below.armed = false
+            NotificationStore.dropPending()
             AppWindowModel.closeAll()
             ShellState.reset()
             NotificationStore.clear()
@@ -118,7 +129,8 @@ Item {
         }
         function showBanner(fields) {
             var id = NotificationStore.post(fields)
-            tryVerify(function () { return banners.active && Math.abs(banner().y - banners.restY) < 1.5 }, 3000)
+            tryVerify(function () { return banners.active && Math.abs(banner().y - banners.restY) < 5 }, 3000)
+            tryVerify(function () { return !banners.active || Math.abs(banner().y - banners.restY) < 0.5 }, 3000)
             return id
         }
         function chat(summary, body) {
@@ -157,6 +169,7 @@ Item {
         }
 
         function test_groupsByAppNewestFirst() {
+            ShellState.locked = true   // no banners: everything stays recent
             chat("one"); chat("two"); chat("three")
             NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
             compare(NotificationStore.lockModel.count, 2)
@@ -167,6 +180,136 @@ Item {
             compare(g.items[0].summary, "three")
             NotificationStore.clearGroup(chatApp)
             compare(NotificationStore.lockModel.count, 1)
+        }
+
+        // ------------------------------------------------- recent / history
+
+        // Seen notifications leave the lock screen list for the history section below it.
+        function test_unlockMovesRecentToHistory() {
+            ShellState.locked = true
+            var a = chat("one")
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            compare(NotificationStore.recentCount, 2)
+            compare(NotificationStore.historyCount, 0)
+            compare(NotificationStore.recentModel.count, 2)
+            NotificationStore.markAllSeen()   // what the lock screen does after the unlock
+            compare(NotificationStore.recentCount, 0)
+            compare(NotificationStore.historyCount, 2)
+            compare(NotificationStore.lockModel.count, 2)
+            verify(NotificationStore.lockModel.get(0).history)
+            compare(NotificationStore.lockModel.get(0).key, calApp + "#history")
+            compare(NotificationStore.lockModel.get(0).groupKey, calApp)
+            // news from the same app: a recent group above the history one
+            chat("two")
+            compare(NotificationStore.lockModel.count, 3)
+            compare(NotificationStore.lockModel.get(0).key, chatApp)
+            verify(!NotificationStore.lockModel.get(0).history)
+            // clearing the history group leaves the recent one
+            NotificationStore.clearGroup(chatApp + "#history")
+            compare(NotificationStore.get(a).id, undefined)
+            compare(NotificationStore.recentCount, 1)
+            tryCompare(lockList, "count", 2)
+        }
+
+        // The history section has a "Notification Center" header whose clear circle needs two taps.
+        function test_historyHeaderClearsHistoryOnly() {
+            ShellState.locked = true
+            chat("old")
+            NotificationStore.markAllSeen()
+            chat("new")
+            tryCompare(lockList, "count", 2)
+            var header = null
+            tryVerify(function () { header = findChild(lockList, "historyHeader"); return header !== null && header.height > 30 }, 3000)
+            var circle = findChild(header, "historyClear")
+            clickItem(circle)
+            verify(lockList.historyClearArmed)
+            compare(NotificationStore.count, 2)
+            wait(400)
+            clickItem(circle)
+            compare(NotificationStore.historyCount, 0)
+            compare(NotificationStore.recentCount, 1)
+            tryCompare(lockList, "count", 1)
+        }
+
+        // A banner that has been on screen counts as seen.
+        function test_shownBannerIsSeen() {
+            var id = showBanner({ appName: "Messages", appId: chatApp, summary: "Alex" })
+            verify(!NotificationStore.get(id).seen)
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)   // pushes it out
+            tryVerify(function () { return NotificationStore.get(id).seen }, 3000)
+        }
+
+        function test_mutedForAnHourHasNoBanner() {
+            NotificationStore.setMuted(chatApp, NotificationStore.nowMs() + 3600 * 1000)
+            verify(NotificationStore.isMuted(chatApp))
+            verify(NotificationStore.mutedUntil(chatApp) > NotificationStore.nowMs())
+            bannerSpy.clear()
+            var id = chat("Hush")
+            compare(bannerSpy.count, 0)
+            verify(NotificationStore.get(id).silenced)   // still listed, quietly
+            // critical always gets through
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Urgent", urgency: 2 })
+            compare(bannerSpy.count, 1)
+            NotificationStore.setMuted(chatApp, false)
+            compare(NotificationStore.mutedUntil(chatApp), -1)
+        }
+
+        function test_previewsWhenUnlockedHidesBodyWhileLocked() {
+            verify(ExternalSettings.begin())
+            ExternalSettings.writeJson("notifications.previews", "whenUnlocked")
+            tryCompare(NotificationStore, "previewsMode", "whenUnlocked", 1000 * Session.timeoutScale)
+            ShellState.locked = true
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Alex", body: "See you at 8?" })
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            verify(NotificationStore.previewsHidden)
+            compare(findChild(row, "cardTitle").text, "Messages")
+            compare(findChild(row, "cardBody").text, "Notification")
+            ShellState.locked = false
+            compare(findChild(row, "cardTitle").text, "Alex")
+            compare(findChild(row, "cardBody").text, "See you at 8?")
+            ExternalSettings.writeJson("notifications.previews", "never")
+            tryCompare(findChild(row, "cardBody"), "text", "Notification", 1000 * Session.timeoutScale)
+            ExternalSettings.writeJson("notifications.previews", true)
+            tryCompare(NotificationStore, "previewsMode", "always", 1000 * Session.timeoutScale)
+            ShellState.locked = true
+            compare(findChild(row, "cardBody").text, "See you at 8?")
+            ExternalSettings.end()
+        }
+
+        // Interruption levels (hint x-tessera-interruption, urgency).
+        function test_interruptionLevels() {
+            bannerSpy.clear()
+            var p = NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "low", urgency: 0 })
+            compare(NotificationStore.get(p).level, "passive")
+            compare(bannerSpy.count, 0)
+            ShellState.doNotDisturb = true
+            var a = NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "normal" })
+            compare(NotificationStore.get(a).level, "active")
+            compare(bannerSpy.count, 0)
+            verify(NotificationStore.get(a).silenced)
+            compare(NotificationStore.silencedCount, 1)
+            var t = NotificationStore.post({ appName: "Calendar", appId: calApp, summary: "leave now",
+                                             interruption: "time-sensitive" })
+            compare(NotificationStore.get(t).level, "time-sensitive")
+            compare(bannerSpy.count, 1)   // breaks through Do Not Disturb
+            var c = NotificationStore.post({ appName: "Calendar", appId: calApp, summary: "alarm", interruption: "critical" })
+            compare(NotificationStore.get(c).urgency, 2)
+            compare(bannerSpy.count, 2)
+            ShellState.doNotDisturb = false
+        }
+
+        // Threads of one app are separate groups.
+        function test_threadsGroupSeparately() {
+            ShellState.locked = true
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Alex", thread: "alex" })
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Sam", thread: "sam" })
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Alex again", thread: "alex" })
+            compare(NotificationStore.lockModel.count, 2)
+            compare(NotificationStore.lockModel.get(0).key, chatApp + "/alex")
+            compare(NotificationStore.lockModel.get(0).count, 2)
+            compare(NotificationStore.lockModel.get(0).appKey, chatApp)
+            compare(NotificationStore.badgeCount(chatApp), 3)
         }
 
         // ----------------------------------------------------------- banners
@@ -243,12 +386,18 @@ Item {
             wait(150)
             mouseRelease(root, 196, rest + 25 + 90)
             tryVerify(function () { return banners.expanded }, 2000)
-            tryVerify(function () { return banner().height > closedHeight + 30 }, 2000)
-            tryVerify(function () { return Math.abs(banner().y - rest) < 1.5 }, 3000)
+            // the long look grows out of the banner's frame and holds the whole text
+            var ll = banners.longLookItem
+            verify(ll.isOpen)
+            verify(!banner().visible)
+            tryVerify(function () { return ll.frameItem.expansion > 0.98 }, 3000)
+            verify(ll.cardItem.height > closedHeight)
+            fuzzyCompare(ll.frameItem.x, 11, 0.5)
+            verify(ll.frameItem.y >= Theme.safeArea.top + 8 - 0.5)
 
-            var btn = findChild(banner(), "action.reply")
+            var btn = findChild(ll, "action.reply")
             verify(btn)
-            tryVerify(function () { return btn.parent.parent.opacity > 0.95 }, 2000)
+            tryVerify(function () { return btn.opacity > 0.95 }, 2000)
             clickItem(btn)
             compare(actionSpy.count, 1)
             compare(actionSpy.signalArguments[0][0], id)
@@ -310,7 +459,8 @@ Item {
             tryVerify(function () { return banners.active && banner() }, 3000 * Session.timeoutScale)
             compare(findChild(banner(), "cardBody").text, "See you at 8?")
             ExternalSettings.writeJson("notifications.previews", false)
-            tryCompare(findChild(banner(), "cardBody"), "text", "", 1000 * Session.timeoutScale)
+            tryCompare(findChild(banner(), "cardBody"), "text", "Notification", 1000 * Session.timeoutScale)
+            compare(findChild(banner(), "cardTitle").text, "Messages")
             ExternalSettings.writeJson("notifications.previews", true)
             tryCompare(findChild(banner(), "cardBody"), "text", "See you at 8?", 1000 * Session.timeoutScale)
             ExternalSettings.end()
@@ -352,6 +502,53 @@ Item {
             tryVerify(function () {
                 return banners.active && banners.current.summary === "Second" && Math.abs(banner().y - banners.restY) < 1.5
             }, 4000)
+        }
+
+        // Same app: the banner shows the newer one in place (no exit), with a small bump.
+        function test_sameGroupUpdatesInPlace() {
+            var first = showBanner({ appName: "Messages", appId: chatApp, summary: "One" })
+            var ghost = findChild(banners, "bannerGhost")
+            var y0 = banner().y
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Two" })
+            compare(banners.current.summary, "Two")
+            verify(!ghost.visible)
+            verify(Math.abs(banner().y - y0) < 0.5, "the banner moved")
+            verify(banner().scale > 1.005, "bump")
+            verify(NotificationStore.get(first).seen)
+            tryVerify(function () { return Math.abs(banner().scale - 1) < 0.002 }, 2000)
+        }
+
+        // Another app: the old card leaves (ghost) while the new one drops in 80 ms later.
+        function test_otherGroupReplacesWithOverlap() {
+            showBanner({ appName: "Messages", appId: chatApp, summary: "One" })
+            var ghost = findChild(banners, "bannerGhost")
+            NotificationStore.post({ appName: "Calendar", appId: calApp, summary: "Two" })
+            verify(ghost.visible)
+            tryVerify(function () { return banners.current && banners.current.summary === "Two" }, 500)
+            tryVerify(function () { return Math.abs(banner().y - banners.restY) < 5 }, 3000)
+            tryVerify(function () { return !ghost.visible }, 3000)
+        }
+
+        function test_persistentBannerStays() {
+            SettingsStore.setValueAt(["notifications", "apps", chatApp, "bannerStyle"], "persistent")
+            banners.dwell = 300
+            showBanner({ appName: "Messages", appId: chatApp, summary: "Stay" })
+            verify(banners.persistent)
+            wait(1500)   // five dwells
+            verify(banners.active)
+            // swiping it away still works
+            var p = centerOf(banner())
+            dragTo(p.x, p.y, p.x, p.y - 150, 6)
+            mouseRelease(root, p.x, p.y - 150)
+            tryVerify(function () { return !banners.active }, 3000)
+            SettingsStore.setValueAt(["notifications", "apps", chatApp, "bannerStyle"], "temporary")
+        }
+
+        function test_bannerFrameAndFourLines() {
+            showBanner({ appName: "Messages", appId: chatApp, summary: "Alex", body: longBody + " " + longBody + " " + longBody })
+            compare(banner().x, 11)
+            compare(banner().width, 371)
+            verify(findChild(banner(), "cardBody").lineCount >= 4)
         }
 
         function test_replacedNotificationUpdatesBannerInPlace() {
@@ -456,7 +653,9 @@ Item {
         // ------------------------------------------------------- list behavior
 
         function test_stackExpandsOnTapAndCollapsesAgain() {
+            ShellState.locked = true   // no banners: one recent stack
             chat("one", "first"); chat("two", "second"); chat("three", "third")
+            ShellState.locked = false
             NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
             tryCompare(lockList, "count", 2)
             var stack = groupItem(1)
@@ -487,7 +686,17 @@ Item {
             compare(NotificationStore.count, 0)
         }
 
-        function test_swipeLeftRevealsMuteAndClear() {
+        function revealRow(row) {
+            var p = row.mapToItem(root, 300, row.height / 2)
+            tryVerify(function () { return Math.abs(row.offset) < 1 }, 3000)
+            dragTo(p.x, p.y, p.x - 110, p.y, 8)
+            wait(120)
+            mouseRelease(root, p.x - 110, p.y)
+            tryVerify(function () { return row.revealed && Math.abs(row.offset + row.revealWidth) < 1 }, 3000,
+                      "not revealed: offset " + row.offset + " revealed " + row.revealed + " clearing " + row.clearing)
+        }
+
+        function test_swipeLeftRevealsOptionsAndClear() {
             var id = NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
             tryCompare(lockList, "count", 1)
             var row = findChild(groupItem(0), "notificationRow")
@@ -498,10 +707,23 @@ Item {
             wait(120)
             mouseRelease(root, p.x - 110, p.y)
             tryVerify(function () { return row.revealed && Math.abs(row.offset + row.revealWidth) < 1 }, 3000)
+            compare(row.revealWidth, 2 * 72 + 2 * 8)
+            var options = findChild(row, "optionsButton")
+            compare(options.width, 72)
+            verify(Math.abs(options.scale - 1) < 0.01)
 
-            clickItem(findChild(row, "muteButton"))
+            // Options -> Mute for 1 hour
+            clickItem(options)
+            var menu = lockList.optionsMenu
+            tryVerify(function () { return menu.isOpen && menu.menuItem.opacity > 0.99 }, 3000)
+            verify(!findChild(menu, "optionUnmute").visible)
+            clickItem(findChild(menu, "optionMuteHour"))
             verify(NotificationStore.isMuted(calApp))
+            var left = NotificationStore.mutedUntil(calApp) - NotificationStore.nowMs()
+            verify(left > 3590 * 1000 && left <= 3600 * 1000, "muted for an hour, not " + left)
+            tryVerify(function () { return !menu.visible }, 3000)
             tryVerify(function () { return Math.abs(row.offset) < 1 }, 3000)
+            verify(findChild(row, "cardMuted").visible)
 
             // muted apps stay in the list but no longer pop up
             bannerSpy.clear()
@@ -521,6 +743,219 @@ Item {
             tryVerify(function () { return NotificationStore.count < before }, 3000)
         }
 
+        function test_optionsMenuMutesForTodayUnmutesAndTurnsOff() {
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var menu = lockList.optionsMenu
+            revealRow(row)
+            clickItem(findChild(row, "optionsButton"))
+            tryVerify(function () { return menu.isOpen && menu.menuItem.opacity > 0.99 }, 3000)
+            clickItem(findChild(menu, "optionMuteToday"))
+            compare(NotificationStore.mutedUntil(calApp), NotificationActions.endOfToday())
+            tryVerify(function () { return !menu.visible }, 3000)
+
+            // muted: the menu offers Unmute
+            revealRow(row)
+            clickItem(findChild(row, "optionsButton"))
+            tryVerify(function () { return menu.isOpen && menu.menuItem.opacity > 0.99 }, 3000)
+            verify(findChild(menu, "optionUnmute").visible)
+            clickItem(findChild(menu, "optionUnmute"))
+            verify(!NotificationStore.isMuted(calApp))
+            tryVerify(function () { return !menu.visible }, 3000)
+
+            // Turn off asks first, then switches the app off in the settings
+            var apps = SettingsStore.value("notifications.apps", ({}))
+            revealRow(row)
+            clickItem(findChild(row, "optionsButton"))
+            tryVerify(function () { return menu.isOpen && menu.menuItem.opacity > 0.99 }, 3000)
+            clickItem(findChild(menu, "optionTurnOff"))
+            verify(menu.isOpen)
+            var confirm = findChild(menu, "optionTurnOffConfirm")
+            tryVerify(function () { return confirm.visible })
+            wait(400)   // not a double click
+            clickItem(confirm)
+            compare(SettingsStore.valueAt(["notifications", "apps", calApp, "allow"]), false)
+            SettingsStore.setValue("notifications.apps", apps || ({}))
+            tryVerify(function () { return !menu.visible }, 3000)
+
+            // a tap outside the menu only closes it
+            revealRow(row)
+            clickItem(findChild(row, "optionsButton"))
+            tryVerify(function () { return menu.isOpen }, 3000)
+            wait(400)
+            mouseClick(root, 20, 840)
+            tryVerify(function () { return !menu.visible }, 3000)
+            compare(NotificationStore.count, 1)
+            verify(!NotificationStore.isMuted(calApp))
+        }
+
+        // Past 60 % of the width the Clear button covers the whole strip and Options fades out;
+        // back under it they return. No haptics on the way (motion spec 6.3).
+        function test_fullSwipeStretchesClear() {
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var ticks = Haptics.eventCount
+            var p = row.mapToItem(root, 360, row.height / 2)
+            mousePress(root, p.x, p.y)
+            for (var i = 1; i <= 10; ++i) {
+                mouseMove(root, p.x - 26 * i, p.y)
+                wait(10)
+            }
+            verify(row.fullSwipe)
+            var clear = findChild(row, "clearButton")
+            tryVerify(function () { return clear.width > 200 }, 2000)
+            tryVerify(function () { return findChild(row, "optionsButton").opacity < 0.05 }, 2000)
+            // back under the threshold
+            for (var k = 1; k <= 5; ++k) {
+                mouseMove(root, p.x - 260 + 24 * k, p.y)
+                wait(10)
+            }
+            verify(!row.fullSwipe)
+            tryVerify(function () { return clear.width < 75 }, 2000)
+            // and over again, then let go: it clears
+            for (var m = 1; m <= 5; ++m) {
+                mouseMove(root, p.x - 140 - 30 * m, p.y)
+                wait(10)
+            }
+            verify(row.fullSwipe)
+            mouseRelease(root, p.x - 290, p.y)
+            tryCompare(NotificationStore, "count", 0, 3000)
+            compare(Haptics.eventCount, ticks)
+        }
+
+        function test_swipeRightOpens() {
+            NotificationStore.post({ appName: "Notes", appId: "org.tessera.mock.notes", summary: "Reminder", quiet: true })
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var p = row.mapToItem(root, 40, row.height / 2)
+            mousePress(root, p.x, p.y)
+            for (var i = 1; i <= 8; ++i) {
+                mouseMove(root, p.x + 30 * i, p.y)
+                wait(10)
+            }
+            // rubber band: slower than the finger, "Open" shows behind
+            verify(row.offset > 20 && row.offset < 240)
+            verify(findChild(row, "openHint").visible)
+            mouseRelease(root, p.x + 240, p.y)
+            tryCompare(AppWindowModel, "count", 1)
+            compare(ShellState.launchingAppId, "org.tessera.mock.notes")
+            tryCompare(NotificationStore, "count", 0)
+        }
+
+        function test_shortSwipeRightSpringsBack() {
+            NotificationStore.post({ appName: "Notes", appId: "org.tessera.mock.notes", summary: "Reminder", quiet: true })
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var p = row.mapToItem(root, 40, row.height / 2)
+            mousePress(root, p.x, p.y)
+            for (var i = 1; i <= 4; ++i) {
+                mouseMove(root, p.x + 10 * i, p.y)
+                wait(20)
+            }
+            wait(120)
+            mouseRelease(root, p.x + 40, p.y)
+            tryVerify(function () { return Math.abs(row.offset) < 1 }, 3000)
+            compare(AppWindowModel.count, 0)
+            compare(NotificationStore.count, 1)
+        }
+
+        function test_pressSinksTheCard() {
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var p = row.mapToItem(root, 100, row.height / 2)
+            var card = row.cardItem
+            mousePress(root, p.x, p.y)
+            tryVerify(function () { return card.scale < 0.975 }, 1000)
+            // moving away turns it into a drag: the card comes back up
+            mouseMove(root, p.x + 2, p.y + 40)
+            mouseMove(root, p.x + 2, p.y + 80)
+            tryVerify(function () { return Math.abs(card.scale - 1) < 0.002 }, 2000, "scale " + card.scale)
+            mouseRelease(root, p.x + 2, p.y + 80)
+        }
+
+        // The clear circle of an expanded group asks for a second tap within 3 s.
+        function test_twoStepGroupClear() {
+            ShellState.locked = true
+            chat("one"); chat("two"); chat("three")
+            ShellState.locked = false
+            tryCompare(lockList, "count", 1)
+            var stack = groupItem(0)
+            clickItem(findChild(stack, "notificationRow").cardItem)
+            tryVerify(function () { return stack.progress > 0.99 }, 3000)
+            var circle = findChild(stack, "clearGroup")
+            compare(circle.width, 28)
+            wait(400)   // not a double click with the tap that expanded the stack
+            clickItem(circle)
+            verify(stack.clearArmed)
+            tryVerify(function () { return circle.width > 40 }, 2000)
+            compare(NotificationStore.count, 3)
+            // not confirmed: it shrinks back after 3 s
+            wait(3200)
+            verify(!stack.clearArmed)
+            tryVerify(function () { return circle.width < 28.5 }, 2000)
+            compare(NotificationStore.count, 3)
+            // two taps in a row clear the group
+            clickItem(circle)
+            clickItem(circle)
+            tryCompare(NotificationStore, "count", 0, 3000)
+        }
+
+        function test_groupHeaderShowsTheAppName() {
+            ShellState.locked = true
+            chat("one"); chat("two")
+            ShellState.locked = false
+            tryCompare(lockList, "count", 1)
+            var stack = groupItem(0)
+            compare(findChild(stack, "stackPeek1").opacity, 0.75)
+            clickItem(findChild(stack, "notificationRow").cardItem)
+            tryVerify(function () { return stack.progress > 0.99 }, 3000)
+            var title = findChild(stack, "groupTitle")
+            compare(title.text, "Messages")
+            compare(title.font.pixelSize, 20)
+            compare(findChild(stack, "showLess").height, 28)
+        }
+
+        function test_rowAccessibleNameAndActions() {
+            ShellState.locked = true
+            SettingsStore.setValue("notifications.previews", "always")
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Alex", body: "See you at 8?", quiet: true })
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            compare(row.Accessible.role, Accessible.Button)
+            compare(row.Accessible.name, "Messages, Alex, See you at 8?, now")
+            // previews hidden: no repeated app name, no body
+            SettingsStore.setValue("notifications.previews", "never")
+            tryCompare(row.Accessible, "name", "Messages, Notification, now")
+            SettingsStore.remove("notifications.previews")
+        }
+
+        function test_cardMetrics() {
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Alex", body: longBody + " " + longBody + " " + longBody,
+                                     quiet: true })
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var card = row.cardItem
+            compare(card.width, 371)
+            verify(card.visibleLines <= 4 && card.visibleLines >= 3, "lines " + card.visibleLines)
+            verify(card.height >= 68)
+            compare(card.iconItem.width, 38)
+            compare(card.iconItem.x, 14)
+            // urgency tags
+            NotificationStore.post({ appName: "Calendar", appId: calApp, summary: "Leave", interruption: "time-sensitive", quiet: true })
+            tryCompare(lockList, "count", 2)
+            var top = null
+            tryVerify(function () {
+                top = findChild(groupItem(0), "notificationRow")
+                return top && top.notification.appId === calApp
+            }, 3000)
+            var tag = findChild(top, "cardTag")
+            verify(tag.visible)
+            compare(tag.text, "Time-sensitive")
+        }
+
         function test_fastLongSwipeClearsTheNotification() {
             NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
             tryCompare(lockList, "count", 1)
@@ -532,7 +967,9 @@ Item {
         }
 
         function test_swipeOnCollapsedStackClearsTheWholeGroup() {
+            ShellState.locked = true
             chat("one"); chat("two"); chat("three")
+            ShellState.locked = false
             tryCompare(lockList, "count", 1)
             var row = findChild(groupItem(0), "notificationRow")
             var p = row.mapToItem(root, 350, row.height / 2)
@@ -552,6 +989,112 @@ Item {
             tryVerify(function () { return Math.abs(row.offset) < 1 }, 3000)
             verify(!row.revealed)
             compare(NotificationStore.count, 1)
+        }
+
+        // ------------------------------------------- gesture ownership (B2, B3)
+
+        // Once the finger is on the banner, the drag is the banner's: nothing below
+        // (home pager, Search pull, any handler that may take over) gets it.
+        function test_bannerDragWinsOverHandlersBelow() {
+            var id = showBanner({ appName: "Messages", appId: chatApp, summary: "Alex", body: "Hello" })
+            below.drags = 0; below.greedyDrags = 0; below.armed = true
+            var rest = banners.restY
+            dragTo(196, rest + 30, 196, rest - 50, 8)
+            verify(banner().y < rest - 40, "banner follows the finger: " + banner().y)
+            mouseRelease(root, 196, rest - 50)
+            tryVerify(function () { return !banners.active }, 3000 * Session.timeoutScale)
+            compare(below.drags, 0)
+            compare(below.greedyDrags, 0)
+            compare(NotificationStore.get(id).summary, "Alex")   // still listed
+        }
+
+        function test_bannerPullDownOpensItInsteadOfSearch() {
+            showBanner({ appName: "Messages", appId: chatApp, summary: "Alex",
+                         body: "Are you coming tonight? We are meeting at the old bridge at eight and then walking over.",
+                         actions: [{ key: "reply", label: "Reply" }] })
+            below.drags = 0; below.greedyDrags = 0; below.armed = true
+            var rest = banners.restY
+            dragTo(196, rest + 30, 196, rest + 120, 8)
+            mouseRelease(root, 196, rest + 120)
+            tryVerify(function () { return banners.expanded }, 3000)
+            compare(ShellState.searchOpen, false)
+            compare(below.drags, 0)
+            compare(below.greedyDrags, 0)
+        }
+
+        // A sideways swipe on a card in the open center moves the card, not what is below the sheet.
+        function test_rowSwipeInTheCenterWinsOverHandlersBelow() {
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            ShellState.ncOpen = true
+            tryCompare(nc, "shown", 1, 3000)
+            var ncList = findChild(nc, "notificationList")
+            tryVerify(function () { return ncList.itemAtIndex(0) !== null }, 3000)
+            var row = findChild(ncList.itemAtIndex(0), "notificationRow")
+            below.drags = 0; below.greedyDrags = 0; below.armed = true
+            var p = row.mapToItem(root, 300, row.height / 2)
+            dragTo(p.x, p.y, p.x - 100, p.y + 2, 8)
+            verify(row.offset < -50, "row follows the finger: " + row.offset)
+            compare(below.drags, 0)
+            compare(below.greedyDrags, 0)
+            mouseRelease(root, p.x - 100, p.y + 2)
+            tryVerify(function () { return row.revealed }, 3000)
+            row.close()
+            ShellState.ncOpen = false
+        }
+
+        // A mostly vertical drag on a card is not a row swipe (axis lock).
+        function test_verticalDragOnACardDoesNotSwipeTheRow() {
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var p = row.mapToItem(root, 200, row.height / 2)
+            dragTo(p.x, p.y, p.x - 12, p.y - 60, 8)
+            compare(row.offset, 0)
+            mouseRelease(root, p.x - 12, p.y - 60)
+        }
+
+        // ------------------------------------------------- locked tap (B1)
+
+        function test_lockedTapRequestsUnlockAndKeepsTheNotification() {
+            var id = NotificationStore.post({ appName: "Notes", appId: "org.tessera.mock.notes", summary: "Reminder" })
+            tryCompare(lockList, "count", 1)
+            ShellState.locked = true
+            var row = findChild(groupItem(0), "notificationRow")
+            var unlockSpy = Qt.createQmlObject('import QtTest; SignalSpy { signalName: "unlockRequested" }', root)
+            unlockSpy.target = NotificationStore
+            clickItem(row.cardItem)
+            compare(ShellState.pendingLaunchAppId, "org.tessera.mock.notes")
+            compare(NotificationStore.pendingId, id)
+            compare(unlockSpy.count, 1)
+            compare(AppWindowModel.count, 0)
+            compare(NotificationStore.get(id).summary, "Reminder")   // still listed until unlocked
+            // the lock screen runs the tap after the unlock: activate + gone
+            NotificationStore.runPending()
+            compare(NotificationStore.pendingId, 0)
+            compare(NotificationStore.get(id).id, undefined)
+            unlockSpy.destroy()
+        }
+
+        // ---------------------------------------------------- haptics (M1)
+
+        function test_swipingNotificationsAwayIsSilent() {
+            ShellState.locked = true
+            chat("one"); chat("two")
+            ShellState.locked = false
+            NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
+            tryCompare(lockList, "count", 2)
+            var ticks = Haptics.eventCount
+            // expand + collapse the stack
+            var stack = groupItem(1)
+            clickItem(findChild(stack, "notificationRow").cardItem)
+            tryVerify(function () { return stack.progress > 0.99 }, 3000)
+            // swipe one away for good
+            var row = findChild(groupItem(0), "notificationRow")
+            var p = row.mapToItem(root, 350, row.height / 2)
+            dragTo(p.x, p.y, 20, p.y, 5)
+            mouseRelease(root, 20, p.y)
+            tryCompare(lockList, "count", 1, 3000)
+            compare(Haptics.eventCount, ticks)
         }
 
         // ------------------------------------------------- review fixes
@@ -629,7 +1172,7 @@ Item {
             wait(150)
             mouseRelease(root, 196, rest + 25 + 90)
             tryVerify(function () { return banners.expanded }, 2000)
-            tryVerify(function () { return Math.abs(banner().y - rest) < 1.5 }, 3000)
+            tryVerify(function () { return banners.longLookItem.frameItem.expansion > 0.98 }, 3000)
         }
         readonly property string longBody: "Are you coming tonight? We are meeting at the old bridge at eight and then walking over."
 
@@ -637,20 +1180,20 @@ Item {
             var id = showBanner({ appName: "Messages", appId: chatApp, summary: "Alex", body: longBody,
                                   actions: [{ key: "reply", label: "Reply" }] })
             openBannerByPulling()
-            var scrim = findChild(banners, "bannerScrim")
-            verify(scrim.visible)
-            tryVerify(function () { return scrim.opacity > 0.95 }, 2000)
+            var ll = banners.longLookItem
+            verify(ll.backdropItem.visible)
+            tryVerify(function () { return ll.backdropItem.opacity > 0.95 }, 2000)
             mouseClick(root, 196, 820)
-            tryVerify(function () { return !banners.active }, 3000 * Session.timeoutScale)
-            verify(!banners.expanded)
+            tryVerify(function () { return !banners.active && !banners.expanded }, 3000 * Session.timeoutScale)
             compare(NotificationStore.get(id).summary, "Alex") // still in the list
-            tryVerify(function () { return !scrim.visible }, 3000)
+            tryVerify(function () { return !ll.visible }, 3000)
+            compare(actionSpy.count, 0)
         }
 
         function test_anOpenedBannerLeavesByItselfLater() {
-            banners.dwell = 400
             showBanner({ appName: "Messages", appId: chatApp, summary: "Alex", body: longBody,
                          actions: [{ key: "reply", label: "Reply" }] })
+            banners.dwell = 400
             openBannerByPulling()
             // opened banners stay twice as long, but not forever
             tryVerify(function () { return !banners.active }, 4000)
@@ -690,6 +1233,7 @@ Item {
         }
 
         function test_newNotificationKeepsASwipedOpenRowOpen() {
+            ShellState.locked = true   // the lock screen list (no banner marks "first" seen meanwhile)
             chat("first", "one")
             tryCompare(lockList, "count", 1)
             var row = findChild(groupItem(0), "notificationRow")
@@ -744,6 +1288,79 @@ Item {
             compare(actionSpy.signalArguments[0][1], "reply")
             tryVerify(function () { return !lockList.expandedOpen }, 3000)
             compare(NotificationStore.count, 0)
+        }
+
+        function postForLongLook(n) {
+            var acts = []
+            for (var k = 0; k < n; ++k)
+                acts.push({ key: "a" + k, label: "Action " + k })
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Alex", body: longBody,
+                                     actions: acts, quiet: true })
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            return row.mapToItem(root, 100, row.height / 2)
+        }
+        function openLongLook(n) {
+            tryVerify(function () { return !lockList.expandedOpen }, 3000)
+            wait(400)   // not a double click with the previous test's last tap
+            var p = postForLongLook(n)
+            mousePress(root, p.x, p.y)
+            wait(900)
+            mouseRelease(root, p.x, p.y)
+            tryVerify(function () { return lockList.expandedOpen && lockList.expandedCardItem.expansion > 0.98 }, 3000)
+            return lockList.longLookItem
+        }
+
+        // The long look needs a 500 ms press: not yet at 300 ms, open at 550 ms.
+        function test_longLookOpenTiming() {
+            var p = postForLongLook(2)
+            mousePress(root, p.x, p.y)
+            wait(300)
+            verify(!lockList.expandedOpen, "opened before 500 ms")
+            // 550 ms (a loaded test machine may deliver the timer a little late)
+            tryVerify(function () { return lockList.expandedOpen }, 250 + 150 * Session.timeoutScale, "not open at 550 ms")
+            mouseRelease(root, p.x, p.y)
+            tryVerify(function () { return lockList.expandedCardItem.expansion > 0.98 }, 3000)
+        }
+
+        // Header with the app and a close button, the text, and one menu row per action (at most 4).
+        function test_longLookMenuRowsAndClose() {
+            var ll = openLongLook(6)
+            compare(ll.actions.length, 4)
+            var menu = findChild(ll, "longLookMenu")
+            verify(menu.visible)
+            tryVerify(function () { return Math.abs(menu.height - 4 * 44) < 0.5 }, 3000)
+            verify(findChild(menu, "action.a3"))
+            verify(!findChild(menu, "action.a4"))
+            // the menu is its own platter 8 pt under the card
+            var card = findChild(ll, "longLookCard")
+            fuzzyCompare(menu.y, card.height + 8, 0.5)
+            compare(findChild(ll, "longLookApp").text.indexOf("Messages"), 0)
+            compare(findChild(ll, "longLookBody").text, longBody)
+            var frame = lockList.expandedCardItem
+            verify(frame.y >= Theme.safeArea.top + 8 - 0.5)
+            verify(frame.y + frame.height <= root.height - 24 + 0.5)
+            clickItem(findChild(ll, "longLookClose"))
+            tryVerify(function () { return !lockList.expandedOpen }, 3000)
+            compare(NotificationStore.count, 1)
+            compare(actionSpy.count, 0)
+        }
+
+        function test_longLookSwipeUpCloses() {
+            var ll = openLongLook(1)
+            var card = findChild(ll, "longLookCard")
+            var c = card.mapToItem(root, card.width / 2, card.height / 2)
+            // a short drag springs back
+            dragTo(c.x, c.y, c.x, c.y - 15, 4)
+            mouseRelease(root, c.x, c.y - 15)
+            wait(600)
+            verify(lockList.expandedOpen)
+            // a long one sends it off the top
+            dragTo(c.x, c.y, c.x, c.y - card.height * 0.6, 8)
+            wait(120)
+            mouseRelease(root, c.x, c.y - card.height * 0.6)
+            tryVerify(function () { return !lockList.expandedOpen }, 3000)
+            compare(NotificationStore.count, 1)
         }
 
         function test_tapOnTheScrimClosesTheExpandedCard() {

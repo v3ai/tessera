@@ -1,7 +1,8 @@
 # Core requests: notifications
 
 ## Unlock and open from the lock screen
-- Status: open
+- Status: adopted (`ShellState.pendingLaunchAppId` + `NotificationStore.requestUnlock / runPending / dropPending`; the lock
+  screen consumes them)
 - Need: a way for the lock screen to unlock and then continue into the notification's app (writes `ShellState.locked` are lockscreen/power only).
 - Why: tapping a notification on the lock screen should ask to unlock and then open the app, like the common phone UIs. Today a tap there does nothing (NotificationActions.open returns false while locked).
 - Proposed API: `ShellState.pendingLaunchAppId` (string, written by notifications, consumed by lockscreen after a successful unlock which then calls AppModel.launch), or a lockscreen signal `unlockRequested(string thenLaunchAppId)`.
@@ -45,3 +46,25 @@
 - Wake the screen when a notification arrives while locked: **done in the shell.** `shell/Main.qml` listens to `NotificationStore.banner(id)` (found through the Registry) and, when the phone is locked or blanked, calls `ShellState.requestWake("notification")`. Core also added `ShellState.requestWake(reason)` / `wakeRequested(reason)`, which the shell forwards to `PowerController.wakeForEvent()`. Notifications need no change.
 - xdg_activation_v1: **deferred.** Qt 6.10's compositor module has no activation extension; needs a hand-written protocol extension.
 - Theme tokens for notification cards: **done.** `Theme.veil.{card, cardEdge, cardPeek, cardPeekEdge, pill, grabber, onAccent, appTile, thumbnail, pillHeight}` and `Theme.badge.*`. `NotificationActions.glass*` etc. can forward to them.
+
+## LiveSettings / settings keys for notifications (spec lockscreen.md CORE-2)
+- Status: open
+- Need: `LiveSettings.notificationPreviewsMode` ("always" | "whenUnlocked" | "never"; today `notificationPreviews` is a bool and
+  maps the string "never" to true), and docs in docs/SETTINGS-KEYS.md for `notifications.previews` (tri-state, default
+  "whenUnlocked", old bools accepted), `focus.allowTimeSensitive` (bool, default true),
+  `notifications.apps.<app>.allow` written by the Options menu ("Turn off").
+- Workaround meanwhile: `NotificationStore.previewsMode` / `previewsHidden` read `SettingsStore` directly.
+
+## ShellState.ncShown (CORE-2)
+- Status: open
+- Need: `ShellState.ncShown` (0..1) written by the Notification Center while it moves, so the lock screen can draw the cover
+  sheet (see lockscreen.md).
+- Workaround meanwhile: the center draws its own sheet (`NotificationCenter.shown` is the same value, not shared).
+
+## Haptics: spec conflict
+- Status: informational
+- docs/specs/lockscreen.md 14 asks for `impact(Light)` when a row crosses the full-swipe threshold and on group clear, and
+  `selection()` on stack expand; docs/specs/motion.md 6.3 (M1) says no haptics for swipe away, clear and expand/collapse.
+  The module follows motion.md (the newer, cross-module table) and keeps `selection()` when a row settles open and
+  `impact(Medium)` when the long look opens.
+
