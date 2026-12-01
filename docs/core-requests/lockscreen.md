@@ -8,10 +8,9 @@
 - Workaround meanwhile: `locked` turns false when the layer has left; `lockProgress` runs 0 -> 1 during the exit.
 
 ## Pending launch after unlock (notifications, camera)
-- Status: open
-- Need: shared `ShellState.pendingLaunchAppId` (see docs/core-requests/notifications.md). The lock screen already does this privately for its camera button (`pendingAppId`).
-- Workaround meanwhile: tapping a notification on the lock screen still does nothing. The camera button now prefers an exact camera appId/name over the first search hit.
-- Priority: high.
+- Status: adopted. The lock screen launches `ShellState.pendingLaunchAppId` after a successful unlock (through
+  `ShellState.beginLaunch`) and then runs `NotificationStore.runPending()`; cancelling clears both. The camera button uses the
+  same property (the private `pendingAppId` is gone).
 
 ## Flashlight backend and camera app
 - Status: open
@@ -29,3 +28,12 @@
 - Pending launch after unlock: **done.** `ShellState.pendingLaunchAppId` (string). Notifications set it and ask to unlock; the lock screen launches it after a successful unlock and clears it (also clears it when the unlock is cancelled). `ShellState.reset()` clears it. The modules' README `Writes:` lines must list it when they adopt it.
 - Flashlight backend: **declined for core** (services).
 - Setting the passcode: **done in core.** New `Passcode` singleton (see setup.md). A settings UI is still needed to call `Passcode.set()` after setup.
+
+## EdgeSwipeArea axis lock (spec lockscreen.md 2.4, task CORE-1)
+- Status: open
+- Need: `EdgeSwipeArea.axisLock` (default true for vertical edges): when the first 6 pt of motion are outside the 1.2 cone the
+  area does not activate (or gives its grab up) so a sideways DragHandler under it gets the drag.
+- Why: the unlock areas take the grab with `CanTakeOverFromAnything` even for sideways drags (side swipes on the lock screen,
+  P2) and then only ignore the motion.
+- Workaround meanwhile: the unlock areas no longer cover the notification list (bottom zone + empty wallpaper above the list),
+  and a drag whose start is mostly sideways (|lateral| > 1.2 |distance|) never lifts the layer.

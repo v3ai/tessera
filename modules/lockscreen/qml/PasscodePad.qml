@@ -22,6 +22,10 @@ Item {
     readonly property real keyGap: 20
     readonly property real rowGap: 14
 
+    // Key ticks are off unless the user turned keyboard haptics on (no setting UI yet: future key).
+    readonly property bool keyHaptics: { SettingsStore.revision; return SettingsStore.value("sound.keyboardHaptics", false) === true }
+    function _tick() { if (keyHaptics) Haptics.selection() }
+
     signal completed(string code)
     signal cancelled()
 
@@ -34,7 +38,7 @@ Item {
     function press(digit) {
         if (!keysEnabled || entered.length >= (variableLength ? maxDigits : digits))
             return
-        Haptics.selection()
+        _tick()
         entered += digit
         if (!variableLength && entered.length === digits)
             completed(entered)
@@ -42,13 +46,13 @@ Item {
     function submit() {
         if (!keysEnabled || !variableLength || entered.length === 0)
             return
-        Haptics.selection()
+        _tick()
         completed(entered)
     }
     function backspace() {
         if (entered.length === 0 || !keysEnabled)
             return
-        Haptics.selection()
+        _tick()
         entered = entered.slice(0, -1)
     }
     function clear() { entered = "" }

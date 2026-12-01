@@ -20,16 +20,29 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 - **LockScreen**
   - child objectNames: `lockDate`, `lockClock`, `unlockGesture`, `lockLayer`, `lockNotifications`, `lockMedia`,
     `flashlightButton`, `cameraButton`, `passcodePad` (`key0`..`key9`, `passcodeCancel`, `passcodeDots`), `lockHomeIndicator`
-  - `padOpen`, `padShown`, `lift`, `exiting`; `unlock(velocity)`, `requestUnlock(velocity)`, `openPad()`, `closePad()`
+  - `lockCharging` (`lockChargingText`), `unlockMiddleGesture`
+  - `padOpen`, `padShown`, `lift`, `exiting`, `contentTop`, `chargingDwell`, `chargingShown`; `unlock(velocity)`,
+    `requestUnlock(velocity)`, `openPad()`, `closePad()`, `showCharging()`
 - **LockAuth (C++ singleton)**: `passcodeSet`, `backend` ("mock" | "pam" | "unavailable"), `verify(code)` -> `verified(ok)`,
   `failedAttempts`, `lockedOut`, `lockoutRemaining`, `lockoutSecondsFor(n)`, `reset()`, `mockCode` (123456)
-- `PasscodePad`, `LockQuickButton`: building blocks
+- `PasscodePad`, `LockQuickButton`, `ChargingLine`: building blocks
 
 ## How it works
 
-- The whole layer (wallpaper, clock, cards, buttons) follows an upward drag 1:1 from anywhere (a full-height `EdgeSwipeArea`
-  named `unlock`, so the control center still wins at the top). Pulling down rubber-bands. On release
-  `Motion.project(distance, velocity) > travel/2` unlocks (spring inherits the finger velocity) else springs back.
+- The whole layer (wallpaper, clock, cards, buttons) follows an upward drag 1:1. The drag unlocks only from the bottom zone
+  (`EdgeSwipeArea` `unlock`, at least 80 pt: quick buttons, home indicator and the empty wallpaper under the list) and from
+  empty wallpaper above the content list (`unlock-middle`). A drag that starts on a notification belongs to the list (row
+  swipes, scrolling); a mostly sideways drag never lifts the layer (axis lock, |lateral| > 1.2 |distance|). Pulling down
+  rubber-bands. On release `Motion.project(distance, velocity) > travel/2` (or > 1000 pt/s upward) unlocks (spring inherits the
+  finger velocity) else springs back.
+- Unlock and continue: tapping a notification (or an action that needs authentication) on the lock screen parks the app in
+  `ShellState.pendingLaunchAppId` and the notification in `NotificationStore.requestUnlock(id, key)`; the lock screen hears
+  `NotificationStore.unlockRequested`, asks for the passcode (if any), unlocks, launches the app with the launch zoom, then calls
+  `NotificationStore.runPending()`. Cancelling the pad clears both (`dropPending()`).
+- Charging: when the charger is connected, the screen wakes while charging, or the clock is tapped while charging, the date
+  line crossfades to "Charging, 82%" (bolt glyph, own SVG; "Charged" when full) for `chargingDwell` ms (4000).
+- Haptics: none while dragging, none on a successful unlock; wrong code `notification(Error)`; quick buttons `impact(Heavy)`.
+  Passcode keys tick (`selection`) only with the future setting `sound.keyboardHaptics` on.
 - `ShellState.lockProgress` = lift / height. `locked` turns false only after the layer has left, so the wallpaper's unlock zoom
   (1.1 -> 1.0, keyed on `locked && lockProgress`) is not cut short.
 - Passcode set: the same drag cross-fades to the six-digit pad instead (lock content fades, veil darkens). Wrong code: error
@@ -71,7 +84,7 @@ account  required pam_unix.so
 
 Reads: locked, screenOn, darkMode, reduceMotion; Services: Media, Flashlight, Battery (charging); AppModel (camera)
 
-Writes: locked (false on successful unlock); lockProgress
+Writes: locked (false on successful unlock); lockProgress; pendingLaunchAppId (camera button sets it; cleared after the app was launched on unlock, or when the unlock is cancelled). Launches go through `ShellState.beginLaunch(appId, launchOrigin)`.
 
 Rules: write only the properties listed here; anything else -> core-request. Progress values (`*Progress`) are 0..1 while a finger drags and are reset to 0 on release; the matching `*Open` bool is the settled state.
 

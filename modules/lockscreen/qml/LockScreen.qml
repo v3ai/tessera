@@ -27,11 +27,15 @@ Item {
     readonly property real padShown: pad.value
     // How far the layer is lifted, px (0 = resting, height = gone).
     readonly property real lift: layerLift.value
-    // App to open right after the next successful unlock (camera button).
-    property string pendingAppId: ""
-    // Notification action to send after the next successful unlock.
-    property var pendingAction: null
     readonly property real travel: height * 0.4
+    // Bottom strip where an upward drag unlocks (spec: 80 pt, quick controls and home indicator).
+    readonly property real unlockZone: 80
+    // Bottom edge of the content list (live activities, now playing, notifications).
+    readonly property real listBottom: height - 128
+    // How long the charging line replaces the date (on connect, on wake, on a tap on the clock).
+    property int chargingDwell: 4000
+    // Top of the content block (now playing / notifications); above it is empty wallpaper.
+    readonly property real contentTop: mediaCard.visible ? mediaCard.y : (notifications.visible ? notifications.y : listBottom)
 
     // The camera button fired (after the unlock, if one is needed).
     signal cameraRequested()
@@ -55,8 +59,10 @@ Item {
         padOpen = false
         layerLift.snapTo(0)
         pad.snapTo(0)
+        ShellState.lockProgress = 0   // the layer covers the screen (snapTo(0) may not have changed it)
         keypad.clear()
-        pendingAction = null
+        ShellState.pendingLaunchAppId = ""
+        NotificationStore.dropPending()
         // Failures and lockout deliberately survive a re-lock; only a correct code clears them.
     }
 
@@ -65,11 +71,12 @@ Item {
         pad.animateTo(1, velocity === undefined ? 0 : velocity / travel)
         layerLift.animateTo(0)
     }
+    // Cancel: whatever waited for the unlock (an app to open, a notification tap or action) is dropped.
     function closePad() {
         padOpen = false
         keypad.clear()
-        pendingAppId = ""
-        pendingAction = null
+        ShellState.pendingLaunchAppId = ""
+        NotificationStore.dropPending()
         pad.animateTo(0)
         layerLift.animateTo(0)
     }
@@ -81,22 +88,23 @@ Item {
         exiting = true
         layerLift.animateTo(height + 80, velocity === undefined ? 0 : velocity)
     }
+    // The layer has left: unlocked. Then whatever asked for the unlock continues: the pending app
+    // opens (launch zoom from where it was tapped), then the pending notification tap / action runs.
     function _finishUnlock() {
         exiting = false
-        const app = pendingAppId
-        const action = pendingAction
-        pendingAppId = ""
-        pendingAction = null
+        const app = ShellState.pendingLaunchAppId
+        ShellState.pendingLaunchAppId = ""
         padOpen = false
         ShellState.locked = false
         ShellState.lockProgress = 0
         layerLift.snapTo(0)
         pad.snapTo(0)
         keypad.clear()
-        if (app.length > 0)
+        if (app.length > 0 && AppModel.indexOf(app) >= 0) {
+            ShellState.beginLaunch(app, ShellState.launchOrigin)
             AppModel.launch(app)
-        if (action)
-            NotificationStore.invokeAction(action.id, action.key)
+        }
+        NotificationStore.runPending()
     }
 
     // Swipe-up entry point: with a passcode the keypad comes first.
@@ -122,9 +130,8 @@ Item {
         return best
     }
     function openCamera() {
-        Haptics.impact(Haptics.Medium)
         cameraRequested()
-        pendingAppId = _cameraAppId()
+        ShellState.pendingLaunchAppId = _cameraAppId()
         requestUnlock(0)
     }
     function toggleFlashlight() {
@@ -145,13 +152,21 @@ Item {
                 root.closePad()
         }
     }
+    // A notification on the lock screen was tapped (or acted on): unlock, then continue.
+    Connections {
+        target: NotificationStore
+        function onUnlockRequested(id) {
+            if (ShellState.locked && !root.exiting)
+                root.requestUnlock(0)
+        }
+    }
     Connections {
         target: LockAuth
         function onVerified(ok) {
             if (!root.padOpen)
                 return
             if (ok) {
-                Haptics.notification(Haptics.Success)
+                // No success haptic: the layer flying away is the feedback.
                 root.unlock(0)
             } else {
                 keypad.reject()
@@ -252,12 +267,28 @@ Item {
             spacing: -6
             opacity: 1 - root.padShown
             visible: opacity > 0.01
-            ShellText {
-                objectName: "lockDate"
+            // Date line; the charging line takes its place for a few seconds (crossfade).
+            Item {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: Clock.longDate
-                font: Theme.lockDate
-                color: Theme.onWallpaperSecondary
+                width: Math.max(dateText.implicitWidth, chargingLine.implicitWidth)
+                height: dateText.implicitHeight
+                ShellText {
+                    id: dateText
+                    objectName: "lockDate"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: Clock.longDate
+                    font: Theme.lockDate
+                    color: Theme.onWallpaperSecondary
+                    opacity: 1 - chargingFade.value
+                }
+                ChargingLine {
+                    id: chargingLine
+                    objectName: "lockCharging"
+                    anchors.centerIn: parent
+                    level: Battery.level
+                    opacity: chargingFade.value
+                    visible: opacity > 0.01
+                }
             }
             ShellText {
                 objectName: "lockClock"
@@ -265,6 +296,12 @@ Item {
                 text: Clock.time
                 font: Theme.lockClock
                 color: Theme.onWallpaper
+                // A tap on the clock while charging shows the charging line again.
+                TapHandler {
+                    objectName: "lockClockTap"
+                    enabled: Battery.charging
+                    onTapped: root.showCharging()
+                }
             }
         }
 
@@ -275,20 +312,18 @@ Item {
             x: 0
             width: parent.width
             readonly property real listTop: clockBlock.y + clockBlock.height + Theme.spacing.m
-            readonly property real avail: layer.height - 128 - listTop - (mediaCard.visible ? mediaCard.height + Theme.spacing.m : 0)
+            readonly property real avail: root.listBottom - listTop - (mediaCard.visible ? mediaCard.height + Theme.spacing.m : 0)
             height: Math.min(contentHeight, avail)
-            y: layer.height - 128 - height
+            y: root.listBottom - height
             opacity: 1 - root.padShown
             visible: opacity > 0.01 && count > 0
             interactive: contentHeight > avail
             // Acting on a notification needs the same authentication as unlocking.
             onLockedActionRequested: (id, key) => {
-                if (LockAuth.passcodeSet) {
-                    root.pendingAction = { id: id, key: key }
-                    root.requestUnlock(0)
-                } else {
+                if (LockAuth.passcodeSet)
+                    NotificationStore.requestUnlock(id, key)
+                else
                     NotificationStore.invokeAction(id, key)
-                }
             }
         }
 
@@ -299,7 +334,7 @@ Item {
             x: Theme.margin
             width: layer.width - 2 * Theme.margin
             height: 72
-            y: (notifications.visible ? notifications.y - Theme.spacing.m : layer.height - 128) - height
+            y: (notifications.visible ? notifications.y - Theme.spacing.m : root.listBottom) - height
             radius: Theme.radius.large
             color: Qt.rgba(0.1, 0.1, 0.12, ShellState.darkMode ? 0.55 : 0.4)
             border.width: 0.5
@@ -451,55 +486,127 @@ Item {
         }
     }
 
+    // ------------------------------------------------------- charging ---
+    // "Charging, 82%" replaces the date for `chargingDwell` ms when the charger is connected,
+    // when the screen wakes while charging and on a tap on the clock.
+    property bool chargingShown: false
+    SpringValue { id: chargingFade; preset: Motion.snappy }
+    onChargingShownChanged: chargingFade.animateTo(chargingShown ? 1 : 0)
+    Timer {
+        id: chargingTimer
+        interval: root.chargingDwell
+        onTriggered: root.chargingShown = false
+    }
+    function showCharging() {
+        if (!Battery.charging)
+            return
+        chargingShown = true
+        chargingTimer.restart()
+    }
+    Connections {
+        target: Battery
+        function onChargingChanged() {
+            if (Battery.charging) {
+                root.showCharging()
+            } else {
+                chargingTimer.stop()
+                root.chargingShown = false
+            }
+        }
+    }
+    Connections {
+        target: ShellState
+        function onScreenOnChanged() { if (ShellState.screenOn && ShellState.locked) root.showCharging() }
+    }
+    Component.onCompleted: {
+        if (ShellState.locked) {
+            ShellState.lockProgress = 0
+            showCharging()
+        }
+    }
+
     function _lockoutText(seconds) {
         return seconds >= 60 ? qsTr("%1 min").arg(Math.ceil(seconds / 60)) : qsTr("%1 s").arg(seconds)
     }
 
     // ---------------------------------------------------------- gesture ---
-    // Anywhere on screen: a full-height "bottom edge" area, so it takes part
-    // in the shell's gesture arbitration (control center still wins at the top).
+    // Upward drags unlock from the bottom zone (quick controls, home indicator: an EdgeSwipeArea,
+    // so it takes part in the shell's gesture arbitration) and from empty wallpaper above the
+    // content list. A drag that starts on the list belongs to the list (row swipes, scrolling),
+    // and a mostly horizontal drag never lifts the layer (axis lock).
+    property real _base: 0
+    property bool _sideways: false
+    function _dragStarted(distance, lateral) {
+        layerLift.stop()
+        pad.stop()
+        _base = layerLift.value
+        _sideways = Math.abs(lateral) > 1.2 * Math.abs(distance)
+    }
+    function _dragMoved(distance) {
+        if (_sideways)
+            return
+        if (LockAuth.passcodeSet) {
+            // The layer follows the finger a little (rubber-banded)
+            // while the keypad and its veil arrive underneath.
+            const d = Math.max(0, distance)
+            layerLift.snapTo(Motion.rubberBand(d, root.height * 0.15))
+            pad.snapTo(Motion.clamp(d / (root.travel * 0.9), 0, 1))
+        } else {
+            const raw = _base + distance
+            // Pulling down rubber-bands; pulling up is 1:1.
+            layerLift.snapTo(raw >= 0 ? raw : -Motion.rubberBand(-raw, root.height * 0.2))
+        }
+    }
+    function _dragReleased(distance, velocity) {
+        const commit = !_sideways && distance > Theme.edge.dragThreshold
+                       && (Motion.project(distance, velocity) > root.travel * 0.5 || velocity > 1000)
+        _sideways = false
+        if (commit) {
+            root.requestUnlock(velocity)
+        } else {
+            layerLift.animateTo(0, velocity)
+            pad.animateTo(0)
+        }
+    }
+    function _dragCanceled() {
+        _sideways = false
+        layerLift.animateTo(0)
+        pad.animateTo(0)
+    }
+    readonly property bool _gestureEnabled: root.visible && ShellState.locked && !root.exiting && !root.padOpen
+
+    // Bottom zone: the unlock strip plus the empty wallpaper between it and the list.
     EdgeSwipeArea {
         id: swipe
         objectName: "unlockGesture"
         name: "unlock"
         edge: EdgeSwipeArea.BottomEdge
-        thickness: root.height
+        thickness: Math.max(root.unlockZone, root.height - root.listBottom)
         travel: root.travel
-        enabled: root.visible && ShellState.locked && !root.exiting && !root.padOpen
-
-        property real _base: 0
-
-        onStarted: {
-            layerLift.stop()
-            pad.stop()
-            _base = layerLift.value
-        }
-        onMoved: {
-            if (LockAuth.passcodeSet) {
-                // The layer follows the finger a little (rubber-banded)
-                // while the keypad and its veil arrive underneath.
-                const d = Math.max(0, distance)
-                layerLift.snapTo(Motion.rubberBand(d, root.height * 0.15))
-                pad.snapTo(Motion.clamp(d / (root.travel * 0.9), 0, 1))
-            } else {
-                const raw = _base + distance
-                // Pulling down rubber-bands; pulling up is 1:1.
-                layerLift.snapTo(raw >= 0 ? raw : -Motion.rubberBand(-raw, root.height * 0.2))
-            }
-        }
-        onReleased: (velocity) => {
-            const commit = Motion.project(distance, velocity) > root.travel * 0.5
-                           && distance > Theme.edge.dragThreshold
-            if (commit) {
-                root.requestUnlock(velocity)
-            } else {
-                layerLift.animateTo(0, velocity)
-                pad.animateTo(0)
-            }
-        }
-        onCanceled: {
-            layerLift.animateTo(0)
-            pad.animateTo(0)
+        enabled: root._gestureEnabled
+        onStarted: root._dragStarted(distance, lateral)
+        onMoved: root._dragMoved(distance)
+        onReleased: (velocity) => root._dragReleased(distance, velocity)
+        onCanceled: root._dragCanceled()
+    }
+    // Empty wallpaper between the status bar and the top of the content list.
+    Item {
+        id: middleZone
+        y: Theme.safeArea.top
+        width: root.width
+        height: Math.max(0, root.contentTop - y)
+        EdgeSwipeArea {
+            id: middleSwipe
+            objectName: "unlockMiddleGesture"
+            name: "unlock-middle"
+            edge: EdgeSwipeArea.BottomEdge
+            thickness: middleZone.height
+            travel: root.travel
+            enabled: root._gestureEnabled && middleZone.height > 0
+            onStarted: root._dragStarted(distance, lateral)
+            onMoved: root._dragMoved(distance)
+            onReleased: (velocity) => root._dragReleased(distance, velocity)
+            onCanceled: root._dragCanceled()
         }
     }
 }

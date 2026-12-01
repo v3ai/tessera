@@ -51,10 +51,12 @@ Item {
             for (var i = 0; i < code.length; ++i)
                 tapKey(code[i])
         }
+        // A y on empty wallpaper between the clock and the content list (unlocks too).
+        function middleY() { return (Theme.safeArea.top + 140 + lock.contentTop) / 2 }
         function openPad() {
             LockAuth.passcodeSet = true
-            swipeUp(700, 300, 10)
-            mouseRelease(root, 196, 300)
+            swipeUp(840, 400, 10)
+            mouseRelease(root, 196, 400)
             tryVerify(function() { return lock.padOpen && lock.padShown > 0.99 })
         }
 
@@ -82,8 +84,10 @@ Item {
         }
 
         function test_swipeFromMiddleUnlocks() {
-            swipeUp(500, 150, 10)
-            mouseRelease(root, 196, 150)
+            verify(lock.contentTop - 140 > Theme.safeArea.top + 40, "room between clock and list")
+            const y = middleY()
+            swipeUp(y, y - 300, 10)
+            mouseRelease(root, 196, y - 300)
             tryVerify(function() { return !ShellState.locked })
         }
 
@@ -102,18 +106,18 @@ Item {
 
         function test_followsFingerAndProgress() {
             var layer = findChild(lock, "lockLayer")
-            mousePress(root, 196, 700)
-            mouseMove(root, 196, 660); wait(10)
-            mouseMove(root, 196, 600); wait(10)
-            mouseMove(root, 196, 500); wait(10)
+            mousePress(root, 196, 840)
+            mouseMove(root, 196, 800); wait(10)
+            mouseMove(root, 196, 740); wait(10)
+            mouseMove(root, 196, 640); wait(10)
             // 1:1: 200 px of finger travel is exactly 200 px of layer travel
             fuzzyCompare(layer.y, -200, 2)
             fuzzyCompare(ShellState.lockProgress, 200 / root.height, 0.01)
             verify(ShellState.locked)
             // follows back down, too
-            mouseMove(root, 196, 650); wait(10)
+            mouseMove(root, 196, 790); wait(10)
             fuzzyCompare(layer.y, -50, 2)
-            mouseRelease(root, 196, 650)
+            mouseRelease(root, 196, 790)
             wait(150) // let the release velocity die: the fling must not unlock
             tryCompare(lock, "lift", 0, 3000)
             compare(ShellState.lockProgress, 0)
@@ -122,15 +126,16 @@ Item {
 
         function test_rubberBandWhenPulledDown() {
             var layer = findChild(lock, "lockLayer")
-            mousePress(root, 196, 400)
-            mouseMove(root, 196, 420); wait(10)
-            mouseMove(root, 196, 480); wait(10)
-            mouseMove(root, 196, 700); wait(10)
+            const y = middleY() - 100
+            mousePress(root, 196, y)
+            mouseMove(root, 196, y + 20); wait(10)
+            mouseMove(root, 196, y + 80); wait(10)
+            mouseMove(root, 196, y + 300); wait(10)
             // pulled 300 px down: moves, but far less than the finger
             verify(layer.y > 20)
             verify(layer.y < 150)
             compare(ShellState.lockProgress, 0)
-            mouseRelease(root, 196, 700)
+            mouseRelease(root, 196, y + 300)
             tryCompare(lock, "lift", 0, 3000)
             verify(ShellState.locked)
         }
@@ -153,11 +158,13 @@ Item {
             compare(findChild(lock, "lockLayer").y, 0)
         }
 
+        // No success haptic (the layer flying away is the feedback), no key ticks by default.
         function test_correctCodeUnlocks() {
             openPad()
+            const ticks = Haptics.eventCount
             typeCode("123456")
             tryVerify(function() { return !ShellState.locked })
-            compare(Haptics.lastEvent, "notification-success")
+            compare(Haptics.eventCount, ticks)
             compare(LockAuth.failedAttempts, 0)
         }
 
@@ -231,8 +238,8 @@ Item {
             tryCompare(lock, "padShown", 0, 3000)
             verify(ShellState.locked)
             // swiping works again
-            swipeUp(700, 300, 10)
-            mouseRelease(root, 196, 300)
+            swipeUp(840, 400, 10)
+            mouseRelease(root, 196, 400)
             tryVerify(function() { return lock.padOpen })
         }
 
@@ -278,8 +285,8 @@ Item {
             ShellState.screenOn = true
             compare(LockAuth.failedAttempts, 1)
             LockAuth.passcodeSet = true
-            swipeUp(700, 300, 10)
-            mouseRelease(root, 196, 300)
+            swipeUp(840, 400, 10)
+            mouseRelease(root, 196, 400)
             tryVerify(function() { return lock.padOpen })
             compare(LockAuth.failedAttempts, 1)
             typeCode("123456")
@@ -290,15 +297,15 @@ Item {
         function test_passcodeSwipeLiftsLayerAndFadesPad() {
             LockAuth.passcodeSet = true
             var layer = findChild(lock, "lockLayer")
-            mousePress(root, 196, 700)
-            mouseMove(root, 196, 680); wait(10)
-            mouseMove(root, 196, 600); wait(10)
-            mouseMove(root, 196, 500); wait(10)
+            mousePress(root, 196, 840)
+            mouseMove(root, 196, 820); wait(10)
+            mouseMove(root, 196, 740); wait(10)
+            mouseMove(root, 196, 640); wait(10)
             // layer follows, but only a little (rubber band, < 15% of height)
             verify(layer.y < -10)
             verify(layer.y > -lock.height * 0.15)
             verify(lock.padShown > 0.1 && lock.padShown < 1)
-            mouseRelease(root, 196, 500)
+            mouseRelease(root, 196, 640)
             wait(100)
             tryVerify(function() { return lock.padOpen && lock.padShown > 0.99 })
             tryCompare(lock, "lift", 0, 3000)
@@ -503,6 +510,136 @@ Item {
             actionSpy.clear()
             tapAction()
             tryCompare(actionSpy, "count", 1)
+        }
+
+        // ------------------------------------------- unlock and continue ---
+        readonly property string chatApp: "org.tessera.mock.messages"
+        function postChat(summary) {
+            NotificationStore.clearGroup(chatApp)   // a single card: a tap opens it (a stack would expand)
+            return NotificationStore.post({ appName: "Messages", appId: chatApp, summary: summary || "Alex",
+                                            body: "See you at 8?", iconName: "mail-unread" })
+        }
+        // The swipeable row of the newest notification of `key`'s group in the lock list.
+        function rowOf(key) {
+            const list = findChild(lock, "lockNotifications")
+            let row = null
+            tryVerify(function() {
+                for (let i = 0; i < list.count; ++i) {
+                    const cell = list.itemAtIndex(i)
+                    if (cell && cell.children[0].group && cell.children[0].group.key === key) {
+                        row = findChild(cell.children[0], "notificationRow")
+                        return row !== null && row.height > 0
+                    }
+                }
+                return false
+            }, 3000)
+            return row
+        }
+
+        function test_tapNotificationUnlocksAndLaunches() {
+            const id = postChat()
+            const row = rowOf(chatApp)
+            const p = center(row)
+            mouseClick(root, p.x, p.y)
+            tryVerify(function() { return !ShellState.locked }, 3000)
+            tryCompare(ShellState, "foregroundAppId", chatApp, 3000)
+            compare(ShellState.pendingLaunchAppId, "")
+            // the tap ran after the launch: the notification is handled
+            compare(NotificationStore.get(id).id, undefined)
+        }
+
+        function test_tapNotificationWithPasscodeShowsPadThenLaunches() {
+            LockAuth.passcodeSet = true
+            const id = postChat()
+            const p = center(rowOf(chatApp))
+            mouseClick(root, p.x, p.y)
+            tryVerify(function() { return lock.padOpen })
+            verify(ShellState.locked)
+            compare(ShellState.pendingLaunchAppId, chatApp)
+            compare(NotificationStore.pendingId, id)
+            compare(AppWindowModel.count, 0)
+            tryVerify(function() { return lock.padShown > 0.99 })
+            typeCode("123456")
+            tryVerify(function() { return !ShellState.locked }, 3000)
+            tryCompare(ShellState, "foregroundAppId", chatApp, 3000)
+            compare(NotificationStore.pendingId, 0)
+        }
+
+        function test_cancelClearsPendingLaunch() {
+            LockAuth.passcodeSet = true
+            const id = postChat()
+            const p = center(rowOf(chatApp))
+            mouseClick(root, p.x, p.y)
+            tryVerify(function() { return lock.padOpen && lock.padShown > 0.99 })
+            compare(ShellState.pendingLaunchAppId, chatApp)
+            const c = center(findChild(lock, "passcodeCancel"))
+            mouseClick(root, c.x, c.y)
+            tryVerify(function() { return !lock.padOpen })
+            compare(ShellState.pendingLaunchAppId, "")
+            compare(NotificationStore.pendingId, 0)
+            // a plain unlock afterwards opens nothing
+            LockAuth.passcodeSet = false
+            swipeUp(840, 400, 10)
+            mouseRelease(root, 196, 400)
+            tryVerify(function() { return !ShellState.locked })
+            wait(100)
+            compare(AppWindowModel.count, 0)
+            verify(NotificationStore.get(id).id === id)
+        }
+
+        // A sideways drag on a card belongs to the row (reveal), never to the unlock.
+        function test_horizontalSwipeOnCardDoesNotUnlock() {
+            postChat()
+            const row = rowOf(chatApp)
+            const p = center(row)
+            mousePress(root, p.x + 100, p.y)
+            for (let i = 1; i <= 10; ++i) { mouseMove(root, p.x + 100 - i * 10, p.y + (i % 2)); wait(5) }
+            verify(row.offset < -50, "row follows the finger: " + row.offset)
+            compare(ShellState.lockProgress, 0)
+            compare(lock.lift, 0)
+            mouseRelease(root, p.x, p.y)
+            verify(ShellState.locked)
+            row.close()
+        }
+
+        // A sideways drag on empty wallpaper does not lift the layer either (axis lock).
+        function test_horizontalDragInUnlockZoneDoesNothing() {
+            mousePress(root, 120, 820)
+            for (let i = 1; i <= 10; ++i) { mouseMove(root, 120 + i * 15, 820 - i); wait(5) }
+            compare(lock.lift, 0)
+            mouseRelease(root, 270, 810)
+            wait(100)
+            verify(ShellState.locked)
+        }
+
+        // ------------------------------------------------------ charging ---
+        function test_chargingLineOnConnect() {
+            const saved = Battery.charging
+            const savedLevel = Battery.level
+            Battery.charging = false
+            lock.chargingDwell = 400
+            Battery.level = 0.82
+            const line = findChild(lock, "lockCharging")
+            tryCompare(line, "visible", false, 2000)
+            Battery.charging = true
+            tryCompare(line, "visible", true, 1000)
+            verify(findChild(lock, "lockChargingText").text.indexOf("82") >= 0)
+            // ...and back to the date after the dwell
+            tryCompare(line, "visible", false, 3000)
+            tryVerify(function() { return findChild(lock, "lockDate").opacity > 0.99 }, 2000)
+            // a tap on the clock while charging shows it again
+            const c = center(findChild(lock, "lockClock"))
+            mouseClick(root, c.x, c.y)
+            tryCompare(line, "visible", true, 1000)
+            verify(ShellState.locked)
+            Battery.charging = false
+            tryCompare(line, "visible", false, 2000)
+            lock.chargingDwell = 4000
+            Battery.level = 1
+            Battery.charging = true
+            tryCompare(findChild(lock, "lockChargingText"), "text", "Charged")
+            Battery.charging = saved
+            Battery.level = savedLevel
         }
 
         function test_notificationsListPresent() {
