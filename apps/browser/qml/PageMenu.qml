@@ -141,6 +141,14 @@ Sheet {
                 }
             }
             ListRow {
+                objectName: "menuDownloads"
+                title: "Downloads"
+                iconName: "arrow-down"
+                iconColor: KitTheme.green
+                chevron: true
+                onClicked: { sheet.dismiss(); sheet.libraryRequested(3) }
+            }
+            ListRow {
                 objectName: "menuReader"
                 visible: sheet.readerAvailable
                 title: sheet.readerShown ? "Hide Reader" : "Show Reader"

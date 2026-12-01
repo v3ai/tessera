@@ -1,63 +1,64 @@
-// LibraryList - one page of the library sheet: bookmarks, reading list, history or downloads.
-// Large title, search, inset grouped rows, swipe actions and a context menu on long press.
+// LibraryList - one section of the library sheet: bookmarks, reading list, history or downloads.
+// Search field, inset grouped rows, swipe actions and a context menu on long press. History rows
+// carry a site plate and the visit time; History and Downloads have "Clear" at the bottom left.
 import QtQuick
 import Tessera.Kit
-import "Glyphs.js" as Glyphs
+import "MockSite.js" as Mock
 
-Page {
+Item {
     id: page
 
     property string kind: "bookmarks"        // bookmarks | reading | history | downloads
     property var store: null
     property string query: ""
-    readonly property int count: rows.count
+    readonly property int count: _entries
+    readonly property string title: kind === "bookmarks" ? "Bookmarks" : kind === "reading" ? "Reading List" : kind === "history" ? "History" : "Downloads"
+    readonly property bool hasBottomBar: kind === "history" || kind === "downloads"
     signal openUrl(string url, bool inNewTab)
+    signal openPrivate(string url)
     signal info(string text)
-    signal dismissRequested()
+    signal showDownloads()
+    signal clearWebsiteData()
 
-    title: kind === "bookmarks" ? "Bookmarks" : kind === "reading" ? "Reading List" : kind === "history" ? "History" : "Downloads"
+    // Local tokens (spec 5.8, est.).
+    readonly property real bottomBarHeight: 44
+    readonly property var _palette: [KitTheme.blue, KitTheme.green, KitTheme.orange, KitTheme.pink, KitTheme.teal, KitTheme.indigo, KitTheme.purple]
 
-    leading: NavButton {
-        objectName: "libraryClear"
-        visible: (page.kind === "history" || page.kind === "downloads") && rows.count > 0
-        text: "Clear"
-        destructive: true
-        onClicked: clearSheet.present()
-    }
-    trailing: NavButton {
-        objectName: "libraryDone"
-        text: "Done"
-        bold: true
-        onClicked: page.dismissRequested()
-    }
-
+    property int _entries: 0
     ListModel { id: rows }
 
     function refill() {
         rows.clear()
+        _entries = 0
         if (!store)
             return
         const q = query.trim().toLowerCase()
         const match = (e) => q === "" || (e.title || "").toLowerCase().indexOf(q) >= 0 || (e.url || "").toLowerCase().indexOf(q) >= 0
-        const add = (title, subtitle, url, section, read, path, size) =>
-            rows.append({ title: title, subtitle: subtitle, url: url, section: section, read: read, path: path, size: size })
+        const add = (title, subtitle, url, section, read, path, size, time, timeText) => {
+            rows.append({ title: title, subtitle: subtitle, url: url, section: section, read: read, path: path,
+                          size: size, time: time, timeText: timeText, special: "" })
+            ++_entries
+        }
         if (kind === "bookmarks") {
             for (const e of store.bookmarks)
                 if (match(e))
-                    add(e.title, UrlUtil.shortUrl(e.url), e.url, "", false, "", 0)
+                    add(e.title, UrlUtil.shortUrl(e.url), e.url, "", false, "", 0, 0, "")
+            if (q === "")
+                rows.append({ title: "Downloads", subtitle: "", url: "", section: "", read: false, path: "",
+                              size: 0, time: 0, timeText: "", special: "downloads" })
         } else if (kind === "reading") {
             const items = store.readingList.filter(match)
             for (const e of items.filter(x => !x.read))
-                add(e.title, UrlUtil.shortUrl(e.url), e.url, "Unread", false, "", 0)
+                add(e.title, UrlUtil.shortUrl(e.url), e.url, "Unread", false, "", 0, 0, "")
             for (const e of items.filter(x => x.read))
-                add(e.title, UrlUtil.shortUrl(e.url), e.url, "Read", true, "", 0)
+                add(e.title, UrlUtil.shortUrl(e.url), e.url, "Read", true, "", 0, 0, "")
         } else if (kind === "history") {
             for (const e of store.historyEntries(query))
-                add(e.title, e.subtitle, e.url, e.section, false, "", 0)
+                add(e.title, UrlUtil.displayHost(e.url), e.url, e.section, false, "", 0, e.time, e.timeText)
         } else {
             for (const e of store.downloads)
                 if (q === "" || e.name.toLowerCase().indexOf(q) >= 0)
-                    add(e.name, BrowserEnv.humanSize(e.size), "", "", false, e.path, e.size)
+                    add(e.name, BrowserEnv.humanSize(e.size), "", "", false, e.path, e.size, 0, "")
         }
     }
     onQueryChanged: refill()
@@ -75,19 +76,25 @@ Page {
         if (name === "delete") {
             if (kind === "bookmarks") store.removeBookmark(m.url)
             else if (kind === "reading") store.removeFromReadingList(m.url)
-            else if (kind === "history") store.removeHistory(m.url)
+            else if (kind === "history") store.removeHistory(m.url, m.time)
             else store.removeDownload(m.path)
         } else if (name === "toggleRead") {
             store.setRead(m.url, !m.read)
         }
     }
     function actionsFor(m) {
+        if (m.special !== "")
+            return []
         const del = { name: "delete", text: "Delete", color: KitTheme.red }
         if (kind === "reading")
             return [del, { name: "toggleRead", text: m.read ? "Unread" : "Read", color: KitTheme.blue }]
         return [del]
     }
     function activate(m) {
+        if (m.special === "downloads") {
+            showDownloads()
+            return
+        }
         if (kind === "downloads") {
             info("Saved in Downloads")
             return
@@ -96,11 +103,25 @@ Page {
             store.setRead(m.url, true)
         openUrl(m.url, false)
     }
+    function menuFor(m) {
+        if (kind === "downloads")
+            return [{ text: "Remove from List", icon: "trash", destructive: true }]
+        return [{ text: "Open in New Tab", icon: "plus" },
+                { text: "Open in Private Tab", icon: "lock" },
+                { text: "Copy Link", icon: "copy" },
+                { text: "Delete", icon: "trash", destructive: true }]
+    }
+    function plateColor(url) {
+        const host = UrlUtil.displayHost(url)
+        return host !== "" ? _palette[Mock.hash(host) % _palette.length] : KitTheme.gray
+    }
 
     GroupedListView {
         id: list
         objectName: "libraryList_" + page.kind
         anchors.fill: parent
+        anchors.bottomMargin: page.hasBottomBar ? page.bottomBarHeight + KitTheme.safeBottom : 0
+        bottomPadding: page.hasBottomBar ? KitTheme.spacing.l : KitTheme.safeBottom + KitTheme.spacing.l
         model: rows
         sectionProperty: page.kind === "history" || page.kind === "reading" ? "section" : ""
 
@@ -123,7 +144,7 @@ Page {
                 id: swipe
                 required property var model
                 required property int index
-                objectName: "libraryRow" + index
+                objectName: model.special !== "" ? "librarySpecial_" + model.special : "libraryRow" + index
                 actions: page.actionsFor(model)
                 onTriggered: (name) => page.act(name, model)
 
@@ -131,17 +152,63 @@ Page {
                     id: row
                     title: swipe.model.title
                     subtitle: swipe.model.subtitle
-                    iconName: page.kind === "bookmarks" ? "star" : page.kind === "reading" ? "list" : page.kind === "history" ? "clock" : "arrow-down"
-                    iconColor: page.kind === "bookmarks" ? KitTheme.orange : page.kind === "reading" ? KitTheme.blue : page.kind === "history" ? KitTheme.gray : KitTheme.green
+                    value: page.kind === "history" ? swipe.model.timeText : ""
+                    chevron: swipe.model.special !== ""
+                    iconName: swipe.model.special === "downloads" ? "arrow-down"
+                            : page.kind === "bookmarks" ? "star" : page.kind === "reading" ? "list" : page.kind === "history" ? "globe" : "arrow-down"
+                    iconColor: swipe.model.special === "downloads" ? KitTheme.green
+                             : page.kind === "bookmarks" ? KitTheme.orange : page.kind === "reading" ? KitTheme.blue
+                             : page.kind === "history" ? page.plateColor(swipe.model.url) : KitTheme.green
                     onClicked: page.activate(swipe.model)
                     onLongPressed: (x, y) => {
-                        page._menuRow = { url: swipe.model.url, title: swipe.model.title, path: swipe.model.path, read: swipe.model.read }
-                        menu.popupFrom(row, x, y, page.kind === "downloads"
-                            ? [{ text: "Remove from List", icon: "trash", destructive: true }]
-                            : [{ text: "Open in New Tab", icon: "plus" }, { text: "Copy Link", icon: "copy" }, { text: "Delete", icon: "trash", destructive: true }])
+                        if (swipe.model.special !== "")
+                            return
+                        page._menuRow = { url: swipe.model.url, title: swipe.model.title, path: swipe.model.path,
+                                          read: swipe.model.read, time: swipe.model.time }
+                        menu.popupFrom(row, x, y, page.menuFor(swipe.model))
+                    }
+                }
+                // History: the site's initial on its colour, over the row's icon tile.
+                Rectangle {
+                    objectName: "historyPlate"
+                    visible: page.kind === "history"
+                    x: KitTheme.margin
+                    anchors.verticalCenter: row.verticalCenter
+                    width: KitTheme.iconTile
+                    height: KitTheme.iconTile
+                    radius: 7
+                    color: page.plateColor(swipe.model.url)
+                    KitText {
+                        anchors.centerIn: parent
+                        text: UrlUtil.displayHost(swipe.model.url).charAt(0).toUpperCase()
+                        font.family: KitTheme.fontFamily
+                        font.pixelSize: 15
+                        font.weight: Font.Bold
+                        color: "white"
                     }
                 }
             }
+        }
+    }
+
+    // ---------------------------------------------------------------- bottom bar
+    Item {
+        objectName: "libraryBottomBar"
+        visible: page.hasBottomBar
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: page.bottomBarHeight + KitTheme.safeBottom
+        Rectangle {
+            anchors.fill: parent
+            color: KitTheme.chromeFill
+            Rectangle { width: parent.width; height: KitTheme.hairline; color: KitTheme.separator }
+        }
+        NavButton {
+            objectName: "libraryClear"
+            x: KitTheme.spacing.s
+            enabled: page.count > 0
+            text: "Clear"
+            onClicked: clearSheet.present()
         }
     }
 
@@ -158,6 +225,8 @@ Page {
             } else if (i === 0) {
                 page.openUrl(m.url, true)
             } else if (i === 1) {
+                page.openPrivate(m.url)
+            } else if (i === 2) {
                 BrowserEnv.copyText(m.url)
                 page.info("Link copied")
             } else {
@@ -166,24 +235,36 @@ Page {
         }
     }
 
+    // History: clear a time range (spec 5.8). Downloads: forget the list.
+    readonly property var clearRanges: ["hour", "today", "yesterday", "all"]
     ActionSheet {
         id: clearSheet
         objectName: "clearSheet"
         anchors.fill: parent
-        title: page.kind === "history" ? "Clear browsing history?" : "Clear the downloads list?"
-        message: page.kind === "history" ? "This removes every page from History." : "Downloaded files stay in your Downloads folder."
-        actions: [{ text: page.kind === "history" ? "Clear History" : "Clear List", destructive: true }]
+        title: page.kind === "history" ? "Clear History" : "Clear the downloads list?"
+        message: page.kind === "history" ? "Clearing all history also empties the website cache."
+                                         : "Downloaded files stay in your Downloads folder."
+        actions: page.kind === "history"
+            ? [{ text: "Last Hour" }, { text: "Today" }, { text: "Today and Yesterday" }, { text: "All History", destructive: true }]
+            : [{ text: "Clear List", destructive: true }]
         onTriggered: (i) => {
-            if (page.kind === "history") page.store.clearHistory()
-            else page.store.clearDownloads()
+            if (page.kind === "history") {
+                page.store.clearRecentHistory(page.clearRanges[i])
+                if (page.clearRanges[i] === "all")
+                    page.clearWebsiteData()
+                page.info("History cleared")
+            } else {
+                page.store.clearDownloads()
+            }
+            KitHaptics.notification(KitHaptics.Success)
         }
     }
 
     EmptyState {
         objectName: "libraryEmpty"
         anchors.fill: parent
-        anchors.topMargin: page.headerHeight + 40
-        visible: rows.count === 0
+        anchors.topMargin: 52 + 40 + (page.kind === "bookmarks" && page.query === "" ? 60 : 0)
+        visible: page.count === 0
         iconName: page.kind === "bookmarks" ? "star" : page.kind === "reading" ? "list" : page.kind === "history" ? "clock" : "arrow-down"
         title: page.query !== "" ? "No results" : page.kind === "bookmarks" ? "No bookmarks" : page.kind === "reading" ? "Nothing to read later" : page.kind === "history" ? "No history" : "No downloads"
         message: page.query !== "" ? "Nothing matches “" + page.query + "”."

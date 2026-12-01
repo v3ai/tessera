@@ -487,7 +487,7 @@ TestCase {
         tryVerify(() => r.store.bookmarks.length === n - 1, 2000)
 
         // History section: search narrows, clear empties it
-        mouseClick(find(find(r, "libraryTabs"), "tab2"))
+        mouseClick(find(find(r, "librarySections"), "segment2"))
         const hist = find(r, "libraryList_history")
         tryVerify(() => hist.visible && hist.count > 0, 2000)
         const page = find(r, "library_history")
@@ -500,9 +500,75 @@ TestCase {
         mouseClick(clr)
         tryVerify(() => sheet.presented, 2000)
         wait(600)
-        mouseClick(find(sheet, "action0"))
+        mouseClick(find(sheet, "action3"))                 // All History
         tryCompare(r.store, "historyCount", 0)
         verify(find(page, "libraryEmpty").visible)
+    }
+
+    function test_libraryClearTodayKeepsOlderDays() {
+        const r = make()
+        r.store.seedMock()                                  // fixed clock: 14 March 2026, 12:00 UTC
+        const before = r.store.historyEntries()
+        const today = before.filter((e) => e.section === "Today").length
+        verify(today > 0 && today < before.length)
+        r.library.show(2)
+        const sheetItem = find(r, "librarySheet")
+        sheetUp(sheetItem)
+        const page = find(r, "library_history")
+        tryVerify(() => page.visible && page.count === before.length, 2000)
+        // rows carry the site plate and the time
+        const row0 = find(page, "libraryRow0")
+        verify(find(row0, "historyPlate").visible)
+        verify(find(row0, "rowValue").text !== "")
+        const sheet = find(page, "clearSheet")
+        mouseClick(find(page, "libraryClear"))
+        tryVerify(() => sheet.presented, 2000)
+        wait(600)
+        mouseClick(find(sheet, "action1"))                 // Today
+        tryCompare(r.store, "historyCount", before.length - today)
+        verify(r.store.historyEntries().every((e) => e.section !== "Today"))
+        tryCompare(page, "count", before.length - today)
+    }
+
+    function test_libraryHistoryMenuOpensAPrivateTab() {
+        const r = make()
+        r.store.seedMock()
+        const before = r.store.historyCount
+        r.library.show(2)
+        sheetUp(find(r, "librarySheet"))
+        const page = find(r, "library_history")
+        tryVerify(() => find(page, "libraryRow0") !== null, 2000)
+        const url = r.store.historyEntries()[0].url
+        const row = find(page, "libraryRow0")
+        mousePress(row, 150, 20)
+        wait(1000)
+        mouseRelease(row, 150, 20)
+        wait(400)
+        const item = find(page, "menuItem1")
+        verify(item)
+        compare(item.children[2].text, "Open in Private Tab")
+        mouseClick(item)
+        tryVerify(() => !find(r, "librarySheet").presented, 2000)
+        verify(r.currentPrivate)
+        loaded(r)
+        compare(r.currentTab.url, url)
+        compare(r.store.historyCount, before)            // private: not recorded
+    }
+
+    function test_downloadsRowAndMenuRow() {
+        const r = make()
+        mouseClick(find(r, "libraryButton"))
+        const sheet = find(r, "librarySheet")
+        sheetUp(sheet)
+        const row = find(find(r, "library_bookmarks"), "librarySpecial_downloads")
+        verify(row)
+        tryVerify(() => row.visible, 2000)
+        mouseClick(row)
+        tryCompare(sheet, "section", 3)
+        verify(find(sheet, "libraryBack").visible)
+        verify(!find(sheet, "librarySections").visible)
+        mouseClick(find(sheet, "libraryBack"))
+        tryCompare(sheet, "section", 0)
     }
 
     function test_libraryOpensABookmark() {

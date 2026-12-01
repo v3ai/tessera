@@ -30,6 +30,7 @@ Item {
     readonly property real barCollapse: collapse
     readonly property real barHeight: bar.stripHeight
     readonly property alias addressBar: bar
+    readonly property alias library: library
     // Bar layout (spec 5.1 / 5.11): "compact" (default) or "bottom"; kept in browser.json.
     property string barLayout: store.settingsRevision >= 0 ? store.setting("browser.layout", "compact") : "compact"
     function setBarLayout(l) { store.setSetting("browser.layout", l) }
@@ -640,6 +641,8 @@ Item {
                 root.currentTab.load(u)
         }
         onInfo: (t) => root.showToast(t)
+        onOpenPrivate: (u) => root.newTab(u, true, true)
+        onClearWebsiteData: if (profileLoader.item) profileLoader.item.clearWebsiteData()
     }
 
     PageMenu {

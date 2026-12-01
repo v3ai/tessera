@@ -38,7 +38,13 @@ Item {
             for (const e of fav)
                 out.push({ kind: "bookmark", title: e.title, subtitle: UrlUtil.shortUrl(e.url), url: e.url })
             if (!isPrivate) {
-                const rec = store.historyEntries().slice(0, 4)
+                const seen = {}
+                const rec = store.historyEntries().filter((e) => {      // one row per page
+                    if (seen[e.url])
+                        return false
+                    seen[e.url] = true
+                    return true
+                }).slice(0, 4)
                 if (rec.length > 0)
                     out.push({ kind: "header", title: "Recently Visited", subtitle: "", url: "" })
                 for (const e of rec)

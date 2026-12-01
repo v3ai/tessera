@@ -77,3 +77,13 @@ it with `{url, title}`.
 Downloads are written to `~/Downloads` (`QStandardPaths::DownloadLocation`); the app shows its own toast.
 A notification through the shell's notification service ("Download complete", tap opens the Files app)
 would be better when the app is in the background; this needs the Notifications D-Bus API of the shell.
+
+## 8. Engine: clearing cookies from QML
+
+**What**: a small C++ helper (in the app or a shared web module) that exposes
+`QWebEngineProfile::cookieStore()->deleteAllCookies()` for a QML `WebEngineProfile`.
+**Why**: "Clear History > All History" (spec 5.8) should also remove cookies. QML only offers
+`clearHttpCache()`, so the Browser clears the cache and leaves cookies alone. The app can add the
+helper itself (it links QtWebEngineQuick when found), but it needs a device check first because the
+engine is not on the host.
+

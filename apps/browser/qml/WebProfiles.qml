@@ -42,6 +42,12 @@ QtObject {
         root.downloadStarted(name, isPrivate)
     }
 
+    // "Clear History > All History" (spec 5.8): the HTTP cache of the normal profile. Cookies are
+    // not reachable from QML (QWebEngineCookieStore); see docs/core-requests/kit-browser.md.
+    function clearWebsiteData() {
+        normal.clearHttpCache()
+    }
+
     readonly property WebEngineProfile normal: WebEngineProfile {
         storageName: "tessera-browser"
         offTheRecord: false

@@ -87,6 +87,66 @@ private slots:
         QCOMPARE(s.historyCount(), 0);
     }
 
+    void historyOnePerDayAndPruning()
+    {
+        BrowserStore s;
+        const qint64 day = 24 * 3600 * 1000LL;
+        const qint64 now = QDateTime(QDate(2026, 3, 14), QTime(12, 0)).toMSecsSinceEpoch();
+        QCOMPARE(s.historyLimit(), 5000);
+        // the same page on two days: two entries; twice on one day (fragment ignored): one
+        s.setNow(now - day);
+        s.recordVisit("https://a.example/page", "A");
+        s.setNow(now);
+        s.recordVisit("https://a.example/page", "A");
+        s.recordVisit("https://a.example/page#part-2", "A again");
+        QCOMPARE(s.historyCount(), 2);
+        QCOMPARE(s.historyEntries().first().toMap().value("visits").toInt(), 2);
+        QCOMPARE(s.historyEntries().first().toMap().value("title").toString(), QString("A again"));
+        QVERIFY(!s.historyEntries().first().toMap().value("timeText").toString().isEmpty());
+        // suggestions show the page once
+        QCOMPARE(s.suggest("a.example").size(), 1);
+        // 90 days: a visit 91 days old goes at the next visit
+        s.setNow(now - 91 * day);
+        s.recordVisit("https://old.example/", "Old");
+        s.setNow(now - 89 * day);
+        s.recordVisit("https://kept.example/", "Kept");
+        QCOMPARE(s.historyCount(), 4);
+        s.setNow(now);
+        s.recordVisit("https://b.example/", "B");
+        QCOMPARE(s.historyCount(), 4);
+        QCOMPARE(s.historyEntries("old.example").size(), 0);
+        QCOMPARE(s.historyEntries("kept.example").size(), 1);
+        // removing one day's entry keeps the other
+        const qint64 yesterday = s.historyEntries("a.example").last().toMap().value("time").toLongLong();
+        s.removeHistory("https://a.example/page", yesterday);
+        QCOMPARE(s.historyEntries("a.example").size(), 1);
+    }
+
+    void historyClearRanges()
+    {
+        BrowserStore s;
+        const qint64 h = 3600 * 1000LL;
+        const qint64 now = QDateTime(QDate(2026, 3, 14), QTime(12, 0)).toMSecsSinceEpoch();
+        const struct { const char *url; qint64 ago; } visits[] = {
+            { "https://week.example/", 72 * h }, { "https://yesterday.example/", 20 * h },
+            { "https://morning.example/", 5 * h }, { "https://recent.example/", h / 2 },
+        };
+        for (const auto &v : visits) {
+            s.setNow(now - v.ago);
+            s.recordVisit(QString::fromLatin1(v.url), "");
+        }
+        s.setNow(now);
+        QCOMPARE(s.historyCount(), 4);
+        QCOMPARE(s.clearRecentHistory("hour"), 1);
+        QCOMPARE(s.clearRecentHistory("today"), 1);
+        QCOMPARE(s.historyEntries("yesterday").size(), 1);
+        QCOMPARE(s.clearRecentHistory("yesterday"), 1);
+        QCOMPARE(s.historyCount(), 1);
+        QCOMPARE(s.clearRecentHistory("nonsense"), 0);
+        QCOMPARE(s.clearRecentHistory("all"), 1);
+        QCOMPARE(s.historyCount(), 0);
+    }
+
     void historySections()
     {
         BrowserStore s;
