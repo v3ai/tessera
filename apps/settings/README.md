@@ -59,7 +59,7 @@ In mock mode (`TESSERA_MOCK=1`, screenshot runs) `PrefsStore` is memory-only: no
 
 | Service (QML singleton) | Real backend | Mock |
 |--------------------------|--------------|------|
-| `WifiService` | NetworkManager via NetworkManagerQt (compiled in when installed; otherwise "unavailable"); Network page values from the device's `Ip4Config`, Auto-Join is the profile's autoconnect, "Other..." adds a hidden profile | 6 fixed networks, join/forget/scan, fixed addresses, hidden "Studio Hidden" / `hidden-pass` |
+| `WifiService` | NetworkManager via NetworkManagerQt (compiled in when installed; otherwise "unavailable"); Network page values from the device's `Ip4Config`, Auto-Join is the profile's autoconnect, "Other..." adds a hidden profile. Joining stores the secret with the profile (no secret agent runs in the session); the outcome comes from the device state reason (wrong WPA key = `NoSecrets` / supplicant disconnect -> "Incorrect password", the page asks again) or the active connection, a failed new profile is deleted again; WPA2/WPA3 personal, open and enhanced-open (OWE) networks and WEP; enterprise (802.1X) networks are refused with a reason. A scan ends when NetworkManager bumps `LastScan` | 6 fixed networks, join/forget/scan, fixed addresses, hidden "Studio Hidden" / `hidden-pass` |
 | `BluetoothService` | BlueZ over system D-Bus (`GetManagedObjects`, `Adapter1`, `Device1`); discovery starts once the adapter is powered, paired devices are trusted, RSSI-only updates do not refresh the lists | paired and nearby devices |
 | `MobileService` | ModemManager over D-Bus (IMEI, operator, signal, SIM PIN lock/change with retries and PUK state). The data switch is the shell's cellular-data semantics: autoconnect of the Gsm connections plus deactivating the active one (NetworkManagerQt); the WWAN radio is never touched, it carries calls and SMS | one SIM, PIN 1234, 3 tries then PUK |
 | `AudioService` | `wpctl` on `@DEFAULT_AUDIO_SINK@`, `pactl` as fallback; writes coalesced to 60 ms, polled every 2 s while the Sounds page is visible | 70 % |
@@ -83,7 +83,8 @@ qml/        Main, RootPage (search, deep links), one *Page per panel, PasscodeSh
             ButtonRow, NetworkRow + WifiBars (Wi-Fi rows), ResultRow (search result with the match in semibold), RowHighlight (search target pulse),
             DeviceCard, CalendarGrid, WheelColumn, Hint, AppearanceCard, WallpaperThumb,
             Catalog.js (panels + search index), Glyphs.js (local line icons), Wallpapers.js, Ringtones.js
-tests/      tst_prefsstore.cpp, tst_passcode.cpp, tst_services.cpp (QtTest), tst_settings.qml (Qt Quick Test)
+tests/      tst_prefsstore.cpp, tst_passcode.cpp, tst_services.cpp (QtTest), tst_settings.qml (Qt Quick Test),
+            tst_wifinm.cpp (the NetworkManager backend against a fake NetworkManager on a private dbus-daemon)
 screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
 ```
 
@@ -96,6 +97,10 @@ screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
   instead of calling `create()` (`PrefsStore`, `PasscodeStore`).
 * **Sections that appear and disappear** (networks, paired devices, passcode on/off) use `Hint` instead of
   `ListSection.header/footer`: a section that starts invisible with a header/footer text trips a Kit binding loop.
+* **Device signals and `Qt::UniqueConnection`.** Qt refuses a unique connection to a lambda ("unique connections
+  require a pointer to member function") and makes no connection at all. The Wi-Fi backend connects the device once
+  when it is found and disconnects it when it goes; never add `Qt::UniqueConnection` to a functor connect.
+  `tst_wifinm` fails on that warning.
 * The passcode is verified (and derived, when set) on a worker thread; three wrong tries lock nothing, five lock entry
   for 30 s, then 60 s, then 5 min (persisted, wall clock).
 * **Search targets**: a `Catalog.searchOnly` entry names the `objectName` of its row (`row`); `RootPage.open(panel,
