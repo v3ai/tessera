@@ -725,6 +725,25 @@ Item {
             compare(ncList.sharedBackdrop, shared)
         }
 
+        // Performance guard: the banner and its outgoing ghost sample one SharedBackdrop
+        // (a dropping banner then costs no re-capture and re-blur per frame).
+        function test_bannerSharesOneBlur() {
+            showBanner({ appName: "Messages", appId: chatApp, summary: "hi", body: "there" })
+            var cards = []
+            function walk(it) {
+                if (it.sharedBackdrop !== undefined && it.drawBackground !== undefined)
+                    cards.push(it)
+                for (var i = 0; i < it.children.length; ++i)
+                    walk(it.children[i])
+            }
+            walk(banners)
+            verify(cards.length >= 2, "banner and ghost cards: " + cards.length)
+            var shared = cards[0].sharedBackdrop
+            verify(shared !== null)
+            for (var i = 0; i < cards.length; ++i)
+                compare(cards[i].sharedBackdrop, shared)
+        }
+
         function test_tapOutsideTheCardsClosesTheCenter() {
             ShellState.ncOpen = true
             tryVerify(function () { return nc.shown > 0.995 }, 3000)

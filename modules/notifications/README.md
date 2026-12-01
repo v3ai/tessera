@@ -68,9 +68,13 @@ touches the bus. `CloseNotification` of an unknown id returns a D-Bus error, as 
   center went from 24 to 1.9 offscreen passes per frame (31 to 1.8 with stacks, history and
   pills), 52 to 29 ms per frame. Pixels match the Material version (screenshot diff: 0 pixels
   off by more than 5 %).
+- Banners do the same with their own `SharedBackdrop` (active while a banner or its outgoing
+  ghost is on screen): a dropping, growing or swiped banner samples it instead of re-blurring
+  every frame it moves. Banner drop-in: 4.0 -> 1.85 offscreen passes per frame; resting
+  banners match the old pixels exactly.
 - Without a ready backdrop (software renderer, Reduce Transparency, lists outside the center
-  such as banners and the lock screen) a `BackdropPatch` is a plain Material.
-  `test_centerMaterialsShareOneBlur` guards the wiring.
+  and the banners, such as the lock screen) a `BackdropPatch` is a plain Material.
+  `test_centerMaterialsShareOneBlur` and `test_bannerSharesOneBlur` guard the wiring.
 
 ## Public QML API (`import Tessera.Notifications`)
 
