@@ -263,6 +263,7 @@ QtObject {
     // Fixed styles (3.6): never scale, but follow Bold Text.
     readonly property QtObject fixed: QtObject {
         readonly property font tabBarLabel: Qt.font({ family: theme.fontFamily, pixelSize: 10, weight: theme.weight(Font.Medium), letterSpacing: 0.10 })
+        readonly property font tabBarLabelFloating: Qt.font({ family: theme.fontFamily, pixelSize: 10, weight: theme.weight(Font.DemiBold), letterSpacing: 0.10 })
         readonly property font badge: Qt.font({ family: theme.fontFamily, pixelSize: 13, weight: theme.weight(Font.Normal), features: { "tnum": 1 } })
     }
     // Monospaced digits for numbers that change in place: font.features: KitTheme.tabularFeatures
@@ -292,6 +293,35 @@ QtObject {
     readonly property real navBarHeight: 44
     // The large-title row grows with the title text (52 at the default size).
     readonly property real largeTitleHeight: Math.max(52, leading.largeTitle + 11)
+    // ---- navigation, bars, lists (docs/specs/kit-nav.md 2.1)
+    readonly property real barButtonSize: 44         // circular bar button / bar capsule height
+    readonly property real barMargin: 16             // leading / trailing inset of bar groups
+    readonly property real barGroupSpacing: 8        // gap between two floating groups in one bar
+    readonly property real largeSubtitleHeight: 22   // optional line under the large title
+    readonly property real bottomBarHeight: 48       // bottom toolbar items and search capsule
+    readonly property real floatingInset: 27         // side / bottom inset of floating bottom chrome
+    readonly property real tabCapsuleHeight: 62      // floating tab bar capsule (tabBarHeight stays the legacy strip)
+    readonly property real tabPlatterInset: 4        // selection platter inset inside the tab capsule
+    readonly property real accessoryHeight: 48       // tab-bar accessory (mini player)
+    readonly property real compactRowHeight: 44
+    readonly property real rowInset: 16              // text leading inset inside a card / plain row
+    readonly property real separatorTrailingInset: 16
+    readonly property real indexWidth: 16            // section index column
+    readonly property real indexHitWidth: 30         // section index touch strip
+    readonly property real indexRowHeight: 14        // per-title pitch of the section index
+    readonly property real refreshHoldHeight: 60     // content inset held while refreshing
+    readonly property real backSwipeEdge: 20         // edge strip that always starts a back swipe
+    readonly property real touchSlop: 10             // movement before a drag claims the touch
+    readonly property real edgeFadeExtent: 20        // soft scroll edge effect reaches this far past the chrome
+    // Floating surface (bar buttons, tab capsule, toolbar items): no-blur fill, rim, shadow.
+    readonly property color surfaceFill: dark ? Qt.rgba(44 / 255, 44 / 255, 48 / 255, 0.86) : Qt.rgba(250 / 255, 250 / 255, 252 / 255, 0.86)
+    readonly property color surfaceRim: dark ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(1, 1, 1, 0.7)
+    readonly property color surfaceShadow: Qt.rgba(0, 0, 0, dark ? 0.35 : 0.10)
+    // Large floating bars over scrolling content (tab capsule): opaque, there is no blur to hide text.
+    readonly property color barFill: dark ? Qt.rgba(38 / 255, 38 / 255, 42 / 255, 1) : Qt.rgba(250 / 255, 250 / 255, 252 / 255, 1)
+    readonly property color surfacePlatter: dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0, 0, 0, 0.06)
+    readonly property color scrollIndicator: dark ? Qt.rgba(1, 1, 1, 0.35) : Qt.rgba(0, 0, 0, 0.35)
+    readonly property color labelOnAccent: accentForeground   // text / glyphs on accent fills (spec name onAccent is a signal-handler name in QML)
     readonly property real rowHeight: 44
     readonly property real tabBarHeight: 49
     // The home indicator and its breathing room at the bottom of the app window (spec 2.3).

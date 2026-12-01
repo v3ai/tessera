@@ -14,7 +14,7 @@ Item {
     default property alias rows: rowCol.data
 
     width: parent ? parent.width : 320
-    implicitHeight: headerText.height + card.height + footerText.height
+    implicitHeight: headerText.height + card.height + (footer !== "" ? footerText.implicitHeight : 0)
 
     function _relayout() {
         let first = null
@@ -112,7 +112,8 @@ Item {
         wrapMode: Text.WordWrap
         elide: Text.ElideNone
         visible: section.footer !== ""
-        height: visible ? implicitHeight : 0
+        // No explicit height (a section created hidden and shown later looped on it): the
+        // section counts the implicit height only while there is a footer.
     }
     // Space between sections.
     height: implicitHeight + KitTheme.spacing.xxl

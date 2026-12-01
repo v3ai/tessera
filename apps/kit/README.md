@@ -14,12 +14,13 @@ src/kitspring.*     KitSpring      damped spring with finger-velocity hand-off (
 src/kitsettings.*   KitSettings    dark, reduce motion, text size table, accessibility display options, live (C++ singleton)
 src/kithaptics.*    KitHaptics     feedbackd over D-Bus, rate limited, no-op + recorded in mock (C++ singleton)
 src/kitelevation.*  Elevation      attached `Elevation.elevated`, inherited by every item below (sheets, alerts, menus)
+src/kitgesture.*    KitGesture     attached claimsHorizontal + claimsAt() for the content back swipe (C++)
 runner/apprunner.*  tessera::runApp   QGuiApplication + engine + the screenshot mode (see apps/README.md)
 qml/                the components below, KitTheme/KitMotion singletons, KitIcons.js
-tests/              tst_kitcontrols / tst_kitnavigation / tst_kitoverlays / tst_kittext (QML), tst_kitsettings (C++),
-                    check-tokens.sh (ctest kit.token_sync), check-literals.sh (ctest kit.no_literal_radius)
-screens/            foundations screenshots (text sizes, contrast, elevation, reduce transparency/motion);
-                    make-screens.sh regenerates them
+tests/              tst_kitcontrols / tst_kitnavigation / tst_kitlists / tst_kittabs / tst_kitoverlays / tst_kittext (QML),
+                    tst_kitsettings (C++), check-tokens.sh (ctest kit.token_sync), check-literals.sh (ctest kit.no_literal_radius)
+screens/            Kit screenshots: foundations (text sizes, contrast, elevation, reduce transparency/motion) and
+                    navigation/lists/tabs scenes (scenes/*.qml loaded via TESSERA_APP_SHOT_QML); make-screens.sh regenerates them
 ```
 
 ## Components
@@ -27,26 +28,29 @@ screens/            foundations screenshots (text sizes, contrast, elevation, re
 | Component | Purpose / main API |
 |-----------|--------------------|
 | `AppWindow` | Root of `Main.qml`. 393 x 807 default, themed background, children go into `contentRoot`. |
-| `NavigationStack` | `initialItem` (Component), `push(componentOrUrl, props)`, `pop()`, `popToRoot()`, `depth`, `currentPage`, `progress` (1 = settled), `busy`, `backGesture`. Pages slide in from the right, the page below moves back at 30% and dims; **edge swipe back** (left 22 pt) follows the finger and hands the release velocity to a spring. |
-| `Page` | `title`, `largeTitle` (true), `backTitle`, `leading` / `trailing` (bar buttons), `flickable` (auto-detected), `stack`, `headerHeight`, `collapse` (0..1), `scrollOffset`, `scrollToTop()`. Large title collapses into the inline title while its Flickable scrolls, stretches when pulled down. |
-| `NavButton` | Bar button: `text`, `iconName`, `bold`, `destructive`, `onClicked`. |
+| `NavigationStack` | `initialItem` (Component), `push(componentOrUrl, props)`, `pop()`, `popTo(page)`, `popToRoot()`, `depth`, `pages`, `currentPage`, `progress` (1 = settled), `busy`, `backGesture`, `contentBackGesture`, `transitionProgress(p)`. Pages slide in from the right, the page below moves back at 30% and dims; bar items cross-fade with `p`. Interruptible: back taps during a pop go one level further, push during a pop completes it, pop during a push reverses with the spring velocity, the edge strip grabs a pop in flight. **Back swipe** from the left edge (20 pt) or anywhere on the content when nothing under the finger claims horizontal drags (`KitGesture`); release velocity goes to the spring. Ignores a double tap that pushes the same page twice. |
+| `Page` | `title`, `subtitle`, `largeTitle` (true), `largeSubtitle`, `titleColor`, `titleContent`, `backTitle`, `backButtonStyle` ("minimal" chevron circle / "titled"), `backGesture`, `edgeEffect` ("soft"/"hard"/"none"), `leading` / `trailing` (bar items, grouped on floating `KitSurface`s), `toolbar` (bottom toolbar items), `hidesTabBar`, `bottomInset`, `flickable` (auto-detected), `stack`, `headerHeight`, `collapse`, `scrollOffset`, `inlineTitleShown`, `edgeEffectOpacity`, `scrollToTop(animated)`. The large title moves 1:1 with the content (grows slightly when pulled), the inline title appears with hysteresis past 40 pt, the edge effect fades in over 12 pt. Back button long press opens a menu of the pages below. |
+| `NavButton` | Bar button: `text`, `iconName`, `bold`, `destructive`, `prominent` (tinted capsule), `accessibleName`, `onClicked`. In a bar or toolbar it draws label-coloured on a `KitSurface`; consecutive icon-only buttons share one capsule. |
 | `GroupedList` / `InsetGroupedList` | Flickable of `ListSection`s. Inset = rounded cards. `topPadding`, `bottomPadding` (home indicator aware). Short, static lists. |
 | `GroupedListView` | Virtualized `ListView` with `model`, `sectionProperty`, `rowDelegate: Component { ListRow { required property var model; required property int index; ... } }`. Draws inset cards, section headers and sets `isFirst`/`isLast` per section. Section footers are not supported (ListView has no section footer). |
 | `ListSection` | `header`, `footer`; children are rows (or any Item). Marks `isFirst`/`isLast` so separators and corners are right; hide rows with `visible: false`. |
 | `ListRow` | `title`, `subtitle` (detail line), `value`, `chevron`, `showSwitch` + `checked` + `onToggled(on)`, `checkmark`, `iconName` + `iconColor` (colour tile), `destructive`, `enabled`, `onClicked`, `onLongPressed(x, y)`, `trailingContent` (default property). |
-| `SwipeActions` | Wraps a row: `actions: [{name, text, color}]`, `onTriggered(name)`; reveal by dragging left, long swipe runs the first action; `open()`, `close()`, `trigger(name)`. |
-| `PullToRefresh` | `flickable`, `refreshing`, `onRefresh`; spinner follows the pull, haptic tick. |
+| `SwipeActions` | Wraps a row: `actions` / `trailingActions` and `leadingActions: [{name, text, icon, color, style: "destructive", confirm}]`, `fullSwipe`, `leadingFullSwipe`, `onTriggered(name)`; `actions[0]` is the edge-most button and expands over the others on a long swipe (light impact at the threshold). One open row at a time; tapping it, tapping elsewhere or scrolling closes it. Destructive actions slide the row off and collapse it. `open(side)`, `close()`, `trigger(name)`, `revealed`, `opened`, `openSide`. |
+| `PullToRefresh` | `flickable`, `refreshing`, `threshold` (80), `hold`, `progress`, `onRefresh`. Fires once during the drag at the threshold (light impact), holds the content 60 pt open while `refreshing` (also when set from code), closes after the spinner fades. |
 | `Toggle` | `checked`, `onToggled`; tap or drag the knob. |
 | `SegmentedControl` | `model: ["A", "B"]`, `currentIndex`, `onActivated(i)`; segments named `segment<i>`. |
 | `Slider` | `from`, `to`, `value`, `stepSize` (haptic ticks when > 0), `onMoved`. |
 | `Stepper` | `from`, `to`, `value`, `step`, `onValueModified`. |
 | `SearchField` | `text`, `placeholder`, `active`, `onTextEdited(t)`, `onAccepted`, `onCancelled`; Cancel slides in while active. |
-| `TabBar` | `model: [{title, icon, badge}]`, `currentIndex`, `onSelected(i)`; includes the home-indicator inset. |
+| `TabBar` | `model: [{title, icon, iconPath, badge (-1 = dot), tint}]`, `currentIndex`, `floating` (capsule look with a selection platter; default is the classic strip with the home-indicator inset), `onSelected(i)` (also on reselect), `highlightedIndex`, `dragging`. Tap selects on release (no haptic); press and drag moves the selection with a tick per item. Items `tab<i>`, platter `selectionPlate`. |
+| `TabView` / `Tab` | `Tab { title; icon; iconPath; badge; tint; page: Component }` or `Tab { NavigationStack {...} }`; `currentIndex`, `currentStack`, `preload`, `tabBar`, `barInset`, `select(i)`, `onSelected(i)`, `onReselected(i)`. One stack per tab, created on first selection and kept alive (instant switch); reselect pops to root / scrolls to top; `hidesTabBar` pages slide the floating bar out with the push progress. Max 5 tabs. |
+| `KitSurface`, `BarSpacer` | Floating circle/capsule behind bar, toolbar and tab items (`prominent`, `tint`, `pressed`, `fill`); `BarSpacer { flexible }` breaks bar groups / splits the toolbar. |
+| `KitGesture` | Attached `KitGesture.claimsHorizontal: true` keeps the content back swipe off an item (Kit sliders, toggles, segmented controls, steppers, swipe rows and horizontal flickables claim automatically). |
 | `Sheet` | `present("medium"\|"large")`, `dismiss()`, `detents`, `title`, `leading` / `trailing` (header slot items, e.g. `NavButton`), `onDismissed`; drag the header between detents or down to dismiss; dim tap dismisses. Content = children. Stays on its detent when the window resizes. |
 | `ActionSheet` | `title`, `message`, `actions: [{text, destructive}]`, `present()`, `onTriggered(i)`, `onCancelled`. |
 | `Alert` | `title`, `message`, `actions: [{text, destructive, bold}]` (2 side by side, more stacked), `present()`, `onTriggered(i)`. |
 | `ContextMenu` | `items: [{text, icon, destructive}]`, `popupAt(x, y, rows?)` / `popupFrom(item, x, y, rows?)` (use from `onLongPressed`; `rows` replaces `items` for that popup), `backdropSource` (defaults to the window content), `onTriggered(i)`. Blur needs the GL renderer; software shows a dim. |
-| `EmptyState` | `iconName`, `title`, `message`, `actionText`, `onAction`. |
+| `EmptyState` | `iconName`, `iconStyle` ("plain"/"platter"), `tint`, `title`, `message`, `actionText`, `secondaryActionText`, `kind` ("search" with `query`, "loading", "error"), `onAction`, `onSecondaryAction`. Fades in when shown again. |
 | `Avatar` | `name` (initials + stable colour), `source`, `size`. |
 | `Badge` | `count` (99+), `dot`, `showZero`, `tint`. |
 | `KitButton` | `text`, `iconName`, `style: "filled"\|"tinted"\|"plain"`, `destructive`, `compact`. |
@@ -130,9 +134,9 @@ to the gallery and this table. Icons: add a path (24 x 24 grid, stroke 2) to `qm
 
 ## Open gaps
 
+* Search placements (stacked / toolbar search, `SearchConfig`), section index, scroll indicators, tab bar minimize-on-scroll and accessory are not built yet (docs/specs/kit-nav.md K-P1-5, K-P1-6, K-P1-8, K-P2-*).
 * Keyboard: no keyboard-aware inset helper yet (the compositor shrinks the window, fields stay visible).
 * Navigation bar is a translucent solid, not blurred (blur per frame is costly on the phone GPU).
-* No tab page container (`TabBar` only draws the bar; switch pages with a `Loader`/`StackLayout`).
 * `Sheet` drags by its header only; no scroll-to-drag hand-off for scrolling sheet content (it
   would fight the content's own Flickable; the grabber and title strip is the drag area).
 * Haptic patterns are copied from the shell's tuning and untested on a real device.
