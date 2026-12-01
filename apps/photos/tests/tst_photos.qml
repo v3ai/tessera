@@ -213,13 +213,16 @@ TestCase {
     }
 
     // A two-finger pinch about (cx, cy): the fingers start `d0` apart (horizontal) and end `d1` apart.
-    function pinchTouch(item, cx, cy, d0, d1, steps) {
+    // restMs: hold the fingers still before lifting (no release velocity left).
+    function pinchTouch(item, cx, cy, d0, d1, steps, restMs) {
         const te = touchEvent(item)
         te.press(0, item, cx - d0 / 2, cy).press(1, item, cx + d0 / 2, cy).commit()
         for (let i = 1; i <= steps; ++i) {
             const d = d0 + (d1 - d0) * i / steps
             te.move(0, item, cx - d / 2, cy).move(1, item, cx + d / 2, cy).commit()
         }
+        if (restMs)
+            wait(restMs)
         te.release(0, item, cx - d1 / 2, cy).release(1, item, cx + d1 / 2, cy).commit()
     }
 
@@ -238,7 +241,9 @@ TestCase {
         tryCompare(grid, "columns", 5, 3000)
         compare(page.level, 2)
         tryVerify(() => Math.abs(grid.visualScale - 1) < 0.002, 3000)
-        pinchTouch(host, 196, 400, 150, 170, 4)      // a small pinch springs back
+        // A small pinch springs back. It rests before the release: the page measures the pinch
+        // velocity in wall-clock time, and under load a few quick moves read as a fling.
+        pinchTouch(host, 196, 400, 150, 170, 4, 150)
         wait(100)
         compare(grid.columns, 5)
         tryVerify(() => Math.abs(grid.visualScale - 1) < 0.002, 3000)
