@@ -20,6 +20,7 @@ qml/                the components below, KitTheme/KitMotion singletons, KitIcon
 src/kitclipboard.*  KitClipboard   plain-text system clipboard (C++ singleton)
 tests/              tst_kitcontrols / tst_kitnavigation / tst_kitlists / tst_kittabs / tst_kitoverlays / tst_kittext /
                     tst_kittextfields (QML), tst_kitsettings (C++), check-tokens.sh (ctest kit.token_sync),
+                    qmloverrides.cpp (tessera-qml-overrides: ctests kit.no_member_overrides, apps.no_member_overrides),
                     check-literals.sh (ctest kit.no_literal_radius)
 screens/            Kit screenshots: foundations (text sizes, contrast, elevation, reduce transparency/motion) and
                     navigation/lists/tabs scenes (scenes/*.qml loaded via TESSERA_APP_SHOT_QML); make-screens.sh regenerates them
@@ -150,6 +151,27 @@ sheet, back swipe) play no haptic; `impact("long-press")` = medium.
 Create `qml/Name.qml` (file name = type name, CMake globs it), use `KitTheme`/`KitMotion`/`KitSpring`,
 give anything tests must find an `objectName`, add behaviour tests to a `tests/tst_kit*.qml`, add it
 to the gallery and this table. Icons: add a path (24 x 24 grid, stroke 2) to `qml/KitIcons.js`.
+
+**Never redeclare a member of the base type** (`property bool enabled`, `property var palette`,
+`function forceActiveFocus()`, `signal clicked` on a MouseArea root, a `Page` subclass redeclaring
+`bottomInset`...). The new property shadows the base one: callers' `enabled: false` no longer reaches
+Item.enabled, and Qt 6.11+ logs "Member X of the object Y overrides a member of the base object"
+(the device run showed disabled Kit buttons still taking taps). Drive disabled visuals from
+Item.enabled (`opacity: enabled ? 1 : 0.4`; it is false under a disabled parent too). Inputs that
+forward focus are `FocusScope`s with the editor as `focus: true` child, so Item's own
+`forceActiveFocus()` reaches the editor.
+
+ctest **`kit.no_member_overrides`** runs `build/bin/tessera-qml-overrides` on `Tessera.Kit`: it
+creates one instance of every type in the qmldir and fails on any QML level of a metaobject that
+redeclares a base member (plus Qt's own "overrides a member" log lines on Qt 6.11+, so the check is
+the same on the desktop Qt and the phone). **`apps.no_member_overrides`** runs it on every
+`TesseraApp.*` module; findings not fixed yet are listed in `tests/member-overrides-allow.txt` and
+reported as "known" (drop the line once fixed; the test prints lines that no longer match). An app
+can also register it for itself:
+
+```cmake
+add_test(NAME app.<name>.overrides COMMAND tessera-qml-overrides --import ${TESSERA_QML_DIR} TesseraApp.<Name>)
+```
 
 ## Open gaps
 

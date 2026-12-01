@@ -62,6 +62,26 @@ if(TESSERA_BUILD_TESTS)
     set_tests_properties(kit.no_literal_radius PROPERTIES LABELS "kit")
     add_test(NAME apps.imports COMMAND "${src}/tests/check-imports.sh" "${CMAKE_SOURCE_DIR}")
     set_tests_properties(apps.imports PROPERTIES LABELS "kit")
+
+    # No QML type may redeclare a member of its base (property bool enabled on an Item shadows
+    # Item.enabled: disabled controls kept taking taps on Qt 6.12). The tool loads every type of
+    # a module; apps can run it on their own module too:
+    #   add_test(NAME app.<name>.overrides COMMAND tessera-qml-overrides
+    #            --import ${TESSERA_QML_DIR} TesseraApp.<Name>)
+    add_executable(tessera-qml-overrides tests/qmloverrides.cpp)
+    set_target_properties(tessera-qml-overrides PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+    target_link_libraries(tessera-qml-overrides PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick)
+    add_dependencies(tessera-qml-overrides tessera_kit)
+    add_test(NAME kit.no_member_overrides
+             COMMAND tessera-qml-overrides --import "${TESSERA_QML_DIR}" Tessera.Kit)
+    set_tests_properties(kit.no_member_overrides PROPERTIES LABELS "kit" ENVIRONMENT "${TESSERA_TEST_ENV}" TIMEOUT 120)
+    # Every app module; findings their owners still have to fix are listed in the allow file and
+    # reported as "known" (the test lists entries that can be dropped once fixed).
+    add_test(NAME apps.no_member_overrides
+             COMMAND tessera-qml-overrides --import "${TESSERA_QML_DIR}"
+                     --allow "${src}/tests/member-overrides-allow.txt" --skip Main "TesseraApp.*")
+    set_tests_properties(apps.no_member_overrides PROPERTIES LABELS "kit;apps" TIMEOUT 300
+        ENVIRONMENT "${TESSERA_TEST_ENV};XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config")
     # Hermetic: never read the developer's real shell.conf (dark mode / reduce motion).
     get_directory_property(_kit_tests TESTS)
     foreach(t IN LISTS _kit_tests)
