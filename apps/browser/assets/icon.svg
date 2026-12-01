@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Original work for Tessera: Browser app icon (a globe of mosaic tiles with a compass needle). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3FA7F5"/>
+      <stop offset="1" stop-color="#1F58D8"/>
+    </linearGradient>
+    <clipPath id="globe"><circle cx="64" cy="64" r="38"/></clipPath>
+  </defs>
+  <rect width="128" height="128" fill="url(#bg)"/>
+  <circle cx="64" cy="64" r="42" fill="#FFFFFF" fill-opacity="0.22"/>
+  <circle cx="64" cy="64" r="38" fill="#FFFFFF"/>
+  <g clip-path="url(#globe)" fill="none" stroke="#2D6FE6" stroke-width="3" stroke-opacity="0.55">
+    <ellipse cx="64" cy="64" rx="17" ry="38"/>
+    <line x1="26" y1="64" x2="102" y2="64"/>
+    <path d="M30 46 Q64 54 98 46"/>
+    <path d="M30 82 Q64 74 98 82"/>
+  </g>
+  <path d="M90 38 L70 70 L38 90 L58 58 Z" fill="#FF7A3D"/>
+  <path d="M90 38 L70 70 L58 58 Z" fill="#F43D35"/>
+  <circle cx="64" cy="64" r="4.5" fill="#FFFFFF"/>
+</svg>

@@ -1,0 +1,387 @@
+// BrowserRoot - the whole browser: tabs (one engine each), the bottom address bar, suggestions,
+// the tab overview, the library / share / reader sheets and toasts.
+//
+// Tabs are rows of `tabsModel` ({tabId, privateTab, startUrl}); a Repeater builds one BrowserTab per
+// row and `tabItems` mirrors them. A tab is "private" when its row says so: such tabs use the
+// off-the-record profile and never reach the history.
+import QtQuick
+import Tessera.Kit
+
+Item {
+    id: root
+    objectName: "browserRoot"
+
+    // URLs the browser opens with ("" = start page). Mock mode shows three sample tabs.
+    property var initialTabs: BrowserEnv.mock
+        ? ["https://orchard.example/pruning-in-march", "", "https://harbor.example/tides"]
+        : [""]
+
+    readonly property alias store: dataStore
+    readonly property alias tabsModel: tabsModel
+    property var tabItems: []
+    property int currentIndex: 0
+    readonly property Item currentTab: currentIndex >= 0 && currentIndex < tabItems.length ? tabItems[currentIndex] : null
+    readonly property bool currentPrivate: currentTab ? currentTab.isPrivate : false
+    readonly property int tabCount: tabsModel.count
+    property bool editing: false
+    property bool typed: false                // the user changed the address text (else suggestions show favorites)
+    readonly property bool overviewOpen: _overviewOpen
+    readonly property real barCollapse: collapse
+    readonly property real barHeight: bar.height
+    readonly property alias addressBar: bar
+
+    // The collapsed bar (slim strip + home indicator): the web content always ends here.
+    readonly property real collapsedBarHeight: 4 + 28 + KitTheme.safeBottom
+
+    property real collapseRaw: 0               // follows the page scroll 1:1
+    property real collapse: editing ? 0 : collapseRaw
+    Behavior on collapse { KitSpringBehavior { preset: KitMotion.snappy } }
+
+    property bool _overviewOpen: false
+    property int _nextId: 1
+    property real _lastY: 0
+
+    // ------------------------------------------------------------------ public API
+    function newTab(url, isPrivate, select) {
+        tabsModel.append({ tabId: _nextId++, privateTab: !!isPrivate, startUrl: url || "" })
+        if (select === undefined || select)
+            selectTab(tabsModel.count - 1)
+        return tabsModel.count - 1
+    }
+    function selectTab(i) {
+        if (i < 0 || i >= tabsModel.count)
+            return
+        _lastY = 0
+        collapseRaw = 0
+        currentIndex = i
+        _lastY = currentTab ? currentTab.scrollY : 0
+        if (editing)
+            endEditing()
+    }
+    function groupIndices(priv) {
+        const out = []
+        for (let i = 0; i < tabsModel.count; ++i)
+            if (tabsModel.get(i).privateTab === priv)
+                out.push(i)
+        return out
+    }
+    function neighbor(dir) {
+        const list = groupIndices(currentPrivate)
+        const p = list.indexOf(currentIndex) + dir
+        return p >= 0 && p < list.length ? list[p] : -1
+    }
+    function closeTab(i) {
+        if (i < 0 || i >= tabsModel.count)
+            return
+        const priv = tabsModel.get(i).privateTab
+        const wasCurrent = i === currentIndex
+        const group = groupIndices(priv)
+        const pos = group.indexOf(i)
+        const survivor = group.length > 1 ? (pos + 1 < group.length ? group[pos + 1] - 1 : group[pos - 1]) : -1
+        tabsModel.remove(i)
+        // tabItems shrinks through the Repeater; keep the index consistent right away.
+        if (wasCurrent) {
+            if (survivor >= 0) {
+                currentIndex = Math.min(survivor, tabsModel.count - 1)
+            } else if (tabsModel.count > 0) {
+                const other = groupIndices(!priv)
+                currentIndex = other.length > 0 ? other[other.length - 1] : 0
+            } else {
+                currentIndex = 0
+            }
+        } else if (i < currentIndex) {
+            currentIndex--
+        }
+        if (tabsModel.count === 0)
+            newTab("", false)
+        else if (group.length === 1 && !priv && groupIndices(false).length === 0)
+            newTab("", false, false)
+        collapseRaw = 0
+    }
+    function openUrl(text) {
+        const u = UrlUtil.resolve(text)
+        if (u === "" || !currentTab)
+            return
+        currentTab.load(u)
+    }
+    function beginEditing() {
+        if (!currentTab || overviewOpen)
+            return
+        collapseRaw = 0
+        typed = false
+        editing = true
+        bar.beginEdit(currentTab.showsStart ? "" : currentTab.url)
+    }
+    function endEditing() {
+        editing = false
+        bar.endEdit()
+        Qt.inputMethod.hide()
+    }
+    function showOverview() {
+        if (editing)
+            endEditing()
+        overview.privateGroup = currentPrivate
+        _overviewOpen = true
+        Qt.callLater(overview.refreshThumbnails)
+        thumbTimer.restart()
+    }
+    function hideOverview() { _overviewOpen = false }
+    function showToast(text) { toast.show(text) }
+
+    // ------------------------------------------------------------------ plumbing
+    Timer {
+        id: thumbTimer
+        interval: 300
+        onTriggered: if (root.overviewOpen) overview.refreshThumbnails()
+    }
+    BrowserStore { id: dataStore }
+    Component.onCompleted: {
+        if (BrowserEnv.mock)
+            store.seedMock()
+        else
+            store.storagePath = BrowserEnv.dataDir + "/browser.json"
+        for (const u of initialTabs)
+            newTab(u, false, false)
+        currentIndex = 0
+    }
+
+    Loader {
+        id: profileLoader
+        source: BrowserEnv.engineAvailable && !BrowserEnv.mock ? "WebProfiles.qml" : ""
+    }
+    Connections {
+        target: profileLoader.item
+        ignoreUnknownSignals: true
+        function onDownloadStarted(name, isPrivate) { root.showToast("Downloading " + name) }
+        function onDownloadFinished(name, path, size, isPrivate) { root._downloaded(name, path, size, isPrivate) }
+        function onDownloadFailed(name, isPrivate) { root.showToast("Download failed") }
+    }
+    function _downloaded(name, path, size, isPrivate) {
+        if (!isPrivate)
+            store.addDownload(name, path, size)     // private downloads never reach the library
+        showToast("Downloaded " + name)
+    }
+    function _visited(url, title, isPrivate) {
+        if (!isPrivate)
+            store.recordVisit(url, title)
+    }
+
+    // ------------------------------------------------------------------ bar collapse
+    readonly property real pageScroll: currentTab ? currentTab.scrollY : 0
+    onPageScrollChanged: {
+        const y = pageScroll
+        const dy = y - _lastY
+        _lastY = y
+        if (editing || overviewOpen || !currentTab)
+            return
+        const maxY = Math.max(0, currentTab.contentHeight - currentTab.viewportHeight)
+        if (y <= 0)
+            collapseRaw = 0
+        else if (dy < 0 && y > maxY - 1)
+            return                              // bouncing back from the bottom edge
+        else
+            collapseRaw = KitMotion.clamp(collapseRaw + dy / 56, 0, 1)
+    }
+
+    // ------------------------------------------------------------------ tabs
+    ListModel { id: tabsModel }
+
+    Item {
+        id: tabLayer
+        objectName: "tabLayer"
+        anchors.fill: parent
+        Repeater {
+            id: tabRepeater
+            model: tabsModel
+            delegate: BrowserTab {
+                id: tabItem
+                required property int index
+                required property bool privateTab
+                required property string startUrl
+                objectName: "tab" + index
+                anchors.fill: parent
+                // While the overview is open every tab is shown (behind it) so thumbnails can be captured.
+                visible: index === root.currentIndex || root.overviewOpen
+                isPrivate: privateTab
+                initialUrl: startUrl
+                profiles: profileLoader.item
+                store: root.store
+                bottomInset: root.collapsedBarHeight
+                onLoadFinished: (u, t) => root._visited(u, t, tabItem.isPrivate)
+                onDownloadFinished: (n, p, s) => root._downloaded(n, p, s, tabItem.isPrivate)
+                onNewTabRequested: (u) => root.newTab(u, tabItem.isPrivate, true)
+            }
+            onItemAdded: (index, item) => {
+                const a = root.tabItems.slice()
+                a.splice(index, 0, item)
+                root.tabItems = a
+            }
+            onItemRemoved: (index, item) => {
+                const a = root.tabItems.slice()
+                a.splice(index, 1)
+                root.tabItems = a
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ typing
+    SuggestionList {
+        id: suggestions
+        objectName: "suggestions"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: bar.top
+        store: root.store
+        query: root.typed ? bar.text : ""
+        isPrivate: root.currentPrivate
+        opacity: bar.editMix
+        visible: opacity > 0.01
+        onChosen: (u) => { root.endEditing(); if (root.currentTab) root.currentTab.load(u) }
+        onSearched: (t) => { root.endEditing(); root.openUrl(t) }
+    }
+
+    AddressBar {
+        id: bar
+        objectName: "addressBar"
+        anchors.bottom: parent.bottom
+        width: parent.width
+        tab: root.currentTab
+        isPrivate: root.currentPrivate
+        collapse: root.collapse
+        editing: root.editing
+        tabCount: root.tabCount
+        readonly property int prevIndex: root.neighbor(-1)
+        readonly property int nextIndex: root.neighbor(1)
+        hasPrev: prevIndex >= 0
+        hasNext: nextIndex >= 0
+        prevHost: prevIndex >= 0 && root.tabItems[prevIndex] ? root.tabItems[prevIndex].host : ""
+        nextHost: nextIndex >= 0 && root.tabItems[nextIndex] ? root.tabItems[nextIndex].host : ""
+
+        onEditRequested: root.beginEditing()
+        onEditCancelled: root.endEditing()
+        onTextEdited: root.typed = true
+        onSubmitted: (t) => { root.endEditing(); root.openUrl(t) }
+        onExpandRequested: root.collapseRaw = 0
+        onBackClicked: if (root.currentTab) root.currentTab.goBack()
+        onForwardClicked: if (root.currentTab) root.currentTab.goForward()
+        onReloadClicked: {
+            if (!root.currentTab)
+                return
+            if (root.currentTab.loading)
+                root.currentTab.stop()
+            else
+                root.currentTab.reload()
+        }
+        onReaderClicked: reader.present("medium")
+        onShareClicked: pageMenu.present("medium")
+        onLibraryClicked: library.show(library.section)
+        onTabsClicked: root.showOverview()
+        onSwiped: (dir) => {
+            if (dir < 0) {
+                root.selectTab(prevIndex)
+            } else if (nextIndex >= 0) {
+                root.selectTab(nextIndex)
+            } else {
+                root.newTab("", root.currentPrivate, true)
+            }
+        }
+        onPillLongPressed: (x, y) => pillMenu.popupAt(x, root.height - bar.height + y,
+            [{ text: "Copy Link", icon: "copy" },
+             { text: "Share", icon: "share" },
+             { text: store.isBookmarked(root.currentTab ? root.currentTab.url : "") ? "Remove Bookmark" : "Add Bookmark", icon: "star" }])
+    }
+
+    // ------------------------------------------------------------------ overview
+    property real overviewProgress: _overviewOpen ? 1 : 0
+    Behavior on overviewProgress { KitSpringBehavior { preset: KitMotion.smooth } }
+
+    TabOverview {
+        id: overview
+        objectName: "tabOverview"
+        anchors.fill: parent
+        tabsModel: tabsModel
+        tabItems: root.tabItems
+        currentIndex: root.currentIndex
+        progress: root.overviewProgress
+        onSelected: (i) => { root.selectTab(i); root.hideOverview() }
+        onCloseTab: (i) => root.closeTab(i)
+        onNewTab: (priv) => { root.newTab("", priv, true); root.hideOverview() }
+        onGroupSelected: (priv) => overview.privateGroup = priv
+        onDone: {
+            if (overview.privateGroup !== root.currentPrivate) {
+                const g = root.groupIndices(overview.privateGroup)
+                if (g.length > 0)
+                    root.selectTab(g[g.length - 1])
+            }
+            root.hideOverview()
+        }
+    }
+
+    Toast {
+        id: toast
+        objectName: "toastHost"
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: KitTheme.spacing.s
+    }
+
+    // ------------------------------------------------------------------ menus and sheets
+    ContextMenu {
+        id: pillMenu
+        objectName: "pillMenu"
+        anchors.fill: parent
+        onTriggered: (i) => {
+            const t = root.currentTab
+            if (!t)
+                return
+            if (i === 0) {
+                BrowserEnv.copyText(t.url)
+                root.showToast("Link copied")
+            } else if (i === 1) {
+                pageMenu.present("medium")
+            } else {
+                const on = store.toggleBookmark(t.url, t.displayTitle)
+                root.showToast(on ? "Bookmark added" : "Bookmark removed")
+            }
+        }
+    }
+
+    LibrarySheet {
+        id: library
+        objectName: "librarySheet"
+        anchors.fill: parent
+        store: root.store
+        onOpenUrl: (u, n) => {
+            if (n || !root.currentTab)
+                root.newTab(u, root.currentPrivate, true)
+            else
+                root.currentTab.load(u)
+        }
+        onInfo: (t) => root.showToast(t)
+    }
+
+    PageMenu {
+        id: pageMenu
+        objectName: "pageMenu"
+        anchors.fill: parent
+        store: root.store
+        pageUrl: root.currentTab ? root.currentTab.url : ""
+        pageTitle: root.currentTab ? root.currentTab.displayTitle : ""
+        onInfo: (t) => root.showToast(t)
+        onReaderRequested: reader.present("medium")
+        onNewTabRequested: (u) => root.newTab(u, root.currentPrivate, true)
+        onSendRequested: root.showToast("Nearby share is not available yet")
+    }
+
+    ReaderSheet {
+        id: reader
+        objectName: "readerSheet"
+        anchors.fill: parent
+        pageTitle: root.currentTab ? root.currentTab.displayTitle : ""
+        pageHost: root.currentTab ? root.currentTab.host : ""
+        onAddToReadingList: {
+            if (root.currentTab && store.addToReadingList(root.currentTab.url, root.currentTab.displayTitle))
+                root.showToast("Added to Reading List")
+        }
+    }
+}

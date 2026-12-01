@@ -1,0 +1,65 @@
+# Core / Kit requests from the Browser app (apps/browser)
+
+## 1. Host dependency: QtWebEngine (docs/HOST-DEPS.md, packaging)
+
+The Browser renders pages with QtWebEngine (`Qt6::WebEngineQuick`, QML module `QtWebEngine`). The app
+builds and runs without it (CMake option `TESSERA_BROWSER_WEBENGINE=AUTO|ON|OFF`, default AUTO: use
+it when found). Without it the app shows the mock web in mock mode and a clear "Web engine
+unavailable" page otherwise. QtWebEngine was **not installed on the development host**, so the
+engine path (`qml/WebPane.qml`, `qml/WebProfiles.qml`, the initialiser in `src/browserenv.cpp`) is
+written against the Qt 6 API but has not been compiled or run yet.
+
+Please add to `docs/HOST-DEPS.md` and the packaging:
+
+| System | Packages |
+|--------|----------|
+| Debian / Ubuntu (build) | `qt6-webengine-dev`, `qt6-webengine-dev-tools`, `qml6-module-qtwebengine` |
+| postmarketOS / Alpine (build + runtime) | `qt6-qtwebengine-dev` (build), `qt6-qtwebengine` (runtime, add to the `depends` of the browser package) |
+
+Runtime notes for the phone: QtWebEngine needs `QTWEBENGINE_CHROMIUM_FLAGS="--no-sandbox"` only if the
+compositor session cannot provide user namespaces; otherwise leave the sandbox on. GPU raster needs
+EGL like the rest of the shell; the shell does not forward `QT_QUICK_BACKEND`, so an app on the
+software renderer would be very slow with WebEngine (use `--disable-gpu` flags only as a fallback).
+
+## 2. Kit bug: `SwipeActions` throws while a row is destroyed
+
+`apps/kit/qml/SwipeActions.qml`, action button delegate: `height: parent.height` is evaluated after the
+parent Row was torn down, giving `TypeError: Cannot read property 'height' of null` (the tests treat any
+TypeError as failure). Every deleted/refilled list row triggers it.
+
+Fix: `height: parent ? parent.height : 0` (also guard the other `parent`-dependent bindings in the same
+file). The Browser carries a local copy, `qml/LibrarySwipe.qml`, with exactly that change; switch back to
+`SwipeActions` after the Kit fix.
+
+## 3. URL handler registration for apps (tessera_add_app)
+
+`tessera_add_app()` cannot write `MimeType=` into the generated `.desktop`. The Browser should declare
+`x-scheme-handler/http;x-scheme-handler/https;text/html;application/xhtml+xml;` so other apps (Messages,
+Mail) can open links through the shell. Proposed: a `MIMETYPES` argument on `tessera_add_app`, and an
+"open URL" launch path in the shell (`Exec=tessera-app-browser %u`; the Browser would then open `%u` in
+a new tab, see "Known gaps" in its README).
+
+## 4. Kit candidates (the Browser builds local versions)
+
+* **Collapsing bottom chrome** (`qml/AddressBar.qml`): a bar that shrinks while the page scrolls down and
+  returns on scroll up, driven 1:1 by the scroll delta and smoothed by a spring. Other apps with a long
+  scrolling page (Reader, Files) would reuse it.
+* **Tab-style swipe on a bar** (`AddressBar.swipe`): horizontal swipe with neighbour peeking.
+* **Toast** (`qml/Toast.qml`): short transient message. The Kit has no non-modal feedback component.
+  Proposed API: `Toast { id: t }`, `t.show("Link copied")`, `duration`.
+* **Thumbnail card with swipe-to-close** (`qml/TabCard.qml`).
+* **Hit-test pitfall for the docs** (apps/kit/README or APPS-AGENTS.md): in an Item that has a pointer
+  handler (e.g. `DragHandler`) a child `MouseArea` with a **negative z** is hit-tested after the handler
+  and never receives presses. Use z 0 and declare the MouseArea before the visible siblings.
+
+## 5. Shell: nearby share / "Send to device"
+
+The Share sheet has a "Send to Device" row that currently shows a toast ("Nearby share is not available
+yet"). When the shell grows a share target service (D-Bus, `org.tessera.Share`?), the Browser would call
+it with `{url, title}`.
+
+## 6. Shell: download notifications
+
+Downloads are written to `~/Downloads` (`QStandardPaths::DownloadLocation`); the app shows its own toast.
+A notification through the shell's notification service ("Download complete", tap opens the Files app)
+would be better when the app is in the background; this needs the Notifications D-Bus API of the shell.

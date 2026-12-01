@@ -1,0 +1,406 @@
+import QtQuick
+import QtTest
+import Tessera.Kit
+import TesseraApp.Browser
+
+// Behaviour of the whole browser UI in mock mode (local fake web, no network).
+TestCase {
+    id: tc
+    name: "Browser"
+    width: 393
+    height: 807
+    visible: true
+    when: windowShown
+
+    Component {
+        id: rootComp
+        BrowserRoot {
+            width: 393
+            height: 807
+            initialTabs: ["https://orchard.example/pruning-in-march", ""]
+        }
+    }
+
+    function find(item, name) {
+        if (item.objectName === name)
+            return item
+        for (let i = 0; i < item.children.length; ++i) {
+            const r = find(item.children[i], name)
+            if (r)
+                return r
+        }
+        return null
+    }
+    function drag(item, x0, y0, x1, y1, steps) {
+        const n = steps || 12
+        mousePress(item, x0, y0)
+        for (let i = 1; i <= n; ++i)
+            mouseMove(item, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, 20)
+        mouseRelease(item, x1, y1)
+    }
+    function make() {
+        const r = createTemporaryObject(rootComp, tc)
+        verify(r)
+        wait(250)                                   // first polish pass
+        tryVerify(() => !r.currentTab.loading, 4000)
+        return r
+    }
+    function typeText(t) {
+        for (const ch of t)
+            keyClick(ch)
+    }
+    function settledEdit(r) { tryVerify(() => find(r, "addressBar").editMix > 0.99, 2000) }
+    function sheetUp(sheet) { tryVerify(() => sheet.presented && Math.abs(sheet.position - (sheet.detent === "large" ? sheet.largeY : sheet.mediumY)) < 2, 3000) }
+    function loaded(r) { tryVerify(() => r.currentTab && !r.currentTab.loading, 4000) }
+
+    function init() { KitHaptics.reset() }
+    // Let running springs and loads finish before the root is destroyed (avoids Qt animation-driver races under load).
+    function cleanup() { wait(40) }
+
+    // ---------------------------------------------------------------- basics
+    function test_opensTabsAndShowsTheDomain() {
+        const r = make()
+        compare(r.tabCount, 2)
+        compare(r.currentIndex, 0)
+        compare(r.currentTab.host, "orchard.example")
+        compare(r.currentTab.displayTitle, "Pruning In March")
+        verify(!r.currentTab.showsStart)
+        verify(r.tabItems[1].showsStart)
+        compare(find(r, "pillCurrent").host, "orchard.example")
+        compare(find(r, "tabCount").text, "2")
+    }
+
+    function test_typingAnAddressLoadsItAndRecordsHistory() {
+        const r = make()
+        const before = r.store.historyCount
+        mouseClick(find(r, "addressPill"))
+        tryCompare(r, "editing", true)
+        settledEdit(r)
+        tryVerify(() => find(r, "addressField").activeFocus, 2000)
+        compare(find(r, "addressField").text, "https://orchard.example/pruning-in-march")
+        keyClick(Qt.Key_A, Qt.ControlModifier)
+        typeText("kiln.example/essays/brand-new")
+        keyClick(Qt.Key_Return)
+        tryCompare(r, "editing", false)
+        loaded(r)
+        compare(r.currentTab.url, "https://kiln.example/essays/brand-new")
+        compare(r.currentTab.host, "kiln.example")
+        compare(r.store.historyCount, before + 1)
+        compare(r.store.historyEntries()[0].url, "https://kiln.example/essays/brand-new")
+    }
+
+    function test_searchTextBecomesASearch() {
+        const r = make()
+        r.openUrl("tide tables")
+        loaded(r)
+        compare(r.currentTab.host, "duckduckgo.com")
+        compare(r.currentTab.displayTitle, "tide tables - Search")
+    }
+
+    function test_cancelLeavesEditing() {
+        const r = make()
+        mouseClick(find(r, "addressPill"))
+        tryCompare(r, "editing", true)
+        settledEdit(r)
+        mouseClick(find(r, "addressCancel"))
+        tryCompare(r, "editing", false)
+        compare(r.currentTab.host, "orchard.example")
+    }
+
+    function test_suggestionsComeFromBookmarksAndHistory() {
+        const r = make()
+        mouseClick(find(r, "addressPill"))
+        tryCompare(r, "editing", true)
+        settledEdit(r)
+        // nothing typed: favorites + recent
+        tryVerify(() => find(r, "suggestion0") !== null, 2000)
+        keyClick(Qt.Key_A, Qt.ControlModifier)
+        typeText("harb")
+        tryVerify(() => find(r, "suggestion2") !== null, 2000)
+        const list = find(r, "suggestionList")
+        compare(list.model[0].kind, "search")
+        compare(list.model[2].kind, "bookmark")
+        compare(list.model[2].url, "https://harbor.example/tides")
+        mouseClick(find(r, "suggestion2"))
+        tryCompare(r, "editing", false)
+        loaded(r)
+        compare(r.currentTab.url, "https://harbor.example/tides")
+    }
+
+    // ---------------------------------------------------------------- navigation
+    function test_backAndForward() {
+        const r = make()
+        r.openUrl("https://kiln.example/slow-software")
+        loaded(r)
+        const back = find(r, "backButton")
+        const fwd = find(r, "forwardButton")
+        verify(back.enabled)
+        verify(!fwd.enabled)
+        mouseClick(back)
+        loaded(r)
+        compare(r.currentTab.url, "https://orchard.example/pruning-in-march")
+        verify(fwd.enabled)
+        mouseClick(fwd)
+        loaded(r)
+        compare(r.currentTab.url, "https://kiln.example/slow-software")
+    }
+
+    function test_progressBarShowsWhileLoading() {
+        const r = make()
+        r.openUrl("https://kiln.example/tidal-notes")
+        const bar = find(r, "progressBar")
+        tryVerify(() => bar.opacity > 0.5 && bar.width > 0, 1000)
+        loaded(r)
+        tryVerify(() => bar.opacity < 0.05, 2000)
+    }
+
+    function test_linkInThePageNavigates() {
+        const r = make()
+        const link = find(r.currentTab, "mockLink0")
+        verify(link)
+        r.currentTab.engine.flickable.contentY = link.mapToItem(r.currentTab.engine.flickable.contentItem, 0, 0).y - 100
+        wait(50)
+        mouseClick(link)
+        loaded(r)
+        compare(r.currentTab.host, "orchard.example")
+        verify(r.currentTab.url !== "https://orchard.example/pruning-in-march")
+    }
+
+    function test_pullToRefreshReloads() {
+        const r = make()
+        const page = r.currentTab.engine
+        compare(page.scrollY, 0)
+        drag(page, 196, 150, 196, 420, 20)
+        tryVerify(() => r.currentTab.loading, 1500)
+        loaded(r)
+    }
+
+    // ---------------------------------------------------------------- bar collapse
+    function test_barCollapsesOnScrollDownAndReturnsOnScrollUp() {
+        const r = make()
+        compare(r.barCollapse, 0)
+        const full = r.barHeight
+        drag(r.currentTab.engine, 196, 600, 196, 150, 15)
+        tryVerify(() => r.currentTab.scrollY > 100, 2000)
+        tryVerify(() => r.barCollapse > 0.9, 2000)
+        verify(r.barHeight < full - 40)
+        // tapping the slim bar brings it back
+        tryVerify(() => !r.currentTab.engine.flickable.moving, 3000)
+        mouseClick(find(r, "addressPill"))
+        tryVerify(() => r.barCollapse < 0.05, 2000)
+        // scroll down again, then up: it comes back by itself
+        r.currentTab.engine.flickable.contentY = 200
+        wait(100)
+        drag(r.currentTab.engine, 196, 600, 196, 150, 15)
+        tryVerify(() => r.barCollapse > 0.9, 2000)
+        drag(r.currentTab.engine, 196, 200, 196, 520, 15)
+        tryVerify(() => r.barCollapse < 0.1, 2000)
+        tryVerify(() => Math.abs(r.barHeight - full) < 1, 2000)
+    }
+
+    function test_barStaysFullAtTheTop() {
+        const r = make()
+        drag(r.currentTab.engine, 196, 300, 196, 360, 6)    // pull down at the top
+        wait(300)
+        compare(r.barCollapse, 0)
+    }
+
+    // ---------------------------------------------------------------- tabs
+    function test_swipingTheAddressBarSwitchesTabs() {
+        const r = make()
+        const pill = find(r, "addressPill")
+        drag(pill, 330, 22, 50, 22, 14)                     // swipe left: next tab
+        tryCompare(r, "currentIndex", 1)
+        verify(r.currentTab.showsStart)
+        drag(pill, 60, 22, 340, 22, 14)                     // swipe right: previous tab
+        tryCompare(r, "currentIndex", 0)
+        // swiping right on the first tab goes nowhere
+        drag(pill, 60, 22, 340, 22, 14)
+        wait(300)
+        compare(r.currentIndex, 0)
+    }
+
+    function test_swipingPastTheLastTabOpensANewOne() {
+        const r = make()
+        r.selectTab(1)
+        const pill = find(r, "addressPill")
+        compare(r.tabCount, 2)
+        drag(pill, 330, 22, 50, 22, 14)
+        tryCompare(r, "tabCount", 3)
+        compare(r.currentIndex, 2)
+        verify(r.currentTab.showsStart)
+    }
+
+    function test_tabOverviewSelectAndClose() {
+        const r = make()
+        mouseClick(find(r, "tabsButton"))
+        tryCompare(r, "overviewOpen", true)
+        tryVerify(() => find(r, "tabOverview").progress > 0.95, 3000)
+        verify(find(r, "tabCard0").visible)
+        verify(find(r, "tabCard1").visible)
+        // select the second tab
+        mouseClick(find(r, "tabCard1"), 80, 120)
+        tryCompare(r, "overviewOpen", false)
+        compare(r.currentIndex, 1)
+        // close it from the overview with its x button
+        mouseClick(find(r, "tabsButton"))
+        tryVerify(() => find(r, "tabOverview").progress > 0.95, 3000)
+        mouseClick(find(find(r, "tabCard1"), "tabCardClose"))
+        tryCompare(r, "tabCount", 1, 3000)
+        compare(r.currentIndex, 0)
+        compare(r.currentTab.host, "orchard.example")
+    }
+
+    function test_swipingACardClosesTheTab() {
+        const r = make()
+        mouseClick(find(r, "tabsButton"))
+        tryVerify(() => find(r, "tabOverview").progress > 0.95, 3000)
+        const card = find(r, "tabCard0")
+        drag(card, 120, 120, 330, 125, 12)
+        tryCompare(r, "tabCount", 1, 3000)
+        compare(r.currentTab.showsStart, true)
+        // a swipe that stops short springs back
+        mouseClick(find(r, "tabsButton"))
+        tryVerify(() => find(r, "tabOverview").progress > 0.95, 3000)
+        r.newTab("", false, false)
+        compare(r.tabCount, 2)
+        drag(find(r, "tabCard0"), 120, 120, 160, 120, 8)
+        wait(500)
+        compare(r.tabCount, 2)
+    }
+
+    function test_closingTheLastTabLeavesAFreshOne() {
+        const r = make()
+        r.closeTab(1)
+        r.closeTab(0)
+        compare(r.tabCount, 1)
+        verify(r.currentTab.showsStart)
+    }
+
+    // ---------------------------------------------------------------- private mode
+    function test_privateTabsLeaveNoHistory() {
+        const r = make()
+        const before = r.store.historyCount
+        r.showOverview()
+        tryVerify(() => find(r, "tabOverview").progress > 0.95, 3000)
+        mouseClick(find(find(r, "overviewGroups"), "segment1"))
+        tryCompare(find(r, "tabOverview"), "privateGroup", true)
+        verify(find(r, "overviewEmpty").visible)
+        mouseClick(find(r, "overviewNew"))
+        tryCompare(r, "overviewOpen", false)
+        verify(r.currentPrivate)
+        compare(find(r.currentTab, "privateTitle").text, "Private Browsing")
+        r.openUrl("https://secret.example/plans")
+        loaded(r)
+        compare(r.currentTab.host, "secret.example")
+        compare(r.store.historyCount, before)
+        compare(r.store.suggest("secret").length, 0)
+        // swiping within the private group does not wander into normal tabs
+        compare(find(r, "addressBar").hasPrev, false)
+        compare(find(r, "addressBar").hasNext, false)
+    }
+
+    // ---------------------------------------------------------------- library, share, downloads
+    function test_shareSheetAddsBookmarkAndReadingListItem() {
+        const r = make()
+        const url = r.currentTab.url
+        verify(!r.store.isBookmarked(url))
+        mouseClick(find(r, "shareButton"))
+        sheetUp(find(r, "pageMenu"))
+        mouseClick(find(r, "menuBookmark"))
+        verify(r.store.isBookmarked(url))
+        tryVerify(() => !find(r, "pageMenu").visible, 3000)
+        tryCompare(find(r, "toastText"), "text", "Bookmark added")
+
+        mouseClick(find(r, "shareButton"))
+        sheetUp(find(r, "pageMenu"))
+        mouseClick(find(r, "menuReading"))
+        verify(r.store.isInReadingList(url))
+    }
+
+    function test_librarySwipeToDeleteAndClear() {
+        const r = make()
+        mouseClick(find(r, "libraryButton"))
+        sheetUp(find(r, "librarySheet"))
+        const n = r.store.bookmarks.length
+        const list = find(r, "libraryList_bookmarks")
+        verify(list)
+        tryVerify(() => find(list, "libraryRow0") !== null, 2000)
+        find(list, "libraryRow0").trigger("delete")
+        tryVerify(() => r.store.bookmarks.length === n - 1, 2000)
+
+        // History section: search narrows, clear empties it
+        mouseClick(find(find(r, "libraryTabs"), "tab2"))
+        const hist = find(r, "libraryList_history")
+        tryVerify(() => hist.visible && hist.count > 0, 2000)
+        const page = find(r, "library_history")
+        page.query = "orchard"
+        tryVerify(() => page.count > 0 && page.count < r.store.historyCount, 2000)
+        page.query = ""
+        const clr = find(page, "libraryClear")
+        const sheet = find(page, "clearSheet")
+        wait(300)
+        mouseClick(clr)
+        tryVerify(() => sheet.presented, 2000)
+        wait(600)
+        mouseClick(find(sheet, "action0"))
+        tryCompare(r.store, "historyCount", 0)
+        verify(find(page, "libraryEmpty").visible)
+    }
+
+    function test_libraryOpensABookmark() {
+        const r = make()
+        r.showToast("x")
+        mouseClick(find(r, "libraryButton"))
+        sheetUp(find(r, "librarySheet"))
+        tryVerify(() => find(r, "libraryRow2") !== null, 2000)
+        mouseClick(find(find(r, "libraryList_bookmarks"), "libraryRow2"), 150, 20)
+        tryVerify(() => !find(r, "librarySheet").presented, 2000)
+        loaded(r)
+        compare(r.currentTab.url, "https://harbor.example/tides")
+    }
+
+    function test_downloadsGoToTheDownloadsFolder() {
+        const r = make()
+        const n = r.store.downloads.length
+        const b = find(r.currentTab, "mockDownload")
+        verify(b)
+        r.currentTab.engine.flickable.contentY = b.mapToItem(r.currentTab.engine.flickable.contentItem, 0, 0).y - 300
+        wait(50)
+        mouseClick(b)
+        tryCompare(r.store.downloads, "length", n + 1)
+        const d = r.store.downloads[0]
+        verify(d.path.startsWith(BrowserEnv.downloadsDir))
+        compare(d.name, "pruning-in-march.txt")
+        tryVerify(() => find(r, "toastText").text.indexOf("Downloaded") === 0, 1000)
+    }
+
+    function test_privateDownloadsStayOutOfTheLibrary() {
+        const r = make()
+        const n = r.store.downloads.length
+        r._downloaded("secret.txt", "/tmp/secret.txt", 10, true)
+        compare(r.store.downloads.length, n)
+        tryVerify(() => find(r, "toastText").text.indexOf("Downloaded") === 0, 1000)
+        r._downloaded("plain.txt", "/tmp/plain.txt", 10, false)
+        compare(r.store.downloads.length, n + 1)
+    }
+
+    function test_readerIsAPlaceholder() {
+        const r = make()
+        mouseClick(find(r, "addressPill"), 20, 22)       // left edge of the pill: reader button
+        tryVerify(() => find(r, "readerSheet").presented, 2000)
+        verify(find(r, "readerPlaceholder"))
+    }
+
+    function test_startPageShowsFavoritesAndOpensOne() {
+        const r = make()
+        r.selectTab(1)
+        const grid = find(r.currentTab, "favoritesGrid")
+        verify(grid.visible)
+        tryVerify(() => find(grid, "favorite1") !== null, 1000)
+        mouseClick(find(grid, "favorite1"))
+        loaded(r)
+        compare(r.currentTab.host, "kiln.example")
+        verify(!r.currentTab.showsStart)
+    }
+}
