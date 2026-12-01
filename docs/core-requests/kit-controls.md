@@ -59,3 +59,7 @@
   0.5 s lift with a preview, same-finger scrubbing). Rows that keep calling
   `menu.popupFrom(row, x, y)` from `onLongPressed` get scrubbing too, but no preview; moving
   10 pt before the hold commits now cancels `longPressed`.
+- `KitButton` now has `size` (mini 28 / small 34 / medium 40 / large 50), capsule shapes and
+  the `gray`, `glass` and `prominentGlass` styles. The default size keeps the earlier look
+  (large for filled / tinted, medium for plain, small with `compact: true`) instead of the
+  spec's medium, so existing screens do not shrink; pass `size` explicitly in new code.

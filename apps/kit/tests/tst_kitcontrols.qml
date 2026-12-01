@@ -676,6 +676,67 @@ TestCase {
         compare(n, 2)
     }
 
+    Component { id: miniComp; KitButton { text: "Edit"; size: "mini"; style: "gray" } }
+    function test_buttonHitAreaAtLeast44() {
+        const b = createTemporaryObject(miniComp, tc, { x: 100, y: 100 })
+        compare(b.height, 28)
+        let n = 0
+        b.clicked.connect(() => n++)
+        mouseClick(b, b.width / 2, -6)               // 6 pt above the visual
+        mouseClick(b, b.width / 2, b.height + 6)     // and below
+        compare(n, 2)
+        const sizes = { mini: 28, small: 34, medium: 40, large: 50 }
+        for (const s in sizes) {
+            b.size = s
+            compare(b.height, sizes[s])
+            const hit = find(b, "buttonHitArea")
+            verify(hit.width >= 44 && hit.height >= 44)
+        }
+        b.compact = true
+        b.size = Qt.binding(() => b.compact ? "small" : "large")
+        compare(b.height, 34)
+    }
+    function test_buttonPressScales() {
+        const b = createTemporaryObject(btnComp, tc, { x: 50, y: 50 })
+        const v = find(b, "buttonVisual")
+        mousePress(b)
+        tryVerify(() => v.scale < 0.97, 1000)
+        mouseRelease(b)
+        tryVerify(() => Math.abs(v.scale - 1) < 0.001, 2000)
+    }
+    function test_buttonBusyIgnoresTaps() {
+        const b = createTemporaryObject(btnComp, tc, { x: 50, y: 50, busyText: "Saving" })
+        let n = 0
+        b.clicked.connect(() => n++)
+        b.busy = true
+        verify(find(b, "buttonSpinner").visible)
+        compare(find(b, "buttonLabel").text, "Saving")
+        mouseClick(b)
+        compare(n, 0)
+        b.busy = false
+        compare(find(b, "buttonLabel").text, "Go")
+        mouseClick(b)
+        compare(n, 1)
+    }
+    function test_buttonSlideOutCancels() {
+        const b = createTemporaryObject(btnComp, tc, { x: 50, y: 300 })
+        let n = 0
+        b.clicked.connect(() => n++)
+        mousePress(b, 10, 10)
+        mouseMove(b, 10, -40)                        // inside the 70 pt slack: still armed
+        verify(b.pressed)
+        mouseMove(b, 10, -120)                       // beyond: cancelled
+        verify(!b.pressed)
+        mouseRelease(b, 10, -120)
+        compare(n, 0)
+        mousePress(b, 10, 10)
+        mouseMove(b, 10, -120)
+        mouseMove(b, 10, 10)                         // back inside re-arms
+        verify(b.pressed)
+        mouseRelease(b, 10, 10)
+        compare(n, 1)
+    }
+
     Component { id: iconComp; KitIcon { name: "chevron-right"; size: 32 } }
     function test_iconRenders() {
         const i = createTemporaryObject(iconComp, tc)

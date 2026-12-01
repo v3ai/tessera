@@ -192,6 +192,65 @@ TestCase {
         s.menu.dismiss()
         wait(500)
     }
+    Component {
+        id: buttonsScene
+        Rectangle {
+            width: 393
+            height: 807
+            color: KitTheme.groupedBackground
+            Column {
+                y: 40
+                x: 16
+                width: parent.width - 32
+                spacing: 18
+                KitText { text: "Buttons"; font: KitTheme.largeTitle }
+                Repeater {
+                    model: ["filled", "tinted", "gray", "plain"]
+                    delegate: Row {
+                        required property string modelData
+                        spacing: 10
+                        KitButton { anchors.verticalCenter: parent.verticalCenter; text: "Large"; style: modelData; size: "large" }
+                        KitButton { anchors.verticalCenter: parent.verticalCenter; text: "Medium"; style: modelData; size: "medium"; iconName: "plus" }
+                        KitButton { anchors.verticalCenter: parent.verticalCenter; text: "Small"; style: modelData; size: "small" }
+                        KitButton { anchors.verticalCenter: parent.verticalCenter; text: "Mini"; style: modelData; size: "mini" }
+                    }
+                }
+                Row {
+                    spacing: 10
+                    KitButton { text: "Delete"; style: "filled"; role: "destructive"; size: "medium" }
+                    KitButton { text: "Saving"; style: "filled"; busy: true; busyText: "Saving"; size: "medium" }
+                    KitButton { text: "Rounded"; style: "tinted"; cornerStyle: "rounded"; size: "medium" }
+                }
+                Rectangle {
+                    width: parent.width
+                    height: 120
+                    radius: 16
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: KitTheme.teal }
+                        GradientStop { position: 1; color: KitTheme.indigo }
+                    }
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 12
+                        KitButton { text: "Glass"; style: "glass"; iconName: "camera"; size: "medium" }
+                        KitButton { text: "Capture"; style: "prominentGlass"; size: "medium" }
+                    }
+                }
+            }
+        }
+    }
+    function test_buttons() {
+        const s = createTemporaryObject(buttonsScene, tc)
+        wait(300)
+        save(s, "buttons")
+    }
+    function test_buttons_dark() {
+        KitSettings.darkOverride = 1
+        const s = createTemporaryObject(buttonsScene, tc)
+        wait(300)
+        save(s, "buttons-dark")
+        KitSettings.darkOverride = -1
+    }
     function test_pickers_wheels() {
         const s = createTemporaryObject(wheelsScene, tc)
         wait(300)
