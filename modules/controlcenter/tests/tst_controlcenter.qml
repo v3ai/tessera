@@ -524,6 +524,67 @@ Item {
             }
         }
 
+        // ---- CC status row and chrome row (spec 4.3, CC-3)
+        function test_statusRowShowsRotationLockAndBattery() {
+            openCC()
+            var row = item("ccStatusRow")
+            verify(row.visible)
+            verify(row.height === 44)
+            var rl = item("rotationLockIndicator")
+            ShellState.rotationLocked = false
+            verify(!rl.visible)
+            ShellState.rotationLocked = true
+            verify(rl.visible)
+            ShellState.doNotDisturb = true
+            verify(item("ccDndIndicator").visible)
+            var level = Battery.level
+            Battery.level = 0.64
+            compare(item("ccBatteryPercent").text, "64%")
+            Battery.level = level
+            // right ear stays inside the screen with the edge inset
+            var right = item("ccStatusRight")
+            var p = right.mapToItem(cc, 0, 0)
+            verify(p.x + right.width <= cc.width - 23.5, p.x + right.width)
+        }
+        function test_statusRowCarrierAndAirplane() {
+            openCC()
+            var row = item("ccStatusRow")
+            var oldCarrier = row.carrier, oldSim = row.simPresent, oldAvail = row.telephonyAvailable
+            row.telephonyAvailable = true
+            row.simPresent = true
+            row.carrier = ""
+            compare(item("ccCarrier").text, "Mobile")
+            row.carrier = "Netz"
+            compare(item("ccCarrier").text, "Netz")
+            row.simPresent = false
+            compare(item("ccCarrier").text, "No SIM")
+            verify(!item("ccSignalBars").visible)
+            Network.airplaneMode = true
+            verify(item("ccAirplane").visible)
+            verify(!item("ccCarrier").visible)
+            row.carrier = oldCarrier; row.simPresent = oldSim; row.telephonyAvailable = oldAvail
+        }
+        function test_alarmIndicatorAndHiddenPowerButton() {
+            openCC()
+            verify(!item("alarmIndicator").visible)
+            cc.alarmSet = true
+            verify(item("alarmIndicator").visible)
+            cc.alarmSet = false
+            // hidden until controlcenter may open the power sheet (core-request)
+            verify(!item("ccPowerButton").visible)
+            cc.powerButtonEnabled = true
+            var fired = 0
+            var f = function () { ++fired }
+            cc.powerRequested.connect(f)
+            tryVerify(function () { return item("ccPowerButton").visible })
+            var b = item("ccPowerButton")
+            var c = b.mapToItem(cc, b.width / 2, b.height / 2)
+            mouseClick(cc, c.x, c.y)
+            compare(fired, 1)
+            cc.powerRequested.disconnect(f)
+            cc.powerButtonEnabled = false
+        }
+
         // MPRIS art is a URI: a percent-escaped file path must still load (the
         // safe image provider takes a plain path), and odd schemes are dropped.
         function test_mediaArtFromEscapedFileUrl() {

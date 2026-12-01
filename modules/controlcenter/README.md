@@ -63,6 +63,18 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 - Timer/calculator/camera resolve to the mock app ids or to `AppModel.search`; they are hidden while `ShellState.locked` (and when no such app exists).
 - Own glyphs (original work) in `assets/`: flashlight, timer, appearance, moon, sun.
 
+## Status row and chrome row (overlays spec 4.3, CC-3)
+
+- `CCStatusRow` (`ccStatusRow`, 44 pt) replaces the main bar while CC is open. Left: carrier name
+  (`ccCarrier`: operator, "Mobile" without one, "No SIM"), bars (`ccSignalBars`) or the airplane glyph
+  (`ccAirplane`), Wi-Fi (`ccWifi`). Right: the indicators the main bar leaves out
+  (`rotationLockIndicator`, `alarmIndicator`, `bluetoothIndicator`, `hotspotIndicator`, `vpnIndicator`,
+  `ccDndIndicator`), battery percentage (`ccBatteryPercent`) and glyph (`ccBattery`).
+- `ControlCenter.alarmSet` (no alarm service yet) drives the alarm glyph.
+- Power button (`ccPowerButton`) in the chrome row is hidden: controlcenter may not write
+  `ShellState.powerMenuOpen` (core-request). The shell can set `powerButtonEnabled` and handle
+  `powerRequested()` meanwhile. The edit button waits for edit mode (CC-8).
+
 ## Commands
 
 ```sh

@@ -21,3 +21,26 @@
 - Timer and flashlight icons: **declined (no core change).** The module-local SVGs are the intended solution.
 - Slider drags vs. close swipe: **informational.** Core did not change the default grab policy.
 - Network.vpnActive write access: **declined for core.** Belongs to the services-connectivity owner (`modules/services`).
+
+## Open the power sheet from Control Center (CC-3)
+- Status: open
+- Need: permission for controlcenter to write `ShellState.powerMenuOpen = true` (the README `Writes:` line
+  and `legal.shellstate_writes`).
+- Why: overlays spec 4.3 puts a power button in the CC chrome row that opens the power sheet (section 8).
+- Proposed API: add `powerMenuOpen` to controlcenter's allowed writes, or a `ShellState.openPowerMenu()`
+  action callable from any module.
+- Workaround meanwhile: `ccPowerButton` exists but is hidden; `ControlCenter.powerButtonEnabled` shows it and
+  `powerRequested()` lets the shell open the sheet.
+
+## Shared status glyphs (CC-3)
+- Status: open
+- Need: the signal bars, Wi-Fi arcs, battery glyph and indicator glyphs drawn by the status bar, as core
+  components (e.g. `Tessera.Core/StatusGlyph`).
+- Why: the CC status row must show "the same glyph set as 3.3"; controlcenter may not depend on
+  Tessera.StatusBar (sibling edge).
+- Workaround meanwhile: `CCStatusRow.qml` draws its own copies.
+
+## Alarm state (CC-3)
+- Status: open
+- Need: a `Clock.nextAlarm` (or similar) service property so the status row can show the alarm glyph.
+- Workaround meanwhile: `ControlCenter.alarmSet` for the shell to bind.

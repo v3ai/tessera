@@ -27,4 +27,12 @@ QtObject {
     readonly property real tallSliderRadius: 36
     readonly property real toggleSize: 56
     readonly property real outputRowHeight: 44
+
+    // CC status row and chrome row (spec 4.3)
+    readonly property real statusRowHeight: 44
+    readonly property real statusRowInset: 24
+    readonly property real statusRowGap: 6
+    readonly property real statusGlyph: 14
+    readonly property real chromeRowY: 52
+    readonly property real chromeButton: 32
 }

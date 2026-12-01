@@ -84,6 +84,14 @@ Item {
         _sliderKind = kind
         sliderZoom.animateTo(1)
     }
+    // Power button in the chrome row (spec 4.3). ControlCenter may not write
+    // ShellState.powerMenuOpen yet (core-request), so the button stays hidden
+    // unless the shell enables it and handles `powerRequested`.
+    property bool powerButtonEnabled: false
+    signal powerRequested()
+    // Alarm indicator in the status row; no alarm service exists yet.
+    property bool alarmSet: false
+
     function collapse() {
         if (_sliderKind !== "") {
             _sliderKind = ""
@@ -245,6 +253,37 @@ Item {
             layer.smooth: true
             scale: 0.9 + 0.1 * p + Math.max(0, anim.value - 1) * 0.25
             y: (p - 1) * Theme.spacing.xxxl * 2 + over
+
+            CCStatusRow {
+                id: statusRow
+                width: parent.width
+                y: 0
+                alarmSet: root.alarmSet
+                opacity: 1 - 0.9 * root._dim
+            }
+
+            // Chrome row: edit (hidden until edit mode exists) and power.
+            Rectangle {
+                objectName: "ccPowerButton"
+                visible: root.powerButtonEnabled
+                x: parent.width - CCStyle.statusRowInset - width
+                y: CCStyle.chromeRowY
+                width: CCStyle.chromeButton
+                height: width
+                radius: width / 2
+                color: Theme.tileOff
+                opacity: (powerTap.pressed ? 0.6 : 1) * (1 - 0.9 * root._dim)
+                CCGlyph {
+                    anchors.centerIn: parent
+                    name: "system-shutdown-symbolic"
+                    size: CCStyle.statusGlyph + 2
+                    color: Theme.tileGlyphOff
+                }
+                TapHandler {
+                    id: powerTap
+                    onTapped: { Haptics.selection(); root.powerRequested() }
+                }
+            }
 
             // Everything except the connectivity module: dims while it is expanded.
             Item {
