@@ -50,6 +50,12 @@ void wipe(QByteArray &b)
     b.fill('\0');
     b.clear();
 }
+
+QByteArray &pamConfDir()
+{
+    static QByteArray dir;
+    return dir;
+}
 } // namespace
 
 PasscodeAuth *PasscodeAuth::instance()
@@ -405,6 +411,11 @@ bool PasscodeAuth::validNewCode(const QString &code, const QString &kind)
     return kind == QLatin1String("custom");
 }
 
+void PasscodeAuth::setPamConfDirForTesting(const QString &dir)
+{
+    pamConfDir() = QFile::encodeName(dir);
+}
+
 void PasscodeAuth::setBackendForTesting(const QString &backend)
 {
     if (backend.isEmpty() || backend == m_backend)
@@ -652,7 +663,14 @@ bool PasscodeAuth::pamCheck(const QString &user, const QByteArray &code)
     struct pam_conv conv = { &tessera_pam_converse, &s };
     pam_handle_t *h = nullptr;
     const QByteArray u = user.toLocal8Bit();
-    if (pam_start(kService, u.constData(), &conv, &h) != PAM_SUCCESS)
+    const QByteArray confDir = pamConfDir();
+#ifdef TESSERA_HAVE_PAM_START_CONFDIR
+    const int started = confDir.isEmpty() ? pam_start(kService, u.constData(), &conv, &h)
+                                          : pam_start_confdir(kService, u.constData(), &conv, confDir.constData(), &h);
+#else
+    const int started = pam_start(kService, u.constData(), &conv, &h);
+#endif
+    if (started != PAM_SUCCESS)
         return false;
     disablePamFailDelay(h); // no 2 s stall after a wrong code (4.2)
     int rc = pam_authenticate(h, PAM_DISALLOW_NULL_AUTHTOK);

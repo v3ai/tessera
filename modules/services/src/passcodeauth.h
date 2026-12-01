@@ -120,6 +120,9 @@ public:
     // Tests: a fake helper and a backend without touching PAM. "" restores the defaults.
     void setHelperPathForTesting(const QString &path) { m_helperOverride = path; }
     void setBackendForTesting(const QString &backend);
+    // Tests: read the PAM service "tessera" from this directory instead of /etc/pam.d ("" = the
+    // system's). C++ only; ignored without pam_start_confdir (Linux-PAM < 1.4).
+    static void setPamConfDirForTesting(const QString &dir);
 
     // PAM conversation (helpers/pamconv.c, shared with tessera-chauthtok). `data` points at a
     // struct tessera_pam_secrets. Public for tests.

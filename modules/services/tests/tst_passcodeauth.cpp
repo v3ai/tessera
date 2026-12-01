@@ -21,7 +21,9 @@
 #include <security/pam_appl.h>
 #endif
 
+#include <pwd.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 class TestPasscodeAuth : public QObject
 {
@@ -296,6 +298,85 @@ private Q_SLOTS:
         QVERIFY(f.open(QIODevice::ReadOnly));
         QCOMPARE(f.readAll(), QByteArray("147147\0" "2468\0", 12)); // old NUL new NUL, nothing else
         pa()->setBackendForTesting(QStringLiteral("mock"));
+    }
+
+    // The whole 4-digit path on a real libpam with the shipped service files (pam_unix replaced by
+    // the test module, see CMakeLists.txt): Settings' change from the install password 147147 to a
+    // 4-digit code through the helper, the stored format (4 digits, auto-submit), unlocking with the
+    // new code through PAM service "tessera", and the escalating delays for wrong 4-digit codes.
+    void fourDigitCodeThroughPam()
+    {
+#if !defined(TESSERA_TEST_PAM_DIR) || !defined(TESSERA_HAVE_PAM)
+        QSKIP("libpam without pam_start_confdir: no PAM test stack");
+#else
+        const struct passwd *pw = getpwuid(getuid());
+        QVERIFY(pw);
+        const QString db = QStringLiteral(TESSERA_TEST_PAM_DIR "/passwords");
+        auto setPassword = [&](const QByteArray &password) {
+            QFile f(db);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QByteArray(pw->pw_name) + ':' + password + '\n');
+        };
+        auto password = [&] {
+            QFile f(db);
+            if (!f.open(QIODevice::ReadOnly))
+                return QByteArray();
+            const QByteArray line = f.readAll().trimmed();
+            return line.mid(line.indexOf(':') + 1);
+        };
+        setPassword("147147");
+        PasscodeAuth::setPamConfDirForTesting(QStringLiteral(TESSERA_TEST_PAM_DIR "/pam.d"));
+        pa()->setBackendForTesting(QStringLiteral("pam"));
+        pa()->setHelperPathForTesting(QStringLiteral(TESSERA_TEST_CHAUTHTOK));
+        pa()->clearFormat(); // fresh install: digits/6 assumed
+        QCOMPARE(pa()->digits(), 6);
+        verifyAndWait(QStringLiteral("147147"), true);
+
+        QSignalSpy formats(pa(), &PasscodeAuth::formatChanged);
+        auto r = change(QStringLiteral("147147"), QStringLiteral("1234"), QStringLiteral("digits"));
+        QCOMPARE(r, qMakePair(true, QString()));
+        QCOMPARE(password(), QByteArray("1234"));    // the account password (login, sudo, SSH)
+        QVERIFY(formats.size() > 0);
+        QCOMPARE(pa()->kind(), QStringLiteral("digits"));
+        QCOMPARE(pa()->digits(), 4);                  // the pad shows 4 dots, submits on the 4th
+        QVERIFY(pa()->formatKnown());
+        const QVariantMap stored = SettingsStore::instance()->value(QStringLiteral("passcodeFormat")).toMap();
+        QCOMPARE(stored.value(QStringLiteral("kind")).toString(), QStringLiteral("digits"));
+        QCOMPARE(stored.value(QStringLiteral("length")).toInt(), 4);
+        QVERIFY(!stored.contains(QStringLiteral("learned")));
+
+        verifyAndWait(QStringLiteral("147147"), false); // the old code no longer opens
+        verifyAndWait(QStringLiteral("1234"), true);
+        QCOMPARE(pa()->failedAttempts(), 0);
+
+        // Wrong 4-digit codes: no delay for four, 1 minute after the fifth (scaled down here).
+        pa()->setLockoutScale(10);
+        for (int i = 0; i < 4; ++i)
+            verifyAndWait(QStringLiteral("4321"), false);
+        QVERIFY(!pa()->lockedOut());
+        verifyAndWait(QStringLiteral("4321"), false);
+        QCOMPARE(pa()->failedAttempts(), 5);
+        QVERIFY(pa()->lockedOut());
+        QVERIFY(pa()->lockoutRemaining() > 60 * 10 - 5);
+        // the right code is not even tried while delayed
+        bool ran = true;
+        pa()->verifyWith(QStringLiteral("1234"), [&](bool, bool didRun) { ran = didRun; });
+        QVERIFY(!ran);
+        pa()->reset();
+
+        // A wrong current code counts as a failed attempt and leaves the password alone.
+        r = change(QStringLiteral("0000"), QStringLiteral("5678"), QStringLiteral("digits"));
+        QCOMPARE(r, qMakePair(false, QStringLiteral("wrongOld")));
+        QCOMPARE(pa()->failedAttempts(), 1);
+        QCOMPARE(password(), QByteArray("1234"));
+        // Back to six digits.
+        r = change(QStringLiteral("1234"), QStringLiteral("147147"), QStringLiteral("digits"));
+        QCOMPARE(r, qMakePair(true, QString()));
+        QCOMPARE(pa()->digits(), 6);
+
+        PasscodeAuth::setPamConfDirForTesting(QString());
+        pa()->setBackendForTesting(QStringLiteral("mock"));
+#endif
     }
 
     void changeCodeWithoutTheHelper()
