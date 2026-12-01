@@ -288,6 +288,21 @@ Alpine's ICU covered them.
 - `AppModel` used a case-insensitive QCollator, which a Qt without ICU
   ignores, warning each time.
 
+### Classification of the second QEMU run
+
+After those fixes 3 tests failed three times each, and a few more failed
+once. Same columns as above.
+
+| Test | Kind | Cause, and what changed |
+|---|---|---|
+| `search.e2e_keyboard` | real | `Keyboard.qml` called `Qt.inputMethod.queryFocusObject()`, which QML cannot call in Qt 6 (not invokable). It runs only while the virtual keyboard's input context is loaded: on the phone, and in the package build, not on hosts without `qt6-virtualkeyboard-plugin`. `--strict` failed on the three TypeErrors; on the phone the Enter key never showed the field's type. `KeyboardEngine.focusQuery()` does the query in C++ (`tst_keyboard` covers it). The `--strict` failure of `tessera-shot` now repeats the first warnings. |
+| `shell.tst_shell` | timing | The appearance cross-fade refused a snapshot older than 1.5 s; one emulated frame of the whole shell takes about that long. The age limit is multiplied by `Session.timeoutScale`, and the test prints what the shell saw at the release. |
+| `homescreen.tst_homescreen` | timing | The reduce-motion fade (200 ms) is now checked by its animation running right after the tap, not by a sampled frame. The peek check skips (below). |
+| `shell.tst_idleframes` | timing (test) | The auto-lock dim stage started 25 s after the last input in the middle of a frame count; the slower timeline got there. Not an idle drain: the dim fade ends (new `dimmedScreenComesToRest`). The test runs with auto-lock off and asserts nothing is running when idle. |
+| `setup.tst_setup` (once) | timing | Taps on the keypad before the page's column was polished after a phase change. `typeCode()` waits for the polish. |
+| `app.phone.tst_lists` (twice) | timing | The info tap landed on a Recents row still growing in (the row clips its button), and the search filter reset the contacts model while a cache-buffer row was being created (`DelegateModel::cancel: index out range`). The tests wait for the row and for the list to fill. |
+| `app.contacts.tst_contacts` (once) | timing (unconfirmed) | A contact tap in "add to contact" mode did not push. Not reproducible natively; the test now waits for the stack, the list and its first row to be at rest. |
+
 ### Not run under QEMU
 
 Labelled `timing` (`ctest -L timing` lists them):
@@ -299,7 +314,10 @@ and on the development hosts.
 
 Skipped inside a test when `TESSERA_TEST_TIMEOUT_SCALE` > 1:
 `KitOverlays::test_sheetFlingDownDismisses` and
-`test_sheetNotDismissibleSpringsBack` (finger velocity).
+`test_sheetNotDismissibleSpringsBack` (finger velocity), and
+`HomeScreen::test_peekBlurGrowsBeforeCommit` (the peek grows between 0.15 s
+and 0.5 s of holding; a host slower than one frame in those 350 ms has no
+frame to show it in).
 
 ### Unresolved
 
@@ -329,8 +347,8 @@ that fails three times fails the build.
 
 - Typing through the virtual keyboard into text fields outside the keyboard
   module (`QT_IM_MODULE=none` there). Verify typing on the phone.
-- The nine `timing` gestures, the two Kit fling functions and Notes'
-  checklist taps (see above).
+- The nine `timing` gestures, the two Kit fling functions, the home screen
+  peek and Notes' checklist taps (see above).
 - WebEngine pages are not exercised beyond the app's own mock-engine tests.
 
 ### glibc / GNU userland audit

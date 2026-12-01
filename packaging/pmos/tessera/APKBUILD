@@ -183,7 +183,8 @@ build() {
 #                      Multiplies test timeouts (Session.timeoutScale,
 #                      KitSettings.timeoutScale) and the nested-compositor
 #                      script delays. At a scale above 1 the two Kit sheet
-#                      fling functions skip themselves (finger velocity).
+#                      fling functions (finger velocity) and the home screen
+#                      peek check (a frame inside 350 ms) skip themselves.
 #   TESSERA_TEST_IM_MODULE=none (build())
 #                      Under QEMU on Alpine Qt 6.12 the virtual keyboard's
 #                      Hunspell input method swallows all but the first
