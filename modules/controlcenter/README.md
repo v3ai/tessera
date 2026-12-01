@@ -37,7 +37,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Interactive spring follows finger; release projects velocity
 - Tiles toggle the right Service/ShellState property; sliders change Display.brightness / Audio.volume
 - Works on lock screen
-- Screens: `cc.png`, `cc-dark.png`, `cc-pull-mid.png`
+- Screens: `cc.png`, `cc-dark.png`, `cc-pull-40.png`, `cc-pull-mid.png`, `cc-media-notplaying.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L controlcenter` passes with no QML warnings
 - Existing tests in `modules/controlcenter/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/controlcenter/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -75,6 +75,17 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
   `ShellState.powerMenuOpen` (core-request). The shell can set `powerButtonEnabled` and handle
   `powerRequested()` meanwhile. The edit button waits for edit mode (CC-8).
 
+## Opening choreography (overlays spec 4.2 / 4.8, CC-4)
+
+- Every visual is a function of `p` (the spring value): row `r` uses
+  `pr = clamp((p - 0.05 r) / (1 - 0.05 r))`, scale `0.86 + 0.14 pr` from its top centre, rises from 36 pt
+  above, opacity `map(pr, 0, 0.6)` (`rowP`, `rowScale`, `rowShift`, `rowOpacity`). The status row fades in
+  over p 0.3 .. 0.8. Overshoot moves the sheet down with the rubber band and scales it `1 + 0.08 (p - 1)`
+  from the top. The module sheet is composited as one layer while p < 1.
+- Reduce Motion: no scale or movement, the rows cross-fade.
+- Connectivity press hint grows toward 1.06 with the press spring; moving 10 pt cancels it; long press
+  0.4 s expands.
+
 ## Media module (overlays spec 4.7, CC-6)
 
 - Collapsed: 16 pt padding, 48 pt artwork (radius 10, `ccMediaArtBox`) top-left, title (DemiBold) and artist
@@ -91,7 +102,8 @@ scripts/build.sh && ctest --test-dir build -L controlcenter --output-on-failure
 build/bin/tessera-shot --state '{"ccOpen":true}' --out modules/controlcenter/screens/cc.png
 build/bin/tessera-shot --state '{"ccOpen":true}' --dark --out modules/controlcenter/screens/cc-dark.png
 build/bin/tessera-shot --state '{"ccOpen":true}' --set '{"Media":{"hasPlayer":false}}' --out modules/controlcenter/screens/cc-media-notplaying.png
-build/bin/tessera-shot --script '[{"drag":{"from":[350,4],"to":[350,300],"ms":250,"release":false}}]' --out modules/controlcenter/screens/cc-pull-mid.png
+build/bin/tessera-shot --script '[{"drag":{"from":[350,4],"to":[350,124],"ms":250,"release":false}},{"wait":100}]' --out modules/controlcenter/screens/cc-pull-40.png
+build/bin/tessera-shot --script '[{"drag":{"from":[350,4],"to":[350,184],"ms":250,"release":false}},{"wait":100}]' --out modules/controlcenter/screens/cc-pull-mid.png
 build/bin/tessera-shot --state '{"ccOpen":true}' --script '[{"wait":600},{"drag":{"from":[242,380],"to":[242,280],"ms":400,"release":false}},{"wait":200}]' --out modules/controlcenter/screens/cc-brightness-drag.png   # no OSD HUD while CC is open
 build/bin/tessera-shot --state '{"ccOpen":true}' --script '[{"wait":600},{"press":[242,330]},{"wait":900},{"release":[242,330]},{"wait":700}]' --out modules/controlcenter/screens/cc-brightness-expanded.png
 build/bin/tessera-shot --dark --state '{"ccOpen":true}' --script '[{"wait":600},{"press":[333,330]},{"wait":900},{"release":[333,330]},{"wait":700}]' --out modules/controlcenter/screens/cc-volume-expanded.png

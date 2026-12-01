@@ -355,6 +355,55 @@ Item {
             verify(ShellState.ccOpen)
         }
 
+        // ---- opening choreography (spec 4.2, CC-4)
+        function test_rowsRevealWithAStagger() {
+            cc._track(0.3)          // finger at 30 % of the pull (same path as the drag)
+            compare(cc.shown, 0.3)
+            var top = item("ccMedia"), row3 = item("appearanceTile"), row4 = item("ccSmallRow")
+            verify(top.opacity > row3.opacity, top.opacity + " > " + row3.opacity)
+            verify(row3.opacity > row4.opacity || row4.opacity === 0)
+            verify(cc.rowScale(0) > cc.rowScale(3))
+            verify(cc.rowShift(0) > cc.rowShift(3))       // lower rows start further up
+            // status row waits until p 0.3
+            compare(item("ccStatusRow").opacity, 0)
+            cc._track(0.55)
+            verify(item("ccStatusRow").opacity > 0.4)
+            cc._track(0)
+        }
+        function test_rowsSettleFullyOpen() {
+            openCC()
+            for (var r = 0; r <= 4; ++r) {
+                compare(cc.rowOpacity(r), 1)
+                compare(cc.rowScale(r), 1)
+                compare(cc.rowShift(r), 0)
+            }
+            compare(item("ccContent").scale, 1)
+        }
+        function test_reduceMotionCrossFadesOnly() {
+            ShellState.reduceMotion = true
+            cc._track(0.3)          // finger at 30 % of the pull (same path as the drag)
+            compare(cc.shown, 0.3)
+            compare(cc.rowScale(3), 1)
+            compare(cc.rowShift(3), 0)
+            verify(item("ccMedia").opacity > 0 && item("ccMedia").opacity < 1)
+            cc._track(0)
+            ShellState.reduceMotion = false
+        }
+        function test_connectivityPressHintAndCancel() {
+            openCC()
+            var m = item("ccConnectivity")
+            var p = m.mapToItem(root, m.width / 2, 6)       // module background, between buttons
+            mousePress(root, p.x, p.y)
+            tryVerify(function () { return m.scale > 1.05 })
+            verify(m.scale <= 1.061)
+            mouseMove(root, p.x, p.y + 4)
+            verify(m.scale > 1.04, "small movement keeps the hint")
+            mouseMove(root, p.x, p.y + 16)
+            tryVerify(function () { return m.scale < 1.01 }, 1000, "10 pt movement cancels the hint")
+            mouseRelease(root, p.x, p.y + 16)
+            verify(!cc.expanded)
+        }
+
         // ---- media module (spec 4.7, CC-6)
         function test_mediaNotPlayingIsInert() {
             openCC()

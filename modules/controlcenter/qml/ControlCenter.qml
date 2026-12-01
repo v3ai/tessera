@@ -88,6 +88,19 @@ Item {
     // ShellState.powerMenuOpen yet (core-request), so the button stays hidden
     // unless the shell enables it and handles `powerRequested`.
     property bool powerButtonEnabled: false
+
+    // ---- opening choreography (spec 4.2): everything is a function of p.
+    // Row r (0 = top) reveals with a stagger; Reduce Motion cross-fades only.
+    readonly property real _p: anim.value
+    function rowP(r) {
+        return Motion.clamp((_p - CCStyle.rowStagger * r) / (1 - CCStyle.rowStagger * r), 0, 1)
+    }
+    function rowOpacity(r) { return Motion.map(rowP(r), 0, 0.6, 0, 1) }
+    function rowScale(r) {
+        return ShellState.reduceMotion ? 1 : CCStyle.rowScaleFrom + (1 - CCStyle.rowScaleFrom) * rowP(r)
+    }
+    function rowShift(r) { return ShellState.reduceMotion ? 0 : -(1 - rowP(r)) * CCStyle.rowRise }
+    readonly property real chromeOpacity: Motion.map(_p, 0.3, 0.8, 0, 1)
     signal powerRequested()
     // Alarm indicator in the status row; no alarm service exists yet.
     property bool alarmSet: false
@@ -243,23 +256,24 @@ Item {
             objectName: "ccContent"
             width: parent.width
             height: parent.height
-            transformOrigin: Item.TopRight
+            transformOrigin: Item.Top
             readonly property real p: root.shown
             readonly property real over: Math.max(0, anim.value - 1) * root.travel
-            opacity: Motion.map(p, 0, 0.7, 0, 1)
-            // Group opacity: composite the modules as one sheet so they do not
-            // bleed through each other mid-gesture.
-            layer.enabled: opacity < 1 || scale !== 1
+            // Group: composite the modules as one sheet while p < 1 so they do
+            // not bleed through each other mid-gesture.
+            layer.enabled: p < 1 || scale !== 1
             layer.smooth: true
-            scale: 0.9 + 0.1 * p + Math.max(0, anim.value - 1) * 0.25
-            y: (p - 1) * Theme.spacing.xxxl * 2 + over
+            // Overshoot: the sheet follows the rubber band down and grows a little
+            // from the top (spec 4.2).
+            scale: ShellState.reduceMotion ? 1 : 1 + CCStyle.overshootScale * Math.max(0, anim.value - 1)
+            y: ShellState.reduceMotion ? 0 : over
 
             CCStatusRow {
                 id: statusRow
                 width: parent.width
                 y: 0
                 alarmSet: root.alarmSet
-                opacity: 1 - 0.9 * root._dim
+                opacity: root.chromeOpacity * (1 - 0.9 * root._dim)
             }
 
             // Chrome row: edit (hidden until edit mode exists) and power.
@@ -272,7 +286,7 @@ Item {
                 height: width
                 radius: width / 2
                 color: Theme.tileOff
-                opacity: (powerTap.pressed ? 0.6 : 1) * (1 - 0.9 * root._dim)
+                opacity: (powerTap.pressed ? 0.6 : 1) * root.chromeOpacity * (1 - 0.9 * root._dim)
                 CCGlyph {
                     anchors.centerIn: parent
                     name: "system-shutdown-symbolic"
@@ -297,6 +311,11 @@ Item {
                 CCMedia {
                     id: mediaModule
                     objectName: "ccMedia"
+                    opacity: root.rowOpacity(0)
+                    transform: [
+                        Scale { origin.x: mediaModule.width / 2; xScale: root.rowScale(0); yScale: root.rowScale(0) },
+                        Translate { y: root.rowShift(0) }
+                    ]
                     x: root._x0 + root._half + root._gap; y: root._y0
                     width: root._half; height: root._half
                 }
@@ -310,6 +329,12 @@ Item {
 
                     CCTile {
                         objectName: "rotationTile"
+                        id: rotationTile
+                        reveal: root.rowOpacity(2)
+                        transform: [
+                            Scale { origin.x: rotationTile.width / 2; xScale: root.rowScale(2); yScale: root.rowScale(2) },
+                            Translate { y: root.rowShift(2) }
+                        ]
                         width: root._u; height: width
                         icon: ShellState.rotationLocked ? "rotation-locked-symbolic" : "rotation-allowed-symbolic"
                         active: ShellState.rotationLocked
@@ -318,6 +343,12 @@ Item {
                     }
                     CCTile {
                         objectName: "dndTile"
+                        id: dndTile
+                        reveal: root.rowOpacity(2)
+                        transform: [
+                            Scale { origin.x: dndTile.width / 2; xScale: root.rowScale(2); yScale: root.rowScale(2) },
+                            Translate { y: root.rowShift(2) }
+                        ]
                         width: root._u; height: width
                         icon: "moon"
                         active: ShellState.doNotDisturb
@@ -326,6 +357,12 @@ Item {
                     }
                     CCTile {
                         objectName: "appearanceTile"
+                        id: appearanceTile
+                        reveal: root.rowOpacity(3)
+                        transform: [
+                            Scale { origin.x: appearanceTile.width / 2; xScale: root.rowScale(3); yScale: root.rowScale(3) },
+                            Translate { y: root.rowShift(3) }
+                        ]
                         width: root._u; height: width
                         icon: "appearance"
                         active: ShellState.darkMode
@@ -333,6 +370,12 @@ Item {
                     }
                     CCTile {
                         objectName: "nightShiftTile"
+                        id: nightShiftTile
+                        reveal: root.rowOpacity(3)
+                        transform: [
+                            Scale { origin.x: nightShiftTile.width / 2; xScale: root.rowScale(3); yScale: root.rowScale(3) },
+                            Translate { y: root.rowShift(3) }
+                        ]
                         width: root._u; height: width
                         icon: "night-light-symbolic"
                         active: Display.nightShift
@@ -344,6 +387,11 @@ Item {
                 CCSlider {
                     id: brightnessSlider
                     objectName: "brightnessSlider"
+                    opacity: root.rowOpacity(2)
+                    transform: [
+                        Scale { origin.x: brightnessSlider.width / 2; xScale: root.rowScale(2); yScale: root.rowScale(2) },
+                        Translate { y: root.rowShift(2) }
+                    ]
                     x: root._x0 + root._half + root._gap; y: root._y1
                     width: root._u; height: root._half
                     value: Display.brightness
@@ -354,6 +402,11 @@ Item {
                 CCSlider {
                     id: volumeSlider
                     objectName: "volumeSlider"
+                    opacity: root.rowOpacity(2)
+                    transform: [
+                        Scale { origin.x: volumeSlider.width / 2; xScale: root.rowScale(2); yScale: root.rowScale(2) },
+                        Translate { y: root.rowShift(2) }
+                    ]
                     x: root._x0 + root._half + root._gap + root._u + root._gap; y: root._y1
                     width: root._u; height: root._half
                     value: Audio.muted ? 0 : Audio.volume
@@ -372,8 +425,14 @@ Item {
                 // Small tiles row
                 Row {
                     id: smallRow
+                    objectName: "ccSmallRow"
                     x: root._x0 + (root._w - width) / 2; y: root._y2
                     spacing: root._gap
+                    opacity: root.rowOpacity(4)
+                    transform: [
+                        Scale { origin.x: smallRow.width / 2; xScale: root.rowScale(4); yScale: root.rowScale(4) },
+                        Translate { y: root.rowShift(4) }
+                    ]
 
                     CCTile {
                         objectName: "flashlightTile"
@@ -424,7 +483,11 @@ Item {
                 objectName: "ccConnectivity"
                 x: root._x0; y: root._y0
                 width: root._half; height: root._half
-                opacity: (1 - Motion.clamp(zoom.value * 3, 0, 1)) * (1 - 0.9 * sliderZoom.value)
+                opacity: root.rowOpacity(0) * (1 - Motion.clamp(zoom.value * 3, 0, 1)) * (1 - 0.9 * sliderZoom.value)
+                transform: [
+                    Scale { origin.x: connectivity.width / 2; xScale: root.rowScale(0); yScale: root.rowScale(0) },
+                    Translate { y: root.rowShift(0) }
+                ]
                 enabled: !root.expanded
                 onExpandRequested: root.expand()
             }

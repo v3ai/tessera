@@ -48,4 +48,12 @@ QtObject {
     readonly property real mediaInertOpacity: 0.3
     readonly property real marqueeFade: 8
     readonly property int marqueePauseMs: 1500
+
+    // Opening choreography (spec 4.2)
+    readonly property real rowStagger: 0.05     // per row of p
+    readonly property real rowScaleFrom: 0.86
+    readonly property real rowRise: 36          // pt a row starts above its place
+    readonly property real overshootScale: 0.08 // per unit of p beyond 1
+    readonly property real expandHintScale: 1.06  // expandable modules lean toward their platter
+    readonly property real hintCancelDistance: 10
 }

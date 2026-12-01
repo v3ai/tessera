@@ -23,7 +23,9 @@ Item {
     signal clicked()
     signal longPressed()
 
-    opacity: dimmed ? 0.4 : 1
+    // Opening reveal (ControlCenter row stagger) multiplies in.
+    property real reveal: 1
+    opacity: (dimmed ? 0.4 : 1) * reveal
     scale: tap.pressed ? pressedScale : 1
     Behavior on scale { SpringBehavior { preset: Motion.snappy } }
 
