@@ -1,0 +1,9 @@
+[
+  {"wait": 700},
+  {"js": "ShellState.goHome()"},
+  {"wait": 900},
+  {"drag": {"from": [196, 846], "to": [196, 700], "ms": 60}},
+  {"wait": 900},
+  {"expect": {"appVisible": false, "switcherOpen": false}},
+  {"expectWindows": 2}
+]

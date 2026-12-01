@@ -40,3 +40,22 @@
 - Consume-once launch origin: **done (serial variant).** `ShellState.launchSerial` (int, read-only) is bumped once per launch request: on every write of a non-empty `launchingAppId` (same value included); `launchOrigin` writes and clearing the id do not bump. Write `launchOrigin` first, or call the atomic `ShellState.beginLaunch(appId, rect)`; the origin and id are then consistent when `launchSerialChanged()` fires. Use it to tell a fresh request from a stale one and to restart the splash for a second launch of the same icon. The clear-on-activate variant was not done: it would race with readers that need the origin after the window appeared.
 - Rounded clipping for client surfaces: **deferred.** Needs a custom scene-graph item with a clip shader; not safe without a device to measure on.
 - Content-aware home indicator colour: **deferred.** Needs a sampled readback of the client texture; revisit with the rounded-clip work.
+
+## "Home pressed while home" signal (spec overlays 5.7, task C-2)
+- Status: open (informational)
+- Need: nothing new today: `ShellState.goHome()` already closes a folder / the app library / edit mode
+  and otherwise sets `homePage = 0` and emits `homeRequested()`. A quick flick up from the bottom edge on
+  the home screen calls it. If core adds a dedicated `homePressedWhileHome` signal (C-2), the flick will
+  emit that instead.
+
+## Home screen as the quick-switch hero (spec overlays 5.7)
+- Status: open (P2)
+- Need: a way for the switcher to slide the home screen layer sideways while the newest app comes in from
+  the left (e.g. `Backdrops.underlay` translate, or a homescreen `switchOffset` read from ShellState).
+- Workaround meanwhile: only the incoming app card moves; the home screen stays put under a light veil.
+
+## Full-screen indicator test hook
+- Status: informational
+- `AppSwitcher.appFullscreen` defaults to `ShellState.appFullscreen` and can be overridden by tests,
+  because mock windows cannot request full screen. A mock-window fullscreen flag in `AppWindowModel`
+  (e.g. `addMockWindow(appId, title, color, fullscreen)`) would let tests drive the real path.

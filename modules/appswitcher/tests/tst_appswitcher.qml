@@ -250,12 +250,15 @@ Item {
             compare(ShellState.switcherProgress, 0)
             compare(AppWindowModel.count, 2)
             tryCompare(switcher, "heroId", -1, 3000)
-            // The front card sits in the middle, the older one peeks out on the left.
+            // Opened from an app: the previous app is in focus, the current one
+            // peeks in at the right (spec 6.1).
             var cs = cards()
             compare(cs.length, 2)
-            fuzzyCompare(cs[0].cx, Theme.screenWidth / 2, 1)
+            fuzzyCompare(switcher.focusIndex, 1, 0.001)
+            fuzzyCompare(cs[1].cx, switcher.focusX, 1)
+            fuzzyCompare(cs[0].cx, switcher.focusX + 0.76 * switcher.cardW, 1)
             fuzzyCompare(cs[0].s, switcher.cardScale, 0.01)
-            verify(cs[1].cx < Theme.screenWidth / 2 - switcher.step * 0.9)
+            verify(cs[0].z > cs[1].z, "newer card on top")
         }
 
         function test_switcherOpenedByState() {
@@ -293,8 +296,8 @@ Item {
             tryCompare(AppWindowModel, "count", 2, 3000)
             tryVerify(function () { return switcher.cardCount === 2 }, 2000)
             compare(switcher.mode, "switcher")
-            // The remaining cards re-flowed: the first is centred again.
-            tryVerify(function () { return Math.abs(cards()[0].cx - Theme.screenWidth / 2) < 1 }, 3000)
+            // The remaining cards re-flowed: the older one is in focus again.
+            tryVerify(function () { return Math.abs(cards()[1].cx - switcher.focusX) < 1 }, 3000)
         }
 
         function test_slowDragBelowThresholdSpringsBack() {
@@ -325,10 +328,11 @@ Item {
 
         function test_tapCardOpensItWithZoom() {
             openSwitcher(3)
-            // MRU: phone (front), browser, notes. Tap the one peeking on the left.
-            var second = cards()[1]
-            var wid = second.windowId
-            mouseClick(root, 25, second.cy)
+            // MRU: phone (current, right), browser (focus), notes (left). Tap
+            // the sliver of notes peeking out on the left.
+            var third = cards()[2]
+            var wid = third.windowId
+            mouseClick(root, third.cx - third.cardW * third.s / 2 + 12, third.cy)
             compare(switcher.mode, "opening")
             compare(AppWindowModel.activeWindowId, wid)
             verify(!ShellState.switcherOpen)
@@ -356,6 +360,178 @@ Item {
             compare(AppWindowModel.activeWindowId, -1)
             tryCompare(switcher, "mode", "idle", 3000)
             compare(AppWindowModel.count, 2)
+        }
+
+        // ---- switcher layout (spec 6.1)
+        function fSpec(q) {
+            if (q >= 0) return 0.76 * q
+            if (q >= -1) return 0.26 * q
+            return -0.26 - 0.10 * (-q - 1)
+        }
+        function test_layoutOfFourCardsMatchesSpec() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            launchAndSettle(phone)
+            launchAndSettle("org.tessera.mock.mail")
+            ShellState.switcherOpen = true
+            tryCompare(switcher, "heroId", -1, 3000)
+            tryVerify(function () { return !switcher.heroMoving }, 3000)
+            compare(switcher.cardCount, 4)
+            fuzzyCompare(switcher.focusIndex, 1, 0.001)   // previous app in focus
+            fuzzyCompare(switcher.focusX, 0.567 * root.width, 0.01)
+            var cs = cards()
+            for (var i = 0; i < 4; ++i) {
+                var q = 1 - i
+                fuzzyCompare(cs[i].cx, 0.567 * root.width + switcher.cardW * fSpec(q), 1)
+                fuzzyCompare(cs[i].cy, 0.49 * root.height, 1)
+                fuzzyCompare(cs[i].s, 0.66 * (1 - 0.03 * Math.min(2, Math.max(0, -q))), 0.001)
+                compare(cs[i].r, 26)
+            }
+            // older cards dim, labels of piled cards fade
+            verify(findChild(cs[3], "cardDim").opacity > 0.2)
+            compare(findChild(cs[1], "cardDim").opacity, 0)
+            verify(findChild(cs[1], "cardLabel").opacity > 0.9)
+            verify(findChild(cs[3], "cardLabel").opacity < 0.01)
+        }
+        function test_layoutCurveIsContinuous() {
+            // no jump across the smoothed knot, exact at integers
+            for (var q = -2; q <= 2; q += 0.01) {
+                var d = switcher.fq(q + 0.01) - switcher.fq(q)
+                verify(d > 0 && d < 0.0092, "monotonic and smooth at " + q + ": " + d)
+            }
+            compare(switcher.fq(0), 0)
+            fuzzyCompare(switcher.fq(1), 0.76, 1e-9)
+            fuzzyCompare(switcher.fq(-1), -0.26, 1e-9)
+            fuzzyCompare(switcher.fqInv(switcher.fq(-0.07)), -0.07, 1e-4)
+        }
+        function test_openedFromHomeFocusesNewestAndRises() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            ShellState.goHome()
+            tryCompare(switcher, "mode", "idle", 3000)
+            ShellState.switcherOpen = true
+            compare(switcher.mode, "switcher")
+            compare(switcher.focusIndex, 0)
+            var cs = cards()
+            verify(cs[0].rise.value > 100 || cs[0].rise.running, "cards start below")
+            tryVerify(function () { return Math.abs(cs[0].cy - 0.49 * root.height) < 1 && Math.abs(cs[1].cy - 0.49 * root.height) < 1 }, 3000)
+            fuzzyCompare(cs[0].cx, switcher.focusX, 1)
+            ShellState.switcherOpen = false
+            tryCompare(switcher, "mode", "idle", 3000)
+        }
+        function test_emptySwitcherShowsLabelAndTapGoesHome() {
+            ShellState.switcherOpen = true
+            compare(switcher.mode, "switcher")
+            var label = findChild(switcher, "noRecentApps")
+            verify(label.visible)
+            compare(label.text, "No recent apps")
+            mouseClick(root, 196, 400)
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(!ShellState.switcherOpen)
+        }
+
+        // ---- bottom-edge gestures on the home screen (spec 5.7)
+        function test_homeSwipeAndHoldOpensSwitcher() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            ShellState.goHome()
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(findChild(switcher, "homeGesture").enabled)
+            var n = Haptics.eventCount
+            swipe(196, 845, 196, 620, 10, 12, false)
+            tryVerify(function () { return ShellState.switcherOpen }, 2000)
+            verify(Haptics.eventCount > n, "light haptic when it arms")
+            mouseRelease(root, 196, 620)
+            compare(switcher.mode, "switcher")
+            compare(switcher.focusIndex, 0)
+            verify(!ShellState.appVisible)
+            ShellState.switcherOpen = false
+            tryCompare(switcher, "mode", "idle", 3000)
+        }
+        function test_homeSwipeRightBringsNewestApp() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            ShellState.goHome()
+            tryCompare(switcher, "mode", "idle", 3000)
+            swipe(40, 845, 300, 845, 8, 10)
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(ShellState.appVisible)
+            compare(AppWindowModel.activeAppId, browser)
+        }
+        function test_homeSwipeLeftDoesNothing() {
+            launchAndSettle(notes)
+            ShellState.goHome()
+            tryCompare(switcher, "mode", "idle", 3000)
+            swipe(300, 845, 40, 845, 8, 10)
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(!ShellState.appVisible)
+        }
+        function test_homeFlickIsHomeAgain() {
+            launchAndSettle(notes)
+            ShellState.goHome()
+            tryCompare(switcher, "mode", "idle", 3000)
+            ShellState.homePage = 2
+            swipe(196, 845, 196, 700, 4, 6)
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(!ShellState.switcherOpen)
+            verify(!ShellState.appVisible)
+            compare(ShellState.homePage, 0)
+        }
+        function test_homeGestureWithoutAppsOpensEmptySwitcher() {
+            swipe(196, 845, 196, 620, 10, 12, false)
+            tryVerify(function () { return ShellState.switcherOpen }, 2000)
+            mouseRelease(root, 196, 620)
+            verify(findChild(switcher, "noRecentApps").visible)
+            mouseClick(root, 196, 400)
+            tryCompare(switcher, "mode", "idle", 3000)
+        }
+        function test_homeGestureOffWhileOverlaysOpen() {
+            var g = findChild(switcher, "homeGesture")
+            verify(g.enabled)
+            ShellState.searchOpen = true
+            verify(!g.enabled)
+            ShellState.searchOpen = false
+            ShellState.ccOpen = true
+            verify(!g.enabled)
+            ShellState.ccOpen = false
+            ShellState.locked = true
+            verify(!g.enabled)
+            ShellState.locked = false
+            verify(g.enabled)
+        }
+
+        // ---- pause detection and arc (spec 5.4, 5.5)
+        function test_hardStopArmsQuickly() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            swipe(196, 845, 196, 600, 8, 12, false)   // ~2500 pt/s, then stop
+            wait(90)
+            verify(switcher.paused, "armed within ~70 ms of a hard stop")
+            compare(ShellState.switcherProgress, 1)
+            mouseRelease(root, 196, 600)
+            compare(switcher.mode, "switcher")
+        }
+        function test_slowSteadyDragDoesNotArm() {
+            launchAndSettle(notes)
+            // 150 pt/s: slow but moving, never a pause
+            mousePress(root, 196, 845)
+            for (var i = 1; i <= 30; ++i) { mouseMove(root, 196, 845 - i * 3); wait(20) }
+            verify(!switcher.paused)
+            mouseRelease(root, 196, 755)
+            tryCompare(switcher, "mode", "idle", 3000)
+        }
+        function test_arcSwitchesToPreviousApp() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            var prev = idOf(notes)
+            // up 120 pt, then a fast sideways fling to the right
+            mousePress(root, 120, 845)
+            for (var i = 1; i <= 6; ++i) { mouseMove(root, 120, 845 - i * 20); wait(12) }
+            for (i = 1; i <= 8; ++i) { mouseMove(root, 120 + i * 28, 725 - i * 2); wait(12) }
+            mouseRelease(root, 344, 709)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.activeWindowId, prev)
+            verify(ShellState.appVisible)
         }
 
         function test_swipeUpFromSwitcherGoesHome() {
@@ -697,6 +873,63 @@ Item {
             ShellState.locked = true
             verify(!pill.visible)
             ShellState.locked = false
+        }
+
+        // ---- home indicator (spec 5.1)
+        function test_indicatorNeverDimsInNormalApps() {
+            launchAndSettle(notes)
+            var pill = findChild(switcher, "homeIndicator")
+            switcher.indicatorHideMs = 300
+            wait(600)
+            compare(pill.opacity, 1)
+            verify(pill.visible)
+            switcher.indicatorHideMs = 3000
+        }
+        function test_indicatorAutoHidesInFullscreenAndReturnsOnTouch() {
+            launchAndSettle(notes)
+            var pill = findChild(switcher, "homeIndicator")
+            switcher.indicatorHideMs = 400
+            switcher.appFullscreen = true
+            verify(pill.visible, "shown when the app enters full screen")
+            compare(pill.opacity, 1)
+            tryVerify(function () { return !pill.visible }, 2000)
+            // a touch in the bottom 60 pt brings it back
+            mousePress(root, 120, root.height - 30)
+            mouseRelease(root, 120, root.height - 30)
+            tryVerify(function () { return pill.visible && pill.opacity > 0.99 }, 2000)
+            tryVerify(function () { return !pill.visible }, 2000)
+            switcher.appFullscreen = Qt.binding(function () { return ShellState.appFullscreen })
+            switcher.indicatorHideMs = 3000
+            tryVerify(function () { return pill.visible && pill.opacity > 0.99 }, 2000)
+        }
+        function test_indicatorFadesWithTheCardAndHidesInSwitcher() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            var pill = findChild(switcher, "homeIndicator")
+            mousePress(root, 196, 845)
+            mouseMove(root, 196, 835); wait(10)
+            mouseMove(root, 196, 825); wait(10)
+            verify(pill.opacity < 1 && pill.opacity > 0, "fading: " + pill.opacity)
+            mouseMove(root, 196, 760); wait(10)
+            verify(!pill.visible)
+            mouseMove(root, 196, 840); wait(120)
+            mouseRelease(root, 196, 840)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(pill.opacity, 1)
+            ShellState.switcherOpen = true
+            verify(!pill.visible)
+        }
+        function test_indicatorColourHysteresis() {
+            var pill = findChild(switcher, "homeIndicator")
+            AppWindowModel.addMockWindow("org.tessera.mock.notes", "Light", "#f2f2f2")
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(!pill.lightContent, "dark pill over a light app")
+            AppWindowModel.addMockWindow("org.tessera.mock.browser", "Mid", "#8c8c8c")
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(!pill.lightContent, "mid grey (0.27..0.62) keeps the previous colour")
+            AppWindowModel.addMockWindow("org.tessera.mock.phone", "Dark", "#202020")
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(pill.lightContent, "light pill over a dark app")
         }
 
         // A key press must not reach an app surface (stood in for by a focus

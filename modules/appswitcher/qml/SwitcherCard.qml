@@ -42,24 +42,41 @@ Item {
 
     readonly property bool isHero: sw.heroId === windowId
     readonly property bool isNeighbor: sw.mode === "quick" && sw.quickNeighborId === windowId
-    readonly property real t: visIndex - sw.scrollPos / sw.step
-    readonly property real absT: Math.abs(t)
+    // Relative position in the row: 0 = focus, > 0 newer (right), < 0 older (left).
+    readonly property real q: sw.focusIndex - visIndex
+    readonly property real absT: Math.abs(q)
+
+    // Rising in from below when the switcher opens from the home screen.
+    readonly property alias rise: riseValue
+    SpringValue { id: riseValue; preset: Motion.snappy; epsilon: 0.05 }
+    Timer {
+        id: riseTimer
+        onTriggered: riseValue.animateTo(0)
+    }
+    function riseIn(offset, delayMs) {
+        riseValue.snapTo(offset)
+        riseTimer.interval = Math.max(1, delayMs)
+        riseTimer.restart()
+    }
 
     // ---- transform (scene coordinates of the card centre) -------------------
-    readonly property real cx: isHero ? sw.heroCx : isNeighbor ? sw.neighborCx : sw.layoutX(t)
-    readonly property real cy: (isHero ? sw.heroCy : isNeighbor ? sw.heroCy : sw.layoutY(t)) + dyValue.value
-    readonly property real s: isHero ? sw.heroS : isNeighbor ? sw.neighborS : sw.layoutS(t)
-    readonly property real r: isHero ? sw.heroR : isNeighbor ? sw.neighborR : Theme.radius.card
+    readonly property real cx: isHero ? sw.heroCx : isNeighbor ? sw.neighborCx : sw.layoutX(q)
+    readonly property real cy: (isHero ? sw.heroCy : isNeighbor ? sw.heroCy : sw.layoutY(q)) + dyValue.value + riseValue.value
+    readonly property real s: isHero ? sw.heroS : isNeighbor ? sw.neighborS : sw.layoutS(q)
+    readonly property real r: isHero ? sw.heroR : isNeighbor ? sw.neighborR : sw.cardRadius
+    // Black overlay on older cards so the pile reads as depth.
+    readonly property real depthDim: isHero || isNeighbor ? 0 : 0.12 * Math.min(2, Math.max(0, -q))
     readonly property real a: isHero ? sw.heroAlpha
                               : isNeighbor ? 1
                               : sw.cardsAlpha * (1 - Motion.clamp(-dyValue.value / (cardH * 0.7), 0, 1) * 0.6)
 
-    readonly property bool shown: !dismissed && (isHero || isNeighbor || (sw.cardsShown && absT < 2.6))
+    readonly property bool shown: !dismissed && (isHero || isNeighbor
+                                                 || (sw.cardsShown && q >= -sw.maxDepth && cx - cardW * s / 2 < sw.width))
     visible: shown && a > 0.001
     width: parent ? parent.width : 0      // container only; the body carries the pixels
     height: parent ? parent.height : 0
     // Newer cards (right) are drawn over older ones (left).
-    z: isHero ? 50 : (isNeighbor ? 40 : -t)
+    z: isHero ? 50 : (isNeighbor ? 40 : q)
     enabled: false
 
     Item {
@@ -84,12 +101,27 @@ Item {
         // Offscreen layers only where corners can show and the card is near
         // the middle of the row (or it is the hero).
         readonly property bool rounded: (localRadius > 0.5 || morph > 0)
-                                        && (card.isHero || card.isNeighbor || card.absT < 1.5)
+                                        && (card.isHero || card.isNeighbor || (card.q > -1.6 && card.q < 1.6))
                                         && GraphicsInfo.api !== GraphicsInfo.Software
         // Texture at on-screen resolution, bucketed so it is not reallocated per frame.
         readonly property real texScale: Math.min(1, Math.ceil(card.s * 8) / 8)
         readonly property size texSize: Qt.size(Math.max(16, Math.round(card.cardW * texScale * Screen.devicePixelRatio)),
                                                 Math.max(16, Math.round(card.cardH * texScale * Screen.devicePixelRatio)))
+
+        // Soft shadow cast onto the older card to the left (GL only; the
+        // software renderer has no shader effects).
+        RectangularShadow {
+            objectName: "cardShadow"
+            visible: GraphicsInfo.api !== GraphicsInfo.Software && card.s < 0.9 && !card.isNeighbor
+            width: parent.width
+            height: body.visH
+            anchors.verticalCenter: parent.verticalCenter
+            x: -4 / Math.max(card.s, 0.05)
+            radius: body.localRadius
+            blur: 24 / Math.max(card.s, 0.05)
+            color: Qt.rgba(0, 0, 0, 0.3)
+            opacity: Motion.clamp((0.9 - card.s) / 0.15, 0, 1)
+        }
 
         // The window pixels, clipped to rounded corners with a mask while the
         // card is small enough for corners to show.
@@ -124,6 +156,16 @@ Item {
                 color: "black"
             }
         }
+        Rectangle {
+            objectName: "cardDim"
+            width: parent.width
+            height: body.visH
+            anchors.verticalCenter: parent.verticalCenter
+            radius: body.localRadius
+            color: "black"
+            opacity: card.depthDim
+            visible: opacity > 0.001
+        }
         // Hairline edge so cards read against each other and the veil.
         Rectangle {
             width: parent.width
@@ -137,17 +179,23 @@ Item {
         }
     }
 
-    // App icon + name above the card (not scaled with it).
+    // App icon + name above the card's top-left (never scaled); labels of
+    // piled-up older cards fade out.
     Item {
         id: label
         objectName: "cardLabel"
         readonly property real cardVisW: card.cardW * card.s
         readonly property real cardVisH: card.cardH * card.s
+        readonly property real pileFade: card.isHero ? 1 : Motion.map(card.q, -1, -1.5, 1, 0)
         x: card.cx - cardVisW / 2
-        y: card.cy - cardVisH / 2 - height - Theme.spacing.s
-        width: cardVisW
-        height: 30
-        opacity: sw.cardsShown && !card.isNeighbor ? sw.cardsAlpha : 0
+        // name baseline 10 pt above the card
+        y: card.cy - cardVisH / 2 - 10 - (labelText.y + labelText.baselineOffset)
+        // only as wide as the strip of the card the newer card leaves visible
+        readonly property real nextLeft: card.isHero ? sw.width
+                                         : sw.layoutX(card.q + 1) - card.cardW * sw.layoutS(card.q + 1) / 2
+        width: Math.max(labelIcon.width, Math.min(cardVisW, nextLeft - x - 8))
+        height: 28
+        opacity: sw.cardsShown && !card.isNeighbor ? sw.cardsAlpha * pileFade : 0
         visible: opacity > 0.01 && !card.isNeighbor
         Behavior on opacity { NumberAnimation { duration: Motion.fast } }
 
@@ -158,12 +206,20 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
         }
         ShellText {
+            id: labelText
             anchors.left: labelIcon.right
-            anchors.leftMargin: Theme.spacing.s
+            anchors.leftMargin: 8
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             text: card.label
-            font: Theme.subheadline
+            font.family: Theme.subheadline.family
+            font.pixelSize: Theme.subheadline.pixelSize
+            font.letterSpacing: Theme.subheadline.letterSpacing
+            font.weight: Font.DemiBold
+            elide: Text.ElideRight
+            maximumLineCount: 1
+            // a name squeezed to a few letters is noise: the icon says enough
+            visible: width >= 40
             color: Theme.onWallpaper
         }
     }

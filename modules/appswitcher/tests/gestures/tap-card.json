@@ -3,7 +3,7 @@
   {"state": {"switcherOpen": true}},
   {"wait": 800},
   {"expect": {"foregroundAppId": "org.tessera.mock.notes"}},
-  {"tap": [25, 480]},
+  {"tap": [196, 480]},
   {"wait": 1200},
   {"expect": {"switcherOpen": false, "foregroundAppId": "org.tessera.mock.browser", "appVisible": true}},
   {"expectWindows": 2}

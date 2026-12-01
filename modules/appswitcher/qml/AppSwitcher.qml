@@ -41,23 +41,62 @@ Item {
     property var slots: []
     property int liveCount: 0
 
-    // ---- layout of the switcher row -----------------------------------------
-    readonly property real cardScale: 0.62
+    // ---- layout of the switcher row (spec overlays 6.1) ------------------------
+    // Cards are the windows at one scale. Relative position q of a card: 0 =
+    // focus, q > 0 newer (to the right, on top), q < 0 older (to the left,
+    // piling up behind). The scroll spring holds the focus index F times `step`
+    // (so scrollPos / step is the focus index); card i (0 = newest) sits at
+    // q = F - i.
+    readonly property real cardScale: 0.66
     readonly property real cardGap: 20
     readonly property real restW: Theme.appArea.width
-    // Cards overlap: older apps sit to the left (behind), newer ones to the right.
-    readonly property real step: restW * cardScale * 0.78
-    readonly property real cardCenterY: Theme.screenHeight * 0.5 + 6
+    readonly property real restH: Theme.appArea.height
+    readonly property real cardW: restW * cardScale
+    readonly property real cardH: restH * cardScale
+    readonly property real cardRadius: 26
+    readonly property real focusX: 0.567 * width
+    readonly property real cardCenterY: 0.49 * height
+    readonly property real step: cardW * 0.76
     readonly property real scrollPos: scroll.value
-    function layoutX(t) {
-        const a = Math.abs(t)
-        let off = a <= 1 ? a * step : step + (a - 1) * step * 0.55
-        if (t < 0)
-            off *= 1.3          // parallax: cards right of centre travel faster
-        return width / 2 + (t < 0 ? off : -off)
+    readonly property real focusIndex: scroll.value / step
+    // f(q): card centre offset in card widths. Asymmetric: newer neighbour
+    // +0.76, older -0.26, deeper cards -0.10 each; the knot at 0 is smoothed
+    // over +-0.15 so scrolling has no velocity jump (exact at integer q).
+    readonly property real knot: 0.15
+    function fq(q) {
+        const e = knot
+        if (q >= e)
+            return 0.76 * q
+        if (q >= -1 && q <= -e)
+            return 0.26 * q
+        if (q < -1)
+            return -0.26 - 0.10 * (-q - 1)
+        const c = 0.25 / (2 * e)
+        const a = 0.25 * e - c * e * e
+        const w = 1 - (q / e) * (q / e)
+        return a + 0.51 * q + c * q * q - a * w * w
     }
-    function layoutY(t) { return cardCenterY + 6 * Math.min(Math.abs(t), 2) }
-    function layoutS(t) { return cardScale * (1 - 0.04 * Math.min(Math.abs(t), 2)) }
+    function fqSlope(q) {
+        const h = 0.002
+        return (fq(q + h) - fq(q - h)) / (2 * h)
+    }
+    // Inverse of fq (monotonic): the q whose offset is `f` card widths.
+    function fqInv(f) {
+        let lo = -40, hi = 40
+        for (let i = 0; i < 40; ++i) {
+            const m = (lo + hi) / 2
+            if (fq(m) < f) lo = m; else hi = m
+        }
+        return (lo + hi) / 2
+    }
+    function layoutX(q) { return focusX + cardW * fq(q) }
+    function layoutY(q) { return cardCenterY }
+    function layoutS(q) { return cardScale * (1 - 0.03 * Math.min(2, Math.max(0, -q))) }
+    // Cards deeper than this are not drawn.
+    readonly property real maxDepth: 3.2
+    // The focus a freshly opened switcher shows: the previous app when opened
+    // from an app (the current one peeks in at q = +1), else the newest.
+    function initialFocus(fromApp) { return fromApp && liveCount > 1 ? 1 : 0 }
 
     // ---- hero (the card under the finger / zooming) --------------------------
     readonly property real heroCx: sCx.value
@@ -68,7 +107,7 @@ Item {
     property real iconS0: 0.1
     readonly property real heroAlpha: sA.value * Motion.clamp((sS.value - iconS0) / 0.17, 0, 1)
     readonly property real neighborCx: sCx.value - quickDir * (restW + cardGap)
-    readonly property real neighborS: 1.9 - sS.value
+    readonly property real neighborS: Math.min(1, 1.9 - sS.value)
     readonly property real neighborR: sR.value
     readonly property real cardsAlpha: aCards.value
     // Icon shown over the card while it is close to icon size.
@@ -134,7 +173,7 @@ Item {
             abortToIdle()
         // Every window went away without a card flick (crash, OOM kill,
         // closeAll): nothing left to show, so leave the switcher.
-        if (mode === "switcher" && liveCount === 0 && cardModel.count === 0)
+        if (mode === "switcher" && liveCount === 0 && cardModel.count === 0 && !emptyOpen)
             Qt.callLater(function () { if (root.mode === "switcher" && root.liveCount === 0) root.zoomHome(-1, true) })
     }
     function relayout() {
@@ -215,8 +254,9 @@ Item {
                      r: Theme.radius.icon(ir.width), icon: ir.width, appId: rest.appId }
         return { cx: rest.cx, cy: rest.cy, s: 0.3, r: Theme.radius.card, icon: 0, appId: "" }
     }
+    // Where the hero card lands in the row (its own slot at the current focus).
     function slotOfHero() {
-        return { cx: layoutX(0), cy: layoutY(0), s: layoutS(0), r: Theme.radius.card }
+        return rowGeometry(heroId)
     }
     function heroNow() { return { cx: sCx.value, cy: sCy.value, s: sS.value, r: sR.value } }
     function snapHero(h) {
@@ -254,6 +294,12 @@ Item {
             finishIdle()
         else if (a === "quick")
             finishQuick()
+        else if (a === "hquick") {
+            const id = heroId
+            lastActiveId = id
+            AppWindowModel.activate(id)
+            finishIdle()
+        }
         else if (a === "switcher" && mode === "switcher") {
             // Hand the card over to the row (same place, so no jump).
             heroId = -1
@@ -277,6 +323,7 @@ Item {
     function finishIdle() {
         stopHero()
         heroId = -1
+        emptyOpen = false
         mode = "idle"
         paused = false
         splashAppId = ""
@@ -297,7 +344,7 @@ Item {
             cardModel.setProperty(i, "dismissed", false)
         for (let i = 0; i < repeater.count; ++i) {
             const c = repeater.itemAt(i)
-            if (c) { c.closing = false; c.dy.snapTo(0) }
+            if (c) { c.closing = false; c.dy.snapTo(0); c.rise.snapTo(0) }
         }
         relayout()
         Qt.callLater(syncCards)
@@ -328,26 +375,41 @@ Item {
     // Switcher requested from outside (ShellState.switcherOpen = true).
     function openNow() {
         syncCards()
-        if (liveCount === 0 || ShellState.locked) {
+        if (ShellState.locked) {
             setSwitcherOpen(false)
             return
         }
         dropStack()
         const act = AppWindowModel.activeWindowId
         if (act >= 0 && indexOfCard(act) >= 0 && !Motion.reduced) {
-            // An app is in front: its window becomes the first card.
+            // An app is in front: its window becomes the card it was.
             begin(act)
             const rest = restOf(act)
             snapHero({ cx: rest.cx, cy: rest.cy, s: 1, r: 0 })
             toSwitcher({})
             return
         }
+        // From the home screen: the newest app in focus, cards rise from
+        // below with a small stagger; with no apps the empty state shows.
         heroId = -1
-        scroll.snapTo(0)
-        veil.snapTo(1)
-        aCards.snapTo(1)
+        paused = false
+        emptyOpen = liveCount === 0
+        scroll.snapTo(initialFocus(act >= 0) * step)
         mode = "switcher"
+        animate(veil, 1)
+        aCards.snapTo(1)
+        if (!Motion.reduced) {
+            for (let i = 0; i < repeater.count; ++i) {
+                const c = repeater.itemAt(i)
+                if (c)
+                    c.riseIn(240, 25 * (slots[i] !== undefined ? slots[i] : i))
+            }
+        }
+        setSwitcherOpen(true)
+        ShellState.switcherProgress = 0
     }
+    // The switcher was opened with no apps at all ("No recent apps").
+    property bool emptyOpen: false
     // Switcher closed from outside: goHome()/dismissOverlays() ran already.
     function leaveExternal() {
         if (AppWindowModel.activeWindowId >= 0) {
@@ -363,8 +425,8 @@ Item {
     function rowGeometry(id) {
         const i = indexOfCard(id)
         const vis = i >= 0 && slots[i] !== undefined ? slots[i] : 0
-        const t = vis - scroll.value / step
-        return { cx: layoutX(t), cy: layoutY(t), s: layoutS(t), r: Theme.radius.card }
+        const q = scroll.value / step - vis
+        return { cx: layoutX(q), cy: layoutY(q), s: layoutS(q), r: cardRadius }
     }
 
     // Zoom card `id` (from its place in the row) to full screen and activate it.
@@ -440,7 +502,7 @@ Item {
         dropStack()
         mode = "switcher"
         paused = true
-        scroll.snapTo(0)
+        scroll.snapTo(initialFocus(heroId >= 0) * step)
         flyHero(Object.assign({}, slotOfHero()), Motion.snappy, vel)
         animate(veil, 1)
         animate(aCards, 1)
@@ -693,6 +755,7 @@ Item {
                         axis = "x"
                         scroll0 = scroll.value
                         scroll.snapTo(scroll0)
+                        root.panBegin(root.mapFromItem(null, centroid.scenePressPosition.x, centroid.scenePressPosition.y), d.x)
                     } else {
                         const pp = root.mapFromItem(null, centroid.scenePressPosition.x, centroid.scenePressPosition.y)
                         grabbed = root.cardAt(pp)
@@ -720,7 +783,7 @@ Item {
                 const d = delta()
                 stage.trackAdd(root.mapFromItem(null, centroid.scenePosition.x, centroid.scenePosition.y))
                 if (axis === "x")
-                    root.panMove(scroll0 + d.x)
+                    root.panMove(root.focusForDx(scroll0 / root.step, d.x))
                 else if (axis === "y" && grabbed)
                     root.cardDragMove(grabbed, dy0 + d.y)
             }
@@ -760,6 +823,16 @@ Item {
                 model: cardModel
                 delegate: SwitcherCard { sw: root }
             }
+        }
+
+        ShellText {
+            objectName: "noRecentApps"
+            anchors.centerIn: parent
+            visible: root.mode === "switcher" && root.liveCount === 0
+            opacity: veil.value
+            text: qsTr("No recent apps")
+            font: Theme.headline
+            color: Qt.rgba(1, 1, 1, 0.6)
         }
 
         // Splash card (window colour + icon) while the app has no pixels yet.
@@ -837,29 +910,52 @@ Item {
             const c = repeater.itemAt(i)
             if (!c || !c.visible || c.dismissed)
                 continue
-            if (Math.abs(p.x - c.cx) <= c.cardW * c.s / 2 && Math.abs(p.y - c.cy) <= c.cardH * c.s / 2 && c.absT < bd) {
-                bd = c.absT
+            // the topmost card under the point (newer cards lie on top)
+            if (Math.abs(p.x - c.cx) <= c.cardW * c.s / 2 && Math.abs(p.y - c.cy) <= c.cardH * c.s / 2 && -c.z < bd) {
+                bd = -c.z
                 best = c
             }
         }
         return best
     }
-    // Row scrolling
-    function panMove(v) {
-        const max = scrollMax()
-        let x = v
-        if (v < 0)
-            x = Motion.rubberBand(v, root.width)
-        else if (v > max)
-            x = max + Motion.rubberBand(v - max, root.width)
-        scroll.snapTo(x)
+    // Row scrolling (spec 6.2): the card under the finger tracks it 1:1, so the
+    // focus moves by the inverse of the layout curve at that card.
+    property int panSlot: -1
+    property real panCx0: 0
+    // p: press point; dx: how far the finger already moved when the pan started
+    function panBegin(p, dx) {
+        const c = cardAt(p)
+        if (c) {
+            panSlot = c.visIndex
+            panCx0 = c.cx - dx
+        } else {
+            panSlot = -1
+        }
+    }
+    function focusForDx(F0, dx) {
+        if (panSlot < 0)
+            return F0 + dx / step
+        const q = fqInv((panCx0 + dx - focusX) / cardW)
+        return panSlot + q
+    }
+    function panMove(F) {
+        const maxF = Math.max(0, liveCount - 1)
+        let x = F
+        if (F < 0)
+            x = -Motion.rubberBand(-F * step, cardW) / step
+        else if (F > maxF)
+            x = maxF + Motion.rubberBand((F - maxF) * step, cardW) / step
+        scroll.snapTo(x * step)
         if (heroId >= 0)
             aimHero()
     }
     function panEnd(vx) {
-        const max = scrollMax()
-        const idx = Motion.clamp(Math.round(Motion.project(scroll.value, vx) / step), 0, Math.max(0, liveCount - 1))
-        animate(scroll, Math.min(max, idx * step), vx)
+        // finger px/s -> focus units/s at the grabbed card
+        const q = panSlot >= 0 ? focusIndex - panSlot : 0
+        const vF = vx / (cardW * Math.max(0.05, panSlot >= 0 ? fqSlope(q) : 0.76))
+        const idx = Motion.clamp(Math.round(Motion.project(focusIndex, vF)), 0, Math.max(0, liveCount - 1))
+        animate(scroll, idx * step, vF * step)
+        panSlot = -1
     }
     // Keep a still-settling hero on its slot while the row scrolls.
     onScrollPosChanged: if (heroId >= 0 && mode === "switcher") aimHero()
@@ -991,6 +1087,13 @@ Item {
             gKind = ""
             return
         }
+        // On the home screen (no app in front): the gesture has no card to
+        // carry; it can open the switcher, bring the newest app in from the
+        // left, or act as "home" again (spec 5.7).
+        if (mode === "idle" && AppWindowModel.activeWindowId < 0) {
+            homeStart()
+            return
+        }
         let id = heroId
         if (mode === "idle")
             id = AppWindowModel.activeWindowId
@@ -1000,7 +1103,7 @@ Item {
             gKind = ""
             return
         }
-        pauseTimer.stop()
+        resetPause()
         stopHero()
         aCards.snapTo(aCards.value)
         veil.snapTo(veil.value)
@@ -1023,13 +1126,15 @@ Item {
         mode = "drag"
         paused = false
         gKind = "undecided"
-        anchor = gesture.position
         gStartDy = 0
     }
-    property point anchor: Qt.point(0, 0)
 
     function gestureMoved() {
         if (gKind === "") return
+        if (gKind.charAt(0) === "h" && gKind !== "home") {
+            homeMoved()
+            return
+        }
         const dd = gesture.distance
         const lat = gesture.lateral
         if (gKind === "exit")
@@ -1045,8 +1150,9 @@ Item {
                 animate(veil, 1)
                 heroIconSize = 0
             } else {
+                // The frozen stack stays until release: an arc may still
+                // switch to the neighbour (5.5 row 4).
                 gKind = "home"
-                dropStack()
             }
         }
         if (gKind === "quick") {
@@ -1062,6 +1168,7 @@ Item {
                 gOrigin = heroNow()
                 gOrigin2 = { dd: d, lat: lat }
             } else {
+                addPauseSample(dd)
                 trackPaused(d, lat)
                 return
             }
@@ -1071,10 +1178,7 @@ Item {
         snapHero(p)
         veil.snapTo(veilAt(d))
         ShellState.switcherProgress = Motion.clamp(d / 160, 0, 1)
-        if (Math.hypot(gesture.position.x - anchor.x, gesture.position.y - anchor.y) > 6) {
-            anchor = gesture.position
-            pauseTimer.restart()
-        }
+        addPauseSample(dd)
     }
     property var gOrigin2: null
     property real pauseLat: 0
@@ -1108,7 +1212,7 @@ Item {
     }
 
     function gestureReleased(v) {
-        pauseTimer.stop()
+        resetPause()
         const kind = gKind
         gKind = ""
         const base = gOrigin2 || { dd: 0, lat: 0 }
@@ -1118,6 +1222,10 @@ Item {
         if (kind === "exit") {
             if (gesture.distance > 60 || v > 500)
                 zoomHome(frontCardId(), true)
+            return
+        }
+        if (kind.charAt(0) === "h" && kind !== "home") {
+            homeReleased(kind, v)
             return
         }
         if (kind === "" || id < 0) {
@@ -1136,6 +1244,10 @@ Item {
         const dd = Math.max(0, gesture.distance)
         if (paused) {
             const pv = { cx: sCx.velocity, cy: sCy.velocity, s: sS.velocity }
+            // A hard stop arms within ~50 ms, before the edge area's velocity
+            // decays: judge the release by the finger's own recent speed.
+            v = fingerSpeed(Date.now())
+            dropStack()
             if (dd < pauseD - 60 || v < -250)
                 resume(id, pv)               // dragged back down: land in the app
             else if (v > 900)
@@ -1144,21 +1256,157 @@ Item {
                 toSwitcher(pv)
             return
         }
+        // Arc: up, then a sideways fling toward an existing neighbour.
+        const l = gesture.lateral - base.lat
+        const vl = gesture.lateralVelocity
+        const arcDir = l > 0 ? 1 : -1
+        const arcNb = l !== 0 ? neighborFor(arcDir) : -1
+        if (Math.abs(vl) > 500 && Math.abs(vl) > Math.abs(v) && Math.sign(l) === Math.sign(vl)
+                && Math.abs(Motion.project(l, vl)) > 0.5 * width && arcNb >= 0) {
+            arcSwitch(id, arcNb, arcDir, vl)
+            return
+        }
         const eps = 1
         const p0 = poseAt(dd - base.dd, gesture.lateral - base.lat)
         const p1 = poseAt(dd - base.dd + eps, gesture.lateral - base.lat)
         const vel = { cx: gesture.lateralVelocity * 0.95, cy: (p1.cy - p0.cy) * v, s: (p1.s - p0.s) * v, r: 0 }
         // Decide by velocity first: a moving finger goes home or back, only a
         // nearly still finger (without having paused yet) opens the switcher.
-        if (v < -250)
+        // Back into the app keeps a recent quick-switch order; home and the
+        // switcher drop it.
+        const keepStack = stackTimer.running
+        if (v < -250) {
+            if (!keepStack) dropStack()
             resume(id, vel)
-        else if (v > 250 && dd > 40)
+        } else if (v > 250 && dd > 40) {
+            dropStack()
             zoomHome(id, true, vel)
-        else if (Math.abs(v) <= 250 && dd >= 110)
+        } else if (Math.abs(v) <= 250 && dd >= 110) {
             toSwitcher(vel)
-        else
+        } else {
+            if (!keepStack) dropStack()
             resume(id, vel)
+        }
     }
+    // Arc switch (5.5 row 4): the card leaves sideways like a committed quick
+    // switch and the neighbour lands in its place.
+    function arcSwitch(id, nb, dir, vl) {
+        const rest = restOf(id)
+        mode = "quick"
+        quickDir = dir
+        quickNeighborId = nb
+        quickCommit = true
+        paused = false
+        animate(aCards, 0)
+        animate(veil, 1)
+        Haptics.selection()
+        flyHero({ cx: rest.cx + dir * (restW + cardGap), cy: rest.cy, s: 0.9, r: cardRadius }, Motion.snappy,
+                { cx: vl })
+        settleAction = "quick"
+        Qt.callLater(checkSettled)
+    }
+
+    // ------------------------------------------------ gestures on the home screen
+    // gKind: hundecided | hhome (up: pause opens the switcher, a flick is "home
+    // again") | hquick (right: the newest app slides in from the left) | hnone
+    function homeStart() {
+        resetPause()
+        dropStack()
+        heroId = -1
+        mode = "homedrag"
+        paused = false
+        gKind = "hundecided"
+        veil.snapTo(0)
+        aCards.snapTo(0)
+    }
+    function homeBlocked() {
+        return ShellState.folderOpen || ShellState.appLibraryOpen || ShellState.editMode
+    }
+    function homeMoved() {
+        const dd = gesture.distance
+        const lat = gesture.lateral
+        if (gKind === "hundecided") {
+            if (Math.hypot(dd, lat) < 10)
+                return
+            if (Math.abs(lat) > 1.25 * Math.max(dd, 0) && dd < 50) {
+                const id = cardModel.count > 0 && !homeBlocked() ? cardModel.get(0).windowId : -1
+                if (lat > 0 && id >= 0) {
+                    gKind = "hquick"
+                    begin(id)
+                    const rest = restOf(id)
+                    snapHero({ cx: rest.cx - (restW + cardGap), cy: rest.cy, s: 0.9, r: cardRadius })
+                } else {
+                    gKind = "hnone"
+                }
+            } else if (dd > 0) {
+                gKind = "hhome"
+            } else {
+                gKind = "hnone"
+            }
+        }
+        if (gKind === "hquick") {
+            const id = heroId
+            const rest = restOf(id)
+            const W = restW + cardGap
+            const off = lat >= 0 ? lat : -Motion.rubberBand(-lat, restW, 0.45)
+            const u = Motion.clamp(off / W, 0, 1)
+            snapHero({ cx: rest.cx - W + off, cy: rest.cy, s: 0.9 + 0.1 * u,
+                       r: cardRadius * Motion.clamp((W - off) / 12, 0, 1) })
+            veil.snapTo(0.5 * u)
+        } else if (gKind === "hhome" && !paused) {
+            const d = Math.max(0, dd)
+            veil.snapTo(veilAt(d))
+            ShellState.switcherProgress = Motion.clamp(d / 160, 0, 1)
+            if (!homeBlocked())
+                addPauseSample(dd)
+        }
+    }
+    function homeReleased(kind, v) {
+        ShellState.switcherProgress = 0
+        if (kind === "hquick") {
+            const id = heroId
+            const rest = restOf(id)
+            const W = restW + cardGap
+            const off = sCx.value - (rest.cx - W)
+            const vl = gesture.lateralVelocity
+            const proj = Motion.project(off, vl)
+            const commit = proj > 0.5 * W && (off > 20 || vl > 400)
+            if (commit) {
+                Haptics.selection()
+                flyHero({ cx: rest.cx, cy: rest.cy, s: 1, r: 0 }, Motion.snappy, { cx: vl })
+                animate(veil, 0)
+                settleAction = "hquick"
+            } else {
+                flyHero({ cx: rest.cx - W, cy: rest.cy, s: 0.9, r: cardRadius }, Motion.snappy, { cx: vl })
+                animate(veil, 0)
+                mode = "closing"
+                settleAction = "idle"
+            }
+            Qt.callLater(checkSettled)
+            return
+        }
+        if (mode === "switcher")
+            return                      // armed: the switcher stays open
+        if (kind === "hhome" && v > 250 && gesture.distance > 20) {
+            // Home pressed while home: close a folder / the app library / edit
+            // mode, else back to the first page (ShellState.goHome does that).
+            finishIdle()
+            _selfWrite = true
+            ShellState.goHome()
+            _selfWrite = false
+            return
+        }
+        animate(veil, 0)
+        mode = "closing"
+        settleAction = "idle"
+        Qt.callLater(checkSettled)
+    }
+    // The home-screen pause armed: open the switcher with the cards rising.
+    function openFromHome() {
+        Haptics.impact(Haptics.Light)
+        openNow()
+    }
+
     function releaseQuick(id) {
         const rest = restOf(id)
         const off = sCx.value - rest.cx
@@ -1194,26 +1442,86 @@ Item {
         finishIdle()
     }
 
-    Timer {
-        id: pauseTimer
-        interval: 150
-        onTriggered: {
-            if (root.gKind !== "home" || root.paused)
-                return
-            const dd = gesture.distance
-            if (dd < 70)
-                return
-            root.paused = true
-            root.pauseD = dd
-            root.pauseLat = gesture.lateral
-            Haptics.impact(Haptics.Light)
-            scroll.snapTo(0)
-            setHeroPreset(Motion.snappy)
-            flyHero(slotOfHero(), Motion.snappy, { cx: sCx.velocity, cy: sCy.velocity, s: sS.velocity })
-            animate(veil, 1)
-            animate(aCards, 1)
-            ShellState.switcherProgress = 1
+    // ---- pause detection (spec 5.4): the switcher arms when the finger stops.
+    // After >= 70 pt, either a hard stop (speed falls from >= 400 to < 60 pt/s
+    // within 60 ms: arm at once) or a gentle one (< 60 pt/s for 100 ms).
+    property var pauseSamples: []
+    property real lastFastT: 0
+    property real slowSinceT: 0
+    property real lastSpeed: 0
+    readonly property real pauseMinDistance: 70
+    function resetPause() {
+        pauseSamples = []
+        lastFastT = 0
+        slowSinceT = 0
+        lastSpeed = 0
+    }
+    function addPauseSample(d) {
+        const now = Date.now()
+        const s2 = pauseSamples.filter(x => now - x.t < 250)
+        s2.push({ t: now, d: d, l: gesture.lateral })
+        pauseSamples = s2
+    }
+    // Finger velocity (pt/s, x = sideways, y = up) over the last 50 ms, the
+    // latest sample held until now (a resting finger reads 0).
+    function fingerVelocity(now) {
+        const n = pauseSamples.length
+        if (n === 0)
+            return Qt.point(0, 0)
+        const last = pauseSamples[n - 1]
+        let ref = pauseSamples[0]
+        for (let i = n - 1; i >= 0; --i) {
+            if (now - pauseSamples[i].t >= 50) { ref = pauseSamples[i]; break }
         }
+        const dt = Math.max(0.016, (now - ref.t) / 1000)
+        return Qt.point((last.l - ref.l) / dt, (last.d - ref.d) / dt)
+    }
+    function fingerSpeed(now) { return fingerVelocity(now).y }
+    function probePause() {
+        if (paused || pauseSamples.length === 0)
+            return
+        const now = Date.now()
+        const fv = fingerVelocity(now)
+        const v = Math.hypot(fv.x, fv.y)
+        lastSpeed = v
+        if (v >= 400)
+            lastFastT = now
+        const d = pauseSamples[pauseSamples.length - 1].d
+        if (d < pauseMinDistance || v >= 60) {
+            slowSinceT = 0
+            return
+        }
+        if (slowSinceT === 0)
+            slowSinceT = now
+        if ((lastFastT > 0 && now - lastFastT <= 60) || now - slowSinceT >= 100)
+            arm()
+    }
+    function arm() {
+        if (gKind === "hhome") {
+            paused = true
+            openFromHome()
+            return
+        }
+        if (gKind !== "home" || paused)
+            return
+        const dd = gesture.distance
+        paused = true
+        pauseD = dd
+        pauseLat = gesture.lateral
+        Haptics.impact(Haptics.Light)
+        scroll.snapTo(initialFocus(true) * step)
+        setHeroPreset(Motion.snappy)
+        flyHero(slotOfHero(), Motion.snappy, { cx: sCx.velocity, cy: sCy.velocity, s: sS.velocity })
+        animate(veil, 1)
+        animate(aCards, 1)
+        ShellState.switcherProgress = 1
+    }
+    Timer {
+        id: pauseProbe
+        interval: 16
+        repeat: true
+        running: (root.gKind === "home" || root.gKind === "hhome") && !root.paused
+        onTriggered: root.probePause()
     }
 
     EdgeSwipeArea {
@@ -1222,68 +1530,104 @@ Item {
         name: "home"
         edge: EdgeSwipeArea.BottomEdge
         z: 10
+        // Apps and the home screen alike (spec 5.7); overlays that own the
+        // bottom edge (CC, NC, search, power sheet) keep it while open.
         enabled: !ShellState.locked && ShellState.setupComplete
-                 && (AppWindowModel.activeWindowId >= 0 || root.busy)
+                 && !ShellState.ccOpen && !ShellState.ncOpen && !ShellState.searchOpen && !ShellState.powerMenuOpen
         travel: Theme.screenHeight * 0.45
         onStarted: root.gestureStarted()
         onMoved: root.gestureMoved()
         onReleased: (velocity) => root.gestureReleased(velocity)
         onCanceled: {
-            pauseTimer.stop()
+            root.resetPause()
             const id = root.heroId
+            const kind = root.gKind
             root.gKind = ""
+            if (root.mode === "homedrag" || (kind === "hquick" && root.mode !== "switcher")) {
+                root.finishIdle()
+                return
+            }
             if (id >= 0 && root.mode !== "switcher")
                 root.resume(id, undefined)
         }
     }
 
     // ----------------------------------------------------------- home indicator
+    // Spec 5.1: always fully shown in normal apps; in a full-screen app it shows
+    // on entry, fades out after `indicatorHideMs` without touches in the bottom
+    // 60 pt and comes back on any touch there. Fades with the card while a
+    // gesture runs and is hidden in the switcher and on the home screen.
+    property bool appFullscreen: ShellState.appFullscreen   // overridable (tests, previews)
+    property int indicatorHideMs: 3000
+    property bool _indicatorRevealed: true
+    onAppFullscreenChanged: revealIndicator()
+    function revealIndicator() {
+        _indicatorRevealed = true
+        if (appFullscreen)
+            indicatorTimer.restart()
+        else
+            indicatorTimer.stop()
+    }
+    Timer {
+        id: indicatorTimer
+        interval: root.indicatorHideMs
+        onTriggered: root._indicatorRevealed = false
+    }
+    // Touches in the bottom 60 pt reveal it (passive: the app still gets them).
+    Item {
+        objectName: "indicatorRevealZone"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 60
+        enabled: root.appFullscreen
+        PointHandler {
+            onActiveChanged: if (active) root.revealIndicator()
+        }
+    }
+
     Rectangle {
         id: homeIndicator
         objectName: "homeIndicator"
-        readonly property bool inApp: ShellState.appVisible && root.mode === "idle"
-        // Light pill over dark content / the wallpaper, dark pill over light apps.
+        // Mean luminance of what is behind it: the app's colour, else the
+        // wallpaper/veil (dark). Dark pill above 0.62, light below 0.48.
         readonly property var fgWin: AppWindowModel.window(AppWindowModel.activeWindowId)
-        readonly property bool lightContent: {
-            if (root.mode !== "idle" || !ShellState.appVisible)
-                return true
+        readonly property real behindLuminance: {
+            if (!ShellState.appVisible)
+                return 0
             const c = fgWin && fgWin.color ? Qt.color(fgWin.color) : null
             if (c)
-                return c.hslLightness < 0.5
-            return ShellState.darkMode
+                return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+            return ShellState.darkMode ? 0.1 : 0.95
         }
-        property bool awake: true
-        visible: !ShellState.locked && !ShellState.appFullscreen && (ShellState.appVisible || root.busy)
+        property bool darkPill: false
+        onBehindLuminanceChanged: {
+            if (behindLuminance > 0.62) darkPill = true
+            else if (behindLuminance < 0.48) darkPill = false
+        }
+        Component.onCompleted: darkPill = behindLuminance > 0.62
+        readonly property bool lightContent: !darkPill
+        // Fades with the card during a gesture: 1 - min(1, d / 40).
+        readonly property real gestureFade: {
+            if (root.gKind === "home" || root.gKind === "undecided")
+                return 1 - Math.min(1, Math.max(0, gesture.distance) / 40)
+            if (root.gKind === "quick")
+                return 1 - Math.min(1, Math.abs(gesture.lateral) / 40)
+            return 1
+        }
+        property real fsOpacity: !root.appFullscreen || root._indicatorRevealed ? 1 : 0
+        Behavior on fsOpacity { NumberAnimation { duration: Math.round(300 * Motion.timeScale) } }
+        visible: !ShellState.locked && ShellState.appVisible && root.mode !== "switcher" && !root.paused
+                 && opacity > 0.01
         width: 134
         height: 5
         radius: 2.5
         color: lightContent ? Theme.onWallpaper : Qt.rgba(0, 0, 0, 0.82)
-        opacity: root.gKind === "home" || root.gKind === "quick" ? 1 : (awake ? 1 : 0.42)
+        opacity: fsOpacity * gestureFade
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 8
-        Behavior on color { ColorAnimation { duration: Motion.normal } }
-        Behavior on opacity { NumberAnimation { duration: Motion.verySlow } }
-
-        // Dim after a few quiet seconds in an app; wake on any change.
-        Timer {
-            id: dimTimer
-            interval: 3000
-            onTriggered: homeIndicator.awake = false
-        }
-        function wake() {
-            awake = true
-            dimTimer.restart()
-        }
-        Connections {
-            target: root
-            function onModeChanged() { homeIndicator.wake() }
-        }
-        Connections {
-            target: AppWindowModel
-            function onActiveChanged() { homeIndicator.wake() }
-        }
-        Component.onCompleted: wake()
+        Behavior on color { ColorAnimation { duration: Math.round(250 * Motion.timeScale) } }
     }
 
     Component.onCompleted: {
