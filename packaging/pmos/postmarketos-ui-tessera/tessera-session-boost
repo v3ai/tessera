@@ -1,0 +1,59 @@
+#!/bin/sh
+# Frequency floor for the Tessera session while its threads run.
+#
+# Installed to /usr/libexec/tessera/; run as root by tinydm.service
+# (ExecStartPost=-+... in tinydm.service.d/50-tessera.conf), inside the
+# service's cgroup, which holds tessera-session, the compositor and every app
+# it starts. Sets cpu.uclamp.min of that cgroup to PERCENT (default 20) of the
+# CPU capacity: whenever one of those threads is runnable, schedutil runs its
+# core at least that fast and the scheduler places it on a core big enough for
+# it. An idle session has no runnable threads and costs nothing. This is the
+# touch boost: the first frames after a touch no longer wait ~30-60 ms for
+# schedutil's load average to climb from the idle clock.
+#
+# A cgroup's effective uclamp.min is capped by its parent's, so every ancestor
+# below the root (system.slice) is raised to at least PERCENT first; their own
+# other children keep requesting 0 and stay unboosted.
+#
+# Never fails the session: without uclamp support (CONFIG_UCLAMP_TASK_GROUP) or
+# without the cpu controller it does nothing.
+#
+# Test hooks: TESSERA_CGROUP_FS (default /sys/fs/cgroup) and TESSERA_CGROUP
+# (default: this process's cgroup from /proc/self/cgroup).
+pct="${1:-20}"
+case "$pct" in
+    ''|*[!0-9]*) echo "tessera-session-boost: not a percentage: $pct" >&2; exit 0 ;;
+esac
+[ "$pct" -gt 100 ] && pct=100
+fs="${TESSERA_CGROUP_FS:-/sys/fs/cgroup}"
+cg="${TESSERA_CGROUP:-$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null)}"
+case "$cg" in
+    ''|/) exit 0 ;;
+esac
+
+path="$fs"
+rest="${cg#/}"
+while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    if [ "$part" = "$rest" ]; then rest=""; else rest="${rest#*/}"; fi
+    [ -n "$part" ] || continue
+    path="$path/$part"
+    f="$path/cpu.uclamp.min"
+    if [ ! -w "$f" ]; then
+        echo "tessera-session-boost: no $f (uclamp or the cpu controller missing); no boost" >&2
+        exit 0
+    fi
+    cur="$(cat "$f" 2>/dev/null)"
+    cur="${cur%%.*}"
+    case "$cur" in
+        ''|*[!0-9]*) cur=0 ;;
+    esac
+    if [ "$cur" -lt "$pct" ]; then
+        echo "$pct" > "$f" 2>/dev/null || {
+            echo "tessera-session-boost: could not write $f" >&2
+            exit 0
+        }
+    fi
+done
+echo "tessera-session-boost: cpu.uclamp.min $pct% for $cg"
+exit 0
