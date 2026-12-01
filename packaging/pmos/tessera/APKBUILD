@@ -138,6 +138,11 @@ build() {
 #                      NOT covered on aarch64 as a result: typing through the
 #                      virtual keyboard into Tessera text fields; verify on the phone.
 #   TIMEOUT            tst_calendar needs ~130 s under emulation (limit 120 s).
+# Retries: the velocity/long-press tests (appswitcher.gesture_{flick-home,
+# medium-flick,relaunch}, homescreen.tst_homescreen) and a Contacts DelegateModel
+# warning are timing-sensitive under QEMU: each passes alone (3 of 3 reruns) but
+# fails now and then when the build host is busy. `--repeat until-pass:3`
+# retries a failing test up to twice; a test that fails three times fails the build.
 check() {
 	find build -name CTestTestfile.cmake ! -path 'build/modules/keyboard/*' \
 		-exec sed -i 's/QT_IM_MODULE=qtvirtualkeyboard/QT_IM_MODULE=none/g' {} +
@@ -152,7 +157,8 @@ check() {
 	TESSERA_TEST_TIMEOUT_SCALE=4 \
 	XDG_RUNTIME_DIR="$(mktemp -d)" \
 	QT_QPA_PLATFORM=offscreen \
-		ctest --test-dir build --output-on-failure --timeout 600
+		ctest --test-dir build --output-on-failure --timeout 600 \
+			--repeat until-pass:3
 }
 
 package() {
