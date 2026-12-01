@@ -212,6 +212,17 @@ Item {
 
     SpringValue { id: searchSpring; preset: Motion.smooth }
 
+    // One blur of the wallpaper for every glass of the library (cards, search bar,
+    // search layer, folder, menu): scrolling and paging then cost no offscreen pass.
+    SharedBackdrop {
+        id: libraryBackdrop
+        source: Backdrops.wallpaper
+        active: root.visible
+        blur: Theme.materials.thin.blur
+        secondBlur: Theme.materials.overlay.blur
+    }
+    readonly property Item sharedBackdrop: libraryBackdrop
+
     // ---------------------------------------------------------------- cards
     Flickable {
         id: cardsFlick
@@ -250,6 +261,7 @@ Item {
                     title: modelData.title
                     apps: modelData.apps
                     launchOnly: modelData.launchOnly
+                    sharedBackdrop: libraryBackdrop
                     onAppActivated: (id, item) => root.launch(id, item)
                     onAppHeld: (id, item) => root.showMenu(id, item)
                     onAppDragStarted: (id, p) => root.beginDragOut(id, p)
@@ -268,10 +280,10 @@ Item {
         visible: searchSpring.value > 0.01
         opacity: Motion.clamp(searchSpring.value, 0, 1)
 
-        Material {
+        BackdropPatch {
             anchors.fill: parent
+            backdrop: libraryBackdrop
             kind: "overlay"
-            source: Backdrops.wallpaper
             radius: 0
         }
         Rectangle {
@@ -324,10 +336,10 @@ Item {
             width: parent.width - (cancel.width + Theme.spacing.m) * searchBar.p
             height: parent.height
 
-            Material {
+            BackdropPatch {
                 anchors.fill: parent
+                backdrop: libraryBackdrop
                 kind: "thin"
-                source: Backdrops.wallpaper
                 radius: Theme.radius.medium - 2
                 opacity: 1 - searchBar.p
             }
@@ -422,6 +434,7 @@ Item {
         id: folder
         objectName: "categoryFolder"
         anchors.fill: parent
+        sharedBackdrop: libraryBackdrop
         onAppActivated: (id, item) => root.launch(id, item)
         onAppHeld: (id, item) => root.showMenu(id, item)
         onAppDragStarted: (id, p) => root.beginDragOut(id, p)
@@ -436,6 +449,7 @@ Item {
         objectName: "libraryMenu"
         anchors.fill: parent
         z: 50
+        sharedBackdrop: libraryBackdrop
         onDismissed: open = false
         onTriggered: (actionId) => root._menuAction(actionId)
     }

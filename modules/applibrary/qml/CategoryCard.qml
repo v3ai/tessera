@@ -10,6 +10,8 @@ Item {
     property var apps: []
     // Suggestions / Recently Added: the small icons launch instead of opening a folder.
     property bool launchOnly: false
+    // The library's SharedBackdrop (null: the card blurs the wallpaper on its own).
+    property Item sharedBackdrop: null
 
     signal appActivated(string appId, Item iconItem)
     signal appHeld(string appId, Item iconItem)
@@ -41,10 +43,11 @@ Item {
         width: parent.width
         height: parent.width
 
-        Material {
+        BackdropPatch {
             anchors.fill: parent
-            kind: "thin"
+            backdrop: root.sharedBackdrop
             source: Backdrops.wallpaper
+            kind: "thin"
             radius: Theme.radius.widget
         }
         Repeater {

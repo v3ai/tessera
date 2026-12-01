@@ -6,6 +6,8 @@ import Tessera.Core
 Item {
     id: root
     property bool opened: false
+    // The library's SharedBackdrop (null: the panel blurs the wallpaper on its own).
+    property Item sharedBackdrop: null
     property string title
     property var apps: []
     // Where the zoom starts, in this item's coordinates.
@@ -102,10 +104,11 @@ Item {
                     dragSpring.snapTo(Math.max(0, translation.y))
             }
         }
-        Material {
+        BackdropPatch {
             anchors.fill: parent
-            kind: "overlay"
+            backdrop: root.sharedBackdrop
             source: Backdrops.wallpaper
+            kind: "overlay"
             radius: Theme.radius.folder
         }
         ShellText {

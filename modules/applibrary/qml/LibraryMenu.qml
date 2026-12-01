@@ -9,6 +9,8 @@ Item {
     id: root
 
     property bool open: false
+    // The library's SharedBackdrop (null: the menu blurs the wallpaper on its own).
+    property Item sharedBackdrop: null
     property string appId: ""
     // Icon rect in this item's coordinates.
     property rect itemRect: Qt.rect(0, 0, 0, 0)
@@ -84,10 +86,11 @@ Item {
         transformOrigin: root.below ? (root.anchorRight ? Item.TopRight : Item.TopLeft)
                                     : (root.anchorRight ? Item.BottomRight : Item.BottomLeft)
 
-        Material {
+        BackdropPatch {
             anchors.fill: parent
-            kind: "thick"
+            backdrop: root.sharedBackdrop
             source: Backdrops.wallpaper
+            kind: "thick"
             radius: root.cornerRadius
         }
         Column {
