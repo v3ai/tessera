@@ -10,11 +10,11 @@ Item {
     signal activated(int index)
 
     implicitWidth: 240
-    implicitHeight: 32
+    implicitHeight: Math.max(32, KitTheme.styleFont("footnote", Font.Medium, { maxStep: KitTheme.chromeMaxStep }).pixelSize + 14)
 
     Rectangle {
         anchors.fill: parent
-        radius: 9
+        radius: height / 2
         color: KitTheme.tertiaryFill
     }
     Rectangle {
@@ -24,9 +24,9 @@ Item {
         width: segW
         height: root.height - 4
         y: 2
-        radius: 7
+        radius: height / 2
         x: 2 + root.currentIndex * segW
-        color: KitTheme.dark ? "#636366" : "#FFFFFF"
+        color: KitTheme.dark ? KitTheme.gray2 : KitTheme.background
         border.width: KitTheme.hairline
         border.color: Qt.rgba(0, 0, 0, KitTheme.dark ? 0.0 : 0.06)
         Behavior on x { KitSpringBehavior { preset: KitMotion.snappy } }
@@ -47,9 +47,9 @@ Item {
                     width: parent.width - 8
                     horizontalAlignment: Text.AlignHCenter
                     text: typeof modelData === "string" ? modelData : modelData.text
-                    font.family: KitTheme.fontFamily
-                    font.pixelSize: 13
-                    font.weight: root.currentIndex === index ? Font.DemiBold : Font.Medium
+                    // Footnote size, capped at xxxLarge like other chrome (foundations spec 3.4).
+                    font: KitTheme.styleFont("footnote", root.currentIndex === index ? Font.DemiBold : Font.Medium,
+                                             { maxStep: KitTheme.chromeMaxStep })
                 }
                 MouseArea {
                     anchors.fill: parent

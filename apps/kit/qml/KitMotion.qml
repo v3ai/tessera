@@ -8,8 +8,11 @@ import QtQuick
 QtObject {
     id: motion
 
+    // Reduce motion (accessibility): springs lose their bounce, spatial transitions become
+    // cross-fades (components check `reduced`); finger tracking and durations are unchanged.
     readonly property bool reduced: KitSettings.reduceMotion
-    readonly property real timeScale: reduced ? 0.01 : 1.0
+    // Tests only (KitSettings.instantAnimations / TESSERA_INSTANT_ANIMATIONS=1): durations are 0.
+    readonly property real timeScale: KitSettings.instantAnimations ? 0 : 1.0
 
     // @shared-tokens begin modules/core/qml/Motion.qml
     readonly property var smooth:  ({ response: 0.50, dampingFraction: 1.00 })  // no bounce: sheets, fades in space
@@ -19,6 +22,24 @@ QtObject {
     readonly property var gentle:  ({ response: 0.80, dampingFraction: 1.00 })  // wallpaper zoom, lock fade
     readonly property var interactive: ({ response: 0.15, dampingFraction: 0.86 }) // rubber-banding behind a finger
     // @shared-tokens end
+
+    // Presets the Kit leads core with (motion spec 2.3; core request docs/core-requests/kit-foundation.md).
+    readonly property var push: ({ response: 0.42, dampingFraction: 1.00 })        // navigation push/pop by tap, back-swipe completion
+    readonly property var page: ({ response: 0.35, dampingFraction: 1.00 })        // pagers
+    readonly property var bounceBack: ({ response: 0.50, dampingFraction: 1.00 })  // scroll content returning into bounds
+    readonly property var momentum: ({ response: 0.45, dampingFraction: 0.80 })    // dismissals / snaps after a fling
+    readonly property var fade: ({ response: 0.30, dampingFraction: 1.00 })        // opacity-only, every reduce-motion replacement
+
+    // Scroll deceleration: velocity retained per millisecond (3.2).
+    readonly property real decelerationNormal: 0.998
+    readonly property real decelerationFast: 0.990
+
+    // The preset as it should run now: with reduce motion the damping is clamped to >= 1.
+    function effective(preset) {
+        if (!reduced || preset.dampingFraction >= 1)
+            return preset
+        return { response: preset.response, dampingFraction: 1.0 }
+    }
 
     readonly property int fast: Math.round(150 * timeScale)
     readonly property int normal: Math.round(250 * timeScale)

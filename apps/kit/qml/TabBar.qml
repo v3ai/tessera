@@ -58,9 +58,8 @@ Item {
                     KitText {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: tab.modelData.title
-                        font.family: KitTheme.fontFamily
-                        font.pixelSize: 10
-                        font.weight: Font.Medium
+                        // Fixed size (an enlarged-item viewer serves large text); follows Bold Text.
+                        font: KitTheme.fixed.tabBarLabel
                         color: tab.current ? KitTheme.accent : KitTheme.gray
                     }
                 }

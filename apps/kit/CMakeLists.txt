@@ -58,6 +58,8 @@ if(TESSERA_BUILD_TESTS)
     tessera_register_tests(kit tessera_kit)
     add_test(NAME kit.token_sync COMMAND "${src}/tests/check-tokens.sh" "${CMAKE_SOURCE_DIR}")
     set_tests_properties(kit.token_sync PROPERTIES LABELS "kit")
+    add_test(NAME kit.no_literal_radius COMMAND "${src}/tests/check-literals.sh" "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(kit.no_literal_radius PROPERTIES LABELS "kit")
     add_test(NAME apps.imports COMMAND "${src}/tests/check-imports.sh" "${CMAKE_SOURCE_DIR}")
     set_tests_properties(apps.imports PROPERTIES LABELS "kit")
     # Hermetic: never read the developer's real shell.conf (dark mode / reduce motion).

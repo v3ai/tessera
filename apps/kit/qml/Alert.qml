@@ -6,7 +6,8 @@
 //   alert.present()
 //
 // Last child of the window. Buttons are "alertAction<i>". Two buttons sit side by side,
-// more are stacked.
+// more are stacked; at accessibility text sizes two are stacked as well (they would truncate).
+// Text follows the text size fully. Presentation plays no haptic; with reduce motion it fades.
 import QtQuick
 
 Overlay {
@@ -20,18 +21,20 @@ Overlay {
     property bool _shown: false
     visible: _shown || spring.running || spring.value > 0.001
 
+    readonly property bool stacked: actions.length !== 2 || KitTheme.isAccessibilitySize
+
+    // A tap-initiated presentation: brisk, barely any bounce (motion spec 10.3: 0.35 / 0.9).
     KitSpring {
         id: spring
         value: 0
         epsilon: 0.0005
-        response: 0.38
-        dampingFraction: 0.78
+        response: 0.35
+        dampingFraction: 0.9
     }
 
     function present() {
         _attach()
         _shown = true
-        KitHaptics.notification(KitHaptics.Warning)
         spring.snapTo(0)
         spring.animateTo(1, 0)
     }
@@ -46,8 +49,9 @@ Overlay {
 
     Rectangle {
         anchors.fill: parent
-        color: "#000000"
-        opacity: KitMotion.clamp(spring.value, 0, 1) * (KitTheme.dark ? 0.6 : 0.4)
+        objectName: "alertDim"
+        color: KitTheme.dim.modal
+        opacity: KitMotion.clamp(spring.value, 0, 1)
         MouseArea { anchors.fill: parent; enabled: root._shown }   // swallow touches
     }
 
@@ -55,13 +59,14 @@ Overlay {
         id: card
         objectName: "alertCard"
         anchors.centerIn: parent
-        width: 270
-        height: content.height
-        radius: 14
-        color: KitTheme.dark ? "#2C2C2E" : "#F6F6F8"
+        width: Math.min(parent.width - 2 * KitTheme.spacing.xxl, KitTheme.isAccessibilitySize ? 340 : 270)
+        height: Math.min(content.height, parent.height - 2 * KitTheme.spacing.xxl)
+        radius: KitTheme.radius.alert
+        color: KitTheme.bg("secondaryGrouped", root.Elevation.elevated)
         clip: true
         opacity: KitMotion.clamp(spring.value * 1.5, 0, 1)
-        scale: 1.15 - 0.15 * Math.min(spring.value, 1.1)
+        // Reduce motion: fade only, no scale bloom.
+        scale: KitMotion.reduced ? 1 : 1.15 - 0.15 * Math.min(spring.value, 1.1)
 
         Column {
             id: content
@@ -75,10 +80,11 @@ Overlay {
                     width: parent.width - 32
                     spacing: 4
                     KitText {
+                        objectName: "alertTitle"
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
                         text: root.title
-                        font: KitTheme.headline
+                        textStyle: "headline"
                         wrapMode: Text.WordWrap
                         elide: Text.ElideNone
                     }
@@ -86,8 +92,9 @@ Overlay {
                         width: parent.width
                         visible: root.message !== ""
                         horizontalAlignment: Text.AlignHCenter
+                        objectName: "alertMessage"
                         text: root.message
-                        font: KitTheme.footnote
+                        textStyle: "footnote"
                         wrapMode: Text.WordWrap
                         elide: Text.ElideNone
                     }
@@ -96,7 +103,7 @@ Overlay {
             Rectangle { width: parent.width; height: KitTheme.hairline; color: KitTheme.separator }
             Grid {
                 width: parent.width
-                columns: root.actions.length === 2 ? 2 : 1
+                columns: root.stacked ? 1 : 2
                 Repeater {
                     model: root.actions
                     delegate: Item {
@@ -104,33 +111,37 @@ Overlay {
                         required property int index
                         required property var modelData
                         objectName: "alertAction" + index
-                        width: root.actions.length === 2 ? content.width / 2 : content.width
-                        height: 44
+                        width: root.stacked ? content.width : content.width / 2
+                        height: Math.max(44, actionLabel.implicitHeight + 2 * KitTheme.spacing.m)
                         Rectangle {
                             anchors.fill: parent
                             color: KitTheme.pressedFill
                             opacity: tap.pressed ? 1 : 0
                         }
                         Rectangle {
-                            visible: root.actions.length === 2 ? btn.index === 0 : false
+                            visible: !root.stacked && btn.index === 0
                             anchors.right: parent.right
                             width: KitTheme.hairline
                             height: parent.height
                             color: KitTheme.separator
                         }
                         Rectangle {
-                            visible: root.actions.length !== 2 && btn.index > 0
+                            visible: root.stacked && btn.index > 0
                             width: parent.width
                             height: KitTheme.hairline
                             color: KitTheme.separator
                         }
                         KitText {
+                            id: actionLabel
+                            objectName: "alertActionLabel"
                             anchors.centerIn: parent
+                            width: Math.min(implicitWidth, parent.width - 2 * KitTheme.spacing.l)
+                            horizontalAlignment: Text.AlignHCenter
                             text: modelData.text
-                            font.family: KitTheme.fontFamily
-                            font.pixelSize: 17
-                            font.weight: modelData.bold ? Font.DemiBold : Font.Normal
+                            textStyle: "body"
+                            emphasized: modelData.bold === true
                             color: modelData.destructive ? KitTheme.red : KitTheme.accent
+                            wrapMode: Text.WordWrap
                             elide: Text.ElideNone
                         }
                         MouseArea { id: tap; anchors.fill: parent; onClicked: root._pick(btn.index) }

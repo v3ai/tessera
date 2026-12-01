@@ -5,6 +5,8 @@
 //   ListRow { title: "Delete all"; destructive: true }
 //   ListRow { iconName: "wifi"; iconColor: KitTheme.blue; title: "Wi-Fi" }  coloured icon tile
 // Extra custom trailing content goes into `trailingContent` (default property).
+// At accessibility text sizes (`stacked`) the value moves under the title, text wraps instead of
+// truncating and the row grows with the text (foundations spec 3.8).
 import QtQuick
 
 Item {
@@ -25,13 +27,18 @@ Item {
     property real cornerRadius: 0           // set by ListSection (inset sections round the first/last row)
     property bool showSeparator: !isLast
     readonly property bool pressed: area.pressed && selectable && !showSwitch
+    // Value under the title instead of trailing (accessibility text sizes).
+    readonly property bool stacked: KitTheme.isAccessibilitySize
+    // The card colour behind this row (ListSection / GroupedListView draw it): elevated in overlays.
+    readonly property color backgroundColor: KitTheme.bg("secondaryGrouped", row.Elevation.elevated)
     default property alias trailingContent: trailing.data
     signal clicked()
     signal toggled(bool on)
     signal longPressed(real x, real y)      // in row coordinates
 
     implicitWidth: parent ? parent.width : 320
-    implicitHeight: Math.max(KitTheme.rowHeight, textCol.implicitHeight + 2 * 11)
+    // Minimum height grows with the text at large sizes: max(44, body leading + 22).
+    implicitHeight: Math.max(KitTheme.rowHeight, KitTheme.leading.body + 22, textCol.implicitHeight + 2 * 11)
     width: parent ? parent.width : implicitWidth
     opacity: enabled ? 1 : 0.4
 
@@ -55,13 +62,13 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: KitTheme.iconTile
         height: KitTheme.iconTile
-        radius: 7
+        radius: KitTheme.radius.iconTile
         color: row.iconColor
         KitIcon {
             anchors.centerIn: parent
             name: row.iconName
             size: 18
-            color: "#FFFFFF"
+            color: KitTheme.accentForeground
         }
     }
 
@@ -76,13 +83,24 @@ Item {
             width: parent.width
             text: row.title
             color: row.destructive ? KitTheme.red : KitTheme.label
+            wrapMode: row.stacked ? Text.WordWrap : Text.NoWrap
+            elide: row.stacked ? Text.ElideNone : Text.ElideRight
+        }
+        KitText {
+            objectName: row.stacked ? "rowValue" : "rowValueStacked"
+            width: parent.width
+            visible: row.stacked && row.value !== ""
+            text: row.value
+            color: KitTheme.secondaryLabel
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
         }
         KitText {
             objectName: "rowSubtitle"
             width: parent.width
             visible: row.subtitle !== ""
             text: row.subtitle
-            font: KitTheme.footnote
+            textStyle: "footnote"
             color: KitTheme.secondaryLabel
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
@@ -95,8 +113,8 @@ Item {
         x: row.width - width - KitTheme.margin
         spacing: KitTheme.spacing.s
         KitText {
-            objectName: "rowValue"
-            visible: row.value !== ""
+            objectName: row.stacked ? "rowValueTrailing" : "rowValue"
+            visible: row.value !== "" && !row.stacked
             anchors.verticalCenter: parent.verticalCenter
             text: row.value
             color: KitTheme.secondaryLabel

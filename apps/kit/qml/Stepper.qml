@@ -24,7 +24,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: 8
+        radius: KitTheme.radius.medium
         color: KitTheme.tertiaryFill
     }
     Rectangle {
@@ -45,7 +45,7 @@ Item {
             readonly property bool atLimit: modelData.d < 0 ? root.value <= root.from : root.value >= root.to
             Rectangle {
                 anchors.fill: parent
-                radius: 8
+                radius: KitTheme.radius.medium
                 color: KitTheme.pressedFill
                 opacity: area.pressed && !parent.atLimit ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }

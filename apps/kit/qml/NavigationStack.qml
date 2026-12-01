@@ -8,6 +8,8 @@
 // third of the speed and dims (parallax). Dragging from the left edge pops
 // interactively: the finger drives the transition 1:1 and the release velocity
 // hands over to a spring. Pages get `stack` set to this NavigationStack.
+// With reduce motion a push or pop by tap cross-fades the pages instead (no slide, no dim);
+// the finger-driven back swipe still slides.
 import QtQuick
 
 Item {
@@ -27,6 +29,8 @@ Item {
     property var _pages: []
     property bool _popping: false
     property bool _dragging: false
+    // The running transition is a reduce-motion cross-fade (top page opacity = progress, x = 0).
+    property bool _fade: false
     readonly property real _edge: 22              // width of the back-swipe start strip
 
     clip: true
@@ -34,8 +38,7 @@ Item {
     KitSpring {
         id: slide
         value: 1
-        response: 0.42
-        dampingFraction: 1.0
+        preset: nav._fade ? KitMotion.fade : KitMotion.push
         epsilon: 0.0005
         onSettled: nav._finish()
     }
@@ -77,6 +80,7 @@ Item {
             slide.snapTo(1)
             _layout()
         } else {
+            _fade = KitMotion.reduced
             slide.snapTo(0)
             _layout()
             slide.animateTo(1, 0)
@@ -89,6 +93,8 @@ Item {
         if (_pages.length < 2 || _popping)
             return
         _popping = true
+        if (!_dragging)
+            _fade = KitMotion.reduced
         slide.animateTo(0, 0)
     }
 
@@ -113,6 +119,7 @@ Item {
             slide.snapTo(1)
             popped()
         }
+        _fade = false
         _layout()
     }
 
@@ -127,16 +134,19 @@ Item {
             page.z = i * 2
             if (i === n - 1) {
                 page.visible = true
-                page.x = Math.max(0, (1 - p) * nav.width)
+                page.x = _fade ? 0 : Math.max(0, (1 - p) * nav.width)
+                page.opacity = _fade ? KitMotion.clamp(p, 0, 1) : 1
             } else if (i === n - 2) {
                 page.visible = p < 1
-                page.x = -parallax * nav.width * p
+                page.x = _fade ? 0 : -parallax * nav.width * p
+                page.opacity = 1
             } else {
                 page.visible = false
                 page.x = 0
+                page.opacity = 1
             }
         }
-        const below = n >= 2
+        const below = n >= 2 && !_fade
         dim.visible = below && p < 1
         dim.z = (n - 1) * 2 - 1
         dim.opacity = p * 0.14
@@ -191,6 +201,7 @@ Item {
             onActiveChanged: {
                 if (active) {
                     nav._dragging = true
+                    nav._fade = false
                     slide.snapTo(1)
                     return
                 }
@@ -198,15 +209,17 @@ Item {
                 if (nav.depth < 2)
                     return
                 const w = nav.width
-                const vx = centroid.velocity.x
-                const dx = translation.x
-                // Where the page would come to rest if flung: past half way pops.
-                if (KitMotion.project(dx, vx) > w * 0.5 || dx > w * 0.5) {
+                // Finger velocity tracked by the spring (progress/s; 0 if the finger rested
+                // 80 ms before lifting), converted to pt/s to the right.
+                const vx = -slide.releaseVelocity() * w
+                const dx = (1 - slide.value) * w
+                // Pop when the projected resting point is past half way, unless the finger is
+                // moving back left (motion spec 4.4). No haptic.
+                if (vx >= -100 && KitMotion.project(dx, vx) > w * 0.5) {
                     nav._popping = true
-                    KitHaptics.impact(KitHaptics.Light)
-                    slide.animateTo(0, -vx / w)
+                    slide.animateTo(0)
                 } else {
-                    slide.animateTo(1, -vx / w)
+                    slide.animateTo(1)
                 }
             }
             onTranslationChanged: {

@@ -62,16 +62,24 @@ Item {
         visible: section.header !== ""
         elide: Text.ElideRight
     }
-    Rectangle {
+    // Card colour: the grouped row background, elevated inside sheets and other overlays.
+    readonly property color cardColor: KitTheme.bg("secondaryGrouped", section.Elevation.elevated)
+    Item {
         id: card
         objectName: "sectionCard"
         y: headerText.height
         x: section.inset ? KitTheme.insetMargin : 0
         width: section.width - 2 * x
         height: rowCol.childrenRect.height
-        radius: section.inset ? KitTheme.radius.medium + 2 : 0
-        color: KitTheme.groupedRowBackground
+        readonly property real radius: section.inset ? KitTheme.radius.groupedCard : 0
+        readonly property color color: section.cardColor
         clip: section.inset
+        // Continuous corners (foundations spec 6.1); plain fill when not inset.
+        ContinuousRect {
+            anchors.fill: parent
+            radius: card.radius
+            color: card.color
+        }
         Column {
             id: rowCol
             width: parent.width

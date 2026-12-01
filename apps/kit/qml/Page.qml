@@ -19,7 +19,7 @@ Item {
     property string backTitle: ""            // default: previous page title, else "Back"
     property bool showBackButton: true
     property Flickable flickable: null
-    property color backgroundColor: KitTheme.groupedBackground
+    property color backgroundColor: KitTheme.bg("grouped", page.Elevation.elevated)
     // Set by NavigationStack; null when the page is used on its own.
     property var stack: null
     default property alias content: body.data

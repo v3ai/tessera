@@ -23,9 +23,7 @@ Item {
         anchors.centerIn: parent
         visible: !root.dot
         text: root.label
-        color: "#FFFFFF"
-        font.family: KitTheme.fontFamily
-        font.pixelSize: 12
-        font.weight: Font.DemiBold
+        color: KitTheme.accentForeground
+        font: KitTheme.fixed.badge
     }
 }

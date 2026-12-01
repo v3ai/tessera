@@ -34,10 +34,10 @@ Item {
         KitText {
             anchors.centerIn: parent
             text: root.initials
-            color: "#FFFFFF"
+            color: KitTheme.accentForeground
             font.family: KitTheme.fontFamily
             font.pixelSize: root.size * 0.4
-            font.weight: Font.DemiBold
+            font.weight: KitTheme.weight(Font.DemiBold)
         }
     }
     Image {

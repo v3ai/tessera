@@ -61,6 +61,78 @@ TestCase {
             mouseRelease(item, x1, y1)
     }
 
+    function init() {
+        KitSettings.clearOverrides()
+        KitHaptics.reset()
+    }
+    function cleanupTestCase() { KitSettings.clearOverrides() }
+
+    function pushed() {
+        const nav = createTemporaryObject(stackComp, tc)
+        nav.push(plainPage, {})
+        tryCompare(nav, "progress", 1, 3000)
+        wait(50)
+        return nav
+    }
+
+    // Motion spec 4.4 / K1: a short drag that rests before lifting cancels (projection 60 pt).
+    function test_edgeSwipeRestThenReleaseCancels() {
+        const nav = pushed()
+        mousePress(nav, 6, 400)
+        for (let i = 1; i <= 10; ++i)
+            mouseMove(nav, 6 + 6 * i, 400, 60)         // 60 pt over 600 ms
+        wait(300)                                       // rest
+        mouseRelease(nav, 66, 400)
+        tryCompare(nav, "progress", 1, 3000)
+        compare(nav.depth, 2)
+        compare(KitHaptics.eventCount, 0)
+    }
+
+    // A quick 80 pt flick projects past half the width: pop. No haptic.
+    function test_edgeFlickPops() {
+        const nav = pushed()
+        mousePress(nav, 6, 400)
+        for (let i = 1; i <= 6; ++i)
+            mouseMove(nav, 6 + 80 * i / 6, 400, 10)     // 80 pt in 60 ms
+        mouseRelease(nav, 86, 400)
+        tryCompare(nav, "depth", 1, 3000)
+        compare(KitHaptics.eventCount, 0)
+    }
+
+    // Past 70 % but moving back left when lifting: the swipe is cancelled.
+    function test_edgeSwipeMovingBackLeftCancels() {
+        const nav = pushed()
+        mousePress(nav, 6, 400)
+        for (let i = 1; i <= 10; ++i)
+            mouseMove(nav, 6 + 29 * i, 400, 20)         // to x = 296 (75 %)
+        for (let i = 1; i <= 8; ++i)
+            mouseMove(nav, 296 - 5 * i, 400, 16)        // back left at ~300 pt/s for 128 ms
+        mouseRelease(nav, 256, 400)
+        tryCompare(nav, "progress", 1, 3000)
+        compare(nav.depth, 2)
+    }
+
+    // Motion spec 7.1 / K5: with reduce motion a push cross-fades; nothing slides.
+    function test_reduceMotionPushCrossFades() {
+        KitSettings.setOverride("reduceMotion", true)
+        const nav = createTemporaryObject(stackComp, tc)
+        const root = nav.currentPage
+        const p = nav.push(plainPage, {})
+        wait(100)
+        verify(p.opacity > 0 && p.opacity < 1, "opacity " + p.opacity)
+        compare(p.x, 0)
+        compare(root.x, 0)
+        tryCompare(p, "opacity", 1, 1000)
+        tryCompare(nav, "progress", 1, 1000)
+        // Pop by tap fades the page out.
+        mouseClick(find(p, "navBack"))
+        wait(80)
+        compare(p.x, 0)
+        verify(p.opacity < 1)
+        tryCompare(nav, "depth", 1, 3000)
+        compare(nav.currentPage.opacity, 1)
+    }
+
     function test_pushPopAndBackButton() {
         const nav = createTemporaryObject(stackComp, tc)
         compare(nav.depth, 1)

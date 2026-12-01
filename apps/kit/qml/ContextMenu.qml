@@ -65,6 +65,7 @@ Overlay {
         anchors.fill: parent
         opacity: KitMotion.clamp(spring.value, 0, 1)
         Backdrop {
+            objectName: "contextMenuBackdrop"
             anchors.fill: parent
             source: root._blurSource
         }
@@ -80,15 +81,16 @@ Overlay {
         objectName: "contextMenuCard"
         width: 250
         height: col.height
-        radius: 14
-        color: KitTheme.tertiaryBackground
+        radius: KitTheme.radius.menu
+        color: KitTheme.bg("secondaryGrouped", root.Elevation.elevated)
         clip: true
         // Open below the touch point when there is room, else above; keep inside the window.
         readonly property bool below: root._py + height + 16 < root.height - KitTheme.safeBottom
         x: KitMotion.clamp(root._px - width / 2, KitTheme.spacing.l, root.width - width - KitTheme.spacing.l)
         y: below ? root._py + 12 : Math.max(KitTheme.spacing.l, root._py - height - 12)
         opacity: KitMotion.clamp(spring.value * 1.4, 0, 1)
-        scale: 0.7 + 0.3 * Math.min(spring.value, 1.08)
+        // Reduce motion: fade only, no bloom.
+        scale: KitMotion.reduced ? 1 : 0.7 + 0.3 * Math.min(spring.value, 1.08)
         transformOrigin: below ? Item.Top : Item.Bottom
 
         Column {
@@ -102,7 +104,7 @@ Overlay {
                     required property var modelData
                     objectName: "menuItem" + index
                     width: col.width
-                    height: 46
+                    height: Math.max(46, itemLabel.implicitHeight + 2 * KitTheme.spacing.m)
                     Rectangle {
                         anchors.fill: parent
                         color: KitTheme.pressedFill
@@ -115,9 +117,11 @@ Overlay {
                         color: KitTheme.separator
                     }
                     KitText {
+                        id: itemLabel
                         x: KitTheme.spacing.l
                         width: parent.width - 2 * KitTheme.spacing.l - 28
                         anchors.verticalCenter: parent.verticalCenter
+                        wrapMode: KitTheme.isAccessibilitySize ? Text.WordWrap : Text.NoWrap
                         text: modelData.text
                         color: modelData.destructive ? KitTheme.red : KitTheme.label
                     }

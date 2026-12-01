@@ -33,7 +33,7 @@ Item {
         objectName: "searchBox"
         width: root.width - root._cancelWidth * root._reveal
         height: parent.height
-        radius: 10
+        radius: height / 2
         color: KitTheme.tertiaryFill
 
         KitIcon {
@@ -78,7 +78,7 @@ Item {
                 anchors.centerIn: parent
                 width: 16
                 height: 16
-                radius: 8
+                radius: width / 2
                 color: KitTheme.secondaryLabel
                 KitIcon { anchors.centerIn: parent; name: "xmark"; size: 10; strokeWidth: 3; color: KitTheme.background }
             }

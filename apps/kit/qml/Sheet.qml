@@ -13,6 +13,9 @@
 // A window resize (on-screen keyboard, rotation) keeps the sheet on its detent. Drag the header
 // area (grabber and title) to move between detents. `position` is the sheet's top edge in px, `detent`
 // the current stop ("medium" | "large" | "").
+// Presented by a tap the sheet rises with a critically damped spring (no overshoot); a downward
+// fling dismisses with the momentum spring. No haptics. With reduce motion a tap present/dismiss
+// fades the sheet in/out at its detent instead of sliding (a finger drag still moves it).
 import QtQuick
 
 Overlay {
@@ -25,7 +28,7 @@ Overlay {
     property bool showHeader: true
     property Item leading: null             // header slot, left (e.g. a Cancel button)
     property Item trailing: null            // header slot, right (e.g. a Done button)
-    property color backgroundColor: KitTheme.groupedBackground
+    property color backgroundColor: KitTheme.bg("grouped", root.Elevation.elevated)
     default property alias content: body.data
     readonly property bool presented: _target !== ""
     readonly property string detent: _target
@@ -38,7 +41,7 @@ Overlay {
     property string _target: ""
     property bool _dragging: false
 
-    visible: presented || spring.running || spring.value < hiddenY - 0.5
+    visible: presented || spring.running || fader.running || spring.value < hiddenY - 0.5
     // A sheet animating away no longer takes input: taps go to the page underneath
     // straight away (an interactive drag keeps `presented` true until release).
     enabled: presented
@@ -50,11 +53,22 @@ Overlay {
     onLeadingChanged: if (leading) leading.parent = leadingSlot
     onTrailingChanged: if (trailing) trailing.parent = trailingSlot
 
+    // Position of the top edge. Tap presentation: response 0.45, damping 1 (motion spec 4.5).
     KitSpring {
         id: spring
         response: 0.45
-        dampingFraction: 0.92
+        dampingFraction: 1.0
     }
+    // Opacity of the card (reduce motion: fade in/out instead of sliding).
+    KitSpring {
+        id: fader
+        value: 1
+        preset: KitMotion.fade
+        epsilon: 0.0005
+        onSettled: if (!root.presented && value < 0.5) { spring.snapTo(root.hiddenY); value = 1 }
+    }
+    readonly property real fade: fader.value
+    readonly property var _settle: ({ response: 0.45, dampingFraction: 1.0 })
 
     function _y(d) { return d === "large" ? largeY : mediumY }
     function _snapDetents() {
@@ -68,24 +82,40 @@ Overlay {
         let d = detent !== undefined ? detent : (detents.indexOf("medium") >= 0 ? "medium" : detents[0])
         if (detents.indexOf(d) < 0)
             d = detents[0]
-        if (!presented)
-            KitHaptics.impact(KitHaptics.Light)
+        const wasPresented = presented
         _target = d
-        if (!presented || spring.value > hiddenY - 1)
+        if (KitMotion.reduced) {
+            // Fade in at the detent: no slide.
+            if (!wasPresented || spring.value > hiddenY - 1)
+                fader.snapTo(0)
+            spring.stop()
+            spring.snapTo(_y(d))
+            fader.animateTo(1, 0)
+            return
+        }
+        fader.snapTo(1)
+        if (!wasPresented || spring.value > hiddenY - 1)
             spring.snapTo(hiddenY)
+        spring.preset = root._settle
         spring.animateTo(_y(d), 0)
     }
     function dismiss() {
         if (!presented)
             return
         _target = ""
-        spring.animateTo(hiddenY, 0)
+        if (KitMotion.reduced) {
+            fader.animateTo(0, 0)
+        } else {
+            spring.preset = root._settle
+            spring.animateTo(hiddenY, 0)
+        }
         dismissed()
     }
     function setDetent(d) {
         if (!presented || detents.indexOf(d) < 0)
             return
         _target = d
+        spring.preset = root._settle
         spring.animateTo(_y(d), 0)
     }
 
@@ -93,8 +123,8 @@ Overlay {
     Rectangle {
         id: dim
         anchors.fill: parent
-        color: "#000000"
-        opacity: KitMotion.map(root.position, root.hiddenY, root.mediumY, 0, KitTheme.dark ? 0.55 : 0.35)
+        color: KitTheme.dim.modal
+        opacity: KitMotion.map(root.position, root.hiddenY, root.mediumY, 0, 1) * root.fade
         visible: opacity > 0.001
         MouseArea {
             anchors.fill: parent
@@ -113,6 +143,7 @@ Overlay {
         radius: KitTheme.radius.medium + 4
         color: root.backgroundColor
         clip: true
+        opacity: root.fade
 
         Item {
             id: header
@@ -125,7 +156,7 @@ Overlay {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 36
                 height: 5
-                radius: 2.5
+                radius: height / 2
                 color: KitTheme.tertiaryLabel
             }
             Item {
@@ -160,26 +191,36 @@ Overlay {
                 onActiveChanged: {
                     if (active) {
                         spring.stop()
+                        fader.snapTo(1)
                         start = spring.value
                         return
                     }
-                    const v = centroid.velocity.y
+                    // Finger velocity tracked by the spring (0 after an 80 ms rest), pt/s downwards.
+                    const v = spring.releaseVelocity()
                     const projected = KitMotion.project(spring.value, v)
                     const stops = root._snapDetents()
                     stops.push({ name: "", y: root.hiddenY })
                     let best = stops[0]
-                    for (const s of stops)
+                    let lowest = stops[0]
+                    for (const s of stops) {
                         if (Math.abs(s.y - projected) < Math.abs(best.y - projected))
                             best = s
+                        if (s.name !== "" && (lowest.name === "" || s.y > lowest.y))
+                            lowest = s
+                    }
+                    // A decisive downward fling from the lowest detent always dismisses.
+                    if (v > 1000 && spring.value >= lowest.y - 1)
+                        best = stops[stops.length - 1]
                     if (best.name === "") {
                         root._target = ""
-                        spring.animateTo(root.hiddenY, v)
+                        // Dismissal with momentum: a touch of settle (motion spec 4.5).
+                        spring.preset = v > 300 ? KitMotion.momentum : root._settle
+                        spring.animateTo(root.hiddenY)
                         root.dismissed()
                     } else {
                         root._target = best.name
-                        if (best.y !== spring.value)
-                            KitHaptics.selection()
-                        spring.animateTo(best.y, v)
+                        spring.preset = root._settle
+                        spring.animateTo(best.y)
                     }
                 }
                 onTranslationChanged: if (active) spring.snapTo(drag.start + translation.y)
