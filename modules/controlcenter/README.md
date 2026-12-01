@@ -69,5 +69,6 @@ scripts/build.sh && ctest --test-dir build -L controlcenter --output-on-failure
 build/bin/tessera-shot --state '{"ccOpen":true}' --out modules/controlcenter/screens/cc.png
 build/bin/tessera-shot --state '{"ccOpen":true}' --dark --out modules/controlcenter/screens/cc-dark.png
 build/bin/tessera-shot --script '[{"drag":{"from":[350,4],"to":[350,300],"ms":250,"release":false}}]' --out modules/controlcenter/screens/cc-pull-mid.png
+build/bin/tessera-shot --state '{"ccOpen":true}' --script '[{"wait":600},{"drag":{"from":[242,380],"to":[242,280],"ms":400,"release":false}},{"wait":200}]' --out modules/controlcenter/screens/cc-brightness-drag.png   # no OSD HUD while CC is open
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```
