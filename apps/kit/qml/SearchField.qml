@@ -2,7 +2,9 @@
 //   SearchField { placeholder: "Search"; onTextEdited: filter(text); onCancelled: ... }
 import QtQuick
 
-Item {
+// The root is a FocusScope around the editor: forceActiveFocus() (Item's own) focuses the editor
+// and shows the keyboard; clearing the editor's focus leaves the scope too.
+FocusScope {
     id: root
     property string text
     property string placeholder: "Search"
@@ -18,11 +20,10 @@ Item {
     function cancel() {
         field.text = ""
         root.text = ""
-        field.focus = false
+        root.focus = false
         root.textEdited("")
         root.cancelled()
     }
-    function forceActiveFocus() { field.forceActiveFocus() }
 
     readonly property real _cancelWidth: cancelLabel.implicitWidth + KitTheme.spacing.m
     property real _reveal: active ? 1 : 0
@@ -57,7 +58,9 @@ Item {
             inputMethodHints: Qt.ImhNoPredictiveText
             EnterKey.type: Qt.EnterKeySearch
             onTextEdited: { root.text = text; root.textEdited(text) }
-            onAccepted: { root.accepted(); focus = false }
+            onAccepted: { root.accepted(); root.focus = false }
+            focus: true                                  // the scope's focus item
+            onFocusChanged: if (!focus) { root.focus = false; focus = true }
             Binding { target: field; property: "text"; value: root.text }
         }
         KitText {

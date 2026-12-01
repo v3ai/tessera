@@ -12,7 +12,6 @@ import QtQuick
 Item {
     id: root
     property bool checked: false
-    property bool enabled: true
     property color tint: KitTheme.switchOn
     property bool classic: KitTheme.classicSwitch
     readonly property bool pressed: mouse.pressed

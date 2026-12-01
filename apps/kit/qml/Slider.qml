@@ -17,7 +17,6 @@ Item {
     property real value: 0
     property real stepSize: 0            // 0 = continuous
     property color tint: KitTheme.accent
-    property bool enabled: true
     // Kit default stays true while apps migrate (docs/core-requests/kit.md); the spec default is false.
     property bool jumpToTap: true
     property bool momentum: true
