@@ -138,14 +138,15 @@ private Q_SLOTS:
             h.selection();
         QVERIFY(t.elapsed() < 30);
         QCOMPARE(h.eventCount(), 1);
-        // other sources have their own budget; impacts are never limited
+        // other sources have their own budget; impacts of different styles are not limited
+        // (the same style within 50 ms is: hapticsAreRateLimited)
         QObject a, b;
         h.selection(&a);
         h.selection(&b);
         h.selection(&a);
         QCOMPARE(h.eventCount(), 3);
         h.impact(KitHaptics::Light);
-        h.impact(KitHaptics::Light);
+        h.impact(KitHaptics::Medium);
         QCOMPARE(h.eventCount(), 5);
         QTest::qWait(KitHaptics::selectionInterval + 10);
         h.selection();

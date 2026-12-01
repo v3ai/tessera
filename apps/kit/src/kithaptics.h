@@ -50,6 +50,7 @@ Q_SIGNALS:
 
 private:
     void sendToFeedbackd(const QString &event);
+    void emitEvent(const QString &event, bool sourcedSelection);
 
 public:
     static constexpr int selectionInterval = 35;

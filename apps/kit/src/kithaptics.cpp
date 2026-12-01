@@ -100,7 +100,9 @@ void KitHaptics::selection(QObject *source)
     if (m_lastSelection.size() > 64) // forget stale sources (destroyed controls)
         m_lastSelection.clear();
     m_lastSelection.insert(source, now);
-    trigger(QStringLiteral("selection"));
+    // A control passing itself has its own budget; anonymous ticks also wait 35 ms after any
+    // haptic (motion spec 6.4).
+    emitEvent(QStringLiteral("selection"), source != nullptr);
 }
 
 void KitHaptics::impact(int style)
@@ -131,16 +133,22 @@ void KitHaptics::reset()
 
 void KitHaptics::trigger(const QString &eventName)
 {
+    emitEvent(eventName, false);
+}
+
+void KitHaptics::emitEvent(const QString &eventName, bool sourcedSelection)
+{
     // Settings > Sounds & Haptics > System Haptics (settings.json sound.haptics) silences every app.
     if (!m_enabled || !KitSettings::systemHaptics())
         return;
     const QString event = eventName == QLatin1String("long-press") ? QStringLiteral("impact-medium") : eventName;
     // Rate limits (motion spec 6.4): a selection tick within 35 ms of the previous haptic and an
     // impact within 50 ms of the previous impact of the same style are dropped (fast wheel
-    // spins, repeated threshold crossings). Notifications always play.
+    // spins, repeated threshold crossings). Notifications always play. Selection ticks of a
+    // control that passed itself were limited per source in selection() already.
     const qint64 now = m_clock.elapsed();
     if (event == QLatin1String("selection")) {
-        if (m_lastAny >= 0 && now - m_lastAny < 35)
+        if (!sourcedSelection && m_lastAny >= 0 && now - m_lastAny < selectionInterval)
             return;
     } else if (event.startsWith(QLatin1String("impact-"))) {
         const qint64 last = m_lastImpact.value(event, -1);
