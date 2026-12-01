@@ -175,9 +175,19 @@ Item {
     SpringValue { id: toastAppear; preset: Motion.bouncy }
     SpringValue { id: toastPulse; preset: Motion.bouncy; value: 0 }
 
+    // One blur of the underlay for the pill and the toast: sliding, stretching and
+    // bouncing them then costs no re-capture and re-blur (~7 passes) per frame.
+    SharedBackdrop {
+        id: osdBackdrop
+        active: pill.visible || toastItem.visible
+        blur: Theme.materials.thick.blur
+        secondBlur: Theme.materials.thin.blur
+    }
+
     OsdPill {
         id: pill
         objectName: "osdHud"
+        sharedBackdrop: osdBackdrop
         visible: root.kind !== "" || appear.value > 0.005
         side: root.keySide
         readonly property real a: Motion.clamp(appear.value, 0, 1.2)
@@ -216,6 +226,7 @@ Item {
     OsdToast {
         id: toastItem
         objectName: "osdToast"
+        sharedBackdrop: osdBackdrop
         text: root.toastText
         iconName: root._toastIcon
         slashed: root._toastSlashed

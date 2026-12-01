@@ -40,6 +40,29 @@ Item {
             tryVerify(function() { return osd.appearValue > 0.99 && !osd.appearing }, 3000)
         }
 
+        // Performance guard: pill and toast sample the OSD's one SharedBackdrop instead of
+        // each blurring on its own while they slide and bounce.
+        function test_glassSharesOneBlur() {
+            var pill = findChild(osd, "osdHud")
+            var toast = findChild(osd, "osdToast")
+            verify(pill.sharedBackdrop !== null)
+            compare(toast.sharedBackdrop, pill.sharedBackdrop)
+            var loose = []
+            function walk(it, inPatch) {
+                if (it.backdrop !== undefined && it.shared !== undefined && it.kind !== undefined) {
+                    if (it.backdrop !== pill.sharedBackdrop)
+                        loose.push("patch " + it.kind)
+                    inPatch = true
+                }
+                if (!inPatch && it._rect !== undefined && it.live !== undefined && it.kind !== undefined)
+                    loose.push("material " + it.kind)
+                for (var i = 0; i < it.children.length; ++i)
+                    walk(it.children[i], inPatch)
+            }
+            walk(osd, false)
+            compare(loose, [])
+        }
+
         function test_volumeKeyShowsHud() {
             var hud = findChild(osd, "osdHud")
             tryVerify(function() { return !hud.visible }, 3000)
