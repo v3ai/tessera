@@ -29,6 +29,10 @@ class QWaylandSurface;
 // configured in surface units = points / surfaceScale (Compositor.qml sets
 // surfaceScale = output.scaleFactor / devicePixelRatio; FP4: 3 / 2.75).
 //
+// Idle inhibit: idleInhibitors counts windows of the active root (and its dialogs)
+// whose surface holds a zwp_idle_inhibitor_v1; shell/Main.qml mirrors it into
+// PowerController.inhibitIdle()/uninhibitIdle(), so video playback keeps the screen on.
+//
 // Keyboard focus: the focus window gets the seat's keyboard focus unless the
 // shell is locked or a shell text overlay (search) is open. Qt focus/text-input
 // focus is moved by AppWindowLayer (ShellSurfaceItem.takeFocus()).
@@ -57,6 +61,10 @@ class AppWindowModel : public QAbstractListModel
     // Item units per client surface unit. W: core (Compositor.qml)
     Q_PROPERTY(qreal surfaceScale READ surfaceScale WRITE setSurfaceScale NOTIFY surfaceScaleChanged)
     // ms to wait after close() before SIGTERM/SIGKILL of an unresponsive client.
+    // Number of idle inhibitors held by windows on screen (the active root and its
+    // dialogs): zwp_idle_inhibitor_v1 surfaces (video players), plus setIdleInhibit()
+    // on mock windows. The shell forwards it to PowerController (Main.qml).
+    Q_PROPERTY(int idleInhibitors READ idleInhibitors NOTIFY idleInhibitorsChanged)
     Q_PROPERTY(int killTimeoutMs READ killTimeoutMs WRITE setKillTimeoutMs NOTIFY killTimeoutMsChanged)
 
 public:
@@ -98,6 +106,7 @@ public:
     void setFullscreenSize(const QSizeF &size);
     qreal surfaceScale() const { return m_surfaceScale; }
     void setSurfaceScale(qreal scale);
+    int idleInhibitors() const { return m_idleInhibitors; }
     int killTimeoutMs() const { return m_killTimeoutMs; }
     void setKillTimeoutMs(int ms);
 
@@ -116,6 +125,8 @@ public:
     // process gets SIGTERM, then SIGKILL.
     Q_INVOKABLE void close(int windowId);
     Q_INVOKABLE void closeAll();
+    // Idle inhibit of a mock window (stands in for a client's zwp_idle_inhibitor_v1).
+    Q_INVOKABLE void setIdleInhibit(int windowId, bool inhibit);
 
     Q_INVOKABLE int rowOf(int windowId) const;
     // Root (app) window of appId or -1.
@@ -133,6 +144,7 @@ Q_SIGNALS:
     void fullscreenSizeChanged();
     void surfaceScaleChanged();
     void killTimeoutMsChanged();
+    void idleInhibitorsChanged();
     void windowAdded(int windowId);
     void windowRemoved(int windowId);
 
@@ -147,6 +159,7 @@ private:
         qint64 pid = 0;
         bool mock = false;
         bool fullscreen = false;
+        bool mockInhibit = false;
         QString color;
         QPointer<QWaylandXdgSurface> xdgSurface;
         QPointer<QWaylandXdgToplevel> toplevel;
@@ -163,6 +176,7 @@ private:
     void emitRowChanged(int windowId, const QList<int> &roles);
     void updateSeatFocus();
     void updateForeground();
+    void updateIdleInhibitors();
     void setParent(int windowId, QWaylandXdgToplevel *parentToplevel);
     int windowIdOf(const QWaylandXdgToplevel *toplevel) const;
     int newestChildOf(int windowId) const;
@@ -178,5 +192,6 @@ private:
     QSizeF m_fullscreenSize;
     qreal m_surfaceScale = 1.0;
     int m_killTimeoutMs = 3000;
+    int m_idleInhibitors = 0;
     QPointer<QWaylandCompositor> m_compositor;
 };

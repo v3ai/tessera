@@ -113,6 +113,19 @@ Item {
         target: ShellState
         function onWakeRequested(reason) { PowerController.wakeForEvent() }
     }
+    // Clients on screen holding a Wayland idle inhibitor (video players) keep the phone awake:
+    // mirror AppWindowModel.idleInhibitors into PowerController's counted inhibit.
+    property int appIdleInhibits: 0
+    function syncIdleInhibits() {
+        const n = AppWindowModel.idleInhibitors
+        while (appIdleInhibits < n) { PowerController.inhibitIdle(); appIdleInhibits++ }
+        while (appIdleInhibits > n) { PowerController.uninhibitIdle(); appIdleInhibits-- }
+    }
+    Connections {
+        target: AppWindowModel
+        function onIdleInhibitorsChanged() { shell.syncIdleInhibits() }
+    }
+    Component.onDestruction: { while (appIdleInhibits > 0) { PowerController.uninhibitIdle(); appIdleInhibits-- } }
     // A notification allowed to alert (DND/mute already applied by the store) lights a blanked or locked phone.
     property var notificationStore: Registry.object("NotificationStore")
     Connections {
@@ -135,5 +148,5 @@ Item {
 
     Binding { target: Backdrops; property: "underlay"; value: underlay }
     Binding { target: Backdrops; property: "wallpaper"; value: wallpaperSlot.item }
-    Component.onCompleted: Registry.registerObject("shell", shell)
+    Component.onCompleted: { Registry.registerObject("shell", shell); syncIdleInhibits() }
 }
