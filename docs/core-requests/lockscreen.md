@@ -76,7 +76,7 @@
 
 
 ## ShellState.lockAuthenticated (biometrics spec 7.4, task CO-1)
-- Status: open
+- Status: done (core property; the lock screen binds it and lists it on its Writes: line)
 - Need: `ShellState.lockAuthenticated` (bool, written by lockscreen: true while locked and face-matched, false
   on screen off / unlock), then add it to the lockscreen README `Writes:` line.
 - Why: notifications reveals "When Unlocked" previews after a match without depending on the lock screen.

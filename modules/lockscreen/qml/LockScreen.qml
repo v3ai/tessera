@@ -116,12 +116,12 @@ Item {
     // "Face unlock unavailable" on the pad for 3 s after a scan hit a busy camera / darkness.
     property bool faceUnavailableShown: false
     Timer { id: faceUnavailableTimer; interval: 3000; onTriggered: root.faceUnavailableShown = false }
-    // A match reveals "When Unlocked" notification previews (7.4; until core has
-    // ShellState.lockAuthenticated, docs/core-requests/lockscreen.md).
+    // A match reveals "When Unlocked" notification previews (7.4): NotificationStore follows
+    // ShellState.lockAuthenticated, which core clears on unlock and screen off.
     Binding {
-        target: NotificationStore
+        target: ShellState
         property: "lockAuthenticated"
-        value: root.faceMatched && ShellState.locked
+        value: root.faceMatched && ShellState.locked && ShellState.screenOn
     }
     // "Blink to unlock" after 1 s of waiting for a blink.
     property bool blinkHintShown: false

@@ -34,7 +34,7 @@ requests this work resolved, so their owners can mark them done in their own req
   covered in core.
 
 ## Lock screen writes lockAuthenticated (biometrics CO-1 follow-up)
-- Status: open (owners: lockscreen, notifications)
+- Status: done (lockscreen binds `ShellState.lockAuthenticated`; NotificationStore follows it by name)
 - Need: lockscreen adds `lockAuthenticated` to its README `Writes:` line and sets
   `ShellState.lockAuthenticated = true` on a face match while locked (core clears it on unlock and
   screen off, and ignores it while unlocked); notifications NT-1 reads `ShellState.lockAuthenticated`

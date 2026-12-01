@@ -1430,10 +1430,12 @@ Item {
             faceOn(100)
             wake()
             tryVerify(function() { return LockFace.matched })
+            verify(ShellState.lockAuthenticated)
             verify(NotificationStore.lockAuthenticated)
             verify(!NotificationStore.previewsHidden)
             tryCompare(body, "text", "See you at eight")
             ShellState.screenOn = false
+            verify(!ShellState.lockAuthenticated)
             verify(NotificationStore.previewsHidden)
             compare(body.text, "Notification")
             NotificationStore.clear()

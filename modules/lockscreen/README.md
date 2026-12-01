@@ -115,7 +115,7 @@ verifying and the keypad dims to 40 % only if the check takes over 150 ms. Delay
 
 **Face unlock (spec 7).** With face on, a padlock sits above the date; a wake scans once (power sends the intent on the key
 press), a match opens the padlock, shows "Swipe up to open", reveals "When Unlocked" notification previews
-(`NotificationStore.lockAuthenticated`) and lets the swipe unlock without the pad; "Open on Match" unlocks at once. Swiping up
+(`ShellState.lockAuthenticated`, which NotificationStore follows) and lets the swipe unlock without the pad; "Open on Match" unlocks at once. Swiping up
 opens the pad and rescans once; a match while the pad is open unlocks from the pad. The face key (left of 0) retries. Failed
 automatic scans are silent (padlock shake only); scans the user started also buzz. The pad shows why the passcode is needed
 (`requireReason`).
@@ -149,9 +149,9 @@ account  required pam_unix.so
 ## ShellState
 
 Reads: locked, screenOn, darkMode, reduceMotion, powerMenuOpen; Services: Media, Flashlight, Battery (charging); AppModel (camera);
-FaceAuth / PasscodeAuth when services provides them. Also sets `NotificationStore.lockAuthenticated` (face match while locked).
+FaceAuth / PasscodeAuth when services provides them.
 
-Writes: locked (false on successful unlock); lockProgress; pendingLaunchAppId (camera button sets it; cleared after the app was launched on unlock, or when the unlock is cancelled). Launches go through `ShellState.beginLaunch(appId, launchOrigin)`.
+Writes: locked (false on successful unlock); lockProgress; lockAuthenticated (true while locked, lit and face-matched); pendingLaunchAppId (camera button sets it; cleared after the app was launched on unlock, or when the unlock is cancelled). Launches go through `ShellState.beginLaunch(appId, launchOrigin)`.
 
 Rules: write only the properties listed here; anything else -> core-request. Progress values (`*Progress`) are 0..1 while a finger drags and are reset to 0 on release; the matching `*Open` bool is the settled state.
 
