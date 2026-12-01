@@ -12,8 +12,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-# Writable ShellState properties (MEMBER properties in shellstate.h).
-PROPS="$(grep -oE 'Q_PROPERTY\([A-Za-z]+ [A-Za-z]+ MEMBER' modules/core/src/shellstate.h | awk '{print $2}' | sort -u)"
+# Writable ShellState properties (MEMBER properties and READ ... WRITE ones in shellstate.h).
+PROPS="$(grep -oE 'Q_PROPERTY\([A-Za-z]+ [A-Za-z]+ (MEMBER|READ [A-Za-z]+ WRITE)' modules/core/src/shellstate.h | awk '{print $2}' | sort -u)"
 
 status=0
 for dir in modules/*/; do
