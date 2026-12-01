@@ -150,7 +150,10 @@ TestCase {
         compare(ContactStore.count, 0)
         tryCompare(findChild(nav, "emptyState"), "visible", true)
         compare(findChild(nav, "emptyState").title, "No Results for “bergx”")
-        mouseClick(findChild(nav, "searchCancel"))
+        // Cancel slides in with the field's focus (a spring); its centre is off the field until then.
+        const cancel = findChild(nav, "searchCancel")
+        tryCompare(cancel, "opacity", 1, 2000 * KitSettings.timeoutScale)
+        mouseClick(cancel)
         compare(ContactStore.filter, "")
         compare(ContactStore.count, ContactStore.totalCount)
         compare(findChild(nav, "emptyState").visible, false)
