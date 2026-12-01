@@ -382,6 +382,7 @@ Item {
             visible: opacity > 0.01
             enabled: root.padOpen && !root.exiting
             digits: LockAuth.digits
+            variableLength: LockAuth.variableLength
             keysEnabled: root.padOpen && !LockAuth.lockedOut && !LockAuth.busy && !root.exiting
             message: LockAuth.lockedOut
                      ? qsTr("Try again in %1").arg(root._lockoutText(LockAuth.lockoutRemaining))
