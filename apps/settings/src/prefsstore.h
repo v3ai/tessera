@@ -49,6 +49,11 @@ public:
     Q_INVOKABLE QVariant value(const QString &key, const QVariant &fallback = QVariant(), const QVariant &dependency = QVariant()) const;
     Q_INVOKABLE bool setValue(const QString &key, const QVariant &v);
     Q_INVOKABLE void remove(const QString &key);
+    // notifications.previews as "always" | "unlocked" | "never". Older files store a bool there
+    // (true -> "always", false -> "never"); it is read as such and replaced by the string on the next write.
+    Q_INVOKABLE QString previewsMode(const QVariant &dependency = QVariant()) const;
+    Q_INVOKABLE bool setPreviewsMode(const QString &mode);
+    static QString previewsModeFrom(const QVariant &stored);
     QJsonObject document() const;
 
     // shell.conf / wallpaper.ini (flat keys). Bools are written as true/false.

@@ -274,3 +274,26 @@ void PrefsStore::setWallpaper(const QString &variant, const QString &id)
     reloadWatches();
     bump();
 }
+
+QString PrefsStore::previewsModeFrom(const QVariant &stored)
+{
+    if (stored.typeId() == QMetaType::Bool)
+        return stored.toBool() ? QStringLiteral("always") : QStringLiteral("never");
+    const QString s = stored.toString();
+    if (s == QLatin1String("unlocked") || s == QLatin1String("never"))
+        return s;
+    return QStringLiteral("always");             // missing or unknown: the default
+}
+
+QString PrefsStore::previewsMode(const QVariant &) const
+{
+    return previewsModeFrom(value(QStringLiteral("notifications.previews")));
+}
+
+bool PrefsStore::setPreviewsMode(const QString &mode)
+{
+    if (mode != QLatin1String("always") && mode != QLatin1String("unlocked") && mode != QLatin1String("never"))
+        return false;
+    return setValue(QStringLiteral("notifications.previews"), mode);
+}
+

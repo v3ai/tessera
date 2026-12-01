@@ -51,6 +51,13 @@ Page {
                 onToggled: (on) => PrefsStore.setValue("sound.keyboardClicks", on)
             }
             ListRow {
+                objectName: "keyboardHaptics"
+                title: "Keyboard Haptics"
+                showSwitch: true
+                checked: PrefsStore.value("keyboard.haptics", false, PrefsStore.revision)
+                onToggled: (on) => PrefsStore.setValue("keyboard.haptics", on)
+            }
+            ListRow {
                 objectName: "lockSound"
                 title: "Lock Sound"
                 showSwitch: true

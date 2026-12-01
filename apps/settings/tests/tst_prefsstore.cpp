@@ -122,6 +122,31 @@ private Q_SLOTS:
         QVERIFY(p.shellBool("darkMode"));
     }
 
+    // notifications.previews used to be a bool; it is now "always" | "unlocked" | "never".
+    void previewsMigrateFromTheBoolKey()
+    {
+        QTemporaryDir dir;
+        PrefsStore p{PrefsStore::Standalone{}};
+        p.setMemoryOnly(false);
+        p.setConfigDir(dir.path());
+        QCOMPARE(p.previewsMode(), QString("always"));          // missing: default
+        QFile f(p.settingsPath());
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(R"({"notifications": {"previews": false, "apps": {"a.b": {"allow": true}}}})");
+        f.close();
+        QTRY_COMPARE_WITH_TIMEOUT(p.previewsMode(), QString("never"), 3000 * tstScale());
+        QCOMPARE(PrefsStore::previewsModeFrom(true), QString("always"));
+        QCOMPARE(PrefsStore::previewsModeFrom(QString("unlocked")), QString("unlocked"));
+        QCOMPARE(PrefsStore::previewsModeFrom(QString("bogus")), QString("always"));
+        QVERIFY(!p.setPreviewsMode("sometimes"));
+        QVERIFY(p.setPreviewsMode("unlocked"));
+        const QJsonObject root = readJson(p.settingsPath());
+        const QJsonObject n = root.value("notifications").toObject();
+        QCOMPARE(n.value("previews").toString(), QString("unlocked"));
+        QVERIFY(n.value("apps").toObject().contains("a.b"));     // the rest of the group is untouched
+        QCOMPARE(p.previewsMode(), QString("unlocked"));
+    }
+
     void memoryOnlyNeverTouchesDisk()
     {
         QTemporaryDir dir;

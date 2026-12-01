@@ -67,6 +67,32 @@ consumer. Until then they are stored and shown but have no effect.
     `SetNTP`, polkit-interactive). On postmarketOS/OpenRC `timedated` may not be running; the shell (or packaging) should
     make sure `org.freedesktop.timedate1` is available (a packaged timedated, or a small shell-side implementation of the
     same three methods and two properties). Without it "Set Automatically" is disabled and the clock cannot be changed.
+18. **Airplane Mode (S6)**: the root page has an Airplane Mode switch. Until the shell owns the radios, Settings does
+    it itself: it remembers which radios were on in `settings.json` `airplane.restore` (comma list of `wifi`,
+    `bluetooth`, `modem`), turns Wi-Fi and Bluetooth off through its services and puts the modem in low power
+    (ModemManager `Modem.SetPowerState(2)`), then writes `airplaneMode=true` to `shell.conf`. Off restores the remembered
+    radios and writes `airplaneMode=false`. Requests: (a) `Network.airplaneMode` (status bar plane glyph) should follow
+    `shell.conf` `airplaneMode`; (b) a shell-side radio owner (rfkill + ModemManager) with an `Airplane.set(bool)` API so
+    Control Center and Settings share one implementation; Settings would then only call it.
+19. **Notification previews (S7)**: `notifications.previews` is now a string, `"always"` | `"unlocked"` | `"never"`
+    (Settings migrates the old bool: true -> always, false -> never). The notifications module should read the string:
+    `unlocked` shows the body only while the phone is unlocked; `never` shows only the app name and "Notification".
+20. **Keyboard settings (K13)**: General > Keyboard writes `keyboard.autoCapitalization`, `keyboard.autoCorrection`,
+    `keyboard.checkSpelling`, `keyboard.capsLock`, `keyboard.predictive`, `keyboard.smartPunctuation`,
+    `keyboard.characterPreview`, `keyboard.periodShortcut` (default true) and `keyboard.haptics` (default false; also the
+    "Keyboard Haptics" switch in Sounds & Haptics). The keyboard module should read them live (docs/specs/keyboard.md).
+    The specs disagree on the haptics key (`sound.keyboardHaptics` in motion.md); Settings uses `keyboard.haptics`.
+21. **Device name**: About > Name renames the phone through systemd-hostnamed (`SetPrettyHostname` with the typed name,
+    `SetStaticHostname` with a DNS-safe version). As with timedated, `org.freedesktop.hostname1` must be available on the
+    image; the Bluetooth adapter alias should follow the pretty name (BlueZ does this when it reads `PrettyHostname`).
+22. **Shut Down / Reset**: General > Shut Down calls logind `PowerOff` (interactive). A shell-side power-off sheet (slide to
+    power off) would be nicer; Settings would then ask the shell for it. "Reset All Settings" removes the Settings-owned
+    groups of `settings.json` (display, accessibility, sound, focus, home, notifications, keyboard, datetime) and resets
+    `reduceMotion`, `lowPowerMode`, `appearanceMode`, `darkMode` in `shell.conf`; "Erase All Content" needs a shell flow
+    (P2) and is not offered.
+23. **Storage**: General > Storage walks the home folders on a worker thread. Per-app sizes are guessed from data folders
+    named after the desktop id (`~/.local/share/<id>`, `~/.cache/<name>`, `~/.config`, `~/.var/app`). A shell/app
+    registry of each app's data directories would make this exact.
 
 ## Kit (2)
 

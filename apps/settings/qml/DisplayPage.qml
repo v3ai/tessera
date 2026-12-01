@@ -85,7 +85,7 @@ Page {
             header: "Brightness"
             footer: DisplayService.available ? "" : "This device has no controllable backlight."
             SliderRow {
-                objectName: "brightnessRow"
+                objectName: "row-brightness"
                 leftGlyph: "display"
                 rightGlyph: "display"
                 value: DisplayService.brightness

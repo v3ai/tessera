@@ -1,51 +1,71 @@
 .pragma library
 // The map of Settings: every panel with its page, glyph and tint, plus finer-grained search targets
 // ("Brightness" lives on the Display page). Panel ids are the tessera-settings:// names.
+// `row` is the objectName of the row a search result points at: the page scrolls to it and pulses it.
 
 var panels = [
     { id: "wifi",          title: "Wi-Fi",                page: "WifiPage.qml",          glyph: "wifi",          tint: "blue",   keywords: "wireless network internet join password known networks forget" },
-    { id: "bluetooth",     title: "Bluetooth",            page: "BluetoothPage.qml",     glyph: "bluetooth",     tint: "blue",   keywords: "wireless headphones pair devices speaker" },
+    { id: "bluetooth",     title: "Bluetooth",            page: "BluetoothPage.qml",     glyph: "bluetooth",     tint: "blue",   keywords: "wireless headphones pair devices speaker discoverable" },
     { id: "mobile",        title: "Mobile Data",          page: "MobilePage.qml",        glyph: "mobile",        tint: "green",  keywords: "cellular sim pin carrier data roaming signal" },
-    { id: "notifications", title: "Notifications",        page: "NotificationsPage.qml", glyph: "bell",          tint: "red",    keywords: "alerts banners sounds allow apps" },
+    { id: "battery",       title: "Battery",              page: "BatteryPage.qml",       glyph: "battery",       tint: "green",  keywords: "power low power mode charge level usage" },
+    { id: "general",       title: "General",              page: "GeneralPage.qml",       glyph: "general",       tint: "gray",   keywords: "about software update date time language region storage keyboard reset shut down" },
+    { id: "accessibility", title: "Accessibility",        page: "AccessibilityPage.qml", glyph: "accessibility", tint: "blue",   keywords: "reduce motion larger text bold contrast transparency vision" },
+    { id: "display",       title: "Display & Brightness", page: "DisplayPage.qml",       glyph: "display",       tint: "blue",   keywords: "dark light appearance automatic brightness text size auto-lock screen timeout" },
+    { id: "home",          title: "Home Screen & App Library", page: "HomeScreenPage.qml", glyph: "home",        tint: "indigo", keywords: "icons labels badges app library dock" },
+    { id: "wallpaper",     title: "Wallpaper",            page: "WallpaperPage.qml",     glyph: "wallpaper",     tint: "teal",   keywords: "background lock screen home screen picture" },
+    { id: "notifications", title: "Notifications",        page: "NotificationsPage.qml", glyph: "bell",          tint: "red",    keywords: "alerts banners sounds allow apps previews" },
     { id: "sound",         title: "Sounds & Haptics",     page: "SoundPage.qml",         glyph: "sound",         tint: "pink",   keywords: "volume ringtone ringer keyboard clicks vibration haptics" },
     { id: "focus",         title: "Focus",                page: "FocusPage.qml",         glyph: "moon",          tint: "indigo", keywords: "do not disturb quiet silence schedule calls" },
-    { id: "general",       title: "General",              page: "GeneralPage.qml",       glyph: "general",       tint: "gray",   keywords: "about software update date time language region" },
-    { id: "display",       title: "Display & Brightness", page: "DisplayPage.qml",       glyph: "display",       tint: "blue",   keywords: "dark light appearance automatic brightness text size auto-lock screen timeout" },
-    { id: "wallpaper",     title: "Wallpaper",            page: "WallpaperPage.qml",     glyph: "wallpaper",     tint: "teal",   keywords: "background lock screen home screen picture" },
-    { id: "home",          title: "Home Screen",          page: "HomeScreenPage.qml",    glyph: "home",          tint: "indigo", keywords: "icons labels badges app library dock" },
-    { id: "accessibility", title: "Accessibility",        page: "AccessibilityPage.qml", glyph: "accessibility", tint: "blue",   keywords: "reduce motion larger text bold contrast" },
-    { id: "passcode",      title: "Passcode",             page: "PasscodePage.qml",      glyph: "lock",          tint: "green",  keywords: "security pin code lock privacy unlock" },
-    { id: "battery",       title: "Battery",              page: "BatteryPage.qml",       glyph: "battery",       tint: "green",  keywords: "power low power mode charge level usage" }
+    { id: "passcode",      title: "Passcode",             page: "PasscodePage.qml",      glyph: "lock",          tint: "green",  keywords: "security pin code lock privacy unlock" }
 ]
 
 // Pages that live below General (reached by their own deep link as well).
 var general = [
-    { id: "about",    title: "About",             page: "AboutPage.qml",    glyph: "info",   tint: "gray",   keywords: "device model storage imei version name serial" },
-    { id: "update",   title: "Software Update",   page: "UpdatePage.qml",   glyph: "update", tint: "gray",   keywords: "upgrade version check" },
-    { id: "datetime", title: "Date & Time",       page: "DateTimePage.qml", glyph: "clock",  tint: "blue",   keywords: "clock 24-hour time zone" },
-    { id: "language", title: "Language & Region", page: "LanguagePage.qml", glyph: "globe",  tint: "indigo", keywords: "locale english format" }
+    { id: "about",    title: "About",             page: "AboutPage.qml",    glyph: "info",     tint: "gray",   keywords: "device name model version imei serial" },
+    { id: "update",   title: "Software Update",   page: "UpdatePage.qml",   glyph: "update",   tint: "gray",   keywords: "upgrade version check" },
+    { id: "storage",  title: "Storage",           page: "StoragePage.qml",  glyph: "storage",  tint: "gray",   keywords: "space disk free full apps photos" },
+    { id: "datetime", title: "Date & Time",       page: "DateTimePage.qml", glyph: "clock",    tint: "blue",   keywords: "clock 24-hour time zone set" },
+    { id: "keyboard", title: "Keyboard",          page: "KeyboardPage.qml", glyph: "keyboard", tint: "gray",   keywords: "typing auto-correction capitalisation spelling predictive shortcut" },
+    { id: "language", title: "Language & Region", page: "LanguagePage.qml", glyph: "globe",    tint: "indigo", keywords: "locale english format" },
+    { id: "reset",    title: "Transfer or Reset", page: "ResetPage.qml",    glyph: "reset",    tint: "gray",   keywords: "reset all settings defaults erase" }
 ]
 
-// Deep-link aliases: tessera-settings:privacy, ...:storage.
-var aliases = { privacy: "passcode", storage: "about", sounds: "sound", dnd: "focus", "do-not-disturb": "focus", cellular: "mobile",
+// Pages one level below another panel: `under` is pushed first.
+var nested = [
+    { id: "displaytext", title: "Display & Text Size", page: "DisplayTextPage.qml", under: "accessibility", glyph: "textsize", tint: "blue", keywords: "bold larger text button shapes on off labels contrast transparency colour" }
+]
+
+// Deep-link aliases: tessera-settings:privacy, ...
+var aliases = { privacy: "passcode", sounds: "sound", dnd: "focus", "do-not-disturb": "focus", cellular: "mobile",
                 brightness: "display", appearance: "display", "software-update": "update", language: "language" }
 
 var searchOnly = [
-    { title: "Brightness",        parent: "Display & Brightness", panel: "display",       glyph: "display",       tint: "blue",   keywords: "dim screen light" },
-    { title: "Text Size",         parent: "Display & Brightness", panel: "display",       glyph: "display",       tint: "blue",   keywords: "font larger smaller" },
-    { title: "Auto-Lock",         parent: "Display & Brightness", panel: "display",       glyph: "display",       tint: "blue",   keywords: "screen timeout sleep" },
-    { title: "Dark Mode",         parent: "Display & Brightness", panel: "display",       glyph: "display",       tint: "blue",   keywords: "appearance night theme" },
-    { title: "Reduce Motion",     parent: "Accessibility",        panel: "accessibility", glyph: "accessibility", tint: "blue",   keywords: "animations springs" },
-    { title: "Low Power Mode",    parent: "Battery",              panel: "battery",       glyph: "battery",       tint: "green",  keywords: "save power" },
-    { title: "Do Not Disturb",    parent: "Focus",                panel: "focus",         glyph: "moon",          tint: "indigo", keywords: "silence quiet" },
-    { title: "Ringtone",          parent: "Sounds & Haptics",     panel: "sound",         glyph: "sound",         tint: "pink",   keywords: "tone call" },
-    { title: "Keyboard Clicks",   parent: "Sounds & Haptics",     panel: "sound",         glyph: "sound",         tint: "pink",   keywords: "typing sound" },
-    { title: "SIM PIN",           parent: "Mobile Data",          panel: "mobile",        glyph: "mobile",        tint: "green",  keywords: "card lock" },
-    { title: "Known Networks",    parent: "Wi-Fi",                panel: "wifi",          glyph: "wifi",          tint: "blue",   keywords: "saved forget" },
-    { title: "Change Passcode",   parent: "Passcode",             panel: "passcode",      glyph: "lock",          tint: "green",  keywords: "pin code" },
-    { title: "IMEI",              parent: "About",                panel: "about",         glyph: "info",          tint: "gray",   keywords: "modem serial" },
-    { title: "Storage",           parent: "About",                panel: "about",         glyph: "info",          tint: "gray",   keywords: "space disk free" }
+    { title: "Airplane Mode",     parent: "Settings",             panel: "root",          row: "row-airplane",      glyph: "airplane",      tint: "orange", keywords: "flight offline radios" },
+    { title: "Brightness",        parent: "Display & Brightness", panel: "display",       row: "row-brightness",    glyph: "display",       tint: "blue",   keywords: "dim screen light" },
+    { title: "Text Size",         parent: "Display & Brightness", panel: "display",       row: "textSizeNav",       glyph: "display",       tint: "blue",   keywords: "font larger smaller" },
+    { title: "Auto-Lock",         parent: "Display & Brightness", panel: "display",       row: "autoLockRow",       glyph: "display",       tint: "blue",   keywords: "screen timeout sleep" },
+    { title: "Dark Mode",         parent: "Display & Brightness", panel: "display",       row: "darkCard",          glyph: "display",       tint: "blue",   keywords: "appearance night theme" },
+    { title: "Bold Text",         parent: "Display & Text Size",  panel: "displaytext",   row: "boldText",          glyph: "textsize",      tint: "blue",   keywords: "font weight heavier" },
+    { title: "Larger Text",       parent: "Display & Text Size",  panel: "displaytext",   row: "largerTextRow",     glyph: "textsize",      tint: "blue",   keywords: "accessibility sizes font" },
+    { title: "Increase Contrast", parent: "Display & Text Size",  panel: "displaytext",   row: "increaseContrast",  glyph: "textsize",      tint: "blue",   keywords: "colours darker outlines" },
+    { title: "Reduce Transparency", parent: "Display & Text Size", panel: "displaytext",  row: "reduceTransparency", glyph: "textsize",     tint: "blue",   keywords: "blur solid material" },
+    { title: "Reduce Motion",     parent: "Accessibility",        panel: "accessibility", row: "reduceMotion",      glyph: "accessibility", tint: "blue",   keywords: "animations springs" },
+    { title: "Low Power Mode",    parent: "Battery",              panel: "battery",       row: "lowPowerToggle",    glyph: "battery",       tint: "green",  keywords: "save power" },
+    { title: "Do Not Disturb",    parent: "Focus",                panel: "focus",         row: "",                  glyph: "moon",          tint: "indigo", keywords: "silence quiet" },
+    { title: "Show Previews",     parent: "Notifications",        panel: "notifications", row: "previewsRow",       glyph: "bell",          tint: "red",    keywords: "lock screen content hide" },
+    { title: "Ringtone",          parent: "Sounds & Haptics",     panel: "sound",         row: "",                  glyph: "sound",         tint: "pink",   keywords: "tone call" },
+    { title: "Keyboard Clicks",   parent: "Sounds & Haptics",     panel: "sound",         row: "keyboardClicks",    glyph: "sound",         tint: "pink",   keywords: "typing sound" },
+    { title: "Keyboard Haptics",  parent: "Sounds & Haptics",     panel: "sound",         row: "keyboardHaptics",   glyph: "sound",         tint: "pink",   keywords: "typing vibration" },
+    { title: "SIM PIN",           parent: "Mobile Data",          panel: "mobile",        row: "",                  glyph: "mobile",        tint: "green",  keywords: "card lock" },
+    { title: "Known Networks",    parent: "Wi-Fi",                panel: "wifi",          row: "",                  glyph: "wifi",          tint: "blue",   keywords: "saved forget" },
+    { title: "Change Passcode",   parent: "Passcode",             panel: "passcode",      row: "",                  glyph: "lock",          tint: "green",  keywords: "pin code" },
+    { title: "Time Zone",         parent: "Date & Time",          panel: "datetime",      row: "zoneRow",           glyph: "clock",         tint: "blue",   keywords: "city region" },
+    { title: "IMEI",              parent: "About",                panel: "about",         row: "imeiRow",           glyph: "info",          tint: "gray",   keywords: "modem serial" },
+    { title: "Device Name",       parent: "About",                panel: "about",         row: "nameRow",           glyph: "info",          tint: "gray",   keywords: "rename hostname phone name" }
 ]
+
+// Shown under "Suggestions" while the search field is focused and empty.
+var suggestions = ["wifi", "display", "wallpaper", "battery"]
 
 function find(id) {
     id = aliases[id] || id
@@ -53,26 +73,45 @@ function find(id) {
         if (panels[i].id === id) return panels[i]
     for (var j = 0; j < general.length; ++j)
         if (general[j].id === id) return general[j]
+    for (var k = 0; k < nested.length; ++k)
+        if (nested[k].id === id) return nested[k]
     return null
 }
 
 function isPanel(id) { return find(id) !== null }
+function isGeneral(id) {
+    for (var j = 0; j < general.length; ++j)
+        if (general[j].id === id) return true
+    return false
+}
 
-// Results for the search field: panels, General pages and the finer targets, best first.
+// A result entry for a panel (used by suggestions).
+function entryFor(id) {
+    var e = find(id)
+    if (!e) return null
+    return { kind: "panel", title: e.title, parent: isGeneral(e.id) ? "General" : "", panel: e.id, row: "", glyph: e.glyph, tint: e.tint }
+}
+
+// Results for the search field, best first: panels (and pages below General) whose title matches,
+// then settings inside panels whose title matches, then keyword matches. Within each: prefix first.
 function search(text) {
     var q = text.trim().toLowerCase()
     if (q === "") return []
     var out = []
-    function consider(e, panelId, parentTitle) {
+    function consider(e, kind, panelId, parentTitle, row) {
         var title = e.title.toLowerCase()
-        var rank = title.indexOf(q) === 0 ? 0 : (title.indexOf(q) >= 0 ? 1 : ((e.keywords || "").indexOf(q) >= 0 ? 2 : 9))
-        if (rank < 9)
-            out.push({ rank: rank, title: e.title, parent: parentTitle || "", panel: panelId, glyph: e.glyph, tint: e.tint })
+        var at = title.indexOf(q)
+        // Title matches: panels before the settings inside them; keyword-only matches come last.
+        var rank = at === 0 ? 0 : (at > 0 ? 1 : ((e.keywords || "").indexOf(q) >= 0 ? 20 : -1))
+        if (rank >= 0)
+            out.push({ kind: kind, rank: rank + (kind === "panel" ? 0 : 10), title: e.title, parent: parentTitle || "",
+                       panel: panelId, row: row || "", glyph: e.glyph, tint: e.tint })
     }
     var i
-    for (i = 0; i < panels.length; ++i) consider(panels[i], panels[i].id, "")
-    for (i = 0; i < general.length; ++i) consider(general[i], general[i].id, "General")
-    for (i = 0; i < searchOnly.length; ++i) consider(searchOnly[i], searchOnly[i].panel, searchOnly[i].parent)
+    for (i = 0; i < panels.length; ++i) consider(panels[i], "panel", panels[i].id, "")
+    for (i = 0; i < general.length; ++i) consider(general[i], "panel", general[i].id, "General")
+    for (i = 0; i < nested.length; ++i) consider(nested[i], "panel", nested[i].id, find(nested[i].under).title)
+    for (i = 0; i < searchOnly.length; ++i) consider(searchOnly[i], "setting", searchOnly[i].panel, searchOnly[i].parent, searchOnly[i].row)
     out.sort(function (a, b) { return a.rank - b.rank })
     return out
 }

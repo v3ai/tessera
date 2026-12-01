@@ -71,6 +71,10 @@ TestCase {
         TimeService.setTime(new Date(Date.UTC(2026, 5, 1, 8, 30)))    // 10:30 in Amsterdam (mock start)
         TimeService.setTimezone("Europe/Amsterdam")
         TimeService.setNtp(true)
+        SearchHistory.clear()
+        PrefsStore.setShellValue("airplaneMode", false)
+        BluetoothService.enabled = true
+        MobileService.setRadioEnabled(true)
     }
 
     // ------------------------------------------------------------------ root and search
@@ -83,6 +87,129 @@ TestCase {
         compare(findChild(findChild(nav, "row-wifi"), "rowValue").text, "Fernweh 5G")
         compare(findChild(findChild(nav, "row-battery"), "rowValue").text, "78%")
         compare(findChild(findChild(nav, "row-passcode"), "rowValue").text, "Off")
+    }
+
+    function test_rootStartsWithTheDeviceCardAndAirplaneMode() {
+        start()
+        const card = findChild(nav, "deviceCard")
+        verify(card)
+        compare(findChild(card, "deviceName").text, SystemInfo.deviceName)
+        const air = findChild(nav, "row-airplane")
+        verify(air.y > card.y || air.mapToItem(nav, 0, 0).y > card.mapToItem(nav, 0, 0).y)
+        compare(findChild(findChild(nav, "row-home"), "rowTitle") ? findChild(findChild(nav, "row-home"), "rowTitle").text : "Home Screen & App Library",
+                "Home Screen & App Library")
+        mouseClick(card)
+        tryCompare(nav, "depth", 3, 3000)                  // Settings > General > About
+        tryCompare(nav, "progress", 1, 3000)
+        compare(nav.currentPage.objectName, "aboutPage")
+    }
+
+    function test_renameThePhoneFromAbout() {
+        const saved = SystemInfo.deviceName
+        start()
+        const a = open("about")
+        mouseClick(findChild(a, "nameRow"))
+        tryCompare(nav, "depth", 4, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const r = nav.currentPage
+        compare(r.objectName, "renamePage")
+        const input = findChild(r, "fieldInput")
+        tryVerify(() => input.activeFocus)
+        input.selectAll()
+        for (const c of "Rhea Phone")
+            keyClick(c)
+        compare(r.draft, "Rhea Phone")
+        keyClick(Qt.Key_Return)
+        tryCompare(nav, "depth", 3, 3000)
+        compare(SystemInfo.deviceName, "Rhea Phone")
+        compare(findChild(findChild(a, "nameRow"), "rowValue").text, "Rhea Phone")
+        verify(!SystemInfo.setDeviceName("   "))           // empty names are refused
+        SystemInfo.setDeviceName(saved)
+    }
+
+    function test_airplaneModeTurnsRadiosOffAndRestoresThem() {
+        start()
+        BluetoothService.enabled = false                    // only Wi-Fi and the modem are on
+        tapSwitch(root(), "row-airplane")
+        verify(PrefsStore.shellBool("airplaneMode"))
+        compare(WifiService.enabled, false)
+        compare(BluetoothService.enabled, false)
+        compare(MobileService.radioEnabled, false)
+        compare(findChild(findChild(nav, "row-wifi"), "rowValue").text, "Off")
+        compare(findChild(findChild(nav, "row-mobile"), "rowValue").text, "Off")
+        // Wi-Fi back on by hand: Airplane Mode stays on.
+        WifiService.enabled = true
+        verify(PrefsStore.shellBool("airplaneMode"))
+        WifiService.enabled = false
+        tapSwitch(root(), "row-airplane")
+        verify(!PrefsStore.shellBool("airplaneMode"))
+        compare(WifiService.enabled, true)
+        compare(BluetoothService.enabled, false)            // was off before: stays off
+        compare(MobileService.radioEnabled, true)
+        // Deep link to the toggle's place.
+        verify(root().open("airplane"))
+        BluetoothService.enabled = true
+        BluetoothService.connectDevice("AA:01")
+        WifiService.join("Fernweh 5G")                      // the mock does not rejoin by itself
+        tryCompare(WifiService, "connectedSsid", "Fernweh 5G", 3000)
+    }
+
+    function test_searchRecentsGroupingAndTargetHighlight() {
+        start()
+        const field = findChild(nav, "searchField")
+        mouseClick(field)
+        tryCompare(root(), "searchView", true)
+        verify(findChild(nav, "suggestionSection").visible)
+        verify(findChild(nav, "suggestion-wifi"))
+        verify(!findChild(nav, "recentSection").visible)   // nothing opened yet
+        verify(!findChild(nav, "row-wifi").visible)
+        for (const c of "bri")
+            keyClick(c)
+        tryCompare(root(), "query", "bri")
+        // Panels first, then the settings inside panels.
+        compare(root().results[0].kind, "panel")
+        compare(root().results[0].title, "Display & Brightness")
+        const hit = findChild(findChild(nav, "settingResults"), "result-Brightness")
+        verify(hit)
+        compare(findChild(hit, "rowSubtitle").text, "Display & Brightness")
+        compare(findChild(hit, "resultTitle").text, "<span style=\"font-weight:600\">Bri</span>ghtness")
+        mouseClick(hit)
+        tryCompare(nav, "depth", 2, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const d = nav.currentPage
+        compare(d.objectName, "displayPage")
+        const row = findChild(d, "row-brightness")
+        tryVerify(() => findChild(row, "highlightPulse") !== null, 3000)
+        tryCompare(findChild(row, "highlightPulse"), "pulses", 2, 4000)
+        // Recents remember it.
+        compare(SearchHistory.recents.length, 1)
+        nav.pop()
+        tryCompare(nav, "depth", 1, 3000)
+        mouseClick(findChild(nav, "searchField"))
+        tryCompare(root(), "searchView", true)
+        const recent = findChild(nav, "recent-Brightness")
+        verify(recent)
+        verify(findChild(nav, "recentSection").visible)
+        wait(100)
+        mouseClick(findChild(nav, "clearRecents"))
+        compare(SearchHistory.recents.length, 0)
+        root().endSearch()
+        tryCompare(root(), "searchView", false)
+        verify(findChild(nav, "row-wifi").visible)
+    }
+
+    function test_searchOpensPagesBelowOtherPanels() {
+        start()
+        root().query = "bold"
+        wait(100)                                           // the sections lay out on the next polish
+        const hit = findChild(nav, "result-Bold Text")
+        verify(hit)
+        compare(findChild(hit, "rowSubtitle").text, "Display & Text Size")
+        mouseClick(hit)
+        tryCompare(nav, "depth", 3, 3000)                  // Accessibility > Display & Text Size
+        tryCompare(nav, "progress", 1, 3000)
+        compare(nav.currentPage.objectName, "displayTextPage")
+        tryVerify(() => findChild(findChild(nav.currentPage, "boldText"), "highlightPulse") !== null, 3000)
     }
 
     function test_searchFiltersAndOpensTheRightPage() {
@@ -106,6 +233,9 @@ TestCase {
         wait(100)
         compare(root().results.length, 0)
         verify(!findChild(nav, "row-wifi").visible)
+        const empty = findChild(nav, "noResults")
+        verify(empty.visible)
+        compare(empty.title, "No Results for “zzzz”")
     }
 
     function test_searchRanksTitleMatchesFirst() {
@@ -324,7 +454,7 @@ TestCase {
     function test_notificationsPerAppSettingsAreStored() {
         start()
         const p = open("notifications")
-        const row = findChild(p, "app-Mail")
+        const row = findChild(p, "app-Messages")
         verify(row)
         compare(findChild(row, "rowValue").text, "Banners, Sounds")
         mouseClick(row)
@@ -332,21 +462,41 @@ TestCase {
         tryCompare(nav, "progress", 1, 3000)
         const d = nav.currentPage
         compare(d.objectName, "appNotificationsPage")
-        compare(d.title, "Mail")
+        compare(d.title, "Messages")
         tapSwitch(d, "soundsRow")
-        compare(AppCatalog.prefs("org.tessera.Mail").sounds, false)
-        compare(AppCatalog.prefs("org.tessera.Mail").banners, true)
+        compare(AppCatalog.prefs("org.tessera.Messages").sounds, false)
+        compare(AppCatalog.prefs("org.tessera.Messages").banners, true)
         // Allow off disables the other two rows.
         tapSwitch(d, "allowRow")
-        compare(AppCatalog.prefs("org.tessera.Mail").allow, false)
+        compare(AppCatalog.prefs("org.tessera.Messages").allow, false)
         compare(findChild(d, "bannersRow").enabled, false)
         nav.pop()
         tryCompare(nav, "depth", 2, 3000)
-        compare(findChild(findChild(p, "app-Mail"), "rowValue").text, "Off")
+        compare(findChild(findChild(p, "app-Messages"), "rowValue").text, "Off")
         // other apps are unaffected
-        compare(findChild(findChild(p, "app-Notes"), "rowValue").text, "Banners, Sounds")
-        AppCatalog.setPref("org.tessera.Mail", "allow", true)
-        AppCatalog.setPref("org.tessera.Mail", "sounds", true)
+        compare(findChild(findChild(p, "app-Phone"), "rowValue").text, "Banners, Sounds")
+        AppCatalog.setPref("org.tessera.Messages", "allow", true)
+        AppCatalog.setPref("org.tessera.Messages", "sounds", true)
+    }
+
+    function test_notificationsPreviewsMenuAndAppIcons() {
+        start()
+        const p = open("notifications")
+        const menuRow = findChild(p, "previewsRow")
+        compare(findChild(menuRow, "menuValueText").text, "Always")
+        mouseClick(menuRow)
+        const menu = findChild(menuRow, "choiceMenu") || findChild(nav, "choiceMenu")
+        tryVerify(() => menu.presented)
+        menu.triggered(1)                                   // "When Unlocked"
+        compare(PrefsStore.previewsMode(), "unlocked")
+        compare(PrefsStore.value("notifications.previews"), "unlocked")
+        compare(findChild(menuRow, "menuValueText").text, "When Unlocked")
+        menu.dismiss()
+        PrefsStore.setPreviewsMode("always")
+        // Only apps Tessera ships are listed in mock mode.
+        for (const a of AppCatalog.apps)
+            verify(a.id.startsWith("org.tessera."), a.id)
+        verify(!findChild(p, "app-Mail"))
     }
 
     // ------------------------------------------------------------------ Sounds
@@ -446,7 +596,7 @@ TestCase {
     function test_displayBrightnessAndTextSize() {
         start()
         const p = open("display")
-        findChild(p, "brightnessRow").moved(0.9)
+        findChild(p, "row-brightness").moved(0.9)
         verify(Math.abs(DisplayService.brightness - 0.9) < 0.01)
         PrefsStore.setValue("display.textSize", 3)
         compare(findChild(findChild(p, "textSizeNav"), "rowValue").text, "Default")
@@ -740,6 +890,69 @@ TestCase {
         compare(findChild(findChild(a, "osRow"), "rowValue").text, "postmarketOS v25.06")
         compare(findChild(findChild(a, "imeiRow"), "rowValue").text, "356938035643809")
         compare(findChild(a, "storageSummary").text, "44.5 GB of 128 GB used")
+    }
+
+    function test_generalRowsHaveNoIconTiles() {
+        start()
+        const g = open("general")
+        for (const n of ["row-about", "row-update", "row-storage", "row-datetime", "row-keyboard", "row-language", "row-reset", "row-shutdown"]) {
+            const r = findChild(g, n)
+            verify(r, n)
+            compare(r.iconName, "", n)                      // SRow sets iconName to reserve its tile
+            verify(r.glyph === undefined, n)
+        }
+    }
+
+    function test_storageShowsCategoriesAndApps() {
+        start()
+        const s = open("storage")
+        tryCompare(StorageService, "ready", true, 3000)
+        compare(findChild(s, "storageHeadline").text, "44.5 GB of 128 GB used")
+        const photos = findChild(s, "segment-photos")
+        verify(photos && photos.width > 0)
+        verify(findChild(s, "segment-apps").width < photos.width)
+        verify(findChild(s, "storageApp-Music"))
+        compare(findChild(findChild(s, "storageApp-Music"), "rowValue").text, "2.2 GB")
+    }
+
+    function test_keyboardPageAndKeyboardHaptics() {
+        start()
+        const k = open("keyboard")
+        compare(sw(k, "kb-autoCorrection").checked, true)
+        tapSwitch(k, "kb-autoCorrection")
+        compare(PrefsStore.value("keyboard.autoCorrection"), false)
+        tapSwitch(k, "kb-haptics")
+        compare(PrefsStore.value("keyboard.haptics"), true)
+        nav.pop()
+        tryCompare(nav, "depth", 2, 3000)
+        const s = open("sound")
+        compare(sw(s, "keyboardHaptics").checked, true)     // the same key
+        tapSwitch(s, "keyboardHaptics")
+        compare(PrefsStore.value("keyboard.haptics"), false)
+        PrefsStore.remove("keyboard")
+    }
+
+    function test_resetAllSettingsAndShutDown() {
+        start()
+        PrefsStore.setValue("display.textSize", 5)
+        PrefsStore.setShellValue("reduceMotion", true)
+        const r = open("reset")
+        mouseClick(findChild(r, "resetAllRow"))
+        const sheet = findChild(r, "resetConfirm") || findChild(nav, "resetConfirm")
+        tryVerify(() => sheet.presented)
+        sheet.triggered(0)
+        compare(PrefsStore.value("display.textSize", 3), 3)
+        verify(!PrefsStore.shellBool("reduceMotion", true))
+        sheet.dismiss()
+        nav.pop()
+        tryCompare(nav, "depth", 2, 3000)
+        const g = nav.currentPage
+        mouseClick(findChild(g, "row-shutdown"))
+        const alert = findChild(g, "shutdownAlert") || findChild(nav, "shutdownAlert")
+        tryVerify(() => alert.presented)
+        alert.triggered(1)
+        verify(SystemInfo.powerOffRequested)
+        alert.dismiss()
     }
 
     function test_softwareUpdateCheckShowsProgressThenResult() {

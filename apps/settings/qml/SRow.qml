@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 import Tessera.Kit
 import "Glyphs.js" as Glyphs
 
@@ -31,6 +32,20 @@ ListRow {
             source: row.iconSource
             sourceSize: Qt.size(width * 2, height * 2)
             fillMode: Image.PreserveAspectCrop
+        }
+        // App icons are full-bleed squares: round their corners by covering them with the row colour
+        // (works on the software renderer, unlike a layer mask).
+        Shape {
+            visible: row.iconSource.toString() !== ""
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                fillColor: KitTheme.groupedRowBackground
+                strokeColor: "transparent"
+                fillRule: ShapePath.OddEvenFill
+                PathRectangle { x: -0.5; y: -0.5; width: KitTheme.iconTile + 1; height: KitTheme.iconTile + 1 }
+                PathRectangle { x: 0; y: 0; width: KitTheme.iconTile; height: KitTheme.iconTile; radius: 7 }
+            }
         }
         KitText {
             visible: row.glyph === "" && row.iconSource.toString() === ""

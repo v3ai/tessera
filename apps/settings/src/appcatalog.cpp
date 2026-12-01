@@ -4,6 +4,7 @@
 #include "common.h"
 #include "prefsstore.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QHash>
@@ -22,14 +23,20 @@ AppCatalog::AppCatalog(QObject *parent)
     : QObject(parent)
 {
     if (settingsapp::mockMode()) {
-        const QList<QPair<QString, QString>> mock = {
-            {QStringLiteral("org.tessera.Calendar"), QStringLiteral("Calendar")}, {QStringLiteral("org.tessera.Camera"), QStringLiteral("Camera")},
-            {QStringLiteral("org.tessera.Clock"), QStringLiteral("Clock")},       {QStringLiteral("org.tessera.Mail"), QStringLiteral("Mail")},
-            {QStringLiteral("org.tessera.Messages"), QStringLiteral("Messages")}, {QStringLiteral("org.tessera.Notes"), QStringLiteral("Notes")},
-            {QStringLiteral("org.tessera.Phone"), QStringLiteral("Phone")},
-        };
-        for (const auto &m : mock)
-            m_apps << QVariantMap{{QStringLiteral("id"), m.first}, {QStringLiteral("name"), m.second}};
+        // Apps Tessera ships that post notifications. Icons come from their desktop files when those are
+        // installed (or in the build tree next to the binary); otherwise the row shows the initial.
+        QStringList dirs = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
+        dirs.prepend(QCoreApplication::applicationDirPath() + QStringLiteral("/../share/applications"));
+        const QVariantList found = scan(dirs, kSelf);
+        for (const QString &id : mockIds()) {
+            QString name = id.section(QLatin1Char('.'), -1), icon;
+            for (const QVariant &v : found)
+                if (v.toMap().value(QStringLiteral("id")).toString() == id) {
+                    name = v.toMap().value(QStringLiteral("name")).toString();
+                    icon = v.toMap().value(QStringLiteral("icon")).toString();
+                }
+            m_apps << QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("name"), name}, {QStringLiteral("icon"), icon}};
+        }
         return;
     }
     m_apps = scan(QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation), kSelf);
@@ -86,16 +93,54 @@ QVariantList AppCatalog::scan(const QStringList &dirs, const QString &exceptId)
             if (name.isEmpty())
                 continue;
             seen.insert(id);
-            const QString icon = e.value(QStringLiteral("Icon"));
             out << QVariantMap{{QStringLiteral("id"), id},
                                {QStringLiteral("name"), name},
-                               {QStringLiteral("icon"), QDir::isAbsolutePath(icon) && QFile::exists(icon) ? icon : QString()}};
+                               {QStringLiteral("icon"), resolveIcon(e.value(QStringLiteral("Icon")),
+                                                                      QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation))}};
         }
     }
     std::sort(out.begin(), out.end(), [](const QVariant &a, const QVariant &b) {
         return a.toMap().value(QStringLiteral("name")).toString().localeAwareCompare(b.toMap().value(QStringLiteral("name")).toString()) < 0;
     });
     return out;
+}
+
+QString AppCatalog::resolveIcon(const QString &icon, const QStringList &dataDirs)
+{
+    if (icon.isEmpty())
+        return QString();
+    if (QDir::isAbsolutePath(icon))
+        return QFile::exists(icon) ? icon : QString();
+    static const QStringList sizes = {QStringLiteral("scalable"), QStringLiteral("512x512"), QStringLiteral("256x256"),
+                                      QStringLiteral("128x128"),  QStringLiteral("96x96"),   QStringLiteral("64x64"),
+                                      QStringLiteral("48x48")};
+    for (const QString &base : dataDirs) {
+        for (const QString &size : sizes)
+            for (const QString &ext : {QStringLiteral(".svg"), QStringLiteral(".png")}) {
+                const QString p = base + QStringLiteral("/icons/hicolor/") + size + QStringLiteral("/apps/") + icon + ext;
+                if (QFile::exists(p))
+                    return p;
+            }
+        for (const QString &ext : {QStringLiteral(".svg"), QStringLiteral(".png")})
+            if (QFile::exists(base + QStringLiteral("/pixmaps/") + icon + ext))
+                return base + QStringLiteral("/pixmaps/") + icon + ext;
+    }
+    return QString();
+}
+
+QStringList AppCatalog::mockIds()
+{
+    return {QStringLiteral("org.tessera.Calendar"), QStringLiteral("org.tessera.Clock"),     QStringLiteral("org.tessera.Messages"),
+            QStringLiteral("org.tessera.Music"),    QStringLiteral("org.tessera.Phone"),     QStringLiteral("org.tessera.Reminders"),
+            QStringLiteral("org.tessera.Weather")};
+}
+
+QString AppCatalog::icon(const QString &appId) const
+{
+    for (const QVariant &v : m_apps)
+        if (v.toMap().value(QStringLiteral("id")).toString() == appId)
+            return v.toMap().value(QStringLiteral("icon")).toString();
+    return QString();
 }
 
 QVariantMap AppCatalog::prefs(const QString &appId, const QVariant &) const

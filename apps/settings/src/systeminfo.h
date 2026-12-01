@@ -15,7 +15,8 @@ class SystemInfo : public QObject
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
-    Q_PROPERTY(QString deviceName READ deviceName CONSTANT)
+    Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceNameChanged)
+    Q_PROPERTY(bool powerOffRequested READ powerOffRequested NOTIFY powerOffRequestedChanged)   // mock: what a real run would do
     Q_PROPERTY(QString model READ model CONSTANT)
     Q_PROPERTY(QString osName READ osName CONSTANT)
     Q_PROPERTY(QString osVersion READ osVersion CONSTANT)
@@ -49,6 +50,14 @@ public:
     // "63.4 GB" style (decimal units, like the storage numbers people compare with the box).
     Q_INVOKABLE QString formatBytes(qint64 bytes) const;
     Q_INVOKABLE void refresh();
+    // Renames the phone: pretty name as typed, static hostname as a DNS-safe version of it (hostnamed).
+    // Returns false for an empty name.
+    Q_INVOKABLE bool setDeviceName(const QString &name);
+    // "Tessera Phone 2" -> "tessera-phone-2" (lower case, [a-z0-9-], at most 63 characters).
+    static QString hostnameFor(const QString &name);
+    // Shut Down: logind PowerOff (interactive). Mock: only records the request.
+    Q_INVOKABLE void powerOff();
+    bool powerOffRequested() const { return m_powerOff; }
 
     // KEY=value lines of /etc/os-release (quotes removed).
     static QMap<QString, QString> parseOsRelease(const QString &text);
@@ -59,6 +68,8 @@ Q_SIGNALS:
     void storageChanged();
     void batteryChanged();
     void nowChanged();
+    void deviceNameChanged();
+    void powerOffRequestedChanged();
 
 private:
     QString m_deviceName, m_model, m_osName, m_osVersion, m_kernel, m_serial, m_tz;
@@ -66,6 +77,7 @@ private:
     bool m_batPresent = false;
     int m_batLevel = 0;
     bool m_charging = false;
+    bool m_powerOff = false;
     QTimer m_tick;
     QDateTime m_mockNow;
 };
