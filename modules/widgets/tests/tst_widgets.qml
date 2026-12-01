@@ -93,6 +93,34 @@ Item {
             fuzzyCompare(a.hourAngle, 345, 0.01)
             a.utcOffsetMinutes = NaN
         }
+        // The tile is one Material (it masks itself to the continuous corners) with no offscreen
+        // layer around it: a layer there re-rendered the whole tile on every frame a widget moved
+        // (Home Screen page swipes). The stack keeps exactly one layer (its clipped viewport).
+        function test_frameHasNoLayer() {
+            function layers(item, stopAt) {
+                let n = 0
+                for (let it = item; it && it !== stopAt; it = it.parent)
+                    if (it.layer.enabled) ++n
+                return n
+            }
+            function findMaterial(item) {
+                if (item.objectName === "widgetMaterial") return item
+                for (let i = 0; i < item.children.length; ++i) {
+                    const f = findMaterial(item.children[i])
+                    if (f) return f
+                }
+                return null
+            }
+            for (const w of [clock, medium, large, battery, weather, calendar]) {
+                const m = findMaterial(w)
+                verify(m !== null, "widget tile material")
+                compare(layers(m, w), 0)
+                verify(!w.layer.enabled)
+            }
+            const sm = findMaterial(stack)
+            verify(sm !== null)
+            compare(layers(sm, stack), 0)
+        }
         function test_pressScale() {
             mousePress(medium, 20, 20)
             tryVerify(function() { return medium.pressScale < 0.99 })
