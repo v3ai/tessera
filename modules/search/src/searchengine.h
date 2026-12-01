@@ -3,6 +3,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QUrl>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
@@ -44,6 +45,8 @@ public:
     Q_INVOKABLE QVariantList suggestions(int limit = 4);
     // Launch/open a row. Apps count as a launch. Returns false if nothing was started.
     Q_INVOKABLE bool activate(const QVariantMap &row);
+    // Start the scheme handler (xdg-open) with the child environment, not the compositor's. Ignores mock mode.
+    static bool openExternal(const QUrl &url);
     Q_INVOKABLE int launchCount(const QString &appId) const { return m_launches.value(appId); }
     Q_INVOKABLE void resetLaunchCounts();
     // Settings rows shown in the idle state (empty when no settings handler exists).
