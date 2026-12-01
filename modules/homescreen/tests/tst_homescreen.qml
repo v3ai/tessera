@@ -72,6 +72,26 @@ Item {
             const c = center(appId)
             mouseClick(root, c.x, c.y)
         }
+        // Wait until a press at (x, y) (root coordinates) lands on `key`: after a widget is added
+        // the icons it displaced spring out of its cells and still take a touch there for a moment.
+        function waitForHit(key, x, y) {
+            tryVerify(() => home.hit(home.mapFromItem(root, x, y)) === key, 5000,
+                      "a press lands on " + key + ", not " + home.hit(home.mapFromItem(root, x, y)))
+        }
+        // The rect of an item in root coordinates once the home screen is at rest: adding a widget
+        // springs the pager to its page (a press while it moves only catches the page) and the grid
+        // into its new layout. A fixed wait is too short on a loaded machine.
+        function settledRect(item) {
+            let prev = null
+            tryVerify(function () {
+                const r = item.mapToItem(root, 0, 0, item.width, item.height)
+                const same = prev !== null && Math.abs(r.x - prev.x) < 0.01 && Math.abs(r.y - prev.y) < 0.01
+                             && r.width > 0 && Math.abs(r.width - prev.width) < 0.01
+                prev = r
+                return same && !home.pagerMoving && !home.overlayUp
+            }, 5000, "the home screen settles")
+            return item.mapToItem(root, 0, 0, item.width, item.height)
+        }
         function drag(x0, y0, x1, y1, steps, release, delay) {
             mousePress(root, x0, y0)
             for (let i = 1; i <= steps; ++i) {
@@ -883,14 +903,15 @@ Item {
 
         function test_verticalSwipeOnStackPagesStack() {
             home.addWidget("stack", "small")
-            wait(100)
-            const s = home.slotList.find(x => x.item.type === "widget")
+            let s = null
+            tryVerify(() => (s = home.slotList.find(x => x.item.type === "widget")) && home.delegateOf(s.key))
             const host = find(home.delegateOf(s.key), "widgetHost")
+            tryVerify(() => host.stack, 3000, "the stack widget is loaded")
             const stack = host.stack
-            verify(stack, "the stack widget is loaded")
             compare(stack.currentIndex, 0)
-            const r = host.mapToItem(root, 0, 0, host.width, host.height)
+            const r = settledRect(host)
             const x = r.x + r.width / 2
+            waitForHit(s.key, x, r.y + r.height - 20)
             mousePress(root, x, r.y + r.height - 20)
             for (let i = 1; i <= 10; ++i) { mouseMove(root, x, r.y + r.height - 20 - i * 12); wait(12) }
             verify(stack.position > 0.3, "the stack follows the finger: " + stack.position)
@@ -904,14 +925,15 @@ Item {
 
         function test_verticalSwipeOnPlainWidgetOpensSearch() {
             home.addWidget("weather", "small")
-            wait(100)
-            const s = home.slotList.find(x => x.item.type === "widget")
+            let s = null
+            tryVerify(() => (s = home.slotList.find(x => x.item.type === "widget")) && home.delegateOf(s.key))
             const host = find(home.delegateOf(s.key), "widgetHost")
-            const r = host.mapToItem(root, 0, 0, host.width, host.height)
+            const r = settledRect(host)
             const x = r.x + r.width / 2, y = r.y + 30
+            waitForHit(s.key, x, y)
             mousePress(root, x, y)
             for (let i = 1; i <= 8; ++i) { mouseMove(root, x, y + i * 14); wait(10) }
-            verify(ShellState.searchProgress > 0.2, "pull-down search from a widget: " + ShellState.searchProgress)
+            tryVerify(() => ShellState.searchProgress > 0.2, 1000, "pull-down search from a widget: " + ShellState.searchProgress)
             mouseRelease(root, x, y + 112)
             compare(ShellState.searchProgress, 0)
             ShellState.searchOpen = false
