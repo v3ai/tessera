@@ -33,7 +33,9 @@ Item {
             library.endSearch()
             library.closeFolder()
             library.recents = []
+            library.clearHistory()
             spy.clear()
+            wait(50)                                           // let the card grid place rebuilt delegates
             tryVerify(() => library.searchProgress < 0.01 && library.folderProgress < 0.01, 3000)
         }
         function cleanup() { AppWindowModel.closeAll() }
@@ -50,13 +52,14 @@ Item {
             const ids = cardIds()
             compare(ids[0], "suggestions")
             compare(ids[1], "recent")
-            // mock apps: every category except "other" is populated
-            compare(ids.slice(2), ["social", "productivity", "utilities", "entertainment", "creativity", "information"])
+            // mock apps: every category except "other" is populated; without usage the cards go by name
+            compare(ids.slice(2), ["creativity", "entertainment", "information", "productivity", "social", "utilities"])
             const social = library.cards.find(c => c.id === "social")
             compare(social.apps.map(a => a.name), ["Messages", "Phone"])
             const util = library.cards.find(c => c.id === "utilities")
             verify(util.apps.length > 4)
-            compare(library.cards[0].apps.length, 7)
+            compare(library.cards[0].apps.length, 4)
+            compare(library.cards[1].apps.length, 7)
         }
 
         function test_cardLayout() {
@@ -128,7 +131,7 @@ Item {
         }
 
         function test_launchOnlyCardMiniIconsLaunch() {
-            const card = find(library, "card_suggestions")
+            const card = find(library, "card_recent")
             const c = centerIn(find(card, "miniIcon0"))
             mouseClick(top, c.x, c.y)
             compare(library.openFolderId, "")
@@ -328,7 +331,7 @@ Item {
         // ------------------------------------------------------------ long-press menu (AL-1)
         function holdOn(item) {
             // a launch in an earlier test rebuilds the cards; let the grid place the new delegates
-            waitForRendering(top)
+            wait(50)                                           // let the card grid place rebuilt delegates
             let c = centerIn(item)
             tryVerify(() => { const n = centerIn(item); const same = n.x === c.x && n.y === c.y; c = n; return same }, 2000)
             mousePress(top, c.x, c.y)
@@ -411,7 +414,7 @@ Item {
             fakeHome.drags = []
             ShellState.appLibraryOpen = true
             const icon = find(find(library, "card_social"), "bigIcon0")
-            waitForRendering(top)
+            wait(50)                                           // let the card grid place rebuilt delegates
             const c = centerIn(icon)
             mousePress(top, c.x, c.y)
             wait(650)                                          // hold: the menu opens
@@ -438,7 +441,7 @@ Item {
             waitSettled("searchProgress", 1)
             const list = find(library, "alphaList")
             tryVerify(() => list.itemAtIndex(0) !== null)
-            waitForRendering(top)
+            wait(50)                                           // let the card grid place rebuilt delegates
             const c = centerIn(list.itemAtIndex(0))
             mousePress(top, c.x, c.y)
             wait(650)
@@ -451,6 +454,89 @@ Item {
             verify(!library.searching)                         // reset once the drag ended
             removeFakeHome()
         }
+        // ------------------------------------------------------------ card rules (AL-2)
+        function test_suggestionsShowFourLarge() {
+            const card = find(library, "card_suggestions")
+            compare(card.apps.length, 4)
+            compare(card.big.length, 4)
+            compare(card.rest.length, 0)
+            compare(find(card, "miniCluster").visible, false)
+            const b3 = find(card, "bigIcon3")
+            verify(b3 !== null)
+            compare(b3.width, find(card, "bigIcon0").width)
+        }
+        function test_cardMetrics() {
+            const card = find(library, "card_creativity")       // third card: left column
+            fuzzyCompare(card.width, 158, 0.01)
+            fuzzyCompare(card.mapToItem(top, 0, 0).x, 27.5, 0.01)
+            fuzzyCompare(find(card, "bigIcon0").width, 60, 0.01)
+            const util = find(library, "card_utilities")
+            fuzzyCompare(find(util, "miniIcon0").width, 26, 0.01)
+            const second = find(library, "card_recent")
+            fuzzyCompare(second.mapToItem(top, 0, 0).x, 207.5, 0.01)
+            const sugg = find(library, "card_suggestions")
+            fuzzyCompare(sugg.mapToItem(top, 0, 0).y, 104, 0.5)
+            const field = find(library, "searchBar")
+            fuzzyCompare(field.mapToItem(top, 0, 0).y, Theme.safeArea.top + 8, 0.01)
+            compare(field.height, 36)
+        }
+        function test_smallCategoryHasNoCluster() {
+            const card = find(library, "card_social")              // Messages, Phone
+            compare(card.apps.length, 2)
+            compare(card.big.length, 2)
+            compare(find(card, "miniCluster").visible, false)
+            compare(find(card, "clusterButton").enabled, false)
+            // pure rule: four apps fill the four slots, five make a cluster
+            const four = Lib.buildCards([{ appId: "a", name: "A", categories: ["Game"] }, { appId: "b", name: "B", categories: ["Game"] },
+                                         { appId: "c", name: "C", categories: ["Game"] }, { appId: "d", name: "D", categories: ["Game"] }], [], {}, 0)
+            compare(four.find(c => c.id === "entertainment").apps.length, 4)
+        }
+        function test_categoriesOrderedByUsage() {
+            const now = Clock.now.getTime()
+            // pure: launches order the cards and the apps inside; old launches do not count
+            const apps = [{ appId: "a", name: "Alpha", categories: ["Game"] }, { appId: "b", name: "Beta", categories: ["Game"] },
+                          { appId: "c", name: "Calc", categories: ["Calculator"] }]
+            let h = {}
+            h = Lib.recordLaunch(h, "b", now - 3600000)
+            h = Lib.recordLaunch(h, "c", now - 1800000)
+            h = Lib.recordLaunch(h, "c", now)
+            h.a = [now - 20 * 86400000]                           // 20 days ago: outside the window
+            const cards = Lib.buildCards(apps, [], h, now)
+            compare(cards.slice(1).filter(c => c.id !== "recent").map(c => c.id), ["utilities", "entertainment"])
+            compare(cards.find(c => c.id === "entertainment").apps.map(a => a.appId), ["b", "a"])
+            compare(cards[0].apps.map(a => a.appId).slice(0, 2), ["c", "b"])   // suggestions by score
+            compare(Lib.recordLaunch(h, "b", now).a, undefined)    // pruned
+            // live: launches through AppModel reorder the library (the last category by name moves up)
+            const id = "org.tessera.mock.music"
+            const cat = library.cards.slice(2).find(c => c.apps.some(a => a.appId === id))
+            verify(cat.apps[0].appId !== id)
+            verify(cardIds()[2] !== cat.id)
+            AppModel.launch(id)
+            AppModel.launch(id)
+            tryVerify(() => cardIds()[2] === cat.id)
+            compare(library.cards[0].apps[0].appId, id)
+            compare(library.cards.find(c => c.id === cat.id).apps[0].appId, id)
+            compare(JSON.parse(SettingsStore.value("applibrary.launches"))[id].length, 2)
+            AppWindowModel.closeAll()
+        }
+        function test_pullDownEntersListMode() {
+            const flick = find(library, "cardsFlick")
+            // a short pull springs back
+            mousePress(top, 200, 300)
+            for (let i = 1; i <= 6; ++i) mouseMove(top, 200, 300 + i * 6)
+            mouseRelease(top, 200, 336)
+            tryVerify(() => Math.abs(flick.contentY) < 0.5, 3000)
+            verify(!library.searching)
+            // past 60 pt: list mode
+            mousePress(top, 200, 300)
+            for (let i = 1; i <= 12; ++i) mouseMove(top, 200, 300 + i * 20)
+            verify(flick.contentY <= -60, "pulled: " + flick.contentY)
+            mouseRelease(top, 200, 540)
+            verify(library.searching)
+            waitSettled("searchProgress", 1)
+            library.endSearch()
+        }
+
         // ------------------------------------------------------------ accessibility (AL-3)
         function test_libraryAccessibleNames() {
             const card = find(library, "card_utilities")

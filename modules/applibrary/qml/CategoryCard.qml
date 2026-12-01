@@ -19,16 +19,19 @@ Item {
     signal folderRequested(string cardId, Item miniItem)
 
     readonly property real pad: 14        // inner padding of the card
-    readonly property real gap: 14        // gap between big icons
+    readonly property real gap: 10        // gap between slots: a 158 pt card has 60 pt slots
     readonly property real miniSlop: 10   // extra tap margin around the mini cluster
     readonly property real bigSize: (width - 2 * pad - gap) / 2
-    readonly property real miniGap: 6
+    readonly property real miniGap: 8     // cluster: 2 x 2 icons of 26 pt in a 60 pt slot
     readonly property real miniSize: (bigSize - miniGap) / 2
-    readonly property var big: apps.slice(0, 3)
-    readonly property var rest: apps.slice(3, 7)
+    // Up to four apps fill all four slots (no cluster); more get three slots plus the cluster.
+    readonly property bool hasCluster: apps.length > 4
+    readonly property var big: hasCluster ? apps.slice(0, 3) : apps.slice(0, 4)
+    readonly property var rest: hasCluster ? apps.slice(3, 7) : []
     readonly property alias miniItem: mini
 
-    implicitHeight: width + 24
+    implicitHeight: width + labelHeight
+    readonly property real labelHeight: 36   // the label region below the card
 
     Accessible.role: Accessible.Grouping
     Accessible.name: root.title
@@ -115,7 +118,7 @@ Item {
     ShellText {
         objectName: "cardTitle"
         anchors.top: box.bottom
-        anchors.topMargin: 6
+        anchors.topMargin: Theme.spacing.s
         width: parent.width
         horizontalAlignment: Text.AlignHCenter
         text: root.title
