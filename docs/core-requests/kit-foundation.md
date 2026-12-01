@@ -7,7 +7,7 @@ value or form changed moved **out** of the shared block into a Kit-only section.
 same values, the lines can move back.
 
 ## Adopt the foundations type ramp, colour set and shape tokens in Theme (F-2, F-5, F-6, F-9, F-13)
-- Status: open
+- Status: done: core Theme has the colour set, the type-ramp helpers and the font tokens; KitTheme now copies them in its `@shared-tokens` block (130 lines with KitMotion), so `Theme._kitPrevious` can be deleted (docs/core-requests/core.md "Kit adopts the new shared token block").
 - Need: core `Theme` with the same values the Kit now has (all from the spec, no Kit-specific numbers):
   - 12 x 11 text-size table (`LiveSettings.textStep` 0..11, `accessibility.largerText` unlocks 7..11),
     Inter tracking curve from the final size (half for the Display cut), one-step Bold Text,
@@ -28,7 +28,7 @@ same values, the lines can move back.
   `accentForeground` / `foregroundOn(color)` in the Kit; core will hit the same.
 
 ## Motion presets push / page / bounceBack / momentum / fade (C5)
-- Status: open
+- Status: done: core Motion has them; they are in KitMotion's shared block.
 - Need: the five presets of motion spec 2.3 in `Motion.qml` (inside the shared block).
 - Why: the Kit uses them (`KitMotion.push` for navigation, `fade` for every reduce-motion
   replacement, `momentum` for flung sheet dismissals, `bounceBack` for scroll edges).

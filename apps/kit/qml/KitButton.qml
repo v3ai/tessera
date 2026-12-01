@@ -29,7 +29,6 @@ Item {
     property string cornerStyle: "capsule"
     property bool neutral: false                 // gray style: label colour instead of the tint
     property color tint: destructive ? KitTheme.red : KitTheme.accent
-    property bool enabled: true
     property bool busy: false
     property string busyText
     property string accessibleName: text

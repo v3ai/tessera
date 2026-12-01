@@ -40,6 +40,34 @@ TestCase {
         KitSettings.darkOverride = -1
     }
 
+    // The colour block is shared verbatim with the shell's Theme (ctest kit.token_sync): elevated
+    // backgrounds, bg() by name and level, and the accent from Settings > Display > Accent.
+    function test_sharedColourTokens() {
+        KitSettings.darkOverride = 1
+        compare(KitTheme.bg("secondaryGrouped", false).toString(), "#1c1c1e")
+        compare(KitTheme.bg("secondaryGroupedBackground", true).toString(), "#2c2c2e")
+        compare(KitTheme.bg("nonsense", false), KitTheme.background)
+        compare(KitTheme.elevated.background.toString(), "#1c1c1e")
+        KitSettings.darkOverride = 0
+        compare(KitTheme.bg("grouped", true), KitTheme.groupedBackground)     // light: elevated = base
+        compare(KitTheme.accent, KitTheme.blue)
+        compare(KitTheme.link, KitTheme.blue)
+        KitSettings.setOverride("appearance.accent", "pink")
+        compare(KitSettings.accent, "pink")
+        compare(KitTheme.accent, KitTheme.pink)
+        compare(KitTheme.link, KitTheme.pink)
+        KitSettings.setOverride("appearance.accent", "chartreuse")             // unknown: blue
+        compare(KitTheme.accent, KitTheme.blue)
+        KitSettings.clearOverrides()
+        compare(KitSettings.accent, "blue")
+        // Bold Text raises the weight one step, also below Normal.
+        KitSettings.setOverride("accessibility.boldText", true)
+        compare(KitTheme.weight(Font.Light), Font.Light + 100)
+        compare(KitTheme.weight(Font.Normal), Font.DemiBold)
+        KitSettings.clearOverrides()
+        KitSettings.darkOverride = -1
+    }
+
     function test_motionPresetsMatchSpringBehaviour() {
         verify(KitMotion.snappy.response < KitMotion.smooth.response)
         compare(KitMotion.smooth.dampingFraction, 1.0)
@@ -706,6 +734,128 @@ TestCase {
         b.enabled = false
         mouseClick(b)
         compare(n, 2)
+    }
+
+    // ------------------------------------------------------------------ disabled controls
+    // Item.enabled is the only switch: no Kit control redeclares it (a redeclared `enabled`
+    // shadowed Item.enabled on Qt 6.12 and disabled buttons kept taking taps on the device).
+    // Disabling the control itself or any parent stops input and dims it.
+    Component {
+        id: disabledComp
+        Column {
+            property alias button: button
+            property alias nav: nav
+            property alias toggle: toggle
+            property alias slider: slider
+            property alias row: row
+            property alias switchRow: switchRow
+            property alias segmented: segmented
+            property alias stepper: stepper
+            width: 393
+            spacing: 8
+            KitButton { id: button; text: "Go" }
+            NavButton { id: nav; text: "Edit" }
+            Toggle { id: toggle }
+            Slider { id: slider; width: 300; from: 0; to: 100; value: 50 }
+            ListRow { id: row; title: "Row"; chevron: true }
+            ListRow { id: switchRow; title: "Switch"; showSwitch: true }
+            SegmentedControl { id: segmented; model: ["A", "B", "C"]; width: 300 }
+            Stepper { id: stepper; from: 0; to: 10; value: 5 }
+        }
+    }
+    function _tapEveryControl(c, counts) {
+        mouseClick(c.button)
+        mouseClick(c.nav)
+        mouseClick(c.toggle)
+        mouseDrag(c.slider, 150, c.slider.height / 2, 90, 0)
+        mouseClick(c.row)
+        mouseClick(c.switchRow, 60, c.switchRow.height / 2)
+        mouseClick(find(c.segmented, "segment2"))
+        mouseClick(find(c.stepper, "stepperPlus"))
+        return counts()
+    }
+    function test_disabledControlsIgnoreTaps_data() {
+        return [{ tag: "control", parent: false }, { tag: "parent", parent: true }]
+    }
+    function test_disabledControlsIgnoreTaps(data) {
+        const c = createTemporaryObject(disabledComp, tc, { y: 10 })
+        let clicks = 0
+        let toggles = 0
+        c.button.clicked.connect(() => clicks++)
+        c.nav.clicked.connect(() => clicks++)
+        c.row.clicked.connect(() => clicks++)
+        c.toggle.toggled.connect(() => toggles++)
+        c.switchRow.toggled.connect(() => toggles++)
+        const counts = () => ({ clicks: clicks, toggles: toggles, slider: c.slider.value,
+                                segment: c.segmented.currentIndex, stepper: c.stepper.value })
+        const controls = [c.button, c.nav, c.toggle, c.slider, c.row, c.switchRow, c.segmented, c.stepper]
+        if (data.parent)
+            c.enabled = false
+        else
+            for (const k of controls) k.enabled = false
+        for (const k of controls) {
+            compare(k.enabled, false)
+            tryCompare(k, "opacity", 0.4, 1000)    // NavButton fades
+        }
+        waitForRendering(c)
+        let n = _tapEveryControl(c, counts)
+        compare(n.clicks, 0)
+        compare(n.toggles, 0)
+        compare(n.slider, 50)
+        compare(n.segment, 0)
+        compare(n.stepper, 5)
+        verify(!c.toggle.checked)
+        verify(!c.switchRow.checked)
+        // Enabled again: the same taps land.
+        if (data.parent)
+            c.enabled = true
+        else
+            for (const k of controls) k.enabled = true
+        tryCompare(c.nav, "opacity", 1, 1000)
+        compare(c.button.opacity, 1)
+        n = _tapEveryControl(c, counts)
+        compare(n.clicks, 3)
+        compare(n.toggles, 2)
+        verify(n.slider !== 50)
+        compare(n.segment, 2)
+        compare(n.stepper, 6)
+    }
+
+    // Text inputs are FocusScopes: Item.forceActiveFocus() reaches the editor, also again after the
+    // editor dropped focus (no QML forceActiveFocus() shadowing the Item method).
+    Component { id: focusFieldComp; KitTextField { width: 300; placeholder: "Name" } }
+    Component { id: focusAreaComp; KitTextArea { width: 300; height: 120 } }
+    Component { id: focusSearchComp; SearchField { width: 300 } }
+    function test_textInputsTakeFocusThroughTheScope() {
+        const f = createTemporaryObject(focusFieldComp, tc, { y: 10 })
+        const a = createTemporaryObject(focusAreaComp, tc, { y: 80 })
+        const s = createTemporaryObject(focusSearchComp, tc, { y: 220 })
+        f.forceActiveFocus()
+        verify(f.editing)
+        verify(f.editor.activeFocus)
+        f.editor.focus = false               // apps end editing like this
+        verify(!f.editing)
+        verify(!f.activeFocus)
+        f.forceActiveFocus()
+        verify(f.editing)
+        a.forceActiveFocus()
+        verify(a.editing)
+        verify(!f.editing)
+        s.forceActiveFocus()
+        verify(s.active)
+        verify(!a.editing)
+        keyClick("x")
+        compare(s.text, "x")
+        s.cancel()
+        verify(!s.active)
+        verify(!s.activeFocus)
+        s.forceActiveFocus()
+        verify(s.active)
+        keyClick("y")
+        compare(s.text, "y")
+        f.forceActiveFocus()
+        verify(!s.active)
+        verify(f.editing)
     }
 
     Component { id: miniComp; KitButton { text: "Edit"; size: "mini"; style: "gray" } }

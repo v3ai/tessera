@@ -83,6 +83,7 @@ Item {
         Column {
             id: rowCol
             width: parent.width
+            KitLayout.immediate: true       // rows are where they are drawn before the next frame
         }
         Rectangle {
             visible: !section.inset

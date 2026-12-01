@@ -15,11 +15,13 @@ src/kitsettings.*   KitSettings    dark, reduce motion, text size table, accessi
 src/kithaptics.*    KitHaptics     feedbackd over D-Bus, rate limited, no-op + recorded in mock (C++ singleton)
 src/kitelevation.*  Elevation      attached `Elevation.elevated`, inherited by every item below (sheets, alerts, menus)
 src/kitgesture.*    KitGesture     attached claimsHorizontal + claimsAt() for the content back swipe (C++)
+src/kitlayout.*     KitLayout      attached `immediate`: a Column / Row lays out at once instead of at the next frame (C++)
 runner/apprunner.*  tessera::runApp   QGuiApplication + engine + the screenshot mode (see apps/README.md)
 qml/                the components below, KitTheme/KitMotion singletons, KitIcons.js
 src/kitclipboard.*  KitClipboard   plain-text system clipboard (C++ singleton)
 tests/              tst_kitcontrols / tst_kitnavigation / tst_kitlists / tst_kittabs / tst_kitoverlays / tst_kittext /
                     tst_kittextfields (QML), tst_kitsettings (C++), check-tokens.sh (ctest kit.token_sync),
+                    qmloverrides.cpp (tessera-qml-overrides: ctests kit.no_member_overrides, apps.no_member_overrides),
                     check-literals.sh (ctest kit.no_literal_radius)
 screens/            Kit screenshots: foundations (text sizes, contrast, elevation, reduce transparency/motion) and
                     navigation/lists/tabs scenes (scenes/*.qml loaded via TESSERA_APP_SHOT_QML); make-screens.sh regenerates them
@@ -52,6 +54,7 @@ screens/            Kit screenshots: foundations (text sizes, contrast, elevatio
 | `TabBar` | `model: [{title, icon, iconPath, badge (-1 = dot), tint}]`, `currentIndex`, `floating` (capsule look with a selection platter; default is the classic strip with the home-indicator inset), `onSelected(i)` (also on reselect), `highlightedIndex`, `dragging`. Tap selects on release (no haptic); press and drag moves the selection with a tick per item. Items `tab<i>`, platter `selectionPlate`. |
 | `TabView` / `Tab` | `Tab { title; icon; iconPath; badge; tint; page: Component }` or `Tab { NavigationStack {...} }`; `currentIndex`, `currentStack`, `preload`, `tabBar`, `barInset`, `select(i)`, `onSelected(i)`, `onReselected(i)`. One stack per tab, created on first selection and kept alive (instant switch); reselect pops to root / scrolls to top; `hidesTabBar` pages slide the floating bar out with the push progress. Max 5 tabs. |
 | `KitSurface`, `BarSpacer` | Floating circle/capsule behind bar, toolbar and tab items (`prominent`, `tint`, `pressed`, `fill`); `BarSpacer { flexible }` breaks bar groups / splits the toolbar. |
+| `KitLayout` | Attached `KitLayout.immediate: true` on a Column / Row / Grid / Flow: it re-lays out synchronously when a child is added, removed, shown, hidden or resized, so a tap that arrives before the next frame hits the item where it now is. `GroupedList` / `ListSection` use it (type into a search field that swaps sections, tap a result at once: no wait needed). |
 | `KitGesture` | Attached `KitGesture.claimsHorizontal: true` keeps the content back swipe off an item (Kit sliders, toggles, segmented controls, steppers, swipe rows and horizontal flickables claim automatically). |
 | `Sheet` | `present(detent?)`, `dismiss()`, `setDetent()`, `cycleDetent()`, `detents` (`"medium"` = half of large, `"large"`, `"fit"`, `{name, fraction}`, `{name, height}`; default `["medium", "large"]`), `selectedDetent`, `largestUndimmedDetent`, `dismissible` + `onDismissAttempted`, `showGrabber`, `scrollView` / `scrollExpands`, `title`, `leading` / `trailing`, `onDismissed`, `onClosed`. Drags from header or content (hand-off with the content's Flickable), floats below large, recedes the page at large (`AppWindow.recession`), grows to large for a focused input when the keyboard shrinks the window. |
 | `ActionSheet` | `title`, `message`, `actions: [{text, destructive}]`, `cancelText`, `present(sourceItem?)` (with a source: anchored card, no Cancel), `onTriggered(i)`, `onCancelled`. |
@@ -76,7 +79,7 @@ screens/            Kit screenshots: foundations (text sizes, contrast, elevatio
 | `KitDragFilter` | C++ drag arbiter for sheets: decides once per gesture (`wants(dx, dy, x, y)`) whether to steal from child Flickables; `translation`, `velocity()`, `onStarted`, `onFinished(v)`. |
 | `KitTheme`, `KitMotion` | tokens and spring presets (singletons). |
 | `KitSpring`, `KitSpringBehavior` | gesture springs (`snapTo` while dragging, `animateTo(target, velocity?)` on release; without a velocity it uses `releaseVelocity()`, which is 0 when the finger rested > 80 ms) and a `Behavior`-style spring. |
-| `KitSettings`, `KitHaptics` | `dark`, `reduceMotion`, `darkOverride`, `reduceMotionOverride` (-1 / 0 / 1, same as the `reduceMotion` override), `instantAnimations`, `textStep`, `largerText`, `boldText`, `reduceTransparency`, `increaseContrast`, `buttonShapes`, `onOffLabels`, `differentiateWithoutColor`, `setOverride(key, value)`, `clearOverrides()`; `selection(source?)` (35 ms rate limit per source and after any haptic), `impact(style)`, `notification(type)`. |
+| `KitSettings`, `KitHaptics` | `dark`, `reduceMotion`, `darkOverride`, `reduceMotionOverride` (-1 / 0 / 1, same as the `reduceMotion` override), `instantAnimations`, `textStep`, `largerText`, `boldText`, `reduceTransparency`, `increaseContrast`, `buttonShapes`, `onOffLabels`, `differentiateWithoutColor`, `accent` (appearance.accent), `setOverride(key, value)`, `clearOverrides()`; `selection(source?)` (35 ms rate limit per source and after any haptic), `impact(style)`, `notification(type)`. |
 | `Elevation` | attached: `Elevation.elevated` (set by `Overlay`); `KitTheme.bg(name, Elevation.elevated)` picks the lifted dark backgrounds. |
 
 The gallery (`apps/kitgallery`) shows every one of them; its screenshots are in
@@ -87,14 +90,18 @@ The gallery (`apps/kitgallery`) shows every one of them; its screenshots are in
 ## Tokens: shared with Tessera.Core without linking it
 
 `KitTheme.qml` / `KitMotion.qml` contain a block between `@shared-tokens begin <file>` and
-`@shared-tokens end` markers: verbatim lines of `modules/core/qml/Theme.qml` (colours incl. the
-accent palette, Inter type ramp, radii, spacing) and `Motion.qml` (spring presets). The Kit leads
-core on the foundations spec (type table, colour set, radii, presets), so the changed tokens sit
-outside the block until core adopts them (docs/core-requests/kit-foundation.md). ctest
-**`kit.token_sync`** (`tests/check-tokens.sh`) fails if any of those lines no longer exists
-verbatim and in order in the core file, or if the core file has a property line inside that span
-that the Kit block lacks. When core changes a token: copy the new line into the Kit block. Kit-only
-metrics (nav bar height, row height, safe inset, ...) live outside the block.
+`@shared-tokens end` markers: verbatim lines of `modules/core/qml/Theme.qml` and `Motion.qml`.
+KitTheme's block holds the whole foundations colour set (labels, backgrounds incl. `elevated.*` and
+`bg(name, elevated)`, fills, separators, palette, `accent` from `appearance.accent` via
+`KitSettings.accent`, dimming layers), the type helpers (`weight()`, `tracking()`, `familyFor()`,
+`_styleWeights`) with the font tokens, and spacing; KitMotion's holds the spring presets (incl.
+`push page bounceBack momentum fade press thumb lens popIn popOut`) and the deceleration rates.
+The Kit-side pieces those lines call (`textSize()` from the KitSettings table, `_makeFont()`) and
+Kit-only metrics (nav bar height, row height, radii, control colours, ...) live outside the block.
+ctest **`kit.token_sync`** (`tests/check-tokens.sh`) fails if any block line no longer exists
+verbatim in the same group of the core file, if a group the Kit copies whole (spacing) gained a
+token, or if the blocks shrink below 100 lines. When core changes a token: copy the new line into
+the Kit block.
 
 ## Overlays
 
@@ -150,6 +157,27 @@ sheet, back swipe) play no haptic; `impact("long-press")` = medium.
 Create `qml/Name.qml` (file name = type name, CMake globs it), use `KitTheme`/`KitMotion`/`KitSpring`,
 give anything tests must find an `objectName`, add behaviour tests to a `tests/tst_kit*.qml`, add it
 to the gallery and this table. Icons: add a path (24 x 24 grid, stroke 2) to `qml/KitIcons.js`.
+
+**Never redeclare a member of the base type** (`property bool enabled`, `property var palette`,
+`function forceActiveFocus()`, `signal clicked` on a MouseArea root, a `Page` subclass redeclaring
+`bottomInset`...). The new property shadows the base one: callers' `enabled: false` no longer reaches
+Item.enabled, and Qt 6.11+ logs "Member X of the object Y overrides a member of the base object"
+(the device run showed disabled Kit buttons still taking taps). Drive disabled visuals from
+Item.enabled (`opacity: enabled ? 1 : 0.4`; it is false under a disabled parent too). Inputs that
+forward focus are `FocusScope`s with the editor as `focus: true` child, so Item's own
+`forceActiveFocus()` reaches the editor.
+
+ctest **`kit.no_member_overrides`** runs `build/bin/tessera-qml-overrides` on `Tessera.Kit`: it
+creates one instance of every type in the qmldir and fails on any QML level of a metaobject that
+redeclares a base member (plus Qt's own "overrides a member" log lines on Qt 6.11+, so the check is
+the same on the desktop Qt and the phone). **`apps.no_member_overrides`** runs it on every
+`TesseraApp.*` module; findings not fixed yet are listed in `tests/member-overrides-allow.txt` and
+reported as "known" (drop the line once fixed; the test prints lines that no longer match). An app
+can also register it for itself:
+
+```cmake
+add_test(NAME app.<name>.overrides COMMAND tessera-qml-overrides --import ${TESSERA_QML_DIR} TesseraApp.<Name>)
+```
 
 ## Open gaps
 

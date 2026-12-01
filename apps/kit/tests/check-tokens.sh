@@ -67,9 +67,9 @@ for kit in "$ROOT"/apps/kit/qml/*.qml; do
     done <<< "$groups"
 done
 
-# The Kit leads core on the foundations spec (type ramp, colour set, radii live outside the block
-# until core adopts them, docs/core-requests/kit-foundation.md), so the block is small but must not vanish.
-if [ "$checked" -le 15 ]; then
+# The blocks hold the colour set, fonts, spacing and spring presets core and Kit share (about 130
+# lines); they must not shrink back to a handful of lines unnoticed.
+if [ "$checked" -le 100 ]; then
     echo "FAIL: only $checked shared token lines found (markers missing?)" >&2
     status=1
 fi

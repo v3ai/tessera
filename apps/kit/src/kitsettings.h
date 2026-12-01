@@ -49,6 +49,8 @@ class KitSettings : public QObject
     Q_PROPERTY(bool buttonShapes READ buttonShapes NOTIFY accessibilityChanged)
     Q_PROPERTY(bool onOffLabels READ onOffLabels NOTIFY accessibilityChanged)
     Q_PROPERTY(bool differentiateWithoutColor READ differentiateWithoutColor NOTIFY accessibilityChanged)
+    // Settings > Display > Accent (appearance.accent): blue, purple, pink, red, orange, yellow, green, gray.
+    Q_PROPERTY(QString accent READ accent NOTIFY accentChanged)
     Q_PROPERTY(bool hapticsEnabled READ hapticsEnabled NOTIFY hapticsEnabledChanged)
     Q_PROPERTY(bool mock READ mock CONSTANT)
     Q_PROPERTY(QString configFile READ configFile CONSTANT)
@@ -73,6 +75,7 @@ public:
     bool buttonShapes() const { return m_buttonShapes; }
     bool onOffLabels() const { return m_onOffLabels; }
     bool differentiateWithoutColor() const { return m_dwc; }
+    QString accent() const { return m_accent; }
     bool hapticsEnabled() const { return m_haptics; }
     // sound.haptics as last read by any KitSettings of this process (true until one was created).
     static bool systemHaptics();
@@ -92,7 +95,7 @@ public:
     // Test / gallery overrides of settings.json keys ("display.textSize", "accessibility.boldText",
     // "accessibility.largerText", "accessibility.reduceTransparency", "accessibility.increaseContrast",
     // "accessibility.buttonShapes", "accessibility.onOffLabels",
-    // "accessibility.differentiateWithoutColor", "sound.haptics") and "reduceMotion".
+    // "accessibility.differentiateWithoutColor", "sound.haptics", "appearance.accent") and "reduceMotion".
     // An undefined / null value removes the override.
     Q_INVOKABLE void setOverride(const QString &key, const QVariant &value);
     Q_INVOKABLE void clearOverrides();
@@ -107,6 +110,7 @@ Q_SIGNALS:
     void textChanged();
     void accessibilityChanged();
     void hapticsEnabledChanged();
+    void accentChanged();
 
 private:
     void reloadJson();
@@ -126,6 +130,7 @@ private:
     bool m_buttonShapes = false;
     bool m_onOffLabels = false;
     bool m_dwc = false;
+    QString m_accent = QStringLiteral("blue");
     bool m_haptics = true;
     bool m_fileDark = false;
     bool m_reduceMotion = false;

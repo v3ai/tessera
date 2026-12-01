@@ -10,7 +10,9 @@
 // objectNames: "textInput", "placeholder", "clearButton" (+ KitTextInteraction's).
 import QtQuick
 
-Item {
+// The root is a FocusScope around the editor: forceActiveFocus() (Item's own) focuses the editor
+// and shows the keyboard; clearing the editor's focus leaves the scope too.
+FocusScope {
     id: root
     property alias text: input.text
     property string placeholder
@@ -50,7 +52,6 @@ Item {
     signal shareRequested(string text)
     signal actionTriggered(string id)
 
-    function forceActiveFocus() { input.forceActiveFocus(); Qt.inputMethod.show() }
     function selectAll() { input.selectAll() }
     function clear() { input.clear() }
     function select(start, end) { input.select(start, end) }
@@ -188,6 +189,8 @@ Item {
         inputMethodHints: root._hints()
         EnterKey.type: root.enterKeyType
         activeFocusOnTab: true
+        focus: true                                   // the scope's focus item
+        onFocusChanged: if (!focus) { root.focus = false; focus = true }
         cursorDelegate: Component { Item { } }       // KitTextInteraction draws the caret
         Accessible.role: Accessible.EditableText
         Accessible.name: root.placeholder
@@ -204,7 +207,14 @@ Item {
         }
         onEditingFinished: root.editingFinished()
         onTextEdited: root.textEdited()
-        onActiveFocusChanged: if (activeFocus && !root.flickable) root._autoFlickable = root._findFlickable()
+        onActiveFocusChanged: {
+            if (!activeFocus)
+                return
+            if (!root.flickable)
+                root._autoFlickable = root._findFlickable()
+            if (!root.readOnly)
+                Qt.inputMethod.show()
+        }
         Keys.onEscapePressed: (event) => {
             if (interaction.menu.shown)
                 interaction.closeMenu()

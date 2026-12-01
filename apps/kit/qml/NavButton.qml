@@ -16,7 +16,6 @@ Item {
     property bool bold: false
     property bool destructive: false
     property bool prominent: false
-    property bool enabled: true
     property color tint: destructive ? KitTheme.red
                        : prominent && _inBar ? KitTheme.labelOnAccent
                        : _inBar ? KitTheme.label : KitTheme.accent

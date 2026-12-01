@@ -56,7 +56,7 @@ Path: `$XDG_DATA_HOME/tessera/calendar/upcoming.json` (UTF-8, pretty printed). N
   keeps using its mock/ics sources.
 
 ## Kit: date/time wheel picker
-- Status: open
+- Status: done (Kit): `KitWheelPicker`, `DatePicker`, `TimeRow`.
 - Need: a reusable wheel picker (`DatePicker`, `TimePicker`, or one `DateTimeWheels`).
 - Why: every app with dates (Calendar, Clock alarms, Reminders, Health) needs it; the Kit README
   lists "date/time pickers" as an open gap.
@@ -67,7 +67,7 @@ Path: `$XDG_DATA_HOME/tessera/calendar/upcoming.json` (UTF-8, pretty printed). N
 - Workaround meanwhile: local copies in `apps/calendar/qml`.
 
 ## Kit: text field for grouped lists
-- Status: open
+- Status: done (Kit): `KitTextField` / `KitTextArea` (`style: "plain"` in a row).
 - Need: a `TextField` / `TextArea` row for `ListSection` (single line with placeholder, multi-line
   notes), styled with Kit tokens, with an optional clear button.
 - Why: forms (new event, new contact, rename) all need one; `SearchField` is the only text input.
@@ -84,7 +84,7 @@ Path: `$XDG_DATA_HOME/tessera/calendar/upcoming.json` (UTF-8, pretty printed). N
 - Workaround meanwhile: the calendar uses a text glyph for the repeat marker in list rows.
 
 ## Kit: on-accent text colour token
-- Status: open
+- Status: done (Kit) under another name: QML reserves `on*` property names (they read as signal handlers), so the token is `KitTheme.accentForeground` (alias `labelOnAccent`), plus `KitTheme.foregroundOn(color)` for light fills.
 - Need: `KitTheme.onAccent` (white in both modes) for text on accent/tint fills (today marker, selected day).
 - Workaround meanwhile: MiniMonth/WeekStrip/MonthView/FieldRow each define a local `onAccent`.
 

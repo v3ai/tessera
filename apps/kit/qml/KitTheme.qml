@@ -5,11 +5,9 @@
 // kit.token_sync fails when the two drift apart: change tokens in Theme.qml
 // first, then copy the line here.
 //
-// The Kit already implements the design-foundations spec (docs/specs/foundations.md) for
-// typography (text-size table, Bold Text, Inter tracking, leading), the colour set with
-// Increase Contrast and elevated variants, and the shape tokens. Those lines live below
-// the shared block until core adopts the same values (docs/core-requests/kit-foundation.md); then they
-// move back into it.
+// The block holds the foundations colour set (Increase Contrast, elevated backgrounds, accent),
+// the Inter type ramp helpers and font tokens, and spacing. Below it: the Kit's text-size table
+// access (KitSettings), text styles, shape tokens and Kit-only metrics.
 pragma Singleton
 import QtQuick
 
@@ -31,14 +29,121 @@ QtObject {
     readonly property bool isAccessibilitySize: textStep >= 7
 
     // @shared-tokens begin modules/core/qml/Theme.qml  (ctest kit.token_sync keeps these lines identical)
-    // ---- colors
+    // ---- colours: one value per appearance and contrast (light, dark, IC light, IC dark)
+    function _pick(light, darkV, icLight, icDark) {
+        return increaseContrast ? (dark ? icDark : icLight) : (dark ? darkV : light)
+    }
+    function _rgb(r, g, b, a) { return Qt.rgba(r / 255, g / 255, b / 255, a === undefined ? 1 : a) }
+    // labels (spec 4.2)
     readonly property color label: dark ? "#FFFFFF" : "#000000"
+    readonly property color secondaryLabel: _pick(_rgb(60, 60, 67, 0.60), _rgb(235, 235, 245, 0.60), _rgb(60, 60, 67, 0.76), _rgb(235, 235, 245, 0.76))
+    readonly property color tertiaryLabel: _pick(_rgb(60, 60, 67, 0.30), _rgb(235, 235, 245, 0.30), _rgb(60, 60, 67, 0.50), _rgb(235, 235, 245, 0.50))
+    readonly property color quaternaryLabel: _pick(_rgb(60, 60, 67, 0.18), _rgb(235, 235, 245, 0.16), _rgb(60, 60, 67, 0.30), _rgb(235, 235, 245, 0.28))
+    readonly property color placeholderText: tertiaryLabel
+    readonly property color link: accent
+    // backgrounds (4.4), base level; elevated: bg(name, true) or elevated.*
     readonly property color background: dark ? "#000000" : "#FFFFFF"
-    readonly property color accent: blue
+    readonly property color secondaryBackground: _pick(_rgb(242, 242, 247), _rgb(28, 28, 30), _rgb(235, 235, 240), _rgb(36, 36, 38))
+    readonly property color tertiaryBackground: _pick(_rgb(255, 255, 255), _rgb(44, 44, 46), _rgb(255, 255, 255), _rgb(54, 54, 56))
+    readonly property color groupedBackground: _pick(_rgb(242, 242, 247), _rgb(0, 0, 0), _rgb(235, 235, 240), _rgb(0, 0, 0))
+    readonly property color secondaryGroupedBackground: _pick(_rgb(255, 255, 255), _rgb(28, 28, 30), _rgb(255, 255, 255), _rgb(36, 36, 38))
+    readonly property color tertiaryGroupedBackground: _pick(_rgb(242, 242, 247), _rgb(44, 44, 46), _rgb(235, 235, 240), _rgb(54, 54, 56))
+    readonly property QtObject elevated: QtObject {
+        readonly property color background: theme._pick(theme._rgb(255, 255, 255), theme._rgb(28, 28, 30), theme._rgb(255, 255, 255), theme._rgb(36, 36, 38))
+        readonly property color secondaryBackground: theme._pick(theme._rgb(242, 242, 247), theme._rgb(44, 44, 46), theme._rgb(235, 235, 240), theme._rgb(54, 54, 56))
+        readonly property color tertiaryBackground: theme._pick(theme._rgb(255, 255, 255), theme._rgb(58, 58, 60), theme._rgb(255, 255, 255), theme._rgb(68, 68, 70))
+        readonly property color groupedBackground: theme._pick(theme._rgb(242, 242, 247), theme._rgb(28, 28, 30), theme._rgb(235, 235, 240), theme._rgb(36, 36, 38))
+        readonly property color secondaryGroupedBackground: theme._pick(theme._rgb(255, 255, 255), theme._rgb(44, 44, 46), theme._rgb(255, 255, 255), theme._rgb(54, 54, 56))
+        readonly property color tertiaryGroupedBackground: theme._pick(theme._rgb(242, 242, 247), theme._rgb(58, 58, 60), theme._rgb(235, 235, 240), theme._rgb(68, 68, 70))
+    }
+    // Background by name ("secondaryGrouped" or "secondaryGroupedBackground") and level:
+    //   color: KitTheme.bg("secondaryGrouped", Elevation.elevated)
+    function bg(name, isElevated) {
+        var n = name.indexOf("ackground") > 0 ? name : (name === "" || name === "system" ? "background" : name + "Background")
+        var src = isElevated ? elevated : theme
+        return src[n] !== undefined ? src[n] : src.background
+    }
+    // fills (4.3; Increase Contrast: alpha x1.5) and separators (4.5)
+    readonly property real _fillBoost: increaseContrast ? 1.5 : 1.0
+    readonly property color fill: dark ? _rgb(120, 120, 128, 0.36 * _fillBoost) : _rgb(120, 120, 128, 0.20 * _fillBoost)
+    readonly property color secondaryFill: dark ? _rgb(120, 120, 128, 0.32 * _fillBoost) : _rgb(120, 120, 128, 0.16 * _fillBoost)
+    readonly property color tertiaryFill: dark ? _rgb(118, 118, 128, 0.24 * _fillBoost) : _rgb(118, 118, 128, 0.12 * _fillBoost)
+    readonly property color quaternaryFill: dark ? _rgb(118, 118, 128, 0.18 * _fillBoost) : _rgb(116, 116, 128, 0.08 * _fillBoost)
+    readonly property color separator: _pick(_rgb(60, 60, 67, 0.29), _rgb(84, 84, 88, 0.60), _rgb(60, 60, 67, 0.55), _rgb(84, 84, 88, 0.90))
+    readonly property color opaqueSeparator: _pick(_rgb(198, 198, 200), _rgb(56, 56, 58), _rgb(160, 160, 164), _rgb(84, 84, 88))
+    // system palette (4.7)
+    readonly property color red: _pick(_rgb(255, 56, 60), _rgb(255, 66, 69), _rgb(233, 21, 45), _rgb(255, 97, 101))
+    readonly property color orange: _pick(_rgb(255, 141, 40), _rgb(255, 146, 48), _rgb(197, 83, 0), _rgb(255, 160, 86))
+    readonly property color yellow: _pick(_rgb(255, 204, 0), _rgb(255, 214, 0), _rgb(161, 106, 0), _rgb(254, 223, 67))
+    readonly property color green: _pick(_rgb(52, 199, 89), _rgb(48, 209, 88), _rgb(0, 137, 50), _rgb(74, 217, 104))
+    readonly property color mint: _pick(_rgb(0, 200, 179), _rgb(0, 218, 195), _rgb(0, 133, 117), _rgb(84, 223, 203))
+    readonly property color teal: _pick(_rgb(0, 195, 208), _rgb(0, 210, 224), _rgb(0, 129, 152), _rgb(59, 221, 236))
+    readonly property color cyan: _pick(_rgb(0, 192, 232), _rgb(60, 211, 254), _rgb(0, 126, 174), _rgb(109, 217, 255))
+    readonly property color blue: _pick(_rgb(0, 136, 255), _rgb(0, 145, 255), _rgb(30, 110, 244), _rgb(92, 184, 255))
+    readonly property color indigo: _pick(_rgb(97, 85, 245), _rgb(109, 124, 255), _rgb(86, 74, 222), _rgb(167, 170, 255))
+    readonly property color purple: _pick(_rgb(203, 48, 224), _rgb(219, 52, 242), _rgb(176, 47, 194), _rgb(234, 141, 255))
+    readonly property color pink: _pick(_rgb(255, 45, 85), _rgb(255, 55, 95), _rgb(231, 18, 77), _rgb(255, 138, 196))
+    readonly property color brown: _pick(_rgb(172, 127, 94), _rgb(183, 138, 102), _rgb(149, 109, 81), _rgb(219, 166, 121))
+    readonly property color gray: _pick(_rgb(142, 142, 147), _rgb(142, 142, 147), _rgb(108, 108, 112), _rgb(174, 174, 178))
+    readonly property color gray2: _pick(_rgb(174, 174, 178), _rgb(99, 99, 102), _rgb(142, 142, 147), _rgb(124, 124, 128))
+    readonly property color gray3: _pick(_rgb(199, 199, 204), _rgb(72, 72, 74), _rgb(174, 174, 178), _rgb(84, 84, 86))
+    readonly property color gray4: _pick(_rgb(209, 209, 214), _rgb(58, 58, 60), _rgb(188, 188, 192), _rgb(68, 68, 70))
+    readonly property color gray5: _pick(_rgb(229, 229, 234), _rgb(44, 44, 46), _rgb(216, 216, 220), _rgb(54, 54, 56))
+    readonly property color gray6: _pick(_rgb(242, 242, 247), _rgb(28, 28, 30), _rgb(235, 235, 240), _rgb(36, 36, 38))
+    // semantic roles; accent follows Settings > Display > Accent (accentName below)
+    readonly property var accentNames: ["blue", "purple", "pink", "red", "orange", "yellow", "green", "gray"]
+    readonly property color accent: accentNames.indexOf(accentName) >= 0 ? theme[accentName] : blue
+    readonly property color destructive: red
+    readonly property color success: green
+    readonly property color warning: orange
+    readonly property color switchOn: green
     readonly property color dimmer: Qt.rgba(0, 0, 0, 0.35)
+    readonly property QtObject dim: QtObject {
+        readonly property color modal: Qt.rgba(0, 0, 0, theme.dark ? 0.48 : 0.20)
+        readonly property color menu: Qt.rgba(0, 0, 0, theme.dark ? 0.30 : 0.10)
+    }
     // ---- typography
     readonly property string fontFamily: Qt.fontFamilies().indexOf("Inter") >= 0 ? "Inter" : "sans-serif"
     readonly property string displayFontFamily: Qt.fontFamilies().indexOf("Inter Display") >= 0 ? "Inter Display" : fontFamily
+    readonly property bool hasDisplayCut: displayFontFamily !== fontFamily
+    readonly property var tabularFeatures: ({ "tnum": 1 })
+    function weight(w) {
+        if (!boldText)
+            return w
+        if (w < Font.Normal) return w + 100
+        if (w < Font.Medium) return Font.DemiBold
+        if (w < Font.Bold) return Font.Bold
+        if (w < Font.ExtraBold) return Font.ExtraBold
+        return Font.Black
+    }
+    function tracking(size, displayCut) {
+        var em = -0.0223 + 0.185 * Math.exp(-0.1745 * size)
+        return em * size * (displayCut ? 0.5 : 1)
+    }
+    function _spacing(v) { return Math.round(v * 64) / 64 }
+    function familyFor(size) { return size >= 20 ? displayFontFamily : fontFamily }
+    readonly property var _styleWeights: ({
+        "largeTitle": [Font.Normal, Font.Bold], "title1": [Font.Normal, Font.Bold], "title2": [Font.Normal, Font.Bold],
+        "title3": [Font.Normal, Font.DemiBold], "headline": [Font.DemiBold, Font.DemiBold], "body": [Font.Normal, Font.DemiBold],
+        "callout": [Font.Normal, Font.DemiBold], "subheadline": [Font.Normal, Font.DemiBold], "footnote": [Font.Normal, Font.DemiBold],
+        "caption1": [Font.Normal, Font.DemiBold], "caption2": [Font.Normal, Font.DemiBold]
+    })
+    function _style(name, emphasized) { return _makeFont(textSize(name, textStep), _styleWeights[name][emphasized ? 1 : 0]) }
+    readonly property font largeTitle: _style("largeTitle", true)
+    readonly property font title1: _style("title1", true)
+    readonly property font title2: _style("title2", true)
+    readonly property font title3: _style("title3", true)
+    readonly property font headline: _style("headline", false)
+    readonly property font body: _style("body", false)
+    readonly property font callout: _style("callout", false)
+    readonly property font subheadline: _style("subheadline", false)
+    readonly property font footnote: _style("footnote", false)
+    readonly property font caption1: _style("caption1", false)
+    readonly property font caption2: _style("caption2", false)
+    readonly property font largeTitleRegular: _style("largeTitle", false)
+    readonly property font title1Regular: _style("title1", false)
+    readonly property font title2Regular: _style("title2", false)
+    readonly property font title3Regular: _style("title3", false)
     // ---- shape and spacing
     readonly property QtObject spacing: QtObject {
         readonly property real xxs: 2
@@ -54,85 +159,8 @@ QtObject {
     // @shared-tokens end
 
     // ================================================================ colour (spec 4)
-    // Every semantic colour resolves for appearance (light/dark) x contrast (normal/increased).
-    // Backgrounds also have an elevated variant (sheets, alerts, menus): bg(name, elevated).
-    function _rgb(r, g, b, a) { return Qt.rgba(r / 255, g / 255, b / 255, a === undefined ? 1 : a) }
-    // light, dark, increased-contrast light, increased-contrast dark
-    function _pick(l, d, icl, icd) { return increaseContrast ? (dark ? icd : icl) : (dark ? d : l) }
-    function _hue(l, d, icl, icd) {
-        return _pick(_rgb(l[0], l[1], l[2]), _rgb(d[0], d[1], d[2]), _rgb(icl[0], icl[1], icl[2]), _rgb(icd[0], icd[1], icd[2]))
-    }
-
-    // ---- labels (4.2)
-    readonly property color secondaryLabel: _pick(_rgb(60, 60, 67, 0.60), _rgb(235, 235, 245, 0.60), _rgb(60, 60, 67, 0.76), _rgb(235, 235, 245, 0.76))
-    readonly property color tertiaryLabel: _pick(_rgb(60, 60, 67, 0.30), _rgb(235, 235, 245, 0.30), _rgb(60, 60, 67, 0.50), _rgb(235, 235, 245, 0.50))
-    readonly property color quaternaryLabel: _pick(_rgb(60, 60, 67, 0.18), _rgb(235, 235, 245, 0.16), _rgb(60, 60, 67, 0.30), _rgb(235, 235, 245, 0.28))
-    readonly property color placeholderText: tertiaryLabel
-    readonly property color link: accent
-
-    // ---- fills (4.3): thin shapes on content. Increase Contrast: alpha x1.5.
-    readonly property real _fillBoost: increaseContrast ? 1.5 : 1.0
-    readonly property color fill: _rgb(120, 120, 128, (dark ? 0.36 : 0.20) * _fillBoost)
-    readonly property color secondaryFill: _rgb(120, 120, 128, (dark ? 0.32 : 0.16) * _fillBoost)
-    readonly property color tertiaryFill: _rgb(118, 118, 128, (dark ? 0.24 : 0.12) * _fillBoost)
-    readonly property color quaternaryFill: dark ? _rgb(118, 118, 128, 0.18 * _fillBoost) : _rgb(116, 116, 128, 0.08 * _fillBoost)
-
-    // ---- backgrounds (4.4), base level. Elevated: bg(name, true).
-    readonly property color secondaryBackground: bg("secondary", false)
-    readonly property color tertiaryBackground: bg("tertiary", false)
-    readonly property color groupedBackground: bg("grouped", false)
-    readonly property color secondaryGroupedBackground: bg("secondaryGrouped", false)
-    readonly property color tertiaryGroupedBackground: bg("tertiaryGrouped", false)
-    // Gray ramps: [light, dark base, dark elevated] and the increased-contrast equivalents.
-    readonly property var _bgTable: ({
-        "background":       [[255, 255, 255], [0, 0, 0], [28, 28, 30], [255, 255, 255], [0, 0, 0], [36, 36, 38]],
-        "secondary":        [[242, 242, 247], [28, 28, 30], [44, 44, 46], [235, 235, 240], [36, 36, 38], [54, 54, 56]],
-        "tertiary":         [[255, 255, 255], [44, 44, 46], [58, 58, 60], [255, 255, 255], [54, 54, 56], [68, 68, 70]],
-        "grouped":          [[242, 242, 247], [0, 0, 0], [28, 28, 30], [235, 235, 240], [0, 0, 0], [36, 36, 38]],
-        "secondaryGrouped": [[255, 255, 255], [28, 28, 30], [44, 44, 46], [255, 255, 255], [36, 36, 38], [54, 54, 56]],
-        "tertiaryGrouped":  [[242, 242, 247], [44, 44, 46], [58, 58, 60], [235, 235, 240], [54, 54, 56], [68, 68, 70]]
-    })
-    // bg("secondaryGrouped", Elevation.elevated). Names: background, secondary, tertiary, grouped,
-    // secondaryGrouped, tertiaryGrouped (the token names with "Background" also work).
-    // Light: elevated = base.
-    function bg(name, elevated) {
-        let key = String(name).replace(/Background$/, "")
-        if (key === "")
-            key = "background"
-        const row = _bgTable[key] || _bgTable["background"]
-        const i = (increaseContrast ? 3 : 0) + (dark ? (elevated ? 2 : 1) : 0)
-        return _rgb(row[i][0], row[i][1], row[i][2])
-    }
-
-    // ---- separators (4.5)
-    readonly property color separator: _pick(_rgb(60, 60, 67, 0.29), _rgb(84, 84, 88, 0.60), _rgb(60, 60, 67, 0.55), _rgb(84, 84, 88, 0.90))
-    readonly property color opaqueSeparator: _pick(_rgb(198, 198, 200), _rgb(56, 56, 58), _rgb(160, 160, 164), _rgb(84, 84, 88))
-
-    // ---- system palette (4.7)
-    readonly property color red: _hue([255, 56, 60], [255, 66, 69], [233, 21, 45], [255, 97, 101])
-    readonly property color orange: _hue([255, 141, 40], [255, 146, 48], [197, 83, 0], [255, 160, 86])
-    readonly property color yellow: _hue([255, 204, 0], [255, 214, 0], [161, 106, 0], [254, 223, 67])
-    readonly property color green: _hue([52, 199, 89], [48, 209, 88], [0, 137, 50], [74, 217, 104])
-    readonly property color mint: _hue([0, 200, 179], [0, 218, 195], [0, 133, 117], [84, 223, 203])
-    readonly property color teal: _hue([0, 195, 208], [0, 210, 224], [0, 129, 152], [59, 221, 236])
-    readonly property color cyan: _hue([0, 192, 232], [60, 211, 254], [0, 126, 174], [109, 217, 255])
-    readonly property color blue: _hue([0, 136, 255], [0, 145, 255], [30, 110, 244], [92, 184, 255])
-    readonly property color indigo: _hue([97, 85, 245], [109, 124, 255], [86, 74, 222], [167, 170, 255])
-    readonly property color purple: _hue([203, 48, 224], [219, 52, 242], [176, 47, 194], [234, 141, 255])
-    readonly property color pink: _hue([255, 45, 85], [255, 55, 95], [231, 18, 77], [255, 138, 196])
-    readonly property color brown: _hue([172, 127, 94], [183, 138, 102], [149, 109, 81], [219, 166, 121])
-    readonly property color gray: _hue([142, 142, 147], [142, 142, 147], [108, 108, 112], [174, 174, 178])
-    readonly property color gray2: _hue([174, 174, 178], [99, 99, 102], [142, 142, 147], [124, 124, 128])
-    readonly property color gray3: _hue([199, 199, 204], [72, 72, 74], [174, 174, 178], [84, 84, 86])
-    readonly property color gray4: _hue([209, 209, 214], [58, 58, 60], [188, 188, 192], [68, 68, 70])
-    readonly property color gray5: _hue([229, 229, 234], [44, 44, 46], [216, 216, 220], [54, 54, 56])
-    readonly property color gray6: _hue([242, 242, 247], [28, 28, 30], [235, 235, 240], [36, 36, 38])
-
-    // ---- semantic roles
-    readonly property color destructive: red
-    readonly property color success: green
-    readonly property color warning: orange
-    readonly property color switchOn: green
+    // Settings > Display > Accent (appearance.accent; `accent` in the shared block resolves it).
+    readonly property string accentName: KitSettings.accent
     // Glyph / text on a filled accent shape (the spec's "onAccent"; QML reserves on* names).
     // foregroundOn(c) picks black on the light fills (yellow, mint, cyan, teal in light
     // appearance) where white would not be legible.
@@ -142,44 +170,16 @@ QtObject {
         return lum > 0.62 ? "#000000" : "#FFFFFF"
     }
 
-    // ---- dimming layers (5.6)
-    readonly property QtObject dim: QtObject {
-        readonly property color modal: Qt.rgba(0, 0, 0, theme.dark ? 0.48 : 0.20)
-        readonly property color menu: Qt.rgba(0, 0, 0, theme.dark ? 0.30 : 0.10)
-    }
-
     // ================================================================ typography (spec 3)
-    // Regular weight per style (3.2) and the emphasized one ("bold" variant of a style).
-    readonly property var _styleWeights: ({
-        "largeTitle": [Font.Normal, Font.Bold], "title1": [Font.Normal, Font.Bold],
-        "title2": [Font.Normal, Font.Bold], "title3": [Font.Normal, Font.DemiBold],
-        "headline": [Font.DemiBold, Font.DemiBold], "body": [Font.Normal, Font.DemiBold],
-        "callout": [Font.Normal, Font.DemiBold], "subheadline": [Font.Normal, Font.DemiBold],
-        "footnote": [Font.Normal, Font.DemiBold], "caption1": [Font.Normal, Font.DemiBold],
-        "caption2": [Font.Normal, Font.DemiBold]
-    })
-    // Bold Text raises every weight one step (3.7). Use for any explicit font.weight.
-    function weight(w) {
-        if (!boldText)
-            return w
-        if (w < Font.Normal) return Font.Normal
-        if (w < Font.Medium) return Font.DemiBold
-        if (w < Font.DemiBold) return Font.Bold
-        if (w < Font.Bold) return Font.Bold
-        if (w < Font.ExtraBold) return Font.ExtraBold
-        return Font.Black
-    }
-    // Inter's size-dependent tracking (3.3), in pt for the final size; half for the Display cut.
-    function tracking(size, displayCut) {
-        const pt = (-0.0223 + 0.185 * Math.exp(-0.1745 * size)) * size
-        return displayCut ? pt / 2 : pt
-    }
     // The Display cut serves sizes >= 20 pt when it is installed.
-    function _family(size) { return size >= 20 ? displayFontFamily : fontFamily }
+    function _family(size) { return familyFor(size) }
+    // Size / leading of a style at a step (default: the current step), from the text-size table.
+    function textSize(style, step) { return KitSettings.styleSize(style, step === undefined ? textStep : step) }
+    function textLeading(style, step) { return KitSettings.styleLeading(style, step === undefined ? textStep : step) }
     function _makeFont(size, w, extra) {
         const fam = _family(size)
         const f = { family: fam, pixelSize: size, weight: weight(w),
-                    letterSpacing: tracking(size, fam !== fontFamily) }
+                    letterSpacing: _spacing(tracking(size, fam !== fontFamily)) }
         if (extra && extra.tabular)
             f.features = { "tnum": 1 }
         return Qt.font(f)
@@ -224,23 +224,6 @@ QtObject {
         return value * KitSettings.styleSize(st, textStep) / KitSettings.styleSize(st, 3)
     }
 
-    // Style fonts. Title tokens are the emphasized (heading) form; *Regular the plain one.
-    function _f(name, emphasized) { return textStyle(name, { emphasized: emphasized }).font }
-    readonly property font largeTitle: _f("largeTitle", true)
-    readonly property font title1: _f("title1", true)
-    readonly property font title2: _f("title2", true)
-    readonly property font title3: _f("title3", true)
-    readonly property font largeTitleRegular: _f("largeTitle", false)
-    readonly property font title1Regular: _f("title1", false)
-    readonly property font title2Regular: _f("title2", false)
-    readonly property font title3Regular: _f("title3", false)
-    readonly property font headline: _f("headline", false)
-    readonly property font body: _f("body", false)
-    readonly property font callout: _f("callout", false)
-    readonly property font subheadline: _f("subheadline", false)
-    readonly property font footnote: _f("footnote", false)
-    readonly property font caption1: _f("caption1", false)
-    readonly property font caption2: _f("caption2", false)
     // Line pitch (pt) of each style at the current step.
     readonly property QtObject leading: QtObject {
         readonly property real largeTitle: KitSettings.styleLeading("largeTitle", theme.textStep)
@@ -266,8 +249,6 @@ QtObject {
         readonly property font tabBarLabelFloating: Qt.font({ family: theme.fontFamily, pixelSize: 10, weight: theme.weight(Font.DemiBold), letterSpacing: 0.10 })
         readonly property font badge: Qt.font({ family: theme.fontFamily, pixelSize: 13, weight: theme.weight(Font.Normal), features: { "tnum": 1 } })
     }
-    // Monospaced digits for numbers that change in place: font.features: KitTheme.tabularFeatures
-    readonly property var tabularFeatures: ({ "tnum": 1 })
 
     // ================================================================ shape (spec 6)
     readonly property QtObject radius: QtObject {

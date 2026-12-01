@@ -1,7 +1,7 @@
 # Core requests: kit controls (apps/kit, docs/specs/kit-controls.md)
 
 ## Share control tokens and presets with the shell (spec task C-1)
-- Status: open
+- Status: presets done (core Motion has `press thumb lens popIn popOut`; they are in KitMotion's shared block). Open: the colour tokens `thumbColor`, `segmentThumb`, `thumbShadow` (core's `controlFill` has the same values as the Kit's `secondaryFill` alias but another form).
 - Need: add to `modules/core/qml/Theme.qml` the control tokens `controlFill`, `thumbColor`,
   `segmentThumb`, `thumbShadow` (two layers: 0/3/8 rgba(0,0,0,0.15) + 0/3/1 rgba(0,0,0,0.06), dark
   alpha x1.6) and to `Motion.qml` the presets `press` {0.22, 0.75}, `thumb` {0.35, 0.72},
