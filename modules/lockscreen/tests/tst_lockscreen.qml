@@ -230,6 +230,51 @@ Item {
             compare(pad.entered, "12")
         }
 
+        // Layout of 4.3: Cancel / Delete in the bottom row, 78 pt keys from y 250.
+        function test_cancelSitsInBottomRow() {
+            openPad()
+            tryVerify(function() { return Math.abs(lock.lift) < 0.5 && Math.abs(lock.padShown - 1) < 0.002 }, 3000)
+            var cancel = findChild(lock, "passcodeCancel")
+            var c = center(cancel)
+            verify(c.y > 750, "cancel at " + c.y)
+            verify(c.x > 300)
+            var k1 = findChild(lock, "key1")
+            compare(k1.width, 78)
+            var p1 = k1.mapToItem(root, 0, 0)
+            verify(Math.abs(p1.y - 250) < 1, "keypad top " + p1.y)
+            var k2 = findChild(lock, "key2").mapToItem(root, 0, 0)
+            compare(k2.x - p1.x, 78 + 24)
+            var k4 = findChild(lock, "key4").mapToItem(root, 0, 0)
+            compare(k4.y - p1.y, 78 + 16)
+            // the grid is centred
+            var k3 = findChild(lock, "key3").mapToItem(root, 78, 0)
+            verify(Math.abs((p1.x + k3.x) / 2 - root.width / 2) < 1)
+            // title, dots, message lines
+            verify(Math.abs(findChild(lock, "passcodeTitle").mapToItem(root, 0, 0).y - 118) < 1)
+            verify(Math.abs(findChild(lock, "passcodeDots").mapToItem(root, 0, 0).y - 154) < 1)
+            // no emergency dialer in the mock: no Emergency button
+            verify(!findChild(lock, "passcodeEmergency").visible)
+            verify(findChild(lock, "passcodeBackdrop").visible)
+        }
+
+        function test_lockoutTitle() {
+            openPad()
+            var title = findChild(lock, "passcodeTitle")
+            compare(title.text, "Enter Passcode")
+            var pad = findChild(lock, "passcodePad")
+            for (var n = 1; n <= 5; ++n) {
+                typeCode("000000")
+                tryCompare(LockAuth, "failedAttempts", n)
+                tryCompare(pad, "entered", "", 3000)
+            }
+            verify(LockAuth.lockedOut)
+            compare(title.text, "Phone Unavailable")
+            verify(findChild(lock, "passcodeMessage").text.indexOf("Try again in") === 0)
+            verify(findChild(lock, "passcodeKeypad").opacity < 1)
+            LockAuth.reset()
+            compare(title.text, "Enter Passcode")
+        }
+
         function test_cancelReturnsToLock() {
             openPad()
             var p = center(findChild(lock, "passcodeCancel"))

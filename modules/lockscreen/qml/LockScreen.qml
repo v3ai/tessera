@@ -189,6 +189,7 @@ Item {
         y: -root.lift
 
         Wallpaper {
+            id: lockWallpaper
             anchors.fill: parent
             variant: "lock"
         }
@@ -212,11 +213,23 @@ Item {
                 GradientStop { position: 1; color: Qt.rgba(0, 0, 0, ShellState.darkMode ? 0.5 : 0.3) }
             }
         }
-        // Extra veil behind the keypad, and in dark mode generally.
+        // Extra veil in dark mode.
         Rectangle {
             anchors.fill: parent
             color: "black"
-            opacity: (ShellState.darkMode ? 0.12 : 0) + 0.38 * root.padShown
+            opacity: ShellState.darkMode ? 0.12 : 0
+        }
+        // Behind the keypad: the lock wallpaper blurred and darkened (38 % light / 50 % dark),
+        // crossfading in with the pad (4.3). A local blur of the wallpaper item: the lock layer
+        // is not part of Backdrops.underlay. The software renderer shows the flat tint.
+        Material {
+            objectName: "passcodeBackdrop"
+            anchors.fill: parent
+            source: lockWallpaper
+            kind: "overlay"
+            tint: Qt.rgba(0, 0, 0, ShellState.darkMode ? 0.50 : 0.38)
+            strength: root.padShown
+            visible: root.padShown > 0.002
         }
 
         // Swallow touches so nothing underneath reacts while locked.
@@ -458,14 +471,16 @@ Item {
         PasscodePad {
             id: keypad
             objectName: "passcodePad"
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: Math.max(Theme.safeArea.top + 40, (layer.height - height) / 2 - 20) + 70 * (1 - root.padShown)
+            width: layer.width
+            height: layer.height
+            y: 70 * (1 - root.padShown)
             opacity: root.padShown
             visible: opacity > 0.01
             enabled: root.padOpen && !root.exiting
             digits: LockAuth.digits
             variableLength: LockAuth.variableLength
             keysEnabled: root.padOpen && !LockAuth.lockedOut && !LockAuth.busy && !root.exiting
+            title: LockAuth.lockedOut ? qsTr("Phone Unavailable") : qsTr("Enter Passcode")
             message: LockAuth.lockedOut
                      ? qsTr("Try again in %1").arg(root._lockoutText(LockAuth.lockoutRemaining))
                      : (LockAuth.failedAttempts > 0

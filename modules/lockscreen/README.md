@@ -45,8 +45,12 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   Passcode keys tick (`selection`) only with the future setting `sound.keyboardHaptics` on.
 - `ShellState.lockProgress` = lift / height. `locked` turns false only after the layer has left, so the wallpaper's unlock zoom
   (1.1 -> 1.0, keyed on `locked && lockProgress`) is not cut short.
-- Passcode set: the same drag cross-fades to the six-digit pad instead (lock content fades, veil darkens). Wrong code: error
-  haptic, dots shake on a spring, entry clears. 5 failures lock the pad for 30 s, then 1 min, 5 min, 15 min, 60 min.
+- Passcode set: the same drag cross-fades to the six-digit pad instead (lock content fades, the lock wallpaper blurs and
+  darkens 38 % / 50 % in dark mode through a `Material` sampling the wallpaper item, `passcodeBackdrop`). The pad fills the
+  screen: title at 118, dots at 154, message at 178, 78 pt keys (24 / 16 pt gaps) from 250, bottom row centred at 790 with
+  `passcodeEmergency` (hidden until an emergency dialer exists) and `passcodeCancel` (Cancel / Delete). Wrong code: error
+  haptic, dots shake on a spring, entry clears. 5 failures lock the pad for 30 s, then 1 min, 5 min, 15 min, 60 min; the
+  title reads "Phone Unavailable" and the keypad (`passcodeKeypad`) dims to 40 % meanwhile.
 - Flashlight / camera: press-and-hold 0.4 s (circle grows under the finger, heavy haptic on completion). The camera button
   unlocks (asking for the passcode first when one is set) and then launches the camera app.
 - Auto-lock and blanking belong to the power module; a blanked screen closes the pad.
