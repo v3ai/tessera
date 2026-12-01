@@ -395,9 +395,7 @@ Item {
                    + 4 * (1 - inlineSpring.value)
                 horizontalAlignment: Text.AlignHCenter
                 text: page.title
-                font.family: KitTheme.fontFamily
-                font.pixelSize: Math.round(17 * Math.min(KitTheme.textScale, 1.3))
-                font.weight: Font.DemiBold
+                font: KitTheme.inlineTitle            // headline, capped like bar buttons
                 color: KitTheme.label
                 opacity: inlineSpring.value
                 Accessible.role: Accessible.Heading
@@ -411,8 +409,7 @@ Item {
                 y: inlineTitle.y + 20
                 horizontalAlignment: Text.AlignHCenter
                 text: page.subtitle
-                font.family: KitTheme.fontFamily
-                font.pixelSize: Math.round(12 * Math.min(KitTheme.textScale, 1.3))
+                font: KitTheme.textStyle("caption1", { maxStep: KitTheme.chromeMaxStep }).font
                 color: KitTheme.secondaryLabel
                 opacity: inlineSpring.value
             }
