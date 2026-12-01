@@ -44,7 +44,7 @@ Item {
         topRightRadius: topLeftRadius
     }
 
-    Icon {
+    CCGlyph {
         objectName: "sliderIcon"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom

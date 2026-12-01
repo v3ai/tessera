@@ -34,7 +34,6 @@ Item {
     readonly property real _y2: _y1 + _half + _gap
     readonly property real _small: (_w - 4 * _gap) / 5
 
-    readonly property string _assets: ":/qt/qml/Tessera/ControlCenter/assets/"
 
     // ---------------------------------------------------------------- state
     property bool _expanded: false
@@ -256,7 +255,7 @@ Item {
                     CCTile {
                         objectName: "dndTile"
                         width: root._u; height: width
-                        icon: root._assets + "moon.svg"
+                        icon: "moon"
                         active: ShellState.doNotDisturb
                         activeColor: Theme.indigo; activeGlyph: Theme.onWallpaper
                         onClicked: ShellState.doNotDisturb = !ShellState.doNotDisturb
@@ -264,7 +263,7 @@ Item {
                     CCTile {
                         objectName: "appearanceTile"
                         width: root._u; height: width
-                        icon: root._assets + "appearance.svg"
+                        icon: "appearance"
                         active: ShellState.darkMode
                         onClicked: ShellState.darkMode = !ShellState.darkMode
                     }
@@ -284,7 +283,7 @@ Item {
                     x: root._x0 + root._half + root._gap; y: root._y1
                     width: root._u; height: root._half
                     value: Display.brightness
-                    icon: root._assets + "sun.svg"
+                    icon: "sun"
                     glyphSize: Motion.map(value, 0, 1, 20, 28)
                     onMoved: (v) => Display.brightness = Math.max(0.01, v)
                 }
@@ -314,7 +313,7 @@ Item {
                     CCTile {
                         objectName: "flashlightTile"
                         width: root._small; height: width
-                        icon: root._assets + "flashlight.svg"
+                        icon: "flashlight"
                         active: Flashlight.on
                         dimmed: !Flashlight.available
                         onClicked: Flashlight.on = !Flashlight.on
@@ -323,7 +322,7 @@ Item {
                         id: timerTile
                         objectName: "timerTile"
                         width: root._small; height: width
-                        icon: root._assets + "timer.svg"
+                        icon: "timer"
                         visible: !ShellState.locked && root._clockId !== ""
                         onClicked: root._launch(root._clockId, timerTile)
                     }

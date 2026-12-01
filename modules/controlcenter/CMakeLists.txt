@@ -3,4 +3,6 @@
 tessera_module(controlcenter
     URI Tessera.ControlCenter
     DEPENDS Tessera.Core Tessera.Services
+    QT Svg
+    LIBS Qt6::Svg
 )

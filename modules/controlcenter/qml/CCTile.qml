@@ -34,7 +34,7 @@ Item {
         Behavior on color { ColorAnimation { duration: Motion.fast } }
     }
 
-    Icon {
+    CCGlyph {
         anchors.centerIn: parent
         name: root.icon
         size: root.glyphSize

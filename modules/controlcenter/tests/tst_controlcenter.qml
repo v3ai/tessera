@@ -419,6 +419,34 @@ Item {
             compare(below.taps, 0)
         }
 
+        // ------------------------------------------------------------- glyphs
+        // Regression guard: every tile and slider glyph loads and draws something
+        // (module SVGs once rendered empty when the icon provider rejected qrc paths).
+        function inked(it) {
+            var img = grabImage(it)
+            for (var y = 0; y < img.height; y += 2) {
+                for (var x = 0; x < img.width; x += 2) {
+                    if (img.pixel(x, y).a > 0.3)
+                        return true
+                }
+            }
+            return false
+        }
+        function test_everyGlyphLoads() {
+            openCC()
+            var names = ["rotationTile", "dndTile", "appearanceTile", "nightShiftTile", "flashlightTile",
+                         "timerTile", "calculatorTile", "cameraTile", "lowPowerTile",
+                         "brightnessSlider", "volumeSlider"]
+            for (var i = 0; i < names.length; ++i) {
+                var g = findChild(item(names[i]), "glyphImage")
+                verify(g !== null, names[i] + " has a glyph image")
+                tryCompare(g, "status", Image.Ready, 2000)
+                verify(g.parent.name.length > 0, names[i] + " names a glyph")
+                if (g.parent.bundled)
+                    verify(inked(g), names[i] + " glyph " + g.parent.name + " is drawn")
+            }
+        }
+
         // MPRIS art is a URI: a percent-escaped file path must still load (the
         // safe image provider takes a plain path), and odd schemes are dropped.
         function test_mediaArtFromEscapedFileUrl() {
