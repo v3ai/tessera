@@ -21,6 +21,7 @@
 // dismissal starts, `closed()` when the sheet is fully off-screen.
 // `position` is the sheet's top edge in px, `detent` the current stop name ("" when hidden).
 import QtQuick
+import QtQuick.Window
 
 Overlay {
     id: root
@@ -65,7 +66,10 @@ Overlay {
 
     // No binding on `value`: a declarative binding would snap an open sheet to hiddenY
     // whenever the window resizes. onHeightChanged keeps it on its detent instead.
-    onHeightChanged: spring.snapTo(presented ? _y(_target) : hiddenY)
+    onHeightChanged: {
+        spring.snapTo(presented ? _y(_target) : hiddenY)
+        _keyboardResize()
+    }
     Component.onCompleted: spring.snapTo(hiddenY)
     onLeadingChanged: if (leading) leading.parent = leadingSlot
     onTrailingChanged: if (trailing) trailing.parent = trailingSlot
@@ -173,6 +177,81 @@ Overlay {
         setDetent(names[(i + 1) % names.length])
         KitHaptics.impact(KitHaptics.Light)
     }
+    // ---- keyboard: the window shrinks while it is up. A sheet below large with a focused text
+    // input grows to large (or fit) and returns to its detent when the window grows back.
+    property real _lastHeight: -1
+    property string _keyboardFrom: ""
+    function _inputFocused() {
+        let f = Window.activeFocusItem
+        if (!f || f.cursorPosition === undefined)
+            return false
+        for (; f; f = f.parent)
+            if (f === root)
+                return true
+        return false
+    }
+    function _keyboardResize() {
+        const last = _lastHeight
+        _lastHeight = height
+        if (!presented || last < 0) {
+            _keyboardFrom = ""
+            return
+        }
+        if (height < last - 100 && _keyboardFrom === "" && _target !== "large" && _target !== "fit"
+                && _inputFocused()) {
+            const names = _detentNames()
+            const to = names.indexOf("fit") >= 0 ? "fit" : (names.indexOf("large") >= 0 ? "large" : "")
+            if (to !== "") {
+                _keyboardFrom = _target
+                setDetent(to)
+            }
+        } else if (height > last + 100 && _keyboardFrom !== "") {
+            const back = _keyboardFrom
+            _keyboardFrom = ""
+            setDetent(back)
+        }
+    }
+    onPresentedChanged: {
+        _lastHeight = height
+        _keyboardFrom = ""
+    }
+
+    // ---- appearance by height: floating (inset, round corners, shadow) below large,
+    // edge-attached at large, interpolated in between.
+    readonly property real _floatY: {
+        let y = hiddenY
+        for (const d of detents) {
+            const dy = _y(d)
+            if (dy > largeY + 0.5)
+                y = Math.min(y, dy)
+        }
+        return y
+    }
+    readonly property bool _hasLarge: {
+        for (const d of detents)
+            if (Math.abs(_y(d) - largeY) < 0.5)
+                return true
+        return false
+    }
+    readonly property real floatProgress: _floatY < hiddenY - 0.5 && _floatY > largeY + 0.5
+        ? KitMotion.clamp((position - largeY) / (_floatY - largeY), 0, 1) : 0
+    // Page recession while the sheet approaches large: 0 = none, 1 = fully receded.
+    readonly property real recession: {
+        if (!_hasLarge || (!presented && !spring.running))
+            return 0
+        const from = _floatY < hiddenY - 0.5 ? _floatY : hiddenY
+        return from - largeY < 1 ? 0 : KitMotion.clamp((from - position) / (from - largeY), 0, 1)
+    }
+    readonly property QtObject _appWindow: Window.window && Window.window.contentRoot !== undefined
+                                       && Window.window.recession !== undefined ? Window.window : null
+    Binding {
+        target: root._appWindow
+        property: "recession"
+        value: root.recession
+        when: root._appWindow !== null && (root.presented || spring.running)
+        restoreMode: Binding.RestoreValue
+    }
+
     function _attemptDismiss() {
         KitHaptics.notification(KitHaptics.Warning)
         dismissAttempted()
@@ -224,14 +303,27 @@ Overlay {
         return null
     }
 
+    KitShadow {
+        x: card.x
+        y: card.y
+        width: card.width
+        height: card.height
+        radius: card.radius
+        kind: "panel"
+        opacity: root.floatProgress
+        visible: opacity > 0.01
+    }
     Rectangle {
         id: card
         objectName: "sheetCard"
-        x: 0
+        readonly property real inset: 8 * root.floatProgress
+        x: inset
         y: root.position >= root._largestY ? root.position : root._largestY - KitMotion.rubberBand(root._largestY - root.position, 120)
-        width: parent.width
-        height: root.height - root.largeY + 40      // extra so overshoot never shows a gap
-        radius: KitTheme.sheetRadiusLarge + 4
+        width: parent.width - 2 * inset
+        // attached: the large height plus 40 pt so overshoot never shows a gap (content is laid
+        // out for it); floating: ends 8 pt above the window bottom
+        height: KitMotion.mix(root.height - root.largeY + 40, Math.max(0, root.height - 8 - y), root.floatProgress)
+        radius: KitMotion.mix(KitTheme.sheetRadiusLarge, KitTheme.sheetRadius, root.floatProgress)
         color: root.backgroundColor
         clip: true
 

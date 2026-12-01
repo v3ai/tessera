@@ -63,3 +63,12 @@
   the `gray`, `glass` and `prominentGlass` styles. The default size keeps the earlier look
   (large for filled / tinted, medium for plain, small with `compact: true`) instead of the
   spec's medium, so existing screens do not shrink; pass `size` explicitly in new code.
+- `Sheet.detents` still defaults to `["medium", "large"]`, not the spec's `["large"]`: these
+  callers pass no `detents` and would change behaviour (their tests present at medium or tap
+  content that is only on screen at medium): kitgallery PresentationPage, reminders
+  DetailsSheet, calculator CalculatorView, photos PhotoActions (two sheets) and PhotoViewer,
+  files InfoSheet. Owners: pass `detents` explicitly (`["medium", "large"]` to keep today's
+  behaviour); once all do, the default can flip to `["large"]` in the Kit.
+- Sheets below large now float (8 pt inset, 32 pt corners, panel shadow) and the page behind a
+  large sheet recedes (`AppWindow.recession`, scale (W - 24) / W, 6 pt down). Rounded top
+  corners on the receded page are not drawn yet (would need a layer on `contentRoot`).

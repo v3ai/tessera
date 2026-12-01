@@ -310,6 +310,87 @@ TestCase {
             }
         }
     }
+    function test_sheetMediumIsHalfOfLarge() {
+        const h = createTemporaryObject(hostComp, tc)
+        const s = h.sheet
+        s.present("medium")
+        tryVerify(() => Math.abs(s.position - s.mediumY) < 1, 3000)
+        const largeH = h.height - s.largeY
+        fuzzyCompare(h.height - s.mediumY, largeH / 2, 0.5)
+        // floating below large: inset from the sides and the bottom, all corners round
+        const card = find(s, "sheetCard")
+        fuzzyCompare(s.floatProgress, 1, 0.001)
+        fuzzyCompare(card.x, 8, 0.01)
+        fuzzyCompare(card.width, h.width - 16, 0.01)
+        fuzzyCompare(card.y + card.height, h.height - 8, 0.5)
+        fuzzyCompare(card.radius, KitTheme.sheetRadius, 0.01)
+        // edge-attached at large
+        s.setDetent("large")
+        tryVerify(() => Math.abs(s.position - s.largeY) < 0.5, 3000)
+        fuzzyCompare(card.x, 0, 0.05)
+        fuzzyCompare(card.width, h.width, 0.1)
+        verify(card.y + card.height > h.height)
+        fuzzyCompare(card.radius, KitTheme.sheetRadiusLarge, 0.1)
+        s.dismiss()
+    }
+    Component {
+        id: keyboardHost
+        Item {
+            width: 393
+            height: 807
+            property alias sheet: ks
+            property alias input: field
+            Sheet {
+                id: ks
+                anchors.fill: parent
+                title: "Rename"
+                TextInput { id: field; x: 20; y: 20; width: 200; height: 30; text: "Draft" }
+            }
+        }
+    }
+    function test_sheetKeyboardLiftsToLarge() {
+        const h = createTemporaryObject(keyboardHost, tc)
+        const s = h.sheet
+        s.present("medium")
+        tryVerify(() => Math.abs(s.position - s.mediumY) < 1, 3000)
+        h.input.forceActiveFocus()
+        verify(h.input.activeFocus)
+        h.height = 807 - 300                        // the keyboard opens: the window shrinks
+        compare(s.detent, "large")
+        tryVerify(() => Math.abs(s.position - s.largeY) < 1, 3000)
+        h.height = 807                              // and closes again
+        compare(s.detent, "medium")
+        tryVerify(() => Math.abs(s.position - s.mediumY) < 1, 3000)
+        // without a focused input a resize keeps the detent
+        h.input.focus = false
+        h.height = 600
+        compare(s.detent, "medium")
+        h.height = 807
+        s.dismiss()
+    }
+    function test_pageRecedesAtLarge() {
+        const w = createTemporaryObject(winComp, tc)
+        wait(200)
+        const page = w.nav.push(sheetPage, {})
+        tryVerify(() => w.nav.depth === 2 && w.nav.progress === 1, 3000)
+        const s = page.sheet
+        s.present("medium")
+        tryVerify(() => Math.abs(s.position - s.mediumY) < 1, 3000)
+        verify(w.contentRoot.scale > 0.999)
+        s.setDetent("large")
+        tryVerify(() => Math.abs(s.position - s.largeY) < 0.5, 3000)
+        fuzzyCompare(w.recession, 1, 0.01)
+        verify(w.contentRoot.scale < 1)
+        fuzzyCompare(w.contentRoot.scale, (393 - 24) / 393, 0.002)
+        s.setDetent("medium")
+        tryVerify(() => Math.abs(w.contentRoot.scale - 1) < 0.0005, 3000)
+        s.setDetent("large")
+        tryVerify(() => w.contentRoot.scale < 1, 3000)
+        s.dismiss()
+        tryVerify(() => !s.visible, 3000)
+        compare(w.recession, 0)
+        compare(w.contentRoot.scale, 1)
+    }
     function test_sheetFitDetentUsesContentHeight() {
         const h = createTemporaryObject(fitSheetHost, tc)
         h.sheet.present("fit")

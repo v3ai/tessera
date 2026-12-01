@@ -26,9 +26,16 @@ Window {
     // Bottom inset of the home indicator; keep tappable content above it.
     readonly property real safeBottom: KitTheme.safeBottom
 
+    // Page recession behind a large sheet (0..1, written by Sheet): the content scales to
+    // (W - 24) / W from its top edge and moves down 6 pt.
+    property real recession: 0
+
     Item {
         id: contentRootItem
         anchors.fill: parent
+        transformOrigin: Item.Top
+        scale: 1 - win.recession * 24 / Math.max(1, win.width)
+        transform: Translate { y: 6 * win.recession }
     }
 
     Item {
