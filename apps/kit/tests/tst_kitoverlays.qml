@@ -220,8 +220,16 @@ TestCase {
         compare(s.detent, "medium")
     }
 
+    // Fling velocity comes from wall-clock time between events (KitDragFilter): on a slow host
+    // (TESSERA_TEST_TIMEOUT_SCALE > 1, QEMU in the package check) a scripted fast drag arrives slow.
+    function requireRealTime() {
+        if (KitSettings.timeoutScale > 1)
+            skip("needs real-time event delivery (finger velocity); not run with TESSERA_TEST_TIMEOUT_SCALE > 1")
+    }
+
     // A fast downward fling from the lowest detent dismisses.
     function test_sheetFlingDownDismisses() {
+        requireRealTime()
         const h = createTemporaryObject(hostComp, tc)
         const s = h.sheet
         s.present("medium")
@@ -422,6 +430,7 @@ TestCase {
         verify(Math.abs(tc0 - btn.mapToItem(h, 0, btn.height / 2).y) < 0.5)
     }
     function test_sheetNotDismissibleSpringsBack() {
+        requireRealTime()                          // the release is a downward fling
         const h = createTemporaryObject(listSheetHost, tc)
         h.sheet.dismissible = false
         let attempts = 0

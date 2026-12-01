@@ -68,10 +68,16 @@ TestCase {
         const b = createTemporaryObject(barComp, tc, { x: 20, y: 100 })
         const fill = find(b, "progressFill")
         verify(!fill.visible)
+        // Any frame between start and end shows it animates (a fixed wait misses the first frame
+        // on a slow host).
+        let between = 0
+        b.displayedProgressChanged.connect(() => {
+            if (b.displayedProgress > 0 && b.displayedProgress < 0.5)
+                between++
+        })
         b.progress = 0.5
-        wait(30)
-        verify(b.displayedProgress > 0 && b.displayedProgress < 0.5, "animating up: " + b.displayedProgress)
-        tryVerify(() => Math.abs(b.displayedProgress - 0.5) < 0.002, 2000)
+        tryVerify(() => Math.abs(b.displayedProgress - 0.5) < 0.002, 2000 * KitSettings.timeoutScale)
+        verify(between > 0, "animating up: no frame between 0 and 0.5")
         fuzzyCompare(fill.width, 100, 1)
         b.progress = 0.2                         // decrease: jumps, never runs backwards
         compare(b.displayedProgress, 0.2)

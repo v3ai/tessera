@@ -35,6 +35,9 @@ class KitSettings : public QObject
     // which is an accessibility preference with its own (cross-fade) behaviour.
     // Env TESSERA_INSTANT_ANIMATIONS=1.
     Q_PROPERTY(bool instantAnimations READ instantAnimations WRITE setInstantAnimations NOTIFY instantAnimationsChanged)
+    // Tests on slow hosts (QEMU in the pmOS package check): TESSERA_TEST_TIMEOUT_SCALE, at least 1.
+    // Multiply test timeouts by it; like Session.timeoutScale in the shell.
+    Q_PROPERTY(int timeoutScale READ timeoutScale CONSTANT)
     // Tests / gallery: -1 follow shell.conf, 0 off, 1 on (the "reduceMotion" entry of setOverride()).
     Q_PROPERTY(int reduceMotionOverride READ reduceMotionOverride WRITE setReduceMotionOverride NOTIFY reduceMotionChanged)
     // Text size step 0..11 (0 = xSmall, 3 = Large default, 6 = xxxLarge, 7..11 = AX1..AX5).
@@ -65,6 +68,7 @@ public:
     int reduceMotionOverride() const;
     void setReduceMotionOverride(int v);
     bool instantAnimations() const { return m_instant; }
+    static int timeoutScale() { return qMax(1, qEnvironmentVariableIntValue("TESSERA_TEST_TIMEOUT_SCALE")); }
     void setInstantAnimations(bool on);
     int textStep() const { return m_textStep; }
     bool largerText() const { return m_largerText; }

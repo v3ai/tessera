@@ -118,12 +118,24 @@ TestCase {
         const nav = createTemporaryObject(stackComp, tc)
         const root = nav.currentPage
         const p = nav.push(plainPage, {})
-        wait(100)
-        verify(p.opacity > 0 && p.opacity < 1, "opacity " + p.opacity)
-        compare(p.x, 0)
-        compare(root.x, 0)
-        tryCompare(p, "opacity", 1, 1000)
-        tryCompare(nav, "progress", 1, 1000)
+        // Sample every frame of the fade, not one moment after a fixed wait (slow hosts).
+        let between = 0, slid = false
+        const watch = () => {
+            if (p.opacity > 0 && p.opacity < 1)
+                between++
+            if (p.opacity < 1 && (p.x !== 0 || root.x !== 0))   // the finished push parks the root
+                slid = true
+        }
+        p.opacityChanged.connect(watch)
+        p.xChanged.connect(watch)
+        root.xChanged.connect(watch)
+        tryCompare(p, "opacity", 1, 1000 * KitSettings.timeoutScale)
+        tryCompare(nav, "progress", 1, 1000 * KitSettings.timeoutScale)
+        p.opacityChanged.disconnect(watch)
+        p.xChanged.disconnect(watch)
+        root.xChanged.disconnect(watch)
+        verify(between > 0, "no cross-fade frame")
+        verify(!slid, "a page slid during the fade")
         // Pop by tap fades the page out.
         mouseClick(find(p, "navBack"))
         wait(80)
