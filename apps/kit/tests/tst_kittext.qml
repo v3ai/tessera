@@ -171,8 +171,11 @@ TestCase {
             labels.push(find(find(h.alert, "alertAction" + i), "alertActionLabel"))
         compare(labels[0].font.pixelSize, KitTheme.body.pixelSize)
         compare(labels[0].font.pixelSize, 23)
-        compare(labels[0].font.weight, Font.DemiBold)     // Regular + Bold Text
-        compare(labels[1].font.weight, Font.Bold)         // Semibold + Bold Text
+        // Capsule buttons: Medium labels (Semibold for the primary action; a destructive action is
+        // never primary), one step heavier with Bold Text.
+        compare(labels[0].font.weight, KitTheme.weight(Font.Medium))
+        compare(labels[0].font.weight, Font.Bold)         // Medium + Bold Text
+        compare(labels[1].font.weight, Font.Bold)         // destructive, not primary: Medium + Bold Text
         compare(find(h.alert, "alertTitle").font.pixelSize, 23)
         // Side by side at xxxLarge, stacked at accessibility sizes.
         verify(!h.alert.stacked)
@@ -181,7 +184,8 @@ TestCase {
         wait(50)
         const a0 = find(h.alert, "alertAction0")
         const a1 = find(h.alert, "alertAction1")
-        verify(a1.y >= a0.y + a0.height - 1)
+        // Stacked: one above the other (Cancel goes to the bottom), same column.
+        verify(Math.abs(a1.y - a0.y) >= a0.height - 1)
         compare(a0.x, a1.x)
     }
 
