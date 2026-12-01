@@ -918,6 +918,20 @@ Item {
             compare(findChild(stack, "showLess").height, 28)
         }
 
+        function test_rowAccessibleNameAndActions() {
+            ShellState.locked = true
+            SettingsStore.setValue("notifications.previews", "always")
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Alex", body: "See you at 8?", quiet: true })
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            compare(row.Accessible.role, Accessible.Button)
+            compare(row.Accessible.name, "Messages, Alex, See you at 8?, now")
+            // previews hidden: no repeated app name, no body
+            SettingsStore.setValue("notifications.previews", "never")
+            tryCompare(row.Accessible, "name", "Messages, Notification, now")
+            SettingsStore.remove("notifications.previews")
+        }
+
         function test_cardMetrics() {
             NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Alex", body: longBody + " " + longBody + " " + longBody,
                                      quiet: true })

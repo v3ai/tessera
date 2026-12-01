@@ -52,6 +52,17 @@ Item {
     property bool _fullSwipe: false
     readonly property real _fullThreshold: -width * 0.6
 
+    // Screen readers: "Messages, Alex, See you at 8?, now"; press opens, the gestures have
+    // accessible actions (spec 15).
+    Accessible.role: Accessible.Button
+    Accessible.name: [card.notification.appName || "", card.shownTitle, card.shownBody,
+                      NotificationActions.relativeTime(card.notification.time)]
+                     .filter(function (t, i, all) { return t && t.length > 0 && (i === 0 || t !== all[i - 1]) })
+                     .join(", ")
+    Accessible.onPressAction: root.tapped()
+    Accessible.onDecreaseAction: root.reveal()     // "Options" / "Clear" revealed
+    Accessible.onIncreaseAction: root.expandRequested()   // "Show more" (long look)
+
     function close() { slide.animateTo(0) }
     function reveal() {
         slide.animateTo(-revealWidth)
