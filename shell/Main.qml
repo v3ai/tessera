@@ -105,6 +105,17 @@ Item {
     ShellSlot { name: "osd"; z: 80; sourceComponent: Component { Osd {} } }
     ShellSlot { name: "power"; z: 90; sourceComponent: Component { PowerLayer {} } }
     ShellSlot { id: setupSlot; name: "setup"; z: 95; sourceComponent: Component { SetupAssistant {} } }
+    // Idle frames go with a Qt race: when every running animation is in a pause phase
+    // (a Kit press highlight's PauseAnimation, a caret blink) QUnifiedTimer stops the
+    // animation driver itself, and stopping that last animation then warns
+    // "QUnifiedTimer::stopAnimationDriver: driver is not running". The always-on setup
+    // greeting used to hide it. A pause that never ends keeps the timer list non-empty;
+    // being a pause it neither runs the driver nor renders frames (shell.tst_idleframes).
+    PauseAnimation {
+        duration: 86400000 // a day: the pause timer wakes once a day
+        loops: Animation.Infinite
+        running: true
+    }
     // Idle frames (device bug W6): the greeting cycles words (and drifts its glows) whenever
     // the hello step is current, which it is again after setup finished - hidden, but
     // the animations keep the scene graph rendering at full rate forever. Hold it while
@@ -140,8 +151,8 @@ Item {
         }
         walk(home, false)
     }
-    onHomeCoveredChanged: holdHiddenClocks()
-    onTodayShownChanged: holdHiddenClocks()
+    onHomeCoveredChanged: Qt.callLater(holdHiddenClocks)
+    onTodayShownChanged: Qt.callLater(holdHiddenClocks)
     Connections {
         target: homeSlot
         function onLoaded() { Qt.callLater(shell.holdHiddenClocks) }
