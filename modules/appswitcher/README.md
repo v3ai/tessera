@@ -109,7 +109,10 @@ scaled/translated, so clients never relayout) whenever anything but `idle` happe
 - `tests/tst_appswitcher.qml`: behavior tests (drags with timing, flick vs pause vs cancel, switcher
   scroll/close/tap, quick switch, interrupt mid-flight, launch origin, reduceMotion, lock).
 - `tests/gestures/*.json`: scripted end-to-end gestures with `expect` steps through the whole shell
-  (`appswitcher.gesture_*` ctests, run with `tessera-shot --backend software --strict`).
+  (`appswitcher.gesture_*` ctests, run with `tessera-shot --backend software --strict`). The ones
+  decided by release velocity or a pause shorter than 100 ms carry the ctest label `timing`
+  (flick-home, medium-flick, home-flick, arc-right, close-card, hard-stop, relaunch, tap-stop,
+  quick-grab): they need real-time event delivery and are left out (`-LE timing`) under emulation.
 
 ## Commands
 

@@ -28,6 +28,14 @@ if(TESSERA_BUILD_TESTS)
         "home-flick|browser,notes"
         "arc-right|browser,notes"
         "hard-stop|browser,notes")
+    # Label "timing": the outcome depends on wall-clock time between the scripted events, so
+    # only a host that delivers them in real time can run them (`ctest -LE timing` elsewhere,
+    # e.g. under QEMU in the pmOS package check):
+    #   release velocity decides the target:  flick-home, medium-flick, home-flick, arc-right,
+    #                                         close-card, hard-stop (decay after a 70 ms stop)
+    #   a short pause or tap window decides:  relaunch (60 ms), tap-stop (40 ms), quick-grab (30 ms)
+    set(_realtime_gestures flick-home medium-flick home-flick arc-right close-card hard-stop
+                           relaunch tap-stop quick-grab)
     foreach(_g IN LISTS _gestures)
         string(REPLACE "|" ";" _parts "${_g}")
         list(GET _parts 0 _gname)
@@ -36,7 +44,11 @@ if(TESSERA_BUILD_TESTS)
                  COMMAND tessera-shot --backend software --strict --windows ${_gwindows} --after-ms 100
                          --script "${CMAKE_CURRENT_SOURCE_DIR}/tests/gestures/${_gname}.json"
                          --out "${CMAKE_BINARY_DIR}/test-shots/gesture-${_gname}.png")
+        set(_glabels "appswitcher;shot")
+        if(_gname IN_LIST _realtime_gestures)
+            list(APPEND _glabels timing)
+        endif()
         set_tests_properties(appswitcher.gesture_${_gname} PROPERTIES
-            LABELS "appswitcher;shot" ENVIRONMENT "${TESSERA_TEST_ENV}" TIMEOUT 90)
+            LABELS "${_glabels}" ENVIRONMENT "${TESSERA_TEST_ENV}" TIMEOUT 90)
     endforeach()
 endif()
