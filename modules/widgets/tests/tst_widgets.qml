@@ -40,12 +40,42 @@ Item {
         }
 
         function test_sizes() {
-            compare(clock.width, clock.height)
-            fuzzyCompare(medium.width, 2 * clock.width + Theme.spacing.l, 0.5)
+            // the home grid: 60 pt icons, 90 pt columns, 98 pt rows, 4 pt overhang per side
+            compare(clock.width, 158)
+            compare(clock.height, 158)
+            compare(medium.width, 338)
             compare(medium.height, clock.height)
-            compare(large.height, large.width)
+            compare(large.width, 338)
+            compare(large.height, 354)
+            verify(large.height > large.width)
+            // two small widgets side by side are as wide as a medium one (22 pt gap)
+            compare(medium.width, 2 * clock.width + 22)
             compare(WidgetCatalog.cells("small").cols, 2)
             compare(WidgetCatalog.cells("large").rows, 4)
+            compare(WidgetCatalog.frameSize("large"), Qt.size(338, 354))
+        }
+        function test_sizesMatchHomeGrid() {
+            // height = (rows - 1) x row pitch + icon; width = (cols - 1) x column pitch + icon + 2 x overhang
+            for (const s of ["small", "medium", "large"]) {
+                const c = WidgetCatalog.cells(s), f = WidgetCatalog.frameSize(s)
+                compare(f.height, (c.rows - 1) * 98 + 60)
+                compare(f.width, (c.cols - 1) * 90 + 68)
+            }
+        }
+        function test_catalogEntriesHaveApps() {
+            compare(WidgetCatalog.entry("clock").appId, "org.tessera.Clock")
+            compare(WidgetCatalog.entry("battery").appId, "org.tessera.Settings")
+            // mock mode: the mock apps are what is installed
+            compare(WidgetCatalog.appFor("weather"), "org.tessera.mock.weather")
+            compare(WidgetCatalog.appFor("calendar"), "org.tessera.mock.calendar")
+            compare(WidgetCatalog.appFor("clock"), "org.tessera.mock.clock")
+            compare(WidgetCatalog.appFor("battery"), "org.tessera.mock.settings")
+            compare(WidgetCatalog.appFor("nope"), "")
+            // a stack opens the app of the widget on top
+            compare(WidgetCatalog.appFor("stack", stack), "org.tessera.mock.weather")
+            compare(WidgetCatalog.appFor("stack", { widgetIds: ["weather", "calendar"], currentIndex: 1 }), "org.tessera.mock.calendar")
+            // the stack's name is our own word
+            compare(WidgetCatalog.entry("stack").name, "Stack")
         }
         function test_clock() {
             compare(findChild(clock, "widgetTime").text, Clock.time)
@@ -192,26 +222,103 @@ Item {
             stack.goTo(0)
             tryVerify(function() { return Math.abs(stack.position) < 0.01 }, 3000)
         }
+        function resetRotation() {
+            stack.suggestedIndex = -1
+            stack.rotateInterval = 0
+            stack.manualHold = 0
+            stack._lastRotate = -1e15
+            stack._lastManual = -1e15
+        }
         function test_stackSuggestion() {
+            resetRotation()
             compare(stack.relevanceIndex(7), 0)   // weather in the morning
             compare(stack.relevanceIndex(12), 1)  // calendar mid-day
             compare(stack.relevanceIndex(19), 2)  // clock in the evening
-            stack.suggestedIndex = 2              // applied when untouched
-            tryCompare(stack, "currentIndex", 2)
-            mousePress(stack, 40, 80)             // deferred while a finger is down
-            stack.suggestedIndex = 0
+            stack.visibleToUser = false
+            stack.suggestedIndex = 2              // applied at once while nobody looks
             compare(stack.currentIndex, 2)
-            mouseRelease(stack, 40, 80)
-            tryCompare(stack, "currentIndex", 0)
+            stack.visibleToUser = true
+            stack.suggestedIndex = 0              // visible: waits for the next appearance
+            wait(100)
+            compare(stack.currentIndex, 2)
+            stack.visibleToUser = false
+            stack.visibleToUser = true
+            compare(stack.currentIndex, 0)
             stack.suggestedIndex = -1
             tryVerify(function() { return Math.abs(stack.position) < 0.01 }, 3000)
+            stack.rotateInterval = 15 * 60 * 1000
+            stack.manualHold = 10 * 60 * 1000
+        }
+        function test_stackDoesNotRotateWhileVisible() {
+            resetRotation()
+            verify(stack.visibleToUser)
+            stack.suggestedIndex = 1
+            wait(200)
+            compare(stack.currentIndex, 0)
+            // rate limit: a rotation right after another one is skipped
+            stack.rotateInterval = 15 * 60 * 1000
+            stack.visibleToUser = false
+            stack.visibleToUser = true
+            compare(stack.currentIndex, 1)
+            stack.suggestedIndex = 2
+            stack.visibleToUser = false
+            stack.visibleToUser = true
+            compare(stack.currentIndex, 1)
+            // manual paging holds rotation off
+            tryVerify(function() { return Math.abs(stack.position - 1) < 0.01 }, 3000)
+            resetRotation()
+            stack.manualHold = 10 * 60 * 1000
+            dragTo(stack, 40, 100, 20)            // the person pages: 1 -> 2
+            tryCompare(stack, "currentIndex", 2)
+            stack.suggestedIndex = 0
+            stack.visibleToUser = false
+            stack.visibleToUser = true
+            compare(stack.currentIndex, 2)
+            stack.suggestedIndex = -1
+            resetRotation()
+            stack.goTo(0)
+            tryVerify(function() { return Math.abs(stack.position) < 0.01 }, 3000)
+            stack.rotateInterval = 15 * 60 * 1000
+            stack.manualHold = 10 * 60 * 1000
         }
         function test_stackRubberBand() {
             // dragging down on the first page barely moves it past the first page
             dragTo(stack, 40, 20, 140, false)
-            verify(stack.position <= 0 && stack.position > -0.2)
+            verify(stack.position <= 0 && stack.position > -0.3, "rubber band " + stack.position)
             mouseRelease(stack, 40, 140)
             tryCompare(stack, "currentIndex", 0)
+            tryVerify(function() { return Math.abs(stack.position) < 0.01 }, 3000)
+        }
+        function test_stackRubberBandsAtEnds() {
+            // external driver (the home screen's touch layer): past the last page the
+            // stack resists like a rubber band and springs back
+            stack.goTo(2)
+            tryVerify(function() { return Math.abs(stack.position - 2) < 0.01 }, 3000)
+            stack.beginExternalDrag()
+            verify(stack.gestureActive)
+            stack.externalDragTo(-stack.height)            // a whole tile upwards
+            verify(stack.position > 2 && stack.position < 2.5, "banded " + stack.position)
+            stack.endExternalDrag(0)
+            verify(!stack.gestureActive)
+            compare(stack.currentIndex, 2)
+            tryVerify(function() { return Math.abs(stack.position - 2) < 0.01 }, 3000)
+            stack.goTo(0)
+            tryVerify(function() { return Math.abs(stack.position) < 0.01 }, 3000)
+        }
+        function test_stackFlickOnePage() {
+            compare(stack.currentIndex, 0)
+            const before = Haptics.eventCount
+            stack.beginExternalDrag()
+            stack.externalDragTo(-20)
+            stack.endExternalDrag(-6000)                   // a very fast flick: still one page
+            compare(stack.currentIndex, 1)
+            compare(Haptics.lastEvent, "selection")
+            verify(Haptics.eventCount > before)
+            tryVerify(function() { return Math.abs(stack.position - 1) < 0.01 }, 3000)
+            // the indicator shows while moving and lingers for a second
+            verify(findChild(stack, "stackDots").opacity > 0.5)
+            tryVerify(function() { return findChild(stack, "stackDots").opacity < 0.01 }, 3000)
+            stack.goTo(0)
             tryVerify(function() { return Math.abs(stack.position) < 0.01 }, 3000)
         }
         function test_stackNavigation() {

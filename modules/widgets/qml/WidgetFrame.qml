@@ -29,12 +29,15 @@ Item {
     readonly property real pressScale: pressSpring.value
     signal tapped()
 
-    readonly property real cell: (Theme.screenWidth - 2 * Theme.spacing.xl) / Theme.grid.columns
+    // Column pitch of the home grid (kept for older callers; sizes come from WidgetCatalog.frameSize).
+    readonly property real cell: WidgetCatalog.columnPitch
     readonly property bool isSmall: size === "small"
     readonly property bool isMedium: size === "medium"
     readonly property bool isLarge: size === "large"
-    implicitWidth: size === "small" ? 2 * cell - Theme.spacing.l : 4 * cell - Theme.spacing.l
-    implicitHeight: size === "large" ? 4 * cell - Theme.spacing.l : 2 * cell - Theme.spacing.l
+    // Home grid frame: small 158 x 158, medium 338 x 158, large 338 x 354 on a 393 pt screen.
+    readonly property size frameSize: WidgetCatalog.frameSize(size)
+    implicitWidth: frameSize.width
+    implicitHeight: frameSize.height
 
     // Content area (inside the margins), for children that need absolute sizes.
     readonly property real innerWidth: width - 2 * contentMargin

@@ -20,14 +20,21 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 - **WidgetFrame**
   - `size: string` small (2x2 cells) | medium (4x2) | large (4x4)
   - `backdrop: Item` (default Backdrops.wallpaper)
-  - `cell: real` (readonly), `framed`, `interactive`, `contentMargin`, `pressed`, `pressScale`, signal `tapped()`
+  - `cell: real` (readonly, the 90 pt column pitch), `frameSize` (readonly), `framed`, `interactive`, `contentMargin`, `pressed`, `pressScale`, signal `tapped()`
+  - sizes follow the home grid (60 pt icons, 90 pt columns, 98 pt rows, 4 pt overhang): small 158 x 158, medium 338 x 158, large 338 x 354
   - continuous-corner outline, spring press-scale; the tap handler is passive so pagers still scroll
 - **ClockWidget** `face: auto|analog|digital`, `city`, `utcOffsetMinutes`; child objectName `widgetTime`, `widgetAnalog`
 - **BatteryWidget** rings for the phone + connected Bluetooth devices that report `battery` (0..1); sample accessories in mock
 - **WeatherWidget** data from `WeatherData` (C++ singleton)
 - **CalendarWidget** data from `CalendarStore` (C++ singleton)
-- **WidgetStack** `widgetIds`, `currentIndex`, `position`, `goTo/next/previous`; vertical swipe with page dots
-- **WidgetCatalog** (singleton) `list() entry(id) sizes(id) cells(size) create(id,size,parent,props) component(id)`
+- **WidgetStack** `widgetIds`, `currentIndex`, `position`, `goTo/next/previous`, `dragging`, `gestureActive`, signal `pageTapped(widgetId)`
+  - vertical paging follows the finger 1:1, rubber-bands at both ends, settles on a spring with the release velocity, at most one page per flick, `selection` haptic per new page
+  - indicator: objectName `stackDots`, 5 pt dots 6 pt outside the trailing edge (`indicatorInside: true` draws it inside, for the rightmost column), shown while moving and 1 s after (`indicatorShown`)
+  - host-driven paging: `beginExternalDrag()`, `externalDragTo(dy)`, `endExternalDrag(velocityY)` (the home screen routes vertical drags on a stack here)
+  - rotation: `smartRotate`, `suggestedIndex`, `visibleToUser` (a visible stack never rotates; the suggestion is applied when it becomes visible), `rotateInterval` (15 min), `manualHold` (10 min after the person paged it)
+- **WidgetCatalog** (singleton) `list() entry(id) sizes(id) cells(size) frameSize(size) create(id,size,parent,props) component(id) sizeLabel(size)`
+  - entries carry `appId` and `apps` (ids the app may be installed under); `appFor(widgetId, widgetItem)` returns the installed app a tap opens ("" if none; a stack asks its current page)
+  - grid metrics `iconSize` 60, `columnPitch` 90, `rowPitch` 98, `overhang` 4 (local until core grid tokens, see docs/core-requests/widgets.md)
 - **WidgetHost** `{ widgetId, size, interactive }` renders a stored placement or a preview
 - **WidgetGallery** the "add widget" sheet: `show()/hide()/open`, `addRequested(widgetId, size)`, `dismissed()`
 - **WeatherData** `source (mock|cache|open-meteo|none)`, `online` (default false), `useLocation`, `latitude/longitude`, `fahrenheit`, `hourly`, `daily`, `refresh()`
@@ -62,6 +69,9 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 - [x] Stack (swipe between widgets)
 - [x] Widget gallery data + sheet for edit mode
 - [x] Stack time-of-day rotation (`smartRotate`, `suggestedIndex`); per-event relevance later
+- [x] Stack 1:1 paging with rubber band, side indicator with linger, no rotation while visible
+- [x] Tap on a widget opens its app (`WidgetCatalog.appFor`)
+- [ ] Edit Stack sheet (W-4), configurable widgets (W-6), gallery detail pages and search (W-7)
 
 ## Commands
 
