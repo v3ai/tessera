@@ -98,7 +98,7 @@ private Q_SLOTS:
         QTRY_VERIFY(m->property("playing").toBool());
         QVERIFY(m->property("canGoNext").toBool());
         QVERIFY(m->property("canGoPrevious").toBool());
-        QVERIFY2(!m->property("playerName").toString().isEmpty(), "Identity of the player");
+        QTRY_COMPARE(m->property("playerName").toString(), QStringLiteral("Music"));   // Identity, not the bus name
     }
 
     void playPauseFromTheShellReachesMusic()

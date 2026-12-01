@@ -603,8 +603,12 @@ void AlarmManager::notify(const QString &title, const QString &body)
     QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"),
                                                     QStringLiteral("/org/freedesktop/Notifications"),
                                                     QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
-    m << QStringLiteral("Clock") << uint(0) << QStringLiteral("org.tessera.Clock") << title << body << QStringList()
-      << QVariantMap{{QStringLiteral("urgency"), QVariant::fromValue<uchar>(2)}, {QStringLiteral("category"), QStringLiteral("alarm")}}
+    // desktop-entry names the app: the shell files the notification under it (badge on the Clock
+    // icon, tapping opens Clock). "default" is the action of tapping the notification itself.
+    m << QStringLiteral("Clock") << uint(0) << QStringLiteral("org.tessera.Clock") << title << body
+      << QStringList{QStringLiteral("default"), tr("Open")}
+      << QVariantMap{{QStringLiteral("urgency"), QVariant::fromValue<uchar>(2)}, {QStringLiteral("category"), QStringLiteral("alarm")},
+                     {QStringLiteral("desktop-entry"), QStringLiteral("org.tessera.Clock")}}
       << int(-1);
     QDBusConnection::sessionBus().asyncCall(m); // no notification service: the error is ignored
 }
