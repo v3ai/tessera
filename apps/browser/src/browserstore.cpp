@@ -96,6 +96,7 @@ void BrowserStore::load()
         m_downloads = o.value(QStringLiteral("downloads")).toArray().toVariantList();
         m_permissions = o.value(QStringLiteral("permissions")).toObject().toVariantMap();
         m_settings = o.value(QStringLiteral("settings")).toObject().toVariantMap();
+        ++m_settingsRevision;
         Q_EMIT settingsChanged();
         Q_EMIT permissionsChanged();
         Q_EMIT bookmarksChanged();
@@ -413,6 +414,7 @@ void BrowserStore::setSetting(const QString &key, const QVariant &value)
     if (m_settings.value(key) == value)
         return;
     m_settings[key] = value;
+    ++m_settingsRevision;
     Q_EMIT settingsChanged();
     save();
 }

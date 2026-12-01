@@ -12,13 +12,32 @@ Item {
     property real collapse: 0
     property bool onDark: false
     property color textColor: onDark ? "#FFFFFF" : KitTheme.label
+    // A short notice that briefly replaces the host ("Reader Available"), cross-faded.
+    property string note: ""
+    property string _shownNote: ""
+    onNoteChanged: if (note !== "") _shownNote = note
+    property real noteMix: note !== "" ? 1 : 0
+    Behavior on noteMix { NumberAnimation { duration: KitMotion.normal; easing.type: Easing.InOutQuad } }
 
     implicitHeight: 24
     implicitWidth: row.implicitWidth
 
+    KitText {
+        objectName: "pillNote"
+        anchors.centerIn: parent
+        opacity: root.noteMix
+        visible: opacity > 0.01
+        text: root._shownNote
+        font.family: KitTheme.fontFamily
+        font.pixelSize: KitTheme.footnote.pixelSize
+        font.weight: Font.DemiBold
+        color: root.textColor
+    }
+
     Row {
         id: row
         anchors.centerIn: parent
+        opacity: 1 - root.noteMix
         spacing: 5
         KitIcon {
             anchors.verticalCenter: parent.verticalCenter

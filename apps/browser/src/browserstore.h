@@ -19,6 +19,8 @@ class BrowserStore : public QObject
     Q_PROPERTY(QVariantList downloads READ downloads NOTIFY downloadsChanged)
     Q_PROPERTY(int historyCount READ historyCount NOTIFY historyChanged)
     Q_PROPERTY(int historyLimit READ historyLimit WRITE setHistoryLimit NOTIFY historyLimitChanged)
+    // Bumps on every setting change: bind to it to re-read setting() in QML.
+    Q_PROPERTY(int settingsRevision READ settingsRevision NOTIFY settingsChanged)
 
 public:
     explicit BrowserStore(QObject *parent = nullptr);
@@ -31,6 +33,7 @@ public:
     QVariantList downloads() const { return m_downloads; }
     int historyCount() const { return m_history.size(); }
     int historyLimit() const { return m_historyLimit; }
+    int settingsRevision() const { return m_settingsRevision; }
     void setHistoryLimit(int n);
 
     // Fixed clock for tests and mock mode (ms since epoch); 0 = real time.
@@ -102,6 +105,7 @@ private:
     QVariantList m_downloads;    // newest first
     QVariantMap m_permissions;   // "host kind" -> "allow" | "deny"
     QVariantMap m_settings;
+    int m_settingsRevision = 0;
     int m_historyLimit = 500;
     qint64 m_now = 0;
     bool m_loading = false;

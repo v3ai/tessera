@@ -23,6 +23,7 @@ Item {
     readonly property real scrollY: view.scrollPosition.y
     readonly property real contentHeight: view.contentsSize.height
     readonly property real viewportHeight: view.height
+    property var article: null                 // ReaderExtractor result, after each finished load
 
     signal loadFinished(string url, string title)
     signal newTabRequested(string url)
@@ -52,8 +53,18 @@ Item {
         settings.pluginsEnabled: false
 
         onLoadingChanged: (info) => {
-            if (info.status === WebEngineView.LoadSucceededStatus)
+            if (info.status === WebEngineView.LoadStartedStatus) {
+                root.article = null
+            } else if (info.status === WebEngineView.LoadSucceededStatus) {
                 root.loadFinished(view.url.toString(), view.title)
+                // Reader detection: read the markup in an isolated world (page scripts cannot see
+                // or change this call) and extract natively.
+                const u = view.url.toString()
+                view.runJavaScript("document.documentElement.outerHTML", WebEngineScript.ApplicationWorld, function (html) {
+                    if (view.url.toString() === u && typeof html === "string")
+                        root.article = ReaderExtractor.extract(html, u)
+                })
+            }
         }
         onNewWindowRequested: (request) => root.newTabRequested(request.requestedUrl.toString())
         onCertificateError: (error) => {

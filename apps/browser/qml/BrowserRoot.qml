@@ -175,6 +175,22 @@ Item {
         thumbTimer.restart()
     }
     function hideOverview() { _overviewOpen = false }
+
+    // ------------------------------------------------------------------ reader
+    // Appearance is shared by all tabs and kept in browser.json (`browser.reader.*`). The theme
+    // follows the app's appearance until one is picked.
+    readonly property int readerSize: store.settingsRevision >= 0 ? store.setting("browser.reader.size", 4) : 4
+    readonly property bool readerSerif: store.settingsRevision >= 0 && store.setting("browser.reader.font", "sans") === "serif"
+    readonly property string readerTheme: store.settingsRevision >= 0 ? store.setting("browser.reader.theme", KitTheme.dark ? "dark" : "light") : ""
+    function setReaderTheme(t) { store.setSetting("browser.reader.theme", t) }
+    function toggleReader() {
+        const t = currentTab
+        if (!t || !t.readerAvailable)
+            return
+        KitHaptics.selection()
+        collapseRaw = 0
+        t.setReader(!t.readerShown)
+    }
     function showToast(text) { toast.show(text) }
 
     // ------------------------------------------------------------------ plumbing
@@ -183,7 +199,7 @@ Item {
         interval: 300
         onTriggered: if (root.overviewOpen) overview.refreshThumbnails()
     }
-    BrowserStore { id: dataStore }
+    BrowserStore { id: dataStore; objectName: "browserStore" }
     Component.onCompleted: {
         if (BrowserEnv.mock)
             store.seedMock()
@@ -270,6 +286,9 @@ Item {
                 onNewTabRequested: (u) => root.newTab(u, tabItem.isPrivate, true)
                 onPermissionRequested: (req) => root.requestPermission(req, tabItem.isPrivate)
                 onExternalUrlRequested: (u) => root.openExternal(u)
+                readerTheme: root.readerTheme
+                readerSerif: root.readerSerif
+                readerSize: root.readerSize
             }
             onItemAdded: (index, item) => {
                 const a = root.tabItems.slice()
@@ -333,7 +352,7 @@ Item {
             else
                 root.currentTab.reload()
         }
-        onReaderClicked: reader.present("medium")
+        onReaderClicked: root.toggleReader()
         onShareClicked: pageMenu.present("medium")
         onLibraryClicked: library.show(library.section)
         onTabsClicked: root.showOverview()
@@ -428,21 +447,25 @@ Item {
         pageUrl: root.currentTab ? root.currentTab.url : ""
         pageTitle: root.currentTab ? root.currentTab.displayTitle : ""
         onInfo: (t) => root.showToast(t)
-        onReaderRequested: reader.present("medium")
+        readerAvailable: root.currentTab ? root.currentTab.readerAvailable : false
+        readerShown: root.currentTab ? root.currentTab.readerShown : false
+        onReaderRequested: root.toggleReader()
+        onReaderAppearanceRequested: readerLook.present("medium")
         onNewTabRequested: (u) => root.newTab(u, root.currentPrivate, true)
         onSendRequested: root.showToast("Nearby share is not available yet")
     }
 
-    ReaderSheet {
-        id: reader
-        objectName: "readerSheet"
+    ReaderAppearance {
+        id: readerLook
+        objectName: "readerAppearance"
         anchors.fill: parent
-        pageTitle: root.currentTab ? root.currentTab.displayTitle : ""
-        pageHost: root.currentTab ? root.currentTab.host : ""
-        onAddToReadingList: {
-            if (root.currentTab && store.addToReadingList(root.currentTab.url, root.currentTab.displayTitle))
-                root.showToast("Added to Reading List")
-        }
+        sizeIndex: root.readerSize
+        serif: root.readerSerif
+        theme: root.readerTheme
+        themes: root.currentTab ? root.currentTab.readerView.themes : ({})
+        onSizeChosen: (i) => root.store.setSetting("browser.reader.size", Math.max(0, Math.min(11, i)))
+        onSerifChosen: (on) => root.store.setSetting("browser.reader.font", on ? "serif" : "sans")
+        onThemeChosen: (t) => root.store.setSetting("browser.reader.theme", t)
     }
 
     Alert {

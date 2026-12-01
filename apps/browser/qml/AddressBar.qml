@@ -32,6 +32,23 @@ Item {
     readonly property real swipeOffset: swipe.value
     readonly property bool collapsedLook: c > 0.5
 
+    // "Reader Available" replaces the host for 2 s when a page turns out to be readable.
+    property bool readerNote: false
+    Connections {
+        target: bar.tab
+        ignoreUnknownSignals: true
+        function onReaderDetected() {
+            bar.readerNote = true
+            readerNoteTimer.restart()
+        }
+    }
+    onTabChanged: readerNote = false
+    Timer {
+        id: readerNoteTimer
+        interval: 2000
+        onTriggered: bar.readerNote = false
+    }
+
     signal submitted(string text)
     signal textEdited(string text)
     signal editRequested()
@@ -146,6 +163,7 @@ Item {
                     placeholder: bar.isPrivate ? "Private search" : "Search or enter website"
                     collapse: bar.c
                     onDark: bar.isPrivate
+                    note: bar.readerNote && !(bar.tab && bar.tab.readerShown) ? "Reader Available" : ""
                 }
                 PillLabel {
                     objectName: "pillPrev"
@@ -172,14 +190,18 @@ Item {
             }
 
             // Reader view (left) and reload / stop (right) fade out while the bar is slim.
+            // Reader glyph when the page is readable (accent while the reader is shown), else a plain
+            // page glyph that opens the page menu.
             KitIcon {
                 objectName: "readerButtonIcon"
+                readonly property bool available: bar.tab ? bar.tab.readerAvailable : false
+                readonly property bool active: bar.tab ? bar.tab.readerShown : false
                 x: 12
                 anchors.verticalCenter: parent.verticalCenter
-                path: Glyphs.reader
+                path: available ? Glyphs.reader : Glyphs.page
                 size: 18
-                strokeWidth: 2
-                color: bar.isPrivate ? Qt.rgba(1, 1, 1, 0.7) : KitTheme.secondaryLabel
+                strokeWidth: active ? 2.6 : 2
+                color: active ? KitTheme.accent : (bar.isPrivate ? Qt.rgba(1, 1, 1, 0.7) : KitTheme.secondaryLabel)
                 opacity: bar.tab && !bar.tab.showsStart ? (1 - bar.c * 2) * (1 - Math.abs(swipe.value) / 40) : 0
                 visible: opacity > 0.01
             }
@@ -261,7 +283,7 @@ Item {
                 if (showing && point.position.x > pillArea.width - 48)
                     bar.reloadClicked()
                 else if (showing && point.position.x < 48)
-                    bar.readerClicked()
+                    bar.tab.readerAvailable ? bar.readerClicked() : bar.shareClicked()
                 else
                     bar.editRequested()
             }

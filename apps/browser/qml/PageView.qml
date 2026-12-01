@@ -3,7 +3,8 @@
 // It implements the same contract as WebPane.qml, so BrowserTab does not care which one it hosts:
 //
 //   in : isPrivate, bottomInset, profiles
-//   out: url, title, loading, progress, canGoBack, canGoForward, scrollY, contentHeight, viewportHeight
+//   out: url, title, loading, progress, canGoBack, canGoForward, scrollY, contentHeight, viewportHeight,
+//        article (ReaderExtractor result of the loaded page, or null before a load finished)
 //   fn : load(url), reload(), stop(), goBack(), goForward()
 //   sig: loadFinished(url, title), downloadFinished(name, path, size), newTabRequested(url),
 //        permissionRequested({host, kind, grant(), deny()}),
@@ -41,6 +42,8 @@ Item {
     signal certificateError(var error)
     // Mock location prompt result: "" (not asked), "allow", "deny".
     readonly property string locationState: _location
+    readonly property var article: _article
+    property var _article: null
 
     property string _url: ""
     property string _title: ""
@@ -89,6 +92,7 @@ Item {
             return
         }
         _location = ""
+        _article = null
         _pending = u
         _url = u
         _committed = false
@@ -126,6 +130,8 @@ Item {
                 ticker.stop()
                 root._loading = false
                 root._pulled = false
+                // Reader detection reads the HTML this page "was served as" (spec 5.7, mock engine).
+                root._article = root._page ? ReaderExtractor.extract(Mock.toHtml(root._page), root._url) : null
                 root.loadFinished(root._url, root._title)
                 if (Mock.pathOf(root._url).indexOf("near-me") >= 0)
                     root._askLocation(root._url)

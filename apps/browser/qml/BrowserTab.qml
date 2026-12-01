@@ -24,9 +24,22 @@ Item {
     readonly property real progress: engine ? engine.progress : 0
     readonly property bool canGoBack: engine ? engine.canGoBack : false
     readonly property bool canGoForward: engine ? engine.canGoForward : false
-    readonly property real scrollY: showsStart ? startPage.scrollY : (engine ? engine.scrollY : 0)
-    readonly property real contentHeight: showsStart ? startPage.contentHeight : (engine ? engine.contentHeight : 0)
+    readonly property real scrollY: showsStart ? startPage.scrollY : (readerShown ? reader.scrollY : (engine ? engine.scrollY : 0))
+    readonly property real contentHeight: showsStart ? startPage.contentHeight : (readerShown ? reader.contentHeight : (engine ? engine.contentHeight : 0))
     readonly property real viewportHeight: height
+
+    // ---- reader (spec 5.7)
+    readonly property var article: !showsStart && engine && engine.article && engine.article.readable ? engine.article : null
+    readonly property bool readerAvailable: article !== null
+    property bool readerActive: false
+    readonly property bool readerShown: readerActive && readerAvailable
+    readonly property alias readerView: reader
+    property string readerTheme: "light"
+    property bool readerSerif: false
+    property int readerSize: 4
+    function setReader(on) {
+        readerActive = !!on && readerAvailable
+    }
 
     signal loadFinished(string url, string title)
     signal downloadFinished(string name, string path, real size)
@@ -46,6 +59,7 @@ Item {
             return
         }
         _started = true
+        readerActive = false
         certWarning.error = null
         if (engine)
             engine.load(u)
@@ -61,9 +75,30 @@ Item {
             engine.goForward()
     }
 
+    signal readerDetected()                    // a load finished on a readable page
+    onReaderAvailableChanged: {
+        if (readerAvailable)
+            readerDetected()
+        else
+            readerActive = false
+    }
+    // 0 = page, 1 = reader. The page sinks 20 pt and fades while the reader rises 20 pt into place
+    // (cross-fade only with Reduce Motion).
+    KitSpring {
+        id: readerMix
+        preset: KitMotion.smooth
+        value: 0
+    }
+    onReaderShownChanged: readerMix.animateTo(readerShown ? 1 : 0)
+    readonly property real readerShift: KitMotion.reduced ? 0 : 20
+
     Loader {
         id: loader
-        anchors.fill: parent
+        width: parent.width
+        height: parent.height
+        y: tab.readerShift * readerMix.value
+        opacity: 1 - readerMix.value
+        visible: opacity > 0.01
         source: BrowserEnv.mock || !BrowserEnv.engineAvailable ? "PageView.qml" : "WebPane.qml"
         onLoaded: {
             item.isPrivate = tab.isPrivate
@@ -94,6 +129,23 @@ Item {
         isPrivate: tab.isPrivate
         bottomInset: tab.bottomInset
         onOpenUrl: (u) => tab.load(u)
+    }
+
+    ReaderView {
+        id: reader
+        objectName: "readerView"
+        width: parent.width
+        height: parent.height
+        y: tab.readerShift * (1 - readerMix.value)
+        opacity: readerMix.value
+        visible: opacity > 0.01
+        enabled: tab.readerShown
+        article: tab.article
+        theme: tab.readerTheme
+        serif: tab.readerSerif
+        sizeIndex: tab.readerSize
+        bottomInset: tab.bottomInset
+        onLinkActivated: (u) => tab.load(u)
     }
 
     CertificateWarning {

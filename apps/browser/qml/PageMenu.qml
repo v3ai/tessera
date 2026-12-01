@@ -8,10 +8,13 @@ Sheet {
     property var store: null
     property string pageUrl: ""
     property string pageTitle: ""
-    readonly property bool bookmarked: store ? (store.bookmarks, store.isBookmarked(pageUrl)) : false
-    readonly property bool inReadingList: store ? (store.readingList, store.isInReadingList(pageUrl)) : false
+    readonly property bool bookmarked: store ? store.bookmarks.length >= 0 && store.isBookmarked(pageUrl) : false
+    readonly property bool inReadingList: store ? store.readingList.length >= 0 && store.isInReadingList(pageUrl) : false
     signal info(string text)
+    property bool readerAvailable: false
+    property bool readerShown: false
     signal readerRequested()
+    signal readerAppearanceRequested()
     signal newTabRequested(string url)
     signal sendRequested()
 
@@ -76,11 +79,20 @@ Sheet {
             }
             ListRow {
                 objectName: "menuReader"
-                title: "Show Reader View"
-                iconName: "pencil"
+                visible: sheet.readerAvailable
+                title: sheet.readerShown ? "Hide Reader" : "Show Reader"
+                iconName: "list"
                 iconColor: KitTheme.green
-                chevron: true
                 onClicked: { sheet.dismiss(); sheet.readerRequested() }
+            }
+            ListRow {
+                objectName: "menuReaderAppearance"
+                visible: sheet.readerShown
+                title: "Reader Appearance"
+                iconName: "pencil"
+                iconColor: KitTheme.gray
+                chevron: true
+                onClicked: { sheet.dismiss(); sheet.readerAppearanceRequested() }
             }
         }
     }

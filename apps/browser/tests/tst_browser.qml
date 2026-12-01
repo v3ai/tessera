@@ -385,11 +385,94 @@ TestCase {
         compare(r.store.downloads.length, n + 1)
     }
 
-    function test_readerIsAPlaceholder() {
+    // ---------------------------------------------------------------- reader
+    function test_readerAvailableOnAnArticle() {
         const r = make()
-        mouseClick(find(r, "addressPill"), 20, 22)       // left edge of the pill: reader button
-        tryVerify(() => find(r, "readerSheet").presented, 2000)
-        verify(find(r, "readerPlaceholder"))
+        const icon = find(r, "readerButtonIcon")
+        const pill = find(r, "pillCurrent")
+        // A fresh load: "Reader Available" replaces the host, then the host returns.
+        r.currentTab.reload()
+        tryVerify(() => r.currentTab.loading, 1000)
+        verify(!icon.available)
+        tryVerify(() => icon.available, 3000)
+        compare(find(pill, "pillNote").text, "Reader Available")
+        tryVerify(() => find(pill, "pillNote").opacity > 0.99, 1000)
+        tryVerify(() => find(pill, "pillNote").opacity < 0.01, 3500)
+        compare(pill.host, "orchard.example")
+        // Tap the reader glyph: the reader view shows the article.
+        mouseClick(find(r, "addressPill"), 20, 22)
+        const reader = find(r.currentTab, "readerView")
+        tryVerify(() => r.currentTab.readerShown && reader.opacity > 0.99, 2000)
+        compare(find(reader, "readerTitle").text, "Pruning In March")
+        verify(find(reader, "readerByline").text.indexOf("min read") > 0)
+        verify(find(reader, "readerBlock0") !== null)
+        verify(icon.active)
+        // Leave again.
+        mouseClick(find(r, "addressPill"), 20, 22)
+        tryVerify(() => !r.currentTab.readerShown && reader.opacity < 0.01, 2000)
+    }
+
+    function test_readerThemesPersist() {
+        const r = make()
+        tryVerify(() => r.currentTab.readerAvailable, 3000)
+        r.toggleReader()
+        const reader = find(r.currentTab, "readerView")
+        tryVerify(() => reader.opacity > 0.99, 2000)
+        const before = String(reader.background)
+        // Page menu -> Reader Appearance -> Sepia.
+        r.addressBar.shareClicked()
+        const menu = find(r, "pageMenu")
+        sheetUp(menu)
+        verify(find(menu, "menuReaderAppearance").visible)
+        compare(find(menu, "menuReader").title, "Hide Reader")
+        mouseClick(find(menu, "menuReaderAppearance"))
+        const look = find(r, "readerAppearance")
+        sheetUp(look)
+        const sepia = find(look, "readerTheme_sepia").children[0]
+        wait(500)                                       // not a double click with the menu row
+        mouseClick(sepia)
+        tryCompare(r, "readerTheme", "sepia")
+        verify(String(reader.background) !== before)
+        compare(String(reader.background), String("#f8f1e3"))
+        compare(r.store.setting("browser.reader.theme"), "sepia")
+        // Text size and font.
+        const size = reader.bodySize
+        mouseClick(find(look, "readerLarger"))
+        tryVerify(() => reader.bodySize > size, 1000)
+        compare(r.store.setting("browser.reader.size"), 5)
+        mouseClick(find(find(look, "readerFont"), "segment1"))
+        tryVerify(() => reader.serif, 1000)
+        compare(r.store.setting("browser.reader.font"), "serif")
+    }
+
+    function test_noReaderOnTheStartPageOrAListPage() {
+        const r = make()
+        r.selectTab(1)
+        verify(r.currentTab.showsStart)
+        verify(!r.currentTab.readerAvailable)
+        verify(!find(r, "readerButtonIcon").available)
+        r.selectTab(0)
+        r.openUrl("https://kiln.example/")             // a home page: links, two paragraphs
+        loaded(r)
+        wait(50)
+        verify(!r.currentTab.readerAvailable)
+        r.toggleReader()
+        verify(!r.currentTab.readerShown)
+        // Tapping the plain page glyph opens the page menu instead.
+        mouseClick(find(r, "addressPill"), 20, 22)
+        sheetUp(find(r, "pageMenu"))
+        verify(!find(find(r, "pageMenu"), "menuReader").visible)
+    }
+
+    function test_readerLinksNavigateAndLeaveTheReader() {
+        const r = make()
+        tryVerify(() => r.currentTab.readerAvailable, 3000)
+        r.toggleReader()
+        tryVerify(() => r.currentTab.readerShown, 1000)
+        r.currentTab.readerView.linkActivated("https://orchard.example/grafting")
+        verify(!r.currentTab.readerActive)
+        loaded(r)
+        compare(r.currentTab.url, "https://orchard.example/grafting")
     }
 
     // ---------------------------------------------------------------- web engine integration
