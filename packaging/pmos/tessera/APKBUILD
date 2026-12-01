@@ -61,7 +61,11 @@ makedepends="
 	qt6-qtwayland-dev
 	qt6-qtwebengine-dev
 	samurai
+	wayland-dev
+	wayland-protocols
 	"
+# wayland-dev/wayland-protocols: tools/testclient builds tessera-idleclient (used by
+# ctest) only with them; without wayland-protocols CMake configure fails.
 # bash: ctest runs scripts/check-names.sh, check-shellstate-writes.sh and
 # run-nested.sh (bash arrays/PIPESTATUS). grep: check-names.sh relies on GNU
 # grep (--exclude-dir, \b in -E patterns); do not depend on busybox for that.
