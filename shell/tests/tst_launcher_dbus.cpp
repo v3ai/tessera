@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// org.tessera.Launcher round trip on a private dbus-daemon (mock apps).
+// org.tessera.Launcher and org.tessera.Alerts round trips on a private dbus-daemon (mock apps).
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QtTest>
 
+#include "alertscheduler.h"
 #include "appmodel.h"
 #include "appwindowmodel.h"
 #include "shelllauncher.h"
@@ -105,6 +106,37 @@ private Q_SLOTS:
         QCOMPARE(h.arguments().value(0).toString(), QString());
         const QDBusMessage o = call(QStringLiteral("OpenUri"), {QStringLiteral("tel:+15550100")});
         QCOMPARE(o.arguments().value(0).toString(), QString());
+    }
+
+    void alertsOverTheBus()
+    {
+        QDBusConnection server = QDBusConnection::connectToBus(m_address, QStringLiteral("alerts-server"));
+        AlertScheduler alerts;
+        QVERIFY(alerts.registerOn(server));
+        QDBusConnection client = QDBusConnection::connectToBus(m_address, QStringLiteral("launcher-client"));
+        auto alertCall = [&](const QString &method, const QVariantList &args) {
+            QDBusMessage msg = QDBusMessage::createMethodCall(QStringLiteral("org.tessera.Alerts"),
+                                                              QStringLiteral("/org/tessera/Alerts"),
+                                                              QStringLiteral("org.tessera.Alerts"), method);
+            msg.setArguments(args);
+            return client.call(msg, QDBus::BlockWithGui, 5000);
+        };
+        const QString when = QDateTime::currentDateTime().addSecs(3600).toString(Qt::ISODate);
+        const QVariantMap opts{{QStringLiteral("title"), QStringLiteral("Stand-up")},
+                               {QStringLiteral("repeat"), QStringLiteral("daily")}};
+        QDBusMessage r = alertCall(QStringLiteral("Schedule"),
+                                   {QStringLiteral("org.tessera.mock.music"), QStringLiteral("standup"), when,
+                                    QVariant::fromValue(opts)});
+        QCOMPARE(r.type(), QDBusMessage::ReplyMessage);
+        QCOMPARE(r.arguments().value(0).toBool(), true);
+        QCOMPARE(alerts.alert(QStringLiteral("org.tessera.mock.music"), QStringLiteral("standup"))
+                     .value(QStringLiteral("title")).toString(),
+                 QStringLiteral("Stand-up"));
+        r = alertCall(QStringLiteral("Pending"), {QStringLiteral("org.tessera.mock.music")});
+        QCOMPARE(r.arguments().value(0).toStringList(), QStringList{QStringLiteral("standup")});
+        r = alertCall(QStringLiteral("Cancel"), {QStringLiteral("org.tessera.mock.music"), QStringLiteral("standup")});
+        QCOMPARE(r.arguments().value(0).toBool(), true);
+        QCOMPARE(alerts.count(), 0);
     }
 };
 

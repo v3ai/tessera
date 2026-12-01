@@ -340,6 +340,13 @@ Item {
         objectName: "shellLauncher"
         exported: Session.compositor
     }
+    // Alarms, reminders and calendar alerts apps schedule for while they are closed
+    // (org.tessera.Alerts on the session bus, compositor only; in memory in mock mode).
+    AlertScheduler {
+        id: alertScheduler
+        objectName: "alertScheduler"
+        exported: Session.compositor
+    }
     // Incoming call lights the screen too.
     Connections {
         target: Telephony
