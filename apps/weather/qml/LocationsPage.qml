@@ -1,5 +1,6 @@
-// LocationsPage - saved places as sky-coloured cards (swipe to remove, long press for more),
-// a search field backed by the geocoding service, and the unit choice.
+// LocationsPage - saved places as sky-coloured cards (swipe to remove, long press for more), a
+// search field backed by the geocoding service, and a more menu (spec 6.9): Edit List (rows with a
+// remove button and a drag handle to reorder) and Celsius / Fahrenheit.
 import QtQuick
 import Tessera.Kit
 import "Sky.js" as Sky
@@ -19,6 +20,50 @@ Page {
     readonly property alias searchField: search
     readonly property alias contextMenu: menu
     readonly property alias previewSheet: preview
+    readonly property alias moreMenu: more
+    // Edit List: cards shrink to rows with a remove button and a drag handle.
+    property bool editing: false
+    readonly property real editMix: editSpring.value
+    KitSpring {
+        id: editSpring
+        preset: KitMotion.smooth
+        value: 0
+    }
+    onEditingChanged: editSpring.animateTo(editing ? 1 : 0, 0)
+    function setEditing(on) {
+        if (on) {
+            debounce.stop()
+            search.cancel()
+            page.store.clearSearch()
+        }
+        editing = on
+    }
+    // Local tokens (spec 6.9, est.).
+    readonly property real cardGap: 10
+    readonly property real editInset: 40          // room for the remove button
+    // Reorder state: the slot being dragged, where it would land, and its finger offset.
+    property int dragFrom: -1
+    property int dragTo: -1
+    property real dragDy: 0
+    readonly property real rowStep: 64 + cardGap
+
+    trailing: NavButton {
+        objectName: page.editing ? "placesDone" : "placesMore"
+        iconName: page.editing ? "" : "ellipsis"
+        text: page.editing ? "Done" : ""
+        bold: page.editing
+        onClicked: {
+            if (page.editing) {
+                page.setEditing(false)
+                return
+            }
+            more.popupFrom(this, width / 2, height, [
+                { text: "Edit List", icon: "pencil" },
+                { text: "Celsius", icon: page.store && !page.store.imperial ? "check" : undefined },
+                { text: "Fahrenheit", icon: page.store && page.store.imperial ? "check" : undefined }
+            ])
+        }
+    }
     // The card of a place that was just added flashes its outline (spec 6.9).
     property string flashId: ""
 
@@ -59,7 +104,9 @@ Page {
                     x: KitTheme.margin
                     y: 2
                     width: parent.width - 2 * KitTheme.margin
-                    placeholder: "Search for a city"
+                    enabled: !page.editing
+                    opacity: 1 - 0.5 * page.editMix
+                    placeholder: "Search for a city or airport"
                     onTextEdited: debounce.restart()
                     onCancelled: { debounce.stop(); page.store.clearSearch() }
                 }
@@ -71,7 +118,7 @@ Page {
                 objectName: "placesList"
                 visible: !page.searchMode
                 width: parent.width
-                spacing: 12
+                spacing: page.cardGap
                 Repeater {
                     model: page.store ? page.store.locations : []
                     delegate: Item {
@@ -81,11 +128,120 @@ Page {
                         objectName: "place" + index
                         width: places.width
                         height: swipe.height
+                        // Reorder: the dragged slot follows the finger (lifted); the ones it passes
+                        // move one row the other way.
+                        readonly property bool lifted: page.dragFrom === index
+                        readonly property real shift: {
+                            if (page.dragFrom < 0 || lifted)
+                                return 0
+                            if (page.dragFrom < index && index <= page.dragTo)
+                                return -page.rowStep
+                            if (page.dragTo <= index && index < page.dragFrom)
+                                return page.rowStep
+                            return 0
+                        }
+                        property real shiftShown: shift
+                        Behavior on shiftShown { KitSpringBehavior { preset: KitMotion.snappy } }
+                        z: lifted ? 2 : 0
+                        transform: Translate { y: slot.lifted ? page.dragDy : slot.shiftShown }
+                        scale: slot.lifted ? 1.03 : 1
+                        Behavior on scale { KitSpringBehavior { preset: KitMotion.snappy } }
+
+                        // Edit List: remove button (leading) and drag handle (trailing).
+                        Item {
+                            objectName: "editRemove" + slot.index
+                            x: KitTheme.insetMargin + (page.editInset - width) / 2 - 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 28
+                            height: 28
+                            opacity: page.editMix
+                            visible: opacity > 0.01
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 22
+                                height: 22
+                                radius: 11
+                                color: KitTheme.red
+                                Rectangle { anchors.centerIn: parent; width: 10; height: 2; radius: 1; color: "white" }
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                anchors.margins: -8
+                                enabled: page.editing
+                                onClicked: {
+                                    KitHaptics.impact(KitHaptics.Light)
+                                    page.store.removeLocation(slot.modelData.id)
+                                }
+                            }
+                        }
+                        Rectangle {
+                            objectName: "liftShadow"
+                            x: swipe.x
+                            y: 6
+                            width: swipe.width
+                            height: swipe.height
+                            radius: KitTheme.radius.large
+                            color: Sky.ringColor
+                            opacity: slot.lifted ? 0.6 : 0
+                            visible: opacity > 0.01
+                            Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
+                        }
+                        // Drag handle over the card's right end while editing (outside the disabled SwipeActions).
+                        Item {
+                            objectName: "dragHandle" + slot.index
+                            x: swipe.x + swipe.width - width
+                            z: 1
+                            width: 56
+                            height: swipe.height
+                            opacity: page.editMix
+                            visible: opacity > 0.01
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: 4
+                                Repeater {
+                                    model: 3
+                                    Rectangle { width: 20; height: 2; radius: 1; color: Sky.inkSecondary }
+                                }
+                            }
+                            DragHandler {
+                                target: null
+                                enabled: page.editing
+                                xAxis.enabled: false
+                                onActiveChanged: {
+                                    if (active) {
+                                        KitHaptics.impact(KitHaptics.Light)
+                                        page.dragFrom = slot.index
+                                        page.dragTo = slot.index
+                                        page.dragDy = 0
+                                        return
+                                    }
+                                    const from = page.dragFrom
+                                    const to = page.dragTo
+                                    page.dragFrom = -1
+                                    page.dragTo = -1
+                                    page.dragDy = 0
+                                    if (from >= 0 && to !== from)
+                                        page.store.moveLocation(from, to)
+                                }
+                                onTranslationChanged: {
+                                    if (!active)
+                                        return
+                                    page.dragDy = translation.y
+                                    const n = page.store.locations.length
+                                    const to = Math.max(0, Math.min(n - 1, slot.index + Math.round(translation.y / page.rowStep)))
+                                    if (to !== page.dragTo) {
+                                        page.dragTo = to
+                                        KitHaptics.selection()
+                                    }
+                                }
+                            }
+                        }
                         SwipeActions {
                             id: swipe
                             objectName: "placeSwipe" + slot.index
-                            x: KitTheme.insetMargin
-                            width: parent.width - 2 * KitTheme.insetMargin
+                            enabled: !page.editing
+                            x: KitTheme.insetMargin + page.editInset * page.editMix
+                            width: parent.width - 2 * KitTheme.insetMargin - page.editInset * page.editMix
                             background: "transparent"
                             isFirst: true
                             isLast: true
@@ -96,6 +252,7 @@ Page {
                             LocationCard {
                                 id: card
                                 width: parent.width
+                                edit: page.editMix
                                 loc: slot.modelData
                                 fc: page.store.forecasts[slot.modelData.id] !== undefined ? page.store.forecasts[slot.modelData.id] : null
                                 imperial: page.store.imperial
@@ -135,23 +292,6 @@ Page {
                 text: "No places yet. Search for a city to see its forecast."
                 font: KitTheme.callout
                 color: KitTheme.secondaryLabel
-            }
-
-            ListSection {
-                visible: !page.searchMode
-                header: "Units"
-                ListRow {
-                    objectName: "unitsRow"
-                    title: "System"
-                    selectable: false
-                    SegmentedControl {
-                        objectName: "unitsControl"
-                        width: 168
-                        model: ["Metric", "Imperial"]
-                        currentIndex: page.store && page.store.imperial ? 1 : 0
-                        onActivated: (i) => { page.store.imperial = (i === 1) }
-                    }
-                }
             }
 
             // ------------------------------------------------ search results
@@ -250,6 +390,20 @@ Page {
         id: flashTimer
         interval: 1200
         onTriggered: page.flashId = ""
+    }
+
+    // More menu: Edit List, then the temperature unit (it also switches the other units until a
+    // per-quantity units sheet exists, W12).
+    ContextMenu {
+        id: more
+        objectName: "placesMoreMenu"
+        anchors.fill: parent
+        onTriggered: (i) => {
+            if (i === 0)
+                page.setEditing(true)
+            else
+                page.store.imperial = (i === 2)
+        }
     }
 
     ContextMenu {

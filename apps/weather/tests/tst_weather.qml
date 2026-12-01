@@ -481,11 +481,22 @@ TestCase {
         tryCompare(home(a).pager, "currentIndex", 1, 3000)
     }
 
+    // Opens the places list's more menu and picks row i.
+    function pickMore(page, i) {
+        mouseClick(findChild(page, "placesMore"))
+        tryCompare(page.moreMenu, "presented", true, 2000)
+        wait(400)
+        const row = findChild(page.moreMenu, "menuItem" + i)
+        verify(row)
+        mouseClick(row)
+        tryCompare(page.moreMenu, "presented", false, 2000)
+    }
+
     function test_unitsSwitchEverywhere() {
         const a = app()
         const page = openPlaces(a)
         compare(a.store.imperial, false)
-        mouseClick(findChild(findChild(page, "unitsControl"), "segment1"))
+        pickMore(page, 2)                                        // Fahrenheit
         compare(a.store.imperial, true)
         compare(findChild(findChild(page, "place0"), "cardTemp").text, "70°")
         a.nav.pop()
@@ -608,7 +619,8 @@ TestCase {
         const page = openPlaces(a)
         const swipe = findChild(page, "placeSwipe3")
         verify(swipe)
-        drag(Qt.point(300, 560), Qt.point(240, 560), 8)          // a partial drag reveals the action
+        const y = swipe.mapToItem(tc, 0, swipe.height / 2).y
+        drag(Qt.point(300, y), Qt.point(240, y), 8)              // a partial drag reveals the action
         tryVerify(() => swipe.revealed > 20, 2000)
         verify(findChild(swipe, "swipeAction_remove"))
         swipe.trigger("remove")
@@ -617,6 +629,52 @@ TestCase {
         a.nav.pop()
         tryCompare(a.nav, "depth", 1, 3000)
         tryVerify(() => home(a).ids.length === 3, 2000)
+    }
+
+    function test_placeCardsFollowTheSpec() {
+        const a = app()
+        const page = openPlaces(a)
+        const card = findChild(page, "place0")
+        compare(card.height, 116)
+        compare(findChild(page, "place1").y - card.y, 116 + 10)
+        verify(findChild(card, "cardSun").visible)               // Lisbon: clear sky
+        verify(findChild(findChild(page, "place3"), "cardCloud").visible)
+        compare(findChild(card, "cardName").font.weight, Font.Bold)
+    }
+
+    function test_editListReorders() {
+        const a = app()
+        const page = openPlaces(a)
+        pickMore(page, 0)                                        // Edit List
+        tryCompare(page, "editing", true)
+        tryVerify(() => page.editMix > 0.99, 2000)
+        compare(findChild(page, "place0").height, 64)
+        verify(findChild(page, "editRemove0").visible)
+        verify(!findChild(findChild(page, "place0"), "cardTemp").visible)
+        // Drag Oslo (last) by its handle to the top: the others make room, one selection tick per slot.
+        KitHaptics.reset()
+        const handle = findChild(page, "dragHandle3")
+        const p = handle.mapToItem(tc, handle.width / 2, handle.height / 2)
+        mousePress(tc, p.x, p.y)
+        for (let i = 1; i <= 12; ++i)
+            mouseMove(tc, p.x, p.y - 240 * i / 12, 25)
+        tryCompare(page, "dragTo", 0, 1000)
+        verify(findChild(page, "place0").shift > 0)              // Lisbon moved down a row
+        verify(KitHaptics.eventCount >= 3)
+        mouseRelease(tc, p.x, p.y - 240)
+        tryCompare(page, "dragFrom", -1, 1000)
+        compare(a.store.locations.map(l => l.name).join(","), "Oslo,Lisbon,Reykjavik,Singapore")
+        // Remove from the edit list.
+        mouseClick(findChild(page, "editRemove3"))
+        tryCompare(a.store.locations, "length", 3)
+        mouseClick(findChild(page, "placesDone"))
+        tryCompare(page, "editing", false)
+        tryVerify(() => page.editMix < 0.01, 2000)
+        compare(findChild(findChild(page, "place0"), "cardName").text, "Oslo")
+        compare(findChild(page, "place0").height, 116)
+        a.nav.pop()
+        tryCompare(a.nav, "depth", 1, 3000)
+        tryVerify(() => home(a).ids[0] === a.store.locations[0].id, 2000)
     }
 
     function test_longPressMovesToTop() {

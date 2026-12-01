@@ -23,12 +23,17 @@ skies (sunny afternoon, snow, thunderstorm at night, rain at dusk).
   elements, a written daily summary). Charts: Conditions (temperature line coloured by the ramp
   with condition glyphs), Precipitation (bars), Wind, UV, Feels Like, Humidity, Visibility,
   Pressure.
-* Places: tap a card to show it, swipe it left to remove, long press for "Move to top" / "Remove".
+* Places ("Weather"): 116 pt cards on each place's sky with a static sun / moon / cloud hint, name,
+  local time, condition, temperature and the day's high / low. Tap a card to show it, swipe it left
+  to remove, long press for "Move to top" / "Remove". The "..." menu has **Edit List** (cards
+  shrink to 64 pt rows with a red remove button and a drag handle; drag to reorder, the others make
+  room, a selection tick per slot; Done leaves) and **Celsius / Fahrenheit**.
   Type in the search field to find a city (Open-Meteo geocoding). Tapping a new result opens a
   **preview sheet** with its full page (nothing saved yet): "Cancel" forgets it, "Add" appends the
   place, closes the sheet and the search and flashes the new card. A result that is already saved
   opens its page directly.
-  The **Units** row switches metric (C, km/h, mm, km, hPa) and imperial (F, mph, in, mi, inHg).
+  Celsius / Fahrenheit currently switches all units together: metric (C, km/h, mm, km, hPa) or
+  imperial (F, mph, in, mi, inHg), until the per-quantity units sheet (W12) exists.
   Default unit rule: on first run (no saved choice) a real device follows the system locale
   (imperial only for the US measurement system, metric otherwise); with TESSERA_MOCK=1 and no
   data dir it is always metric so screenshots and tests are deterministic. A saved choice wins.
@@ -54,7 +59,7 @@ qml/DetailSheet.qml    detail sheet (day strip, metric menu, chart, summary); De
 qml/Glyph.qml          a path glyph: KitIcon on GL, Canvas on the software renderer (clips correctly)
 qml/Glyphs.js          original 24x24 card glyphs (clock, calendar, sun, sunrise/sunset, wind,
                        droplet, thermometer, humidity, eye, gauge, list, warning, chart, moon)
-qml/LocationsPage.qml  places list, search, units; LocationCard.qml one place's card
+qml/LocationsPage.qml  places list, search, more menu, Edit List (reorder); LocationCard.qml one card
 qml/Sky.js             palettes (condition x daylight), temperature colour ramp
 qml/Format.js          units, times, summaries, hourly strip, daylight (pure functions)
 ```
@@ -78,7 +83,7 @@ With `TESSERA_MOCK=1` nothing is read or written.
 | ctest | what |
 |-------|------|
 | `app.weather.tst_weatherdata` (C++) | condition codes, compass, forecast fixture parsing (nulls, wall clock, UV/visibility of the current hour), garbage input, geocoding, URLs, every mock city through the parser and the pinned clock, store: add / duplicate / move / remove / persist, units persisted, forecast cache reload, staleness, failures keep the saved forecast, outdated search answers ignored, removal while loading |
-| `app.weather.tst_weather` (QML) | toolbar tint follows the sky (sunny vs storm), pinned header without fill while collapsed (sun pixels intact), card stacking (headerY pinned, visibleBodyHeight shrinking), particles subdued inside cards (luminance range), hourly glyphs stay inside the card (window edge strip is sky), glyph meaning, dot tap springs the pager (intermediate contentX), detail sheet from the hourly card (Conditions, today, scrubbing, per-hour elements), day row opens that day, unit / time formatting, sky palette (dusk glow, dimming, fallback), places and conditions, swipe between places (and the ends), page dots, night / storm / dusk skies, hourly strip with sunset, ten-day rows and range bars, detail tiles and wind needle, header collapse, places list, selecting a place, units everywhere, search and add (Sydney at night), no results, already saved, swipe to remove, long press menu (move to top / remove), empty state |
+| `app.weather.tst_weather` (QML) | toolbar tint follows the sky (sunny vs storm), pinned header without fill while collapsed (sun pixels intact), card stacking (headerY pinned, visibleBodyHeight shrinking), particles subdued inside cards (luminance range), hourly glyphs stay inside the card (window edge strip is sky), glyph meaning, dot tap springs the pager (intermediate contentX), detail sheet from the hourly card (Conditions, today, scrubbing, per-hour elements), day row opens that day, unit / time formatting, sky palette (dusk glow, dimming, fallback), places and conditions, swipe between places (and the ends), page dots, night / storm / dusk skies, hourly strip with sunset, ten-day rows and range bars, detail tiles and wind needle, header collapse, places list, selecting a place, units everywhere (more menu), place cards per spec (116 pt, gap 10, sun / cloud hint), Edit List (drag Oslo to the top, order saved, remove, Done), search preview then add / cancel (Sydney at night), no results, already saved, swipe to remove, long press menu (move to top / remove), empty state |
 | `app.weather.shot` | starts the app headless, fails on any QML warning |
 
 ## Known gaps / TODO
@@ -96,12 +101,13 @@ With `TESSERA_MOCK=1` nothing is read or written.
   clouds stay subdued behind text. Stacked bodies are hard-clipped at the header (no 8 pt soft fade).
 * The pressure trend (rising / falling / steady) is computed from the hourly pressure (+-0.8 hPa
   over 3 h); Open-Meteo has no trend field.
-* The places list is titled "Weather" but has no more menu yet. Not done yet: the taller places cards with edit mode and the zoom
-  transition (W8), units sheet (W12), current location (W13), Air Quality / Averages / Moon tiles
-  (W14), GL sky upgrade (W11).
+* Places list: no zoom transition between the list and a page yet (the list is a pushed page; the
+  shared-element zoom needs a custom NavigationStack transition). The edit-mode remove button
+  removes right away (no confirming Delete button). Not done yet: units sheet (W12), current
+  location (W13), Air Quality / Averages / Moon tiles (W14), GL sky upgrade (W11).
 
 ## Screenshots
 
 `screens/` (apps/tools/app-shot.sh weather, scale 2): `home`, `collapsing`, `stacking`,
 `tiles`, `tiles2`, `detail`, `preview`, `snow`, `storm-night`, `dusk-rain`, `places`, `search`, each
-`-light` and `-dark`.
+`-light` and `-dark`; `places-edit-light`.
