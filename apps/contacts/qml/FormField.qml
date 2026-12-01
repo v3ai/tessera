@@ -58,7 +58,7 @@ Item {
             height: 22
             radius: 11
             color: KitTheme.red
-            KitIcon { anchors.centerIn: parent; name: "minus"; size: 14; strokeWidth: 3; color: "#FFFFFF" }
+            FormGlyph { anchors.centerIn: parent; name: "minus"; size: 14; strokeWidth: 3; color: ContactsTokens.onAccent }
         }
         MouseArea {
             anchors.fill: parent
@@ -78,7 +78,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
             KitText { text: root.typeText; color: KitTheme.accent; elide: Text.ElideNone }
-            KitIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down"; size: 12; strokeWidth: 2.8; color: KitTheme.accent }
+            FormGlyph { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down"; size: 12; strokeWidth: 2.8; color: KitTheme.accent }
         }
         MouseArea {
             anchors.fill: parent
@@ -135,7 +135,7 @@ Item {
             height: 16
             radius: 8
             color: KitTheme.tertiaryLabel
-            KitIcon { anchors.centerIn: parent; name: "xmark"; size: 10; strokeWidth: 3; color: KitTheme.groupedRowBackground }
+            FormGlyph { anchors.centerIn: parent; name: "xmark"; size: 10; strokeWidth: 3; color: KitTheme.groupedRowBackground }
         }
         MouseArea {
             anchors.fill: parent

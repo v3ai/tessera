@@ -166,9 +166,8 @@ Sheet {
         id: form
         objectName: "editForm"
         anchors.fill: parent
-        // KitIcon's curve-rendered shapes ignore the Flickable clip and would paint over the
-        // sheet header while scrolling; rendering the list into a layer clips them too.
-        layer.enabled: true
+        // No layer here: a layered list renders solid black on the software renderer. The form's
+        // own glyphs are FormGlyphs (geometry renderer, clipped by the list).
         topPadding: KitTheme.spacing.xs
         bottomPadding: KitTheme.safeBottom + KitTheme.spacing.xxxl
 

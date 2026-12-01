@@ -32,7 +32,7 @@ Item {
         height: 22
         radius: 11
         color: KitTheme.green
-        KitIcon { anchors.centerIn: parent; name: "plus"; size: 14; strokeWidth: 3; color: "#FFFFFF" }
+        FormGlyph { anchors.centerIn: parent; name: "plus"; size: 14; strokeWidth: 3; color: ContactsTokens.onAccent }
     }
     KitText {
         x: KitTheme.margin + 22 + KitTheme.spacing.m

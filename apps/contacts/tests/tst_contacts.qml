@@ -198,6 +198,24 @@ TestCase {
         tryCompare(sheet, "presented", false, 2000)
     }
 
+    // The form must render with the software renderer too (a layered list used to come out black).
+    function test_editSheetRenders() {
+        const nav = start()
+        mouseClick(findChild(nav, "addButton"))
+        const sheet = findChild(nav, "listEdit")
+        tryCompare(sheet, "position", sheet.largeY, 3000)
+        wait(100)
+        const field = findChild(sheet, "fieldGiven")
+        verify(field.visible)
+        const p = field.mapToItem(nav, field.width / 2, field.height / 2)
+        const img = grabImage(nav)
+        const c = img.pixel(Math.round(p.x), Math.round(p.y))
+        verify(c.r + c.g + c.b > 0.5, "the first field is drawn, not black: " + c)
+        compare(Qt.colorEqual(c, KitTheme.groupedRowBackground), true)
+        sheet.dismiss()
+        tryCompare(sheet, "presented", false, 2000)
+    }
+
     function test_editChangesLabelAddressAndBirthday() {
         const nav = start()
         ContactStore.filter = "brandt"
