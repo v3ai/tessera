@@ -31,6 +31,10 @@ ListView {
     property real bottomPadding: KitTheme.safeBottom + KitTheme.spacing.l
 
     clip: true
+    // No current item: a text field in the header must keep focus while the model filters.
+    currentIndex: -1
+    keyNavigationEnabled: false
+    highlightFollowsCurrentItem: false
     boundsBehavior: Flickable.DragAndOvershootBounds
     bottomMargin: bottomPadding
     cacheBuffer: 400
@@ -45,20 +49,22 @@ ListView {
         color: KitTheme.groupedBackground
     }
 
+    // The section name comes from the context property ListView injects (`section`), not a
+    // `required` property: header items are cached and must follow the section they show now.
     section.delegate: Item {
         id: head
-        required property string section
         objectName: "sectionHeader"
+        readonly property string title: section
         width: view.width
-        height: section !== "" ? headText.implicitHeight + KitTheme.spacing.xl + KitTheme.spacing.s : KitTheme.spacing.s
+        height: title !== "" ? headText.implicitHeight + KitTheme.spacing.xl + KitTheme.spacing.s : KitTheme.spacing.s
         KitText {
             id: headText
-            visible: head.section !== ""
+            visible: head.title !== ""
             x: view.inset ? KitTheme.margin + KitTheme.spacing.l : KitTheme.margin
             width: head.width - x - KitTheme.margin
             anchors.bottom: parent.bottom
             anchors.bottomMargin: KitTheme.spacing.s - 2
-            text: head.section.toUpperCase()
+            text: head.title.toUpperCase()
             font: KitTheme.footnote
             color: KitTheme.secondaryLabel
             elide: Text.ElideRight
@@ -99,6 +105,9 @@ ListView {
         Component.onCompleted: {
             if (view.rowDelegate)
                 rowItem = view.rowDelegate.createObject(cell, { "model": cell.model, "index": cell.index })
+            // `index` is handed in once at creation; keep it bound so it follows inserts/removes.
+            if (rowItem && rowItem.index !== undefined)
+                rowItem.index = Qt.binding(() => cell.index)
         }
     }
 }
