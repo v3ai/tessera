@@ -106,8 +106,8 @@ Item {
     KitSpring {
         id: kick
         epsilon: 0.0005
-        response: 0.45
-        dampingFraction: 0.78
+        response: 0.35
+        dampingFraction: 0.82
     }
 
     Rectangle {
@@ -393,8 +393,16 @@ Item {
                 MouseArea {
                     id: ta
                     anchors.fill: parent
-                    onClicked: tool.clicked()
-                    onDoubleClicked: tool.clicked()
+                    property double last: 0
+                    function fire() {
+                        const now = Date.now()
+                        if (now - last < 350)
+                            return
+                        last = now
+                        tool.clicked()
+                    }
+                    onClicked: fire()
+                    onDoubleClicked: fire()
                 }
             }
             Tool { objectName: "editRotate"; iconName: "refresh"; label: "Rotate"; onClicked: root.rotateLeft() }

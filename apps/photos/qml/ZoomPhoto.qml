@@ -32,7 +32,13 @@ Item {
         _anchor(ax, ay)
         zs.animateTo(target, 0)
     }
+    property double _lastToggle: 0
     function toggleZoom(ax, ay) {
+        const now = Date.now()
+        if (now - _lastToggle < 280)      // a touch double tap can also arrive as a mouse double click
+            return
+        _lastToggle = now
+        tapTimer.stop()
         zoomTo(zs.target > 1.05 ? 1 : Math.min(maxZoom, 2.6), ax, ay)
         KitHaptics.selection()
     }
@@ -120,6 +126,23 @@ Item {
                     asynchronous: true
                     visible: full.status !== Image.Ready
                 }
+
+                // Zoomed photo: the interactive Flickable holds the press grab, so taps come from a
+                // MouseArea inside its content (the Flickable still steals the press for a pan).
+                MouseArea {
+                    objectName: "zoomedTaps"
+                    anchors.fill: parent
+                    enabled: root.zoomed
+                    acceptedButtons: Qt.LeftButton
+                    onClicked: (m) => {
+                        const p = mapToItem(root, m.x, m.y)
+                        root.registerTap(p.x, p.y)
+                    }
+                    onDoubleClicked: (m) => {
+                        const p = mapToItem(root, m.x, m.y)
+                        root.toggleZoom(p.x, p.y)
+                    }
+                }
                 Image {
                     id: full
                     objectName: "fullImage"
@@ -136,11 +159,35 @@ Item {
         }
     }
 
+    // One tap toggles the bars (after a short wait, so a double tap does not flicker them);
+    // the second tap of a pair zooms.
+    Timer {
+        id: tapTimer
+        interval: 300
+        onTriggered: root.tapped()
+    }
+    property double _lastTapMs: 0
+    property point _lastTapPos: Qt.point(-100, -100)
+    // Own double-tap detection on the wall clock (TapHandler.tapCount depends on event timestamps).
+    function registerTap(x, y) {
+        const now = Date.now()
+        const close = Math.abs(x - _lastTapPos.x) < 40 && Math.abs(y - _lastTapPos.y) < 40
+        if (now - _lastTapMs < 380 && close) {
+            _lastTapMs = 0
+            toggleZoom(x, y)
+        } else {
+            _lastTapMs = now
+            _lastTapPos = Qt.point(x, y)
+            tapTimer.restart()
+        }
+    }
+
+    // Fitted photo: nothing holds a grab, a plain tap handler sees every touch.
     TapHandler {
         id: taps
         objectName: "zoomTaps"
+        enabled: !root.zoomed
         gesturePolicy: TapHandler.DragThreshold
-        onSingleTapped: root.tapped()
-        onDoubleTapped: (point) => root.toggleZoom(point.position.x, point.position.y)
+        onTapped: (point) => root.registerTap(point.position.x, point.position.y)
     }
 }

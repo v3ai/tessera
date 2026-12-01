@@ -38,8 +38,7 @@ Item {
 
     // ---- derived geometry
     readonly property real _aspect: {
-        void _rev
-        if (!model || curPath === "")
+        if (_rev < 0 || !model || curPath === "")
             return 1
         const w = model.get(index, "photoWidth"), h = model.get(index, "photoHeight")
         return w > 0 && h > 0 ? w / h : 1
@@ -49,8 +48,8 @@ Item {
     readonly property real dragScale: 1 - 0.38 * KitMotion.clamp(dragY / (height * 0.55), 0, 1)
     readonly property real dragFade: KitMotion.clamp(dragY / (height * 0.4), 0, 1)
     readonly property bool heroMode: openS.running || dragging || release.running || closing
-    readonly property string curThumb: { void _rev; return model && curPath !== "" ? model.get(index, "thumb") : "" }
-    readonly property string curImage: { void _rev; return model && curPath !== "" ? model.get(index, "image") : "" }
+    readonly property string curThumb: { return (_rev >= 0 && model && curPath !== "" ? model.get(index, "thumb") : "") || "" }
+    readonly property string curImage: { return (_rev >= 0 && model && curPath !== "" ? model.get(index, "image") : "") || "" }
 
     function open(m, i, src, rect) {
         model = m
@@ -302,18 +301,18 @@ Item {
                     objectName: "viewerTitle"
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: {
-                        void root._rev
-                        return root.curPath !== "" ? Library.dayLabel(root.model.get(root.index, root.deletedMode ? "deletedAt" : "date")) : ""
+                        const d = root._rev >= 0 && root.curPath !== "" ? root.model.get(root.index, root.deletedMode ? "deletedAt" : "date") : undefined
+                        return d ? Library.dayLabel(d) : ""
                     }
                     font: KitTheme.headline
                 }
                 KitText {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: {
-                        void root._rev
-                        if (root.curPath === "")
+                        const d = root._rev >= 0 && root.curPath !== "" ? root.model.get(root.index, "date") : undefined
+                        if (!d)
                             return ""
-                        return root.deletedMode ? Library.daysLeft(root.curPath) + " days left" : Library.timeLabel(root.model.get(root.index, "date"))
+                        return root.deletedMode ? Library.daysLeft(root.curPath) + " days left" : Library.timeLabel(d)
                     }
                     font: KitTheme.caption1
                     color: KitTheme.secondaryLabel
@@ -342,7 +341,7 @@ Item {
                 id: bi
                 property string iconName
                 property bool destructive: false
-                property bool on: false
+                property bool lit: false
                 property string label: ""
                 signal clicked()
                 width: parent ? parent.width / parent.children.length : 0
@@ -353,16 +352,23 @@ Item {
                     anchors.centerIn: parent
                     name: bi.iconName
                     size: 26
-                    filled: bi.on
-                    color: bi.destructive ? KitTheme.red : (bi.on ? KitTheme.pink : KitTheme.accent)
-                    scale: bi.on ? 1 : 1
-                    Behavior on scale { KitSpringBehavior { preset: KitMotion.bouncy } }
-                }
+                    filled: bi.lit
+                    color: bi.destructive ? KitTheme.red : (bi.lit ? KitTheme.pink : KitTheme.accent)
+                                    }
                 MouseArea {
                     id: ba
                     anchors.fill: parent
-                    onClicked: bi.clicked()
-                    onDoubleClicked: bi.clicked()
+                    // A quick second tap can arrive as click + double click: fire once.
+                    property double last: 0
+                    function fire() {
+                        const now = Date.now()
+                        if (now - last < 350)
+                            return
+                        last = now
+                        bi.clicked()
+                    }
+                    onClicked: fire()
+                    onDoubleClicked: fire()
                 }
             }
 
@@ -376,9 +382,10 @@ Item {
                     id: favButton
                     objectName: "viewerFavorite"
                     iconName: "heart"
-                    on: { void root._rev; return root.curPath !== "" && Library.isFavorite(root.curPath) }
+                    lit: root._rev >= 0 && root.curPath !== "" && Library.isFavorite(root.curPath)
                     onClicked: {
-                        Library.setFavorite(root.curPath, !on)
+                        
+                        Library.setFavorite(root.curPath, !Library.isFavorite(root.curPath))
                         KitHaptics.impact(KitHaptics.Light)
                         favPop.restart()
                     }

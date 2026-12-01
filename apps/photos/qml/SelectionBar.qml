@@ -71,8 +71,16 @@ Item {
             id: area
             anchors.fill: parent
             enabled: btn.active
-            onClicked: btn.clicked()
-            onDoubleClicked: btn.clicked()
+            property double last: 0
+            function fire() {
+                const now = Date.now()
+                if (now - last < 350)
+                    return
+                last = now
+                btn.clicked()
+            }
+            onClicked: fire()
+            onDoubleClicked: fire()
         }
     }
 
