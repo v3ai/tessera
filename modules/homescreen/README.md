@@ -33,6 +33,11 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
     (`menuAction_edit`, `menuAction_remove`), `removeConfirm`, `folderView` (`homeFolderTitle`), `widgetPicker`, `todayPage`,
     `appLibraryPage`, `homeIcon`, `minusBadge`, `appBadge`
 
+## Settings (live)
+
+`LiveSettings.homeLabels` hides the icon labels, `homeBadges` the badges, `newAppsToHome` = false sends apps installed later to the App
+Library only (`HomeLayoutModel.reconcile`), all from Settings > Home Screen without a restart.
+
 ## ShellState
 
 Reads: locked, appVisible, foregroundAppId, editMode, homePage, folderOpen, appLibraryOpen, searchProgress, reduceMotion

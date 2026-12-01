@@ -30,6 +30,11 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 - **WallpaperStore** (singleton, C++) - `homeId`, `lockId` (read/write), `setHome(id)`, `setLock(id)`, `setBoth(id)` (unknown ids are rejected, return false), `idFor("home"|"lock")`, `entry(id)`, `ids()`, `has(id)`, `defaultId`, `count`, and `model` (a list model with roles `id name style seed light dark isHome isLock`, ready for a Settings grid). Selection persists in `<configDir>/wallpaper.ini` unless `Session.ephemeral`.
 - **Parallax** (singleton, C++) - `available`, `enabled`, `x`, `y` (-1..1 smoothed tilt relative to a slowly adapting rest pose). Qt Sensors accelerometer (iio-sensor-proxy on the phone), started only while some wallpaper `retain()`s it; never touched in mock mode. `simulate(bool)` / `feed(ax, ay, dtMs)` are test hooks.
 
+## Settings app
+
+`WallpaperStore` follows `wallpaper.home` / `wallpaper.lock` in the shared settings store (what the Settings app writes), live; unknown ids
+are ignored. `wallpaper.ini` is still written for older builds and read at start-up when the store has no entry.
+
 ## Rendering
 
 - Three fragment shaders in `shaders/` (`mesh`, `waves`, `orbs`), each a handful of ALU ops with no loops or texture reads, dithered against banding, compiled to `.qsb` by `qt_add_shaders`. Each catalog entry is a style, a seed and a 4-colour light and dark palette.

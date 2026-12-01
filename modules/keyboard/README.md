@@ -20,6 +20,11 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 - **Keyboard**
   - child objectName: `inputPanel`
 
+## Settings
+
+`Keyboard.clicksEnabled` follows `sound.keyboardClicks` (Settings > Sounds & Haptics) live. The style has no key sound yet, so the flag is
+what a future click must check.
+
 ## ShellState
 
 Reads: locked, darkMode
