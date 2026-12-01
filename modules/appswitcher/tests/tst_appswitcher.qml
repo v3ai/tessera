@@ -607,6 +607,7 @@ Item {
             AppModel.launch("org.tessera.Broken")      // unknown app: launchFailed
             tryCompare(switcher, "mode", "idle", 2500)  // well before the 5 s timeout
             compare(switcher.splashAppId, "")
+            compare(ShellState.launchingAppId, "", "failed launch resolved: stale id cleared")
         }
 
         function test_homeSwipeCancelsAWaitingSplash() {
@@ -623,6 +624,24 @@ Item {
             mouseRelease(root, 196, 450)
             tryCompare(switcher, "mode", "idle", 2500)
             compare(switcher.splashAppId, "")
+            compare(ShellState.launchingAppId, "", "cancelled launch resolved: stale id cleared")
+        }
+
+        function test_splashRestartsForSameIconRelaunch() {
+            Registry.registerObject("homescreen", fakeHome)
+            const r = Qt.rect(40, 120, 62, 62)
+            ShellState.beginLaunch(notes, r)
+            tryCompare(switcher, "mode", "opening", 1000)
+            compare(switcher.splashAppId, notes)
+            AppModel.launch(notes)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(ShellState.launchingAppId, "", "launch resolved: stale id cleared")
+            AppWindowModel.closeAll()
+            tryCompare(switcher, "mode", "idle", 3000)
+            // Same icon, same app, identical origin: only launchSerial changes.
+            ShellState.beginLaunch(notes, r)
+            tryCompare(switcher, "mode", "opening", 1000)
+            compare(switcher.splashAppId, notes)
         }
 
         function test_switcherOpenedFromOutsideAnimatesTheFrontApp() {

@@ -29,7 +29,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 Reads: foregroundAppId, appVisible, appFullscreen, launchOrigin, launchingAppId, locked, searchOpen, keyboardVisible, keyboardHeight, reduceMotion
 
-Writes: switcherOpen, switcherProgress; activeGesture via EdgeSwipeArea name "home"; calls ShellState.goHome(), AppWindowModel.activate/close; never write `Wallpaper.dim`/`zoom` or `Backdrops.wallpaper.*`: write your own ShellState properties and the wallpaper reacts
+Writes: switcherOpen, switcherProgress; launchingAppId (cleared only, once the launch resolved: window attached, launch failed, splash timed out or swiped away); activeGesture via EdgeSwipeArea name "home"; calls ShellState.goHome(), AppWindowModel.activate/close; never write `Wallpaper.dim`/`zoom` or `Backdrops.wallpaper.*`: write your own ShellState properties and the wallpaper reacts
 
 Rules: write only the properties listed here; anything else -> core-request. Progress values (`*Progress`) are 0..1 while a finger drags and are reset to 0 on release; the matching `*Open` bool is the settled state.
 
