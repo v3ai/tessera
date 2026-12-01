@@ -32,6 +32,19 @@ TestCase {
         return null
     }
 
+    // Text of the first Text child (labels inside zoom buttons).
+    function findText(item) {
+        for (let i = 0; i < item.children.length; ++i) {
+            const c = item.children[i]
+            if (c.text !== undefined && c.font !== undefined)
+                return c.text
+            const r = findText(c)
+            if (r !== null)
+                return r
+        }
+        return null
+    }
+
     function drag(item, x0, y0, x1, y1) {
         mousePress(item, x0, y0)
         for (let i = 1; i <= 10; ++i)
@@ -183,6 +196,54 @@ TestCase {
         tryVerify(function () { return Math.abs(s.zoom - 8) < 0.01 }, 3000)
         s.setZoom(0.1)
         tryVerify(function () { return Math.abs(s.zoom - 1) < 0.01 }, 3000)
+    }
+
+    // Between presets the lower button shows the live value; above 2 the 2 button takes over.
+    function test_zoomLabelShowsLiveValue() {
+        const s = make()
+        s.setZoom(1.4)
+        tryVerify(function () { return Math.abs(s.zoom - 1.4) < 0.01 }, 3000)
+        const b1 = find(s, "zoom1"), b2 = find(s, "zoom2")
+        compare(findText(b1), "1.4\u00D7")
+        compare(findText(b2), "2")
+        s.setZoom(3)
+        tryVerify(function () { return Math.abs(s.zoom - 3) < 0.01 }, 3000)
+        compare(findText(b1), "1")
+        compare(findText(b2), "3\u00D7")
+    }
+
+    // Long press on the capsule opens the dial; dragging 120 pt left doubles the zoom (log
+    // mapping); the dial hides dialHoldMs after the finger lifts.
+    function test_zoomDialLongPressAndDrag() {
+        const s = make()
+        s.dialHoldMs = 300
+        const pill = find(s, "zoomPill"), dial = find(s, "zoomDial")
+        verify(!dial.visible)
+        const c = pill.mapToItem(tc, pill.width / 2, pill.height / 2)
+        mousePress(tc, c.x, c.y)
+        wait(450)
+        tryVerify(function () { return dial.visible && s.dialShown }, 2000)
+        for (let i = 1; i <= 12; ++i)
+            mouseMove(tc, c.x - 10 * i, c.y, 16)
+        tryVerify(function () { return Math.abs(s.zoom - 2) < 0.05 }, 1000, "zoom " + s.zoom)
+        mouseRelease(tc, c.x - 120, c.y)
+        verify(dial.visible)
+        tryVerify(function () { return !dial.visible }, 3000)
+        verify(Math.abs(s.zoom - 2) < 0.05)
+        // a sideways drag that starts on the capsule opens it too; past the top it rubber-bands
+        // and springs back to the maximum
+        mousePress(tc, c.x, c.y)
+        for (let i = 1; i <= 30; ++i)
+            mouseMove(tc, c.x - 10 * i, c.y, 10)
+        verify(s.dialShown)
+        verify(s.zoom > 8 && s.zoom < 8 * Math.SQRT2 + 0.01, "zoom " + s.zoom)
+        mouseRelease(tc, c.x - 300, c.y)
+        tryVerify(function () { return Math.abs(s.zoom - 8) < 0.01 }, 3000)
+        // a plain tap on a preset still just jumps there
+        tryVerify(function () { return !dial.visible }, 3000)
+        mouseClick(find(s, "zoom1"))
+        tryVerify(function () { return Math.abs(s.zoom - 1) < 0.01 }, 3000)
+        verify(!s.dialShown)
     }
 
     function test_tapToFocusShowsSquare() {

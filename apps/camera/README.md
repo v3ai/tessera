@@ -29,7 +29,12 @@ of what was just captured. Original work; built on Tessera.Kit.
   throws the photo back into the thumbnail, Done flies it back, Delete asks first, Share is a
   placeholder. On the software renderer the preview stops while the review is open.
 * Front/back flip with a squeeze animation (disabled when the
-  device has one camera), flash (off / auto / on; torch in video), zoom pill 1x / 2x plus pinch,
+  device has one camera), flash (off / auto / on; torch in video), zoom capsule `1` / `2` (the
+  nearest preset at or below the zoom is selected and shows the live value, e.g. `1.4×`), **zoom
+  dial**: a long press (300 ms) or a sideways drag that starts on the capsule opens an arc ruler
+  rising from the frame bottom (0.1× ticks, labelled presets, yellow needle and value); log mapping,
+  120 pt per doubling, rubber band past the ends, haptic at presets; it stays `dialHoldMs` (1.5 s)
+  after the last touch, then fades and folds down. Pinch zoom shows it too,
   tap to focus (72 pt yellow square that pops in, dims after 1.2 s and goes after 4 s; custom focus
   point when the camera supports it), **exposure**: while the square is up a vertical drag anywhere
   in the frame sets the bias (56 pt per EV, -2..+2, sun glyph on a 112 pt line beside the square,
@@ -81,7 +86,8 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
   short press is still a photo), slide to lock (keeps recording, still button, shutter stops),
   swipe and tap modes (order, content-sized labels), aspect cycling
   frame heights, frozen frame on a switch, settings persistence, option cycling, grid, zoom pill
-  and clamp, tap-to-focus square, flip, photo saved + thumbnail, capture review (opens on the
+  and clamp, live zoom label, zoom dial (long press opens, -120 pt = 2×, rubber band, hides after
+  the hold time, preset tap still jumps), tap-to-focus square, flip, photo saved + thumbnail, capture review (opens on the
   thumbnail, swipe-down closes, small drag springs back, pages newest first, delete), video poster
   frame, self-timer
   count down and cancel, square photo is square, video recording timer + saved video, swipe locked

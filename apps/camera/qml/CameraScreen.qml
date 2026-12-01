@@ -87,6 +87,73 @@ Item {
     }
     // Zoom is only offered when the backend can do at least 2x (hardware, or digital for stills).
     readonly property bool canZoom: cameraReady && vf.maxZoom >= 2
+    // ---- zoom dial ----
+    // Presets offered in the capsule: 1 always, 2 when the backend reaches it.
+    readonly property var zoomPresets: canZoom ? [1, 2] : [1]
+    property int dialHoldMs: 1500           // how long the dial stays after the last touch
+    readonly property real dialPtPerStop: 120   // drag distance that doubles / halves the zoom
+    readonly property bool dialShown: _dialOpen
+    readonly property bool zoomDialing: _dialDragging
+    readonly property real dialMin: vf ? vf.minZoom : 1
+    readonly property int dialTickCount: vf ? Math.min(400, Math.round((vf.maxZoom - vf.minZoom) / 0.1) + 1) : 1
+    // Bottom edge of the zoom controls: the frame bottom, or above the mode strip over a tall frame.
+    readonly property real zoomBaseline: Math.min(frame.y + frame.height, carousel.y - 4)
+    property bool _dialOpen: false
+    property bool _dialDragging: false
+    property real _dialStartLog: 0
+    function presetIndex(z) {
+        let best = 0
+        for (let i = 0; i < zoomPresets.length; ++i)
+            if (z >= zoomPresets[i] - 0.05)
+                best = i
+        return best
+    }
+    function showZoomDial() {
+        if (!canZoom)
+            return
+        _dialOpen = true
+        dialHide.stop()
+        dialSpring.animateTo(1, 0)
+    }
+    function hideZoomDial() {
+        dialHide.stop()
+        _dialOpen = false
+        _dialDragging = false
+        dialSpring.animateTo(0, 0)
+    }
+    function beginZoomDial() {
+        if (!canZoom)
+            return
+        showZoomDial()
+        _dialDragging = true
+        _dialStartLog = Math.log(zoom) / Math.LN2
+    }
+    // dx: horizontal travel since the drag started; left zooms in.
+    function moveZoomDial(dx) {
+        if (!_dialDragging)
+            return
+        const lo = Math.log(vf.minZoom) / Math.LN2
+        const hi = Math.log(vf.maxZoom) / Math.LN2
+        let l = _dialStartLog - dx / dialPtPerStop
+        if (l > hi)
+            l = hi + KitMotion.rubberBand(l - hi, 0.5)
+        else if (l < lo)
+            l = lo + KitMotion.rubberBand(l - lo, 0.5)
+        const before = zoom
+        const after = Math.pow(2, l)
+        for (const p of zoomPresets)
+            if ((before - p) * (after - p) < 0 || (after === p && before !== p))
+                KitHaptics.selection()
+        zoom = after
+    }
+    function endZoomDial() {
+        if (!_dialDragging && !_dialOpen)
+            return
+        _dialDragging = false
+        setZoom(zoom)                       // springs back from the rubber band
+        dialHide.restart()
+    }
+
     // Video has no digital zoom: when the limit drops, pull back into range.
     Connections {
         target: root.vf
@@ -221,8 +288,8 @@ Item {
         interval: 4000
         onTriggered: if (!root.locked && !exposureDrag.active) focusSquare.opacity = 0
     }
-    onModeChanged: { setExposure(0); setLocked(false) }
-    onFrontChanged: { setExposure(0); setLocked(false) }
+    onModeChanged: { setExposure(0); setLocked(false); hideZoomDial() }
+    onFrontChanged: { setExposure(0); setLocked(false); hideZoomDial() }
     function showMessage(text) {
         toast.text = text
         toastHide.restart()
@@ -551,7 +618,15 @@ Item {
             id: pinch
             target: null
             property real startZoom: 1
-            onActiveChanged: if (active) startZoom = root.zoom
+            // The dial shows while pinching and lingers after.
+            onActiveChanged: {
+                if (active) {
+                    startZoom = root.zoom
+                    root.showZoomDial()
+                } else if (root.dialShown) {
+                    dialHide.restart()
+                }
+            }
             onActiveScaleChanged: if (active) root.setZoom(startZoom * activeScale)
         }
         DragHandler {
@@ -699,7 +774,7 @@ Item {
         }
     }
     Behavior on zoom {
-        enabled: !pinch.active
+        enabled: !pinch.active && !root._dialDragging
         KitSpringBehavior { preset: KitMotion.snappy; epsilon: 0.001 }
     }
 
@@ -846,60 +921,200 @@ Item {
     }
 
     // ---- zoom pill ----
+    // Presets 1 and 2 in a capsule. Tap a preset to spring there; long press (300 ms) or a sideways
+    // drag that starts on the capsule opens the zoom dial and drives it.
     Rectangle {
         id: zoomPill
         objectName: "zoomPill"
         anchors.horizontalCenter: parent.horizontalCenter
         // 14 pt above the frame bottom; over a tall frame, above the mode strip instead.
-        y: Math.min(frame.y + frame.height, carousel.y - 4) - height - 14
+        y: root.zoomBaseline - height - 14
         width: zoomRow.implicitWidth + 8
-        height: 42
+        height: 40
         radius: height / 2
-        color: Qt.rgba(0, 0, 0, 0.42)
+        color: Qt.rgba(0, 0, 0, 0.35)
         visible: root.canZoom
-        opacity: root.countdown > 0 ? 0 : 1
-        Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
+        opacity: root.countdown > 0 ? 0 : 1 - dialSpring.value
+        Behavior on opacity { enabled: !dialSpring.running; NumberAnimation { duration: KitMotion.fast } }
 
         function fmt(z) {
-            return (Math.abs(z - Math.round(z)) < 0.05 ? String(Math.round(z)) : z.toFixed(1)) + "x"
+            return (Math.abs(z - Math.round(z)) < 0.05 ? String(Math.round(z)) : z.toFixed(1)) + "×"
         }
         Row {
             id: zoomRow
             anchors.centerIn: parent
-            spacing: 4
+            spacing: 6
             Repeater {
-                model: [1, 2]
+                model: root.zoomPresets
                 Item {
                     id: zb
-                    required property int modelData
-                    readonly property bool selected: modelData === 1 ? root.zoom < 1.5 : root.zoom >= 1.5
+                    required property int index
+                    required property real modelData
+                    // The nearest preset at or below the zoom is selected and shows the live value.
+                    readonly property bool selected: index === root.presetIndex(root.zoom)
                     objectName: "zoom" + modelData
-                    width: selected ? 38 : 32
+                    width: selected ? 36 : 28
                     height: width
                     anchors.verticalCenter: parent.verticalCenter
                     Behavior on width { KitSpringBehavior { preset: KitMotion.snappy } }
                     Rectangle {
                         anchors.fill: parent
                         radius: width / 2
-                        color: zb.selected ? Qt.rgba(0, 0, 0, 0.5) : "transparent"
+                        color: Qt.rgba(0, 0, 0, 0.5)
                     }
                     Text {
                         anchors.centerIn: parent
-                        text: zb.selected ? zoomPill.fmt(root.zoom) : zb.modelData + "x"
+                        text: zb.selected ? zoomPill.fmt(root.zoom) : String(zb.modelData)
                         font.family: KitTheme.fontFamily
-                        font.pixelSize: zb.selected ? KitTheme.footnote.pixelSize : KitTheme.caption1.pixelSize
+                        font.pixelSize: zb.selected ? 12 : 11
                         font.weight: Font.DemiBold
                         color: zb.selected ? KitTheme.yellow : "white"
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -4
-                        onClicked: { root.setZoom(zb.modelData); KitHaptics.selection() }
-                        onDoubleClicked: { root.setZoom(zb.modelData); KitHaptics.selection() }
                     }
                 }
             }
         }
+        MouseArea {
+            id: pillArea
+            objectName: "zoomPillArea"
+            anchors.fill: parent
+            anchors.margins: -6
+            pressAndHoldInterval: 300
+            preventStealing: true
+            property real startX: 0
+            property bool dialing: false
+            onPressed: (mouse) => { startX = mouse.x; dialing = false }
+            onPressAndHold: {
+                dialing = true
+                root.beginZoomDial()
+            }
+            onPositionChanged: (mouse) => {
+                if (!dialing && Math.abs(mouse.x - startX) > 10) {
+                    dialing = true
+                    startX = mouse.x
+                    root.beginZoomDial()
+                }
+                if (dialing)
+                    root.moveZoomDial(mouse.x - startX)
+            }
+            onReleased: {
+                if (dialing)
+                    root.endZoomDial()
+            }
+            onClicked: (mouse) => {
+                if (dialing)
+                    return
+                const p = mapToItem(zoomRow, mouse.x, mouse.y)
+                const b = zoomRow.childAt(p.x, zoomRow.height / 2)
+                if (!b || b.modelData === undefined)
+                    return
+                root.setZoom(b.modelData)
+                KitHaptics.selection()
+            }
+        }
+    }
+
+    // ---- zoom dial ----
+    // An arc of ticks rising from the bottom of the frame: 0.1x ticks, long ticks and labels at the
+    // presets, a fixed yellow needle and the value above it. Sideways drags change log2(zoom) by
+    // -dx / 120 pt. Stays dialHoldMs after the last touch, then fades and folds down.
+    Item {
+        id: zoomDial
+        objectName: "zoomDial"
+        width: parent.width
+        height: 96
+        y: root.zoomBaseline - height
+        visible: dialSpring.value > 0.01
+        opacity: dialSpring.value
+        transform: Scale { origin.x: zoomDial.width / 2; origin.y: zoomDial.height; yScale: 0.6 + 0.4 * dialSpring.value }
+
+        readonly property real centre: width / 2
+        readonly property real logZoom: Math.log(Math.max(0.01, root.zoom)) / Math.LN2
+        function xFor(z) { return centre + (Math.log(z) / Math.LN2 - logZoom) * root.dialPtPerStop }
+        // Bend the ruler into a shallow arc: the farther from the needle, the lower.
+        function dropFor(x) { const d = (x - centre) / (width / 2); return 18 * d * d }
+
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0; color: "transparent" }
+                GradientStop { position: 0.45; color: Qt.rgba(0, 0, 0, 0.5) }
+                GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.5) }
+            }
+        }
+        Item {
+            id: ticks
+            anchors.fill: parent
+            clip: true
+            Repeater {
+                model: root.dialTickCount
+                Item {
+                    id: tick
+                    required property int index
+                    readonly property real level: root.dialMin + index * 0.1
+                    readonly property bool major: root.zoomPresets.some((p) => Math.abs(p - level) < 0.001)
+                    readonly property real tx: zoomDial.xFor(level)
+                    visible: tx > -20 && tx < zoomDial.width + 20
+                    x: tx
+                    y: 46 + zoomDial.dropFor(tx)
+                    rotation: (tx - zoomDial.centre) / (zoomDial.width / 2) * 14
+                    Rectangle {
+                        x: -width / 2
+                        y: tick.major ? -14 : -8
+                        width: tick.major ? 2 : 1
+                        height: tick.major ? 14 : 8
+                        radius: width / 2
+                        color: "white"
+                        opacity: tick.major ? 1 : 0.7
+                    }
+                    Text {
+                        visible: tick.major
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 6
+                        text: (Math.round(tick.level * 10) / 10) + "×"
+                        font.family: KitTheme.fontFamily
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        color: "white"
+                    }
+                }
+            }
+        }
+        Rectangle {
+            objectName: "zoomNeedle"
+            x: zoomDial.centre - 1
+            y: 26
+            width: 2
+            height: 24
+            radius: 1
+            color: KitTheme.yellow
+        }
+        Text {
+            objectName: "zoomDialValue"
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 4
+            text: zoomPill.fmt(root.zoom)
+            font.family: KitTheme.fontFamily
+            font.pixelSize: 15
+            font.weight: Font.DemiBold
+            color: KitTheme.yellow
+        }
+        MouseArea {
+            objectName: "zoomDialArea"
+            anchors.fill: parent
+            enabled: root.dialShown
+            preventStealing: true
+            property real startX: 0
+            onPressed: (mouse) => { startX = mouse.x; root.beginZoomDial() }
+            onPositionChanged: (mouse) => root.moveZoomDial(mouse.x - startX)
+            onReleased: root.endZoomDial()
+            onCanceled: root.endZoomDial()
+        }
+    }
+    KitSpring { id: dialSpring; value: 0; preset: KitMotion.smooth; epsilon: 0.002 }
+    Timer {
+        id: dialHide
+        interval: root.dialHoldMs
+        onTriggered: root.hideZoomDial()
     }
 
     // ---- bottom: mode carousel + shutter row ----
