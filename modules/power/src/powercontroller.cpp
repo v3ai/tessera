@@ -28,6 +28,8 @@
 #include <QTouchEvent>
 #include <QJSEngine>
 #include <QKeyEvent>
+#include <QPointer>
+#include <QQuickWindow>
 
 namespace {
 bool flag(const char *name) { return ShellState::instance()->property(name).toBool(); }
@@ -309,6 +311,11 @@ void PowerController::setSuspendEnabled(bool on)
 // Switch the physical panel. Never touches ShellState.
 void PowerController::applyHardware(bool on)
 {
+    // Scene-graph rendering must stop before the CRTC goes inactive: the kernel
+    // rejects atomic commits that ask for a flip event on an off CRTC (-EINVAL),
+    // which wedges Qt's flip wait and leaks GBM buffers. Resume after power-on.
+    if (!on)
+        setRenderGate(true);
 #ifdef TESSERA_HAVE_QPA
     if (m_kms) {
         if (QScreen *s = QGuiApplication::primaryScreen()) {
@@ -325,6 +332,37 @@ void PowerController::applyHardware(bool on)
         if (f.open(QIODevice::WriteOnly))
             f.write(on ? "0" : "4"); // FB_BLANK_UNBLANK / FB_BLANK_POWERDOWN
     }
+    if (on)
+        setRenderGate(false);
+}
+
+// Hide every visible QQuickWindow (stops rendering and page flips) while the
+// panel is off, and show the same windows again on wake. Only active on the
+// kms backend (or when renderGateEnabled is set, for tests).
+void PowerController::setRenderGate(bool gated)
+{
+    if (!m_renderGateEnabled && !m_kms)
+        return;
+    if (gated == m_renderGated)
+        return;
+    if (gated) {
+        m_gatedWindows.clear();
+        const auto wins = QGuiApplication::topLevelWindows();
+        for (QWindow *w : wins) {
+            if (qobject_cast<QQuickWindow *>(w) && w->isVisible()) {
+                m_gatedWindows.append(w);
+                w->setVisible(false);
+            }
+        }
+    } else {
+        for (const QPointer<QWindow> &w : std::as_const(m_gatedWindows)) {
+            if (w)
+                w->setVisible(true);
+        }
+        m_gatedWindows.clear();
+    }
+    m_renderGated = gated;
+    Q_EMIT renderGatedChanged();
 }
 
 void PowerController::logindAction(const char *method)
