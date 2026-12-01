@@ -239,6 +239,49 @@ TestCase {
             }
         }
     }
+    Component {
+        id: progressScene
+        Rectangle {
+            width: 393
+            height: 807
+            color: KitTheme.groupedBackground
+            Column {
+                y: 40
+                x: 16
+                width: parent.width - 32
+                spacing: 24
+                KitText { text: "Progress"; font: KitTheme.largeTitle }
+                Row {
+                    spacing: 28
+                    Spinner { running: true; head: 2; anchors.verticalCenter: parent.verticalCenter }
+                    Spinner { running: true; size: 37; head: 5; anchors.verticalCenter: parent.verticalCenter }
+                    ProgressRing { size: 20; progress: 0.3; anchors.verticalCenter: parent.verticalCenter }
+                    ProgressRing { size: 28; progress: 0.62; cancellable: true; anchors.verticalCenter: parent.verticalCenter }
+                    ProgressRing { size: 44; progress: 0.85; anchors.verticalCenter: parent.verticalCenter }
+                }
+                Rectangle {
+                    width: parent.width
+                    height: 124
+                    radius: 12
+                    color: KitTheme.groupedRowBackground
+                    Column {
+                        x: 16
+                        y: 16
+                        width: parent.width - 32
+                        spacing: 22
+                        ProgressBar { width: parent.width; progress: 0.25; label: "Downloading maps"; valueText: "3 of 12" }
+                        ProgressBar { width: parent.width; progress: 0.7 }
+                        ProgressBar { width: parent.width; progress: 0.01; tint: KitTheme.green }
+                    }
+                }
+            }
+        }
+    }
+    function test_progress() {
+        const s = createTemporaryObject(progressScene, tc)
+        wait(100)
+        save(s, "progress")
+    }
     function test_buttons() {
         const s = createTemporaryObject(buttonsScene, tc)
         wait(300)
