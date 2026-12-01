@@ -5,9 +5,10 @@ of what was just captured. Original work; built on Tessera.Kit.
 
 ## Features
 
-* Viewfinder with QtMultimedia (`Camera`, `CaptureSession`, `ImageCapture`, `MediaRecorder`); on the
-  phone that is libcamera through the GStreamer / PipeWire backend. No camera, no permission or a
-  missing QtMultimedia plugin shows "No camera available" and disables the shutter.
+* Viewfinder on one of three backends (see "Camera backends" below): Qt Multimedia when it offers a
+  usable camera, otherwise the app's own GStreamer pipeline on libcamera or PipeWire. Raw
+  camera-subsystem V4L2 nodes are never opened. No camera, no permission or no usable backend shows
+  "No camera available" and disables the shutter.
 * Modes carousel `VIDEO  PHOTO` (Photo is the launch mode; Video sits to its left): swipe the
   viewfinder (or the labels) horizontally, or tap a label. Labels are content-sized and fade at the
   strip edges; a swipe moves one mode at most (projected release, a > 500 pt/s flick always tips).
@@ -64,7 +65,56 @@ poster, all in a private `QTemporaryDir` per process (removed at exit; never the
 shared between runs). Settings go to a per-process temp file too (`TESSERA_CAMERA_SETTINGS=<file>`
 overrides). `TESSERA_CAMERA_ROOT=<dir>` redirects the
 folders (`<dir>/Pictures/Camera`, `<dir>/Videos/Camera`); `TESSERA_CAMERA_REAL=1` forces the real
-QtMultimedia backend even in mock mode.
+QtMultimedia backend even in mock mode, and `TESSERA_CAMERA_REAL=1 TESSERA_CAMERA_PIPELINE=test`
+runs the real pipeline on a GStreamer test pattern (`videotestsrc`).
+
+## Camera backends
+
+`CameraSources::probe()` runs once at start (never in mock mode) and picks the backend:
+
+1. **`qt`**: Qt Multimedia lists a camera that is not a raw node (a UVC webcam, a libcamera or
+   PipeWire camera through the Qt GStreamer backend). `RealViewfinder.qml`.
+2. **`libcamera`**: Qt only offers raw nodes but GStreamer has `libcamerasrc`.
+   `PipelineViewfinder.qml` + `PipelineCamera` (C++): `libcamerasrc ! capsfilter ! videoconvert !
+   appsink` into the `VideoOutput`'s sink; frames are wrapped without a copy.
+3. **`pipewire`**: the same with a PipeWire camera node (`pipewiresrc`).
+4. **`none`**: "No camera available".
+
+A device is *raw* when it is a qcom-camss / other camera-subsystem node (driver or name), when its
+sizes are ISP-like (8191 x 8191) or when its driver is not a webcam driver while libcamera is
+installed. Opening those through V4L2 is what made the phone log
+`Call to S_FMT failed for YUYV @ 8191x8191: Resource busy`.
+
+If the chosen Qt camera errors or produces no frame in 6 s, the screen switches to the pipeline
+(`CameraSources.fallback`). GStreamer is loaded with `dlopen` at run time, so the app builds and runs
+without it (`TESSERA_CAMERA_GSTREAMER=0` disables it). `screens/pipeline-test.png` shows the pipeline on the test pattern.
+
+Pipeline details: the preview is capped at `maxSize` (1920 px, `TESSERA_CAMERA_MAX_SIZE`), first by
+asking the source, then with `videoscale`. Recording restarts the pipeline with a `tee`: H.264 in
+fragmented MP4 (`v4l2h264enc`, `x264enc`, `openh264enc`, first that works) or VP8 in WebM, audio from
+the default source (`pulsesrc`, `pipewiresrc`, `autoaudiosrc`). Photos are the last frame converted on
+the CPU and rotated by `CameraSources.rotationFor()` (90 / 270 for sensor cameras, overridable with
+`TESSERA_CAMERA_ROTATION`).
+
+Microphone: the recording starts with the default source; when that fails right away (`pulsesrc`
+"No such entity", connection refused) the recording restarts video-only and says "No microphone
+available: recording without sound". The Qt backend does the same with its `AudioInput`, which is only
+attached while recording.
+
+## Running only in front (sensor lifecycle)
+
+`AppActivity` (C++) decides `CameraScreen.running`; the camera streams only while it is true:
+
+* the window is exposed (QtWayland makes a window unexposed when the compositor sends `suspended` or
+  stops sending frame callbacks, e.g. screen off): released after 500 ms unexposed;
+* the window is active, once it has ever been active (a compositor that never activates windows
+  does not leave the camera dark): released after 1.5 s inactive;
+* the window is shown, and logind is not preparing for sleep;
+* SIGTERM quits the app normally, so the sensor and a running recording are released.
+
+Going out of front cancels the self-timer and stops and finalises a recording. `reason` says why it
+stopped (`suspended`, `unexposed`, `inactive`, `hidden`, `sleep`). Tests drive it with
+`activity.simulate(what, on)`.
 
 ## Structure
 
@@ -73,9 +123,14 @@ src/mediastore.*        MediaStore (QML_ELEMENT): folders, unique file names, ne
                         capture list, poster frames, delete, aspect crop, settings, duration format
 qml/Main.qml            AppWindow + CameraScreen
 qml/CameraScreen.qml    all state and UI: frame, gestures, top bar, zoom pill, shutter row
+src/camerasources.*     CameraSources: probe, backend choice, raw-node filter, formats, rotation
+src/pipelinecamera.*    PipelineCamera (own GStreamer pipeline) and PipelineCameraProbe
+src/gstruntime.*        GStreamer loaded at run time, device listing
+src/appactivity.*       AppActivity: in front or not (expose, activation, sleep, SIGTERM)
 qml/MockViewfinder.qml  test pattern backend         }  same interface: available, canFlip,
 qml/RealViewfinder.qml  QtMultimedia backend (lazy)  }  flashSupported, min/maxZoom, recording,
-                                                        capturePhoto, startRecording, stopRecording, focusAt
+qml/PipelineViewfinder.qml  own pipeline backend     }  streaming, capturePhoto, startRecording,
+                                                        stopRecording, focusAt, backendFailed
 qml/ModeCarousel.qml    VIDEO / PHOTO labels following the finger
 qml/CaptureReview.qml   in-app review: hero from the thumbnail, pager, swipe-down dismiss, delete
 qml/ReviewPhoto.qml     one zoomable review page (local copy of the Photos viewer page)
@@ -101,14 +156,25 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
   frame, self-timer
   count down and cancel, square photo is square, video recording timer + saved video, swipe locked
   while recording, haptics.
+* `app.camera.tst_camera` lifecycle: suspended releases at once, unexposed after the delay (short
+  gaps do not), focus loss only after being active, sleep and hidden, suspend while recording saves.
+* `app.camera.tst_pipeline` (QML, skipped without GStreamer `videotestsrc`): the own pipeline streams
+  only while active, photo saved, recording saved (with `audiotestsrc`), a broken microphone falls
+  back to video-only with a notice, the whole screen on the pipeline, suspended releases it.
+* `app.camera.tst_camerasources` (C++): raw-node classification (camss, ISP sizes, libcamera ids),
+  front / back hints, forced `none`, rotation override, custom-focus flag, photo rotation.
+* `app.camera.qml_types`: no Qt types that redeclare Item members (Qt 6.12 load warnings).
 * `app.camera.shot`: smoke screenshot with the mock camera; `app.camera.real_backend`: the real
   QtMultimedia viewfinder loads without QML warnings and degrades to "No camera available".
 
 ## TODO / known gaps
 
-* Real backend is untested on hardware (no camera here): flash, torch, zoom range, custom focus
-  point and the mirrored front preview need a pass on the FP4.
-* Pinch zoom is wired (`PinchHandler`) but untested (no pinch simulation in Qt Quick Test).
+* Real backends are untested on hardware (no camera here): flash, torch, zoom range, custom focus
+  point and the mirrored front preview need a pass on the FP4. The sensor rotation (90 back / 270
+  front) and the libcamera camera to front / back mapping are guesses; `TESSERA_CAMERA_ROTATION`
+  overrides the rotation.
+* The pipeline backend has no flash, focus, exposure or hardware zoom controls yet (libcamerasrc
+  controls), and no video zoom.
 * No exposure slider, no video flash toggle UI beyond torch, no photo library of burst/live shots.
 * `All Photos` in the review stays hidden until the shell can launch Photos with a file; see
   `docs/core-requests/kit-camera.md` (requests 2, 10, 11).
@@ -125,10 +191,8 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
 * Zoom: hardware zoom when the backend offers it; otherwise stills use digital zoom (preview scaled,
   saved photo cropped to the zoomed region, not upscaled). Video has no digital zoom, and the zoom pill
   is hidden when 2x is not possible.
-* Video: audio from the default microphone (a notice when there is none), MPEG-4 / H.264 / AAC at
-  1080p30. "Video saved" is only shown for a non-empty file the backend really wrote.
-* Lifecycle: the sensor is off when the window is hidden or `backgrounded`; the self-timer is
-  cancelled and a running recording is stopped and finalised when the app leaves the foreground, is
-  quit or is destroyed. See core requests 6 and 7.
+* Video: audio from the default microphone (video-only with a notice when there is none),
+  MPEG-4 / H.264 / AAC on Qt, MP4 / H.264 or WebM / VP8 on the pipeline. "Video saved" is only shown for a non-empty file the backend really wrote.
+* Lifecycle: see "Running only in front"; also off while `backgrounded`. See core requests 6 and 7.
 * Mock viewfinder knobs for tests: `flashSupported`, `canFlip`, `hwMaxZoom`, `digitalCapable`,
   `failCapture`, `failStart`, `failRecording`.

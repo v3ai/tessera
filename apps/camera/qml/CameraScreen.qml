@@ -30,17 +30,21 @@ Item {
     property bool holdRecording: false
     property bool holdLocked: false
     property real holdProgress: 0          // 0..1 of the way to the lock target
-    // The sensor only streams while the app is in the foreground. The compositor does not send
-    // activated / suspended states yet (core request), so the window being visible counts too; the
-    // shell (or a test) can also set `backgrounded` itself.
+    // The sensor only streams while the app is really in front (AppActivity: suspended, hidden,
+    // unexposed, focus gone for good, system sleep); otherwise it is released, so face unlock and
+    // other apps can have it and the software ISP stops burning a core. The shell (or a test) can
+    // also set `backgrounded` itself.
     property bool backgrounded: false
     // The software renderer cannot afford the live preview under the capture review.
     readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
     readonly property bool running: !backgrounded
                                      && !(review.open && software)
-                                     && Qt.application.state !== Qt.ApplicationSuspended
-                                     && Qt.application.state !== Qt.ApplicationHidden
-                                     && (!Window.window || (Window.window.visible && Window.window.visibility !== Window.Minimized && Window.window.visibility !== Window.Hidden))
+                                     && activityObj.foreground
+    readonly property AppActivity activity: activityObj
+    // Which camera path is in use: "mock", "qt" (Qt Multimedia), "libcamera" / "pipewire" (own
+    // GStreamer pipeline), "test" (own pipeline on a test source) or "none".
+    property string backend: ""
+    readonly property CameraSources sources: cameraSources
     readonly property var vf: viewfinderLoader.item
     readonly property bool cameraReady: vf ? vf.available : false
     readonly property string message: toast.text
@@ -347,11 +351,12 @@ Item {
         blinkS.snapTo(0.85)
         blinkS.animateTo(0, 0)
         // Per request: what to do with this file once it is saved.
-        pending[path] = { aspect: captureAspect, zoom: vf.digitalZoom }
+        pending[path] = { aspect: captureAspect, zoom: vf.digitalZoom, rotation: vf.photoRotation || 0 }
         vf.capturePhoto(path)
     }
     function startVideo() {
-        const path = store.newVideoPath()
+        const path = store.newVideoPath(vf.videoExtension || "mp4")
+        _recReserved = path
         if (path === "") {
             showMessage("Cannot save to the Videos folder")
             return
@@ -367,7 +372,49 @@ Item {
         vf.stopRecording()
     }
 
-    property var pending: ({})             // path -> { aspect, zoom } of captures in flight
+    property var pending: ({})             // path -> { aspect, zoom, rotation } of captures in flight
+    property string _recReserved           // the name reserved for the recording in flight
+
+    AppActivity {
+        id: activityObj
+        window: root.Window.window
+    }
+    CameraSources { id: cameraSources }
+
+    function _loadViewfinder(kind) {
+        backend = kind
+        if (kind === "mock")
+            viewfinderLoader.setSource("MockViewfinder.qml", { ctl: root })
+        else if (kind === "qt")
+            viewfinderLoader.setSource("RealViewfinder.qml", { ctl: root })
+        else
+            viewfinderLoader.setSource("PipelineViewfinder.qml", { ctl: root, source: kind === "none" ? "" : kind })
+    }
+    // Tests: start on this backend instead of probing ("mock", "test", ...); set at creation.
+    property string backendOverride: ""
+    function _startViewfinder() {
+        if (backendOverride !== "") {
+            _loadViewfinder(backendOverride)
+            return
+        }
+        if (store.useMockCamera) {
+            _loadViewfinder("mock")
+            return
+        }
+        // Only now does anything look at the real cameras (never in mock mode).
+        sources.probe()
+        _loadViewfinder(sources.backend)
+    }
+    // Qt Multimedia opened the device but it does not work: use the app's own pipeline instead.
+    Connections {
+        target: root.vf
+        function onBackendFailed(message) {
+            if (root.backend === "qt" && root.sources.fallback !== "" && !root.recording) {
+                console.info("camera: Qt Multimedia path failed (" + message + "), using the " + root.sources.fallback + " pipeline")
+                root._loadViewfinder(root.sources.fallback)
+            }
+        }
+    }
 
     clip: true
 
@@ -393,7 +440,6 @@ Item {
             id: viewfinderLoader
             objectName: "viewfinder"
             anchors.fill: parent
-            source: root.store.useMockCamera ? "MockViewfinder.qml" : "RealViewfinder.qml"
             transform: Rotation {
                 origin.x: viewfinderLoader.width / 2
                 origin.y: viewfinderLoader.height / 2
@@ -780,6 +826,7 @@ Item {
     readonly property real flipX: Math.max(0, Math.min(1, flipSpring.value))
     KitSpring { id: flipSpring; preset: KitMotion.smooth; epsilon: 0.0005 }
     Component.onCompleted: {
+        _startViewfinder()
         // Persisted settings (mode is not: the camera always launches in Photo).
         const a = store.setting("aspect", "4:3")
         aspect = aspects.indexOf(a) >= 0 ? a : "4:3"
@@ -1506,9 +1553,9 @@ Item {
     Connections {
         target: root.vf
         function onPhotoSaved(path) {
-            const job = root.pending[path] || { aspect: 0, zoom: 1 }
+            const job = root.pending[path] || { aspect: 0, zoom: 1, rotation: 0 }
             delete root.pending[path]
-            root.store.processCapture(path, false, job.zoom, job.aspect)
+            root.store.processCapture(path, false, job.zoom, job.aspect, job.rotation)
         }
         function onPhotoFailed(path, message) {
             if (path !== "") {
@@ -1521,6 +1568,9 @@ Item {
             if (root.store.useMockCamera)
                 root.store.writePlaceholder(path)
             root.store.release(path)
+            if (root._recReserved !== path)
+                root.store.release(root._recReserved)
+            root._recReserved = ""
             root.store.refresh()
             // Poster frame: the last viewfinder frame, written next to the video.
             const videoPath = path
@@ -1530,7 +1580,13 @@ Item {
             })
             root.showMessage("Video saved")
         }
-        function onFailed(message) { root.fail(message) }
+        function onFailed(message) {
+            if (root._recReserved !== "" && !root.recording) {
+                root.store.release(root._recReserved)
+                root._recReserved = ""
+            }
+            root.fail(message)
+        }
         function onNotice(message) { root.showMessage(message) }
     }
     function fail(message) {

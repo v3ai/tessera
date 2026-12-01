@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "gstruntime.h"
+
+#include <QLibrary>
+#include <QLoggingCategory>
+#include <mutex>
+
+Q_LOGGING_CATEGORY(lcGstRuntime, "tessera.camera.gstreamer", QtWarningMsg)
+
+namespace gstrt {
+
+namespace {
+
+template<typename F>
+bool resolve(QLibrary &lib, const char *symbol, F &out)
+{
+    out = reinterpret_cast<F>(lib.resolve(symbol));
+    if (!out)
+        qCDebug(lcGstRuntime, "GStreamer symbol %s not found", symbol);
+    return out != nullptr;
+}
+
+Api *load()
+{
+    if (qEnvironmentVariable("TESSERA_CAMERA_GSTREAMER") == QLatin1String("0"))
+        return nullptr;
+    // Never unloaded: frames and devices handed out keep pointers into these libraries.
+    static QLibrary gst(QStringLiteral("gstreamer-1.0"), 0);
+    static QLibrary app(QStringLiteral("gstapp-1.0"), 0);
+    static QLibrary gobject(QStringLiteral("gobject-2.0"), 0);
+    static QLibrary glib(QStringLiteral("glib-2.0"), 0);
+    if (!gst.load() || !app.load() || !gobject.load() || !glib.load()) {
+        qCDebug(lcGstRuntime, "GStreamer is not available: %s", qPrintable(gst.errorString()));
+        return nullptr;
+    }
+    static Api a {};
+    bool ok = true;
+    ok &= resolve(gst, "gst_init_check", a.initCheck);
+    ok &= resolve(gst, "gst_pipeline_new", a.pipelineNew);
+    ok &= resolve(gst, "gst_parse_bin_from_description", a.parseBinFromDescription);
+    ok &= resolve(gst, "gst_element_factory_make", a.elementFactoryMake);
+    ok &= resolve(gst, "gst_element_factory_find", a.elementFactoryFind);
+    ok &= resolve(gst, "gst_bin_add", a.binAdd);
+    ok &= resolve(gst, "gst_bin_get_by_name", a.binGetByName);
+    ok &= resolve(gst, "gst_element_link", a.elementLink);
+    ok &= resolve(gst, "gst_element_set_state", a.elementSetState);
+    ok &= resolve(gst, "gst_element_get_state", a.elementGetState);
+    ok &= resolve(gst, "gst_element_get_bus", a.elementGetBus);
+    ok &= resolve(gst, "gst_element_send_event", a.elementSendEvent);
+    ok &= resolve(gst, "gst_event_new_eos", a.eventNewEos);
+    ok &= resolve(gst, "gst_bus_pop_filtered", a.busPopFiltered);
+    ok &= resolve(gst, "gst_message_parse_error", a.messageParseError);
+    ok &= resolve(gst, "gst_object_ref", a.objectRef);
+    ok &= resolve(gst, "gst_object_unref", a.objectUnref);
+    ok &= resolve(gst, "gst_object_get_name", a.objectGetName);
+    ok &= resolve(gst, "gst_mini_object_ref", a.miniObjectRef);
+    ok &= resolve(gst, "gst_mini_object_unref", a.miniObjectUnref);
+    ok &= resolve(gst, "gst_sample_get_buffer", a.sampleGetBuffer);
+    ok &= resolve(gst, "gst_sample_get_caps", a.sampleGetCaps);
+    ok &= resolve(gst, "gst_caps_get_structure", a.capsGetStructure);
+    ok &= resolve(gst, "gst_structure_get_int", a.structureGetInt);
+    ok &= resolve(gst, "gst_structure_get_string", a.structureGetString);
+    ok &= resolve(gst, "gst_structure_free", a.structureFree);
+    ok &= resolve(gst, "gst_buffer_map", a.bufferMap);
+    ok &= resolve(gst, "gst_buffer_unmap", a.bufferUnmap);
+    ok &= resolve(gst, "gst_device_monitor_new", a.deviceMonitorNew);
+    ok &= resolve(gst, "gst_device_monitor_add_filter", a.deviceMonitorAddFilter);
+    ok &= resolve(gst, "gst_device_monitor_get_devices", a.deviceMonitorGetDevices);
+    ok &= resolve(gst, "gst_device_get_display_name", a.deviceGetDisplayName);
+    ok &= resolve(gst, "gst_device_get_properties", a.deviceGetProperties);
+    ok &= resolve(gst, "gst_device_create_element", a.deviceCreateElement);
+    ok &= resolve(app, "gst_app_sink_try_pull_sample", a.appSinkTryPullSample);
+    ok &= resolve(glib, "g_free", a.gFree);
+    ok &= resolve(glib, "g_error_free", a.gErrorFree);
+    ok &= resolve(glib, "g_list_free", a.gListFree);
+    ok &= resolve(gobject, "g_type_name", a.gTypeName);
+    if (!ok)
+        return nullptr;
+    GErrorMirror *err = nullptr;
+    if (!a.initCheck(nullptr, nullptr, &err)) {
+        // (not takeError(): that calls api(), which is still running this)
+        qCDebug(lcGstRuntime, "GStreamer failed to initialise: %s", err && err->message ? err->message : "");
+        if (err)
+            a.gErrorFree(err);
+        return nullptr;
+    }
+    return &a;
+}
+
+} // namespace
+
+const Api *api()
+{
+    static std::once_flag once;
+    static Api *instance = nullptr;
+    std::call_once(once, [] { instance = load(); });
+    return instance;
+}
+
+bool hasElement(const char *factory)
+{
+    const Api *a = api();
+    if (!a)
+        return false;
+    void *f = a->elementFactoryFind(factory);
+    if (!f)
+        return false;
+    a->objectUnref(f);
+    return true;
+}
+
+QString takeError(GErrorMirror *error)
+{
+    if (!error)
+        return QString();
+    const QString s = QString::fromUtf8(error->message ? error->message : "");
+    if (const Api *a = api())
+        a->gErrorFree(error);
+    return s;
+}
+
+unsigned messageType(Message *message)
+{
+    return message ? reinterpret_cast<MessageMirror *>(message)->type : 0u;
+}
+
+QString messageSourceName(Message *message)
+{
+    const Api *a = api();
+    void *src = message ? reinterpret_cast<MessageMirror *>(message)->src : nullptr;
+    if (!a || !src)
+        return QString();
+    char *name = a->objectGetName(src);
+    const QString s = QString::fromUtf8(name ? name : "");
+    a->gFree(name);
+    return s;
+}
+
+static QString structString(const Api *a, Structure *s, const char *key)
+{
+    const char *v = s ? a->structureGetString(s, key) : nullptr;
+    return v ? QString::fromUtf8(v) : QString();
+}
+
+const QList<DeviceInfo> &videoDevices()
+{
+    static QList<DeviceInfo> list;
+    static bool probed = false;
+    if (probed)
+        return list;
+    probed = true;
+    const Api *a = api();
+    if (!a)
+        return list;
+    void *monitor = a->deviceMonitorNew();
+    if (!monitor)
+        return list;
+    a->deviceMonitorAddFilter(monitor, "Video/Source", nullptr);
+    GListMirror *devices = a->deviceMonitorGetDevices(monitor);
+    for (GListMirror *l = devices; l; l = l->next) {
+        auto *dev = static_cast<Device *>(l->data);
+        DeviceInfo info;
+        info.device = dev;                        // the list owned a reference: keep it
+        char *name = a->deviceGetDisplayName(dev);
+        info.name = QString::fromUtf8(name ? name : "");
+        a->gFree(name);
+        // GObject type name of the device: GstLibcameraDevice, GstPipeWireDevice, GstV4l2Device, ...
+        const GType type = **reinterpret_cast<GType **>(dev);
+        const QString typeName = QString::fromUtf8(a->gTypeName(type)).toLower();
+        Structure *props = a->deviceGetProperties(dev);
+        const QString api = structString(a, props, "device.api");
+        if (typeName.contains(QLatin1String("libcamera")) || api == QLatin1String("libcamera"))
+            info.kind = QStringLiteral("libcamera");
+        else if (typeName.contains(QLatin1String("pipewire")))
+            info.kind = QStringLiteral("pipewire");
+        else if (typeName.contains(QLatin1String("v4l2")) || api == QLatin1String("v4l2"))
+            info.kind = QStringLiteral("v4l2");
+        else
+            info.kind = QStringLiteral("other");
+        info.path = structString(a, props, "device.path");
+        if (info.path.isEmpty())
+            info.path = structString(a, props, "api.v4l2.path");
+        info.driver = structString(a, props, "v4l2.device.driver");
+        if (info.driver.isEmpty())
+            info.driver = structString(a, props, "api.v4l2.cap.driver");
+        info.location = structString(a, props, "api.libcamera.location");
+        if (info.location.isEmpty())
+            info.location = structString(a, props, "camera.location");
+        int rot = -1;
+        if (props && a->structureGetInt(props, "api.libcamera.rotation", &rot))
+            info.rotation = rot;
+        else if (const QString r = structString(a, props, "api.libcamera.rotation"); !r.isEmpty())
+            info.rotation = r.toInt();
+        if (props)
+            a->structureFree(props);
+        qCDebug(lcGstRuntime, "video source '%s' (%s%s%s)", qPrintable(info.name), qPrintable(info.kind),
+               info.path.isEmpty() ? "" : ", ", qPrintable(info.path));
+        list.append(info);
+    }
+    a->gListFree(devices);
+    a->objectUnref(monitor);
+    return list;
+}
+
+} // namespace gstrt

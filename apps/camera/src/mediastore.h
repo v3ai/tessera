@@ -67,7 +67,9 @@ public:
     // file atomically (temp file + rename). Emits captureProcessed(path, ok) on the GUI thread when
     // done; a photo that needs nothing is left untouched.
     // `aspect` (portrait height / width, e.g. 16/9; 0 = keep) crops to that frame shape; square is aspect 1.
-    Q_INVOKABLE void processCapture(const QString &path, bool square, qreal digitalZoom = 1.0, qreal aspect = 0);
+    // `rotation` (0 / 90 / 180 / 270, clockwise) turns a sensor mounted sideways upright first.
+    Q_INVOKABLE void processCapture(const QString &path, bool square, qreal digitalZoom = 1.0, qreal aspect = 0,
+                                    int rotation = 0);
     // Gives a reserved name back (failed capture): removes an empty placeholder file, if any.
     Q_INVOKABLE void release(const QString &path);
     // Uses a private temporary folder as rootDir (removed with this object): tests.
@@ -119,7 +121,7 @@ private:
     QString uniquePath(const QString &dir, const QString &prefix, const QString &ext);
     static QString newest(const QString &dir, const QStringList &filters, qint64 *mtime);
 
-    static bool processImage(const QString &path, bool square, qreal zoom, qreal aspect = 0);
+    static bool processImage(const QString &path, bool square, qreal zoom, qreal aspect = 0, int rotation = 0);
 
     QString m_root;
     QSet<QString> m_reserved;           // names handed out, whether or not the backend wrote them yet

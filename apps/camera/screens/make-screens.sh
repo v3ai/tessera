@@ -44,3 +44,5 @@ shot photo-hold-locked '{"drag":{"from":[196,730],"to":[338,730],"ms":1400,"rele
 shot photo-exposure '{"tap":[130,250]},{"wait":300},{"drag":{"from":[250,420],"to":[250,364],"ms":500,"release":false}},{"wait":100}'
 shot photo-locked '{"longpress":[200,300]},{"wait":900}'
 shot photo-zoom-dial '{"drag":{"from":[196,549],"to":[46,549],"ms":600,"release":false}},{"wait":250}'
+# The app's own GStreamer pipeline on a test pattern (needs GStreamer; GL to show the video frames).
+TESSERA_CAMERA_REAL=1 TESSERA_CAMERA_PIPELINE=test shot pipeline-test '{"wait":2000}' --gl

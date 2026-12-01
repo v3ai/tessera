@@ -6,6 +6,8 @@ tessera_add_app(
     CATEGORIES "Graphics;Photography;Video;AudioVideo;"
     COMMENT "Take photos and record video"
     KEYWORDS camera photo video picture record
+    QT Multimedia DBus
+    LIBS Qt6::Multimedia Qt6::DBus
     SHOT_SCRIPT "[{\"wait\":300},{\"tap\":[200,300]},{\"wait\":300}]"
 )
 

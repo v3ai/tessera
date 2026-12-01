@@ -440,6 +440,89 @@ TestCase {
         tryCompare(r, "dragging", false, 2000)
     }
 
+    // ---- lifecycle: the sensor only runs while the app is in front (biometrics spec CA-1) ----
+
+    // xdg-shell `suspended` / application suspended: released at once, back at once.
+    function test_suspendReleasesTheSensor() {
+        const s = make()
+        verify(s.running)
+        verify(s.vf.streaming)
+        s.activity.simulate("suspended", true)
+        compare(s.running, false)
+        compare(s.vf.streaming, false)
+        compare(s.activity.reason, "suspended")
+        s.activity.simulate("suspended", false)
+        verify(s.running)
+        verify(s.vf.streaming)
+    }
+
+    // A window the compositor no longer shows (no frame callbacks, screen off): released after the
+    // debounce, so a short hiccup does not restart the sensor.
+    function test_unexposedWindowReleasesAfterDelay() {
+        const s = make()
+        s.activity.unexposedDelay = 300
+        s.activity.simulate("exposed", false)
+        verify(s.running, "a short gap keeps the camera running")
+        tryCompare(s, "running", false, 2000)
+        compare(s.activity.reason, "unexposed")
+        compare(s.vf.streaming, false)
+        s.activity.simulate("exposed", true)
+        verify(s.running)
+        // A gap shorter than the delay never stops it.
+        s.activity.simulate("exposed", false)
+        wait(100)
+        s.activity.simulate("exposed", true)
+        wait(400)
+        verify(s.running)
+    }
+
+    // Focus moving away (home screen, lock screen) stops the camera, but only once the window was
+    // active: a compositor that never activates windows must not leave it dark.
+    function test_focusLossStopsOnlyAfterBeingActive() {
+        const s = make()
+        s.activity.inactiveDelay = 200
+        s.activity.simulate("active", false)
+        s.activity.forgetActivation()               // as if never active
+        wait(400)
+        verify(s.running)
+        s.activity.simulate("active", true)
+        verify(s.activity.everActive)
+        s.activity.simulate("active", false)
+        tryCompare(s, "running", false, 2000)
+        compare(s.activity.reason, "inactive")
+        s.activity.simulate("active", true)
+        verify(s.running)
+    }
+
+    // System suspend and the hidden window stop it too.
+    function test_sleepAndHiddenRelease() {
+        const s = make()
+        s.activity.simulate("sleep", true)
+        compare(s.running, false)
+        s.activity.simulate("sleep", false)
+        verify(s.running)
+        s.activity.simulate("hidden", true)
+        compare(s.running, false)
+        compare(s.activity.reason, "hidden")
+        s.activity.simulate("hidden", false)
+        verify(s.running)
+    }
+
+    // Going to the background while recording finalises the file and releases the sensor.
+    function test_suspendWhileRecordingSavesTheVideo() {
+        const s = make()
+        s.setMode("video")
+        tryCompare(s, "mode", "video", 2000)
+        wait(300)
+        mouseClick(find(s, "shutter"))
+        tryCompare(s, "recording", true, 2000)
+        s.activity.simulate("suspended", true)
+        compare(s.recording, false)
+        compare(s.vf.streaming, false)
+        tryVerify(function () { return s.store.videos().length === 1 }, 3000)
+        s.activity.simulate("suspended", false)
+    }
+
     // Two-finger pinch about (cx, cy): the fingers start `d0` apart and end `d1` apart.
     function pinchTouch(item, cx, cy, d0, d1, steps) {
         const te = touchEvent(item)

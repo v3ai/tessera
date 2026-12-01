@@ -1,22 +1,28 @@
-// RealViewfinder - QtMultimedia camera (libcamera through GStreamer / PipeWire on the phone).
+// RealViewfinder - Qt Multimedia camera, on the device CameraSources picked (a libcamera / PipeWire
+// backed one on the phone, a UVC webcam on a laptop; never a raw camera-subsystem node).
 // Loaded lazily by CameraScreen, so a missing QtMultimedia plugin only means "no camera".
-// Same interface as MockViewfinder.
+// Same interface as MockViewfinder and PipelineViewfinder.
 import QtQuick
 import QtMultimedia
 import Tessera.Kit
+import TesseraApp.Camera
 
 Item {
     id: root
 
     clip: true
-    property var ctl                       // the CameraScreen (front, zoom, flash, mode, running)
+    property var ctl                       // the CameraScreen (front, zoom, flash, mode, running, sources)
+    // Never null: without a screen (yet) an unprobed instance answers "no device".
+    readonly property CameraSources sources: ctl ? ctl.sources : noSources
     readonly property bool front: ctl ? ctl.front : false
     readonly property real zoom: ctl ? ctl.zoom : 1
     readonly property bool videoMode: ctl ? ctl.mode === "video" : false
-    readonly property bool available: devices.videoInputs.length > 0 && cam.error === Camera.NoError
-    readonly property bool canFlip: devices.videoInputs.length > 1
+    readonly property bool hasDevice: sources.qtDeviceCount > 0
+    readonly property bool available: hasDevice && cam.error === Camera.NoError
+    readonly property bool canFlip: hasDevice && sources.qtDeviceCount > 1
     readonly property bool flashSupported: available && (cam.isFlashModeSupported(Camera.FlashOn) || cam.isTorchModeSupported(Camera.TorchOn))
-    readonly property bool focusSupported: available && (cam.supportedFeatures & Camera.Feature.CustomFocusPoint) !== 0
+    // QCamera::Feature::CustomFocusPoint, checked in C++: Qt 6.12 has no `Camera.Feature` in QML.
+    readonly property bool focusSupported: available && sources.hasCustomFocus(cam.supportedFeatures)
     readonly property real minZoom: 1
     // Hardware (optical / ISP) zoom of the backend; libcamera through GStreamer often has none.
     readonly property real hwMaxZoom: Math.max(1, Math.min(8, cam.maximumZoomFactor))
@@ -24,15 +30,29 @@ Item {
     readonly property real maxZoom: videoMode ? hwMaxZoom : Math.max(hwMaxZoom, 4)
     readonly property real digitalZoom: zoom / Math.min(zoom, hwMaxZoom)
     readonly property bool recording: recorder.recorderState === MediaRecorder.RecordingState
+    readonly property bool streaming: cam.active
+    readonly property string videoExtension: "mp4"
+    // Sensors mounted sideways (phone cameras) are turned upright for the preview and the photo.
+    readonly property int photoRotation: sources.rotationFor(front)
 
     signal photoSaved(string path)
     signal photoFailed(string path, string message)
     signal recordingSaved(string path)
     signal failed(string message)
     signal notice(string message)
+    // The Qt Multimedia path does not work on this device (error, or no frame arrives): CameraScreen
+    // switches to the app's own pipeline when there is one.
+    signal backendFailed(string message)
 
     property var _captures: ({})           // capture id -> path
     property bool _recError: false
+    property string _recPath
+    // The microphone is only attached while recording (a broken audio source must not take the
+    // preview down with it), and dropped for the rest of the session once it failed.
+    property bool _audio: false
+    property bool _micBroken: false
+    property double _recStart: 0
+    property int _frames: 0
 
     function capturePhoto(path) {
         if (!available || !capture.readyForCapture) {
@@ -49,9 +69,13 @@ Item {
         }
         _recPath = path
         _recError = false
+        _audio = devices.audioInputs.length > 0 && !_micBroken
         if (devices.audioInputs.length === 0)
             notice("No microphone found: recording without sound")
+        else if (_micBroken)
+            notice("No microphone available: recording without sound")
         recorder.outputLocation = ctl.store.fileUrl(path)
+        _recStart = Date.now()
         recorder.record()
     }
     function stopRecording() {
@@ -83,39 +107,35 @@ Item {
             cam.exposureMode = on ? Camera.ExposureManual : Camera.ExposureAuto
     }
 
-    property string _recPath
-
-    function _pickDevice() {
-        const list = devices.videoInputs
-        const want = front ? CameraDevice.FrontFace : CameraDevice.BackFace
-        for (let i = 0; i < list.length; ++i) {
-            if (list[i].position === want)
-                return list[i]
-        }
-        // GStreamer / V4L2 often report no position: the default device is the back camera, any other
-        // one stands in for the front camera, so flipping still switches.
-        const def = devices.defaultVideoInput
-        if (front) {
-            for (let i = 0; i < list.length; ++i) {
-                if (list[i].id !== def.id && list[i].position !== CameraDevice.BackFace)
-                    return list[i]
-            }
-        }
-        return def
-    }
-
+    CameraSources { id: noSources }
     MediaDevices { id: devices }
+    AudioInput { id: mic }
 
     CaptureSession {
         id: session
         camera: Camera {
             id: cam
-            active: root.ctl ? root.ctl.running && devices.videoInputs.length > 0 : false
-            cameraDevice: root._pickDevice()
+            active: root.ctl ? root.ctl.running && root.hasDevice : false
+            // Only what CameraSources allows: never the default device, which can be a raw
+            // camera-subsystem node.
+            cameraDevice: root.sources.qtDevice(root.front)
             zoomFactor: Math.max(root.minZoom, Math.min(root.hwMaxZoom, root.zoom))
             flashMode: !root.videoMode && root.ctl && root.ctl.flash === "on" && isFlashModeSupported(Camera.FlashOn) ? Camera.FlashOn
                        : (!root.videoMode && root.ctl && root.ctl.flash === "auto" && isFlashModeSupported(Camera.FlashAuto) ? Camera.FlashAuto : Camera.FlashOff)
             torchMode: root.videoMode && root.ctl && root.ctl.flash === "on" && isTorchModeSupported(Camera.TorchOn) ? Camera.TorchOn : Camera.TorchOff
+            // A bounded stream (<= 1920 px): Qt otherwise asks for the largest size the device lists.
+            onCameraDeviceChanged: root._applyFormat()
+            onErrorOccurred: (error, errorString) => {
+                if (root.ctl && root.ctl.running)
+                    root.backendFailed(errorString)
+            }
+            onActiveChanged: {
+                root._frames = 0
+                if (active)
+                    watchdog.restart()
+                else
+                    watchdog.stop()
+            }
         }
         imageCapture: ImageCapture {
             id: capture
@@ -129,7 +149,7 @@ Item {
                 root.photoFailed(p, errorString)
             }
         }
-        audioInput: AudioInput { }
+        audioInput: root._audio ? mic : null
         recorder: MediaRecorder {
             id: recorder
             quality: MediaRecorder.HighQuality
@@ -144,7 +164,10 @@ Item {
                 if (recorderState !== MediaRecorder.StoppedState || root._recPath === "")
                     return
                 const p = root._recPath
+                if (root._retrying)
+                    return                  // stopped to start again without the microphone
                 root._recPath = ""
+                root._audio = false
                 if (root._recError)
                     return                  // the error was already reported; nothing was saved
                 // Report where the backend really wrote it, and only if there is something playable.
@@ -156,17 +179,60 @@ Item {
                     root.failed("The video could not be saved")
             }
             onErrorOccurred: (error, errorString) => {
+                // A recording that fails right away with the microphone attached is tried again
+                // without it (no default source, PipeWire / Pulse mismatch): video-only beats nothing.
+                if (root._audio && Date.now() - root._recStart < 2500 && root._recPath !== "") {
+                    root._micBroken = true
+                    root._retrying = true
+                    recorder.stop()
+                    root._audio = false
+                    retry.start()
+                    return
+                }
                 root._recError = true
+                root._audio = false
                 root.failed(errorString)
             }
         }
         videoOutput: output
+    }
+    property bool _retrying: false
+    Timer {
+        id: retry
+        interval: 1
+        onTriggered: {
+            root._retrying = false
+            root._recError = false
+            root.notice("No microphone available: recording without sound")
+            root._recStart = Date.now()
+            recorder.record()
+        }
+    }
+
+    function _applyFormat() {
+        sources.applyBestFormat(cam)
+    }
+    Component.onCompleted: _applyFormat()
+
+    // No frame within 6 s of starting: the device does not really work through Qt Multimedia.
+    Connections {
+        target: output.videoSink
+        function onVideoFrameChanged() { root._frames++ }
+    }
+    Timer {
+        id: watchdog
+        interval: 6000
+        onTriggered: {
+            if (cam.active && root._frames === 0 && root.ctl && root.ctl.running)
+                root.backendFailed("No picture from the camera")
+        }
     }
 
     VideoOutput {
         id: output
         anchors.fill: parent
         fillMode: VideoOutput.PreserveAspectCrop
+        orientation: root.photoRotation
         scale: root.digitalZoom
         // The front camera previews mirrored, like a mirror.
         transform: Scale {
