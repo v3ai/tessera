@@ -1,4 +1,5 @@
-# PAM service used by the Tessera lock screen passcode (installed to /etc/pam.d/tessera).
-# The typed digits are the account password of the user running the shell.
-auth     required pam_unix.so
+# Tessera lock screen: the typed digits are the account password of the user running the shell.
+# Used by the shell (modules/services PasscodeAuth); installed to /etc/pam.d/tessera.
+# nodelay: Tessera applies its own escalating delays (docs/specs/biometrics.md 4.6).
+auth     required pam_unix.so nodelay
 account  required pam_unix.so

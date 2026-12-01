@@ -1,0 +1,13 @@
+#!/bin/sh
+# Called on install and upgrade (post-upgrade is a symlink to this file).
+# Enable the Waydroid container service. It waits for "waydroid init", which
+# tessera-android-setup runs when the user turns Android apps on in Settings.
+
+if [ -e /usr/lib/systemd/system/waydroid-container.service ]; then
+	systemctl enable waydroid-container.service >/dev/null 2>&1 || true
+fi
+if [ -e /etc/init.d/waydroid-container ] && command -v rc-update >/dev/null 2>&1; then
+	rc-update add waydroid-container default >/dev/null 2>&1 || true
+fi
+
+exit 0

@@ -2,7 +2,7 @@
 maintainer="Tessera developers <tessera@example.invalid>"
 pkgname=tessera
 pkgver=0.1.0
-pkgrel=0
+pkgrel=1
 pkgdesc="Touch-first phone shell and Wayland compositor (Qt 6)"
 url="https://example.invalid/tessera" # placeholder until the project is published
 arch="all"
@@ -10,7 +10,9 @@ license="GPL-3.0-or-later"
 # crossdirect: the cross gcc cannot load liblto_plugin.so
 #   ("'-fuse-linker-plugin', but liblto_plugin.so not found"), so build natively
 #   under QEMU.
-options="!pmb:crossdirect"
+# suid: /usr/libexec/tessera/tessera-chauthtok is setuid root (changes the
+#   account password from Settings; docs/specs/biometrics.md 4.5).
+options="suid !pmb:crossdirect"
 depends="
 	adwaita-icon-theme
 	dbus
@@ -47,10 +49,12 @@ depends="
 makedepends="
 	bluez-qt-dev
 	cmake
+	libcamera-dev
 	libinput-dev
 	linux-pam-dev
 	modemmanager-qt-dev
 	networkmanager-qt-dev
+	opencv-dev
 	qt6-qtbase-dev
 	qt6-qtdeclarative-dev
 	qt6-qtmultimedia-dev
@@ -64,12 +68,15 @@ makedepends="
 	wayland-dev
 	wayland-protocols
 	"
+# libcamera-dev/opencv-dev: tessera-faced (face unlock engine) is built only
+# when both are found; it goes to tessera-face.
 # wayland-dev/wayland-protocols: tools/testclient builds tessera-idleclient (used by
 # ctest) only with them; without wayland-protocols CMake configure fails.
 # sed: apps.imports needs GNU sed (\U). gst-plugins-*: app.camera.real_backend
 # crashes without autoaudiosrc. bash: ctest runs scripts/check-names.sh, check-shellstate-writes.sh and
 # run-nested.sh (bash arrays/PIPESTATUS). grep: check-names.sh relies on GNU
 # grep (--exclude-dir, \b in -E patterns); do not depend on busybox for that.
+# python3: shell/session/tests/session_env_test.sh makes real Unix sockets with it.
 checkdepends="
 	bash
 	font-inter
@@ -79,6 +86,7 @@ checkdepends="
 	gst-plugins-good
 	hunspell-en-us
 	mesa-dri-gallium
+	python3
 	qt6-qtimageformats
 	qt6-qtmultimedia-gstreamer
 	sed
@@ -100,13 +108,35 @@ _apps="
 	settings
 	weather
 	"
-subpackages="$pkgname-tools $pkgname-kit $pkgname-dev-apps:dev_apps"
+subpackages="$pkgname-tools $pkgname-kit $pkgname-dev-apps:dev_apps $pkgname-face:face
+	$pkgname-android:android"
 for _a in $_apps; do
 	subpackages="$subpackages $pkgname-app-$_a:_app"
 done
+install="$pkgname-android.post-install $pkgname-android.post-upgrade"
+# Face models (OpenCV model zoo on the Hugging Face hub), pinned to commits;
+# the sha256 values from docs/specs/biometrics.md 2.2 are checked in prepare().
+_yunet_commit=3cc26e7f1014a5ee5d74a42acee58bafc9d0a310
+_sface_commit=3d7082438a6e4551e840c9b2bb60b71e8da4b524
+_yunet_url="https://huggingface.co/opencv/face_detection_yunet/resolve/$_yunet_commit"
+_sface_url="https://huggingface.co/opencv/face_recognition_sface/resolve/$_sface_commit"
 # Local tarball made by packaging/pmos/build-local.sh (git archive of the
 # working branch); it is staged next to this file in pmaports temp/tessera/.
-source="$pkgname-$pkgver.tar.gz"
+source="$pkgname-$pkgver.tar.gz
+	face_detection_yunet_2023mar.onnx::$_yunet_url/face_detection_yunet_2023mar.onnx
+	tessera-face-yunet-LICENSE::$_yunet_url/LICENSE
+	face_recognition_sface_2021dec.onnx::$_sface_url/face_recognition_sface_2021dec.onnx
+	tessera-face-sface-LICENSE::$_sface_url/LICENSE
+	"
+
+prepare() {
+	default_prepare
+	cat > "$srcdir"/face-models.sha256 <<-EOF
+	8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4  face_detection_yunet_2023mar.onnx
+	0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79  face_recognition_sface_2021dec.onnx
+	EOF
+	(cd "$srcdir" && sha256sum -c face-models.sha256)
+}
 
 build() {
 	cmake -B build -G Ninja \
@@ -172,6 +202,32 @@ check() {
 
 package() {
 	DESTDIR="$pkgdir" cmake --install build
+
+	# Session integration (shell/session/): systemd --user target that binds
+	# graphical-session.target, X11 support, portal backends.
+	install -Dm644 shell/session/tessera-session.target \
+		"$pkgdir"/usr/lib/systemd/user/tessera-session.target
+	install -Dm644 shell/session/tessera-xwayland.service \
+		"$pkgdir"/usr/lib/systemd/user/tessera-xwayland.service
+	install -Dm755 shell/session/tessera-xwayland \
+		"$pkgdir"/usr/libexec/tessera/tessera-xwayland
+	install -Dm644 shell/session/tessera-portals.conf \
+		"$pkgdir"/usr/share/xdg-desktop-portal/tessera-portals.conf
+
+	# Passcode = account password: the lock screen checks it through PAM
+	# service "tessera" (installed by cmake), Settings changes it through the
+	# setuid helper and PAM service "tessera-passwd".
+	install -Dm644 packaging/pam.d/tessera-passwd "$pkgdir"/etc/pam.d/tessera-passwd
+	local helper="$pkgdir"/usr/libexec/tessera/tessera-chauthtok
+	if [ ! -e "$helper" ] && [ -e build/bin/tessera-chauthtok ]; then
+		install -Dm755 build/bin/tessera-chauthtok "$helper"
+	fi
+	if [ -e "$helper" ]; then
+		chown root:root "$helper"
+		chmod 4755 "$helper"
+	else
+		warning "tessera-chauthtok was not built: Settings cannot change the passcode"
+	fi
 }
 
 tools() {
@@ -244,6 +300,81 @@ _app() {
 	_move_app "$n"
 }
 
+face() {
+	pkgdesc="Tessera face unlock engine (libcamera, OpenCV YuNet + SFace)"
+	license="GPL-3.0-or-later AND MIT AND Apache-2.0"
+	depends="
+		$pkgname=$pkgver-r$pkgrel
+		libcamera
+		libcamera-ipa
+		libopencv_core
+		libopencv_dnn
+		libopencv_imgproc
+		libopencv_objdetect
+		"
+	local faced=usr/libexec/tessera/tessera-faced
+	local dbus=usr/share/dbus-1/services/org.tessera.FaceEngine1.service
+	if [ -e "$pkgdir/$faced" ]; then
+		amove "$faced"
+	elif [ -e "$builddir"/build/bin/tessera-faced ]; then
+		install -Dm755 "$builddir"/build/bin/tessera-faced "$subpkgdir/$faced"
+	else
+		warning "tessera-faced was not built (OpenCV or libcamera missing): no face unlock"
+	fi
+	if [ -e "$pkgdir/$dbus" ]; then
+		amove "$dbus"
+	elif [ -e "$subpkgdir/$faced" ]; then
+		mkdir -p "$subpkgdir/${dbus%/*}"
+		printf '%s\n' "[D-BUS Service]" "Name=org.tessera.FaceEngine1" \
+			"Exec=/$faced" > "$subpkgdir/$dbus"
+	fi
+	# D-Bus activation goes through the systemd --user unit.
+	if [ -e "$subpkgdir/$dbus" ] && ! grep -q '^SystemdService=' "$subpkgdir/$dbus"; then
+		echo "SystemdService=tessera-faced.service" >> "$subpkgdir/$dbus"
+	fi
+	install -Dm644 "$builddir"/packaging/face/tessera-faced.service \
+		"$subpkgdir"/usr/lib/systemd/user/tessera-faced.service
+
+	local models="$subpkgdir"/usr/share/tessera/face
+	install -Dm644 "$srcdir"/face_detection_yunet_2023mar.onnx \
+		"$models"/face_detection_yunet_2023mar.onnx
+	install -Dm644 "$srcdir"/face_recognition_sface_2021dec.onnx \
+		"$models"/face_recognition_sface_2021dec.onnx
+	install -Dm644 "$srcdir"/tessera-face-yunet-LICENSE "$models"/LICENSE-yunet
+	install -Dm644 "$srcdir"/tessera-face-sface-LICENSE "$models"/LICENSE-sface
+	install -Dm644 "$srcdir"/tessera-face-yunet-LICENSE \
+		"$subpkgdir"/usr/share/licenses/$subpkgname/LICENSE-yunet
+	install -Dm644 "$srcdir"/tessera-face-sface-LICENSE \
+		"$subpkgdir"/usr/share/licenses/$subpkgname/LICENSE-sface
+}
+
+# Android apps through Waydroid. The Android system image is not part of the
+# package: Settings downloads it on request through the privileged helper
+# (pkexec /usr/libexec/tessera/tessera-android-setup vanilla|gapps).
+android() {
+	pkgdesc="Android app support for Tessera (Waydroid)"
+	arch="noarch"
+	depends="
+		lxc
+		polkit
+		waydroid
+		waydroid-nftrules
+		waydroid-sensors
+		waydroid-sensors-systemd
+		waydroid-systemd
+		"
+	local a="$builddir"/packaging/android
+	install -Dm755 "$a"/tessera-android-setup \
+		"$subpkgdir"/usr/libexec/tessera/tessera-android-setup
+	install -Dm644 "$a"/org.tessera.android.policy \
+		"$subpkgdir"/usr/share/polkit-1/actions/org.tessera.android.policy
+	install -Dm644 "$a"/50-tessera-android.rules \
+		"$subpkgdir"/usr/share/polkit-1/rules.d/50-tessera-android.rules
+	mkdir -p "$subpkgdir"/usr/lib/systemd/system-preset
+	echo "enable waydroid-container.service" \
+		> "$subpkgdir"/usr/lib/systemd/system-preset/50-tessera-android.preset
+}
+
 dev_apps() {
 	pkgdesc="Tessera developer apps (Kit Gallery, app template)"
 	depends="$pkgname-kit=$pkgver-r$pkgrel"
@@ -252,5 +383,9 @@ dev_apps() {
 }
 
 sha512sums="
-SKIP
+SKIP  tessera-0.1.0.tar.gz
+ffeec1ba6e45ad63bc10ad2e6d8af5d5a9b816ac1b0606e62f0d06fec611f1bfa23daea07cfd3934fad958ddb5de3042950103ea3066ce61d0a563f47cd4b2d9  face_detection_yunet_2023mar.onnx
+6f22e43bc15977d4865e82b73d3ee6d1035d716507e28dd9ae5810ec98b7c57d8c452ced9f0c9d005305aec9ff8e8c26762a6208cd502934a55d572daba8a039  tessera-face-yunet-LICENSE
+8ed43659ec55a377576a1d5642cf25cc4295c61a4541a442847cb542aa7e0a0bec793bdd3809f8b6b7fbe767f38cbe5ecaba1ab6e7b132a87b29538ecebf886c  face_recognition_sface_2021dec.onnx
+98f6b79b778f7b0a15415bd750c3a8a097d650511cb4ec8115188e115c47053fe700f578895c097051c9bc3dfb6197c2b13a15de203273e1a3218884f86e90e8  tessera-face-sface-LICENSE
 "

@@ -1,0 +1,17 @@
+# systemd --user target for a running Tessera session. Started by
+# tessera-session (/usr/bin) once the compositor serves its Wayland socket and
+# the session environment (WAYLAND_DISPLAY, XDG_CURRENT_DESKTOP=Tessera,
+# XDG_SESSION_TYPE=wayland, ...) has been imported; stopped when tessera exits.
+#
+# BindsTo pulls in graphical-session.target, which xdg-desktop-portal and other
+# graphical user services require (Requisite=graphical-session.target); it is
+# stopped together with this target (StopWhenUnneeded).
+[Unit]
+Description=Tessera graphical session
+Documentation=man:systemd.special(7)
+BindsTo=graphical-session.target
+Wants=graphical-session-pre.target
+After=graphical-session-pre.target
+# Start the portal now rather than on the first app's D-Bus call, so app start
+# does not wait for it; X11 support for apps that need it.
+Wants=xdg-desktop-portal.service tessera-xwayland.service

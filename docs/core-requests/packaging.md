@@ -1,0 +1,127 @@
+# Packaging requests
+
+What the packaging group (packaging/, shell/session/) needs from the shell, core,
+services, settings and the Android work. Interfaces packaging provides are listed at
+the end; they are the contract the other groups code against.
+
+## Install the session files from shell/CMakeLists.txt and register their tests
+- Status: open
+- Need: in `shell/CMakeLists.txt`:
+  ```cmake
+  install(FILES session/tessera-session.target session/tessera-xwayland.service
+          DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/user)
+  install(PROGRAMS session/tessera-xwayland DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/tessera)
+  install(FILES session/tessera-portals.conf DESTINATION ${CMAKE_INSTALL_DATADIR}/xdg-desktop-portal)
+  add_test(NAME shell.session_env
+           COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/session/tests/session_env_test.sh"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/session")
+  set_tests_properties(shell.session_env PROPERTIES LABELS shell)
+  ```
+  and, wherever packaging tests should live (root CMakeLists or a `packaging/CMakeLists.txt`):
+  ```cmake
+  add_test(NAME packaging.android_setup
+           COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/android/tests/android_setup_test.sh"
+                   "${CMAKE_SOURCE_DIR}/packaging/android/tessera-android-setup")
+  set_tests_properties(packaging.android_setup PROPERTIES LABELS packaging)
+  ```
+  The `tessera` APKBUILD already has `python3` in `checkdepends` for `shell.session_env`
+  (the test makes real Unix sockets with it; without python3 it prints SKIP and passes).
+- Why: a desktop `cmake --install` should give the same session as the package; the two
+  scripts are behavioural tests (fake tessera/systemctl/waydroid) and pass on the host
+  (dash, `busybox sh`, bash).
+- Workaround meanwhile: `packaging/pmos/tessera/APKBUILD` `package()` installs the four
+  session files from the source tree; the tests are run by hand
+  (`sh shell/session/tests/session_env_test.sh shell/session`,
+  `sh packaging/android/tests/android_setup_test.sh packaging/android/tessera-android-setup`).
+  Once CMake installs them, drop the four `install` lines from `package()`.
+
+## Do not hand the compositor's eglfs environment to apps (core AppModel, shell main)
+- Status: open
+- Need: (1) `AppModel::childEnvironment()` removes every variable starting with
+  `QT_QPA_EGLFS_` (today it misses `QT_QPA_EGLFS_KMS_ATOMIC`), plus `TESSERA_SESSION` and
+  `TESSERA_SOCKET`. (2) `shell/main.cpp` `qunsetenv`s `QT_QPA_EGLFS_*` and `TESSERA_SESSION`
+  once `QGuiApplication` exists, so no child (QProcess, `--exec`) inherits them.
+- Why: device evidence, `session/app-launch-environ-messages.txt`: a shell-launched app had
+  `QT_QPA_EGLFS_KMS_ATOMIC=1` and `TESSERA_SESSION=1` in its environment. Apps given the
+  compositor environment try to drive DRM themselves:
+  `Failed to commit atomic request (code=-13)` (SUMMARY.md, apps-compositor-env pass).
+- Proposed API: none.
+- Workaround meanwhile: `tessera-session` passes the eglfs variables to the tessera process
+  only (`env(1)`), passes the socket as `--socket` (not `TESSERA_SOCKET`), and imports into
+  systemd --user / D-Bus activation only an explicit list of client variables
+  (`SESSION_VARS` in the script) with client values (`QT_QPA_PLATFORM=wayland`).
+
+## X11 apps: give launched apps DISPLAY when xwayland-satellite runs (core AppModel)
+- Status: open
+- Need: `AppModel::childEnvironment()` currently removes `DISPLAY`. When the file
+  `$XDG_RUNTIME_DIR/tessera-xwayland-display` exists, set `DISPLAY` to its first line
+  (e.g. `:0`); otherwise keep removing it.
+- Why: X11-only apps (and Waydroid-adjacent tools) need the X display that
+  `tessera-xwayland.service` starts.
+- Proposed API: read the file at launch time (it appears a moment after the session starts
+  and disappears when the X server stops). The same value is in the systemd --user and
+  D-Bus activation environments as `DISPLAY`.
+- Workaround meanwhile: apps started by systemd or D-Bus activation get `DISPLAY`;
+  shell-launched apps run Wayland only.
+
+## tessera-faced: D-Bus activation through systemd, install path (services)
+- Status: open
+- Need: `share/dbus-1/services/org.tessera.FaceEngine1.service` with
+  `Exec=/usr/libexec/tessera/tessera-faced` **and** `SystemdService=tessera-faced.service`;
+  install the daemon to `${CMAKE_INSTALL_LIBEXECDIR}/tessera/tessera-faced` (or leave it in
+  `build/bin/tessera-faced`); models looked up in `/usr/share/tessera/face`
+  (`face_detection_yunet_2023mar.onnx`, `face_recognition_sface_2021dec.onnx`).
+- Why: packaging ships the systemd user unit `tessera-faced.service` (Type=dbus,
+  BusName=org.tessera.FaceEngine1, NoNewPrivileges, AF_UNIX/AF_NETLINK only, stops with the
+  graphical session), so the daemon runs in its own unit and is logged under its name.
+- Workaround meanwhile: the `tessera-face` split function moves whatever cmake installed,
+  falls back to `build/bin/tessera-faced`, writes the D-Bus service file if none was
+  installed and appends `SystemdService=` when it is missing.
+
+## tessera-chauthtok install path (services)
+- Status: open
+- Need: the helper at `usr/libexec/tessera/tessera-chauthtok` after `cmake --install`
+  (plain 0755; packaging sets 4755 root:root), or in `build/bin/tessera-chauthtok`.
+- Why: `options="suid"`, `chmod 4755` in `package()` (biometrics PK-2).
+- Workaround meanwhile: `package()` installs it from `build/bin` when cmake did not, and
+  prints an abuild warning when neither exists.
+
+## Network time: SetTime is refused while NTP is on (services)
+- Status: open (information for the cellular-time work, device bug P2)
+- Need: none from packaging. The polkit rule `50-tessera-time.rules` lets the active
+  session user call `org.freedesktop.timedate1` `SetTime`, `SetTimezone`, `SetNTP` without a
+  password. Note that timedated refuses `SetTime` with
+  `org.freedesktop.timedate1.AutomaticTimeSyncEnabled` while NTP is enabled; systemd-timesyncd
+  is enabled on the image. Setting the clock from the modem therefore needs
+  `SetNTP(false)`, `SetTime`, `SetNTP(true)` (timesyncd then keeps syncing when online), or
+  only `SetTimezone` from the network.
+- Workaround meanwhile: timesyncd syncs as soon as the phone is online.
+
+## Interfaces packaging provides
+- **Session environment** (tessera-session): in systemd --user and the D-Bus activation
+  environment while a session runs: `WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP=Tessera`,
+  `XDG_SESSION_TYPE=wayland`, `XDG_SESSION_DESKTOP` (from tinydm), `QT_QPA_PLATFORM=wayland`,
+  `GDK_BACKEND=wayland`, `SDL_VIDEODRIVER=wayland`, `CLUTTER_BACKEND=wayland`,
+  `MOZ_ENABLE_WAYLAND=1`. `tessera-session.target` (user) is active while tessera runs and
+  BindsTo `graphical-session.target`; user units that need the session use
+  `PartOf=graphical-session.target` / `After=graphical-session.target`.
+- **X display** (tessera-xwayland.service): `DISPLAY=:N` in systemd --user and D-Bus
+  activation, and `$XDG_RUNTIME_DIR/tessera-xwayland-display` containing `:N`.
+- **Portals**: `/usr/share/xdg-desktop-portal/tessera-portals.conf`, gtk backend for file
+  chooser, app chooser, settings, print, notification; Inhibit, Screenshot, ScreenCast,
+  RemoteDesktop, InputCapture, GlobalShortcuts, Background, Wallpaper are "none".
+- **Android setup** (android group): `pkexec /usr/libexec/tessera/tessera-android-setup
+  vanilla|gapps`, polkit action `org.tessera.android.setup`, allowed without a password for
+  the active local session user. Runs `waydroid init -s VANILLA|GAPPS` (`-f` when Waydroid
+  was initialised before, after stopping the container), then enables and (re)starts
+  `waydroid-container`. Stdout: `tessera-android-setup: stage=init variant=<v>`,
+  `stage=container`, `stage=done`, with waydroid's own output (download progress lines such
+  as `[Downloading] 120.54 MB/1007.42 MB`, `\r`-separated) in between. Stderr on failure:
+  `tessera-android-setup: error=<code> <message>`. Exit: 0 done, 1 usage, 2 not root,
+  3 waydroid missing, 4 `waydroid init` failed, 5 container service failed. The user
+  session (`waydroid session start`, app launch) is not part of the helper.
+- **Passcode**: `/etc/pam.d/tessera` (`auth required pam_unix.so nodelay`),
+  `/etc/pam.d/tessera-passwd` (`password required pam_unix.so sha512 shadow minlen=4`),
+  `/usr/libexec/tessera/tessera-chauthtok` mode 4755 root.
+- **Face**: package `tessera-face`: daemon, D-Bus service, user unit, models and licences
+  in `/usr/share/tessera/face/`, licences also in `/usr/share/licenses/tessera-face/`.

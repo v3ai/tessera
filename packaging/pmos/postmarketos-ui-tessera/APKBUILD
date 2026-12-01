@@ -2,7 +2,7 @@
 maintainer="Tessera developers <tessera@example.invalid>"
 pkgname=postmarketos-ui-tessera
 pkgver=0.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc="(Wayland) Tessera, a touch-first phone shell (experimental)"
 url="https://example.invalid/tessera" # placeholder until the project is published
 arch="noarch"
@@ -10,6 +10,10 @@ license="GPL-3.0-or-later"
 # tinydm (as in the sway/weston/cage UIs) starts tessera-session on tty1 as the
 # default user through PAM, which gives it a logind session on the active VT
 # (DRM master, input access). A greeter is not needed on a single-user phone.
+# tessera-face (face unlock) and tessera-android (Waydroid; the Android image
+# itself is downloaded later from Settings) are dependencies so both work out
+# of the box. xdg-desktop-portal-gtk is the portal backend Tessera selects
+# (tessera-portals.conf); xwayland-satellite + xwayland run X11 apps.
 depends="
 	adwaita-icon-theme
 	bluez
@@ -33,6 +37,7 @@ depends="
 	postmarketos-base-ui-qt-wayland
 	postmarketos-base-ui-udev
 	tessera
+	tessera-android
 	tessera-app-browser
 	tessera-app-calculator
 	tessera-app-calendar
@@ -48,10 +53,14 @@ depends="
 	tessera-app-reminders
 	tessera-app-settings
 	tessera-app-weather
+	tessera-face
 	tinydm
 	upower
 	wireplumber
 	xdg-desktop-portal
+	xdg-desktop-portal-gtk
+	xwayland
+	xwayland-satellite
 	"
 _pmb_recommends="
 	foot
@@ -63,7 +72,7 @@ _pmb_groups="
 	input
 	video
 	"
-subpackages="$pkgname-openrc"
+subpackages="$pkgname-openrc $pkgname-systemd:_systemd"
 install="$pkgname.post-install $pkgname.post-upgrade"
 # Boot splash (Plymouth theme "tessera", original artwork from
 # packaging/branding/, PNGs made by packaging/branding/render.sh). It is
@@ -78,6 +87,8 @@ source="
 	70-tessera.rules
 	session.conf
 	tessera.preset
+	50-tessera-time.rules
+	50-tessera-timesyncd.conf
 	30-tessera-splash.conf
 	tessera.plymouth
 	tessera.script
@@ -97,6 +108,8 @@ package() {
 		"$pkgdir"/usr/lib/udev/rules.d/70-tessera.rules
 	install -Dm644 "$srcdir"/tessera.preset \
 		"$pkgdir"/usr/lib/systemd/system-preset/50-tessera.preset
+	install -Dm644 "$srcdir"/50-tessera-time.rules \
+		"$pkgdir"/usr/share/polkit-1/rules.d/50-tessera-time.rules
 
 	local theme="$pkgdir"/usr/share/plymouth/themes/tessera
 	install -Dm644 "$srcdir"/tessera.plymouth "$theme"/tessera.plymouth
@@ -126,7 +139,22 @@ openrc() {
 	mkdir -p "$subpkgdir"
 }
 
+# systemd images: keep the clock synced over the network (the FP4 RTC is not
+# usable, the first device run booted at the last saved time, 7 days behind).
+_systemd() {
+	install_if="$pkgname=$pkgver-r$pkgrel systemd"
+	install="$subpkgname.post-install $subpkgname.post-upgrade"
+	depends="
+		systemd-timesyncd
+		xdg-desktop-portal-systemd
+		"
+	install -Dm644 "$srcdir"/50-tessera-timesyncd.conf \
+		"$subpkgdir"/usr/lib/systemd/timesyncd.conf.d/50-tessera.conf
+}
+
 sha512sums="
+SKIP
+SKIP
 SKIP
 SKIP
 SKIP

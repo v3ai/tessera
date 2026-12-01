@@ -1,0 +1,5 @@
+#!/bin/sh
+# Called on install and upgrade (post-upgrade is a symlink to this file).
+# Keep the clock in sync whenever the phone is online (systemd-timesyncd).
+systemctl enable systemd-timesyncd.service >/dev/null 2>&1 || true
+exit 0

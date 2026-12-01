@@ -1,1 +1,2 @@
 enable tinydm.service
+enable systemd-timesyncd.service
