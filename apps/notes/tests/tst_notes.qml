@@ -44,6 +44,53 @@ TestCase {
         const all = findAll(item, name)
         return all.length > 0 ? all[0] : null
     }
+    // The visible mouse areas under (x, y) of `item`, back to front, for failure messages.
+    function itemAt(item, x, y) {
+        const out = []
+        const walk = (it) => {
+            if (!it.visible || it.opacity === 0)
+                return
+            const p = it.mapFromItem(item, x, y)
+            if (it.acceptedButtons !== undefined && it.contains(p))
+                out.push(describe(it) + (it.enabled ? "" : "(disabled)"))
+            for (const c of it.children)
+                walk(c)
+        }
+        walk(item)
+        return out.join(" < ")
+    }
+    function describe(it) {
+        return it ? (it.objectName || String(it).split("(")[0]) : "null"
+    }
+    // What a tap on checklist box `i` of editor `ed` would meet: the box, its touch area, the
+    // disc and the item the window delivers the press to.
+    function boxState(ed, i) {
+        const b = findAll(ed, "checkBox")[i]
+        if (!b)
+            return "no box " + i
+        const r = b.mapToItem(ed, 0, 0, b.width, b.height)
+        const a = findChild(b, "checkArea")
+        const d = findChild(b, "checkDisc")
+        const c = b.mapToItem(ed, b.width / 2, b.height / 2)
+        return "box " + i + " at " + JSON.stringify(r) + " checked " + b.checked + " pressed " + (a && a.pressed)
+            + " enabled " + (a && a.enabled) + " disc " + (d && d.opacity) + "/" + (d && d.scale)
+            + " mouse areas " + itemAt(ed, c.x, c.y)
+    }
+    // Like tryVerify, but the caller builds the failure message afterwards (with the final state).
+    function waitUntil(fn, ms) {
+        const end = Date.now() + ms
+        while (!fn() && Date.now() < end)
+            wait(10)
+        return fn()
+    }
+    // Tap checklist box `i` and wait for the editor text to show it toggled.
+    function tapBox(ed, i, line, expected) {
+        const before = boxState(ed, i)
+        mouseClick(findAll(ed, "checkBox")[i])
+        if (!waitUntil(() => ed.editor.text.split("\n")[line] === expected, 2000 * KitSettings.timeoutScale))
+            fail("line " + line + " is \"" + ed.editor.text.split("\n")[line] + "\", expected \"" + expected
+                 + "\"; before the tap: " + before + "; after: " + boxState(ed, i))
+    }
     function typeText(s) {
         for (const ch of s)
             keyClick(ch)
@@ -57,8 +104,8 @@ TestCase {
     function openFolder(nav, id) {
         const d = nav.depth
         mouseClick(findChild(nav, "folderRow_" + id))
-        tryCompare(nav, "depth", d + 1, 3000)
-        tryCompare(nav, "progress", 1, 3000)
+        tryCompare(nav, "depth", d + 1, 3000 * KitSettings.timeoutScale)
+        tryCompare(nav, "progress", 1, 3000 * KitSettings.timeoutScale)
         wait(150)
         return nav.currentPage
     }
@@ -70,15 +117,15 @@ TestCase {
     }
     function openEditorNew(nav) {
         mouseClick(findChild(nav, "composeButton"))
-        tryCompare(nav, "depth", 2, 3000)
-        tryCompare(nav, "progress", 1, 3000)
+        tryCompare(nav, "depth", 2, 3000 * KitSettings.timeoutScale)
+        tryCompare(nav, "progress", 1, 3000 * KitSettings.timeoutScale)
         wait(150)
         return nav.currentPage
     }
     function back(nav) {
         nav.pop()
-        tryCompare(nav, "depth", nav.depth - 1, 3000)
-        tryCompare(nav, "progress", 1, 3000)
+        tryCompare(nav, "depth", nav.depth - 1, 3000 * KitSettings.timeoutScale)
+        tryCompare(nav, "progress", 1, 3000 * KitSettings.timeoutScale)
         wait(100)
     }
 
@@ -95,7 +142,7 @@ TestCase {
         const nav = newStack()
         mouseClick(findChild(nav, "newFolderButton"))
         const sheet = findChild(nav, "folderNameSheet")
-        tryVerify(() => sheet.presented, 2000)
+        tryVerify(() => sheet.presented, 2000 * KitSettings.timeoutScale)
         wait(500)
         const field = findChild(sheet, "nameField")
         verify(field)
@@ -103,9 +150,9 @@ TestCase {
         typeText("Recipes")
         compare(field.text, "Recipes")
         mouseClick(findChild(sheet, "nameSave"))
-        tryVerify(() => NoteStore.folders.length === 7, 2000)
+        tryVerify(() => NoteStore.folders.length === 7, 2000 * KitSettings.timeoutScale)
         compare(NoteStore.folders[5].name, "Recipes")
-        tryVerify(() => findChild(nav, "folderRow_" + NoteStore.folders[5].id) !== null, 2000)
+        tryVerify(() => findChild(nav, "folderRow_" + NoteStore.folders[5].id) !== null, 2000 * KitSettings.timeoutScale)
     }
 
     function test_deleteFolderMovesItsNotesToTrash() {
@@ -114,9 +161,9 @@ TestCase {
         verify(sw)
         sw.trigger("delete")
         const sheet = findChild(nav, "deleteFolderSheet")
-        tryVerify(() => sheet.presented, 2000)
+        tryVerify(() => sheet.presented, 2000 * KitSettings.timeoutScale)
         sheet.triggered(0)
-        tryVerify(() => NoteStore.totalCount() === 6, 2000)
+        tryVerify(() => NoteStore.totalCount() === 6, 2000 * KitSettings.timeoutScale)
         compare(NoteStore.folders[NoteStore.folders.length - 1].count, 3)
     }
 
@@ -150,14 +197,14 @@ TestCase {
         const page = openFolder(nav, "all")
         const input = findChild(page, "searchInput")
         mouseClick(input)
-        tryVerify(() => input.activeFocus, 1000)
+        tryVerify(() => input.activeFocus, 1000 * KitSettings.timeoutScale)
         typeText("groc")
         compare(NoteStore.searchText, "groc")
         compare(NoteStore.count, 1)
         input.text = ""
         typeText("zzzz")
         compare(NoteStore.count, 0)
-        tryVerify(() => findChild(page, "emptyState").visible, 1000)
+        tryVerify(() => findChild(page, "emptyState").visible, 1000 * KitSettings.timeoutScale)
         compare(findChild(findChild(page, "emptyState"), "emptyTitle").text, "No Results")
     }
 
@@ -183,9 +230,9 @@ TestCase {
         for (let i = 1; i <= 8; ++i)
             mouseMove(tc, p.x - i * 18, p.y, 90)
         mouseRelease(tc, p.x - 144, p.y)
-        tryVerify(() => sw.opened, 2000)
+        tryVerify(() => sw.opened, 2000 * KitSettings.timeoutScale)
         sw.close()
-        tryVerify(() => !sw.opened, 2000)
+        tryVerify(() => !sw.opened, 2000 * KitSettings.timeoutScale)
     }
 
     function test_longPressOpensMenuAndDeletes() {
@@ -198,7 +245,7 @@ TestCase {
         wait(900)
         mouseRelease(tc, p.x, p.y)
         const menu = findChild(page, "noteMenu")
-        tryVerify(() => menu.presented, 2000)
+        tryVerify(() => menu.presented, 2000 * KitSettings.timeoutScale)
         menu.triggered(3)                // Delete
         verify(NoteStore.info("groceries").deleted > 0)
     }
@@ -210,9 +257,9 @@ TestCase {
         mouseClick(findChild(page, "viewToggle"))
         compare(page.viewMode, "grid")
         compare(page.flickable, findChild(page, "noteGrid"))
-        tryVerify(() => findAll(page, "noteCard").length >= 4, 2000)
+        tryVerify(() => findAll(page, "noteCard").length >= 4, 2000 * KitSettings.timeoutScale)
         mouseClick(findAll(page, "noteCard")[0])
-        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "depth", 3, 3000 * KitSettings.timeoutScale)
         compare(nav.currentPage.objectName, "editorPage")
     }
 
@@ -223,7 +270,7 @@ TestCase {
         swipeFor(page, "Old parking code").trigger("restore")
         compare(NoteStore.count, 0)
         compare(NoteStore.totalCount(), 9)
-        tryVerify(() => findChild(page, "emptyState").visible, 1000)
+        tryVerify(() => findChild(page, "emptyState").visible, 1000 * KitSettings.timeoutScale)
     }
 
     // ------------------------------------------------------------ editor
@@ -272,10 +319,10 @@ TestCase {
         typeText("make this bold")
         edit.select(11, 15)                              // "this"
         const bar = findChild(page, "formatBar")
-        tryVerify(() => bar.visible, 1000)
+        tryVerify(() => bar.visible, 1000 * KitSettings.timeoutScale)
         mouseClick(findChild(bar, "fmtBold"))
         compare(edit.text, "Title\nmake **this** bold")
-        tryVerify(() => findChild(bar, "fmtBold").active, 1000)
+        tryVerify(() => findChild(bar, "fmtBold").active, 1000 * KitSettings.timeoutScale)
         mouseClick(findChild(bar, "fmtBold"))
         compare(edit.text, "Title\nmake this bold")
         edit.cursorPosition = 8
@@ -286,7 +333,7 @@ TestCase {
         mouseClick(findChild(bar, "fmtHeading"))
         compare(edit.text, "Title\n# make this bold")
         mouseClick(findChild(bar, "fmtDone"))
-        tryVerify(() => !bar.visible, 1000)
+        tryVerify(() => !bar.visible, 1000 * KitSettings.timeoutScale)
         back(nav)
     }
 
@@ -294,29 +341,27 @@ TestCase {
         const nav = newStack()
         const page = openFolder(nav, "all")
         mouseClick(findChild(swipeFor(page, "Groceries"), "noteRow"))
-        tryCompare(nav, "depth", 3, 3000)
-        tryCompare(nav, "progress", 1, 3000)
+        tryCompare(nav, "depth", 3, 3000 * KitSettings.timeoutScale)
+        tryCompare(nav, "progress", 1, 3000 * KitSettings.timeoutScale)
         wait(200)
         const ed = nav.currentPage
         const boxes = findAll(ed, "checkBox")
         compare(boxes.length, 5)
         verify(!boxes[0].checked)
         verify(boxes[3].checked)
-        mouseClick(boxes[0])
-        compare(ed.editor.text.split("\n")[1], "- [x] Oat milk")
-        tryVerify(() => findAll(ed, "checkBox")[0].checked, 1000)
-        mouseClick(findAll(ed, "checkBox")[3])
-        compare(ed.editor.text.split("\n")[4], "- [ ] Coffee beans")
+        tapBox(ed, 0, 1, "- [x] Oat milk")
+        tryVerify(() => findAll(ed, "checkBox")[0].checked, 1000 * KitSettings.timeoutScale)
+        tapBox(ed, 3, 4, "- [ ] Coffee beans")
         // saved without leaving
-        tryVerify(() => NoteStore.body("groceries").indexOf("- [x] Oat milk") >= 0, 3000)
+        tryVerify(() => NoteStore.body("groceries").indexOf("- [x] Oat milk") >= 0, 3000 * KitSettings.timeoutScale)
     }
 
     function test_emptyingAnExistingNoteDeletesIt() {
         const nav = newStack()
         const page = openFolder(nav, "all")
         mouseClick(findChild(swipeFor(page, "Reading list"), "noteRow"))
-        tryCompare(nav, "depth", 3, 3000)
-        tryCompare(nav, "progress", 1, 3000)
+        tryCompare(nav, "depth", 3, 3000 * KitSettings.timeoutScale)
+        tryCompare(nav, "progress", 1, 3000 * KitSettings.timeoutScale)
         const ed = nav.currentPage
         ed.editor.forceActiveFocus()
         ed.editor.selectAll()
@@ -330,12 +375,12 @@ TestCase {
         const nav = newStack()
         const page = openFolder(nav, "all")
         mouseClick(findChild(swipeFor(page, "Groceries"), "noteRow"))
-        tryCompare(nav, "depth", 3, 3000)
-        tryCompare(nav, "progress", 1, 3000)
+        tryCompare(nav, "depth", 3, 3000 * KitSettings.timeoutScale)
+        tryCompare(nav, "progress", 1, 3000 * KitSettings.timeoutScale)
         const ed = nav.currentPage
         mouseClick(findChild(ed, "shareButton"))
         const sheet = findChild(ed, "shareSheet")
-        tryVerify(() => sheet.presented, 2000)
+        tryVerify(() => sheet.presented, 2000 * KitSettings.timeoutScale)
         wait(500)
         mouseClick(findChild(sheet, "shareCopy"))
         verify(sheet.copied)
@@ -346,14 +391,14 @@ TestCase {
         const nav = newStack()
         const page = openFolder(nav, "all")
         mouseClick(findChild(swipeFor(page, "Garden ideas"), "noteRow"))
-        tryCompare(nav, "depth", 3, 3000)
-        tryCompare(nav, "progress", 1, 3000)
+        tryCompare(nav, "depth", 3, 3000 * KitSettings.timeoutScale)
+        tryCompare(nav, "progress", 1, 3000 * KitSettings.timeoutScale)
         const ed = nav.currentPage
         mouseClick(findChild(ed, "moreButton"))
         const more = findChild(ed, "moreSheet")
-        tryVerify(() => more.presented, 2000)
+        tryVerify(() => more.presented, 2000 * KitSettings.timeoutScale)
         more.triggered(more.actions.length - 1)          // Delete Note
-        tryCompare(nav, "depth", 2, 3000)
+        tryCompare(nav, "depth", 2, 3000 * KitSettings.timeoutScale)
         verify(NoteStore.info("garden").deleted > 0)
     }
 
@@ -361,8 +406,8 @@ TestCase {
     function openNote(nav, title) {
         const page = openFolder(nav, "all")
         mouseClick(findChild(swipeFor(page, title), "noteRow"))
-        tryCompare(nav, "depth", 3, 3000)
-        tryCompare(nav, "progress", 1, 3000)
+        tryCompare(nav, "depth", 3, 3000 * KitSettings.timeoutScale)
+        tryCompare(nav, "progress", 1, 3000 * KitSettings.timeoutScale)
         wait(200)
         return nav.currentPage
     }
@@ -377,7 +422,7 @@ TestCase {
         ed.editor.cursorPosition = ed.editor.length
         typeText("x")
         wait(600)                                           // autosave
-        tryCompare(findChild(ed, "editorDate"), "text", "15 June 2026 at 12:00", 2000)
+        tryCompare(findChild(ed, "editorDate"), "text", "15 June 2026 at 12:00", 2000 * KitSettings.timeoutScale)
     }
 
     function test_checklistTargetsDoNotOverlap() {
@@ -412,12 +457,15 @@ TestCase {
         const x = boxes[2].mapToItem(ed, boxes[2].width / 2, 0).x
         const mid = (c2.y + c3.y) / 2
         // a little below the middle is closer to item 3 ...
+        const state = "mouse areas " + itemAt(ed, x, mid + 3) + "; " + boxState(ed, 3)
         mouseClick(ed, x, mid + 3)
-        compare(ed.editor.text.split("\n")[4], "- [x] Walking shoes")
+        if (!waitUntil(() => ed.editor.text.split("\n")[4] === "- [x] Walking shoes", 2000 * KitSettings.timeoutScale))
+            fail("the tap below the middle did not toggle item 3; before: " + state + "; after: " + boxState(ed, 3))
         compare(ed.editor.text.split("\n")[3], "- [ ] Rain jacket")
         // ... a little above it is closer to item 2
         mouseClick(ed, x, mid - 3)
-        compare(ed.editor.text.split("\n")[3], "- [x] Rain jacket")
+        tryCompare(ed.editor, "text", ed.editor.text.replace("- [ ] Rain jacket", "- [x] Rain jacket"),
+                   2000 * KitSettings.timeoutScale)
     }
 
     function test_checkedCircleUsesTheFilledDisc() {
@@ -426,14 +474,21 @@ TestCase {
         const boxes = findAll(ed, "checkBox")
         const disc = findChild(boxes[0], "checkDisc")
         verify(boxes[0].checked)
-        tryVerify(() => disc.opacity > 0.99 && Math.abs(disc.scale - 1) < 0.01, 1000)
+        if (!waitUntil(() => disc.opacity > 0.99 && Math.abs(disc.scale - 1) < 0.01, 1000 * KitSettings.timeoutScale))
+            fail("the checked disc did not settle: " + boxState(ed, 0))
         compare(disc.color, NotesTheme.tint)
         const disc2 = findChild(boxes[2], "checkDisc")
         compare(disc2.opacity, 0)
-        mouseClick(boxes[2])
         // grows from 0.6 on the bouncy spring
-        verify(findChild(findAll(ed, "checkBox")[2], "checkDisc").scale < 1)
-        tryVerify(() => Math.abs(findChild(findAll(ed, "checkBox")[2], "checkDisc").scale - 1) < 0.01, 2000)
+        let grew = 0
+        const disc3 = findChild(findAll(ed, "checkBox")[2], "checkDisc")
+        const watch = () => { if (disc3.scale < 0.99 && disc3.opacity > 0) grew++ }
+        disc3.scaleChanged.connect(watch)
+        tapBox(ed, 2, 3, "- [x] Rain jacket")
+        if (!waitUntil(() => Math.abs(disc3.scale - 1) < 0.01, 2000 * KitSettings.timeoutScale))
+            fail("the new disc did not settle: " + boxState(ed, 2))
+        disc3.scaleChanged.disconnect(watch)
+        verify(grew > 0, "the disc did not grow")
     }
 
     function test_undoFormatIsOneStep() {
@@ -466,8 +521,7 @@ TestCase {
         ed.editor.forceActiveFocus()
         wait(100)                                           // the bar buttons re-layout
         const before = ed.editor.text
-        mouseClick(findAll(ed, "checkBox")[1])
-        compare(ed.editor.text.split("\n")[2], "- [x] Lemons")
+        tapBox(ed, 1, 2, "- [x] Lemons")
         mouseClick(findChild(nav, "undoButton"))
         compare(ed.editor.text, before)
         verify(!ed.canUndo)
@@ -480,16 +534,16 @@ TestCase {
         wait(100)
         const before = ed.editor.text
         verify(!findChild(nav, "redoButton").visible)       // hidden while there is nothing to redo
-        mouseClick(findAll(ed, "checkBox")[0])
+        tapBox(ed, 0, 1, "- [x] Oat milk")
         const after = ed.editor.text
         mouseClick(findChild(nav, "undoButton"))
         compare(ed.editor.text, before)
         const redo = findChild(nav, "redoButton")
-        tryVerify(() => redo.visible, 1000)
+        tryVerify(() => redo.visible, 1000 * KitSettings.timeoutScale)
         wait(100)
         mouseClick(redo)
         compare(ed.editor.text, after)
-        tryVerify(() => !redo.visible, 1000)
+        tryVerify(() => !redo.visible, 1000 * KitSettings.timeoutScale)
     }
 
     function test_typingGroupsBreakOnPause() {

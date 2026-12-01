@@ -61,6 +61,7 @@ Item {
     }
     MouseArea {
         id: area
+        objectName: "checkArea"
         anchors.fill: parent
         function toggle() {
             KitHaptics.selection()
