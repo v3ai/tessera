@@ -6,6 +6,8 @@ tessera_add_app(
     CATEGORIES "Graphics;Photography;Video;AudioVideo;"
     COMMENT "Take photos and record video"
     KEYWORDS camera photo video picture record
+    QT Multimedia DBus
+    LIBS Qt6::Multimedia Qt6::DBus
     SHOT_SCRIPT "[{\"wait\":300},{\"tap\":[200,300]},{\"wait\":300}]"
 )
 
@@ -18,4 +20,12 @@ if(TESSERA_BUILD_TESTS)
         ENVIRONMENT "${TESSERA_TEST_ENV};XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config;TESSERA_APP_SHOT=${CMAKE_BINARY_DIR}/test-shots/app-camera-real.png;TESSERA_CAMERA_REAL=1;TESSERA_APP_SHOT_SCRIPT=[{\"wait\":400},{\"expect\":{\"objectName\":\"cameraScreen\",\"property\":\"recording\",\"value\":false}}]"
         FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}"
         TIMEOUT 120)
+endif()
+
+# No Qt types that redeclare Item members (Qt 6.12 warns at load; the desktop Qt does not).
+if(TESSERA_BUILD_TESTS)
+    add_test(NAME app.camera.qml_types
+             COMMAND "${CMAKE_COMMAND}" -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/qml
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_qml_types.cmake)
+    set_tests_properties(app.camera.qml_types PROPERTIES LABELS "app;app.camera")
 endif()

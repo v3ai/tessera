@@ -44,25 +44,37 @@ Kit README would help other apps.
 
 ## 6. Foreground / background state for Wayland clients (compositor)
 
-Camera stops streaming and finalises a recording when it is not in the foreground, but a client only
-learns that from the compositor. `shell/Compositor.qml` never sends the `xdg_toplevel` `activated` and
-`suspended` states, so `Qt.application.state` stays Active and the sensor keeps running after the user
-goes home. Request: send `activated` for the focused toplevel and `suspended` for toplevels that are not
-visible (home screen, switcher, locked). Qt 6.7+ maps `suspended` to the window being unexposed. Until
-then Camera only reacts to the window being hidden / minimised and to `Qt.application.aboutToQuit`
-(it stops and finalises a running recording there).
+On the phone Camera kept the sensor streaming in the background (about half a core, "8 min 16 s of
+CPU" in the diagnostics) and held the camera so face unlock could not open it (biometrics CA-1).
+Camera now decides itself with `AppActivity`: it stops when its window is unexposed for 500 ms,
+inactive for 1.5 s (after having been active once), hidden, when logind prepares for sleep, and on
+SIGTERM. That works best when the compositor says what is going on. Request (`shell/Compositor.qml`):
+
+* send `xdg_toplevel` `activated` for the focused toplevel only, and drop it when the home screen,
+  the switcher or the lock screen takes over;
+* send `suspended` (xdg-shell v6) for toplevels that are not on screen, including all of them while
+  the display is blanked; Qt 6.7+ makes a suspended window unexposed, so apps stop at once instead of
+  waiting for the frame-callback timeout;
+* keep keyboard focus on the app while it is in front (so `inactive` really means "left").
 
 ## 7. Camera stack on the phone: packages and backend (packaging, app launcher)
 
-Qt Multimedia on Linux defaults to the FFmpeg backend, which only enumerates plain V4L2 nodes. The
-Fairphone 4 cameras (qcom-camss, raw Bayer) are only usable through libcamera. Wanted:
+Qt Multimedia on the device only lists the qcom-camss V4L2 nodes, which are raw Bayer ISP queues:
+the log shows `Call to S_FMT failed for YUYV @ 8191x8191: Resource busy`. Camera now never opens such
+nodes; it uses a Qt camera only when it is a real one, else its own GStreamer pipeline on
+`libcamerasrc` (or `pipewiresrc`), loaded with `dlopen`. Recording audio came from `pulsesrc`, which
+failed with "No such entity"; the default source is still tried first, and the recording falls back
+to video-only. Wanted in the Camera package (`packaging/pmos/*/APKBUILD`, runtime depends):
 
-* Runtime dependencies of the Camera package: `qt6-qtmultimedia`, the Qt Multimedia GStreamer plugin,
-  `gst-plugins-good`, `gst-plugins-bad` and the libcamera GStreamer plugin (`gstreamer-libcamera`,
-  or `pipewire-libcamera` plus `pipewire-gstreamer`). None is in any `packaging/pmos/*/APKBUILD` today.
-* The launcher (`app_main.cpp.in` or the `.desktop` `Exec=`) should set `QT_MEDIA_BACKEND=gstreamer`.
-  Camera already sets it itself when the GStreamer plugin is installed and the variable is unset, but
-  the launcher is the right place and also covers other media apps.
+* `gstreamer`, `gst-plugins-base` (videoconvert, videoscale, appsink, tee), `gst-plugins-good`
+  (mp4mux, `pulsesrc`, vp8enc / webmmux), `gst-plugins-bad` (h264parse), an H.264 encoder
+  (`gst-plugins-ugly` x264enc or openh264; `v4l2h264enc` if the SoC encoder is usable),
+  `libcamera-gstreamer` (libcamerasrc) and `pipewire-gstreamer` (pipewiresrc), plus
+  `qt6-qtmultimedia`.
+* The launcher may set `QT_MEDIA_BACKEND=gstreamer` so the Qt path sees libcamera / PipeWire cameras
+  too; Camera works either way.
+* A PipeWire default audio source (wireplumber with the device's ALSA UCM profile), so the
+  microphone works in recordings.
 
 ## 8. Camera chrome tokens (Kit)
 

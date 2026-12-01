@@ -16,6 +16,10 @@ Item {
     readonly property bool focusSupported: true
     readonly property bool videoMode: ctl ? ctl.mode === "video" : false
     property bool recording: false
+    // The pattern only moves while the app is in front (like the real sensor, which is released).
+    readonly property bool streaming: ctl ? ctl.running : false
+    readonly property string videoExtension: "mp4"
+    readonly property int photoRotation: 0
 
     // Degraded-device knobs for tests: no flash, one camera, no hardware zoom, failing captures.
     property bool flashSupported: true
@@ -31,6 +35,7 @@ Item {
     signal recordingSaved(string path)
     signal failed(string message)
     signal notice(string message)
+    signal backendFailed(string message)
 
     function capturePhoto(path) {
         if (failCapture) {
@@ -84,7 +89,7 @@ Item {
             to: 1
             duration: 6000
             loops: Animation.Infinite
-            running: root.ctl ? root.ctl.running : true
+            running: root.streaming || !root.ctl
         }
 
         Rectangle {

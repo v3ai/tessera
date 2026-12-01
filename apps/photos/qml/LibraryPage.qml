@@ -126,37 +126,54 @@ Page {
     }
 
     // Pinch on All changes the column count (3 / 5 / 9 / 13), anchored under the fingers; it never
-    // changes Years / Months / All (the control and the cards do that).
-    PinchArea {
-        id: pinch
+    // changes Years / Months / All (the control and the cards do that). A PinchHandler on a plain
+    // Item, not a PinchArea: QQuickPinchArea declares its own `enabled`, which Qt 6.12 reports at
+    // load as overriding Item.enabled.
+    Item {
+        id: pinchArea
         anchors.fill: parent
-        // (not `enabled`: that would disable the views inside too)
-        readonly property bool active: page.level === 2 && !page.selecting
-        property real lastScale: 1
-        property real lastTime: 0
-        property real velocity: 0
-        onPinchStarted: {
-            lastScale = 1
-            lastTime = Date.now()
-            velocity = 0
-        }
-        onPinchUpdated: (p) => {
-            if (!active)
-                return
-            const now = Date.now(), dt = (now - lastTime) / 1000
-            if (dt > 0.001) {
-                velocity = velocity * 0.4 + 0.6 * (p.scale - lastScale) / dt
-                lastScale = p.scale
-                lastTime = now
+
+        PinchHandler {
+            id: pinch
+            objectName: "gridPinch"
+            target: null
+            // Like PinchArea: take the points as soon as two fingers move, so the views and
+            // cells below never see a click or a drag, and keep them (no hand-over to a pager).
+            dragThreshold: 2
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
+            // Always takes two-finger gestures (so a pinch never taps a card below), but only the
+            // All level zooms.
+            readonly property bool zooms: page.level === 2 && !page.selecting
+            property real lastScale: 1
+            property real lastTime: 0
+            property real velocity: 0
+            property point lastCenter
+            onActiveChanged: {
+                if (active) {
+                    lastScale = 1
+                    lastTime = Date.now()
+                    velocity = 0
+                    lastCenter = centroid.position
+                    return
+                }
+                if (!zooms)
+                    return
+                // A pinch that rested before letting go has no velocity left.
+                const v = Date.now() - lastTime > 100 ? 0 : KitMotion.clamp(velocity, -4, 4)
+                allGrid.endPinch(allGrid.visualScale, v, lastCenter.x, lastCenter.y)
             }
-            allGrid.pinchZoom(p.scale, p.center.x, p.center.y)
-        }
-        onPinchFinished: (p) => {
-            if (!active)
-                return
-            // A pinch that rested before letting go has no velocity left.
-            const v = Date.now() - lastTime > 100 ? 0 : KitMotion.clamp(velocity, -4, 4)
-            allGrid.endPinch(allGrid.visualScale, v, p.center.x, p.center.y)
+            onActiveScaleChanged: {
+                if (!active || !zooms)
+                    return
+                const now = Date.now(), dt = (now - lastTime) / 1000
+                if (dt > 0.001) {
+                    velocity = velocity * 0.4 + 0.6 * (activeScale - lastScale) / dt
+                    lastScale = activeScale
+                    lastTime = now
+                }
+                lastCenter = centroid.position
+                allGrid.pinchZoom(activeScale, lastCenter.x, lastCenter.y)
+            }
         }
 
         // ------------------------------------------------------------------ years

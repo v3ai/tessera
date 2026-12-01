@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <QCameraDevice>
+#include <QCameraFormat>
+#include <QList>
+#include <QObject>
+#include <QSize>
+#include <QStringList>
+#include <QtQml/qqmlregistration.h>
+
+#include <QCamera>
+
+// Which camera the app may open, and through what.
+//
+// Qt Multimedia lists every video node it can see. On a phone whose cameras sit behind libcamera
+// (Fairphone 4: qcom-camss) that includes the raw camera-subsystem nodes (/dev/video0..), which
+// cannot stream without a configured media graph and a software ISP: opening one fails ("S_FMT
+// failed for YUYV @ 8191x8191: Resource busy") and can block the real libcamera user. CameraSources
+// never hands those out. It prefers, in order:
+//   qt         a Qt Multimedia device backed by libcamera or PipeWire (or a plain UVC webcam)
+//   libcamera  the app's own GStreamer libcamerasrc pipeline (PipelineCamera)
+//   pipewire   the same through pipewiresrc
+//   none       no usable camera ("No camera available")
+// TESSERA_CAMERA_PIPELINE=qt|libcamera|pipewire|test|none forces a choice (test = videotestsrc).
+// Nothing is probed until probe() is called (mock mode never does).
+class CameraSources : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(bool probed READ probed NOTIFY changed)
+    Q_PROPERTY(QString backend READ backend NOTIFY changed)
+    // The own-pipeline source to switch to when the Qt Multimedia path fails at run time ("" = none).
+    Q_PROPERTY(QString fallback READ fallback NOTIFY changed)
+    Q_PROPERTY(int qtDeviceCount READ qtDeviceCount NOTIFY changed)
+    Q_PROPERTY(int pipelineDeviceCount READ pipelineDeviceCount NOTIFY changed)
+    // One line per device and the decision, for logs and diagnostics.
+    Q_PROPERTY(QStringList report READ report NOTIFY changed)
+
+public:
+    explicit CameraSources(QObject *parent = nullptr);
+
+    bool probed() const { return m_probed; }
+    QString backend() const { return m_backend; }
+    QString fallback() const { return m_fallback; }
+    int qtDeviceCount() const { return int(m_qt.size()); }
+    int pipelineDeviceCount() const;
+    QStringList report() const { return m_report; }
+
+    Q_INVOKABLE void probe();
+    // The Qt Multimedia device for the back (front = false) or front camera; null when none.
+    Q_INVOKABLE QCameraDevice qtDevice(bool front) const;
+    // Display name of the GStreamer device for the own pipeline ("" = the source's default).
+    Q_INVOKABLE QString pipelineDevice(bool front) const;
+    // Kind of the device the app streams from: "libcamera", "pipewire", "v4l2", "test" or "".
+    Q_INVOKABLE QString kindFor(bool front) const;
+    // Clockwise rotation (0/90/180/270) that shows the sensor image upright in portrait.
+    Q_INVOKABLE int rotationFor(bool front) const;
+    // A preview / capture format no larger than `maxSize` on its long side (the software ISP pays
+    // per pixel); null when the device lists none.
+    Q_INVOKABLE QCameraFormat bestFormat(const QCameraDevice &device, int maxSize = 1920) const;
+    // Sets bestFormat() of the camera's device on it (no-op when the device lists no formats).
+    Q_INVOKABLE void applyBestFormat(QCamera *camera, int maxSize = 1920) const;
+    // QCamera::Feature::CustomFocusPoint, without naming the enum in QML (Qt 6.12 has no
+    // `Camera.Feature` in QML: "Cannot read property 'CustomFocusPoint' of undefined").
+    Q_INVOKABLE static bool hasCustomFocus(int supportedFeatures);
+    Q_INVOKABLE static bool cameraHasCustomFocus(QCamera *camera);
+
+    // Classification of one Qt Multimedia device: "libcamera", "pipewire", "v4l2" (usable) or
+    // "raw" (a camera-subsystem / ISP node that must not be opened). `gstKind` / `gstDriver` come
+    // from the GStreamer device of the same name when known; `libcameraPresent` says whether
+    // libcamera (directly or through PipeWire) manages cameras on this system.
+    static QString classify(const QString &description, const QList<QSize> &sizes, const QString &gstKind,
+                            const QString &gstDriver, bool libcameraPresent);
+    // Position from a description / location hint: 1 back, 2 front, 0 unknown.
+    static int positionHint(const QString &description, const QString &location);
+
+signals:
+    void changed();
+
+private:
+    struct Entry {
+        QCameraDevice device;          // Qt path
+        QString name;                  // description / display name
+        QString kind;
+        int position = 0;              // 1 back, 2 front, 0 unknown
+        int rotation = -1;
+    };
+    int pick(const QList<Entry> &list, bool front) const;
+
+    bool m_probed = false;
+    QString m_backend = QStringLiteral("none");
+    QString m_fallback;
+    QList<Entry> m_qt;
+    QList<Entry> m_pipeline;
+    QStringList m_report;
+};

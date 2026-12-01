@@ -16,6 +16,7 @@
 #include <QSettings>
 #include <QThreadPool>
 #include <QTimer>
+#include <QTransform>
 #include <QCoreApplication>
 #include <QStandardPaths>
 
@@ -259,18 +260,21 @@ bool MediaStore::remove(const QUrl &file)
 // Orientation baked in, digital zoom + square crop applied, written next to the original and renamed
 // over it, so a crash never leaves a truncated photo. (Qt cannot write EXIF, so the other tags go; the
 // orientation is applied to the pixels instead of being lost.)
-bool MediaStore::processImage(const QString &path, bool square, qreal zoom, qreal aspect)
+bool MediaStore::processImage(const QString &path, bool square, qreal zoom, qreal aspect, int rotation)
 {
     QImageReader reader(path);
     reader.setAutoTransform(true);
     const QByteArray fmt = reader.format();
-    const bool rotated = reader.transformation() != QImageIOHandler::TransformationNone;
+    rotation = ((rotation % 360) + 360) % 360 / 90 * 90;
+    const bool rotated = reader.transformation() != QImageIOHandler::TransformationNone || rotation != 0;
     const bool zoomed = zoom > 1.01;
     if (!reader.canRead())
         return false;
     QImage img = reader.read();
     if (img.isNull())
         return false;
+    if (rotation != 0)
+        img = img.transformed(QTransform().rotate(rotation));
     QRect r(QPoint(0, 0), img.size());
     if (zoomed) {
         const int w = qMax(1, qRound(r.width() / zoom)), h = qMax(1, qRound(r.height() / zoom));
@@ -309,11 +313,11 @@ bool MediaStore::cropToSquare(const QString &path)
     return processImage(path, true, 1.0);
 }
 
-void MediaStore::processCapture(const QString &path, bool square, qreal digitalZoom, qreal aspect)
+void MediaStore::processCapture(const QString &path, bool square, qreal digitalZoom, qreal aspect, int rotation)
 {
     QPointer<MediaStore> self(this);
-    QThreadPool::globalInstance()->start([self, path, square, digitalZoom, aspect] {
-        const bool ok = processImage(path, square, digitalZoom, aspect);
+    QThreadPool::globalInstance()->start([self, path, square, digitalZoom, aspect, rotation] {
+        const bool ok = processImage(path, square, digitalZoom, aspect, rotation);
         if (self)
             QMetaObject::invokeMethod(self.data(), [self, path, ok] {
                 if (!self)
