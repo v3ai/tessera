@@ -47,16 +47,6 @@ QString firstBacklight()
     const auto names = d.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
     return names.isEmpty() ? QString() : names.first();
 }
-
-int readInt(const QString &path)
-{
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly))
-        return -1;
-    bool ok = false;
-    const int v = f.readAll().trimmed().toInt(&ok);
-    return ok ? v : -1;
-}
 }
 
 PowerController *PowerController::instance()
