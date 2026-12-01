@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "mockandroidbackend.h"
+
+#include <QFileInfo>
+#include <QRegularExpression>
+
+#include "appwindowmodel.h"
+
+namespace {
+const QString kPrefix = QStringLiteral("waydroid.");
+
+QString initialState()
+{
+    const QString s = qEnvironmentVariable("TESSERA_MOCK_ANDROID");
+    static const QStringList known = {QStringLiteral("unsupported"), QStringLiteral("not-installed"),
+                                      QStringLiteral("stopped"), QStringLiteral("running")};
+    return known.contains(s) ? s : QStringLiteral("stopped");
+}
+} // namespace
+
+MockAndroidBackend::MockAndroidBackend(QObject *parent)
+    : AndroidBackend(parent)
+{
+    m_setupTimer.setInterval(stepMs);
+    connect(&m_setupTimer, &QTimer::timeout, this, &MockAndroidBackend::step);
+    m_bootTimer.setSingleShot(true);
+    connect(&m_bootTimer, &QTimer::timeout, this, [this] {
+        const QString fail = takeFailure();
+        if (!fail.isEmpty())
+            setState(QStringLiteral("error"), fail);
+        else
+            setState(QStringLiteral("running"));
+    });
+    reset(QString());
+}
+
+QList<AndroidApp> MockAndroidBackend::fakeApps()
+{
+    auto app = [](const char *pkg, const char *label, const char *color) {
+        const QString p = QString::fromLatin1(pkg);
+        return AndroidApp{p, QString::fromUtf8(label), kPrefix + p, QString(), QString::fromLatin1(color)};
+    };
+    return {app("org.fdroid.fdroid", "F-Droid", "#1976D2"), app("com.example.transit", "Transit", "#2E7D32"),
+            app("com.example.bank", "Bank", "#6A1B9A"), app("com.example.chat", "Chat", "#00897B")};
+}
+
+void MockAndroidBackend::reset(const QString &state)
+{
+    m_setupTimer.stop();
+    m_bootTimer.stop();
+    failNext.clear();
+    m_percent = 0;
+    const QString s = state.isEmpty() ? initialState() : state;
+    const bool installed = s != u"unsupported" && s != u"not-installed" && s != u"installing";
+    setVariant(installed ? QStringLiteral("vanilla") : QString());
+    setApps(installed ? fakeApps() : QList<AndroidApp>{});
+    setState(s, s == u"unsupported" ? QStringLiteral("Waydroid is not installed") : QString());
+}
+
+QString MockAndroidBackend::takeFailure()
+{
+    const QString f = failNext;
+    failNext.clear();
+    return f;
+}
+
+void MockAndroidBackend::setup(const QString &variant)
+{
+    if (state() == u"unsupported" || state() == u"installing")
+        return;
+    m_pendingVariant = variant;
+    m_percent = 0;
+    setState(QStringLiteral("installing"));
+    Q_EMIT setupProgress(0, QStringLiteral("Preparing"));
+    m_setupTimer.setInterval(qMax(1, stepMs));
+    m_setupTimer.start();
+}
+
+void MockAndroidBackend::step()
+{
+    m_percent = qMin(100, m_percent + 10);
+    const QString msg = m_percent < 60 ? QStringLiteral("Downloading system image")
+        : m_percent < 90                ? QStringLiteral("Downloading vendor image")
+                                        : QStringLiteral("Initialising");
+    if (m_percent < 100) {
+        Q_EMIT setupProgress(m_percent, msg);
+        return;
+    }
+    m_setupTimer.stop();
+    const QString fail = takeFailure();
+    if (!fail.isEmpty()) {
+        setState(QStringLiteral("error"), fail);
+        return;
+    }
+    Q_EMIT setupProgress(100, QStringLiteral("Done"));
+    setVariant(m_pendingVariant);
+    setApps(fakeApps());
+    setState(QStringLiteral("stopped"));
+}
+
+void MockAndroidBackend::startSession()
+{
+    if (variant().isEmpty() || state() == u"starting" || state() == u"running" || state() == u"installing")
+        return;
+    setState(QStringLiteral("starting"));
+    m_bootTimer.start(qMax(0, bootMs));
+}
+
+void MockAndroidBackend::stopSession()
+{
+    if (state() != u"starting" && state() != u"running")
+        return;
+    m_bootTimer.stop();
+    // The container's windows go with it.
+    AppWindowModel *windows = AppWindowModel::instance();
+    for (int row = windows->count() - 1; row >= 0; --row) {
+        const QVariantMap w = windows->get(row);
+        if (w.value(QStringLiteral("appId")).toString().startsWith(kPrefix))
+            windows->close(w.value(QStringLiteral("windowId")).toInt());
+    }
+    setState(QStringLiteral("stopped"));
+}
+
+void MockAndroidBackend::launchApp(const QString &packageName)
+{
+    if (state() != u"running")
+        return;
+    QString label = packageName, color = QStringLiteral("#3DDC84");
+    for (const AndroidApp &a : apps()) {
+        if (a.packageName == packageName) {
+            label = a.label;
+            if (!a.color.isEmpty())
+                color = a.color;
+        }
+    }
+    AppWindowModel *windows = AppWindowModel::instance();
+    const int existing = windows->findByAppId(kPrefix + packageName);
+    if (existing >= 0)
+        windows->activate(existing);
+    else
+        windows->addMockWindow(kPrefix + packageName, label, color);
+}
+
+void MockAndroidBackend::installApk(const QString &path, Done done)
+{
+    if (!path.endsWith(QStringLiteral(".apk"), Qt::CaseInsensitive)) {
+        done(false, QStringLiteral("No such APK: %1").arg(path));
+        return;
+    }
+    const QString base = QFileInfo(path).completeBaseName();
+    QString id = base.toLower();
+    id.remove(QRegularExpression(QStringLiteral("[^a-z0-9_]")));
+    if (id.isEmpty() || !id.at(0).isLetter())
+        id.prepend(QLatin1Char('a'));
+    const QString pkg = QStringLiteral("com.example.") + id;
+    QList<AndroidApp> list = apps();
+    bool found = false;
+    for (const AndroidApp &a : list)
+        found = found || a.packageName == pkg;
+    if (!found) {
+        list << AndroidApp{pkg, base, kPrefix + pkg, QString(), QStringLiteral("#EF6C00")};
+        setApps(list);
+    }
+    done(true, QStringLiteral("Installed %1").arg(base));
+}
+
+void MockAndroidBackend::removeApp(const QString &packageName, Done done)
+{
+    QList<AndroidApp> list = apps();
+    for (int i = 0; i < list.size(); ++i) {
+        if (list.at(i).packageName == packageName) {
+            const QString label = list.at(i).label;
+            list.removeAt(i);
+            setApps(list);
+            done(true, QStringLiteral("Removed %1").arg(label));
+            return;
+        }
+    }
+    done(false, QStringLiteral("Not installed: %1").arg(packageName));
+}
