@@ -11,6 +11,31 @@ Item {
 
     SetupAssistant { id: setup; anchors.fill: parent }
 
+    // Stand-in for services' PasscodeAuth (docs/specs/biometrics.md 3.6): the account password
+    // is `code`; changeCode answers asynchronously like the real helper.
+    QtObject {
+        id: fakeAuth
+        property string code: "147147"
+        property var calls: []
+        signal changeFinished(bool ok, string error)
+        function changeCode(oldCode, newCode, kind) {
+            calls = calls.concat([oldCode + ">" + newCode + ":" + kind])
+            authReply.ok = oldCode === code
+            authReply.error = authReply.ok ? "" : "wrongOld"
+            if (authReply.ok)
+                code = newCode
+            authReply.restart()
+        }
+    }
+    Timer {
+        id: authReply
+        interval: 120
+        property bool ok
+        property string error
+        onTriggered: fakeAuth.changeFinished(ok, error)
+    }
+    Component { id: assistantComponent; SetupAssistant {} }
+
     TestCase {
         name: "Setup"
         when: windowShown
@@ -27,11 +52,18 @@ Item {
             setup.passcodeStepEnabled = true
             setup.store.complete = false
             setup.store.clearPasscode()
+            fakeAuth.code = "147147"
+            fakeAuth.calls = []
+            setup.store.passcodeAuth = fakeAuth
+            page("page_passcode").codeSet = false
+            page("page_passcode").reset()
             setup.store.appearance = "light"
             tryCompare(setup, "position", 0)
             wait(30) // let the positioners lay out after the page became visible
         }
         function cleanup() {
+            authReply.stop()
+            setup.store.passcodeAuth = null
             Network.wifiConnected = savedNet.connected
             Network.wifiEnabled = savedNet.enabled
             ShellState.reset()
@@ -56,6 +88,20 @@ Item {
         function typeCode(digits) {
             for (var i = 0; i < digits.length; ++i)
                 tapIn("page_passcode", "key" + digits[i])
+        }
+        // The password chosen when installing, then Next.
+        function enterOld(code) {
+            var pp = page("page_passcode")
+            compare(pp.phase, "old")
+            wait(50) // the keypad grid lays out lazily when it becomes visible again
+            typeCode(code)
+            compare(pp.entry, code)
+            compare(findChild(pp, "oldField").text, code)   // bullets in the field
+            var next = findChild(pp, "primary")
+            tryVerify(function() { return next.visible && next.enabled && next.height > 0 })
+            wait(50) // the button column lays out lazily after the phase change
+            tapItem(next)
+            compare(pp.phase, "create")
         }
 
         function test_shownUntilComplete() {
@@ -234,18 +280,35 @@ Item {
             compare(setup.step, 3)
         }
 
-        function test_passcodeCreateConfirmStores() {
+        // SU-1: install password -> new code -> confirm -> PasscodeAuth.changeCode; no record written.
+        function test_passcodeChangesAccountPassword() {
             goTo(3)
             var pp = page("page_passcode")
+            compare(pp.phase, "old")
+            compare(findChild(pp, "subtitle").text, "Enter the password you chose when installing.")
+            var next = findChild(pp, "primary")
+            verify(next.visible)
+            verify(!next.enabled, "Next needs a password")
+            typeCode("147147")
+            compare(pp.entry, "147147")
+            verify(next.enabled)
+            tapIn("page_passcode", "primary")
             compare(pp.phase, "create")
+            compare(pp.entry, "")
             typeCode("482913")
             tryCompare(pp, "phase", "confirm")
             compare(pp.entry, "")
             typeCode("482913")
+            tryCompare(pp, "phase", "saving")
+            compare(fakeAuth.calls, ["147147>482913:digits"])
+            // keys are ignored while the change runs
+            tapIn("page_passcode", "key1")
+            compare(pp.entry, "482913")
             tryCompare(pp, "phase", "set")
-            verify(setup.store.passcodeSet)
-            verify(setup.store.verifyPasscode("482913"))
-            verify(!setup.store.verifyPasscode("482914"))
+            compare(Haptics.lastEvent, "notification-success")
+            compare(fakeAuth.code, "482913")
+            verify(!setup.store.passcodeSet, "no pbkdf2 record")
+            verify(findChild(pp, "faceLater").visible)
             var cont = findChild(pp, "primary")
             tryVerify(function() { return cont.visible && cont.height > 0 })
             wait(50)
@@ -253,15 +316,40 @@ Item {
             compare(setup.step, 4)
         }
 
+        function test_wrongInstallPasswordAsksAgain() {
+            goTo(3)
+            var pp = page("page_passcode")
+            enterOld("000000")
+            typeCode("482913")
+            tryCompare(pp, "phase", "confirm")
+            typeCode("482913")
+            tryCompare(pp, "phase", "old", 3000)
+            compare(pp.message, "That password is not correct. Try again.")
+            compare(findChild(pp, "subtitle").text, pp.message)
+            compare(Haptics.lastEvent, "notification-error")
+            compare(pp.entry, "")
+            compare(pp.oldCode, "")
+            compare(fakeAuth.code, "147147")
+            // the right password then works
+            enterOld("147147")
+            typeCode("482913")
+            tryCompare(pp, "phase", "confirm")
+            typeCode("482913")
+            tryCompare(pp, "phase", "set", 3000)
+        }
+
         function test_passcodeMismatchRestarts() {
             goTo(3)
             var pp = page("page_passcode")
+            enterOld("147147")
             typeCode("111111")
             tryCompare(pp, "phase", "confirm")
             typeCode("111112")
             tryCompare(pp, "phase", "create")
-            verify(!setup.store.passcodeSet)
             verify(pp.message.length > 0)
+            compare(fakeAuth.calls.length, 0)
+            // the install password is kept: only the new code is asked again
+            compare(pp.oldCode, "147147")
         }
 
         function test_passcodeDeleteAndLimit() {
@@ -275,6 +363,45 @@ Item {
             tapIn("page_passcode", "keyDelete")
             tapIn("page_passcode", "keyDelete") // empty: no-op
             compare(pp.entry, "")
+            // the new code stops at six digits
+            enterOld("147147")
+            typeCode("12345")
+            compare(pp.entry, "12345")
+            tapIn("page_passcode", "keyDelete")
+            compare(pp.entry, "1234")
+        }
+
+        // Install passwords may have letters: the keyboard enters them.
+        function test_installPasswordWithKeyboard() {
+            fakeAuth.code = "fp4pass"
+            goTo(3)
+            var pp = page("page_passcode")
+            var link = findChild(pp, "useKeyboard")
+            verify(link.visible)
+            compare(link.text, "Use Keyboard")
+            tapItem(link)
+            verify(pp.keyboardMode)
+            var field = findChild(pp, "oldField")
+            verify(field.activeFocus)
+            verify(!findChild(pp, "keypad").visible)
+            compare(field.echoMode, TextInput.Password)
+            keyClick(Qt.Key_F)
+            keyClick(Qt.Key_P)
+            keyClick(Qt.Key_4)
+            keyClick(Qt.Key_P)
+            keyClick(Qt.Key_A)
+            keyClick(Qt.Key_S)
+            keyClick(Qt.Key_S)
+            compare(pp.entry, "fp4pass")
+            keyClick(Qt.Key_Return)
+            compare(pp.phase, "create")
+            verify(!pp.keyboardMode)
+            verify(findChild(pp, "keypad").visible)
+            typeCode("246810")
+            tryCompare(pp, "phase", "confirm")
+            typeCode("246810")
+            tryCompare(pp, "phase", "set", 3000)
+            compare(fakeAuth.calls, ["fp4pass>246810:digits"])
         }
 
         function test_passcodeCanBeSkipped() {
@@ -282,17 +409,37 @@ Item {
             tapIn("page_passcode", "secondary") // Set Up Later
             compare(setup.step, 4)
             verify(!setup.store.passcodeSet)
+            compare(fakeAuth.calls.length, 0)
         }
 
         function test_changePasscode() {
             goTo(3)
+            var pp = page("page_passcode")
+            enterOld("147147")
             typeCode("222333")
-            tryCompare(page("page_passcode"), "phase", "confirm")
+            tryCompare(pp, "phase", "confirm")
             typeCode("222333")
-            tryCompare(page("page_passcode"), "phase", "set")
+            tryCompare(pp, "phase", "set", 3000)
             tapIn("page_passcode", "secondary") // Change Passcode
-            compare(page("page_passcode").phase, "create")
-            verify(!setup.store.passcodeSet)
+            compare(pp.phase, "old")
+            compare(findChild(pp, "title").text, "Enter Your Passcode")
+            // the old password is now the passcode just set
+            enterOld("222333")
+            typeCode("444555")
+            tryCompare(pp, "phase", "confirm")
+            typeCode("444555")
+            tryCompare(pp, "phase", "set", 3000)
+            compare(fakeAuth.code, "444555")
+            compare(fakeAuth.calls, ["147147>222333:digits", "222333>444555:digits"])
+        }
+
+        // Shown only when something can change the passcode (services' PasscodeAuth or a Registry entry).
+        function test_passcodeStepFollowsBackend() {
+            var a = createTemporaryObject(assistantComponent, root, { visible: false })
+            verify(a !== null)
+            compare(a.passcodeStepEnabled, a.store.passcodeAuth !== null)
+            a.store.passcodeAuth = fakeAuth
+            verify(a.passcodeStepEnabled)
         }
 
         function test_appearanceLive() {

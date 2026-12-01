@@ -21,6 +21,10 @@ Item {
             ShellState.reset()
             LockAuth.reset()
             LockAuth.passcodeSet = false
+            LockAuth.formatKnown = true
+            LockAuth.clearSessionFormat()
+            LockAuth.lockoutScale = 1
+            LockFace.resetForTesting()
             Flashlight.on = false
             AppWindowModel.closeAll()
             // Most tests act on single cards: list mode (the default "stack" has tests of its own).
@@ -30,10 +34,16 @@ Item {
         }
         function cleanup() {
             SettingsStore.remove("notifications.lockDisplay")
+            SettingsStore.remove("notifications.previews")
             ExternalSettings.end()
             Passcode.clear()
             LockAuth.reset()
             LockAuth.passcodeSet = false
+            LockAuth.formatKnown = true
+            LockAuth.clearSessionFormat()
+            LockAuth.lockoutScale = 1
+            LockFace.resetForTesting()
+            ShellState.reduceMotion = false
             Flashlight.on = false
             AppWindowModel.closeAll()
         }
@@ -276,13 +286,14 @@ Item {
             compare(findChild(lock, "lockLayer").y, 0)
         }
 
-        // No success haptic (the layer flying away is the feedback), no key ticks by default.
+        // One quiet success haptic (biometrics 4.4 / 7.5), no key ticks by default.
         function test_correctCodeUnlocks() {
             openPad()
             const ticks = Haptics.eventCount
             typeCode("123456")
             tryVerify(function() { return !ShellState.locked })
-            compare(Haptics.eventCount, ticks)
+            compare(Haptics.eventCount, ticks + 1)
+            compare(Haptics.lastEvent, "notification-success")
             compare(LockAuth.failedAttempts, 0)
         }
 
@@ -445,12 +456,10 @@ Item {
         }
 
         function test_escalatingLockout() {
-            compare(LockAuth.lockoutSecondsFor(4), 0)
-            compare(LockAuth.lockoutSecondsFor(5), 30)
-            compare(LockAuth.lockoutSecondsFor(6), 60)
-            compare(LockAuth.lockoutSecondsFor(7), 300)
-            compare(LockAuth.lockoutSecondsFor(8), 900)
-            compare(LockAuth.lockoutSecondsFor(9), 3600)
+            // biometrics spec 4.6: 1-4 none, 5: 1 min, 6: 5 min, 7 and 8: 15 min, 9+: 1 h
+            var table = [0, 0, 0, 0, 0, 60, 300, 900, 900, 3600, 3600]
+            for (var f = 1; f < table.length; ++f)
+                compare(LockAuth.lockoutSecondsFor(f), table[f], "failures " + f)
             compare(LockAuth.lockoutSecondsFor(40), 3600)
 
             openPad()
@@ -918,5 +927,529 @@ Item {
             verify(list !== null)
             verify(list.y + list.height <= root.height - 100)
         }
+
+        // ------------------------------------- passcode entry (biometrics spec 4) ---
+        function test_autoSubmitSixDigits() {
+            openPad()
+            verify(!findChild(lock, "passcodeOk").visible, "no OK key in digits mode")
+            var spy = createTemporaryObject(spyComponent, root, { target: LockAuth, signalName: "verified" })
+            typeCode("12345")
+            wait(50)
+            compare(spy.count, 0)
+            tapKey("6")
+            // nothing else typed or tapped: the code goes in on its own
+            tryCompare(spy, "count", 1)
+            tryVerify(function() { return !ShellState.locked })
+        }
+        function test_autoSubmitFourDigits() {
+            LockAuth.passcodeSet = true
+            LockAuth.chooseFormat("digits", 4)
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            compare(pad.digits, 4)
+            compare(findChild(pad, "passcodeDots").children.length - 1, 4)   // 4 dots (+ the Repeater)
+            typeCode("1234")
+            // 4 digits are a whole code: submitted (and wrong for the mock's 123456)
+            tryCompare(LockAuth, "failedAttempts", 1)
+            tryCompare(pad, "entered", "", 3000)
+        }
+        // Custom format: OK sits in the keypad grid right of 0, above Cancel; disabled while empty.
+        function test_customModeShowsOkInGrid() {
+            LockAuth.variableLength = true
+            openPad()
+            var ok = findChild(lock, "passcodeOk")
+            verify(ok.visible)
+            var okc = center(ok)
+            var zero = center(findChild(lock, "key0"))
+            var cancel = center(findChild(lock, "passcodeCancel"))
+            verify(okc.x > zero.x + 78, "right of 0: " + okc.x + " vs " + zero.x)
+            verify(Math.abs(okc.y - zero.y) < 1, "same row as 0")
+            verify(okc.y < cancel.y, "above Cancel")
+            // the cell left of 0 is empty (face key only when face unlock is allowed)
+            verify(!findChild(lock, "passcodeFaceKey").visible)
+        }
+        function test_okDisabledWhenEmpty() {
+            LockAuth.variableLength = true
+            openPad()
+            var ok = findChild(lock, "passcodeOk")
+            compare(ok.opacity, 0.3)
+            var spy = createTemporaryObject(spyComponent, root, { target: LockAuth, signalName: "verified" })
+            var p = center(ok)
+            mouseClick(root, p.x, p.y)
+            wait(50)
+            compare(spy.count, 0)
+            tapKey("1")
+            tryCompare(ok, "opacity", 1)
+        }
+        function test_inputIgnoredWhileVerifying() {
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            typeCode("12345")
+            // a check is running (another code): taps are dropped, not queued
+            LockAuth.verify("000000")
+            verify(LockAuth.busy)
+            verify(!pad.accepting)
+            tapKey("9")
+            compare(pad.entered, "12345")
+            tryVerify(function() { return !LockAuth.busy })
+            // that code was wrong: the pad shook and emptied, then takes input again
+            tryVerify(function() { return pad.accepting }, 3000)
+            compare(pad.entered, "")
+            typeCode("123456")
+            tryVerify(function() { return !ShellState.locked })
+        }
+        // Wrong code: shake under way at 50 ms, every dot empties together at 380 ms.
+        function test_wrongCodeClearsAll() {
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            typeCode("111111")
+            tryCompare(LockAuth, "failedAttempts", 1)
+            const t0 = Date.now()
+            compare(Haptics.lastEvent, "notification-error")
+            wait(50)
+            verify(Math.abs(pad.shakeOffset) > 0.5, "shaking: " + pad.shakeOffset)
+            compare(pad.entered, "111111", "dots stay filled during the shake")
+            // input is not taken while the dots shake
+            tapKey("4")
+            compare(pad.entered, "111111")
+            tryCompare(pad, "entered", "", 2000)
+            verify(Date.now() - t0 >= 300, "cleared after " + (Date.now() - t0) + " ms")
+            tryVerify(function() { return pad.accepting })
+            tapKey("4")
+            compare(pad.entered, "4")
+        }
+        // Assumed format: two wrong codes turn the message line into "Passcode Options".
+        function test_passcodeOptionsAfterTwoFailuresWhenAssumed() {
+            LockAuth.formatKnown = false
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            var options = findChild(lock, "passcodeOptions")
+            verify(!options.visible)
+            typeCode("000000")
+            tryCompare(LockAuth, "failedAttempts", 1)
+            tryCompare(pad, "entered", "", 3000)
+            verify(!options.visible)
+            compare(findChild(lock, "passcodeMessage").text, "1 Failed Passcode Attempt")
+            typeCode("000000")
+            tryCompare(LockAuth, "failedAttempts", 2)
+            tryVerify(function() { return options.visible })
+            compare(options.text, "Passcode Options")
+            compare(options.Accessible.role, Accessible.Button)
+            verify(!findChild(lock, "passcodeMessage").visible)
+        }
+        function test_noPasscodeOptionsWhenFormatKnown() {
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            for (var n = 1; n <= 3; ++n) {
+                typeCode("000000")
+                tryCompare(LockAuth, "failedAttempts", n)
+                tryCompare(pad, "entered", "", 3000)
+            }
+            verify(!findChild(lock, "passcodeOptions").visible)
+            compare(findChild(lock, "passcodeMessage").text, "3 Failed Passcode Attempts")
+        }
+        function test_optionsSwitchToCustom() {
+            LockAuth.formatKnown = false
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            for (var n = 1; n <= 2; ++n) {
+                typeCode("000000")
+                tryCompare(LockAuth, "failedAttempts", n)
+                tryCompare(pad, "entered", "", 3000)
+            }
+            var options = findChild(lock, "passcodeOptions")
+            tryVerify(function() { return options.visible })
+            var p = center(options)
+            mouseClick(root, p.x, p.y)
+            var sheet = findChild(lock, "passcodeOptionsSheet")
+            tryVerify(function() { return sheet.visible && pad.optionsOpen })
+            verify(findChild(sheet, "passcodeOption4").visible)
+            verify(findChild(sheet, "passcodeOption6").visible)
+            var custom = findChild(sheet, "passcodeOptionCustom")
+            tryVerify(function() { var c = center(custom); return c.y < root.height - 40 && c.y > 400 }, 3000)
+            p = center(custom)
+            mouseClick(root, p.x, p.y)
+            tryVerify(function() { return !pad.optionsOpen })
+            verify(LockAuth.variableLength)
+            compare(LockAuth.sessionFormat, "custom")
+            var ok = findChild(lock, "passcodeOk")
+            verify(ok.visible)
+            // a custom-length code: no auto-submit at 6, OK sends it; the format is learned
+            typeCode("123456")
+            wait(50)
+            verify(ShellState.locked)
+            p = center(ok)
+            mouseClick(root, p.x, p.y)
+            tryVerify(function() { return !ShellState.locked })
+            verify(LockAuth.formatKnown)
+            compare(LockAuth.sessionFormat, "")
+            // 6 digits typed: learned as digits / 6 (only the length is stored)
+            compare(LockAuth.kind, "digits")
+            compare(LockAuth.digits, 6)
+        }
+        function test_optionsSheetCancel() {
+            LockAuth.formatKnown = false
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            for (var n = 1; n <= 2; ++n) {
+                typeCode("000000")
+                tryCompare(LockAuth, "failedAttempts", n)
+                tryCompare(pad, "entered", "", 3000)
+            }
+            var p = center(findChild(lock, "passcodeOptions"))
+            mouseClick(root, p.x, p.y)
+            var cancel = findChild(lock, "passcodeOptionsCancel")
+            tryVerify(function() { var c = center(cancel); return c.y < root.height - 20 }, 3000)
+            wait(400)
+            p = center(cancel)
+            mouseClick(root, p.x, p.y)
+            tryVerify(function() { return !pad.optionsOpen })
+            compare(LockAuth.sessionFormat, "")
+            compare(LockAuth.digits, 6)
+        }
+        // Delays: "Phone Unavailable", "Try again in N minutes", keypad at 40 %.
+        function test_lockoutTitleAndMinutes() {
+            compare(lock._lockoutText(59), "Try again in 1 minute")
+            compare(lock._lockoutText(61), "Try again in 2 minutes")
+            compare(lock._lockoutText(300), "Try again in 5 minutes")
+            compare(lock._lockoutText(899), "Try again in 15 minutes")
+            compare(lock._lockoutText(3600), "Try again in 1 hour")
+            compare(lock._lockoutText(3601), "Try again in 1 hour")
+            LockAuth.lockoutScale = 0.05   // 5th failure: 3 s instead of 1 min
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            for (var n = 1; n <= 5; ++n) {
+                typeCode("000000")
+                tryCompare(LockAuth, "failedAttempts", n)
+                tryCompare(pad, "entered", "", 3000)
+            }
+            verify(LockAuth.lockedOut)
+            compare(findChild(lock, "passcodeTitle").text, "Phone Unavailable")
+            compare(findChild(lock, "passcodeMessage").text, "Try again in 1 minute")
+            tryCompare(findChild(lock, "passcodeKeypad"), "opacity", 0.4, 2000)
+            // the delay ends on its own; the count stays until a right code
+            tryVerify(function() { return !LockAuth.lockedOut }, 8000)
+            tryCompare(findChild(lock, "passcodeTitle"), "text", "Enter Passcode", 2000)
+            compare(findChild(lock, "passcodeMessage").text, "5 Failed Passcode Attempts")
+            tryCompare(findChild(lock, "passcodeKeypad"), "opacity", 1, 2000)
+        }
+        // Quick answers never dim the keypad (no flicker): it only fades after 150 ms of checking.
+        function test_quickVerifyDoesNotDim() {
+            openPad()
+            var keypad = findChild(lock, "passcodeKeypad")
+            var minOpacity = 1
+            typeCode("111111")
+            for (var i = 0; i < 20; ++i) {
+                minOpacity = Math.min(minOpacity, keypad.opacity)
+                wait(10)
+            }
+            verify(minOpacity > 0.99, "dimmed to " + minOpacity)
+        }
+
+        // --------------------------------- keyboard entry (custom, task LS-4) ---
+        function test_keyboardEntryForLetterPasswords() {
+            LockAuth.variableLength = true
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            var link = findChild(lock, "passcodeUseKeyboard")
+            verify(link.visible)
+            compare(link.text, "Use Keyboard")
+            var p = center(link)
+            mouseClick(root, p.x, p.y)
+            verify(pad.keyboardMode)
+            var field = findChild(lock, "passcodeField")
+            verify(field.visible && field.activeFocus)
+            verify(!findChild(lock, "passcodeKeypad").visible)
+            compare(field.echoMode, TextInput.Password)
+            // letters reach the check (the mock's code is 123456: wrong)
+            keyClick(Qt.Key_A)
+            keyClick(Qt.Key_B)
+            keyClick(Qt.Key_7)
+            compare(field.text, "ab7")
+            keyClick(Qt.Key_Return)
+            tryCompare(LockAuth, "failedAttempts", 1)
+            tryCompare(field, "text", "", 3000)
+            for (var i = 1; i <= 6; ++i)
+                keyClick(Qt.Key_0 + i)
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return !ShellState.locked })
+            verify(!pad.keyboardMode)
+        }
+        function test_keyboardModeBackToKeypad() {
+            LockAuth.variableLength = true
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            var link = findChild(lock, "passcodeUseKeyboard")
+            var p = center(link)
+            mouseClick(root, p.x, p.y)
+            verify(pad.keyboardMode)
+            compare(link.text, "Use Keypad")
+            p = center(link)
+            mouseClick(root, p.x, p.y)
+            verify(!pad.keyboardMode)
+            verify(findChild(lock, "passcodeKeypad").visible)
+            verify(!findChild(lock, "passcodeField").activeFocus)
+            // not offered in digits mode
+            LockAuth.variableLength = false
+            verify(!link.visible)
+        }
+
+        // ---------------------------------------- face unlock (biometrics 7) ---
+        function faceOn(latency) {
+            LockAuth.passcodeSet = true
+            LockFace.mockEnrolled = true
+            LockFace.enabled = true
+            LockFace.mockLatencyMs = latency === undefined ? 100 : latency
+        }
+        function wake() {
+            ShellState.screenOn = false
+            ShellState.screenOn = true
+        }
+        function test_noPadlockWhenFaceOff() {
+            LockAuth.passcodeSet = true
+            verify(!findChild(lock, "lockGlyph").visible)
+            faceOn()
+            verify(findChild(lock, "lockGlyph").visible)
+            compare(findChild(lock, "lockGlyph").Accessible.name, "Locked")
+            var g = findChild(lock, "lockGlyph").mapToItem(root, 0, 0)
+            compare(g.y, 50)
+            verify(Math.abs(g.x + 11 - root.width / 2) < 1)
+        }
+        function test_wakeScansAndMatchOpensPadlock() {
+            faceOn()
+            var glyph = findChild(lock, "lockGlyph")
+            wake()
+            compare(LockFace.state, "FaceScanning")
+            compare(LockFace.source.lastReason, "wake")
+            tryVerify(function() { return LockFace.matched })
+            verify(glyph.open)
+            tryVerify(function() { return glyph.openAmount > 0.9 })
+            compare(glyph.Accessible.name, "Unlocked")
+            var hint = findChild(lock, "lockOpenHint")
+            tryVerify(function() { return hint.visible && hint.opacity > 0.9 })
+            compare(hint.text, "Swipe up to open")
+            verify(!findChild(lock, "lockHint").visible)
+            verify(ShellState.locked, "a match alone never unlocks (Open on Match off)")
+            // the screen going off ends the match; the padlock closes without animation
+            ShellState.screenOn = false
+            verify(!LockFace.matched)
+            compare(glyph.openAmount, 0)
+        }
+        function test_swipeUnlocksWithoutPadWhenMatched() {
+            faceOn()
+            wake()
+            tryVerify(function() { return LockFace.matched })
+            // the layer follows the finger 1:1 like a phone without passcode
+            mousePress(root, 196, 840)
+            for (var i = 1; i <= 5; ++i) {
+                mouseMove(root, 196, 840 - i * 30)
+                wait(5)
+            }
+            verify(Math.abs(lock.lift - 150) < 20, "lift " + lock.lift)
+            compare(lock.padShown, 0)
+            for (i = 6; i <= 10; ++i) {
+                mouseMove(root, 196, 840 - i * 30)
+                wait(5)
+            }
+            mouseRelease(root, 196, 540)
+            verify(!lock.padOpen)
+            tryVerify(function() { return !ShellState.locked })
+            compare(LockFace.state, "FaceIdle")
+        }
+        function test_matchWhilePadOpenUnlocks() {
+            faceOn(400)
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            // the swipe up started a rescan ("pad"); the user types meanwhile
+            compare(LockFace.source.lastReason, "pad")
+            tapKey("1"); tapKey("2")
+            compare(pad.entered, "12")
+            const haptics = Haptics.eventCount
+            tryVerify(function() { return LockFace.matched || !ShellState.locked }, 3000)
+            // the digits are dropped and the layer leaves from the pad, no haptic
+            tryVerify(function() { return !ShellState.locked })
+            compare(Haptics.eventCount, haptics)
+            compare(LockAuth.failedAttempts, 0)
+        }
+        function test_padRescansOnlyOnce() {
+            faceOn(100)
+            LockFace.mockResult = "nomatch"
+            openPad()
+            tryCompare(LockFace, "state", "FaceFailed")
+            compare(LockFace.source.scanCount, 1)
+            var p = center(findChild(lock, "passcodeCancel"))
+            mouseClick(root, p.x, p.y)
+            tryCompare(lock, "padShown", 0, 3000)
+            openPad()
+            wait(50)
+            compare(LockFace.source.scanCount, 2, "reopening the pad rescans once more")
+            tryCompare(LockFace, "state", "FaceFailed")
+            compare(LockFace.failedAttempts, 2)
+        }
+        function test_faceKeyOnlyWhenAllowed() {
+            LockAuth.passcodeSet = true
+            openPad()
+            var key = findChild(lock, "passcodeFaceKey")
+            verify(!key.visible, "face off")
+            faceOn(150)
+            verify(key.visible)
+            compare(key.Accessible.name, "Try face unlock again")
+            // left of 0, same row
+            var k = center(key), zero = center(findChild(lock, "key0"))
+            verify(k.x < zero.x - 78 && Math.abs(k.y - zero.y) < 1)
+            // tapping it scans ("pad")
+            LockFace.mockResult = "nomatch"
+            var p = center(key)
+            mouseClick(root, p.x, p.y)
+            compare(LockFace.state, "FaceScanning")
+            tryCompare(LockFace, "state", "FaceFailed")
+            // the policy wants the passcode: no face key
+            LockFace.mockRequireReason = "boot"
+            verify(!key.visible)
+        }
+        function test_requireReasonMessage() {
+            faceOn()
+            LockFace.mockRequireReason = "boot"
+            openPad()
+            var msg = findChild(lock, "passcodeMessage")
+            compare(msg.text, "Your passcode is required after a restart")
+            LockFace.mockRequireReason = "idle"
+            compare(msg.text, "Your passcode is required after 48 hours")
+            LockFace.mockRequireReason = "faceFailures"
+            compare(msg.text, "Face not recognized. Enter your passcode.")
+            LockFace.mockRequireReason = "lockdown"
+            compare(msg.text, "Your passcode is required")
+            // failures win over the reason (4.7)
+            typeCode("000000")
+            tryCompare(LockAuth, "failedAttempts", 1)
+            compare(msg.text, "1 Failed Passcode Attempt")
+            // and the resting screen stays quiet: padlock closed, no scan
+            verify(!findChild(lock, "passcodeFaceKey").visible)
+        }
+        function test_powerMenuForcesPasscode() {
+            faceOn()
+            ShellState.powerMenuOpen = true
+            ShellState.powerMenuOpen = false
+            compare(LockFace.requireReason, "lockdown")
+            verify(!LockFace.allowed)
+            wake()
+            compare(LockFace.state, "FaceIdle", "no scan while the passcode is required")
+            // a right passcode clears it
+            openPad()
+            typeCode("123456")
+            tryVerify(function() { return !ShellState.locked })
+            compare(LockFace.requireReason, "")
+        }
+        function test_noScanArcBefore500ms() {
+            faceOn(1200)
+            var glyph = findChild(lock, "lockGlyph")
+            var arc = findChild(lock, "lockScanArc")
+            wake()
+            verify(LockFace.scanning)
+            wait(300)
+            verify(!arc.visible, "no arc for quick results")
+            tryVerify(function() { return arc.visible }, 1500)
+            tryVerify(function() { return LockFace.matched }, 3000)
+            tryVerify(function() { return !arc.visible }, 1000)
+        }
+        // Automatic (wake) failures are silent; a scan the user asked for buzzes. The padlock shakes either way.
+        function test_autoFailNoHaptic() {
+            faceOn(100)
+            LockFace.mockResult = "nomatch"
+            var glyph = findChild(lock, "lockGlyph")
+            const before = Haptics.eventCount
+            wake()
+            tryCompare(LockFace, "state", "FaceFailed")
+            var moved = false
+            for (var i = 0; i < 20 && !moved; ++i) {
+                moved = Math.abs(glyph.shakeOffset) > 0.5
+                wait(10)
+            }
+            verify(moved, "padlock shakes")
+            wait(100)
+            compare(Haptics.eventCount, before)
+        }
+        function test_tapRetryFailHaptic() {
+            faceOn(100)
+            LockFace.mockResult = "nomatch"
+            wake()
+            tryCompare(LockFace, "state", "FaceFailed")
+            const before = Haptics.eventCount
+            var p = center(findChild(lock, "lockGlyph"))
+            mouseClick(root, p.x, p.y)
+            compare(LockFace.state, "FaceScanning")
+            compare(LockFace.source.lastReason, "tap")
+            tryCompare(LockFace, "state", "FaceFailed")
+            tryCompare(Haptics, "lastEvent", "notification-error")
+            compare(Haptics.eventCount, before + 1)
+            verify(ShellState.locked)
+            verify(!lock.hintShown, "the padlock tap is not a wallpaper tap")
+        }
+        function test_cameraBusyShowsUnavailableOnPad() {
+            faceOn(50)
+            LockFace.mockResult = "busy"
+            openPad()
+            tryCompare(LockFace, "state", "FaceCameraBusy")
+            var msg = findChild(lock, "passcodeMessage")
+            compare(msg.text, "Face unlock unavailable")
+            var key = findChild(lock, "passcodeFaceKey")
+            verify(key.visible)
+            verify(key.children[0].opacity < 0.5, "face key dimmed")
+            tryCompare(msg, "text", "", 5000)
+        }
+        function test_blinkHint() {
+            faceOn(1500)
+            LockFace.requireBlink = true
+            wake()
+            tryCompare(LockFace, "state", "FaceAwaitingBlink", 3000)
+            var hint = findChild(lock, "lockOpenHint")
+            verify(!hint.visible)
+            tryVerify(function() { return hint.visible && hint.text === "Blink to unlock" }, 2500)
+            tryVerify(function() { return LockFace.matched }, 3000)
+            compare(hint.text, "Swipe up to open")
+        }
+        // Open on Match (LS-3): the match alone unlocks, no drag.
+        function test_openOnMatchUnlocks() {
+            faceOn(100)
+            LockFace.openOnMatch = true
+            wake()
+            tryVerify(function() { return !ShellState.locked }, 3000)
+            compare(LockFace.state, "FaceIdle")
+        }
+        // A match reveals "When Unlocked" previews on the lock screen (7.4, NT-1).
+        function test_matchRevealsPreviews() {
+            NotificationStore.clear()
+            SettingsStore.setValue("notifications.previews", "whenUnlocked")
+            NotificationStore.notify("Messages", "Alex", "See you at eight", "", "org.tessera.mock.messages")
+            var list = findChild(lock, "lockNotifications")
+            tryCompare(list, "count", 1)
+            verify(NotificationStore.previewsHidden)
+            var body = null
+            tryVerify(function() { body = findChild(list, "cardBody"); return body !== null })
+            compare(body.text, "Notification")
+            faceOn(100)
+            wake()
+            tryVerify(function() { return LockFace.matched })
+            verify(NotificationStore.lockAuthenticated)
+            verify(!NotificationStore.previewsHidden)
+            tryCompare(body, "text", "See you at eight")
+            ShellState.screenOn = false
+            verify(NotificationStore.previewsHidden)
+            compare(body.text, "Notification")
+            NotificationStore.clear()
+        }
+        function test_reduceMotionCrossfadesPadlock() {
+            ShellState.reduceMotion = true
+            faceOn(100)
+            var glyph = findChild(lock, "lockGlyph")
+            wake()
+            tryVerify(function() { return LockFace.matched })
+            // no swing, no bump: the open shackle crossfades in
+            compare(glyph.openAmount, 1)
+            var shackle = findChild(glyph, "lockGlyphShackle")
+            tryCompare(shackle, "opacity", 1, 1000)
+        }
     }
+
+    Component { id: spyComponent; SignalSpy {} }
 }

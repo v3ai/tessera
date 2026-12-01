@@ -26,7 +26,7 @@ Item {
 
     // Settings > Notifications > Show Previews (always / when unlocked / never): hidden, the card
     // shows the app name and "Notification" (or the app's own hint) and no picture.
-    readonly property bool previewHidden: NotificationStore.previewsHidden
+    readonly property bool previewHidden: _hidden
     readonly property string shownTitle: previewHidden ? (notification.appName || "")
                                                        : (notification.summary || notification.appName || "")
     readonly property string shownBody: previewHidden ? (notification.hiddenBody || qsTr("Notification"))
@@ -60,9 +60,52 @@ Item {
     signal actionTriggered(string key)
 
     implicitWidth: 371
-    implicitHeight: Math.max(NotificationActions.minCardHeight,
+    // The height the content needs; implicitHeight follows it (on a spring during a reveal).
+    readonly property real naturalHeight: Math.max(NotificationActions.minCardHeight,
                              pad * 2 + textHeight + actionBox.height + (actionBox.height > 0 ? Theme.spacing.s : 0),
                              picture.length > 0 ? pad * 2 + NotificationActions.thumbSize : 0)
+    implicitHeight: revealing ? revealHeight.value : naturalHeight
+
+    // Previews revealed while still locked (face match, biometrics spec 7.4): the text cross-fades
+    // to the full content (Motion.normal) and the height springs to its new size (Motion.standard).
+    // Hiding again (screen off, re-lock) is silent: no animation.
+    // True from a reveal until the height spring has settled.
+    property bool revealing: false
+    property bool _hidden: true
+    Component.onCompleted: _hidden = NotificationStore.previewsHidden
+    Connections {
+        target: NotificationStore
+        function onPreviewsChanged() { root._syncHidden() }
+    }
+    function _syncHidden() {
+        const hidden = NotificationStore.previewsHidden
+        if (hidden === _hidden)
+            return
+        if (hidden || !visible) {
+            revealing = false
+            revealFade.stop()
+            column.opacity = 1
+            _hidden = hidden
+            return
+        }
+        // Start the spring at the current (hidden) height, then show the content.
+        revealHeight.snapTo(implicitHeight)
+        revealing = true
+        _hidden = false
+        revealHeight.animateTo(naturalHeight)
+        revealFade.restart()
+    }
+    onNaturalHeightChanged: if (revealing) revealHeight.animateTo(naturalHeight)
+    SpringValue {
+        id: revealHeight
+        preset: Motion.standard
+        onRunningChanged: if (!running && root.revealing) root.revealing = false
+    }
+    SequentialAnimation {
+        id: revealFade
+        NumberAnimation { target: column; property: "opacity"; to: 0.0; duration: 0 }
+        NumberAnimation { target: column; property: "opacity"; to: 1.0; duration: Motion.normal }
+    }
 
     Material {
         anchors.fill: parent

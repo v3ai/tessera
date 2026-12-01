@@ -20,7 +20,6 @@ Item {
     property real threshold: 0.9
     // A highlight band sweeps the label (the hint that it slides).
     property bool shimmer: true
-    property bool enabled: true
     readonly property real progress: travel > 0 ? Motion.clamp(spring.value / travel, 0, 1) : 0
     readonly property bool dragging: drag.active
     readonly property bool committedState: _committed

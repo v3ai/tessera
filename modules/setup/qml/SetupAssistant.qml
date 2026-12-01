@@ -39,10 +39,10 @@ Item {
         step = Motion.clamp(n, 0, stepCount - 1)
         track.animateTo(step, velocity)
     }
-    // The passcode step is skipped until a shared Passcode service lets the lock screen
-    // enforce the code (docs/core-requests/setup.md, blocking). A code that locks nothing
-    // would be a false promise.
-    property bool passcodeStepEnabled: false
+    // The passcode step changes the account password through services' PasscodeAuth
+    // (docs/specs/biometrics.md, SU-1), which the lock screen verifies against. Without it
+    // (older services) the step is skipped: a code that locks nothing would be a false promise.
+    property bool passcodeStepEnabled: store.passcodeAuth !== null
     function next() {
         if (step < stepCount - 1) {
             Haptics.selection()

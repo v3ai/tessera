@@ -4,6 +4,7 @@
 #include <QDBusUnixFileDescriptor>
 #include <QObject>
 #include <QPointer>
+#include <QQmlEngine>
 #include <QWindow>
 #include <QPointF>
 #include <QTimer>
@@ -60,6 +61,11 @@ class PowerController : public QObject
     // page flips on a dead CRTC). Automatic on kms; renderGateEnabled forces it.
     Q_PROPERTY(bool renderGated READ renderGated NOTIFY renderGatedChanged)
     Q_PROPERTY(bool renderGateEnabled MEMBER m_renderGateEnabled NOTIFY renderGatedChanged)
+    // Face unlock (docs/specs/biometrics.md 3.5, task PW-1): the object told about wake intents
+    // (`scan("wake")` on a power-key press while blanked, before the display ramps up) and the
+    // power menu (`requirePasscode("lockdown")`). Default: services' FaceAuth singleton, else the
+    // "FaceAuth" Registry entry (the lock screen's stand-in). Writable for tests.
+    Q_PROPERTY(QObject *faceAuth READ faceAuth WRITE setFaceAuth NOTIFY faceAuthChanged)
 
 public:
     static PowerController *instance();
@@ -78,6 +84,8 @@ public:
     void setSuspendEnabled(bool on);
     bool dimmed() const { return m_dimmed; }
     bool ringSilenced() const { return m_ringSilenced; }
+    QObject *faceAuth() const;
+    void setFaceAuth(QObject *face);
 
     // Hook up keys, input filter, telephony and the proximity sensor
     // (idempotent). Called by PowerLayer.
@@ -117,6 +125,7 @@ Q_SIGNALS:
     void dimmedChanged();
     void ringSilencedChanged();
     void renderGatedChanged();
+    void faceAuthChanged();
     void powerOffRequested();
     void rebootRequested();
     void emergencyRequested();
@@ -146,6 +155,7 @@ private:
     void doSuspend();
     bool callActive() const; // dialing, active or held (an ear may be on the phone)
     bool callBusy() const;   // anything but idle
+    void faceCall(const char *method, const QString &arg) const;
 
     bool m_started = false;
     int m_unlockedTimeoutMs = 30000; // 0 = never (Settings auto-lock)
@@ -182,4 +192,7 @@ private:
     QList<QPointer<QWindow>> m_gatedWindows;
     QString m_backlightDev;
     QDBusUnixFileDescriptor m_sleepFd;
+    QPointer<QObject> m_faceOverride;
+    QPointer<QQmlEngine> m_engine;
+    mutable QPointer<QObject> m_faceService;
 };

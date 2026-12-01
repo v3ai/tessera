@@ -26,7 +26,27 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
     `displayMode`, `effectiveMode`, `listForced`, `historyShown`, `hintShown`; `unlock(velocity)`,
     `requestUnlock(velocity)`, `openPad()`, `closePad()`, `showCharging()`, `showHistory(on)`, `showHint()`
 - **LockAuth (C++ singleton)**: `passcodeSet`, `backend` ("mock" | "pam" | "unavailable"), `verify(code)` -> `verified(ok)`,
-  `failedAttempts`, `lockedOut`, `lockoutRemaining`, `lockoutSecondsFor(n)`, `reset()`, `mockCode` (123456)
+  `failedAttempts`, `lockedOut`, `lockoutRemaining`, `lockoutSecondsFor(n)`, `reset()`, `mockCode` (123456);
+  format (docs/specs/biometrics.md 4.1): `kind` ("digits" | "custom"), `digits` (4 | 6), `variableLength`, `formatKnown`
+  (writable test hook), `sessionFormat` ("" | "digits4" | "digits6" | "custom"), `learnFormat(code)`,
+  `chooseFormat(kind, length)`, `clearSessionFormat()`, `formatForLength(n)`; `lockoutScale` (test hook), `legacyRecord`,
+  `delegated` (true while forwarding to services' `PasscodeAuth`, see below)
+- **LockFace (C++ singleton)**: the lock screen's view of face unlock (spec 3.5). Forwards to services' `FaceAuth` when that
+  singleton exists (`external` true, `source` = it), else to a built-in fake (`TESSERA_MOCK_FACE=1` enrols it). `backend`,
+  `available`, `enrolled`, `enabled`, `passcodeRequired`, `requireReason` ("" | "boot" | "idle" | "faceFailures" | "lockdown"
+  | "lockout" ...), `allowed`, `state` (the enum key as a string: "FaceIdle", "FaceScanning", "FaceAwaitingBlink",
+  "FaceMatched", "FaceFailed", "FaceNoFace", "FaceTooDark", "FaceCameraBusy", "FaceError"), `scanning`, `matched`,
+  `failedAttempts`, `requireBlink`, `openOnMatch`; `scan(reason)`, `cancel()`, `requirePasscode(reason)`,
+  `notePasscodeUnlock()`, `noteUnlock(method)`, signal `scanFinished(result)`. Fake/test hooks: `mockEnrolled`,
+  `mockAvailable`, `mockResult` ("match" | "nomatch" | "noface" | "dark" | "busy" | "hang"), `mockLatencyMs`, `mockState`,
+  `mockRequireReason`, `resetForTesting()`; `source.lastReason`, `source.scanCount`. Registers its source as Registry
+  `"FaceAuth"` when nobody else did (power finds it there).
+- **LockGlyph** (`lockGlyph`, original drawing): padlock at y 50, `open`, `scanning`, `arcShown`, `openAmount`,
+  `shakeOffset`, `shake()`, signal `tapped()`; children `lockGlyphShackle`, `lockScanArc`. **FaceGlyph**: the face key icon.
+- LockScreen face children: `lockOpenHint` ("Swipe up to open" / "Blink to unlock"); pad children `passcodeFaceKey`,
+  `passcodeOk` (custom: right of 0), `passcodeMessage`, `passcodeTitle`, `passcodeKeypad`, `passcodeOptions`,
+  `passcodeOptionsSheet` (`passcodeOption4`, `passcodeOption6`, `passcodeOptionCustom`, `passcodeOptionsCancel`),
+  `passcodeUseKeyboard`, `passcodeField` / `passcodeFieldBox`
 - **LockMediaPlatter** (`lockMedia`): `compact`, `scrubbing`, `shownPosition`, `backdropSource`; signals
   `openRequested()`, `outputRequested()`, `transportInvoked(action)`; children `lockMediaArt`, `lockMediaTitle`,
   `lockMediaArtist`, `lockMediaInfo`, `lockMediaOutput`, `lockMediaScrubber` (`lockMediaFill`), `lockMediaElapsed`,
@@ -80,6 +100,26 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 ## Passcode backend
 
+**services' PasscodeAuth (when present).** `LockAuth` looks up `Tessera.Services/PasscodeAuth` when the engine creates it
+(`QQmlEngine::singletonInstance`, no link dependency) and then forwards every property and call to it (`delegated` true); the
+rest of this section describes the built-in fallback, which keeps working until services lands and in tests (the
+`tst_lockauth` fake delegate covers the forwarding).
+
+**Format and entry (spec 4).** 4 or 6 digits auto-submit on the last digit (no OK key); custom codes get an OK key in the cell
+right of 0 (dimmed while empty) and a "Use Keyboard" link for letter passwords. The PAM format is stored in settings
+`passcodeFormat` once learned from a correct code (only the length: 4/6 digits -> digits, else custom). Until then the pad
+assumes 6 digits (`formatKnown` false) and after 2 failures the message line becomes "Passcode Options" (4 digits, 6 digits,
+custom, for this session). Wrong code: error haptic, dots shake and all clear together at 380 ms; input is dropped while
+verifying and the keypad dims to 40 % only if the check takes over 150 ms. Delays: none for 1-4 failures, then 1 min, 5 min,
+15 min, 15 min, 1 h ("Phone Unavailable", "Try again in N minutes", keypad at 40 %).
+
+**Face unlock (spec 7).** With face on, a padlock sits above the date; a wake scans once (power sends the intent on the key
+press), a match opens the padlock, shows "Swipe up to open", reveals "When Unlocked" notification previews
+(`NotificationStore.lockAuthenticated`) and lets the swipe unlock without the pad; "Open on Match" unlocks at once. Swiping up
+opens the pad and rescans once; a match while the pad is open unlocks from the pad. The face key (left of 0) retries. Failed
+automatic scans are silent (padlock shake only); scans the user started also buzz. The pad shows why the passcode is needed
+(`requireReason`).
+
 **Device passcode record (wins when set).** When the shared record `passcode` in `settings.json` exists (written by the Settings app
 or the setup assistant, core `Passcode`), `LockAuth.passcodeSet` is true, the pad takes the record's length (`LockAuth.digits`, no OK
 key) and the code is checked by `Passcode.verifyAsync` (PBKDF2 off the GUI thread, its own back-off); setting, changing or removing
@@ -87,7 +127,7 @@ it in Settings applies at once. Only without a record do PAM / mock below decide
 
 Mock (`TESSERA_MOCK=1`): code `123456`; passcode off unless `TESSERA_MOCK_PASSCODE=1` (tests/shots set `LockAuth.passcodeSet`).
 Real: PAM service `tessera` (`/etc/pam.d/tessera`, shipped as `packaging/pam.d/tessera` and installed by the build), the typed
-digits are the account password (any length: the pad does not auto-submit with PAM, an OK key does; keep it numeric, the pad has no letters), authenticated on a worker thread (the conversation answers password prompts, ignores
+code is the account password (format as above; letters through "Use Keyboard"), authenticated on a worker thread (the conversation answers password prompts, ignores
 info/error text, fails on anything else; unit-tested in `tests/tst_lockauth.cpp`). The passcode is ON by default whenever the PAM service is usable; set `[lock] passcode=false` in
 `~/.config/tessera/lockscreen.conf` to turn it off.
 
@@ -108,7 +148,8 @@ account  required pam_unix.so
 
 ## ShellState
 
-Reads: locked, screenOn, darkMode, reduceMotion; Services: Media, Flashlight, Battery (charging); AppModel (camera)
+Reads: locked, screenOn, darkMode, reduceMotion, powerMenuOpen; Services: Media, Flashlight, Battery (charging); AppModel (camera);
+FaceAuth / PasscodeAuth when services provides them. Also sets `NotificationStore.lockAuthenticated` (face match while locked).
 
 Writes: locked (false on successful unlock); lockProgress; pendingLaunchAppId (camera button sets it; cleared after the app was launched on unlock, or when the unlock is cancelled). Launches go through `ShellState.beginLaunch(appId, launchOrigin)`.
 
@@ -120,7 +161,9 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Optional passcode (PAM service `tessera`; mock accepts 123456) before unlocking
 - lockProgress drives the lock layer up and the home wallpaper zoom
 - Screens: `lock.png`, `lock-passcode.png`, `lock-charging.png` (+ `-light`/`-dark` variants, `lock-dragging.png`),
-  `lock-stack.png`, `lock-history.png`, `lock-dnd.png`, `lock-media.png`, `lock-media-dark.png`
+  `lock-stack.png`, `lock-history.png`, `lock-dnd.png`, `lock-media.png`, `lock-media-dark.png`; face/passcode:
+  `lock-face-scanning.png`, `lock-face-matched.png` (+ `-dark`), `lock-face-failed.png`, `lock-pad-face.png`,
+  `lock-pad-required.png`, `lock-pad-custom.png`, `lock-pad-lockout.png`, `lock-pad-options.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L lockscreen` passes with no QML warnings
 - Existing tests in `modules/lockscreen/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/lockscreen/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -143,5 +186,11 @@ scripts/build.sh && ctest --test-dir build -L lockscreen --output-on-failure
 build/bin/tessera-shot --state '{"locked":true}' --out modules/lockscreen/screens/lock.png
 build/bin/tessera-shot --state '{"locked":true}' --script '[{"drag":{"from":[196,845],"to":[196,300],"ms":250}},{"wait":500}]' --out modules/lockscreen/screens/lock-passcode.png   # with a mock passcode set
 build/bin/tessera-shot --state '{"locked":true}' --set '{"Battery":{"charging":true}}' --out modules/lockscreen/screens/lock-charging.png
+# face unlock (fake FaceAuth): scan arc, then open padlock after a match
+FACE='"Tessera.LockScreen/LockAuth":{"passcodeSet":true},"Tessera.LockScreen/LockFace":{"mockEnrolled":true,"enabled":true'
+WAKE='{"state":{"screenOn":false}},{"wait":100},{"state":{"screenOn":true}}'
+build/bin/tessera-shot --state '{"locked":true}' --set "{$FACE,\"mockLatencyMs\":5000}}" --script "[$WAKE,{\"wait\":900}]" --out modules/lockscreen/screens/lock-face-scanning.png
+build/bin/tessera-shot --state '{"locked":true}' --set "{$FACE,\"mockLatencyMs\":200}}" --script "[$WAKE,{\"wait\":1200}]" --out modules/lockscreen/screens/lock-face-matched.png
+build/bin/tessera-shot --state '{"locked":true}' --set "{$FACE,\"mockRequireReason\":\"boot\"}}" --script '[{"drag":{"from":[196,845],"to":[196,300],"ms":250}},{"wait":700}]' --out modules/lockscreen/screens/lock-pad-required.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```

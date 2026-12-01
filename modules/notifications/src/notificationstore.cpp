@@ -23,6 +23,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
+#include <QMetaProperty>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QUuid>
@@ -167,10 +168,23 @@ NotificationStore::NotificationStore(QObject *parent)
         if (locked == m_locked)
             return;
         const bool before = previewsHidden();
+        const bool authBefore = lockAuthenticated();
         m_locked = locked;
-        if (before != previewsHidden())
+        m_lockAuthenticated = false; // a new lock (or the unlock) starts unauthenticated
+        if (before != previewsHidden() || authBefore != lockAuthenticated())
             Q_EMIT previewsChanged();
     });
+    // ShellState.lockAuthenticated (core request CO-1): followed by name, so this builds before
+    // and after core adds it.
+    const int authIdx = state->metaObject()->indexOfProperty("lockAuthenticated");
+    if (authIdx >= 0) {
+        const QMetaProperty prop = state->metaObject()->property(authIdx);
+        m_stateAuthenticated = prop.read(state).toBool();
+        if (prop.hasNotifySignal()) {
+            const int slot = metaObject()->indexOfMethod("onStateAuthenticatedChanged()");
+            QMetaObject::connect(state, prop.notifySignalIndex(), this, slot);
+        }
+    }
     readPreviews();
     connect(SettingsStore::instance(), &SettingsStore::revisionChanged, this, &NotificationStore::readPreviews);
 }
@@ -198,7 +212,29 @@ void NotificationStore::readPreviews()
 
 bool NotificationStore::previewsHidden() const
 {
-    return m_previewsMode == QLatin1String("never") || (m_previewsMode == QLatin1String("whenUnlocked") && m_locked);
+    return m_previewsMode == QLatin1String("never")
+        || (m_previewsMode == QLatin1String("whenUnlocked") && m_locked && !lockAuthenticated());
+}
+
+void NotificationStore::setLockAuthenticated(bool on)
+{
+    if (m_lockAuthenticated == on)
+        return;
+    const bool before = lockAuthenticated();
+    m_lockAuthenticated = on;
+    if (before != lockAuthenticated())
+        Q_EMIT previewsChanged();
+}
+
+void NotificationStore::onStateAuthenticatedChanged()
+{
+    const bool on = ShellState::instance()->property("lockAuthenticated").toBool();
+    if (on == m_stateAuthenticated)
+        return;
+    const bool before = lockAuthenticated();
+    m_stateAuthenticated = on;
+    if (before != lockAuthenticated())
+        Q_EMIT previewsChanged();
 }
 
 int NotificationStore::recentCount() const

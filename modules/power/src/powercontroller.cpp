@@ -4,6 +4,7 @@
 #include "display.h"
 #include "hardwarekeys.h"
 #include "livesettings.h"
+#include "registry.h"
 #include "session.h"
 #include "shellstate.h"
 #include "telephony.h"
@@ -56,11 +57,48 @@ PowerController *PowerController::instance()
     return s;
 }
 
-PowerController *PowerController::create(QQmlEngine *, QJSEngine *)
+PowerController *PowerController::create(QQmlEngine *engine, QJSEngine *)
 {
     auto *s = instance();
     QJSEngine::setObjectOwnership(s, QJSEngine::CppOwnership);
+    if (!s->m_engine)
+        s->m_engine = engine;
     return s;
+}
+
+QObject *PowerController::faceAuth() const
+{
+    if (m_faceOverride)
+        return m_faceOverride;
+    // services' FaceAuth (looked up by name: it may not exist in this build), else whatever
+    // registered itself as "FaceAuth" (the lock screen's stand-in).
+    if (!m_faceService && m_engine)
+        m_faceService = m_engine->singletonInstance<QObject *>(QLatin1String("Tessera.Services"), QLatin1String("FaceAuth"));
+    if (m_faceService)
+        return m_faceService;
+    return Registry::instance()->object(QStringLiteral("FaceAuth"));
+}
+
+void PowerController::setFaceAuth(QObject *face)
+{
+    if (m_faceOverride == face)
+        return;
+    m_faceOverride = face;
+    Q_EMIT faceAuthChanged();
+}
+
+// face->method(arg) for a C++ invokable taking QString or a QML function (QVariant).
+void PowerController::faceCall(const char *method, const QString &arg) const
+{
+    QObject *face = faceAuth();
+    if (!face)
+        return;
+    const QMetaObject *mo = face->metaObject();
+    const QByteArray m(method);
+    if (mo->indexOfMethod((m + "(QString)").constData()) >= 0)
+        QMetaObject::invokeMethod(face, method, Qt::DirectConnection, Q_ARG(QString, arg));
+    else if (mo->indexOfMethod((m + "(QVariant)").constData()) >= 0)
+        QMetaObject::invokeMethod(face, method, Qt::DirectConnection, Q_ARG(QVariant, QVariant(arg)));
 }
 
 PowerController::PowerController(QObject *parent)
@@ -151,6 +189,9 @@ void PowerController::start()
         m_lastPowerPress = QDateTime::currentMSecsSinceEpoch();
         if (!flag("screenOn")) {
             m_wokeOnPress = true;
+            // Wake intent: the face scan starts with the press, in parallel with the display
+            // ramp (biometrics spec 2.3, PW-1). FaceAuth ignores it when not locked / not allowed.
+            faceCall("scan", QStringLiteral("wake"));
             wake();
         }
     });
@@ -189,7 +230,12 @@ void PowerController::start()
         armIdle();
     });
     connect(state, &ShellState::screenOnChanged, this, [this] { armIdle(); });
-    connect(state, &ShellState::powerMenuOpenChanged, this, [this] { armIdle(); });
+    connect(state, &ShellState::powerMenuOpenChanged, this, [this] {
+        // Opening the power menu is the quick "passcode next time" gesture (5.1 rule 5).
+        if (flag("powerMenuOpen"))
+            faceCall("requirePasscode", QStringLiteral("lockdown"));
+        armIdle();
+    });
     connect(this, &PowerController::idleInhibitorsChanged, this, [this] { armIdle(); });
     connect(this, &PowerController::timeoutsChanged, this, [this] { armIdle(); });
 

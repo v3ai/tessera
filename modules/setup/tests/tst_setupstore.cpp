@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "setupstore.h"
+#include "registry.h"
 
 #include <QCryptographicHash>
 #include <QFile>
@@ -32,6 +33,7 @@ private Q_SLOTS:
         QCOMPARE(t.appearance(), QString("auto"));
         QVERIFY(t.complete());
     }
+    // Legacy API, memory only: the pbkdf2 record is no longer written (biometrics SU-1).
     void passcodeIsHashedAndVerifies()
     {
         QTemporaryDir dir;
@@ -49,44 +51,60 @@ private Q_SLOTS:
         QVERIFY(s.passcodeSet());
         QVERIFY(s.verifyPasscode("482913"));
         QVERIFY(!s.verifyPasscode("482914"));
+        s.setLanguage("de"); // writes the file
         QFile f(path);
         QVERIFY(f.open(QIODevice::ReadOnly));
-        QVERIFY(!f.readAll().contains("482913"));
-        QVERIFY(SetupStore::verifyAt(path, "482913"));
-        QVERIFY(!SetupStore::verifyAt(path, "000000"));
-        QVERIFY(!SetupStore::verifyAt(dir.filePath("none.json"), "482913"));
+        const QByteArray text = f.readAll();
+        QVERIFY(!text.contains("482913"));
+        QVERIFY(!QJsonDocument::fromJson(text).object().contains("passcode"));
+        QVERIFY(!SetupStore::verifyAt(path, "482913"));
         SetupStore t;
         t.setPath(path);
-        QVERIFY(t.passcodeSet());
-        QVERIFY(t.verifyPasscode("482913"));
-        t.clearPasscode();
-        QVERIFY(!SetupStore::verifyAt(path, "482913"));
+        QVERIFY(!t.passcodeSet());
+        s.clearPasscode();
+        QVERIFY(!s.passcodeSet());
     }
-    void usesPbkdf2AndReadsLegacy()
+    // A record written before (Settings, an older setup) stays for the migration (spec 4.8).
+    void keepsLegacyRecord()
     {
         QTemporaryDir dir;
         const QString path = dir.filePath("settings.json");
-        SetupStore s;
-        s.setPath(path);
-        QVERIFY(s.setPasscode("135790"));
-        QFile f(path);
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        const auto pc = QJsonDocument::fromJson(f.readAll()).object()["passcode"].toObject();
-        QCOMPARE(pc["algo"].toString(), QString("pbkdf2-sha256"));
-        QVERIFY(pc["iterations"].toInt() >= 100000);
-        // First-version file (iterated SHA-256, 20000 rounds) still verifies.
         const QByteArray salt = QByteArray::fromHex("00112233445566778899aabbccddeeff");
         QByteArray h = salt + QByteArray("246810");
         for (int i = 0; i < 20000; ++i)
             h = QCryptographicHash::hash(h + salt, QCryptographicHash::Sha256);
-        const QString legacy = dir.filePath("legacy.json");
-        QFile l(legacy);
+        QFile l(path);
         QVERIFY(l.open(QIODevice::WriteOnly));
         l.write(QJsonDocument(QJsonObject{{"passcode", QJsonObject{{"algo", "sha256-iter"}, {"iterations", 20000},
             {"salt", QString::fromLatin1(salt.toHex())}, {"hash", QString::fromLatin1(h.toHex())}}}}).toJson());
         l.close();
-        QVERIFY(SetupStore::verifyAt(legacy, "246810"));
-        QVERIFY(!SetupStore::verifyAt(legacy, "246811"));
+        QVERIFY(SetupStore::verifyAt(path, "246810"));
+        QVERIFY(!SetupStore::verifyAt(path, "246811"));
+        SetupStore s;
+        s.setPath(path);
+        QVERIFY(s.passcodeSet());
+        QVERIFY(s.verifyPasscode("246810"));
+        s.clearPasscode();
+        s.setComplete(true);
+        QVERIFY(SetupStore::verifyAt(path, "246810"));
+    }
+    // passcodeAuth: injected fake, else the Registry entry, else null.
+    void passcodeAuthResolution()
+    {
+        SetupStore s;
+        QVERIFY(!s.passcodeAuth());
+        QObject reg;
+        Registry::instance()->registerObject(QStringLiteral("PasscodeAuth"), &reg);
+        QCOMPARE(s.passcodeAuth(), &reg);
+        QObject fake;
+        QSignalSpy spy(&s, &SetupStore::passcodeAuthChanged);
+        s.setPasscodeAuth(&fake);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(s.passcodeAuth(), &fake);
+        s.setPasscodeAuth(nullptr);
+        QCOMPARE(s.passcodeAuth(), &reg);
+        Registry::instance()->unregisterObject(QStringLiteral("PasscodeAuth"));
+        QVERIFY(!s.passcodeAuth());
     }
     void keepsForeignKeys()
     {

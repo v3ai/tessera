@@ -277,6 +277,48 @@ Item {
             ExternalSettings.end()
         }
 
+        // A face match while locked reveals "When Unlocked" previews: the text cross-fades and the
+        // card grows on a spring; it hides again silently (biometrics spec 7.4, task NT-1).
+        function test_previewsRevealedWhenAuthenticated() {
+            verify(ExternalSettings.begin())
+            ExternalSettings.writeJson("notifications.previews", "whenUnlocked")
+            tryCompare(NotificationStore, "previewsMode", "whenUnlocked", 1000 * Session.timeoutScale)
+            ShellState.locked = true
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Alex",
+                                     body: "See you at eight? The table is booked under my name, and the others come later." })
+            tryCompare(lockList, "count", 1)
+            var row = findChild(groupItem(0), "notificationRow")
+            var card = findChild(row, "cardBody").parent.parent.parent
+            verify(card.hasOwnProperty("revealing"), "found the card")
+            compare(findChild(row, "cardBody").text, "Notification")
+            const hiddenHeight = card.height
+            verify(!NotificationStore.lockAuthenticated)
+            NotificationStore.lockAuthenticated = true
+            verify(!NotificationStore.previewsHidden)
+            compare(findChild(row, "cardTitle").text, "Alex")
+            verify(findChild(row, "cardBody").text.indexOf("See you at eight?") === 0)
+            // the height springs from the hidden size to the full one, the text fades in
+            verify(card.revealing)
+            verify(Math.abs(card.height - hiddenHeight) < 2, "starts at the old height: " + card.height)
+            verify(card.naturalHeight > hiddenHeight + 10, "more lines revealed")
+            tryVerify(function () { return card.height > hiddenHeight + 5 && card.height < card.naturalHeight - 1 }, 1000)
+            tryVerify(function () { return !card.revealing }, 3000)
+            compare(card.height, card.naturalHeight)
+            // hidden again (screen off ends the match): no animation
+            NotificationStore.lockAuthenticated = false
+            verify(NotificationStore.previewsHidden)
+            compare(findChild(row, "cardBody").text, "Notification")
+            verify(!card.revealing)
+            compare(card.height, hiddenHeight)
+            // a new lock starts unauthenticated
+            NotificationStore.lockAuthenticated = true
+            ShellState.locked = false
+            verify(!NotificationStore.lockAuthenticated)
+            ShellState.locked = true
+            verify(NotificationStore.previewsHidden)
+            ExternalSettings.end()
+        }
+
         // Interruption levels (hint x-tessera-interruption, urgency).
         function test_interruptionLevels() {
             bannerSpy.clear()
@@ -508,6 +550,8 @@ Item {
         function test_sameGroupUpdatesInPlace() {
             var first = showBanner({ appName: "Messages", appId: chatApp, summary: "One" })
             var ghost = findChild(banners, "bannerGhost")
+            // fully at rest first (showBanner allows the arrival spring's last half point)
+            tryVerify(function () { return Math.abs(banner().y - banners.restY) < 0.05 }, 3000)
             var y0 = banner().y
             NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Two" })
             compare(banners.current.summary, "Two")
