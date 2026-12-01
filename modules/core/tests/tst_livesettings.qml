@@ -108,7 +108,7 @@ TestCase {
         compare(base, 17)
         ExternalSettings.writeJson("display.textSize", 6)
         tryVerify(() => Theme.body.pixelSize > base, within)
-        compare(Theme.body.pixelSize, Math.round(17 * 1.4))
+        compare(Theme.body.pixelSize, 23)   // xxxLarge in the text-size table
         compare(LiveSettings.textSize, 6)
         ExternalSettings.writeJson("display.textSize", 0)
         tryVerify(() => Theme.body.pixelSize < base, within)

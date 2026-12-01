@@ -34,10 +34,36 @@ class LiveSettings : public QObject
     Q_PROPERTY(QString ringtone READ ringtone NOTIFY ringtoneChanged)
     // --- display (display.*, accessibility.*)
     Q_PROPERTY(int autoLockSeconds READ autoLockSeconds NOTIFY autoLockSecondsChanged) // 0 = never
-    Q_PROPERTY(int textSize READ textSize NOTIFY textSizeChanged)                       // 0..6, 3 = normal
-    Q_PROPERTY(qreal textScale READ textScale NOTIFY textScaleChanged)                  // multiplier for Theme fonts
+    // Text size step 0..11 (display.textSize): 0 xSmall, 3 Large (default), 6 xxxLarge, 7..11 the
+    // accessibility sizes AX1..AX5, only while accessibility.largerText is on (else clamped to 6).
+    Q_PROPERTY(int textSize READ textSize NOTIFY textSizeChanged)
+    Q_PROPERTY(int textStep READ textSize NOTIFY textSizeChanged)                       // = textSize
+    // Body size ratio at the current step (body(step) / 17) for legacy callers; styles use textSizeFor().
+    Q_PROPERTY(qreal textScale READ textScale NOTIFY textScaleChanged)
+    Q_PROPERTY(bool largerText READ largerText NOTIFY largerTextChanged)
     Q_PROPERTY(bool boldText READ boldText NOTIFY boldTextChanged)
     Q_PROPERTY(bool reduceTransparency READ reduceTransparency NOTIFY reduceTransparencyChanged)
+    // accessibility.* display options (foundations spec 9)
+    Q_PROPERTY(bool increaseContrast READ increaseContrast NOTIFY increaseContrastChanged)
+    Q_PROPERTY(bool buttonShapes READ buttonShapes NOTIFY accessibilityOptionsChanged)
+    Q_PROPERTY(bool onOffLabels READ onOffLabels NOTIFY accessibilityOptionsChanged)
+    Q_PROPERTY(bool differentiateWithoutColor READ differentiateWithoutColor NOTIFY accessibilityOptionsChanged)
+    // appearance.accent: "blue" (default), "purple", "pink", "red", "orange", "yellow", "green", "gray"
+    Q_PROPERTY(QString accent READ accent NOTIFY accentChanged)
+    // homescreen.iconStyle: "default" | "dark" | "tinted" | "auto" (follows the appearance) and
+    // homescreen.iconTint: hue 0..359 of the tinted style
+    Q_PROPERTY(QString iconStyle READ iconStyle NOTIFY iconStyleChanged)
+    Q_PROPERTY(int iconTintHue READ iconTintHue NOTIFY iconStyleChanged)
+    // --- keyboard (keyboard.*, sound.keyboardHaptics); keyboard spec 2.23
+    Q_PROPERTY(bool keyboardAutoCapitalization READ keyboardAutoCapitalization NOTIFY keyboardOptionsChanged)
+    Q_PROPERTY(bool keyboardAutoCorrection READ keyboardAutoCorrection NOTIFY keyboardOptionsChanged)
+    Q_PROPERTY(bool keyboardPredictive READ keyboardPredictive NOTIFY keyboardOptionsChanged)
+    Q_PROPERTY(bool keyboardCapsLock READ keyboardCapsLock NOTIFY keyboardOptionsChanged)
+    Q_PROPERTY(bool keyboardPeriodShortcut READ keyboardPeriodShortcut NOTIFY keyboardOptionsChanged)
+    Q_PROPERTY(bool keyboardSmartPunctuation READ keyboardSmartPunctuation NOTIFY keyboardOptionsChanged)
+    Q_PROPERTY(bool keyboardCharacterPreview READ keyboardCharacterPreview NOTIFY keyboardOptionsChanged)
+    Q_PROPERTY(bool keyboardSlideToType READ keyboardSlideToType NOTIFY keyboardOptionsChanged)
+    Q_PROPERTY(bool keyboardHaptics READ keyboardHaptics NOTIFY keyboardOptionsChanged)
     // --- clock (datetime.use24h): -1 = not set (follow the locale), 0 = 12 h, 1 = 24 h
     Q_PROPERTY(int use24hOverride READ use24hOverride NOTIFY use24hOverrideChanged)
     // --- focus (focus.*)
@@ -53,6 +79,13 @@ class LiveSettings : public QObject
     Q_PROPERTY(bool homeSuggestions READ homeSuggestions NOTIFY homeOptionsChanged)
     // --- notifications (notifications.*)
     Q_PROPERTY(bool notificationPreviews READ notificationPreviews NOTIFY notificationPrefsChanged)
+    // notifications.previewsMode: "always" | "whenUnlocked" | "never" (without the key it follows the
+    // legacy notifications.previews bool: true -> "always", false -> "never")
+    Q_PROPERTY(QString notificationPreviewsMode READ notificationPreviewsMode NOTIFY notificationPrefsChanged)
+    // notifications.lockDisplay: "count" | "stack" | "list" (default "stack")
+    Q_PROPERTY(QString notificationLockDisplay READ notificationLockDisplay NOTIFY notificationPrefsChanged)
+    // lockscreen.accessories: the two lock-screen corner buttons (default ["flashlight", "camera"])
+    Q_PROPERTY(QStringList lockAccessories READ lockAccessories NOTIFY lockOptionsChanged)
     // Bumped by every change of any key above: put it into bindings that call notificationPrefs().
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
 
@@ -67,8 +100,35 @@ public:
     int autoLockSeconds() const { return m_autoLock; }
     int textSize() const { return m_textSize; }
     qreal textScale() const;
+    bool largerText() const { return m_largerText; }
     bool boldText() const { return m_bold; }
     bool reduceTransparency() const { return m_reduceTransparency; }
+    bool increaseContrast() const { return m_increaseContrast; }
+    bool buttonShapes() const { return m_buttonShapes; }
+    bool onOffLabels() const { return m_onOffLabels; }
+    bool differentiateWithoutColor() const { return m_dwc; }
+    QString accent() const { return m_accent; }
+    QString iconStyle() const { return m_iconStyle; }
+    int iconTintHue() const { return m_iconTintHue; }
+    bool keyboardAutoCapitalization() const { return m_kb[0]; }
+    bool keyboardAutoCorrection() const { return m_kb[1]; }
+    bool keyboardPredictive() const { return m_kb[2]; }
+    bool keyboardCapsLock() const { return m_kb[3]; }
+    bool keyboardPeriodShortcut() const { return m_kb[4]; }
+    bool keyboardSmartPunctuation() const { return m_kb[5]; }
+    bool keyboardCharacterPreview() const { return m_kb[6]; }
+    bool keyboardSlideToType() const { return m_kb[7]; }
+    bool keyboardHaptics() const { return m_kb[8]; }
+    QString notificationPreviewsMode() const { return m_previewsMode; }
+    QString notificationLockDisplay() const { return m_lockDisplay; }
+    QStringList lockAccessories() const { return m_lockAccessories; }
+
+    // The text-size table (foundations spec 3.4): size and leading in pt of a text style ("largeTitle",
+    // "title1", "title2", "title3", "headline", "body", "callout", "subheadline", "footnote",
+    // "caption1", "caption2") at a step 0..11. Unknown styles answer like "body".
+    Q_INVOKABLE static int textSizeFor(const QString &style, int step);
+    Q_INVOKABLE static int leadingFor(const QString &style, int step);
+    Q_INVOKABLE static QStringList textStyles();
     int use24hOverride() const { return m_use24h; }
     bool focusScheduled() const { return m_focusScheduled; }
     int focusFromHour() const { return m_focusFrom; }
@@ -101,7 +161,14 @@ Q_SIGNALS:
     void textSizeChanged();
     void textScaleChanged();
     void boldTextChanged();
+    void largerTextChanged();
     void reduceTransparencyChanged();
+    void increaseContrastChanged();
+    void accessibilityOptionsChanged();
+    void accentChanged();
+    void iconStyleChanged();
+    void keyboardOptionsChanged();
+    void lockOptionsChanged();
     void use24hOverrideChanged();
     void focusChanged();
     void homeOptionsChanged();
@@ -118,7 +185,19 @@ private:
     int m_autoLock = 30;
     int m_textSize = 3;
     bool m_bold = false;
+    bool m_largerText = false;
     bool m_reduceTransparency = false;
+    bool m_increaseContrast = false;
+    bool m_buttonShapes = false;
+    bool m_onOffLabels = false;
+    bool m_dwc = false;
+    QString m_accent = QStringLiteral("blue");
+    QString m_iconStyle = QStringLiteral("default");
+    int m_iconTintHue = 210;
+    bool m_kb[9] = {true, true, true, true, true, true, true, true, false};
+    QString m_previewsMode = QStringLiteral("always");
+    QString m_lockDisplay = QStringLiteral("stack");
+    QStringList m_lockAccessories = {QStringLiteral("flashlight"), QStringLiteral("camera")};
     int m_use24h = -1;
     bool m_focusScheduled = false;
     int m_focusFrom = 22;

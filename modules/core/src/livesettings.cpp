@@ -10,8 +10,63 @@
 #include <QJSEngine>
 
 namespace {
-// Text size steps of the Settings slider (index 3 is the default).
-const qreal kTextScale[] = {0.82, 0.88, 0.94, 1.0, 1.12, 1.25, 1.4};
+// Text sizes per style and step (foundations spec 3.4): {size, leading} for steps 0..11
+// (xSmall, Small, Medium, Large = default, xLarge, xxLarge, xxxLarge, AX1..AX5). Not interpolated.
+struct TextStyleRow {
+    const char *name;
+    int size[12];
+    int leading[12];
+};
+const TextStyleRow kTextTable[] = {
+    {"largeTitle", {31, 32, 33, 34, 36, 38, 40, 44, 48, 52, 56, 60}, {38, 39, 40, 41, 43, 46, 48, 52, 57, 61, 66, 70}},
+    {"title1", {25, 26, 27, 28, 30, 32, 34, 38, 43, 48, 53, 58}, {31, 32, 33, 34, 37, 39, 41, 46, 51, 57, 62, 68}},
+    {"title2", {19, 20, 21, 22, 24, 26, 28, 34, 39, 44, 50, 56}, {24, 25, 26, 28, 30, 32, 34, 41, 47, 52, 59, 66}},
+    {"title3", {17, 18, 19, 20, 22, 24, 26, 31, 37, 43, 49, 55}, {22, 23, 24, 25, 28, 30, 32, 38, 44, 51, 58, 65}},
+    {"headline", {14, 15, 16, 17, 19, 21, 23, 28, 33, 40, 47, 53}, {19, 20, 21, 22, 24, 26, 29, 34, 40, 48, 56, 62}},
+    {"body", {14, 15, 16, 17, 19, 21, 23, 28, 33, 40, 47, 53}, {19, 20, 21, 22, 24, 26, 29, 34, 40, 48, 56, 62}},
+    {"callout", {13, 14, 15, 16, 18, 20, 22, 26, 32, 38, 44, 51}, {18, 19, 20, 21, 23, 25, 28, 32, 39, 46, 52, 60}},
+    {"subheadline", {12, 13, 14, 15, 17, 19, 21, 25, 30, 36, 42, 49}, {16, 18, 19, 20, 22, 24, 28, 31, 37, 43, 50, 58}},
+    {"footnote", {12, 12, 12, 13, 15, 17, 19, 23, 27, 33, 38, 44}, {16, 16, 16, 18, 20, 22, 24, 29, 33, 40, 46, 52}},
+    {"caption1", {11, 11, 11, 12, 14, 16, 18, 22, 26, 32, 37, 43}, {13, 13, 13, 16, 19, 21, 23, 28, 32, 39, 44, 51}},
+    {"caption2", {11, 11, 11, 11, 13, 15, 17, 20, 24, 29, 34, 40}, {13, 13, 13, 13, 18, 20, 22, 25, 30, 35, 41, 48}},
+};
+constexpr int kBodyRow = 5;
+constexpr int kMaxStandardStep = 6;
+constexpr int kMaxStep = 11;
+
+const TextStyleRow &rowFor(const QString &style)
+{
+    for (const TextStyleRow &r : kTextTable) {
+        if (style == QLatin1String(r.name))
+            return r;
+    }
+    return kTextTable[kBodyRow];
+}
+
+const QStringList &accents()
+{
+    static const QStringList a = {QStringLiteral("blue"), QStringLiteral("purple"), QStringLiteral("pink"), QStringLiteral("red"),
+                                  QStringLiteral("orange"), QStringLiteral("yellow"), QStringLiteral("green"), QStringLiteral("gray")};
+    return a;
+}
+} // namespace
+
+int LiveSettings::textSizeFor(const QString &style, int step)
+{
+    return rowFor(style).size[qBound(0, step, kMaxStep)];
+}
+
+int LiveSettings::leadingFor(const QString &style, int step)
+{
+    return rowFor(style).leading[qBound(0, step, kMaxStep)];
+}
+
+QStringList LiveSettings::textStyles()
+{
+    QStringList out;
+    for (const TextStyleRow &r : kTextTable)
+        out << QLatin1String(r.name);
+    return out;
 }
 
 LiveSettings *LiveSettings::instance()
@@ -42,7 +97,7 @@ LiveSettings::LiveSettings(QObject *parent)
 
 qreal LiveSettings::textScale() const
 {
-    return kTextScale[qBound(0, m_textSize, 6)];
+    return kTextTable[kBodyRow].size[qBound(0, m_textSize, kMaxStep)] / 17.0;
 }
 
 QVariantMap LiveSettings::notificationPrefs(const QString &appId, const QVariant &) const
@@ -112,8 +167,10 @@ void LiveSettings::refresh()
     upd(m_lockSound, s->value(QStringLiteral("sound.lockSound"), true).toBool(), &LiveSettings::lockSoundChanged);
     upd(m_ringtone, s->value(QStringLiteral("sound.ringtone"), QStringLiteral("pulse")).toString(), &LiveSettings::ringtoneChanged);
     upd(m_autoLock, qMax(0, s->value(QStringLiteral("display.autoLock"), 30).toInt()), &LiveSettings::autoLockSecondsChanged);
+    upd(m_largerText, s->value(QStringLiteral("accessibility.largerText"), false).toBool(), &LiveSettings::largerTextChanged);
     {
-        const int size = qBound(0, s->value(QStringLiteral("display.textSize"), 3).toInt(), 6);
+        // Steps 7..11 exist only while "Larger accessibility sizes" is on; off clamps them to 6.
+        const int size = qBound(0, s->value(QStringLiteral("display.textSize"), 3).toInt(), m_largerText ? kMaxStep : kMaxStandardStep);
         if (size != m_textSize) {
             m_textSize = size;
             any = true;
@@ -124,6 +181,46 @@ void LiveSettings::refresh()
     upd(m_bold, s->value(QStringLiteral("accessibility.boldText"), false).toBool(), &LiveSettings::boldTextChanged);
     upd(m_reduceTransparency, s->value(QStringLiteral("accessibility.reduceTransparency"), false).toBool(),
         &LiveSettings::reduceTransparencyChanged);
+    upd(m_increaseContrast, s->value(QStringLiteral("accessibility.increaseContrast"), false).toBool(),
+        &LiveSettings::increaseContrastChanged);
+    bool a11yFlag = false, kbFlag = false, lockFlag = false, iconFlag = false;
+    updQuiet(m_buttonShapes, s->value(QStringLiteral("accessibility.buttonShapes"), false).toBool(), a11yFlag);
+    updQuiet(m_onOffLabels, s->value(QStringLiteral("accessibility.onOffLabels"), false).toBool(), a11yFlag);
+    updQuiet(m_dwc, s->value(QStringLiteral("accessibility.differentiateWithoutColor"), false).toBool(), a11yFlag);
+    {
+        QString accent = s->value(QStringLiteral("appearance.accent"), QStringLiteral("blue")).toString();
+        if (!accents().contains(accent))
+            accent = QStringLiteral("blue");
+        upd(m_accent, accent, &LiveSettings::accentChanged);
+    }
+    {
+        static const QStringList styles = {QStringLiteral("default"), QStringLiteral("dark"), QStringLiteral("tinted"),
+                                           QStringLiteral("auto")};
+        QString style = s->value(QStringLiteral("homescreen.iconStyle"), QStringLiteral("default")).toString();
+        if (!styles.contains(style))
+            style = QStringLiteral("default");
+        updQuiet(m_iconStyle, style, iconFlag);
+        updQuiet(m_iconTintHue, ((s->value(QStringLiteral("homescreen.iconTint"), 210).toInt() % 360) + 360) % 360, iconFlag);
+    }
+    {
+        static const char *const kbKeys[] = {"keyboard.autoCapitalization", "keyboard.autoCorrection", "keyboard.predictive",
+                                             "keyboard.capsLock", "keyboard.periodShortcut", "keyboard.smartPunctuation",
+                                             "keyboard.characterPreview", "keyboard.slideToType", "sound.keyboardHaptics"};
+        for (int i = 0; i < 9; ++i)
+            updQuiet(m_kb[i], s->value(QLatin1String(kbKeys[i]), i != 8).toBool(), kbFlag);
+    }
+    updQuiet(m_lockAccessories,
+             s->value(QStringLiteral("lockscreen.accessories"), QStringList{QStringLiteral("flashlight"), QStringLiteral("camera")})
+                 .toStringList(),
+             lockFlag);
+    if (a11yFlag)
+        Q_EMIT accessibilityOptionsChanged();
+    if (iconFlag)
+        Q_EMIT iconStyleChanged();
+    if (kbFlag)
+        Q_EMIT keyboardOptionsChanged();
+    if (lockFlag)
+        Q_EMIT lockOptionsChanged();
     upd(m_use24h, s->contains(QStringLiteral("datetime.use24h")) ? (s->value(QStringLiteral("datetime.use24h")).toBool() ? 1 : 0) : -1,
         &LiveSettings::use24hOverrideChanged);
 
@@ -141,6 +238,18 @@ void LiveSettings::refresh()
     updQuiet(m_homeSuggestions, s->value(QStringLiteral("home.suggestions"), true).toBool(), homeFlag);
 
     updQuiet(m_previews, s->value(QStringLiteral("notifications.previews"), true).toBool(), notifFlag);
+    {
+        static const QStringList modes = {QStringLiteral("always"), QStringLiteral("whenUnlocked"), QStringLiteral("never")};
+        QString mode = s->value(QStringLiteral("notifications.previewsMode")).toString();
+        if (!modes.contains(mode))
+            mode = m_previews ? QStringLiteral("always") : QStringLiteral("never");
+        updQuiet(m_previewsMode, mode, notifFlag);
+        static const QStringList displays = {QStringLiteral("count"), QStringLiteral("stack"), QStringLiteral("list")};
+        QString disp = s->value(QStringLiteral("notifications.lockDisplay"), QStringLiteral("stack")).toString();
+        if (!displays.contains(disp))
+            disp = QStringLiteral("stack");
+        updQuiet(m_lockDisplay, disp, notifFlag);
+    }
     updQuiet(m_notifApps, s->value(QStringLiteral("notifications.apps")).toMap(), notifFlag);
 
     if (focusFlag)
