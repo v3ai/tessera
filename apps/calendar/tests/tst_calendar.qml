@@ -1,0 +1,308 @@
+import QtQuick
+import QtTest
+import Tessera.Kit
+import TesseraApp.Calendar
+
+// UI behaviour of the Calendar app against the deterministic mock data
+// (Monday 2026-11-30 09:41 is "now"; see CalendarStore).
+TestCase {
+    id: tc
+    name: "Calendar"
+    width: 393
+    height: 807
+    visible: true
+    when: windowShown
+
+    Component {
+        id: stackComp
+        NavigationStack {
+            width: 393
+            height: 807
+            initialItem: Component { CalendarPage { } }
+        }
+    }
+
+    function init() { CalendarStore.load() }
+
+    function findChild(item, name) {
+        if (item.objectName === name)
+            return item
+        const kids = item.children
+        for (let i = 0; i < kids.length; ++i) {
+            const r = findChild(kids[i], name)
+            if (r)
+                return r
+        }
+        return null
+    }
+    function findAll(item, name, out) {
+        out = out || []
+        if (item.objectName === name)
+            out.push(item)
+        const kids = item.children
+        for (let i = 0; i < kids.length; ++i)
+            findAll(kids[i], name, out)
+        return out
+    }
+    function onScreen(item) {
+        const p = item.mapToItem(tc, item.width / 2, item.height / 2)
+        return p.x > 0 && p.x < tc.width && p.y > 0 && p.y < tc.height
+    }
+    function create() {
+        const nav = createTemporaryObject(stackComp, tc)
+        verify(nav)
+        wait(300)
+        return nav
+    }
+    // the on-screen cell of a date in the month grid
+    function cellFor(nav, date) {
+        const cells = findAll(nav, "dayDisc")        // one per cell: parent is the cell Item
+        for (let i = 0; i < cells.length; ++i) {
+            const c = cells[i].parent
+            if (c.day.getFullYear() === date.getFullYear() && c.day.getMonth() === date.getMonth() && c.day.getDate() === date.getDate()
+                && onScreen(c))
+                return c
+        }
+        return null
+    }
+    function agendaCount(nav) {
+        let n = 0
+        const list = findChild(nav, "agendaList")
+        const kids = findAll(list, "eventTitle")
+        for (let i = 0; i < kids.length; ++i)
+            if (kids[i].visible)
+                ++n
+        return n
+    }
+
+    function test_startsOnMonthWithTodaySelected() {
+        const nav = create()
+        const page = findChild(nav, "calendarPage")
+        compare(page.mode, 1)
+        compare(page.selected.getDate(), 30)
+        compare(page.selected.getMonth(), 10)
+        compare(findChild(nav, "monthTitle").text, "November")
+        verify(findChild(nav, "agendaTitle").text.indexOf("Today") === 0)
+        compare(agendaCount(nav), 7)            // 6 timed + 1 all-day
+    }
+
+    function test_tapDaySelectsAndShowsItsAgenda() {
+        const nav = create()
+        const page = findChild(nav, "calendarPage")
+        const cell = cellFor(nav, new Date(2026, 11, 2))        // Wed 2 Dec: dentist? no: yoga? (see mock)
+        verify(cell)
+        mouseClick(cell)
+        compare(page.selected.getDate(), 2)
+        compare(page.selected.getMonth(), 11)
+        verify(findChild(nav, "agendaTitle").text.indexOf("2 December") > 0)
+        verify(agendaCount(nav) >= 2)
+        compare(page.mode, 1)                      // selecting does not zoom
+    }
+
+    function test_tapSelectedDayZoomsToDayAndBack() {
+        const nav = create()
+        const page = findChild(nav, "calendarPage")
+        mouseClick(cellFor(nav, new Date(2026, 10, 30)))      // already selected
+        compare(page.mode, 2)
+        tryCompare(page, "level", 2, 3000)
+        verify(findChild(nav, "dayTitle").text.indexOf("30 November") > 0)
+        verify(findChild(nav, "nowLine").visible)
+        mouseClick(findChild(nav, "levelBack"))
+        compare(page.mode, 1)
+        tryCompare(page, "level", 1, 3000)
+        mouseClick(findChild(nav, "levelBack"))
+        compare(page.mode, 0)
+        tryCompare(page, "level", 0, 3000)
+        verify(findChild(nav, "yearView").visible)
+    }
+
+    function test_yearTapZoomsIntoMonth() {
+        const nav = create()
+        const page = findChild(nav, "calendarPage")
+        mouseClick(findChild(nav, "levelBack"))
+        tryCompare(page, "level", 0, 3000)
+        wait(100)
+        const minis = findAll(nav, "miniArea").filter(function (m) { return m.parent.year === 2026 && m.parent.month === 8 && onScreen(m) })
+        compare(minis.length, 1)                    // September 2026
+        mouseClick(minis[0])
+        compare(page.mode, 1)
+        tryCompare(page, "level", 1, 3000)
+        compare(page.selected.getMonth(), 8)
+        compare(page.selected.getDate(), 1)
+        compare(findChild(nav, "monthTitle").text, "September")
+    }
+
+    function test_todayButtonReturnsToToday() {
+        const nav = create()
+        const page = findChild(nav, "calendarPage")
+        mouseClick(cellFor(nav, new Date(2026, 10, 12)))
+        compare(page.selected.getDate(), 12)
+        mouseClick(findChild(nav, "todayButton"))
+        compare(page.selected.getDate(), 30)
+        compare(page.selected.getMonth(), 10)
+    }
+
+    function test_swipingMonthsMovesSelection() {
+        const nav = create()
+        const page = findChild(nav, "calendarPage")
+        const pager = findChild(nav, "monthPager")
+        const y = pager.mapToItem(tc, 0, 200).y
+        mousePress(tc, 330, y)
+        for (let i = 1; i <= 10; ++i) {
+            mouseMove(tc, 330 - i * 28, y, 20)
+            wait(20)
+        }
+        mouseRelease(tc, 50, y)
+        tryVerify(function () { return page.selected.getMonth() === 11 }, 3000)     // December (selects the 1st)
+        tryVerify(function () { return findChild(nav, "monthTitle") && findAll(nav, "monthTitle").some(function (t) { return t.text === "December" && onScreen(t) }) }, 3000)
+        compare(page.selected.getDate(), 1)
+    }
+
+    function test_eventDetailPushesAndPops() {
+        const nav = create()
+        const rows = findAll(nav, "eventTitle").filter(function (t) { return t.text === "Design review" })
+        compare(rows.length, 1)
+        mouseClick(rows[0])
+        compare(nav.depth, 2)
+        tryCompare(nav, "progress", 1, 3000)
+        compare(findChild(nav, "detailTitle").text, "Design review")
+        compare(findChild(nav, "detailAlert").value, "15 minutes before")
+        compare(findChild(nav, "detailCalendar").value, "Work")
+        nav.pop()
+        tryCompare(nav, "depth", 1, 3000)
+    }
+
+    function test_createEventThroughEditor() {
+        const nav = create()
+        const before = CalendarStore.occurrencesFor(new Date(2026, 10, 30), 1)[0].length
+        mouseClick(findChild(nav, "addButton"))
+        wait(700)
+        const editor = findChild(nav, "eventEditor")
+        verify(editor.presented)
+        findChild(nav, "titleField").text = "Sauna night"
+        findChild(nav, "locationField").text = "Lakeside"
+        // repeat weekly
+        mouseClick(findChild(nav, "repeatRow"))
+        wait(150)
+        mouseClick(findChild(nav, "repeat_weekly"))
+        wait(100)
+        compare(editor.repeatKey, "weekly")
+        // alert 30 min
+        mouseClick(findChild(nav, "alertRow"))
+        wait(150)
+        mouseClick(findChild(nav, "alert_30"))
+        wait(100)
+        compare(editor.alertMin, 30)
+        mouseClick(findChild(nav, "editorSave"))
+        wait(200)
+        const list = CalendarStore.occurrencesFor(new Date(2026, 10, 30), 1)[0]
+        compare(list.length, before + 1)
+        const made = list.filter(function (o) { return o.title === "Sauna night" })[0]
+        verify(made)
+        compare(made.location, "Lakeside")
+        verify(made.recurring)
+        compare(made.start.getHours(), 10)             // next whole hour after 09:41
+        const data = CalendarStore.eventData(made.uid)
+        compare(data.rrule, "FREQ=WEEKLY")
+        compare(data.alert, 30)
+        // recurs a week later
+        compare(CalendarStore.occurrencesFor(new Date(2026, 11, 7), 1)[0].filter(function (o) { return o.title === "Sauna night" }).length, 1)
+        tryCompare(editor, "presented", false, 3000)
+    }
+
+    function test_editStartMovesEndKeepingDuration() {
+        const nav = create()
+        mouseClick(findChild(nav, "addButton"))
+        wait(700)
+        const editor = findChild(nav, "eventEditor")
+        const dur = editor.endDt.getTime() - editor.startDt.getTime()
+        editor._setStart(new Date(2026, 11, 3, 15, 30))
+        compare(editor.endDt.getTime() - editor.startDt.getTime(), dur)
+        compare(editor.endDt.getHours(), 16)
+        // All-day toggle hides the time wheels
+        mouseClick(findChild(nav, "startRow"))
+        tryCompare(findChild(nav, "startWheelHolder"), "height", 190, 3000)
+        verify(findChild(nav, "hourWheel").visible)
+        mouseClick(findChild(nav, "allDayRow"))
+        compare(editor.allDay, true)
+        verify(!findChild(nav, "hourWheel").visible)
+        mouseClick(findChild(nav, "editorCancel"))
+        tryCompare(editor, "presented", false, 3000)
+    }
+
+    function test_wheelDragChangesTime() {
+        const nav = create()
+        mouseClick(findChild(nav, "addButton"))
+        wait(700)
+        const editor = findChild(nav, "eventEditor")
+        mouseClick(findChild(nav, "startRow"))
+        tryCompare(findChild(nav, "startWheelHolder"), "height", 190, 3000)
+        const hour = findChild(nav, "hourWheel")
+        const start = editor.startDt.getHours()
+        const p = hour.mapToItem(tc, hour.width / 2, hour.height / 2)
+        mousePress(tc, p.x, p.y)
+        for (let i = 1; i <= 8; ++i) {
+            mouseMove(tc, p.x, p.y - i * 9, 90)
+            wait(90)
+        }
+        mouseRelease(tc, p.x, p.y - 72)
+        wait(700)
+        verify(editor.startDt.getHours() !== start)
+        mouseClick(findChild(nav, "editorCancel"))
+    }
+
+    function test_swipeDeleteRemovesEvent() {
+        const nav = create()
+        const before = agendaCount(nav)
+        const swipe = findChild(nav, "agendaItem_mock-3@tessera@2026-11-30T12:30:00")
+        verify(swipe)
+        swipe.trigger("delete")
+        wait(200)
+        compare(agendaCount(nav), before - 1)
+        compare(CalendarStore.eventData("mock-3@tessera").uid, undefined)
+    }
+
+    function test_deleteRecurringAsksWhichOnes() {
+        const nav = create()
+        const page = findChild(nav, "calendarPage")
+        // Stand-up repeats on weekdays
+        const swipe = findChild(nav, "agendaItem_mock-1@tessera@2026-11-30T09:30:00")
+        verify(swipe)
+        swipe.trigger("delete")
+        const sheet = findChild(nav, "recurringDelete")
+        verify(sheet.presented)
+        wait(700)
+        mouseClick(findChild(sheet, "action0"))              // this event only
+        wait(200)
+        compare(CalendarStore.occurrencesFor(new Date(2026, 10, 30), 1)[0].filter(function (o) { return o.title === "Stand-up" }).length, 0)
+        compare(CalendarStore.occurrencesFor(new Date(2026, 11, 1), 1)[0].filter(function (o) { return o.title === "Stand-up" }).length, 1)
+    }
+
+    function test_hidingACalendarRemovesItsEvents() {
+        const nav = create()
+        compare(agendaCount(nav), 7)
+        mouseClick(findChild(nav, "calendarsButton"))
+        wait(700)
+        mouseClick(findChild(nav, "calRow_work"))
+        wait(200)
+        compare(agendaCount(nav), 4)            // Work: stand-up, design review, release planning removed
+        mouseClick(findChild(nav, "calRow_work"))
+        wait(200)
+        compare(agendaCount(nav), 7)
+    }
+
+    function test_dayViewPagesWithWeekStrip() {
+        const nav = create()
+        const page = findChild(nav, "calendarPage")
+        mouseClick(cellFor(nav, new Date(2026, 10, 30)))
+        tryCompare(page, "level", 2, 3000)
+        const day3 = findChild(nav, "weekDay_3")
+        verify(day3)
+        mouseClick(day3)
+        compare(page.selected.getDate(), 3)
+        compare(page.selected.getMonth(), 11)
+        tryVerify(function () { return findChild(nav, "dayTitle").text.indexOf("3 December") > 0 }, 3000)
+        // timeline shows that day's events (Thursday: stand-up, yoga, climbing, quarterly demo, soccer ...)
+        tryVerify(function () { return findAll(nav, "eventBlock").filter(onScreen).length >= 3 }, 3000)
+    }
+}
