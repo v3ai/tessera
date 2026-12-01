@@ -44,6 +44,10 @@ GlassCard {
         leftMargin: 8
         rightMargin: 8
         boundsBehavior: Flickable.StopAtBounds
+        // 24 light cells: no off-screen pre-creation. Cache-buffer delegates are incubated
+        // asynchronously, and a location page removed mid-incubation logs
+        // "destroyed during incubation" (seen when places are deleted or the app quits).
+        cacheBuffer: 0
         model: card.items
         delegate: Item {
             id: cell
