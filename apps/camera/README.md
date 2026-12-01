@@ -44,6 +44,14 @@ of what was just captured. Original work; built on Tessera.Kit.
   10 s; tap the shutter again to cancel), rule-of-thirds grid.
 * Saves photos to `$XDG_PICTURES_DIR/Camera/IMG_yyyyMMdd_HHmmss.jpg` and videos to
   `$XDG_VIDEOS_DIR/Camera/VID_....mp4`.
+* **Top bar**: flash (left; off / auto / on, torch in video), the options chevron (`optionsButton`,
+  centre) and, while a self-timer is set, a `3s` status (`timerStatus`, right). **Options strip**
+  (`optionsStrip`): the chevron or a swipe up of more than 40 pt on the frame (vertical, only while
+  no focus square is up; with one, a vertical drag sets the exposure) slides it in over the mode
+  strip, which fades out (`snappy`). Photo: Flash (`flashOption`), Aspect (`aspectButton`, a text
+  button), Timer (`timerButton`), Grid (`gridButton`); video: Torch and Grid. 44 pt targets, 24 pt
+  glyphs, 11 pt caption with the current value. The chevron again, a swipe down, the shutter or a
+  mode change closes it.
 * Aspect, grid, timer and flash persist (`$XDG_CONFIG_HOME/tessera/camera.conf`); the mode does not.
 * The chrome is black in light and dark alike (the viewfinder is the content); accents come from
   `KitTheme` (yellow = on, red = recording).
@@ -85,7 +93,8 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
   long-press lock (badge, survives a capture and the focus timeout, tap unlocks), hold to record (records at the photo framing, release saves, a
   short press is still a photo), slide to lock (keeps recording, still button, shutter stops),
   swipe and tap modes (order, content-sized labels), aspect cycling
-  frame heights, frozen frame on a switch, settings persistence, option cycling, grid, zoom pill
+  frame heights, frozen frame on a switch, settings persistence, option cycling, options strip
+  (swipe up opens, captions, swipe down / chevron / shutter close, video has torch + grid), grid, zoom pill
   and clamp, live zoom label, zoom dial (long press opens, -120 pt = 2×, rubber band, hides after
   the hold time, preset tap still jumps), tap-to-focus square, flip, photo saved + thumbnail, capture review (opens on the
   thumbnail, swipe-down closes, small drag springs back, pages newest first, delete), video poster

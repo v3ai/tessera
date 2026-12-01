@@ -192,6 +192,17 @@ Item {
         store.setSetting("timer", timerSeconds)
         KitHaptics.selection()
     }
+    // Options strip (flash, aspect, timer, grid) over the mode strip.
+    property bool optionsOpen: false
+    function setOptionsOpen(on) {
+        if (on && (recording || countdown > 0))
+            return
+        if (optionsOpen === on)
+            return
+        optionsOpen = on
+        optionsSpring.animateTo(on ? 1 : 0, 0)
+        KitHaptics.selection()
+    }
     function toggleGrid() {
         grid = !grid
         store.setSetting("grid", grid)
@@ -288,7 +299,7 @@ Item {
         interval: 4000
         onTriggered: if (!root.locked && !exposureDrag.active) focusSquare.opacity = 0
     }
-    onModeChanged: { setExposure(0); setLocked(false); hideZoomDial() }
+    onModeChanged: { setExposure(0); setLocked(false); hideZoomDial(); setOptionsOpen(false) }
     onFrontChanged: { setExposure(0); setLocked(false); hideZoomDial() }
     function showMessage(text) {
         toast.text = text
@@ -299,6 +310,7 @@ Item {
     function shutterTap() {
         if (!cameraReady)
             return
+        setOptionsOpen(false)
         if (countdown > 0) {
             cancelCountdown()
             return
@@ -614,6 +626,29 @@ Item {
                 root.touchFocus()
             }
         }
+        // Vertical swipe when no focus square is up: up > 40 pt opens the options, down closes them.
+        DragHandler {
+            id: optionsSwipe
+            objectName: "optionsSwipe"
+            target: null
+            xAxis.enabled: false
+            yAxis.enabled: true
+            maximumPointCount: 1
+            enabled: !root.focusShown && root.cameraReady && !root.recording && root.countdown === 0
+            property bool fired: false
+            onActiveChanged: fired = false
+            onTranslationChanged: {
+                if (!active || fired)
+                    return
+                if (translation.y < -40 && !root.optionsOpen) {
+                    fired = true
+                    root.setOptionsOpen(true)
+                } else if (translation.y > 40 && root.optionsOpen) {
+                    fired = true
+                    root.setOptionsOpen(false)
+                }
+            }
+        }
         PinchHandler {
             id: pinch
             target: null
@@ -795,62 +830,55 @@ Item {
 
             OptionButton {
                 objectName: "flashButton"
-                x: 20
+                x: 42 - width / 2
                 iconPath: root.flash === "off" ? "M13 2 L4 14 H11 L10 22 L20 9 H13 Z M3 3 L21 21" : "M13 2 L4 14 H11 L10 22 L20 9 H13 Z"
                 label: root.flash === "auto" ? "A" : ""
                 active: root.flash !== "off"
                 enabled: !root.cameraReady || (root.vf && root.vf.flashSupported)
                 onClicked: root.cycleFlash()
             }
-            // Aspect (text button) until the options strip holds it.
+            // Chevron that opens / closes the options strip.
             Item {
-                id: aspectButton
-                objectName: "aspectButton"
-                width: 52
+                id: optionsButton
+                objectName: "optionsButton"
+                width: 44
                 height: 44
-                x: 98 - width / 2
-                visible: root.mode === "photo"
+                x: (parent.width - width) / 2
                 Accessible.role: Accessible.Button
-                Accessible.name: "Aspect ratio, " + root.aspect
+                Accessible.name: root.optionsOpen ? "Hide options" : "Show options"
                 Rectangle {
                     anchors.centerIn: parent
-                    width: aspectText.implicitWidth + 14
-                    height: 24
-                    radius: 6
-                    color: "transparent"
-                    border.width: 1.5
-                    border.color: aspectTouch.pressed ? Qt.rgba(1, 1, 1, 0.5) : "white"
-                    Text {
-                        id: aspectText
-                        anchors.centerIn: parent
-                        text: root.aspect
-                        font.family: KitTheme.fontFamily
-                        font.pixelSize: Math.min(KitTheme.caption1.pixelSize, 12 * 1.3)
-                        font.weight: Font.DemiBold
-                        color: "white"
-                    }
+                    width: 30
+                    height: 30
+                    radius: 15
+                    color: Qt.rgba(1, 1, 1, root.optionsOpen ? 0.22 : 0.12)
                 }
+                KitIcon {
+                    anchors.centerIn: parent
+                    path: "M6 15 L12 9 L18 15"
+                    size: 18
+                    strokeWidth: 2.4
+                    color: root.optionsOpen ? KitTheme.yellow : "white"
+                    rotation: 180 * optionsSpring.value
+                }
+                scale: optionsTouch.pressed ? 0.88 : 1
+                Behavior on scale { KitSpringBehavior { preset: KitMotion.snappy } }
                 MouseArea {
-                    id: aspectTouch
+                    id: optionsTouch
                     anchors.fill: parent
-                    onClicked: root.cycleAspect()
-                    onDoubleClicked: root.cycleAspect()
+                    onClicked: root.setOptionsOpen(!root.optionsOpen)
+                    onDoubleClicked: root.setOptionsOpen(!root.optionsOpen)
                 }
             }
+            // Status: the self-timer when it is set (the switch itself lives in the strip).
             OptionButton {
-                objectName: "timerButton"
-                x: (parent.width - width) / 2
+                objectName: "timerStatus"
+                x: 351 / 393 * parent.width - width / 2
+                visible: root.timerSeconds > 0 && root.mode === "photo"
                 iconName: "clock"
-                label: root.timerSeconds > 0 ? root.timerSeconds + "s" : ""
-                active: root.timerSeconds > 0
-                onClicked: root.cycleTimer()
-            }
-            OptionButton {
-                objectName: "gridButton"
-                x: parent.width - width - 20
-                iconPath: "M3 3 H21 V21 H3 Z M9 3 V21 M15 3 V21 M3 9 H21 M3 15 H21"
-                active: root.grid
-                onClicked: root.toggleGrid()
+                label: root.timerSeconds + "s"
+                active: true
+                onClicked: root.setOptionsOpen(true)
             }
         }
 
@@ -1117,15 +1145,144 @@ Item {
         onTriggered: root.hideZoomDial()
     }
 
+    component StripItem: Item {
+        id: si
+        property string caption
+        property bool active: false
+        default property alias glyph: glyphSlot.data
+        signal clicked()
+        width: 64
+        height: parent.height
+        Item {
+            id: glyphSlot
+            width: 44
+            height: 32
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 4
+            scale: siTouch.pressed ? 0.88 : 1
+            Behavior on scale { KitSpringBehavior { preset: KitMotion.snappy } }
+        }
+        Text {
+            objectName: "caption"
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 38
+            text: si.caption
+            font.family: KitTheme.fontFamily
+            font.pixelSize: 11
+            font.weight: Font.DemiBold
+            color: si.active ? KitTheme.yellow : "white"
+        }
+        MouseArea {
+            id: siTouch
+            anchors.fill: parent
+            enabled: si.enabled
+            onClicked: si.clicked()
+            onDoubleClicked: si.clicked()
+        }
+    }
+
+    // ---- options strip ----
+    // Opened by the chevron or a swipe up on the frame; slides over the mode strip. Photo: flash,
+    // aspect, timer, grid. Video: torch, grid. Each: 44 pt target, 24 pt glyph, 11 pt caption.
+    Item {
+        id: optionsStrip
+        objectName: "optionsStrip"
+        readonly property bool open: root.optionsOpen
+        width: parent.width
+        height: 60
+        y: carousel.y + carousel.height / 2 - height / 2 + 16 * (1 - optionsSpring.value)
+        opacity: optionsSpring.value
+        visible: opacity > 0.01
+        enabled: root.optionsOpen
+
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            height: parent.height
+            spacing: root.mode === "photo" ? 28 : 56
+
+            StripItem {
+                objectName: "flashOption"
+                caption: root.mode === "video" ? (root.flash === "off" ? "Off" : "On")
+                                               : (root.flash === "auto" ? "Auto" : (root.flash === "on" ? "On" : "Off"))
+                active: root.flash !== "off"
+                enabled: !root.cameraReady || (root.vf && root.vf.flashSupported)
+                opacity: enabled ? 1 : 0.35
+                onClicked: root.cycleFlash()
+                KitIcon {
+                    anchors.centerIn: parent
+                    path: root.flash === "off" ? "M13 2 L4 14 H11 L10 22 L20 9 H13 Z M3 3 L21 21" : "M13 2 L4 14 H11 L10 22 L20 9 H13 Z"
+                    size: 24
+                    strokeWidth: 2
+                    color: root.flash !== "off" ? KitTheme.yellow : "white"
+                }
+            }
+            StripItem {
+                id: aspectButton
+                objectName: "aspectButton"
+                visible: root.mode === "photo"
+                caption: "Aspect"
+                Accessible.role: Accessible.Button
+                Accessible.name: "Aspect ratio, " + root.aspect
+                onClicked: root.cycleAspect()
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: aspectText.implicitWidth + 14
+                    height: 24
+                    radius: 6
+                    color: "transparent"
+                    border.width: 1.5
+                    border.color: "white"
+                    Text {
+                        id: aspectText
+                        anchors.centerIn: parent
+                        text: root.aspect
+                        font.family: KitTheme.fontFamily
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        color: "white"
+                    }
+                }
+            }
+            StripItem {
+                objectName: "timerButton"
+                visible: root.mode === "photo"
+                caption: root.timerSeconds > 0 ? root.timerSeconds + "s" : "Off"
+                active: root.timerSeconds > 0
+                onClicked: root.cycleTimer()
+                KitIcon {
+                    anchors.centerIn: parent
+                    name: "clock"
+                    size: 24
+                    strokeWidth: 2
+                    color: root.timerSeconds > 0 ? KitTheme.yellow : "white"
+                }
+            }
+            StripItem {
+                objectName: "gridButton"
+                caption: root.grid ? "On" : "Off"
+                active: root.grid
+                onClicked: root.toggleGrid()
+                KitIcon {
+                    anchors.centerIn: parent
+                    path: "M3 3 H21 V21 H3 Z M9 3 V21 M15 3 V21 M3 9 H21 M3 15 H21"
+                    size: 24
+                    strokeWidth: 2
+                    color: root.grid ? KitTheme.yellow : "white"
+                }
+            }
+        }
+    }
+    KitSpring { id: optionsSpring; value: 0; preset: KitMotion.snappy; epsilon: 0.002 }
+
     // ---- bottom: mode carousel + shutter row ----
     ModeCarousel {
         id: carousel
         objectName: "modeCarousel"
         width: parent.width
         y: shutter.y - 14 - height
-        enabled: !root.recording && root.countdown === 0
-        Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
-        opacity: enabled ? 1 : 0
+        enabled: !root.recording && root.countdown === 0 && !root.optionsOpen
+        Behavior on opacity { enabled: !optionsSpring.running; NumberAnimation { duration: KitMotion.fast } }
+        opacity: (!root.recording && root.countdown === 0 ? 1 : 0) * (1 - optionsSpring.value)
         onSelected: root.freezeFrame()
     }
 

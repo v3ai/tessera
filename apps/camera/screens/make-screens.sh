@@ -16,18 +16,22 @@ shot() { # name script [options...]
 
 SHUTTER='{"tap":[196,730]}'
 VIDEO='{"tap":[124,660]},{"wait":900}'
-ASPECT='{"tap":[98,30]},{"wait":900}'
+# Options strip: the chevron opens it; glyph centres at y 648 (photo: flash, aspect, timer, grid).
+OPTS='{"tap":[196,30]},{"wait":500}'
+CLOSE='{"tap":[196,30]},{"wait":700}'
+ASPECT="$OPTS,{\"tap\":[150,648]},{\"wait\":900},$CLOSE"
 REVIEW="$SHUTTER,{\"wait\":1200},{\"tap\":[56,730]},{\"wait\":900}"
 
 shot photo-empty '{"wait":100}'
 shot photo "$SHUTTER,{\"wait\":900}"
 shot photo-dark "$SHUTTER,{\"wait\":900}" --dark
-shot photo-options '{"tap":[44,30]},{"tap":[44,30]},{"tap":[196,30]},{"tap":[349,30]},{"wait":700}'
+shot photo-options "{\"tap\":[44,30]},{\"tap\":[44,30]},$OPTS,{\"tap\":[242,648]},{\"tap\":[334,648]},{\"wait\":700}"
+shot video-options "$VIDEO,$OPTS,{\"wait\":300}"
 shot photo-zoom '{"tap":[216,549]},{"wait":900}'
 shot photo-focus '{"tap":[130,250]},{"wait":250}'
-shot photo-timer '{"tap":[196,30]},{"tap":[196,730]},{"wait":400}'
+shot photo-timer "$OPTS,{\"tap\":[242,648]},{\"tap\":[196,730]},{\"wait\":400}"
 shot photo-square "$ASPECT"
-shot photo-16x9 "$ASPECT,$ASPECT"
+shot photo-16x9 "$OPTS,{\"tap\":[150,648]},{\"wait\":300},{\"tap\":[150,648]},{\"wait\":900},$CLOSE"
 shot video-mode "$VIDEO"
 shot video-recording "$VIDEO,{\"tap\":[196,730]},{\"wait\":2300}"
 shot mode-swipe '{"drag":{"from":[100,300],"to":[180,300],"ms":300,"release":false}},{"wait":150}'

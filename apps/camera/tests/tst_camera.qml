@@ -45,6 +45,15 @@ TestCase {
         return null
     }
 
+    // Aspect, timer and grid live in the options strip: open it first.
+    function tapOption(s, name) {
+        if (!s.optionsOpen) {
+            s.setOptionsOpen(true)
+            tryVerify(function () { return find(s, "optionsStrip").opacity > 0.99 }, 2000)
+        }
+        mouseClick(find(s, name))
+    }
+
     function drag(item, x0, y0, x1, y1) {
         mousePress(item, x0, y0)
         for (let i = 1; i <= 10; ++i)
@@ -121,14 +130,14 @@ TestCase {
         const s = make()
         const frame = find(s, "frame")
         compare(s.aspect, "4:3")
-        mouseClick(find(s, "aspectButton"))
+        tapOption(s, "aspectButton")
         compare(s.aspect, "1:1")
         tryVerify(function () { return Math.abs(frame.height - 393) < 1 && Math.abs(frame.y - 125.5) < 1 }, 3000)
-        mouseClick(find(s, "aspectButton"))
+        tapOption(s, "aspectButton")
         compare(s.aspect, "16:9")
         tryVerify(function () { return Math.abs(frame.height - 699) < 1 && Math.abs(frame.y) < 1 }, 3000)
         verify(find(s, "bottomScrim").visible)
-        mouseClick(find(s, "aspectButton"))
+        tapOption(s, "aspectButton")
         compare(s.aspect, "4:3")
         tryVerify(function () { return Math.abs(frame.height - 524) < 1 && Math.abs(frame.y - 60) < 1 }, 3000)
         // The old Square mode is an alias for Photo + 1:1.
@@ -149,9 +158,9 @@ TestCase {
 
     function test_settingsSurviveRecreatingTheScreen() {
         let s = make()
-        mouseClick(find(s, "aspectButton"))
-        mouseClick(find(s, "gridButton"))
-        mouseClick(find(s, "timerButton"))
+        tapOption(s, "aspectButton")
+        tapOption(s, "gridButton")
+        tapOption(s, "timerButton")
         mouseClick(find(s, "flashButton"))
         s.destroy()
         wait(50)
@@ -171,19 +180,57 @@ TestCase {
         compare(s.flash, "on")
         mouseClick(find(s, "flashButton"))
         compare(s.flash, "off")
-        mouseClick(find(s, "timerButton"))
+        tapOption(s, "timerButton")
         compare(s.timerSeconds, 3)
-        mouseClick(find(s, "timerButton"))
+        tapOption(s, "timerButton")
         compare(s.timerSeconds, 10)
-        mouseClick(find(s, "timerButton"))
+        tapOption(s, "timerButton")
         compare(s.timerSeconds, 0)
         const grid = find(s, "gridOverlay")
         verify(!grid.visible)
-        mouseClick(find(s, "gridButton"))
+        tapOption(s, "gridButton")
         verify(s.grid)
         tryVerify(function () { return grid.visible && grid.opacity > 0.99 }, 2000)
-        mouseClick(find(s, "gridButton"))
+        tapOption(s, "gridButton")
         tryVerify(function () { return !grid.visible }, 2000)
+    }
+
+    // Swipe up on the frame opens the strip over the mode strip; the chevron toggles it; swipe
+    // down and the shutter close it. Video offers only the torch and the grid.
+    function test_optionsStripOpensAndCloses() {
+        const s = make()
+        const strip = find(s, "optionsStrip"), modes = find(s, "modeCarousel")
+        verify(!strip.open && !strip.visible)
+        drag(s, 196, 420, 196, 360)
+        tryCompare(strip, "open", true, 1000)
+        tryVerify(function () { return strip.opacity > 0.99 && modes.opacity < 0.01 }, 2000)
+        verify(!modes.enabled)
+        compare(find(find(s, "timerButton"), "caption").text, "Off")
+        mouseClick(find(s, "timerButton"))
+        compare(find(find(s, "timerButton"), "caption").text, "3s")
+        verify(find(s, "timerStatus").visible)
+        mouseClick(find(s, "timerButton"))
+        mouseClick(find(s, "timerButton"))
+        compare(s.timerSeconds, 0)
+        // a swipe down closes it
+        drag(s, 196, 360, 196, 430)
+        tryCompare(strip, "open", false, 1000)
+        tryVerify(function () { return modes.opacity > 0.99 && !strip.visible }, 2000)
+        // the chevron opens it, the shutter closes it
+        mouseClick(find(s, "optionsButton"))
+        verify(strip.open)
+        mouseClick(find(s, "shutter"))
+        verify(!strip.open)
+        // video: torch + grid only
+        s.setMode("video")
+        tryCompare(s, "mode", "video", 2000)
+        mouseClick(find(s, "optionsButton"))
+        tryVerify(function () { return strip.opacity > 0.99 }, 2000)
+        verify(find(s, "flashOption").visible)
+        verify(find(s, "gridButton").visible)
+        verify(!find(s, "timerButton").visible)
+        verify(!find(s, "aspectButton").visible)
+        compare(find(find(s, "flashOption"), "caption").text, "Off")
     }
 
     function test_zoomPillAndSetZoomClamp() {
@@ -449,7 +496,7 @@ TestCase {
 
     function test_selfTimerCountsDownThenCaptures() {
         const s = make()
-        mouseClick(find(s, "timerButton"))     // 3 s
+        tapOption(s, "timerButton")     // 3 s
         mouseClick(find(s, "shutter"))
         compare(s.countdown, 3)
         verify(find(s, "countdownText").visible)
@@ -462,7 +509,7 @@ TestCase {
 
     function test_tapShutterAgainCancelsTimer() {
         const s = make()
-        mouseClick(find(s, "timerButton"))
+        tapOption(s, "timerButton")
         mouseClick(find(s, "shutter"))
         compare(s.countdown, 3)
         mouseClick(find(s, "shutter"))
@@ -659,7 +706,7 @@ TestCase {
         s.backgrounded = false
         mouseClick(find(s, "mode_photo"))
         tryCompare(s, "mode", "photo", 2000)
-        mouseClick(find(s, "timerButton"))
+        tapOption(s, "timerButton")
         mouseClick(find(s, "shutter"))
         compare(s.countdown, 3)
         s.backgrounded = true
