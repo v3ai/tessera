@@ -46,6 +46,9 @@ class Telephony : public QObject
     Q_PROPERTY(QString currentName READ currentName NOTIFY currentCallChanged)
     Q_PROPERTY(int callDuration READ callDuration NOTIFY callDurationChanged) // s, current call
     Q_PROPERTY(bool onHold READ onHold NOTIFY callStateChanged)
+    // The full-screen in-call screen is parked (minimised): only the status bar pill shows the
+    // call and the user can use the phone. Cleared when the call ends or another one rings.
+    Q_PROPERTY(bool callScreenParked READ callScreenParked NOTIFY callScreenParkedChanged)
     // The connected call can be put on hold (ModemManager: only with a second call to swap to).
     Q_PROPERTY(bool canHold READ canHold NOTIFY callsChanged)
     // An active and a held call exist: the hold button swaps them.
@@ -83,6 +86,7 @@ public:
     QString currentName() const;
     int callDuration() const;
     bool onHold() const { return m_callState == QLatin1String("held"); }
+    bool callScreenParked() const { return m_callScreenParked; }
     bool canHold() const;
     bool swapAvailable() const;
     bool callWaiting() const;
@@ -108,6 +112,9 @@ public:
     // Hold / resume the connected call. Returns false when the modem cannot hold.
     Q_INVOKABLE bool hold(bool on = true);
     Q_INVOKABLE void sendDtmf(const QString &tones);
+    // Minimise / bring back the shell's in-call screen (only while a call that is not ringing exists).
+    Q_INVOKABLE void parkCallScreen();
+    Q_INVOKABLE void unparkCallScreen();
     Q_INVOKABLE void setSpeaker(bool on);
     Q_INVOKABLE void setMuted(bool on);
 
@@ -153,6 +160,7 @@ Q_SIGNALS:
     void technologyChanged();
     void roamingChanged();
     void callStateChanged();
+    void callScreenParkedChanged();
     void callsChanged();       // any change to the set of calls or their states
     // A call action was refused by the modem (action: "accept" | "hold"): reset the UI.
     void callActionFailed(const QString &action);
@@ -184,6 +192,7 @@ private:
     ModemStatus m_status;
     QString m_callState = QStringLiteral("idle");
     QString m_currentId;
+    bool m_callScreenParked = false;
     int m_lastDuration = 0;
     CallModel *m_calls;
     MessageModel *m_messages;

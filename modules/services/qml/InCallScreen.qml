@@ -92,6 +92,35 @@ Item {
         }
     }
 
+    // Minimise: leave the call running and go home; the status bar pill brings it back.
+    Rectangle {
+        objectName: "inCallMinimize"
+        x: Theme.margin
+        y: Theme.safeArea.top + Theme.spacing.s
+        width: 44
+        height: 44
+        radius: width / 2
+        color: Qt.rgba(1, 1, 1, minimizeArea.pressed ? 0.28 : 0.16)
+        opacity: root.headerReveal
+        visible: root.live
+        Icon {
+            anchors.centerIn: parent
+            name: "go-down-symbolic"
+            size: Theme.iconSize.small
+            color: Theme.onWallpaper
+        }
+        MouseArea {
+            id: minimizeArea
+            anchors.fill: parent
+            anchors.margins: -Theme.spacing.xs
+            onClicked: {
+                Haptics.selection()
+                Telephony.parkCallScreen()
+                ShellState.goHome()
+            }
+        }
+    }
+
     // Button grid
     Grid {
         id: grid

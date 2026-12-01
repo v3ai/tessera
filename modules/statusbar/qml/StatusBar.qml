@@ -34,6 +34,19 @@ Item {
     // Emitted when the call pill is tapped (shell: bring the in-call screen back).
     signal callPillTapped()
 
+    // The app that owns calls: tapping the pill while the shell's in-call screen is parked opens
+    // it (it shows the call it finds on the modem). The first installed id wins; without any,
+    // the pill brings the shell's own in-call screen back.
+    property var callApps: ["org.tessera.Phone", "org.tessera.mock.phone"]
+    function returnToCall() {
+        if (!Telephony.callScreenParked)
+            return
+        for (let i = 0; i < callApps.length; ++i)
+            if (AppModel.indexOf(callApps[i]) >= 0 && AppModel.launch(callApps[i]))
+                return
+        Telephony.unparkCallScreen()
+    }
+
     readonly property bool inCall: Telephony.callState === "active" || Telephony.callState === "dialing"
                                    || Telephony.callState === "held"
     function durationText(seconds) {
@@ -121,6 +134,7 @@ Item {
                     onTapped: {
                         Haptics.impact(Haptics.Light)
                         root.callPillTapped()
+                        root.returnToCall()
                     }
                 }
                 Row {
