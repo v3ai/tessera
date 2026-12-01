@@ -67,6 +67,7 @@ Item {
     Binding { target: loader.item; property: "profiles"; value: tab.profiles; when: loader.item !== null }
     Connections {
         target: loader.item
+        ignoreUnknownSignals: true      // downloadFinished exists only on the mock PageView; the engine path reports through WebProfiles
         function onLoadFinished(url, title) { tab.loadFinished(url, title) }
         function onDownloadFinished(name, path, size) { tab.downloadFinished(name, path, size) }
         function onNewTabRequested(url) { tab.newTabRequested(url) }

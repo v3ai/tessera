@@ -55,7 +55,7 @@ TestCase {
 
     function init() { KitHaptics.reset() }
     // Let running springs and loads finish before the root is destroyed (avoids Qt animation-driver races under load).
-    function cleanup() { wait(120) }
+    function cleanup() { wait(40) }
 
     // ---------------------------------------------------------------- basics
     function test_opensTabsAndShowsTheDomain() {
@@ -373,6 +373,16 @@ TestCase {
         verify(d.path.startsWith(BrowserEnv.downloadsDir))
         compare(d.name, "pruning-in-march.txt")
         tryVerify(() => find(r, "toastText").text.indexOf("Downloaded") === 0, 1000)
+    }
+
+    function test_privateDownloadsStayOutOfTheLibrary() {
+        const r = make()
+        const n = r.store.downloads.length
+        r._downloaded("secret.txt", "/tmp/secret.txt", 10, true)
+        compare(r.store.downloads.length, n)
+        tryVerify(() => find(r, "toastText").text.indexOf("Downloaded") === 0, 1000)
+        r._downloaded("plain.txt", "/tmp/plain.txt", 10, false)
+        compare(r.store.downloads.length, n + 1)
     }
 
     function test_readerIsAPlaceholder() {

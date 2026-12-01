@@ -25,7 +25,6 @@ Item {
     readonly property real viewportHeight: view.height
 
     signal loadFinished(string url, string title)
-    signal downloadFinished(string name, string path, real size)
     signal newTabRequested(string url)
 
     function load(u) { view.url = u }

@@ -157,7 +157,8 @@ Item {
         function onDownloadFailed(name, isPrivate) { root.showToast("Download failed") }
     }
     function _downloaded(name, path, size, isPrivate) {
-        store.addDownload(name, path, size)
+        if (!isPrivate)
+            store.addDownload(name, path, size)     // private downloads never reach the library
         showToast("Downloaded " + name)
     }
     function _visited(url, title, isPrivate) {
@@ -207,7 +208,7 @@ Item {
                 store: root.store
                 bottomInset: root.collapsedBarHeight
                 onLoadFinished: (u, t) => root._visited(u, t, tabItem.isPrivate)
-                onDownloadFinished: (n, p, s) => { if (!tabItem.isPrivate) root._downloaded(n, p, s, false); else root.showToast("Downloaded " + n) }
+                onDownloadFinished: (n, p, s) => root._downloaded(n, p, s, tabItem.isPrivate)
                 onNewTabRequested: (u) => root.newTab(u, tabItem.isPrivate, true)
             }
             onItemAdded: (index, item) => {
