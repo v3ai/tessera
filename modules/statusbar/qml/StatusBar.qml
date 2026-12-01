@@ -83,7 +83,8 @@ Item {
         width: parent.width
         height: Theme.statusBarHeight
         opacity: root.pullFade
-        visible: !ShellState.ccOpen && !ShellState.appFullscreen && opacity > 0.001
+        // hidden under the power sheet as well (overlays spec 8.2)
+        visible: !ShellState.ccOpen && !ShellState.appFullscreen && !ShellState.powerMenuOpen && opacity > 0.001
 
         TapHandler {
             id: barTap
