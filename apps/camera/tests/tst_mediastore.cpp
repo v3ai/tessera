@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <QBuffer>
+#include <QDir>
 #include <QFile>
 #include <QImageReader>
 #include <QImageWriter>
@@ -169,6 +170,78 @@ private Q_SLOTS:
         s.openInPhotos(f);
         QCOMPARE(s.lastOpened(), f);
         QCOMPARE(spy.count(), 2);
+    }
+
+    void mockRootIsPerProcess()
+    {
+        qputenv("TESSERA_MOCK", "1");
+        qunsetenv("TESSERA_CAMERA_ROOT");
+        QString firstRoot;
+        {
+            MediaStore a;
+            QVERIFY(a.mock());
+            QVERIFY(!a.rootDir().isEmpty());
+            QVERIFY(QFileInfo(a.rootDir()).isDir());
+            firstRoot = a.rootDir();
+            // A capture made by this "run" ...
+            const QString p = a.newPhotoPath();
+            QImage img(8, 8, QImage::Format_RGB32);
+            img.fill(Qt::green);
+            QVERIFY(img.save(p));
+            a.refresh();
+            QVERIFY(!a.latest().isEmpty());
+            // ... is not seen by the next one.
+            MediaStore b;
+            QVERIFY(b.rootDir() != a.rootDir());
+            QVERIFY(b.latest().isEmpty());
+        }
+        QVERIFY(!QFileInfo::exists(firstRoot)); // removed with the store
+        // TESSERA_CAMERA_ROOT still wins.
+        QTemporaryDir dir;
+        qputenv("TESSERA_CAMERA_ROOT", dir.path().toUtf8());
+        MediaStore c;
+        QCOMPARE(c.rootDir(), dir.path());
+        qunsetenv("TESSERA_CAMERA_ROOT");
+        qunsetenv("TESSERA_MOCK");
+    }
+
+    void capturesPostersAndRemove()
+    {
+        QTemporaryDir dir;
+        MediaStore s;
+        s.setRootDir(dir.path());
+        const QString photo = s.newPhotoPath();
+        QImage img(8, 8, QImage::Format_RGB32);
+        img.fill(Qt::red);
+        QVERIFY(img.save(photo));
+        QTest::qSleep(1100);       // mtime resolution on some file systems is one second
+        const QString vid = s.newVideoPath();
+        QVERIFY(s.writePlaceholder(vid));
+        QVERIFY(s.latestIsVideo());
+        QVERIFY(s.latestPreview().isEmpty());        // no poster yet: never a generic glyph URL
+        QSignalSpy spy(&s, &MediaStore::latestChanged);
+        const QString poster = s.posterPathFor(vid);
+        QVERIFY(poster.contains("/.posters/"));
+        QVERIFY(QDir().mkpath(QFileInfo(poster).absolutePath()));
+        QVERIFY(img.save(poster));
+        s.refresh();
+        QCOMPARE(spy.count(), 1);                    // same newest file, but now with a poster
+        QCOMPARE(s.latestPreview(), QUrl::fromLocalFile(poster));
+
+        const QList<QUrl> all = s.captures();
+        QCOMPARE(all.size(), 2);                     // the poster folder is not a capture
+        QCOMPARE(all.at(0), QUrl::fromLocalFile(vid));
+        QCOMPARE(all.at(1), QUrl::fromLocalFile(photo));
+        QVERIFY(s.isVideo(all.at(0)));
+        QVERIFY(!s.isVideo(all.at(1)));
+        QCOMPARE(s.previewFor(all.at(1)), all.at(1));
+
+        QVERIFY(s.remove(all.at(0)));
+        QVERIFY(!QFileInfo::exists(vid));
+        QVERIFY(!QFileInfo::exists(poster));
+        QCOMPARE(s.latest(), QUrl::fromLocalFile(photo));
+        QCOMPARE(s.captures().size(), 1);
+        QVERIFY(!s.remove(QUrl::fromLocalFile(vid)));
     }
 
     void formatDuration()
