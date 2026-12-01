@@ -7,6 +7,10 @@
 // repeating Timer that rewrites a property, a live ShaderEffectSource over
 // changing content - shows up as frames. On failure the test lists the
 // animations, timers and springs still running, with their QML file.
+//
+// Auto-lock is off while frames are counted: its dim stage starts 25 s after the
+// last input and is a transition, not idle (on a slow host the test's timeline
+// got there). dimmedScreenComesToRest checks that the dim stage itself ends.
 #include <QAbstractAnimation>
 #include <QElapsedTimer>
 #include <QSet>
@@ -18,6 +22,7 @@
 #include <QtTest>
 
 #include "appwindowmodel.h"
+#include "session.h"
 #include "shellstate.h"
 
 namespace {
@@ -60,12 +65,15 @@ QList<QObject *> sceneObjects(QObject *root)
     return seen.values();
 }
 
-// Objects that keep the animation driver or a timer going.
+// Objects that keep the animation driver or a timer going. A top-level pause renders
+// nothing and does not run the driver (Main.qml keeps one forever on purpose).
 QStringList busyObjects(QObject *root)
 {
     QStringList out;
     const QList<QObject *> all = sceneObjects(root);
     for (QObject *o : all) {
+        if (o->inherits("QQuickPauseAnimation"))
+            continue;
         const QMetaObject *mo = o->metaObject();
         const int running = mo->indexOfProperty("running");
         if (running < 0)
@@ -90,8 +98,19 @@ private:
     QQmlEngine *m_engine = nullptr;
     QQuickWindow *m_window = nullptr;
     QQuickItem *m_shell = nullptr;
+    QObject *m_power = nullptr;
+    int m_unlockedTimeout = 0;
+    int m_lockedTimeout = 0;
+    int m_dimLead = 0;
     int m_frames = 0;
     QElapsedTimer m_clock;
+
+    // 0 = never: no dim stage, no blank. Each change re-arms the idle timer.
+    void setAutoLock(int unlockedMs, int lockedMs)
+    {
+        m_power->setProperty("unlockedTimeoutMs", unlockedMs);
+        m_power->setProperty("lockedTimeoutMs", lockedMs);
+    }
 
     // Frames rendered in `ms` after the shell had `settleMs` to come to rest.
     int idleFrames(int settleMs, int ms)
@@ -111,6 +130,8 @@ private:
             qInfo("%s: %d frames in 2 s; running: %s", what, frames, qPrintable(busy.join(QStringLiteral("; "))));
         QVERIFY2(frames == 0, qPrintable(QStringLiteral("%1 rendered %2 frames in 2 s while idle (running: %3)")
                                              .arg(QLatin1String(what)).arg(frames).arg(busy.join(QStringLiteral("; ")))));
+        QVERIFY2(busy.isEmpty(), qPrintable(QStringLiteral("%1 idle, still running: %2")
+                                                .arg(QLatin1String(what), busy.join(QStringLiteral("; ")))));
     }
 
 private Q_SLOTS:
@@ -136,10 +157,20 @@ private Q_SLOTS:
                 qInfo("frame at %lld ms", m_clock.elapsed());
         });
         QVERIFY(QTest::qWaitForWindowExposed(m_window));
+        m_power = m_engine->singletonInstance<QObject *>("Tessera.Power", "PowerController");
+        QVERIFY(m_power);
+        m_unlockedTimeout = m_power->property("unlockedTimeoutMs").toInt();
+        m_lockedTimeout = m_power->property("lockedTimeoutMs").toInt();
+        m_dimLead = m_power->property("dimLeadMs").toInt();
+        setAutoLock(0, 0);
     }
 
     void cleanupTestCase()
     {
+        if (m_power) {
+            m_power->setProperty("dimLeadMs", m_dimLead);
+            setAutoLock(m_unlockedTimeout, m_lockedTimeout);
+        }
         AppWindowModel::instance()->closeAll();
         delete m_window;
         m_window = nullptr;
@@ -201,6 +232,29 @@ private Q_SLOTS:
         // Main.qml holds it while it cannot be seen (Today scrolled off, app, lock screen).
         QVERIFY2(frames <= ticks, qPrintable(QStringLiteral("%1 frames for %2 clock ticks (running: %3)")
                                                  .arg(frames).arg(ticks).arg(busy.join(QStringLiteral("; ")))));
+        QVERIFY2(busy.isEmpty(), qPrintable(QStringLiteral("running 100 ms after a clock tick: %1")
+                                                .arg(busy.join(QStringLiteral("; ")))));
+    }
+
+    // The dim stage before auto-lock fades in once and then rests: a dimmed phone
+    // waiting for its blank renders nothing either.
+    void dimmedScreenComesToRest()
+    {
+        ShellState::instance()->apply({{QStringLiteral("setupComplete"), true}, {QStringLiteral("locked"), false}});
+        // Dim 2 s from now, blank a minute later (well after this test).
+        m_power->setProperty("dimLeadMs", 60000);
+        setAutoLock(62000, 0);
+        QVERIFY(!m_power->property("dimmed").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(m_power->property("dimmed").toBool(), 6000);
+        QTRY_VERIFY_WITH_TIMEOUT(busyObjects(m_window).isEmpty(), 5000 * Session::instance()->timeoutScale());
+        const int frames = idleFrames(500, 2000);
+        const QStringList busy = busyObjects(m_window);
+        const bool dimmed = m_power->property("dimmed").toBool();
+        m_power->setProperty("dimLeadMs", m_dimLead);
+        setAutoLock(0, 0);
+        QVERIFY(dimmed);
+        QVERIFY2(frames == 0, qPrintable(QStringLiteral("dimmed screen rendered %1 frames in 2 s (running: %2)")
+                                             .arg(frames).arg(busy.join(QStringLiteral("; ")))));
     }
 
     // The workaround keeps the spring where someone can see it: the Today page clock
