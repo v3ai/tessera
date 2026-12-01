@@ -60,6 +60,8 @@ Item {
              + " c " + pt(k.d, k.c) + " " + pt(k.d, k.b + k.c) + " " + pt(k.d, k.a + k.b + k.c)
     }
     readonly property string _path: {
+        if (_flat)
+            return ""
         const w = width
         const h = height
         if (w <= 0 || h <= 0)
@@ -78,8 +80,21 @@ Item {
         return d + " Z"
     }
 
+    // Square corners and no border (the middle rows of a GroupedListView card): a plain
+    // Rectangle. It is opaque, so the GPU draws it in the opaque pass instead of blending a curve
+    // shape, and creating it costs a fraction of a Shape (no path string, no triangulation).
+    readonly property bool _flat: borderWidth <= 0 && (topLeftRadius < 0 ? radius : topLeftRadius) <= 0
+                                  && (topRightRadius < 0 ? radius : topRightRadius) <= 0
+                                  && (bottomLeftRadius < 0 ? radius : bottomLeftRadius) <= 0
+                                  && (bottomRightRadius < 0 ? radius : bottomRightRadius) <= 0
+    Rectangle {
+        anchors.fill: parent
+        visible: root._flat
+        color: root.color
+    }
     Shape {
         anchors.fill: parent
+        visible: !root._flat
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
             fillColor: root.color

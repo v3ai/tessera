@@ -46,24 +46,39 @@ Item {
     property real _hold: 0
     property Item _scrubMenu: null          // set by ContextMenu while this row's finger is down
     function _beginScrub() { area.preventStealing = true }
-    SequentialAnimation {
-        id: holdAnim
-        PauseAnimation { duration: 150 }
-        NumberAnimation { target: row; property: "_hold"; from: 0; to: 1; duration: 350 }
+    // The hold animation and squeeze spring are made on the first press of a row that has a
+    // context menu; rows without one (most of a long list) never pay for them.
+    property QtObject _holdFx: null
+    readonly property real _squeeze: _holdFx ? _holdFx.squeeze.value : 1
+    Component {
+        id: holdFxComponent
+        QtObject {
+            readonly property SequentialAnimation anim: SequentialAnimation {
+                PauseAnimation { duration: 150 }
+                NumberAnimation { target: row; property: "_hold"; from: 0; to: 1; duration: 350 }
+            }
+            readonly property KitSpring squeeze: KitSpring { value: 1; preset: KitMotion.press }
+        }
     }
-    KitSpring { id: squeeze; value: 1; preset: KitMotion.press }
-    on_HoldChanged: if (holdAnim.running) squeeze.snapTo(1 - 0.03 * _hold)
+    on_HoldChanged: if (_holdFx && _holdFx.anim.running) _holdFx.squeeze.snapTo(1 - 0.03 * _hold)
+    function _startHold() {
+        if (!_holdFx)
+            _holdFx = holdFxComponent.createObject(row)
+        _holdFx.anim.restart()
+    }
     function _releaseHold() {
-        holdAnim.stop()
+        if (!_holdFx)
+            return                          // never pressed with a menu: nothing is held
+        _holdFx.anim.stop()
         _hold = 0
-        if (squeeze.value !== 1)
-            squeeze.animateTo(1, 0)
+        if (_holdFx.squeeze.value !== 1)
+            _holdFx.squeeze.animateTo(1, 0)
     }
     transform: Scale {
         origin.x: row.width / 2
         origin.y: row.height / 2
-        xScale: squeeze.value
-        yScale: squeeze.value
+        xScale: row._squeeze
+        yScale: row._squeeze
     }
 
     implicitWidth: parent ? parent.width : 320
@@ -101,7 +116,7 @@ Item {
             pressPos = Qt.point(m.x, m.y)
             holdCancelled = false
             if (row.contextMenu)
-                holdAnim.restart()
+                row._startHold()
         }
         onPressAndHold: (m) => {
             if (holdCancelled)
@@ -139,20 +154,26 @@ Item {
         }
     }
 
-    Rectangle {
+    // Optional parts (icon tile, stacked value, subtitle, switch, checkmark) are only created
+    // when the row uses them: a plain row is about a third of the items it used to be, which is
+    // what a list pays for every row that scrolls in.
+    Loader {
         id: tile
-        visible: row.iconName !== ""
+        active: row.iconName !== ""
+        visible: active
         x: KitTheme.margin
         anchors.verticalCenter: parent.verticalCenter
-        width: KitTheme.iconTile
-        height: KitTheme.iconTile
-        radius: KitTheme.radius.iconTile
-        color: row.iconColor
-        KitIcon {
-            anchors.centerIn: parent
-            name: row.iconName
-            size: 18
-            color: KitTheme.accentForeground
+        sourceComponent: Rectangle {
+            width: KitTheme.iconTile
+            height: KitTheme.iconTile
+            radius: KitTheme.radius.iconTile
+            color: row.iconColor
+            KitIcon {
+                anchors.centerIn: parent
+                name: row.iconName
+                size: 18
+                color: KitTheme.accentForeground
+            }
         }
     }
 
@@ -170,24 +191,31 @@ Item {
             wrapMode: row.stacked ? Text.WordWrap : Text.NoWrap
             elide: row.stacked ? Text.ElideNone : Text.ElideRight
         }
-        KitText {
-            objectName: row.stacked ? "rowValue" : "rowValueStacked"
+        Loader {
+            // The value under the title at accessibility sizes.
+            active: row.stacked && row.value !== ""
+            visible: active
             width: parent.width
-            visible: row.stacked && row.value !== ""
-            text: row.value
-            color: KitTheme.secondaryLabel
-            wrapMode: Text.WordWrap
-            elide: Text.ElideNone
+            sourceComponent: KitText {
+                objectName: "rowValue"
+                text: row.value
+                color: KitTheme.secondaryLabel
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+            }
         }
-        KitText {
-            objectName: "rowSubtitle"
+        Loader {
+            active: row.subtitle !== ""
+            visible: active
             width: parent.width
-            visible: row.subtitle !== ""
-            text: row.subtitle
-            textStyle: "footnote"
-            color: KitTheme.secondaryLabel
-            wrapMode: Text.WordWrap
-            elide: Text.ElideNone
+            sourceComponent: KitText {
+                objectName: "rowSubtitle"
+                text: row.subtitle
+                textStyle: "footnote"
+                color: KitTheme.secondaryLabel
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+            }
         }
     }
 
@@ -210,22 +238,28 @@ Item {
             height: childrenRect.height
             anchors.verticalCenter: parent.verticalCenter
         }
-        Toggle {
-            id: sw
-            objectName: "rowSwitch"
-            visible: row.showSwitch
+        Loader {
+            active: row.showSwitch
+            visible: active
             anchors.verticalCenter: parent.verticalCenter
-            enabled: row.enabled
-            onToggled: { row.checked = checked; row.toggled(checked) }
-            Binding { target: sw; property: "checked"; value: row.checked }
+            sourceComponent: Toggle {
+                id: sw
+                objectName: "rowSwitch"
+                enabled: row.enabled
+                onToggled: { row.checked = checked; row.toggled(checked) }
+                Binding { target: sw; property: "checked"; value: row.checked }
+            }
         }
-        KitIcon {
-            visible: row.checkmark
+        Loader {
+            active: row.checkmark
+            visible: active
             anchors.verticalCenter: parent.verticalCenter
-            name: "check"
-            size: 20
-            strokeWidth: 2.4
-            color: KitTheme.accent
+            sourceComponent: KitIcon {
+                name: "check"
+                size: 20
+                strokeWidth: 2.4
+                color: KitTheme.accent
+            }
         }
         KitIcon {
             objectName: "rowChevron"

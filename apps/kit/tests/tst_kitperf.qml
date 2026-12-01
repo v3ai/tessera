@@ -1,0 +1,125 @@
+import QtQuick
+import QtTest
+import Tessera.Kit
+
+// Cheap performance guards: what a list pays per row (items, shapes, optional parts) and that a
+// long GroupedListView only creates the rows near the viewport. Counts, not timings, so they hold
+// on a loaded machine; the timings live in apps/tools/app-perf.sh and tessera-kit-bench.
+TestCase {
+    id: tc
+    name: "KitPerf"
+    width: 393
+    height: 807
+    visible: true
+    when: windowShown
+
+    function find(item, name) {
+        if (item.objectName === name)
+            return item
+        for (let i = 0; i < item.children.length; ++i) {
+            const r = find(item.children[i], name)
+            if (r)
+                return r
+        }
+        return null
+    }
+    function countItems(item, pred) {
+        let n = pred === undefined || pred(item) ? 1 : 0
+        for (let i = 0; i < item.children.length; ++i)
+            n += countItems(item.children[i], pred)
+        return n
+    }
+    function isShape(item) { return String(item).indexOf("QQuickShape") === 0 }
+    function isVisibleShape(item) { return isShape(item) && item.visible }
+    function isToggle(item) { return item.objectName === "rowSwitch" || item.objectName === "toggleKnob" }
+
+    Component { id: plainRowComp; ListRow { width: 361; title: "Contact"; value: "Entry"; chevron: true } }
+    Component { id: switchRowComp; ListRow { width: 361; title: "Airplane mode"; showSwitch: true } }
+
+    function test_plainRowIsSmall() {
+        const row = createTemporaryObject(plainRowComp, tc)
+        // Title, value, chevron, separator, tap areas and the layout items: no switch, no icon
+        // tile, no subtitle, no hold animation until a row needs them.
+        verify(countItems(row) <= 20, "items in a plain row: " + countItems(row))
+        compare(countItems(row, isToggle), 0)
+        compare(countItems(row, isShape), 1)                  // the chevron
+        compare(find(row, "rowSubtitle"), null)
+        compare(row._holdFx, null)
+        verify(find(row, "rowValue") !== null)
+        compare(find(row, "rowValue").text, "Entry")
+    }
+
+    function test_optionalPartsComeAndGo() {
+        const row = createTemporaryObject(plainRowComp, tc)
+        row.subtitle = "Mobile"
+        compare(find(row, "rowSubtitle").text, "Mobile")
+        row.subtitle = ""
+        tryCompare(row, "height", 44)
+        row.checkmark = true
+        compare(countItems(row, isShape), 2)
+        row.iconName = "wifi"
+        compare(countItems(row, isShape), 3)
+        const sw = createTemporaryObject(switchRowComp, tc)
+        verify(find(sw, "rowSwitch") !== null)
+        mouseClick(find(sw, "rowSwitch"))
+        verify(sw.checked)
+    }
+
+    ListModel { id: bigModel }
+    property int rowsMade: 0
+    Component {
+        id: bigListComp
+        GroupedListView {
+            width: 393
+            height: 807
+            model: bigModel
+            sectionProperty: "initial"
+            rowDelegate: Component {
+                ListRow {
+                    required property var model
+                    required property int index
+                    title: model.name
+                    value: "Entry"
+                    chevron: true
+                    Component.onCompleted: tc.rowsMade++
+                }
+            }
+        }
+    }
+
+    function test_longListCreatesOnlyVisibleRows() {
+        if (bigModel.count === 0) {
+            const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            for (let i = 0; i < 2000; ++i)
+                bigModel.append({ "name": "Contact " + i, "initial": letters[Math.floor(i / 77)] })
+        }
+        rowsMade = 0
+        const list = createTemporaryObject(bigListComp, tc)
+        waitForRendering(list)
+        // A screen of 44 pt rows plus the cache buffer, not the model.
+        verify(rowsMade < 60, "rows created at the top: " + rowsMade)
+        list.positionViewAtEnd()
+        waitForRendering(list)
+        verify(rowsMade < 120, "rows created after jumping to the end: " + rowsMade)
+
+        // Middle cells draw their card as a plain rectangle, only a section's first and last
+        // cell carries the rounded shape.
+        let cells = 0
+        let shapes = 0
+        const kids = list.contentItem.children
+        for (let i = 0; i < kids.length; ++i) {
+            const c = kids[i]
+            if (c.objectName !== "groupedCell" || !c.visible || !c.rowItem)
+                continue
+            cells++
+            const card = find(c, "cellCard")
+            if (!c.isFirst && !c.isLast) {
+                verify(card._flat, "middle cell card is flat")
+                compare(countItems(card, isVisibleShape), 0)
+            }
+            shapes += card._flat ? 0 : 1
+        }
+        verify(cells > 10)
+        verify(shapes <= 4, "rounded cards in view: " + shapes)
+    }
+}

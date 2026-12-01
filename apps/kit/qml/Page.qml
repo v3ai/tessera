@@ -482,7 +482,8 @@ Item {
         y: page.height - height
         opacity: {
             const f = page.flickable
-            if (!f)
+            // Hidden (no toolbar): do not follow contentY, every scroll frame would re-run this.
+            if (!f || !visible)
                 return 1
             const maxY = f.contentHeight + f.bottomMargin - f.height + f.originY
             return KitMotion.clamp((maxY - f.contentY) / 12, 0, 1)
