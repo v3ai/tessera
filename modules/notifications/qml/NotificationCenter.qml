@@ -199,7 +199,16 @@ Item {
             height: sheet.height - y - NotificationActions.ncFooter
             style: "dark"
             // Taps on the empty part of the list close the sheet like taps on the veil.
-            TapHandler { parent: list; onTapped: ShellState.ncOpen = false }
+            // ReleaseWithinBounds grabs the press exclusively: the list (a Flickable)
+            // accepts a press on its empty part without grabbing it, so with a
+            // passive grab here the home screen's handlers below took the tap too.
+            // The list can still take the grab over to scroll.
+            TapHandler {
+                parent: list
+                gesturePolicy: TapHandler.ReleaseWithinBounds
+                grabPermissions: PointerHandler.ApprovesTakeOverByItems
+                onTapped: ShellState.ncOpen = false
+            }
         }
 
         ShellText {

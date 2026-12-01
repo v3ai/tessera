@@ -397,7 +397,12 @@ Item {
         function test_tapOutsideTheCardsClosesTheCenter() {
             ShellState.ncOpen = true
             tryVerify(function () { return nc.shown > 0.995 }, 3000)
-            mouseClick(root, 196, 820)
+            mouseClick(root, 196, 700)    // empty part of the list
+            verify(!ShellState.ncOpen)
+            tryVerify(function () { return nc.shown < 0.002 }, 3000)
+            ShellState.ncOpen = true
+            tryVerify(function () { return nc.shown > 0.995 }, 3000)
+            mouseClick(root, 196, 820)    // below the list
             verify(!ShellState.ncOpen)
             tryVerify(function () { return nc.shown < 0.002 }, 3000)
         }
@@ -805,14 +810,21 @@ Item {
         }
 
         function test_overlayTapDoesNotReachLowerLayers() {
-            ShellState.ncOpen = true
-            tryCompare(nc, "shown", 1, 3000)
-            below.taps = 0; below.drags = 0; below.armed = true
-            mouseClick(root, 196, 820)
-            compare(below.taps, 0)
-            below.armed = false
-            ShellState.ncOpen = false
-            tryCompare(nc, "shown", 0, 3000)
+            // Below the list, on the empty part of the list under a card, and on
+            // the clock header: every tap closes the sheet, none leaks below.
+            var id = NotificationStore.notify("Tests", "Leak", "body", "", "org.example.Leak")
+            var ys = [820, 700, 400, 60]
+            for (var i = 0; i < ys.length; ++i) {
+                ShellState.ncOpen = true
+                tryCompare(nc, "shown", 1, 3000)
+                below.taps = 0; below.drags = 0; below.armed = true
+                mouseClick(root, 196, ys[i])
+                compare(below.taps, 0, "tap at y " + ys[i])
+                below.armed = false
+                ShellState.ncOpen = false
+                tryCompare(nc, "shown", 0, 3000)
+            }
+            NotificationStore.dismiss(id)
         }
     }
 }
