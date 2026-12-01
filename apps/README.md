@@ -13,7 +13,7 @@ apps/
   kit/                  Tessera.Kit: the QML component toolkit + the app runner (README inside)
   _template/            copy me (apps/tools/new-app.sh does it for you)
   kitgallery/           every Kit component, live; screenshots in kitgallery/screens
-  tools/                app-shot.sh, new-app.sh, run-nested-app.sh
+  tools/                app-shot.sh, app-perf.sh (frame cost / startup, apps/kit/perf/README.md), new-app.sh, run-nested-app.sh
   tests/                tst_discovery.cpp: built .desktop files show up in the shell's AppModel
   <name>/               one app each
 ```
