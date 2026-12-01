@@ -15,6 +15,7 @@
 
 #include "callaudio.h"
 #include "dbuscheck.h"
+#include "faceauth.h"
 #include "media.h"
 #include "mmtelephony.h"
 #include "propwatcher.h"
@@ -115,6 +116,15 @@ private Q_SLOTS:
         QVERIFY_DBUS_CONNECT(m_bus, QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
                              QStringLiteral("org.freedesktop.DBus"), QStringLiteral("NameOwnerChanged"), media,
                              SLOT(onNameOwner(QDBusMessage)));
+
+        // FaceAuth's engine client (unicast FaceEngine1 signals).
+        FaceAuth *face = FaceAuth::instance();
+        const char *faceSlots[] = {SLOT(onEngineScanState(QDBusMessage)), SLOT(onEngineScanResult(QDBusMessage)),
+                                   SLOT(onEnginePrepared(QDBusMessage)), SLOT(onEngineEnrolProgress(QDBusMessage)),
+                                   SLOT(onEngineEnrolPreview(QDBusMessage)), SLOT(onEngineEnrolFinished(QDBusMessage))};
+        for (const char *s : faceSlots)
+            QVERIFY_DBUS_CONNECT(m_bus, QString(), QStringLiteral("/org/tessera/FaceEngine1"),
+                                 QStringLiteral("org.tessera.FaceEngine1"), QStringLiteral("ScanResult"), face, s);
     }
 
     // PropWatcher hears PropertiesChanged (the signal it missed on the device).

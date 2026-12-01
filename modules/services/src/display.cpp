@@ -85,8 +85,16 @@ bool DisplayService::simulateProximity(bool near)
     return true;
 }
 
-// Claim the sensor only while a call is live (it costs power), and blank the
-// panel while something is near it.
+void DisplayService::holdProximity(bool hold)
+{
+    if (hold == m_proxHeld)
+        return;
+    m_proxHeld = hold;
+    updateProximity();
+}
+
+// Claim the sensor only while a call is live or FaceAuth holds it (it costs power), and blank
+// the panel while something is near it during a call.
 void DisplayService::updateProximity()
 {
     const bool live = callLive();
@@ -96,7 +104,7 @@ void DisplayService::updateProximity()
             m_proxSensor = has;
             Q_EMIT proximityChanged();
         }
-        const bool want = live && has;
+        const bool want = (live || m_proxHeld) && has;
         if (want && !m_proxClaimed) {
             m_sensor->call(QStringLiteral("ClaimProximity"));
             m_proxClaimed = true;
