@@ -40,7 +40,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - playPause(), next(), previous(), seek(seconds)
 - **Telephony** (backend "mock" or "modemmanager"; details in `docs/core-requests/services.md`)
   - available, simPresent, simLocked, lockState ("none"|"pin"|"puk"|"blocked"), pinRetries, pukRetries, operatorName, signalStrength (0..1), signalBars (0..4), technology, roaming (all read-only)
-  - callState ("idle"|"ringing"|"dialing"|"active"|"held"), calls (CallModel; a row state can also be "waiting"), currentNumber, currentName, callDuration, onHold, canHold, swapAvailable, callWaiting, speaker, muted, callAudioAvailable
+  - callScreenParked (the in-call screen is minimised to the status bar pill; `parkCallScreen()` / `unparkCallScreen()`, cleared when the call ends or another rings), callState ("idle"|"ringing"|"dialing"|"active"|"held"), calls (CallModel; a row state can also be "waiting"), currentNumber, currentName, callDuration, onHold, canHold, swapAvailable, callWaiting, speaker, muted, callAudioAvailable
   - threads (ThreadModel), messages (MessageModel), unreadMessages, conversation(number)
   - dial, accept, acceptWaiting(endActive), hangup, hold, sendDtmf, setSpeaker, setMuted, unlockPin(pin, cb), unlockPuk(puk, newPin, cb), sendSms, deleteMessage, deleteThread, markThreadRead
   - signals incomingCall, callEnded, callActionFailed(action), messageReceived, unlockFinished

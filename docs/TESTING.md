@@ -19,6 +19,7 @@ rm -rf build && scripts/build.sh && scripts/test.sh   # clean check before handi
 | Screenshot smoke | `tools/shot/CMakeLists.txt` | `tessera-shot --backend software --strict` | `shot.shell`, `shot.component`, `shot.script` (asserts swipe-up goes home) |
 | GL path (only if `Xvfb` exists) | `tools/shot/CMakeLists.txt` | `tessera-shot --backend xvfb --strict` | `shot.shell_gl`, `shot.cc_gl` (label `gl`) |
 | Compositor end-to-end | `shell/CMakeLists.txt` | `scripts/run-nested.sh --mode offscreen` | `shell.nested_client` (1x, 393x807), `shell.nested_client_hidpi` (2.75, 360x740), `shell.nested_maximized`, `shell.nested_fullscreen`, `shell.nested_dialog` (label `compositor`) |
+| App <-> shell seams | `apps/tests/seams/` | own executables, private D-Bus daemon, helper processes | `seam.*` (label `seam`), see docs/INTEGRATION.md |
 | Contracts | `CMakeLists.txt` | `scripts/check-names.sh`, `scripts/check-shellstate-writes.sh` | `legal.names`, `legal.shellstate_writes` |
 
 Environment set for every test (see `cmake/Tessera.cmake`):
