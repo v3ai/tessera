@@ -5,6 +5,8 @@
 #       TITLE "Notes"                      # launcher label
 #       DESKTOP_ID org.tessera.Notes       # .desktop file name == Wayland app_id
 #       ICON assets/icon.svg               # original SVG you drew (installed as the app icon)
+#       [ICON_DARK assets/icon-dark.svg]   # dark / tinted appearance variants (default: the
+#       [ICON_TINTED assets/icon-tinted.svg] # ICON path with -dark / -tinted, when that file exists)
 #       [QML qml/Main.qml qml/Foo.qml ...] # default: every *.qml/*.js below qml/ (flat or nested)
 #       [SOURCES src/store.cpp src/store.h]# optional C++ (QML_ELEMENT types), compiled into the app library
 #       [LIBS Qt6::Sql] [QT Sql]           # extra link libraries / Qt components
@@ -27,7 +29,8 @@
 #     MULTIPLE_URIS); AppModel.launchWithUrl() / handlerFor() and xdg-open then reach the app,
 #     which receives the URI or file as its first non-option argument.
 #   * install rules: bin, lib, share/applications/<id>.desktop (Exec = tessera-app-<name>),
-#     share/icons/hicolor/scalable/apps/<id>.svg
+#     share/icons/hicolor/scalable/apps/<id>.svg, plus <id>-dark.svg / <id>-tinted.svg when the
+#     app has those variants (the icon provider looks for <stem>-dark/-tinted next to the icon)
 #   * ctests (label app, app.<name>): app.<name>.shot (starts the app headless, renders,
 #     fails on any QML warning), app.<name>.tst_* for tests/tst_*.qml (tessera-qmltest) and
 #     tests/tst_*.cpp (QtTest, linked against the app library).
@@ -71,6 +74,34 @@ function(tessera_app_write_desktop path exec icon mime uri_code)
     configure_file("${TESSERA_APPS_CMAKE_DIR}/app.desktop.in" "${path}" @ONLY)
 endfunction()
 
+# Appearance variants of an app icon: sets <out> to "variant;source" pairs (flat list:
+# dark <path> tinted <path>) for the variants that exist. `icon`, `dark` and `tinted` are
+# relative to `dir`; empty dark/tinted mean "<icon stem>-dark.svg" / "-tinted.svg" if present.
+# An explicitly named variant must exist.
+function(tessera_app_icon_variants out dir icon dark tinted)
+    get_filename_component(_icon_dir "${icon}" DIRECTORY)
+    get_filename_component(_icon_stem "${icon}" NAME_WLE)
+    if(_icon_dir)
+        set(_icon_dir "${_icon_dir}/")
+    endif()
+    set(result "")
+    foreach(variant dark tinted)
+        set(given "${${variant}}")
+        if(given)
+            if(NOT EXISTS "${dir}/${given}")
+                message(FATAL_ERROR "tessera_add_app: ICON_${variant} ${given} not found")
+            endif()
+            if(NOT given MATCHES "\\.svg$")
+                message(FATAL_ERROR "tessera_add_app: icon variant ${given} must be an .svg")
+            endif()
+            list(APPEND result ${variant} "${dir}/${given}")
+        elseif(EXISTS "${dir}/${_icon_dir}${_icon_stem}-${variant}.svg")
+            list(APPEND result ${variant} "${dir}/${_icon_dir}${_icon_stem}-${variant}.svg")
+        endif()
+    endforeach()
+    set(${out} "${result}" PARENT_SCOPE)
+endfunction()
+
 # Self-check of the .desktop generation (cmake -P, see tests/check_desktop.cmake).
 if(TESSERA_BUILD_TESTS AND NOT CMAKE_SCRIPT_MODE_FILE)
     get_property(_tessera_app_cmake_tested GLOBAL PROPERTY TESSERA_APP_CMAKE_TESTED)
@@ -84,7 +115,7 @@ if(TESSERA_BUILD_TESTS AND NOT CMAKE_SCRIPT_MODE_FILE)
 endif()
 
 function(tessera_add_app)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "NODISPLAY;DEV;MULTIPLE_URIS" "NAME;TITLE;DESKTOP_ID;ICON;COMMENT;CATEGORIES;SHOT_SCRIPT"
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "NODISPLAY;DEV;MULTIPLE_URIS" "NAME;TITLE;DESKTOP_ID;ICON;ICON_DARK;ICON_TINTED;COMMENT;CATEGORIES;SHOT_SCRIPT"
         "QML;SOURCES;LIBS;QT;KEYWORDS;MIME_TYPES")
     if(NOT ARG_NAME OR NOT ARG_NAME MATCHES "^[a-z][a-z0-9-]*$")
         message(FATAL_ERROR "tessera_add_app: NAME must match [a-z][a-z0-9-]* (got '${ARG_NAME}')")
@@ -214,10 +245,16 @@ function(tessera_add_app)
                               "${_mime}" "${_uri_code}")
     set(_install_desktop "${CMAKE_CURRENT_BINARY_DIR}/${ARG_DESKTOP_ID}.desktop")
     tessera_app_write_desktop("${_install_desktop}" "${exe}" "${ARG_DESKTOP_ID}" "${_mime}" "${_uri_code}")
+    tessera_app_icon_variants(_variants "${src}" "${ARG_ICON}" "${ARG_ICON_DARK}" "${ARG_ICON_TINTED}")
     if(_do_install)
         install(FILES "${_install_desktop}" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
         install(FILES "${src}/${ARG_ICON}" DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps"
                 RENAME "${ARG_DESKTOP_ID}.svg")
+        while(_variants)
+            list(POP_FRONT _variants _variant _variant_src)
+            install(FILES "${_variant_src}" DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps"
+                    RENAME "${ARG_DESKTOP_ID}-${_variant}.svg")
+        endwhile()
     endif()
 
     # ------------------------------------------------------------------ tests
