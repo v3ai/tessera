@@ -7,9 +7,18 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 PATTERN='\biOS\b|iPhone|iPad|\bApple\b|SpringBoard|\bSiri\b|SF Pro|SF Symbols|San Francisco|Dynamic Island|AirDrop|AirPlay|FaceTime|iCloud|App Store|\bmacOS\b|watchOS|AirPods|Memoji|Animoji|Liquid Glass'
-if grep -rnE "$PATTERN" modules shell tools packaging scripts cmake CMakeLists.txt \
-        --exclude='*.md' --exclude='check-names.sh' --exclude-dir=screens; then
-    echo "legal.names: forbidden name found (see AGENTS.md, Legal)" >&2
-    exit 1
+# Needs GNU grep (--exclude, \b; the pmOS package lists it in checkdepends). Exit status 1 is
+# "no match"; anything else (a grep without these options prints its usage and fails) must not
+# pass as clean.
+if ! grep --version 2>/dev/null | grep -q GNU; then
+    echo "legal.names: needs GNU grep" >&2
+    exit 2
 fi
-echo "legal.names: clean"
+rc=0
+grep -rnE "$PATTERN" modules shell tools packaging scripts cmake CMakeLists.txt \
+    --exclude='*.md' --exclude='check-names.sh' --exclude-dir=screens || rc=$?
+case "$rc" in
+    0) echo "legal.names: forbidden name found (see AGENTS.md, Legal)" >&2; exit 1 ;;
+    1) echo "legal.names: clean" ;;
+    *) echo "legal.names: grep failed ($rc)" >&2; exit 2 ;;
+esac

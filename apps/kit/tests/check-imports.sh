@@ -11,7 +11,8 @@ for dir in "$ROOT"/apps/*/; do
     name="$(basename "$dir")"
     [ "$name" = "kit" ] && continue
     [ -d "$dir/qml" ] || [ -d "$dir/tests" ] || continue
-    camel="$(echo "$name" | sed -E 's/(^|-)([a-z0-9])/\U\2/g')"
+    # "my-app" -> "MyApp" (POSIX awk: BusyBox sed has no \U)
+    camel="$(echo "$name" | awk -F- '{ for (i = 1; i <= NF; i++) printf "%s%s", toupper(substr($i, 1, 1)), substr($i, 2) }')"
     [ "$name" = "_template" ] && camel="Template"
     while IFS= read -r hit; do
         file="${hit%%:*}"; line="${hit#*:}"
@@ -21,7 +22,7 @@ for dir in "$ROOT"/apps/*/; do
             TesseraApp."$camel") ;;
             Tessera.*|TesseraApp.*) echo "FAIL: $file imports $mod (apps may use Tessera.Kit and their own module only)" >&2; status=1 ;;
         esac
-    done < <(grep -rnE '^[[:space:]]*import[[:space:]]+Tessera(App)?\.' "$dir" --include='*.qml' --include='*.js' || true)
+    done < <(find "$dir" -type f \( -name '*.qml' -o -name '*.js' \) -exec grep -nHE '^[[:space:]]*import[[:space:]]+Tessera(App)?\.' {} + || true)
 done
 [ "$status" -eq 0 ] && echo "app imports ok"
 exit "$status"
