@@ -1,4 +1,6 @@
 // BackdropPatch (private) - a Material that takes its blur from a SharedBackdrop.
+// Same file as Tessera.AppLibrary's BackdropPatch (proposed for core, see
+// docs/core-requests/core.md "Shared material backdrops").
 //
 //   BackdropPatch { backdrop: sharedBackdrop; kind: "regular"; radius: Theme.radius.banner; anchors.fill: parent }
 //
@@ -6,10 +8,9 @@
 // tint, strength, darkStyle, vibrant, fillColor): the blurred backdrop behind the
 // item with the kind's saturation, masked to the shape, the tint on top and the
 // Increase Contrast hairline. Moving it costs no offscreen pass (the blur is shared).
-// Without a ready backdrop (software renderer, Reduce Transparency, no backdrop) it
-// is a plain core Material, so tests and fallbacks see exactly what they saw before.
-// Kinds that blur by 1.0 or by the backdrop's thinBlur (ultraThin) share; others
-// (thin) keep their own Material.
+// It shares when the kind blurs by the backdrop's `blur` or `secondBlur`; otherwise,
+// and without a ready backdrop (software renderer, Reduce Transparency, no
+// backdrop), it is a plain core Material over the backdrop's source.
 import QtQuick
 import Tessera.Core
 
@@ -17,6 +18,8 @@ Item {
     id: root
 
     property Item backdrop: null
+    // What the fallback Material blurs (the backdrop's source when there is one).
+    property Item source: backdrop && backdrop.source ? backdrop.source : Backdrops.underlay
     property string kind: "regular"
     property real radius: 0
     property bool continuous: radius >= 12
@@ -26,8 +29,8 @@ Item {
     readonly property var spec: Theme.materials[kind] !== undefined ? Theme.materials[kind] : Theme.materials.regular
     readonly property bool darkStyle: spec.darkStyle === true
     readonly property var vibrant: Theme.vibrantFor(darkStyle)
-    readonly property bool _thin: backdrop !== null && spec.blur === backdrop.thinBlur
-    readonly property bool shared: backdrop !== null && backdrop.ready && (spec.blur === 1 || _thin)
+    readonly property bool _second: backdrop !== null && spec.blur !== backdrop.blur && spec.blur === backdrop.secondBlur
+    readonly property bool shared: backdrop !== null && backdrop.ready && (spec.blur === backdrop.blur || _second)
     readonly property bool effectsAvailable: shared || (fallback.item !== null && fallback.item.effectsAvailable)
     readonly property color tintColor: tint !== undefined ? tint : spec.tint
     readonly property color fillColor: fallback.item !== null ? fallback.item.fillColor : tintColor
@@ -38,6 +41,7 @@ Item {
         active: !root.shared
         sourceComponent: Material {
             kind: root.kind
+            source: root.source
             radius: root.radius
             continuous: root.continuous
             tint: root.tint
@@ -73,17 +77,18 @@ Item {
             onWidthChanged: updateArea()
             onHeightChanged: updateArea()
             Component.onCompleted: updateArea()
-            // Visible ultraThin patches keep the backdrop's second blur alive.
-            readonly property bool usesThin: root._thin && visible
+
+            // Visible patches of the second blur keep that texture alive.
+            readonly property bool usesSecond: root._second && visible
             property bool _counted: false
-            function countThin(on) {
+            function countSecond(on) {
                 if (on === _counted || !root.backdrop)
                     return
                 _counted = on
-                root.backdrop.thinUsers += on ? 1 : -1
+                root.backdrop.secondUsers += on ? 1 : -1
             }
-            onUsesThinChanged: countThin(usesThin)
-            Component.onDestruction: countThin(false)
+            onUsesSecondChanged: countSecond(usesSecond)
+            Component.onDestruction: countSecond(false)
 
             // The shape mask, drawn once per size change (the items Material uses).
             Item {
@@ -109,7 +114,8 @@ Item {
             ShaderEffect {
                 objectName: "backdropPatch"
                 anchors.fill: parent
-                property var source: root._thin ? (patch._counted ? root.backdrop.thinTexture : null) : root.backdrop.texture
+                property var source: root._second ? (patch._counted ? root.backdrop.secondTexture : null)
+                                                  : root.backdrop.texture
                 property var maskSource: mask
                 property rect area: patch.area
                 property real saturation: root.spec.saturation
