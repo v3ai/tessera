@@ -70,8 +70,9 @@ TESSERA_MOCK=1 TESSERA_BROWSER_DBUS=1 build/bin/tessera-app-browser https://harb
 
 CMake: `-DTESSERA_BROWSER_WEBENGINE=AUTO|ON|OFF` (default AUTO; ON fails when it is missing). Before
 QtWebEngine starts, the phone switches (viewport, touch events, pinch, overlay scrollbars) are
-appended to `QTWEBENGINE_CHROMIUM_FLAGS`. Values the user set win, and `--enable-features` lists
-are merged. Both profiles send a mobile user agent; Request Desktop Website switches to the
+appended to `QTWEBENGINE_CHROMIUM_FLAGS`, plus `--disable-dev-shm-usage` when `/dev/shm` is not
+writable (build chroots and some containers; Chromium aborts there otherwise). Values the user set
+win, and `--enable-features` lists are merged. Both profiles send a mobile user agent; Request Desktop Website switches to the
 engine's desktop agent. Both engines implement the same contract, documented at the top of
 `PageView.qml` (navigation, progress, scroll, find, zoom, desktop mode, history lists, reader HTML,
 certificate / permission requests). Everything above them is exercised by the tests. The

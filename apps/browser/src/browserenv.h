@@ -44,6 +44,11 @@ public:
     // `existing` (a user-set QTWEBENGINE_CHROMIUM_FLAGS) plus every switch of `add` it does not
     // set itself; `--enable-features` lists are merged. The user's values always win.
     static QString mergedChromiumFlags(const QString &existing, const QStringList &add = mobileChromiumSwitches());
+    // Switches this machine needs: --disable-dev-shm-usage when `shmDir` is not a writable
+    // directory (build chroots, some containers). Chromium otherwise aborts at start with
+    // "Creating shared memory in /dev/shm/... failed: Permission denied"; with the switch it
+    // keeps its shared memory in the temp dir.
+    static QStringList environmentChromiumSwitches(const QString &shmDir = QStringLiteral("/dev/shm"));
     // The engine's default (desktop) user agent turned into a phone one: the platform token
     // becomes "(Linux <arch>; Mobile)" and "Mobile" goes before the last product token.
     Q_INVOKABLE static QString mobileUserAgent(const QString &engineDefault);

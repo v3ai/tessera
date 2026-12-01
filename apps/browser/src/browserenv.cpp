@@ -46,7 +46,10 @@ struct EngineInit {
     EngineInit()
     {
         qputenv("QTWEBENGINE_CHROMIUM_FLAGS",
-                BrowserEnv::mergedChromiumFlags(qEnvironmentVariable("QTWEBENGINE_CHROMIUM_FLAGS")).toUtf8());
+                BrowserEnv::mergedChromiumFlags(qEnvironmentVariable("QTWEBENGINE_CHROMIUM_FLAGS"),
+                                                BrowserEnv::mobileChromiumSwitches()
+                                                    + BrowserEnv::environmentChromiumSwitches())
+                    .toUtf8());
         QtWebEngineQuick::initialize();
     }
 } engineInit;
@@ -105,6 +108,14 @@ QStringList BrowserEnv::mobileChromiumSwitches()
 {
     return { QStringLiteral("--enable-viewport"), QStringLiteral("--enable-features=OverlayScrollbar"),
              QStringLiteral("--touch-events=enabled"), QStringLiteral("--enable-pinch") };
+}
+
+QStringList BrowserEnv::environmentChromiumSwitches(const QString &shmDir)
+{
+    const QByteArray dir = QFile::encodeName(shmDir);
+    if (::access(dir.constData(), W_OK | X_OK) == 0)
+        return {};
+    return { QStringLiteral("--disable-dev-shm-usage") };
 }
 
 QString BrowserEnv::mergedChromiumFlags(const QString &existing, const QStringList &add)

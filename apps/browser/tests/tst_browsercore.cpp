@@ -10,6 +10,8 @@
 #include <QUrl>
 #include <QTest>
 
+#include <unistd.h>
+
 class TstBrowserCore : public QObject
 {
     Q_OBJECT
@@ -340,6 +342,25 @@ private slots:
         QCOMPARE(parts.filter("--enable-features").size(), 1);
         // Idempotent: merging twice changes nothing.
         QCOMPARE(BrowserEnv::mergedChromiumFlags(flags), flags);
+    }
+
+    // A build chroot without a writable /dev/shm (pmbootstrap's aarch64 check): Chromium must keep
+    // its shared memory elsewhere or it aborts at start.
+    void chromiumAvoidsAnUnwritableShm()
+    {
+        QTemporaryDir d;
+        QVERIFY(d.isValid());
+        QCOMPARE(BrowserEnv::environmentChromiumSwitches(d.path()), QStringList());
+        QCOMPARE(BrowserEnv::environmentChromiumSwitches(d.filePath("missing")),
+                 QStringList({"--disable-dev-shm-usage"}));
+        QVERIFY(QFile::setPermissions(d.path(), QFile::ReadOwner | QFile::ExeOwner));
+        if (::access(QFile::encodeName(d.path()).constData(), W_OK) == 0)
+            QSKIP("running as root: permissions are not enforced");
+        QCOMPARE(BrowserEnv::environmentChromiumSwitches(d.path()), QStringList({"--disable-dev-shm-usage"}));
+        QVERIFY(QFile::setPermissions(d.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const QString flags = BrowserEnv::mergedChromiumFlags(
+            "--no-sandbox", BrowserEnv::mobileChromiumSwitches() + QStringList{"--disable-dev-shm-usage"});
+        QVERIFY(flags.split(' ').contains("--disable-dev-shm-usage"));
     }
 
     void mobileUserAgent()
