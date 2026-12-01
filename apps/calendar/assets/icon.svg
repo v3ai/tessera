@@ -1,20 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Original work for Tessera: Calendar app icon. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<!-- Tessera Calendar app icon (default appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FF7A59"/>
-      <stop offset="1" stop-color="#E5384F"/>
-    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#EFEFF3"/></linearGradient>
   </defs>
-  <rect width="128" height="128" fill="url(#bg)"/>
-  <rect x="24" y="28" width="80" height="76" rx="12" fill="#FFFFFF"/>
-  <path d="M24 40a12 12 0 0 1 12-12h56a12 12 0 0 1 12 12v10H24z" fill="#FFD9CF"/>
-  <rect x="42" y="18" width="7" height="20" rx="3.5" fill="#FFFFFF"/>
-  <rect x="79" y="18" width="7" height="20" rx="3.5" fill="#FFFFFF"/>
-  <g fill="#C9CDD6">
-    <circle cx="44" cy="66" r="4"/><circle cx="64" cy="66" r="4"/><circle cx="84" cy="66" r="4"/>
-    <circle cx="44" cy="86" r="4"/><circle cx="84" cy="86" r="4"/>
-  </g>
-  <circle cx="64" cy="86" r="9" fill="#E5384F"/>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <path d="M346 168H446M396 168V286M484 168V236A50 50 0 0 0 584 236V168M708 168H628V286H708M628 227H698" fill="none" stroke="#FF3B30" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M404 372V808M404 372L318 440M526 372H742L590 808" fill="none" stroke="#1C1C1E" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

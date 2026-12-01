@@ -1,19 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Original work for Tessera: Reminders app icon. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<!-- Tessera Reminders app icon (default appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFB13B"/>
-      <stop offset="1" stop-color="#F2692B"/>
-    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#EFEFF3"/></linearGradient>
   </defs>
-  <rect width="128" height="128" fill="url(#bg)"/>
-  <rect x="24" y="26" width="80" height="76" rx="14" fill="#FFFFFF" fill-opacity="0.96"/>
-  <circle cx="44" cy="48" r="7" fill="#30C25A"/>
-  <path d="M40.5 48.2l2.8 2.9 5-5.6" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="58" y="44.5" width="32" height="7" rx="3.5" fill="#D6D8E0"/>
-  <circle cx="44" cy="68" r="7" fill="none" stroke="#F2692B" stroke-width="3"/>
-  <rect x="58" y="64.5" width="38" height="7" rx="3.5" fill="#D6D8E0"/>
-  <circle cx="44" cy="88" r="7" fill="none" stroke="#C7C9D3" stroke-width="3"/>
-  <rect x="58" y="84.5" width="26" height="7" rx="3.5" fill="#E6E7ED"/>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <circle cx="290" cy="316" r="68" fill="none" stroke="#0A84FF" stroke-width="22"/>
+  <circle cx="290" cy="316" r="38" fill="#0A84FF"/>
+  <rect x="412" y="290" width="394" height="52" rx="26" fill="#D4D4D9"/>
+  <circle cx="290" cy="512" r="68" fill="none" stroke="#FF3B30" stroke-width="22"/>
+  <circle cx="290" cy="512" r="38" fill="#FF3B30"/>
+  <rect x="412" y="486" width="340" height="52" rx="26" fill="#D4D4D9"/>
+  <circle cx="290" cy="708" r="68" fill="none" stroke="#FF9500" stroke-width="22"/>
+  <circle cx="290" cy="708" r="38" fill="#FF9500"/>
+  <rect x="412" y="682" width="368" height="52" rx="26" fill="#D4D4D9"/>
 </svg>

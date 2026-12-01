@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tessera Kit Gallery app icon (tinted appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1C1C1E"/><stop offset="1" stop-color="#121214"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <rect x="228" y="228" width="262" height="262" rx="78" fill="#BDBDBD"/>
+  <circle cx="665" cy="359" r="131" fill="#CDCDCD"/>
+  <rect x="228" y="591.6" width="262" height="146.7" rx="73.4" fill="#D2D2D2"/>
+  <path d="M665 544L790 776H540Z" fill="#AAAAAA" stroke="#AAAAAA" stroke-width="40" stroke-linejoin="round"/>
+</svg>

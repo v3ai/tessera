@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tessera Calendar app icon (tinted appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1C1C1E"/><stop offset="1" stop-color="#121214"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <path d="M346 168H446M396 168V286M484 168V236A50 50 0 0 0 584 236V168M708 168H628V286H708M628 227H698" fill="none" stroke="#AAAAAA" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M404 372V808M404 372L318 440M526 372H742L590 808" fill="none" stroke="#F9F9F9" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

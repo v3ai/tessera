@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tessera Template app icon (dark appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1C1C1E"/><stop offset="1" stop-color="#121214"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <rect x="300" y="300" width="424" height="424" rx="116" fill="none" stroke="#9DA3FF" stroke-width="56"/>
+  <path d="M512 420V604M420 512H604" stroke="#9DA3FF" stroke-width="56" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tessera Messages app icon (dark appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1C1C1E"/><stop offset="1" stop-color="#121214"/></linearGradient>
+    <linearGradient id="glyph" x1="0" y1="230" x2="0" y2="800" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5CDD72"/><stop offset="1" stop-color="#2BC24B"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <ellipse cx="512" cy="488" rx="334" ry="270" fill="url(#glyph)"/>
+  <path d="M300 670C290 730 255 780 205 806C285 818 365 798 420 752Z" fill="url(#glyph)"/>
+</svg>

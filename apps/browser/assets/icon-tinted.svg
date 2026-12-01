@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tessera Browser app icon (tinted appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1C1C1E"/><stop offset="1" stop-color="#121214"/></linearGradient>
+    <linearGradient id="dial" x1="0" y1="182" x2="0" y2="842" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#C3C3C3"/><stop offset="1" stop-color="#A4A4A4"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <circle cx="512" cy="512" r="330" fill="url(#dial)"/>
+  <path d="M551.2 214.6L547.8 240.3M589.6 222.2L582.9 247.3M626.8 234.8L616.9 258.9M662 252.2L649 274.7M694.6 274L678.8 294.6M724.1 299.9L705.7 318.3M750 329.4L729.4 345.2M771.8 362L749.3 375M789.2 397.2L765.1 407.1M801.8 434.4L776.7 441.1M809.4 472.8L783.7 476.2M809.4 551.2L783.7 547.8M801.8 589.6L776.7 582.9M789.2 626.8L765.1 616.9M771.8 662L749.3 649M750 694.6L729.4 678.8M724.1 724.1L705.7 705.7M694.6 750L678.8 729.4M662 771.8L649 749.3M626.8 789.2L616.9 765.1M589.6 801.8L582.9 776.7M551.2 809.4L547.8 783.7M472.8 809.4L476.2 783.7M434.4 801.8L441.1 776.7M397.2 789.2L407.1 765.1M362 771.8L375 749.3M329.4 750L345.2 729.4M299.9 724.1L318.3 705.7M274 694.6L294.6 678.8M252.2 662L274.7 649M234.8 626.8L258.9 616.9M222.2 589.6L247.3 582.9M214.6 551.2L240.3 547.8M214.6 472.8L240.3 476.2M222.2 434.4L247.3 441.1M234.8 397.2L258.9 407.1M252.2 362L274.7 375M274 329.4L294.6 345.2M299.9 299.9L318.3 318.3M329.4 274L345.2 294.6M362 252.2L375 274.7M397.2 234.8L407.1 258.9M434.4 222.2L441.1 247.3M472.8 214.6L476.2 240.3" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="8" stroke-linecap="round"/>
+  <path d="M512 212L512 264M812 512L760 512M512 812L512 760M212 512L264 512" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round"/>
+  <path d="M678.9 345.1L540.3 540.3L483.7 483.7Z" fill="#AAAAAA" stroke="#AAAAAA" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M345.1 678.9L483.7 483.7L540.3 540.3Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
+  <circle cx="512" cy="512" r="16" fill="#777777"/>
+</svg>

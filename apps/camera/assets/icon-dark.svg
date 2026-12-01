@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tessera Camera app icon (dark appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1C1C1E"/><stop offset="1" stop-color="#121214"/></linearGradient>
+    <linearGradient id="body" x1="0" y1="262" x2="0" y2="770" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#C9CCD2"/><stop offset="1" stop-color="#9A9EA6"/></linearGradient>
+    <radialGradient id="glass" cx="0.38" cy="0.34" r="0.75"><stop offset="0" stop-color="#4A64B8"/><stop offset="0.55" stop-color="#1D2A5C"/><stop offset="1" stop-color="#0A0E1E"/></radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <path d="M262 336H372L404 284A44 44 0 0 1 441 264H583A44 44 0 0 1 620 284L652 336H762A84 84 0 0 1 846 420V692A84 84 0 0 1 762 776H262A84 84 0 0 1 178 692V420A84 84 0 0 1 262 336Z" fill="url(#body)"/>
+  <circle cx="512" cy="556" r="168" fill="#5A5E66"/>
+  <circle cx="512" cy="556" r="128" fill="url(#glass)"/>
+  <circle cx="468" cy="512" r="34" fill="#FFFFFF" fill-opacity="0.5"/>
+  <circle cx="752" cy="420" r="26" fill="#FFC23D"/>
+</svg>

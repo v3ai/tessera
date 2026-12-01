@@ -1,21 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Original work for Tessera: Camera app icon. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<!-- Tessera Camera app icon (default appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#5A5E66"/>
-      <stop offset="1" stop-color="#1F2125"/>
-    </linearGradient>
-    <radialGradient id="lens" cx="0.4" cy="0.35" r="0.8">
-      <stop offset="0" stop-color="#5FA2FF"/>
-      <stop offset="0.45" stop-color="#2B3F8F"/>
-      <stop offset="1" stop-color="#0B0F26"/>
-    </radialGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F3F4F6"/><stop offset="1" stop-color="#C5C8CE"/></linearGradient>
+    <linearGradient id="body" x1="0" y1="262" x2="0" y2="770" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4E525A"/><stop offset="1" stop-color="#2A2C31"/></linearGradient>
+    <radialGradient id="glass" cx="0.38" cy="0.34" r="0.75"><stop offset="0" stop-color="#4A64B8"/><stop offset="0.55" stop-color="#1D2A5C"/><stop offset="1" stop-color="#0A0E1E"/></radialGradient>
   </defs>
-  <rect width="128" height="128" fill="url(#bg)"/>
-  <path d="M26 44 h16 l6 -9 h32 l6 9 h16 a8 8 0 0 1 8 8 v40 a8 8 0 0 1 -8 8 h-76 a8 8 0 0 1 -8 -8 v-40 a8 8 0 0 1 8 -8 z" fill="#E9EAEC"/>
-  <circle cx="64" cy="72" r="24" fill="#2A2D33"/>
-  <circle cx="64" cy="72" r="19" fill="url(#lens)"/>
-  <circle cx="57" cy="65" r="5" fill="#FFFFFF" fill-opacity="0.55"/>
-  <circle cx="98" cy="54" r="3.5" fill="#FFB020"/>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <path d="M262 336H372L404 284A44 44 0 0 1 441 264H583A44 44 0 0 1 620 284L652 336H762A84 84 0 0 1 846 420V692A84 84 0 0 1 762 776H262A84 84 0 0 1 178 692V420A84 84 0 0 1 262 336Z" fill="url(#body)"/>
+  <circle cx="512" cy="556" r="168" fill="#D5D8DD"/>
+  <circle cx="512" cy="556" r="128" fill="url(#glass)"/>
+  <circle cx="468" cy="512" r="34" fill="#FFFFFF" fill-opacity="0.5"/>
+  <circle cx="752" cy="420" r="26" fill="#FFC23D"/>
 </svg>

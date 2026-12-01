@@ -1,21 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Original work for Tessera: Photos app icon (a small landscape: sun, ridge and meadow). -->
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<!-- Tessera Photos app icon (default appearance). Original work drawn for Tessera from basic shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3A4FD0"/>
-      <stop offset="0.55" stop-color="#E2679B"/>
-      <stop offset="1" stop-color="#FFB268"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#FFF3C9" stop-opacity="0.95"/>
-      <stop offset="1" stop-color="#FFF3C9" stop-opacity="0"/>
-    </radialGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#F0F0F4"/></linearGradient>
   </defs>
-  <rect width="128" height="128" fill="url(#sky)"/>
-  <circle cx="86" cy="62" r="34" fill="url(#glow)"/>
-  <circle cx="86" cy="62" r="13" fill="#FFF6DA"/>
-  <path d="M0 92 L30 58 L50 80 L72 50 L104 90 L128 74 V128 H0 Z" fill="#5A3E8E"/>
-  <path d="M0 104 C24 88 44 90 64 100 C86 110 108 98 128 90 V128 H0 Z" fill="#2E8C7A"/>
-  <path d="M0 116 C28 104 56 112 82 118 C100 122 116 118 128 112 V128 H0 Z" fill="#1F6A5E"/>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <ellipse cx="512" cy="366" rx="186" ry="98" fill="#FF5B61" fill-opacity="0.86" transform="rotate(-62 512 366)"/>
+  <ellipse cx="638.4" cy="439" rx="186" ry="98" fill="#FFAE1F" fill-opacity="0.86" transform="rotate(-2 638.4 439)"/>
+  <ellipse cx="638.4" cy="585" rx="186" ry="98" fill="#A2D838" fill-opacity="0.86" transform="rotate(58 638.4 585)"/>
+  <ellipse cx="512" cy="658" rx="186" ry="98" fill="#1FC7B3" fill-opacity="0.86" transform="rotate(118 512 658)"/>
+  <ellipse cx="385.6" cy="585" rx="186" ry="98" fill="#3E8CFF" fill-opacity="0.86" transform="rotate(178 385.6 585)"/>
+  <ellipse cx="385.6" cy="439" rx="186" ry="98" fill="#A660F3" fill-opacity="0.86" transform="rotate(238 385.6 439)"/>
 </svg>
