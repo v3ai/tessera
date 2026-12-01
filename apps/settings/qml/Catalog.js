@@ -59,7 +59,7 @@ var searchOnly = [
     { title: "Keyboard Haptics",  parent: "Sounds & Haptics",     panel: "sound",         row: "keyboardHaptics",   glyph: "sound",         tint: "pink",   keywords: "typing vibration" },
     { title: "SIM PIN",           parent: "Mobile Data",          panel: "mobile",        row: "",                  glyph: "mobile",        tint: "green",  keywords: "card lock" },
     { title: "Known Networks",    parent: "Wi-Fi",                panel: "wifi",          row: "",                  glyph: "wifi",          tint: "blue",   keywords: "saved forget" },
-    { title: "Change Passcode",   parent: "Passcode",             panel: "passcode",      row: "",                  glyph: "lock",          tint: "green",  keywords: "pin code" },
+    { title: "Change Passcode",   parent: "Passcode",             panel: "passcode",      row: "change",            glyph: "lock",          tint: "green",  keywords: "pin code 4-digit 4 digit four digit 6-digit 6 digit six numeric custom options format password login sudo ssh" },
     { title: "Require Passcode",  parent: "Passcode",             panel: "passcode",      row: "requireAfterRow",   glyph: "lock",          tint: "green",  keywords: "lock delay grace after minutes" },
     { title: "Face Unlock",       parent: "Passcode",             panel: "passcode",      row: "faceToggle",        glyph: "face",          tint: "green",  keywords: "face camera biometric unlock enrol" },
     { title: "Time Zone",         parent: "Date & Time",          panel: "datetime",      row: "zoneRow",           glyph: "clock",         tint: "blue",   keywords: "city region" },

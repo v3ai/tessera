@@ -313,6 +313,76 @@ TestCase {
         compare(findChild(p, "lengthRow").value, "Custom Numeric")
     }
 
+    function dotCount(sheet) {
+        const row = findChild(sheet, "passcodeDots")
+        let n = 0
+        for (let i = 0; i < row.children.length; ++i)
+            if (row.children[i].radius === 7)
+                ++n
+        return n
+    }
+    // After a change to 4 digits: the page's entry pad has 4 dots and opens on the 4th correct
+    // digit (no OK key), a wrong 4-digit code shakes and counts; the footer says the code is also
+    // the login / sudo / SSH password, with a note for 4 digits.
+    function test_passcodeFourDigitsEntryAndFooter() {
+        AuthClient.mockReset({ passcodeEnabled: true, passcodeKind: "digits", passcodeLength: 4, code: "2580" })
+        start()
+        const p = open("passcode")
+        const sheet = findChild(p, "passcodeSheet")
+        pad(sheet)
+        compare(sheet.mode, "unlock")
+        compare(sheet.length, 4)
+        verify(!sheet.custom)
+        compare(dotCount(sheet), 4)
+        verify(!findChild(findChild(sheet, "key-ok"), "okLabel").visible)
+        code(sheet, "1111")
+        tryCompare(sheet, "error", "1 Failed Passcode Attempt", 3000)
+        verify(sheet.shaking)
+        tryVerify(() => !sheet.inputBlocked, 2000)
+        compare(sheet.entry, "")
+        code(sheet, "258")
+        wait(200)
+        verify(sheet.presented)                         // three digits: nothing submitted
+        compare(AuthClient.busy, "")
+        code(sheet, "0")
+        tryVerify(() => !sheet.presented, 3000)
+        verify(AuthClient.hasToken)
+        compare(findChild(p, "lengthRow").value, "4-Digit Numeric")
+        const footer = findChild(p, "passcodeFooter")
+        verify(footer.text.indexOf("password of this phone’s account") >= 0, footer.text)
+        verify(footer.text.indexOf("log in") >= 0 && footer.text.indexOf("sudo") >= 0
+               && footer.text.indexOf("SSH") >= 0, footer.text)
+        verify(footer.text.indexOf("Four digits") >= 0, footer.text)
+        // The options sheet says the same when choosing the length.
+        tryVerify(() => sheet.position > sheet.hiddenY - 0.5, 3000)
+        mouseClick(findChild(p, "change"))
+        pad(sheet)
+        code(sheet, "2580")
+        tryCompare(sheet, "stage", "enter", 3000)
+        compare(sheet.length, 4)                        // the new code keeps the current format
+        const options = findChild(sheet, "passcodeOptionsSheet")
+        verify(options.message.indexOf("account password") >= 0, options.message)
+        sheet.cancel()
+    }
+
+    // "Easy to find": Settings search knows the passcode by the words people use for it.
+    function test_passcodeFoundBySearch() {
+        AuthClient.mockReset({ passcodeEnabled: false })
+        start()
+        for (const q of ["4 digit", "four digit", "pin", "passcode"]) {
+            root().query = q
+            const hit = root().results.find(r => r.panel === "passcode")
+            verify(hit, q)
+        }
+        root().query = "4 digit"
+        wait(100)
+        const hit = findChild(nav, "result-Change Passcode")
+        verify(hit)
+        mouseClick(hit)
+        tryCompare(nav, "progress", 1, 3000)
+        compare(nav.currentPage.objectName, "passcodePage")
+    }
+
     function test_passcodeUpdateReplacesTheLegacyRecord() {
         AuthClient.mockReset({ passcodeEnabled: true, legacyRecord: true })
         start()
