@@ -3,6 +3,7 @@ import QtTest
 import Tessera.Core
 import Tessera.Services
 import Tessera.Power
+import Tessera.Notifications
 import Tessera.Shell
 
 Item {
@@ -306,6 +307,83 @@ Item {
         function test_statusBarTapWithNothingToScroll() {
             unlockNow()
             compare(shell.scrollToTop(), null)
+        }
+
+        // ---------------------------------------------- SMS while Messages is closed (S-3)
+        SignalSpy { id: smsPosted; signalName: "posted" }
+        SignalSpy { id: smsOpen; signalName: "openRequested" }
+
+        function test_smsWhileMessagesClosedNotifies() {
+            var sms = findChild(shell, "smsNotifier")
+            verify(sms, "smsNotifier missing")
+            var store = Registry.object("NotificationStore")
+            store.clear()
+            smsPosted.target = sms
+            smsPosted.clear()
+            verify(Telephony.simulateSms("+1 555 0100", "Running late"))
+            tryCompare(smsPosted, "count", 1)
+            var id = smsPosted.signalArguments[0][0]
+            compare(smsPosted.signalArguments[0][1], "+15550100")
+            var n = store.get(id)
+            compare(n.summary, "+1 555 0100")      // no address book in mock mode: the number
+            compare(n.body, "Running late")
+            compare(n.appId, "org.tessera.Messages")
+            compare(n.category, "im.received")
+            var hints = sms.hintsFor(id)
+            compare(hints["desktop-entry"], "org.tessera.Messages")
+            compare(hints["x-tessera-conversation"], "+15550100")
+            compare(hints["category"], "im.received")
+            // A newer text in the same conversation replaces the card.
+            var before = store.count
+            verify(Telephony.simulateSms("+15550100", "Now really late"))
+            tryCompare(smsPosted, "count", 2)
+            compare(smsPosted.signalArguments[1][0], id)
+            compare(store.count, before)
+            compare(store.get(id).body, "Now really late")
+            // Another sender gets its own card.
+            verify(Telephony.simulateSms("+1 555 0199", "Hello"))
+            tryCompare(smsPosted, "count", 3)
+            verify(smsPosted.signalArguments[2][0] !== id)
+            compare(store.count, before + 1)
+            store.clear()
+            Telephony.resetMock()
+        }
+
+        function test_smsTapOpensTheConversation() {
+            var sms = findChild(shell, "smsNotifier")
+            var store = Registry.object("NotificationStore")
+            store.clear()
+            smsPosted.target = sms
+            smsPosted.clear()
+            smsOpen.target = sms
+            smsOpen.clear()
+            verify(Telephony.simulateSms("+44 20 7946 0000", "Tap me"))
+            tryCompare(smsPosted, "count", 1)
+            var id = smsPosted.signalArguments[0][0]
+            // What a tap on the card does (NotificationActions.open -> activate).
+            store.activate(id)
+            compare(smsOpen.count, 1)
+            compare(smsOpen.signalArguments[0][0], "org.tessera.Messages")
+            compare(smsOpen.signalArguments[0][1], "+442079460000")
+            compare(store.get(id).id, undefined)    // the card is gone
+            compare(sms.conversationFor(id), "")
+            store.clear()
+            Telephony.resetMock()
+        }
+
+        function test_smsWhileMessagesRunsIsLeftToTheApp() {
+            var sms = findChild(shell, "smsNotifier")
+            var store = Registry.object("NotificationStore")
+            store.clear()
+            smsPosted.target = sms
+            smsPosted.clear()
+            AppWindowModel.addMockWindow("org.tessera.Messages", "Messages")
+            verify(sms.appRunning())
+            verify(Telephony.simulateSms("+1 555 0100", "Hi"))
+            wait(50)
+            compare(smsPosted.count, 0)
+            compare(store.count, 0)
+            Telephony.resetMock()
         }
 
         function test_homeKey() {

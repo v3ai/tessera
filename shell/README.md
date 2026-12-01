@@ -11,11 +11,12 @@ exist only to wire modules together and never form public API for modules
 | What | Where | Spec |
 |---|---|---|
 | Status bar content colour follows what is behind it: `BackdropSampler` composites every slot under the bar band (underlay, search, switcher, lock screen, NC, call) and binds `StatusBar.backdropLuminance`; `lightBackdrop` uses hysteresis (dark above 0.62, light below 0.48). Resampled on state changes (lock, app, NC, search, switcher, folder, App Library, appearance, wallpaper, screen on), once at once and once after transitions settle; nothing per frame. | `src/backdropsampler.*`, `Main.qml` | overlays 3.4 |
+| Texts while Messages is closed: `SmsNotifier` posts one notification per conversation on `Telephony.messageReceived` when no `org.tessera.Messages` window exists (title = vCard name or the number, body = text, appId Messages, category `im.received`; `hintsFor(id)` gives the D-Bus-style hints incl. `x-tessera-conversation`). Tap -> `AppModel.launchWithUrl(Messages, "--conversation=<key>")`. Never deletes modem SMS. Not handled yet: per-conversation mute (the shell cannot see Messages' settings). The argument reaches the app once Messages declares `MIME_TYPES` (Exec `%u`) and the Kit runner forwards it to a running instance (apps-comm R-2, M-2). | `src/smsnotifier.*`, `Main.qml` | apps-comm 5.6 |
 | Status bar tap: `shell.scrollToTop()` springs the topmost shell list (Notification Center, else search results) to its top. Apps get nothing (no protocol). | `Main.qml` | overlays 3.8 |
 
 ## Tests and screenshots
 
-- `tests/tst_shell.qml` (slots, wake, idle inhibit, calls, status bar backdrop and tap)
+- `tests/tst_shell.qml` (slots, wake, idle inhibit, calls, status bar backdrop and tap, SMS notifications)
 - `tests/tst_shellparts.cpp` (pure C++ helpers)
 - nested compositor ctests (`shell.nested_*`, see CMakeLists.txt)
 - `screens/statusbar-light-wallpaper.png`: home screen over a light (test) wallpaper,

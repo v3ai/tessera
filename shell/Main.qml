@@ -247,6 +247,11 @@ Item {
                 ShellState.requestWake("notification")
         }
     }
+    // Texts that arrive while Messages is not running still notify; a tap opens the thread.
+    SmsNotifier {
+        id: smsNotifier
+        objectName: "smsNotifier"
+    }
     // Incoming call lights the screen too.
     Connections {
         target: Telephony
