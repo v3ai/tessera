@@ -207,7 +207,7 @@ Item {
         }
         LazySlot { id: homeSlot; name: "homescreen"; z: 10; uri: "Tessera.HomeScreen"; typeName: "HomeScreen"
                    bootCritical: !ShellState.locked }
-        ShellSlot { name: "appwindows"; z: 20; sourceComponent: Component { AppWindowLayer {} } }
+        ShellSlot { id: appSlot; name: "appwindows"; z: 20; sourceComponent: Component { AppWindowLayer {} } }
         ShellSlot { name: "android"; z: 21; sourceComponent: Component { AndroidLaunchSplash {} } }
     }
 
@@ -413,8 +413,8 @@ Item {
 
     // ------------------------------------------------ status bar backdrop (3.4)
     // Mean luminance of everything drawn under the status bar band, composited
-    // bottom to top. Behind apps that is the black band (0); on the home and lock
-    // screens the top of the wallpaper (with the lock screen's scrim and any dim).
+    // bottom to top: on the home and lock screens the top of the wallpaper (with the
+    // lock screen's scrim and any dim), over panels their material.
     BackdropSampler {
         id: barSampler
         objectName: "barSampler"
@@ -427,14 +427,23 @@ Item {
     // whose top sits near the threshold never flickers between the two.
     readonly property real barLightAbove: 0.62
     readonly property real barDarkBelow: 0.48
-    property bool barLight: false
+    property bool sampledLight: false
     function updateBarLight() {
         const l = barSampler.luminance
         if (l > barLightAbove)
-            barLight = true
+            sampledLight = true
         else if (l < barDarkBelow)
-            barLight = false
+            sampledLight = false
     }
+    // An app window at rest is the only thing under the bar: apps draw under it (edge to edge)
+    // or behind it (the strip in their top colour), and their content changes without any shell
+    // event, so the bar takes the window's style (AppWindowModel.activeBarStyle: what a Kit app
+    // reports, else its appearance; the sampled top colour of other clients) instead of a sample.
+    readonly property bool appUnderBar: appSlot.item !== null && appSlot.item.appAtRest === true
+        && AppWindowModel.activeBarStyle !== "" && !ShellState.locked && !ShellState.ncOpen
+        && !ShellState.ccOpen && !ShellState.searchOpen && !ShellState.switcherOpen
+        && !(callSlot.visible && callSlot.item !== null && callSlot.item.visible)
+    readonly property bool barLight: appUnderBar ? AppWindowModel.activeBarStyle === "dark" : sampledLight
     Connections {
         target: barSampler
         function onLuminanceChanged() { shell.updateBarLight() }
@@ -565,6 +574,13 @@ Item {
     ShellLauncher {
         id: launcher
         objectName: "shellLauncher"
+        exported: Session.compositor
+    }
+    // Kit apps ask for their safe-area insets and report their status bar style
+    // (org.tessera.Shell /org/tessera/Shell1, compositor only).
+    AppBus {
+        id: appBus
+        objectName: "appBus"
         exported: Session.compositor
     }
     // Alarms, reminders and calendar alerts apps schedule for while they are closed

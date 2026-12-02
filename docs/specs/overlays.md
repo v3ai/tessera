@@ -196,7 +196,13 @@ low-power yellow > level <= 20 % red > foreground colour.
 
 ### 3.4 Foreground colour
 
-- Behind app windows the band is black, so content is white.
+- Over an app at rest the content colour is the app's: Kit apps report a style
+  (`org.tessera.Shell1.SetStatusBarStyle("dark" | "light")`, from
+  `AppWindow.statusBarStyle`; automatic follows the appearance), other clients
+  get the luminance of the colour sampled from their top edge, which also fills
+  the strip above them (Rec. 709 luma > 0.6: dark content). No black band.
+  Shell surfaces over the app (Notification Center, Control Center, search,
+  switcher, a call) are sampled like the home screen.
 - On the home screen and lock screen the content is white unless the top
   44 pt of the wallpaper is light: the shell samples mean luminance of the
   strip behind the bar and binds `backdropLuminance`. Switch to dark content

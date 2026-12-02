@@ -428,12 +428,61 @@ Item {
             compare(bar.backdropLuminance, sampler.luminance)
             // The foreground cross-fades to dark content.
             tryVerify(function () { return bar.foreground.r < 0.1 && bar.foreground.g < 0.1 }, 2000)
-            // Behind an app the band is black again, whatever the wallpaper.
-            AppModel.launch("org.tessera.mock.music")
-            verify(ShellState.appVisible)
-            sampleUntil(function (l) { return l < 0.05 }, "behind an app")
-            tryCompare(bar, "lightBackdrop", false)
             white.destroy()
+        }
+
+        // Over an app at rest the bar takes the style the app gives (Kit apps report one, other
+        // clients get the luminance of their top edge), whatever the wallpaper behind it.
+        function test_statusBarFollowsAppStyle() {
+            unlockNow()
+            var wall = findChild(shell, "slot.wallpaper").item
+            var black = createTemporaryObject(paint, wall, { color: "black" })
+            sampleUntil(function (l) { return l < 0.02 }, "black wallpaper")
+            var bar = statusBar()
+            tryCompare(bar, "lightBackdrop", false)
+            const dark = ShellState.darkMode
+            ShellState.darkMode = false
+            // A Kit app in light mode: dark content over its light background.
+            AppModel.launch("org.tessera.mock.notes")
+            verify(ShellState.appVisible)
+            var notes = AppWindowModel.activeWindowId
+            tryCompare(AppWindowModel, "activeBarStyle", "dark")
+            tryCompare(bar, "lightBackdrop", true)
+            // The app asks for light content (a dark header) ...
+            verify(AppWindowModel.setWindowStatusBarStyle(notes, "light"))
+            compare(AppWindowModel.activeBarStyle, "light")
+            tryCompare(bar, "lightBackdrop", false)
+            // ... and back to automatic, which follows the appearance.
+            verify(AppWindowModel.setWindowStatusBarStyle(notes, ""))
+            tryCompare(bar, "lightBackdrop", true)
+            ShellState.darkMode = true
+            tryCompare(AppWindowModel, "activeBarStyle", "light")
+            tryCompare(bar, "lightBackdrop", false)
+            ShellState.darkMode = false
+            // Another client: the luminance of its sampled top edge.
+            AppModel.launch("org.tessera.mock.maps")
+            var maps = AppWindowModel.activeWindowId
+            verify(maps !== notes)
+            AppWindowModel.setTopColor(maps, "#fafafa")
+            tryCompare(bar, "lightBackdrop", true)
+            AppWindowModel.setTopColor(maps, "#123040")
+            tryCompare(bar, "lightBackdrop", false)
+            verify(shell.appUnderBar)
+            // A shell overlay over the app: the bar samples what is behind it again.
+            ShellState.ccOpen = true
+            verify(!shell.appUnderBar)
+            sampleNow()
+            compare(bar.lightBackdrop, shell.sampledLight)
+            ShellState.ccOpen = false
+            verify(shell.appUnderBar)
+            // Home: the wallpaper again.
+            ShellState.goHome()
+            verify(!shell.appUnderBar)
+            sampleUntil(function (l) { return l < 0.02 }, "black wallpaper at home")
+            tryCompare(bar, "lightBackdrop", false)
+            compare(AppWindowModel.activeBarStyle, "")
+            ShellState.darkMode = dark
+            black.destroy()
         }
 
         function test_statusBarLuminanceHysteresis() {
