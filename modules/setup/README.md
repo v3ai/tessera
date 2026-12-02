@@ -39,14 +39,17 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - `passcodeAuth`: what changes the passcode (docs/specs/biometrics.md 3.6): services'
     `PasscodeAuth` singleton, else Registry `"PasscodeAuth"`, else null; writable (tests inject
     a fake with `changeCode(old, new, kind)` -> `changeFinished(ok, error)`).
-  - The passcode is the account password (task SU-1). The Passcode step asks for the password
-    chosen when installing ("Enter the password you chose when installing"; keypad or, for
-    letters, "Use Keyboard"), then a new code twice, and calls
-    `passcodeAuth.changeCode(old, new, kind)`. The new code is 6 digits by default; "Passcode
-    Options" (under the keypad while nothing is typed) offers 4 digits, 6 digits or a custom
-    numeric code (4 to 32 digits, confirmed with Next). 4 and 6 digits submit on the last digit.
-    A wrong old password goes back to the first screen. It ends with a "Set Up Face Unlock
-    Later" note.
+  - The passcode is the account password (task SU-1). The Passcode step opens on "Create a
+    Passcode": the user picks any code, confirms it, and the page calls
+    `passcodeAuth.changeCode(old, new, kind)` with the install default (`147147`, see
+    docs/INSTALL-FP4.md; the mock backend's code in mock mode) as the old password, so nobody
+    types it. Only if that is refused (`wrongOld`: installed with another password) does it ask
+    "Enter the password you chose when installing" once (keypad or, for letters, "Use
+    Keyboard") and then sets the code already chosen; a wrong password there asks again. The
+    new code is 4 digits by default; "Passcode Options" (under the keypad while nothing is
+    typed) offers 4 digits, 6 digits or a custom numeric code (4 to 32 digits, confirmed with
+    Next). 4 and 6 digits submit on the last digit. It ends with a "Set Up Face Unlock Later"
+    note. "Change Passcode" afterwards asks for the code just set.
   - The new code also becomes the password for logging in on the text console, for sudo and
     for SSH (password login). The options sheet and the "Passcode Set" screen say so; a 4-digit
     code is quick to guess over the network, so prefer SSH keys when SSH is reachable.
@@ -91,8 +94,8 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 scripts/build.sh && ctest --test-dir build -L setup --output-on-failure
 build/bin/tessera-shot --state '{"setupComplete":false}' --out modules/setup/screens/setup-hello.png
 build/bin/tessera-shot --state '{"setupComplete":false}' --script '[{"tap":[196,780]},{"wait":500}]' --out modules/setup/screens/setup-wifi.png   # tap Get Started
-# Passcode step: Get Started, skip Language and Wi-Fi, old password 123456 (mock), Next
-P='{"tap":[196,780]},{"wait":700},{"tap":[196,780]},{"wait":700},{"tap":[196,780]},{"wait":900},{"tap":[103,361]},{"tap":[197,361]},{"tap":[291,361]},{"tap":[103,447]},{"tap":[197,447]},{"tap":[291,447]},{"wait":200},{"tap":[196,731]},{"wait":900}'
+# Passcode step: Get Started, skip Language and Wi-Fi (opens on Create a Passcode, 4 digits)
+P='{"tap":[196,780]},{"wait":700},{"tap":[196,780]},{"wait":700},{"tap":[196,780]},{"wait":900}'
 build/bin/tessera-shot --state '{"setupComplete":false}' --script "[$P,{\"tap\":[197,680]},{\"wait\":800}]" --out modules/setup/screens/setup-passcode-options.png
 build/bin/tessera-shot --state '{"setupComplete":false}' --script "[$P,{\"tap\":[197,680]},{\"wait\":800},{\"tap\":[197,609]},{\"wait\":900},{\"tap\":[103,350]},{\"tap\":[197,350]},{\"wait\":500}]" --out modules/setup/screens/setup-passcode-4digit.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place

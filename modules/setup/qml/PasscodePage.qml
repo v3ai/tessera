@@ -1,10 +1,13 @@
 // PasscodePage — the passcode is the account password (docs/specs/biometrics.md 4, task SU-1):
-// enter the password chosen when installing, create a passcode, confirm it, then
-// `passcodeAuth.changeCode(old, new, kind)` changes the account password (also used to log in,
-// for sudo and SSH). "Passcode Options" under the keypad picks the format (biometrics 4.1):
-// 4 or 6 digits (submitted on the last digit) or a custom numeric code of 4..32 digits (Next).
-// Phases: "old" -> "create" -> "confirm" -> "saving" -> "set". "Set Up Later" skips it.
-// Nothing is written to settings.json (the legacy pbkdf2 record is gone).
+// create a passcode, confirm it, then `passcodeAuth.changeCode(old, new, kind)` changes the
+// account password (also used to log in, for sudo and SSH). The old password is the install
+// default (`installPassword`, the mock backend's code in mock mode), so nobody has to type it;
+// only when that is refused ("wrongOld": the image was installed with another password) does the
+// page ask for the install password once and then sets the code already chosen.
+// "Passcode Options" under the keypad picks the format (biometrics 4.1): 4 digits (the default)
+// or 6 (submitted on the last digit), or a custom numeric code of 4..32 digits (Next).
+// Phases: "create" -> "confirm" -> "saving" -> "set" (+ "old" when the password is asked).
+// "Set Up Later" skips it. Nothing is written to settings.json (the legacy pbkdf2 record is gone).
 import QtQuick
 import Tessera.Core
 
@@ -14,7 +17,7 @@ SetupPage {
     readonly property var store: assistant.store
     readonly property var auth: store ? store.passcodeAuth : null
 
-    property string phase: "old"      // old | create | confirm | saving | set
+    property string phase: "create"   // old | create | confirm | saving | set
     property string entry: ""
     property string first: ""
     property string oldCode: ""
@@ -24,16 +27,25 @@ SetupPage {
     // Old password typed on the keyboard (letters) instead of the keypad.
     property bool keyboardMode: false
     property string lastError: ""
+    // The account password a fresh install has (docs/INSTALL-FP4.md); the mock backend's own code.
+    readonly property string installPassword: "147147"
+    readonly property string defaultOld: auth && auth.backend === "mock" && auth.mockCode ? auth.mockCode
+                                                                                          : installPassword
+    // The install default was refused: the password has to be typed (kept for this run).
+    property bool askOld: false
+    // A confirmed new code waiting for the install password ("" = none) and its format.
+    property string pendingCode: ""
+    property string pendingKind: "digits"
     // Format of the new code: "digits" (4 or 6, auto-submit) or "custom" (4..32 digits, Next).
     property string newKind: "digits"
-    property int newLength: 6
+    property int newLength: 4
     readonly property bool custom: newKind === "custom"
     // Digits of a fixed-length code; 0 for custom.
     readonly property int length: custom ? 0 : newLength
     readonly property int maxOld: 32
     readonly property int minCustom: 4
     // Length of the code just set (dots of the "set" phase).
-    property int setLength: 6
+    property int setLength: 4
     readonly property int dotCount: !custom ? newLength
                                   : Math.max(minCustom, phase === "set" ? setLength : entry.length)
     readonly property bool optionsOpen: options.shown
@@ -45,10 +57,9 @@ SetupPage {
     subtitle: phase === "set" ? qsTr("Your passcode protects this device when it is locked. It is also the password of this phone's account, for logging in, sudo and SSH.")
             : message.length > 0 ? message
             : phase === "old" ? (codeSet ? qsTr("Enter your current passcode to change it.")
-                                         : qsTr("Enter the password you chose when installing."))
-            : phase === "create" ? (newKind === "digits" && newLength === 4
-                                    ? qsTr("A 4-digit code is much easier to guess. It also becomes the password of this phone's account.")
-                                    : qsTr("A passcode keeps your data safe when the screen is locked."))
+                                 : pendingCode.length > 0 ? qsTr("Enter the password you chose when installing to finish setting your passcode.")
+                                 : qsTr("Enter the password you chose when installing."))
+            : phase === "create" ? qsTr("A passcode keeps your data safe when the screen is locked. It also becomes the password of this phone's account.")
             : custom ? qsTr("Enter the same passcode again.")
             : newLength === 4 ? qsTr("Enter the same four digits again.")
             : qsTr("Enter the same six digits again.")
@@ -104,6 +115,14 @@ SetupPage {
         entry = ""
         message = ""
         setKeyboardMode(false)
+        if (pendingCode.length > 0 && !codeSet) {
+            // the new code was chosen already: set it with the password just typed
+            if (!auth) { fail(qsTr("The passcode could not be changed."), "create"); return }
+            phase = "saving"
+            lastError = ""
+            auth.changeCode(oldCode, pendingCode, pendingKind)
+            return
+        }
         phase = "create"
     }
     function setKeyboardMode(on) {
@@ -114,14 +133,15 @@ SetupPage {
             oldField.focus = false
     }
     function reset() {
-        phase = codeSet ? "set" : "old"
+        phase = codeSet ? "set" : (askOld ? "old" : "create")
         entry = ""
         first = ""
-        oldCode = ""
+        oldCode = codeSet || askOld ? "" : defaultOld
+        pendingCode = ""
         message = ""
         if (!codeSet) {
             newKind = "digits"
-            newLength = 6
+            newLength = 4
         }
         options.hide()
         setKeyboardMode(false)
@@ -134,6 +154,10 @@ SetupPage {
         first = ""
         if (toPhase === "old")
             oldCode = ""
+        else if (!codeSet && !askOld)
+            oldCode = defaultOld
+        if (toPhase !== "old")
+            pendingCode = ""
         phase = toPhase
         message = text
     }
@@ -152,6 +176,7 @@ SetupPage {
             first = ""
             entry = ""
             oldCode = ""
+            pendingCode = ""
             setKeyboardMode(false)
             assistant.next()
         }
@@ -185,12 +210,24 @@ SetupPage {
             page.lastError = ok ? "" : String(error)
             if (ok) {
                 Haptics.notification(Haptics.Success)
-                page.setLength = page.entry.length
+                page.setLength = page.pendingCode.length > 0 ? page.pendingCode.length : page.entry.length
                 page.entry = ""
                 page.first = ""
                 page.oldCode = ""
+                page.pendingCode = ""
                 page.codeSet = true
                 page.phase = "set"
+            } else if (error === "wrongOld" && !page.codeSet && !page.askOld) {
+                // The install default was not this device's password: ask for it once and keep
+                // the code just confirmed (no error shake, nothing was typed wrong).
+                page.askOld = true
+                page.pendingCode = page.entry
+                page.pendingKind = page.newKind
+                page.entry = ""
+                page.first = ""
+                page.oldCode = ""
+                page.message = ""
+                page.phase = "old"
             } else if (error === "wrongOld") {
                 page.fail(page.codeSet ? qsTr("That passcode is not correct. Try again.")
                                        : qsTr("That password is not correct. Try again."), "old")
@@ -199,7 +236,8 @@ SetupPage {
             } else if (error === "invalidNew" || error === "rejected") {
                 page.fail(qsTr("This passcode cannot be used. Try another one."), "create")
             } else {
-                page.fail(qsTr("The passcode could not be changed. Try again."), "old")
+                page.fail(qsTr("The passcode could not be changed. Try again."),
+                          page.codeSet || page.askOld ? "old" : "create")
             }
         }
     }
