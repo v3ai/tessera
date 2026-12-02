@@ -24,7 +24,8 @@ Item {
     function _activateIfCurrent() { if (current) activate() }
     property var profiles: null
     property var store: null
-    property real bottomInset: 0              // collapsed address bar + home indicator
+    property real topInset: 0                 // status bar height when the page runs under it
+    property real bottomInset: 0             // collapsed address bar + home indicator
     property real zoomFactor: 1               // per-host text size (1 = 100 %)
     property bool desktopMode: false          // per-host desktop user agent
 
@@ -159,6 +160,7 @@ Item {
         store: tab.store
         isPrivate: tab.isPrivate
         bottomInset: tab.bottomInset
+        topInset: tab.topInset
         onOpenUrl: (u) => tab.load(u)
     }
 

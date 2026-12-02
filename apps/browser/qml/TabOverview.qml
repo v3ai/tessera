@@ -91,7 +91,7 @@ Item {
         anchors.fill: parent
         contentWidth: width
         contentHeight: grid.height + ov.margin + bar.height + ov.margin
-        topMargin: ov.margin
+        topMargin: KitTheme.safeTop + ov.margin
         boundsBehavior: Flickable.DragAndOvershootBounds
         clip: true
 

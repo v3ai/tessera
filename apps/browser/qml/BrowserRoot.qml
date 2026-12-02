@@ -537,6 +537,7 @@ Item {
                 profiles: profileLoader.item
                 store: root.store
                 bottomInset: bar.topLayout ? KitTheme.safeBottom : root.collapsedBarHeight
+                topInset: bar.topLayout ? 0 : KitTheme.safeTop
                 onLoadFinished: (u, t) => root._visited(u, t, tabItem.isPrivate)
                 onDownloadFinished: (n, p, s) => root._downloaded(n, p, s, tabItem.isPrivate)
                 onNewTabRequested: (u) => root.newTab(u, tabItem.isPrivate, true, tabItem.index + 1)

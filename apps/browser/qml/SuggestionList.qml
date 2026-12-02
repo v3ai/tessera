@@ -24,20 +24,20 @@ Item {
         if (q !== "") {
             const go = UrlUtil.looksLikeUrl(q)
             out.push({ kind: go ? "go" : "search", title: go ? q : q, subtitle: go ? "Open this address" : "Search the web", url: q })
-            if (store) {
+            if (store && !isPrivate) {      // private tabs never read history or bookmarks
                 const s = store.suggest(q, 6)
                 if (s.length > 0)
                     out.push({ kind: "header", title: "Bookmarks and History", subtitle: "", url: "" })
                 for (const e of s)
                     out.push({ kind: e.kind, title: e.title, subtitle: e.subtitle, url: e.url })
             }
-        } else if (store) {
+        } else if (store && !isPrivate) {
             const fav = store.bookmarks.slice(0, 4)
             if (fav.length > 0)
                 out.push({ kind: "header", title: "Favorites", subtitle: "", url: "" })
             for (const e of fav)
                 out.push({ kind: "bookmark", title: e.title, subtitle: UrlUtil.shortUrl(e.url), url: e.url })
-            if (!isPrivate) {
+            {
                 const seen = {}
                 const rec = store.historyEntries().filter((e) => {      // one row per page
                     if (seen[e.url])
@@ -73,8 +73,10 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: KitTheme.groupedBackground
+        color: root.isPrivate ? Qt.darker(KitTheme.indigo, KitTheme.dark ? 5 : 3) : KitTheme.groupedBackground
     }
+    readonly property color ink: isPrivate ? "#FFFFFF" : KitTheme.label
+    readonly property color inkSecondary: isPrivate ? Qt.rgba(1, 1, 1, 0.7) : KitTheme.secondaryLabel
 
     ListView {
         id: list
@@ -104,7 +106,7 @@ Item {
                 anchors.bottomMargin: 6
                 text: row.modelData.title.toUpperCase()
                 font: KitTheme.footnote
-                color: KitTheme.secondaryLabel
+                color: root.inkSecondary
             }
 
             Item {
@@ -121,12 +123,12 @@ Item {
                     radius: 16
                     x: KitTheme.margin
                     anchors.verticalCenter: parent.verticalCenter
-                    color: KitTheme.tertiaryFill
+                    color: root.isPrivate ? Qt.rgba(1, 1, 1, 0.14) : KitTheme.tertiaryFill
                     KitIcon {
                         anchors.centerIn: parent
                         size: 16
                         strokeWidth: 2.2
-                        color: row.modelData.kind === "bookmark" ? KitTheme.orange : KitTheme.secondaryLabel
+                        color: row.modelData.kind === "bookmark" ? KitTheme.orange : root.inkSecondary
                         name: row.modelData.kind === "bookmark" ? "star"
                               : row.modelData.kind === "history" ? "clock"
                               : row.modelData.kind === "go" ? "globe" : "search"
@@ -140,12 +142,13 @@ Item {
                         width: parent.width
                         text: row.modelData.kind === "search" ? "“" + row.modelData.title + "”" : row.modelData.title
                         font: KitTheme.body
+                        color: root.ink
                     }
                     KitText {
                         width: parent.width
                         text: row.modelData.subtitle
                         font: KitTheme.footnote
-                        color: KitTheme.secondaryLabel
+                        color: root.inkSecondary
                     }
                 }
                 Rectangle {

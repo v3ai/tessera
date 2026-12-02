@@ -7,11 +7,16 @@ Item {
     property string iconName
     property string path
     property bool onDark: false             // white glyphs on the dark private chrome
+    property string accessibleName
     property bool active: false             // tinted with the accent (e.g. bookmarked)
     property color tint: KitTheme.accent
     property alias content: extra.data      // custom glyph instead of the icon (tabs counter)
     signal clicked()
     signal pressAndHold()
+
+    Accessible.role: Accessible.Button
+    Accessible.name: accessibleName
+    Accessible.onPressAction: if (enabled) root.clicked()
 
     implicitWidth: 56
     implicitHeight: 44

@@ -11,6 +11,7 @@ Item {
     property var store: null
     property bool isPrivate: false
     property real bottomInset: 0
+    property real topInset: 0          // status bar height when the page runs under it
     readonly property real scrollY: flick.contentY
     readonly property real contentHeight: flick.contentHeight
     readonly property bool dragging: flick.dragging
@@ -71,7 +72,7 @@ Item {
         Column {
             id: content
             width: flick.width
-            topPadding: KitTheme.spacing.xl
+            topPadding: root.topInset + KitTheme.spacing.xl
             spacing: KitTheme.spacing.l
 
             KitText {

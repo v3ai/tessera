@@ -39,7 +39,8 @@ Item {
     readonly property real pillHeight: compact ? 48 - 20 * c : 44 - 16 * c
     readonly property real toolbarHeight: compact ? 0 : 44 * (1 - c) * (1 - editMix)
     readonly property real bottomGap: compact ? 8 * (1 - c) * (1 - editMix) : 0
-    readonly property real topPad: 8 - 4 * c
+    // Top layout: the strip starts below the status bar.
+    readonly property real topPad: 8 - 4 * c + (topLayout ? KitTheme.safeTop : 0)
     // Top layout: the field's strip at the top and the toolbar strip at the bottom.
     readonly property real topStripHeight: topPad + pillHeight + (8 - 4 * c)
     readonly property real bottomStripHeight: toolbarHeight + KitTheme.safeBottom * (1 - c) * (1 - editMix)
@@ -293,7 +294,7 @@ Item {
         Item {
             anchors.fill: parent
             opacity: bar.editMix
-            visible: opacity > 0.01
+            visible: opacity > 0.01 || bar.editing     // focusable at once, before the spring has opened it
             KitIcon {
                 x: 10
                 anchors.verticalCenter: parent.verticalCenter
@@ -504,6 +505,7 @@ Item {
 
         ToolButton {
             objectName: "backButton"
+            accessibleName: qsTr("Back")
             width: toolbar.slot
             height: 44
             iconName: "chevron-left"
@@ -514,6 +516,7 @@ Item {
         }
         ToolButton {
             objectName: "forwardButton"
+            accessibleName: qsTr("Forward")
             width: toolbar.slot
             height: 44
             iconName: "chevron-right"
@@ -524,6 +527,7 @@ Item {
         }
         ToolButton {
             objectName: "shareButton"
+            accessibleName: qsTr("Share")
             width: toolbar.slot
             height: 44
             iconName: "share"
@@ -533,6 +537,7 @@ Item {
         }
         ToolButton {
             objectName: "libraryButton"
+            accessibleName: qsTr("Library")
             width: toolbar.slot
             height: 44
             path: Glyphs.book
@@ -541,6 +546,7 @@ Item {
         }
         ToolButton {
             objectName: "tabsButton"
+            accessibleName: qsTr("Tabs")
             width: toolbar.slot
             height: 44
             onDark: bar.isPrivate

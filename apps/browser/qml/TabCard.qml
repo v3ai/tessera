@@ -151,6 +151,8 @@ Item {
             // Close: a 24 pt material circle in the top right corner, 44 pt target.
             Item {
                 objectName: "tabCardClose"
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Close tab")
                 x: parent.width - card.closeInset - card.closeSize
                 y: card.closeInset
                 width: card.closeSize

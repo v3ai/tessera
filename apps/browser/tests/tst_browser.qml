@@ -316,6 +316,41 @@ TestCase {
         compare(r.currentTab.host, "orchard.example")
     }
 
+    function test_tabOverviewKeepsCardsBelowTheStatusBarAndLabelsClose() {
+        const r = make()
+        mouseClick(find(r, "tabsButton"))
+        tryVerify(() => find(r, "tabOverview").progress > 0.95, 3000)
+        verify(find(r, "tabGrid").topMargin >= KitTheme.safeTop + 16)
+        compare(find(find(r, "tabCard0"), "tabCardClose").Accessible.role, Accessible.Button)
+        compare(find(find(r, "tabCard0"), "tabCardClose").Accessible.name, "Close tab")
+        compare(find(r, "tabsButton").Accessible.role, Accessible.Button)
+    }
+
+    function test_addressFieldIsFocusedImmediatelyWhenEditingBegins() {
+        const r = make()
+        const bar = find(r, "addressBar")
+        r.beginEditing()
+        const field = find(bar, "addressField")
+        verify(field, "address field")
+        verify(field.activeFocus, "focused right away")
+        settledEdit(r)
+        verify(field.activeFocus, "still focused after the spring")
+        typeText("abc")
+        compare(bar.text.endsWith("abc"), true)
+    }
+
+    function test_privateSuggestionsShowNoHistoryOrBookmarks() {
+        const r = make()
+        r.newTab("", true, true)
+        r.beginEditing()
+        settledEdit(r)
+        typeText("a")
+        const sug = find(r, "suggestions")
+        compare(sug.isPrivate, true)
+        for (const row of sug.rows)
+            verify(row.kind === "go" || row.kind === "search", row.kind)
+    }
+
     function test_swipingACardClosesTheTab() {
         const r = make()
         mouseClick(find(r, "tabsButton"))
@@ -932,7 +967,8 @@ TestCase {
         tryCompare(r, "barLayout", "top")
         verify(find(r, "moreButton") === null)
         const pill = find(r, "addressPill")
-        verify(pill.mapToItem(r, 0, 0).y < 20)
+        verify(pill.mapToItem(r, 0, 0).y >= KitTheme.safeTop)
+        verify(pill.mapToItem(r, 0, 0).y < KitTheme.safeTop + 20)
         const toolbar = find(find(r, "addressBar"), "toolbar")
         tryVerify(() => toolbar.visible && toolbar.mapToItem(r, 0, toolbar.height).y > r.height - 40, 2000)
         compare(find(r, "tabLayer").y, find(r, "addressBar").topStripHeight)

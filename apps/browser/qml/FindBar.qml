@@ -85,7 +85,7 @@ Item {
                 selectionColor: KitTheme.accent
                 selectedTextColor: "#FFFFFF"
                 clip: true
-                inputMethodHints: Qt.ImhNoPredictiveText
+                inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 EnterKey.type: Qt.EnterKeySearch
                 onTextEdited: findBar.find(false)
                 onAccepted: findBar.find(false)
