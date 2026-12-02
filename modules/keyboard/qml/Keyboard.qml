@@ -28,6 +28,12 @@ Item {
     property Item target: null
     // Shell fields drawn over dark content may force the dark keyboard.
     property bool forceDark: false
+    // Dark keyboard because the focused shell field asks for it (an in-process item with a
+    // truthy `keyboardDark` property) or because the search overlay (always a dark veil) is up.
+    readonly property bool _fieldDark: {
+        var it = typeof InputContext !== "undefined" ? InputContext.inputItem : null
+        return ShellState.searchOpen || (it !== null && it !== undefined && it.keyboardDark === true)
+    }
     readonly property alias engine: engine
     readonly property alias view: view
     readonly property alias emojiData: emojiData
@@ -82,7 +88,8 @@ Item {
     on_PresentChanged: if (!_present) engine.cancelAll()
     on_OverlayUpChanged: if (_overlayUp) engine.cancelAll()
     Component.onCompleted: {
-        KbStyle.dark = Qt.binding(function() { return ShellState.darkMode || root.forceDark })
+        root._detachInputMethod()
+        KbStyle.dark = Qt.binding(function() { return ShellState.darkMode || root.forceDark || root._fieldDark })
         // The shell creates this slot after its first frame. A field may already have asked
         // for the keyboard (a client focused during boot, the setup assistant): the platform
         // input context then remembers the show request, but had no panel to show and does
@@ -185,6 +192,23 @@ Item {
         id: spaceLabelTimer
         interval: KbMotion.languageLabel
         onTriggered: view.spaceText = "space"
+    }
+
+    // The platform plugin's own input method (word candidates, "reselect") must stay out of
+    // the way: this keyboard does its own prediction. Left attached it turns the word under
+    // the caret into a preedit whenever the caret moves (trackpad arrow keys), and the next
+    // key then re-commits that text into the client over and over.
+    function _detachInputMethod() {
+        if (typeof InputContext === "undefined" || !InputContext.inputEngine)
+            return
+        if (InputContext.inputEngine.inputMethod)
+            InputContext.inputEngine.inputMethod = null
+    }
+    Connections {
+        target: typeof InputContext !== "undefined" ? InputContext.inputEngine : null
+        ignoreUnknownSignals: true
+        function onInputMethodChanged() { root._detachInputMethod()
+        }
     }
 
     // ---- output routing
@@ -306,6 +330,25 @@ Item {
         onTriggered: {
             console.info("keyboard: self-typing " + JSON.stringify(engine.selfTypeText))
             engine.typeText(engine.selfTypeText)
+            if (engine.selfTypeLeft > 0) {
+                root._leftsSent = 0
+                caretTimer.start()
+            }
+        }
+    }
+    property int _leftsSent: 0
+    Timer {
+        id: caretTimer
+        interval: 250
+        repeat: true
+        onTriggered: {
+            if (root._leftsSent < engine.selfTypeLeft) {
+                root._leftsSent++
+                root._key(Qt.Key_Left, 0)
+            } else {
+                stop()
+                engine.typeText("X")
+            }
         }
     }
 

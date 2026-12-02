@@ -288,6 +288,11 @@ Item {
             compare(cap.color.toString(), "#404040")
             keyboard.forceDark = false
             compare(cap.color.toString(), "#ffffff")
+            // The search overlay is a dark veil whatever the system appearance.
+            ShellState.searchOpen = true
+            compare(cap.color.toString(), "#404040")
+            ShellState.searchOpen = false
+            compare(cap.color.toString(), "#ffffff")
         }
 
         function test_accessibilityNames() {

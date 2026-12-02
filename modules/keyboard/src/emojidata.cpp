@@ -4,6 +4,11 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
+#include <QFontDatabase>
+#include <QGlyphRun>
+#include <QGuiApplication>
+#include <QTextLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -13,6 +18,38 @@
 namespace {
 // Seed for a fresh profile, so the first section is not empty.
 const char *kSeed[] = { "\U0001F602", "❤️", "\U0001F44D", "\U0001F60A", "\U0001F64F", "\U0001F60D", "\U0001F62D", "\U0001F389" };
+}
+
+// True when the fonts the emoji page falls back to draw every code point of `e` (no glyph 0 =
+// "tofu" box). Without a GUI application there are no fonts to ask: keep everything.
+bool EmojiData::renderable(const QString &e)
+{
+    if (!QGuiApplication::instance())
+        return true;
+    static const QString family = QFontDatabase::families().contains(QStringLiteral("Noto Color Emoji"))
+        ? QStringLiteral("Noto Color Emoji") : QGuiApplication::font().family();
+    static QHash<QString, bool> cache;
+    const auto hit = cache.constFind(e);
+    if (hit != cache.cend())
+        return *hit;
+    QFont f(family);
+    f.setPixelSize(32);
+    QTextLayout layout(e, f);
+    layout.beginLayout();
+    layout.createLine();
+    layout.endLayout();
+    bool ok = true;
+    const auto runs = layout.glyphRuns();
+    if (runs.isEmpty())
+        ok = false;
+    for (const QGlyphRun &r : runs) {
+        for (quint32 g : r.glyphIndexes()) {
+            if (g == 0)
+                ok = false;
+        }
+    }
+    cache.insert(e, ok);
+    return ok;
 }
 
 EmojiData::EmojiData(QObject *parent)
@@ -39,7 +76,8 @@ void EmojiData::load()
         s.id = o.value(QStringLiteral("id")).toString();
         s.name = o.value(QStringLiteral("name")).toString();
         for (const QJsonValue &e : o.value(QStringLiteral("emoji")).toArray())
-            s.emoji.append(e.toString());
+            if (renderable(e.toString()))
+                s.emoji.append(e.toString());
         m_data.append(s);
     }
     for (const QJsonValue &t : root.value(QStringLiteral("tones")).toArray())
@@ -74,7 +112,8 @@ QStringList EmojiData::recent() const
     for (const auto &e : std::as_const(v)) {
         if (out.size() >= kRecentMax)
             break;
-        out.append(e.second);
+        if (renderable(e.second))
+            out.append(e.second);
     }
     return out;
 }

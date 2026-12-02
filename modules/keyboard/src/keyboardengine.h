@@ -107,6 +107,9 @@ class KeyboardEngine : public QObject
     Q_PROPERTY(bool deleteRepeating READ deleteRepeating NOTIFY pressedChanged)
     // End-to-end test hook: TESSERA_KEYBOARD_SELFTYPE (empty unless set).
     Q_PROPERTY(QString selfTypeText READ selfTypeText CONSTANT)
+    // Caret hook: after the self-typed text, N Left arrow keys (as the space-bar trackpad
+    // sends them), then one "X": TESSERA_KEYBOARD_SELFTYPE_LEFT (0 unless set).
+    Q_PROPERTY(int selfTypeLeft READ selfTypeLeft CONSTANT)
 
 public:
     enum Shift { ShiftOff, ShiftOn, CapsLock };
@@ -218,6 +221,7 @@ public:
     QString currentWord() const;
     bool deleteRepeating() const { return m_deleteTimer.isActive(); }
     static QString selfTypeText() { return qEnvironmentVariable("TESSERA_KEYBOARD_SELFTYPE"); }
+    static int selfTypeLeft() { return qEnvironmentVariableIntValue("TESSERA_KEYBOARD_SELFTYPE_LEFT"); }
 
     // Hit testing: index into `keys`, or -1. Only the key area maps to keys.
     Q_INVOKABLE int keyAt(qreal x, qreal y) const;

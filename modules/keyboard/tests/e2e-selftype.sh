@@ -43,6 +43,15 @@ export TESSERA_KEYBOARD_SELFTYPE="hello"
 export DELAY="${DELAY:-6000}"
 export BUILD
 extra=()
+expect="keyboard-client: text=hello"
+if [ "$VARIANT" = caret ]; then
+    # Left arrow keys (what the space-bar trackpad sends) into the typed word, then one more
+    # letter: the client must end up with exactly "helXlo" (the platform plugin's own input
+    # method used to turn the word under the caret into a preedit and re-commit it).
+    export TESSERA_KEYBOARD_SELFTYPE_LEFT=2
+    DELAY=$((DELAY + 3000))
+    expect="keyboard-client: text=helXlo"
+fi
 if [ "$VARIANT" = late ]; then
     export TESSERA_TEST_SLOT_DELAY="keyboard:$((3000 * scale))"
     DELAY=$((DELAY + 3000))
@@ -50,6 +59,6 @@ if [ "$VARIANT" = late ]; then
 fi
 exec "$ROOT/scripts/run-nested.sh" --mode offscreen \
     --client "$BUILD/bin/tessera-keyboard-client" \
-    --expect-log "keyboard-client: text=hello" \
+    --expect-log "$expect" \
     "${extra[@]}" \
     "$BUILD/screens/keyboard-e2e${VARIANT:+-$VARIANT}.png"

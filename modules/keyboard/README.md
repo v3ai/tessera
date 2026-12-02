@@ -64,7 +64,9 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
     field were focused (tessera-shot, QML tests, hosts without the plugin)
   - `target` (Item): an in-process `TextInput` / `TextEdit` that receives the keys and
     provides the text around the caret instead of the input context (tests, tools)
-  - `forceDark` (bool): dark keyboard regardless of `ShellState.darkMode` (shell fields over dark content)
+  - `forceDark` (bool): dark keyboard regardless of `ShellState.darkMode` (shell fields over dark content).
+    Also dark while `ShellState.searchOpen` (the search overlay is always a dark veil), and while
+    the focused in-process field has a truthy `keyboardDark` property
   - `presented` (bool, read-only): a field has the keyboard (debounced 60 ms)
   - `warmedUp` (bool, read-only): the boot-time warm-up draw is done (tests)
   - `overlayHidden` (bool, read-only): slid away under an overlay
@@ -112,6 +114,10 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Hidden until an input field focuses (test exists)
 - Typing into a Wayland client works (text-input-v3/v2/qt): ctest `keyboard.e2e_selftype`
   (nested tessera + `tessera-keyboard-client`, typed through `TESSERA_KEYBOARD_SELFTYPE`).
+  `keyboard.e2e_caret` types a word, sends Left arrow keys (what the space-bar trackpad sends,
+  `TESSERA_KEYBOARD_SELFTYPE_LEFT`) and types again: the platform plugin's own input method is
+  detached on creation, otherwise it turns the word under the caret into a preedit that is
+  re-committed on the next key. The emoji page lists only emoji the fonts in use can draw.
   Skips (exit 77) on hosts without `qt6-virtualkeyboard-plugin` (core-request §1 / spec K1).
 - A field that asked for the keyboard before the keyboard slot existed (a client or the setup
   assistant focused during boot) gets it when the slot loads: `Keyboard` re-queries the input

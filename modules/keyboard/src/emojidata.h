@@ -53,6 +53,7 @@ Q_SIGNALS:
     void fileChanged();
 
 private:
+    static bool renderable(const QString &e);
     void load();
     void loadCounts();
     void saveCounts() const;

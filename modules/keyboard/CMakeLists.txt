@@ -19,7 +19,10 @@ if(TESSERA_BUILD_TESTS)
     # it exists (a client or the setup assistant focusing a field during a slow boot).
     add_test(NAME keyboard.e2e_late
              COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tests/e2e-selftype.sh" "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}" late)
-    set_tests_properties(keyboard.e2e_selftype keyboard.e2e_late PROPERTIES
+    # Trackpad arrow keys into a typed word in a real client must not corrupt the text.
+    add_test(NAME keyboard.e2e_caret
+             COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tests/e2e-selftype.sh" "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}" caret)
+    set_tests_properties(keyboard.e2e_selftype keyboard.e2e_late keyboard.e2e_caret PROPERTIES
         LABELS "keyboard"
         SKIP_RETURN_CODE 77
         TIMEOUT 120)
