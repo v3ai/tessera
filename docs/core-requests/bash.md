@@ -5,7 +5,7 @@ The Bash app (`apps/bash`, package `tessera-app-bash`) replaces foot's three lau
 icon. See `apps/bash/README.md`.
 
 ## Mock mode shows Bash instead of the "Terminal" placeholder
-- Status: open (owner: core, `modules/core/src/appmodel.cpp`)
+- Status: done (integrate/round3)
 - Need: in `kMockApps`, turn `{"terminal", "Terminal", "Terminal", "#1F2024",
   "utilities-terminal-symbolic", "System", "shell;console"}` into
   `{"bash", "Bash", "Terminal", "#1F2024", "utilities-terminal-symbolic", "System",

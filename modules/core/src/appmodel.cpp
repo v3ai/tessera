@@ -46,7 +46,7 @@ const MockApp kMockApps[] = {
     {"browser", "Browser", "Web Browser", "#2F7BF6", "web-browser-symbolic", "Network", "web;internet"},
     {"mail", "Mail", "Email", "#3A7BF7", "mail-unread-symbolic", "Network", "email;inbox"},
     {"contacts", "Contacts", "Address Book", "#9AA0A8", "x-office-address-book-symbolic", "Office", "people;address"},
-    {"terminal", "Terminal", "Terminal", "#1F2024", "utilities-terminal-symbolic", "System", "shell;console"},
+    {"bash", "Bash", "Terminal", "#1F2024", "utilities-terminal-symbolic", "System", "shell;console;terminal"},
     {"podcasts", "Podcasts", "Podcasts", "#9B5DE5", "media-playback-start-symbolic", "AudioVideo", "audio;episodes"},
     {"games", "Games", "Games", "#E0567A", "applications-games-symbolic", "Game", "play"},
     {"store", "Software", "Software Center", "#3E8BFF", "starred-symbolic", "System", "apps;install"},
@@ -88,7 +88,7 @@ const MockAction kMockActions[] = {
     {"mail", "new-message", "New Message", "mail-message-new-symbolic"},
     {"mail", "inbox", "Inbox", "mail-unread-symbolic"},
     {"contacts", "new-contact", "New Contact", "contact-new-symbolic"},
-    {"terminal", "new-window", "New Window", "window-new-symbolic"},
+    {"bash", "new-window", "New Window", "window-new-symbolic"},
     {"podcasts", "resume", "Resume", "media-playback-start-symbolic"},
     {"games", "continue", "Continue Playing", "media-playback-start-symbolic"},
     {"store", "updates", "Updates", "software-update-available-symbolic"},
@@ -98,7 +98,7 @@ const MockAction kMockActions[] = {
 };
 // First-party apps whose artwork (apps/<dir>/assets/icon.svg) stands in for a mock app's tile.
 const char *const kMockArtwork[] = {"phone", "messages", "camera", "photos", "settings", "clock", "calendar",
-                                    "weather", "music", "notes", "calculator", "files", "browser", "contacts"};
+                                    "weather", "music", "notes", "calculator", "files", "browser", "contacts", "bash"};
 
 // apps/<name>/assets/icon.svg of the source tree ($TESSERA_SOURCE_DIR, else the tree this was built
 // from), "" when there is none (installed builds keep the generated tiles in mock mode).
