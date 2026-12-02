@@ -368,9 +368,18 @@ Item {
     readonly property bool peekCandidate: tapH.pressed && !stage.ignorePress && !stage.caught && stage.dragMode === ""
                                           && !editing && !menu.open && pressKey !== "" && pressKey.indexOf(":") > 0
                                           && pressKey.indexOf("today:") !== 0
-    readonly property real peekRaw: peekCandidate ? Motion.clamp((tapH.timeHeld - 0.15) / 0.35, 0, 1) : 0
+    readonly property real peekRaw: peekCandidate ? Motion.clamp((root._peekHeld - 0.15) / 0.35, 0, 1) : 0
     onPeekRawChanged: { if (peekRaw > 0) peekSpring.snapTo(peekRaw); else peekSpring.animateTo(0) }
     SpringValue { id: peekSpring; preset: Motion.snappy }
+    // The hold is timed by this clock, not by tapH.timeHeld: that only advances when the window
+    // renders a frame, and an idle home renders none, so a finger resting on an item never grew
+    // the peek and the menu just popped at 0.5 s. Runs only during that hold (at most 0.5 s).
+    property real _peekHeld: 0
+    FrameAnimation {
+        running: root.peekCandidate
+        onRunningChanged: root._peekHeld = 0
+        onTriggered: root._peekHeld = elapsedTime
+    }
     readonly property real peekProgress: peekSpring.value
     property string peekKey: ""
     onPeekCandidateChanged: if (peekCandidate) peekKey = pressKey
