@@ -209,7 +209,8 @@ function reconcile(stored, installedIds, newToHome) {
             if (it.type === "app") { if (keep(it.appId)) out.push(it) }
             else if (it.type === "folder") {
                 it.apps = it.apps.filter(keep)
-                if (it.apps.length > 0) out.push(it)
+                if (it.apps.length === 1) out.push(appItem(it.apps[0]))
+                else if (it.apps.length > 0) out.push(it)
             } else out.push(it)
         }
         l.pages[p] = out
@@ -265,6 +266,7 @@ function _take(l, id) {
     var folder = l.pages[f.page][f.index]
     folder.apps.splice(f.sub, 1)
     if (folder.apps.length === 0) l.pages[f.page].splice(f.index, 1)
+    else if (folder.apps.length === 1) l.pages[f.page][f.index] = appItem(folder.apps[0])  // a folder of one dissolves
     return appItem(id.substring(4))
 }
 

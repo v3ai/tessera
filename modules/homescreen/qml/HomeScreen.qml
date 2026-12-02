@@ -942,6 +942,7 @@ Item {
         }
     }
     function launch(appId, rect) {
+        if (ShellState.launchingAppId === appId) return   // already zooming open: a second tap must not rewrite the origin
         ShellState.launchOrigin = rect
         ShellState.launchingAppId = appId
         launchRequested(appId)

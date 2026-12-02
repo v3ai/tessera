@@ -132,6 +132,15 @@ Item {
             verify(ShellState.launchOrigin.width > 0)
         }
 
+        function test_repeatTapWhileLaunchingIsIgnored() {
+            tapIcon(phone)
+            compare(launchSpy.count, 1)
+            const origin = ShellState.launchOrigin
+            tapIcon(phone)
+            compare(launchSpy.count, 1)
+            compare(ShellState.launchOrigin, origin)
+        }
+
         function test_tapGridIconLaunchesApp() {
             tapIcon(photos)
             compare(launchSpy.count, 1)
@@ -1775,10 +1784,29 @@ Item {
             verify(all.indexOf("a1") < 0)
             verify(all.indexOf("a6") >= 0)
             compare(all.length, 6)
-            compare(out.pages[0][out.pages[0].findIndex(i => i.type === "folder")].apps, ["a0"])
+            compare(out.pages[0].filter(i => i.type === "folder").length, 0)   // a folder left with one app dissolves
+            verify(L.find(out, "app:a0").where === "page")
             // removed-by-user apps are not re-added as "new"
             const r = L.remove(out, "app:a3")
             compare(L.allAppIds(L.reconcile(r, ["a0", "a2", "a3", "a4", "a5", "a6"])).indexOf("a3"), -1)
+        }
+
+        function test_folderOfOneDissolves() {
+            let l = L.defaultLayout(apps(6))
+            l = L.createFolder(l, "app:a0", "app:a1", "F")
+            const fid = l.pages[0].filter(it => it.type === "folder")[0].id
+            const pos = l.pages[0].findIndex(it => it.id === fid)
+            const out = L.move(l, "app:a1", 0, 0)
+            compare(out.pages[0].filter(it => it.type === "folder").length, 0)
+            verify(L.find(out, "app:a0").where === "page")
+            const out2 = L.remove(l, "app:a0")
+            compare(out2.pages[0].filter(it => it.type === "folder").length, 0)
+            verify(L.find(out2, "app:a1").where === "page")
+            const stored = JSON.parse(JSON.stringify(l))
+            stored.pages[0][pos].apps = ["a0"]
+            const fixed = L.reconcile(stored, ["a0", "a1", "a2", "a3"])
+            compare(fixed.pages[0].filter(it => it.type === "folder").length, 0)
+            verify(L.find(fixed, "app:a0").where === "page")
         }
 
         function test_folderCreateAddRemoveRules() {

@@ -85,6 +85,13 @@ Item {
                     objectName: "confirm_" + modelData.id
                     width: col.width
                     height: 44
+                    Accessible.role: Accessible.Button
+                    Accessible.name: btn.modelData.label
+                    Accessible.onPressAction: {
+                        root.open = false
+                        if (btn.modelData.id === "confirm") root.confirmed()
+                        else root.canceled()
+                    }
                     Rectangle {
                         anchors.fill: parent
                         radius: Theme.radius.medium

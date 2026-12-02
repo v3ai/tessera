@@ -5,6 +5,7 @@
 // touch layer (hitAt / scrollBegin / scrollTo / scrollEnd), like everything else on the home screen.
 import QtQuick
 import Tessera.Core
+import Tessera.Widgets as W
 import "HomeLayout.js" as L
 
 Item {
@@ -113,7 +114,7 @@ Item {
                 width: r.width
                 height: r.height
                 Accessible.role: Accessible.Grouping
-                Accessible.name: host.widgetId
+                Accessible.name: (W.WidgetCatalog.entry(host.widgetId) || {}).name || ""
                 // jiggle in Today edit mode
                 property real amp: root.editing && !ShellState.reduceMotion ? 1 : 0
                 Behavior on amp { SpringBehavior { preset: Motion.interactive } }
