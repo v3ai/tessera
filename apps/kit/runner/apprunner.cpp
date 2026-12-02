@@ -12,6 +12,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -301,6 +304,68 @@ QPoint pt(const QJsonValue &v)
     return QPoint(qRound(a.at(0).toDouble()), qRound(a.at(1).toDouble()));
 }
 
+// ------------------------------------------------------------------------------ phone chrome
+// TESSERA_APP_SHOT_CHROME=1 (app-shot.sh --phone): the screenshot shows the shell's status bar and
+// home indicator over the app, as on the phone, so a reviewer sees what the app keeps clear of
+// them. Plain shapes in the style the app reports (KitSettings.statusBarStyle): a clock, signal
+// bars and a battery in the top 44 pt, the 134 x 5 pt indicator 8 pt above the bottom edge.
+QPointer<QQmlEngine> g_engine;
+
+bool chromeEnabled()
+{
+    return qEnvironmentVariableIntValue("TESSERA_APP_SHOT_CHROME") > 0;
+}
+
+void paintPhoneChrome(QImage &img, qreal scale)
+{
+    bool darkContent = true;
+    if (g_engine) {
+        if (QObject *s = g_engine->singletonInstance<QObject *>(QStringLiteral("Tessera.Kit"), QStringLiteral("KitSettings"))) {
+            const QString style = s->property("statusBarStyle").toString();
+            darkContent = style.isEmpty() ? !s->property("dark").toBool() : style == QLatin1String("dark");
+        }
+    }
+    const QColor fg = darkContent ? QColor(0, 0, 0) : QColor(255, 255, 255);
+    const qreal w = img.width() / scale;
+    const qreal h = img.height() / scale;
+    QPainter p(&img);
+    p.setRenderHint(QPainter::Antialiasing);
+    // The painter already maps by the image's device pixel ratio (set by some grab paths).
+    const qreal s = scale / img.devicePixelRatio();
+    p.scale(s, s);
+    // Clock, left ear.
+    QFont f(QStringLiteral("Inter"));
+    f.setPixelSize(16);
+    f.setWeight(QFont::DemiBold);
+    p.setFont(f);
+    p.setPen(fg);
+    p.drawText(QRectF(28, 0, 80, 44), Qt::AlignVCenter | Qt::AlignHCenter, QStringLiteral("9:41"));
+    // Signal bars and battery, right ear.
+    p.setPen(Qt::NoPen);
+    p.setBrush(fg);
+    const qreal base = 22 + 5.5;
+    for (int i = 0; i < 4; ++i) {
+        const qreal bh = 4 + i * 2.33;
+        p.drawRoundedRect(QRectF(w - 104 + i * 4.6, base - bh, 3, bh), 1, 1);
+    }
+    QColor rim = fg;
+    rim.setAlphaF(0.35);
+    p.setPen(QPen(rim, 1));
+    p.setBrush(Qt::NoBrush);
+    const QRectF body(w - 52, 16, 24.5, 12);
+    p.drawRoundedRect(body, 3.5, 3.5);
+    p.setPen(Qt::NoPen);
+    p.setBrush(fg);
+    p.drawRoundedRect(body.adjusted(1.5, 1.5, -6, -1.5), 2, 2);
+    QColor nub = fg;
+    nub.setAlphaF(0.4);
+    p.setBrush(nub);
+    p.drawRoundedRect(QRectF(body.right() + 1, 20, 1.5, 4), 0.75, 0.75);
+    // Home indicator.
+    p.setBrush(fg);
+    p.drawRoundedRect(QRectF((w - 134) / 2, h - 8 - 5, 134, 5), 2.5, 2.5);
+}
+
 class Shot
 {
 public:
@@ -317,6 +382,8 @@ public:
             path = QFileInfo(m_out).absolutePath() + QLatin1Char('/') + name;
         QDir().mkpath(QFileInfo(path).absolutePath());
         QImage img = m_win->grabWindow();
+        if (!img.isNull() && chromeEnabled() && m_win->width() > 0)
+            paintPhoneChrome(img, qreal(img.width()) / m_win->width());
         if (img.isNull() || !img.save(path)) {
             fprintf(stderr, "tessera-app: could not write %s\n", qPrintable(path));
             return false;
@@ -533,6 +600,7 @@ int runApp(int argc, char **argv, const AppInfo &info)
     app.setDesktopFileName(info.desktopId);
 
     QQmlApplicationEngine engine;
+    g_engine = &engine;
     // Import paths. addImportPath() prepends, so add in reverse priority: the build tree
     // (applicationDirPath()/../qml), the installed prefix, then the explicit override last so it wins.
     engine.addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/../qml"));

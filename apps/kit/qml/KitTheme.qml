@@ -326,8 +326,12 @@ QtObject {
     readonly property color labelOnAccent: accentForeground   // text / glyphs on accent fills (spec name onAccent is a signal-handler name in QML)
     readonly property real rowHeight: 44
     readonly property real tabBarHeight: 49
-    // The home indicator and its breathing room at the bottom of the app window (spec 2.3).
-    readonly property real safeBottom: 34
+    // Safe-area insets of the window (spec 2.3; KitSettings.safeArea, from the shell): the status
+    // bar over the top of an edge-to-edge window, the home indicator and its breathing room (34
+    // without a shell) at the bottom, 0 at the bottom while the keyboard is up. Components inside
+    // a sheet or another inset container read the attached KitSafeArea instead (AppWindow sets it).
+    readonly property real safeTop: KitSettings.safeArea.top
+    readonly property real safeBottom: KitSettings.safeArea.bottom
     readonly property real insetMargin: 16          // side margin of inset grouped sections
     readonly property real iconTile: 29             // coloured settings-style icon tile in rows
     readonly property color groupedRowBackground: secondaryGroupedBackground

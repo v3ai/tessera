@@ -305,6 +305,38 @@ TestCase {
         compare(s.detent, "")
     }
 
+    // In an edge-to-edge window the large detent stays below the status bar; the sheet's own
+    // content does not inherit the window's top inset.
+    Component {
+        id: edgeHostComp
+        Item {
+            width: 393
+            height: 851
+            KitSafeArea.top: 44
+            KitSafeArea.bottom: 34
+            property alias sheet: edgeSheet
+            property alias inner: innerItem
+            Sheet {
+                id: edgeSheet
+                anchors.fill: parent
+                title: "Sheet"
+                Item { id: innerItem; anchors.fill: parent }
+            }
+        }
+    }
+    function test_sheetLargeDetentBelowSafeArea() {
+        const h = createTemporaryObject(edgeHostComp, tc)
+        const s = h.sheet
+        compare(s.largeY, 44 + s.largeInset)
+        s.present("large")
+        tryVerify(() => Math.abs(s.position - s.largeY) < 1, 3000)
+        verify(find(s, "sheetCard").mapToItem(h, 0, 0).y >= 44, "card below the status bar")
+        compare(h.inner.KitSafeArea.top, 0)
+        compare(h.inner.KitSafeArea.bottom, 34)
+        s.dismiss()
+        tryVerify(() => !s.visible, 3000)
+    }
+
     function test_sheetWithOnlyLargeDetent() {
         const h = createTemporaryObject(hostComp, tc)
         h.sheet.detents = ["large"]

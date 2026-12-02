@@ -12,6 +12,10 @@
 // with the content (and grows a little when pulled down); the inline title appears once it has
 // gone under the bar. A scroll edge effect (soft fade, or a hard strip with `edgeEffect: "hard"`)
 // keeps the bar legible over content. Without a Flickable the content area starts at `contentTop`.
+//
+// Safe area: in an edge-to-edge window the bar sits below the status bar (`safeTop`, the attached
+// KitSafeArea.top: 0 inside a sheet); the page background and the edge effect reach the window
+// top, and `headerHeight` / `contentTop` include the inset.
 import QtQuick
 
 Item {
@@ -66,9 +70,13 @@ Item {
     property alias leading: leadingBox.data
     property alias trailing: trailingBox.data
 
+    // Top safe-area inset (status bar) above the bar.
+    readonly property real safeTop: page.KitSafeArea.top
     readonly property real largeHeaderHeight: largeTitle ? KitTheme.largeTitleHeight
                                                            + (largeSubtitle !== "" ? KitTheme.largeSubtitleHeight : 0) : 0
-    readonly property real headerHeight: KitTheme.navBarHeight + largeHeaderHeight + _headerExtra
+    // Bottom of the navigation bar (safe area + bar).
+    readonly property real barBottom: safeTop + KitTheme.navBarHeight
+    readonly property real headerHeight: barBottom + largeHeaderHeight + _headerExtra
     readonly property real contentTop: headerHeight
     // Scroll distance from rest (0) downwards; negative while overscrolled at the top.
     readonly property real scrollOffset: flickable ? flickable.contentY - flickable.originY + headerHeight : 0
@@ -194,7 +202,7 @@ Item {
             id: largeTitleBox
             objectName: "largeTitle"
             visible: page.largeTitle
-            y: KitTheme.navBarHeight - page.scrollOffset
+            y: page.barBottom - page.scrollOffset
             width: parent.width
             height: page.largeHeaderHeight
             KitText {
@@ -229,7 +237,8 @@ Item {
         objectName: "navBarBackground"
         z: 8
         width: parent.width
-        height: KitTheme.navBarHeight + KitTheme.edgeFadeExtent
+        // From the window top (under the status bar) to past the bar.
+        height: page.barBottom + KitTheme.edgeFadeExtent
         opacity: page.edgeEffectOpacity
         visible: opacity > 0
         Rectangle {
@@ -247,7 +256,7 @@ Item {
             // Hard: an opaque chrome strip with a hairline.
             visible: page.edgeEffect === "hard"
             width: parent.width
-            height: KitTheme.navBarHeight
+            height: page.barBottom
             color: KitTheme.chromeFill
             Rectangle {
                 anchors.bottom: parent.bottom
@@ -265,6 +274,7 @@ Item {
         id: bar
         objectName: "navBar"
         x: page.stack ? -page.x : 0
+        y: page.safeTop
         width: parent.width
         height: KitTheme.navBarHeight
         z: 10

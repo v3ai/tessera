@@ -33,7 +33,8 @@ screens/            Kit screenshots: foundations (text sizes, contrast, elevatio
 
 | Component | Purpose / main API |
 |-----------|--------------------|
-| `AppWindow` | Root of `Main.qml`. 393 x 807 default, themed background, children go into `contentRoot`. |
+| `AppWindow` | Root of `Main.qml`. Edge to edge under the shell (393 x 851 default), themed background, children go into `contentRoot`. Hands the shell's insets to `KitSafeArea`; `statusBarStyle` ("auto" / "light" / "dark") is reported to the shell. |
+| `KitSafeArea` | Attached, inherited safe-area insets (`top`, `right`, `bottom`, `left`, window units). Page bars, sheets, popovers, context and edit menus stay below `top`; set an edge on an item to override it for its subtree. |
 | `NavigationStack` | `initialItem` (Component), `push(componentOrUrl, props)`, `pop()`, `popTo(page)`, `popToRoot()`, `depth`, `pages`, `currentPage`, `progress` (1 = settled), `busy`, `backGesture`, `contentBackGesture`, `transitionProgress(p)`. Pages slide in from the right, the page below moves back at 30% and dims; bar items cross-fade with `p`. Interruptible: back taps during a pop go one level further, push during a pop completes it, pop during a push reverses with the spring velocity, the edge strip grabs a pop in flight. **Back swipe** from the left edge (20 pt) or anywhere on the content when nothing under the finger claims horizontal drags (`KitGesture`); release velocity goes to the spring. Ignores a double tap that pushes the same page twice. |
 | `Page` | `title`, `subtitle`, `largeTitle` (true), `largeSubtitle`, `titleColor`, `titleContent`, `backTitle`, `backButtonStyle` ("minimal" chevron circle / "titled"), `backGesture`, `edgeEffect` ("soft"/"hard"/"none"), `leading` / `trailing` (bar items, grouped on floating `KitSurface`s), `toolbar` (bottom toolbar items), `hidesTabBar`, `bottomInset`, `flickable` (auto-detected), `stack`, `headerHeight`, `collapse`, `scrollOffset`, `inlineTitleShown`, `edgeEffectOpacity`, `scrollToTop(animated)`. The large title moves 1:1 with the content (grows slightly when pulled), the inline title appears with hysteresis past 40 pt, the edge effect fades in over 12 pt. Back button long press opens a menu of the pages below. |
 | `NavButton` | Bar button: `text`, `iconName`, `bold`, `destructive`, `prominent` (tinted capsule), `accessibleName`, `onClicked`, `menu` (a `Menu`: tap opens it; press-and-drag or a 0.3 s hold opens it for scrubbing). In a bar or toolbar it draws label-coloured on a `KitSurface`; consecutive icon-only buttons share one capsule. |
@@ -139,7 +140,8 @@ place and alerts/menus do not scale. Tests that want no animation at all set
   `foregroundOn(color)` for text on tinted fills. `dim.modal` behind alerts and sheets.
 * Reduce transparency: `Backdrop` and bars draw opaque `chromeFill`.
 * Shape: `KitTheme.radius.*` (`groupedCard`, `alert`, `menu`, `button`, `iconTile`, `capsule(h)`,
-  `concentric(outer, inset, fallback)`), `hairline` (one device pixel), `safeBottom` 34.
+  `concentric(outer, inset, fallback)`), `hairline` (one device pixel), `safeTop` / `safeBottom` (the window's safe-area insets: 0 / 34 in a plain window, the
+  shell's under Tessera, e.g. 41 / 32 units on the FP4; bottom 0 while the keyboard is up).
   ctest `kit.no_literal_radius` rejects numeric `radius:` / `font.pixelSize:` / `Font.<Weight>` in qml/.
 * Rows and alerts stack at accessibility sizes (value under the title, alert buttons vertical).
 * Screenshots with other settings: `TESSERA_KIT_SETTINGS='{"display":{"textSize":9},"accessibility":{"largerText":true}}'`

@@ -22,6 +22,19 @@
 //   TESSERA_KIT_SETTINGS='{"display":{"textSize":6}}' environment (same shape as settings.json;
 //                                                   screenshots at other text sizes)
 //   shell.conf / settings.json (ignored in TESSERA_APP_SHOT mode unless TESSERA_KIT_FOLLOW_SHELL=1)
+//
+// Safe area (edge to edge, foundations spec 2.3): the shell configures Kit apps full screen and
+// tells them which part the status bar and the home indicator cover, in the window's own units:
+//   TESSERA_SAFE_AREA="top,right,bottom,left"   environment of an app the shell started
+//   org.tessera.Shell1.SafeAreaChanged(s)       live updates (keyboard up: bottom 0), session bus
+//   org.tessera.Shell1.SafeArea(s appId) -> s   asked once by an app started without the variable
+//   setOverride("safeArea", "44,0,34,0")        tests, screenshots
+// Without any of them the app runs in a plain window (desktop, the app area of older shells):
+// top 0, bottom 34 (the home indicator still floats over the window bottom). AppWindow hands
+// `safeArea` to the KitSafeArea attached property every Kit component reads.
+// Status bar style: reportStatusBarStyle("dark" | "light") tells the shell which content colour
+// stays legible over the app's top (AppWindow does this from its `statusBarStyle`); only sent while
+// the app runs edge to edge under the shell (org.tessera.Shell1.SetStatusBarStyle).
 class KitSettings : public QObject
 {
     Q_OBJECT
@@ -56,6 +69,14 @@ class KitSettings : public QObject
     Q_PROPERTY(QString accent READ accent NOTIFY accentChanged)
     Q_PROPERTY(bool hapticsEnabled READ hapticsEnabled NOTIFY hapticsEnabledChanged)
     Q_PROPERTY(bool mock READ mock CONSTANT)
+    // {top, right, bottom, left} in window units (see above).
+    Q_PROPERTY(QVariantMap safeArea READ safeArea NOTIFY safeAreaChanged)
+    // The insets come from the shell (or an override): the window covers the whole screen.
+    Q_PROPERTY(bool edgeToEdge READ edgeToEdge NOTIFY safeAreaChanged)
+    // Last style handed to reportStatusBarStyle() ("dark" | "light" | "").
+    Q_PROPERTY(QString statusBarStyle READ statusBarStyle NOTIFY statusBarStyleChanged)
+    // Style reports that went out to the shell (tests).
+    Q_PROPERTY(int statusBarReports READ statusBarReports NOTIFY statusBarStyleChanged)
     Q_PROPERTY(QString configFile READ configFile CONSTANT)
 
 public:
@@ -87,6 +108,15 @@ public:
     static bool systemInstantAnimations();
     bool mock() const { return m_mock; }
     QString configFile() const { return m_file; }
+    QVariantMap safeArea() const;
+    bool edgeToEdge() const { return m_edgeToEdge; }
+    QString statusBarStyle() const { return m_barStyle; }
+    int statusBarReports() const { return m_barReports; }
+
+    // Status bar content colour over the app's top: "dark", "light", "" (follow the appearance).
+    Q_INVOKABLE void reportStatusBarStyle(const QString &style);
+    // "top,right,bottom,left" -> four values; false when malformed (not four non-negative numbers).
+    static bool parseInsets(const QString &text, qreal out[4]);
 
     // The text-size table (foundations spec 3.4): size / leading in pt of a text style at a step.
     // style: largeTitle, title1, title2, title3, headline, body, callout, subheadline, footnote,
@@ -107,6 +137,11 @@ public:
     // Re-read shell.conf now (the watcher calls this; tests may too).
     Q_INVOKABLE void reload();
 
+public Q_SLOTS:
+    // Live insets from the shell (the D-Bus signal; public for tests). Ignored unless the app runs
+    // edge to edge (it was started with TESSERA_SAFE_AREA or the shell answered SafeArea()).
+    void applyShellSafeArea(const QString &insets);
+
 Q_SIGNALS:
     void darkChanged();
     void reduceMotionChanged();
@@ -115,10 +150,14 @@ Q_SIGNALS:
     void accessibilityChanged();
     void hapticsEnabledChanged();
     void accentChanged();
+    void safeAreaChanged();
+    void statusBarStyleChanged();
 
 private:
     void reloadJson();
     void apply();
+    void applySafeArea();
+    void linkShell();
     QVariant value(const QString &key, const QVariant &fallback) const;
 
     QString m_file;
@@ -143,6 +182,12 @@ private:
     bool m_ignoreFile = false;
     int m_darkOverride = -1;
     int m_envDark = -1;
+    QString m_shellInsets;      // from TESSERA_SAFE_AREA / the shell ("" = not edge to edge)
+    qreal m_safe[4] = {0, 0, 34, 0};
+    bool m_edgeToEdge = false;
+    bool m_shellLinked = false; // talks to the shell over D-Bus
+    QString m_barStyle;
+    int m_barReports = 0;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
 };

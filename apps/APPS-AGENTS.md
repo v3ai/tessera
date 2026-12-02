@@ -26,7 +26,12 @@ commit style, pitfalls), `apps/README.md` and `apps/kit/README.md` first. These 
    finger 1:1. Haptics through `KitHaptics.selection()/impact()/notification()` only.
 7. Light and dark must both look right (`app-shot.sh ... --dark`). Never read the colour scheme
    yourself; `KitTheme` follows the shell.
-8. Layout for 393 x 807 pt; keep content out of the bottom 21 pt (`KitTheme.safeBottom`).
+8. Layout for an edge-to-edge window (393 x 851 pt, the shell's status bar over the top and
+   the home indicator over the bottom): Kit chrome (Page bars, Sheet, TabBar, toolbars, menus)
+   already keeps out of the safe area; anything an app places itself near the top uses
+   `KitTheme.safeTop` / `page.barBottom` (not `KitTheme.navBarHeight` alone), and near the bottom
+   `KitTheme.safeBottom`. A dark top (camera, a photo viewer, a sky) sets
+   `AppWindow.statusBarStyle: "light"`. Check with `apps/tools/app-shot.sh <app> out.png --phone`.
    Large touch targets (>= 44 pt). Every element a test or script must find gets an `objectName`.
 9. App logic that is not UI (storage, parsing, services) goes in C++ under `src/` (QML_ELEMENT
    types, `QStandardPaths::AppDataLocation` for data) or in plain JS; it needs unit tests.

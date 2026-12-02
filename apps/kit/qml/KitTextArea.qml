@@ -43,7 +43,7 @@ FocusScope {
     property Flickable flickable: null
     property bool shareEnabled: false
     property var extraActions: []
-    property real menuSafeTop: 0
+    property real menuSafeTop: KitTheme.safeTop
     signal editingFinished()
     signal shareRequested(string text)
     signal actionTriggered(string id)

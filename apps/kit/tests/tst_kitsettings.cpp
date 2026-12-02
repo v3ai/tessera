@@ -97,6 +97,71 @@ private Q_SLOTS:
         qunsetenv("TESSERA_KIT_DARK");
     }
 
+    // Edge to edge: the insets the shell hands a Kit app (TESSERA_SAFE_AREA at launch, live
+    // updates over D-Bus), overridden by tests and screenshots.
+    void safeAreaInsets()
+    {
+        qreal v[4] = {-1, -1, -1, -1};
+        QVERIFY(KitSettings::parseInsets(QStringLiteral("41,0,32,0"), v));
+        QCOMPARE(v[0], 41.0);
+        QCOMPARE(v[2], 32.0);
+        QVERIFY(KitSettings::parseInsets(QStringLiteral(" 44.5, 0 ,34,0 "), v));
+        QCOMPARE(v[0], 44.5);
+        QVERIFY(!KitSettings::parseInsets(QString(), v));
+        QVERIFY(!KitSettings::parseInsets(QStringLiteral("44,0,34"), v));
+        QVERIFY(!KitSettings::parseInsets(QStringLiteral("44,0,x,0"), v));
+        QVERIFY(!KitSettings::parseInsets(QStringLiteral("-4,0,34,0"), v));
+
+        // A plain window (no shell): nothing on top, the home indicator at the bottom.
+        qunsetenv("TESSERA_SAFE_AREA");
+        {
+            KitSettings s;
+            QVERIFY(!s.edgeToEdge());
+            QCOMPARE(s.safeArea().value(QStringLiteral("top")).toReal(), 0.0);
+            QCOMPARE(s.safeArea().value(QStringLiteral("bottom")).toReal(), 34.0);
+            // Live updates only apply to an app the shell runs edge to edge.
+            s.applyShellSafeArea(QStringLiteral("44,0,0,0"));
+            QVERIFY(!s.edgeToEdge());
+            // Override (tests, screenshots).
+            QSignalSpy changed(&s, &KitSettings::safeAreaChanged);
+            s.setOverride(QStringLiteral("safeArea"), QStringLiteral("44,0,34,0"));
+            QVERIFY(s.edgeToEdge());
+            QCOMPARE(s.safeArea().value(QStringLiteral("top")).toReal(), 44.0);
+            QCOMPARE(changed.count(), 1);
+            s.clearOverrides();
+            QVERIFY(!s.edgeToEdge());
+            QCOMPARE(changed.count(), 2);
+        }
+        // Started by the shell.
+        qputenv("TESSERA_SAFE_AREA", "41,0,32,0");
+        {
+            KitSettings s;
+            QVERIFY(s.edgeToEdge());
+            QCOMPARE(s.safeArea().value(QStringLiteral("top")).toReal(), 41.0);
+            QCOMPARE(s.safeArea().value(QStringLiteral("bottom")).toReal(), 32.0);
+            // The keyboard comes up: the bottom inset goes away, and comes back.
+            QSignalSpy changed(&s, &KitSettings::safeAreaChanged);
+            s.applyShellSafeArea(QStringLiteral("41,0,0,0"));
+            QCOMPARE(changed.count(), 1);
+            QCOMPARE(s.safeArea().value(QStringLiteral("bottom")).toReal(), 0.0);
+            s.applyShellSafeArea(QStringLiteral("garbage"));
+            QCOMPARE(changed.count(), 1);
+            s.applyShellSafeArea(QStringLiteral("41,0,32,0"));
+            QCOMPARE(changed.count(), 2);
+            QCOMPARE(s.safeArea().value(QStringLiteral("bottom")).toReal(), 32.0);
+            // Status bar style: remembered; nothing goes on the bus in mock mode.
+            QSignalSpy style(&s, &KitSettings::statusBarStyleChanged);
+            s.reportStatusBarStyle(QStringLiteral("light"));
+            QCOMPARE(s.statusBarStyle(), QStringLiteral("light"));
+            s.reportStatusBarStyle(QStringLiteral("light"));
+            QCOMPARE(style.count(), 1);
+            s.reportStatusBarStyle(QStringLiteral("sideways"));
+            QCOMPARE(s.statusBarStyle(), QString());
+            QCOMPARE(s.statusBarReports(), 0);
+        }
+        qunsetenv("TESSERA_SAFE_AREA");
+    }
+
     void missingConfIsLight()
     {
         QTemporaryDir empty;

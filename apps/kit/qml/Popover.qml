@@ -115,6 +115,8 @@ Overlay {
         const h = Math.max(0, height), w = Math.max(0, width)
         const want = _contentH
         const bottomLimit = h - KitTheme.safeBottom - margin
+        // Never above the status bar of an edge-to-edge window.
+        const topLimit = root.KitSafeArea.top + margin
         const belowTop = _src.y + _src.height + gap
         const aboveBottom = _src.y - gap
         let top, avail
@@ -122,21 +124,21 @@ Overlay {
             _above = false
             top = belowTop
             avail = bottomLimit - belowTop
-        } else if (aboveBottom - want >= margin) {
+        } else if (aboveBottom - want >= topLimit) {
             _above = true
             top = aboveBottom - want
-            avail = aboveBottom - margin
-        } else if (bottomLimit - belowTop >= aboveBottom - margin) {
+            avail = aboveBottom - topLimit
+        } else if (bottomLimit - belowTop >= aboveBottom - topLimit) {
             _above = false
             top = belowTop
             avail = Math.max(44, bottomLimit - belowTop)
         } else {
             _above = true
-            avail = Math.max(44, aboveBottom - margin)
+            avail = Math.max(44, aboveBottom - topLimit)
             top = aboveBottom - Math.min(want, avail)
         }
         _avail = avail
-        card.y = Math.max(margin, top)
+        card.y = Math.max(topLimit, top)
         // horizontal
         const cw = Math.min(preferredWidth, w - 2 * margin)
         const cx = _src.x + _src.width / 2

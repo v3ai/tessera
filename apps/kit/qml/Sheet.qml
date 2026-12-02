@@ -31,7 +31,7 @@ Overlay {
     property string title
     property var detents: ["medium", "large"]
     property real mediumFraction: 0.5
-    property real largeInset: 12            // gap above the large detent
+    property real largeInset: 12            // gap above the large detent (below the top safe area)
     property bool dismissOnDimTap: true
     property bool dismissible: true
     property bool showHeader: true
@@ -48,7 +48,8 @@ Overlay {
     property alias selectedDetent: root._selected
     readonly property real position: spring.value
     readonly property real mediumY: largeY + (height - largeY) * (1 - mediumFraction)
-    readonly property real largeY: largeInset
+    // Below the status bar of an edge-to-edge window (KitSafeArea.top of the window it covers).
+    readonly property real largeY: root.KitSafeArea.top + largeInset
     readonly property real hiddenY: height
     readonly property real headerHeight: header.height
     signal dismissed()
@@ -348,6 +349,8 @@ Overlay {
     Rectangle {
         id: card
         objectName: "sheetCard"
+        // The card starts below the window's safe area: nothing inside it needs the top inset.
+        KitSafeArea.top: 0
         readonly property real inset: 8 * root.floatProgress
         x: inset
         y: root.position >= root._largestY ? root.position : root._largestY - KitMotion.rubberBand(root._largestY - root.position, 120)

@@ -25,7 +25,7 @@ Item {
     property bool shareEnabled: false
     property var extraActions: []           // [{id, text}] appended to the selection menu
     // Top of the area the menu may use, in window coordinates (status bar, nav bar...).
-    property real menuSafeTop: 0
+    property real menuSafeTop: KitTheme.safeTop
     signal shareRequested(string text)
     signal actionTriggered(string id)
 

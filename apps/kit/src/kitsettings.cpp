@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kitsettings.h"
 
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDir>
 #include <QFile>
+#include <QGuiApplication>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -110,7 +115,122 @@ KitSettings::KitSettings(QObject *parent)
     if (QFileInfo::exists(m_jsonFile))
         m_watcher.addPath(m_jsonFile);
     reload();
+    qreal env[4];
+    if (parseInsets(qEnvironmentVariable("TESSERA_SAFE_AREA"), env))
+        m_shellInsets = qEnvironmentVariable("TESSERA_SAFE_AREA").trimmed();
     apply();
+    linkShell();
+}
+
+namespace {
+const QString kShellService = QStringLiteral("org.tessera.Shell");
+const QString kShellPath = QStringLiteral("/org/tessera/Shell1");
+const QString kShellIface = QStringLiteral("org.tessera.Shell1");
+} // namespace
+
+bool KitSettings::parseInsets(const QString &text, qreal out[4])
+{
+    const QStringList parts = text.split(QLatin1Char(','));
+    if (parts.size() != 4)
+        return false;
+    for (int i = 0; i < 4; ++i) {
+        bool ok = false;
+        const qreal v = parts.at(i).trimmed().toDouble(&ok);
+        if (!ok || v < 0 || v > 10000)
+            return false;
+        out[i] = v;
+    }
+    return true;
+}
+
+// Under the shell (a Wayland session of Tessera, not a mock run): follow its live insets, and
+// ask for them when the shell did not start this process.
+void KitSettings::linkShell()
+{
+    if (m_mock || !qEnvironmentVariableIsSet("WAYLAND_DISPLAY"))
+        return;
+    const bool tessera = qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains(QLatin1String("Tessera"), Qt::CaseInsensitive);
+    if (m_shellInsets.isEmpty() && !tessera)
+        return;
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected())
+        return;
+    m_shellLinked = true;
+    bus.connect(QString(), kShellPath, kShellIface, QStringLiteral("SafeAreaChanged"), this,
+                SLOT(applyShellSafeArea(QString)));
+    if (!m_shellInsets.isEmpty())
+        return;
+    QDBusMessage call = QDBusMessage::createMethodCall(kShellService, kShellPath, kShellIface, QStringLiteral("SafeArea"));
+    call << QGuiApplication::desktopFileName();
+    call.setAutoStartService(false);
+    auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(call, 2000), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+        const QDBusPendingReply<QString> reply = *w;
+        w->deleteLater();
+        qreal v[4];
+        if (reply.isValid() && parseInsets(reply.value(), v)) {
+            m_shellInsets = reply.value().trimmed();
+            applySafeArea();
+            if (!m_barStyle.isEmpty()) {
+                const QString style = m_barStyle;
+                m_barStyle.clear();
+                reportStatusBarStyle(style);
+            }
+        }
+    });
+}
+
+void KitSettings::applyShellSafeArea(const QString &insets)
+{
+    qreal v[4];
+    if (m_shellInsets.isEmpty() || !parseInsets(insets, v) || insets.trimmed() == m_shellInsets)
+        return;
+    m_shellInsets = insets.trimmed();
+    applySafeArea();
+}
+
+void KitSettings::applySafeArea()
+{
+    qreal v[4] = {0, 0, 34, 0};
+    bool edge = false;
+    const QVariant over = m_overrides.value(QStringLiteral("safeArea"));
+    if (over.isValid() && parseInsets(over.toString(), v))
+        edge = true;
+    else if (!m_shellInsets.isEmpty() && parseInsets(m_shellInsets, v))
+        edge = true;
+    bool changed = edge != m_edgeToEdge;
+    for (int i = 0; i < 4; ++i) {
+        changed = changed || !qFuzzyCompare(m_safe[i] + 1, v[i] + 1);
+        m_safe[i] = v[i];
+    }
+    m_edgeToEdge = edge;
+    if (changed)
+        Q_EMIT safeAreaChanged();
+}
+
+QVariantMap KitSettings::safeArea() const
+{
+    return {{QStringLiteral("top"), m_safe[0]},
+            {QStringLiteral("right"), m_safe[1]},
+            {QStringLiteral("bottom"), m_safe[2]},
+            {QStringLiteral("left"), m_safe[3]}};
+}
+
+void KitSettings::reportStatusBarStyle(const QString &style)
+{
+    const QString s = style == QLatin1String("dark") || style == QLatin1String("light") ? style : QString();
+    if (s == m_barStyle)
+        return;
+    m_barStyle = s;
+    if (m_shellLinked && !m_shellInsets.isEmpty()) {
+        QDBusMessage call = QDBusMessage::createMethodCall(kShellService, kShellPath, kShellIface,
+                                                           QStringLiteral("SetStatusBarStyle"));
+        call << s;
+        call.setAutoStartService(false);
+        QDBusConnection::sessionBus().call(call, QDBus::NoBlock);
+        ++m_barReports;
+    }
+    Q_EMIT statusBarStyleChanged();
 }
 
 bool KitSettings::dark() const
@@ -239,6 +359,8 @@ void KitSettings::apply()
         m_haptics = haptics;
         Q_EMIT hapticsEnabledChanged();
     }
+
+    applySafeArea();
 }
 
 void KitSettings::reload()

@@ -51,6 +51,8 @@ Overlay {
 
     readonly property real _margin: 16
     readonly property real _gap: 12
+    // Highest a preview or menu may go: below the status bar of an edge-to-edge window.
+    readonly property real _topLimit: root.KitSafeArea.top + _margin
 
     KitSpring { id: lift; value: 0; epsilon: 0.0005; preset: KitMotion.popIn }
     KitSpring { id: menuSpring; value: 0; epsilon: 0.0005; preset: KitMotion.popIn }
@@ -203,7 +205,7 @@ Overlay {
     }
 
     // ---------------------------------------------------------------- layout
-    readonly property real _avail: height - KitTheme.safeBottom - 2 * _margin
+    readonly property real _avail: height - KitTheme.safeBottom - _margin - _topLimit
     readonly property real _menuW: panel.width
     readonly property real _menuFullH: panel.contentHeight
     // preview size before any scaling
@@ -216,14 +218,14 @@ Overlay {
         let py = _srcRect.y, scale = 1, below = true, menuH = mh
         if (_srcRect.y + _ph + g + mh <= bottomLimit) {
             below = true
-        } else if (_srcRect.y - g - mh >= m) {
+        } else if (_srcRect.y - g - mh >= _topLimit) {
             below = false
         } else if (_ph + g + mh <= _avail) {
             below = true
-            py = KitMotion.clamp(_srcRect.y, m, bottomLimit - mh - g - _ph)
+            py = KitMotion.clamp(_srcRect.y, _topLimit, bottomLimit - mh - g - _ph)
         } else {
             below = true
-            py = m
+            py = _topLimit
             scale = Math.max(0.5, (_avail - g - mh) / Math.max(1, _ph))
             menuH = Math.min(mh, _avail - g - _ph * scale)
         }
@@ -316,7 +318,7 @@ Overlay {
         x: root._source ? root._layout.mx
                         : KitMotion.clamp(root._px - width / 2, root._margin, root.width - width - root._margin)
         y: root._source ? root._layout.my
-                        : (pointBelow ? root._py + root._gap : Math.max(root._margin, root._py - height - root._gap))
+                        : (pointBelow ? root._py + root._gap : Math.max(root._topLimit, root._py - height - root._gap))
         readonly property bool opensDown: root._source ? root._layout.below : pointBelow
         opacity: KitMotion.clamp(menuSpring.value / 0.4, 0, 1) * out.value
         transform: Scale {

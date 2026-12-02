@@ -43,7 +43,7 @@ Item {
     readonly property real pull: Math.max(0, -_s)
     readonly property real progress: KitMotion.clamp(pull / threshold, 0, 1)
     // Top of the gap a pull opens: below the bar on a Page, else the content's resting top.
-    readonly property real _gapTop: _page ? KitTheme.navBarHeight : (flickable ? flickable.topMargin - _hold : 0)
+    readonly property real _gapTop: _page ? _page.barBottom : (flickable ? flickable.topMargin - _hold : 0)
 
     property bool _armed: false
     property real _hold: 0

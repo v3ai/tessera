@@ -50,6 +50,23 @@ TestCase {
         }
     }
 
+    // An edge-to-edge window: the status bar covers the top 44 pt, the home indicator 34 pt.
+    Component {
+        id: edgeStackComp
+        Item {
+            width: 393
+            height: 851
+            KitSafeArea.top: 44
+            KitSafeArea.bottom: 34
+            property alias nav: edgeNav
+            NavigationStack {
+                id: edgeNav
+                anchors.fill: parent
+                initialItem: listPage
+            }
+        }
+    }
+
     // Drag with a few intermediate moves so DragHandlers activate.
     function drag(item, x0, y0, x1, y1, release, delay) {
         mousePress(item, x0, y0)
@@ -621,6 +638,46 @@ TestCase {
         page.scrollToTop()
         compare(page.collapse, 0)
         fuzzyCompare(title.y, 44, 0.5)
+    }
+
+    // Chrome in an edge-to-edge window: the bar and the large title sit below the status bar, the
+    // bar's background reaches the window top, the list starts below the header and scrolls under
+    // the status bar.
+    function test_navBarBelowSafeArea() {
+        const host = createTemporaryObject(edgeStackComp, tc)
+        const page = host.nav.currentPage
+        const list = find(page, "list")
+        compare(page.safeTop, 44)
+        compare(page.barBottom, 44 + KitTheme.navBarHeight)
+        compare(page.headerHeight, 44 + KitTheme.navBarHeight + page.largeHeaderHeight)
+        tryVerify(() => list.topMargin === page.headerHeight, 1000)
+        tryVerify(() => Math.abs(page.scrollOffset) < 1, 2000)
+        const bar = find(page, "navBar")
+        compare(bar.mapToItem(host, 0, 0).y, 44)
+        compare(bar.height, KitTheme.navBarHeight)
+        const title = find(page, "largeTitle")
+        fuzzyCompare(title.mapToItem(host, 0, 0).y, 44 + KitTheme.navBarHeight, 0.5)
+        const bg = find(page, "navBarBackground")
+        compare(bg.mapToItem(host, 0, 0).y, 0)
+        verify(bg.height >= 44 + KitTheme.navBarHeight, "background reaches the window top")
+        // The first row is below the header, not under the status bar.
+        const rowY = list.mapToItem(host, 0, -list.contentY + list.originY).y
+        verify(rowY >= page.headerHeight - 1, "content starts at " + rowY)
+        // Scrolled: the edge effect covers the status bar region too.
+        drag(host, 200, 700, 200, 500)
+        tryVerify(() => !list.moving, 4000)
+        compare(page.collapse, 1)
+        compare(bg.opacity, 1)
+        tryCompare(find(page, "inlineTitle"), "opacity", 1, 1000)
+        // The inline title is centred in the bar, below the status bar.
+        const inline = find(page, "inlineTitle")
+        verify(inline.mapToItem(host, 0, 0).y >= 44, "inline title at " + inline.mapToItem(host, 0, 0).y)
+        // A pushed page gets the same insets.
+        host.nav.push(plainPage)
+        tryVerify(() => !host.nav.busy, 3000)
+        const plain = host.nav.currentPage
+        compare(plain.safeTop, 44)
+        tryVerify(() => Math.abs(find(plain, "navBar").mapToItem(host, 0, 0).y - 44) < 0.5, 2000)
     }
 
     function test_scrollToTopAnimated() {

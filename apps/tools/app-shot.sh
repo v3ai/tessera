@@ -14,6 +14,9 @@
 #                      {"expect":{"objectName":"n","property":"p","value":v}}   (exit 6 if false)
 #                      {"shot":"extra.png"}  (relative to the output directory)
 #   --gl             GL renderer on a private Xvfb (real blur/effects) instead of the software one
+#   --phone          as on the phone: the app edge to edge (393x851) with the shell's safe-area
+#                    insets (TESSERA_SAFE_AREA=44,0,34,0) and the status bar + home indicator drawn
+#                    over it in the style the app reports
 #   --size WxH       window size in points (default 393x807, the app area of the phone)
 #   --scale N        pixel ratio of the PNG (default 2)
 #   --delay MS       settle time before the script (default 700)
@@ -26,7 +29,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BUILD="${BUILD:-$ROOT/build}"
 APP="${1:-}"
 OUT="${2:-}"
-[ -n "$APP" ] && [ -n "$OUT" ] || { sed -n '2,24p' "$0"; exit 2; }
+[ -n "$APP" ] && [ -n "$OUT" ] || { sed -n '2,25p' "$0"; exit 2; }
 shift 2
 
 GL=0
@@ -35,6 +38,11 @@ while [ $# -gt 0 ]; do
         --dark) export TESSERA_KIT_DARK=1; shift ;;
         --script) export TESSERA_APP_SHOT_SCRIPT="$2"; shift 2 ;;
         --gl) GL=1; shift ;;
+        --phone)
+            export TESSERA_APP_SHOT_SIZE="${TESSERA_APP_SHOT_SIZE:-393x851}"
+            export TESSERA_SAFE_AREA="${TESSERA_SAFE_AREA:-44,0,34,0}"
+            export TESSERA_APP_SHOT_CHROME=1
+            shift ;;
         --size) export TESSERA_APP_SHOT_SIZE="$2"; shift 2 ;;
         --scale) export TESSERA_APP_SHOT_SCALE="$2"; shift 2 ;;
         --delay) export TESSERA_APP_SHOT_DELAY="$2"; shift 2 ;;
