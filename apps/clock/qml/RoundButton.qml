@@ -5,6 +5,9 @@ import Tessera.Kit
 
 Item {
     id: root
+    Accessible.role: Accessible.Button
+    Accessible.name: root.text
+    Accessible.onPressAction: root.clicked()
     property string text
     property color tint: KitTheme.green
     property color fillColor: Qt.rgba(tint.r, tint.g, tint.b, KitTheme.dark ? 0.26 : 0.18)

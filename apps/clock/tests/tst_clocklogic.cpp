@@ -4,7 +4,11 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
+#include <QProcess>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimeZone>
 #include <QtTest>
@@ -44,6 +48,7 @@ private slots:
     void repeatingUnitDoesNotDependOnTheLastLaunch();
     void timersPersistAndGetUnits();
     void staleInstanceDoesNotOverwrite();
+    void soundStopDoesNotBlockAndKillsStubbornPlayer();
 };
 
 void TstClockLogic::cityListIsSortedAndAllZonesExist()
@@ -425,6 +430,36 @@ void TstClockLogic::staleInstanceDoesNotOverwrite()
     AlarmManager third(opts(dir.path()));
     QCOMPARE(third.alarms().size(), 2);
     QCOMPARE(third.alarm(id).value("enabled").toBool(), false);
+}
+
+void TstClockLogic::soundStopDoesNotBlockAndKillsStubbornPlayer()
+{
+    QStandardPaths::setTestModeEnabled(true);
+    QTemporaryDir dir;
+    // A player that ignores SIGTERM, found through PATH.
+    const QString pidFile = dir.filePath(QStringLiteral("pid"));
+    QFile script(dir.filePath(QStringLiteral("pw-play")));
+    QVERIFY(script.open(QIODevice::WriteOnly));
+    script.write(QStringLiteral("#!/bin/sh\ntrap '' TERM\necho $$ > '%1'\nwhile :; do sleep 0.05; done\n").arg(pidFile).toUtf8());
+    script.close();
+    script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    const QByteArray oldPath = qgetenv("PATH");
+    qputenv("PATH", dir.path().toUtf8());
+    AlarmSound sound(false);
+    sound.start();
+    qputenv("PATH", oldPath);
+    QTRY_VERIFY(QFile::exists(pidFile));
+    QTRY_VERIFY(QFileInfo(pidFile).size() > 0);
+    QFile f(pidFile);
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    const QString pid = QString::fromUtf8(f.readAll()).trimmed();
+    QElapsedTimer t;
+    t.start();
+    sound.stop();
+    QVERIFY2(t.elapsed() < 100, "stop() blocked the caller");
+    QVERIFY(!sound.playing());
+    // SIGTERM is ignored: the single-shot kill ends it.
+    QTRY_VERIFY_WITH_TIMEOUT(QProcess::execute(QStringLiteral("kill"), {QStringLiteral("-0"), pid}) != 0, 3000);
 }
 
 QTEST_GUILESS_MAIN(TstClockLogic)

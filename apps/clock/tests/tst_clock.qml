@@ -294,6 +294,15 @@ TestCase {
 
     // ------------------------------------------------------------ stopwatch
 
+    function test_stopwatchButtonsAreAccessible() {
+        const p = page(swComp)
+        const start = find(p, "startButton")
+        compare(start.Accessible.role, Accessible.Button)
+        compare(start.Accessible.name, start.text)
+        verify(start.Accessible.name !== "")
+        compare(find(p, "lapButton").Accessible.role, Accessible.Button)
+    }
+
     function test_stopwatchRunsLapsStopsAndResets() {
         const p = page(swComp)
         const start = find(p, "startButton")

@@ -47,7 +47,14 @@ AlarmSound::AlarmSound(bool mock, QObject *parent)
     : QObject(parent)
     , m_mock(mock)
 {
+    m_killTimer.setSingleShot(true);
+    m_killTimer.setInterval(300);
+    connect(&m_killTimer, &QTimer::timeout, this, [this] {
+        if (m_proc.state() != QProcess::NotRunning)
+            m_proc.kill();
+    });
     connect(&m_proc, &QProcess::finished, this, [this] {
+        m_killTimer.stop();
         if (m_playing)
             QTimer::singleShot(300, this, [this] { if (m_playing) launch(); });
     });
@@ -84,6 +91,8 @@ void AlarmSound::launch()
 {
     if (m_player.isEmpty() || m_file.isEmpty())
         return;
+    if (m_proc.state() != QProcess::NotRunning)
+        return; // still shutting down after stop(): its finished() relaunches while playing
     m_proc.start(m_player, {m_file});
 }
 
@@ -91,8 +100,9 @@ void AlarmSound::stop()
 {
     m_playing = false;
     if (m_proc.state() != QProcess::NotRunning) {
+        // Never block the UI thread: ask politely, and kill it if it ignores SIGTERM.
         m_proc.terminate();
-        m_proc.waitForFinished(300);
+        m_killTimer.start();
     }
 }
 

@@ -30,6 +30,7 @@ private:
     QString m_player;
     QString m_file;
     QProcess m_proc;
+    QTimer m_killTimer;
 };
 
 // Alarms: storage (JSON), next-fire computation, ringing/snooze state, optional systemd --user

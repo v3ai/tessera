@@ -8,6 +8,11 @@ import Tessera.Kit
 
 Item {
     id: root
+    // Spoken as an adjustable value: "min: 05"; increase / decrease step one row.
+    Accessible.role: Accessible.SpinBox
+    Accessible.name: (unit !== "" ? unit + ": " : "") + (count > 0 ? String(model[((value % count) + count) % count]) : "")
+    Accessible.onIncreaseAction: root.setValue(root.value + 1)
+    Accessible.onDecreaseAction: root.setValue(root.value - 1)
     property var model: []
     property int value: 0
     property bool wrap: true

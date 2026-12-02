@@ -5,6 +5,10 @@ import Tessera.Kit
 
 Item {
     id: row
+    Accessible.role: Accessible.Button
+    Accessible.name: [row.timeText + (row.suffix !== "" ? " " + row.suffix : ""), row.label, row.repeat,
+                      row.checked ? qsTr("on") : qsTr("off")].filter(s => s !== "").join(", ")
+    Accessible.onPressAction: row.clicked()
     property string timeText
     property string suffix
     property string label
