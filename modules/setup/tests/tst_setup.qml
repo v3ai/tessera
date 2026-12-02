@@ -109,6 +109,7 @@ Item {
 
         function test_shownUntilComplete() {
             verify(setup.visible)
+            verify(findChild(setup, "page_hello") !== null, "pages exist while setup is incomplete")
             compare(setup.step, 0)
             tapIn("page_hello", "getStarted")
             compare(setup.step, 1)
@@ -118,14 +119,19 @@ Item {
             verify(ShellState.setupComplete)
             verify(setup.store.complete)
             tryVerify(function() { return !setup.visible })
+            // the ~1200 items of the pages are dropped once the exit animation has ended
+            tryVerify(function() { return findChild(setup, "page_hello") === null && findChild(setup, "greeting") === null })
+            verify(setup.autoTimer !== null)
         }
 
         function test_restartsAtGreetingWhenSetUpAgain() {
             goTo(setup.stepDone)
             setup.finish()
             tryVerify(function() { return !setup.visible })
+            tryVerify(function() { return findChild(setup, "page_hello") === null })
             ShellState.setupComplete = false
             verify(setup.visible)
+            verify(findChild(setup, "page_hello") !== null, "pages are rebuilt")
             compare(setup.step, 0)
             compare(setup.position, 0)
             compare(setup.opacity, 1)

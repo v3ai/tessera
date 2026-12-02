@@ -114,13 +114,24 @@ Item {
     // Swallow input while visible.
     MouseArea { anchors.fill: parent }
 
-    HelloPage { assistant: root; index: root.stepHello; onPrimaryClicked: root.next() }
-    LanguagePage { assistant: root; index: root.stepLanguage }
-    WifiPage { assistant: root; index: root.stepWifi }
-    PasscodePage { assistant: root; index: root.stepPasscode }
-    AppearancePage { assistant: root; index: root.stepAppearance }
-    AccessibilityPage { assistant: root; index: root.stepMotion }
-    DonePage { assistant: root; index: root.stepDone }
+    // The pages (~1200 items, animated glows) exist only while the assistant is on screen: they
+    // are built when setup is incomplete and dropped once its exit animation has ended. The
+    // assistant itself stays (its appearance timer keeps running and a reset rebuilds the pages).
+    Loader {
+        id: pages
+        objectName: "setupPages"
+        anchors.fill: parent
+        active: !ShellState.setupComplete || exit.running
+        sourceComponent: Item {
+            HelloPage { assistant: root; index: root.stepHello; onPrimaryClicked: root.next() }
+            LanguagePage { assistant: root; index: root.stepLanguage }
+            WifiPage { assistant: root; index: root.stepWifi }
+            PasscodePage { assistant: root; index: root.stepPasscode }
+            AppearancePage { assistant: root; index: root.stepAppearance }
+            AccessibilityPage { assistant: root; index: root.stepMotion }
+            DonePage { assistant: root; index: root.stepDone }
+        }
+    }
 
     // Back gesture: drag from the left edge, the page follows the finger 1:1.
     Item {
