@@ -120,11 +120,19 @@ Item {
             var at = search.shown
             ShellState.searchProgress = 0
             ShellState.searchOpen = true
-            wait(24)
-            var moved = search.shown - at
-            console.log("moved after release", moved)
-            verify(moved > 0.15, "continues at finger speed, moved " + moved)
-            tryCompare(search, "shown", 1, 3000)
+            if (Session.timeoutScale > 1) {
+                // Slow runner (aarch64 under emulation): the pull's speed is measured on the
+                // wall clock and frames come late, so 24 ms may not render one. Check only
+                // that the release carries on forward instead of dipping or stalling.
+                tryVerify(function() { return search.shown > at }, 1000 * Session.timeoutScale,
+                          "continues forward after release")
+            } else {
+                wait(24)
+                var moved = search.shown - at
+                console.log("moved after release", moved)
+                verify(moved > 0.15, "continues at finger speed, moved " + moved)
+            }
+            tryCompare(search, "shown", 1, 3000 * Session.timeoutScale)
         }
         function test_releaseCancelledSpringsClosed() {
             ShellState.searchProgress = 0.3
