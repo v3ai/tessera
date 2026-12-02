@@ -718,9 +718,14 @@ template (est.), which stops slow drift toward another person.
   (unlock flight from rest, `Motion.snappy`), like a phone without passcode. Off by default, because a
   glance at a notification should not unlock the phone.
 - Matched ends when the screen turns off; auto-lock timing of the locked screen is unchanged.
-- **Match while the pad is open** (the user swiped up early or is typing): the pad stays, the open
-  padlock is not shown, and the unlock flight starts at once from the pad (`Motion.snappy`, velocity 0).
-  The digits typed so far are discarded. No haptic.
+- **Match while the pad is open** (the user swiped up early or is typing) or while the cover is still
+  flying up: the open padlock is not shown, the pad and wallpaper fade and the home screen zooms in at
+  once (`lock-swipe-to-passcode.md` 2.6). The digits typed so far are discarded. No haptic.
+- **Match while the finger is still pushing the cover:** nothing jumps; the path chosen at touch-down
+  holds. A commit goes straight home (the keys never take input), a cancel rests with the open padlock.
+  The swipe's face attempt (reason `pad`) starts as the drag starts, not after the release.
+- **Match while the pad is going back** (Cancel, swipe down, idle timeout): no automatic unlock; the
+  resting screen shows the open padlock.
 - A pending launch (lockscreen 4.6) runs after a face unlock exactly as after a passcode unlock.
 - Tap on the padlock (44 x 44 pt hit area) when idle/failed/no face: `FaceAuth.scan("tap")`.
 
