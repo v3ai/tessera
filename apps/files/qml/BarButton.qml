@@ -4,6 +4,9 @@ import Tessera.Kit
 // Icon-over-label button of the selection toolbar.
 Item {
     id: root
+    Accessible.role: Accessible.Button
+    Accessible.name: text
+    Accessible.onPressAction: root.clicked()
     property string text
     property string iconName
     property bool destructive: false

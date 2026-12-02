@@ -9,7 +9,7 @@ reference platform's document browser.
   pushed folders and steps aside under the full-screen preview and in selection mode.
 * **Browse tab**: Locations (On This Phone, removable media under `/run/media/$USER` and
   `/media/$USER`, Recently Deleted), Favorites, Folders (Downloads, Documents, Pictures, Music,
-  Videos when they exist) and a Tags placeholder section.
+  Videos when they exist) (no Tags section until tags exist).
 * **Recents tab**: files opened through the app plus files changed in the last 30 days in the
   standard folders (never folders), newest first, in an icon grid (or a list) grouped Today,
   Yesterday, Previous 7 Days, Previous 30 Days and then by month. Long press: Open / Show in
@@ -131,7 +131,7 @@ shots.
   small tile. The stack still slides the page in underneath (the content is pinned, but the nav bar
   fades in afterwards); a push without transition in Kit would remove that.
 * The more menus have no group separators (Kit ContextMenu has none).
-* Tags are a placeholder.
+* Tags are not shown (not implemented).
 * PDF preview needs QtPdf; it is not installed in the development environment, so that code path
   is compiled out and untested here (PDFs open with `xdg-open`).
 * No drag and drop (by design: the destination picker instead).

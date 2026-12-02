@@ -101,7 +101,7 @@ TestCase {
         verify(find(nav, "place_downloads"))
         verify(find(nav, "place_pictures"))
         verify(find(nav, "favorite"), "mock favourites")
-        verify(find(nav, "tag_red"), "tags placeholder")
+        verify(!find(nav, "tag_red"), "no placeholder tags until they exist")
         mouseClick(find(nav, "locPhone"))
         compare(nav.depth, 2)
         settle(nav)

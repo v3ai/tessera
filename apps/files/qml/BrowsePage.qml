@@ -1,7 +1,7 @@
 import QtQuick
 import Tessera.Kit
 
-// Browse tab: locations, favourites, quick folders, tags placeholder.
+// Browse tab: locations, favourites, quick folders (Tags are not shown until they exist).
 Page {
     id: page
     objectName: "browsePage"
@@ -83,6 +83,7 @@ Page {
         }
 
         ListSection {
+            visible: page.places.length > 1
             header: "Folders"
             Repeater {
                 model: page.places.slice(1)
@@ -101,24 +102,6 @@ Page {
                         kind: modelData.id === "music" ? "audio" : (modelData.id === "videos" ? "video" : "text")
                         tint: placeRow.iconColor
                     }
-                }
-            }
-        }
-
-        ListSection {
-            header: "Tags"
-            footer: "Tags are coming soon. They will let you label files with a colour and find them from here."
-            Repeater {
-                model: [{ n: "Red", c: "red" }, { n: "Orange", c: "orange" }, { n: "Green", c: "green" },
-                        { n: "Blue", c: "blue" }, { n: "Purple", c: "purple" }]
-                delegate: ListRow {
-                    required property var modelData
-                    objectName: "tag_" + modelData.c
-                    title: modelData.n
-                    iconName: "star"
-                    iconColor: page.tint(modelData.c)
-                    opacity: 0.55
-                    onClicked: toast.show("Tags are not available yet")
                 }
             }
         }
