@@ -42,7 +42,7 @@ if(TESSERA_BUILD_TESTS)
     set(_startup_env "${TESSERA_TEST_ENV}")
     list(FILTER _startup_env EXCLUDE REGEX "^QT_QPA_PLATFORM=")
     set_tests_properties(shell.startup_budget PROPERTIES
-        LABELS "shell;compositor"
+        LABELS "shell;compositor;timing"
         ENVIRONMENT "${_startup_env}"
         FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}|QObject::connect[(:]"
         TIMEOUT 90)

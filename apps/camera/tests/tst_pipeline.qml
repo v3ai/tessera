@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import QtMultimedia
 import TesseraApp.Camera
+import Tessera.Kit
 
 // The app's own GStreamer pipeline (PipelineCamera) on videotestsrc: frames reach a VideoOutput,
 // the sensor is released when inactive, photos and recordings are written, a broken microphone
@@ -54,7 +55,7 @@ TestCase {
         compare(cam.streaming, false)
         cam.active = true
         tryVerify(() => cam.streaming, 10000, "no frames: " + cam.errorString)
-        tryVerify(() => cam.frameCount > 5, 5000)
+        tryVerify(() => cam.frameCount > 5, 5000 * KitSettings.timeoutScale)
         verify(cam.frameSize.width > 0)
         // Inactive: the pipeline (and with it the sensor) is gone, no more frames.
         cam.active = false
@@ -64,7 +65,7 @@ TestCase {
         compare(cam.frameCount, n)
         // And it comes back.
         cam.active = true
-        tryVerify(() => cam.frameCount > n + 3, 10000)
+        tryVerify(() => cam.frameCount > n + 3, 10000 * KitSettings.timeoutScale)
     }
 
     function test_photoIsSaved() {
@@ -107,14 +108,14 @@ TestCase {
         wait(1500)
         // The preview keeps running while recording.
         const n = cam.frameCount
-        tryVerify(() => cam.frameCount > n, 3000)
+        tryVerify(() => cam.frameCount > n, 3000 * KitSettings.timeoutScale)
         cam.stopRecording()
         saved.wait(8000)
         compare(saved.signalArguments[0][0], path)
         verify(store.fileSize(path) > 1000, "size " + store.fileSize(path))
         compare(cam.recording, false)
         // Back to the preview.
-        tryVerify(() => cam.streaming, 10000)
+        tryVerify(() => cam.streaming, 10000 * KitSettings.timeoutScale)
     }
 
     // The default microphone is broken: the recording starts again without sound and says so.
@@ -166,18 +167,18 @@ TestCase {
     function test_screenRunsOnThePipeline() {
         const s = makeScreen()
         compare(s.backend, "test")
-        tryVerify(() => s.vf.streaming, 10000)
+        tryVerify(() => s.vf.streaming, 10000 * KitSettings.timeoutScale)
         verify(s.cameraReady)
         compare(s.vf.canFlip, false)
         // The shutter takes a photo from the pipeline.
         mouseClick(findChild(s, "shutter"))
-        tryVerify(() => s.store.photos().length === 1, 5000)
+        tryVerify(() => s.store.photos().length === 1, 5000 * KitSettings.timeoutScale)
     }
 
     // CA-1 on the real pipeline: suspended -> the pipeline (and the sensor) is gone; back -> frames.
     function test_screenReleasesThePipelineWhenSuspended() {
         const s = makeScreen()
-        tryVerify(() => s.vf.streaming, 10000)
+        tryVerify(() => s.vf.streaming, 10000 * KitSettings.timeoutScale)
         const cam = s.vf.camera
         s.activity.simulate("suspended", true)
         compare(cam.active, false)
@@ -186,7 +187,7 @@ TestCase {
         wait(300)
         compare(cam.frameCount, n)
         s.activity.simulate("suspended", false)
-        tryVerify(() => cam.frameCount > n + 3, 10000)
+        tryVerify(() => cam.frameCount > n + 3, 10000 * KitSettings.timeoutScale)
     }
 
     // ---- the attempt ladder (fake sources that misbehave like a real camera) ----
@@ -255,7 +256,7 @@ TestCase {
         // The working attempt is kept: inactive and back starts it straight away.
         cam.active = false
         cam.active = true
-        tryVerify(() => cam.streaming, 10000)
+        tryVerify(() => cam.streaming, 10000 * KitSettings.timeoutScale)
         compare(cam.attemptLog.length, 3)
     }
 
@@ -266,7 +267,7 @@ TestCase {
         const cam = host.camera
         cam.source = "test-busy"
         cam.active = true
-        tryVerify(() => cam.state === "retrying", 2000)
+        tryVerify(() => cam.state === "retrying", 2000 * KitSettings.timeoutScale)
         tryVerify(() => cam.streaming, 10000, cam.attemptLog.join(" | "))
         compare(cam.attemptLog.length, 2)
         verify(cam.attemptLog[1].indexOf("already in use") >= 0, cam.attemptLog[1])
@@ -288,11 +289,11 @@ TestCase {
         const s = createTemporaryObject(unnegotiatedScreen, tc)
         verify(s)
         s.store.useTemporaryRoot()
-        tryVerify(() => s.vf !== null, 2000)
+        tryVerify(() => s.vf !== null, 2000 * KitSettings.timeoutScale)
         const cam = s.vf.camera
         const failed = createTemporaryQmlObject("import QtTest; SignalSpy { signalName: \"streamFailed\" }", tc)
         failed.target = cam
-        tryVerify(() => s.cameraError !== "", 10000)
+        tryVerify(() => s.cameraError !== "", 10000 * KitSettings.timeoutScale)
         compare(s.cameraReady, false)
         verify(findChild(s, "noCamera").visible)
         compare(findChild(s, "noCameraTitle").text, "Camera unavailable")
@@ -302,7 +303,7 @@ TestCase {
         verify(retry.visible)
         const n = failed.count
         mouseClick(retry)
-        tryVerify(() => failed.count > n, 10000)
+        tryVerify(() => failed.count > n, 10000 * KitSettings.timeoutScale)
         compare(s.cameraError, cam.errorString)
         // The shutter does nothing without a camera.
         mouseClick(findChild(s, "shutter"))

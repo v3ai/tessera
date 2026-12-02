@@ -20,6 +20,9 @@ fi
 [ -x "$BUILD/bin/tessera-keyboard-client" ] || { echo "missing $BUILD/bin/tessera-keyboard-client" >&2; exit 1; }
 
 export TESSERA_KEYBOARD_SELFTYPE="hello"
+# The client maps, asks for the panel and types after the shell's first frame; under
+# QEMU the shell alone needs ~8 s to start, so the default 3 s (x scale) was too short.
+export DELAY="${DELAY:-6000}"
 export BUILD
 exec "$ROOT/scripts/run-nested.sh" --mode offscreen \
     --client "$BUILD/bin/tessera-keyboard-client" \

@@ -142,6 +142,8 @@ private slots:
     // fail it). The phone's cores are several times slower, hence the margin.
     void lookupIsFast()
     {
+        if (qEnvironmentVariableIntValue("TESSERA_TEST_TIMEOUT_SCALE") > 1)
+            QSKIP("speed budget for real hardware; this run is emulated or slowed (TESSERA_TEST_TIMEOUT_SCALE)");
         const QStringList typed { QStringLiteral("teh"), QStringLiteral("helo"), QStringLiteral("recieve"),
                                   QStringLiteral("wonderfull"), QStringLiteral("a"), QStringLiteral("th") };
         qint64 total = 0;
@@ -156,6 +158,8 @@ private slots:
 
     void loadIsFast()
     {
+        if (qEnvironmentVariableIntValue("TESSERA_TEST_TIMEOUT_SCALE") > 1)
+            QSKIP("speed budget for real hardware; this run is emulated or slowed (TESSERA_TEST_TIMEOUT_SCALE)");
         const qint64 us = bestOf(3, [] {
             WordPredictor p;
             p.load(QStringLiteral("en_US"), false);
