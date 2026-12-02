@@ -686,6 +686,40 @@ TestCase {
         verify(!s.active)
     }
 
+    // No auto-capitalised first letter ("wifi", not "Wifi") and no predictive text.
+    function test_searchFieldDoesNotCapitalise() {
+        const s = createTemporaryObject(searchComp, tc, { y: 20 })
+        const hints = find(s, "searchInput").inputMethodHints
+        verify((hints & Qt.ImhNoAutoUppercase) !== 0)
+        verify((hints & Qt.ImhNoPredictiveText) !== 0)
+    }
+
+    // A focused search field low in a scrolling page is brought above the keyboard: the window
+    // (so the Flickable) shrinks when the keyboard opens, and the field follows the visible area.
+    Component {
+        id: lowSearchComp
+        Flickable {
+            id: fl
+            width: 360
+            height: 600
+            contentWidth: width
+            contentHeight: 1400
+            property alias field: sf
+            SearchField { id: sf; objectName: "lowSearch"; x: 0; y: 520; width: 360 }
+        }
+    }
+    function test_searchFieldScrollsAboveTheKeyboard() {
+        const fl = createTemporaryObject(lowSearchComp, tc)
+        fl.field.forceActiveFocus()
+        verify(fl.field.active)
+        fl.height = 300                          // the keyboard takes the lower half
+        tryVerify(() => fl.contentY + fl.height >= fl.field.y + fl.field.height, 2000)
+        verify(fl.field.y >= fl.contentY)
+        fl.height = 600                          // keyboard down: no forced scroll back, field stays visible
+        wait(50)
+        verify(fl.field.y >= fl.contentY && fl.field.y + fl.field.height <= fl.contentY + fl.height)
+    }
+
     // ------------------------------------------------------------------ small things
     Component { id: avatarComp; Avatar { name: "Ada Lovelace" } }
     function test_avatarInitialsAndStableColour() {

@@ -25,6 +25,64 @@ FocusScope {
         root.cancelled()
     }
 
+    // Keep the field above the on-screen keyboard: while focused, scroll the page's Flickable (the
+    // window shrinks when the keyboard opens) minimally so the whole field plus a margin is visible.
+    property Flickable flickable: null
+    property Flickable _autoFlickable: null
+    readonly property Flickable _flick: flickable ? flickable : _autoFlickable
+    function _findFlickable() {
+        for (var p = root.parent; p; p = p.parent) {
+            if (p.contentItem !== undefined && p.contentY !== undefined && p.flicking !== undefined)
+                return p
+        }
+        return null
+    }
+    function ensureVisible() {
+        var f = root._flick
+        if (!f || !root.active || f.dragging || f.flicking)
+            return
+        var p = root.mapToItem(f.contentItem, 0, 0)
+        var margin = KitTheme.spacing.s
+        var top = p.y - margin
+        var bottom = p.y + root.height + margin
+        var cy = scrollSpring.running ? scrollSpring.to : f.contentY
+        var target = cy
+        if (top < cy)
+            target = top
+        else if (bottom > cy + f.height)
+            target = bottom - f.height
+        var minY = f.originY - f.topMargin
+        var maxY = Math.max(minY, f.originY + f.contentHeight + f.bottomMargin - f.height)
+        target = Math.max(minY, Math.min(maxY, target))
+        if (Math.abs(target - f.contentY) < 0.5)
+            return
+        if (KitMotion.reduced) {
+            scrollSpring.stop()
+            f.contentY = target
+            return
+        }
+        scrollSpring.target = f
+        scrollSpring.to = target
+        scrollSpring.restart()
+    }
+    onActiveChanged: if (active) {
+        if (!flickable) _autoFlickable = _findFlickable()
+        ensureTimer.restart()
+    }
+    Connections {
+        target: root._flick
+        function onHeightChanged() { if (root.active) ensureTimer.restart() }
+    }
+    Timer { id: ensureTimer; interval: 0; onTriggered: root.ensureVisible() }
+    SpringAnimation {
+        id: scrollSpring
+        property: "contentY"
+        readonly property var _p: KitMotion.qtSpring(KitMotion.smooth)
+        spring: _p.spring
+        damping: _p.damping
+        epsilon: 0.25
+    }
+
     readonly property real _cancelWidth: cancelLabel.implicitWidth + KitTheme.spacing.m
     property real _reveal: active ? 1 : 0
     Behavior on _reveal { KitSpringBehavior { preset: KitMotion.snappy } }
@@ -55,7 +113,7 @@ FocusScope {
             font: KitTheme.body
             selectionColor: KitTheme.accent
             clip: true
-            inputMethodHints: Qt.ImhNoPredictiveText
+            inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
             EnterKey.type: Qt.EnterKeySearch
             onTextEdited: { root.text = text; root.textEdited(text) }
             onAccepted: { root.accepted(); root.focus = false }
