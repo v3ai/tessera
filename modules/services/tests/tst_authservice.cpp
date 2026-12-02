@@ -4,9 +4,11 @@
 // the sender leaves), SetFaceOptions token rules, passcode off turns face off, ChangePasscode,
 // unicast enrolment signals; and FaceAuth driving the real FaceEngine (fake camera and model)
 // through the Auth1 owner's connection.
+#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusMetaType>
+#include <QFile>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSignalSpy>
@@ -19,7 +21,11 @@
 #include "faceengine.h"
 #include "fakeface.h"
 #include "passcodeauth.h"
+#include "settingsstore.h"
 #include "shellstate.h"
+
+#include <pwd.h>
+#include <unistd.h>
 
 using namespace FakeFace;
 
@@ -269,6 +275,65 @@ private Q_SLOTS:
         r = call(client, QStringLiteral("ChangePasscode"),
                  {QStringLiteral("2468"), QStringLiteral("123456"), QStringLiteral("digits")});
         QCOMPARE(r.arguments().value(0).toBool(), true);
+    }
+
+    // Settings' "Change Passcode" with a 4-digit code over org.tessera.Auth1, on the PAM backend
+    // (real libpam, shipped service files, pam_unix replaced by the test module and the test build
+    // of tessera-chauthtok): GetState then reports digits/4, and VerifyPasscode takes the new code.
+    void changePasscodeToFourDigitsThroughPam()
+    {
+#ifndef TESSERA_TEST_PAM_DIR
+        QSKIP("libpam without pam_start_confdir: no PAM test stack");
+#else
+        const struct passwd *pw = getpwuid(getuid());
+        QVERIFY(pw);
+        {
+            QFile f(QStringLiteral(TESSERA_TEST_PAM_DIR "/passwords"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QByteArray(pw->pw_name) + ":147147\n");
+        }
+        auto *pa = PasscodeAuth::instance();
+        PasscodeAuth::setPamConfDirForTesting(QStringLiteral(TESSERA_TEST_PAM_DIR "/pam.d"));
+        pa->setBackendForTesting(QStringLiteral("pam"));
+        pa->setHelperPathForTesting(QStringLiteral(TESSERA_TEST_CHAUTHTOK));
+        pa->clearFormat();
+        pa->setPasscodeSet(true);
+
+        QDBusConnection client = connect(QStringLiteral("as-client"));
+        auto state = [&] {
+            const QDBusMessage r = call(client, QStringLiteral("GetState"));
+            return qdbus_cast<QVariantMap>(r.arguments().value(0));
+        };
+        QCOMPARE(state().value(QStringLiteral("passcodeLength")).toInt(), 6);
+        QCOMPARE(state().value(QStringLiteral("formatKnown")).toBool(), false);
+
+        QDBusMessage r = call(client, QStringLiteral("ChangePasscode"),
+                              {QStringLiteral("147147"), QStringLiteral("1234"), QStringLiteral("digits")});
+        QCOMPARE(r.arguments().value(0).toBool(), true);
+        QCOMPARE(r.arguments().value(1).toString(), QString());
+        const QVariantMap s = state();
+        QCOMPARE(s.value(QStringLiteral("passcodeKind")).toString(), QStringLiteral("digits"));
+        QCOMPARE(s.value(QStringLiteral("passcodeLength")).toInt(), 4);
+        QCOMPARE(s.value(QStringLiteral("formatKnown")).toBool(), true);
+        QCOMPARE(s.value(QStringLiteral("backend")).toString(), QStringLiteral("pam"));
+
+        r = call(client, QStringLiteral("VerifyPasscode"), {QStringLiteral("147147")});
+        QCOMPARE(r.arguments().value(0).toBool(), false);
+        r = call(client, QStringLiteral("VerifyPasscode"), {QStringLiteral("1234")});
+        QCOMPARE(r.arguments().value(0).toBool(), true);
+        QVERIFY(!r.arguments().value(1).toString().isEmpty()); // the page token
+
+        // back to the install password for the other cases
+        r = call(client, QStringLiteral("ChangePasscode"),
+                 {QStringLiteral("1234"), QStringLiteral("147147"), QStringLiteral("digits")});
+        QCOMPARE(r.arguments().value(0).toBool(), true);
+        PasscodeAuth::setPamConfDirForTesting(QString());
+        pa->setHelperPathForTesting(QString());
+        pa->setBackendForTesting(QStringLiteral("mock"));
+        SettingsStore::instance()->setValue(QStringLiteral("passcodeFormat"),
+                                            QVariantMap{{QStringLiteral("kind"), QStringLiteral("digits")},
+                                                        {QStringLiteral("length"), 6}});
+#endif
     }
 
     void enrolmentSignalsGoToTheOwnerOnly()

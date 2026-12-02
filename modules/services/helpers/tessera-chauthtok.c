@@ -15,7 +15,10 @@
  *    prove it with the old one through PAM service "tessera-passwd" (pam_unix);
  *  - the new code must be 4..32 ASCII digits;
  *  - environment cleared, umask 077, fds above 2 closed, secrets mlock()ed and wiped;
- *  - a failed authentication sleeps 2 s, so this is no better an oracle than unix_chkpwd or su. */
+ *  - a failed authentication sleeps 2 s, so this is no better an oracle than unix_chkpwd or su.
+ *
+ * Test builds (never installed) define TESSERA_CHAUTHTOK_TEST_CONFDIR: the PAM services are read
+ * from that directory (pam_start_confdir) instead of /etc/pam.d. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <pwd.h>
@@ -86,6 +89,15 @@ static int finish(int code)
     return code;
 }
 
+static int start(const char *user, const struct pam_conv *conv, pam_handle_t **h)
+{
+#ifdef TESSERA_CHAUTHTOK_TEST_CONFDIR
+    return pam_start_confdir(kService, user, conv, TESSERA_CHAUTHTOK_TEST_CONFDIR, h);
+#else
+    return pam_start(kService, user, conv, h);
+#endif
+}
+
 int main(int argc, char **argv)
 {
     (void)argv;
@@ -147,7 +159,7 @@ int main(int argc, char **argv)
     struct tessera_pam_secrets secrets = { old, neu, 0, 0, stderr };
     struct pam_conv conv = { tessera_pam_converse, &secrets };
     pam_handle_t *h = NULL;
-    int rc = pam_start(kService, user, &conv, &h);
+    int rc = start(user, &conv, &h);
     if (rc != PAM_SUCCESS)
         return finish(EXIT_SYSTEM);
 

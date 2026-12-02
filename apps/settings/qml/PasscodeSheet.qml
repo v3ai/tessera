@@ -371,7 +371,7 @@ Sheet {
         id: options
         objectName: "passcodeOptionsSheet"
         anchors.fill: parent
-        message: "A 4-digit code is much easier to guess."
+        message: "A 4-digit code is much easier to guess. Your passcode is also the account password (login, sudo and SSH)."
         actions: [{ text: "4-Digit Numeric Code" }, { text: "6-Digit Numeric Code" }, { text: "Custom Numeric Code" }]
         onTriggered: (i) => {
             KitHaptics.selection()

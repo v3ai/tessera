@@ -69,6 +69,54 @@ if(TESSERA_PAM_LIBRARY AND TESSERA_PAM_INCLUDE_DIR)
         target_compile_definitions(tessera_services_tst_chauthtok PRIVATE
             TESSERA_CHAUTHTOK_BIN="$<TARGET_FILE:tessera-chauthtok>")
     endif()
+
+    # Tests through a real libpam with the shipped service files (packaging/pam.d), pam_unix
+    # replaced by tests/pam/pam_tessera_test.so (a password file instead of /etc/shadow; changing
+    # a real password needs root). Each test gets its own PAM directory and password file, and its
+    # own build of the helper that reads services from there (pam_start_confdir). Nothing here is
+    # installed. Needs pam_start_confdir (Linux-PAM >= 1.4); otherwise the tests skip these cases.
+    include(CheckSymbolExists)
+    set(CMAKE_REQUIRED_INCLUDES ${TESSERA_PAM_INCLUDE_DIR})
+    set(CMAKE_REQUIRED_LIBRARIES ${TESSERA_PAM_LIBRARY})
+    check_symbol_exists(pam_start_confdir "security/pam_appl.h" TESSERA_HAVE_PAM_START_CONFDIR)
+    unset(CMAKE_REQUIRED_INCLUDES)
+    unset(CMAKE_REQUIRED_LIBRARIES)
+    if(TESSERA_HAVE_PAM_START_CONFDIR AND TARGET tessera_services_tst_chauthtok)
+        target_compile_definitions(tessera_services PRIVATE TESSERA_HAVE_PAM_START_CONFDIR=1)
+        add_library(pam_tessera_test MODULE tests/pam/pam_tessera_test.c)
+        set_target_properties(pam_tessera_test PROPERTIES PREFIX "" C_STANDARD 11
+            AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-pam")
+        target_include_directories(pam_tessera_test PRIVATE ${TESSERA_PAM_INCLUDE_DIR})
+        target_link_libraries(pam_tessera_test PRIVATE ${TESSERA_PAM_LIBRARY})
+
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${CMAKE_SOURCE_DIR}/packaging/pam.d/tessera" "${CMAKE_SOURCE_DIR}/packaging/pam.d/tessera-passwd")
+        foreach(_t tst_chauthtok tst_passcodeauth tst_authservice)
+            if(NOT TARGET tessera_services_${_t})
+                continue()
+            endif()
+            set(_dir "${CMAKE_CURRENT_BINARY_DIR}/test-pam/${_t}")
+            foreach(_svc tessera tessera-passwd)
+                file(READ "${CMAKE_SOURCE_DIR}/packaging/pam.d/${_svc}" _conf)
+                string(REPLACE "pam_unix.so" "$<TARGET_FILE:pam_tessera_test> db=${_dir}/passwords" _conf "${_conf}")
+                file(GENERATE OUTPUT "${_dir}/pam.d/${_svc}" CONTENT "${_conf}")
+            endforeach()
+            add_executable(tessera-chauthtok-${_t} helpers/tessera-chauthtok.c helpers/pamconv.c)
+            set_target_properties(tessera-chauthtok-${_t} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON
+                AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+                RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-pam")
+            target_include_directories(tessera-chauthtok-${_t} PRIVATE helpers ${TESSERA_PAM_INCLUDE_DIR})
+            target_link_libraries(tessera-chauthtok-${_t} PRIVATE ${TESSERA_PAM_LIBRARY})
+            target_compile_definitions(tessera-chauthtok-${_t} PRIVATE
+                TESSERA_CHAUTHTOK_TEST_CONFDIR="${_dir}/pam.d")
+            add_dependencies(tessera_services_${_t} tessera-chauthtok-${_t} pam_tessera_test)
+            target_compile_definitions(tessera_services_${_t} PRIVATE
+                TESSERA_TEST_PAM_DIR="${_dir}"
+                TESSERA_TEST_CHAUTHTOK="$<TARGET_FILE:tessera-chauthtok-${_t}>"
+                TESSERA_SHIPPED_PAM_DIR="${CMAKE_SOURCE_DIR}/packaging/pam.d")
+        endforeach()
+    endif()
 else()
     message(STATUS "services: libpam not found, passcode PAM backend and tessera-chauthtok disabled")
 endif()

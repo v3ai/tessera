@@ -114,6 +114,13 @@ screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
   face unlock off and Require Blink on need none. The sheet's modes: `unlock`, `change`, `set` (account password ->
   new -> verify -> `ChangePasscode`, then `VerifyPasscode` + `SetPasscodeEnabled`), `update` (legacy record), `off`.
   Delays and failure counts come from Auth1 (1 min after 5 wrong codes, up to an hour).
+  Passcode Options in the change flow offers 4 digits, 6 digits or a custom numeric code. The section footer
+  (`passcodeFooter`) says that the passcode is also the account password (text console login, sudo, SSH) and,
+  for 4 digits, suggests SSH keys. Search finds Change Passcode by "4 digit", "pin code", "password", "ssh".
+  Screens: `settings-passcode-options.png`, `settings-passcode-4digit.png` (`TESSERA_MOCK_PASSCODE=1
+  apps/tools/app-shot.sh settings <png> --script @steps.json`: `rootPage.open("passcode", "")`, unlock with
+  123456, `passcodeSheet.begin("change")`, old code, then `passcodeOptionsSheet.present(null)` or
+  `passcodeSheet.chooseFormat("digits", 4)` and a new code twice).
 * Without Auth1 the old record is verified (and derived, when set) on a worker thread; three wrong tries lock nothing,
   five lock entry for 30 s, then 60 s, then 5 min (persisted, wall clock).
 * **Search targets**: a `Catalog.searchOnly` entry names the `objectName` of its row (`row`); `RootPage.open(panel,
@@ -146,7 +153,8 @@ screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
   home/lock/both, home screen options, accessibility, battery, About values, update check, date and language.
 * `tst_faceunlock.qml` (spec 10.2): the page asks for the passcode first, turning it on with the account password and
   off with or without the token, lockout text, change flow (wrong old, weak-code alert, mismatch, rejected, Passcode
-  Options -> 4 digits, custom with OK), Update Passcode, face rows absent without face support, enrolment to Done
+  Options -> 4 digits, custom with OK), a 4-digit code: 4 dots, no OK key, unlock on the 4th digit, wrong code
+  shakes, the account-password footer; search by "4 digit"), Update Passcode, face rows absent without face support, enrolment to Done
   turns Phone Unlock on, enrolment errors and cancel, Reset, Require Blink off and Open on Match on need the token,
   Require Passcode stored, deep link.
 * `tst_androidpage.qml`: "Android apps unavailable" without the service, setup with the variant choice and progress,

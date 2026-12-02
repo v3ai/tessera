@@ -46,6 +46,13 @@ Page {
         else
             AuthClient.setFaceOption(key, on)
     }
+    // The passcode is the account password (biometrics spec 4.5): say where else it is typed.
+    function accountNote() {
+        const base = "Your passcode is also the password of this phone’s account: you type it to log in on the text console, for sudo, and for SSH if SSH is on."
+        return AuthClient.passcodeKind === "digits" && AuthClient.passcodeLength === 4
+            ? base + " Four digits are quick to try over a network, so use SSH keys if SSH can be reached over Wi-Fi."
+            : base
+    }
     function formatName() {
         if (AuthClient.passcodeKind === "custom")
             return "Custom Numeric"
@@ -207,9 +214,10 @@ Page {
             }
         }
         Hint {
+            objectName: "passcodeFooter"
             mode: "footer"
             text: !AuthClient.passcodeEnabled ? "Choose a passcode to keep your data private. You will enter it to unlock the phone."
-                : page.auth1 ? "Your passcode is also the password of this phone’s account (used for SSH and the text console)."
+                : page.auth1 ? page.accountNote()
                 : "Your passcode unlocks the phone and keeps your data private if it is lost."
         }
 

@@ -407,6 +407,107 @@ Item {
             compare(fakeAuth.calls, ["fp4pass>246810:digits"])
         }
 
+        function countDots(pp) {
+            var row = findChild(pp, "dots")
+            var n = 0
+            for (var i = 0; i < row.children.length; ++i)
+                if (row.children[i].radius === 7)
+                    ++n
+            return n
+        }
+        function chooseOption(pp, name) {
+            var link = findChild(pp, "passcodeOptions")
+            verify(link.visible && link.opacity > 0, "Passcode Options offered")
+            // the column lays out again after a phase change (polish) before the link has its place
+            verify(waitForPolish(root.Window.window, 2000 * Session.timeoutScale), "passcode page laid out")
+            tapItem(link)
+            var sheet = findChild(pp, "passcodeOptionsSheet")
+            tryVerify(function() { return sheet.shown && sheet.visible })
+            wait(400) // the sheet springs in
+            verify(findChild(sheet, "passcodeOptionsMessage").text.indexOf("sudo") >= 0)
+            tapItem(findChild(sheet, name))
+            tryVerify(function() { return !sheet.visible }, 3000)
+        }
+
+        // Passcode Options -> 4-Digit Numeric Code: 4 dots, the 4th digit moves on (no button),
+        // changeCode(old, new, "digits") with 4 digits.
+        function test_fourDigitPasscode() {
+            goTo(3)
+            var pp = page("page_passcode")
+            enterOld("147147")
+            compare(countDots(pp), 6)
+            chooseOption(pp, "passcodeOption4")
+            compare(pp.newKind, "digits")
+            compare(pp.newLength, 4)
+            compare(countDots(pp), 4)
+            verify(findChild(pp, "subtitle").text.indexOf("4-digit") >= 0)
+            verify(!findChild(pp, "primary").visible, "no Next for a fixed length")
+            compare(pp.entry, "")                   // the tap on the sheet reached nothing below it
+            typeCode("258")
+            wait(250)
+            compare(pp.phase, "create")
+            typeCode("0")
+            tryCompare(pp, "phase", "confirm")
+            compare(findChild(pp, "subtitle").text, "Enter the same four digits again.")
+            verify(findChild(pp, "passcodeOptions").opacity === 0, "options only before the first digit")
+            typeCode("2580")
+            tryCompare(pp, "phase", "set", 3000)
+            compare(fakeAuth.calls, ["147147>2580:digits"])
+            compare(fakeAuth.code, "2580")
+            compare(countDots(pp), 4)
+            verify(findChild(pp, "subtitle").text.indexOf("password of this phone's account") >= 0)
+        }
+
+        // A 4-digit mismatch goes back to a new 4-digit code (the format is kept); the sheet's
+        // Cancel keeps the format; 6 digits can be chosen again.
+        function test_passcodeOptionsCancelAndBackToSix() {
+            goTo(3)
+            var pp = page("page_passcode")
+            enterOld("147147")
+            chooseOption(pp, "passcodeOption4")
+            typeCode("2580")
+            tryCompare(pp, "phase", "confirm")
+            typeCode("2581")
+            tryCompare(pp, "phase", "create")
+            compare(pp.newLength, 4)
+            chooseOption(pp, "passcodeOptionsCancel")
+            compare(pp.newLength, 4)
+            chooseOption(pp, "passcodeOption6")
+            compare(pp.newLength, 6)
+            compare(countDots(pp), 6)
+            typeCode("482913")
+            tryCompare(pp, "phase", "confirm")
+            typeCode("482913")
+            tryCompare(pp, "phase", "set", 3000)
+            compare(fakeAuth.calls, ["147147>482913:digits"])
+        }
+
+        // Custom Numeric Code: Next submits (4..32 digits), kind "custom".
+        function test_customPasscode() {
+            goTo(3)
+            var pp = page("page_passcode")
+            enterOld("147147")
+            chooseOption(pp, "passcodeOptionCustom")
+            verify(pp.custom)
+            var next = findChild(pp, "primary")
+            tryVerify(function() { return next.visible && next.height > 0 })
+            verify(!next.enabled)
+            typeCode("13579")
+            compare(pp.entry, "13579")
+            wait(250)
+            compare(pp.phase, "create")      // no auto-submit
+            verify(next.enabled)
+            wait(50)
+            tapItem(next)
+            tryCompare(pp, "phase", "confirm")
+            typeCode("13579")
+            wait(50)
+            tapItem(next)
+            tryCompare(pp, "phase", "set", 3000)
+            compare(fakeAuth.calls, ["147147>13579:custom"])
+            compare(countDots(pp), 5)
+        }
+
         function test_passcodeCanBeSkipped() {
             goTo(3)
             tapIn("page_passcode", "secondary") // Set Up Later
