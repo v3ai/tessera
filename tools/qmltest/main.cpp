@@ -4,6 +4,8 @@
 //   tessera-qmltest -input modules/foo/tests/tst_foo.qml -import build/qml
 #include <QtQuickTest>
 #include <QQmlEngine>
+#include <QQmlContext>
+#include <QElapsedTimer>
 #include <QDir>
 #include <QCoreApplication>
 #include <QTimer>
@@ -12,6 +14,7 @@
 #include <cstdio>
 
 #include "hardwarekeys.h"
+#include "velocitytracker.h"
 
 namespace {
 // Qt-internal messages that say nothing about the code under test. ctest fails a test on any
@@ -54,6 +57,28 @@ void keepFilterInFront()
 }
 } // namespace
 
+// `TestInput` in every test: replays input as a device delivers it. A touch panel stamps each
+// report when it is written; reports made while the GUI thread is busy (a slow frame) arrive
+// together afterwards, still carrying those times. QtTest stamps events when they are sent, so
+// a test that wants the queue stamps the next event itself:
+//   const t0 = TestInput.lastPointerTimestamp()      // after the press
+//   TestInput.stampNextPointerEvent(t0 + 16); seq.move(...).commit()
+class TestInput : public QObject
+{
+    Q_OBJECT
+public:
+    using QObject::QObject;
+    Q_INVOKABLE double lastPointerTimestamp() const { return VelocityTracker::EventClock::lastTimestamp(); }
+    Q_INVOKABLE void stampNextPointerEvent(double timestampMs) { VelocityTracker::EventClock::stampNextEventForTest(timestampMs); }
+    // Keep the GUI thread busy (a frame that takes this long).
+    Q_INVOKABLE void stall(int ms)
+    {
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < ms) { }
+    }
+};
+
 class Setup : public QObject
 {
     Q_OBJECT
@@ -66,6 +91,7 @@ public Q_SLOTS:
     {
         const QString dir = qEnvironmentVariable("TESSERA_QML_DIR", QStringLiteral(TESSERA_BUILD_QML_DIR));
         engine->addImportPath(dir);
+        engine->rootContext()->setContextProperty(QStringLiteral("TestInput"), new TestInput(engine));
         keepFilterInFront();
         auto *t = new QTimer(engine);
         t->setInterval(20);

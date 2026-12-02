@@ -309,9 +309,21 @@ private Q_SLOTS:
         const double a = C::map(5032, 182);
         const double b = C::map(5048, 182.5);
         const double c = C::map(5064, 183);
-        QVERIFY(a >= 182 - 40 && a <= 182);
+        QVERIFY(a >= 132 && a <= 132 + 0.05 * 66 + 0.1);  // 16 ms after the event before it (+ baseline drift)
         QVERIFY(c - a > 20 && c - b > 10);              // spacing kept (not 0.5 ms apart)
         QVERIFY(c <= 183);
+        // A 200 ms stall (one very slow frame): the queue keeps its own times, so a finger that
+        // lifted early in the stall is not taken to have moved until the end of it.
+        C::resetForTest();
+        C::map(7000, 300);
+        C::map(7016, 316);
+        const double d = C::map(7032, 516);
+        const double e = C::map(7048, 516.2);
+        const double f = C::map(7064, 516.4);             // the release, 152 ms before it arrived
+        QVERIFY(d - 316 >= 16 && d - 316 <= 16 + 0.05 * 200 + 0.1);   // + baseline drift
+        QVERIFY(qAbs((e - d) - 16) < 1.0 && qAbs((f - e) - 16) < 1.0);
+        // Never more than 250 ms before the arrival.
+        QVERIFY(C::map(7080, 1000) >= 750);
         // Synthetic timestamps that barely move (test input without delays): arrival time.
         C::resetForTest();
         double prev = C::map(1, 0);

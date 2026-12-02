@@ -92,6 +92,11 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
   its threshold, a vertical stroke scrolls the library, and once a stroke is more sideways than vertical the library's
   lists let go (`AppLibrary.scrollLocked`) so they cannot keep a drag the pager took. Dock and page control fade and
   slide away towards Today and the App Library.
+  The App Library is hidden until the pager reaches it, but nothing is left to build on the first frame of a swipe
+  towards it: its glass stays ready (`AppLibrary.keepReady`) and the page is drawn once ahead of time, one page width
+  off screen, whenever the home screen rests with cards that were not drawn yet (`libraryWarmed`; never while a finger
+  is down or a spring runs). On the phone that first frame used to outlast a light flick, which was then released with
+  no velocity and sprang back: the swipe into the library was the hard one.
 - **Page control**: one capsule with two faces. "Search" when idle (tap opens search); dots while the pager moves, while a
   finger scrubs them and for 1.5 s after; dots in a material capsule in edit mode; never dots for a single page. Scrubbing
   jumps between pages with a `selection` haptic per page; a tap left/right of the current dot pages back/forward.

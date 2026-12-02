@@ -54,6 +54,14 @@ per-user limit (`fs.inotify.max_user_instances`, often 128) runs out, and Qt the
 polling once a second. Wait for such a change with at least `3000 * Session.timeoutScale`, never
 1 s (that is one poll interval: it failed about 1 run in 50 under full-suite load).
 
+**A slow frame in the middle of a gesture.** On the phone a frame can take longer than a light
+flick lasts; the touch reports made meanwhile arrive together afterwards, each with the time it
+was written. QtTest stamps events when it sends them, so a test replays that queue itself with
+`TestInput` (a context object of `tessera-qmltest`): `lastPointerTimestamp()` after the press,
+`stampNextPointerEvent(ms)` before each later event, and `stall(ms)` to keep the GUI thread busy.
+See `deviceStroke()` and `test_lightFlicksSurviveASlowFrame` in
+`modules/homescreen/tests/tst_paging.qml`.
+
 Run a QML test by hand:
 
 ```sh

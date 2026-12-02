@@ -11,7 +11,11 @@
 namespace {
 
 // Pointer event clock: see VelocityTracker::EventClock.
-constexpr double kMaxLagMs = 40;      // an event is never placed more than this before its arrival
+// An event is never placed more than this before its arrival. Long enough for the events queued
+// behind a frame that took a quarter of a second: with the 40 ms this used to be, a flick that
+// ended during such a frame had all its queued moves pushed together at the end of the stall,
+// more than a velocity window after the samples from before it, and released with velocity 0.
+constexpr double kMaxLagMs = 250;
 constexpr double kBaseDrift = 0.05;   // the latency baseline may creep up 5 % of elapsed time
 
 struct ClockState {
@@ -21,6 +25,8 @@ struct ClockState {
     double lastMapped = 0;
     double lastArrival = 0;
     double lastTimestamp = 0;
+    double testStamp = -1;  // stampNextEventForTest()
+    bool lifted = false;    // the newest pointer event released (or cancelled) a point
     QVector<QPair<int, QPointF>> points;   // the newest pointer event's points (window positions)
     double arrivalNow()
     {
@@ -46,7 +52,21 @@ public:
         // touch moves to items later, at the next frame.
         if (watched->isWindowType() && event->isPointerEvent()) {
             auto *pe = static_cast<QPointerEvent *>(event);
-            VelocityTracker::EventClock::map(double(pe->timestamp()), clockState().arrivalNow());
+            ClockState &s = clockState();
+            double stamp = double(pe->timestamp());
+            if (s.testStamp >= 0) {
+                stamp = s.testStamp;
+                s.testStamp = -1;
+            }
+            VelocityTracker::EventClock::map(stamp, s.arrivalNow());
+            const QEvent::Type type = event->type();
+            bool lifted = type == QEvent::TouchEnd || type == QEvent::TouchCancel
+                          || type == QEvent::MouseButtonRelease || type == QEvent::TabletRelease;
+            if (type == QEvent::TouchUpdate) {
+                for (const QEventPoint &p : pe->points())
+                    lifted = lifted || p.state() == QEventPoint::Released;
+            }
+            s.lifted = lifted;
             auto &pts = clockState().points;
             pts.clear();
             for (const QEventPoint &p : pe->points())
@@ -82,10 +102,13 @@ double VelocityTracker::EventClock::map(double timestampMs, double arrivalMs)
     }
     const double elapsed = qMax(0.0, arrivalMs - s.lastArrival);
     // Timestamps that stand still (or go back) while real time passes are not an input device's
-    // clock (synthetic test input moves them 1 ms per event): use the arrival time. Otherwise keep
-    // the smallest recent latency; a burst after a stall has real spacing and lower latencies.
+    // clock (synthetic test input moves them 1 ms per event): the event is as far from the one
+    // before it as their arrivals are (never after its own arrival; it does not jump there
+    // either, which would add whatever the events before it lagged to the gap between them).
+    // Otherwise keep the smallest recent latency; a burst after a stall has real spacing and
+    // lower latencies.
     if (timestampMs - s.lastTimestamp <= 2 && elapsed >= 8)
-        s.base = offset;
+        s.base = qMin(arrivalMs, s.lastMapped + elapsed * (1 + kBaseDrift)) - timestampMs;
     else
         s.base = qMin(offset, s.base + kBaseDrift * elapsed);
     s.lastTimestamp = timestampMs;
@@ -109,6 +132,11 @@ double VelocityTracker::EventClock::now()
     return s.have ? s.lastMapped + (a - s.lastArrival) : a;
 }
 
+bool VelocityTracker::EventClock::lifted()
+{
+    return clockState().lifted;
+}
+
 bool VelocityTracker::EventClock::pointPosition(int id, QPointF *scenePos)
 {
     for (const auto &p : clockState().points) {
@@ -128,10 +156,23 @@ QVariant VelocityTracker::eventPointPosition(int pointId) const
     return p;
 }
 
+void VelocityTracker::EventClock::stampNextEventForTest(double timestampMs)
+{
+    clockState().testStamp = timestampMs;
+}
+
+double VelocityTracker::EventClock::lastTimestamp()
+{
+    const ClockState &s = clockState();
+    return s.have ? s.lastTimestamp : -1;
+}
+
 void VelocityTracker::EventClock::resetForTest()
 {
     ClockState &s = clockState();
     s.have = false;
+    s.testStamp = -1;
+    s.lifted = false;
     s.base = s.lastMapped = s.lastArrival = s.lastTimestamp = 0;
     s.points.clear();
 }
@@ -337,7 +378,12 @@ double VelocityTracker::idleMs(double timeMs) const
 {
     if (m_samples.isEmpty())
         return 1e9;
-    const double t = timeMs < 0 ? now() : timeMs;
+    // Once the finger has lifted, the time that passes is not the finger resting: a release
+    // handler that runs late (the frame before it was slow, or the move delivered just before
+    // the release took long) still sees the pause the finger made, not its own delay.
+    const double t = timeMs >= 0 ? timeMs
+                     : (m_eventTime && EventClock::lifted() && EventClock::eventTime() >= 0) ? EventClock::eventTime()
+                     : now();
     return t - m_samples.last().t;
 }
 

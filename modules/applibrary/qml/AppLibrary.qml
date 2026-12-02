@@ -49,6 +49,11 @@ Item {
     // started to drag never saw the finger lift (the pager took it), stayed `dragging` and ate
     // the next swipe.
     property bool scrollLocked: false
+    // Keep the glass ready while the library is hidden: the wallpaper blur stays alive and every
+    // card keeps its glass patch, so showing the library (the first frame of a swipe towards
+    // it) builds nothing. Without it each show re-created the capture, the blur and one patch
+    // with its mask layer per card. Costs the blurred wallpaper copy (1 px per point) in memory.
+    property bool keepReady: false
     // Pull the cards down this far (and let go) to enter list mode (spec 10.2).
     readonly property real pullToList: 60
 
@@ -223,7 +228,7 @@ Item {
     MaterialBackdrop {
         id: libraryBackdrop
         source: Backdrops.wallpaper
-        active: root.visible
+        active: root.visible || root.keepReady
         blur: Theme.materials.thin.blur
         secondBlur: Theme.materials.overlay.blur
     }

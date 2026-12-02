@@ -22,7 +22,8 @@
 //    reversal on the axis of the newest movement. `reversalThreshold` > 0: only once the finger
 //    has come back that far from its furthest point on the main `axis` (gesture spec 2.4: 4 pt;
 //    a 1-3 pt roll-off at lift-off or a wobble on the other axis keeps the flick);
-// 3. rest rule: releaseVelocity() is 0 when the newest sample is older than `restMs` (80);
+// 3. rest rule: releaseVelocity() is 0 when the newest sample is older than `restMs` (80); with
+//    `eventTime`, older at the moment the finger lifted (not at the moment the handler runs);
 // 4. release velocity clamped to +-`maxVelocity` (8000) per axis;
 // 5. release speeds below `minVelocity` (20) count as 0.
 // `eventTime`: samples without an explicit timestamp take the time of the pointer event being
@@ -80,7 +81,8 @@ public:
     Q_INVOKABLE QPointF velocity() const;
     // Velocity to hand to a spring at release (rest rule, cap, floor). timeMs < 0: now.
     Q_INVOKABLE QPointF releaseVelocity(double timeMs = -1) const;
-    // Milliseconds since the newest sample (a large number when there is none).
+    // Milliseconds since the newest sample (a large number when there is none); with `eventTime`
+    // and the finger lifted, from the newest sample to the lift.
     Q_INVOKABLE double idleMs(double timeMs = -1) const;
     // Scene position of point `pointId` in the pointer event being delivered now (undefined when
     // that event has no such point). The release point, which handlers do not always report.
@@ -95,7 +97,7 @@ public:
 
     // The process-wide pointer event clock (ms). Records every pointer event delivered to a window
     // and maps its own timestamp onto a monotonic clock: the event's time, never later than its
-    // arrival and at most `maxLagMs` (40) earlier, so a slow frame or a burst of queued events keeps
+    // arrival and at most `maxLagMs` (250) earlier, so a slow frame or a burst of queued events keeps
     // the spacing the input device reported, while synthetic timestamps that do not follow real
     // time (test input) degrade to the arrival time.
     struct EventClock {
@@ -103,8 +105,14 @@ public:
         static double eventTime();        // mapped time of the newest pointer event (< 0: none yet)
         static double now();              // eventTime() + time since it arrived
         static bool pointPosition(int id, QPointF *scenePos);  // in the newest pointer event
+        static bool lifted();             // the newest pointer event released or cancelled a point
         // For tests: feed one event (timestamp, arrival ms) through the mapping; returns its time.
         static double map(double timestampMs, double arrivalMs);
+        // For tests that replay a device's event queue (events written while the GUI thread was
+        // busy arrive together, each with the time it was written): the next pointer event is
+        // taken to carry this timestamp. lastTimestamp(): the newest event's own timestamp (< 0: none).
+        static void stampNextEventForTest(double timestampMs);
+        static double lastTimestamp();
         static void resetForTest();
     };
 

@@ -22,6 +22,8 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - read-only `cards`, `sortedApps`, `openFolderId`, `query`, `searchProgress`, `folderProgress`; `searching` (bool)
   - `scrollLocked` (bool, set by the home pager while it holds a sideways swipe out of the library): the cards
     (`cardsFlick`, vertical only) and the list stop scrolling and drop a drag they began
+  - `keepReady` (bool, default false; the home screen sets it): the glass stays built while the library is hidden,
+    so showing it costs nothing (see below)
   - functions `launch(appId, iconItem)` (writes `ShellState.launchOrigin`/`launchingAppId`, emits `launchRequested`, calls `AppModel.launch`), `openFolder(cardId, fromItem)`, `closeFolder()`, `beginSearch()`, `endSearch()`
   - long-press menu (0.5 s on any app: card icon, folder icon, list row): `showMenu(appId, iconItem)`, `closeMenu()`,
     `addToHome(appId)`, `isOnHome(appId)`, read-only `menuOpen`, `menuAppId`. Rows "Open" and, only when the app has no
@@ -48,7 +50,11 @@ same arithmetic as the core Material, so the pixels match (screenshot diff again
 off). Before, each card was its own Material that re-captured and re-blurred the wallpaper (~6 offscreen passes) on
 every frame it moved, so paging to the library and scrolling it cost 55-81 passes per frame; now 1 while the
 wallpaper is still, 8-14 while it dims in (one blur for all). Scripted page swipe + scroll on xvfb/llvmpipe at 2.75x:
-23.2 -> 4.9 passes per frame on average, 48 -> 37 ms per frame. The blur only runs while the library is visible.
+23.2 -> 4.9 passes per frame on average, 48 -> 37 ms per frame. The blur only runs while the library is visible
+or `keepReady` is set. Without `keepReady` every show re-created the wallpaper capture, the blur and one glass patch
+with its mask layer per card, on the first frame of the swipe towards the library (xvfb/llvmpipe at 2.75x: 5 ms in
+the move handler and a 29-51 ms frame, against 5-7 ms for the frames around it; with `keepReady` 7-14 ms and nothing
+in the handler). The blurred copy is one texture at 1 px per point and re-blurs only when the wallpaper changes.
 Software renderer / Reduce Transparency: the Materials blur on their own. Guard: `test_glassSharesOneBlur`.
 
 ## ShellState

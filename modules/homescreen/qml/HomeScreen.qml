@@ -334,6 +334,17 @@ Item {
         else if (targetPage > maxPage()) goToPage(maxPage())
     }
 
+    // The App Library has been drawn once (off screen) with its current cards; see the library.
+    property bool libraryWarmed: false
+    readonly property bool libraryWarming: !libraryWarmed && content.visible && !stage.fingerTracking
+                                           && !pos.running && !zoomSpring.running && !unlockSpring.running
+    property int _warmFrames: 0
+    onLibraryWarmingChanged: _warmFrames = 0
+    Connections {
+        target: ShellState
+        function onDarkModeChanged() { root.libraryWarmed = false }    // other icons and glass
+    }
+
     // Dock and page control fade out towards the App Library and towards Today.
     readonly property real dockOpacity: (1 - Motion.clamp(pos.value - (pageCount - 1), 0, 1)) * (1 - Motion.clamp(-pos.value, 0, 1))
     // The dock also slides down 24 pt over the first half page towards Today / the App Library.
@@ -509,8 +520,26 @@ Item {
                 width: root.width
                 height: root.height
                 // stays alive during a drag out of it: the finger's grab lives in the library
-                visible: pos.value > root.pageCount - 1 + 0.001 || root.externalDrag
+                visible: pos.value > root.pageCount - 1 + 0.001 || root.externalDrag || root.libraryWarming
+                // Its glass is blurred before the first swipe towards it, not on the frame the
+                // page starts to follow the finger (see libraryWarmed).
+                keepReady: true
                 onLaunchRequested: (appId) => root.launchRequested(appId)
+                onCardsChanged: root.libraryWarmed = false
+            }
+            // The library is hidden until the pager reaches it, so its first frame used to be
+            // the first frame of the swipe into it: scene graph nodes for every card, icon
+            // textures with their mipmaps, glyphs and the glass shaders, all while the finger
+            // was moving. On the phone that one frame took longer than a light flick lasts: the
+            // page did not follow, and the flick was lost. The library is drawn once ahead of
+            // time instead, one page width off screen, while the home screen rests.
+            Connections {
+                target: root.Window.window
+                enabled: root.libraryWarming
+                function onFrameSwapped() {
+                    if (++root._warmFrames >= 2) root.libraryWarmed = true
+                    else root.Window.window.update()      // one more frame: the first may predate us
+                }
             }
 
             Item { id: dockLayerItem; objectName: "dockLayer"; anchors.fill: parent; z: 1; y: root.dockSlide }

@@ -18,6 +18,7 @@ Item {
     HomeScreen { id: home; anchors.fill: parent }
 
     TestCase {
+        id: tc
         name: "HomePaging"
         when: windowShown
 
@@ -83,6 +84,53 @@ Item {
                 wait(50)
             }
             return searched ? "search" : Math.round(home.pagePosition)
+        }
+
+        // A slow device: the first frame in which the page follows the finger takes `stallMs` on
+        // the GUI thread (what showing the App Library used to cost on the phone).
+        property int stallMs: 0
+        property bool stalled: false
+        Connections {
+            target: home
+            enabled: tc.stallMs > 0 && !tc.stalled
+            function onPagePositionChanged() {
+                tc.stalled = true
+                TestInput.stall(tc.stallMs)
+            }
+        }
+        // A touch stroke as the panel reports it: one report every `stepMs` of real time, each
+        // stamped when it was made. Reports made while the GUI thread is busy arrive together
+        // afterwards with their own times, and the finger lifts on time whatever the frames do.
+        function deviceStroke(x0, y0, dx, dy, ms) {
+            const n = Math.max(2, Math.round(ms / stepMs))
+            const seq = touchEvent(root)
+            seq.press(0, root, x0, y0).commit()
+            const t0 = TestInput.lastPointerTimestamp()
+            const start = Date.now()
+            let i = 1
+            while (i <= n) {
+                wait(stepMs)
+                const due = Math.min(n, Math.floor((Date.now() - start) / stepMs))
+                for (; i <= due; ++i) {
+                    TestInput.stampNextPointerEvent(t0 + i * stepMs)
+                    seq.move(0, root, x0 + dx * i / n, y0 + dy * i / n).commit()
+                }
+            }
+            // the lift is the panel's next report
+            while (Date.now() - start < (n + 1) * stepMs)
+                wait(1)
+            TestInput.stampNextPointerEvent(t0 + (n + 1) * stepMs)
+            seq.release(0, root, x0 + dx, y0 + dy).commit()
+        }
+        function pageAfterSlowFrame(from, x0, dx, ms, stall) {
+            home.goToPage(from, true)
+            settle()
+            stalled = false
+            stallMs = stall
+            deviceStroke(x0, 420, dx, 0, ms)
+            stallMs = 0
+            settle()
+            return Math.round(home.pagePosition)
         }
 
         // ------------------------------------------------------------ light flicks
@@ -215,6 +263,60 @@ Item {
                             verify(!cards.dragging, "the cards do not keep a drag the pager took")
                         }
             compare(failed.length, 0, failed.length + " of " + n + " flicks stayed in the library: " + failed.join("; "))
+        }
+        // Into the App Library as lightly as onto any other page, on a slow device too. On the
+        // phone the swipe towards the library was the hard one: the library was hidden until the
+        // pager reached it, so the first frame of that swipe built and uploaded all of it and
+        // took longer than a light flick lasts. The finger had lifted before the frame was done;
+        // its queued moves were then timed at the end of the stall, outside the velocity window
+        // of the moves before it, and the flick was released with velocity 0 and sprang back.
+        // Two parts: nothing is left to build when the swipe starts (next test), and a frame
+        // that is slow for any reason no longer costs the flick, in any direction (this test).
+        function test_lightFlicksSurviveASlowFrame() {
+            needsRealTime()
+            const lib = home.layoutModel.pageCount, last = lib - 1
+            const failed = []
+            let n = 0
+            for (const stall of [120, 200])
+                for (const s of [[30, 48], [40, 64], [60, 80]])
+                    for (const x of [196, 333]) {
+                        const tag = s[0] + " pt / " + s[1] + " ms, " + stall + " ms frame, x " + x
+                        let p = pageAfterSlowFrame(last, x, -s[0], s[1], stall)
+                        ++n
+                        if (p !== lib) failed.push("into the library " + tag + " -> " + p)
+                        p = pageAfterSlowFrame(middle, x, -s[0], s[1], stall)
+                        ++n
+                        if (p !== middle + 1) failed.push("next " + tag + " -> " + p)
+                        p = pageAfterSlowFrame(middle, x - s[0], s[0], s[1], stall)
+                        ++n
+                        if (p !== middle - 1) failed.push("prev " + tag + " -> " + p)
+                    }
+            compare(failed.length, 0, failed.length + " of " + n + " flicks did not page: " + failed.join("; "))
+        }
+        // The library is complete before a swipe can reach it: drawn once ahead of time while the
+        // home screen rests, its glass kept ready while it is hidden, and hidden again afterwards.
+        function test_libraryIsReadyBeforeTheSwipe() {
+            const library = findChild(home, "appLibraryPage")
+            tryVerify(() => home.libraryWarmed, 3000 * Session.timeoutScale, "the library is drawn once at rest")
+            verify(!library.visible, "and hidden again on a home page")
+            verify(library.keepReady && library.sharedBackdrop.active, "its glass stays ready while hidden")
+            // new cards (an app installed, a launch reordering them) are drawn again at rest
+            library.recordLaunch(library.sortedApps[library.sortedApps.length - 1].appId)
+            tryVerify(() => !home.libraryWarmed, 1000 * Session.timeoutScale, "changed cards are not yet drawn")
+            tryVerify(() => home.libraryWarmed && !library.visible, 3000 * Session.timeoutScale, "and are drawn at rest")
+            library.clearHistory()
+            // a finger on the screen puts the warm-up off: it never shares a frame with a gesture
+            home.libraryWarmed = false
+            const seq = touchEvent(root)
+            seq.press(0, root, 200, 420).commit()
+            wait(20)
+            seq.move(0, root, 220, 420).commit()      // a small drag, so that the release is not a tap
+            wait(120)
+            verify(!home.libraryWarmed && !library.visible, "not while a finger is down")
+            seq.release(0, root, 220, 420).commit()
+            settle()
+            tryVerify(() => home.libraryWarmed, 3000 * Session.timeoutScale)
+            compare(Math.round(home.pagePosition), middle)
         }
         // On the App Library a vertical stroke scrolls the cards and leaves the pager alone.
         function test_libraryScrollsVerticallyWithoutPaging() {
