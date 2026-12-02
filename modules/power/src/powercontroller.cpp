@@ -312,7 +312,9 @@ void PowerController::sleepNow()
 {
     auto *state = ShellState::instance();
     state->setProperty("powerMenuOpen", false);
-    if (!flag("locked"))
+    // While the setup assistant is running nothing is locked: a lock screen would be waiting
+    // under it when it finishes. The screen still turns off.
+    if (!flag("locked") && flag("setupComplete"))
         state->lock();
     applyScreen(false);
 }
