@@ -112,6 +112,18 @@ Item {
         }
     }
 
+    // A touch that lands while a page still coasts vertically would be taken by that page's Flickable
+    // (it grabs the press to stop itself), and the pager never saw the horizontal swipe that follows.
+    // Stop the coast first, so the touch starts clean and either direction wins as usual. A passive
+    // handler over the pager: it observes presses and leaves them to the items below.
+    Item {
+        objectName: "coastStopper"
+        anchors.fill: parent
+        PointHandler {
+            onActiveChanged: if (active && home.currentView) home.currentView.stopFlick()
+        }
+    }
+
     EmptyState {
         objectName: "emptyState"
         visible: home.ids.length === 0

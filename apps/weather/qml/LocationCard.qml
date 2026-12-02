@@ -8,6 +8,9 @@ import "Format.js" as Fmt
 
 Item {
     id: card
+    Accessible.role: Accessible.Button
+    Accessible.name: card.loc ? card.loc.name + (card.fc ? ", " + Math.round(card.imperial ? Fmt.toF(card.fc.current.temp) : card.fc.current.temp) + " degrees, " + card.fc.current.text : "") : ""
+    Accessible.onPressAction: if (card.edit < 0.01) card.clicked()
     property var loc
     property var fc: null
     property bool imperial: false

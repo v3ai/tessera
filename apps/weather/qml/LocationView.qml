@@ -47,6 +47,8 @@ Item {
     signal detailRequested(string metric, int day)
 
     function scrollToTop() { scroll.contentY = 0 }
+    // Stops a vertical coast (a new touch is about to start; see HomeView's pager).
+    function stopFlick() { scroll.cancelFlick() }
     // The pinned header line in the coordinates of a card whose top is `yInCards` inside the card column.
     function stickFor(yInCards) { return view.headerBottom - (cardsHost.y + yInCards - view.scrollY) }
 

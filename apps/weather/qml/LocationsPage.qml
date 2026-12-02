@@ -251,6 +251,7 @@ Page {
                             onTriggered: (name) => { if (name === "remove") page.store.removeLocation(slot.modelData.id) }
                             LocationCard {
                                 id: card
+                                objectName: "locationCard"
                                 width: parent.width
                                 edit: page.editMix
                                 loc: slot.modelData

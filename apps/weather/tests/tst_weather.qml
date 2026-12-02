@@ -165,6 +165,20 @@ TestCase {
         compare(h.pager.currentIndex, 0)
     }
 
+    // A swipe right after a vertical scroll, while the page still coasts, must page (the page's
+    // Flickable used to take that first press for itself).
+    function test_swipeWhileThePageStillCoasts() {
+        const a = app()
+        const h = home(a)
+        const scroll = findChild(pageItem(a, 0), "weatherScroll")
+        verify(scroll)
+        drag(Qt.point(300, 600), Qt.point(300, 200), 4)         // fast upward scroll: it keeps coasting
+        verify(scroll.contentY > 0)
+        verify(scroll.flicking, "the page is coasting")
+        drag(Qt.point(330, 700), Qt.point(60, 700), 12)
+        tryCompare(h.pager, "currentIndex", 1, 3000)
+    }
+
     function test_pageDotsJump() {
         const a = app()
         const h = home(a)
@@ -656,6 +670,15 @@ TestCase {
         a.nav.pop()
         tryCompare(a.nav, "depth", 1, 3000)
         tryVerify(() => home(a).ids.length === 3, 2000)
+    }
+
+    function test_placeCardsAreAccessibleButtons() {
+        const a = app()
+        const page = openPlaces(a)
+        const card = findChild(findChild(page, "place0"), "locationCard")
+        compare(card.Accessible.role, Accessible.Button)
+        verify(card.Accessible.name.indexOf("Lisbon") === 0)
+        verify(card.Accessible.name.indexOf("21") > 0)
     }
 
     function test_placeCardsFollowTheSpec() {
