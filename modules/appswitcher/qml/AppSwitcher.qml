@@ -36,6 +36,11 @@ Item {
     // The finger rested long enough: cards are shown (switcher while dragging).
     property bool paused: false
     readonly property bool cardsShown: mode === "switcher" || paused || aCards.value > 0.01
+    // Cards pre-allocate their offscreen layers (see SwitcherCard.warm) from the
+    // first touch on the home-bar strip until the gesture ends, so the first
+    // frames of the gesture only move textures instead of creating them.
+    property bool touching: false
+    readonly property bool warm: (touching && mode === "idle") || mode === "drag" || mode === "homedrag"
     readonly property alias cards: cardModel
     readonly property int cardCount: cardModel.count
     property var slots: []
@@ -1613,6 +1618,20 @@ Item {
         repeat: true
         running: (root.gKind === "home" || root.gKind === "hhome") && !root.paused
         onTriggered: root.probePause()
+    }
+
+    // Passive: sees the touch down before the gesture claims it (warm-up only).
+    Item {
+        objectName: "homeBarTouchZone"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: gesture.thickness
+        enabled: gesture.enabled
+        PointHandler {
+            id: barTouch
+            onActiveChanged: root.touching = active
+        }
     }
 
     EdgeSwipeArea {

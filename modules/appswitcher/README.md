@@ -145,3 +145,12 @@ build/bin/tessera-shot --windows notes --script '[{"drag":{"from":[196,848],"to"
 build/bin/tessera-shot --windows browser,notes --script modules/appswitcher/tests/gestures/pause-switcher.json --out /tmp/x.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```
+
+## First-frame warm-up
+
+A passive touch handler on the home-bar strip (`homeBarTouchZone`) sets `AppSwitcher.touching` on
+touch-down. While `warm` (touching on idle, or `drag`/`homedrag`) the newest four cards enable their
+clip layer and stay visible at opacity 0.001, so the offscreen textures exist before the finger has
+moved and the first gesture frames only move them. The hero keeps a full-size texture while it is
+larger than 0.45 so the zoom does not re-allocate it at every scale bucket. No effect on the software
+renderer.

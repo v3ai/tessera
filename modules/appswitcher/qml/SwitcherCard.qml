@@ -73,7 +73,9 @@ Item {
 
     readonly property bool shown: !dismissed && (isHero || isNeighbor
                                                  || (sw.cardsShown && q >= -sw.maxDepth && cx - cardW * s / 2 < sw.width))
-    visible: shown && a > 0.001
+    // Pre-allocate the clip layer of the newest cards before a gesture needs it.
+    readonly property bool warm: sw.warm && index < 4 && !dismissed && GraphicsInfo.api !== GraphicsInfo.Software
+    visible: (shown && a > 0.001) || warm
     width: parent ? parent.width : 0      // container only; the body carries the pixels
     height: parent ? parent.height : 0
     // Newer cards (right) are drawn over older ones (left).
@@ -88,7 +90,7 @@ Item {
         x: card.cx - width / 2
         y: card.cy - height / 2
         scale: card.s
-        opacity: card.a
+        opacity: shown || !warm ? card.a : 0.001   // not zero: Qt skips the layer at 0
         transformOrigin: Item.Center
 
         // Radius in card space, quantised so the mask only re-renders when it
@@ -105,7 +107,10 @@ Item {
                                         && (card.isHero || card.isNeighbor || (card.q > -1.6 && card.q < 1.6))
                                         && GraphicsInfo.api !== GraphicsInfo.Software
         // Texture at on-screen resolution, bucketed so it is not reallocated per frame.
-        readonly property real texScale: Math.min(1, Math.ceil(card.s * 8) / 8)
+        // The hero (and quick-switch neighbour) keep the full-size texture while the card is
+        // big, so the zoom does not re-allocate and re-render it at every bucket step.
+        readonly property real texScale: (card.isHero || card.isNeighbor) && card.s > 0.45
+                                         ? 1 : Math.min(1, Math.ceil(card.s * 8) / 8)
         readonly property size texSize: Qt.size(Math.max(16, Math.round(card.cardW * texScale * Screen.devicePixelRatio)),
                                                 Math.max(16, Math.round(card.cardH * texScale * Screen.devicePixelRatio)))
 
@@ -131,7 +136,7 @@ Item {
         Item {
             id: content
             anchors.fill: parent
-            layer.enabled: body.rounded
+            layer.enabled: body.rounded || card.warm
             layer.smooth: true
             layer.textureSize: body.texSize
             layer.effect: ShaderEffect {

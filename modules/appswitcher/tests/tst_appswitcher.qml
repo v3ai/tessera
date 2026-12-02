@@ -175,6 +175,26 @@ Item {
             verify(pill.visible)
         }
 
+        // The cards pre-allocate their layers from the touch-down on the home-bar strip (first
+        // gesture frames must not create them), and let go again when the touch ends.
+        function test_warmFromHomeBarTouch() {
+            AppModel.launch(notes)
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(!switcher.warm)
+            mousePress(root, 196, 845)
+            verify(switcher.warm, "warm on touch-down, before any movement")
+            compare(switcher.mode, "idle")
+            mouseRelease(root, 196, 845)
+            verify(!switcher.warm, "a tap on the strip lets go again")
+            mousePress(root, 196, 845)
+            for (var i = 1; i <= 6; ++i) {
+                mouseMove(root, 196, 845 - i * 15)
+                wait(5)
+            }
+            verify(switcher.warm, "stays warm while the gesture runs")
+            mouseRelease(root, 196, 755)
+        }
+
         function test_swipeUpGoesHome() {
             AppModel.launch(notes)
             verify(ShellState.appVisible)
