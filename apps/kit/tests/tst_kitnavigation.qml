@@ -425,10 +425,15 @@ TestCase {
         verify(p1 > 0.05 && p1 <= p0 + 0.01, "grabbed at " + p0 + " now " + p1)
         wait(150)
         verify(Math.abs(nav.progress - p1) < 0.02, "held at " + p1 + " now " + nav.progress)
-        mouseMove(nav, 30 - 0.2 * nav.width, 400, 10)   // drag back left: page moves back in
+        // Drag back left until the page is well past half way in: then the release keeps it
+        // whatever the release velocity reads. On a slow host the pop runs further before the
+        // grab, a fixed 0.2 w could leave the page short of half way, and when the host took
+        // over 80 ms to lift the finger (release velocity 0) the pop went on (QEMU: depth 1).
+        const backX = 30 - Math.max(0.2, 0.8 - p1) * nav.width
+        mouseMove(nav, backX, 400, 10)
         wait(50)
-        verify(nav.progress > p1 + 0.1, "follows finger " + nav.progress)
-        mouseRelease(nav, 30 - 0.2 * nav.width, 400)
+        verify(nav.progress > Math.max(p1 + 0.1, 0.7), "follows finger " + nav.progress)
+        mouseRelease(nav, backX, 400)
         tryVerify(() => !nav.busy, 3000)
         compare(nav.depth, 2)
         compare(nav.progress, 1)
