@@ -381,8 +381,13 @@ Item {
     }
     CameraSources { id: cameraSources }
 
+    property var _tried: []                // backends tried since the start / the last Retry
     function _loadViewfinder(kind) {
+        // The one in use lets go of the camera before the next one opens it.
+        if (vf && vf.release)
+            vf.release()
         backend = kind
+        _tried = _tried.concat([kind])
         if (kind === "mock")
             viewfinderLoader.setSource("MockViewfinder.qml", { ctl: root })
         else if (kind === "qt")
@@ -404,17 +409,61 @@ Item {
         // Only now does anything look at the real cameras (never in mock mode).
         sources.probe()
         _loadViewfinder(sources.backend)
+        // No camera yet: the PipeWire node / libcamera device may come up a moment after login.
+        if (sources.backend === "none")
+            probeRetry.start()
     }
-    // Qt Multimedia opened the device but it does not work: use the app's own pipeline instead.
-    Connections {
-        target: root.vf
-        function onBackendFailed(message) {
-            if (root.backend === "qt" && root.sources.fallback !== "" && !root.recording) {
-                console.info("camera: Qt Multimedia path failed (" + message + "), using the " + root.sources.fallback + " pipeline")
-                root._loadViewfinder(root.sources.fallback)
+    Timer {
+        id: probeRetry
+        objectName: "probeRetry"
+        interval: 1500
+        repeat: true
+        property int left: 4
+        onTriggered: {
+            root.sources.reprobe()
+            if (root.sources.backend !== "none") {
+                stop()
+                root.sources.log("camera: found a camera on probe retry, backend " + root.sources.backend)
+                root._loadViewfinder(root.sources.backend)
+            } else if (--left <= 0) {
+                stop()
             }
         }
     }
+    // The backend in use does not work here (every attempt of the own pipeline failed, or Qt
+    // Multimedia errored / gave no frame): the next one that was not tried yet, else the error screen.
+    Connections {
+        target: root.vf
+        function onBackendFailed(message) {
+            const next = root.sources.fallback
+            if (next !== "" && root._tried.indexOf(next) < 0 && !root.recording && root.backendOverride === "") {
+                root.sources.log("camera: backend " + root.backend + " failed (" + message + "), trying " + next)
+                root._loadViewfinder(next)
+            } else {
+                root.sources.log("camera: backend " + root.backend + " failed (" + message + "), nothing left to try")
+            }
+        }
+    }
+    // Retry on the error screen: look for cameras again and start over from the first backend.
+    function retryCamera() {
+        if (backendOverride !== "" || store.useMockCamera) {
+            _tried = [backend]
+            if (vf)
+                vf.retry()
+            return
+        }
+        sources.log("camera: retry asked")
+        _tried = []
+        sources.reprobe()
+        if (sources.backend !== backend || !vf)
+            _loadViewfinder(sources.backend)
+        else {
+            _tried = [backend]
+            vf.retry()
+        }
+    }
+    readonly property string cameraError: vf && vf.errorText !== undefined ? vf.errorText : ""
+    readonly property bool cameraStarting: probeRetry.running || (!!vf && vf.starting === true)
 
     clip: true
 
@@ -781,11 +830,12 @@ Item {
         y: frame.y
         width: frame.width
         height: frame.height
-        visible: !root.cameraReady
+        visible: !root.cameraReady || (root.cameraStarting && !!root.vf && !root.vf.streaming)
         Column {
             anchors.centerIn: parent
             spacing: KitTheme.spacing.m
             width: parent.width - 64
+            visible: !root.cameraStarting || root.cameraError !== ""
             Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 44
@@ -798,20 +848,57 @@ Item {
                 }
             }
             Text {
+                objectName: "noCameraTitle"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: "No camera available"
+                text: root.cameraError !== "" ? "Camera unavailable" : "No camera available"
                 font: KitTheme.title3
                 color: "white"
             }
+            // The GStreamer / libcamera / Qt Multimedia message itself: what to report.
             Text {
+                objectName: "cameraErrorText"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                text: root.loadFailed ? "The camera service could not be started." : "Check that a camera is connected and that this app may use it."
+                text: root.cameraError !== "" ? root.cameraError
+                      : (root.loadFailed ? "The camera service could not be started." : "Check that a camera is connected and that this app may use it.")
                 font: KitTheme.subheadline
                 color: Qt.rgba(1, 1, 1, 0.6)
             }
+            Text {
+                objectName: "cameraErrorDetail"
+                width: parent.width
+                visible: root.cameraError !== "" && text !== ""
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WrapAnywhere
+                maximumLineCount: 4
+                elide: Text.ElideRight
+                text: root.vf && root.vf.errorDetail ? root.vf.errorDetail : ""
+                font: KitTheme.caption2
+                color: Qt.rgba(1, 1, 1, 0.4)
+            }
+            KitButton {
+                id: retryButton
+                objectName: "cameraRetry"
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: root.cameraError !== "" || (root.backend === "none" && !root.loadFailed)
+                text: "Retry"
+                style: "gray"
+                size: "small"
+                onClicked: {
+                    KitHaptics.selection()
+                    root.retryCamera()
+                }
+            }
+        }
+        // Still trying (another size, another source, the camera was busy): a spinner, no verdict yet.
+        Spinner {
+            objectName: "cameraStarting"
+            anchors.centerIn: parent
+            size: 28
+            color: Qt.rgba(1, 1, 1, 0.6)
+            running: root.cameraStarting && root.cameraError === ""
         }
     }
 

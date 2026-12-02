@@ -15,7 +15,6 @@
 #include <QVideoFrameFormat>
 #include <memory>
 
-Q_LOGGING_CATEGORY(lcPipeline, "tessera.camera.pipeline", QtWarningMsg)
 
 using namespace gstrt;
 
@@ -269,6 +268,16 @@ PipelineCamera::PipelineCamera(QObject *parent)
         m_maxSize = env;
     m_busTimer.setInterval(30);
     connect(&m_busTimer, &QTimer::timeout, this, &PipelineCamera::pollBus);
+    m_firstFrameTimer.setSingleShot(true);
+    connect(&m_firstFrameTimer, &QTimer::timeout, this, [this] {
+        if (!m_pipeline || m_gotFrame || m_recording)
+            return;
+        BusError e;
+        e.message = QStringLiteral("No picture from the camera within %1 s").arg(m_firstFrameTimeout / 1000.0);
+        attemptFailed(e);
+    });
+    m_retryTimer.setSingleShot(true);
+    connect(&m_retryTimer, &QTimer::timeout, this, &PipelineCamera::tryAttempt);
 }
 
 PipelineCamera::~PipelineCamera()
@@ -283,6 +292,7 @@ PipelineCamera::~PipelineCamera()
             QThread::msleep(20);
         }
     }
+    m_retryTimer.stop();
     stop();
 }
 
@@ -293,7 +303,19 @@ void PipelineCamera::setSource(const QString &s)
     m_source = s;
     emit sourceChanged();
     if (!m_recording) {
-        stop();
+        reset();
+        sync();
+    }
+}
+
+void PipelineCamera::setCandidates(const QVariantList &list)
+{
+    if (list == m_candidates)
+        return;
+    m_candidates = list;
+    emit sourceChanged();
+    if (!m_recording) {
+        reset();
         sync();
     }
 }
@@ -305,7 +327,7 @@ void PipelineCamera::setDevice(const QString &d)
     m_device = d;
     emit deviceChanged();
     if (!m_recording) {
-        stop();
+        reset();
         sync();
     }
 }
@@ -316,6 +338,9 @@ void PipelineCamera::setActive(bool on)
         return;
     m_active = on;
     emit activeChanged();
+    // Back in front after a failure: the camera may be free now, start over.
+    if (on && m_state == QLatin1String("failed"))
+        reset();
     sync();
 }
 
@@ -333,8 +358,8 @@ void PipelineCamera::setMaxSize(int px)
         return;
     m_maxSize = px;
     emit maxSizeChanged();
-    if (!m_recording && m_pipeline) {
-        stop();
+    if (!m_recording) {
+        reset();
         sync();
     }
 }
@@ -347,12 +372,27 @@ void PipelineCamera::setAudioSource(const QString &s)
     emit audioSourceChanged();
 }
 
+void PipelineCamera::setFirstFrameTimeout(int ms)
+{
+    if (ms == m_firstFrameTimeout || ms < 100)
+        return;
+    m_firstFrameTimeout = ms;
+    emit diagnosticsChanged();
+}
+
+static bool isTestSource(const QString &source)
+{
+    return source == QLatin1String("test") || source.startsWith(QLatin1String("test-"));
+}
+
 bool PipelineCamera::sourceAvailable(const QString &source)
 {
     if (!api() || !hasElement("appsink") || !hasElement("videoconvert"))
         return false;
-    if (source == QLatin1String("test"))
-        return hasElement("videotestsrc");
+    if (source == QLatin1String("test-unnegotiated"))
+        return hasElement("fakesrc");
+    if (isTestSource(source))
+        return hasElement("videotestsrc") && hasElement("videoscale");
     if (source == QLatin1String("libcamera"))
         return hasElement("libcamerasrc");
     if (source == QLatin1String("pipewire")) {
@@ -366,9 +406,24 @@ bool PipelineCamera::sourceAvailable(const QString &source)
     return false;
 }
 
+QVariantList PipelineCamera::effectiveCandidates() const
+{
+    QVariantList list;
+    const QVariantList in = m_candidates.isEmpty() && !m_source.isEmpty()
+                                ? QVariantList { QVariantMap { { QStringLiteral("source"), m_source },
+                                                               { QStringLiteral("device"), m_device } } }
+                                : m_candidates;
+    for (const QVariant &v : in) {
+        const QVariantMap c = v.toMap();
+        if (sourceAvailable(c.value(QStringLiteral("source")).toString()))
+            list << c;
+    }
+    return list;
+}
+
 bool PipelineCamera::available() const
 {
-    return !m_source.isEmpty() && sourceAvailable(m_source);
+    return !effectiveCandidates().isEmpty();
 }
 
 QString PipelineCamera::videoExtension() const
@@ -387,6 +442,104 @@ QString PipelineCamera::encoderDescription()
                                        QString::fromLatin1(e->muxer).section(QLatin1Char(' '), 0, 0));
 }
 
+QString PipelineCamera::attempt() const
+{
+    if (m_attemptIndex < 0 || m_attemptIndex >= m_attempts.size())
+        return QString();
+    const Attempt &at = m_attempts.at(m_attemptIndex);
+    return QStringLiteral("%1%2 %3 (%4/%5)")
+        .arg(at.source, at.device.isEmpty() ? QString() : QStringLiteral(" '%1'").arg(at.device), at.label)
+        .arg(m_attemptIndex + 1)
+        .arg(m_attempts.size());
+}
+
+static QString sizeCaps(const QSize &s)
+{
+    return QStringLiteral("capsfilter caps=\"video/x-raw,width=(int)%1,height=(int)%2\"").arg(s.width()).arg(s.height());
+}
+
+QList<PipelineCamera::Attempt> PipelineCamera::ladder(const QVariantList &candidates, int maxSize)
+{
+    const QString limit = QStringLiteral("capsfilter caps=\"video/x-raw,width=(int)[16,%1],height=(int)[16,%1]\"").arg(maxSize);
+    QList<Attempt> list;
+    for (const QVariant &v : candidates) {
+        const QVariantMap c = v.toMap();
+        const QString source = c.value(QStringLiteral("source")).toString();
+        const QString device = c.value(QStringLiteral("device")).toString();
+        if (source.isEmpty())
+            continue;
+        QList<QSize> sizes;
+        // What the device lists (fixed sizes only), within maxSize, the three largest.
+        for (const QVariant &s : c.value(QStringLiteral("sizes")).toList()) {
+            const QSize size = s.toSize();
+            if (!size.isEmpty() && qMax(size.width(), size.height()) <= maxSize && !sizes.contains(size) && sizes.size() < 3)
+                sizes << size;
+        }
+        for (const QSize &s : std::as_const(sizes))
+            list << Attempt { source, device, sizeCaps(s), QStringLiteral("%1x%2").arg(s.width()).arg(s.height()) };
+        list << Attempt { source, device, limit, QStringLiteral("fit") };
+        for (const QSize &s : { QSize(1280, 720), QSize(640, 480) }) {
+            if (qMax(s.width(), s.height()) <= maxSize && !sizes.contains(s))
+                list << Attempt { source, device, sizeCaps(s), QStringLiteral("%1x%2").arg(s.width()).arg(s.height()) };
+        }
+        // Square pixels: without them videoscale meets the limit by squashing (2592x1944 -> 640x640
+        // with a 4:3 pixel aspect, which the video sink draws distorted).
+        list << Attempt { source, device,
+                          QStringLiteral("videoconvert name=hconv ! videoscale name=hscale ! capsfilter caps=\"video/x-raw,"
+                                         "width=(int)[16,%1],height=(int)[16,%1],pixel-aspect-ratio=(fraction)1/1\"")
+                              .arg(maxSize),
+                          QStringLiteral("any") };
+    }
+    return list;
+}
+
+bool PipelineCamera::isBusyError(const QString &domain, int code, const QString &message, const QString &debug)
+{
+    // GST_RESOURCE_ERROR_BUSY; libcamerasrc: "Camera '...' is already in use."; V4L2 / media graph:
+    // "Device or resource busy", "Resource busy" (EBUSY).
+    if (domain == QLatin1String("gst-resource-error-quark") && code == 4)
+        return true;
+    for (const QString &t : { message, debug }) {
+        const QString l = t.toLower();
+        if (l.contains(QLatin1String("already in use")) || l.contains(QLatin1String("resource busy"))
+            || l.contains(QLatin1String("is busy")) || l.contains(QLatin1String("ebusy")))
+            return true;
+    }
+    return false;
+}
+
+QList<PipelineCamera::Attempt> PipelineCamera::buildAttempts() const
+{
+    QVariantList candidates = effectiveCandidates();
+    // The sizes each device lists, when the caller did not say.
+    for (QVariant &v : candidates) {
+        QVariantMap c = v.toMap();
+        const QString source = c.value(QStringLiteral("source")).toString();
+        if (c.contains(QStringLiteral("sizes")) || isTestSource(source))
+            continue;
+        const QString device = c.value(QStringLiteral("device")).toString();
+        for (const DeviceInfo &d : videoDevices()) {
+            if (d.kind == source && (device.isEmpty() || d.name == device)) {
+                QVariantList sizes;
+                for (const QSize &s : d.sizes)
+                    sizes << s;
+                c.insert(QStringLiteral("sizes"), sizes);
+                break;
+            }
+        }
+        v = c;
+    }
+    return ladder(candidates, m_maxSize);
+}
+
+void PipelineCamera::setState(const QString &s)
+{
+    if (s == m_state)
+        return;
+    m_state = s;
+    emit diagnosticsChanged();
+}
+
 void PipelineCamera::setStreaming(bool on)
 {
     if (on == m_streaming)
@@ -403,15 +556,152 @@ void PipelineCamera::setError(const QString &e)
     emit errorStringChanged();
 }
 
+void PipelineCamera::setDetail(const BusError &e)
+{
+    QStringList parts;
+    if (!e.element.isEmpty())
+        parts << QStringLiteral("from %1").arg(e.element);
+    if (!e.domain.isEmpty())
+        parts << QStringLiteral("%1 %2").arg(e.domain).arg(e.code);
+    if (!e.debug.isEmpty())
+        parts << e.debug;
+    m_errorDetail = parts.join(QLatin1String("; "));
+    emit diagnosticsChanged();
+}
+
+// Forgets the ladder and any failure: the next sync() starts from the first attempt.
+void PipelineCamera::reset()
+{
+    m_retryTimer.stop();
+    stop();
+    m_attempts.clear();
+    m_attemptIndex = -1;
+    m_busyRetries = 0;
+    m_restarts = 0;
+    m_attemptLog.clear();
+    m_errorDetail.clear();
+    setError(QString());
+    setState(QStringLiteral("idle"));
+    emit diagnosticsChanged();
+}
+
+void PipelineCamera::retry()
+{
+    if (m_recording)
+        return;
+    qCInfo(lcCamera, "retry: starting over");
+    bool real = false;
+    for (const QVariant &v : effectiveCandidates())
+        real |= !isTestSource(v.toMap().value(QStringLiteral("source")).toString());
+    if (real)
+        videoDevices(true);                     // a camera that came up since
+    reset();
+    sync();
+}
+
 // Brings the pipeline in line with `active` (never touches a recording in progress).
 void PipelineCamera::sync()
 {
     if (m_recording)
         return;
-    if (m_active && !m_pipeline && available())
-        start(false);
-    else if (!m_active && m_pipeline)
-        stop();
+    if (!m_active) {
+        m_retryTimer.stop();
+        if (m_pipeline)
+            stop();
+        if (m_state != QLatin1String("failed"))
+            setState(QStringLiteral("idle"));
+        return;
+    }
+    if (m_pipeline || m_retryTimer.isActive() || m_state == QLatin1String("failed"))
+        return;
+    if (m_attempts.isEmpty() || m_attemptIndex < 0)
+        beginStreaming();
+    else
+        tryAttempt();                           // the one that worked (after a recording, say)
+}
+
+void PipelineCamera::beginStreaming()
+{
+    m_attempts = buildAttempts();
+    m_attemptIndex = 0;
+    m_busyRetries = 0;
+    m_restarts = 0;
+    m_attemptLog.clear();
+    if (m_attempts.isEmpty())
+        return;                                 // not available: nothing to try
+    qCInfo(lcCamera, "starting the camera: %d attempt(s), max size %d", int(m_attempts.size()), m_maxSize);
+    tryAttempt();
+}
+
+// Starts m_attempts[m_attemptIndex]; on failure attemptFailed() moves on.
+void PipelineCamera::tryAttempt()
+{
+    if (m_recording || !m_active || m_pipeline)
+        return;
+    if (m_attemptIndex < 0 || m_attemptIndex >= m_attempts.size()) {
+        giveUp();
+        return;
+    }
+    setState(QStringLiteral("starting"));
+    emit diagnosticsChanged();
+    if (start(false)) {
+        m_firstFrameTimer.start(m_firstFrameTimeout);
+        return;
+    }
+    BusError e = m_startError;
+    e.message = m_error;
+    attemptFailed(e);
+}
+
+// The attempt in use failed: the same one again shortly when the camera was busy (or it had been
+// streaming), otherwise the next one.
+void PipelineCamera::attemptFailed(const BusError &e)
+{
+    m_firstFrameTimer.stop();
+    const bool hadFrames = m_gotFrame;
+    stop();
+    const QString text = e.message.isEmpty() ? QStringLiteral("The camera stopped") : e.message;
+    setError(text);
+    setDetail(e);
+    const QString line = QStringLiteral("%1: %2%3").arg(attempt(), text,
+                                                       m_errorDetail.isEmpty() ? QString() : QStringLiteral(" [%1]").arg(m_errorDetail));
+    m_attemptLog << line;
+    qCInfo(lcCamera, "attempt failed: %s", qPrintable(line));
+    m_gotFrame = false;
+    if (!m_active)
+        return;
+    int delay = 0;
+    if (e.busy() && m_busyRetries < 4) {
+        delay = 500 << m_busyRetries;           // 0.5, 1, 2, 4 s: face unlock (<= 6 s) / PipeWire let go
+        ++m_busyRetries;
+        qCInfo(lcCamera, "the camera is busy: trying the same again in %d ms", delay);
+    } else if (hadFrames && m_restarts < 2) {
+        delay = 500;                            // it worked a moment ago: start it again
+        ++m_restarts;
+        qCInfo(lcCamera, "the stream stopped after it had run: restarting it in %d ms", delay);
+    } else {
+        ++m_attemptIndex;
+        m_busyRetries = 0;
+    }
+    if (m_attemptIndex >= m_attempts.size()) {
+        giveUp();
+        return;
+    }
+    setState(QStringLiteral("retrying"));
+    m_retryTimer.start(delay);                  // never from inside a bus poll / state change
+}
+
+void PipelineCamera::giveUp()
+{
+    m_retryTimer.stop();
+    m_firstFrameTimer.stop();
+    stop();
+    if (m_error.isEmpty())
+        setError(QStringLiteral("The camera could not be started"));
+    setState(QStringLiteral("failed"));
+    qCInfo(lcCamera, "every attempt failed (%d); last error: %s [%s]", int(m_attemptLog.size()), qPrintable(m_error),
+           qPrintable(m_errorDetail));
+    emit streamFailed(m_error);
 }
 
 QString PipelineCamera::recordBranch(QString *ext) const
@@ -443,32 +733,47 @@ QString PipelineCamera::recordBranch(QString *ext) const
     return branch;
 }
 
-Element *PipelineCamera::makeSource()
+Element *PipelineCamera::makeSource(const Attempt &at, QString *description)
 {
     const Api *a = api();
-    Element *src = nullptr;
-    if (m_source == QLatin1String("test")) {
+    QString desc;
+    if (at.source == QLatin1String("test") || at.source == QLatin1String("test-busy")) {
         // A 16:9 landscape pattern, like a sensor, within maxSize.
         const int w = qMin(1280, m_maxSize) / 16 * 16;
-        const QString desc = QStringLiteral("videotestsrc is-live=true pattern=smpte"
-                                            " ! capsfilter caps=\"video/x-raw,width=%1,height=%2,framerate=30/1\"")
-                                 .arg(w)
-                                 .arg(w * 9 / 16);
+        desc = QStringLiteral("videotestsrc is-live=true pattern=smpte"
+                              " ! capsfilter caps=\"video/x-raw,width=%1,height=%2,framerate=30/1\"")
+                   .arg(w)
+                   .arg(w * 9 / 16);
+    } else if (at.source == QLatin1String("test-large")) {
+        // Like a sensor that only streams its full size.
+        desc = QStringLiteral("videotestsrc is-live=true pattern=smpte"
+                              " ! capsfilter caps=\"video/x-raw,format=BGRx,width=2592,height=1944,framerate=10/1\"");
+    } else if (at.source == QLatin1String("test-unnegotiated")) {
+        // Buffers without caps: the first element that needs them stops with not-negotiated.
+        desc = QStringLiteral("fakesrc is-live=true sizetype=fixed sizemax=4096 filltype=zero");
+    }
+    if (!desc.isEmpty()) {
+        *description = desc;
         GErrorMirror *err = nullptr;
-        src = a->parseBinFromDescription(desc.toUtf8().constData(), 1, &err);
+        Element *src = a->parseBinFromDescription(desc.toUtf8().constData(), 1, &err);
         if (!src)
             setError(takeError(err));
         else if (err)
             takeError(err);
         return src;
     }
+    const QString factory = at.source == QLatin1String("libcamera") ? QStringLiteral("libcamerasrc") : QStringLiteral("pipewiresrc");
     for (const DeviceInfo &d : videoDevices()) {
-        if (d.kind == m_source && (m_device.isEmpty() || d.name == m_device))
+        if (d.kind == at.source && (at.device.isEmpty() || d.name == at.device)) {
+            *description = QStringLiteral("%1 (device '%2')").arg(factory, d.name);
             return a->deviceCreateElement(d.device, "vsrc");
+        }
     }
-    if (m_source == QLatin1String("libcamera"))
-        src = a->elementFactoryMake("libcamerasrc", "vsrc");
-    return src;
+    if (at.source == QLatin1String("libcamera")) {
+        *description = QStringLiteral("libcamerasrc (first camera)");
+        return a->elementFactoryMake("libcamerasrc", "vsrc");
+    }
+    return nullptr;
 }
 
 bool PipelineCamera::start(bool record)
@@ -476,8 +781,20 @@ bool PipelineCamera::start(bool record)
     const Api *a = api();
     if (!a || m_pipeline)
         return false;
+    if (m_attempts.isEmpty() || m_attemptIndex < 0 || m_attemptIndex >= m_attempts.size()) {
+        m_attempts = buildAttempts();
+        m_attemptIndex = 0;
+    }
+    if (m_attempts.isEmpty()) {
+        setError(QStringLiteral("No camera source"));
+        return false;
+    }
+    const Attempt at = m_attempts.at(m_attemptIndex);
     setError(QString());
     m_errorFrom.clear();
+    m_errorDetail.clear();
+    m_startError = BusError();
+    m_gotFrame = false;
 
     QString branch;
     if (record) {
@@ -488,56 +805,65 @@ bool PipelineCamera::start(bool record)
             return false;
         }
     }
-    const QString limit = QStringLiteral("capsfilter caps=\"video/x-raw,width=(int)[16,%1],height=(int)[16,%1]\"")
-                              .arg(m_maxSize);
+    if (at.source == QLatin1String("test-busy") && !record && m_testBusyLeft > 0) {
+        --m_testBusyLeft;
+        m_startError.element = QStringLiteral("vsrc");
+        m_startError.domain = QStringLiteral("gst-resource-error-quark");
+        m_startError.code = 4;
+        m_startError.message = QStringLiteral("Camera 'test' is already in use.");
+        m_startError.debug = QStringLiteral("test: the camera is held elsewhere");
+        setError(m_startError.message);
+        return false;
+    }
     const QString preview = QStringLiteral("videoconvert name=pconv ! %1 ! appsink name=sink max-buffers=2 drop=true sync=false")
                                 .arg(sinkCaps());
-
-    // First ask the source itself for a stream within maxSize; a source that cannot give one is
-    // scaled down instead.
-    for (const bool scale : { false, true }) {
-        Element *src = makeSource();
-        if (!src) {
-            if (m_error.isEmpty())
-                setError(QStringLiteral("No %1 camera").arg(m_source));
-            return false;
-        }
-        const QString head = scale ? QStringLiteral("videoscale name=pscale ! %1").arg(limit) : limit;
-        const QString desc = record ? QStringLiteral("%1 ! tee name=t t. ! queue leaky=downstream max-size-buffers=2 ! %2%3")
-                                          .arg(head, preview, branch)
-                                    : QStringLiteral("%1 ! %2").arg(head, preview);
-        qCDebug(lcPipeline, "pipeline: %s ! %s", qPrintable(m_source), qPrintable(desc));
-        GErrorMirror *err = nullptr;
-        Element *bin = a->parseBinFromDescription(desc.toUtf8().constData(), 1, &err);
-        if (!bin) {
-            a->objectUnref(src);
-            setError(takeError(err));
-            return false;
-        }
-        if (err)
-            takeError(err);                      // a warning (e.g. an unknown property): not fatal
-        m_pipeline = a->pipelineNew("tessera-camera");
-        a->binAdd(m_pipeline, src);
-        a->binAdd(m_pipeline, bin);
-        if (a->elementLink(src, bin))
-            break;
+    QString srcDesc;
+    Element *src = makeSource(at, &srcDesc);
+    if (!src) {
+        if (m_error.isEmpty())
+            setError(QStringLiteral("No %1 camera").arg(at.source));
+        return false;
+    }
+    const QString desc = record ? QStringLiteral("%1 ! tee name=t t. ! queue leaky=downstream max-size-buffers=2 ! %2%3")
+                                      .arg(at.head, preview, branch)
+                                : QStringLiteral("%1 ! %2").arg(at.head, preview);
+    m_description = QStringLiteral("%1 ! %2").arg(srcDesc, desc);
+    emit diagnosticsChanged();
+    qCInfo(lcCamera, "attempt %s%s: %s", qPrintable(attempt()), record ? " (recording)" : "", qPrintable(m_description));
+    GErrorMirror *err = nullptr;
+    Element *bin = a->parseBinFromDescription(desc.toUtf8().constData(), 1, &err);
+    if (!bin) {
+        a->objectUnref(src);
+        setError(takeError(err));
+        return false;
+    }
+    if (err)
+        takeError(err);                          // a warning (e.g. an unknown property): not fatal
+    m_pipeline = a->pipelineNew("tessera-camera");
+    a->binAdd(m_pipeline, src);
+    a->binAdd(m_pipeline, bin);
+    if (!a->elementLink(src, bin)) {
+        // The source cannot give anything this head accepts (caps do not intersect).
         a->objectUnref(m_pipeline);
         m_pipeline = nullptr;
-        if (scale) {
-            setError(QStringLiteral("Could not link the camera source"));
-            return false;
-        }
+        setError(QStringLiteral("The camera cannot stream %1")
+                     .arg(at.label == QLatin1String("fit") ? QStringLiteral("within %1 px").arg(m_maxSize) : at.label));
+        m_startError.debug = QStringLiteral("link failed: %1 ! %2").arg(srcDesc, at.head);
+        return false;
     }
     m_sink = a->binGetByName(m_pipeline, "sink");
     m_bus = a->elementGetBus(m_pipeline);
     m_run = true;
     m_framePending = false;
-    m_worker = std::thread([this] { pullLoop(); });
+    const int generation = ++m_generation;
+    m_worker = std::thread([this, generation] { pullLoop(generation); });
     m_busTimer.start();
     if (a->elementSetState(m_pipeline, StatePlaying) == ChangeFailure) {
-        const QString why = drainError();
-        setError(why.isEmpty() ? QStringLiteral("The camera could not be started") : why);
+        const QString why = drainError();          // also fills m_startError
+        const QString from = m_errorFrom;
         stop();
+        setError(why.isEmpty() ? QStringLiteral("The camera could not be started") : why);
+        m_errorFrom = from;
         return false;
     }
     return true;
@@ -547,6 +873,7 @@ void PipelineCamera::stop()
 {
     const Api *a = api();
     m_busTimer.stop();
+    m_firstFrameTimer.stop();
     if (!a || !m_pipeline) {
         setStreaming(false);
         return;
@@ -563,6 +890,7 @@ void PipelineCamera::stop()
     m_sink = nullptr;
     m_bus = nullptr;
     m_pipeline = nullptr;
+    ++m_generation;                               // frames still queued for the GUI are stale
     {
         QMutexLocker lock(&m_lastLock);
         m_last = QVideoFrame();
@@ -570,7 +898,7 @@ void PipelineCamera::stop()
     setStreaming(false);
 }
 
-void PipelineCamera::pullLoop()
+void PipelineCamera::pullLoop(int generation)
 {
     const Api *a = api();
     while (m_run) {
@@ -589,14 +917,14 @@ void PipelineCamera::pullLoop()
         }
         // Keep one frame in flight to the GUI thread at most; drop the rest.
         if (!m_framePending.exchange(true))
-            QMetaObject::invokeMethod(this, [this, frame] { deliver(frame); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(this, [this, frame, generation] { deliver(frame, generation); }, Qt::QueuedConnection);
     }
 }
 
-void PipelineCamera::deliver(const QVideoFrame &frame)
+void PipelineCamera::deliver(const QVideoFrame &frame, int generation)
 {
     m_framePending = false;
-    if (!m_pipeline)
+    if (!m_pipeline || generation != m_generation)
         return;
     if (m_videoSink)
         m_videoSink->setVideoFrame(frame);
@@ -606,27 +934,52 @@ void PipelineCamera::deliver(const QVideoFrame &frame)
     }
     ++m_frameCount;
     emit frameCountChanged();
+    if (!m_gotFrame) {
+        m_gotFrame = true;
+        m_firstFrameTimer.stop();
+        m_busyRetries = 0;
+        qCInfo(lcCamera, "streaming: %s, %dx%d %s", qPrintable(attempt()), frame.width(), frame.height(),
+               qPrintable(QVideoFrameFormat::pixelFormatToString(frame.pixelFormat())));
+    }
+    if (!m_recording)
+        setState(QStringLiteral("streaming"));
     setStreaming(true);
 }
 
-// First error waiting on the bus (the rest is dropped): its text, and in m_errorFrom the name of
-// the element that posted it.
+PipelineCamera::BusError PipelineCamera::takeBusError(Message *msg)
+{
+    const Api *a = api();
+    BusError e;
+    GErrorMirror *err = nullptr;
+    char *debug = nullptr;
+    a->messageParseError(msg, &err, &debug);
+    const ErrorInfo info = takeErrorInfo(err);
+    e.message = info.message;
+    e.domain = info.domain;
+    e.code = info.code;
+    e.debug = QString::fromUtf8(debug ? debug : "");
+    e.element = messageSourceName(msg);
+    a->gFree(debug);
+    qCInfo(lcCamera, "bus error from %s: %s [%s %d] debug: %s", qPrintable(e.element), qPrintable(e.message),
+           qPrintable(e.domain), e.code, qPrintable(e.debug));
+    return e;
+}
+
+// First error waiting on the bus (the rest is logged and dropped): its text; m_errorFrom and
+// m_errorDetail say where it came from.
 QString PipelineCamera::drainError()
 {
     const Api *a = api();
     QString text;
     m_errorFrom.clear();
     while (Message *msg = m_bus ? a->busPopFiltered(m_bus, MessageError) : nullptr) {
-        GErrorMirror *err = nullptr;
-        char *debug = nullptr;
-        a->messageParseError(msg, &err, &debug);
-        const QString t = takeError(err);
+        const BusError e = takeBusError(msg);
         if (text.isEmpty()) {
-            text = t;
-            m_errorFrom = messageSourceName(msg);
-            qCDebug(lcPipeline, "error from %s: %s (%s)", qPrintable(m_errorFrom), qPrintable(text), debug ? debug : "");
+            text = e.message;
+            m_errorFrom = e.element;
+            m_startError = e;
+            setDetail(e);
         }
-        a->gFree(debug);
         a->miniObjectUnref(msg);
     }
     return text;
@@ -665,7 +1018,7 @@ bool PipelineCamera::beginRecording()
         m_recClock.start();
         if (start(true))
             return true;
-        qCDebug(lcPipeline, "recording failed to start (%s): %s", qPrintable(m_errorFrom), qPrintable(m_error));
+        qCInfo(lcCamera, "recording failed to start (%s): %s", qPrintable(m_errorFrom), qPrintable(m_error));
         if (!nextRecordingSetup())
             return false;
     }
@@ -678,26 +1031,22 @@ void PipelineCamera::pollBus()
         return;
     while (Message *msg = a->busPopFiltered(m_bus, MessageError | MessageEos)) {
         const unsigned type = messageType(msg);
-        QString text;
+        BusError e;
         if (type & MessageError) {
-            GErrorMirror *err = nullptr;
-            char *debug = nullptr;
-            a->messageParseError(msg, &err, &debug);
-            text = takeError(err);
-            m_errorFrom = messageSourceName(msg);
-            qCDebug(lcPipeline, "error from %s: %s (%s)", qPrintable(m_errorFrom), qPrintable(text), debug ? debug : "");
-            a->gFree(debug);
+            e = takeBusError(msg);
+            m_errorFrom = e.element;
         }
         a->miniObjectUnref(msg);
         if (type & MessageEos) {
             if (m_recording) {
                 finishRecording(true);
             } else {
-                stop();
-                emit failed(QStringLiteral("The camera stopped"));
+                e.message = QStringLiteral("The camera stopped (end of stream)");
+                attemptFailed(e);
             }
             return;
         }
+        const QString text = e.message;
         if (m_recording) {
             // An error right after the start: the setup does not work here, try the next one.
             const bool early = m_recClock.isValid() && m_recClock.elapsed() < kRecordingSettleMs && !m_stopping;
@@ -715,9 +1064,7 @@ void PipelineCamera::pollBus()
             finishRecording(QFileInfo(m_recFile).size() > 0, text);
             return;
         }
-        setError(text);
-        stop();
-        emit failed(text.isEmpty() ? QStringLiteral("The camera stopped") : text);
+        attemptFailed(e);
         return;
     }
     // A stop that never finalises: give up after the timeout, keep whatever was written.

@@ -19,7 +19,14 @@ Item {
     readonly property bool front: ctl ? ctl.front : false
     readonly property real zoom: ctl ? ctl.zoom : 1
     readonly property bool videoMode: ctl ? ctl.mode === "video" : false
-    readonly property bool available: camera.available && camera.errorString === ""
+    // Usable until every attempt failed (attempts that fail on the way are retried in C++).
+    readonly property bool available: camera.available && camera.state !== "failed"
+    // Why there is no picture, for the error screen ("" while it works or still tries).
+    readonly property string errorText: camera.state === "failed" ? camera.errorString : ""
+    readonly property string errorDetail: camera.state === "failed" ? camera.errorDetail : ""
+    readonly property bool starting: camera.state === "starting" || camera.state === "retrying"
+    // Stops for good (before another backend takes the camera).
+    property bool released: false
     readonly property bool canFlip: available && sources.pipelineDeviceCount > 1
     readonly property bool flashSupported: false
     readonly property bool focusSupported: false
@@ -30,7 +37,7 @@ Item {
     readonly property bool recording: camera.recording
     readonly property bool streaming: camera.streaming
     readonly property string videoExtension: camera.videoExtension
-    readonly property int photoRotation: source === "test" ? 0 : sources.rotationFor(front)
+    readonly property int photoRotation: source.startsWith("test") ? 0 : sources.rotationFor(front)
     readonly property PipelineCamera camera: pipeline
 
     signal photoSaved(string path)
@@ -55,6 +62,8 @@ Item {
         camera.startRecording(path)
     }
     function stopRecording() { camera.stopRecording() }
+    function retry() { camera.retry() }
+    function release() { released = true }
     function focusAt(x, y) { }
     // Exposure bias and lock: recorded only (libcamerasrc controls are not wired up yet).
     property real exposureBias: 0
@@ -67,15 +76,20 @@ Item {
     PipelineCamera {
         id: pipeline
         objectName: "pipelineCamera"
-        source: root.source
-        device: root.source === "test" ? "" : root.sources.pipelineDevice(root.front)
-        active: root.ctl ? root.ctl.running : false
+        // libcamera then PipeWire for the camera on this side (CameraSources); a forced source
+        // ("test", "test-unnegotiated", ...) alone when the sources were not probed (tests).
+        candidates: root.source === "" ? []
+                    : (root.sources.probed && root.sources.backend !== "none"
+                       ? root.sources.pipelineCandidates(root.front)
+                       : [{ source: root.source, device: "" }])
+        active: root.ctl ? root.ctl.running && !root.released : false
         videoSink: output.videoSink
         onPhotoSaved: (path) => root.photoSaved(path)
         onPhotoFailed: (path, message) => root.photoFailed(path, message)
         onRecordingSaved: (path) => root.recordingSaved(path)
         onFailed: (message) => root.failed(message)
         onNotice: (message) => root.notice(message)
+        onStreamFailed: (message) => root.backendFailed(message)
     }
 
     VideoOutput {

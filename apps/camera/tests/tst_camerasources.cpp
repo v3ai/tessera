@@ -7,6 +7,8 @@
 #include <QTest>
 
 #include "camerasources.h"
+#include "gstruntime.h"
+#include "pipelinecamera.h"
 #include "mediastore.h"
 
 // Which camera devices the app may open (never a raw camera-subsystem node), front / back picking,
@@ -76,6 +78,81 @@ private Q_SLOTS:
         QVERIFY(s.qtDevice(false).isNull());
         QCOMPARE(s.pipelineDevice(true), QString());
         QCOMPARE(s.rotationFor(false), 0);
+        qunsetenv("TESSERA_CAMERA_PIPELINE");
+    }
+
+    // The own pipeline's attempts: the sizes the device lists (within maxSize, three at most), then
+    // "fit", the fixed ladder (without duplicates) and "any", per candidate source in order.
+    void ladder()
+    {
+        const QVariantList candidates {
+            QVariantMap { { QStringLiteral("source"), QStringLiteral("libcamera") },
+                          { QStringLiteral("device"), QStringLiteral("/base/soc@0/cci@ac4a000/i2c-bus@0/sensor@1a") },
+                          { QStringLiteral("sizes"), QVariantList { QSize(4000, 3000), QSize(1920, 1080), QSize(1280, 720),
+                                                                    QSize(1600, 1200), QSize(800, 600) } } },
+            QVariantMap { { QStringLiteral("source"), QStringLiteral("pipewire") }, { QStringLiteral("device"), QString() } },
+        };
+        const auto list = PipelineCamera::ladder(candidates, 1920);
+        QStringList labels;
+        for (const auto &a : list)
+            labels << a.source + QLatin1Char(' ') + a.label;
+        QCOMPARE(labels, (QStringList { QStringLiteral("libcamera 1920x1080"), QStringLiteral("libcamera 1280x720"),
+                                        QStringLiteral("libcamera 1600x1200"), QStringLiteral("libcamera fit"),
+                                        QStringLiteral("libcamera 640x480"), QStringLiteral("libcamera any"),
+                                        QStringLiteral("pipewire fit"), QStringLiteral("pipewire 1280x720"),
+                                        QStringLiteral("pipewire 640x480"), QStringLiteral("pipewire any") }));
+        QCOMPARE(list.first().device, QStringLiteral("/base/soc@0/cci@ac4a000/i2c-bus@0/sensor@1a"));
+        QCOMPARE(list.first().head, QStringLiteral("capsfilter caps=\"video/x-raw,width=(int)1920,height=(int)1080\""));
+        QVERIFY(list.at(3).head.contains(QStringLiteral("[16,1920]")));
+        // "any" converts and scales to square pixels within the limit.
+        QVERIFY(list.at(5).head.startsWith(QStringLiteral("videoconvert")));
+        QVERIFY(list.at(5).head.contains(QStringLiteral("pixel-aspect-ratio=(fraction)1/1")));
+        // A small limit drops the ladder sizes that do not fit.
+        QStringList small;
+        for (const auto &a : PipelineCamera::ladder({ candidates.at(1) }, 640))
+            small << a.label;
+        QCOMPARE(small, (QStringList { QStringLiteral("fit"), QStringLiteral("640x480"), QStringLiteral("any") }));
+        QVERIFY(PipelineCamera::ladder({}, 1920).isEmpty());
+    }
+
+    void busyErrors()
+    {
+        const QString res = QStringLiteral("gst-resource-error-quark");
+        QVERIFY(PipelineCamera::isBusyError(res, 4, QStringLiteral("x"), QString()));
+        QVERIFY(PipelineCamera::isBusyError(QString(), 0, QStringLiteral("Camera '/base/soc@0/cci@ac4a000/i2c-bus@0/sensor@1a' is already in use."), QString()));
+        QVERIFY(PipelineCamera::isBusyError(QStringLiteral("gst-stream-error-quark"), 1, QStringLiteral("Internal data stream error."),
+                                            QStringLiteral("Call to S_FMT failed for YUYV @ 8191x8191: Resource busy")));
+        QVERIFY(!PipelineCamera::isBusyError(QStringLiteral("gst-stream-error-quark"), 1, QStringLiteral("Internal data stream error."),
+                                             QStringLiteral("streaming stopped, reason not-negotiated (-4)")));
+        QVERIFY(!PipelineCamera::isBusyError(res, 3, QStringLiteral("Could not open resource for reading."), QString()));
+    }
+
+    void sizesInCaps()
+    {
+        const QString caps = QStringLiteral(
+            "video/x-raw, format=(string)NV12, width=(int)1280, height=(int)720; "
+            "video/x-raw, format=(string)BGRx, width=(int)[ 16, 4000, 2 ], height=(int)[ 16, 2256, 2 ]; "
+            "video/x-raw, format=(string)NV12, width=(int)4000, height=(int)2256; "
+            "video/x-raw, format=(string)BGRx, width=(int)1280, height=(int)720");
+        QCOMPARE(gstrt::sizesInCaps(caps), (QList<QSize> { QSize(4000, 2256), QSize(1280, 720) }));
+        QVERIFY(gstrt::sizesInCaps(QString()).isEmpty());
+    }
+
+    // Forced test source: one candidate, the test pattern.
+    void forcedTestCandidates()
+    {
+        qputenv("TESSERA_CAMERA_PIPELINE", "test");
+        CameraSources s;
+        s.probe();
+        if (s.backend() == QLatin1String("none")) {
+            qunsetenv("TESSERA_CAMERA_PIPELINE");
+            QSKIP("GStreamer with videotestsrc is not installed");
+        }
+        QCOMPARE(s.backend(), QStringLiteral("test"));
+        const QVariantList c = s.pipelineCandidates(false);
+        QCOMPARE(c.size(), 1);
+        QCOMPARE(c.first().toMap().value(QStringLiteral("source")).toString(), QStringLiteral("test"));
+        QCOMPARE(s.fallback(), QString());
         qunsetenv("TESSERA_CAMERA_PIPELINE");
     }
 

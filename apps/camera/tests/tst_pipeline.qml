@@ -189,6 +189,127 @@ TestCase {
         tryVerify(() => cam.frameCount > n + 3, 10000)
     }
 
+    // ---- the attempt ladder (fake sources that misbehave like a real camera) ----
+
+    // A source that only streams a size larger than maxSize (libcamera without a small mode): the
+    // sized heads cannot link, the last one ("any") converts and scales it down.
+    function test_ladderScalesWhatTheSourceGives() {
+        const host = make()
+        const cam = host.camera
+        cam.source = "test-large"
+        cam.active = true
+        tryVerify(() => cam.streaming, 10000, "no frames: " + cam.errorString + " / " + cam.attemptLog.join(" | "))
+        compare(cam.state, "streaming")
+        verify(cam.attempt.indexOf("any") >= 0, cam.attempt)
+        verify(Math.max(cam.frameSize.width, cam.frameSize.height) <= 640, "" + cam.frameSize)
+        compare(cam.frameSize.width * 3, cam.frameSize.height * 4)       // 4:3 kept
+        verify(cam.attemptLog.length >= 2, cam.attemptLog.join(" | "))
+        verify(cam.attemptLog[0].indexOf("cannot stream") >= 0, cam.attemptLog[0])
+        verify(cam.pipelineDescription.indexOf("videoscale") >= 0, cam.pipelineDescription)
+    }
+
+    // Buffers without caps: every head ends in "Internal data stream error ... not-negotiated".
+    // The camera says so (message + debug string), reports it once and starts over on retry().
+    function test_unnegotiableSourceFailsWithTheMessage() {
+        const host = make()
+        const cam = host.camera
+        const failed = createTemporaryQmlObject("import QtTest; SignalSpy { signalName: \"streamFailed\" }", tc)
+        failed.target = cam
+        cam.source = "test-unnegotiated"
+        verify(cam.available)
+        cam.active = true
+        failed.wait(10000)
+        compare(cam.state, "failed")
+        compare(cam.streaming, false)
+        verify(cam.errorString !== "")
+        const log = cam.attemptLog.join(" | ")
+        compare(cam.attemptLog.length, 3, log)                 // fit, 640x480, any
+        verify(log.indexOf("not-negotiated") >= 0, log)
+        verify(cam.errorDetail.indexOf("not-negotiated") >= 0, cam.errorDetail)
+        verify(cam.pipelineDescription.indexOf("fakesrc") === 0, cam.pipelineDescription)
+        wait(300)
+        compare(failed.count, 1)                               // no retry loop on its own
+        cam.retry()
+        failed.wait(10000)
+        compare(failed.count, 2)
+        compare(cam.attemptLog.length, 3)                      // the log starts over too
+        // Going away and coming back also starts over.
+        cam.active = false
+        cam.active = true
+        failed.wait(10000)
+        compare(failed.count, 3)
+    }
+
+    // libcamera fails, PipeWire works: the next candidate source is used.
+    function test_candidatesFallThroughToTheNextSource() {
+        const host = make()
+        const cam = host.camera
+        cam.candidates = [{ source: "test-unnegotiated", device: "" }, { source: "nothing", device: "" },
+                          { source: "test", device: "" }]
+        cam.active = true
+        tryVerify(() => cam.streaming, 10000, cam.attemptLog.join(" | "))
+        verify(cam.attempt.indexOf("test fit") === 0, cam.attempt)
+        compare(cam.attemptLog.length, 3)
+        for (let i = 0; i < 3; ++i)
+            verify(cam.attemptLog[i].indexOf("test-unnegotiated") === 0, cam.attemptLog[i])
+        // The working attempt is kept: inactive and back starts it straight away.
+        cam.active = false
+        cam.active = true
+        tryVerify(() => cam.streaming, 10000)
+        compare(cam.attemptLog.length, 3)
+    }
+
+    // The camera is held elsewhere (face unlock, a PipeWire node): the same attempt again after a
+    // pause, not the next size.
+    function test_busyCameraIsWaitedFor() {
+        const host = make()
+        const cam = host.camera
+        cam.source = "test-busy"
+        cam.active = true
+        tryVerify(() => cam.state === "retrying", 2000)
+        tryVerify(() => cam.streaming, 10000, cam.attemptLog.join(" | "))
+        compare(cam.attemptLog.length, 2)
+        verify(cam.attemptLog[1].indexOf("already in use") >= 0, cam.attemptLog[1])
+        verify(cam.attempt.indexOf("fit (1/") >= 0, cam.attempt)
+    }
+
+    Component {
+        id: unnegotiatedScreen
+        CameraScreen {
+            width: 393
+            height: 807
+            backendOverride: "test-unnegotiated"
+        }
+    }
+    // The whole screen: the error, its detail and a Retry button instead of a dead viewfinder.
+    function test_screenShowsTheErrorAndRetries() {
+        if (!PipelineCameraProbe.available("test-unnegotiated"))
+            skip("GStreamer is not installed")
+        const s = createTemporaryObject(unnegotiatedScreen, tc)
+        verify(s)
+        s.store.useTemporaryRoot()
+        tryVerify(() => s.vf !== null, 2000)
+        const cam = s.vf.camera
+        const failed = createTemporaryQmlObject("import QtTest; SignalSpy { signalName: \"streamFailed\" }", tc)
+        failed.target = cam
+        tryVerify(() => s.cameraError !== "", 10000)
+        compare(s.cameraReady, false)
+        verify(findChild(s, "noCamera").visible)
+        compare(findChild(s, "noCameraTitle").text, "Camera unavailable")
+        compare(findChild(s, "cameraErrorText").text, cam.errorString)
+        verify(findChild(s, "cameraErrorDetail").text.indexOf("not-negotiated") >= 0)
+        const retry = findChild(s, "cameraRetry")
+        verify(retry.visible)
+        const n = failed.count
+        mouseClick(retry)
+        tryVerify(() => failed.count > n, 10000)
+        compare(s.cameraError, cam.errorString)
+        // The shutter does nothing without a camera.
+        mouseClick(findChild(s, "shutter"))
+        wait(200)
+        compare(s.store.photos().length, 0)
+    }
+
     function test_unknownSourceIsUnavailable() {
         const host = make()
         const cam = host.camera

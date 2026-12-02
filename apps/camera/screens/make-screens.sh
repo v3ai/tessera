@@ -46,3 +46,5 @@ shot photo-locked '{"longpress":[200,300]},{"wait":900}'
 shot photo-zoom-dial '{"drag":{"from":[196,549],"to":[46,549],"ms":600,"release":false}},{"wait":250}'
 # The app's own GStreamer pipeline on a test pattern (needs GStreamer; GL to show the video frames).
 TESSERA_CAMERA_REAL=1 TESSERA_CAMERA_PIPELINE=test shot pipeline-test '{"wait":2000}' --gl
+# Every attempt of the pipeline fails (caps-less test source): the error, its detail and Retry.
+TESSERA_CAMERA_REAL=1 TESSERA_CAMERA_PIPELINE=test-unnegotiated shot camera-error '{"wait":2500}'

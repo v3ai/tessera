@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QSize>
 #include <QStringList>
+#include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
 #include <QCamera>
@@ -18,19 +19,25 @@
 // cannot stream without a configured media graph and a software ISP: opening one fails ("S_FMT
 // failed for YUYV @ 8191x8191: Resource busy") and can block the real libcamera user. CameraSources
 // never hands those out. It prefers, in order:
-//   qt         a Qt Multimedia device backed by libcamera or PipeWire (or a plain UVC webcam)
-//   libcamera  the app's own GStreamer libcamerasrc pipeline (PipelineCamera)
-//   pipewire   the same through pipewiresrc
+//   libcamera  the app's own GStreamer libcamerasrc pipeline (PipelineCamera), then PipeWire's
+//              camera nodes through pipewiresrc as its fallback (pipelineCandidates())
+//   pipewire   the same when only PipeWire offers cameras
+//   qt         Qt Multimedia, for a plain (UVC) webcam; also the last resort after the own
+//              pipeline when Qt lists a libcamera / PipeWire camera (`fallback` "qt")
 //   none       no usable camera ("No camera available")
-// TESSERA_CAMERA_PIPELINE=qt|libcamera|pipewire|test|none forces a choice (test = videotestsrc).
-// Nothing is probed until probe() is called (mock mode never does).
+// The own pipeline comes first for libcamera / PipeWire cameras because Qt Multimedia asks them for
+// one exact format (no size ladder, no converter in front) and fails with "Internal data stream
+// error ... not-negotiated" when the camera adjusts it; it has no flash / zoom / focus control for
+// them either. TESSERA_CAMERA_PIPELINE=qt|libcamera|pipewire|test|none forces a choice (test =
+// videotestsrc; test-unnegotiated, test-large and test-busy misbehave on purpose). Nothing is probed until probe() is called (mock mode never does).
 class CameraSources : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(bool probed READ probed NOTIFY changed)
     Q_PROPERTY(QString backend READ backend NOTIFY changed)
-    // The own-pipeline source to switch to when the Qt Multimedia path fails at run time ("" = none).
+    // The backend to switch to when the chosen one fails at run time ("" = none): the own pipeline
+    // after Qt Multimedia, or "qt" after the own pipeline.
     Q_PROPERTY(QString fallback READ fallback NOTIFY changed)
     Q_PROPERTY(int qtDeviceCount READ qtDeviceCount NOTIFY changed)
     Q_PROPERTY(int pipelineDeviceCount READ pipelineDeviceCount NOTIFY changed)
@@ -48,10 +55,16 @@ public:
     QStringList report() const { return m_report; }
 
     Q_INVOKABLE void probe();
+    // probe() again with a fresh GStreamer device list (a PipeWire node or libcamera camera that
+    // was not there at start).
+    Q_INVOKABLE void reprobe();
     // The Qt Multimedia device for the back (front = false) or front camera; null when none.
     Q_INVOKABLE QCameraDevice qtDevice(bool front) const;
     // Display name of the GStreamer device for the own pipeline ("" = the source's default).
     Q_INVOKABLE QString pipelineDevice(bool front) const;
+    // What the own pipeline should try for the back / front camera, in order: [{ source, device,
+    // sizes }], the chosen kind first (libcamera, then PipeWire), then the other kind.
+    Q_INVOKABLE QVariantList pipelineCandidates(bool front) const;
     // Kind of the device the app streams from: "libcamera", "pipewire", "v4l2", "test" or "".
     Q_INVOKABLE QString kindFor(bool front) const;
     // Clockwise rotation (0/90/180/270) that shows the sensor image upright in portrait.
@@ -65,6 +78,8 @@ public:
     // `Camera.Feature` in QML: "Cannot read property 'CustomFocusPoint' of undefined").
     Q_INVOKABLE static bool hasCustomFocus(int supportedFeatures);
     Q_INVOKABLE static bool cameraHasCustomFocus(QCamera *camera);
+    // One line in the app log ("tessera.camera" category), for the QML side of the camera paths.
+    Q_INVOKABLE static void log(const QString &line);
 
     // Classification of one Qt Multimedia device: "libcamera", "pipewire", "v4l2" (usable) or
     // "raw" (a camera-subsystem / ISP node that must not be opened). `gstKind` / `gstDriver` come
@@ -85,13 +100,16 @@ private:
         QString kind;
         int position = 0;              // 1 back, 2 front, 0 unknown
         int rotation = -1;
+        QList<QSize> sizes;            // fixed sizes the GStreamer device lists
     };
     int pick(const QList<Entry> &list, bool front) const;
+    void probeWith(bool refresh);
 
     bool m_probed = false;
     QString m_backend = QStringLiteral("none");
     QString m_fallback;
     QList<Entry> m_qt;
-    QList<Entry> m_pipeline;
+    QList<Entry> m_pipeline;           // devices of the chosen own-pipeline kind (flip, rotation)
+    QList<Entry> m_allPipeline;        // libcamera and PipeWire devices (candidates)
     QStringList m_report;
 };
