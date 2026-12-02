@@ -1018,6 +1018,11 @@ Item {
         // later point `stepMs` apart (the events carry those times), release
         // `releaseMs` after the last move (at the last point unless `releaseAt`).
         function trace(pts, stepMs, releaseMs, releaseAt) {
+            // These cases check finger speed and touch-report gaps to the
+            // millisecond; a slow host (QEMU in the package check) cannot
+            // deliver the events on time, so they only run in real time.
+            if (Session.timeoutScale > 1)
+                skip("needs real-time event delivery (finger velocity); not run with TESSERA_TEST_TIMEOUT_SCALE > 1")
             mousePress(root, pts[0][0], pts[0][1])
             for (var i = 1; i < pts.length; ++i)
                 mouseMove(root, pts[i][0], pts[i][1], Array.isArray(stepMs) ? stepMs[i - 1] : stepMs)
