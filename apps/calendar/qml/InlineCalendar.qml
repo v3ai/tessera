@@ -58,7 +58,7 @@ Item {
                 width: 44
                 height: 44
                 Accessible.role: Accessible.Button
-                Accessible.name: modelData.step < 0 ? "Previous month" : "Next month"
+                Accessible.name: modelData.step < 0 ? qsTr("Previous month") : qsTr("Next month")
                 KitIcon {
                     anchors.centerIn: parent
                     name: parent.modelData.icon

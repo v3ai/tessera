@@ -34,7 +34,12 @@ Item {
         property string path
         property string label
         property int labelStyle: Font.Bold          // Font.Bold or -1 for italic
+        property string accessibleName
         signal clicked()
+        Accessible.role: Accessible.Button
+        Accessible.name: accessibleName
+        Accessible.checked: active
+        Accessible.onPressAction: clicked()
         width: 52
         height: bar.stripHeight
 
@@ -78,18 +83,21 @@ Item {
         spacing: 2
         FormatButton {
             objectName: "fmtHeading"
+            accessibleName: qsTr("Heading")
             label: "Aa"
             active: bar.formats.heading === true
             onClicked: bar.heading()
         }
         FormatButton {
             objectName: "fmtBold"
+            accessibleName: qsTr("Bold")
             label: "B"
             active: bar.formats.bold === true
             onClicked: bar.bold()
         }
         FormatButton {
             objectName: "fmtItalic"
+            accessibleName: qsTr("Italic")
             label: "I"
             labelStyle: -1
             active: bar.formats.italic === true
@@ -97,12 +105,14 @@ Item {
         }
         FormatButton {
             objectName: "fmtBullet"
+            accessibleName: qsTr("Bulleted list")
             path: "M8 6h13 M8 12h13 M8 18h13 M3.5 6h.01 M3.5 12h.01 M3.5 18h.01"
             active: bar.formats.bullet === true
             onClicked: bar.bullet()
         }
         FormatButton {
             objectName: "fmtChecklist"
+            accessibleName: qsTr("Checklist")
             path: "M3.5 6.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0 M12 6.5h9 M3.5 17.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0 M12 17.5h9"
             active: bar.formats.check === true
             onClicked: bar.checklist()
@@ -110,6 +120,8 @@ Item {
     }
     Item {
         objectName: "fmtDone"
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Done")
         anchors.right: parent.right
         width: 52
         height: bar.stripHeight

@@ -13,6 +13,9 @@ Item {
     readonly property bool pressed: area.pressed
     signal clicked()
 
+    Accessible.role: Accessible.Button
+    Accessible.onPressAction: if (enabled) root.clicked()
+
     implicitWidth: 44
     implicitHeight: 44
     opacity: !enabled ? 0.4 : (pressed ? 0.45 : 1.0)

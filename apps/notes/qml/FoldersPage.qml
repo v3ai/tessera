@@ -95,7 +95,7 @@ Page {
             anchors.leftMargin: KitTheme.spacing.s
             anchors.verticalCenter: parent.verticalCenter
             path: NotesTheme.newFolderGlyph
-            Accessible.name: "New Folder"
+            Accessible.name: qsTr("New Folder")
             onClicked: nameSheet.open("", "")
         }
         GlyphButton {
@@ -104,7 +104,7 @@ Page {
             anchors.rightMargin: KitTheme.spacing.s
             anchors.verticalCenter: parent.verticalCenter
             path: NotesTheme.composeGlyph
-            Accessible.name: "New Note"
+            Accessible.name: qsTr("New Note")
             onClicked: page.newNote()
         }
     }

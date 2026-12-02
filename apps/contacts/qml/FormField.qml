@@ -144,6 +144,7 @@ Item {
         font: KitTheme.body
         selectionColor: KitTheme.accent
         clip: true
+        activeFocusOnTab: true
         autoScroll: activeFocus             // unfocused long values show their start
         inputMethodHints: root.inputHints
         onTextEdited: { root.text = text; root.edited(text) }
@@ -179,6 +180,9 @@ Item {
             color: KitTheme.tertiaryLabel
             FormGlyph { anchors.centerIn: parent; name: "xmark"; size: 10; strokeWidth: 3; color: KitTheme.groupedRowBackground }
         }
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Clear")
+        Accessible.onPressAction: { field.text = ""; root.text = ""; root.edited("") }
         MouseArea {
             anchors.fill: parent
             onClicked: { field.text = ""; root.text = ""; root.edited("") }
@@ -202,7 +206,7 @@ Item {
             visible: reveal.value > 0.01
             color: KitTheme.red
             Accessible.role: Accessible.Button
-            Accessible.name: "Delete"
+            Accessible.name: qsTr("Delete")
             QtObject {
                 id: reveal
                 property real value: root.deleting ? 1 : 0

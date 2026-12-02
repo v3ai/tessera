@@ -24,6 +24,7 @@ Item {
         color: KitTheme.label
         font: KitTheme.body
         wrapMode: TextEdit.Wrap
+        activeFocusOnTab: true
         selectionColor: KitTheme.accent
         onTextChanged: if (activeFocus) { root.text = text; root.edited(text) }
         Binding { target: editor; property: "text"; value: root.text }

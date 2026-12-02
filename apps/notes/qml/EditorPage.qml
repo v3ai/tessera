@@ -422,14 +422,14 @@ Page {
             visible: edit.activeFocus
             path: "M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
             enabled: edit.canUndo
-            Accessible.name: "Undo"
+            Accessible.name: qsTr("Undo")
             onClicked: page.undo()
         },
         GlyphButton {
             objectName: "redoButton"
             visible: edit.activeFocus && edit.canRedo
             path: "M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"
-            Accessible.name: "Redo"
+            Accessible.name: qsTr("Redo")
             onClicked: page.redo()
         },
         NavButton {

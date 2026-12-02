@@ -91,6 +91,23 @@ TestCase {
         return nav.currentPage
     }
 
+    function test_hardwareTabMovesToTheNextField() {
+        const nav = start()
+        ContactStore.filter = "brandt"
+        wait(100)
+        const page = openDetail(nav)
+        mouseClick(findChild(page, "editButton"))
+        const sheet = findChild(page, "cardEdit")
+        tryCompare(sheet, "position", sheet.largeY, 3000 * KitSettings.timeoutScale)
+        const given = findChild(findChild(sheet, "fieldGiven"), "fieldInput")
+        const family = findChild(findChild(sheet, "fieldFamily"), "fieldInput")
+        given.forceActiveFocus()
+        verify(given.activeFocus)
+        keyClick(Qt.Key_Tab)
+        tryVerify(() => family.activeFocus, 1000)
+        sheet.close()
+    }
+
     function test_listIsSortedAndStartsAtTheTop() {
         const nav = start()
         const list = findChild(nav, "contactList")

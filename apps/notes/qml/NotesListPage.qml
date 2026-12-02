@@ -79,6 +79,7 @@ Page {
         },
         GlyphButton {
             objectName: "viewToggle"
+            Accessible.name: page.viewMode === "list" ? qsTr("Grid view") : qsTr("List view")
             visible: !page.trashMode
             path: page.viewMode === "list" ? "M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z" : "M8 6h13 M8 12h13 M8 18h13 M3.5 6h.01 M3.5 12h.01 M3.5 18h.01"
             onClicked: {
@@ -225,7 +226,7 @@ Page {
             anchors.rightMargin: KitTheme.spacing.s
             anchors.verticalCenter: parent.verticalCenter
             path: NotesTheme.composeGlyph
-            Accessible.name: "New Note"
+            Accessible.name: qsTr("New Note")
             onClicked: page.newNote()
         }
     }
