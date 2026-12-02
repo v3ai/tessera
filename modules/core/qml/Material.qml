@@ -102,66 +102,83 @@ Item {
             _off = o
     }
 
-    ShaderEffectSource {
-        id: capture
-        visible: false
-        sourceItem: !root._ownBlur ? null
-                    : root.shared ? root._sharedBlur
-                    : root.visible ? root.source : null
-        sourceRect: root._rect
-        live: root.live
-        hideSource: false
-        width: root._rect.width
-        height: root._rect.height
-        // Blurred anyway: capture at 1 px per logical point to save fill-rate. On the shared path
-        // the size steps in 16 px so a Material whose size animates (the page control capsule)
-        // does not reallocate its texture on every frame; the rect is resampled, never shifted.
-        textureSize: root.shared ? Qt.size(root._step(width), root._step(height))
-                                 : Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
-        smooth: true
-    }
+    // The capture/mask/blur machinery exists only while this Material blurs on its own (or cuts
+    // its rect out of the shared blur) and has been visible: a Material that samples a
+    // MaterialBackdrop, is hidden, or draws the flat fallback owns none of it. Once built it
+    // stays while effects stay on (hiding and showing again, as paging does, must not
+    // recreate textures).
+    property bool _built: false
+    on_OwnBlurChanged: _built = _ownBlur && visible
+    on_BuiltChanged: _syncShared()
+    onVisibleChanged: if (visible && _ownBlur) _built = true
+    Loader {
+        id: blurLoader
+        active: root._ownBlur && root._built
+        onLoaded: root.updateRect()
+        sourceComponent: Item {
+            id: machinery
+            ShaderEffectSource {
+                id: capture
+                visible: false
+                sourceItem: !root._ownBlur ? null
+                            : root.shared ? root._sharedBlur
+                            : root.visible ? root.source : null
+                sourceRect: root._rect
+                live: root.live
+                hideSource: false
+                width: root._rect.width
+                height: root._rect.height
+                // Blurred anyway: capture at 1 px per logical point to save fill-rate. On the shared path
+                // the size steps in 16 px so a Material whose size animates (the page control capsule)
+                // does not reallocate its texture on every frame; the rect is resampled, never shifted.
+                textureSize: root.shared ? Qt.size(root._step(width), root._step(height))
+                                         : Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
+                smooth: true
+            }
 
-    Item {
-        id: mask
-        visible: false
-        layer.enabled: root._ownBlur
-        width: capture.width
-        height: capture.height
-        Rectangle {
-            visible: !root.continuous
-            x: -root._off.x
-            y: -root._off.y
-            width: root.width
-            height: root.height
-            radius: root.radius
-            color: "black"
-        }
-        ContinuousRect {
-            visible: root.continuous
-            x: -root._off.x
-            y: -root._off.y
-            width: root.width
-            height: root.height
-            radius: root.radius
-            color: "black"
-        }
-    }
+            Item {
+                id: mask
+                visible: false
+                layer.enabled: root._ownBlur
+                width: capture.width
+                height: capture.height
+                Rectangle {
+                    visible: !root.continuous
+                    x: -root._off.x
+                    y: -root._off.y
+                    width: root.width
+                    height: root.height
+                    radius: root.radius
+                    color: "black"
+                }
+                ContinuousRect {
+                    visible: root.continuous
+                    x: -root._off.x
+                    y: -root._off.y
+                    width: root.width
+                    height: root.height
+                    radius: root.radius
+                    color: "black"
+                }
+            }
 
-    MultiEffect {
-        x: root._off.x
-        y: root._off.y
-        width: capture.width
-        height: capture.height
-        visible: root._ownBlur
-        source: capture
-        autoPaddingEnabled: false
-        // The shared path is blurred and saturated already.
-        blurEnabled: !root.shared
-        blur: root.blur
-        blurMax: Theme.blurMax
-        saturation: root.shared ? 0 : root.saturation
-        maskEnabled: true
-        maskSource: mask
+            MultiEffect {
+                x: root._off.x
+                y: root._off.y
+                width: capture.width
+                height: capture.height
+                visible: root._ownBlur
+                source: capture
+                autoPaddingEnabled: false
+                // The shared path is blurred and saturated already.
+                blurEnabled: !root.shared
+                blur: root.blur
+                blurMax: Theme.blurMax
+                saturation: root.shared ? 0 : root.saturation
+                maskEnabled: true
+                maskSource: mask
+            }
+        }
     }
 
     // Sampling `backdrop`: its blurred texture at our position, with our saturation and shape.
@@ -274,7 +291,7 @@ Item {
     onUsesBackdropChanged: updateRect()
     onBlurChanged: _syncShared()
     onSaturationChanged: _syncShared()
-    Component.onCompleted: { _completed = true; _syncShared(); updateRect() }
+    Component.onCompleted: { _completed = true; if (visible && _ownBlur) _built = true; _syncShared(); updateRect() }
     Component.onDestruction: _releaseShared()
 
     function _step(v) { return Math.max(16, Math.ceil(v / 16) * 16) }
@@ -282,7 +299,7 @@ Item {
     function _syncShared() {
         if (!_completed)
             return
-        const want = shared && effectsAvailable
+        const want = shared && effectsAvailable && _built
         const k = want ? [source, blur, saturation, Theme.blurMax] : null
         const old = _sharedKey
         if (k && old && k[0] === old[0] && k[1] === old[1] && k[2] === old[2] && k[3] === old[3] && _sharedBlur)
