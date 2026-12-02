@@ -584,10 +584,6 @@ Item {
             property string dragMode: ""      // "", "pager", "search", "item", "scrub", "stack", "today"
             property real pageStart: 0
             property point pagerFinger: Qt.point(0, 0)   // finger travel of the pager drag (pt)
-            property real lastMoveMs: 0
-            property real lastTy: 0
-            property real searchV: 0
-            property real trackV: 0
             property bool pastDetent: false
             property int scrubPage: -99
             property var stackItem: null
@@ -624,6 +620,8 @@ Item {
                     if (pressed) {
                         fingerV.reset()
                         fingerV.addSample(point.position.x, point.position.y)
+                        fingerVY.reset()
+                        fingerVY.addSample(point.position.x, point.position.y)
                         stage.ignorePress = root.overlayUp
                         stage.caught = false
                         stage.moved = false
@@ -656,14 +654,14 @@ Item {
                     root.handleLongPress(point.position)
                 }
                 // moves before the drag threshold count for the flick velocity too
-                onPointChanged: if (pressed) fingerV.addSample(point.position.x, point.position.y)
+                onPointChanged: if (pressed) stage.sample(point.position)
             }
             DragHandler {
                 id: dragH
                 target: null
                 onActiveChanged: {
                     if (active) {
-                        fingerV.addSample(centroid.position.x, centroid.position.y)
+                        stage.sample(centroid.position)
                         stage.dragBegan(centroid.pressPosition, centroid.position)
                     } else {
                         stage.dragEnded()
@@ -671,7 +669,7 @@ Item {
                 }
                 onTranslationChanged: {
                     if (!active) return
-                    fingerV.addSample(centroid.position.x, centroid.position.y)
+                    stage.sample(centroid.position)
                     stage.dragMoved(translation, centroid.position)
                 }
             }
@@ -687,14 +685,22 @@ Item {
                 minSamples: 3
                 axis: VelocityTracker.XAxis
             }
-            // Finger velocity (pt/s along one axis), smoothed; 0 when it rested > 80 ms before lifting.
-            function track(v1) {
-                const now = Date.now()
-                if (now > lastMoveMs) trackV = 0.6 * trackV + 0.4 * (v1 - lastTy) / ((now - lastMoveMs) / 1000)
-                lastTy = v1
-                lastMoveMs = now
+            // The same for the vertical strokes (widget stacks, the Today scroll, the search pull): they
+            // used a smoothed two-point speed on handler time, which a slow frame or the 1-3 pt a
+            // lifting finger rolls back could zero.
+            VelocityTracker {
+                id: fingerVY
+                eventTime: true
+                reversalThreshold: 4
+                minSamples: 3
+                axis: VelocityTracker.YAxis
             }
-            function releaseVelocity() { return Date.now() - lastMoveMs > 80 ? 0 : trackV }
+            function sample(p) {
+                fingerV.addSample(p.x, p.y)
+                fingerVY.addSample(p.x, p.y)
+            }
+            // Vertical finger velocity at release (pt/s, down positive); 0 when it rested 80 ms.
+            function releaseVelocity() { return fingerVY.releaseVelocity().y }
 
             function dragBegan(press, cur) {
                 dragMode = ""
@@ -730,9 +736,6 @@ Item {
                     return
                 }
                 const dx = cur.x - press.x, dy = cur.y - press.y
-                lastMoveMs = Date.now()
-                trackV = 0
-                lastTy = 0
                 // vertical: a stack pages itself, the Today page scrolls, a pull down opens search
                 if (Math.abs(dy) > Math.abs(dx)) {
                     const d = key !== "" ? root.delegateOf(key) : null
@@ -750,7 +753,6 @@ Item {
                     if (dy > 0 && !root.editing && !ShellState.searchOpen && ShellState.searchProgress === 0
                                && pos.value > -0.5 && pos.value < root.pageCount - 0.5) {
                         dragMode = "search"
-                        searchV = 0
                         pastDetent = false
                         return
                     }
@@ -770,13 +772,8 @@ Item {
                     else if (raw > hi) raw = hi + Motion.rubberBand((raw - hi) * root.width, root.width) / root.width
                     pos.snapTo(raw)
                     pagerFinger = Qt.point(tr.x, tr.y)
-                    lastMoveMs = Date.now()
                 } else if (dragMode === "search") {
                     const p = Motion.clamp(tr.y / root.searchTravel, 0, 1)
-                    const now = Date.now()
-                    if (now > lastMoveMs) searchV = 0.6 * searchV + 0.4 * ((tr.y - lastTy) / root.searchTravel) / ((now - lastMoveMs) / 1000)
-                    lastTy = tr.y
-                    lastMoveMs = now
                     ShellState.searchProgress = p
                     const past = p > 0.5
                     if (past !== pastDetent) { pastDetent = past; Haptics.selection() }
@@ -790,10 +787,8 @@ Item {
                         root.goToPage(page, true)     // scrubbing jumps, no page slide
                     }
                 } else if (dragMode === "stack") {
-                    track(tr.y)
                     stackItem.externalDragTo(tr.y)
                 } else if (dragMode === "today") {
-                    track(tr.y)
                     today.scrollTo(tr.y)
                 }
             }
@@ -804,7 +799,7 @@ Item {
                     const v = -fingerV.releaseVelocity().x / root.width   // pages/s; 0 if it rested 80 ms
                     root.settlePage(root.releaseTarget(pageStart, pos.value, v, pagerFinger.x, pagerFinger.y), false, v)
                 } else if (mode === "search") {
-                    const v = Date.now() - lastMoveMs > 90 ? 0 : searchV
+                    const v = releaseVelocity() / root.searchTravel     // progress/s
                     const p = ShellState.searchProgress
                     const open = p > 0.2 && Motion.project(p, v, 0.99) > 0.5
                     ShellState.searchOpen = open

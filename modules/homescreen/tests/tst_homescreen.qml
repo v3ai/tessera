@@ -401,6 +401,24 @@ Item {
             compare(ShellState.searchProgress, 0)
         }
 
+        // A quick pull of 80 pt opens search on its speed, also when the fingertip rolls 2 pt back
+        // up as it lifts; the same 80 pt pulled slowly and held does not.
+        function test_quickPullOpensSearchDespiteRollBack() {
+            mousePress(root, 200, 300)
+            for (let i = 1; i <= 5; ++i) { mouseMove(root, 200, 300 + i * 16); wait(12) }
+            mouseMove(root, 200, 378); wait(8)
+            mouseRelease(root, 200, 378)
+            compare(ShellState.searchOpen, true)
+            compare(ShellState.searchProgress, 0)
+            ShellState.searchOpen = false
+            wait(50)
+            mousePress(root, 200, 300)
+            for (let i = 1; i <= 8; ++i) { mouseMove(root, 200, 300 + i * 10); wait(40) }
+            wait(150)
+            mouseRelease(root, 200, 380)
+            compare(ShellState.searchOpen, false)
+        }
+
         function test_searchPillOpensSearch() {
             const pill = find(home, "searchPill")
             const c = pill.mapToItem(root, pill.width / 2, pill.height / 2)
@@ -1231,6 +1249,38 @@ Item {
             compare(launchSpy.count, 0)
             drag(pr.x + 40, y, pr.x + pr.width - 30, y, 8)
             tryVerify(() => fv.currentPage === 0, 3000)
+        }
+
+        // A short thumb flick pages a folder both ways, also when the fingertip rolls back 2-3 pt
+        // as it lifts (against the flick); a slow short drag does not.
+        function test_folderFlickPagesBothWaysWithRollBack() {
+            const fv = openFolderOf(11)
+            const pr = fv.panelRect
+            const y = pr.y + pr.height / 2
+            const cx = pr.x + pr.width / 2
+            function flick(d, back) {
+                mousePress(root, cx, y)
+                for (let i = 1; i <= 5; ++i) { mouseMove(root, cx + d * i / 5, y); wait(12) }
+                const end = cx + d - Math.sign(d) * back
+                mouseMove(root, end, y + 1)
+                wait(8)
+                mouseRelease(root, end, y + 1)
+            }
+            for (const back of [0, 2, 3]) {
+                flick(-60, back)
+                tryVerify(() => fv.currentPage === 1 && Math.abs(fv.pagePosition - 1) < 0.01, 3000, "forward, roll-back " + back)
+                flick(60, back)
+                tryVerify(() => fv.currentPage === 0 && Math.abs(fv.pagePosition) < 0.01, 3000, "back, roll-back " + back)
+            }
+            compare(launchSpy.count, 0)
+            drag(cx, y, cx - 40, y, 6, true, 60)
+            wait(150)
+            tryVerify(() => Math.abs(fv.pagePosition) < 0.01, 3000)
+            compare(fv.currentPage, 0)
+            // the rule itself is mirror-symmetric
+            for (const v of [0.3, 0.7, 1.5])
+                for (const at of [0.05, 0.3, 0.55])
+                    compare(fv.releaseTarget(1, 1 + at, v) - 1, -(fv.releaseTarget(1, 1 - at, -v) - 1), "at " + at + " v " + v)
         }
 
         function test_dragToPanelEdgeFlipsFolderPage() {

@@ -68,6 +68,21 @@ Item {
     SpringValue { id: prog; preset: root.openSpring }
     SpringValue { id: fpos; preset: root.pageSpring }
 
+    // Release rule of the home pager, mirrored for both directions: a flick of 250 pt/s that moved
+    // 10 pt its way goes one page that way; slower, the projected rest point decides (no tie bias).
+    // start/p in pages, v in pages/s; at most one page from the start.
+    function releaseTarget(start, p, v) {
+        const base = Math.round(start)
+        const movedPt = (p - start) * panelW, vPt = v * panelW
+        let t
+        if (Math.abs(vPt) >= 250 && movedPt * Math.sign(vPt) >= 10)
+            t = vPt > 0 ? Math.floor(p + 1e-6) + 1 : Math.ceil(p - 1e-6) - 1
+        else {
+            const d = Motion.project(p, v) - base
+            t = base + Math.sign(d) * Math.round(Math.abs(d))
+        }
+        return Motion.clamp(t, base - 1, base + 1)
+    }
     function goToPage(p) {
         p = Motion.clamp(p, 0, pageCount - 1)
         if (ShellState.reduceMotion) fpos.snapTo(p)
@@ -333,6 +348,8 @@ Item {
             longPressThreshold: 0.5
             onPressedChanged: {
                 if (pressed) {
+                    pageV.reset()
+                    pageV.addSample(point.scenePosition.x)
                     if (fpos.running) fpos.stop()
                     zoom.pressApp = zoom.cellAt(point.pressPosition)
                     const c = zoom.cellItem(zoom.pressApp)
@@ -355,6 +372,9 @@ Item {
                 }
                 root.launchRequested(app, root.iconRectOf(app))
             }
+            // moves before the drag threshold count for the flick velocity too (a quick flick may
+            // cross it only on its last frame)
+            onPointChanged: if (pressed) pageV.addSample(point.scenePosition.x)
             onLongPressed: {
                 if (zoom.pressApp !== "" && !ShellState.editMode) {
                     Haptics.impact(Haptics.Medium)
@@ -365,12 +385,22 @@ Item {
         }
         property bool paging: false
         property real pageStart: 0
-        property real lastMoveMs: 0
+        // Folder paging velocity from the press on: event clock, the 1-3 pt a lifting thumb rolls
+        // back keeps the flick (as the home pager; it read Qt's per-point velocity, which does not
+        // decay while the finger rests, and timed the rest on handler time).
+        VelocityTracker {
+            id: pageV
+            eventTime: true
+            reversalThreshold: 4
+            minSamples: 3
+            axis: VelocityTracker.XAxis
+        }
         DragHandler {
             id: drag
             target: null
             onActiveChanged: {
                 if (active) {
+                    pageV.addSample(centroid.scenePosition.x)
                     const app = zoom.cellAt(centroid.pressPosition)
                     if (app !== "" && (ShellState.editMode || zoom.armed)) {
                         if (!ShellState.editMode) ShellState.editMode = true
@@ -389,22 +419,23 @@ Item {
                     zoom.armed = false
                     if (zoom.paging) {
                         zoom.paging = false
-                        const v = Date.now() - zoom.lastMoveMs > 80 ? 0 : -centroid.velocity.x / root.panelW
-                        const base = Math.round(zoom.pageStart)
-                        root.goToPage(Motion.clamp(Math.round(Motion.project(fpos.value, v)), base - 1, base + 1))
+                        const sp = pageV.eventPointPosition(centroid.id)
+                        if (sp !== undefined) pageV.addSample(sp.x)
+                        const v = -pageV.releaseVelocity().x / root.panelW
+                        root.goToPage(root.releaseTarget(zoom.pageStart, fpos.value, v))
                     }
                     zoom.finishDrag()
                 }
             }
             onTranslationChanged: {
                 if (!active) return
+                pageV.addSample(centroid.scenePosition.x)
                 if (zoom.paging) {
                     let raw = zoom.pageStart - translation.x / root.panelW
                     const hi = root.pageCount - 1
                     if (raw < 0) raw = -Motion.rubberBand(-raw * root.panelW, root.panelW) / root.panelW
                     else if (raw > hi) raw = hi + Motion.rubberBand((raw - hi) * root.panelW, root.panelW) / root.panelW
                     fpos.snapTo(raw)
-                    zoom.lastMoveMs = Date.now()
                 } else if (root.dragApp !== "" || root.dragOutActive) {
                     zoom.moveDrag()
                 }
