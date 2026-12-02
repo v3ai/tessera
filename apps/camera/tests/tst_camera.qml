@@ -172,6 +172,16 @@ TestCase {
         compare(s.mode, "photo")
     }
 
+    function test_controlsAreAccessible() {
+        const s = make()
+        const shutter = find(s, "shutter")
+        compare(shutter.Accessible.role, Accessible.Button)
+        compare(shutter.Accessible.name, "Take photo")
+        const flash = find(s, "flashButton")
+        compare(flash.Accessible.role, Accessible.Button)
+        compare(flash.Accessible.name, "Flash")
+    }
+
     function test_optionsCycle() {
         const s = make()
         mouseClick(find(s, "flashButton"))

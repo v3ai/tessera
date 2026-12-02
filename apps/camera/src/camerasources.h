@@ -58,6 +58,9 @@ public:
     // probe() again with a fresh GStreamer device list (a PipeWire node or libcamera camera that
     // was not there at start).
     Q_INVOKABLE void reprobe();
+    // False when this machine clearly has no camera that could still appear: no /dev/video* or
+    // /dev/media* node and no PipeWire socket. Then there is nothing to wait for.
+    Q_INVOKABLE bool cameraMayAppear() const;
     // The Qt Multimedia device for the back (front = false) or front camera; null when none.
     Q_INVOKABLE QCameraDevice qtDevice(bool front) const;
     // Display name of the GStreamer device for the own pipeline ("" = the source's default).

@@ -410,7 +410,7 @@ Item {
         sources.probe()
         _loadViewfinder(sources.backend)
         // No camera yet: the PipeWire node / libcamera device may come up a moment after login.
-        if (sources.backend === "none")
+        if (sources.backend === "none" && sources.cameraMayAppear())
             probeRetry.start()
     }
     Timer {
@@ -964,6 +964,7 @@ Item {
 
             OptionButton {
                 objectName: "flashButton"
+                accessibleName: qsTr("Flash")
                 x: 42 - width / 2
                 iconPath: root.flash === "off" ? "M13 2 L4 14 H11 L10 22 L20 9 H13 Z M3 3 L21 21" : "M13 2 L4 14 H11 L10 22 L20 9 H13 Z"
                 label: root.flash === "auto" ? "A" : ""
@@ -1007,6 +1008,7 @@ Item {
             // Status: the self-timer when it is set (the switch itself lives in the strip).
             OptionButton {
                 objectName: "timerStatus"
+                accessibleName: qsTr("Timer")
                 x: 351 / 393 * parent.width - width / 2
                 visible: root.timerSeconds > 0 && root.mode === "photo"
                 iconName: "clock"
@@ -1431,7 +1433,7 @@ Item {
         holding: root.holdRecording && !root.holdLocked
         holdEnabled: root.mode === "photo" && !root.recording && root.countdown === 0 && root.cameraReady
         counting: root.countdown > 0
-        enabled: root.cameraReady
+        enabled: root.cameraReady && !root.cameraStarting
         onClicked: root.shutterTap()
         onHoldStarted: root.beginHold()
         onHoldMoved: (dx) => root.moveHold(dx)

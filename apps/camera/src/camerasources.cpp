@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "camerasources.h"
+
+#include <QDir>
+#include <QFileInfo>
 #include "gstruntime.h"
 #include "pipelinecamera.h"
 
@@ -84,6 +87,14 @@ void CameraSources::probe()
 void CameraSources::reprobe()
 {
     probeWith(true);
+}
+
+bool CameraSources::cameraMayAppear() const
+{
+    if (!QDir(QStringLiteral("/dev")).entryList({QStringLiteral("video*"), QStringLiteral("media*")}, QDir::System | QDir::Files | QDir::NoDotAndDotDot).isEmpty())
+        return true;
+    const QString run = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    return !run.isEmpty() && QFileInfo::exists(run + QStringLiteral("/pipewire-0"));
 }
 
 void CameraSources::probeWith(bool refresh)

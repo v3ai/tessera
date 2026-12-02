@@ -4,10 +4,15 @@ import Tessera.Kit
 
 Item {
     id: root
+    Accessible.role: Accessible.Button
+    Accessible.name: accessibleName !== "" ? accessibleName : label
+    Accessible.checked: active
+    Accessible.onPressAction: root.clicked()
 
     property string iconName
     property string iconPath
     property string label                  // small caption next to the glyph ("3s", "A")
+    property string accessibleName         // what a screen reader says ("Flash", "Timer")
     property bool active: false
     readonly property bool pressed: touch.pressed
     signal clicked()

@@ -7,6 +7,9 @@ import Tessera.Kit
 
 Item {
     id: root
+    Accessible.role: Accessible.Button
+    Accessible.name: counting ? qsTr("Cancel timer") : (recording ? qsTr("Stop recording") : (video ? qsTr("Record video") : qsTr("Take photo")))
+    Accessible.onPressAction: root.clicked()
 
     property bool video: false
     property bool recording: false
