@@ -341,6 +341,7 @@ Overlay {
         height: card.height
         radius: card.radius
         kind: "panel"
+        hollow: card.opacity >= 1 && card.color.a >= 1      // the card covers the middle
         opacity: root.floatProgress * root.fade
         visible: opacity > 0.01
     }

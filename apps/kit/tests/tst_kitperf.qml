@@ -44,6 +44,33 @@ TestCase {
         }
     }
 
+    Component {
+        id: shadowComp
+        Item {
+            width: 300; height: 400
+            property alias shadow: sh
+            KitShadow { id: sh; anchors.fill: parent; radius: 20; kind: "panel"; hollow: true }
+        }
+    }
+    // Behind an opaque panel the shadow layers are rings: no layer fills the panel's middle.
+    function test_hollowShadowLeavesTheMiddleEmpty() {
+        const host = createTemporaryObject(shadowComp, tc)
+        const layers = host.shadow.children.filter((c) => c.border !== undefined && c.visible)
+        verify(layers.length >= 10)
+        for (const r of layers) {
+            compare(r.color.a, 0)
+            verify(r.border.width > 20)
+            // The hole stays inside the panel, inset by its corner radius.
+            verify(r.x + r.border.width >= 20)
+            verify(r.y + r.border.width >= 20)
+            verify(r.x + r.width - r.border.width <= 300 - 20)
+            verify(r.y + r.height - r.border.width <= 400 - 20)
+        }
+        host.shadow.hollow = false
+        for (const r of layers)
+            verify(r.color.a > 0 && r.border.width === 0)
+    }
+
     // A resting swipe row is just its row: no buttons, no clip; the first swipe makes them.
     function test_swipeButtonsAreMadeOnFirstUse() {
         const s = createTemporaryObject(swipeRowComp, tc)
