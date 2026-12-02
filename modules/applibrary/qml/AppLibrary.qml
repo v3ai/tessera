@@ -44,6 +44,11 @@ Item {
         SettingsStore.remove(historyKey)
         if (had) _rebuild()
     }
+    // The home pager holds the finger (a sideways swipe out of the library): the cards and the
+    // list stop scrolling and drop a drag they may have begun. Without this a list that had
+    // started to drag never saw the finger lift (the pager took it), stayed `dragging` and ate
+    // the next swipe.
+    property bool scrollLocked: false
     // Pull the cards down this far (and let go) to enter list mode (spec 10.2).
     readonly property real pullToList: 60
 
@@ -235,9 +240,10 @@ Item {
         contentWidth: width
         contentHeight: grid.height + Theme.safeArea.bottom + Theme.spacing.xxxl
         boundsBehavior: Flickable.DragAndOvershootBounds
+        flickableDirection: Flickable.VerticalFlick      // sideways strokes belong to the home pager
         opacity: 1 - Motion.clamp(searchSpring.value * 1.5, 0, 1)
         visible: opacity > 0.01
-        interactive: !root.searching && !folder.opened
+        interactive: !root.searching && !folder.opened && !root.scrollLocked
         onDragEnded: if (contentY <= -root.pullToList) root.beginSearch()
 
         Grid {
@@ -306,6 +312,7 @@ Item {
             onAppDragMoved: (p) => root.moveDragOut(p)
             onAppDragEnded: root.endDragOut()
         }
+        Binding { target: alpha.list; property: "interactive"; value: !root.scrollLocked }
         ShellText {
             objectName: "noResults"
             visible: root.query.trim().length > 0 && alpha.rows.length === 0

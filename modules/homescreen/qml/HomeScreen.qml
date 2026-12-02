@@ -580,6 +580,10 @@ Item {
 
             // ------------------------------------------------------------ input
             property bool ignorePress: false
+            // The finger came down on the App Library: its cards and list scroll vertically, so
+            // the pager claims the stroke only by sideways travel (axis lock), see dragH.
+            property bool libraryTouch: false
+            property bool fingerTracking: false   // a finger is down (pagerDrag's centroid)
             property bool caught: false
             property bool moved: false
             property string armedKey: ""
@@ -620,10 +624,6 @@ Item {
                 longPressThreshold: 0.5
                 onPressedChanged: {
                     if (pressed) {
-                        fingerV.reset()
-                        fingerV.addSample(point.position.x, point.position.y)
-                        fingerVY.reset()
-                        fingerVY.addSample(point.position.x, point.position.y)
                         stage.ignorePress = root.overlayUp
                         stage.caught = false
                         stage.moved = false
@@ -655,25 +655,50 @@ Item {
                     if (stage.ignorePress || stage.caught) return
                     root.handleLongPress(point.position)
                 }
-                // moves before the drag threshold count for the flick velocity too
-                onPointChanged: if (pressed) stage.sample(point.position)
             }
             DragHandler {
                 id: dragH
+                objectName: "pagerDrag"
                 target: null
-                onActiveChanged: {
-                    if (active) {
-                        stage.sample(centroid.position)
-                        stage.dragBegan(centroid.pressPosition, centroid.position)
-                    } else {
-                        stage.dragEnded()
+                // On the App Library only sideways travel counts towards the drag threshold: a
+                // vertical stroke stays with the library's scrolling, a sideways one pages (and
+                // whichever axis crosses its threshold first wins a diagonal one).
+                yAxis.enabled: !stage.libraryTouch
+                // The finger from the press on, before and after the threshold. This handler sees
+                // every stroke on the stage; tapH does not see the ones that start on the App
+                // Library (its icons and lists accept the press), which is why the flick velocity
+                // used to start at the threshold there and light flicks out of it failed about half
+                // the time. A centroid with id -1 is the reset after the finger lifted.
+                // (No properties or functions declared on this handler: with them it becomes a QML
+                // subtype that, in Qt 6.10, loses the grab to the open folder's DragHandler.)
+                onCentroidChanged: {
+                    if (centroid.id < 0) {
+                        stage.fingerTracking = false
+                        library.scrollLocked = false
+                        return
+                    }
+                    if (!stage.fingerTracking) {     // a new stroke
+                        stage.fingerTracking = true
+                        fingerV.reset()
+                        fingerVY.reset()
+                        stage.libraryTouch = !root.editing && pos.value > root.pageCount - 0.5
+                    }
+                    stage.sample(centroid.position)
+                    // Dominant axis on the App Library: a list that caught the finger (a press on a
+                    // list still gliding keeps it) or won a tie at the threshold lets go once the
+                    // stroke is more sideways than vertical, so the pager can take it.
+                    if (stage.libraryTouch && !active && !library.scrollLocked) {
+                        const dx = centroid.position.x - centroid.pressPosition.x
+                        const dy = centroid.position.y - centroid.pressPosition.y
+                        if (Math.abs(dx) > dragThreshold && Math.abs(dx) > Math.abs(dy))
+                            library.scrollLocked = true
                     }
                 }
-                onTranslationChanged: {
-                    if (!active) return
-                    stage.sample(centroid.position)
-                    stage.dragMoved(translation, centroid.position)
+                onActiveChanged: {
+                    if (active) stage.dragBegan(centroid.pressPosition, centroid.position)
+                    else stage.dragEnded()
                 }
+                onTranslationChanged: if (active) stage.dragMoved(translation, centroid.position)
             }
             // Finger velocity of the stroke from the press on (pt/s; motion spec 2.4 rules, the same
             // settings as EdgeSwipeArea: event time, 4 pt roll-off, sparse-report window). Touch moves
@@ -765,6 +790,8 @@ Item {
                 pageStart = pos.value
                 pagerFinger = Qt.point(dx, dy)
                 pos.stop()
+                // the library's lists drop whatever drag they began: the pager has the finger now
+                if (libraryTouch) library.scrollLocked = true
             }
             function dragMoved(tr, cur) {
                 if (dragMode === "pager") {
@@ -797,6 +824,7 @@ Item {
             function dragEnded() {
                 const mode = dragMode
                 dragMode = ""
+                library.scrollLocked = false
                 if (mode === "pager") {
                     const v = -fingerV.releaseVelocity().x / root.width   // pages/s; 0 if it rested 80 ms
                     root.settlePage(root.releaseTarget(pageStart, pos.value, v, pagerFinger.x, pagerFinger.y), false, v)

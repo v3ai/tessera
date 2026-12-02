@@ -85,9 +85,13 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
   is caught by a new touch. The release rule is the same mirrored for both directions: a flick of 250 pt/s or more that
   moved 10 pt its way goes one page that way; slower strokes go where the projection rests (half a page either way); at
   most one page per swipe. The finger velocity is sampled from the press on (touch moves arrive once per frame, so a quick
-  flick may cross the drag threshold only on its last frame) and handed to the settle spring. Any stroke that no vertical
-  gesture claims pages, also one that starts steeply upwards (a thumb's arc). Dock and page control fade and slide away
-  towards Today and the App Library.
+  flick may cross the drag threshold only on its last frame) and handed to the settle spring; it is read from the pager's
+  DragHandler, which sees every stroke on the stage (the tap handler misses those that start on the App Library, whose
+  icons and lists accept the press). Any stroke that no vertical gesture claims pages, also one that starts steeply
+  upwards (a thumb's arc). On the App Library the pager locks to the dominant axis: only sideways travel counts towards
+  its threshold, a vertical stroke scrolls the library, and once a stroke is more sideways than vertical the library's
+  lists let go (`AppLibrary.scrollLocked`) so they cannot keep a drag the pager took. Dock and page control fade and
+  slide away towards Today and the App Library.
 - **Page control**: one capsule with two faces. "Search" when idle (tap opens search); dots while the pager moves, while a
   finger scrubs them and for 1.5 s after; dots in a material capsule in edit mode; never dots for a single page. Scrubbing
   jumps between pages with a `selection` haptic per page; a tap left/right of the current dot pages back/forward.

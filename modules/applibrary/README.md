@@ -20,6 +20,8 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 - **AppLibrary**
   - signal `launchRequested(string appId)`
   - read-only `cards`, `sortedApps`, `openFolderId`, `query`, `searchProgress`, `folderProgress`; `searching` (bool)
+  - `scrollLocked` (bool, set by the home pager while it holds a sideways swipe out of the library): the cards
+    (`cardsFlick`, vertical only) and the list stop scrolling and drop a drag they began
   - functions `launch(appId, iconItem)` (writes `ShellState.launchOrigin`/`launchingAppId`, emits `launchRequested`, calls `AppModel.launch`), `openFolder(cardId, fromItem)`, `closeFolder()`, `beginSearch()`, `endSearch()`
   - long-press menu (0.5 s on any app: card icon, folder icon, list row): `showMenu(appId, iconItem)`, `closeMenu()`,
     `addToHome(appId)`, `isOnHome(appId)`, read-only `menuOpen`, `menuAppId`. Rows "Open" and, only when the app has no

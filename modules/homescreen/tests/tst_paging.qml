@@ -193,6 +193,52 @@ Item {
         }
 
         // ------------------------------------------------------------ the ends
+        // Out of the App Library (swipe right) as lightly as into it. The finger lands on the
+        // library's icons and lists, which accept the press: the pager used to sample no velocity
+        // before its threshold there, and a list that had begun to drag kept believing it was
+        // dragging and ate the next swipe (about half of these strokes stayed in the library).
+        function test_lightFlicksLeaveTheLibrary() {
+            needsRealTime()
+            const lib = home.layoutModel.pageCount, last = lib - 1
+            const cards = findChild(home, "cardsFlick")
+            const failed = []
+            let n = 0
+            for (const touch of [true, false])
+                for (const s of [[30, 48], [60, 80]])
+                    for (const x of [60, 120, 196, 273])
+                        // dy per dx: level and a thumb's arc (the steep one with touch only: the mouse
+                        // reaches both thresholds on the same move, and that tie scrolls the cards)
+                        for (const r of touch ? [0, -0.4, 0.4, -0.8] : [0, -0.4, 0.4]) {
+                            ++n
+                            const p = pageAfter(lib, x, 420, s[0], r * s[0], s[1], touch)
+                            if (p !== last) failed.push((touch ? "touch " : "mouse ") + s[0] + " pt x " + x + " dy " + r + " -> " + p)
+                            verify(!cards.dragging, "the cards do not keep a drag the pager took")
+                        }
+            compare(failed.length, 0, failed.length + " of " + n + " flicks stayed in the library: " + failed.join("; "))
+        }
+        // On the App Library a vertical stroke scrolls the cards and leaves the pager alone.
+        function test_libraryScrollsVerticallyWithoutPaging() {
+            const lib = home.layoutModel.pageCount
+            home.goToPage(lib, true)
+            settle()
+            const cards = findChild(home, "cardsFlick")
+            verify(cards.contentHeight > cards.height, "enough cards to scroll")
+            const y0 = cards.contentY
+            const stage = findChild(home, "homeStage")
+            mousePress(root, 120, 700)
+            let paged = false
+            for (let i = 1; i <= 12; ++i) {
+                mouseMove(root, 120 + i * 0.5, 700 - i * 25)
+                wait(10)
+                if (stage.dragMode !== "" || Math.abs(home.pagePosition - lib) > 0.001) paged = true
+            }
+            verify(cards.contentY > y0 + 100, "the cards scrolled, contentY " + cards.contentY)
+            mouseRelease(root, 126, 400)
+            verify(!paged, "the pager stayed out of a vertical stroke")
+            settle()
+            compare(Math.round(home.pagePosition), lib)
+            tryVerify(() => !cards.moving, 3000)
+        }
         function test_endsKeepTodayLibraryAndRubberBand() {
             needsRealTime()
             const last = home.layoutModel.pageCount - 1
