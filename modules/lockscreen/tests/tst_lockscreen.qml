@@ -46,6 +46,7 @@ Item {
             LockAuth.lockoutScale = 1
             LockFace.resetForTesting()
             ShellState.reduceMotion = false
+            lock.padIdleTimeout = 10000
             Flashlight.on = false
             AppWindowModel.closeAll()
         }
@@ -76,7 +77,11 @@ Item {
             LockAuth.passcodeSet = true
             swipeUp(840, 400, 10)
             mouseRelease(root, 196, 400)
-            tryVerify(function() { return lock.padOpen && lock.padShown > 0.99 })
+            tryVerify(function() { return lock.padOpen && lock.padShown > 0.99 }, 3000 * Session.timeoutScale)
+        }
+        // The page is in place: the keys take input.
+        function waitLanded() {
+            tryVerify(function() { return lock.padLanded }, 3000 * Session.timeoutScale, "the passcode page lands")
         }
 
         // Require Passcode after (lock.requirePasscodeAfter): a short lock opens without the pad,
@@ -329,8 +334,13 @@ Item {
             openPad()
             verify(ShellState.locked)
             verify(findChild(lock, "passcodePad").visible)
-            tryCompare(lock, "lift", 0, 3000)
-            compare(findChild(lock, "lockLayer").y, 0)
+            compare(lock.lift, 0)
+            // the cover went all the way up and off; the wallpaper never moved
+            tryVerify(function() { return Math.abs(lock.coverLift - root.height) < 1 }, 3000 * Session.timeoutScale)
+            fuzzyCompare(findChild(lock, "lockLayer").y, -root.height, 1)
+            verify(!findChild(lock, "lockLayer").visible)
+            compare(findChild(lock, "lockWallpaperLayer").y, 0)
+            compare(ShellState.lockProgress, 0)
         }
 
         // One quiet success haptic (biometrics 4.4 / 7.5), no key ticks by default.
@@ -545,12 +555,14 @@ Item {
             swipeUp(840, 400, 10)
             mouseRelease(root, 196, 400)
             tryVerify(function() { return lock.padOpen })
+            waitLanded()
             compare(LockAuth.failedAttempts, 1)
             typeCode("123456")
             tryVerify(function() { return !ShellState.locked })
             compare(LockAuth.failedAttempts, 0)
         }
 
+        // The cover (lock content) follows the finger 1:1 and, on a commit, keeps going to the top.
         function test_passcodeSwipeLiftsLayerAndFadesPad() {
             LockAuth.passcodeSet = true
             var layer = findChild(lock, "lockLayer")
@@ -558,14 +570,15 @@ Item {
             mouseMove(root, 196, 820); wait(10)
             mouseMove(root, 196, 740); wait(10)
             mouseMove(root, 196, 640); wait(10)
-            // layer follows, but only a little (rubber band, < 15% of height)
-            verify(layer.y < -10)
-            verify(layer.y > -lock.height * 0.15)
-            verify(lock.padShown > 0.1 && lock.padShown < 1)
+            // 200 pt of finger is 200 pt of cover (no rubber band on the way up)
+            fuzzyCompare(layer.y, -200, 2)
+            compare(lock.lift, 0)
+            verify(lock.padShown > 0.1 && lock.padShown < 1, "pad " + lock.padShown)
             mouseRelease(root, 196, 640)
-            wait(100)
-            tryVerify(function() { return lock.padOpen && lock.padShown > 0.99 })
-            tryCompare(lock, "lift", 0, 3000)
+            // it does not drop back down: it continues up and off
+            tryVerify(function() { return lock.padOpen && lock.padShown > 0.99 }, 3000 * Session.timeoutScale)
+            verify(layer.y < -root.height * 0.99, "cover at " + layer.y)
+            compare(lock.lift, 0)
         }
 
         function test_dragDownClosesPad() {
@@ -588,6 +601,369 @@ Item {
             wait(100)
             verify(lock.padOpen)
             tryVerify(function() { return lock.padShown > 0.99 })
+        }
+
+        // ------------------------ swipe up to the passcode (docs/specs/lock-swipe-to-passcode.md) ---
+        // A finger path with real event times: press at pts[0], one move per later point `stepMs`
+        // apart, release `releaseMs` after the last move.
+        function trace(pts, stepMs, releaseMs) {
+            // Finger speed decides these cases; a slow host (QEMU in the package check) cannot
+            // deliver the events on time, so they only run in real time.
+            if (Session.timeoutScale > 1)
+                skip("needs real-time event delivery (finger velocity); not run with TESSERA_TEST_TIMEOUT_SCALE > 1")
+            mousePress(root, pts[0][0], pts[0][1])
+            for (var i = 1; i < pts.length; ++i)
+                mouseMove(root, pts[i][0], pts[i][1], stepMs)
+            var r = pts[pts.length - 1]
+            if (releaseMs > 0)
+                wait(releaseMs)
+            mouseRelease(root, r[0], r[1])
+        }
+        function line(x0, y0, dx, dy, steps) {
+            var pts = [[x0, y0]]
+            for (var i = 1; i <= steps; ++i)
+                pts.push([x0 + dx * i / steps, y0 + dy * i / steps])
+            return pts
+        }
+        function expectRest(msg) {
+            tryVerify(function() { return Math.abs(lock.coverLift) < 0.5 && !lock.padOpen }, 3000 * Session.timeoutScale,
+                      msg + ": back at rest (cover " + lock.coverLift + ")")
+            verify(ShellState.locked, msg)
+            compare(ShellState.lockProgress, 0, msg)
+        }
+
+        function test_passcodeDragFollowsFinger1to1() {
+            LockAuth.passcodeSet = true
+            var layer = findChild(lock, "lockLayer")
+            var wall = findChild(lock, "lockWallpaperLayer")
+            var pad = findChild(lock, "passcodePad")
+            mousePress(root, 196, 840)
+            for (var i = 1; i <= 10; ++i) {
+                mouseMove(root, 196, 840 - i * 30)
+                wait(5)
+            }
+            // the point touched stays under the finger
+            fuzzyCompare(layer.y, -300, 2)
+            fuzzyCompare(lock.coverLift, 300, 2)
+            compare(ShellState.lockProgress, 0)
+            compare(wall.y, 0)
+            verify(pad.opacity > 0 && pad.opacity < 1, "keypad fading in: " + pad.opacity)
+            verify(!pad.keysEnabled, "no input before the page is in place")
+            // and back down with it
+            mouseMove(root, 196, 700); wait(10)
+            fuzzyCompare(layer.y, -140, 2)
+            mouseRelease(root, 196, 700, Qt.LeftButton, Qt.NoModifier, 150)
+            expectRest("slow release low")
+        }
+
+        // Nothing of the home screen (or the last app) shows before the code is accepted.
+        function test_passcodeDragKeepsHomeCovered() {
+            LockAuth.passcodeSet = true
+            var wall = findChild(lock, "lockWallpaperLayer")
+            function covered(msg) {
+                compare(ShellState.lockProgress, 0, msg)
+                verify(wall.visible, msg)
+                compare(wall.opacity, 1, msg)
+                compare(wall.y, 0, msg)
+                compare(wall.width, root.width, msg)
+                compare(wall.height, root.height, msg)
+            }
+            mousePress(root, 196, 845)
+            for (var i = 1; i <= 16; ++i) {
+                mouseMove(root, 196, 845 - i * 40)
+                wait(5)
+                covered("step " + i)
+            }
+            mouseRelease(root, 196, 845 - 16 * 40)
+            for (var t = 0; t < 30 && !lock.padLanded; ++t) {
+                covered("flight " + t)
+                wait(20)
+            }
+            waitLanded()
+            covered("landed")
+            // pulling the cover back in from the top keeps it covered as well
+            mousePress(root, 196, 70)
+            for (i = 1; i <= 8; ++i) {
+                mouseMove(root, 196, 70 + i * 40)
+                wait(5)
+                covered("pull " + i)
+            }
+            mouseRelease(root, 196, 390)
+            expectRest("pulled down")
+        }
+
+        function test_shortFlickRevealsPad() {
+            LockAuth.passcodeSet = true
+            // 60 pt in 60 ms from the home indicator
+            trace(line(196, 845, 0, -60, 4), 15, 0)
+            verify(lock.padOpen, "committed")
+            verify(ShellState.locked)
+            tryVerify(function() { return lock.coverLift >= root.height - 1 }, 3000, "cover gone")
+            tryVerify(function() { return lock.padShown > 0.99 }, 3000)
+            waitLanded()
+            verify(findChild(lock, "passcodePad").keysEnabled)
+            compare(ShellState.lockProgress, 0)
+        }
+
+        function test_slowShortDragFallsBack() {
+            LockAuth.passcodeSet = true
+            trace(line(196, 840, 0, -120, 8), 20, 150)
+            expectRest("120 pt, held")
+        }
+
+        function test_slowLongDragCommits() {
+            LockAuth.passcodeSet = true
+            trace(line(196, 840, 0, -200, 10), 20, 150)
+            verify(lock.padOpen, "200 pt is past a fifth of the screen")
+            waitLanded()
+        }
+
+        function test_downFlickCancels() {
+            LockAuth.passcodeSet = true
+            var pts = line(196, 840, 0, -300, 10)
+            var back = line(196, 540, 0, 60, 4)
+            for (var i = 1; i < back.length; ++i)
+                pts.push(back[i])
+            trace(pts, 10, 0)
+            verify(!lock.padOpen, "a finger moving down at release cancels")
+            expectRest("down flick")
+        }
+
+        // A tiny jiggle never commits, however fast.
+        function test_twitchNeverCommits() {
+            LockAuth.passcodeSet = true
+            trace(line(196, 845, 0, -20, 2), 8, 0)
+            expectRest("20 pt twitch")
+        }
+
+        function test_cancelSlidesCoverDown() {
+            openPad()
+            ShellState.pendingLaunchAppId = "org.tessera.mock.camera"
+            var p = center(findChild(lock, "passcodeCancel"))
+            mouseClick(root, p.x, p.y)
+            verify(!lock.padOpen)
+            compare(ShellState.pendingLaunchAppId, "")
+            // the cover comes back down from the top, no overshoot past its rest
+            var last = lock.coverLift
+            var moved = false
+            for (var i = 0; i < 200 && lock.coverLift > 0.5; ++i) {
+                wait(10)
+                verify(lock.coverLift <= last + 0.01, "monotonic: " + lock.coverLift + " after " + last)
+                moved = moved || lock.coverLift < root.height - 20
+                last = lock.coverLift
+            }
+            verify(moved)
+            expectRest("cancel")
+            for (i = 0; i < 20; ++i) {
+                verify(lock.coverLift > -0.5, "no overshoot: " + lock.coverLift)
+                wait(10)
+            }
+            fuzzyCompare(findChild(lock, "lockLayer").y, 0, 0.5)
+        }
+
+        function test_padIdleTimeoutReturns() {
+            openPad()
+            lock.padIdleTimeout = 300
+            tapKey("1")
+            var pad = findChild(lock, "passcodePad")
+            compare(pad.entered, "1")
+            // every touch starts the wait over
+            wait(200)
+            tapKey("2")
+            wait(200)
+            verify(lock.padOpen, "a key restarted the timeout")
+            tryVerify(function() { return !lock.padOpen }, 2000 * Session.timeoutScale)
+            compare(pad.entered, "")
+            expectRest("idle")
+        }
+
+        function test_screenOffSnapsBack() {
+            openPad()
+            tapKey("4")
+            ShellState.screenOn = false
+            verify(!lock.padOpen)
+            compare(lock.coverLift, 0)
+            compare(lock.padShown, 0)
+            compare(findChild(lock, "passcodePad").entered, "")
+            ShellState.screenOn = true
+            compare(lock.coverLift, 0)
+        }
+
+        function test_swipeDownPullsCoverFromTop() {
+            openPad()
+            waitLanded()
+            var layer = findChild(lock, "lockLayer")
+            mousePress(root, 196, 60)
+            for (var i = 1; i <= 10; ++i) {
+                mouseMove(root, 196, 60 + i * 20)
+                wait(5)
+            }
+            // 200 pt down: the cover hangs 200 pt into the screen from the top
+            fuzzyCompare(layer.y, -(root.height - 200), 2)
+            verify(layer.visible)
+            compare(ShellState.lockProgress, 0)
+            mouseRelease(root, 196, 260, Qt.LeftButton, Qt.NoModifier, 150)
+            expectRest("pulled 200 pt")
+        }
+
+        function test_catchCoverInFlight() {
+            LockAuth.passcodeSet = true
+            lock.requestUnlock(0)           // finger-less: the cover slides up from rest
+            verify(lock.padOpen)
+            tryVerify(function() { return lock.coverLift > 60 }, 2000 * Session.timeoutScale)
+            verify(!lock.padLanded)
+            // a new touch at the bottom grabs it where it is
+            mousePress(root, 196, 845)
+            mouseMove(root, 196, 835); wait(5)
+            mouseMove(root, 196, 825); wait(5)
+            const held = lock.coverLift
+            wait(100)
+            fuzzyCompare(lock.coverLift, held, 0.5)
+            verify(held < root.height * 0.9, "caught at " + held)
+            // pushed on up and let go: it lands
+            for (var i = 1; i <= 8; ++i) {
+                mouseMove(root, 196, 825 - i * 20)
+                wait(5)
+            }
+            mouseRelease(root, 196, 665)
+            verify(lock.padOpen)
+            waitLanded()
+        }
+
+        function test_keysWaitForTheLanding() {
+            LockAuth.passcodeSet = true
+            var pad = findChild(lock, "passcodePad")
+            lock.requestUnlock(0)
+            verify(lock.padOpen)
+            verify(!pad.keysEnabled, "not while the cover is still low")
+            waitLanded()
+            verify(pad.keysEnabled)
+            tapKey("7")
+            compare(pad.entered, "7")
+        }
+
+        function test_rescanAtDragStart() {
+            faceOn(2000)
+            LockFace.mockResult = "nomatch"
+            const before = LockFace.scanCount
+            mousePress(root, 196, 840)
+            for (var i = 1; i <= 12; ++i) {
+                mouseMove(root, 196, 840 - i * 20)
+                wait(5)
+            }
+            compare(LockFace.scanCount, before + 1, "the swipe started a face attempt")
+            compare(LockFace.lastReason, "pad")
+            verify(!lock.padOpen)
+            mouseRelease(root, 196, 600)
+            verify(lock.padOpen)
+            compare(LockFace.scanCount, before + 1, "one attempt per opening")
+            LockFace.cancel()
+        }
+
+        function test_matchDuringDragCommitUnlocks() {
+            faceOn(150)
+            var layer = findChild(lock, "lockLayer")
+            var pad = findChild(lock, "passcodePad")
+            var y = 840
+            mousePress(root, 196, y)
+            // past the drag threshold first (the cover then catches up with the finger once)
+            y -= 30
+            mouseMove(root, 196, y + 15)
+            mouseMove(root, 196, y)
+            wait(10)
+            fuzzyCompare(layer.y, -30, 2)
+            var lastY = layer.y
+            function step() {
+                y -= 15
+                mouseMove(root, 196, y)
+                wait(10)
+                verify(Math.abs(layer.y - lastY) < 20, "no jump under the finger: " + lastY + " -> " + layer.y)
+                lastY = layer.y
+                verify(!pad.keysEnabled)
+                compare(ShellState.lockProgress, 0)
+            }
+            for (var i = 0; i < 6; ++i)
+                step()
+            // the attempt the swipe started matches while the finger is still down
+            tryVerify(function() { return LockFace.matched }, 3000 * Session.timeoutScale)
+            verify(ShellState.locked)
+            for (i = 0; i < 10; ++i)
+                step()
+            fuzzyCompare(layer.y, -(840 - y), 2)
+            mouseRelease(root, 196, y)
+            // straight home: the keys never take input
+            var keys = false
+            tryVerify(function() { keys = keys || pad.keysEnabled; return !ShellState.locked }, 3000 * Session.timeoutScale)
+            verify(!keys, "the keypad never took input")
+            compare(LockFace.state, "FaceIdle")
+            compare(LockAuth.failedAttempts, 0)
+        }
+
+        function test_matchDuringDragCancelShowsOpenPadlock() {
+            faceOn(150)
+            var layer = findChild(lock, "lockLayer")
+            mousePress(root, 196, 840)
+            // slow (125 pt/s): never a flick, whatever the host
+            for (var i = 1; i <= 8; ++i) {
+                mouseMove(root, 196, 840 - i * 5)
+                wait(40)
+            }
+            tryVerify(function() { return LockFace.matched }, 3000 * Session.timeoutScale)
+            fuzzyCompare(layer.y, -40, 2)
+            mouseRelease(root, 196, 800, Qt.LeftButton, Qt.NoModifier, 150)
+            expectRest("released low")
+            verify(findChild(lock, "lockGlyph").open, "open padlock")
+            verify(ShellState.locked)
+            // and the next swipe unlocks without the pad
+            swipeUp(840, 500, 10)
+            mouseRelease(root, 196, 500)
+            verify(!lock.padOpen)
+            tryVerify(function() { return !ShellState.locked }, 3000 * Session.timeoutScale)
+        }
+
+        function test_correctCodeFadesPadAndZoomsHome() {
+            openPad()
+            waitLanded()
+            var page = findChild(lock, "lockPadPage")
+            var wall = findChild(lock, "lockWallpaperLayer")
+            typeCode("12345")
+            compare(ShellState.lockProgress, 0, "nothing before the code")
+            tapKey("6")
+            var maxProgress = 0, minPage = 1, minWall = 1
+            tryVerify(function() {
+                maxProgress = Math.max(maxProgress, ShellState.lockProgress)
+                minPage = Math.min(minPage, page.opacity)
+                minWall = Math.min(minWall, wall.opacity)
+                return !ShellState.locked
+            }, 3000 * Session.timeoutScale)
+            verify(maxProgress > 0.5, "home zoom followed: " + maxProgress)
+            verify(minPage < 0.5, "the page faded: " + minPage)
+            verify(minWall < 0.5, "the wallpaper faded: " + minWall)
+            compare(ShellState.lockProgress, 0)
+            compare(lock.coverLift, 0)
+            compare(lock.padUnlock, 0)
+        }
+
+        function test_reduceMotionCancelCrossfades() {
+            ShellState.reduceMotion = true
+            openPad()
+            waitLanded()
+            var layer = findChild(lock, "lockLayer")
+            var p = center(findChild(lock, "passcodeCancel"))
+            mouseClick(root, p.x, p.y)
+            // no slide: the cover is in place at once and fades in there
+            compare(layer.y, 0)
+            compare(lock.coverLift, 0)
+            verify(layer.opacity < 0.5, "fading in: " + layer.opacity)
+            var maxY = 0
+            tryVerify(function() { maxY = Math.max(maxY, Math.abs(layer.y)); return layer.opacity > 0.999 }, 2000 * Session.timeoutScale)
+            compare(maxY, 0)
+            expectRest("crossfade")
+            // the finger-less reveal crossfades as well
+            lock.requestUnlock(0)
+            compare(layer.y, 0)
+            tryVerify(function() { return lock.padLanded }, 2000 * Session.timeoutScale)
+            compare(findChild(lock, "passcodePad").y, 0, "no drift with Reduce Motion")
         }
 
         function test_cameraPicksExactApp() {
@@ -642,6 +1018,7 @@ Item {
             tryVerify(function() { return lock.padOpen })
             verify(ShellState.locked)
             compare(AppWindowModel.count, 0)
+            waitLanded()
             typeCode("123456")
             tryVerify(function() { return !ShellState.locked })
             tryVerify(function() { return AppWindowModel.count > 0 })
@@ -785,6 +1162,7 @@ Item {
             compare(actionSpy.count, 0)
             verify(lock.padOpen)
             verify(ShellState.locked)
+            waitLanded()
             typeCode("123456")
             tryVerify(function() { return !ShellState.locked })
             tryCompare(actionSpy, "count", 1)
@@ -812,6 +1190,7 @@ Item {
             wait(100)
             compare(actionSpy.count, 0)
             verify(lock.padOpen)
+            waitLanded()
             typeCode("1111")                                  // wrong: stays locked
             tryCompare(LockAuth, "failedAttempts", 1, 3000 * Session.timeoutScale)
             verify(ShellState.locked)
