@@ -106,6 +106,15 @@ scaled/translated, so clients never relayout) whenever anything but `idle` happe
   rounded card; screenshots differ only in single pixels on the corner arcs.
 - Launch/close from outside (`AppWindowModel.activeChanged`, `ShellState.goHome()`, `switcherOpen = true`)
   go through the same card, so every route into or out of an app animates.
+- Home bar travel follows `docs/specs/gestures-home-bar.md`; every threshold lives in `tune` (points,
+  pt/s). The card follows from the claim (6 pt), the direction is decided at 10 pt (sideways if
+  `|l| >= d` and `d < 50`), and the point the finger grabbed stays under it 1:1 until the card is at
+  0.62. Release, not armed: back if `v <= -250`; home if `v >= 100`, `project(d, v) >= 120` and
+  `d >= 24`; switcher if `|v| < 100` and `d >= 110`; else back. Arc switch: `|vl| > 300`,
+  `> 0.7 |v|`, projected past 0.4 W. Quick switch: projected past 0.4 card steps and moved 16 pt or
+  flicked at 300 pt/s. Lift guard: released within 80 ms of arming (130 ms of the last touch report)
+  after >= 600 pt/s is a flick home. The pause detector and the release velocity run on the edge
+  area's event clock (touch report times, release point included, 4 pt reversal hysteresis).
 - `ShellState` writes: `switcherOpen` (settled), `switcherProgress` (0..1 while dragging, 0 on release).
 
 ## Tests
@@ -116,7 +125,9 @@ scaled/translated, so clients never relayout) whenever anything but `idle` happe
   (`appswitcher.gesture_*` ctests, run with `tessera-shot --backend software --strict`). The ones
   decided by release velocity or a pause shorter than 100 ms carry the ctest label `timing`
   (flick-home, medium-flick, home-flick, arc-right, close-card, hard-stop, relaunch, tap-stop,
-  quick-grab): they need real-time event delivery and are left out (`-LE timing`) under emulation.
+  quick-grab, and the home bar travel set: lift-rollback, lift-gap, short-flick, steady-swipe,
+  slow-short-drag, late-start, side-flick, diagonal-quick): they need real-time event delivery and
+  are left out (`-LE timing`) under emulation.
 
 ## Commands
 

@@ -34,6 +34,9 @@ Item {
         readonly property string notes: "org.tessera.mock.notes"
         readonly property string browser: "org.tessera.mock.browser"
         readonly property string phone: "org.tessera.mock.phone"
+        // How long a test holds after the pause armed before it lifts: longer than
+        // the lift guard (80 ms after arming, 130 ms after the last sample).
+        readonly property int holdMs: 150
 
         function init() {
             ShellState.reset()
@@ -71,6 +74,7 @@ Item {
                 launchAndSettle(ids[i])
             swipe(196, 845, 196, 600, 12, 12, false)
             tryVerify(function () { return switcher.paused }, 2000)
+            wait(holdMs)    // a real hold: a lift right after arming is a flick (lift guard)
             mouseRelease(root, 196, 600)
             tryCompare(switcher, "mode", "switcher")
             tryCompare(switcher, "heroId", -1, 3000)
@@ -244,6 +248,7 @@ Item {
             tryVerify(function () { return switcher.paused }, 2000)
             verify(Haptics.eventCount > before, "haptic at the pause")
             verify(ShellState.switcherProgress > 0.9)
+            wait(holdMs)
             mouseRelease(root, 196, 620)
             compare(switcher.mode, "switcher")
             verify(ShellState.switcherOpen)
@@ -508,6 +513,7 @@ Item {
             wait(90)
             verify(switcher.paused, "armed within ~70 ms of a hard stop")
             compare(ShellState.switcherProgress, 1)
+            wait(holdMs)
             mouseRelease(root, 196, 600)
             compare(switcher.mode, "switcher")
         }
@@ -930,6 +936,162 @@ Item {
             AppWindowModel.addMockWindow("org.tessera.mock.phone", "Dark", "#202020")
             tryCompare(switcher, "mode", "idle", 3000)
             verify(pill.lightContent, "light pill over a dark app")
+        }
+
+        // ---- home bar travel (docs/specs/gestures-home-bar.md section 5)
+        // A finger path with realistic event times: press at pts[0], one move per
+        // later point `stepMs` apart (the events carry those times), release
+        // `releaseMs` after the last move (at the last point unless `releaseAt`).
+        function trace(pts, stepMs, releaseMs, releaseAt) {
+            mousePress(root, pts[0][0], pts[0][1])
+            for (var i = 1; i < pts.length; ++i)
+                mouseMove(root, pts[i][0], pts[i][1], Array.isArray(stepMs) ? stepMs[i - 1] : stepMs)
+            if (releaseMs === false)
+                return
+            var r = releaseAt || pts[pts.length - 1]
+            if (releaseMs > 0)
+                wait(releaseMs)
+            mouseRelease(root, r[0], r[1])
+        }
+        // Straight line from (x0, y0) by (dx, dy) in `steps` moves.
+        function line(x0, y0, dx, dy, steps) {
+            var pts = [[x0, y0]]
+            for (var i = 1; i <= steps; ++i)
+                pts.push([x0 + dx * i / steps, y0 + dy * i / steps])
+            return pts
+        }
+        function expectHome(msg) {
+            compare(AppWindowModel.activeWindowId, -1, msg + ": home at release")
+            verify(!ShellState.switcherOpen, msg + ": not the switcher")
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(!ShellState.appVisible)
+        }
+        function expectBack(id, msg) {
+            verify(switcher.mode !== "switcher", msg + ": not the switcher")
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.activeWindowId, id, msg + ": back in the app")
+            verify(ShellState.appVisible)
+        }
+
+        // The fingertip rolls 2 pt back as it lifts: still a flick home (the old
+        // tracker kept only that last step and read -125 pt/s: back into the app).
+        function test_liftOffRollbackGoesHome() {
+            launchAndSettle(notes)
+            trace([[196, 845], [196, 825], [196, 800], [196, 775], [196, 755], [196, 757]],
+                  [15, 15, 15, 15, 8], 8)
+            expectHome("rollback")
+        }
+        // ... and a 3 pt sideways wobble against the drift at the very end.
+        function test_liftOffWobbleGoesHome() {
+            launchAndSettle(notes)
+            trace([[196, 845], [198, 825], [200, 800], [202, 775], [204, 755], [201, 754]], 15, 8)
+            expectHome("wobble")
+        }
+        // 30 pt in 40 ms: a light flick is enough (it used to need 40 pt).
+        function test_shortFlickGoesHome() {
+            launchAndSettle(notes)
+            trace(line(196, 845, 0, -30, 4), 10, 4)
+            expectHome("30 pt flick")
+        }
+        // Short flicks at normal flick speeds go home.
+        function test_shortFastFlicksGoHome() {
+            launchAndSettle(notes)
+            trace(line(196, 845, 0, -60, 5), 15, 0)          // 60 pt at 800 pt/s
+            expectHome("60 pt at 800 pt/s")
+            launchAndSettle(notes)
+            trace(line(196, 845, 0, -90, 6), 10, 0)          // 90 pt at 1500 pt/s
+            expectHome("90 pt at 1500 pt/s")
+        }
+        // A slow, short drag is not a flick: back into the app.
+        function test_slowShortDragSnapsBack() {
+            launchAndSettle(notes)
+            var id = AppWindowModel.activeWindowId
+            trace(line(196, 845, 0, -40, 10), 40, 0)         // 40 pt at 100 pt/s
+            expectBack(id, "40 pt at 100 pt/s")
+        }
+        // A steady, unhurried swipe that is still moving at release goes home,
+        // not to the switcher (the old +-250 pt/s band opened the switcher).
+        function test_steadySlowSwipeGoesHome() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            trace(line(196, 845, 0, -300, 52), 32, false)    // 180 pt/s
+            verify(!switcher.paused, "a moving finger never arms")
+            mouseMove(root, 196, 539, 32)
+            mouseRelease(root, 196, 539)
+            expectHome("300 pt at 180 pt/s")
+        }
+        // Stop, hold, lift: the switcher.
+        function test_stopHoldAndReleaseOpensSwitcher() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            trace(line(196, 845, 0, -200, 12), 16, false)     // ~1000 pt/s
+            wait(150)
+            verify(switcher.paused)
+            mouseRelease(root, 196, 645)
+            tryCompare(switcher, "mode", "switcher")
+        }
+        // The touch reports stop 60 ms before the lift: the pause may arm, but the
+        // lift guard turns the release back into the flick it was.
+        function test_sampleGapAtLiftGoesHome() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            trace(line(196, 845, 0, -120, 5), 16, 60)         // 1500 pt/s, then 60 ms without samples
+            expectHome("gap before lift")
+        }
+        // A 70 ms gap between two moves in the middle of a flick.
+        function test_frameStallFlickGoesHome() {
+            launchAndSettle(notes)
+            trace(line(196, 845, 0, -90, 6), [12, 12, 70, 12, 12, 12], 0)
+            expectHome("stalled flick")
+        }
+        // Starting a little above the 24 pt the strip used to have.
+        function test_lateStartGoesHome() {
+            launchAndSettle(notes)
+            verify(Theme.edge.bottom >= 28)
+            trace(line(196, root.height - 28, 0, -60, 4), 15, 0)
+            expectHome("start 28 pt above the bottom")
+        }
+        // Up-and-sideways along the bottom at 40 degrees is still a quick switch.
+        function test_diagonalQuickSwitch() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            var notesId = idOf(notes)
+            trace(line(100, 845, 60, -50, 8), 15, 0)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.activeWindowId, notesId, "neighbour app")
+            verify(ShellState.appVisible)
+        }
+        // 50 pt sideways at 300 pt/s switches apps (projected 200 pt > 0.4 card steps).
+        function test_shortSidewaysFlickSwitches() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            var notesId = idOf(notes)
+            trace(line(150, 845, 50, 0, 10), 16, 0)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.activeWindowId, notesId, "neighbour app")
+        }
+        // The card follows from the claim (6 pt) on, before the direction is
+        // decided, and the point the finger grabbed stays under it 1:1 (within
+        // 10 %) while the card shrinks to 0.62.
+        function test_cardTracksFingerOneToOne() {
+            launchAndSettle(notes)
+            var cy0 = Theme.appArea.y + Theme.appArea.height / 2
+            var hh = Theme.appArea.height / 2
+            var ay = Math.max(-hh, Math.min(hh, 845 - cy0))
+            mousePress(root, 196, 845)
+            mouseMove(root, 196, 837, 16)                    // 8 pt: claimed, not classified
+            compare(switcher.mode, "drag")
+            fuzzyCompare(cy0 - switcher.heroCy + ay * (1 - switcher.heroS), 8, 1)
+            for (var d = 20; d <= 320; d += 20) {
+                mouseMove(root, 196, 845 - d, 16)
+                var grabbed = switcher.heroCy + ay * switcher.heroS
+                fuzzyCompare(cy0 + ay - grabbed, d, Math.max(2, 0.1 * d))
+            }
+            verify(switcher.heroS < 0.65)
+            mouseMove(root, 196, 840, 16)
+            mouseMove(root, 196, 842, 100)
+            mouseRelease(root, 196, 842)
+            tryCompare(switcher, "mode", "idle", 3000)
         }
 
         // A key press must not reach an app surface (stood in for by a focus

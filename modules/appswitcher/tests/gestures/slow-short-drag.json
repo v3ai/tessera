@@ -1,0 +1,8 @@
+[
+  {"wait": 700},
+  {"press": [196, 846]},
+  {"move": [196, 806], "ms": 400, "steps": 10},
+  {"release": [196, 806]},
+  {"wait": 900},
+  {"expect": {"appVisible": true, "foregroundAppId": "org.tessera.mock.notes", "switcherOpen": false}}
+]

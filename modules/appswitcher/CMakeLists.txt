@@ -35,15 +35,27 @@ if(TESSERA_BUILD_TESTS)
         "home-quick-switch|browser,notes"
         "home-flick|browser,notes"
         "arc-right|browser,notes"
-        "hard-stop|browser,notes")
+        "hard-stop|browser,notes"
+        # Home bar travel (docs/specs/gestures-home-bar.md section 5).
+        "lift-rollback|notes"
+        "lift-gap|browser,notes"
+        "short-flick|notes"
+        "steady-swipe|browser,notes"
+        "slow-short-drag|notes"
+        "late-start|notes"
+        "side-flick|browser,notes"
+        "diagonal-quick|browser,notes")
     # Label "timing": the outcome depends on wall-clock time between the scripted events, so
     # only a host that delivers them in real time can run them (`ctest -LE timing` elsewhere,
     # e.g. under QEMU in the pmOS package check):
     #   release velocity decides the target:  flick-home, medium-flick, home-flick, arc-right,
     #                                         close-card, hard-stop (decay after a 70 ms stop)
     #   a short pause or tap window decides:  relaunch (60 ms), tap-stop (40 ms), quick-grab (30 ms)
+    #   home bar travel: all of them (flick speeds, a 60 ms gap before the lift, a steady swipe)
     set(_realtime_gestures flick-home medium-flick home-flick arc-right close-card hard-stop
-                           relaunch tap-stop quick-grab)
+                           relaunch tap-stop quick-grab
+                           lift-rollback lift-gap short-flick steady-swipe slow-short-drag late-start
+                           side-flick diagonal-quick)
     foreach(_g IN LISTS _gestures)
         string(REPLACE "|" ";" _parts "${_g}")
         list(GET _parts 0 _gname)
