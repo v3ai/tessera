@@ -681,6 +681,18 @@ Item {
             verify(ShellState.locked, "a transport key unlocked")
         }
 
+        // The platter reads Media.position only while it is on screen (each change renders a frame).
+        function test_nowPlayingPositionOnlyWhileShown() {
+            var card = mediaSettled()
+            compare(card.shownPosition, Media.position)
+            ShellState.locked = false
+            tryVerify(function() { return !card.visible }, 3000)
+            compare(card.shownPosition, 0)
+            ShellState.locked = true
+            tryVerify(function() { return card.visible }, 3000)
+            compare(card.shownPosition, Media.position)
+        }
+
         function test_nowPlayingScrubberSeeks() {
             var card = mediaSettled()
             var saved = Media.position

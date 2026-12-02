@@ -42,6 +42,9 @@ packages `iio-sensor-proxy`, `upower`, `wireplumber`, `pipewire-tools` for
 
 ## 6. Bind Media.position only while it is shown (lockscreen)
 
+Status: done (integrate/round3): `LockMediaPlatter.shownPosition` reads `Media.position` only while
+the platter is visible (the lock screen is hidden while unlocked).
+
 `LockMediaPlatter` binds `Media.position` for its elapsed/remaining labels and the bar,
 also while the lock screen is hidden (unlocked). `Media.position` now changes once a
 second while playing (at the track's whole seconds) and not at all while the screen is

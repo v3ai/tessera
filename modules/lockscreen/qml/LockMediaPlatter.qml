@@ -21,7 +21,9 @@ Item {
     // Scrubbing: the knob follows the finger, the player seeks on release.
     readonly property bool scrubbing: scrubDrag.active
     property real _scrubPosition: 0
-    readonly property real shownPosition: scrubbing ? _scrubPosition : Media.position
+    // Media.position is read only while the platter is on screen: it changes once a second
+    // while playing, and each change would render a frame of the shell behind an app too.
+    readonly property real shownPosition: scrubbing ? _scrubPosition : (visible ? Media.position : 0)
     readonly property real fraction: Media.length > 0 ? Motion.clamp(shownPosition / Media.length, 0, 1) : 0
 
     readonly property real pad: 14
