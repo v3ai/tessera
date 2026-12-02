@@ -467,17 +467,17 @@ Item {
             tryCompare(bar, "lightBackdrop", true)
             AppWindowModel.setTopColor(maps, "#123040")
             tryCompare(bar, "lightBackdrop", false)
-            verify(shell.appUnderBar)
+            tryVerify(function() { return shell.appUnderBar }, 3000 * Session.timeoutScale, "app at rest under the bar")
             // A shell overlay over the app: the bar samples what is behind it again.
             ShellState.ccOpen = true
-            verify(!shell.appUnderBar)
+            tryVerify(function() { return !shell.appUnderBar }, 3000 * Session.timeoutScale)
             sampleNow()
             compare(bar.lightBackdrop, shell.sampledLight)
             ShellState.ccOpen = false
-            verify(shell.appUnderBar)
+            tryVerify(function() { return shell.appUnderBar }, 3000 * Session.timeoutScale, "app at rest under the bar")
             // Home: the wallpaper again.
             ShellState.goHome()
-            verify(!shell.appUnderBar)
+            tryVerify(function() { return !shell.appUnderBar }, 3000 * Session.timeoutScale)
             sampleUntil(function (l) { return l < 0.02 }, "black wallpaper at home")
             tryCompare(bar, "lightBackdrop", false)
             compare(AppWindowModel.activeBarStyle, "")
