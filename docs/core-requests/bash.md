@@ -27,6 +27,6 @@ icon. See `apps/bash/README.md`.
   earlier data dir hides them without touching foot, and any other package can use the same dir.
 
 ## Icon table
-- Status: open (owner: kit/icons, `apps/ICONS.md`)
+- Status: done (integrate/round3)
 - Need: add a palette row: Bash | slate `#3C414B -> #121418` | white prompt chevron (stroke 92),
   green cursor bar `#5BE37D -> #2FC35A`.

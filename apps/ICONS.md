@@ -58,6 +58,7 @@ Tile gradients run top to bottom (top lighter).
 | Files | white `#FFFFFF -> #EDF0F5` | blue folder: back `#2F8FF5 -> #1666D9`, front `#62BBFF -> #2A86F2` |
 | Browser | blue `#52B7FF -> #1561E0` | white dial, blue `#3A7DEB` ticks, red `#FF3B30` / slate `#AEB7C6` needle pointing north-east |
 | Weather | sky `#2A6FE4 -> #73BBF3` | sun `#FFE766 -> #FFBE12` with soft glow, white cloud |
+| Bash | slate `#3C414B -> #121418` | white prompt chevron (stroke 92), green cursor bar `#5BE37D -> #2FC35A` |
 | Kit Gallery | navy `#343A5C -> #151829` | four shapes: blue square, green circle, orange capsule, pink triangle |
 | Template | indigo `#7C84F6 -> #464DD3` | white rounded-square outline with a plus |
 
