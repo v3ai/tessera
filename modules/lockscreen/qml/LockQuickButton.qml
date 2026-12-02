@@ -68,7 +68,8 @@ Item {
         Icon {
             anchors.centerIn: parent
             visible: root.glyph !== "flashlight"
-            name: root.glyph
+            // (no theme lookup for the bundled torch: it is not a theme icon)
+            name: visible ? root.glyph : ""
             size: 22
             color: root.active ? "#1C1C1E" : Theme.onWallpaper
         }
