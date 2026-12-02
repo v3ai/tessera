@@ -117,3 +117,13 @@
   ~4 passes per frame (main pass + the moving tiles). Look unchanged (screenshots compared with a 3 % fuzz).
 - Follow-ups for core: document `Material.shared` and `Backdrops.acquireBlur` in the core README (done in
   integrate/round3); a GL-path test in tst_core (the QML tests run on the software renderer, where Materials draw their fallback and never share).
+
+## Paging flick token; SpringValue release-velocity floor in non-pt units
+- Status: open
+- Need 1: `Motion.pageFlickVelocity` (250 pt/s, motion spec 3.5 "velocity override") so every pager (home, folders, weather,
+  photos) uses the same light-flick rule. Workaround meanwhile: `HomeScreen.flickVelocity` (250) / `flickTravel` (10).
+- Need 2 (note for core): `SpringValue.animateTo(target)` without a velocity takes the tracked snapTo velocity through
+  `VelocityTracker.releaseVelocity()`, whose `minVelocity` floor (20 units/s) assumes points. A spring in pages or 0..1
+  fractions moves at 0.5-5 units/s, so its hand-off velocity always came out as 0 (the home pager lost its fling this way).
+  Proposed: scale the floor to the spring's units or skip it in SpringValue. Workaround meanwhile: the home pager tracks the
+  finger in points itself and passes the velocity to `animateTo(target, velocity)` explicitly.

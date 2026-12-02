@@ -194,12 +194,12 @@ Today blur, App Library reveal) is a pure function of `pos.value`, so all of it 
 | Parameter | Value |
 |---|---|
 | Settle spring | `spring(0.36, 1.0)` (current Tessera value; matches the reference's crisp, no-overshoot page snap) |
-| Drag start | horizontal travel >= 10 pt and \|dx\| >= \|dy\| **(est.)**; before that the touch is still a tap/long-press candidate |
+| Drag start | travel >= 10 pt; before that the touch is still a tap/long-press candidate. A stroke with \|dy\| > \|dx\| goes to a vertical gesture if one wants it (stack paging, Today scroll, pull-down search); everything else pages, including a stroke that starts steeply upwards (a thumb's arc often does) **(est.)** |
 | Tracking | 1:1: `pos = start - dx / width` |
 | Ends | past -1 (Today) and past n (App Library) the offset is rubber-banded with `Motion.rubberBand(offset, width, 0.55)`; in edit mode the ends are 0 and n-1 (no Today/App Library while editing) |
-| Release | `target = round(project(pos, v))`, clamped to `start ± 1` (a flick moves at most one page), then clamped to the ends |
+| Release | the same rule mirrored for both directions: if \|v\| >= 250 pt/s, the finger moved >= 10 pt that way and the stroke is within ~63° of horizontal (\|dx\| >= \|dy\| / 2), go one page that way (motion spec 3.5 velocity override); else `target = start + sign(d) x round(\|d\|)` with `d = project(pos, v) - start` (no rounding bias at exactly half a page). Clamped to `start ± 1` (a flick moves at most one page), then to the ends |
 | Catch | a touch-down while the pager is still moving stops it where it is (`pos.stop()`); the touch does not launch anything; if it is released without dragging, the pager settles to the nearest page |
-| Velocity hand-off | release velocity (pages/s) is passed to `animateTo` so a fast flick arrives faster without overshoot |
+| Velocity hand-off | release velocity (pages/s) is passed to `animateTo` so a fast flick arrives faster without overshoot (capped at `omega x distance`, omega = 2π / response). The velocity is the finger's from the press on (VelocityTracker), not only the samples after the drag threshold: touch moves arrive once per frame, so a quick flick may cross the threshold on its last frame |
 | Haptics | none for normal paging |
 
 `ShellState.homePage` is written when the target page changes (not continuously);

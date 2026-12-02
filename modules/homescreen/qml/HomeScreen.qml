@@ -221,7 +221,9 @@ Item {
     property int targetPage: 0
     function minPage() { return editing ? 0 : -1 }
     function maxPage() { return editing ? pageCount - 1 : pageCount }
-    function goToPage(p, instant) {
+    function goToPage(p, instant) { settlePage(p, instant) }
+    // velocity (pages/s, optional): the release velocity of the finger the settle starts with.
+    function settlePage(p, instant, velocity) {
         p = Motion.clamp(p, minPage(), maxPage())
         targetPage = p
         const home = Motion.clamp(p, 0, store.pageCount - 1)
@@ -229,7 +231,38 @@ Item {
         const lib = p === pageCount && !editing
         if (ShellState.appLibraryOpen !== lib) ShellState.appLibraryOpen = lib
         if (ShellState.reduceMotion || instant) pos.snapTo(p)
+        else if (velocity !== undefined) pos.animateTo(p, settleVelocity(p, velocity))
         else pos.animateTo(p)
+    }
+    // Pages/s of the pager (+ towards the next page); for tests and tools.
+    readonly property real pageVelocity: pos.velocity
+
+    // Release decision (spec motion 3.5, homescreen 3.1), the same rule mirrored for both directions:
+    // a flick of at least `flickVelocity` pt/s that moved at least `flickTravel` pt its way goes one
+    // page that way; anything slower goes where the projection rests, half a page either way. At most
+    // one page from where the drag started. start/p in pages, v in pages/s, dx/dy the finger's travel.
+    readonly property real flickVelocity: 250
+    readonly property real flickTravel: 10
+    function releaseTarget(start, p, v, dx, dy) {
+        const base = Math.round(start)
+        const movedPt = (p - start) * width                  // + = towards the next page
+        const vPt = v * width
+        const sideways = Math.abs(dx) * 2 >= Math.abs(dy)    // within ~63 deg of horizontal
+        let t
+        if (sideways && Math.abs(vPt) >= flickVelocity && movedPt * Math.sign(vPt) >= flickTravel)
+            t = vPt > 0 ? Math.floor(p + 1e-6) + 1 : Math.ceil(p - 1e-6) - 1
+        else {
+            const d = Motion.project(p, v) - base
+            t = base + Math.sign(d) * Math.round(Math.abs(d))   // no tie bias towards either side
+        }
+        return Motion.clamp(t, base - 1, base + 1)
+    }
+    // Velocity handed to the settle spring: the finger's, but no faster than the critically damped
+    // spring can absorb without overshooting the page (|v| <= omega * distance).
+    function settleVelocity(t, v) {
+        const omega = 2 * Math.PI / pagerSpring.response
+        const cap = omega * Math.abs(t - pos.value)
+        return Motion.clamp(v, -cap, cap)
     }
     function dismissTransient() {
         menu.open = false
@@ -318,7 +351,8 @@ Item {
     // settle trips Qt's animation driver.
     property real dotsHoldLeft: 0
     readonly property bool dotsHold: dotsHoldLeft > 0
-    readonly property bool pagerTravel: stage.dragMode === "pager" || pagerMoving
+    // (a mostly vertical stroke the pager took over shows dots only once it moves the pages)
+    readonly property bool pagerTravel: (stage.dragMode === "pager" && Math.abs(pos.value - stage.pageStart) > 0.002) || pagerMoving
     onPagerTravelChanged: {
         dotsHoldAnim.stop()
         if (pagerTravel) dotsHoldLeft = 1
@@ -549,6 +583,7 @@ Item {
             property string armedKey: ""
             property string dragMode: ""      // "", "pager", "search", "item", "scrub", "stack", "today"
             property real pageStart: 0
+            property point pagerFinger: Qt.point(0, 0)   // finger travel of the pager drag (pt)
             property real lastMoveMs: 0
             property real lastTy: 0
             property real searchV: 0
@@ -587,6 +622,8 @@ Item {
                 longPressThreshold: 0.5
                 onPressedChanged: {
                     if (pressed) {
+                        fingerV.reset()
+                        fingerV.addSample(point.position.x, point.position.y)
                         stage.ignorePress = root.overlayUp
                         stage.caught = false
                         stage.moved = false
@@ -618,15 +655,37 @@ Item {
                     if (stage.ignorePress || stage.caught) return
                     root.handleLongPress(point.position)
                 }
+                // moves before the drag threshold count for the flick velocity too
+                onPointChanged: if (pressed) fingerV.addSample(point.position.x, point.position.y)
             }
             DragHandler {
                 id: dragH
                 target: null
                 onActiveChanged: {
-                    if (active) stage.dragBegan(centroid.pressPosition, centroid.position)
-                    else stage.dragEnded()
+                    if (active) {
+                        fingerV.addSample(centroid.position.x, centroid.position.y)
+                        stage.dragBegan(centroid.pressPosition, centroid.position)
+                    } else {
+                        stage.dragEnded()
+                    }
                 }
-                onTranslationChanged: if (active) stage.dragMoved(translation, centroid.position)
+                onTranslationChanged: {
+                    if (!active) return
+                    fingerV.addSample(centroid.position.x, centroid.position.y)
+                    stage.dragMoved(translation, centroid.position)
+                }
+            }
+            // Finger velocity of the stroke from the press on (pt/s; motion spec 2.4 rules, the same
+            // settings as EdgeSwipeArea: event time, 4 pt roll-off, sparse-report window). Touch moves
+            // reach the handlers once per frame, so a quick flick often crosses the drag threshold only on
+            // its last frame: sampling from the press keeps the stroke's speed instead of the one or two
+            // samples taken after the threshold (whose velocity used to come out as 0).
+            VelocityTracker {
+                id: fingerV
+                eventTime: true
+                reversalThreshold: 4
+                minSamples: 3
+                axis: VelocityTracker.XAxis
             }
             // Finger velocity (pt/s along one axis), smoothed; 0 when it rested > 80 ms before lifting.
             function track(v1) {
@@ -673,35 +732,35 @@ Item {
                 const dx = cur.x - press.x, dy = cur.y - press.y
                 lastMoveMs = Date.now()
                 trackV = 0
-                if (Math.abs(dx) >= Math.abs(dy)) {
-                    dragMode = "pager"
-                    pageStart = pos.value
-                    pos.stop()
-                    lastTy = 0
-                    return
+                lastTy = 0
+                // vertical: a stack pages itself, the Today page scrolls, a pull down opens search
+                if (Math.abs(dy) > Math.abs(dx)) {
+                    const d = key !== "" ? root.delegateOf(key) : null
+                    if (!root.editing && d && d.kind === "widget" && d.widgetHost.stack && d.widgetHost.stack.count > 1) {
+                        dragMode = "stack"
+                        stackItem = d.widgetHost.stack
+                        stackItem.beginExternalDrag()
+                        return
+                    }
+                    if (pos.value < -0.5 && pos.value > -1.5) {
+                        dragMode = "today"
+                        today.scrollBegin()
+                        return
+                    }
+                    if (dy > 0 && !root.editing && !ShellState.searchOpen && ShellState.searchProgress === 0
+                               && pos.value > -0.5 && pos.value < root.pageCount - 0.5) {
+                        dragMode = "search"
+                        searchV = 0
+                        pastDetent = false
+                        return
+                    }
                 }
-                // vertical: a stack pages itself, the Today page scrolls, anything else pulls search
-                const d = key !== "" ? root.delegateOf(key) : null
-                if (!root.editing && d && d.kind === "widget" && d.widgetHost.stack && d.widgetHost.stack.count > 1) {
-                    dragMode = "stack"
-                    stackItem = d.widgetHost.stack
-                    stackItem.beginExternalDrag()
-                    lastTy = 0
-                    return
-                }
-                if (pos.value < -0.5 && pos.value > -1.5) {
-                    dragMode = "today"
-                    today.scrollBegin()
-                    lastTy = 0
-                    return
-                }
-                if (dy > 0 && !root.editing && !ShellState.searchOpen && ShellState.searchProgress === 0
-                           && pos.value > -0.5 && pos.value < root.pageCount - 0.5) {
-                    dragMode = "search"
-                    lastTy = 0
-                    searchV = 0
-                    pastDetent = false
-                }
+                // Everything else pages, including a stroke that starts steeply upwards: a thumb's
+                // arc often does, and nothing else on a page wants it (it used to be dropped).
+                dragMode = "pager"
+                pageStart = pos.value
+                pagerFinger = Qt.point(dx, dy)
+                pos.stop()
             }
             function dragMoved(tr, cur) {
                 if (dragMode === "pager") {
@@ -710,6 +769,7 @@ Item {
                     if (raw < lo) raw = lo - Motion.rubberBand((lo - raw) * root.width, root.width) / root.width
                     else if (raw > hi) raw = hi + Motion.rubberBand((raw - hi) * root.width, root.width) / root.width
                     pos.snapTo(raw)
+                    pagerFinger = Qt.point(tr.x, tr.y)
                     lastMoveMs = Date.now()
                 } else if (dragMode === "search") {
                     const p = Motion.clamp(tr.y / root.searchTravel, 0, 1)
@@ -741,10 +801,8 @@ Item {
                 const mode = dragMode
                 dragMode = ""
                 if (mode === "pager") {
-                    const v = Date.now() - lastMoveMs > 90 ? 0 : pos.velocity
-                    const base = Math.round(pageStart)
-                    const t = Motion.clamp(Math.round(Motion.project(pos.value, v)), base - 1, base + 1)
-                    root.goToPage(t)
+                    const v = -fingerV.releaseVelocity().x / root.width   // pages/s; 0 if it rested 80 ms
+                    root.settlePage(root.releaseTarget(pageStart, pos.value, v, pagerFinger.x, pagerFinger.y), false, v)
                 } else if (mode === "search") {
                     const v = Date.now() - lastMoveMs > 90 ? 0 : searchV
                     const p = ShellState.searchProgress

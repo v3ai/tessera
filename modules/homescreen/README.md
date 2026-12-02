@@ -30,7 +30,8 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - `function beginExternalDrag(kind, payload, scenePoint)`, `moveExternalDrag(scenePoint)`, `endExternalDrag()` - an app
     dragged in from another surface (`kind` "app", `payload` app id): pages to the last home page, enters edit mode and continues
     as a normal pick-up under the finger (for the App Library's drag-out)
-  - `function goToPage(p)`, `readonly pagePosition` (fractional; -1 Today, 0..n-1 pages, n App Library), `currentPage`
+  - `function goToPage(p, instant)` (`instant`: no animation), `settlePage(p, instant, velocity)` (the same, the settle
+    starting at `velocity` pages/s), `readonly pagePosition` (fractional; -1 Today, 0..n-1 pages, n App Library), `readonly pageVelocity` (pages/s), `currentPage`
   - `property notificationStore` - object with a `badges` map; defaults to `Registry.object("NotificationStore")`
   - `readonly layoutModel` - the `HomeLayoutModel` (layout JSON, mutators, persistence; `layout.today` holds the Today widgets,
     `addTodayWidget/removeToday/moveToday`, `resizeWidget`, `folderNameFor`)
@@ -80,9 +81,13 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
   appended, uninstalled apps dropped, apps removed by the user stay hidden (App Library only).
 - **Performance**: all grid items live in one page layer that scrolls with the pager; items on pages that are not on screen
   are culled; the dock is its own layer.
-- **Pager**: one spring over Today (-1), pages, App Library (n). 1:1 finger tracking, rubber band at the ends, flick projection
-  (max one page per swipe), a moving page is caught by a new touch. Dock and page control fade and slide away towards Today
-  and the App Library.
+- **Pager**: one spring over Today (-1), pages, App Library (n). 1:1 finger tracking, rubber band at the ends, a moving page
+  is caught by a new touch. The release rule is the same mirrored for both directions: a flick of 250 pt/s or more that
+  moved 10 pt its way goes one page that way; slower strokes go where the projection rests (half a page either way); at
+  most one page per swipe. The finger velocity is sampled from the press on (touch moves arrive once per frame, so a quick
+  flick may cross the drag threshold only on its last frame) and handed to the settle spring. Any stroke that no vertical
+  gesture claims pages, also one that starts steeply upwards (a thumb's arc). Dock and page control fade and slide away
+  towards Today and the App Library.
 - **Page control**: one capsule with two faces. "Search" when idle (tap opens search); dots while the pager moves, while a
   finger scrubs them and for 1.5 s after; dots in a material capsule in edit mode; never dots for a single page. Scrubbing
   jumps between pages with a `selection` haptic per page; a tap left/right of the current dot pages back/forward.
