@@ -4,8 +4,8 @@
 // `row` is the objectName of the row a search result points at: the page scrolls to it and pulses it.
 
 var panels = [
-    { id: "wifi",          title: "Wi-Fi",                page: "WifiPage.qml",          glyph: "wifi",          tint: "blue",   keywords: "wireless network internet join password known networks forget" },
-    { id: "bluetooth",     title: "Bluetooth",            page: "BluetoothPage.qml",     glyph: "bluetooth",     tint: "blue",   keywords: "wireless headphones pair devices speaker discoverable" },
+    { id: "wifi",          title: "Wi-Fi",                page: "WifiPage.qml",          glyph: "wifi",          tint: "blue",   keywords: "wifi wi fi wlan hotspot wireless network internet join password known networks forget" },
+    { id: "bluetooth",     title: "Bluetooth",            page: "BluetoothPage.qml",     glyph: "bluetooth",     tint: "blue",   keywords: "bt wireless headphones pair devices speaker discoverable" },
     { id: "mobile",        title: "Mobile Data",          page: "MobilePage.qml",        glyph: "mobile",        tint: "green",  keywords: "cellular sim pin carrier data roaming signal" },
     { id: "battery",       title: "Battery",              page: "BatteryPage.qml",       glyph: "battery",       tint: "green",  keywords: "power low power mode charge level usage" },
     { id: "general",       title: "General",              page: "GeneralPage.qml",       glyph: "general",       tint: "gray",   keywords: "about software update date time language region storage keyboard reset shut down" },
@@ -15,7 +15,7 @@ var panels = [
     { id: "wallpaper",     title: "Wallpaper",            page: "WallpaperPage.qml",     glyph: "wallpaper",     tint: "teal",   keywords: "background lock screen home screen picture" },
     { id: "notifications", title: "Notifications",        page: "NotificationsPage.qml", glyph: "bell",          tint: "red",    keywords: "alerts banners sounds allow apps previews" },
     { id: "sound",         title: "Sounds & Haptics",     page: "SoundPage.qml",         glyph: "sound",         tint: "pink",   keywords: "volume ringtone ringer keyboard clicks vibration haptics" },
-    { id: "focus",         title: "Focus",                page: "FocusPage.qml",         glyph: "moon",          tint: "indigo", keywords: "do not disturb quiet silence schedule calls" },
+    { id: "focus",         title: "Focus",                page: "FocusPage.qml",         glyph: "moon",          tint: "indigo", keywords: "dnd do not disturb quiet silence schedule calls" },
     { id: "passcode",      title: "Passcode",             page: "PasscodePage.qml",      glyph: "lock",          tint: "green",  keywords: "security pin code lock privacy unlock face" },
     { id: "android",       title: "Android Apps",         page: "AndroidPage.qml",       glyph: "package",       tint: "green",  keywords: "apk play store google container waydroid f-droid" }
 ]
@@ -98,14 +98,33 @@ function entryFor(id) {
 // Results for the search field, best first: panels (and pages below General) whose title matches,
 // then settings inside panels whose title matches, then keyword matches. Within each: prefix first.
 function search(text) {
-    var q = text.trim().toLowerCase()
-    if (q === "") return []
+    var tokens = text.trim().toLowerCase().split(/\s+/).filter(function (t) { return t !== "" })
+    if (tokens.length === 0) return []
     var out = []
+    // Punctuation and spaces are ignored on both sides: "wifi" finds "Wi-Fi", "autolock" "Auto-Lock".
+    function norm(t) { return t.toLowerCase().replace(/[^a-z0-9]/g, "") }
+    function rankToken(tok, titleN, kwRaw, kwWords) {
+        var q = norm(tok)
+        if (q === "") return 0
+        var at = titleN.indexOf(q)
+        if (at === 0) return 0
+        if (at > 0) return 1
+        if (kwRaw.indexOf(tok) >= 0) return 20
+        for (var w = 0; w < kwWords.length; ++w)
+            if (kwWords[w].indexOf(q) >= 0) return 20
+        return -1
+    }
     function consider(e, kind, panelId, parentTitle, row) {
-        var title = e.title.toLowerCase()
-        var at = title.indexOf(q)
-        // Title matches: panels before the settings inside them; keyword-only matches come last.
-        var rank = at === 0 ? 0 : (at > 0 ? 1 : ((e.keywords || "").indexOf(q) >= 0 ? 20 : -1))
+        var titleN = norm(e.title)
+        var kwRaw = (e.keywords || "").toLowerCase()
+        var kwWords = kwRaw.split(/\s+/).map(norm)
+        // Every word must match; the entry ranks by its weakest word. Title matches: panels before
+        // the settings inside them; keyword-only matches come last.
+        var rank = 0
+        for (var t = 0; t < tokens.length && rank >= 0; ++t) {
+            var r = rankToken(tokens[t], titleN, kwRaw, kwWords)
+            rank = r < 0 ? -1 : Math.max(rank, r)
+        }
         if (rank >= 0)
             out.push({ kind: kind, rank: rank + (kind === "panel" ? 0 : 10), title: e.title, parent: parentTitle || "",
                        panel: panelId, row: row || "", glyph: e.glyph, tint: e.tint })

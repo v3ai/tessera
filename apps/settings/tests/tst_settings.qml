@@ -251,6 +251,21 @@ TestCase {
         compare(root().results[0].panel, "wifi")   // keyword match
     }
 
+    function test_searchIgnoresPunctuationAndMatchesAliases() {
+        start()
+        const first = (q) => { root().query = q; return root().results.length ? root().results[0].panel : "" }
+        compare(first("wifi"), "wifi")
+        compare(first("wi fi"), "wifi")
+        compare(first("hotspot"), "wifi")
+        compare(first("bt"), "bluetooth")
+        compare(first("dnd"), "focus")
+        compare(first("autolock"), "display")
+        // several words, any order
+        compare(first("network wireless"), "wifi")
+        compare(first("wifi zzzz"), "")
+        root().query = ""
+    }
+
     function test_rowTapPushesAndEdgeSwipeGoesBack() {
         start()
         mouseClick(findChild(nav, "row-wifi"))
