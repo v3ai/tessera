@@ -91,6 +91,7 @@ Item {
 
     // Launch with the origin contract: icon rect + id before AppModel.launch().
     function launch(appId, iconItem) {
+        if (ShellState.launchingAppId === appId) return   // already launching: ignore repeated taps
         ShellState.launchOrigin = iconItem ? iconItem.mapToItem(null, 0, 0, iconItem.width, iconItem.height)
                                            : Qt.rect(0, 0, 0, 0)
         ShellState.launchingAppId = appId
@@ -318,7 +319,7 @@ Item {
             visible: root.query.trim().length > 0 && alpha.rows.length === 0
             anchors.horizontalCenter: parent.horizontalCenter
             y: searchBar.y + searchBar.height + 80
-            text: "No results"
+            text: qsTr("No results")
             font: Theme.title3
             color: Theme.secondaryLabel
         }
@@ -371,7 +372,7 @@ Item {
                 anchors.leftMargin: Theme.spacing.s
                 anchors.verticalCenter: parent.verticalCenter
                 visible: searchField.text.length === 0
-                text: "Search apps"
+                text: qsTr("Search apps")
                 font: Theme.body
                 color: searchBar.hintColor
             }
@@ -408,6 +409,10 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: searchField.text.length > 0 ? root.clearButtonWidth : 4
                 height: parent.height
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Clear text")
+                Accessible.ignored: searchField.text.length === 0
+                Accessible.onPressAction: searchField.text = ""
                 Icon {
                     visible: searchField.text.length > 0
                     anchors.centerIn: parent
@@ -426,12 +431,15 @@ Item {
             objectName: "cancelButton"
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            text: "Cancel"
+            text: qsTr("Cancel")
             font: Theme.body
             color: Theme.accent
             opacity: searchBar.p
             visible: searchBar.p > 0.01
             width: implicitWidth
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Cancel")
+            Accessible.onPressAction: root.endSearch()
             TapHandler { onTapped: root.endSearch() }
         }
     }
