@@ -507,6 +507,11 @@ the edit button to finish. Layout persists in
 
 ## 5. Home indicator and bottom-edge gestures
 
+Travel, thresholds and release velocity for these gestures are revised in
+`gestures-home-bar.md` (edge strip, classification cone, release table, pause
+lift guard, velocity tracking, current vs target). Where the numbers differ,
+that document wins until both are reconciled after tuning on the FP4.
+
 ### 5.1 Home indicator
 
 | Property | Value |
