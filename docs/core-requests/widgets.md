@@ -35,3 +35,9 @@
   `QUnifiedTimer::stopAnimationDriver: driver is not running` in tests (fails the QWARN regex).
 - Workaround: WidgetStack's 1 s indicator linger is a `NumberAnimation` instead of a `Timer`.
 - Proposed: emit `runningChanged`/`settled` queued (or after the tick), so handlers can start timers.
+
+## WidgetFrame layer removed (paging performance)
+- Status: done on `fix/homescreen-paging-perf` (no core change needed)
+- What: WidgetFrame wrapped its Material in a `layer.enabled` + MultiEffect mask. Material already masks itself to the
+  same continuous-corner outline, so the layer only cost an extra full-tile offscreen pass on every frame a widget moved
+  (Home Screen page swipes). The tile is now the Material alone (`objectName: "widgetMaterial"`).

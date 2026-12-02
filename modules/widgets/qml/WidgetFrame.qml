@@ -7,7 +7,6 @@
 // springs back (interruptible) on release. The tap handler is passive, so a
 // parent Flickable/pager still scrolls when a drag starts on a widget.
 import QtQuick
-import QtQuick.Effects
 import Tessera.Core
 
 Item {
@@ -51,34 +50,16 @@ Item {
     }
     onPressedChanged: pressSpring.animateTo(pressed ? 0.965 : 1)
 
-    // The material is clipped to the same continuous-corner outline that is
-    // stroked below, so the fill and the edge are one shape (no ghost corners).
-    Item {
+    // Material masks its blur and draws its tint with the same continuous-corner outline that
+    // is stroked below, so the fill and the edge are one shape. No extra layer around it: a
+    // layer here re-rendered the whole tile on every frame the widget moved (page swipes).
+    Material {
+        objectName: "widgetMaterial"
         anchors.fill: parent
         visible: frame.framed
-        layer.enabled: frame.framed
-        layer.effect: MultiEffect {
-            maskEnabled: true
-            maskSource: shapeMask
-        }
-        Material {
-            anchors.fill: parent
-            kind: "thin"
-            source: frame.backdrop
-            radius: Theme.radius.widget
-        }
-    }
-    Item {
-        id: shapeMask
-        visible: false
-        layer.enabled: true
-        width: frame.width
-        height: frame.height
-        ContinuousRect {
-            anchors.fill: parent
-            radius: Theme.radius.widget
-            fillColor: "black"
-        }
+        kind: "thin"
+        source: frame.backdrop
+        radius: Theme.radius.widget
     }
     ContinuousRect {
         anchors.fill: parent

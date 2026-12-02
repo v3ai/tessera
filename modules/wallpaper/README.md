@@ -30,7 +30,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 - **WallpaperThumbnail** `{ wallpaperId, dark }` - static preview for pickers
 - **WallpaperStore** (singleton, C++) - `homeId`, `lockId` (read/write), `setHome(id)`, `setLock(id)`, `setBoth(id)` (unknown ids are rejected, return false), `idFor("home"|"lock")`, `entry(id)`, `ids()`, `has(id)`, `defaultId`, `count`, and `model` (a list model with roles `id name style seed light dark isHome isLock`, ready for a Settings grid). Selection persists in `<configDir>/wallpaper.ini` unless `Session.ephemeral`.
-- **Parallax** (singleton, C++) - `available`, `enabled`, `x`, `y` (-1..1 smoothed tilt relative to a slowly adapting rest pose). Qt Sensors accelerometer (iio-sensor-proxy on the phone), started only while some wallpaper `retain()`s it; never touched in mock mode. `simulate(bool)` / `feed(ax, ay, dtMs)` are test hooks.
+- **Parallax** (singleton, C++) - `available`, `enabled`, `x`, `y` (-1..1 smoothed tilt relative to a slowly adapting rest pose, published in steps of at least 0.01 so sensor noise on a still phone does not move the wallpaper and re-render every blur of it). Qt Sensors accelerometer (iio-sensor-proxy on the phone), started only while some wallpaper `retain()`s it; never touched in mock mode. `simulate(bool)` / `feed(ax, ay, dtMs)` are test hooks.
 
 ## Settings app
 

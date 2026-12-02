@@ -15,6 +15,10 @@
 //  * Accessibility > Reduce Transparency draws the kind's opaque `solid` colour (no blur, nothing
 //    shows through); Increase Contrast raises the tint alpha and adds a hairline border.
 //  * Children pick their label/fill colours from `vibrant` (dark or light set by `darkStyle`).
+//  * Over Backdrops.wallpaper (`shared`) the blur is not done per Material: all Materials with the
+//    same blur and saturation share one blurred copy of the wallpaper (Backdrops.acquireBlur) and
+//    each one only cuts its own rect out of it. Moving such a Material (paging, jiggle, folder
+//    zoom) costs one small textured pass per frame instead of a capture plus a multi-pass blur.
 import QtQuick
 import QtQuick.Effects
 
@@ -50,7 +54,12 @@ Item {
                                              && GraphicsInfo.api !== GraphicsInfo.Software
                                              && GraphicsInfo.api !== GraphicsInfo.Unknown
                                              && source !== null
-    readonly property real _pad: 24
+    // Blur shared with every other Material over the (static) wallpaper; see the header.
+    readonly property bool shared: source !== null && source === Backdrops.wallpaper
+    // The shared blur's output item while `shared` and effects are on.
+    property Item _sharedBlur: null
+    property var _sharedKey: null
+    readonly property real _pad: shared ? 0 : 24
     property rect _rect: Qt.rect(0, 0, width, height)
 
     opacity: strength
@@ -64,6 +73,15 @@ Item {
         if (!source || !effectsAvailable)
             return
         var p = root.mapToItem(source, 0, 0)
+        if (shared) {
+            // Unclamped (the shared texture is transparent outside the source) so the texture
+            // size stays fixed while the Material moves partly off the source.
+            if (p.x !== _rect.x || p.y !== _rect.y || width !== _rect.width || height !== _rect.height)
+                _rect = Qt.rect(p.x, p.y, width, height)
+            if (_off.x !== 0 || _off.y !== 0)
+                _off = Qt.point(0, 0)
+            return
+        }
         var x0 = Math.max(0, p.x - _pad), y0 = Math.max(0, p.y - _pad)
         var x1 = Math.min(source.width, p.x + width + _pad), y1 = Math.min(source.height, p.y + height + _pad)
         var r = Qt.rect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0))
@@ -77,14 +95,19 @@ Item {
     ShaderEffectSource {
         id: capture
         visible: false
-        sourceItem: root.effectsAvailable && root.visible ? root.source : null
+        sourceItem: !root.effectsAvailable ? null
+                    : root.shared ? root._sharedBlur
+                    : root.visible ? root.source : null
         sourceRect: root._rect
         live: root.live
         hideSource: false
         width: root._rect.width
         height: root._rect.height
-        // Blurred anyway: capture at 1 px per logical point to save fill-rate.
-        textureSize: Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
+        // Blurred anyway: capture at 1 px per logical point to save fill-rate. On the shared path
+        // the size steps in 16 px so a Material whose size animates (the page control capsule)
+        // does not reallocate its texture on every frame; the rect is resampled, never shifted.
+        textureSize: root.shared ? Qt.size(root._step(width), root._step(height))
+                                 : Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
         smooth: true
     }
 
@@ -122,10 +145,11 @@ Item {
         visible: root.effectsAvailable
         source: capture
         autoPaddingEnabled: false
-        blurEnabled: true
+        // The shared path is blurred and saturated already.
+        blurEnabled: !root.shared
         blur: root.blur
         blurMax: Theme.blurMax
-        saturation: root.saturation
+        saturation: root.shared ? 0 : root.saturation
         maskEnabled: true
         maskSource: mask
     }
@@ -159,6 +183,34 @@ Item {
     }
     onWidthChanged: updateRect()
     onHeightChanged: updateRect()
-    onSourceChanged: updateRect()
-    Component.onCompleted: updateRect()
+    onSourceChanged: { _syncShared(); updateRect() }
+    onSharedChanged: { _syncShared(); updateRect() }
+    onEffectsAvailableChanged: { _syncShared(); updateRect() }
+    onBlurChanged: _syncShared()
+    onSaturationChanged: _syncShared()
+    Component.onCompleted: { _completed = true; _syncShared(); updateRect() }
+    Component.onDestruction: _releaseShared()
+
+    function _step(v) { return Math.max(16, Math.ceil(v / 16) * 16) }
+    property bool _completed: false
+    function _syncShared() {
+        if (!_completed)
+            return
+        const want = shared && effectsAvailable
+        const k = want ? [source, blur, saturation, Theme.blurMax] : null
+        const old = _sharedKey
+        if (k && old && k[0] === old[0] && k[1] === old[1] && k[2] === old[2] && k[3] === old[3] && _sharedBlur)
+            return
+        _releaseShared()
+        if (!k)
+            return
+        _sharedKey = k
+        _sharedBlur = Backdrops.acquireBlur(source, blur, saturation, Theme.blurMax)
+    }
+    function _releaseShared() {
+        if (_sharedBlur)
+            Backdrops.releaseBlur(_sharedBlur)
+        _sharedBlur = null
+        _sharedKey = null
+    }
 }

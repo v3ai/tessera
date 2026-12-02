@@ -9,6 +9,8 @@ Item {
     width: 393
     height: 851
 
+    // Stand-in for the wallpaper the shell registers as Backdrops.wallpaper (set per test).
+    Rectangle { id: wallStandIn; anchors.fill: parent; color: "#5a4fa0" }
     HomeScreen { id: home; anchors.fill: parent }
     SignalSpy { id: launchSpy; target: home; signalName: "launchRequested" }
 
@@ -787,6 +789,77 @@ Item {
             settle()
             fuzzyCompare(find(home, "pageLayer").x, -home.width, 0.5)
             verify(!home.delegateOf(home.layoutModel.layout.pages[0][1].id).visible)
+        }
+
+        // Paging only moves the page layer: once every page was shown, swiping creates, reloads and
+        // re-blurs nothing. (On the phone each frame of a swipe re-captured and re-blurred every
+        // widget and folder tile, which made paging lag.) Each wallpaper Material cuts its rect out
+        // of one blur shared by all Materials of its kind; swiping must not add or drop any.
+        function walkItems(item, out) {
+            out.push(item)
+            for (let i = 0; i < item.children.length; ++i)
+                walkItems(item.children[i], out)
+            return out
+        }
+        function test_pagingRebuildsNothing() {
+            Backdrops.wallpaper = wallStandIn
+            try {
+                pagingRebuildsNothing()
+            } finally {
+                Backdrops.wallpaper = null
+            }
+        }
+        function pagingRebuildsNothing() {
+            const m = home.layoutModel
+            m.createFolder("app:" + settings, "app:" + photos)
+            m.addWidget("weather", "medium", 0)
+            m.addWidget("clock", "small", 0)
+            m.addWidget("stack", "medium", 1)
+            tryVerify(itemsSettled, 3000)
+            settle()
+            const pages = m.pageCount
+            verify(pages >= 2)
+            const swipe = (forward) => {
+                if (forward) drag(330, 420, 60, 420, 8)
+                else drag(60, 420, 330, 420, 8)
+                settle()
+            }
+            const roundTrip = () => {
+                for (let i = 0; i < pages - 1; ++i) swipe(true)
+                compare(home.pagePosition, pages - 1)
+                for (let i = 0; i < pages - 1; ++i) swipe(false)
+                compare(home.pagePosition, 0)
+            }
+            roundTrip()                                   // first visit of every page
+
+            const delegates = home.slotList.map(s => home.delegateOf(s.key))
+            const widgets = delegates.map(d => d.widgetItem)
+            verify(widgets.filter(w => w !== null).length >= 3)
+            const all = walkItems(home, [])
+            const images = all.filter(it => String(it).indexOf("QQuickImage") === 0)
+            verify(images.length >= 20, "icons found: " + images.length)
+            const materials = all.filter(it => it.spec !== undefined && it.shared === true && it.kind !== undefined)
+            verify(materials.length >= 4, "wallpaper materials: " + materials.length)
+            let imageEvents = 0
+            const onImage = () => ++imageEvents
+            for (const img of images) { img.statusChanged.connect(onImage); img.sourceChanged.connect(onImage) }
+            const blurs = Backdrops.sharedBlurCount
+
+            roundTrip()
+            roundTrip()
+
+            for (const img of images) { img.statusChanged.disconnect(onImage); img.sourceChanged.disconnect(onImage) }
+            compare(imageEvents, 0, "no icon is requested again while paging")
+            const after = home.slotList.map(s => home.delegateOf(s.key))
+            compare(after.length, delegates.length)
+            for (let i = 0; i < after.length; ++i) {
+                verify(after[i] === delegates[i], "delegate kept: " + home.slotList[i].key)
+                verify(after[i].widgetItem === widgets[i], "widget kept: " + home.slotList[i].key)
+            }
+            compare(Backdrops.sharedBlurCount, blurs)
+            // GL: every wallpaper Material samples a shared blur (none blurs on its own).
+            for (const mat of materials)
+                if (mat.effectsAvailable) verify(mat._sharedBlur !== null, "shared blur for " + mat.kind)
         }
 
         function todayHosts() {
