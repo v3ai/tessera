@@ -11,13 +11,12 @@ import Tessera.Services
 Item {
     id: root
 
-    // Content colour. The band behind app windows is black (ARCHITECTURE.md),
-    // so it is light on the wallpaper, lock screen and apps alike. A surface
-    // that puts the bar over a light backdrop (a sheet, a future edge-to-edge
-    // app) sets `lightBackdrop` and the content turns dark with a cross-fade.
-    // `backdropLuminance` (0 black .. 1 white) is the real source: the shell
-    // binds it to whatever sits behind the bar (see docs/core-requests/statusbar.md);
-    // `lightBackdrop` follows it unless a surface sets it explicitly.
+    // Content colour: light by default; over a light backdrop `lightBackdrop`
+    // turns it dark with a cross-fade. `backdropLuminance` (0 black .. 1 white)
+    // is the default source: the shell binds it to whatever sits behind the bar
+    // (see docs/core-requests/statusbar.md). Over an app at rest the shell sets
+    // `lightBackdrop` from the app's style instead (Kit apps report one, other
+    // clients get the luminance of the strip above them; ARCHITECTURE.md).
     property real backdropLuminance: 0
     property bool lightBackdrop: backdropLuminance > 0.6
     property color foreground: lightBackdrop ? "#000000" : Theme.onWallpaper

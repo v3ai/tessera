@@ -43,9 +43,9 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 ## Acceptance criteria
 
 - Left: clock; right: cellular bars, wifi, battery glyph + percent; nothing under the cutout (Theme.cutout)
-- Foreground: the band behind apps is black, so content is light on wallpaper and apps; `lightBackdrop` flips it dark
+- Foreground: light content by default; `lightBackdrop` flips it dark. The shell sets it from the backdrop's luminance, and over an app at rest from the app's style (Kit apps report one, other clients: their sampled top colour). There is no black band behind apps any more
 - Hidden while `appFullscreen` (test it)
-- Screens: `statusbar-home.png`, `statusbar-app-light.png`, `statusbar-lowbattery.png` (+ `-app-dark`, `-charging-dark`)
+- Screens: `statusbar-home.png`, `statusbar-app-light.png`, `statusbar-lowbattery.png` (+ `-app-dark`, `-charging-dark`, `-app-other-client`)
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L statusbar` passes with no QML warnings
 - Existing tests in `modules/statusbar/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/statusbar/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -83,6 +83,7 @@ build/bin/tessera-shot --out modules/statusbar/screens/statusbar-home.png
 build/bin/tessera-shot --windows notes --out modules/statusbar/screens/statusbar-app-light.png
 build/bin/tessera-shot --set '{"Battery":{"level":0.08}}' --out modules/statusbar/screens/statusbar-lowbattery.png
 build/bin/tessera-shot --dark --windows notes --out modules/statusbar/screens/statusbar-app-dark.png
+build/bin/tessera-shot --windows maps --out modules/statusbar/screens/statusbar-app-other-client.png
 build/bin/tessera-shot --script '[{"js":"Telephony.dial(\"5550100\"); Telephony.simulateRemoteAnswer(); Telephony.advanceClock(65000); Telephony.parkCallScreen()"},{"wait":900}]' --out modules/statusbar/screens/statusbar-call.png
 build/bin/tessera-shot --state '{"doNotDisturb":true}' --set '{"Network":{"wifiConnected":false},"Battery":{"charging":true,"level":0.55}}' --out modules/statusbar/screens/statusbar-indicators-light.png
 build/bin/tessera-shot --dark --state '{"doNotDisturb":true}' --set '{"Network":{"wifiConnected":false},"Battery":{"charging":true,"level":0.55}}' --out modules/statusbar/screens/statusbar-indicators-dark.png
