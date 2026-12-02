@@ -715,6 +715,24 @@ Item {
             tryVerify(function() { return Math.abs(view.y - (root.height - view.height)) < 0.5 }, 2000 * Session.timeoutScale)
         }
 
+        // A fresh boot is locked under the setup assistant; its Wi-Fi password field (and the
+        // lock screen's custom passcode field) must still bring the keyboard up.
+        function test_shellFieldShowsKeyboardWhileLocked() {
+            var field = createTemporaryQmlObject("import QtQuick; TextInput { width: 200; height: 30 }", root)
+            field.forceActiveFocus()
+            verify(field.activeFocus)
+            ShellState.locked = true
+            wait(300)
+            fuzzyCompare(view.y, root.height - view.height, 0.5)
+            verify(view.visible, "keyboard stays up for a shell field while locked")
+            field.focus = false
+            root.forceActiveFocus()
+            tryVerify(function() { return view.y >= root.height || !view.visible }, 2000 * Session.timeoutScale,
+                      "without a shell field, locked hides the keyboard")
+            ShellState.locked = false
+            tryVerify(function() { return Math.abs(view.y - (root.height - view.height)) < 0.5 }, 2000 * Session.timeoutScale)
+        }
+
         function test_reduceMotionFadesInPlace() {
             keyboard.previewVisible = false
             tryCompare(keyboard, "presented", false, 3000 * Session.timeoutScale)

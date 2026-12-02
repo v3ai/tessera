@@ -51,8 +51,14 @@ Item {
     readonly property bool _fieldActive: panel.active
     readonly property bool _wanted: _fieldActive || previewVisible
     property bool _present: false
+    // Locked hides an app's keyboard behind the lock screen, but not the shell's own fields
+    // shown while locked: the setup assistant (a fresh boot is locked under it) and the
+    // lock screen's custom passcode field.
+    readonly property Item _focusItem: root.Window.activeFocusItem
+    readonly property bool _shellFieldFocused: _focusItem !== null && _focusItem.shellSurface === undefined
+                                               && _focusItem.cursorPosition !== undefined
     readonly property bool _overlayUp: ShellState.ccOpen || ShellState.ncOpen || ShellState.switcherOpen
-                                       || ShellState.powerMenuOpen || ShellState.locked
+                                       || ShellState.powerMenuOpen || (ShellState.locked && !_shellFieldFocused)
                                        || ShellState.ccProgress > 0 || ShellState.ncProgress > 0
                                        || ShellState.switcherProgress > 0
     readonly property bool _onScreen: _present && !_overlayUp
