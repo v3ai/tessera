@@ -132,13 +132,18 @@ Item {
 
     // Fade driven by the Control Center pull: 1 -> 0 over the first half of it.
     readonly property real pullFade: ShellState.ccOpen ? 0 : Motion.clamp(1 - ShellState.ccProgress * 2, 0, 1)
+    // Home Screen edit mode puts its "+" and "Done" buttons in the status band: the bar steps aside
+    // while the home screen is the one being edited (not over an app, not on the lock screen).
+    readonly property bool editHidden: ShellState.editMode && !ShellState.appVisible && !ShellState.locked
+    property real editFade: editHidden ? 0 : 1
+    Behavior on editFade { NumberAnimation { duration: Motion.fast } }
 
     Item {
         id: bar
         objectName: "statusBar"
         width: parent.width
         height: Theme.statusBarHeight
-        opacity: root.pullFade
+        opacity: root.pullFade * root.editFade
         // hidden under the power sheet as well (overlays spec 8.2)
         visible: !ShellState.ccOpen && !ShellState.appFullscreen && !ShellState.powerMenuOpen && opacity > 0.001
 

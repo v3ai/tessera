@@ -34,7 +34,8 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 ## ShellState
 
-Reads: ccOpen, ccProgress, locked, appVisible, appFullscreen, darkMode, foregroundAppId; Services: Battery, Network, Telephony, Bluetooth, Audio
+Reads: ccOpen, ccProgress, locked, appVisible, appFullscreen, darkMode, foregroundAppId, editMode (the bar fades out while the
+Home Screen is in edit mode: its "+" and "Done" take the band); Services: Battery, Network, Telephony, Bluetooth, Audio
 
 Writes: - (read only)
 

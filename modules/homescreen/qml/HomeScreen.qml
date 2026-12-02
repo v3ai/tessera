@@ -125,7 +125,9 @@ Item {
     readonly property real dockTop: height - dockInset - dockH
     readonly property real dockRadius: Math.max(26, Theme.displayCornerRadius - dockInset)
     readonly property real edgeZone: 24                                 // drag-to-flip zone at the screen edges
-    readonly property real editBarY: Theme.statusBarHeight + 6
+    // Edit mode: "+" and "Done" sit in the status band (the status bar steps aside meanwhile), so they
+    // never cover the remove badges of the first row (grid from gridY0, badges from y 65).
+    readonly property real editBarY: Math.round((Theme.statusBarHeight - editBarH) / 2)
     readonly property real editBarH: 32
     // Widget frames span whole cells: 8 pt wider than the icons they cover, icon top to icon bottom.
     function widgetWidth(w) { return (w - 1) * cellW + iconSize + 2 * widgetOverhang }
@@ -533,7 +535,7 @@ Item {
                 Accessible.onPressAction: if (!root.dotsFace) ShellState.searchOpen = true
             }
 
-            // Edit mode controls: add widget (left), Done (right), at y 50..82 below the status band.
+            // Edit mode controls: add widget (left), Done (right), centred in the status band.
             Item {
                 id: editBar
                 objectName: "editBar"
@@ -1202,7 +1204,7 @@ Item {
         const hgt = dragged.type === "widget" ? widgetHeight(L.spanOf(dragged).h) : iconSize
         const c = Qt.point(dragOrigin.x + cw / 2, dragOrigin.y + hgt / 2)
         // over the status band or the edit bar: keep the last candidate
-        if (c.y < editBarY + editBarH) { candTimer.stop(); _pendingKey = ""; return }
+        if (c.y < Math.max(Theme.statusBarHeight, editBarY + editBarH)) { candTimer.stop(); _pendingKey = ""; return }
         // the dock (apps only)
         if (dragged.type === "app" && c.y > dockTop - 6) {
             const others = dragLayout.dock.filter(i => i.id !== dragKey)

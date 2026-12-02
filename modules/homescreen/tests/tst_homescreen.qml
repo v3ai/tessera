@@ -205,17 +205,41 @@ Item {
             fuzzyCompare(p.width, 369, 0.5)                      // the platter keeps its width
         }
 
-        function test_editBarClearsStatusBar() {
+        // "+" and "Done" sit in the status band (the status bar steps aside in edit mode), clear of
+        // the top row's remove badges, which they used to cover on the first and last columns.
+        function test_editBarClearsRemoveBadges() {
             enterEditMode()
             const bar = find(home, "editBar")
             tryVerify(() => bar.opacity > 0.99 && Math.abs(bar.scale - 1) < 0.001)
             const plus = find(home, "addWidgetButton"), done = find(home, "doneButton")
-            const pr = plus.mapToItem(root, 0, 0), dr = done.mapToItem(root, 0, 0)
-            verify(pr.y >= Theme.statusBarHeight + 4, "plus at " + pr.y)
-            fuzzyCompare(pr.y, 50, 0.5)
+            const pr = plus.mapToItem(root, 0, 0, plus.width, plus.height)
+            const dr = done.mapToItem(root, 0, 0, done.width, done.height)
+            fuzzyCompare(pr.y, (Theme.statusBarHeight - 32) / 2, 0.5)
+            verify(pr.y + pr.height <= Theme.statusBarHeight, "inside the band: " + (pr.y + pr.height))
             fuzzyCompare(plus.height, 32, 0.5)
             fuzzyCompare(pr.x, 16, 0.5)
-            fuzzyCompare(dr.x + done.width, home.width - 16, 0.5)
+            fuzzyCompare(dr.x + dr.width, home.width - 16, 0.5)
+            // the capsules stay inside the rounded display corners and off the camera cutout
+            const R = Theme.displayCornerRadius, c = Theme.cutout
+            for (const r of [pr, dr]) {
+                if (c.width > 0) verify(r.x + r.width <= c.x || r.x >= c.x + c.width, "clear of the cutout")
+                const ex = r.x < home.width / 2 ? r.x + r.height / 2 : r.x + r.width - r.height / 2
+                const cxr = r.x < home.width / 2 ? R : home.width - R
+                // the capsule end's outermost point towards the corner is inside the corner arc
+                const dist = Math.hypot(ex - cxr, r.y + r.height / 2 - R) + r.height / 2
+                if (R > 0) verify(dist <= R + 0.5, "inside the corner: " + dist)
+            }
+            // no remove badge of the first row is under either button
+            for (const s of home.slotList) {
+                const d = home.delegateOf(s.key)
+                if (!d || d.isDock || d.page !== 0) continue
+                const m = find(d, "minusBadge")
+                if (!m || !m.visible) continue
+                const br = m.mapToItem(root, 0, 0, m.width, m.height)
+                for (const r of [pr, dr])
+                    verify(br.y >= r.y + r.height || br.x >= r.x + r.width || br.x + br.width <= r.x,
+                           s.key + " badge under a button")
+            }
         }
 
         function test_iconRectTracksPaging() {

@@ -61,6 +61,22 @@ Item {
             compare(b.opacity, 1)
             verify(b.visible)
         }
+        // Home Screen edit mode puts "+" and "Done" in the status band: the bar fades out, but
+        // only while the home screen is what is shown.
+        function test_stepsAsideForHomeEditMode() {
+            var b = findChild(bar, "statusBar")
+            ShellState.locked = false
+            compare(b.opacity, 1)
+            ShellState.editMode = true
+            tryVerify(function() { return !b.visible })
+            ShellState.editMode = false
+            tryCompare(b, "opacity", 1, 2000)
+            verify(b.visible)
+            ShellState.editMode = true
+            ShellState.locked = true            // never on the lock screen
+            tryCompare(b, "opacity", 1, 2000)
+            ShellState.editMode = false
+        }
         function test_hiddenWhileFullscreen() {
             var b = findChild(bar, "statusBar")
             verify(b.visible)

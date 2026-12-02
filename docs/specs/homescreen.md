@@ -368,7 +368,7 @@ persists. Items stop jiggling by springing their rotation to 0 (`Motion.snappy`)
 | Minus badge | 22 pt circle, `Material { kind: "thick" }` grey with a 10 x 2 pt dark minus bar; centre at the tile's top-left corner shifted 4 pt inward; rotates with the item; appears with `spring(0.35, 0.7)` from scale 0.3; touch target 44 x 44 |
 | Labels | stay visible |
 | Badges | hidden in edit mode |
-| Top bar | left: "+" capsule 44 x 32 (Add Widget, opens gallery); right: "Done" capsule, text `Theme.headline`; both material capsules at y 50..82, x inset 16; they fade/scale in with `Motion.snappy`; must not overlap the status-bar band |
+| Top bar | left: "+" capsule 44 x 32 (Add Widget, opens gallery); right: "Done" capsule, text `Theme.headline`; both material capsules centred in the status band (y 6..38 on the FP4), x inset 16, clear of the camera cutout and inside the display corners; they fade/scale in with `Motion.snappy`. The status bar fades out while the home screen is in edit mode (as the reference does), so the capsules never share the band with it. (Below the band, at y 50..82, they covered the remove badges of the first and last icons of the top row, which start at y 65.) |
 | Dots | dots face always visible in a material capsule (2.5) |
 | Search pill | hidden |
 | Taps on items | do not launch; tap on a folder opens it (edit mode continues inside) |
@@ -865,7 +865,7 @@ Observed with the prebuilt trunk binaries (`build/bin/tessera-shot`, xvfb/GL, mo
 | Folder capacity | `HomeLayout.js` | max 9 apps, one page | 9 per page, up to 15 pages (7.2) |
 | Menu order/placement | `ContextMenu.qml` | system rows only; menu always left-anchored for column 0; glyph always trailing | 5.2 / 5.3 rules (anchor by column, above/below by half, order from item outward) |
 | Peek | `HomeScreen.qml` long press | no progressive blur before the commit; blur pops in at 0.5 s | progressive peek 0.15-0.5 s (5.1) |
-| Edit top bar | `HomeScreen.qml` `editBar` | pills at y 40..68: top 4 pt inside the 44 pt status band | y 50..82 (6.3) |
+| Edit top bar | `HomeScreen.qml` `editBar` | pills at y 40..68: top 4 pt inside the 44 pt status band | in the band with the status bar faded out (6.3; first fixed as y 50..82, which covered two remove badges) |
 | Folder mini grid in edit mode | `FolderIcon.qml` + minus badge | minus badge covers the top-left mini icon (drag-end.png) | badge sits on the tile corner; mini grid inset 7 pt keeps the first mini icon visible |
 | App Library Suggestions | `Library.js` / `CategoryCard.qml` | 3 large + cluster | 4 large, no cluster (10.2) |
 | App Library card size | `CategoryCard.qml` | 172 pt cards, about 65 pt big icons | 158 pt cards, 60 pt slots (10.2) |
@@ -902,7 +902,7 @@ Observed with the prebuilt trunk binaries (`build/bin/tessera-shot`, xvfb/GL, mo
 | B-6 | App Library icons have no long-press menu; removed apps cannot be put back from the UI | swipe to the App Library, `{"press":[62,147]},{"wait":900}` | only the press dim; no menu, no drag-out | menu with "Add to Home Screen"; drag to a page |
 | B-7 | Folder panel collapses to the app count | create a 2- or 3-app folder and open it (README script) | one-row panel about 134 pt tall with an empty band at the bottom of the panel's material | fixed 312 x 312 panel |
 | B-8 | Dots and search pill overlap in meaning and space | default home with 2 pages (`addWidget('calendar','large')`) | dots row and the Search pill both visible, stacked above the dock | one control (2.5) |
-| B-9 | Edit-mode buttons intrude into the status bar band | `--state '{"editMode":true}'` | "+"/"Done" capsules start at y 40 (status band ends at 44) | y 50 |
+| B-9 | Edit-mode buttons intrude into the status bar band | `--state '{"editMode":true}'` | "+"/"Done" capsules start at y 40 (status band ends at 44) | the status bar steps aside and the capsules sit centred in the band (6.3); y 50 covered the top row's remove badges |
 
 ---
 
@@ -987,7 +987,7 @@ HS-4/W-2. Acceptance: tst_core asserts values on the 393-wide profile and that
 Use CORE-1 tokens for icons, labels (80 pt max width, shadow), widget rects, dock positions
 (even spread for n < 4), dots/pill y, edit bar y 50 (B-9). Acceptance:
 `test_gridAndDockGeometry` updated to the 2.2 table, `test_largeWidgetIsTallerThanWide`,
-`test_dockSpreadsFewerIcons`, `test_editBarClearsStatusBar`; all `screens/home*.png` regenerated.
+`test_dockSpreadsFewerIcons`, `test_editBarClearsRemoveBadges`; all `screens/home*.png` regenerated.
 
 **W-2 (modules/widgets, S) Frame sizes from the grid.**
 `WidgetFrame` takes its size from `Theme.grid.widgetSize(size)` (158, 338 x 158, 338 x 354);
