@@ -12,13 +12,13 @@ Item {
     // Spec 7.4: 40 pt capsule, 16 pt padding, 18 pt glyph, 8 pt gap.
     readonly property real padding: 16
     readonly property real glyphSize: 18
-    property Item sharedBackdrop: null  // Osd's SharedBackdrop (null: a plain Material)
+    property Item sharedBackdrop: null  // Osd's MaterialBackdrop (null: a plain Material)
     implicitHeight: 40
     implicitWidth: row.implicitWidth + padding * 2
     width: implicitWidth
     height: implicitHeight
 
-    BackdropPatch {
+    Material {
         anchors.fill: parent
         backdrop: root.sharedBackdrop
         kind: "thick"

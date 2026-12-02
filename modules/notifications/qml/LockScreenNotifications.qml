@@ -14,7 +14,7 @@ ListView {
     objectName: "notificationList"
 
     property string style: "material"
-    // SharedBackdrop the cards and the options menu sample (the center passes its own;
+    // MaterialBackdrop the cards and the options menu sample (the center passes its own;
     // null: every card blurs its backdrop on its own).
     property Item sharedBackdrop: null
     // Keys of the app groups the user expanded.
@@ -114,7 +114,7 @@ ListView {
                 target: list
                 function onHistoryClearArmedChanged() { arm.animateTo(list.historyClearArmed ? 1 : 0) }
             }
-            BackdropPatch { anchors.fill: parent; backdrop: list.sharedBackdrop; kind: "ultraThin"; radius: height / 2 }
+            Material { anchors.fill: parent; backdrop: list.sharedBackdrop; kind: "ultraThin"; radius: height / 2 }
             Icon {
                 anchors.centerIn: parent
                 name: "window-close-symbolic"

@@ -10,7 +10,7 @@ Item {
     objectName: "optionsMenuLayer"
 
     property var notification: null
-    // SharedBackdrop the menu glass samples (null: it blurs on its own).
+    // MaterialBackdrop the menu glass samples (null: it blurs on its own).
     property Item sharedBackdrop: null
     readonly property bool isOpen: notification !== null && !_closing
     readonly property string appKey: notification ? (notification.appKey || notification.group || "") : ""
@@ -76,7 +76,7 @@ Item {
         scale: 0.9 + 0.1 * grow.value
         transformOrigin: originBelow ? Item.TopRight : Item.BottomRight
 
-        BackdropPatch { anchors.fill: parent; backdrop: root.sharedBackdrop; kind: "thick"; radius: NotificationActions.menuRadius }
+        Material { anchors.fill: parent; backdrop: root.sharedBackdrop; kind: "thick"; radius: NotificationActions.menuRadius }
 
         Column {
             id: rows

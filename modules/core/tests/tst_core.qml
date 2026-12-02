@@ -280,6 +280,31 @@ Item {
             verify(material.visible)
         }
 
+        // A Material with a MaterialBackdrop blurs what the backdrop blurs; it samples the
+        // backdrop only when that is ready (GL) and serves its blur, else it blurs on its own.
+        function test_materialBackdropWiring() {
+            const shared = createTemporaryQmlObject(
+                "import QtQuick; import Tessera.Core; MaterialBackdrop { blur: Theme.materials.regular.blur }",
+                root)
+            shared.source = backdrop
+            const m = createTemporaryQmlObject(
+                "import QtQuick; import Tessera.Core; Material { width: 80; height: 40; kind: 'regular' }", root)
+            compare(m.source, Backdrops.underlay)
+            m.backdrop = shared
+            compare(m.source, backdrop)
+            compare(m.usesBackdrop, shared.ready)
+            if (GraphicsInfo.api === GraphicsInfo.Software) {
+                verify(!shared.ready)
+                compare(findChild(m, "backdropPatch"), null)
+            } else {
+                verify(m.usesBackdrop)
+                verify(findChild(m, "backdropPatch") !== null)
+            }
+            m.kind = "chrome"           // a blur the backdrop does not serve
+            if (Theme.materials.chrome.blur !== shared.blur && Theme.materials.chrome.blur !== shared.secondBlur)
+                verify(!m.usesBackdrop)
+        }
+
         function test_shellSlot() {
             verify(slot.item !== null)
             compare(slot.item.objectName, "slotted")

@@ -115,5 +115,5 @@
   (blur, saturation, blurMax), made by `Backdrops.acquireBlur()` / `releaseBlur()` (`Backdrops.sharedBlurCount` for tests).
   It re-renders only when the wallpaper changes; a moving Material re-renders one small textured pass. Paging now averages
   ~4 passes per frame (main pass + the moving tiles). Look unchanged (screenshots compared with a 3 % fuzz).
-- Follow-ups for core: document `Material.shared` and `Backdrops.acquireBlur` in the core README; a GL-path test in
-  tst_core (the QML tests run on the software renderer, where Materials draw their fallback and never share).
+- Follow-ups for core: document `Material.shared` and `Backdrops.acquireBlur` in the core README (done in
+  integrate/round3); a GL-path test in tst_core (the QML tests run on the software renderer, where Materials draw their fallback and never share).

@@ -49,7 +49,7 @@ Item {
         }
 
         // Performance guard: every glass of the library (cards, search bar, search layer,
-        // folder, menu) samples the library's one SharedBackdrop of the wallpaper instead
+        // folder, menu) samples the library's one MaterialBackdrop of the wallpaper instead
         // of capturing and blurring on its own (~6 offscreen passes per card and frame
         // while the grid scrolls or the page slides). The software renderer draws the
         // Material fallback, so the wiring is what is checked; README "Performance".

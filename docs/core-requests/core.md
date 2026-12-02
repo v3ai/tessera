@@ -127,7 +127,9 @@ requests this work resolved, so their owners can mark them done in their own req
   shell lists); only the bus signal is suppressed then.
 
 ## Shared material backdrops (performance, from perf/shell-overlays)
-- Status: open (owner: core; requested by notifications, applibrary, osd)
+- Status: done (integrate/round3): core `MaterialBackdrop` and `Material.backdrop` (+ read-only
+  `usesBackdrop`), shader `modules/core/shaders/materialpatch.frag`; the three module copies are gone
+  and those modules use the core Material. Homescreen, widgets and the Control Center can adopt it.
 - Need: a core way for many Materials to share one blur. A Material captures and blurs the part of
   its source behind it on its own (capture + five blur passes at blurMax 64), and redoes that on
   every frame it moves, because the capture rect follows it. Screens full of glass that move

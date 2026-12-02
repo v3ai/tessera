@@ -685,7 +685,7 @@ Item {
         }
 
         // Performance guard: every glass of the open center (veil, cards, peeks, swipe
-        // buttons, pills, options menu) samples the center's one SharedBackdrop instead of
+        // buttons, pills, options menu) samples the center's one MaterialBackdrop instead of
         // capturing and blurring on its own (~6 offscreen passes per material and frame
         // while the sheet moves). On the software renderer the patches fall back to plain
         // Materials, so the wiring is what is checked here; the GL look is compared by
@@ -718,14 +718,14 @@ Item {
                     walk(it.children[i], patch, modal)
             }
             walk(nc, null, false)
-            verify(shared !== null, "the veil samples a SharedBackdrop")
+            verify(shared !== null, "the veil samples a MaterialBackdrop")
             verify(patches >= 6, "veil, cards and peeks are patches: " + patches)
             compare(loose, [])
             var ncList = findChild(nc, "notificationList")
             compare(ncList.sharedBackdrop, shared)
         }
 
-        // Performance guard: the banner and its outgoing ghost sample one SharedBackdrop
+        // Performance guard: the banner and its outgoing ghost sample one MaterialBackdrop
         // (a dropping banner then costs no re-capture and re-blur per frame).
         function test_bannerSharesOneBlur() {
             showBanner({ appName: "Messages", appId: chatApp, summary: "hi", body: "there" })

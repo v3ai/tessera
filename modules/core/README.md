@@ -49,6 +49,16 @@ See ARCHITECTURE.md ("Core") for the full type list. Quick reference:
 - Materials: each kind has an opaque `solid` (Reduce Transparency), `darkStyle`, an IC tint boost and
   border; `Material.vibrant` (`Theme.vibrantFor(darkStyle)`) is the label/fill set for content on it.
   `Material.continuous` (radius >= 12) uses continuous corners.
+- Material blur sharing (GL only; the software renderer draws the fallback tint):
+  - `Material.shared` (read-only): over `Backdrops.wallpaper`, all Materials with the same blur and
+    saturation cut their rect out of one blurred copy of the wallpaper (`Backdrops.acquireBlur(source,
+    blur, saturation, blurMax)` / `releaseBlur(output)`, `Backdrops.sharedBlurCount`), re-rendered only
+    when the wallpaper changes.
+  - `MaterialBackdrop { source; active; blur; secondBlur }` blurs `source` once per amount; a Material
+    with `backdrop: thatBackdrop` and a kind whose blur is one of the two samples it in its own draw
+    call (`Material.usesBackdrop`), no offscreen pass while it moves. For panels full of glass that move
+    together (Notification Center, banners, App Library, OSD). Without a ready backdrop (Reduce
+    Transparency, software renderer, other blur) the Material blurs on its own.
 - Shape: `Theme.radius.{concentric(outer, inset, min), capsule(h), groupedCard, alert, menu, sheet,
   banner, dock}`, `Theme.hairline` (one physical pixel), `Theme.pixelAlign(v)`, `safeArea.bottom` 34,
   layout `insetMargin cellPadding readableWidth minTouchTarget`.

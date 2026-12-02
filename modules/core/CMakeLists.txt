@@ -3,10 +3,16 @@ tessera_module(core
     URI Tessera.Core
     SINGLETONS Theme.qml Motion.qml Backdrops.qml Clock.qml
     DEPENDS QtQuick.Effects QtWayland.Compositor QtWayland.Compositor.XdgShell
-    QT DBus Svg WaylandCompositor QuickControls2
+    QT DBus Svg WaylandCompositor QuickControls2 ShaderTools
     LIBS Qt6::DBus Qt6::Svg Qt6::WaylandCompositor Qt6::QuickControls2
     PLUGIN_SOURCE plugin/coreplugin.cpp
     PLUGIN_CLASS TesseraCorePlugin
+)
+# Shaders live in shaders/ and are compiled to .qsb at build time.
+qt_add_shaders(tessera_core "core_shaders"
+    PREFIX "/qt/qml/Tessera/Core"
+    FILES
+        shaders/materialpatch.frag
 )
 target_include_directories(tessera_coreplugin PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(tessera_coreplugin PRIVATE tessera_core)

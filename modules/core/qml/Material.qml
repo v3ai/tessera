@@ -19,6 +19,10 @@
 //    same blur and saturation share one blurred copy of the wallpaper (Backdrops.acquireBlur) and
 //    each one only cuts its own rect out of it. Moving such a Material (paging, jiggle, folder
 //    zoom) costs one small textured pass per frame instead of a capture plus a multi-pass blur.
+//  * Panels full of glass that move together (Notification Center, App Library, banners, OSD) set
+//    `backdrop` to one MaterialBackdrop: it blurs its source once and every Material whose blur
+//    is one of its two amounts samples it in its own draw call, with no offscreen pass at all
+//    (`usesBackdrop`). Without a ready backdrop the Material blurs on its own as above.
 import QtQuick
 import QtQuick.Effects
 
@@ -26,7 +30,9 @@ Item {
     id: root
 
     property string kind: "regular"
-    property Item source: Backdrops.underlay
+    // A MaterialBackdrop to sample instead of blurring (see the header); `source` follows it.
+    property Item backdrop: null
+    property Item source: backdrop && backdrop.source ? backdrop.source : Backdrops.underlay
     property real radius: 0
     // Continuous corners (foundations 6.1) for radii of 12 pt and more; false = circular arcs.
     property bool continuous: radius >= 12
@@ -54,8 +60,12 @@ Item {
                                              && GraphicsInfo.api !== GraphicsInfo.Software
                                              && GraphicsInfo.api !== GraphicsInfo.Unknown
                                              && source !== null
+    // Drawn from `backdrop`'s blur (its first or second amount) instead of blurring here.
+    readonly property bool _second: backdrop !== null && blur !== backdrop.blur && blur === backdrop.secondBlur
+    readonly property bool usesBackdrop: backdrop !== null && backdrop.ready && (blur === backdrop.blur || _second)
     // Blur shared with every other Material over the (static) wallpaper; see the header.
-    readonly property bool shared: source !== null && source === Backdrops.wallpaper
+    readonly property bool shared: !usesBackdrop && source !== null && source === Backdrops.wallpaper
+    readonly property bool _ownBlur: effectsAvailable && !usesBackdrop
     // The shared blur's output item while `shared` and effects are on.
     property Item _sharedBlur: null
     property var _sharedKey: null
@@ -70,7 +80,7 @@ Item {
     property point _off: Qt.point(-_pad, -_pad)
 
     function updateRect() {
-        if (!source || !effectsAvailable)
+        if (!source || !_ownBlur)
             return
         var p = root.mapToItem(source, 0, 0)
         if (shared) {
@@ -95,7 +105,7 @@ Item {
     ShaderEffectSource {
         id: capture
         visible: false
-        sourceItem: !root.effectsAvailable ? null
+        sourceItem: !root._ownBlur ? null
                     : root.shared ? root._sharedBlur
                     : root.visible ? root.source : null
         sourceRect: root._rect
@@ -114,7 +124,7 @@ Item {
     Item {
         id: mask
         visible: false
-        layer.enabled: root.effectsAvailable
+        layer.enabled: root._ownBlur
         width: capture.width
         height: capture.height
         Rectangle {
@@ -142,7 +152,7 @@ Item {
         y: root._off.y
         width: capture.width
         height: capture.height
-        visible: root.effectsAvailable
+        visible: root._ownBlur
         source: capture
         autoPaddingEnabled: false
         // The shared path is blurred and saturated already.
@@ -152,6 +162,81 @@ Item {
         saturation: root.shared ? 0 : root.saturation
         maskEnabled: true
         maskSource: mask
+    }
+
+    // Sampling `backdrop`: its blurred texture at our position, with our saturation and shape.
+    Loader {
+        anchors.fill: parent
+        active: root.usesBackdrop
+        sourceComponent: Item {
+            id: patch
+
+            // Where this item lies in the backdrop (0..1), refreshed every animation frame while
+            // visible, like the capture rect above.
+            property rect area: Qt.rect(0, 0, 1, 1)
+            function updateArea() {
+                const b = root.backdrop
+                if (!b || !b.source || b.width <= 0 || b.height <= 0)
+                    return
+                const p0 = patch.mapToItem(b.source, 0, 0)
+                const p1 = patch.mapToItem(b.source, patch.width, patch.height)
+                const r = Qt.rect(p0.x / b.width, p0.y / b.height, (p1.x - p0.x) / b.width, (p1.y - p0.y) / b.height)
+                if (r.x !== area.x || r.y !== area.y || r.width !== area.width || r.height !== area.height)
+                    area = r
+            }
+            Connections {
+                target: patch.Window.window
+                enabled: patch.visible
+                function onAfterAnimating() { patch.updateArea() }
+            }
+            onWidthChanged: updateArea()
+            onHeightChanged: updateArea()
+            Component.onCompleted: updateArea()
+
+            // Visible users of the second blur keep that texture alive.
+            readonly property bool usesSecond: root._second && visible
+            property bool _counted: false
+            function countSecond(on) {
+                if (on === _counted || !root.backdrop)
+                    return
+                _counted = on
+                root.backdrop.secondUsers += on ? 1 : -1
+            }
+            onUsesSecondChanged: countSecond(usesSecond)
+            Component.onDestruction: countSecond(false)
+
+            // The shape mask, drawn once per size change.
+            Item {
+                id: patchMask
+                visible: false
+                width: patch.width
+                height: patch.height
+                layer.enabled: true
+                Rectangle {
+                    visible: !root.continuous
+                    anchors.fill: parent
+                    radius: root.radius
+                    color: "black"
+                }
+                ContinuousRect {
+                    visible: root.continuous
+                    anchors.fill: parent
+                    radius: root.radius
+                    color: "black"
+                }
+            }
+
+            ShaderEffect {
+                objectName: "backdropPatch"
+                anchors.fill: parent
+                property var source: root._second ? (patch._counted ? root.backdrop.secondTexture : null)
+                                                  : root.backdrop.texture
+                property var maskSource: patchMask
+                property rect area: patch.area
+                property real saturation: root.saturation
+                fragmentShader: Qt.resolvedUrl("shaders/materialpatch.frag.qsb")
+            }
+        }
     }
 
     // The tint layer: a plain Rectangle for small radii, continuous corners from 12 pt (6.1).
@@ -178,7 +263,7 @@ Item {
 
     Connections {
         target: root.Window.window
-        enabled: root.effectsAvailable && root.visible
+        enabled: root._ownBlur && root.visible
         function onAfterAnimating() { root.updateRect() }
     }
     onWidthChanged: updateRect()
@@ -186,6 +271,7 @@ Item {
     onSourceChanged: { _syncShared(); updateRect() }
     onSharedChanged: { _syncShared(); updateRect() }
     onEffectsAvailableChanged: { _syncShared(); updateRect() }
+    onUsesBackdropChanged: updateRect()
     onBlurChanged: _syncShared()
     onSaturationChanged: _syncShared()
     Component.onCompleted: { _completed = true; _syncShared(); updateRect() }

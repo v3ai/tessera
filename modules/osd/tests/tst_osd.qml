@@ -40,7 +40,7 @@ Item {
             tryVerify(function() { return osd.appearValue > 0.99 && !osd.appearing }, 3000)
         }
 
-        // Performance guard: pill and toast sample the OSD's one SharedBackdrop instead of
+        // Performance guard: pill and toast sample the OSD's one MaterialBackdrop instead of
         // each blurring on its own while they slide and bounce.
         function test_glassSharesOneBlur() {
             var pill = findChild(osd, "osdHud")

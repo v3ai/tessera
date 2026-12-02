@@ -99,11 +99,11 @@ Item {
         visible: root.shown > 0.002
 
         // One blur of the backdrop for the veil and every card on it.
-        SharedBackdrop {
+        MaterialBackdrop {
             id: ncBackdrop
             active: sheet.visible
         }
-        BackdropPatch {
+        Material {
             objectName: "ncVeil"
             anchors.fill: parent
             backdrop: ncBackdrop

@@ -1,8 +1,8 @@
 #version 440
-// BackdropPatch: the part of a shared, already blurred backdrop that lies behind
-// this item, with the material's saturation and shape mask. Same arithmetic as the
-// final pass of the core Material (MultiEffect blur + saturation + hard mask), so a
-// patch and a Material over the same backdrop draw the same pixels.
+// Material over a MaterialBackdrop: the part of the shared, already blurred backdrop
+// that lies behind this item, with the material's saturation and shape mask. Same arithmetic as the
+// final pass of a Material that blurs on its own (MultiEffect blur + saturation + hard
+// mask), so both ways draw the same pixels.
 // Original work.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;

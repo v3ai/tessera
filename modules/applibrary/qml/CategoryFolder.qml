@@ -6,7 +6,7 @@ import Tessera.Core
 Item {
     id: root
     property bool opened: false
-    // The library's SharedBackdrop (null: the panel blurs the wallpaper on its own).
+    // The library's MaterialBackdrop (null: the panel blurs the wallpaper on its own).
     property Item sharedBackdrop: null
     property string title
     property var apps: []
@@ -104,7 +104,7 @@ Item {
                     dragSpring.snapTo(Math.max(0, translation.y))
             }
         }
-        BackdropPatch {
+        Material {
             anchors.fill: parent
             backdrop: root.sharedBackdrop
             source: Backdrops.wallpaper

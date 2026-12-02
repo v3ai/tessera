@@ -9,7 +9,7 @@ Item {
     id: root
 
     property bool open: false
-    // The library's SharedBackdrop (null: the menu blurs the wallpaper on its own).
+    // The library's MaterialBackdrop (null: the menu blurs the wallpaper on its own).
     property Item sharedBackdrop: null
     property string appId: ""
     // Icon rect in this item's coordinates.
@@ -86,7 +86,7 @@ Item {
         transformOrigin: root.below ? (root.anchorRight ? Item.TopRight : Item.TopLeft)
                                     : (root.anchorRight ? Item.BottomRight : Item.BottomLeft)
 
-        BackdropPatch {
+        Material {
             anchors.fill: parent
             backdrop: root.sharedBackdrop
             source: Backdrops.wallpaper

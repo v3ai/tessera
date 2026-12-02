@@ -33,21 +33,21 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   "Search apps", the A-Z index a slider "Section index"
 - **AppCategories** (singleton): `categoryOf(categories)`, `title(categoryId)`, `folderName(categoriesA, categoriesB)` - shared with the home screen
   - read-only `sharedBackdrop`: the one blur of the wallpaper all its glass samples (see Performance)
-- Private parts: `CategoryCard`, `CategoryFolder`, `AlphaList`, `SectionScrubber`, `AppTile`, `HoldArea`, `LibraryMenu`, `Library.js` (category mapping, card building, A-Z index; pure functions), `SharedBackdrop`, `BackdropPatch`
+- Private parts: `CategoryCard`, `CategoryFolder`, `AlphaList`, `SectionScrubber`, `AppTile`, `HoldArea`, `LibraryMenu`, `Library.js` (category mapping, card building, A-Z index; pure functions)
 
 Cards (spec 10.2): 158 pt cards in two columns at x 27.5 / 207.5 (rows 158 + 36 label + 12), 14 pt padding and 60 pt slots; search field at y 52..88. Suggestions: 4 large icons ranked by launches in the last 14 days (launches near the current time of day count double), padded with recent launches and then the first apps. Recently Added: newest first by the optional `addedAt` app field, else reverse model order; 3 large + cluster. Then the categories (Social, Productivity, Utilities, Entertainment, Creativity, Information & Reading, Other, from the .desktop `Categories`; specific categories such as Telephony or Photography win over main ones; empty cards are hidden), ordered by their launches in the window, ties by title, Other last; apps inside by launches, ties by name. Up to 4 apps fill all four slots, more show 3 large + a 2 x 2 cluster of 26 pt icons that opens the category view (352 pt panel, 4 columns, up to 70 % tall). Launch history: `history` ({appId: [ms]}, fed by `AppModel.launched` from every surface, pruned to 14 days, SettingsStore `applibrary.launches`, memory only in ephemeral sessions); `clearHistory()`. Pulling the cards down 60 pt and letting go enters list mode.
 
 ## Performance
 
 Every glass of the library (category cards, search bar, search layer, folder panel, long-press menu) is a
-`BackdropPatch` sampling one `SharedBackdrop` of `Backdrops.wallpaper` (blurred once at the cards' `thin` amount,
+Material sampling one core `MaterialBackdrop` of `Backdrops.wallpaper` (`Material.backdrop`; blurred once at the cards' `thin` amount,
 and at 1.0 while the search layer, folder or menu is visible), with the kind's saturation, shape mask and tint: the
 same arithmetic as the core Material, so the pixels match (screenshot diff against the Material version: 0 pixels
 off). Before, each card was its own Material that re-captured and re-blurred the wallpaper (~6 offscreen passes) on
 every frame it moved, so paging to the library and scrolling it cost 55-81 passes per frame; now 1 while the
 wallpaper is still, 8-14 while it dims in (one blur for all). Scripted page swipe + scroll on xvfb/llvmpipe at 2.75x:
 23.2 -> 4.9 passes per frame on average, 48 -> 37 ms per frame. The blur only runs while the library is visible.
-Software renderer / Reduce Transparency: the patches are plain Materials. Guard: `test_glassSharesOneBlur`.
+Software renderer / Reduce Transparency: the Materials blur on their own. Guard: `test_glassSharesOneBlur`.
 
 ## ShellState
 

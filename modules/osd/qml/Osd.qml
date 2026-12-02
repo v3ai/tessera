@@ -177,7 +177,7 @@ Item {
 
     // One blur of the underlay for the pill and the toast: sliding, stretching and
     // bouncing them then costs no re-capture and re-blur (~7 passes) per frame.
-    SharedBackdrop {
+    MaterialBackdrop {
         id: osdBackdrop
         active: pill.visible || toastItem.visible
         blur: Theme.materials.thick.blur

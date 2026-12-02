@@ -15,7 +15,7 @@ Item {
     property var group: ({})
     property bool expanded: false
     property string style: "material"
-    // SharedBackdrop for the cards and peeks (null: each blurs on its own).
+    // MaterialBackdrop for the cards and peeks (null: each blurs on its own).
     property Item sharedBackdrop: null
 
     readonly property var items: group.items || []
@@ -172,7 +172,7 @@ Item {
                 y: peek.height - peek.cardHeight
                 width: peek.width
                 height: peek.cardHeight
-                BackdropPatch { anchors.fill: parent; backdrop: root.sharedBackdrop; kind: "regular"; radius: Theme.radius.banner }
+                Material { anchors.fill: parent; backdrop: root.sharedBackdrop; kind: "regular"; radius: Theme.radius.banner }
                 Rectangle {
                     anchors.fill: parent
                     radius: Theme.radius.banner
@@ -214,7 +214,7 @@ Item {
                 objectName: "showLess"
                 height: NotificationActions.smallPillHeight
                 width: lessLabel.implicitWidth + 2 * Theme.spacing.m
-                BackdropPatch { anchors.fill: parent; backdrop: root.sharedBackdrop; kind: "ultraThin"; radius: height / 2 }
+                Material { anchors.fill: parent; backdrop: root.sharedBackdrop; kind: "ultraThin"; radius: height / 2 }
                 ShellText {
                     id: lessLabel
                     anchors.centerIn: parent
@@ -236,7 +236,7 @@ Item {
                     target: root
                     function onClearArmedChanged() { arm.animateTo(root.clearArmed ? 1 : 0) }
                 }
-                BackdropPatch { anchors.fill: parent; backdrop: root.sharedBackdrop; kind: "ultraThin"; radius: height / 2 }
+                Material { anchors.fill: parent; backdrop: root.sharedBackdrop; kind: "ultraThin"; radius: height / 2 }
                 Icon {
                     anchors.centerIn: parent
                     name: "window-close-symbolic"

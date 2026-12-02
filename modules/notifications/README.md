@@ -58,22 +58,22 @@ touches the bus. `CloseNotification` of an unknown id returns a D-Bus error, as 
 
 ## Performance
 
-- The Notification Center blurs its backdrop once: `SharedBackdrop` (private) captures
+- The Notification Center blurs its backdrop once: a core `MaterialBackdrop` captures
   `Backdrops.underlay` and blurs it (blur 1, plus the lighter ultraThin blur while a pill is
   visible); the veil, the cards, the stack peeks, the swipe buttons, the pills and the options
-  menu are `BackdropPatch` items (private) that sample it at their own position with the
-  kind's saturation, shape mask and tint, the same arithmetic as the core Material. Sliding the
+  menu are Materials with `backdrop` set to it, which sample it at their own position with the
+  kind's saturation, shape mask and tint, the same arithmetic as a Material blurring on its own. Sliding the
   sheet then costs no offscreen pass; before, every Material re-captured and re-blurred
   (~6 passes each) on every frame. Measured with 6 groups (llvmpipe, 2.75x): opening the
   center went from 24 to 1.9 offscreen passes per frame (31 to 1.8 with stacks, history and
   pills), 52 to 29 ms per frame. Pixels match the Material version (screenshot diff: 0 pixels
   off by more than 5 %).
-- Banners do the same with their own `SharedBackdrop` (active while a banner or its outgoing
+- Banners do the same with their own `MaterialBackdrop` (active while a banner or its outgoing
   ghost is on screen): a dropping, growing or swiped banner samples it instead of re-blurring
   every frame it moves. Banner drop-in: 4.0 -> 1.85 offscreen passes per frame; resting
   banners match the old pixels exactly.
 - Without a ready backdrop (software renderer, Reduce Transparency, lists outside the center
-  and the banners, such as the lock screen) a `BackdropPatch` is a plain Material.
+  and the banners, such as the lock screen) such a Material blurs on its own.
   `test_centerMaterialsShareOneBlur` and `test_bannerSharesOneBlur` guard the wiring.
 
 ## Public QML API (`import Tessera.Notifications`)

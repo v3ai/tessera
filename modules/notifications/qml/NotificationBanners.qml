@@ -247,7 +247,7 @@ Item {
     // One blur of the underlay for the banner and its outgoing ghost: a banner that slides,
     // scales and grows then samples it instead of re-capturing and re-blurring (~7 passes)
     // on every frame it moves.
-    SharedBackdrop {
+    MaterialBackdrop {
         id: bannerBackdrop
         active: card.visible || ghostCard.visible
     }

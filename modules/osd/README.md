@@ -29,13 +29,12 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 ## Performance
 
-The pill and the toast are `BackdropPatch` items (private) sampling one `SharedBackdrop` (private) of the
-underlay, active while either is on screen, instead of core Materials: sliding in, stretching and
+The pill and the toast are Materials whose `backdrop` is one core `MaterialBackdrop` of the underlay,
+active while either is on screen, instead of each blurring on its own: sliding in, stretching and
 bouncing then cost no re-capture and re-blur (capture + five blur passes) per frame. Volume key on the
 home screen (xvfb/llvmpipe at 2.75x): 4.8 -> 1.25 offscreen passes per frame; resting pills match the
-old pixels exactly. Software rendering / Reduce Transparency: plain Materials. Guard:
-`test_glassSharesOneBlur`. The two files are copies of the notifications module's (core request in
-docs/core-requests/core.md "Shared material backdrops").
+old pixels exactly. Software rendering / Reduce Transparency: the Materials blur on their own. Guard:
+`test_glassSharesOneBlur`.
 
 ## ShellState
 

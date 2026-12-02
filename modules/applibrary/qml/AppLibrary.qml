@@ -214,7 +214,7 @@ Item {
 
     // One blur of the wallpaper for every glass of the library (cards, search bar,
     // search layer, folder, menu): scrolling and paging then cost no offscreen pass.
-    SharedBackdrop {
+    MaterialBackdrop {
         id: libraryBackdrop
         source: Backdrops.wallpaper
         active: root.visible
@@ -280,7 +280,7 @@ Item {
         visible: searchSpring.value > 0.01
         opacity: Motion.clamp(searchSpring.value, 0, 1)
 
-        BackdropPatch {
+        Material {
             anchors.fill: parent
             backdrop: libraryBackdrop
             kind: "overlay"
@@ -336,7 +336,7 @@ Item {
             width: parent.width - (cancel.width + Theme.spacing.m) * searchBar.p
             height: parent.height
 
-            BackdropPatch {
+            Material {
                 anchors.fill: parent
                 backdrop: libraryBackdrop
                 kind: "thin"
