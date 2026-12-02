@@ -155,7 +155,7 @@ Item {
         rangeStart: 0.55
         rangeEnd: 1.0
         travel: root.travel
-        enabled: !ShellState.ccOpen && ShellState.setupComplete
+        enabled: !ShellState.ccOpen && !ShellState.ncOpen && !ShellState.powerMenuOpen && ShellState.setupComplete
         onStarted: root._beginDrag()
         onMoved: root._track(root._base + distance / root.travel)
         onReleased: (v) => root._endDrag(root._base + distance / root.travel, v, 0.5)
@@ -226,7 +226,7 @@ Item {
                 // first, so a first touch update past 6 pt used to claim the drag before the
                 // slider's 4 pt threshold, and it approves no take-over (the home screen below must
                 // never get one): with a finger, sliders often did not move.
-                enabled: ShellState.ccOpen && !root.sliderHeld
+                enabled: ShellState.ccOpen && !ShellState.powerMenuOpen && !root.sliderHeld
                 dragThreshold: Theme.edge.dragThreshold
                 grabPermissions: PointerHandler.CanTakeOverFromItems
                 property real vel: 0
@@ -281,7 +281,8 @@ Item {
                 width: parent.width
                 y: 0
                 alarmSet: root.alarmSet
-                opacity: root.chromeOpacity * (1 - 0.9 * root._dim)
+                // Stays fully legible while a module or slider is expanded (the bar does not dim).
+                opacity: root.chromeOpacity
             }
 
             // Chrome row: edit (hidden until edit mode exists) and power.

@@ -83,6 +83,40 @@ Item {
             compare(ShellState.activeGesture, "")
             tryVerify(function () { return cc.shown === 1 && !cc.animating })
         }
+        function test_noPullWhileNotificationCenterOpen() {
+            ShellState.ncOpen = true
+            mousePress(root, 340, 10)
+            for (var i = 1; i <= 10; ++i) {
+                mouseMove(root, 340, 10 + i * 20)
+                wait(5)
+            }
+            mouseRelease(root, 340, 210)
+            verify(!ShellState.ccOpen)
+            ShellState.ncOpen = false
+        }
+        function test_noPullWhilePowerMenuOpen() {
+            ShellState.powerMenuOpen = true
+            mousePress(root, 340, 10)
+            for (var i = 1; i <= 10; ++i) {
+                mouseMove(root, 340, 10 + i * 20)
+                wait(5)
+            }
+            mouseRelease(root, 340, 210)
+            verify(!ShellState.ccOpen)
+            ShellState.powerMenuOpen = false
+        }
+        function test_swipeUpDoesNotCloseWhilePowerMenuOpen() {
+            openCC()
+            ShellState.powerMenuOpen = true
+            mousePress(root, 200, 600)
+            for (var i = 1; i <= 10; ++i) {
+                mouseMove(root, 200, 600 - i * 50)
+                wait(5)
+            }
+            mouseRelease(root, 200, 100)
+            verify(ShellState.ccOpen)
+            ShellState.powerMenuOpen = false
+        }
         function test_pullFromTopLeftIgnored() {
             mousePress(root, 40, 10)
             for (var i = 1; i <= 10; ++i) {
