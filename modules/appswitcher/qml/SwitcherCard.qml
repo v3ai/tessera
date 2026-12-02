@@ -22,8 +22,9 @@ Item {
     // Window data (name, appId, colour, size) - refreshed when the model says so.
     property var win: AppWindowModel.window(windowId)
     readonly property bool fullscreenWindow: !!win.fullscreen
-    readonly property real cardW: fullscreenWindow ? Theme.screenWidth : Theme.appArea.width
-    readonly property real cardH: fullscreenWindow ? Theme.screenHeight : Theme.appArea.height
+    // The window's screen frame (an app-area client plus its status bar strip, see AppSurfaceView).
+    readonly property real cardW: Theme.screenWidth
+    readonly property real cardH: Theme.screenHeight
     // The client has put its first buffer on screen (mock windows always are).
     readonly property bool ready: !sw.neverMapForTest && (surfaceView.isMock || surfaceView.surfaceWidth > 0)
     readonly property string label: win.name || win.title || ""
@@ -145,6 +146,7 @@ Item {
                 id: surfaceView
                 anchors.fill: parent
                 window: card.win
+                frame: true
                 interactive: false
             }
         }
@@ -225,7 +227,8 @@ Item {
         if (w.windowId === undefined)
             return
         if (w.fullscreen !== win.fullscreen || w.appId !== win.appId || w.name !== win.name
-                || w.title !== win.title || w.shellSurface !== win.shellSurface)
+                || w.title !== win.title || w.shellSurface !== win.shellSurface
+                || w.edgeToEdge !== win.edgeToEdge || !Qt.colorEqual(w.topColor, win.topColor))
             win = w
     }
     Connections {

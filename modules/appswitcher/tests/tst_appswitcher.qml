@@ -90,6 +90,81 @@ Item {
         function test_windowSizeFollowsAppArea() {
             compare(AppWindowModel.windowSize.width, Theme.appArea.width)
             compare(AppWindowModel.windowSize.height, Theme.appArea.height)
+            compare(AppWindowModel.fullscreenSize.width, Theme.screenWidth)
+            compare(AppWindowModel.fullscreenSize.height, Theme.screenHeight)
+        }
+
+        // ---- edge to edge
+        function windowView(id) {
+            var v = findChild(layer, "appWindowView")
+            verify(v, "window view")
+            compare(v.windowId, idOf(id))
+            return v
+        }
+        // A Kit app (mock notes) rests in a full-screen frame with no strip: it draws under the
+        // status bar itself.
+        function test_kitWindowRestsFullScreen() {
+            launchAndSettle(notes)
+            var v = windowView(notes)
+            verify(v.edgeToEdge)
+            compare(v.x, 0)
+            compare(v.y, 0)
+            compare(v.width, Theme.screenWidth)
+            compare(v.height, Theme.screenHeight)
+            compare(v.contentTop, 0)
+            verify(!findChild(v, "topStrip").visible)
+            compare(AppWindowModel.window(idOf(notes)).barStyle, "dark")
+        }
+        // Another client (mock maps) keeps the app area; the strip above it shows the colour of
+        // its top edge, and the status bar style follows that colour's luminance.
+        function test_otherClientGetsTopStrip() {
+            var maps = "org.tessera.mock.maps"
+            launchAndSettle(maps)
+            var v = windowView(maps)
+            verify(!v.edgeToEdge)
+            compare(v.height, Theme.screenHeight)
+            compare(v.contentTop, Theme.statusBarHeight)
+            var strip = findChild(v, "topStrip")
+            verify(strip.visible)
+            compare(strip.height, Theme.statusBarHeight)
+            var w = AppWindowModel.window(idOf(maps))
+            tryVerify(function () { return Qt.colorEqual(strip.color, w.topColor) }, 1000)
+            // A light top edge: dark status bar content; a dark one: light content.
+            AppWindowModel.setTopColor(idOf(maps), "#f4f4f4")
+            compare(AppWindowModel.window(idOf(maps)).barStyle, "dark")
+            compare(AppWindowModel.activeBarStyle, "dark")
+            tryVerify(function () { return Qt.colorEqual(strip.color, "#f4f4f4") }, 1000)
+            AppWindowModel.setTopColor(idOf(maps), "#202020")
+            compare(AppWindowModel.activeBarStyle, "light")
+            tryVerify(function () { return Qt.colorEqual(strip.color, "#202020") }, 1000)
+        }
+        // Insets handed to Kit apps: the status bar on top, the home indicator at the bottom,
+        // replaced by the keyboard (which shortens the windows) while it is up.
+        function test_safeAreaFollowsKeyboard() {
+            launchAndSettle(notes)
+            compare(AppWindowModel.safeArea.top, Theme.safeArea.top)
+            compare(AppWindowModel.safeArea.bottom, Theme.safeArea.bottom)
+            ShellState.keyboardHeight = 300
+            ShellState.keyboardVisible = true
+            compare(AppWindowModel.safeArea.bottom, 0)
+            compare(AppWindowModel.safeArea.top, Theme.safeArea.top)
+            compare(AppWindowModel.fullscreenSize.height, Theme.screenHeight - 300)
+            compare(AppWindowModel.windowSize.height, Theme.appArea.height - 300)
+            compare(windowView(notes).height, Theme.screenHeight - 300)
+            ShellState.keyboardVisible = false
+            ShellState.keyboardHeight = 0
+            compare(AppWindowModel.safeArea.bottom, Theme.safeArea.bottom)
+            compare(AppWindowModel.fullscreenSize.height, Theme.screenHeight)
+        }
+        // Cards and zooms use the full frame: a card has the screen's aspect.
+        function test_cardsUseFullFrame() {
+            openSwitcher(2)
+            var c = cards()
+            verify(c.length === 2)
+            for (var i = 0; i < c.length; ++i) {
+                compare(c[i].cardW, Theme.screenWidth)
+                compare(c[i].cardH, Theme.screenHeight)
+            }
         }
 
         function test_homeIndicatorOnlyWithApp() {
@@ -1075,8 +1150,8 @@ Item {
         // 10 %) while the card shrinks to 0.62.
         function test_cardTracksFingerOneToOne() {
             launchAndSettle(notes)
-            var cy0 = Theme.appArea.y + Theme.appArea.height / 2
-            var hh = Theme.appArea.height / 2
+            var cy0 = Theme.screenHeight / 2              // every app window rests full screen
+            var hh = Theme.screenHeight / 2
             var ay = Math.max(-hh, Math.min(hh, 845 - cy0))
             mousePress(root, 196, 845)
             mouseMove(root, 196, 837, 16)                    // 8 pt: claimed, not classified

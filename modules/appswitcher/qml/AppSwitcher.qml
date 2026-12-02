@@ -49,8 +49,11 @@ Item {
     // q = F - i.
     readonly property real cardScale: 0.66
     readonly property real cardGap: 20
-    readonly property real restW: Theme.appArea.width
-    readonly property real restH: Theme.appArea.height
+    // Every app window rests in its screen frame (edge-to-edge apps, or the app area plus the
+    // status bar strip the frame draws above it; AppWindowLayer), so cards and zooms use the
+    // whole screen.
+    readonly property real restW: Theme.screenWidth
+    readonly property real restH: Theme.screenHeight
     readonly property real cardW: restW * cardScale
     readonly property real cardH: restH * cardScale
     readonly property real cardRadius: 26
@@ -230,10 +233,9 @@ Item {
     // ----------------------------------------------------------- geometry utils
     function restOf(id) {
         const w = AppWindowModel.window(id)
-        const fs = !!w.fullscreen
-        const W = fs ? Theme.screenWidth : Theme.appArea.width
-        const H = fs ? Theme.screenHeight : Theme.appArea.height
-        return { cx: (fs ? 0 : Theme.appArea.x) + W / 2, cy: (fs ? 0 : Theme.appArea.y) + H / 2, w: W, h: H, appId: w.appId || "" }
+        const W = Theme.screenWidth
+        const H = Theme.screenHeight
+        return { cx: W / 2, cy: H / 2, w: W, h: H, appId: w.appId || "" }
     }
     function iconRectFor(appId) {
         const home = Registry.object("homescreen")
@@ -614,7 +616,7 @@ Item {
         startSplash(appId, o)
     }
     function startSplash(appId, o) {
-        const rest = { cx: Theme.appArea.x + Theme.appArea.width / 2, cy: Theme.appArea.y + Theme.appArea.height / 2, w: Theme.appArea.width }
+        const rest = { cx: Theme.screenWidth / 2, cy: Theme.screenHeight / 2, w: Theme.screenWidth }
         const p = root.mapFromItem(null, o.x, o.y)
         const s0 = o.width / rest.w
         begin(-2)
@@ -842,8 +844,8 @@ Item {
             readonly property real localRadius: root.heroR / Math.max(root.heroS, 0.05)
             visible: root.splashAppId !== "" && root.mode !== "idle" && opacity > 0.01
             opacity: root.heroAlpha * sSplash.value
-            width: Theme.appArea.width
-            height: Theme.appArea.height
+            width: Theme.screenWidth
+            height: Theme.screenHeight
             x: root.heroCx - width / 2
             y: root.heroCy - height / 2
             scale: root.heroS

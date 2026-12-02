@@ -1,7 +1,10 @@
-// STUB — Tessera.AppSwitcher / AppWindowLayer. See ../README.md for the contract.
-// Shows the foreground app window inside Theme.appArea (fullscreen windows
-// cover the whole screen), its dialogs centred above it, and routes keyboard
-// focus. No animation yet.
+// Tessera.AppSwitcher / AppWindowLayer. See ../README.md for the contract.
+// Shows the foreground app window at rest, its dialogs centred above it, and
+// routes keyboard focus. Every app window is drawn in its screen frame
+// (AppSurfaceView `frame`): edge-to-edge (Kit) windows and fullscreen clients
+// cover the whole screen, other clients the app area below the status bar with
+// the strip above them in the colour of their top edge (sampled here, while
+// shown). Gestures and zooms are drawn by AppSwitcher.
 import QtQuick
 import Tessera.Core
 
@@ -31,11 +34,28 @@ Item {
         value: Qt.size(Theme.screenWidth, Math.max(0, Theme.screenHeight - root.keyboardOverlap))
     }
 
-    // Opaque backdrop behind the foreground app (covers the status bar strip too).
+    // Safe-area insets of edge-to-edge windows (points). The keyboard replaces the bottom
+    // inset while it shortens the windows. AppWindowModel hands them to Kit apps.
+    Binding {
+        target: AppWindowModel
+        property: "safeArea"
+        when: !SwitcherState.overlay
+        restoreMode: Binding.RestoreNone
+        value: ({ top: Theme.safeArea.top, right: Theme.safeArea.right, left: Theme.safeArea.left,
+                  bottom: root.keyboardOverlap > 0 ? 0 : Theme.safeArea.bottom })
+    }
+
+    // An app window is on screen at rest (not drawn as a card by AppSwitcher): the status bar
+    // takes its style from that window (shell Main.qml, AppWindowModel.activeBarStyle).
+    readonly property bool appAtRest: AppWindowModel.activeWindowId >= 0 && !SwitcherState.overlay
+
+    // Opaque backdrop behind the foreground app, only seen where a client has not drawn yet
+    // (the window frames cover the screen, status bar strip included).
     Rectangle {
+        objectName: "appBackdrop"
         anchors.fill: parent
-        color: "black"
-        visible: AppWindowModel.activeWindowId >= 0 && !SwitcherState.overlay
+        color: Theme.background
+        visible: root.appAtRest
     }
 
     Repeater {
@@ -43,12 +63,14 @@ Item {
         model: AppWindowModel
         delegate: AppSurfaceView {
             id: view
+            objectName: "appWindowView"
             required property var model
             required property bool active
             required property bool focused
             required property bool fullscreen
             required property int parentWindowId
             required property int rootWindowId
+            required property bool edgeToEdge
             readonly property bool isDialog: parentWindowId >= 0
             // While AppSwitcher animates the app as a card it owns the pixels.
             readonly property bool shown: !SwitcherState.overlay
@@ -59,6 +81,8 @@ Item {
                                                           && (active || (isDialog && rootWindowId === AppWindowModel.activeWindowId)))
 
             window: model
+            frame: !isDialog
+            sampleTopEdge: shown && !isDialog && !edgeToEdge && !fullscreen
             visible: holdsInput
             opacity: shown ? 1 : 0
             interactive: shown && !ShellState.locked
@@ -66,16 +90,13 @@ Item {
             // the app's already, so a field it focuses at start brings up the keyboard.
             focusable: holdsInput && !ShellState.locked
             z: isDialog ? 2 : 0
-            // App windows fill the app area (or the screen); dialogs keep their
-            // own size, centred in the app area and clamped to it.
-            x: isDialog ? Theme.appArea.x + Math.max(0, (Theme.appArea.width - width) / 2)
-                        : (fullscreen ? 0 : Theme.appArea.x)
-            y: isDialog ? Theme.appArea.y + Math.max(0, (Theme.appArea.height - root.keyboardOverlap - height) / 2)
-                        : (fullscreen ? 0 : Theme.appArea.y)
-            width: isDialog ? Math.min(surfaceWidth, Theme.appArea.width)
-                            : (fullscreen ? Theme.screenWidth : Theme.appArea.width)
+            // App windows: their screen frame (the client inside it, see AppSurfaceView);
+            // dialogs keep their own size, centred in the app area and clamped to it.
+            x: isDialog ? Theme.appArea.x + Math.max(0, (Theme.appArea.width - width) / 2) : 0
+            y: isDialog ? Theme.appArea.y + Math.max(0, (Theme.appArea.height - root.keyboardOverlap - height) / 2) : 0
+            width: isDialog ? Math.min(surfaceWidth, Theme.appArea.width) : Theme.screenWidth
             height: isDialog ? Math.min(surfaceHeight, Theme.appArea.height)
-                             : (fullscreen ? Theme.screenHeight : Theme.appArea.height) - root.keyboardOverlap
+                             : Theme.screenHeight - root.keyboardOverlap
 
             onFocusedChanged: focusSync.restart()
             onShownChanged: focusSync.restart()

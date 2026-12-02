@@ -18,8 +18,9 @@ Shell slot: `appwindows` (z 20, AppWindowLayer) and `appswitcher` (z 30, AppSwit
 Keep these names stable; other modules, `shell/Main.qml` and tests use them. Adding API is fine.
 
 - **AppWindowLayer**
-  - shows AppWindowModel windows (AppSurfaceView): app windows in Theme.appArea, `fullscreen` ones over the whole screen, dialogs (`parentWindowId >= 0`) centred over their app with a dim
-  - sets `AppWindowModel.windowSize` / `fullscreenSize` (points; minus the keyboard while it serves an app)
+  - shows AppWindowModel windows (AppSurfaceView, objectName `appWindowView`): every app window in a full-screen frame (Kit apps edge to edge; other clients in Theme.appArea with the status bar strip in their sampled top colour, sampled only while shown; `fullscreen` ones over the whole screen), dialogs (`parentWindowId >= 0`) centred over their app with a dim
+  - sets `AppWindowModel.windowSize` / `fullscreenSize` (points; minus the keyboard while it serves an app) and `AppWindowModel.safeArea` (Theme.safeArea; bottom 0 while the keyboard is up)
+  - `appAtRest`: an app window is on screen and not drawn as a card (shell/Main.qml takes the status bar style from it)
   - routes focus: the `focused` window gets `takeFocus()` only while unlocked and search is closed; otherwise focus leaves app surfaces (keep this when animating)
 - **AppSwitcher**
   - child objectNames: `homeIndicator`, `homeGesture`, `noRecentApps`, `indicatorRevealZone`; per card
@@ -55,8 +56,9 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
   (fading for piled cards). Opened from an app the previous app is in focus and the current one peeks in at the right.
 - Pause detection by deceleration (hard stop arms at once, < 60 pt/s for 100 ms arms gently); an up-then-sideways fling
   (arc) switches to the neighbour app
-- Screens: `switcher.png`, `switcher-dark.png`, `switcher-from-home.png`, `app-open.png`, `home-gesture-mid.png`,
-  `home-gesture-mid-dark.png`, `home-paused.png`, `quick-switch-mid.png`
+- Screens: `switcher.png`, `switcher-dark.png`, `switcher-from-home.png`, `app-open.png`, `app-open-other-client.png`,
+  `home-gesture-mid.png`, `home-gesture-mid-dark.png`, `home-paused.png`, `quick-switch-mid.png`
+- Cards and the launch/close zoom scale the full-screen frame (`SwitcherCard.cardW/cardH` = screen size)
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L appswitcher` passes with no QML warnings
 - Existing tests in `modules/appswitcher/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/appswitcher/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -137,6 +139,7 @@ build/bin/tessera-shot --windows phone,browser,notes,mail --state '{"switcherOpe
 build/bin/tessera-shot --dark --windows phone,browser,notes,mail --state '{"switcherOpen":true}' --after-ms 1200 --out modules/appswitcher/screens/switcher-dark.png
 build/bin/tessera-shot --windows phone,browser,notes --script '[{"js":"ShellState.goHome()"},{"wait":900},{"state":{"switcherOpen":true}},{"wait":1000}]' --out modules/appswitcher/screens/switcher-from-home.png
 build/bin/tessera-shot --windows notes --out modules/appswitcher/screens/app-open.png
+build/bin/tessera-shot --windows maps --out modules/appswitcher/screens/app-open-other-client.png
 build/bin/tessera-shot --windows notes --script '[{"drag":{"from":[196,848],"to":[196,782],"ms":200,"release":false}},{"wait":300}]' --out modules/appswitcher/screens/home-gesture-mid.png
 build/bin/tessera-shot --windows notes --script '[{"drag":{"from":[196,848],"to":[196,600],"ms":300,"release":false}},{"wait":700}]' --out modules/appswitcher/screens/home-paused.png
 build/bin/tessera-shot --windows browser,notes --script modules/appswitcher/tests/gestures/pause-switcher.json --out /tmp/x.png
