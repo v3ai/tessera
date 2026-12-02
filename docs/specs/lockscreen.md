@@ -266,9 +266,9 @@ display is lit.
 | State | Visible | Transitions out |
 |---|---|---|
 | `resting` | everything in 3.1 | drag in unlock zone -> `lifting`; tap empty -> `hint`; drag on list -> list scroll; drag left/right on empty area -> `sideSwipe` |
-| `lifting` | layer follows finger (no passcode) or pad cross-fades in (passcode) | release: commit -> `exiting` / `pad`; cancel -> `resting` |
-| `pad` | passcode pad on blurred wallpaper | correct code -> `exiting`; cancel / drag down / screen off -> `resting` |
-| `exiting` | layer flying up, home zooming in | layer gone -> unlocked (`locked = false`, `lockProgress` 0) |
+| `lifting` | layer follows finger (no passcode); with a passcode the cover (lock content) follows 1:1 while the wallpaper blurs in place and the pad fades in under it (`lock-swipe-to-passcode.md`) | release: commit -> `exiting` / cover keeps going to the top -> `pad`; cancel -> `resting` |
+| `pad` | passcode pad on blurred wallpaper | correct code -> `exiting` (pad fades, home zooms in); Cancel / drag down / 10 s idle / screen off -> `resting` |
+| `exiting` | layer flying up (or, from the pad, pad and wallpaper fading), home zooming in | gone -> unlocked (`locked = false`, `lockProgress` 0) |
 | `expanded` | long look over a blurred lock screen | dismiss -> `resting` |
 | `hint` | home indicator bounces, "Swipe up to unlock" label | after 2.5 s -> `resting` |
 | `sideSwipe` | layer slides horizontally revealing camera (left) or today widgets (right) | see 4.7 |
@@ -289,13 +289,15 @@ display is lit.
 - **No passcode:** the whole lock layer (wallpaper, clock, list, controls) follows the finger 1:1
   upward. Pulled down: rubber band with dimension 0.2 x screen height.
   `ShellState.lockProgress = lift / height`.
-- **Passcode set:** the layer rises with a rubber band (dimension 0.15 x height) while the pad
-  cross-fades in with `pad = clamp(d / (0.9 x travel))`; the lock content (clock, list,
-  accessories, controls) fades out by the same amount.
+- **Passcode set:** superseded by `lock-swipe-to-passcode.md`: the lock content (the cover)
+  follows the finger 1:1 and, on a commit, keeps going up and off on a spring that starts at the
+  finger's speed; the wallpaper stays and blurs in place, the pad fades in underneath.
+  `lockProgress` stays 0 until the code (or a face match) is accepted.
 - **Travel:** `travel = 0.4 x screen height` (340 pt on FP4).
-- **Release:** commit when `Motion.project(d, v) > 0.5 x travel` **and** `d > 6`, or when
-  `v > 1000 pt/s` upward regardless of distance (est.). Commit without passcode = unlock flight;
-  with passcode = pad settles to 1 (spring takes the finger velocity / travel).
+- **Release** (both paths, `lock-swipe-to-passcode.md` 2.4): commit when `v > -250 pt/s` **and**
+  `d >= 24` **and** `Motion.project(d, v) >= 0.2 x height` (170 pt) (est.). Commit without
+  passcode = unlock flight; with passcode = the cover continues to the top (`Motion.snappy`, release
+  velocity).
 - **Cancel:** spring back to rest with the finger velocity (`Motion.snappy`).
 - Haptics: none during the drag; none on success (est.; the reference platform is silent here).
 
@@ -341,11 +343,14 @@ otherwise. "Cancel" when no digit typed, "Delete" when at least one digit typed 
   15 min, 60 min (capped). While locked out the title becomes "Phone Unavailable" (est. wording,
   Tessera's own), the message "Try again in 4 min", keys disabled at 40 % opacity. The countdown
   ticks every second (minutes when >= 60 s).
-- Correct code: `Haptics.notification(Success)` is optional (Tessera keeps it), pad stays visible
-  while the layer flies away (no fade-out first).
-- Drag down anywhere on the pad (not on a key) dismisses it: pad follows the finger
-  (`pad = 1 - d/(0.9 x travel)`), release past half travel and `d > 48` closes, else springs back.
-- Screen off closes the pad and forgets typed digits; failures persist across re-locks.
+- Correct code: `Haptics.notification(Success)` is optional (Tessera keeps it); the dots stay
+  filled while the pad and wallpaper fade and the home screen zooms in (`lock-swipe-to-passcode.md` 2.6).
+- Drag down on empty pad space (not on a key, not in the status bar strip) pulls the cover back in
+  from the top 1:1; release with `v >= 250 pt/s` downward, or `d >= 24` and a projection of at
+  least 170 pt, returns to the lock screen, else the cover springs back up.
+- Cancel slides the cover back down (`Motion.push`); 10 s without a touch does the same (est.).
+- Screen off closes the pad at once (no animation) and forgets typed digits; failures persist
+  across re-locks.
 
 ### 4.5 Wake, sleep and re-lock
 

@@ -22,7 +22,8 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
     `flashlightButton`, `cameraButton`, `passcodePad` (`key0`..`key9`, `passcodeCancel`, `passcodeDots`), `lockHomeIndicator`
   - `lockCharging` (`lockChargingText`), `historyGesture` (in `lockMiddleZone`), `lockPile` (`pileCard`, `pileMore`,
     `pileCount`), `lockFocusPill` (`lockFocusText`), `lockHint`, `lockNoHistory`, `passcodeBackdrop`
-  - `padOpen`, `padShown`, `lift`, `exiting`, `contentTop`, `listBottom`, `freeTop`, `chargingDwell`, `chargingShown`,
+  - `lockWallpaperLayer`, `lockPadPage` (the static parts under the `lockLayer` cover)
+  - `padOpen`, `padShown`, `padLanded`, `padProgress`, `padUnlock`, `coverLift`, `padIdleTimeout`, `lift`, `exiting`, `contentTop`, `listBottom`, `freeTop`, `chargingDwell`, `chargingShown`,
     `displayMode`, `effectiveMode`, `listForced`, `historyShown`, `hintShown`; `unlock(velocity)`,
     `requestUnlock(velocity)`, `openPad()`, `closePad()`, `showCharging()`, `showHistory(on)`, `showHint()`
 - **LockAuth (C++ singleton)**: `passcodeSet`, `backend` ("mock" | "pam" | "unavailable"), `verify(code)` -> `verified(ok)`,
@@ -64,14 +65,15 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   single notification is always a plain card. With the history revealed the list shows `lockModel` (recent, then the
   "Notification Center" header and the history groups) over the whole free area, fading out under its top edge (GL).
 
-- The whole layer (wallpaper, clock, cards, buttons) follows an upward drag 1:1. The drag unlocks only from the bottom zone
+- Without a passcode (or after a face match) the wallpaper and the cover (clock, cards, buttons) follow an upward drag 1:1. The drag unlocks only from the bottom zone
   (`EdgeSwipeArea` `unlock`, at least 80 pt: quick buttons, home indicator and the empty wallpaper under the list). An upward
   drag on the empty wallpaper between the clock and the content (`lock-history`) reveals the notification history instead and
   never unlocks; a downward one hides it again (or rubber-bands the layer); a tap there shows "Swipe up to unlock" above the
   bouncing home indicator for 2.5 s. A drag that starts on a notification belongs to the list (row
   swipes, scrolling); a mostly sideways drag never lifts the layer (axis lock, |lateral| > 1.2 |distance|). Pulling down
-  rubber-bands. On release `Motion.project(distance, velocity) > travel/2` (or > 1000 pt/s upward) unlocks (spring inherits the
-  finger velocity) else springs back.
+  rubber-bands. On release (both paths, docs/specs/lock-swipe-to-passcode.md 2.4) the drag commits when the finger is not
+  moving down faster than 250 pt/s, has moved at least 24 pt and `Motion.project(distance, velocity)` reaches 0.2 x height
+  (170 pt); a commit unlocks (spring inherits the finger velocity), anything else springs back.
 - Unlock and continue: tapping a notification (or an action that needs authentication) on the lock screen parks the app in
   `ShellState.pendingLaunchAppId` and the notification in `NotificationStore.requestUnlock(id, key)`; the lock screen hears
   `NotificationStore.unlockRequested`, asks for the passcode (if any), unlocks, launches the app with the launch zoom, then calls
@@ -82,8 +84,16 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   Passcode keys tick (`selection`) only with the future setting `sound.keyboardHaptics` on.
 - `ShellState.lockProgress` = lift / height. `locked` turns false only after the layer has left, so the wallpaper's unlock zoom
   (1.1 -> 1.0, keyed on `locked && lockProgress`) is not cut short.
-- Passcode set: the same drag cross-fades to the six-digit pad instead (lock content fades, the lock wallpaper blurs and
-  darkens 38 % / 50 % in dark mode through a `Material` sampling the wallpaper item, `passcodeBackdrop`). The pad fills the
+- Passcode set (docs/specs/lock-swipe-to-passcode.md): the lock screen is three parts, the static `lockWallpaperLayer`, the
+  static `lockPadPage` and the moving cover `lockLayer`. The drag pushes the cover up 1:1 (`coverLift`); it stays opaque for
+  the first fifth of the screen and fades out by four fifths, the wallpaper stays put and blurs and darkens in place
+  (38 % / 50 % in dark mode through a `Material` sampling the wallpaper item, `passcodeBackdrop`), and the keypad fades in
+  under it, rising 48 pt into place. On a commit the cover keeps going to the top on `Motion.snappy` from the finger's
+  speed; the keys take input once it is 90 % up (`padLanded`). A touch at the bottom catches the cover while it flies.
+  `lockProgress` stays 0 the whole time (home stays covered and apps throttled) until the code or a face match is accepted:
+  then the page and wallpaper fade (`padUnlock`, which drives `lockProgress`) while home zooms in. Cancel and a 10 s idle
+  timeout (`padIdleTimeout`) slide the cover back down (`Motion.push`); a downward drag on the pad pulls it in from the top
+  1:1. Reduce Motion: finger moves stay 1:1, finger-less moves crossfade in place, no keypad drift. The pad fills the
   screen: title at 118, dots at 154, message at 178, 78 pt keys (24 / 16 pt gaps) from 250, bottom row centred at 790 with
   `passcodeEmergency` (hidden until an emergency dialer exists) and `passcodeCancel` (Cancel / Delete). Wrong code: error
   haptic, dots shake on a spring, entry clears. 5 failures lock the pad for 30 s, then 1 min, 5 min, 15 min, 60 min; the
@@ -164,7 +174,9 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
   `lock-stack.png`, `lock-history.png`, `lock-dnd.png`, `lock-media.png`, `lock-media-dark.png`; face/passcode:
   `lock-face-scanning.png`, `lock-face-matched.png` (+ `-dark`), `lock-face-failed.png`, `lock-pad-face.png`,
   `lock-pad-required.png`, `lock-pad-custom.png`, `lock-pad-lockout.png`, `lock-pad-options.png`,
-  `lock-pad-4digit.png` (a 4-digit code set through PasscodeAuth, two digits typed)
+  `lock-pad-4digit.png` (a 4-digit code set through PasscodeAuth, two digits typed); swipe to the passcode:
+  `lock-passcode-dragging.png` (cover a fifth of the way up), `lock-pad-dragging.png` (+ `-dark`, cover 345 pt up, keypad
+  fading in)
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L lockscreen` passes with no QML warnings
 - Existing tests in `modules/lockscreen/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/lockscreen/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -186,6 +198,7 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 scripts/build.sh && ctest --test-dir build -L lockscreen --output-on-failure
 build/bin/tessera-shot --state '{"locked":true}' --out modules/lockscreen/screens/lock.png
 build/bin/tessera-shot --state '{"locked":true}' --script '[{"drag":{"from":[196,845],"to":[196,300],"ms":250}},{"wait":500}]' --out modules/lockscreen/screens/lock-passcode.png   # with a mock passcode set
+build/bin/tessera-shot --backend xvfb --state '{"locked":true}' --set '{"Tessera.LockScreen/LockAuth":{"passcodeSet":true}}' --script '[{"drag":{"from":[196,845],"to":[196,500],"ms":350,"release":false}},{"wait":80}]' --out modules/lockscreen/screens/lock-pad-dragging.png   # --dark: lock-pad-dragging-dark.png; to 680: lock-passcode-dragging.png
 build/bin/tessera-shot --state '{"locked":true}' --set '{"Battery":{"charging":true}}' --out modules/lockscreen/screens/lock-charging.png
 # face unlock (fake FaceAuth): scan arc, then open padlock after a match
 FACE='"Tessera.LockScreen/LockAuth":{"passcodeSet":true},"Tessera.LockScreen/LockFace":{"mockEnrolled":true,"enabled":true'
