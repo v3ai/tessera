@@ -13,6 +13,10 @@ Item {
     property color c2: "black"
     property color c3: "black"
 
+    // Fraction of the physical resolution the cached shader layer is rendered at. The art is
+    // smooth gradients, so half resolution is indistinguishable and a quarter of the fill-rate.
+    property real textureScale: 0.5
+
     // Only a known software renderer takes the fallback; Unknown (not yet
     // resolved at first evaluation) stays on the shader path.
     readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
@@ -23,6 +27,8 @@ Item {
         // Cached: scale/translate of the parent never re-runs the fragment shader.
         layer.enabled: !root.software
         layer.smooth: true
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(root.width * Screen.devicePixelRatio * root.textureScale)),
+                                   Math.max(1, Math.ceil(root.height * Screen.devicePixelRatio * root.textureScale)))
 
         property real seed: root.seed
         property real aspect: root.width / Math.max(1, root.height)

@@ -58,6 +58,11 @@ Item {
     Behavior on _overlayBlurNow { SpringBehavior { preset: Motion.smooth } }
     readonly property real autoBlur: Math.max(_overlayBlurNow, overlayBlur * searchShown)
     readonly property bool _blurOn: effectsAvailable && blur > 0.2
+    // 0 sharp .. 1 fully blurred (the blur radius is fixed at overlayBlur; larger values clamp).
+    readonly property real _blurFrac: _blurOn ? Math.min(1, blur / overlayBlur) : 0
+    function _texSize(w, h, k) {
+        return Qt.size(Math.max(1, Math.ceil(w * _dpr * k)), Math.max(1, Math.ceil(h * _dpr * k)))
+    }
     readonly property real autoZoom: 1 + Math.max(_appZoom, _lockZoom)
 
     // --- art ------------------------------------------------------------------
@@ -109,11 +114,16 @@ Item {
     // lock, reduceMotion) so the art glides back instead of snapping.
     property real _tiltGain: parallaxWanted ? 1 : 0
     Behavior on _tiltGain { SpringBehavior { preset: Motion.smooth } }
-    readonly property real tiltX: -Parallax.x * _tiltGain
-    readonly property real tiltY: -Parallax.y * _tiltGain
+    // Whole physical pixels only: a sub-pixel step moves nothing visible but still repaints.
+    readonly property real _dpr: Math.max(1, Screen.devicePixelRatio)
+    function _snap(v) { return Math.round(v * range * _dpr) / (range * _dpr) }
+    readonly property real tiltX: _snap(-Parallax.x * _tiltGain)
+    readonly property real tiltY: _snap(-Parallax.y * _tiltGain)
 
     clip: true
 
+    // The sharp art. Zoom and tilt are transforms of it; the blur below is NOT a layer effect
+    // of it (that re-ran a full-resolution blur on every frame of a blur ramp, zoom and tilt).
     WallpaperArt {
         id: art
         x: -root.range + root.tiltX * root.range
@@ -123,13 +133,8 @@ Item {
         // Zoom about the screen centre, not the (offset) art centre.
         transformOrigin: Item.Center
         scale: root.zoom
-        layer.enabled: root._blurOn
-        layer.effect: MultiEffect {
-            blurEnabled: true
-            blurMax: root.maxBlur
-            blur: Math.min(1, root.blur / root.maxBlur)
-            autoPaddingEnabled: false
-        }
+        // Stays visible when fully blurred: an invisible item is not captured by the effect
+        // sources below (it is just one more cached half-resolution texture quad).
         style: root.entry.style
         seed: root.entry.seed
         c0: root._mix(0)
@@ -143,21 +148,83 @@ Item {
         x: art.x; y: art.y; width: art.width; height: art.height
         transformOrigin: Item.Center
         scale: root.zoom
-        visible: opacity > 0
+        visible: opacity > 0 && root._blurFrac <= 0
         opacity: root._prevFade
-        layer.enabled: root._blurOn
-        layer.effect: MultiEffect {
-            blurEnabled: true
-            blurMax: root.maxBlur
-            blur: Math.min(1, root.blur / root.maxBlur)
-            autoPaddingEnabled: false
-        }
         style: root._prevEntry ? root._prevEntry.style : "mesh"
         seed: root._prevEntry ? root._prevEntry.seed : 0
         c0: root._prevEntry ? root._mix(0, root._prevEntry) : "black"
         c1: root._prevEntry ? root._mix(1, root._prevEntry) : "black"
         c2: root._prevEntry ? root._mix(2, root._prevEntry) : "black"
         c3: root._prevEntry ? root._mix(3, root._prevEntry) : "black"
+    }
+
+    // The blurred art, made once per art change at reduced resolution (a layer: it renders
+    // again only when the art's colours change, never for zoom, tilt or the blur amount).
+    // The blur amount is the opacity of this copy over the sharp art.
+    MultiEffect {
+        id: blurredArt
+        objectName: "wallpaperBlurred"
+        x: art.x; y: art.y; width: art.width; height: art.height
+        transformOrigin: Item.Center
+        scale: root.zoom
+        // Kept resident (a nearly transparent draw of a cached texture) while effects are on, so
+        // the first frame of a blur ramp only fades it in instead of rendering it.
+        visible: root.effectsAvailable && (root._blurFrac > 0 || Backdrops.wallpaper === root)
+        opacity: Math.max(root._blurFrac, 0.004)
+        source: ShaderEffectSource {
+            sourceItem: art
+            visible: false
+            live: true
+            textureSize: root._texSize(art.width, art.height, 0.5)
+            smooth: true
+        }
+        autoPaddingEnabled: false
+        blurEnabled: true
+        blurMax: root.maxBlur * 0.5     // pixels of the half-resolution texture
+        blur: root.overlayBlur / root.maxBlur
+        layer.enabled: visible
+        layer.smooth: true
+        layer.textureSize: root._texSize(art.width, art.height, 0.5)
+    }
+
+    // What the shared blurs of Materials (Backdrops) capture instead of this item: the art as it
+    // sits at rest (no zoom, no tilt, not blurred) under the dim veil, in this item's own
+    // coordinates. Zoom, tilt and the blur ramp therefore never re-run those blurs.
+    readonly property Item backdropSource: backdropPlain
+    Item {
+        id: backdropPlain
+        objectName: "wallpaperBackdropSource"
+        visible: false      // only ever captured (Backdrops)
+        width: root.width
+        height: root.height
+        ShaderEffectSource {
+            anchors.fill: parent
+            sourceItem: Backdrops.wallpaper === root ? art : null
+            sourceRect: Qt.rect(root.range, root.range, root.width, root.height)
+            live: true
+            textureSize: root._texSize(root.width, root.height, 0.5)
+            smooth: true
+        }
+        Rectangle {
+            anchors.fill: parent
+            color: "black"
+            opacity: root._backdropDim
+        }
+    }
+    // The dim the backdrop shows trails `veilOpacity` in steps (and settles on it when it stops):
+    // every change re-runs the shared blurs and every Material that shows them, ~16 offscreen
+    // passes a frame, which a 0.4 s dim ramp would pay on all of its frames.
+    property real _backdropDim: veilOpacity
+    onVeilOpacityChanged: {
+        if (Math.abs(veilOpacity - _backdropDim) >= 0.04)
+            _backdropDim = veilOpacity
+        else
+            _dimSettle.restart()
+    }
+    Timer {
+        id: _dimSettle
+        interval: 120
+        onTriggered: root._backdropDim = root.veilOpacity
     }
 
     // Keep last: the veil (tests and docs address it as the final child).

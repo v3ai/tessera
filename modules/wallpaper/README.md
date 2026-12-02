@@ -24,13 +24,13 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - `wallpaperId: string` - which wallpaper; follows `WallpaperStore.homeId/lockId` for this variant, assignable for previews
   - `dark: bool` - appearance, follows `ShellState.darkMode` (palettes crossfade with a spring)
   - `parallax: bool` - tilt parallax on/off (default on; auto-off under `ShellState.reduceMotion`, while an app covers home, or when no accelerometer exists)
-  - `blur: real` - blur radius in points. Home computes it itself: springs to 30 while `folderOpen || appLibraryOpen`, and is `30 * searchShown` (1:1 with the search pull). A GPU blur (`MultiEffect`) of the cached art layer, enabled only while blur > 0.2
+  - `blur: real` - blur radius in points. Home computes it itself: springs to 30 while `folderOpen || appLibraryOpen`, and is `30 * searchShown` (1:1 with the search pull). The blur radius is fixed at 30: a half-resolution blurred copy of the art is rendered once per art change (`objectName: wallpaperBlurred`) and `blur` is its opacity over the sharp art (`min(1, blur / 30)`), so a blur ramp, zoom and tilt never re-run a blur. Enabled only while blur > 0.2
   - `effectsAvailable: bool` - GPU blur usable (not the software renderer, no reduce transparency). Without it the blur becomes extra dim: the veil shows `veilOpacity = dim + 0.15 * min(1, blur / 30)`
   - `dim`/`zoom`/`blur` stay assignable only as overrides for tests/screenshots; no other module writes them or `Backdrops.wallpaper.*`
 
 - **WallpaperThumbnail** `{ wallpaperId, dark }` - static preview for pickers
 - **WallpaperStore** (singleton, C++) - `homeId`, `lockId` (read/write), `setHome(id)`, `setLock(id)`, `setBoth(id)` (unknown ids are rejected, return false), `idFor("home"|"lock")`, `entry(id)`, `ids()`, `has(id)`, `defaultId`, `count`, and `model` (a list model with roles `id name style seed light dark isHome isLock`, ready for a Settings grid). Selection persists in `<configDir>/wallpaper.ini` unless `Session.ephemeral`.
-- **Parallax** (singleton, C++) - `available`, `enabled`, `x`, `y` (-1..1 smoothed tilt relative to a slowly adapting rest pose, published in steps of at least 0.01 so sensor noise on a still phone does not move the wallpaper and re-render every blur of it). Qt Sensors accelerometer (iio-sensor-proxy on the phone), started only while some wallpaper `retain()`s it; never touched in mock mode. `simulate(bool)` / `feed(ax, ay, dtMs)` are test hooks.
+- **Parallax** (singleton, C++) - `available`, `enabled`, `x`, `y` (-1..1 smoothed tilt relative to a slowly adapting rest pose, published in steps of at least 0.03 (about one physical pixel) and at most every 100 ms, so sensor noise on a still phone does not repaint the scene; the wallpaper snaps the tilt to whole physical pixels). Qt Sensors accelerometer (iio-sensor-proxy on the phone), started only while some wallpaper `retain()`s it; never touched in mock mode. `simulate(bool)` / `feed(ax, ay, dtMs)` are test hooks.
 
 ## Settings app
 
@@ -40,7 +40,8 @@ are ignored. `wallpaper.ini` is still written for older builds and read at start
 ## Rendering
 
 - Three fragment shaders in `shaders/` (`mesh`, `waves`, `orbs`), each a handful of ALU ops with no loops or texture reads, dithered against banding, compiled to `.qsb` by `qt_add_shaders`. Each catalog entry is a style, a seed and a 4-colour light and dark palette.
-- The shader output is cached in a layer: `zoom`, `dim` and parallax are GPU transforms of that texture, so animating them never re-runs the shader. Only a palette crossfade (dark-mode switch) or a resize re-renders it.
+- `backdropSource` (read-only Item): what Materials' shared blurs capture instead of the wallpaper itself: the art at rest (no zoom, tilt or blur) under the dim veil (which trails `veilOpacity` in 0.04 steps and settles on it), in the wallpaper's own coordinates. `Backdrops` and `MaterialBackdrop` use it when a source offers it.
+- The shader output is cached in a layer at half the physical resolution (`WallpaperArt.textureScale`): `zoom`, `dim` and parallax are GPU transforms of that texture, so animating them never re-runs the shader. Only a palette crossfade (dark-mode switch) or a resize re-renders it.
 - The art is oversized by `Theme.spacing.m` on every side so tilting never reveals an edge.
 - With the Qt Quick software renderer (or unknown graphics API) `WallpaperArt` falls back to a gradient with soft discs built from Rectangles.
 

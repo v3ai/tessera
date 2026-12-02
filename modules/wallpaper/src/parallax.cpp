@@ -16,11 +16,13 @@ constexpr int kActiveHz = 20;
 constexpr int kIdleHz = 5;         // after kIdleMs without movement
 constexpr qint64 kIdleMs = 4000;
 constexpr qreal kMoveThreshold = 0.25; // m/s^2 between samples that counts as movement
-// Smallest change that is published. Every published change moves the wallpaper and so re-renders
-// every blur of it (dock, widgets, folders); sensor noise on a phone lying still would do that at
-// the full sample rate for sub-pixel moves. 0.01 of the range is 0.12 pt (a third of a pixel on
-// the FP4); the smoothed value underneath stays continuous, so nothing drifts.
-constexpr qreal kPublishStep = 0.01;
+// Smallest change that is published, and the longest rate: every published change repaints the
+// scene, and sensor noise on a phone lying still would do that at the full sample rate for
+// sub-pixel moves. 0.03 of the range is about a physical pixel on the FP4 (the wallpaper snaps to
+// whole pixels itself); at most 10 publishes a second. The smoothed value underneath stays
+// continuous, so nothing drifts.
+constexpr qreal kPublishStep = 0.03;
+constexpr qreal kPublishMinMs = 100;
 }
 
 Parallax *Parallax::instance()
@@ -166,7 +168,10 @@ void Parallax::feed(qreal ax, qreal ay, qreal dtMs)
     const qreal as = 1 - qExp(-dtMs / kSmoothTauMs);
     m_sx += (tx - m_sx) * as;
     m_sy += (ty - m_sy) * as;
-    if (qAbs(m_sx - m_x) >= kPublishStep || qAbs(m_sy - m_y) >= kPublishStep) {
+    m_sincePublishMs += dtMs;
+    if (m_sincePublishMs >= kPublishMinMs
+        && (qAbs(m_sx - m_x) >= kPublishStep || qAbs(m_sy - m_y) >= kPublishStep)) {
+        m_sincePublishMs = 0;
         m_x = m_sx;
         m_y = m_sy;
         Q_EMIT changed();

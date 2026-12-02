@@ -161,13 +161,27 @@ Item {
             Parallax.feed(0, 0, 33)  // rest pose
             settleTilt(3.5, 0, 12)
             verify(Parallax.x > 0.4, "x " + Parallax.x)
-            verify(art.x < -home.range, "art moves against the tilt")
+            tryVerify(() => art.x < -home.range, 3000, "art moves against the tilt")
             verify(art.x >= -2 * home.range - 0.001, "never leaves the oversize margin")
             settleTilt(-4, 3, 30)
             verify(Parallax.x < 0)
         }
         // A phone lying still: the sensor jitters by a few hundredths of m/s^2. That must not move
         // the wallpaper (each move re-renders every blur of it); a real tilt still does.
+        // Tilt moves the art in whole physical pixels and is published at most 10 times a second.
+        function test_parallaxIsPixelSnappedAndRateCapped() {
+            Parallax.simulate(true)
+            Parallax.feed(0, 0, 33)
+            tiltSpy.clear()
+            const art = home.children[0]
+            for (let i = 0; i < 90; ++i) {          // ~3 s of 30 Hz samples
+                Parallax.feed(i < 45 ? 3 : -3, 0, 33)
+                const px = (art.x + home.range) * home._dpr
+                verify(Math.abs(px - Math.round(px)) < 1e-6, "whole pixels: " + px)
+            }
+            verify(tiltSpy.count > 3, "tilt published: " + tiltSpy.count)
+            verify(tiltSpy.count <= 32, "at most ~10 Hz: " + tiltSpy.count)
+        }
         function test_parallaxIgnoresSensorNoise() {
             Parallax.simulate(true)
             Parallax.feed(0, 0, 33)
@@ -242,6 +256,68 @@ Item {
         }
 
         // --- blur (WP-1) -------------------------------------------------------
+        function findNamed(item, name) {
+            if (item.objectName === name)
+                return item
+            for (const c of item.children) {
+                const r = findNamed(c, name)
+                if (r)
+                    return r
+            }
+            return null
+        }
+        // The blur is a cached copy that fades in over the sharp art: the art itself has no
+        // layer effect, so zoom, tilt and the blur amount never re-run a blur.
+        function test_blurIsACrossfadeOfACachedCopy() {
+            const art = auto.children[0]
+            const blurred = findNamed(auto, "wallpaperBlurred")
+            verify(blurred)
+            compare(art.layer.effect, null)
+            auto.effectsAvailable = true
+            auto.blur = 0
+            verify(blurred.opacity < 0.01)
+            auto.blur = 15
+            fuzzyCompare(blurred.opacity, 0.5, 0.001)
+            auto.blur = 30
+            compare(blurred.opacity, 1)
+            auto.blur = 40                                     // beyond the fixed radius: clamps
+            compare(blurred.opacity, 1)
+            auto.zoom = 1.1
+            compare(blurred.scale, 1.1)                        // follows the zoom as a transform
+            compare(art.layer.effect, null)
+            auto.blur = Qt.binding(() => auto.autoBlur)
+            auto.zoom = Qt.binding(() => auto.autoZoom)
+            auto.effectsAvailable = Qt.binding(() => GraphicsInfo.api !== GraphicsInfo.Software
+                                                      && GraphicsInfo.api !== GraphicsInfo.Unknown
+                                                      && !LiveSettings.reduceTransparency)
+        }
+        // Materials' shared blurs capture the wallpaper's own backdropSource (no zoom, tilt or
+        // animated blur), one capture for all blurs of the wallpaper.
+        function test_sharedBlursCaptureTheBackdropSource() {
+            const saved = Backdrops.wallpaper
+            Backdrops.wallpaper = auto
+            const src = auto.backdropSource
+            verify(src)
+            compare(src.width, auto.width)
+            compare(src.height, auto.height)
+            const a = Backdrops.acquireBlur(auto, 1.0, 0, 64)
+            const b = Backdrops.acquireBlur(auto, 0.5, 0, 64)
+            verify(a && b)
+            const caps = auto.parent.children.filter(it => it.objectName === "materialSharedCapture")
+            compare(caps.length, 1)
+            compare(caps[0].sourceItem, src)
+            Backdrops.releaseBlur(a)
+            Backdrops.releaseBlur(b)
+            compare(Backdrops.sharedBlurCount, 0)
+            Backdrops.wallpaper = saved
+        }
+        // The backdrop's dim trails the veil in steps and settles exactly on it.
+        function test_backdropDimSettles() {
+            auto.dim = 0.2
+            const veil = findNamed(auto, "wallpaperBackdropSource").children[1]
+            tryVerify(() => Math.abs(veil.opacity - 0.2) < 0.001, 2000)
+            auto.dim = Qt.binding(() => auto.autoDim)
+        }
         function test_blurFollowsFolderAndLibrary() {
             tryVerify(() => auto.blur < 0.001, 3000)          // an earlier test's folder may still be settling
             compare(lock.blur, 0)
@@ -275,19 +351,19 @@ Item {
             // the test runner uses the software renderer: no GPU effects
             compare(auto.effectsAvailable, false)
             const veil = auto.children[auto.children.length - 1]
-            const art = auto.children[0]
+            const blurred = findNamed(auto, "wallpaperBlurred")
             ShellState.searchProgress = 1
             fuzzyCompare(auto.veilOpacity, 0.3 + 0.15, 0.001)   // search dim + blur fallback
             fuzzyCompare(veil.opacity, 0.45, 0.001)
-            compare(art.layer.enabled, false)                  // no effect layer on the software path
+            compare(blurred.visible, false)                    // no blurred copy on the software path
             ShellState.searchProgress = 0.5
             fuzzyCompare(veil.opacity, 0.15 + 0.075, 0.001)
-            // with effects the blur is a layer effect and the veil is the plain dim
+            // with effects the blur is the blurred copy fading in and the veil is the plain dim
             auto.effectsAvailable = true
-            verify(art.layer.enabled)
+            fuzzyCompare(blurred.opacity, 0.5, 0.001)
             fuzzyCompare(veil.opacity, 0.15, 0.001)
             ShellState.searchProgress = 0
-            verify(!art.layer.enabled)                         // sharp at rest: no layer
+            verify(blurred.opacity < 0.01)                     // sharp at rest: copy only kept warm
             compare(veil.opacity, 0)
             auto.effectsAvailable = Qt.binding(() => GraphicsInfo.api !== GraphicsInfo.Software
                                                       && GraphicsInfo.api !== GraphicsInfo.Unknown
