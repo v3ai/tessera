@@ -32,7 +32,7 @@ Item {
         if (pos.value < -0.5 || pos.value > pageCount - 0.5) return Qt.rect(0, 0, 0, 0)
         const key = "app:" + appId
         let d = delegateOf(key)
-        if (d && d.visible && ((d.isDock && dockOpacity > 0.5) || (!d.isDock && d.page === Math.round(pos.value))))
+        if (placedHere(d) && ((d.isDock && dockOpacity > 0.5) || (!d.isDock && d.page === Math.round(pos.value))))
             return restRect(d.iconBox)
         const f = store.find(key)
         if (f && f.where === "folder") {
@@ -42,10 +42,16 @@ Item {
                 if (r.width > 0) return r
             }
             d = delegateOf(fid)
-            if (d && d.visible && d.page === Math.round(pos.value))
+            if (placedHere(d) && d.page === Math.round(pos.value))
                 return restRect(d.iconBox)
         }
         return Qt.rect(0, 0, 0, 0)
+    }
+    // The item is laid out on the current span of pages or in the dock. Not `visible`: that is
+    // false for every item while an app covers the home screen (the content fades out with the
+    // launch zoom and stops drawing), which is exactly when the close zoom and the switcher ask.
+    function placedHere(d) {
+        return !!d && d.slot !== null && d.onScreen
     }
     // Put an app that was removed from the Home Screen (or never placed) back, on `page` (default: the
     // current page). Returns false if the app is not installed.

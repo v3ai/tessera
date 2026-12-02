@@ -1265,6 +1265,12 @@ Item {
             tapIcon(photos)
             const content = find(home, "homeContent")
             tryVerify(() => home.launchZoom > 0.95, 2000)
+            // An app that was open for a moment: the zoom settled and the faded-out home content
+            // is no longer drawn (visible false); the close still finds the icon (seen under QEMU,
+            // where the close came only after that point and zoomed about the screen centre).
+            tryVerify(() => !content.visible, 3000 * Session.timeoutScale)
+            const open = home.iconRect(photos)
+            verify(open.width > 0, "icon rect while the app covers the home screen")
             AppWindowModel.closeAll()
             tryVerify(() => !ShellState.appVisible, 2000)
             const r = home.iconRect(photos)
