@@ -458,6 +458,28 @@ Item {
             compare(Clock.time, "10:30")
         }
 
+        // The 1 s tick stops while the screen is off (each tick renders a frame of the
+        // dark panel) and `now` is brought up to date as soon as it is back on.
+        function test_clockSleepsWithTheScreen() {
+            const fake = Session.fakeTime
+            Session.fakeTime = ""
+            try {
+                verify(!Clock.frozen)
+                verify(Clock._timer.running)
+                ShellState.screenOn = false
+                verify(!Clock._timer.running)
+                Clock.now = new Date(2001, 0, 1, 12, 0)
+                ShellState.screenOn = true
+                verify(Clock._timer.running)
+                verify(Clock.now.getFullYear() > 2001, "refreshed on wake")
+            } finally {
+                ShellState.screenOn = true
+                Session.fakeTime = fake
+            }
+            verify(Clock.frozen)
+            compare(Clock.time, "10:30")
+        }
+
         function test_haptics() {
             var before = Haptics.eventCount
             Haptics.impact(Haptics.Light)

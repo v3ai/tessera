@@ -128,7 +128,9 @@ the end; they are the contract the other groups code against.
   would be inherited by every app and change nothing between them.
 
 ## Do not render while the panel is off (shell / power)
-- Status: open
+- Status: partly done (integrate/round3): the smaller step below is in (core `Clock` stops its 1 s
+  tick while `ShellState.screenOn` is false and refreshes `now` on wake). Holding the render loop or
+  DPMS off through KMS is still open.
 - Need: while `ShellState.screenOn` is false, the output window should not render or page
   flip (e.g. skip `update()`/hold the render loop, or DPMS off through KMS), and render
   once on wake.

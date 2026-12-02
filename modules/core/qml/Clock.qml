@@ -1,6 +1,9 @@
 // Clock — the one wall clock every module uses (status bar, lock screen, widgets).
 // Frozen at Session.fakeTime (TESSERA_FAKE_TIME, set by tests and tessera-shot)
 // so screenshots are deterministic.
+// While the screen is off (ShellState.screenOn false) the 1 s tick stops: each tick
+// changes text somewhere (status bar, clock widgets) and so renders a full frame of the
+// dark panel. `now` is refreshed the moment the screen comes back on.
 pragma Singleton
 import QtQuick
 
@@ -20,8 +23,15 @@ QtObject {
     property Timer _timer: Timer {
         interval: 1000
         repeat: true
-        running: !clock.frozen
+        running: !clock.frozen && ShellState.screenOn
         onTriggered: clock.now = new Date()
+    }
+    property Connections _wake: Connections {
+        target: ShellState
+        function onScreenOnChanged() {
+            if (ShellState.screenOn && !clock.frozen)
+                clock.now = new Date()
+        }
     }
     onFrozenChanged: now = frozen ? new Date(Session.fakeTime) : new Date()
 }
