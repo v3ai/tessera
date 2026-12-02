@@ -98,8 +98,15 @@ Item {
         y: -height * (1 - root.shown)
         visible: root.shown > 0.002
 
-        Material {
+        // One blur of the backdrop for the veil and every card on it.
+        SharedBackdrop {
+            id: ncBackdrop
+            active: sheet.visible
+        }
+        BackdropPatch {
+            objectName: "ncVeil"
             anchors.fill: parent
+            backdrop: ncBackdrop
             kind: "overlay"
             strength: Motion.map(root.shown, 0, 0.25, 0, 1)
         }
@@ -196,6 +203,7 @@ Item {
             width: sheet.width
             height: sheet.height - y - NotificationActions.ncFooter
             style: "dark"
+            sharedBackdrop: ncBackdrop
             // Taps on the empty part of the list close the sheet like taps on the veil.
             // ReleaseWithinBounds grabs the press exclusively: the list (a Flickable)
             // accepts a press on its empty part without grabbing it, so with a

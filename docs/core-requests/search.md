@@ -62,3 +62,16 @@
   `SearchEngine.quickSettings()` is kept for callers outside search.
 - Launch history: suggestions also count `AppModel.lastLaunched()` so launches from the home screen
   help; a full per-launch history from core (timestamps of every launch) would make the ranking exact.
+
+## Opening search re-blurs every frame (performance)
+- Status: open (owners: wallpaper, homescreen, core)
+- Need: while search opens, the wallpaper zooms and dims (it derives that from ShellState), so the
+  underlay changes on every frame: the home screen's own materials (dock, widgets, folders sample
+  `Backdrops.wallpaper`) and the search veil all re-capture and re-blur. Measured on xvfb/llvmpipe at
+  2.75x: 19 offscreen passes on every other frame of the opening animation, of which the veil is ~7.
+- Proposed: (1) the wallpaper keeps one blurred copy of its image and applies zoom and dim in the
+  sampling shader, so materials over the wallpaper need no new blur while it zooms (blur and zoom
+  commute closely enough at these blur radii); (2) a core Material mode that samples a shared blurred
+  backdrop (see core.md "Shared material backdrops"), which the veil would use.
+- Workaround meanwhile: none in search; the veil's dimmer is folded into its tint to save one
+  full-screen blend per frame.

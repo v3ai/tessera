@@ -15,6 +15,7 @@ Item {
     property string iconName: ""
     property bool silent: false      // ringer silenced: red badge at the top (expanded)
     property string side: "right"    // which screen edge the capsule hugs
+    property Item sharedBackdrop: null  // Osd's SharedBackdrop (null: a plain Material)
     readonly property bool dragging: touch.pressed
     readonly property bool expanded: touch.pressed
     // 0 compact .. 1 expanded
@@ -76,8 +77,9 @@ Item {
             xScale: 1 - 0.25 * Math.abs(stretch.value)
         }
 
-        Material {
+        BackdropPatch {
             anchors.fill: parent
+            backdrop: root.sharedBackdrop
             kind: "thin"
             radius: capsule.r
         }

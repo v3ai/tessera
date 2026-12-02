@@ -19,6 +19,8 @@ Item {
     property int collapsedLines: NotificationActions.collapsedBodyLines
     // The glass is drawn by an outer Material when this is false (banner owns one).
     property bool drawBackground: true
+    // A SharedBackdrop the glass samples instead of blurring on its own (the center's).
+    property Item sharedBackdrop: null
     // Lines of the body at expansion 1 (the long look shows it all).
     property int expandedLines: 12
     // Action buttons below the body while expanded (the long look shows them in a menu instead).
@@ -107,9 +109,10 @@ Item {
         NumberAnimation { target: column; property: "opacity"; to: 1.0; duration: Motion.normal }
     }
 
-    Material {
+    BackdropPatch {
         anchors.fill: parent
         visible: root.drawBackground
+        backdrop: root.sharedBackdrop
         kind: "regular"
         radius: Theme.radius.banner
     }

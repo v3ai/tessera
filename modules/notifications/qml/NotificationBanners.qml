@@ -244,6 +244,14 @@ Item {
     SpringValue { id: bump; preset: Motion.snappy }
     SpringValue { id: ghostSlide; preset: root.bannerOut }
 
+    // One blur of the underlay for the banner and its outgoing ghost: a banner that slides,
+    // scales and grows then samples it instead of re-capturing and re-blurring (~7 passes)
+    // on every frame it moves.
+    SharedBackdrop {
+        id: bannerBackdrop
+        active: card.visible || ghostCard.visible
+    }
+
     // The previous banner on its way out while the next one drops in.
     Item {
         id: ghostCard
@@ -257,6 +265,7 @@ Item {
             id: ghost
             width: parent.width
             enabled: false
+            sharedBackdrop: bannerBackdrop
         }
     }
 
@@ -297,6 +306,7 @@ Item {
             notification: root._current || ({})
             expansion: grow.value
             showActions: false   // they are in the long look's menu
+            sharedBackdrop: bannerBackdrop
         }
 
         TapHandler {

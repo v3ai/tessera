@@ -95,7 +95,12 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
   `pr = clamp((p - 0.05 r) / (1 - 0.05 r))`, scale `0.86 + 0.14 pr` from its top centre, rises from 36 pt
   above, opacity `map(pr, 0, 0.6)` (`rowP`, `rowScale`, `rowShift`, `rowOpacity`). The status row fades in
   over p 0.3 .. 0.8. Overshoot moves the sheet down with the rubber band and scales it `1 + 0.08 (p - 1)`
-  from the top. The module sheet is composited as one layer while p < 1.
+  from the top. The sheet is drawn straight onto the screen, without a layer: every module fades with its
+  own opacity either way, so a full-screen offscreen pass per gesture frame bought nothing (screenshots
+  match but for glyph edges, which now look as they do at rest). Before, the layer also stayed on while the
+  open sheet rested a hair below p = 1: 14.0 -> 12.7 Mfrag per redrawn frame of the open center, 1.4 ->
+  1.15 offscreen passes per frame while pulling it (xvfb/llvmpipe at 2.75x). Guard:
+  `test_sheetHasNoOffscreenLayer`.
 - Reduce Motion: no scale or movement, the rows cross-fade.
 - Connectivity press hint grows toward 1.06 with the press spring; moving 10 pt cancels it; long press
   0.4 s expands.

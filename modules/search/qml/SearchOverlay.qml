@@ -135,12 +135,20 @@ Item {
         anchors.fill: parent
 
         Material {
+            id: veil
             anchors.fill: parent
             kind: "overlay"
             strength: root.shown
+            // The dimmer folded into the tint: one full-screen blend less per frame. With
+            // the material at opacity s, tint (c1, a1) then dimmer (c2, a2) at opacity s give
+            // the same pixels as one tint of alpha a1 + a2 - s a1 a2 and premultiplied
+            // colour c1 (1 - s a2) + c2 drawn at opacity s. Software and Reduce
+            // Transparency keep the material's own fill and the separate dimmer.
+            tint: effectsAvailable ? root.veilTint(spec.tint, Theme.dimmer, root.shown) : undefined
         }
         Rectangle {
             anchors.fill: parent
+            visible: !veil.effectsAvailable
             color: Theme.dimmer
             opacity: root.shown
         }
@@ -461,6 +469,10 @@ Item {
                         readonly property int cap: shownData.limit || 1
                         readonly property bool hasMore: shownData.items.length > cap
                         readonly property var visibleItems: more ? shownData.items : shownData.items.slice(0, cap)
+                        // Rows are a pool that only grows: a keystroke rebinds the rows to the
+                        // new results instead of destroying and creating them. Spare rows hide.
+                        property int rowPool: 0
+                        onVisibleItemsChanged: if (visibleItems.length > rowPool) rowPool = visibleItems.length
                         objectName: present ? "section_" + modelData : ""
                         width: column.width
                         height: (secColumn.height + Theme.spacing.l) * appear.value
@@ -474,6 +486,7 @@ Item {
                         Component.onCompleted: {
                             if (sectionData) shownData = sectionData
                             appear.snapTo(present ? 1 : 0)
+                            if (visibleItems.length > rowPool) rowPool = visibleItems.length
                         }
                         SpringValue { id: appear; preset: Motion.smooth }
 
@@ -511,13 +524,15 @@ Item {
                                     id: itemsColumn
                                     width: parent.width
                                     Repeater {
-                                        model: sec.visibleItems
+                                        model: sec.rowPool
                                         delegate: SearchRow {
                                             id: srow
-                                            required property var modelData
                                             required property int index
+                                            readonly property bool used: index < sec.visibleItems.length
+                                            readonly property var modelData: used ? sec.visibleItems[index] : root.noResult
+                                            visible: used
                                             result: modelData
-                                            live: sec.present
+                                            live: sec.present && used
                                             big: sec.modelData === "top"
                                             copied: root.copiedId !== "" && modelData.kind === "calc"
                                                     && modelData.id === root.copiedId
@@ -535,6 +550,15 @@ Item {
         }
     }
 
+    readonly property var noResult: ({ kind: "", id: "", title: "" })
+    function veilTint(t1, t2, s) {
+        s = Math.max(s, 0.001)
+        const a = t1.a + t2.a - s * t1.a * t2.a
+        if (a <= 0)
+            return Qt.rgba(0, 0, 0, 0)
+        const k1 = t1.a * (1 - s * t2.a), k2 = t2.a
+        return Qt.rgba((t1.r * k1 + t2.r * k2) / a, (t1.g * k1 + t2.g * k2) / a, (t1.b * k1 + t2.b * k2) / a, a)
+    }
     function springTo(sv, target) {
         if (ShellState.reduceMotion) sv.snapTo(target)
         else sv.animateTo(target)

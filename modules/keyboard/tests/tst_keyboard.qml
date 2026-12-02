@@ -179,6 +179,40 @@ Item {
             fuzzyCompare(engine.keyRect("delete").x, 393 - 47, 0.01)
         }
 
+        // Performance guard: switching layers rebinds the pooled caps instead of destroying
+        // and creating every key (5 ms -> 1 ms per switch on the host).
+        function test_layerSwitchKeepsTheCaps() {
+            var q = keyItem("q")
+            var shift = keyItem("shift")
+            var created = 0
+            var caps = []
+            for (var i = 0; i < view.content.children.length; ++i)
+                caps.push(view.content.children[i])
+            engine.layer = "numbers"
+            compare(keyItem("1").text, "1")
+            engine.layer = "symbols"
+            engine.layer = "letters"
+            engine.reset()
+            compare(keyItem("q"), q)
+            compare(keyItem("shift"), shift)
+            for (i = 0; i < view.content.children.length; ++i)
+                if (caps.indexOf(view.content.children[i]) < 0)
+                    created++
+            compare(created, 0)
+            // spare caps of the pool are hidden and nameless
+            var shown = 0
+            for (i = 0; i < view.content.children.length; ++i) {
+                var c = view.content.children[i]
+                if (c.modelData !== undefined && c.pressedKeys !== undefined) {
+                    if (c.visible)
+                        shown++
+                    else
+                        compare(c.objectName, "")
+                }
+            }
+            compare(shown, engine.keys.length)
+        }
+
         function test_modeKeySwitchesOnPress() {
             var p = keyPoint("mode")
             mousePress(root, p.x, p.y)

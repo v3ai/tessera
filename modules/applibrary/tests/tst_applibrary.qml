@@ -48,6 +48,35 @@ Item {
             verify(spy.valid)
         }
 
+        // Performance guard: every glass of the library (cards, search bar, search layer,
+        // folder, menu) samples the library's one SharedBackdrop of the wallpaper instead
+        // of capturing and blurring on its own (~6 offscreen passes per card and frame
+        // while the grid scrolls or the page slides). The software renderer draws the
+        // Material fallback, so the wiring is what is checked; README "Performance".
+        function test_glassSharesOneBlur() {
+            const shared = library.sharedBackdrop
+            verify(shared !== null)
+            compare(shared.source, Backdrops.wallpaper)
+            let patches = 0
+            const loose = []
+            function walk(it, inPatch) {
+                const isPatch = it.backdrop !== undefined && it.shared !== undefined && it.kind !== undefined
+                if (isPatch) {
+                    patches++
+                    if (it.backdrop !== shared)
+                        loose.push("patch " + it.kind)
+                    inPatch = true
+                }
+                if (!inPatch && it._rect !== undefined && it.live !== undefined && it.kind !== undefined)
+                    loose.push("material " + it.kind)
+                for (let i = 0; i < it.children.length; ++i)
+                    walk(it.children[i], inPatch)
+            }
+            walk(library, false)
+            verify(patches >= library.cards.length + 4, "cards, search bar, search layer, folder, menu: " + patches)
+            compare(loose, [])
+        }
+
         function test_cardOrderAndCategories() {
             const ids = cardIds()
             compare(ids[0], "suggestions")

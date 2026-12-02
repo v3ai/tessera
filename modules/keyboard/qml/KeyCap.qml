@@ -5,13 +5,16 @@ import Tessera.Core
 
 Item {
     id: key
-    required property var modelData
+    // The engine `keys` entry this cap shows (KeyboardView keeps a pool of caps and
+    // rebinds them when the layout changes).
+    property var modelData
     property KeyboardEngine engine
+    property var pressedKeys: engine ? engine.pressedKeys : []
     property real contentOpacity: 1        // trackpad mode fades labels and fills
     property string spaceText: "space"
 
     readonly property string type: modelData.type
-    readonly property bool pressed: engine.pressedKeys.indexOf(modelData.index) >= 0
+    readonly property bool pressed: modelData.index >= 0 && pressedKeys.indexOf(modelData.index) >= 0
     readonly property bool isReturn: type === "return"
     readonly property bool actionStyle: isReturn && engine.returnAction && engine.returnEnabled
     readonly property bool disabled: (isReturn && !engine.returnEnabled) || (type === "shift" && !engine.shiftEnabled)
@@ -36,7 +39,7 @@ Item {
         return ""
     }
 
-    objectName: "key_" + modelData.id
+    objectName: modelData.id !== "" ? "key_" + modelData.id : ""
     x: modelData.x
     y: modelData.y
     width: modelData.width

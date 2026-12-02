@@ -93,6 +93,27 @@ Item {
             mouseClick(top, c.x, c.y)
         }
 
+        // The backdrop folds its veil into the material's tint (one full-screen blend less per
+        // frame): the folded tint must give the same pixels as tint then veil, at any opacity.
+        function test_foldedVeilMatchesTwoLayers() {
+            const sheet = findChild(power, "powerSheet")
+            const t1 = Theme.materials.overlay.tint, t2 = PowerStyle.veil
+            const bgs = [Qt.rgba(0.9, 0.2, 0.1, 1), Qt.rgba(0.05, 0.4, 0.8, 1), Qt.rgba(1, 1, 1, 1)]
+            function over(dst, c, a) {   // c unpremultiplied, alpha a
+                return [c.r * a + dst[0] * (1 - a), c.g * a + dst[1] * (1 - a), c.b * a + dst[2] * (1 - a)]
+            }
+            for (let i = 0; i < bgs.length; ++i) {
+                for (let s = 0.1; s <= 1.0001; s += 0.3) {
+                    const b = [bgs[i].r, bgs[i].g, bgs[i].b]
+                    const two = over(over(b, t1, t1.a * s), t2, t2.a * s)
+                    const f = sheet._foldTint(t1, t2, s)
+                    const one = over(b, f, f.a * s)
+                    for (let k = 0; k < 3; ++k)
+                        verify(Math.abs(two[k] - one[k]) < 0.003, "s " + s + " channel " + k + ": " + two[k] + " vs " + one[k])
+                }
+            }
+        }
+
         // ---- keys, blanking, timeouts -------------------------------------------
 
         function test_shortPressBlanksAndLocks() {

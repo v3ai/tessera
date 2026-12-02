@@ -17,6 +17,16 @@ Item {
     property var emojiData: null
 
     readonly property alias content: content
+    // The engine's keys and pressed keys, read once per change for all caps (each read
+    // of a C++ list property converts it to a new JS array).
+    readonly property var keys: engine ? engine.keys : []
+    readonly property var pressedKeys: engine ? engine.pressedKeys : []
+    readonly property var noKey: ({ index: -1, id: "", type: "none", text: "", label: "", sub: "", cap: false,
+                                    x: 0, y: 0, width: 0, height: 0 })
+    // Caps in the pool: the most keys any layout has had (never shrinks).
+    property int keyPool: 0
+    onKeysChanged: if (keys.length > keyPool) keyPool = keys.length
+    Component.onCompleted: if (keys.length > keyPool) keyPool = keys.length
     readonly property real letterKeyWidth: (width - 2 * 3 - 9 * 6) / 10
     // Trackpad: labels, candidates and glyphs fade out, key fills fade into the panel tint.
     property real contentOpacity: engine && engine.trackpadActive ? 0 : 1
@@ -54,11 +64,18 @@ Item {
             contentOpacity: view.contentOpacity
         }
 
+        // A pool of caps that only grows: switching layer or layout rebinds the caps to
+        // the new keys instead of destroying and creating ~35 items (texts and glyph
+        // shapes) on the GUI thread. Spare caps stay hidden.
         Repeater {
             id: keyRepeater
-            model: view.engine.keys
+            model: view.keyPool
             KeyCap {
+                required property int index
+                modelData: index < view.keys.length ? view.keys[index] : view.noKey
+                visible: index < view.keys.length
                 engine: view.engine
+                pressedKeys: view.pressedKeys
                 contentOpacity: view.contentOpacity
                 spaceText: view.spaceText
             }

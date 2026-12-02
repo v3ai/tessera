@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QHash>
+#include <QIODevice>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -23,6 +24,11 @@ public:
     };
 
     void load(const QString &language, bool systemDictionary);
+    // Takes the loaded word list of `other` (built on another thread), keeping this
+    // predictor's learned words and bigrams.
+    void adoptWords(WordPredictor &&other);
+    // Appends the words of a list (one per line) or a hunspell .dic after the loaded ones.
+    void addDictionary(QIODevice &dev, bool hunspell);
     bool loaded() const { return !m_words.isEmpty(); }
     QString language() const { return m_language; }
 
@@ -44,11 +50,14 @@ public:
     // Damerau-Levenshtein (optimal string alignment) distance; returns limit + 1 when
     // the distance exceeds `limit`.
     static int distance(const QString &a, const QString &b, int limit);
+    // The set of letters in `word` as bits (letters folded onto 32 bits).
+    static quint32 letterMask(const QString &word);
 
 private:
     QString m_language;
     QVector<QString> m_words;           // lower case, by rank
     QHash<QString, int> m_rank;         // word -> index in m_words
+    QVector<quint32> m_letters;         // letterMask() of m_words[i]
     QSet<QString> m_learned;
     QStringList m_learnedList;
     QHash<QString, QHash<QString, int>> m_bigrams;

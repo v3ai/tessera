@@ -25,6 +25,18 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 - **SearchEngine** (C++ singleton): `search(q)`, `suggestions(n)`, `activate(row)`, `launchCount(appId)`, `lastAction`
 - Pure C++ `Calculator` (hand-written recursive-descent parser, no script engine)
 
+## Performance
+
+- Result rows are a pool per section that only grows: a keystroke rebinds the rows to the new results
+  instead of destroying and creating them (host: 1.7 -> 0.6 ms per keystroke). Spare rows are hidden
+  and nameless. Guard: `test_typingKeepsTheRows`.
+- The dimmer is folded into the veil's tint (exact at every strength, see the comment in
+  SearchOverlay), so the open overlay blends one full-screen layer less per frame: 17.2 -> 14.9 Mfrag per
+  frame opening, 18.3 -> 15.8 while typing (xvfb/llvmpipe at 2.75x; screenshots within 1 %). Software
+  rendering and Reduce Transparency keep the separate dimmer.
+- Opening still re-blurs every frame, because the home screen zooms under the veil (19 offscreen passes
+  every other frame, most of them the home screen's own materials): docs/core-requests/search.md.
+
 ## ShellState
 
 Reads: searchOpen, searchProgress, keyboardVisible, keyboardHeight

@@ -125,3 +125,47 @@ requests this work resolved, so their owners can mark them done in their own req
 - Haptic rate limiting is off in mock mode so module tests keep counting every request.
 - `AppWindowModel.requestScrollToTop()` emits its QML signal with "" when no app is in front (for
   shell lists); only the bus signal is suppressed then.
+
+## Shared material backdrops (performance, from perf/shell-overlays)
+- Status: open (owner: core; requested by notifications, applibrary, osd)
+- Need: a core way for many Materials to share one blur. A Material captures and blurs the part of
+  its source behind it on its own (capture + five blur passes at blurMax 64), and redoes that on
+  every frame it moves, because the capture rect follows it. Screens full of glass that move
+  together (Notification Center, App Library cards, banners, OSD) paid 20-80 offscreen passes per
+  frame.
+- Workaround in place: `SharedBackdrop` + `BackdropPatch` (private copies in
+  modules/notifications, modules/applibrary, modules/osd, with `shaders/backdroppatch.frag`). One
+  SharedBackdrop captures its source once at 1 px/pt and blurs it once per blur amount (two amounts
+  per backdrop); each BackdropPatch samples it at its own position with the kind's saturation, the
+  same hard-threshold shape mask and the tint, i.e. the arithmetic of Material's final pass.
+  Results on xvfb/llvmpipe at 2.75x: NC open 24 -> 1.9 passes/frame, App Library 23 -> 4.9,
+  banner 4.0 -> 1.85, OSD 4.8 -> 1.25; screenshots match within 5 % on every pixel.
+- Proposed API: move both into core as `MaterialBackdrop { source; active; blur; secondBlur }` and a
+  `Material.backdrop: MaterialBackdrop` property (null = today's behaviour), so the three copies can
+  go and homescreen (dock, widgets, folders) and the Control Center modules can share too.
+
+## Do not draw what an opaque overlay covers (performance)
+- Status: open (owners: core `Backdrops`, shell)
+- Need: with the Control Center, Notification Center, search, the switcher veil or the power sheet
+  fully open, the underlay (wallpaper, home screen, app) is still drawn under a veil that covers it
+  completely: ~6.5 Mfrag per frame at 2.75x, about half of each frame's fill. The veil's capture of
+  it is static, so the main pass draw is pure waste.
+- Proposed: the veil's capture uses `hideSource: true` while the overlay is fully open and its
+  material opaque (core Material option `hideSourceWhenOpaque`, or a `Backdrops.covered` counter
+  that the shell binds the underlay's visibility to, with the captures rendering it regardless).
+
+## Wallpaper zoom re-blurs every material above it (performance)
+- Status: open (owners: wallpaper, core)
+- Need: the wallpaper zooms and dims for search, folders and the App Library; every Material that
+  samples `Backdrops.wallpaper` (dock, widgets, home folders) re-captures and re-blurs on every frame
+  of that animation (search open: 19 passes on every other frame).
+- Proposed: the wallpaper keeps one blurred copy of its image and applies zoom/dim when sampling, and
+  wallpaper materials sample that copy (with the shared-backdrop mode above).
+
+## ContinuousRect repaints during size animations (performance)
+- Status: open (owner: core)
+- Need: ContinuousRect is a QQuickPaintedItem, so every size change rasterises on the CPU and uploads
+  a texture (Material's tint and mask use it for radius >= 12). Expanding OSD pills, growing banners
+  and the CC module zoom resize it every frame.
+- Proposed: draw the continuous corner with a shader (signed distance to a superellipse corner) or
+  as a Shape with a cached path, so a resize is a uniform change.

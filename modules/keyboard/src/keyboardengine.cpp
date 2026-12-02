@@ -92,6 +92,9 @@ KeyboardEngine::KeyboardEngine(QObject *parent)
         }
     });
     connect(&m_deleteTimer, &QTimer::timeout, this, &KeyboardEngine::onDeleteTimer);
+    m_dictionaryTimer.setSingleShot(true);
+    connect(&m_dictionaryTimer, &QTimer::timeout, this, &KeyboardEngine::startDictionaryJob);
+    scheduleDictionary();
     loadLayout();
     buildLayout();
     updateAutoCap();
@@ -215,6 +218,7 @@ void KeyboardEngine::setLanguage(const QString &l)
         return;
     m_language = l;
     m_dictionaryLoaded = false;
+    scheduleDictionary();
     loadLayout();
     buildLayout();
     emit languageChanged();
@@ -237,6 +241,7 @@ void KeyboardEngine::setSystemDictionary(bool on)
         return;
     m_systemDictionary = on;
     m_dictionaryLoaded = false;
+    scheduleDictionary();
     emit languageChanged();
 }
 
@@ -1589,11 +1594,43 @@ void KeyboardEngine::moveTrackpad(Touch &t, const QPointF &p, qint64 nowMs)
 
 // ------------------------------------------------------------------ predictions
 
+void KeyboardEngine::scheduleDictionary()
+{
+    // Coalesces the property writes of the QML declaration (language, systemDictionary)
+    // into one load, started once the event loop runs.
+    m_dictionaryTimer.start(0);
+}
+
+void KeyboardEngine::startDictionaryJob()
+{
+    if (m_dictionaryLoaded)
+        return;
+    if (m_dictionaryJob.valid() && m_jobLanguage == m_language && m_jobSystemDictionary == m_systemDictionary)
+        return;
+    if (m_dictionaryJob.valid())
+        m_dictionaryJob.wait();   // a load for old settings: let it finish, drop it
+    m_jobLanguage = m_language;
+    m_jobSystemDictionary = m_systemDictionary;
+    m_dictionaryJob = std::async(std::launch::async, [language = m_language, system = m_systemDictionary] {
+        WordPredictor p;
+        p.load(language, system);
+        return p;
+    });
+}
+
 void KeyboardEngine::ensureDictionary()
 {
     if (m_dictionaryLoaded)
         return;
     m_dictionaryLoaded = true;
+    m_dictionaryTimer.stop();
+    if (m_dictionaryJob.valid() && m_jobLanguage == m_language && m_jobSystemDictionary == m_systemDictionary) {
+        m_predictor.adoptWords(m_dictionaryJob.get());   // normally done long before the first key
+        return;
+    }
+    if (m_dictionaryJob.valid())
+        m_dictionaryJob.wait();
+    m_dictionaryJob = {};
     const QStringList learned = m_predictor.learnedWords();
     m_predictor.load(m_language, m_systemDictionary);
     m_predictor.setLearnedWords(learned);

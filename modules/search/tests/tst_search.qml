@@ -63,6 +63,27 @@ Item {
             mouseClick(root, p.x, p.y)
         }
 
+        // Performance guard: typing rebinds the pooled result rows instead of destroying
+        // and creating them on every keystroke (1.7 -> 0.6 ms per keystroke on the host).
+        function test_typingKeepsTheRows() {
+            openSearch()
+            search.query = "c"
+            tryVerify(function () { return rows().length >= 3 }, 3000)
+            var before = rows()
+            search.query = "ca"
+            search.query = "c"
+            var after = rows()
+            compare(after.length, before.length)
+            for (var i = 0; i < after.length; ++i)
+                verify(before.indexOf(after[i]) >= 0, "row " + i + " kept")
+            // a narrower query hides rows instead of destroying them
+            search.query = "calc"
+            tryVerify(function () { return rows().length < before.length }, 3000)
+            search.query = "c"
+            for (i = 0; i < rows().length; ++i)
+                verify(before.indexOf(rows()[i]) >= 0, "row " + i + " reused")
+        }
+
         // ---------------------------------------------------------- visibility / follow
         function test_hiddenWhenClosed() {
             verify(!search.visible)

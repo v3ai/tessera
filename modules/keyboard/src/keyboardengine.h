@@ -11,6 +11,8 @@
 #include <QVariant>
 #include <QtQml/qqmlregistration.h>
 
+#include <future>
+
 #include "wordpredictor.h"
 
 // KeyboardEngine - the brain of the Tessera on-screen keyboard (spec docs/specs/keyboard.md).
@@ -432,6 +434,14 @@ private:
     // predictions
     WordPredictor m_predictor;
     bool m_dictionaryLoaded = false;
+    // The word list loads on a worker thread as soon as language and dictionary settle
+    // (the system dictionary is ~80k lines); the first lookup takes it, or waits for it.
+    void scheduleDictionary();
+    void startDictionaryJob();
+    QTimer m_dictionaryTimer;
+    std::future<WordPredictor> m_dictionaryJob;
+    QString m_jobLanguage;
+    bool m_jobSystemDictionary = false;
     QStringList m_candidates { QString(), QString(), QString() };
     int m_highlighted = -1;
     QString m_correctionOriginal;     // after an auto-correction: the word as typed
