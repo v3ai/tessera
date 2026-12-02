@@ -125,6 +125,28 @@ TestCase {
         verify(findChild(host, "levelControl"))
     }
 
+    // Performance guard: thumbnails are decoded at the largest cell size (in points), not at a
+    // fixed pixel size several times what a cell shows.
+    function test_thumbnailsAreRequestedAtCellSize() {
+        const host = makeHost()
+        const grid = findChild(host, "allGrid")
+        tryVerify(() => findChild(grid, "cell219") !== null, 2000)
+        const cell = findChild(grid, "cell219")
+        let img = null
+        const stack = [cell]
+        while (stack.length && !img) {
+            const it = stack.pop()
+            if (String(it).indexOf("QQuickImage") === 0)
+                img = it
+            for (let i = 0; i < it.children.length; ++i)
+                stack.push(it.children[i])
+        }
+        verify(img)
+        compare(img.sourceSize.width, UiHost.thumbSize)
+        verify(UiHost.thumbSize >= grid.width / 3 - 2, "sharp at the 3-column level")
+        verify(UiHost.thumbSize <= 160)
+    }
+
     function test_zoomLevels() {
         const host = makeHost()
         const page = findChild(host, "libraryPage")

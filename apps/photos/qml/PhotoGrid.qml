@@ -354,7 +354,8 @@ GridView {
             anchors.fill: parent
             anchors.margins: grid.gap / 2
             color: KitTheme.tertiaryFill
-            clip: true
+            // No clip: the cropped image stays inside the tile on its own, and unclipped cells
+            // batch into a few draw calls instead of one scissored call each.
             scale: area.pressed && !grid.selecting ? 0.96 : 1
             Behavior on scale { KitSpringBehavior { preset: KitMotion.snappy } }
 
@@ -364,8 +365,8 @@ GridView {
                 source: cell.thumb
                 asynchronous: true
                 fillMode: Image.PreserveAspectCrop
-                sourceSize.width: 256
-                sourceSize.height: 256
+                sourceSize.width: UiHost.thumbSize
+                sourceSize.height: UiHost.thumbSize
                 opacity: status === Image.Ready ? 1 : 0
                 Behavior on opacity { KitSpringBehavior { preset: KitMotion.smooth; epsilon: 0.002 } }
                 scale: cell.picked ? 0.86 : 1
