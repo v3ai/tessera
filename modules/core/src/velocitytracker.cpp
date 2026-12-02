@@ -1,12 +1,158 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "velocitytracker.h"
 
+#include <QCoreApplication>
+#include <QEvent>
+#include <QPointer>
+#include <QtGui/QEventPoint>
+#include <QtGui/QInputEvent>
 #include <QtMath>
+
+namespace {
+
+// Pointer event clock: see VelocityTracker::EventClock.
+constexpr double kMaxLagMs = 40;      // an event is never placed more than this before its arrival
+constexpr double kBaseDrift = 0.05;   // the latency baseline may creep up 5 % of elapsed time
+
+struct ClockState {
+    QElapsedTimer arrival;
+    bool have = false;
+    double base = 0;        // smallest recent (arrival - timestamp): the event-to-arrival latency
+    double lastMapped = 0;
+    double lastArrival = 0;
+    double lastTimestamp = 0;
+    QVector<QPair<int, QPointF>> points;   // the newest pointer event's points (window positions)
+    double arrivalNow()
+    {
+        if (!arrival.isValid())
+            arrival.start();
+        return double(arrival.nsecsElapsed()) / 1e6;
+    }
+};
+
+ClockState &clockState()
+{
+    static ClockState s;
+    return s;
+}
+
+class PointerEventFilter : public QObject
+{
+public:
+    using QObject::QObject;
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        // Only the copy sent to the window: that is when the event arrives. Qt Quick may hand
+        // touch moves to items later, at the next frame.
+        if (watched->isWindowType() && event->isPointerEvent()) {
+            auto *pe = static_cast<QPointerEvent *>(event);
+            VelocityTracker::EventClock::map(double(pe->timestamp()), clockState().arrivalNow());
+            auto &pts = clockState().points;
+            pts.clear();
+            for (const QEventPoint &p : pe->points())
+                pts.append({p.id(), p.position()});   // window-local: the Quick scene
+        }
+        return false;
+    }
+};
+
+QPointer<PointerEventFilter> g_filter;
+
+} // namespace
+
+void VelocityTracker::EventClock::ensureInstalled()
+{
+    if (g_filter || !QCoreApplication::instance())
+        return;
+    g_filter = new PointerEventFilter(QCoreApplication::instance());
+    QCoreApplication::instance()->installEventFilter(g_filter);
+}
+
+double VelocityTracker::EventClock::map(double timestampMs, double arrivalMs)
+{
+    ClockState &s = clockState();
+    const double offset = arrivalMs - timestampMs;
+    if (!s.have) {
+        s.have = true;
+        s.base = offset;
+        s.lastMapped = arrivalMs;
+        s.lastArrival = arrivalMs;
+        s.lastTimestamp = timestampMs;
+        return arrivalMs;
+    }
+    const double elapsed = qMax(0.0, arrivalMs - s.lastArrival);
+    // Timestamps that stand still (or go back) while real time passes are not an input device's
+    // clock (synthetic test input moves them 1 ms per event): use the arrival time. Otherwise keep
+    // the smallest recent latency; a burst after a stall has real spacing and lower latencies.
+    if (timestampMs - s.lastTimestamp <= 2 && elapsed >= 8)
+        s.base = offset;
+    else
+        s.base = qMin(offset, s.base + kBaseDrift * elapsed);
+    s.lastTimestamp = timestampMs;
+    double t = qBound(arrivalMs - kMaxLagMs, timestampMs + s.base, arrivalMs);
+    t = qMax(t, s.lastMapped);
+    s.lastMapped = t;
+    s.lastArrival = arrivalMs;
+    return t;
+}
+
+double VelocityTracker::EventClock::eventTime()
+{
+    const ClockState &s = clockState();
+    return s.have ? s.lastMapped : -1;
+}
+
+double VelocityTracker::EventClock::now()
+{
+    ClockState &s = clockState();
+    const double a = s.arrivalNow();
+    return s.have ? s.lastMapped + (a - s.lastArrival) : a;
+}
+
+bool VelocityTracker::EventClock::pointPosition(int id, QPointF *scenePos)
+{
+    for (const auto &p : clockState().points) {
+        if (p.first == id) {
+            *scenePos = p.second;
+            return true;
+        }
+    }
+    return false;
+}
+
+QVariant VelocityTracker::eventPointPosition(int pointId) const
+{
+    QPointF p;
+    if (!EventClock::pointPosition(pointId, &p))
+        return {};
+    return p;
+}
+
+void VelocityTracker::EventClock::resetForTest()
+{
+    ClockState &s = clockState();
+    s.have = false;
+    s.base = s.lastMapped = s.lastArrival = s.lastTimestamp = 0;
+    s.points.clear();
+}
 
 VelocityTracker::VelocityTracker(QObject *parent)
     : QObject(parent)
 {
     m_clock.start();
+}
+
+double VelocityTracker::now() const
+{
+    return m_eventTime ? EventClock::now() : double(m_clock.elapsed());
+}
+
+double VelocityTracker::eventTimestamp() const
+{
+    if (!m_eventTime)
+        return now();
+    const double t = EventClock::eventTime();
+    return t < 0 ? now() : t;
 }
 
 void VelocityTracker::setWindowMs(int ms)
@@ -41,27 +187,110 @@ void VelocityTracker::setMinVelocity(qreal v)
     Q_EMIT parametersChanged();
 }
 
+void VelocityTracker::setMinSamples(int n)
+{
+    if (m_minSamples == n)
+        return;
+    m_minSamples = qMax(1, n);
+    Q_EMIT parametersChanged();
+}
+
+void VelocityTracker::setReversalThreshold(qreal d)
+{
+    if (m_reversal == d)
+        return;
+    m_reversal = qMax<qreal>(0, d);
+    Q_EMIT parametersChanged();
+}
+
+void VelocityTracker::setAxis(Axis a)
+{
+    if (m_axis == a)
+        return;
+    m_axis = a;
+    m_mainAxis = -1;
+    Q_EMIT parametersChanged();
+}
+
+void VelocityTracker::setEventTime(bool on)
+{
+    if (m_eventTime == on)
+        return;
+    m_eventTime = on;
+    if (on)
+        EventClock::ensureInstalled();
+    m_samples.clear();
+    Q_EMIT parametersChanged();
+}
+
+// Hysteresis reversal (reversalThreshold > 0): follow the furthest point reached on the main axis;
+// once the finger is `reversalThreshold` back from it, the samples before that turning point go.
+void VelocityTracker::cutReversal(qreal x, qreal y, double t)
+{
+    if (m_samples.isEmpty()) {
+        m_origin = QPointF(x, y);
+        m_mainAxis = -1;
+        m_dir = 0;
+        return;
+    }
+    const int ax = m_axis != AutoAxis ? int(m_axis)
+                   : (qAbs(x - m_origin.x()) >= qAbs(y - m_origin.y()) ? int(XAxis) : int(YAxis));
+    const qreal c = along(ax, x, y);
+    if (ax != m_mainAxis) {
+        const Sample &last = m_samples.last();
+        m_mainAxis = ax;
+        m_dir = 0;
+        m_extreme = along(ax, last.x, last.y);
+        m_extremeT = last.t;
+    }
+    if (m_dir == 0) {
+        if (c != m_extreme) {
+            m_dir = c > m_extreme ? 1 : -1;
+            m_extreme = c;
+            m_extremeT = t;
+        }
+    } else if ((c - m_extreme) * m_dir >= 0) {
+        m_extreme = c;
+        m_extremeT = t;
+    } else if ((m_extreme - c) * m_dir >= m_reversal) {
+        int k = 0;
+        while (k < m_samples.size() && m_samples[k].t < m_extremeT)
+            ++k;
+        m_samples.remove(0, k);
+        m_dir = -m_dir;
+        m_extreme = c;
+        m_extremeT = t;
+    }
+}
+
 void VelocityTracker::addSample(qreal x, qreal y, double timeMs)
 {
-    const double t = timeMs < 0 ? now() : timeMs;
+    const double t = timeMs >= 0 ? timeMs : (m_eventTime ? eventTimestamp() : now());
     // A sample from the past (clock mix-up) restarts the series.
     if (!m_samples.isEmpty() && t < m_samples.last().t)
         m_samples.clear();
     // A reversal of direction starts a new series at the turning point: the fling is what the finger
     // does after it turned, not the average of both directions.
     const int n = int(m_samples.size());
-    if (n >= 2) {
+    if (m_reversal > 0) {
+        cutReversal(x, y, t);
+    } else if (n >= 2) {
         const Sample &p = m_samples[n - 1];
         const Sample &q = m_samples[n - 2];
-        const bool useX = qAbs(x - p.x) >= qAbs(y - p.y);
+        const bool useX = m_axis == XAxis || (m_axis == AutoAxis && qAbs(x - p.x) >= qAbs(y - p.y));
         const qreal now = useX ? x - p.x : y - p.y;
         const qreal before = useX ? p.x - q.x : p.y - q.y;
         if ((now > 0 && before < 0) || (now < 0 && before > 0))
             m_samples.remove(0, n - 1);
     }
     m_samples.append({t, x, y});
-    while (m_samples.size() > 1 && t - m_samples.first().t > m_window)
+    // The window; sparse reports (fewer than minSamples in it) may reach back 1.5 windows.
+    while (m_samples.size() > 1) {
+        const double age = t - m_samples.first().t;
+        if (age <= m_window || (m_samples.size() <= m_minSamples && age <= 1.5 * m_window))
+            break;
         m_samples.removeFirst();
+    }
     while (m_samples.size() > 32)
         m_samples.removeFirst();
     Q_EMIT samplesChanged();
@@ -69,6 +298,8 @@ void VelocityTracker::addSample(qreal x, qreal y, double timeMs)
 
 void VelocityTracker::reset()
 {
+    m_mainAxis = -1;
+    m_dir = 0;
     if (m_samples.isEmpty())
         return;
     m_samples.clear();
