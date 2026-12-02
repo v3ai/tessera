@@ -6,6 +6,9 @@ import TesseraApp.Photos
 
 Item {
     id: tile
+    Accessible.role: Accessible.Button
+    Accessible.name: (tile.album.name || "") + ", " + String(tile.album.count || 0)
+    Accessible.onPressAction: tile.clicked()
     property var album: ({})
     property real size: 170
     signal clicked()

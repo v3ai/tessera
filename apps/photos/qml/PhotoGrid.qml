@@ -345,6 +345,11 @@ GridView {
         required property bool edited
         readonly property bool picked: grid.selection[path] === true
         objectName: "cell" + index
+        Accessible.role: Accessible.Button
+        Accessible.name: (cell.favorite ? qsTr("Favorite photo") : qsTr("Photo")) + " " + (cell.index + 1)
+        Accessible.checkable: grid.selecting
+        Accessible.checked: cell.picked
+        Accessible.onPressAction: area.activate()
         width: grid.cellWidth
         height: grid.cellHeight
         opacity: UiHost.hiddenPath === path ? 0 : 1

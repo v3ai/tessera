@@ -176,6 +176,21 @@ TestCase {
         compare(page.level, 1)
     }
 
+    function test_gridCellsAndViewerBarAreAccessible() {
+        const host = makeHost()
+        openViewerAt(host, 0)
+        const grid = findChild(host, "allGrid")
+        const cell = findChild(grid, "cell0")
+        compare(cell.Accessible.role, Accessible.Button)
+        verify(cell.Accessible.name !== "")
+        for (const n of ["viewerShare", "viewerFavorite", "viewerInfo", "viewerDelete"]) {
+            const b = findChild(host, n)
+            verify(b, n)
+            compare(b.Accessible.role, Accessible.Button)
+            verify(b.Accessible.name !== "", n)
+        }
+    }
+
     function test_viewerOpensSwipesAndFavorites() {
         const host = makeHost()
         const grid = openViewerAt(host, 12)

@@ -348,6 +348,11 @@ Item {
                 property bool lit: false
                 property string label: ""
                 signal clicked()
+                property string accessibleName
+                Accessible.role: Accessible.Button
+                Accessible.name: accessibleName !== "" ? accessibleName : label
+                Accessible.checked: lit
+                Accessible.onPressAction: bi.clicked()
                 width: parent ? parent.width / parent.children.length : 0
                 height: KitTheme.tabBarHeight
                 opacity: ba.pressed ? 0.45 : 1
@@ -381,10 +386,11 @@ Item {
                 visible: !root.deletedMode
                 width: parent.width
                 height: KitTheme.tabBarHeight
-                BarIcon { objectName: "viewerShare"; iconName: "share"; onClicked: actions.share([root.curPath]) }
+                BarIcon { objectName: "viewerShare"; accessibleName: qsTr("Share"); iconName: "share"; onClicked: actions.share([root.curPath]) }
                 BarIcon {
                     id: favButton
                     objectName: "viewerFavorite"
+                    accessibleName: qsTr("Favorite")
                     iconName: "heart"
                     lit: root._rev >= 0 && root.curPath !== "" && Library.isFavorite(root.curPath)
                     onClicked: {
@@ -399,8 +405,8 @@ Item {
                         NumberAnimation { target: favButton; property: "scale"; to: 1; duration: 160; easing.type: Easing.OutBack }
                     }
                 }
-                BarIcon { objectName: "viewerInfo"; iconName: "info"; onClicked: root._showInfo() }
-                BarIcon { objectName: "viewerDelete"; iconName: "trash"; destructive: true; onClicked: actions.confirmDelete([root.curPath]) }
+                BarIcon { objectName: "viewerInfo"; accessibleName: qsTr("Info"); iconName: "info"; onClicked: root._showInfo() }
+                BarIcon { objectName: "viewerDelete"; accessibleName: qsTr("Delete"); iconName: "trash"; destructive: true; onClicked: actions.confirmDelete([root.curPath]) }
             }
             Row {
                 visible: root.deletedMode
@@ -408,10 +414,11 @@ Item {
                 height: KitTheme.tabBarHeight
                 BarIcon {
                     objectName: "viewerRecover"
+                    accessibleName: qsTr("Recover")
                     iconName: "refresh"
                     onClicked: { Library.restore([root.curPath]); root._afterRemoval() }
                 }
-                BarIcon { objectName: "viewerPurge"; iconName: "trash"; destructive: true; onClicked: actions.confirmPurge([root.curPath]) }
+                BarIcon { objectName: "viewerPurge"; accessibleName: qsTr("Delete permanently"); iconName: "trash"; destructive: true; onClicked: actions.confirmPurge([root.curPath]) }
             }
         }
     }
