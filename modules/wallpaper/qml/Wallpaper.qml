@@ -64,7 +64,7 @@ Item {
     readonly property var entry: WallpaperStore.entry(wallpaperId)
     // Selection change dissolves from the previous art (the overlay below).
     property var _prevEntry: null
-    property real _prevFade: 0
+    readonly property real _prevFade: Math.max(0, Math.min(1, _fade.value))
     property bool _ready: false
     onEntryChanged: {
         var old = _lastEntry
@@ -72,13 +72,11 @@ Item {
         if (!_ready || !old || !visible || width <= 0)
             return
         _prevEntry = old
-        _fadeAnim.stop()
-        _prevFade = 1
-        _fadeAnim.start()
+        _fade.snapTo(1)
+        _fade.animateTo(0)
     }
     property var _lastEntry: null
-    NumberAnimation { id: _fadeAnim; target: root; property: "_prevFade"; to: 0
-                      duration: 450; easing.type: Easing.InOutQuad }
+    SpringValue { id: _fade; preset: Motion.fade }
     // 0 = light palette, 1 = dark; springs so a mode switch is a crossfade.
     property real _mode: dark ? 1 : 0
     Behavior on _mode { SpringBehavior { preset: Motion.smooth } }

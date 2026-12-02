@@ -72,7 +72,7 @@ Item {
             text: modelData.n
             // hide the numeral while a hand sweeps over it
             opacity: (root._near(root.minuteAngle, modelData.a, 16) || root._near(root.hourAngle, modelData.a, 12)) ? 0 : 1
-            Behavior on opacity { NumberAnimation { duration: 150 } }
+            Behavior on opacity { SpringBehavior { preset: Motion.fade } }
             font: WidgetStyle.font(Math.round(root.d * 0.15), Font.DemiBold)
             color: Theme.label
             horizontalAlignment: Text.AlignHCenter

@@ -95,6 +95,9 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.verticalCenterOffset: 6
                 width: doneText.width + 16; height: 36
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Done")
+                Accessible.onPressAction: root.hide()
                 ShellText {
                     id: doneText
                     anchors.centerIn: parent
@@ -189,6 +192,10 @@ Item {
                                 objectName: "gallerySize_" + card.modelData + "_" + modelData
                                 readonly property bool on: card.selectedSize === modelData
                                 height: 30; width: sizeText.width + 24; radius: 15
+                                Accessible.role: Accessible.RadioButton
+                                Accessible.name: WidgetCatalog.sizeLabel(modelData)
+                                Accessible.checked: on
+                                Accessible.onPressAction: card.selectedSize = modelData
                                 color: on ? Theme.label : Theme.tertiaryFill
                                 ShellText {
                                     id: sizeText
@@ -230,6 +237,13 @@ Item {
                         radius: 14
                         color: Theme.accent
                         scale: addTap.pressed ? 0.97 : 1
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Add Widget")
+                        Accessible.description: card.info ? card.info.name : ""
+                        Accessible.onPressAction: {
+                            root.addRequested(card.modelData, card.selectedSize)
+                            root.hide()
+                        }
                         Behavior on scale { SpringBehavior { preset: Motion.interactive } }
                         ShellText {
                             anchors.centerIn: parent
