@@ -439,6 +439,10 @@ TestCase {
         tryCompare(enrol, "step", "scan", 3000)
         compare(findChild(enrol, "enrolTitle").text, "Move your head slowly to complete the circle.")
         tryVerify(() => AuthClient.previewSerial > 0, 2000)
+        const shown = findChild(enrol, "facePreviewImage")
+        verify(shown.visible)
+        tryCompare(shown, "status", Image.Ready, 2000)
+        verify(!shown.mirror)                          // the engine mirrors it once; twice is no mirror
         tryVerify(() => findChild(enrol, "faceRing").lit > 20, 3000)
         tryCompare(enrol, "step", "scanDone", 5000)
         compare(findChild(enrol, "faceRing").lit, 72)

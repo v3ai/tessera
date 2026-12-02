@@ -69,6 +69,8 @@ public:
     Q_INVOKABLE QString kindFor(bool front) const;
     // Clockwise rotation (0/90/180/270) that shows the sensor image upright in portrait.
     Q_INVOKABLE int rotationFor(bool front) const;
+    // A sensor's libcamera Rotation (counter-clockwise correction) as the clockwise angle above.
+    static int clockwiseFromSensorRotation(int rotation);
     // A preview / capture format no larger than `maxSize` on its long side (the software ISP pays
     // per pixel); null when the device lists none.
     Q_INVOKABLE QCameraFormat bestFormat(const QCameraDevice &device, int maxSize = 1920) const;

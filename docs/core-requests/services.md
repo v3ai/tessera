@@ -265,3 +265,25 @@ modules/services/README.md. What other owners need to do:
   `EnrolPreview` / `EnrolFinished` arrive as unicast signals from the shell's connection
   (sender = owner of `org.tessera.Auth1`). `ticks72[i]` is mark i = head-turn angles
   [5i, 5i + 5) degrees, counter-clockwise from the user's right on the mirrored preview.
+
+### G. Spec wording: camera orientation and exposure (docs owner, fix/face-preview)
+- Status: open
+- The face preview on the FP4 was upside down and dark. Implemented in `modules/services/faced`
+  (see the README's "Frames" and "Camera start" items); please bring docs/specs/biometrics.md in line:
+- 6.1 Orientation: libcamera's `properties::Rotation` / `CameraConfiguration::orientation` is the
+  **counter-clockwise** turn that makes a frame upright (EXIF meaning). The FP4 front imx576 reports
+  90 (device tree `rotation = <90>`), so its frames need 90 degrees counter-clockwise (270 in Qt's
+  clockwise `QTransform::rotate`). Applying it clockwise turned faces upside down. Drop the "fall
+  back to 270" estimate: libcamera always reports a value (0 when the driver has none), and the
+  engine reads the configuration's orientation after `validate()` with `Rotate0` requested.
+  `[camera] rotation=` is the counter-clockwise override.
+- 6.1 Controls: AE / gain auto where offered (`AeEnable`, `ExposureTimeMode`, `AnalogueGainMode`),
+  frame duration 33-66 ms where `FrameDurationLimits` is offered (the 33 ms cap left the software
+  ISP's AGC no room indoors); frames are dropped until AE settles (2 frames, then converged /
+  steady for 3 frames / 500 ms).
+- 6.2: frames with mean luma < 90 are lifted (percentile stretch, gain <= 4x, gamma towards 110)
+  before detection, matching and the preview; `tooDark` / `dark` judge the lifted luma unless the
+  camera's mean is < 15.
+- 6.7: the template file gains `"frames": "upright"`; files without it need re-enrolment.
+- 8.3: the enrolment preview arrives mirrored from the engine; the sheet shows it as is (it used
+  to mirror it a second time, which showed an unmirrored picture).

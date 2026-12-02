@@ -9,7 +9,6 @@
 #include <QDBusServiceWatcher>
 #include <QImageWriter>
 #include <QThread>
-#include <QTransform>
 
 using namespace FaceCore;
 
@@ -18,13 +17,11 @@ const QString kErrAccess = QStringLiteral("org.tessera.FaceEngine1.Error.AccessD
 
 QByteArray previewJpeg(const QImage &frame)
 {
-    // Centre square, mirrored like a mirror, 240 x 240, quality 70; memory only (9).
-    const int side = qMin(frame.width(), frame.height());
-    if (side <= 0)
+    // Centre square of the upright, lifted frame, mirrored like a mirror, 240 x 240, quality 70;
+    // memory only (9). The receiver shows it as it is.
+    const QImage sq = FramePrep::previewImage(frame, 240);
+    if (sq.isNull())
         return {};
-    const QImage sq = frame.copy((frame.width() - side) / 2, (frame.height() - side) / 2, side, side)
-                          .scaled(240, 240, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
-                          .transformed(QTransform().scale(-1, 1));
     QByteArray out;
     QBuffer buf(&out);
     buf.open(QIODevice::WriteOnly);
@@ -33,6 +30,15 @@ QByteArray previewJpeg(const QImage &frame)
     if (!w.write(sq))
         return {};
     return out;
+}
+
+// "cameraId=... rotation=90 ..." for the log (no image data in it).
+QString describeInfo(const QVariantMap &info)
+{
+    QStringList parts;
+    for (auto it = info.constBegin(); it != info.constEnd(); ++it)
+        parts << it.key() + QLatin1Char('=') + it.value().toString();
+    return parts.join(QLatin1Char(' '));
 }
 
 QVariant faceBoxArg(const QRectF &r)
@@ -172,6 +178,11 @@ void FaceEngine::loadTemplates()
         break;
     case TemplateFile::ModelMismatch:
         qWarning("faced: templates were made with another model; set up face unlock again");
+        tf.wipe();
+        m_needsReenrol = true;
+        break;
+    case TemplateFile::Outdated:
+        qWarning("faced: templates were made from camera frames that were not upright; set up face unlock again");
         tf.wipe();
         m_needsReenrol = true;
         break;
@@ -363,7 +374,10 @@ uint FaceEngine::beginEnrol(const QString &previewDest, int set)
         return id;
     }
     ensureModels();
-    ensureCamera(); // failures end the session (onCameraFailed)
+    const bool opened = ensureCamera(); // failures end the session (onCameraFailed)
+    m_logFrame = true;
+    if (opened && m_camera)
+        qInfo().noquote() << "faced: enrolment" << id << "camera:" << describeInfo(m_camera->info());
     m_watchdog.start(m_cfg.enrolTimeoutMs + 500);
     return id;
 }
@@ -558,15 +572,21 @@ void FaceEngine::dispatch()
     const bool wantEmbed = t - m_lastEmbedT >= m_cfg.embedIntervalMs;
     const bool wantEyes = m_scan && m_scan->machine.wantsBlink();
     const bool wantPreview = m_enrol && t - m_lastPreviewT >= 100;
+    const FramePrep::Orientation orientation = m_camera ? m_camera->orientation() : FramePrep::Orientation();
     m_workerBusy = true;
     auto model = m_model;
     QPointer<FaceEngine> self(this);
-    QMetaObject::invokeMethod(m_workerCtx, [self, model, frame, t, wantEmbed, wantEyes, wantPreview] {
+    QMetaObject::invokeMethod(m_workerCtx, [self, model, frame, t, wantEmbed, wantEyes, wantPreview, orientation] {
         Analysis a;
         a.t = t;
-        const QImage rgb = frame.format() == QImage::Format_RGB888 ? frame : frame.convertToFormat(QImage::Format_RGB888);
+        // Upright first (YuNet finds next to no upside-down faces, and templates must come from upright
+        // faces), then lifted when dark; the networks and the preview see the same frame.
+        QImage rgb = FramePrep::upright(frame, orientation);
+        const FramePrep::Normalised lift = FramePrep::normalise(rgb);
         a.frameSize = rgb.size();
-        a.luma = meanLuma(rgb.constBits(), rgb.width(), rgb.height(), int(rgb.bytesPerLine()));
+        a.rawLuma = lift.before;
+        a.lifted = lift.applied;
+        a.luma = FramePrep::judgedLuma(lift);
         const QList<Detection> dets = model->detect(rgb);
         a.faces = int(dets.size());
         if (!dets.isEmpty()) {
@@ -629,6 +649,12 @@ void FaceEngine::onAnalyzed(const Analysis &a)
 
     if (m_enrol && !m_enrol->waitingNext && !m_enrol->done) {
         EnrolSession &e = *m_enrol;
+        if (m_logFrame) {
+            m_logFrame = false;
+            qInfo("faced: enrolment %u first frame %dx%d upright, luma %.0f%s, %d face(s)", e.id,
+                  a.frameSize.width(), a.frameSize.height(), a.rawLuma,
+                  a.lifted ? qPrintable(QStringLiteral(" lifted to %1").arg(a.luma, 0, 'f', 0)) : "", a.faces);
+        }
         EnrolFrame f;
         f.faces = a.faces;
         f.widthFraction = a.widthFraction;
@@ -648,7 +674,7 @@ void FaceEngine::onAnalyzed(const Analysis &a)
                 m_bus.send(p);
             }
             m_lastPreviewT = a.t;
-            Q_EMIT previewSent(e.id, int(a.preview.size()));
+            Q_EMIT previewSent(e.id, int(a.preview.size()), a.preview);
         }
         QRectF box; // normalised to the frame (0..1) and mirrored like the preview
         if (a.faces > 0 && a.frameSize.width() > 0 && a.frameSize.height() > 0) {

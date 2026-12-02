@@ -5,6 +5,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTransform>
 
 #include "camerasources.h"
 #include "gstruntime.h"
@@ -164,6 +165,39 @@ private Q_SLOTS:
         qputenv("TESSERA_CAMERA_ROTATION", "450");
         QCOMPARE(s.rotationFor(true), 90);
         qunsetenv("TESSERA_CAMERA_ROTATION");
+    }
+
+    // libcamera's Rotation is a counter-clockwise correction: the FP4 front imx576 reports 90, the
+    // back imx582 270 (the same as the fallback for unknown phone sensors: front 270, back 90).
+    void sensorRotationIsCounterClockwise()
+    {
+        QCOMPARE(CameraSources::clockwiseFromSensorRotation(90), 270);
+        QCOMPARE(CameraSources::clockwiseFromSensorRotation(270), 90);
+        QCOMPARE(CameraSources::clockwiseFromSensorRotation(180), 180);
+        QCOMPARE(CameraSources::clockwiseFromSensorRotation(0), 0);
+        QCOMPARE(CameraSources::clockwiseFromSensorRotation(-90), 90);
+
+        // A front sensor mounted like the FP4's delivers the scene turned 90 degrees clockwise (a
+        // band at the top of the scene arrives on the right); the photo comes out upright again.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("IMG.png"));
+        QImage scene(20, 40, QImage::Format_RGB32);
+        scene.fill(Qt::black);
+        for (int y = 0; y < 4; ++y)
+            for (int x = 0; x < 20; ++x)
+                scene.setPixel(x, y, qRgb(255, 0, 0));       // red band along the top
+        const QImage captured = scene.transformed(QTransform().rotate(90));
+        QCOMPARE(QColor(captured.pixel(38, 10)).red(), 255); // arrives on the right
+        QVERIFY(captured.save(path, "PNG"));
+        MediaStore store;
+        QSignalSpy done(&store, &MediaStore::captureProcessed);
+        store.processCapture(path, false, 1.0, 0, CameraSources::clockwiseFromSensorRotation(90));
+        QVERIFY(done.wait(5000));
+        const QImage out(path);
+        QCOMPARE(out.size(), QSize(20, 40));
+        QCOMPARE(QColor(out.pixel(10, 1)).red(), 255);
+        QCOMPARE(QColor(out.pixel(10, 38)).red(), 0);
     }
 
     void customFocusFlag()

@@ -552,6 +552,7 @@ QByteArray TemplateFile::toJson() const
                   {QStringLiteral("model"), model},
                   {QStringLiteral("modelSha256"), modelSha256},
                   {QStringLiteral("detector"), detector},
+                  {QStringLiteral("frames"), frames},
                   {QStringLiteral("created"), created},
                   {QStringLiteral("templates"), t},
                   {QStringLiteral("adaptive"), a}};
@@ -578,6 +579,7 @@ bool TemplateFile::fromJson(const QByteArray &json, TemplateFile *out, QString *
     f.model = o.value(QStringLiteral("model")).toString();
     f.modelSha256 = o.value(QStringLiteral("modelSha256")).toString();
     f.detector = o.value(QStringLiteral("detector")).toString();
+    f.frames = o.value(QStringLiteral("frames")).toString();
     f.created = o.value(QStringLiteral("created")).toString();
     const QJsonArray t = o.value(QStringLiteral("templates")).toArray();
     for (const QJsonValue &v : t) {
@@ -624,6 +626,8 @@ TemplateFile::LoadResult TemplateFile::load(const QString &path, const QString &
     *out = tf;
     if (!expectedSha256.isEmpty() && tf.modelSha256 != expectedSha256)
         return ModelMismatch;
+    if (tf.frames != QLatin1String(kUprightFrames))
+        return Outdated;
     return Loaded;
 }
 

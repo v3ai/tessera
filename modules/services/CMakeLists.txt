@@ -126,11 +126,12 @@ endif()
 # tessera_facecore: OpenCV-free maths + the FaceEngine1 object behind interfaces;
 # always built, so the host tests run without OpenCV or libcamera.
 add_library(tessera_facecore STATIC
-    faced/facecore.cpp faced/facecore.h faced/faceengine.cpp faced/faceengine.h)
+    faced/facecore.cpp faced/facecore.h faced/faceengine.cpp faced/faceengine.h
+    faced/frameprep.cpp faced/frameprep.h)
 set_target_properties(tessera_facecore PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(tessera_facecore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/faced")
 target_link_libraries(tessera_facecore PUBLIC Qt6::Core Qt6::Gui Qt6::DBus)
-foreach(_t tst_facecore tst_faceengine tst_authservice)
+foreach(_t tst_facecore tst_faceengine tst_frameprep tst_authservice)
     if(TARGET tessera_services_${_t})
         target_link_libraries(tessera_services_${_t} PRIVATE tessera_facecore)
     endif()

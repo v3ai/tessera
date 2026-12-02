@@ -115,7 +115,9 @@ Sheet {
             width: ring.width
             height: ring.height
 
-            // Live preview: mirrored, cover-scaled, clipped round by a mask in the sheet colour.
+            // Live preview: cover-scaled, clipped round by a mask in the sheet colour. The engine
+            // sends it upright and already mirrored (FaceEngine1.EnrolPreview); flipping it again
+            // here undid the mirror.
             Item {
                 id: preview
                 objectName: "facePreview"
@@ -124,12 +126,12 @@ Sheet {
                 height: 236
                 visible: sheet.step === "scan" || sheet.step === "position" || sheet.step === "scanDone"
                 Image {
+                    objectName: "facePreviewImage"
                     anchors.fill: parent
                     source: AuthClient.previewSerial > 0 ? "image://face/preview/" + AuthClient.previewSerial : ""
                     cache: false
                     fillMode: Image.PreserveAspectCrop
                     sourceSize: Qt.size(240, 240)
-                    mirror: true
                 }
                 Rectangle {        // frozen after a scan
                     anchors.fill: parent

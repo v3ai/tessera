@@ -243,15 +243,20 @@ struct TemplateFile {
     QString model = QStringLiteral("sface-2021dec");
     QString modelSha256;
     QString detector = QStringLiteral("yunet-2023mar");
+    // How the frames behind the templates were oriented. Files without it were made before the
+    // engine turned front-camera frames upright by libcamera's rotation (on the Fairphone 4 they
+    // were upside down): load() reports them as Outdated, they need a new enrolment.
+    static constexpr const char *kUprightFrames = "upright";
+    QString frames = QString::fromLatin1(kUprightFrames);
     QString created;     // ISO 8601 UTC
     QList<Template> templates;
     QList<Vec> adaptive;
 
-    enum LoadResult { Loaded, Missing, BadPermissions, Corrupt, ModelMismatch };
+    enum LoadResult { Loaded, Missing, BadPermissions, Corrupt, ModelMismatch, Outdated };
     QByteArray toJson() const;
     static bool fromJson(const QByteArray &json, TemplateFile *out, QString *error = nullptr);
-    // Refuses files that are not 0600 and owned by the user (needsReenrol), and templates made with
-    // another model (ModelMismatch).
+    // Refuses files that are not 0600 and owned by the user (needsReenrol), templates made with
+    // another model (ModelMismatch) and templates made from frames that were not upright (Outdated).
     static LoadResult load(const QString &path, const QString &expectedSha256, TemplateFile *out);
     // Atomic, file 0600, directory 0700.
     bool save(const QString &path) const;

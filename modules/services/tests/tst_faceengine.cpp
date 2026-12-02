@@ -441,6 +441,117 @@ private Q_SLOTS:
         QVERIFY(loose.engine->needsReenrol());
     }
 
+    // Templates from before frames were turned upright (no "frames" field) came from upside-down
+    // faces on the phone: they need a new enrolment.
+    void templatesFromTurnedFramesNeedReenrolment()
+    {
+        const QString path = freshDir() + QStringLiteral("/templates.json");
+        TemplateFile f;
+        f.modelSha256 = QStringLiteral("fakesha");
+        f.frames.clear();
+        f.replaceSet(0, {{1, QStringLiteral("centre"), 0, unit(0)}});
+        QVERIFY(f.save(path));
+        QFile raw(path);
+        QVERIFY(raw.open(QIODevice::ReadOnly));
+        QVERIFY(raw.readAll().contains("\"frames\":\"\""));
+        QTest::ignoreMessage(QtWarningMsg,
+                             "faced: templates were made from camera frames that were not upright; set up face unlock again");
+        Rig r(path);
+        QCOMPARE(r.engine->GetInfo().value(QStringLiteral("needsReenrol")).toBool(), true);
+        QCOMPARE(r.engine->GetInfo().value(QStringLiteral("enrolled")).toBool(), false);
+    }
+
+    // Desktop reproduction of "the face preview is dark and upside down": a drawn face card delivered
+    // the way the FP4 front camera delivers it (sideways by its Rotation of 90, or upside down) and
+    // at a fifth of the light. The detector must get it upright and lit, the preview must be upright,
+    // mirrored once and bright.
+    void darkTurnedFramesAreUprightAndLifted_data()
+    {
+        QTest::addColumn<int>("rotation");
+        QTest::newRow("FP4 front: Rotation 90") << 90;
+        QTest::newRow("upside down: Rotation 180") << 180;
+        QTest::newRow("upright") << 0;
+    }
+    void darkTurnedFramesAreUprightAndLifted()
+    {
+        QFETCH(int, rotation);
+        FakeCamera camera;
+        camera.orient = FramePrep::fromRotation(rotation);
+        auto m = std::make_unique<CardModel>();
+        CardModel *model = m.get();
+        EngineConfig cfg;
+        cfg.templatesPath = freshDir() + QStringLiteral("/templates.json");
+        cfg.idleExitMs = 0;
+        cfg.embedIntervalMs = 0;
+        FaceEngine engine(&camera, std::move(m), cfg);
+        QSignalSpy previews(&engine, &FaceEngine::previewSent);
+        QSignalSpy progress(&engine, &FaceEngine::enrolProgressSent);
+        QSignalSpy analysed(&engine, &FaceEngine::frameAnalyzed);
+
+        const QImage card = testCard();
+        const QImage raw = asCaptured(card, rotation, 0.2);
+        QVERIFY(!CardModel::isFace(raw));                               // as captured: no face to find
+        QVERIFY(!CardModel::isFace(FramePrep::upright(raw, camera.orient))); // upright but too dark
+
+        const uint session = engine.EnrolBegin(QString());
+        QVERIFY(session > 0);
+        QVERIFY(camera.running());
+        QTRY_VERIFY(model->loaded());
+        for (int i = 0; i < 4; ++i) {
+            const int before = int(analysed.size());
+            camera.push(raw);
+            QTRY_VERIFY(analysed.size() > before);
+        }
+        QCOMPARE(model->frames.load(), 4);
+        QCOMPARE(model->found.load(), 4); // every frame reached the detector upright and lit
+        QVERIFY(!progress.isEmpty());
+        QCOMPARE(progress.last().at(3).toString(), QStringLiteral("ok"));
+
+        QVERIFY(!previews.isEmpty());
+        QImage p;
+        QVERIFY(p.loadFromData(previews.last().at(2).toByteArray(), "JPEG"));
+        QCOMPARE(p.size(), QSize(240, 240));
+        QVERIFY(reddish(p.pixel(240 - 15, 20))); // image-left marker on the right: mirrored once
+        QVERIFY(bluish(p.pixel(15, 20)));
+        QVERIFY(lumaAt(p, 120, 140) > lumaAt(p, 120 - 22, 110) + 40); // face lighter than an eye
+        const double previewLuma = FramePrep::lumaStats(p.convertToFormat(QImage::Format_RGB888)).mean;
+        const double rawLuma = FramePrep::lumaStats(raw).mean;
+        QVERIFY2(rawLuma < 35 && previewLuma > 85, qPrintable(QStringLiteral("%1 -> %2").arg(rawLuma).arg(previewLuma)));
+        engine.EnrolCancel(session);
+        QVERIFY(!camera.running());
+    }
+
+    // The unlock scan runs on the same corrected frames: a dark sideways face still matches.
+    void scanMatchesDarkSidewaysFrames()
+    {
+        const QString path = freshDir() + QStringLiteral("/templates.json");
+        writeEnrolled(path);
+        FakeCamera camera;
+        camera.orient = FramePrep::fromRotation(90);
+        auto m = std::make_unique<CardModel>();
+        CardModel *model = m.get();
+        EngineConfig cfg;
+        cfg.templatesPath = path;
+        cfg.idleExitMs = 0;
+        cfg.embedIntervalMs = 0;
+        FaceEngine engine(&camera, std::move(m), cfg);
+        QSignalSpy result(&engine, &FaceEngine::ScanResult);
+        QSignalSpy analysed(&engine, &FaceEngine::frameAnalyzed);
+        engine.Scan({});
+        QVERIFY(camera.running());
+        QTRY_VERIFY(model->loaded());
+        const QImage raw = asCaptured(testCard(), 90, 0.2);
+        for (int i = 0; i < 6 && result.isEmpty(); ++i) {
+            const int before = int(analysed.size());
+            camera.push(raw);
+            QTRY_VERIFY(analysed.size() > before);
+        }
+        QTRY_COMPARE(result.size(), 1);
+        QCOMPARE(result.first().at(1).toString(), QStringLiteral("matched"));
+        QVERIFY(model->found.load() >= 2);
+        QVERIFY(!camera.running());
+    }
+
     void onlyTheAuthOwnerMayCall()
     {
         if (m_address.isEmpty())
