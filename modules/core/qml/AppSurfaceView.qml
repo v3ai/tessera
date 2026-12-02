@@ -13,6 +13,17 @@
 // although it was configured to the app area) is scaled down to the view's width,
 // keeping its aspect, top-left aligned; input maps back through the transform.
 // Height alone never scales (the keyboard shortens app views on purpose).
+//
+// Keyboard inset: the app layer shortens the focused app by ShellState.keyboardHeight the
+// moment the keyboard starts to slide in, and the client needs a few frames to draw at the
+// new size. So the app layer's view of a top-level window (interactive, no parent window)
+// draws past its bottom edge, down to the screen edge under the keyboard (`bottomOverhang`):
+// the client's last, still tall buffer until the short one arrives (the keyboard slides up
+// over app content, never over a black gap), and below a buffer that ends early, that
+// buffer's bottom row stretched down (the edge fill). The keyboard's rounded corners and its
+// translucent panel then show the app's own bottom colour instead of the black backdrop
+// behind the app layer. When the keyboard goes away, the edge fill covers the strip the
+// client has not drawn yet at its grown size for a moment (`edgeHold`).
 import QtQuick
 import QtWayland.Compositor
 
@@ -34,55 +45,97 @@ Item {
     // < 1 while the client's buffer is wider than the view (see above).
     readonly property real fitScale: !isMock && width > 0 && surfaceItem.width > width + 0.5
                                      ? width / surfaceItem.width : 1
+    // Points this view draws below its bottom edge while the keyboard shortens it (header).
+    readonly property bool isTopLevel: !(window && window.parentWindowId !== undefined && window.parentWindowId >= 0)
+    property real bottomOverhang: interactive && isTopLevel && ShellState.keyboardVisible && !ShellState.locked
+                                  ? ShellState.keyboardHeight : 0
+    // Top of the edge fill in view coordinates (the clipper's bottom while there is none).
+    readonly property real edgeFillTop: edgeFill.visible ? edgeFill.y : clipper.height
 
     function takeFocus() {
         if (!isMock && focusable)
             surfaceItem.takeFocus()
     }
 
-    clip: true
-
-    AppShellSurfaceItem {
-        id: surfaceItem
-        visible: !root.isMock
-        shellSurface: root.shellSurface
-        autoCreatePopupItems: true
-        // The built-in xdg integration repositions moveItem on maximize/move
-        // requests; layout belongs to the shell, so give it a dummy.
-        moveItem: Item {}
-        inputEventsEnabled: root.interactive
-        touchEventsEnabled: root.interactive
-        transform: Scale { xScale: root.fitScale; yScale: root.fitScale }
+    onBottomOverhangChanged: edgeHold.restart()
+    Timer {
+        id: edgeHold
+        // Long enough for a busy client to redraw at its grown size; a client that keeps a
+        // shorter size than configured gets the plain backdrop back afterwards.
+        interval: 1000
     }
 
-    Loader {
-        anchors.fill: parent
-        active: root.isMock && root.window !== null
-        sourceComponent: Rectangle {
-            readonly property color tint: root.window && root.window.color ? root.window.color : Theme.gray
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.lighter(tint, 1.35) }
-                GradientStop { position: 1.0; color: Qt.darker(tint, 1.25) }
-            }
-            Column {
-                anchors.centerIn: parent
-                spacing: Theme.spacing.m
-                AppIcon {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    appId: root.window && root.window.appId ? root.window.appId : ""
-                    size: 88
+    // The view's clip, extended down by the overhang.
+    Item {
+        id: clipper
+        width: root.width
+        height: root.height + root.bottomOverhang
+        clip: true
+
+        AppShellSurfaceItem {
+            id: surfaceItem
+            visible: !root.isMock
+            shellSurface: root.shellSurface
+            autoCreatePopupItems: true
+            // The built-in xdg integration repositions moveItem on maximize/move
+            // requests; layout belongs to the shell, so give it a dummy.
+            moveItem: Item {}
+            inputEventsEnabled: root.interactive
+            touchEventsEnabled: root.interactive
+            transform: Scale { xScale: root.fitScale; yScale: root.fitScale }
+        }
+
+        // Edge fill: the buffer's bottom row, stretched over what the client's current buffer
+        // does not cover of the overhang (keyboard up) or of the view (just after it went away).
+        ShaderEffectSource {
+            id: edgeFill
+            objectName: "edgeFill"
+            readonly property real bufferBottom: surfaceItem.height * root.fitScale
+            readonly property real fillTop: root.bottomOverhang > 0 ? Math.max(bufferBottom, root.height) : bufferBottom
+            visible: !root.isMock && surfaceItem.height >= 1 && fillTop < clipper.height - 0.5
+                     && (root.bottomOverhang > 0 || edgeHold.running)
+            y: fillTop
+            width: surfaceItem.width * root.fitScale
+            height: clipper.height - fillTop
+            sourceItem: visible ? surfaceItem : null
+            sourceRect: Qt.rect(0, surfaceItem.height - 1, surfaceItem.width, 1)
+            textureSize: Qt.size(Math.max(1, Math.ceil(surfaceItem.width)), 1)
+            hideSource: false
+            live: true
+            smooth: false
+        }
+
+        Loader {
+            anchors.fill: parent   // the clipper: a mock window reaches under the keyboard too
+            active: root.isMock && root.window !== null
+            sourceComponent: Rectangle {
+                readonly property color tint: root.window && root.window.color ? root.window.color : Theme.gray
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.lighter(tint, 1.35) }
+                    GradientStop { position: 1.0; color: Qt.darker(tint, 1.25) }
                 }
-                ShellText {
+                Column {
+                    // Centred in the view, not in the overhang.
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: root.window ? (root.window.name || root.window.title || "") : ""
-                    font: Theme.title2
-                    color: "white"
-                }
-                ShellText {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "mock window"
-                    font: Theme.footnote
-                    color: Qt.rgba(1, 1, 1, 0.7)
+                    y: (root.height - height) / 2
+                    spacing: Theme.spacing.m
+                    AppIcon {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        appId: root.window && root.window.appId ? root.window.appId : ""
+                        size: 88
+                    }
+                    ShellText {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: root.window ? (root.window.name || root.window.title || "") : ""
+                        font: Theme.title2
+                        color: "white"
+                    }
+                    ShellText {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: "mock window"
+                        font: Theme.footnote
+                        color: Qt.rgba(1, 1, 1, 0.7)
+                    }
                 }
             }
         }
