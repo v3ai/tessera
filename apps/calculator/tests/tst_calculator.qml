@@ -34,7 +34,8 @@ TestCase {
         return null
     }
 
-    property string tmpHistory: StandardPaths.writableLocation(StandardPaths.TempLocation) + "/tessera-calc-test-history.ini"
+    // A file of this run alone: a fixed name in /tmp collides with other users and parallel runs.
+    property string tmpHistory: StandardPaths.writableLocation(StandardPaths.TempLocation) + "/tessera-calc-test-history-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + ".ini"
 
     function init() { clearFile() }
     function clearFile() {

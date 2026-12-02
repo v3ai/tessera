@@ -46,9 +46,11 @@ Item {
     })
 
     // History survives restarts: a small ini under AppDataLocation (tests point it at a temp file).
-    // Mock mode (screenshots, TESSERA_MOCK=1) never touches the real file and starts clean.
+    // Mock mode (screenshots, TESSERA_MOCK=1) never touches the real file and starts clean: it uses a
+    // temp file with a name of its own, so two instances (or users) never share or fight over one.
+    readonly property string _mockName: "/tessera-calculator-mock-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + ".ini"
     property string historyFile: KitSettings.mock
-        ? StandardPaths.writableLocation(StandardPaths.TempLocation) + "/tessera-calculator-mock.ini"
+        ? StandardPaths.writableLocation(StandardPaths.TempLocation) + _mockName
         : StandardPaths.writableLocation(StandardPaths.AppDataLocation) + "/calculator-history.ini"
     property bool freshStart: false
     property bool _restored: false
