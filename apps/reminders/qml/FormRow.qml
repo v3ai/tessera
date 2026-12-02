@@ -9,11 +9,16 @@ Item {
     property bool isFirst: false
     property real cornerRadius: 0
     property real inset: KitTheme.margin
+    property bool shown: true             // false: hidden and zero height
     property bool showSeparator: !isLast
     default property alias content: holder.data
 
+    visible: shown
     width: parent ? parent.width : 320
-    height: holder.childrenRect.height + holder.childrenRect.y
+    // A hidden row takes no space: ListSection sizes its card from the children's bounding
+    // rect, which still counts invisible children.
+    implicitHeight: holder.childrenRect.height + holder.childrenRect.y
+    height: shown ? implicitHeight : 0
 
     Item {
         id: holder

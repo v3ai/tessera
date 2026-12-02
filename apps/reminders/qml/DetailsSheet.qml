@@ -72,6 +72,8 @@ Sheet {
         calendar.selected = hasDate ? day : null
         calendar.showMonthOf(day)
         present("large")
+        if (!editing)
+            Qt.callLater(titleField.forceActive)
     }
 
     function commit() {
@@ -165,7 +167,7 @@ Sheet {
                 }
             }
             FormRow {
-                visible: sheet.hasDate
+                shown: sheet.hasDate
                 CalendarPicker {
                     id: calendar
                     objectName: "calendar"
@@ -186,7 +188,7 @@ Sheet {
                 onToggled: (on) => sheet.hasTime = on
             }
             FormRow {
-                visible: sheet.hasDate && sheet.hasTime
+                shown: sheet.hasDate && sheet.hasTime
                 TimePicker {
                     objectName: "timePicker"
                     width: parent.width
@@ -267,6 +269,8 @@ Sheet {
                         }
                         Item {
                             objectName: "subtaskRemove"
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Remove subtask")
                             anchors.right: parent.right
                             width: 44
                             height: parent.height

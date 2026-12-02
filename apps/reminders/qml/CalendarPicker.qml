@@ -41,12 +41,16 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             Item {
                 objectName: "calendarPrev"
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Previous month")
                 width: 44; height: 44
                 KitIcon { anchors.centerIn: parent; name: "chevron-left"; size: 20; strokeWidth: 2.6; color: KitTheme.accent }
                 MouseArea { anchors.fill: parent; onClicked: root.step(-1) }
             }
             Item {
                 objectName: "calendarNext"
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Next month")
                 width: 44; height: 44
                 KitIcon { anchors.centerIn: parent; name: "chevron-right"; size: 20; strokeWidth: 2.6; color: KitTheme.accent }
                 MouseArea { anchors.fill: parent; onClicked: root.step(1) }

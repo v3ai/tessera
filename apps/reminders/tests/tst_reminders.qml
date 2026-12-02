@@ -209,6 +209,27 @@ TestCase {
         compare(r.due.substring(8, 10), (target < 10 ? "0" : "") + target)
     }
 
+    function test_newReminderSheetFocusesTitleAndCollapsesHiddenDate() {
+        const nav = makeStack()
+        const home = nav.currentPage
+        const btn = findChild(home, "newReminderButton")
+        verify(findChild(btn, "buttonVisual").mapToItem(home, 0, 0).x >= 0)
+        findChild(home, "newReminderButton").clicked()
+        const sheet = findChild(home, "detailsSheet")
+        settle(sheet)
+        const title = findChild(sheet, "titleField")
+        tryVerify(() => title.input.activeFocus, 2000)
+        keyClick("h"); keyClick("i")
+        compare(title.text, "hi")
+        // Date is off: the Priority row sits right below the flag row, no 300 pt gap.
+        const flag = findChild(sheet, "flagRow")
+        const prio = findChild(sheet, "prioritySegments")
+        const dateRow = findChild(sheet, "dateRow")
+        const gap = prio.mapToItem(sheet, 0, 0).y - dateRow.mapToItem(sheet, 0, 0).y
+        verify(gap < 250, "gap " + gap)
+        verify(flag.visible)
+    }
+
     function test_searchFindsAcrossLists() {
         const nav = makeStack()
         const home = nav.currentPage

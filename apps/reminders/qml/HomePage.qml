@@ -137,7 +137,7 @@ Page {
         Rectangle { width: parent.width; height: KitTheme.hairline; color: KitTheme.separator }
         KitButton {
             objectName: "newReminderButton"
-            x: KitTheme.spacing.s
+            x: KitTheme.margin
             y: 3
             style: "plain"
             iconName: "plus"
