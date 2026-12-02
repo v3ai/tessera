@@ -37,6 +37,9 @@ Item {
     // Continuous corners (foundations 6.1) for radii of 12 pt and more; false = circular arcs.
     property bool continuous: radius >= 12
     property bool live: true
+    // > 0: the captured rect moves in steps of this many points, so a Material that only jiggles
+    // (rotation or bob of a parent, a fraction of a point) does not re-capture every frame.
+    property real snap: 0
     // Overrides (leave undefined to use the kind's values)
     property var tint: undefined
     property real blur: spec.blur
@@ -83,6 +86,8 @@ Item {
         if (!source || !_ownBlur)
             return
         var p = root.mapToItem(source, 0, 0)
+        if (snap > 0)
+            p = Qt.point(Math.round(p.x / snap) * snap, Math.round(p.y / snap) * snap)
         if (shared) {
             // Unclamped (the shared texture is transparent outside the source) so the texture
             // size stays fixed while the Material moves partly off the source.

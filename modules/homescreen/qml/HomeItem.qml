@@ -322,6 +322,7 @@ Item {
                     source: Backdrops.wallpaper
                     radius: width / 2
                     live: minus.visible
+                    snap: 4   // the badge jiggles by under a point: no re-capture per frame
                 }
                 Rectangle { anchors.centerIn: parent; width: 10; height: 2; radius: 1; color: Theme.label }
             }
