@@ -112,6 +112,11 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Typing into a Wayland client works (text-input-v3/v2/qt): ctest `keyboard.e2e_selftype`
   (nested tessera + `tessera-keyboard-client`, typed through `TESSERA_KEYBOARD_SELFTYPE`).
   Skips (exit 77) on hosts without `qt6-virtualkeyboard-plugin` (core-request §1 / spec K1).
+- A field that asked for the keyboard before the keyboard slot existed (a client or the setup
+  assistant focused during boot) gets it when the slot loads: `Keyboard` re-queries the input
+  method on creation (`tst_keyboardlate.qml`, ctest `keyboard.e2e_late` with the slot held back
+  3 s). The shell runs with `QT_VIRTUALKEYBOARD_DESKTOP_DISABLE=1`: otherwise such an early
+  request makes the plugin open its own desktop panel window, which takes the focus.
 - Custom style: rounded key caps, Inter labels, no borrowed fonts or sounds
 - Geometry per spec 2.2 (key_q x 3 / width 33.3, space 191, totals 323 / 279), no dead zones,
   home-indicator strip (bottom 21 pt) never takes touches

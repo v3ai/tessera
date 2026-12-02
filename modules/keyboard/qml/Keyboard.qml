@@ -77,6 +77,14 @@ Item {
     on_OverlayUpChanged: if (_overlayUp) engine.cancelAll()
     Component.onCompleted: {
         KbStyle.dark = Qt.binding(function() { return ShellState.darkMode || root.forceDark })
+        // The shell creates this slot after its first frame. A field may already have asked
+        // for the keyboard (a client focused during boot, the setup assistant): the platform
+        // input context then remembers the show request, but had no panel to show and does
+        // not look again when the InputPanel above registers. Re-query the focused field so
+        // that request is honoured now instead of waiting for the field's next change.
+        Qt.inputMethod.update(Qt.ImQueryAll)
+        if (panel.active)
+            console.info("keyboard: a field asked for the keyboard before it existed; showing it now")
         if (_wanted) {
             _present = true
             _resetForField()

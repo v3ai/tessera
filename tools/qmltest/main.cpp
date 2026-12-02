@@ -84,6 +84,8 @@ int main(int argc, char **argv)
     setDefault("TESSERA_MOCK", "1");
     setDefault("TESSERA_EPHEMERAL", "1");
     setDefault("QT_IM_MODULE", "qtvirtualkeyboard");
+    // As in the shell: no QtVirtualKeyboard desktop panel window for fields focused before a Keyboard exists.
+    setDefault("QT_VIRTUALKEYBOARD_DESKTOP_DISABLE", "1");
     setDefault("QT_QUICK_CONTROLS_STYLE", "Basic");
     Setup setup;
     return quick_test_main_with_setup(argc, argv, "tessera", nullptr, &setup);

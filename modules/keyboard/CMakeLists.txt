@@ -15,7 +15,11 @@ if(TESSERA_BUILD_TESTS)
     # is not installed (docs/core-requests/keyboard.md).
     add_test(NAME keyboard.e2e_selftype
              COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tests/e2e-selftype.sh" "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}")
-    set_tests_properties(keyboard.e2e_selftype PROPERTIES
+    # The same with the keyboard slot held back 3 s: the client asks for the keyboard before
+    # it exists (a client or the setup assistant focusing a field during a slow boot).
+    add_test(NAME keyboard.e2e_late
+             COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tests/e2e-selftype.sh" "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}" late)
+    set_tests_properties(keyboard.e2e_selftype keyboard.e2e_late PROPERTIES
         LABELS "keyboard"
         SKIP_RETURN_CODE 77
         TIMEOUT 120)

@@ -556,6 +556,7 @@ int main(int argc, char **argv)
     if (o.showTouches)
         qputenv("TESSERA_SHOW_TOUCHES", "1");
     setDefaultEnv("QT_IM_MODULE", "qtvirtualkeyboard");
+    setDefaultEnv("QT_VIRTUALKEYBOARD_DESKTOP_DISABLE", "1");
     setDefaultEnv("QT_QUICK_CONTROLS_STYLE", "Basic");
     qputenv("QT_SCALE_FACTOR", QByteArray::number(o.scale));
     qputenv("QT_SCALE_FACTOR_ROUNDING_POLICY", "PassThrough");

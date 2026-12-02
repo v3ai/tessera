@@ -76,9 +76,10 @@ Item {
             waitForBoot(shell)
             for (const name of deferrable)
                 verify(slotItem(shell, name) !== null, name + " never loaded")
-            // Home first (unlocking shows it), then the rest in bootOrder.
+            // Home first (unlocking shows it), the keyboard next, then the rest in bootOrder.
             compare(loadOrder, expectedOrder(shell, ["lockscreen"]))
             compare(loadOrder[0], "homescreen")
+            compare(loadOrder[1], "keyboard")
             verify(Registry.has("slot.keyboard"))
         }
 
@@ -91,6 +92,8 @@ Item {
             compare(slotItem(shell, "setup"), null)
             waitForBoot(shell)
             compare(loadOrder, expectedOrder(shell, ["homescreen"]))
+            // The first app may focus a text field right away.
+            compare(loadOrder[0], "keyboard")
             verify(slotItem(shell, "lockscreen") !== null)
         }
 
@@ -102,6 +105,26 @@ Item {
             verify(slotItem(shell, "setup").visible)
             waitForBoot(shell)
             compare(loadOrder, expectedOrder(shell, ["homescreen", "setup"]))
+            // The assistant asks for text (network password, name) early on.
+            compare(loadOrder[0], "keyboard")
+        }
+
+        // bootDelays (TESSERA_TEST_SLOT_DELAY) holds a slot back on its turn, and the slots
+        // behind it with it, like a slow boot; then the sequence goes on in order.
+        function test_bootDelaysHoldASlotBack() {
+            ShellState.locked = false
+            ShellState.setupComplete = true
+            const shell = boot()
+            shell.bootDelays = { "keyboard": 600 * Session.timeoutScale }
+            tryCompare(shell, "_bootStarted", true, 5000 * Session.timeoutScale)
+            wait(300 * Session.timeoutScale)
+            compare(slotItem(shell, "keyboard"), null, "keyboard held back")
+            compare(loadOrder.length, 0, "the slots behind it wait too")
+            verify(!shell.bootComplete)
+            waitForBoot(shell)
+            verify(slotItem(shell, "keyboard") !== null)
+            compare(loadOrder, expectedOrder(shell, ["homescreen"]))
+            compare(Object.keys(shell.bootDelays).length, 0)
         }
 
         // Disabled slots (TESSERA_DISABLE_SLOTS) are skipped and do not stall the sequence.

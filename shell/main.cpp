@@ -244,6 +244,12 @@ int main(int argc, char *argv[])
     // Qt wants the compositor-side spelling QT_IM_MODULES.
     if (qEnvironmentVariableIsEmpty("QT_IM_MODULE") && qEnvironmentVariableIsEmpty("QT_IM_MODULES"))
         qputenv(qpa.startsWith("wayland") ? "QT_IM_MODULES" : "QT_IM_MODULE", "qtvirtualkeyboard");
+    // Never QtVirtualKeyboard's desktop panel: when a field asks for input before the keyboard
+    // slot exists (a client focused during boot), the plugin otherwise opens its own top-level
+    // panel window, which takes the focus and keeps Keyboard.qml's InputPanel from ever
+    // becoming the input context's panel (keyboard.e2e_selftype under emulation).
+    if (qEnvironmentVariableIsEmpty("QT_VIRTUALKEYBOARD_DESKTOP_DISABLE"))
+        qputenv("QT_VIRTUALKEYBOARD_DESKTOP_DISABLE", "1");
     // We are the session's display server (not nested, not a test run).
     const bool deviceSession = (qpa.startsWith("eglfs") || qpa.startsWith("linuxfb")
                                 || qgetenv("TESSERA_SESSION") == "1")
@@ -341,6 +347,19 @@ int main(int argc, char *argv[])
         for (QQuickItem *c : outputWindow->contentItem()->childItems())
             if (c->objectName() == QLatin1String("shell"))
                 shellRoot = c;
+    }
+    // Test knob: TESSERA_TEST_SLOT_DELAY="keyboard:3000,search:500" holds those deferred slots
+    // back by that many ms once it is their turn (Main.bootDelays), to reproduce a slow boot.
+    if (shellRoot && !qEnvironmentVariableIsEmpty("TESSERA_TEST_SLOT_DELAY")) {
+        QVariantMap delays;
+        const QStringList entries = qEnvironmentVariable("TESSERA_TEST_SLOT_DELAY").split(QLatin1Char(','), Qt::SkipEmptyParts);
+        for (const QString &entry : entries) {
+            const QStringList parts = entry.split(QLatin1Char(':'));
+            if (parts.size() == 2 && parts[1].toInt() > 0)
+                delays.insert(parts[0].trimmed(), parts[1].toInt());
+        }
+        shellRoot->setProperty("bootDelays", delays);
+        qInfo("tessera: holding slots back: %s", qPrintable(entries.join(QLatin1Char(','))));
     }
     (new StartupTrace(&app))->shellCreated(outputWindow, shellRoot);
     if (compositor) {

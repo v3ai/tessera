@@ -62,10 +62,17 @@ Item {
     // the other in `bootOrder`. The panels nobody can see yet (Control Center, keyboard,
     // search, ...) no longer hold up the first frame. `bootComplete` turns true once every
     // slot is up; tessera logs both moments ("tessera: startup: ...").
+    // The keyboard comes right after the home screen (which only waits when booted locked):
+    // the first app or the setup assistant may focus a text field within a second of boot.
     property bool deferSlots: Session.compositor
     readonly property bool bootComplete: !deferSlots || (_bootStarted && _bootQueue.length === 0)
-    readonly property var bootOrder: [homeSlot, lockSlot, powerSlot, ccSlot, ncSlot, bannersSlot, callSlot,
-                                      osdSlot, searchSlot, keyboardSlot, setupSlot]
+    readonly property var bootOrder: [homeSlot, keyboardSlot, lockSlot, powerSlot, ccSlot, ncSlot, bannersSlot,
+                                      callSlot, osdSlot, searchSlot, setupSlot]
+    // Test knob: slot name -> ms to hold that slot back once it is its turn (the slots behind it
+    // wait too), as on a slow boot. tessera sets it from TESSERA_TEST_SLOT_DELAY
+    // ("keyboard:3000,..."); keyboard.e2e_late uses it to type into a client that asked for
+    // the keyboard before the keyboard slot existed.
+    property var bootDelays: ({})
     property bool _bootStarted: false
     property var _bootQueue: []
     signal bootSlotsLoaded()
@@ -145,6 +152,15 @@ Item {
         // Release the head; a slot that is already settled (failed to compile, or created at
         // once) gives way to the next one right here.
         while (q.length > 0) {
+            const hold = bootDelays[q[0].name]
+            if (hold > 0 && !q[0].released) {
+                if (!bootDelayTimer.running) {
+                    bootDelayTimer.interval = hold
+                    bootDelayTimer.slotName = q[0].name
+                    bootDelayTimer.start()
+                }
+                break
+            }
             q[0].released = true
             if (!q[0].settled)
                 break
@@ -155,6 +171,16 @@ Item {
             _bootQueue = q
             if (q.length === 0)
                 bootSlotsLoaded()
+        }
+    }
+    Timer {
+        id: bootDelayTimer
+        property string slotName: ""
+        onTriggered: {
+            const d = Object.assign({}, shell.bootDelays)
+            delete d[slotName]
+            shell.bootDelays = d
+            shell._bootNext()
         }
     }
     // The first frame is on screen: load the rest. Without a frame (no window), after 2 s.
