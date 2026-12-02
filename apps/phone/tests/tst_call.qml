@@ -37,6 +37,18 @@ PhoneTestCase {
         compare(find(find(screen, "callEnd"), "caption"), null)
     }
 
+    function test_callScreenClearsTheStatusBarAndAsksForLightContent() {
+        const r = make()
+        compare(r.callShown, false)
+        r.call("+1 555 0101")
+        const screen = find(r, "callScreen")
+        tryCompare(r.engine, "state", CallEngine.Active, 3000)
+        tryVerify(() => screen.slide > 0.99, 3000)
+        compare(r.callShown, true)
+        verify(find(screen, "callCollapse").y >= KitTheme.safeTop)
+        compare(find(screen, "callCollapse").Accessible.name, "Minimise call")
+    }
+
     function test_callControlsMuteSpeakerHoldAndDtmf() {
         const r = make()
         r.call("+1 555 0101")

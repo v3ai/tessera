@@ -86,11 +86,11 @@ Item {
         id: collapseButton
         objectName: "callCollapse"
         x: KitTheme.margin
-        y: KitTheme.spacing.m
+        y: KitTheme.safeTop + KitTheme.spacing.m
         width: 44
         height: 44
         Accessible.role: Accessible.Button
-        Accessible.name: "Minimise call"
+        Accessible.name: qsTr("Minimise call")
         Rectangle {
             anchors.fill: parent
             radius: width / 2

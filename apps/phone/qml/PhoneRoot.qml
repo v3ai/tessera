@@ -13,6 +13,7 @@ Item {
     readonly property alias callLog: log
     readonly property alias favorites: favs
     readonly property alias engine: callEngine
+    readonly property bool callShown: callScreen.shown
     readonly property alias settings: phoneSettings
     readonly property alias links: phoneLinks
     readonly property alias callScreen: callScreen
