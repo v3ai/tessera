@@ -48,6 +48,10 @@ if(TESSERA_BUILD_TESTS)
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/android/tests/android_setup_test.sh"
                      "${CMAKE_SOURCE_DIR}/packaging/android/tessera-android-setup")
     set_tests_properties(packaging.android_setup PROPERTIES LABELS "packaging" TIMEOUT 60)
+    add_test(NAME packaging.session_boost
+             COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/session_boost_test.sh"
+                     "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-session-boost")
+    set_tests_properties(packaging.session_boost PROPERTIES LABELS "packaging" TIMEOUT 60)
 endif()
 
 include(cmake/Tessera.cmake)

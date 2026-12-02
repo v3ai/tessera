@@ -98,7 +98,7 @@ the end; they are the contract the other groups code against.
 - Workaround meanwhile: timesyncd syncs as soon as the phone is online.
 
 ## Register the session boost test (root CMakeLists)
-- Status: open
+- Status: done (integrate/round3): ctest `packaging.session_boost`.
 - Need: next to `packaging.android_setup` in the root `CMakeLists.txt`:
   ```cmake
   add_test(NAME packaging.session_boost
