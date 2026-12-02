@@ -194,7 +194,10 @@ static void scheduleEval(QQmlEngine *engine, const QString &spec)
         }
         QMetaObject::invokeMethod(o, "run");
         qInfo("tessera: eval done: %s", qPrintable(js));
-        delete o;
+        // Kept alive (owned by the engine): objects the script created from this context
+        // (Qt.createComponent(...).createObject(...), e.g. a timing probe with Connections)
+        // lose their bindings and handlers when the context goes away.
+        o->setParent(engine);
     });
 }
 

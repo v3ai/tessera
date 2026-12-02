@@ -10,6 +10,8 @@ QtObject {
     // Reduce motion: the panel fades in place instead of sliding. Not scaled by
     // Motion.timeScale on purpose (the fade *is* the reduced motion).
     readonly property int reducedFade: 150
+    // Frames the panel is drawn off screen after boot so the first show is cheap (Keyboard).
+    readonly property int warmupFrames: 2
     // Debounce before hiding, so focus moving between two fields keeps the keyboard up.
     readonly property int hideDebounce: 60
     // Trackpad: labels fade out / back in.
