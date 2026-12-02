@@ -46,16 +46,21 @@ Item {
     property Item backdropSource: null
 
     // ---- layout (FP4 points, 4.3)
-    readonly property real keySize: 78
-    readonly property real keyGap: 24
-    readonly property real rowGap: 16
-    readonly property real titleTop: 118
-    readonly property real dotsTop: 154
-    readonly property real messageTop: 178
-    readonly property real keypadTop: 250
-    readonly property real bottomRowCenter: 790
-    readonly property real dotSize: 13
-    readonly property real dotPitch: 24
+    // Everything vertical scales with the height (1 on the FP4's 851 pt, down to 0.6 on short
+    // screens) so the keypad and the bottom row always fit; the bottom row hangs off the bottom.
+    readonly property real layoutScale: Math.max(0.6, Math.min(1, height / 851))
+    readonly property real keySize: Math.round(78 * layoutScale)
+    readonly property real keyGap: Math.round(24 * layoutScale)
+    readonly property real rowGap: Math.round(16 * layoutScale)
+    readonly property real titleTop: Math.round(118 * layoutScale)
+    readonly property real dotsTop: Math.round(154 * layoutScale)
+    readonly property real messageTop: Math.round(178 * layoutScale)
+    readonly property real keypadTop: Math.round(250 * layoutScale)
+    readonly property real bottomRowCenter: height - Math.round(61 * layoutScale)
+    readonly property int dotCount: variableLength ? Math.max(entered.length, 4) : digits
+    // Long custom codes: the pitch (and the dot) shrinks so the row stays inside the screen.
+    readonly property real dotPitch: Math.min(24, (width - 2 * bottomInset) / Math.max(1, dotCount))
+    readonly property real dotSize: Math.min(13, Math.max(4, dotPitch - 6))
     readonly property real bottomInset: 40
     readonly property real hitMin: 44
 
@@ -234,7 +239,7 @@ Item {
         visible: !root.keyboardMode
         spacing: root.dotPitch - root.dotSize
         Repeater {
-            model: root.variableLength ? Math.max(root.entered.length, 4) : root.digits
+            model: root.dotCount
             Rectangle {
                 required property int index
                 width: root.dotSize
