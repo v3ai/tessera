@@ -14,6 +14,8 @@ license="GPL-3.0-or-later"
 # itself is downloaded later from Settings) are dependencies so both work out
 # of the box. xdg-desktop-portal-gtk is the portal backend Tessera selects
 # (tessera-portals.conf); xwayland-satellite + xwayland run X11 apps.
+# tessera-app-bash is the terminal: one "Bash" launcher (bash in foot) instead
+# of foot's three.
 depends="
 	adwaita-icon-theme
 	bluez
@@ -38,6 +40,7 @@ depends="
 	postmarketos-base-ui-udev
 	tessera
 	tessera-android
+	tessera-app-bash
 	tessera-app-browser
 	tessera-app-calculator
 	tessera-app-calendar
@@ -62,8 +65,9 @@ depends="
 	xwayland
 	xwayland-satellite
 	"
+# foot comes with tessera-app-bash: the Bash app runs in it, and foot's own
+# launchers are hidden in favour of Bash.
 _pmb_recommends="
-	foot
 	gnome-text-editor
 	"
 # video: backlight/flashlight, input: evdev fallback, feedbackd: haptics.

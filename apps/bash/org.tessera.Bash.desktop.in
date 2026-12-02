@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Bash
+GenericName=Terminal
+Comment=Run commands in a shell
+Exec=@BASH_EXEC@
+Icon=@BASH_ICON@
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;terminal;console;command;prompt;
+StartupWMClass=org.tessera.Bash
+StartupNotify=false

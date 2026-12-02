@@ -9,11 +9,12 @@ Two source packages:
   `tessera-app-<name>` per app (browser, calculator, calendar, camera, clock,
   contacts, files, messages, music, notes, phone, photos, reminders, settings,
   weather; each depends on `tessera-kit` plus its own runtime deps),
-  `tessera-face` (face unlock engine and models, below), `tessera-android`
-  (Waydroid, below) and `tessera-dev-apps` (Kit Gallery, app template; nothing
+  `tessera-app-bash` (the terminal, below; noarch, depends on `bash`, `foot`,
+  `font-dejavu`), `tessera-face` (face unlock engine and models, below),
+  `tessera-android` (Waydroid, below) and `tessera-dev-apps` (Kit Gallery, app template; nothing
   depends on it). calendar and contacts are `DEV` in their CMakeLists, so the
   build passes `-DTESSERA_INSTALL_DEV_APPS=ON`.
-- `postmarketos-ui-tessera/` - the pmOS UI meta package: depends on `tessera`, the 15
+- `postmarketos-ui-tessera/` - the pmOS UI meta package: depends on `tessera`, the 16
   `tessera-app-*` packages, `tessera-face`, `tessera-android`, the system services it
   talks to (NetworkManager, ModemManager, BlueZ, upower, feedbackd, iio-sensor-proxy,
   callaudiod, PipeWire/WirePlumber), `xdg-desktop-portal` + `xdg-desktop-portal-gtk`
@@ -68,6 +69,27 @@ Check on the phone:
 systemctl --user status tessera-session.target graphical-session.target xdg-desktop-portal
 systemctl --user show-environment       # WAYLAND_DISPLAY, XDG_CURRENT_DESKTOP=Tessera, DISPLAY
 cat $XDG_RUNTIME_DIR/tessera-xwayland-display
+```
+
+## Terminal: Bash instead of foot's launchers
+
+foot installs three launchers (`foot.desktop`, `footclient.desktop`,
+`foot-server.desktop`). `tessera-app-bash` (apps/bash) replaces them with one
+"Bash" entry (`org.tessera.Bash`): `/usr/bin/tessera-app-bash` runs
+`foot --app-id=org.tessera.Bash --config=/usr/share/tessera/bash/foot.ini -- bash -l`
+(DejaVu Sans Mono, dark Tessera palette). foot's package is not touched: Bash
+ships NoDisplay copies of the three entries in
+`/usr/share/tessera/xdg-override/applications`, and `tessera-session` puts
+`/usr/share/tessera/xdg-override` first in `XDG_DATA_DIRS` (for tessera and
+the apps it starts; not imported into systemd --user). The first data dir wins
+for a desktop id, so the launcher shows Bash only. `apk del tessera-app-bash`
+removes the overrides and foot's launchers come back.
+
+Check on the phone:
+
+```sh
+tr '\0' '\n' < /proc/$(pidof tessera)/environ | grep XDG_DATA_DIRS   # /usr/share/tessera/xdg-override first
+ls /usr/share/tessera/xdg-override/applications                      # foot*.desktop, NoDisplay=true
 ```
 
 ## Passcode = account password

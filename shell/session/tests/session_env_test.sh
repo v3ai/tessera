@@ -226,4 +226,38 @@ rm -f "$run/tessera-xwayland-display" "$tmp/locks/.X0-lock"
 env -i PATH="$bin:/usr/bin:/bin" XDG_RUNTIME_DIR="$run" FAKE_LOG="$log" $SH "$dir/tessera-xwayland" > /dev/null 2>&1
 check "xwayland needs WAYLAND_DISPLAY" [ $? -eq 1 ]
 
+# 10. Desktop entry overrides (Bash hides foot's launchers): the override data
+#     dir goes first in tessera's XDG_DATA_DIRS, once, and only when it exists.
+reset
+mkdir -p "$tmp/xdg-override/applications"
+session TESSERA_XDG_OVERRIDE_DIR="$tmp/xdg-override" > "$log/out" 2>&1 &
+spid=$!
+check "override: session up" wait_for "$log/systemctl" "^--user start tessera-session.target$"
+check "override first, XDG defaults after" has "$log/tessera.env" "XDG_DATA_DIRS=$tmp/xdg-override:/usr/local/share:/usr/share"
+check "override knob not leaked" sh -c "! grep -q '^TESSERA_XDG_OVERRIDE_DIR=' '$log/tessera.env'"
+check "XDG_DATA_DIRS not imported" sh -c "! grep -q 'XDG_DATA_DIRS' '$log/imported' '$log/systemctl' '$log/dbus-env'"
+touch "$run/quit"
+wait "$spid"
+reset
+session TESSERA_XDG_OVERRIDE_DIR="$tmp/xdg-override" XDG_DATA_DIRS="/opt/share:/usr/share" > "$log/out" 2>&1 &
+spid=$!
+wait_for "$log/tessera.args" "wayland-0" || no "override: tessera runs (given dirs)"
+check "override before given dirs" has "$log/tessera.env" "XDG_DATA_DIRS=$tmp/xdg-override:/opt/share:/usr/share"
+touch "$run/quit"
+wait "$spid"
+reset
+session TESSERA_XDG_OVERRIDE_DIR="$tmp/xdg-override" XDG_DATA_DIRS="/opt/share:$tmp/xdg-override:/usr/share" > "$log/out" 2>&1 &
+spid=$!
+wait_for "$log/tessera.args" "wayland-0" || no "override: tessera runs (already listed)"
+check "override not added twice" has "$log/tessera.env" "XDG_DATA_DIRS=/opt/share:$tmp/xdg-override:/usr/share"
+touch "$run/quit"
+wait "$spid"
+reset
+session TESSERA_XDG_OVERRIDE_DIR="$tmp/missing" > "$log/out" 2>&1 &
+spid=$!
+wait_for "$log/tessera.args" "wayland-0" || no "override: tessera runs (no dir)"
+check "no override dir: XDG_DATA_DIRS untouched" sh -c "! grep -q '^XDG_DATA_DIRS=' '$log/tessera.env'"
+touch "$run/quit"
+wait "$spid"
+
 exit $fail

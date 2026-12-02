@@ -2,7 +2,7 @@
 maintainer="Tessera developers <tessera@example.invalid>"
 pkgname=tessera
 pkgver=0.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Touch-first phone shell and Wayland compositor (Qt 6)"
 url="https://example.invalid/tessera" # placeholder until the project is published
 arch="all"
@@ -45,7 +45,8 @@ depends="
 #
 # Layout: the shell stays in "tessera"; Tessera.Kit is "tessera-kit"; every app
 # is its own "tessera-app-<name>" so users can `apk del` the ones they do not
-# want (docs/INSTALL-FP4.md). calendar and contacts are marked DEV in
+# want (docs/INSTALL-FP4.md). Bash ("tessera-app-bash") is a launcher script,
+# not a Kit app: see _app_bash(). calendar and contacts are marked DEV in
 # apps/*/CMakeLists.txt, so the build passes -DTESSERA_INSTALL_DEV_APPS=ON;
 # the developer-only apps that then also install (Kit Gallery, template) go to
 # "tessera-dev-apps", which nothing depends on.
@@ -119,7 +120,7 @@ _apps="
 	weather
 	"
 subpackages="$pkgname-tools $pkgname-kit $pkgname-dev-apps:dev_apps $pkgname-face:face
-	$pkgname-android:android"
+	$pkgname-android:android $pkgname-app-bash:_app_bash"
 for _a in $_apps; do
 	subpackages="$subpackages $pkgname-app-$_a:_app"
 done
@@ -339,6 +340,27 @@ _app() {
 		depends="$depends feedbackd" ;;
 	esac
 	_move_app "$n"
+}
+
+# Bash (apps/bash): not a Kit app. tessera-app-bash opens foot (app_id
+# org.tessera.Bash, /usr/share/tessera/bash/foot.ini) with a bash login shell.
+# It also hides foot's own three launchers: NoDisplay copies of foot.desktop,
+# footclient.desktop and foot-server.desktop in /usr/share/tessera/xdg-override,
+# which tessera-session puts first in XDG_DATA_DIRS. foot's package is left
+# alone; `apk del tessera-app-bash` brings its launchers back.
+# font-dejavu: DejaVu Sans Mono, the terminal font (Inter has no monospace).
+_app_bash() {
+	pkgdesc="Tessera Bash app (bash in the foot terminal)"
+	arch="noarch"
+	depends="bash foot font-dejavu"
+	local icons=usr/share/icons/hicolor/scalable/apps
+	amove usr/bin/tessera-app-bash \
+		usr/share/applications/org.tessera.Bash.desktop \
+		$icons/org.tessera.Bash.svg \
+		$icons/org.tessera.Bash-dark.svg \
+		$icons/org.tessera.Bash-tinted.svg \
+		usr/share/tessera/bash \
+		usr/share/tessera/xdg-override
 }
 
 face() {

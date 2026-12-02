@@ -1,0 +1,50 @@
+#!/bin/sh
+# Bash: Tessera's terminal. Opens foot with the phone configuration and a bash
+# login shell (sh when bash is not installed). The window's app_id is the
+# desktop id, so the shell matches it to the Bash entry (one instance, icon,
+# app switcher card).
+#
+# Configuration: <prefix>/share/tessera/bash/foot.ini next to this script's
+# bin/ (/usr/share/... when installed, build/share/... in the build tree), or
+# the user's own copy in ${XDG_CONFIG_HOME:-~/.config}/tessera/bash/foot.ini
+# when that exists.
+APP_ID=org.tessera.Bash
+
+here="${0%/*}"
+[ "$here" = "$0" ] && here=/usr/bin
+config="$here/../share/tessera/bash/foot.ini"
+if [ -r "$config" ]; then
+    config="$(cd "${config%/*}" && pwd)/foot.ini"
+else
+    config=/usr/share/tessera/bash/foot.ini
+fi
+user_config="${XDG_CONFIG_HOME:-${HOME:-/}/.config}/tessera/bash/foot.ini"
+[ -r "$user_config" ] && config="$user_config"
+
+if ! command -v foot >/dev/null 2>&1; then
+    echo "tessera-app-bash: foot is not installed" >&2
+    exit 127
+fi
+
+# The colour section is [colors-dark] since foot 1.26 ([colors] was removed in
+# 1.28). Older foot only knows [colors]: hand it a copy with that name.
+version="$(foot --version 2>/dev/null | sed -n 's/^foot version: \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')"
+major="${version% *}"
+minor="${version#* }"
+if [ -n "$version" ] && { [ "$major" -lt 1 ] || { [ "$major" -eq 1 ] && [ "$minor" -lt 26 ]; }; }; then
+    if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] && [ -w "$XDG_RUNTIME_DIR" ]; then
+        compat="$XDG_RUNTIME_DIR/tessera-bash-foot.ini"
+    else
+        compat="$(mktemp "${TMPDIR:-/tmp}/tessera-bash-foot.XXXXXX")" || compat=
+    fi
+    if [ -n "$compat" ] && sed 's/^\[colors-dark\]/[colors]/' "$config" > "$compat.tmp" 2>/dev/null &&
+        mv -f "$compat.tmp" "$compat"; then
+        config="$compat"
+    fi
+fi
+
+shell=sh
+command -v bash >/dev/null 2>&1 && shell=bash
+
+cd "${HOME:-/}" 2>/dev/null || cd /
+exec foot --app-id="$APP_ID" --title=Bash --config="$config" -- "$shell" -l
