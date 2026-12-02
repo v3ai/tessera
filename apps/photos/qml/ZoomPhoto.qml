@@ -135,8 +135,8 @@ Item {
                     anchors.fill: parent
                     source: root.thumb
                     fillMode: Image.PreserveAspectFit
-                    sourceSize.width: 256
-                    sourceSize.height: 256
+                    sourceSize.width: UiHost.thumbSize
+                    sourceSize.height: UiHost.thumbSize
                     asynchronous: true
                     visible: full.status !== Image.Ready
                 }

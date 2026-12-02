@@ -30,6 +30,12 @@ ListView {
     property Component rowDelegate: null
     property real bottomPadding: KitTheme.safeBottom + KitTheme.spacing.l
 
+    // Per-list values every cell reads (looked up once here instead of once per cell).
+    readonly property color _cardColor: view.Elevation.elevated ? KitTheme.elevated.secondaryGroupedBackground
+                                                                : KitTheme.secondaryGroupedBackground
+    readonly property real _cardRadius: view.inset ? KitTheme.radius.groupedCard : 0
+    readonly property real _side: view.inset ? KitTheme.insetMargin : 0
+
     clip: true
     // No current item: a text field in the header must keep focus while the model filters.
     currentIndex: -1
@@ -81,8 +87,8 @@ ListView {
         objectName: "groupedCell"
         readonly property bool isFirst: index === 0 || ListView.previousSection !== ListView.section
         readonly property bool isLast: index === view.count - 1 || ListView.nextSection !== ListView.section
-        readonly property real radius: view.inset ? KitTheme.radius.groupedCard : 0
-        readonly property real side: view.inset ? KitTheme.insetMargin : 0
+        readonly property real radius: view._cardRadius
+        readonly property real side: view._side
         property Item rowItem: null
 
         width: view.width
@@ -93,24 +99,30 @@ ListView {
             x: cell.side
             width: parent.width - 2 * cell.side
             height: parent.height
-            color: KitTheme.bg("secondaryGrouped", view.Elevation.elevated)
+            color: view._cardColor
             topLeftRadius: cell.isFirst ? cell.radius : 0
             topRightRadius: cell.isFirst ? cell.radius : 0
             bottomLeftRadius: cell.isLast ? cell.radius : 0
             bottomRightRadius: cell.isLast ? cell.radius : 0
         }
-        Binding { target: cell.rowItem; property: "x"; value: cell.side; when: cell.rowItem !== null }
-        Binding { target: cell.rowItem; property: "width"; value: cell.width - 2 * cell.side; when: cell.rowItem !== null }
-        Binding { target: cell.rowItem; property: "isFirst"; value: cell.isFirst; when: cell.rowItem !== null }
-        Binding { target: cell.rowItem; property: "isLast"; value: cell.isLast; when: cell.rowItem !== null }
-        Binding { target: cell.rowItem; property: "cornerRadius"; value: cell.radius; when: cell.rowItem !== null }
 
+        // The row follows the cell through plain bindings (cheaper per cell than five Binding
+        // objects, and the row only exists once they are set).
         Component.onCompleted: {
-            if (view.rowDelegate)
-                rowItem = view.rowDelegate.createObject(cell, { "model": cell.model, "index": cell.index })
+            if (!view.rowDelegate)
+                return
+            const r = view.rowDelegate.createObject(cell, { "model": cell.model, "index": cell.index })
+            if (!r)
+                return
+            r.x = Qt.binding(() => cell.side)
+            r.width = Qt.binding(() => cell.width - 2 * cell.side)
+            r.isFirst = Qt.binding(() => cell.isFirst)
+            r.isLast = Qt.binding(() => cell.isLast)
+            r.cornerRadius = Qt.binding(() => cell.radius)
             // `index` is handed in once at creation; keep it bound so it follows inserts/removes.
-            if (rowItem && rowItem.index !== undefined)
-                rowItem.index = Qt.binding(() => cell.index)
+            if (r.index !== undefined)
+                r.index = Qt.binding(() => cell.index)
+            rowItem = r
         }
     }
 }

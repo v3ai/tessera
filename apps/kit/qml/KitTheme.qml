@@ -190,6 +190,27 @@ QtObject {
             s = Math.min(s, opts.maxStep)
         return s
     }
+    // textStyle(name, { emphasized }) shared by every KitText with that style: built once per
+    // text size step and Bold Text setting instead of once per text item (a list row has two or
+    // three). Also carries the font's pixelSize / weight / family so KitText can tell whether
+    // its font is still the style's without reading three font properties back.
+    property var _styleCache: ({})
+    // Measures swipe action labels (SwipeActions), one for the whole app instead of one per row.
+    readonly property FontMetrics _actionMetrics: FontMetrics { font: theme.styleFont("subheadline", Font.Medium) }
+    function _sharedStyle(name, emphasized) {
+        const gen = textStep * 2 + (boldText ? 1 : 0)       // reading both makes them dependencies
+        const key = emphasized ? name + "!" : name
+        let c = _styleCache[key]
+        if (c === undefined || c.gen !== gen) {
+            c = textStyle(name, { emphasized: emphasized })
+            c.gen = gen
+            c.pixelSize = c.font.pixelSize
+            c.weight = c.font.weight
+            c.family = c.font.family
+            _styleCache[key] = c
+        }
+        return c
+    }
     // Text style object: { font, leading, size } for a style name (3.9). opts: emphasized,
     // tight (leading - 2), loose (leading + 2), scaled (false = fixed at the default size),
     // maxStep (cap, e.g. 6 for bar buttons), tabular (monospaced digits).

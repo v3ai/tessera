@@ -224,8 +224,8 @@ Item {
             anchors.fill: parent
             source: root.curThumb
             fillMode: Image.PreserveAspectCrop
-            sourceSize.width: 256
-            sourceSize.height: 256
+            sourceSize.width: UiHost.thumbSize      // the grid's decoded thumbnail, from the cache
+            sourceSize.height: UiHost.thumbSize
             asynchronous: false
         }
         Image {

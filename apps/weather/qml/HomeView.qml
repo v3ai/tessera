@@ -106,6 +106,8 @@ Item {
             store: home.store
             locId: modelData
             active: home.inForeground && Math.abs(index - pager.currentIndex) <= 1
+            // The neighbours are kept ready but their skies only move while they show.
+            onScreen: Math.abs(page.x - pager.contentX) < pager.width - 0.5
             onDetailRequested: (metric, day) => home.openDetail(page.locId, metric, day)
         }
     }

@@ -30,33 +30,39 @@ Item {
         font.weight: Font.DemiBold
         color: mini.isCurrentMonth ? KitTheme.red : KitTheme.label
     }
+    // Today's disc: one per mini month (under the day numbers), not one per day.
+    readonly property int todaySlot: isCurrentMonth ? lead + CalendarStore.now.getDate() - 1 : -1
+    Item {
+        visible: mini.todaySlot >= 0
+        x: (mini.todaySlot % 7) * mini.cell
+        y: mini.titleHeight + Math.floor(mini.todaySlot / 7) * mini.rowHeight
+        width: mini.cell
+        height: mini.rowHeight
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(parent.width, parent.height) + 1
+            height: width
+            radius: width / 2
+            color: KitTheme.red
+        }
+    }
+    // One plain Text per day: a year of mini months is ~370 of them, and the overview builds a
+    // whole year when it scrolls into view.
     Repeater {
         model: mini.days
-        delegate: Item {
+        delegate: Text {
             required property int index
             readonly property int slot: mini.lead + index
-            readonly property bool isToday: mini.isCurrentMonth && CalendarStore.now.getDate() === index + 1
             x: (slot % 7) * mini.cell
             y: mini.titleHeight + Math.floor(slot / 7) * mini.rowHeight
             width: mini.cell
             height: mini.rowHeight
-            Rectangle {
-                anchors.centerIn: parent
-                width: Math.min(parent.width, parent.height) + 1
-                height: width
-                radius: width / 2
-                color: KitTheme.red
-                visible: parent.isToday
-            }
-            KitText {
-                anchors.fill: parent
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                text: index + 1
-                font: KitTheme.caption2
-                color: parent.isToday ? onAccent : KitTheme.label
-                elide: Text.ElideNone
-            }
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            text: index + 1
+            font: KitTheme.caption2
+            color: slot === mini.todaySlot ? mini.onAccent : KitTheme.label
+            textFormat: Text.PlainText
         }
     }
     MouseArea {

@@ -12,10 +12,10 @@ Text {
     id: t
     property string textStyle: "body"
     property bool emphasized: false
-    readonly property var _style: KitTheme.textStyle(textStyle, { emphasized: emphasized })
+    readonly property var _style: KitTheme._sharedStyle(textStyle, emphasized)
     // True while `font` is the style's font (not replaced by a caller).
-    readonly property bool _styled: font.pixelSize === _style.font.pixelSize && font.weight === _style.font.weight
-                                    && font.family === _style.font.family
+    readonly property bool _styled: font.pixelSize === _style.pixelSize && font.weight === _style.weight
+                                    && font.family === _style.family
     readonly property real leading: _styled ? _style.leading : -1
 
     font: _style.font

@@ -24,10 +24,24 @@ Item {
         let target = top
         if (headerH + (row + 1) * rowH > height - 8)
             target = top + headerH + row * rowH - (height - rowH) / 2
-        lv.contentY = Math.max(0, Math.min(target, lv.contentHeight - lv.height))
+        _jumpTo(target, true)
     }
     function showYear(y) {
-        lv.contentY = (y - H.FIRST_YEAR) * yearH
+        _jumpTo((y - H.FIRST_YEAR) * yearH, false)
+    }
+    // A far contentY jump makes the ListView build every year between the old and the new
+    // position (at start: 1970 up to now, ~450 ms and 150 MB); positioning at the year first
+    // only builds the years on screen. Every year has the same height, so contentY stays exact.
+    function _jumpTo(cy, clamp) {
+        if (lv.count <= 0) {
+            lv.contentY = clamp ? 0 : cy
+            return
+        }
+        lv.forceLayout()                // at creation the list has not laid out its first item yet
+        if (clamp)
+            cy = Math.max(0, Math.min(cy, lv.contentHeight - lv.height))
+        lv.positionViewAtIndex(Math.max(0, Math.min(lv.count - 1, Math.floor(cy / yearH))), ListView.Beginning)
+        lv.contentY = cy
     }
     // centre of a month's mini calendar in this item's coordinates
     function monthCenter(y, m) {

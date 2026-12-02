@@ -75,7 +75,8 @@ apps/photos/
 
 ## Behaviour notes
 
-* Thumbnails: `Image { asynchronous; sourceSize 256 }` -> provider thread pool (3 threads, newest
+* Thumbnails: `Image { asynchronous; sourceSize UiHost.thumbSize }` (136 pt: the 3-column cell; the
+  Image multiplies it by the device pixel ratio; grid, viewer hero and zoom placeholder share it) -> provider thread pool (3 threads, newest
   request first), `QImageReader::setScaledSize` (JPEG decodes at reduced size), 48 MB thumbnail cache.
 * All Photos has four column levels, 3 / 5 (default) / 9 / 13 for a 393 pt width (cells of about
   130 / 78 / 43 / 30 pt; gaps 2 / 1 / 1 / 0.5 pt). A pinch scales the grid around the fingers

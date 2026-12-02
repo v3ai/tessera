@@ -11,6 +11,9 @@ Item {
     property string kind: "clear"
     property real daylight: 1             // 0 night .. 1 day
     property bool running: true           // false: frozen (off screen, app in background)
+    // false: paused where it is (the page is scrolled out of the pager); unlike `running` it does
+    // not restart the clocks, so a neighbour sliding back in continues smoothly.
+    property bool onScreen: true
     readonly property bool animated: running && !KitMotion.reduced
     readonly property var pal: Sky.colors(kind, daylight, KitTheme.dark ? 0.8 : 1.0)
     readonly property bool precipitation: kind === "rain" || kind === "heavyrain" || kind === "drizzle" || kind === "sleet" || kind === "thunder"
@@ -23,9 +26,29 @@ Item {
     property real glacial: 0.3            // 300 s loop: clouds, fog, stars
     clip: true
 
-    NumberAnimation on fast { from: 0; to: 1; duration: 7000; loops: Animation.Infinite; running: sky.animated && (sky.precipitation) }
-    NumberAnimation on slow { from: 0; to: 1; duration: 26000; loops: Animation.Infinite; running: sky.animated && sky.kind === "snow" }
-    NumberAnimation on glacial { from: 0; to: 1; duration: 300000; loops: Animation.Infinite; running: sky.animated }
+    NumberAnimation on fast { from: 0; to: 1; duration: 7000; loops: Animation.Infinite; running: sky.animated && (sky.precipitation); paused: running && !sky.onScreen }
+    NumberAnimation on slow { from: 0; to: 1; duration: 26000; loops: Animation.Infinite; running: sky.animated && sky.kind === "snow"; paused: running && !sky.onScreen }
+    // The glacial clock moves clouds a few points per second and twinkles stars over 15 s: it
+    // steps at 20 Hz instead of every frame, so a clear or cloudy sky (and the blurred toolbar
+    // over it) redraws 20 times a second instead of continuously. Like the animation it
+    // replaces, it starts again from 0 whenever the sky starts animating.
+    Timer {
+        id: glacialClock
+        property real last: 0
+        interval: 50
+        repeat: true
+        // Nothing reads it on a clear day sky (no clouds, fog or stars): no ticks then.
+        running: sky.animated && sky.onScreen && (Sky.cloudCount(sky.kind) > 0 || sky.kind === "fog"
+                                                 || sky.starVisibility * (1 - sky.daylight) > 0.02)
+        onRunningChanged: if (running) last = Date.now()
+        onTriggered: {
+            const now = Date.now()
+            sky.glacial = (sky.glacial + (now - last) / 300000) % 1
+            last = now
+        }
+    }
+    onAnimatedChanged: if (animated) glacial = 0
+    Component.onCompleted: if (animated) glacial = 0
 
     Rectangle {
         anchors.fill: parent
@@ -204,6 +227,7 @@ Item {
         visible: sky.kind === "thunder"
         SequentialAnimation on opacity {
             running: sky.animated && sky.kind === "thunder"
+            paused: running && !sky.onScreen
             loops: Animation.Infinite
             PauseAnimation { duration: 3600 }
             NumberAnimation { to: 0.5; duration: 40 }

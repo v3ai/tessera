@@ -100,15 +100,20 @@ ListView {
             bottomLeftRadius: cell.isLast ? cell.radius : 0
             bottomRightRadius: cell.isLast ? cell.radius : 0
         }
-        Binding { target: cell.rowItem; property: "x"; value: cell.side; when: cell.rowItem !== null }
-        Binding { target: cell.rowItem; property: "width"; value: cell.width - 2 * cell.side - view.trailingMargin; when: cell.rowItem !== null }
-        Binding { target: cell.rowItem; property: "isFirst"; value: cell.isFirst; when: cell.rowItem !== null }
-        Binding { target: cell.rowItem; property: "isLast"; value: cell.isLast; when: cell.rowItem !== null }
-        Binding { target: cell.rowItem; property: "cornerRadius"; value: cell.radius; when: cell.rowItem !== null }
-
+        // The row follows the cell through plain bindings (five Binding objects per row cost more
+        // to create than the row's own text).
         Component.onCompleted: {
-            if (view.rowDelegate)
-                rowItem = view.rowDelegate.createObject(cell, { "model": cell.model, "index": cell.index })
+            if (!view.rowDelegate)
+                return
+            const r = view.rowDelegate.createObject(cell, { "model": cell.model, "index": cell.index })
+            if (!r)
+                return
+            r.x = Qt.binding(() => cell.side)
+            r.width = Qt.binding(() => cell.width - 2 * cell.side - view.trailingMargin)
+            r.isFirst = Qt.binding(() => cell.isFirst)
+            r.isLast = Qt.binding(() => cell.isLast)
+            r.cornerRadius = Qt.binding(() => cell.radius)
+            rowItem = r
         }
     }
 }

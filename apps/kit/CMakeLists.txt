@@ -54,6 +54,12 @@ target_compile_definitions(tessera_apprunner PRIVATE
     TESSERA_APP_INSTALL_QML_REL="${TESSERA_INSTALL_QMLDIR}")
 add_dependencies(tessera_apprunner tessera_kit)
 
+# Creation-cost benchmark of Kit components (apps/kit/perf/README.md); not installed.
+add_executable(tessera-kit-bench perf/kitbench.cpp)
+set_target_properties(tessera-kit-bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+target_link_libraries(tessera-kit-bench PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+add_dependencies(tessera-kit-bench tessera_kit)
+
 if(TESSERA_BUILD_TESTS)
     tessera_register_tests(kit tessera_kit)
     add_test(NAME kit.token_sync COMMAND "${src}/tests/check-tokens.sh" "${CMAKE_SOURCE_DIR}")

@@ -27,8 +27,8 @@ Item {
             source: tile.album.cover || ""
             asynchronous: true
             fillMode: Image.PreserveAspectCrop
-            sourceSize.width: 420
-            sourceSize.height: 420
+            sourceSize.width: Math.ceil(tile.size)     // points: the Image scales it to pixels
+            sourceSize.height: Math.ceil(tile.size)
         }
         KitIcon {
             anchors.centerIn: parent

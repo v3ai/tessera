@@ -3,6 +3,8 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -17,7 +19,250 @@
 #include <QWheelEvent>
 #include <QtTest/QTest>
 
+#include <algorithm>
+#include <cmath>
+#include <ctime>
+#include <unistd.h>
+
 namespace {
+
+// ---------------------------------------------------------------------------------------- perf
+// TESSERA_APP_PERF=1: startup timing (printed once the first frame is on screen) and frame
+// statistics for script sections ({"perf":"begin"} ... {"perf":"end","label":"x"}). Output lines
+// start with "tessera-perf: " followed by one JSON object. The render loop is forced to "basic"
+// so polish, sync and render all run on the GUI thread: its CPU time between two frameSwapped
+// signals is the whole cost of a frame (input, timers, animations, delegates, render).
+bool perfEnabled()
+{
+    static const bool on = qEnvironmentVariableIntValue("TESSERA_APP_PERF") > 0;
+    return on;
+}
+
+// ms since the process was exec'd, from /proc (10 ms resolution; -1 if unknown).
+double msSinceExec()
+{
+    QFile stat(QStringLiteral("/proc/self/stat"));
+    QFile up(QStringLiteral("/proc/uptime"));
+    if (!stat.open(QIODevice::ReadOnly) || !up.open(QIODevice::ReadOnly))
+        return -1;
+    const QByteArray s = stat.readAll();
+    const qsizetype close = s.lastIndexOf(')');
+    if (close < 0)
+        return -1;
+    const QList<QByteArray> f = s.mid(close + 2).split(' ');
+    // Field 22 (starttime) is index 19 after "pid (comm) ".
+    if (f.size() < 20)
+        return -1;
+    const double startTicks = f.at(19).toDouble();
+    const double uptime = up.readAll().split(' ').value(0).toDouble();
+    return (uptime - startTicks / double(sysconf(_SC_CLK_TCK))) * 1000.0;
+}
+
+qint64 rssKb()
+{
+    QFile f(QStringLiteral("/proc/self/status"));
+    if (!f.open(QIODevice::ReadOnly))
+        return -1;
+    for (const QByteArray &l : f.readAll().split('\n'))
+        if (l.startsWith("VmRSS:"))
+            return l.mid(6).trimmed().split(' ').value(0).toLongLong();
+    return -1;
+}
+
+void printPerf(const QJsonObject &o)
+{
+    fprintf(stderr, "tessera-perf: %s\n", QJsonDocument(o).toJson(QJsonDocument::Compact).constData());
+    fflush(stderr);
+}
+
+double round2(double v) { return std::round(v * 100) / 100; }
+
+// CPU time of the whole process (all threads: GL driver, image decoders, ...), in ms.
+double processCpuMs()
+{
+    timespec ts{};
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
+    return double(ts.tv_sec) * 1e3 + double(ts.tv_nsec) / 1e6;
+}
+
+class PerfMeter : public QObject
+{
+public:
+    PerfMeter(QQuickWindow *win, const QElapsedTimer &sinceMain, double execToMain)
+        : m_sinceMain(sinceMain)
+        , m_execToMain(execToMain)
+    {
+        m_clock.start();
+        m_status = QStringLiteral("/proc/self/task/%1/status").arg(gettid());
+        // The buffer swap is left out of the frame work: on the desktop GL stack it is a copy of
+        // the window image to the X server, which says nothing about the phone.
+        connect(win, &QQuickWindow::afterRendering, this, [this] { m_renderedCpu = threadCpuMs(); },
+                Qt::DirectConnection);
+        // Phase marks of the basic loop: animations + input (frame start .. afterAnimating),
+        // polish (.. beforeSynchronizing), sync (.. afterSynchronizing), render (.. afterRendering).
+        connect(win, &QQuickWindow::afterAnimating, this, [this] { m_animatedCpu = threadCpuMs(); },
+                Qt::DirectConnection);
+        connect(win, &QQuickWindow::beforeSynchronizing, this, [this] { m_polishedCpu = threadCpuMs(); },
+                Qt::DirectConnection);
+        connect(win, &QQuickWindow::afterSynchronizing, this, [this] { m_syncedCpu = threadCpuMs(); },
+                Qt::DirectConnection);
+        connect(win, &QQuickWindow::frameSwapped, this, [this] { onFrame(); }, Qt::DirectConnection);
+    }
+
+    void startup(double loadedMs)
+    {
+        m_loadedMs = loadedMs;
+        m_waitFirstFrame = true;
+    }
+
+    void begin()
+    {
+        m_frames.clear();
+        m_swapMs = 0;
+        m_phase[0] = m_phase[1] = m_phase[2] = m_phase[3] = 0;
+        m_beginNs = m_clock.nsecsElapsed();
+        m_beginCpu = threadCpuMs();
+        m_lastFrameCpu = m_beginCpu;
+        m_beginProcessCpu = processCpuMs();
+        m_beginSwitches = voluntarySwitches();
+        m_recording = true;
+    }
+
+    // Prints the section's statistics. Frame work = CPU time of the GUI thread from the end of
+    // one frame's swap to the end of the next frame's rendering (input, timers, animations,
+    // delegate creation, polish, sync, render commands; busyMs / cpuPct leave the swaps out
+    // too, swapMs is their total). The phone is ~4x slower per core than a desktop host, so 4 ms here is
+    // about one 16.7 ms frame there ("framesOver4ms" ~ frames it would drop).
+    void end(const QString &label)
+    {
+        m_recording = false;
+        const double wall = double(m_clock.nsecsElapsed() - m_beginNs) / 1e6;
+        const double busy = threadCpuMs() - m_beginCpu - m_swapMs;
+        QList<double> f = m_frames;
+        std::sort(f.begin(), f.end());
+        double sum = 0;
+        int over4 = 0;
+        int over8 = 0;
+        for (double v : f) {
+            sum += v;
+            over4 += v > 4.0;
+            over8 += v > 8.0;
+        }
+        const auto pct = [&](double q) {
+            return f.isEmpty() ? 0.0 : f.at(std::min<qsizetype>(f.size() - 1, qsizetype(q * double(f.size()))));
+        };
+        QJsonObject o;
+        o[QStringLiteral("label")] = label;
+        o[QStringLiteral("wallMs")] = std::round(wall);
+        o[QStringLiteral("frames")] = int(f.size());
+        o[QStringLiteral("busyMs")] = round2(busy);
+        o[QStringLiteral("frameMeanMs")] = f.isEmpty() ? 0.0 : round2(sum / double(f.size()));
+        o[QStringLiteral("frameP50Ms")] = round2(pct(0.5));
+        o[QStringLiteral("frameP95Ms")] = round2(pct(0.95));
+        o[QStringLiteral("frameMaxMs")] = f.isEmpty() ? 0.0 : round2(f.last());
+        o[QStringLiteral("framesOver4ms")] = over4;
+        o[QStringLiteral("framesOver8ms")] = over8;
+        o[QStringLiteral("swapMs")] = round2(m_swapMs);
+        const double nf = f.isEmpty() ? 1.0 : double(f.size());
+        o[QStringLiteral("animInputMs")] = round2(m_phase[0] / nf);   // per frame
+        o[QStringLiteral("polishMs")] = round2(m_phase[1] / nf);
+        o[QStringLiteral("syncMs")] = round2(m_phase[2] / nf);
+        o[QStringLiteral("renderMs")] = round2(m_phase[3] / nf);
+        o[QStringLiteral("wakeupsPerS")] =
+            wall > 0 ? std::round(double(voluntarySwitches() - m_beginSwitches) * 1000.0 / wall) : 0.0;
+        o[QStringLiteral("cpuPct")] = wall > 0 ? std::round(busy / wall * 1000) / 10 : 0.0;
+        o[QStringLiteral("processCpuMs")] = round2(processCpuMs() - m_beginProcessCpu);
+        o[QStringLiteral("rssKb")] = rssKb();
+        printPerf(o);
+    }
+
+private:
+    static double threadCpuMs()
+    {
+        timespec ts{};
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+        return double(ts.tv_sec) * 1e3 + double(ts.tv_nsec) / 1e6;
+    }
+
+    // Times the GUI thread went to sleep (poll) = its wakeups.
+    qint64 voluntarySwitches() const
+    {
+        QFile f(m_status);
+        if (!f.open(QIODevice::ReadOnly))
+            return 0;
+        for (const QByteArray &l : f.readAll().split('\n'))
+            if (l.startsWith("voluntary_ctxt_switches:"))
+                return l.mid(24).trimmed().toLongLong();
+        return 0;
+    }
+
+    void onFrame()
+    {
+        if (m_waitFirstFrame) {
+            m_waitFirstFrame = false;
+            QJsonObject o;
+            o[QStringLiteral("label")] = QStringLiteral("startup");
+            o[QStringLiteral("execToMainMs")] = std::round(m_execToMain);
+            o[QStringLiteral("mainToLoadedMs")] = std::round(m_loadedMs * 10) / 10;
+            o[QStringLiteral("mainToFirstFrameMs")] = std::round(double(m_sinceMain.nsecsElapsed()) / 1e5) / 10;
+            o[QStringLiteral("processCpuMs")] = round2(processCpuMs());
+            o[QStringLiteral("rssKb")] = rssKb();
+            printPerf(o);
+            // TESSERA_APP_PERF_EXIT=1: startup measurement only, leave right after the first frame.
+            if (qEnvironmentVariableIntValue("TESSERA_APP_PERF_EXIT") > 0)
+                ::_exit(0);
+        }
+        if (!m_recording)
+            return;
+        const double now = threadCpuMs();
+        const double rendered = m_renderedCpu > m_lastFrameCpu ? m_renderedCpu : now;
+        m_frames.append(rendered - m_lastFrameCpu);
+        if (m_animatedCpu >= m_lastFrameCpu && m_polishedCpu >= m_animatedCpu && m_syncedCpu >= m_polishedCpu
+            && rendered >= m_syncedCpu) {
+            m_phase[0] += m_animatedCpu - m_lastFrameCpu;
+            m_phase[1] += m_polishedCpu - m_animatedCpu;
+            m_phase[2] += m_syncedCpu - m_polishedCpu;
+            m_phase[3] += rendered - m_syncedCpu;
+        }
+        m_swapMs += now - rendered;
+        m_lastFrameCpu = now;
+    }
+
+    const QElapsedTimer &m_sinceMain;
+    double m_execToMain;
+    QString m_status;
+    QElapsedTimer m_clock;
+    qint64 m_beginNs = 0;
+    double m_beginCpu = 0;
+    double m_lastFrameCpu = 0;
+    double m_renderedCpu = 0;
+    double m_animatedCpu = 0;
+    double m_polishedCpu = 0;
+    double m_syncedCpu = 0;
+    double m_phase[4] = {0, 0, 0, 0};
+    double m_swapMs = 0;
+    double m_beginProcessCpu = 0;
+    qint64 m_beginSwitches = 0;
+    bool m_recording = false;
+    bool m_waitFirstFrame = false;
+    double m_loadedMs = 0;
+    QList<double> m_frames;
+};
+
+PerfMeter *g_perf = nullptr;
+
+void pause(int ms)
+{
+    if (!g_perf) {
+        QTest::qWait(ms);
+        return;
+    }
+    // Perf mode: block in the event loop (qWait polls and sleeps, which would count as work
+    // and quantize frames to its 10 ms naps).
+    QEventLoop loop;
+    QTimer::singleShot(ms, Qt::PreciseTimer, &loop, &QEventLoop::quit);
+    loop.exec();
+}
 
 QSize parseSize(const QString &s, const QSize &fallback)
 {
@@ -102,7 +347,7 @@ private:
         return obj;
     }
 
-    void settle(int ms) { QTest::qWait(ms); }
+    void settle(int ms) { pause(ms); }
 
     int step(const QJsonObject &s)
     {
@@ -191,6 +436,21 @@ private:
             settle(60);
         } else if (s.contains(QStringLiteral("expect"))) {
             return expect(s.value(QStringLiteral("expect")).toObject());
+        } else if (s.contains(QStringLiteral("perf"))) {
+            // {"perf":"begin"} ... {"perf":"end","label":"x"}: frame statistics (TESSERA_APP_PERF=1).
+            if (g_perf) {
+                if (s.value(QStringLiteral("perf")).toString() == QLatin1String("begin"))
+                    g_perf->begin();
+                else
+                    g_perf->end(s.value(QStringLiteral("label")).toString());
+            }
+        } else if (s.contains(QStringLiteral("flick"))) {
+            // {"flick":{"objectName":"n","vx":0,"vy":-4000}}: Flickable.flick() with that velocity.
+            const QJsonObject d = s.value(QStringLiteral("flick")).toObject();
+            QObject *o = target(d);
+            if (!o || !QMetaObject::invokeMethod(o, "flick", Q_ARG(qreal, d.value(QStringLiteral("vx")).toDouble()),
+                                                 Q_ARG(qreal, d.value(QStringLiteral("vy")).toDouble())))
+                return 2;
         } else if (s.contains(QStringLiteral("shot"))) {
             if (!save(s.value(QStringLiteral("shot")).toString()))
                 return 2;
@@ -241,6 +501,12 @@ namespace tessera {
 
 int runApp(int argc, char **argv, const AppInfo &info)
 {
+    QElapsedTimer sinceMain;
+    sinceMain.start();
+    const double execToMain = perfEnabled() ? msSinceExec() : -1;
+    if (perfEnabled()) {
+        setDefaultEnv("QSG_RENDER_LOOP", "basic");
+    }
     QString shotPath = qEnvironmentVariable("TESSERA_APP_SHOT");
     if (!shotPath.isEmpty())
         shotPath = QFileInfo(shotPath).absoluteFilePath();
@@ -293,10 +559,14 @@ int runApp(int argc, char **argv, const AppInfo &info)
         fprintf(stderr, "tessera-app: could not load %s/%s\n", qPrintable(info.module), qPrintable(info.type));
         return 3;
     }
+    auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    if (perfEnabled() && win) {
+        g_perf = new PerfMeter(win, sinceMain, execToMain);
+        g_perf->startup(double(sinceMain.nsecsElapsed()) / 1e6);
+    }
     if (!shot)
         return app.exec();
 
-    auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!win) {
         fprintf(stderr, "tessera-app: Main.qml root must be a Window (use Kit AppWindow)\n");
         return 3;
@@ -311,9 +581,9 @@ int runApp(int argc, char **argv, const AppInfo &info)
     int rc = 0;
     QTimer::singleShot(0, &app, [&] {
         (void)QTest::qWaitForWindowExposed(win, 5000);
-        QTest::qWait(qEnvironmentVariableIntValue("TESSERA_APP_SHOT_DELAY") > 0
-                         ? qEnvironmentVariableIntValue("TESSERA_APP_SHOT_DELAY")
-                         : 700);
+        pause(qEnvironmentVariableIntValue("TESSERA_APP_SHOT_DELAY") > 0
+                  ? qEnvironmentVariableIntValue("TESSERA_APP_SHOT_DELAY")
+                  : 700);
         Shot shotter(win, shotPath);
         QString script = qEnvironmentVariable("TESSERA_APP_SHOT_SCRIPT");
         if (script.startsWith(QLatin1Char('@'))) {

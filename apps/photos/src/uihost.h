@@ -9,6 +9,10 @@
 //   viewer      the viewer item (set by Main.qml)
 //   hiddenPath  the photo whose grid cell is currently "flying" in the viewer (the cell hides)
 //   chromeHidden  true while a full-screen mode (viewer, selection toolbar) wants the tab bar gone
+//   thumbSize   requested size of grid thumbnails in points (the Image multiplies it by the
+//               device pixel ratio): the largest grid cell (3 columns, ~130 pt) and a little more.
+//               Grid, viewer hero and zoom placeholder use the same size so they share one
+//               decoded thumbnail in the pixmap cache.
 class UiHost : public QObject
 {
     Q_OBJECT
@@ -17,6 +21,7 @@ class UiHost : public QObject
     Q_PROPERTY(QObject *viewer READ viewer WRITE setViewer NOTIFY viewerChanged)
     Q_PROPERTY(QString hiddenPath READ hiddenPath WRITE setHiddenPath NOTIFY hiddenPathChanged)
     Q_PROPERTY(bool tabsHidden READ tabsHidden WRITE setTabsHidden NOTIFY tabsHiddenChanged)
+    Q_PROPERTY(int thumbSize READ thumbSize CONSTANT)
 
 public:
     explicit UiHost(QObject *parent = nullptr) : QObject(parent) {}
@@ -37,6 +42,8 @@ public:
             emit hiddenPathChanged();
         }
     }
+    static constexpr int kThumbSize = 136;
+    int thumbSize() const { return kThumbSize; }
     bool tabsHidden() const { return m_tabsHidden; }
     void setTabsHidden(bool b)
     {

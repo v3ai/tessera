@@ -84,7 +84,8 @@ Item {
         anchors.fill: parent
         radius: root._r
         visible: false
-        layer.enabled: true
+        // An offscreen texture only while a picture is masked with it (gradient covers need none).
+        layer.enabled: root.hasPicture && root._gl
     }
 
     // Hairline edge (also tidies the border on software-rendered covers).

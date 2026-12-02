@@ -128,6 +128,26 @@ TestCase {
         compare(findChild(lisbon, "attribution").text.indexOf("Sample data") === 0, true)
     }
 
+    // Performance guard: the neighbour page is kept ready, but its sky (Reykjavik's snow) does
+    // not animate while it is off screen; it starts moving as soon as it slides in.
+    function test_offScreenSkyIsPaused() {
+        const a = app()
+        const h = home(a)
+        tryVerify(() => pageItem(a, 1) !== null && findChild(pageItem(a, 1), "sky") !== null, 3000)
+        const lisbonSky = findChild(pageItem(a, 0), "sky")
+        const snowSky = findChild(pageItem(a, 1), "sky")
+        verify(lisbonSky.onScreen)
+        verify(!snowSky.onScreen)
+        const slow = snowSky.slow
+        wait(200)
+        compare(snowSky.slow, slow)
+        h.pager.currentIndex = 1
+        tryCompare(h.pager, "moving", false, 3000)
+        tryVerify(() => snowSky.onScreen, 3000)
+        if (!KitMotion.reduced)
+            tryVerify(() => snowSky.slow !== slow, 3000)
+    }
+
     function test_swipeBetweenPlaces() {
         const a = app()
         const h = home(a)

@@ -65,13 +65,18 @@ Item {
         color: row.active ? KitTheme.pink : KitTheme.secondaryLabel
         opacity: row.active ? 0 : 1
     }
-    Equalizer {
-        visible: row.active && !row.showArt
+    // Equalizers only exist on the current track's row: every other row would otherwise run a
+    // hidden animation (and keep the window repainting) the whole time music plays.
+    Loader {
+        active: row.active && !row.showArt
+        visible: active
         x: KitTheme.margin
         anchors.verticalCenter: parent.verticalCenter
-        width: 16
-        height: 14
-        running: Player.playing
+        sourceComponent: Equalizer {
+            width: 16
+            height: 14
+            running: Player.playing
+        }
     }
 
     Column {
@@ -100,12 +105,15 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         x: row.width - width - KitTheme.margin
         spacing: KitTheme.spacing.s
-        Equalizer {
-            visible: row.active && row.showArt
+        Loader {
+            active: row.active && row.showArt
+            visible: active
             anchors.verticalCenter: parent.verticalCenter
-            width: 16
-            height: 14
-            running: Player.playing
+            sourceComponent: Equalizer {
+                width: 16
+                height: 14
+                running: Player.playing
+            }
         }
         KitText {
             visible: row.value !== ""
