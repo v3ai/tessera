@@ -7,7 +7,7 @@
 //   neighbor  - the app sliding in during a quick switch
 //   layout    - a card of the switcher row, positioned from the scroll offset
 import QtQuick
-import QtQuick.Effects
+import QtQuick.Effects  // RectangularShadow
 import Tessera.Core
 
 Item {
@@ -123,37 +123,29 @@ Item {
             opacity: Motion.clamp((0.9 - card.s) / 0.15, 0, 1)
         }
 
-        // The window pixels, clipped to rounded corners with a mask while the
-        // card is small enough for corners to show.
+        // The window pixels, clipped to rounded corners while the card is small
+        // enough for corners to show. The corners are computed in the layer's
+        // shader (shaders/roundedclip.frag), so radius and morph changes cost no
+        // second offscreen mask pass.
         Item {
             id: content
             anchors.fill: parent
             layer.enabled: body.rounded
             layer.smooth: true
             layer.textureSize: body.texSize
-            layer.effect: MultiEffect {
-                maskEnabled: true
-                maskSource: maskItem
+            layer.effect: ShaderEffect {
+                objectName: "cardClip"
+                property size size: Qt.size(body.width, body.height)
+                property real visH: body.visH
+                property real radius: body.localRadius
+                property real pixel: 1 / Math.max(card.s * Screen.devicePixelRatio, 0.01)
+                fragmentShader: Qt.resolvedUrl("shaders/roundedclip.frag.qsb")
             }
             AppSurfaceView {
                 id: surfaceView
                 anchors.fill: parent
                 window: card.win
                 interactive: false
-            }
-        }
-        Item {
-            id: maskItem
-            anchors.fill: parent
-            visible: false
-            layer.enabled: body.rounded
-            layer.textureSize: body.texSize
-            Rectangle {
-                width: parent.width
-                height: body.visH
-                anchors.verticalCenter: parent.verticalCenter
-                radius: body.localRadius
-                color: "black"
             }
         }
         Rectangle {

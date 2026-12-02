@@ -4,6 +4,14 @@ tessera_module(appswitcher
     URI Tessera.AppSwitcher
     SINGLETONS SwitcherState.qml
     DEPENDS Tessera.Core
+    QT ShaderTools
+)
+
+# Shaders live in shaders/ and are compiled to .qsb at build time.
+qt_add_shaders(tessera_appswitcher "appswitcher_shaders"
+    PREFIX "/qt/qml/Tessera/AppSwitcher"
+    FILES
+        shaders/roundedclip.frag
 )
 
 # Scripted end-to-end gestures with expect steps (tests/gestures/*.json), run

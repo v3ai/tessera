@@ -98,8 +98,12 @@ scaled/translated, so clients never relayout) whenever anything but `idle` happe
 - Quick switch: the neighbour is derived from the hero spring (no extra springs) and from a frozen
   `quickStack`; app activation is deferred to the settle. Grabbing while a committed switch settles hands
   the hero over to the incoming app.
-- Offscreen layers (rounded mask) exist only for the hero and cards within 1.5 slots, at on-screen
-  resolution, with the mask radius quantised so scrolling does not re-render the masks.
+- Offscreen layers (rounded corners) exist only for the hero and cards within 1.5 slots, at on-screen
+  resolution. The corners are cut in the layer's own shader (`shaders/roundedclip.frag`, a signed
+  distance to the rounded rectangle with the old mask's hard edge), so a changing radius or the
+  window-to-icon morph needs no second mask layer and pass: opening the switcher 2.15 -> 1.9 offscreen
+  passes per frame, quick switch 1.24 -> 1.14 (xvfb/llvmpipe at 2.75x), one mask texture less per
+  rounded card; screenshots differ only in single pixels on the corner arcs.
 - Launch/close from outside (`AppWindowModel.activeChanged`, `ShellState.goHome()`, `switcherOpen = true`)
   go through the same card, so every route into or out of an app animates.
 - `ShellState` writes: `switcherOpen` (settled), `switcherProgress` (0..1 while dragging, 0 on release).
