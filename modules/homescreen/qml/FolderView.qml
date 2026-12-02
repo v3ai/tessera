@@ -190,16 +190,18 @@ Item {
         opacity: Math.min(1, root.shown * 2.2)
         transformOrigin: Item.Center
 
+        // The blurred home with a light veil in light mode, a dark one in dark mode (spec 7.3). The veil
+        // is the material's own tint: laid over the "regular" kind's 62 % near-white tint it turned the
+        // light panel almost opaque white, and the white app labels on it unreadable. Without blur
+        // (software renderer, Reduce Transparency) the overlay kind's dark stand-ins keep them legible.
         Material {
+            id: panelMaterial
+            objectName: "folderPanelMaterial"
             anchors.fill: parent
-            kind: "regular"
+            kind: "overlay"
             source: Backdrops.wallpaper
             radius: root.panelRadius
-        }
-        Rectangle {   // light veil in light mode, dark in dark mode, over the blurred home
-            anchors.fill: parent
-            radius: root.panelRadius
-            color: Theme.dark ? Qt.rgba(0, 0, 0, 0.35) : Qt.rgba(1, 1, 1, 0.3)
+            tint: panelMaterial.effectsAvailable ? (Theme.dark ? Qt.rgba(0, 0, 0, 0.35) : Qt.rgba(1, 1, 1, 0.3)) : undefined
         }
 
         // folder pages (clipped to the panel)

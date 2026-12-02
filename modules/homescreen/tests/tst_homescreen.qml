@@ -1234,6 +1234,21 @@ Item {
             return fv
         }
 
+        // The folder's white app labels need a panel that is not near-white: with blur the panel is
+        // the blurred home under the spec's veil (white 30 % / black 35 %), without blur (software,
+        // Reduce Transparency) a dark stand-in. It used to stack the veil on the "regular" kind's
+        // 62 % near-white tint.
+        function test_folderPanelKeepsLabelsLegible() {
+            const fv = openFolderOf(3)
+            const m = find(fv, "folderPanelMaterial")
+            verify(m, "panel material")
+            verify(m.spec.darkStyle, "dark stand-ins without blur")
+            verify(m.spec.solid.hslLightness < 0.2, "solid " + m.spec.solid)
+            if (m.effectsAvailable && m.tint !== undefined) {
+                verify(m.tintColor.a <= 0.35 + 1e-6, "veil alpha " + m.tintColor.a)
+            }
+        }
+
         function test_folderPanelSizeIndependentOfCount() {
             let fv = openFolderOf(2)
             const a = fv.panelRect
