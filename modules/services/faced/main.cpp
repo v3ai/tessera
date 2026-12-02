@@ -5,6 +5,8 @@
 //   tessera-faced --self-test  device check: camera, formats, timings; writes no file
 //
 // Config: ~/.config/tessera/faced.conf  ([camera] id=, rotation=; [match] threshold=)
+//   rotation= is the counter-clockwise turn that makes the delivered frames upright (libcamera's
+//   meaning of properties::Rotation); leave it out to use what libcamera reports.
 // Models: $TESSERA_FACE_MODELS or <datadir>/tessera/face
 // Templates: $XDG_DATA_HOME/tessera/face/templates.json (0600)
 #include "camera_libcamera.h"
@@ -20,6 +22,7 @@
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QTimer>
+#include <QTransform>
 
 #include <cstdio>
 
@@ -100,11 +103,23 @@ int selfTest(LibcameraSource &camera, OpenCvFaceModel &model)
     out << "stream: " << info.value(QStringLiteral("format")).toString() << " "
         << info.value(QStringLiteral("width")).toInt() << "x" << info.value(QStringLiteral("height")).toInt()
         << ", time to first frame " << firstFrameMs << " ms, " << frames.size() << " frames\n";
+    out << "location: " << info.value(QStringLiteral("location")).toString() << ", frames turned upright by: "
+        << info.value(QStringLiteral("orientation")).toString() << "\n";
+    out << "exposure controls: " << info.value(QStringLiteral("controls")).toString() << "\n";
+    out << "auto exposure: " << info.value(QStringLiteral("ae")).toString() << "\n";
     if (frames.isEmpty())
         return 4;
-    double detMs = 0, embMs = 0;
-    int embedded = 0, withFace = 0;
-    for (const QImage &f : std::as_const(frames)) {
+    // The engine's own path (6.2): upright, then lifted when dark. The same frames turned upside down
+    // show how much the orientation matters to the detector.
+    const FramePrep::Orientation orientation = camera.orientation();
+    double detMs = 0, embMs = 0, lumaIn = 0, lumaOut = 0;
+    int embedded = 0, withFace = 0, withFaceTurned = 0, lifted = 0;
+    for (const QImage &raw : std::as_const(frames)) {
+        QImage f = FramePrep::upright(raw, orientation);
+        const FramePrep::Normalised n = FramePrep::normalise(f);
+        lumaIn += n.before;
+        lumaOut += n.after;
+        lifted += n.applied ? 1 : 0;
         const QList<Detection> d = model.detect(f);
         detMs += model.detectMs();
         if (!d.isEmpty()) {
@@ -113,8 +128,16 @@ int selfTest(LibcameraSource &camera, OpenCvFaceModel &model)
             embMs += model.embedMs();
             ++embedded;
         }
+        if (!model.detect(f.transformed(QTransform().rotate(180))).isEmpty())
+            ++withFaceTurned;
     }
-    out << "frames with a face: " << withFace << "/" << frames.size() << "\n";
+    out << QStringLiteral("mean luma: %1 from the camera, %2 after lifting (%3/%4 frames lifted)\n")
+               .arg(lumaIn / frames.size(), 0, 'f', 0)
+               .arg(lumaOut / frames.size(), 0, 'f', 0)
+               .arg(lifted)
+               .arg(frames.size());
+    out << "frames with a face: " << withFace << "/" << frames.size() << " (turned upside down: "
+        << withFaceTurned << "/" << frames.size() << ")\n";
     out << QStringLiteral("detector (YuNet): %1 ms per frame\n").arg(detMs / frames.size(), 0, 'f', 1);
     if (embedded)
         out << QStringLiteral("recogniser (SFace): %1 ms per face\n").arg(embMs / embedded, 0, 'f', 1);

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "facecore.h"
+#include "frameprep.h"
 
 #include <QDBusConnection>
 #include <QDBusContext>
@@ -57,6 +58,8 @@ public:
 };
 
 // The front camera. start()/stop() run on the engine's thread; frames may arrive on any thread.
+// Frames come as the sensor delivers them (RGB, possibly downscaled); the engine turns them upright
+// by orientation() and lifts dark ones (FramePrep) on its worker, for the networks and the preview alike.
 class FrameSource : public QObject
 {
     Q_OBJECT
@@ -64,12 +67,14 @@ public:
     enum OpenResult { Opened, Busy, Failed, NoCamera };
     using QObject::QObject;
     virtual bool found() const = 0;
-    virtual QVariantMap info() const = 0; // cameraId, size, format, rotation
+    virtual QVariantMap info() const = 0; // cameraId, size, format, rotation, orientation
     virtual OpenResult start() = 0;       // acquire + configure + start; one try, never a retry loop
     virtual void stop() = 0;              // stop + release, within 100 ms
     virtual bool running() const = 0;
+    // How the frames of the current stream sit (valid after start()).
+    virtual FramePrep::Orientation orientation() const { return {}; }
 Q_SIGNALS:
-    void frameReady(const QImage &frame, qint64 tMs); // upright RGB888
+    void frameReady(const QImage &frame, qint64 tMs); // as captured, see orientation()
     void failed(bool busy);
 };
 
@@ -163,14 +168,16 @@ Q_SIGNALS:
     // C++ side (tests): an enrolment progress / finish was sent.
     void enrolProgressSent(uint session, uint scan, const QByteArray &ticks, const QString &guidance);
     void enrolFinishedSent(uint session, bool ok, const QString &reason);
-    void previewSent(uint session, int bytes);
+    void previewSent(uint session, int bytes, const QByteArray &jpeg);
     void frameAnalyzed(qint64 tMs);
 
 private:
     struct Analysis {
         qint64 t = 0;
         QSize frameSize;
-        double luma = 0;
+        double luma = 0;     // judged luma (FramePrep::judgedLuma)
+        double rawLuma = 0;  // as the camera delivered it
+        bool lifted = false; // FramePrep::normalise brightened the frame
         int faces = 0;
         Detection face;
         double widthFraction = 0;
@@ -218,6 +225,7 @@ private:
     qint64 m_lastEmbedT = -1000;
     qint64 m_lastPreviewT = -1000;
     qint64 m_lastProgressT = -1000;
+    bool m_logFrame = false; // log the first analysed frame of an enrolment (orientation, light)
     uint m_nextId = 1;
     std::unique_ptr<ScanSession> m_scan;
     std::unique_ptr<EnrolSession> m_enrol;
