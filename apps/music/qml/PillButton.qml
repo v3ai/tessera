@@ -4,6 +4,9 @@ import Tessera.Kit
 // Tinted button with one of the app glyphs ("play", "shuffle", ...). KitButton only knows Kit icons.
 Item {
     id: root
+    Accessible.role: Accessible.Button
+    Accessible.name: text
+    Accessible.onPressAction: root.clicked()
     property string text
     property string glyph
     property color tint: KitTheme.pink

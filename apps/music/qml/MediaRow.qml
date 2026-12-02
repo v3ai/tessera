@@ -6,6 +6,10 @@ import TesseraApp.Music
 // Works inside GroupedListView cells and ListSection (it takes isFirst / isLast / cornerRadius).
 Item {
     id: row
+    Accessible.role: Accessible.Button
+    Accessible.name: [row.title, row.subtitle, row.value].filter(s => s !== "").join(", ")
+    Accessible.selected: row.active
+    Accessible.onPressAction: row.clicked()
     property string title
     property string subtitle
     property string value

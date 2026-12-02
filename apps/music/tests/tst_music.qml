@@ -169,6 +169,19 @@ TestCase {
 
     // ---------------------------------------------------------------- playback from pages
 
+    function test_transportControlsAreAccessible() {
+        const c = make()
+        const album = openFirstAlbum(c)
+        const play = find(album, "playButton")
+        compare(play.Accessible.role, Accessible.Button)
+        verify(play.Accessible.name !== "")
+        mouseClick(play)
+        tryVerify(() => c.mini.visible && c.mini.opacity === 1, 2000)
+        const next = find(c.mini, "miniNext")
+        compare(next.Accessible.role, Accessible.Button)
+        compare(next.Accessible.name, "Next")
+    }
+
     function test_albumPlayButtonStartsPlaybackAndShowsMiniPlayer() {
         const c = make()
         const album = openFirstAlbum(c)

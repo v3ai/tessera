@@ -440,6 +440,7 @@ Item {
             MediaSlider {
                 id: scrubber
                 objectName: "scrubber"
+                accessibleName: qsTr("Playback position")
                 width: parent.width
                 height: 44
                 value: Player.duration > 0 ? Player.position / Player.duration : 0
@@ -521,6 +522,7 @@ Item {
             }
             MediaSlider {
                 objectName: "volumeSlider"
+                accessibleName: qsTr("Volume")
                 x: 24
                 width: parent.width - 48
                 height: 44

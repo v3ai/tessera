@@ -5,6 +5,9 @@ import TesseraApp.Music
 // A square album cover with title and artist under it (grids).
 Item {
     id: tile
+    Accessible.role: Accessible.Button
+    Accessible.name: [tile.album.title ?? "", tile.showArtist ? (tile.album.artist ?? "") : ""].filter(s => s !== "").join(", ")
+    Accessible.onPressAction: tile.clicked()
     property var album: ({})
     property bool showArtist: true
     readonly property real cover: width

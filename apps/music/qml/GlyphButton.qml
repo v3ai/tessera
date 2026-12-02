@@ -5,7 +5,12 @@ import Tessera.Kit
 //   GlyphButton { glyph: "next"; size: 28; onClicked: Player.next() }
 Item {
     id: root
+    Accessible.role: Accessible.Button
+    Accessible.name: accessibleName !== "" ? accessibleName : glyph
+    Accessible.checked: highlighted
+    Accessible.onPressAction: root.clicked()
     property string glyph
+    property string accessibleName            // what a screen reader says ("Next")
     property real size: 28
     property color color: KitTheme.label
     property bool highlighted: false          // toggled on: tinted pill behind the glyph

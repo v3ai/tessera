@@ -8,7 +8,14 @@ import Tessera.Kit
 //   MediaSlider { value: Player.volume; onMoved: (v) => Player.volume = v }
 Item {
     id: root
+    // Spoken as an adjustable value; increase / decrease step 5 percent and report like a finger.
+    Accessible.role: Accessible.Slider
+    Accessible.name: accessibleName
+    Accessible.description: Math.round(KitMotion.clamp(value, 0, 1) * 100) + "%"
+    Accessible.onIncreaseAction: { const v = KitMotion.clamp(value + 0.05, 0, 1); moved(v); released(v) }
+    Accessible.onDecreaseAction: { const v = KitMotion.clamp(value - 0.05, 0, 1); moved(v); released(v) }
     property real value: 0                  // 0..1 shown at rest
+    property string accessibleName: qsTr("Slider")
     readonly property real shownValue: dragging ? _drag : KitMotion.clamp(value, 0, 1)
     readonly property bool dragging: _active
     readonly property alias track: track

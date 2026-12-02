@@ -162,6 +162,7 @@ Item {
         GlyphButton {
             id: nextButton
             objectName: "miniNext"
+            accessibleName: qsTr("Next")
             x: parent.width - width - 8
             anchors.verticalCenter: parent.verticalCenter
             width: 44
