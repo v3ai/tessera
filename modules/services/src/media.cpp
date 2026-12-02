@@ -5,6 +5,7 @@
 #include "propwatcher.h"
 #include "registry.h"
 #include "session.h"
+#include "shellstate.h"
 #include "sysbus.h"
 
 #include <QDBusConnection>
@@ -18,6 +19,8 @@
 #include <QDateTime>
 #include <QJSEngine>
 #include <QTimer>
+
+#include <cmath>
 
 namespace {
 const QString kPrefix = QStringLiteral("org.mpris.MediaPlayer2.");
@@ -60,10 +63,20 @@ Media::Media(QObject *parent)
     , m_canGoPrevious(true)
 {
     Registry::instance()->registerObject(QStringLiteral("Media"), this);
+    // Local clock between D-Bus polls. The position is shown in whole seconds, so it ticks
+    // once a second, exactly when the next whole second of the track begins (every change
+    // re-renders the shell, also where the position is not on screen). It re-syncs with the
+    // player every 5 s, on Seeked and on wake, and stands still while the screen is off.
     m_positionTimer = new QTimer(this);
-    // Local clock between D-Bus polls: advance every 250 ms, re-sync every 5 s and on Seeked.
-    m_positionTimer->setInterval(250);
+    m_positionTimer->setSingleShot(true);
+    m_positionTimer->setTimerType(Qt::PreciseTimer);
     connect(m_positionTimer, &QTimer::timeout, this, &Media::tickPosition);
+    connect(ShellState::instance(), &ShellState::screenOnChanged, this, [this] {
+        const bool wasTicking = m_positionTimer->isActive();
+        updateTicker();
+        if (!wasTicking && m_positionTimer->isActive())
+            pollPosition();   // the player went on while we did not count
+    });
     if (!Session::instance()->mock())
         startReal();
 }
@@ -290,23 +303,38 @@ void Media::showActive()
     if (p->player->properties().contains(QStringLiteral("Position")))
         setIf(m_position, p->player->value(QStringLiteral("Position")).toLongLong() / 1e6, &Media::positionChanged);
     pollPosition();
-    if (m_playing) {
-        if (!m_positionTimer->isActive())
-            m_clock.restart();
-        m_positionTimer->start();
-    } else
+    updateTicker();
+}
+
+void Media::updateTicker()
+{
+    if (m_backend != QLatin1String("mpris") || !m_playing || !m_hasPlayer
+        || !ShellState::instance()->property("screenOn").toBool()) {
         m_positionTimer->stop();
+        return;
+    }
+    if (!m_positionTimer->isActive())
+        m_clock.restart();
+    scheduleTick();
+}
+
+void Media::scheduleTick()
+{
+    // Just past the next whole second of the track (5 ms late rather than a hair early).
+    const qreal frac = m_position - std::floor(m_position);
+    const int ms = int(std::ceil((1.0 - frac) * 1000.0)) + 5;
+    m_positionTimer->start(qBound(20, ms, 1005));
 }
 
 void Media::tickPosition()
 {
     const qreal dt = m_clock.restart() / 1000.0;
-    if (++m_ticks % 20 == 0) {
-        pollPosition();
+    if (!m_playing)
         return;
-    }
-    if (m_playing)
-        setIf(m_position, m_length > 0 ? qMin(m_length, m_position + dt) : m_position + dt, &Media::positionChanged);
+    setIf(m_position, m_length > 0 ? qMin(m_length, m_position + dt) : m_position + dt, &Media::positionChanged);
+    if (++m_ticks % 5 == 0)
+        pollPosition();
+    scheduleTick();
 }
 
 void Media::onSeeked()
@@ -332,5 +360,7 @@ void Media::pollPosition()
             return;
         m_clock.restart();
         setIf(m_position, r.value().variant().toLongLong() / 1e6, &Media::positionChanged);
+        if (m_positionTimer->isActive())
+            scheduleTick();   // realign with the player's own second boundaries
     });
 }

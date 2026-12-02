@@ -1,2 +1,7 @@
 enable tinydm.service
 enable systemd-timesyncd.service
+# mDNS service discovery: nothing in Tessera uses it, and its daemon wakes on
+# every multicast packet on Wi-Fi (packaging/pmos/README.md, "Device tuning").
+# Presets are read in file order, so this wins over 90-base.preset's enable.
+disable avahi-daemon.service
+disable avahi-daemon.socket

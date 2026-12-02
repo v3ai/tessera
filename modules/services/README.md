@@ -165,7 +165,8 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 
 - Battery/Display/Rotation use `PropWatcher` (GetAll + PropertiesChanged + service-owner watch); Media tracks every `org.mpris.MediaPlayer2.*` on the session bus and follows the one that started playing last. Absent services give `backend "none"` / `available false` and recover when the service appears.
 - Brightness (backlight and torch LED) goes through logind `Session.SetBrightness` asynchronously; if logind refuses, the sysfs attribute is written directly.
-- Audio shells out to `wpctl` (falls back to `pactl`), coalescing volume writes to one call per 40 ms, and follows external changes through `pactl subscribe`.
+- Audio shells out to `wpctl` (falls back to `pactl`), coalescing volume writes to one call per 40 ms, and follows external changes through `pactl subscribe` (only sink and server events re-read the volume; stream, client and source traffic is ignored).
+- Idle cost (`tst_idlewakeups`): the light sensor and the accelerometer are claimed only while the screen is on; `Media.position` ticks once a second at the track's whole seconds (re-synced every 5 s) and stands still while the screen is off; the brightness poll stops while the panel is dark. With the screen off no backend timer runs.
 - Test hooks: `TESSERA_SYSTEM_BUS` / `TESSERA_SESSION_BUS` (bus address), `TESSERA_SYSFS_ROOT`, `TESSERA_WPCTL` / `TESSERA_PACTL`. `tst_systembackends` runs fake UPower, logind, sensor proxy, MPRIS players and wpctl on a private dbus-daemon.
 - The C++ class behind QML `Display` is `DisplayService` (the X11 `Display` typedef clashes with Qt's GUI headers).
 

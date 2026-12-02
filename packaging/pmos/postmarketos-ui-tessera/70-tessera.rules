@@ -3,3 +3,7 @@
 # a fallback for the display backlight and the torch/flash LED (flashlight).
 SUBSYSTEM=="backlight", ACTION=="add|change", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod g+w /sys/class/backlight/%k/brightness"
 SUBSYSTEM=="leds", KERNEL=="*flash*|*torch*", ACTION=="add|change", RUN+="/bin/chgrp video /sys/class/leds/%k/brightness", RUN+="/bin/chmod g+w /sys/class/leds/%k/brightness"
+# GPU clock (msm devfreq, simple_ondemand): look at the GPU load every 25 ms
+# instead of 50 ms, so the clock follows the start of a touch animation within
+# about two frames (packaging/pmos/README.md, "Device tuning").
+SUBSYSTEM=="devfreq", KERNEL=="*.gpu", ACTION=="add|change", ATTR{polling_interval}="25"

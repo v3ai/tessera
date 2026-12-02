@@ -40,6 +40,17 @@ subsystem. `iio-sensor-proxy` and `upower` must be running (postmarketOS
 packages `iio-sensor-proxy`, `upower`, `wireplumber`, `pipewire-tools` for
 `wpctl`).
 
+## 6. Bind Media.position only while it is shown (lockscreen)
+
+`LockMediaPlatter` binds `Media.position` for its elapsed/remaining labels and the bar,
+also while the lock screen is hidden (unlocked). `Media.position` now changes once a
+second while playing (at the track's whole seconds) and not at all while the screen is
+off, but each change still renders the whole shell once, also on the home screen or in
+an app (idle shell with a player playing: 1 frame/s; was 4). Please read it only while
+the platter is on screen, e.g. `readonly property real shownPosition: scrubbing ?
+_scrubPosition : (root.visible && ShellState.locked ? Media.position : _frozen)`, or
+let services know who watches (a `Media.trackPosition` counter could be added on request).
+
 ## Core status (core/requests wave)
 
 - Apply `ShellState.orientation`: **deferred.** Rotating the UI root also needs compositor output and client configure rotation; too large to do safely without a device.

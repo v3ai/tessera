@@ -14,7 +14,8 @@ class QTimer;
 
 // Backlight: logind SetBrightness on /sys/class/backlight/* (direct sysfs write
 // as fallback), optional auto-brightness from iio-sensor-proxy's ambient light
-// sensor, night shift flag. `backend` is "mock", "sysfs" or "none".
+// sensor (claimed only while auto-brightness is on and the panel is lit), night
+// shift flag. `backend` is "mock", "sysfs" or "none".
 // Registered in Registry as "Display".
 class DisplayService : public QObject
 {

@@ -148,6 +148,16 @@ QVariantList Audio::parsePactlSinks(const QString &shortList, const QString &def
     return out;
 }
 
+bool Audio::subscribeEventMatters(const QString &events)
+{
+    // "Event 'change' on sink #47" (volume, mute, ports) and "... on server #-1" (default
+    // sink) matter. Streams ("sink-input", "source-output"), clients, sources, modules and
+    // cards come and go with every sound played and never change the output volume; each
+    // refresh spawns two wpctl processes (each a full PipeWire registry sync).
+    static const QRegularExpression re(QStringLiteral(R"(\bon (?:sink|server) #)"));
+    return re.match(events).hasMatch();
+}
+
 void Audio::runTool(const QStringList &args, const std::function<void(const QString &)> &done)
 {
     auto *p = new QProcess(this);
@@ -244,7 +254,7 @@ void Audio::watchChanges(const QString &pactl)
     connect(m_subscribe, &QProcess::readyReadStandardOutput, this, [this] {
         m_subscribeFailures = 0;
         const QString s = QString::fromUtf8(m_subscribe->readAllStandardOutput());
-        if (!m_pushing && (s.contains(QLatin1String("sink")) || s.contains(QLatin1String("server"))))
+        if (!m_pushing && subscribeEventMatters(s))
             m_refreshTimer->start();
     });
     m_subscribe->start(pactl, {QStringLiteral("subscribe")});

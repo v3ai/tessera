@@ -2,7 +2,7 @@
 maintainer="Tessera developers <tessera@example.invalid>"
 pkgname=postmarketos-ui-tessera
 pkgver=0.1.0
-pkgrel=2
+pkgrel=3
 pkgdesc="(Wayland) Tessera, a touch-first phone shell (experimental)"
 url="https://example.invalid/tessera" # placeholder until the project is published
 arch="noarch"
@@ -87,6 +87,10 @@ source="
 	70-tessera.rules
 	session.conf
 	tessera.preset
+	50-tessera-tinydm.conf
+	50-tessera-journald.conf
+	50-tessera-tuning.tmpfiles
+	tessera-session-boost
 	50-tessera-time.rules
 	50-tessera-timesyncd.conf
 	30-tessera-splash.conf
@@ -110,6 +114,12 @@ package() {
 		"$pkgdir"/usr/lib/systemd/system-preset/50-tessera.preset
 	install -Dm644 "$srcdir"/50-tessera-time.rules \
 		"$pkgdir"/usr/share/polkit-1/rules.d/50-tessera-time.rules
+
+	# Device tuning (packaging/pmos/README.md, "Device tuning"): THP madvise
+	# (tmpfiles), GPU devfreq polling (70-tessera.rules), avahi off at boot
+	# (preset). The systemd-only parts are in _systemd().
+	install -Dm644 "$srcdir"/50-tessera-tuning.tmpfiles \
+		"$pkgdir"/usr/lib/tmpfiles.d/50-tessera-tuning.conf
 
 	local theme="$pkgdir"/usr/share/plymouth/themes/tessera
 	install -Dm644 "$srcdir"/tessera.plymouth "$theme"/tessera.plymouth
@@ -150,9 +160,22 @@ _systemd() {
 		"
 	install -Dm644 "$srcdir"/50-tessera-timesyncd.conf \
 		"$subpkgdir"/usr/lib/systemd/timesyncd.conf.d/50-tessera.conf
+
+	# The session's cgroup (tinydm.service): CPU weight, oomd preference and the
+	# uclamp touch boost; a smaller journal.
+	install -Dm644 "$srcdir"/50-tessera-tinydm.conf \
+		"$subpkgdir"/usr/lib/systemd/system/tinydm.service.d/50-tessera.conf
+	install -Dm755 "$srcdir"/tessera-session-boost \
+		"$subpkgdir"/usr/libexec/tessera/tessera-session-boost
+	install -Dm644 "$srcdir"/50-tessera-journald.conf \
+		"$subpkgdir"/usr/lib/systemd/journald.conf.d/50-tessera.conf
 }
 
 sha512sums="
+SKIP
+SKIP
+SKIP
+SKIP
 SKIP
 SKIP
 SKIP

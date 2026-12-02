@@ -74,6 +74,8 @@ private:
     void showActive();
     void pollPosition();
     void tickPosition();
+    void updateTicker();
+    void scheduleTick();
     QElapsedTimer m_clock;
     int m_ticks = 0;
     template<class T> void setIf(T &member, const T &v, void (Media::*sig)());

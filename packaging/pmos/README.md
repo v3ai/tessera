@@ -191,6 +191,127 @@ line overrides it). To go back to pmos-spin, mask the drop-in with an empty
 `/etc/kernel-cmdline.d/30-tessera-splash.conf` (UAPI drop-ins in `/etc`
 replace same-named ones in `/usr/lib`) and run `sudo mkinitfs`.
 
+## Device tuning
+
+What `postmarketos-ui-tessera` changes on the system so the phone feels fast, why,
+and how to check each change on the phone. The source of the first device run's
+numbers is the diagnostics bundle of 2026-11-30 (Mesa 26.3.1, kernel 7.3, Qt 6.12,
+systemd 262, 7.4 GB RAM).
+
+| Change | File (installed as) | Why |
+|---|---|---|
+| Touch boost: `cpu.uclamp.min` 20 % for the session's cgroup | `50-tessera-tinydm.conf` (`/usr/lib/systemd/system/tinydm.service.d/50-tessera.conf`), `tessera-session-boost` (`/usr/libexec/tessera/`) | The kernel has no input boost. After idle, schedutil's load average starts near zero, so the first frames of a gesture can run on the idle clock for tens of milliseconds until it climbs (PELT half-life 32 ms). With uclamp (the kernel has `CONFIG_UCLAMP_TASK_GROUP=y`) any runnable thread of the compositor or an app counts as at least 20 % of the capacity scale: an A55 core then runs at roughly two thirds of its top clock instead of its lowest, and the scheduler places the thread on a core that fits. An idle session has no runnable threads, so it costs nothing at rest. The parent `system.slice` is raised too (a child's floor is capped by its parent's); its other services keep requesting 0. |
+| `CPUWeight=400` for `tinydm.service` | same drop-in | When the CPUs are contended (apk and its triggers, mkinitfs, the Waydroid container, ...), the session (compositor + apps) gets four times the share of any other system service. Also enables the cpu controller that uclamp needs. Nothing is reniced: apps inherit the compositor's nice value, so a nice value would leak into them. |
+| `ManagedOOMPreference=avoid` for `tinydm.service` | same drop-in | postmarketOS turns on systemd-oomd for `system.slice` (kill above 80 % memory pressure). The session is one cgroup there; oomd now picks any other cgroup first. earlyoom is not installed. |
+| Transparent huge pages `always` -> `madvise` | `50-tessera-tuning.tmpfiles` (`/usr/lib/tmpfiles.d/50-tessera-tuning.conf`) | The FP4 kernel is built with THP `always`: every large anonymous mapping of tessera and of each app (190-340 MB RSS each on the first run, tessera 603 MB) is backed by 2 MB pages, zeroed in one go on first touch (stalls while apps start) and inflating resident memory. `madvise` is what most distributions use. |
+| GPU devfreq polling 50 ms -> 25 ms | `70-tessera.rules` (`/usr/lib/udev/rules.d/`) | msm's `simple_ondemand` re-evaluates the GPU load every 50 ms; at 25 ms the clock follows the start of an animation within about two frames. msm already restores the last clock when the GPU wakes, so this only shortens the first ramp. |
+| avahi-daemon not started at boot | `tessera.preset` (`/usr/lib/systemd/system-preset/50-tessera.preset`) | mDNS discovery: nothing in Tessera uses it, and it wakes on every multicast packet on Wi-Fi. Presets apply on a fresh install; on an installed phone run `sudo systemctl disable --now avahi-daemon.socket avahi-daemon.service`. |
+| journald: 256 MB total, 32 MB files, 48 MB in `/run` | `50-tessera-journald.conf` (`/usr/lib/systemd/journald.conf.d/50-tessera.conf`) | postmarketOS allows 1 GB. Smaller files keep rotation, vacuuming and the boot-time flush short, so journald does not stall services that log through it. Tessera itself logs to `~/.local/state/tinydm.log`. |
+| A warning in `tinydm.log` when `LIBGL_ALWAYS_SOFTWARE`, `QT_QUICK_BACKEND`, `QSG_RHI_PREFER_SOFTWARE_RENDERER`, `GALLIUM_DRIVER` or `MESA_LOADER_DRIVER_OVERRIDE` is set | `tessera-session` (shell/session) | Any of them can put the shell and every app (they inherit tessera's environment) on llvmpipe. |
+
+The systemd parts (drop-ins, boost script, journald) are in the `-systemd` subpackage; THP,
+the udev rule and the preset are in the main package. On OpenRC images the cgroup tweaks do
+not exist.
+
+In the shell itself (modules/services, `tst_idlewakeups`): the light sensor and the
+accelerometer are claimed only while the screen is on (iio-sensor-proxy then stops reading
+them), `Media.position` ticks once a second instead of four times and not at all while the
+screen is off (every tick re-rendered the whole shell, also unlocked, because the lock screen
+platter binds it), the brightness poll stops while the panel is dark, and `pactl subscribe`
+stream/client events no longer spawn `wpctl`.
+
+### Checked and left as they are
+
+- Render loop: Qt's default on eglfs is the threaded loop with vsync (swap interval 1),
+  KMS atomic is on (`QT_QPA_EGLFS_KMS_ATOMIC=1` from `tessera-session`), no MSAA
+  (`QSG_SAMPLES` unset), depth and stencil buffers stay (the opaque pass uses the depth
+  test to skip overdraw; on the Adreno tiler they live in GMEM). Program binaries are
+  cached on disk by Qt and Mesa (`~/.cache/qtshadercache-*`, `~/.cache/mesa_shader_cache*`).
+- Client buffers: the compositor offers `linux-dmabuf-v1` (shell, `ClientBuffers`): Mesa 26
+  has no `EGL_WL_bind_wayland_display`, and the first run's compositor had no GPU buffer path
+  for apps at all.
+- Mesa: no debug variables in the profile or the session (`/etc/profile.d`, systemd --user
+  environment).
+- CPU governor: schedutil on both clusters (kernel default). I/O scheduler: kernel default
+  for UFS (mq-deadline; BFQ is not built).
+- Memory: zram swap from `postmarketos-zram-swap` (150 % of RAM, zstd, priority 300) with
+  `vm.swappiness=180`, `vm.page-cluster=0`, `vm.min_free_kbytes=100000` already set by
+  `zramstart`. (lz4 would swap in faster than zstd on the A55s; that is a deviceinfo setting,
+  `deviceinfo_zram_swap_algo`, not ours.) `CONFIG_LRU_GEN` (MGLRU) is not built.
+- Services left running on purpose: ModemManager, NetworkManager, wpa_supplicant, bluetooth,
+  logind, PipeWire/WirePlumber/pipewire-pulse, callaudiod and its idle-suspend workaround,
+  rmtfs, tqftpserv, hexagonrpcd (sensors), 81voltd (IMS), q6voiced, routewrangler,
+  iio-sensor-proxy, feedbackd, upower, polkit, sshd and unudhcpd (USB debugging),
+  systemd-resolved/timesyncd/oomd, waydroid-container (tessera-android's choice).
+  Socket-activated units (systemd-report*, ...) cost nothing until used.
+
+### Numbers
+
+Measured on the development host (the phone was not reachable); the shell numbers are
+counts, so they carry over, only their cost per event is 3-5 times higher on the phone.
+
+| What | Before | After | How |
+|---|---|---|---|
+| Sensor reports to the shell per second, screen off (auto-brightness on, rotation unlocked) | 40 | 0 | `tst_idlewakeups`, fake sensor proxy at 20 Hz per claimed sensor |
+| `Media.position` changes per second while playing, screen on / off | 4 / 4 | 1 / 0 | `tst_idlewakeups` |
+| Frames rendered by the idle shell (home screen) in 2 s with a player playing | 8 | 2 | `tst_idleframes` on real backends with a fake MPRIS player |
+| Backend timers running with the screen off | 2 (5 s brightness poll, 250 ms position) | 0 | `tst_idlewakeups` |
+| `wpctl` processes for 2 s of stream traffic | 2 | 0 | `tst_idlewakeups`, fake `pactl subscribe` |
+| Whole nested shell, 10 s idle on the home screen, music playing: frames/s screen on / off | - | 2.1 / 1.1 | `QSG_RENDER_TIMING=1`; the 1.1 left with the screen off is `Clock`'s 1 s timer, the same without music (core request) |
+| Touch boost, THP, devfreq, CPU weight, avahi, journald | - | - | device only, see below |
+
+### Check on the phone
+
+Everything applies at the next boot. On a running phone after `apk upgrade`:
+`sudo systemctl daemon-reload`, `sudo systemd-tmpfiles --create
+/usr/lib/tmpfiles.d/50-tessera-tuning.conf`, `sudo udevadm trigger -s devfreq`,
+`sudo systemctl restart systemd-journald`, then restart the session
+(`sudo systemctl restart tinydm`).
+
+```sh
+# Touch boost and CPU weight (the session is tinydm.service)
+systemctl show tinydm -p CPUWeight -p ManagedOOMPreference -p DropInPaths
+cat /sys/fs/cgroup/system.slice/tinydm.service/cpu.uclamp.min     # 20.00
+cat /sys/fs/cgroup/system.slice/cpu.uclamp.min                    # 20.00
+journalctl -b -u tinydm | grep tessera-session-boost              # "cpu.uclamp.min 20% for ..."
+# Effect: CPU clocks during a scroll vs. idle (big cluster is policy6)
+watch -n 0.2 cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq
+
+# THP
+cat /sys/kernel/mm/transparent_hugepage/enabled                    # always [madvise] never
+grep AnonHugePages /proc/$(pidof tessera)/smaps_rollup             # ~0 kB after a reboot
+ps -o pid,rss,args | grep -e tessera                               # compare RSS with the table above
+
+# GPU clock
+cat /sys/class/devfreq/3d00000.gpu/polling_interval                # 25
+cat /sys/class/devfreq/3d00000.gpu/governor                        # simple_ondemand
+cat /sys/class/devfreq/3d00000.gpu/trans_stat                      # time per clock; idle should sit low
+
+# Apps render on the GPU (an fd on renderD128 with GPU time; llvmpipe apps have none)
+for p in $(pidof tessera) $(pgrep tessera-app); do
+    echo "$p $(cat /proc/$p/comm): $(grep -h drm-engine-gpu /proc/$p/fdinfo/* 2>/dev/null | head -1)"
+done
+grep "client buffers" ~/.local/state/tinydm.log                    # linux-dmabuf-v1
+# Renderer and render loop: uncomment QSG_INFO=1 in /etc/tessera/session.conf, restart the
+# session, then: grep -i -e "renderer" -e "render loop" ~/.local/state/tinydm.log  (FD619)
+
+# Services and journal
+systemctl is-enabled avahi-daemon.service avahi-daemon.socket      # disabled
+journalctl --disk-usage                                            # <= 256M
+systemd-analyze blame | head -20                                   # boot time per unit
+systemd-analyze critical-chain tinydm.service
+
+# Idle: nothing should wake much with the screen off (run over ssh, screen off)
+top -b -n 2 -d 10 | head -30                                       # tessera ~0 %
+cat /sys/class/devfreq/3d00000.gpu/cur_freq                        # lowest clock, not 800 MHz
+```
+
+To undo a change: `systemctl edit tinydm` (empty `ExecStartPost=` / `CPUWeight=`), an empty
+`/etc/tmpfiles.d/50-tessera-tuning.conf`, an empty `/etc/udev/rules.d/70-tessera.rules`
+(that also drops the backlight group rule) or an empty
+`/etc/systemd/journald.conf.d/50-tessera.conf`; files in `/etc` replace same-named ones in
+`/usr/lib`.
+
 ## Build for aarch64 (Fairphone 4)
 
 Prerequisite: an initialised pmbootstrap (`pmbootstrap init`, device
@@ -378,12 +499,13 @@ Checked for musl, BusyBox and no-ICU assumptions:
 
 ## Session and helper tests
 
-Two shell tests use fakes for tessera, systemctl, D-Bus, xwayland-satellite and
-waydroid and run on any host:
+Shell tests with fakes for tessera, systemctl, D-Bus, xwayland-satellite,
+waydroid and the cgroup tree; they run on any host:
 
 ```sh
 sh shell/session/tests/session_env_test.sh shell/session [busybox sh]
 sh packaging/android/tests/android_setup_test.sh packaging/android/tessera-android-setup
+sh packaging/pmos/tests/session_boost_test.sh packaging/pmos/postmarketos-ui-tessera/tessera-session-boost [busybox sh]
 ```
 
 They are not in ctest yet (registration requested in `docs/core-requests/packaging.md`).
