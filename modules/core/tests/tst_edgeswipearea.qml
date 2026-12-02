@@ -215,7 +215,9 @@ Item {
                 t.move(0, root, 200, 845 - i * 15).commit()
                 wait(16)
             }
-            fuzzyCompare(bottom.distance, 60, 1)
+            // Touch moves are compressed to the next frame; a slow host delivers late.
+            tryVerify(function () { return Math.abs(bottom.distance - 60) <= 1 }, 1000 * Session.timeoutScale,
+                      "last move delivered: " + bottom.distance)
             t.release(0, root, 200, 765).commit()
             fuzzyCompare(bottom.distance, 80, 1)
             mousePress(root, 200, 845)

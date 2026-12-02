@@ -19,6 +19,9 @@ if(TESSERA_BUILD_TESTS)
              --out "${CMAKE_BINARY_DIR}/test-shots/script.png")
     set_tests_properties(shot.shell shot.component shot.script PROPERTIES
         LABELS "shot" ENVIRONMENT "${TESSERA_TEST_ENV}" TIMEOUT 60)
+    # The scripted 200 ms flick must arrive in real time to read as a flick
+    # home; under emulation (package check, -LE timing) it reads as a pause.
+    set_tests_properties(shot.script PROPERTIES LABELS "shot;timing")
 
     # The GL path the phone uses (Material blur/masks, ShaderEffectSource):
     # private Xvfb + GLX/llvmpipe. Only registered when Xvfb is installed.
