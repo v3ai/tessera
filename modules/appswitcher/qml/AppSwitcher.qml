@@ -1032,19 +1032,66 @@ Item {
     property real quickBase: 0
     property real pauseD: 0
 
+    // Gesture thresholds (docs/specs/gestures-home-bar.md section 2), in points
+    // and pt/s. Values marked (est.) in the spec are to be tuned on the phone.
+    readonly property QtObject tune: QtObject {
+        readonly property real classifyDistance: 10   // direction decided after this much travel
+        readonly property real quickCone: 1.0         // quick switch: |l| >= cone x up (45 degrees)
+        readonly property real quickMaxUp: 50         // ... and less than this far up
+        readonly property real quickMinLateral: 5     // a move straight down is no quick switch
+        readonly property real homeMinVelocity: 100   // home: moving up at least this fast,
+        readonly property real homeMinProjection: 120 // ... coming to rest at least this far up,
+        readonly property real homeMinDistance: 24    // ... after at least this much travel
+        readonly property real backVelocity: -250     // moving down this fast: back into the app
+        readonly property real switcherMaxSpeed: 100  // still finger (not armed): switcher ...
+        readonly property real switcherMinDistance: 110 // ... from this far up
+        readonly property real liftGuardMs: 80        // release this soon after arming ...
+        readonly property real liftGuardSpeed: 600    // ... after this speed: a flick, not a pause
+        readonly property real armedHomeVelocity: 900 // armed: a flick this fast still goes home
+        readonly property real quickCommitFraction: 0.4 // quick switch: projected past 0.4 card steps
+        readonly property real quickMinOffset: 16     // ... and moved this far
+        readonly property real quickMinVelocity: 300  // ... or flicked this fast
+        readonly property real arcMinVelocity: 300    // arc switch: sideways at least this fast,
+        readonly property real arcVelocityRatio: 0.7  // ... and at least 0.7 x the upward speed,
+        readonly property real arcCommitFraction: 0.4 // ... projected past 0.4 W
+        readonly property real homeAgainProjection: 80 // home screen: flick projected this far up
+        readonly property real lateTrack: 0.8         // card follows at this rate once shrunk to 0.62
+    }
+
+    // Origin of the hero pose: the card pose and the finger position at the
+    // moment the pose was last anchored (press or end of a pause).
+    function originAt(finger) {
+        const o = heroNow()
+        const rest = heroId >= 0 ? restOf(heroId) : { w: width, h: height }
+        o.fx = finger.x
+        o.fy = finger.y
+        o.hw = rest.w / 2
+        o.hh = rest.h / 2
+        return o
+    }
+
     // Hero pose for a finger that moved `dd` up and `lat` sideways from the
-    // gesture origin (the pose the card had when the finger came down).
+    // gesture origin. The point of the card the finger grabbed (clamped into
+    // the card) stays under the finger 1:1 until the card has shrunk to 0.62,
+    // then follows at tune.lateTrack (gesture spec 2.2).
     function sOf(dd) {
         const t = Motion.clamp(dd / 320, 0, 1)
         if (dd <= 320)
             return 1 - 0.38 * (1 - (1 - t) * (1 - t))
         return 0.62 - 0.27 * Motion.clamp((dd - 320) / 300, 0, 1)
     }
-    function yOf(dd) { return 0.3 * dd + Math.max(0, dd - 260) * 0.8 }
+    function trackedTravel(dd) {
+        const d1 = 320          // sOf(d1) === 0.62
+        return dd <= d1 ? dd : d1 + tune.lateTrack * (dd - d1)
+    }
     function poseAt(dd, lat) {
         const o = gOrigin
         const k = sOf(dd) / sOf(0)
-        return { cx: o.cx + lat * 0.95, cy: o.cy - yOf(dd), s: o.s * k,
+        const hw = (o.hw || 0) * o.s
+        const hh = (o.hh || 0) * o.s
+        const ax = Motion.clamp((o.fx === undefined ? o.cx : o.fx) - o.cx, -hw, hw)
+        const ay = Motion.clamp((o.fy === undefined ? o.cy : o.fy) - o.cy, -hh, hh)
+        return { cx: o.cx + ax + lat - ax * k, cy: o.cy + ay - trackedTravel(dd) - ay * k, s: o.s * k,
                  r: Motion.mix(o.r, Theme.radius.card, Motion.clamp(dd / 110, 0, 1)) }
     }
     function veilAt(dd) {
@@ -1114,10 +1161,10 @@ Item {
             const rest = restOf(id)
             snapHero({ cx: rest.cx, cy: rest.cy, s: 1, r: 0 })
             // iconS0 stays 0.1: fully visible for any drag pose
-            gOrigin = heroNow()
+            gOrigin = originAt(gesture.startPosition)
         } else {
             // Grab mid-flight: continue from wherever the card is now.
-            gOrigin = heroNow()
+            gOrigin = originAt(gesture.startPosition)
             iconS0 = 0.1
             heroIconSize = 0
         }
@@ -1127,6 +1174,8 @@ Item {
         paused = false
         gKind = "undecided"
         gStartDy = 0
+        // The claim already moved the finger 6 pt or more: the card follows now.
+        gestureMoved()
     }
 
     function gestureMoved() {
@@ -1140,10 +1189,14 @@ Item {
         if (gKind === "exit")
             return
         if (gKind === "undecided") {
-            if (Math.hypot(dd, lat) < 10)
+            if (Math.hypot(dd, lat) < tune.classifyDistance) {
+                // Claimed but not classified yet: the card already follows
+                // the upward part, so nothing jumps at classification.
+                snapHero(poseAt(Math.max(0, dd), 0))
                 return
+            }
             const canQuick = AppWindowModel.activeWindowId >= 0 && heroId >= 0
-            if (canQuick && Math.abs(lat) > 1.25 * Math.max(dd, 0) && Math.abs(lat) > 10 && dd < 50) {
+            if (canQuick && isSideways(dd, lat)) {
                 gKind = "quick"
                 mode = "quick"
                 veil.snapTo(veil.value)
@@ -1165,7 +1218,7 @@ Item {
             if (d > pauseD + 90) {
                 paused = false
                 animate(aCards, 0)
-                gOrigin = heroNow()
+                gOrigin = originAt(gesture.position)
                 gOrigin2 = { dd: d, lat: lat }
             } else {
                 addPauseSample(dd)
@@ -1182,6 +1235,13 @@ Item {
     }
     property var gOrigin2: null
     property real pauseLat: 0
+
+    // Classification at tune.classifyDistance: sideways along the bottom (at
+    // least 45 degrees off vertical, low) is a quick switch, the rest is "up".
+    function isSideways(dd, lat) {
+        return Math.abs(lat) >= tune.quickCone * Math.max(dd, 0) && dd < tune.quickMaxUp
+               && Math.abs(lat) >= tune.quickMinLateral
+    }
 
     // After the pause the card keeps following the finger: it hovers around its
     // switcher slot, and drags back toward full size as the finger returns down.
@@ -1212,6 +1272,7 @@ Item {
     }
 
     function gestureReleased(v) {
+        const arming = { t: armT, sampleT: armSampleT, speed: armSpeed }
         resetPause()
         const kind = gKind
         gKind = ""
@@ -1244,13 +1305,23 @@ Item {
         const dd = Math.max(0, gesture.distance)
         if (paused) {
             const pv = { cx: sCx.velocity, cy: sCy.velocity, s: sS.velocity }
+            const now = gesture.now()
+            dropStack()
+            // Lift guard: the touch reports stopped just before the lift, the
+            // finger did not. A release right after arming from a fast swipe
+            // is the flick it was.
+            // Both clocks: a probe that ran late under load does not widen it.
+            if (now - arming.t <= tune.liftGuardMs && now - arming.sampleT <= tune.liftGuardMs + 50
+                    && arming.speed >= tune.liftGuardSpeed && dd >= pauseD - 10) {
+                zoomHome(id, true, pv)
+                return
+            }
             // A hard stop arms within ~50 ms, before the edge area's velocity
             // decays: judge the release by the finger's own recent speed.
-            v = fingerSpeed(Date.now())
-            dropStack()
-            if (dd < pauseD - 60 || v < -250)
+            v = fingerSpeed(now)
+            if (dd < pauseD - 60 || v < tune.backVelocity)
                 resume(id, pv)               // dragged back down: land in the app
-            else if (v > 900)
+            else if (v > tune.armedHomeVelocity)
                 zoomHome(id, true, pv)
             else
                 toSwitcher(pv)
@@ -1261,27 +1332,29 @@ Item {
         const vl = gesture.lateralVelocity
         const arcDir = l > 0 ? 1 : -1
         const arcNb = l !== 0 ? neighborFor(arcDir) : -1
-        if (Math.abs(vl) > 500 && Math.abs(vl) > Math.abs(v) && Math.sign(l) === Math.sign(vl)
-                && Math.abs(Motion.project(l, vl)) > 0.5 * width && arcNb >= 0) {
+        if (arcNb >= 0 && Math.abs(vl) > tune.arcMinVelocity && Math.abs(vl) > tune.arcVelocityRatio * Math.abs(v)
+                && Math.sign(l) === Math.sign(vl) && Math.abs(Motion.project(l, vl)) > tune.arcCommitFraction * width) {
             arcSwitch(id, arcNb, arcDir, vl)
             return
         }
         const eps = 1
         const p0 = poseAt(dd - base.dd, gesture.lateral - base.lat)
         const p1 = poseAt(dd - base.dd + eps, gesture.lateral - base.lat)
-        const vel = { cx: gesture.lateralVelocity * 0.95, cy: (p1.cy - p0.cy) * v, s: (p1.s - p0.s) * v, r: 0 }
-        // Decide by velocity first: a moving finger goes home or back, only a
+        const vel = { cx: gesture.lateralVelocity, cy: (p1.cy - p0.cy) * v, s: (p1.s - p0.s) * v, r: 0 }
+        // Decide by momentum: a finger still moving up whose projected end
+        // point is far enough goes home, one moving down goes back, only a
         // nearly still finger (without having paused yet) opens the switcher.
         // Back into the app keeps a recent quick-switch order; home and the
         // switcher drop it.
         const keepStack = stackTimer.running
-        if (v < -250) {
+        if (v <= tune.backVelocity) {
             if (!keepStack) dropStack()
             resume(id, vel)
-        } else if (v > 250 && dd > 40) {
+        } else if (v >= tune.homeMinVelocity && Motion.project(dd, v) >= tune.homeMinProjection
+                   && dd >= tune.homeMinDistance) {
             dropStack()
             zoomHome(id, true, vel)
-        } else if (Math.abs(v) <= 250 && dd >= 110) {
+        } else if (Math.abs(v) < tune.switcherMaxSpeed && dd >= tune.switcherMinDistance) {
             toSwitcher(vel)
         } else {
             if (!keepStack) dropStack()
@@ -1326,9 +1399,9 @@ Item {
         const dd = gesture.distance
         const lat = gesture.lateral
         if (gKind === "hundecided") {
-            if (Math.hypot(dd, lat) < 10)
+            if (Math.hypot(dd, lat) < tune.classifyDistance)
                 return
-            if (Math.abs(lat) > 1.25 * Math.max(dd, 0) && dd < 50) {
+            if (isSideways(dd, lat)) {
                 const id = cardModel.count > 0 && !homeBlocked() ? cardModel.get(0).windowId : -1
                 if (lat > 0 && id >= 0) {
                     gKind = "hquick"
@@ -1370,7 +1443,8 @@ Item {
             const off = sCx.value - (rest.cx - W)
             const vl = gesture.lateralVelocity
             const proj = Motion.project(off, vl)
-            const commit = proj > 0.5 * W && (off > 20 || vl > 400)
+            const commit = proj > tune.quickCommitFraction * W
+                           && (off > tune.quickMinOffset || vl > tune.quickMinVelocity)
             if (commit) {
                 Haptics.selection()
                 flyHero({ cx: rest.cx, cy: rest.cy, s: 1, r: 0 }, Motion.snappy, { cx: vl })
@@ -1387,7 +1461,8 @@ Item {
         }
         if (mode === "switcher")
             return                      // armed: the switcher stays open
-        if (kind === "hhome" && v > 250 && gesture.distance > 20) {
+        if (kind === "hhome" && v >= tune.homeMinVelocity
+                && Motion.project(gesture.distance, v) >= tune.homeAgainProjection) {
             // Home pressed while home: close a folder / the app library / edit
             // mode, else back to the first page (ShellState.goHome does that).
             finishIdle()
@@ -1416,7 +1491,8 @@ Item {
         const proj = Motion.project(off, vlat)
         const dir = quickDir
         const commit = nb >= 0 && dir !== 0 && Math.sign(proj) === dir && off * dir > 0
-                       && (Math.abs(proj) > W * 0.5) && (Math.abs(off) > 20 || Math.abs(vlat) > 400)
+                       && Math.abs(proj) > W * tune.quickCommitFraction
+                       && (Math.abs(off) > tune.quickMinOffset || Math.abs(vlat) > tune.quickMinVelocity)
         quickCommit = commit
         if (commit) {
             Haptics.selection()
@@ -1449,15 +1525,25 @@ Item {
     property real lastFastT: 0
     property real slowSinceT: 0
     property real lastSpeed: 0
+    // When the pause armed and when the last touch sample before it came (event
+    // clock), and the finger's speed just before the stop (lift guard).
+    property real armT: -1e9
+    property real armSampleT: -1e9
+    property real armSpeed: 0
     readonly property real pauseMinDistance: 70
     function resetPause() {
         pauseSamples = []
         lastFastT = 0
         slowSinceT = 0
         lastSpeed = 0
+        armT = -1e9
+        armSampleT = -1e9
+        armSpeed = 0
     }
+    // Times are the edge area's event clock (the touch reports' own times),
+    // not the moment QML handles them.
     function addPauseSample(d) {
-        const now = Date.now()
+        const now = gesture.sampleTime
         const s2 = pauseSamples.filter(x => now - x.t < 250)
         s2.push({ t: now, d: d, l: gesture.lateral })
         pauseSamples = s2
@@ -1480,7 +1566,7 @@ Item {
     function probePause() {
         if (paused || pauseSamples.length === 0)
             return
-        const now = Date.now()
+        const now = gesture.now()
         const fv = fingerVelocity(now)
         const v = Math.hypot(fv.x, fv.y)
         lastSpeed = v
@@ -1505,6 +1591,9 @@ Item {
         if (gKind !== "home" || paused)
             return
         const dd = gesture.distance
+        armT = gesture.now()
+        armSampleT = gesture.sampleTime
+        armSpeed = Math.max(0, gesture.velocity)    // the swipe before the stop
         paused = true
         pauseD = dd
         pauseLat = gesture.lateral

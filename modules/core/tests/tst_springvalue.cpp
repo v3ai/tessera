@@ -231,6 +231,101 @@ private Q_SLOTS:
         QCOMPARE(f.releaseVelocity(10.0).x(), 0.0);  // 10 units/s < 20: treated as 0
     }
 
+    // Gesture spec 2.4: with a reversal threshold, the roll-off of a lifting fingertip (1-3 pt back)
+    // and a wobble on the other axis keep the flick; 4 pt back on the main axis start over.
+    void velocityTrackerReversalHysteresis()
+    {
+        auto flick = [](VelocityTracker &t) {
+            // Upward flick on x (EdgeSwipeArea's distance axis): 20, 45, 70, 90 pt every 16 ms.
+            const qreal d[] = {20, 45, 70, 90};
+            for (int i = 0; i < 4; ++i)
+                t.addSample(d[i], 0, 1000.0 + i * 16);
+        };
+        // The old rule: a 2 pt roll-off at lift-off reads as a slow move back down.
+        VelocityTracker legacy;
+        flick(legacy);
+        legacy.addSample(88, 0, 1056);
+        QVERIFY(legacy.releaseVelocity(1056.0).x() < 0);
+
+        VelocityTracker t;
+        t.setReversalThreshold(4);
+        flick(t);
+        t.addSample(88, 0, 1056);                       // 2 pt back: kept
+        QCOMPARE(t.sampleCount(), 5);
+        QVERIFY(t.releaseVelocity(1056.0).x() > 900);
+        t.addSample(87, 0, 1060);                       // 3 pt back in all: still kept
+        QCOMPARE(t.sampleCount(), 6);
+        QVERIFY(t.releaseVelocity(1060.0).x() > 700);
+        t.addSample(86, 0, 1064);                       // 4 pt back: start over at the turning point
+        QCOMPARE(t.sampleCount(), 4);                   // 90, 88, 87, 86
+        QVERIFY(t.releaseVelocity(1064.0).x() < 0);
+
+        // A sideways wobble at the end never cuts the main axis, even if it is the bigger step.
+        VelocityTracker w;
+        w.setReversalThreshold(4);
+        for (int i = 0; i < 4; ++i)
+            w.addSample(25.0 * (i + 1), i % 2 ? 1.0 : -1.0, 2000.0 + i * 16);
+        w.addSample(101, -4, 2064);
+        QCOMPARE(w.sampleCount(), 5);
+        QVERIFY(w.releaseVelocity(2064.0).x() > 1000);
+
+        // A fixed main axis: y. A 10 unit move back on x does not cut.
+        VelocityTracker y;
+        y.setReversalThreshold(4);
+        y.setAxis(VelocityTracker::YAxis);
+        y.addSample(0, 0, 0);
+        y.addSample(20, 10, 10);
+        y.addSample(10, 20, 20);
+        QCOMPARE(y.sampleCount(), 3);
+        y.addSample(10, 15, 30);                       // 5 back on y: cut
+        QCOMPARE(y.sampleCount(), 2);
+    }
+
+    // Sparse samples: with minSamples 3 the window stretches to 150 ms, not further.
+    void velocityTrackerSparseWindow()
+    {
+        VelocityTracker t;
+        t.setMinSamples(3);
+        t.addSample(0, 0, 0);
+        t.addSample(50, 0, 70);
+        t.addSample(100, 0, 140);
+        QCOMPARE(t.sampleCount(), 3);                   // 140 ms span kept: only 3 samples
+        t.addSample(150, 0, 160);
+        QCOMPARE(t.sampleCount(), 3);                   // 4 samples: back to the 100 ms window
+        t.addSample(200, 0, 330);
+        QCOMPARE(t.sampleCount(), 1);                   // a 170 ms gap: older samples go even when sparse
+    }
+
+    // The pointer event clock keeps the spacing of event timestamps (a burst of queued events after
+    // a stall), never places an event after its arrival, and falls back to arrival time when the
+    // timestamps do not follow real time.
+    void eventClockMapping()
+    {
+        using C = VelocityTracker::EventClock;
+        C::resetForTest();
+        QCOMPARE(C::map(5000, 100), 100.0);             // first event: arrival
+        QCOMPARE(C::map(5016, 116), 116.0);
+        // A 50 ms stall: three events written 16 ms apart arrive together.
+        const double a = C::map(5032, 182);
+        const double b = C::map(5048, 182.5);
+        const double c = C::map(5064, 183);
+        QVERIFY(a >= 182 - 40 && a <= 182);
+        QVERIFY(c - a > 20 && c - b > 10);              // spacing kept (not 0.5 ms apart)
+        QVERIFY(c <= 183);
+        // Synthetic timestamps that barely move (test input without delays): arrival time.
+        C::resetForTest();
+        double prev = C::map(1, 0);
+        for (int i = 1; i <= 20; ++i) {
+            const double t = C::map(1 + i, i * 12.0);
+            QVERIFY(t >= prev);
+            QCOMPARE(t, i * 12.0);
+            if (i > 5)
+                QVERIFY(qAbs((t - prev) - 12.0) < 1.0);
+            prev = t;
+        }
+        C::resetForTest();
+    }
+
     void settlingTimeEstimate()
     {
         SpringValue s;

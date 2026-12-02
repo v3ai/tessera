@@ -205,5 +205,50 @@ Item {
             t.release(0, root, 200, 695).commit()
             compare(releasedSpy.count, 1)
         }
+
+        // Gesture spec 2.4: the release point is the last sample, even when no
+        // move reported it, for touch and mouse alike.
+        function test_releasePointIsSampled() {
+            var t = touchEvent(root)
+            t.press(0, root, 200, 845).commit()
+            for (var i = 1; i <= 4; ++i) {
+                t.move(0, root, 200, 845 - i * 15).commit()
+                wait(16)
+            }
+            fuzzyCompare(bottom.distance, 60, 1)
+            t.release(0, root, 200, 765).commit()
+            fuzzyCompare(bottom.distance, 80, 1)
+            mousePress(root, 200, 845)
+            mouseMove(root, 200, 825, 16)
+            mouseMove(root, 200, 800, 16)
+            mouseRelease(root, 200, 770, Qt.LeftButton, Qt.NoModifier, 16)
+            fuzzyCompare(bottom.distance, 75, 1)
+            compare(releasedSpy.count, 2)
+            verify(releasedSpy.signalArguments[1][0] > 1000, "flick: " + releasedSpy.signalArguments[1][0])
+        }
+
+        // ... and a fingertip rolling 2 pt back as it lifts keeps the flick.
+        function test_liftOffRollbackKeepsTheFlick() {
+            mousePress(root, 200, 845)
+            mouseMove(root, 200, 825, 15)
+            mouseMove(root, 200, 800, 15)
+            mouseMove(root, 200, 775, 15)
+            mouseMove(root, 200, 755, 15)
+            mouseMove(root, 200, 757, 8)
+            mouseRelease(root, 200, 757, Qt.LeftButton, Qt.NoModifier, 8)
+            compare(releasedSpy.count, 1)
+            verify(releasedSpy.signalArguments[0][0] > 900, "upward flick: " + releasedSpy.signalArguments[0][0])
+        }
+
+        // The bottom strip covers the bezel start (30 pt).
+        function test_bottomStripHeight() {
+            compare(bottom.height, Theme.edge.bottom)
+            verify(Theme.edge.bottom >= 30)
+            mousePress(root, 200, root.height - 28)
+            mouseMove(root, 200, root.height - 48, 16)
+            mouseMove(root, 200, root.height - 68, 16)
+            verify(bottom.active)
+            mouseRelease(root, 200, root.height - 68)
+        }
     }
 }

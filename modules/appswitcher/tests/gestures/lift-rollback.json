@@ -1,0 +1,10 @@
+[
+  {"wait": 700},
+  {"press": [196, 846]},
+  {"move": [196, 756], "ms": 60, "steps": 4},
+  {"move": [196, 758], "ms": 8, "steps": 1},
+  {"release": [196, 758]},
+  {"expect": {"appVisible": false, "foregroundAppId": "", "switcherOpen": false}},
+  {"wait": 900},
+  {"expect": {"appVisible": false, "switcherOpen": false}}
+]

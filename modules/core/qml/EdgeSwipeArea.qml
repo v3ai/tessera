@@ -29,8 +29,13 @@
 // default for areas deeper than the system edge strips (e.g. a full-height
 // unlock area); thin strips keep sideways freedom (home quick switch).
 //
-// Velocity follows VelocityTracker: 100 ms window, 0 if the finger rested 80 ms
-// before lifting, capped at 8000 pt/s.
+// Velocity follows VelocityTracker: 100 ms window (up to 150 ms while fewer than
+// 3 samples), 0 if the finger rested 80 ms before lifting, capped at 8000 pt/s.
+// Samples carry the pointer event's own time (not the frame that delivers it),
+// the release point is the last sample, and only a move of >= 4 pt back along
+// the main axis (the one with more travel) restarts the series: the roll-off of
+// a lifting finger keeps its flick (gesture spec 2.4). `now()` and `sampleTime`
+// are on the same clock, for consumers that time the finger themselves.
 import QtQuick
 
 Item {
@@ -60,6 +65,9 @@ Item {
     readonly property real progress: travel > 0 ? _distance / travel : 0
     readonly property real velocity: _velocity
     readonly property real lateralVelocity: _lateralVelocity
+    // Event-clock time (ms) of the newest sample; now() is the same clock.
+    readonly property real sampleTime: _sampleTime
+    function now() { return tracker.now() }
     // Current and press positions in parent coordinates.
     readonly property point position: _position
     readonly property point startPosition: _start
@@ -73,13 +81,19 @@ Item {
     property real _lateral: 0
     property real _velocity: 0
     property real _lateralVelocity: 0
+    property real _sampleTime: 0
     property point _position: Qt.point(0, 0)
     property point _start: Qt.point(0, 0)
     property bool _canceled: false
     // The current press failed the axis lock: stay out of it until the finger lifts.
     property bool _rejected: false
 
-    VelocityTracker { id: tracker }
+    VelocityTracker {
+        id: tracker
+        eventTime: true
+        reversalThreshold: 4
+        minSamples: 3
+    }
 
     readonly property real _edgeLength: parent ? (vertical ? parent.width : parent.height) : 0
     x: edge === EdgeSwipeArea.RightEdge ? (parent ? parent.width - thickness : 0)
@@ -99,10 +113,14 @@ Item {
     }
 
     function _update() {
+        var c = handler.centroid
+        _sample(c.scenePosition.x, c.scenePosition.y)
+    }
+
+    function _sample(sx, sy) {
         if (!parent)
             return
-        var c = handler.centroid
-        var p = parent.mapFromItem(null, c.scenePosition.x, c.scenePosition.y)
+        var p = parent.mapFromItem(null, sx, sy)
         _position = p
         var a = _axes(p.x - _start.x, p.y - _start.y)
         _distance = a[0]
@@ -110,9 +128,23 @@ Item {
         // Timestamped samples in edge axes (px/s); Qt's per-point velocity is
         // unreliable for synthesized/mouse input and never decays when the finger stops.
         tracker.addSample(a[0], a[1])
+        _sampleTime = tracker.lastSampleTime()
         var v = tracker.velocity()
         _velocity = v.x
         _lateralVelocity = v.y
+    }
+
+    // The release point is a sample of its own (Qt does not report a move to
+    // it), so the end of a flick between two frames still counts.
+    function _releaseSample() {
+        var sp = tracker.eventPointPosition(handler.centroid.id)
+        if (!parent || sp === undefined)
+            return
+        var p = parent.mapFromItem(null, sp.x, sp.y)
+        if (p.x === _position.x && p.y === _position.y)
+            return
+        _sample(sp.x, sp.y)
+        moved()
     }
 
     // Velocity at release: zero if the finger rested before lifting.
@@ -179,13 +211,16 @@ Item {
             } else {
                 if (!_live)
                     return
+                if (!root._canceled)
+                    root._releaseSample()
                 _live = false
                 if (root.exclusive && ShellState.activeGesture === root.name)
                     ShellState.activeGesture = ""
-                if (root._canceled)
+                if (root._canceled) {
                     root.canceled()
-                else
+                } else {
                     root.released(root._velocity = root._releaseVelocity())
+                }
             }
         }
         onCentroidChanged: {
