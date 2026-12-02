@@ -362,15 +362,40 @@ Item {
     property real _fade: Motion.reduced ? (_onScreen ? 1 : 0) : 1
     Behavior on _fade { enabled: Motion.reduced; NumberAnimation { duration: KbMotion.reducedFade } }
 
+    // ---- warm-up: the first show must not pay for building the panel's scene graph (key cap
+    // and label nodes, glyph cache entries, the glyph shapes' geometry, the Material's capture
+    // texture and blur pipelines; on the phone's GPU the shader pipelines alone take a few
+    // frames). So once the slot is up and the shell has drawn a frame, the panel is drawn for
+    // a couple of frames just below the screen edge, out of sight, and hidden again: its nodes
+    // and the pipelines stay cached for the real show.
+    readonly property bool warmedUp: _warmFrames >= KbMotion.warmupFrames
+    property bool _warming: false
+    property int _warmFrames: 0
+    Connections {
+        target: root.Window.window
+        enabled: !root.warmedUp
+        function onFrameSwapped() {
+            if (!root._warming)
+                root._warming = true            // the next frame draws the panel off screen
+            else if (++root._warmFrames >= KbMotion.warmupFrames)
+                root._warming = false
+            if (root._warming)
+                root.Window.window.update()     // an idle shell draws no frame by itself
+        }
+    }
+    // Drawn off screen only while nothing wants the keyboard (a real show takes over).
+    readonly property bool _warmDraw: _warming && !_present
+
     KeyboardView {
         id: view
         engine: engine
         emojiData: emojiData
         width: root.width
         height: heightSpring.value
-        y: root.height - height + (height + Theme.spacing.xxl) * slide.value
-        opacity: root._fade
-        visible: slide.value < 0.999 && opacity > 0.001
+        y: root._warmDraw ? root.height + Theme.spacing.xxl
+                          : root.height - height + (height + Theme.spacing.xxl) * slide.value
+        opacity: root._warmDraw ? 1 : root._fade
+        visible: root._warmDraw || (slide.value < 0.999 && opacity > 0.001)
     }
 
     // ---- ShellState: written when the slide starts, with the target height.

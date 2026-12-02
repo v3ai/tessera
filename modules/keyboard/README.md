@@ -66,6 +66,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
     provides the text around the caret instead of the input context (tests, tools)
   - `forceDark` (bool): dark keyboard regardless of `ShellState.darkMode` (shell fields over dark content)
   - `presented` (bool, read-only): a field has the keyboard (debounced 60 ms)
+  - `warmedUp` (bool, read-only): the boot-time warm-up draw is done (tests)
   - `overlayHidden` (bool, read-only): slid away under an overlay
   - `engine`, `view`, `emojiData`: the parts (tests)
   - `lastSound`, `soundCount`: last requested click (tests)
@@ -139,11 +140,27 @@ corrections off, alternates (grow right / left, cancel band), trackpad (in-proce
 arrow keys), space moved = space, emoji page (category jump, commit, frequently used, ABC),
 emoji delete, skin tones, smart dash, sentence starters, layer switches keep the key caps.
 
+`tests/tst_keyboardpresent.qml`: the boot warm-up draws the panel only below the screen edge
+and stops, a show during the warm-up is undisturbed, and the app view's keyboard inset
+(core `AppSurfaceView.bottomOverhang`: top-level interactive views only, not while locked).
+
 `tests/tst_wordpredictor.cpp`: edit distance, corrections and completions, answers with an
 80k word (synthetic, hermetic) dictionary pinned to the plain scan, and timing guards
 (lookups and load, best of several runs).
 
 ## Performance
+
+- Warm-up: once the slot exists and the shell has drawn a frame, the panel is drawn for
+  `KbMotion.warmupFrames` (2) frames just below the screen edge and hidden again. The first
+  show then finds the key caps' nodes, the glyph cache entries, the glyph shapes and the
+  Material's capture and blur pipelines built (host, GL: first show's first panel frame
+  31 -> 16 ms, the same as later shows; on the phone's GPU the shader pipelines are the
+  bigger part). Measured with `tools/kb-timing.sh`.
+- Show path: a field's text-input enable reaches `InputPanel.active`, `presented`, the
+  ShellState writes and the client's configure in the same event-loop turn (host: 2 ms from
+  the client's focus); the slide starts on the next animation tick, spring `KbMotion.present`
+  per spec 2.14 (90 % in 240 ms, settled ~490 ms). No show delay; hiding waits the 60 ms
+  debounce (spec).
 
 - Lookups (`WordPredictor::suggest`, on the GUI thread on every key press) skip the edit
   distance for words whose letter sets differ in more than two letters (a per-word letter
@@ -168,7 +185,10 @@ the input-context plugin ships; the shell shots use `Registry.object("slot.keybo
 `keyboard-phonepad.png`, `keyboard-email.png`, `keyboard-url.png`, `keyboard-search.png`,
 `keyboard-predictive.png` ("teh" -> "the"), `keyboard-accents.png`, `keyboard-trackpad.png`,
 `keyboard-emoji.png`, `keyboard-emoji-dark.png`, `keyboard-shell.png` (search overlay with the
-keyboard), `keyboard-under-cc.png` (Control Center open: keyboard slid away).
+keyboard), `keyboard-under-cc.png` (Control Center open: keyboard slid away),
+`keyboard-over-app-slide.png` (90 ms into the slide over mock Notes: the app, not black, under
+the rising panel), `keyboard-over-app.png`, `keyboard-over-app-dark.png` (settled: the rounded
+corners and the Material show the app's colour).
 
 The dev host has no colour emoji font: the emoji page shows monochrome fallback glyphs there
 (Noto Color Emoji is a packaging dependency, core-request §1).
@@ -183,7 +203,19 @@ build/bin/tessera-shot --component Tessera.Keyboard/Keyboard --props '{"previewV
 build/bin/tessera-shot --state '{"searchOpen":true}' --script '[{"tap":[150,67]},{"wait":600},{"expect":{"keyboardVisible":true}}]' --out /tmp/kb-real.png
 modules/keyboard/tools/gen-emoji.py path/to/emoji-test.txt > modules/keyboard/assets/emoji.json
 modules/keyboard/tools/gen-clicks.py modules/keyboard/assets/sounds
+# Show / hide timing and mid-slide screenshots with a real client (Xvfb, GL, needs the plugin):
+modules/keyboard/tools/kb-timing.sh --shots 60,150,600 [--dark] [-- --focus-after 1500 --unfocus-after 1500 --cycles 3 --slow-resize 250]
 ```
+
+## Behind the keyboard over an app
+
+The app layer shortens the focused app by `keyboardHeight` when the slide starts. Core's
+`AppSurfaceView` lets that app's view draw down under the keyboard (`bottomOverhang`): the
+client's previous, taller buffer until it draws at the new size, then its bottom row stretched
+under the panel. So neither the slide nor the panel's rounded corners and translucent Material
+ever show the black backdrop of the app layer, also with a client that takes a while to
+re-layout (`--slow-resize`). Hiding: the stretched row covers the strip the client has not
+redrawn yet for up to 1 s. (docs/core-requests/keyboard.md section 5.)
 
 ## Not done / deviations
 

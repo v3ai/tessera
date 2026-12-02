@@ -6,10 +6,20 @@
 // prints every text change as "keyboard-client: text=<value>" on stdout. While the
 // field is empty the client asks for the input panel every 500 ms, as a user would
 // tap the field again.
+//
+// Presentation timing (modules/keyboard/tools/kb-timing.sh):
+//   --focus-after MS    do not focus at start: focus the field MS ms after the window is
+//                       active, as a tap would, and print "keyboard-client: focus at <epoch ms>"
+//   --unfocus-after MS  drop the focus again MS ms later ("keyboard-client: unfocus at ...")
+//   --cycles N          focus and unfocus N times (default 1), MS ms apart
+//   --slow-resize MS    stall MS ms before drawing at a new size (a slow app re-layout)
+// Every configured size is printed as "keyboard-client: size WxH at <epoch ms>" and the
+// first frame drawn at that size as "keyboard-client: drawn WxH at <epoch ms>".
 #include <QGuiApplication>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QByteArray>
+#include <QStringList>
 #include <cstdio>
 
 int main(int argc, char **argv)
@@ -19,6 +29,22 @@ int main(int argc, char **argv)
         qputenv("QT_QUICK_BACKEND", "software");
     QGuiApplication app(argc, argv);
     QGuiApplication::setDesktopFileName(QStringLiteral("org.tessera.KeyboardClient"));
+
+    int focusAfter = -1;
+    int unfocusAfter = -1;
+    int cycles = 1;
+    int slowResize = 0;
+    const QStringList args = app.arguments();
+    for (int i = 1; i + 1 < args.size(); ++i) {
+        if (args.at(i) == QLatin1String("--focus-after"))
+            focusAfter = args.at(i + 1).toInt();
+        else if (args.at(i) == QLatin1String("--unfocus-after"))
+            unfocusAfter = args.at(i + 1).toInt();
+        else if (args.at(i) == QLatin1String("--cycles"))
+            cycles = args.at(i + 1).toInt();
+        else if (args.at(i) == QLatin1String("--slow-resize"))
+            slowResize = args.at(i + 1).toInt();
+    }
 
     QQmlEngine engine;
     QQmlComponent component(&engine);
@@ -30,6 +56,25 @@ int main(int argc, char **argv)
             visible: true
             title: "Keyboard client"
             color: "#f2f2f7"
+            property int focusAfter: -1
+            property int unfocusAfter: -1
+            property int cycles: 1
+            property int slowResize: 0
+            readonly property bool deferred: focusAfter >= 0
+            property string _pending: ""
+            onWidthChanged: _sized()
+            onHeightChanged: _sized()
+            function _sized() {
+                console.info("keyboard-client: size " + width + "x" + height + " at " + Date.now())
+                _pending = width + "x" + height
+                for (const end = Date.now() + slowResize; Date.now() < end;) {}
+            }
+            onFrameSwapped: {
+                if (_pending !== "") {
+                    console.info("keyboard-client: drawn " + _pending + " at " + Date.now())
+                    _pending = ""
+                }
+            }
             Rectangle {
                 x: 16; y: 40; width: parent.width - 32; height: 44
                 radius: 10; color: "white"
@@ -38,10 +83,17 @@ int main(int argc, char **argv)
                     objectName: "field"
                     anchors.fill: parent; anchors.margins: 10
                     font.pixelSize: 18
-                    focus: true
+                    focus: !win.deferred
                     onTextChanged: console.info("keyboard-client: text=" + text)
-                    Component.onCompleted: forceActiveFocus()
+                    Component.onCompleted: if (!win.deferred) forceActiveFocus()
                 }
+            }
+            // A bottom bar (like an app's tab bar) so the edge below the app is easy to judge.
+            Rectangle {
+                anchors.bottom: parent.bottom
+                width: parent.width; height: 49
+                color: "#fbfbfd"
+                Rectangle { width: parent.width; height: 1; color: "#d1d1d6" }
             }
             // Like a user tapping the field until the keyboard comes up: the field asks for
             // the input panel before the window has the compositor's focus, and Qt's
@@ -49,8 +101,31 @@ int main(int argc, char **argv)
             Timer {
                 interval: 500
                 repeat: true
-                running: win.active && field.text === ""
+                running: win.active && field.text === "" && !win.deferred
                 onTriggered: Qt.inputMethod.show()
+            }
+            Timer {
+                id: focusTimer
+                interval: Math.max(0, win.focusAfter)
+                running: win.deferred && win.active
+                onTriggered: {
+                    console.info("keyboard-client: focus at " + Date.now())
+                    field.forceActiveFocus()
+                    Qt.inputMethod.show()
+                    if (win.unfocusAfter >= 0)
+                        unfocusTimer.start()
+                }
+            }
+            Timer {
+                id: unfocusTimer
+                interval: Math.max(0, win.unfocusAfter)
+                onTriggered: {
+                    console.info("keyboard-client: unfocus at " + Date.now())
+                    field.focus = false
+                    Qt.inputMethod.hide()
+                    if (--win.cycles > 0)
+                        focusTimer.restart()
+                }
             }
         }
     )", QUrl());
@@ -59,7 +134,12 @@ int main(int argc, char **argv)
             fprintf(stderr, "%s\n", qPrintable(e.toString()));
         return 1;
     }
-    QObject *root = component.create();
+    QObject *root = component.createWithInitialProperties({
+        {QStringLiteral("focusAfter"), focusAfter},
+        {QStringLiteral("unfocusAfter"), unfocusAfter},
+        {QStringLiteral("cycles"), cycles},
+        {QStringLiteral("slowResize"), slowResize},
+    });
     if (!root)
         return 1;
     return app.exec();

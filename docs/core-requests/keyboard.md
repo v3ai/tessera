@@ -102,3 +102,28 @@ around everything below locally. Requests, by spec task:
 4. **Wayland traits:** `returnKeyAutoEnable` and the kit-only return labels (join, route,
    continue -> Go) cannot cross text-input-v3; the keyboard derives auto-enable from
    Search / Send.
+
+## 5. What is behind the keyboard over an app (fix/keyboard-latency)
+
+Device report: "the keyboard takes a while to come up and shows black behind it". The app
+layer (`modules/appswitcher/qml/AppWindowLayer.qml`) shortens the focused app by
+`ShellState.keyboardHeight` the moment the keyboard starts to slide, and `AppSurfaceView`
+clipped the client to that shorter view: until the keyboard had slid up, the strip between
+the app and the panel showed the layer's black backdrop (every show), and once it rested, the
+panel's rounded top corners showed black and its translucent Material blurred black (light
+panel `#C3C5C8` instead of `#E3E5E9`).
+
+Done on this branch, in core, with the orchestrator's go-ahead (core owner, please review):
+`modules/core/qml/AppSurfaceView.qml` gained `bottomOverhang` (default: the keyboard height
+for the interactive view of a top-level window while the keyboard is up and the shell is
+unlocked) and an edge fill (the buffer's bottom row stretched over what the buffer does not
+cover of the overhang, and of the view for 1 s after the keyboard went away). Switcher cards
+(`interactive: false`) and dialogs are unchanged.
+
+Follow-ups:
+
+1. **appswitcher:** set `bottomOverhang: root.keyboardOverlap` on the app layer's delegate
+   (dialogs 0) so the view does not have to derive it from ShellState itself; the default
+   could then become 0.
+2. **shell (FYI, done):** `--eval` objects now stay alive (`shell/main.cpp`), so a script can install a
+   probe with Connections (`modules/keyboard/tools/kb-timing.sh`).

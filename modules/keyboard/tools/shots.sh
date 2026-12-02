@@ -61,3 +61,12 @@ show='{"previewVisible":true}'
 "$SHOT" --state '{"searchOpen":true}' \
     --script '[{"js":"Registry.object(\"slot.keyboard\").previewVisible = true"},{"wait":700},{"state":{"ccOpen":true}},{"wait":700},{"expect":{"keyboardVisible":true}}]' \
     --out "$OUT/keyboard-under-cc.png"
+# Over an app (mock Notes): the app is shortened by the keyboard and its view reaches down under
+# the panel (core AppSurfaceView inset), so the slide and the rounded corners show the app,
+# never the black backdrop of the app layer. Mid-slide (90 ms in) and settled, light and dark.
+"$SHOT" --windows notes \
+    --script "[{\"js\":\"Registry.object(\\\"slot.keyboard\\\").previewVisible = true\"},{\"wait\":90},{\"shot\":\"$OUT/keyboard-over-app-slide.png\"},{\"wait\":900}]" \
+    --out "$OUT/keyboard-over-app.png"
+"$SHOT" --windows notes --dark \
+    --script '[{"js":"Registry.object(\"slot.keyboard\").previewVisible = true"},{"wait":900}]' \
+    --out "$OUT/keyboard-over-app-dark.png"
