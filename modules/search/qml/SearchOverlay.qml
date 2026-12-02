@@ -24,6 +24,10 @@ Item {
     property bool _pastDetent: false
     property real _startProgress: 1
     property real _lastMoveMs: 0
+    // Velocity (progress/s) of the home pull, derived from the progress writes, handed to the settle spring.
+    property real _pullV: 0
+    property real _pullP: 0
+    property real _pullMs: 0
 
     visible: shown > 0.001
     // Stays touchable while a spring is still carrying it (catch it mid-flight).
@@ -43,18 +47,31 @@ Item {
         if (_dragging || ShellState.searchProgress > 0)
             return
         const target = ShellState.searchOpen ? 1 : 0
+        // A finger that rested before lifting has no fling velocity.
+        const v = Date.now() - _pullMs > 90 ? 0 : _pullV
+        _pullV = 0
         if (ShellState.reduceMotion)
             prog.snapTo(target)
         else
-            prog.animateTo(target)
+            prog.animateTo(target, v)
     }
     Connections {
         target: ShellState
         function onSearchProgressChanged() {
             if (root._dragging)
                 return
-            if (ShellState.searchProgress > 0)
-                prog.snapTo(ShellState.searchProgress)   // follows the home pull 1:1
+            if (ShellState.searchProgress > 0) {
+                const now = Date.now(), p = ShellState.searchProgress
+                if (now > root._pullMs && now - root._pullMs < 200) {
+                    const inst = (p - root._pullP) / ((now - root._pullMs) / 1000)
+                    root._pullV = root._pullV * 0.5 + inst * 0.5
+                }
+                else
+                    root._pullV = 0
+                root._pullP = p
+                root._pullMs = now
+                prog.snapTo(p)   // follows the home pull 1:1
+            }
             else
                 Qt.callLater(root.settle)                // released: spring on from here
         }
@@ -228,7 +245,7 @@ Item {
                     ShellText {
                         visible: field.text.length === 0
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Search"
+                        text: qsTr("Search")
                         font: Theme.body
                         color: Theme.onWallpaperSecondary
                     }
@@ -239,6 +256,10 @@ Item {
                     anchors.right: parent.right
                     width: field.text.length > 0 ? 34 : Theme.spacing.s
                     height: parent.height
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Clear text")
+                    Accessible.ignored: field.text.length === 0
+                    Accessible.onPressAction: field.text = ""
                     Icon {
                         visible: field.text.length > 0
                         anchors.centerIn: parent
@@ -255,11 +276,14 @@ Item {
                 objectName: "searchCancel"
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Cancel"
+                text: qsTr("Cancel")
                 font: Theme.body
                 color: Theme.onWallpaper
                 elide: Text.ElideNone
                 opacity: cancelTap.pressed ? 0.5 : 1
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Cancel")
+                Accessible.onPressAction: root.dismiss()
                 TapHandler { id: cancelTap; onTapped: root.dismiss() }
             }
         }
@@ -312,7 +336,7 @@ Item {
                             width: parent.width
                             spacing: Theme.spacing.s
 
-                            SectionHeader { text: "Suggested" }
+                            SectionHeader { text: qsTr("Suggested") }
                             Rectangle {
                                 width: parent.width
                                 height: sugGrid.height + 2 * Theme.spacing.m
@@ -332,6 +356,9 @@ Item {
                                             objectName: "suggestion_" + modelData.appId
                                             width: 64
                                             height: 84
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name: sug.modelData.title
+                                            Accessible.onPressAction: root.open(sug.modelData, sugIcon)
                                             AppIcon {
                                                 id: sugIcon
                                                 appId: sug.modelData.appId
@@ -367,16 +394,19 @@ Item {
                             Item {
                                 width: parent.width
                                 height: recentHeader.height
-                                SectionHeader { id: recentHeader; text: "Recent" }
+                                SectionHeader { id: recentHeader; text: qsTr("Recent") }
                                 ShellText {
                                     objectName: "recentsClear"
                                     anchors.right: parent.right
                                     anchors.rightMargin: Theme.spacing.s
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: "Clear"
+                                    text: qsTr("Clear")
                                     font: Theme.footnote
                                     color: Theme.accent
                                     opacity: clearTap.pressed ? 0.5 : 1
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Clear recent searches")
+                                    Accessible.onPressAction: SearchEngine.clearRecents()
                                     TapHandler { id: clearTap; onTapped: SearchEngine.clearRecents() }
                                 }
                             }
@@ -399,6 +429,9 @@ Item {
                                             width: recentColumn.width
                                             height: 44
                                             opacity: recTap.pressed ? 0.5 : 1
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name: rec.modelData
+                                            Accessible.onPressAction: { field.text = rec.modelData; field.cursorPosition = field.text.length }
                                             Icon {
                                                 id: recIcon
                                                 x: Theme.spacing.l
@@ -511,6 +544,10 @@ Item {
                                     font: Theme.footnote
                                     color: Theme.onWallpaperSecondary
                                     opacity: moreTap.pressed ? 0.5 : 1
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: text
+                                    Accessible.ignored: !visible
+                                    Accessible.onPressAction: sec.more = !sec.more
                                     TapHandler { id: moreTap; onTapped: sec.more = !sec.more }
                                 }
                             }

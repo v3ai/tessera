@@ -5,6 +5,11 @@ import Tessera.Core
 Item {
     id: root
     objectName: live ? "resultRow" : ""
+    Accessible.role: Accessible.Button
+    Accessible.name: plainTitle
+    Accessible.description: result.subtitle || ""
+    Accessible.ignored: !live
+    Accessible.onPressAction: activated()
 
     property var result: ({})
     property bool big: false          // Top Hit presentation

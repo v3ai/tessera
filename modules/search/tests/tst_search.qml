@@ -111,6 +111,21 @@ Item {
             verify(mid >= 0.4 && mid < 1, "mid-flight value " + mid)   // no dip back to 0
             tryCompare(search, "shown", 1, 3000)
         }
+        function test_releaseKeepsFingerVelocity() {
+            ShellState.searchProgress = 0.05
+            for (var p = 0.1; p <= 0.5; p += 0.05) {   // a fast pull: ~0.05 per 8 ms
+                wait(8)
+                ShellState.searchProgress = p
+            }
+            var at = search.shown
+            ShellState.searchProgress = 0
+            ShellState.searchOpen = true
+            wait(24)
+            var moved = search.shown - at
+            console.log("moved after release", moved)
+            verify(moved > 0.15, "continues at finger speed, moved " + moved)
+            tryCompare(search, "shown", 1, 3000)
+        }
         function test_releaseCancelledSpringsClosed() {
             ShellState.searchProgress = 0.3
             ShellState.searchProgress = 0
