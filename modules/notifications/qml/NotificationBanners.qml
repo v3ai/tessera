@@ -50,7 +50,7 @@ Item {
     }
     readonly property bool persistent: _current !== null && isPersistent(_current)
 
-    readonly property bool _canShow: !ShellState.locked && !ShellState.ncOpen && ShellState.ncProgress === 0
+    readonly property bool _canShow: !ShellState.locked && !ShellState.ncOpen && !ShellState.ccOpen && ShellState.ncProgress === 0
 
     function _show(id) {
         var d = NotificationStore.get(id)
@@ -212,6 +212,8 @@ Item {
         target: ShellState
         function onLockedChanged() { if (ShellState.locked) root._dropAll() }
         function onNcOpenChanged() { if (ShellState.ncOpen) root._dropAll() }
+        function onCcOpenChanged() { if (ShellState.ccOpen) root._dropAll() }
+        function onCcProgressChanged() { if (ShellState.ccProgress > 0.02) root._dropAll() }
         // The center is being pulled down over the banner.
         function onNcProgressChanged() { if (ShellState.ncProgress > 0.02) root._dropAll() }
     }

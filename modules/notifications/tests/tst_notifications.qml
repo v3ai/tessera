@@ -61,6 +61,21 @@ Item {
             verify(ShellState.ncOpen)
         }
 
+        function test_noPullWhileControlCenterOrPowerMenuOpen() {
+            var flags = ["ccOpen", "powerMenuOpen"]
+            for (var f = 0; f < flags.length; ++f) {
+                ShellState[flags[f]] = true
+                mousePress(root, 60, 10)
+                for (var i = 1; i <= 10; ++i) {
+                    mouseMove(root, 60, 10 + i * 25)
+                    wait(5)
+                }
+                mouseRelease(root, 60, 260)
+                verify(!ShellState.ncOpen, flags[f])
+                ShellState[flags[f]] = false
+            }
+        }
+
         function test_disabledWhileLocked() {
             ShellState.locked = true
             mousePress(root, 60, 10)
@@ -460,6 +475,18 @@ Item {
             NotificationStore.post({ appName: "Notes", appId: "org.tessera.mock.notes", summary: "Another" })
             wait(300)
             verify(!banners.active)
+            ShellState.ncOpen = false
+            ShellState.ccOpen = true
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "CC" })
+            wait(300)
+            verify(!banners.active)
+        }
+
+        function test_openingControlCenterDropsBanner() {
+            NotificationStore.post({ appName: "Messages", appId: chatApp, summary: "Early" })
+            tryVerify(function () { return banners.active })
+            ShellState.ccOpen = true
+            tryVerify(function () { return !banners.active })
         }
 
         // Settings > Notifications writes notifications.apps / notifications.previews; the server follows.

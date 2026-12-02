@@ -47,7 +47,7 @@ Item {
         rangeStart: 0.0
         rangeEnd: 0.55
         travel: root.travel
-        enabled: !ShellState.ncOpen && !ShellState.locked && ShellState.setupComplete
+        enabled: !ShellState.ncOpen && !ShellState.ccOpen && !ShellState.powerMenuOpen && !ShellState.locked && ShellState.setupComplete
         onMoved: {
             pos.snapTo(Motion.clamp(progress, 0, 1))
             ShellState.ncProgress = Math.max(0, progress)
