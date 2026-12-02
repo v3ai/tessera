@@ -126,8 +126,10 @@ and debug string, and what was retried. `TESSERA_CAMERA_PIPELINE=test-unnegotiat
 Recording restarts the pipeline with a `tee`: H.264 in
 fragmented MP4 (`v4l2h264enc`, `x264enc`, `openh264enc`, first that works) or VP8 in WebM, audio from
 the default source (`pulsesrc`, `pipewiresrc`, `autoaudiosrc`). Photos are the last frame converted on
-the CPU and rotated by `CameraSources.rotationFor()` (90 / 270 for sensor cameras, overridable with
-`TESSERA_CAMERA_ROTATION`).
+the CPU and rotated by `CameraSources.rotationFor()`, a clockwise angle that the viewfinder uses as
+well. A device's `api.libcamera.rotation` is libcamera's Rotation, the counter-clockwise correction,
+so it is converted (FP4: front 90 -> 270 clockwise, back 270 -> 90); without it sensor cameras get
+90 (back) / 270 (front); `TESSERA_CAMERA_ROTATION` (clockwise) overrides both.
 
 Microphone: the recording starts with the default source; when that fails right away (`pulsesrc`
 "No such entity", connection refused) the recording restarts video-only and says "No microphone
@@ -200,7 +202,8 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
   source, a busy camera is waited for on the same attempt, and the screen shows the error, its
   detail and a working Retry.
 * `app.camera.tst_camerasources` (C++): raw-node classification (camss, ISP sizes, libcamera ids),
-  front / back hints, forced `none`, rotation override, custom-focus flag, photo rotation, the
+  front / back hints, forced `none`, rotation override, libcamera rotation as a counter-clockwise
+  correction (an FP4-mounted front sensor's photo comes out upright), custom-focus flag, photo rotation, the
   ladder order, busy-error classification, sizes in device caps, forced test candidates.
 * `app.camera.qml_types`: no Qt types that redeclare Item members (Qt 6.12 load warnings).
 * `app.camera.shot`: smoke screenshot with the mock camera; `app.camera.real_backend`: the real
@@ -212,9 +215,10 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
   the `fit` / listed sizes give a cropped field of view through the software ISP) is only known from
   a device log (`tessera.camera` lines).
 * Real backends are untested on hardware (no camera here): flash, torch, zoom range, custom focus
-  point and the mirrored front preview need a pass on the FP4. The sensor rotation (90 back / 270
-  front) and the libcamera camera to front / back mapping are guesses; `TESSERA_CAMERA_ROTATION`
-  overrides the rotation.
+  point and the mirrored front preview need a pass on the FP4. The sensor rotation follows the
+  device tree (front imx576 `rotation = <90>`, back imx582 `<270>`, both counter-clockwise
+  corrections) when the device reports it; the libcamera camera to front / back mapping is a guess;
+  `TESSERA_CAMERA_ROTATION` overrides the rotation.
 * The pipeline backend has no flash, focus, exposure or hardware zoom controls yet (libcamerasrc
   controls), and no video zoom.
 * No exposure slider, no video flash toggle UI beyond torch, no photo library of burst/live shots.

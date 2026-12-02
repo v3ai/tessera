@@ -298,6 +298,16 @@ QString CameraSources::kindFor(bool front) const
     return i < 0 ? QString() : list.at(i).kind;
 }
 
+int CameraSources::clockwiseFromSensorRotation(int rotation)
+{
+    // libcamera's Rotation (and PipeWire's api.libcamera.rotation, which passes it on) is the
+    // counter-clockwise turn that makes the image upright: the FP4 reports 90 for the front
+    // imx576 and 270 for the back imx582, i.e. 270 and 90 clockwise. Using it as a clockwise angle
+    // showed both cameras upside down.
+    const int ccw = ((rotation % 360) + 360) % 360 / 90 * 90;
+    return (360 - ccw) % 360;
+}
+
 int CameraSources::rotationFor(bool front) const
 {
     bool ok = false;
@@ -310,7 +320,7 @@ int CameraSources::rotationFor(bool front) const
         return 0;
     const Entry &e = list.at(i);
     if (e.rotation >= 0)
-        return (e.rotation % 360) / 90 * 90;
+        return clockwiseFromSensorRotation(e.rotation);
     // Phone sensors are mounted landscape: the back one needs a quarter turn clockwise, the front
     // one (facing the other way) a quarter turn the other way. Webcams and the test source need none.
     if (e.kind == QLatin1String("libcamera") || e.kind == QLatin1String("pipewire"))
