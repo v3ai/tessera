@@ -3,7 +3,13 @@
 A FOSS, iOS-inspired mobile shell for postmarketOS: a single Qt 6 process that
 is both the Wayland compositor and the phone UI. First target: Fairphone 4.
 
-![Real Wayland client composited inside Tessera](docs/screens/nested-compositing.png)
+<p align="center">
+  <img src="docs/screens/hero.png" width="100%"
+       alt="Tessera's Lock Screen, Home Screen, Control Center, Settings and Weather">
+</p>
+<p align="center"><sub>Lock Screen · Home Screen · Control Center · Settings · Weather, rendered by Tessera at the Fairphone 4's resolution</sub></p>
+
+Grab a flashable image from [Releases](../../releases).
 
 ## Quick start
 
