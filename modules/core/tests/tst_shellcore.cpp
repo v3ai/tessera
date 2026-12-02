@@ -46,9 +46,72 @@ private Q_SLOTS:
         QCOMPARE(s->device().value(QStringLiteral("logicalWidth")).toInt(), 393);
         QCOMPARE(s->device().value(QStringLiteral("scale")).toDouble(), 2.75);
         QVERIFY(s->loadDevice(QStringLiteral("generic-phone")));
-        QCOMPARE(s->deviceName(), QStringLiteral("generic-phone"));
+        QCOMPARE(s->deviceName(), QStringLiteral("auto"));
+        QVERIFY(s->autoDevice());
+        QTest::ignoreMessage(QtWarningMsg, "tessera: unknown device profile 'no-such-phone', deriving one from the screen");
+        QVERIFY(s->loadDevice(QStringLiteral("no-such-phone"))); // unknown: derived, not FP4
+        QCOMPARE(s->deviceName(), QStringLiteral("auto"));
         QVERIFY(s->loadDevice(QStringLiteral("fairphone-fp4")));
+        QVERIFY(!s->autoDevice());
+        QCOMPARE(s->device().value(QStringLiteral("logicalHeight")).toInt(), 851);
         QVERIFY(Session::findFreeSocketName(QStringLiteral("tessera-test")).startsWith(QLatin1String("tessera-test-")));
+    }
+
+    void autoProfileDerivation()
+    {
+        struct Row { int w, h; double dpi; double scale; int lw, lh, out; };
+        const Row rows[] = {
+            {1080, 2340, 410, 2.75, 393, 851, 3},  // FP4-like: 2.5625 dpi scale gives 432 pt, so the width guess wins
+            {720, 1440, 300, 2.0, 360, 720, 2},    // dpi scale 1.875 -> 2.0, 360 pt
+            {1080, 2400, 400, 2.75, 393, 873, 3},
+            {1080, 2400, 0, 2.75, 393, 873, 3},    // unknown DPI: width guess
+            {2340, 1080, 410, 2.75, 393, 851, 3},  // landscape report is turned portrait
+            {1600, 2560, 280, 4.0, 400, 640, 4},   // tablet: clamped, phone-width layout
+            {540, 960, 220, 1.5, 360, 640, 2},
+        };
+        for (const Row &r : rows) {
+            const QVariantMap m = Session::deriveAutoProfile(r.w, r.h, r.dpi);
+            QVERIFY2(qFuzzyCompare(m.value(QStringLiteral("scale")).toDouble(), r.scale), qPrintable(QStringLiteral("%1x%2@%3").arg(r.w).arg(r.h).arg(r.dpi)));
+            QCOMPARE(m.value(QStringLiteral("logicalWidth")).toInt(), r.lw);
+            QCOMPARE(m.value(QStringLiteral("logicalHeight")).toInt(), r.lh);
+            QCOMPARE(m.value(QStringLiteral("outputScale")).toInt(), r.out);
+            QCOMPARE(m.value(QStringLiteral("cutout")).toMap().value(QStringLiteral("shape")).toString(), QStringLiteral("none"));
+            QCOMPARE(m.value(QStringLiteral("cornerRadius")).toInt(), 0);
+        }
+    }
+
+    void edidAndDrmProbe()
+    {
+        QByteArray edid(128, '\0');
+        const char hdr[] = {0, char(0xff), char(0xff), char(0xff), char(0xff), char(0xff), char(0xff), 0};
+        edid.replace(0, 8, QByteArray(hdr, 8));
+        edid[54] = 0x01; // a detailed timing descriptor
+        edid[66] = char(67);  // 67 mm wide
+        edid[67] = char(0x91); // 145 mm tall
+        edid[68] = 0x00;
+        QCOMPARE(Session::edidSizeMm(edid), QSize(67, 145));
+        edid[66] = char(0x2C); // high nibbles: 0x12C = 300 mm
+        edid[68] = 0x10;
+        QCOMPARE(Session::edidSizeMm(edid).width(), 300);
+        edid[66] = char(67);
+        edid[68] = 0x00;
+        QVERIFY(Session::edidSizeMm(QByteArray(10, 'x')).isEmpty());
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QDir().mkpath(dir.filePath(QStringLiteral("card0-DSI-1")));
+        const auto put = [&](const char *file, const QByteArray &data) {
+            QFile f(dir.filePath(QStringLiteral("card0-DSI-1/")) + QLatin1String(file));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(data);
+        };
+        put("status", "connected\n");
+        put("modes", "1080x2340\n720x1560\n");
+        put("edid", edid);
+        const Session::Panel p = Session::probeDrmPanel(dir.path());
+        QCOMPARE(p.width, 1080);
+        QCOMPARE(p.height, 2340);
+        QVERIFY(p.dpi > 400 && p.dpi < 430); // 2340 px over 145 mm
     }
 
     void shellStateDefaultsAndApply()

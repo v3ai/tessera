@@ -112,3 +112,50 @@ physical VT (or `sudo -u user` with the user in `video` and `input` groups).
 - No suspend handling, no lid/proximity sensor handling during calls.
 - Rotation follows `Rotation` service only once the services module wires
   iio-sensor-proxy; until then the shell is portrait only.
+
+## Auto profile (any other phone)
+
+Profile selection (`--device`, `TESSERA_DEVICE`, `/etc/tessera/device`, else the pmOS deviceinfo codename):
+
+- a bundled or `/etc/tessera/devices/<name>.json` profile is used verbatim (`fairphone-fp4` is exactly the
+  numbers above);
+- `auto`, `generic-phone` (an alias, there is no JSON for it), no name at all on a device session, or a name
+  with no profile (a warning is logged) derives the profile from the panel. The old behaviour, silently
+  using Fairphone 4 geometry for any unknown phone, is gone.
+
+Derivation (`Session::deriveAutoProfile`, pure, unit-tested in `tst_shellcore`):
+
+1. Panel pixels and DPI: before the application exists (eglfs, where `QT_SCALE_FACTOR` must be set early) from
+   the connected DSI/eDP/LVDS connector in `/sys/class/drm` (first mode, EDID size); with a `QScreen` (nested
+   runs) from the primary screen; otherwise 1080x2340 with unknown DPI. Always turned portrait.
+2. `scale = dpi / 160` rounded to 0.25, clamped to 1..4, accepted only if the logical width lands in
+   360..430 pt; otherwise (DPI unknown, tablet) `scale = width_px / 393` rounded to 0.25, clamped to 1..4.
+   Examples: 1080x2340 @ 410 dpi -> 2.75 (393x851), 720x1440 @ 300 -> 2.0 (360x720), 1080x2400 -> 2.75
+   (393x873), a 1600x2560 tablet -> 4.0 (400x640, phone UI).
+3. Logical size = px / scale; no cutout, corner radius 0, status bar 44 pt, home indicator 21 pt.
+4. `outputScale = ceil(scale)`: clients render at that integer `wl_output.scale` and are downsampled
+   (`Compositor.qml`: `scaleFactor = ceil(devicePixelRatio)`, with a small epsilon so 2.0000001 stays 2).
+   Same rule for the JSON profiles (FP4: 2.75 -> 3).
+
+One line is logged at startup: `tessera: device profile auto (drm panel): 1080x2340 px at 410 dpi -> scale 2.75
+(width) -> 393x851 pt, output scale 3`. Add a JSON profile (below) once the real corner radius and cutout are
+known; it overrides auto.
+
+## Porting to another phone
+
+Add a device JSON: copy `modules/core/assets/devices/fairphone-fp4.json` to `<codename>.json` (the pmOS
+`deviceinfo_codename`, or install it as `/etc/tessera/devices/<name>.json` for local tweaks), set `name`,
+`physicalWidth/Height`, `scale`, `logicalWidth/Height` (px / scale), `outputScale` (ceil of scale),
+`cornerRadius`, `cutout`, `statusBarHeight`, `volumeKeys*`, then select it with `--device <name>` or
+`/etc/tessera/device`. Check it with `tessera-shot --device <name>`.
+
+Hardware assumptions still tuned to the Fairphone 4 (not changed by the auto profile; VERIFY each on a new phone):
+
+- Display power (DPMS): `modules/power/src/powercontroller.cpp` uses the first `/sys/class/backlight/*` and
+  blanks through `fb0`.
+- Face unlock (faced): `modules/services/faced/model_opencv.cpp` (~line 61) assumes the big cores for inference.
+- Front camera: `camera_libcamera.cpp` (~line 114) guesses the `imx576` sensor as the front camera.
+- Haptics: effect strengths/durations are tuned to the FP4 vibra motor.
+- KMS output: the connector/mode comes from `/etc/tessera/kms.json` (`QT_QPA_EGLFS_KMS_CONFIG`); a phone whose
+  panel needs a rotation or a specific connector needs its own file.
+- Cutout, corner radius and volume-key position are estimates in every profile (VERIFY values).

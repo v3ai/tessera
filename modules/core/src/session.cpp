@@ -8,6 +8,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QScreen>
+#include <QtMath>
+#include <QDirIterator>
 #include <QJSEngine>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -197,6 +200,10 @@ bool Session::loadDevice(const QString &name)
 {
     // Lookup: explicit .json path, /etc/tessera/devices/<name>.json (local
     // tweaks on a device), then the profiles bundled in Tessera.Core.
+    if (name == QLatin1String("auto") || name == QLatin1String("generic-phone")) {
+        loadAutoDevice();
+        return true;
+    }
     QString path = QStringLiteral(":/qt/qml/Tessera/Core/assets/devices/%1.json").arg(name);
     const QString local = QStringLiteral("/etc/tessera/devices/%1.json").arg(name);
     if (name.endsWith(QLatin1String(".json")) || QFileInfo(name).isAbsolute())
@@ -205,16 +212,153 @@ bool Session::loadDevice(const QString &name)
         path = local;
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
-        qWarning("tessera: unknown device profile '%s', using fairphone-fp4", qPrintable(name));
-        f.setFileName(QStringLiteral(":/qt/qml/Tessera/Core/assets/devices/fairphone-fp4.json"));
-        if (!f.open(QIODevice::ReadOnly))
-            return false;
+        qWarning("tessera: unknown device profile '%s', deriving one from the screen", qPrintable(name));
+        loadAutoDevice();
+        return true;
     }
     const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
     m_device = obj.toVariantMap();
     m_deviceName = obj.value(QStringLiteral("name")).toString();
+    m_auto = false;
+    qInfo("tessera: device profile %s: scale %g -> %dx%d pt, output scale %d", qPrintable(m_deviceName),
+          m_device.value(QStringLiteral("scale")).toDouble(), m_device.value(QStringLiteral("logicalWidth")).toInt(),
+          m_device.value(QStringLiteral("logicalHeight")).toInt(), m_device.value(QStringLiteral("outputScale")).toInt());
     Q_EMIT deviceChanged();
     return true;
+}
+
+QVariantMap Session::deriveAutoProfile(int pxWidth, int pxHeight, double dpi)
+{
+    // Portrait, whatever the panel reports.
+    const int w = qMax(1, qMin(pxWidth, pxHeight));
+    const int h = qMax(1, qMax(pxWidth, pxHeight));
+    const auto round025 = [](double v) { return qRound(v * 4.0) / 4.0; };
+    // Scale: physical density / 160 (the usual "1x = 160 dpi" convention) rounded to 0.25. It is only
+    // trusted when the logical width lands in a phone range (360-430 pt); a missing/odd DPI (EDID
+    // without size, virtual panels) or a tablet falls back to a width guess aiming at ~393 pt.
+    double scale = 0;
+    QString how;
+    if (dpi > 0) {
+        const double s = qBound(1.0, round025(dpi / 160.0), 4.0);
+        if (w / s >= 360.0 && w / s <= 430.0) {
+            scale = s;
+            how = QStringLiteral("dpi");
+        }
+    }
+    if (scale <= 0) {
+        scale = qBound(1.0, round025(w / 393.0), 4.0);
+        how = QStringLiteral("width");
+    }
+    const int lw = qRound(w / scale);
+    const int lh = qRound(h / scale);
+    QVariantMap m;
+    m[QStringLiteral("name")] = QStringLiteral("auto");
+    m[QStringLiteral("displayName")] = QStringLiteral("Auto (%1x%2)").arg(w).arg(h);
+    m[QStringLiteral("physicalWidth")] = w;
+    m[QStringLiteral("physicalHeight")] = h;
+    m[QStringLiteral("scale")] = scale;
+    m[QStringLiteral("scaleSource")] = how;
+    m[QStringLiteral("logicalWidth")] = lw;
+    m[QStringLiteral("logicalHeight")] = lh;
+    // Clients render at an integer scale >= ours and are downsampled (Compositor.qml: ceil(dpr)).
+    m[QStringLiteral("outputScale")] = int(qCeil(scale - 1e-3));
+    m[QStringLiteral("cornerRadius")] = 0;
+    m[QStringLiteral("cutout")] = QVariantMap{{QStringLiteral("shape"), QStringLiteral("none")}, {QStringLiteral("x"), 0},
+                                              {QStringLiteral("y"), 0}, {QStringLiteral("width"), 0}, {QStringLiteral("height"), 0}};
+    m[QStringLiteral("statusBarHeight")] = 44;
+    m[QStringLiteral("homeIndicatorHeight")] = 21;
+    return m;
+}
+
+QSize Session::edidSizeMm(const QByteArray &edid)
+{
+    // Base block: the first detailed timing descriptor starts at byte 54; its image size in mm is at
+    // 66 (width low), 67 (height low), 68 (high nibbles). Fall back to the cm size at bytes 21/22.
+    if (edid.size() < 128 || quint8(edid[0]) != 0x00 || quint8(edid[1]) != 0xff)
+        return {};
+    if (quint8(edid[54]) || quint8(edid[55])) {
+        const int wmm = quint8(edid[66]) | ((quint8(edid[68]) & 0xF0) << 4);
+        const int hmm = quint8(edid[67]) | ((quint8(edid[68]) & 0x0F) << 8);
+        if (wmm > 0 && hmm > 0)
+            return {wmm, hmm};
+    }
+    const int wcm = quint8(edid[21]);
+    const int hcm = quint8(edid[22]);
+    return wcm > 0 && hcm > 0 ? QSize(wcm * 10, hcm * 10) : QSize();
+}
+
+Session::Panel Session::probeDrmPanel(const QString &drmDir)
+{
+    Panel best;
+    int bestRank = -1;
+    QDirIterator it(drmDir, {QStringLiteral("card*-*")}, QDir::Dirs | QDir::NoDotAndDotDot);
+    while (it.hasNext()) {
+        const QString dir = it.next();
+        const auto readAll = [&](const char *file) {
+            QFile f(dir + QLatin1Char('/') + QLatin1String(file));
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        if (readAll("status").trimmed() != "connected")
+            continue;
+        const QList<QByteArray> modes = readAll("modes").split('\n');
+        const QList<QByteArray> wh = modes.value(0).trimmed().split('x');
+        if (wh.size() != 2)
+            continue;
+        const int w = wh[0].toInt();
+        const int h = wh[1].split('i').value(0).toInt();
+        if (w <= 0 || h <= 0)
+            continue;
+        // Panels (DSI, eDP, LVDS) beat external outputs.
+        const QString n = QFileInfo(dir).fileName();
+        const int rank = (n.contains(QLatin1String("DSI")) || n.contains(QLatin1String("eDP")) || n.contains(QLatin1String("LVDS"))) ? 2 : 1;
+        if (rank <= bestRank)
+            continue;
+        bestRank = rank;
+        best.width = w;
+        best.height = h;
+        best.dpi = 0;
+        const QSize mm = edidSizeMm(readAll("edid"));
+        if (!mm.isEmpty()) {
+            // DPI along the long side (the panel may be listed landscape).
+            best.dpi = qMax(w, h) / (qMax(mm.width(), mm.height()) / 25.4);
+        }
+    }
+    return best;
+}
+
+void Session::loadAutoDevice()
+{
+    int w = 0, h = 0;
+    double dpi = 0;
+    QString src;
+    if (const QScreen *scr = qGuiApp ? QGuiApplication::primaryScreen() : nullptr) {
+        const double dpr = scr->devicePixelRatio();
+        w = qRound(scr->size().width() * dpr);
+        h = qRound(scr->size().height() * dpr);
+        dpi = scr->physicalDotsPerInch();
+        src = QStringLiteral("screen %1").arg(scr->name());
+    }
+    if (w <= 0) {
+        const Panel p = probeDrmPanel();
+        w = p.width;
+        h = p.height;
+        dpi = p.dpi;
+        src = QStringLiteral("drm panel");
+    }
+    if (w <= 0) {
+        w = 1080;
+        h = 2340;
+        dpi = 0;
+        src = QStringLiteral("no screen information, assuming 1080x2340");
+    }
+    m_device = deriveAutoProfile(w, h, dpi);
+    m_deviceName = QStringLiteral("auto");
+    m_auto = true;
+    qInfo("tessera: device profile auto (%s): %dx%d px at %.0f dpi -> scale %g (%s) -> %dx%d pt, output scale %d",
+          qPrintable(src), w, h, dpi, m_device.value(QStringLiteral("scale")).toDouble(),
+          qPrintable(m_device.value(QStringLiteral("scaleSource")).toString()), m_device.value(QStringLiteral("logicalWidth")).toInt(),
+          m_device.value(QStringLiteral("logicalHeight")).toInt(), m_device.value(QStringLiteral("outputScale")).toInt());
+    Q_EMIT deviceChanged();
 }
 
 QString Session::findFreeSocketName(const QString &prefix)

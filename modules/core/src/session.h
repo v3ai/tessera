@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QObject>
+#include <QSize>
 #include <QStringList>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
@@ -81,8 +82,21 @@ public:
     void setCompositor(bool on);
     void setSocketName(const QString &name);
     void setDisabledSlots(const QStringList &slotNames);
-    // Loads assets/devices/<name>.json (falls back to fairphone-fp4).
+    // Loads assets/devices/<name>.json. "auto" (also "generic-phone") and any unknown name derive the
+    // profile from the panel instead (loadAutoDevice); there is no silent fallback to FP4 geometry.
     bool loadDevice(const QString &name);
+    // Derives the profile from the primary QScreen when there is one, else from the DRM panel in
+    // /sys/class/drm (usable before QGuiApplication exists), else assumes a 1080x2340 phone.
+    void loadAutoDevice();
+    bool autoDevice() const { return m_auto; }
+    // Pure derivation, see docs/DEVICE.md "Auto profile": physical pixel size (any orientation;
+    // forced to portrait) and physical DPI (<= 0 = unknown) -> device profile map.
+    static QVariantMap deriveAutoProfile(int pxWidth, int pxHeight, double dpi);
+    // Physical size in mm of the first detailed timing of an EDID block (0x0 when absent/invalid).
+    static QSize edidSizeMm(const QByteArray &edid);
+    // The internal/connected DRM panel: pixel size and DPI (dpi 0 when the EDID has no size).
+    struct Panel { int width = 0; int height = 0; double dpi = 0; };
+    static Panel probeDrmPanel(const QString &drmDir = QStringLiteral("/sys/class/drm"));
 
     Q_INVOKABLE bool slotEnabled(const QString &name) const { return !m_disabledSlots.contains(name); }
     // A free socket name in $XDG_RUNTIME_DIR of the form "<prefix>-N" (stale
@@ -106,6 +120,7 @@ private:
     bool m_compositor = false;
     QString m_socketName;
     QString m_deviceName;
+    bool m_auto = false;
     QVariantMap m_device;
     QStringList m_disabledSlots;
     bool m_showTouches = false;

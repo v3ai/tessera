@@ -14,8 +14,10 @@ WaylandCompositor {
         id: output
         sizeFollowsWindow: true
         // Clients render at an integer scale >= our fractional device scale and
-        // are downsampled (FP4: 3x buffers shown at 2.75x).
-        scaleFactor: Math.max(1, Math.ceil(win.dpr))
+        // are downsampled (FP4: 3x buffers shown at 2.75x). Rule for every profile, auto included:
+        // outputScale = ceil(dpr), the epsilon keeps 2.0000001 at 2 (Session.deriveAutoProfile
+        // stores the same value as device.outputScale).
+        scaleFactor: Math.max(1, Math.ceil(win.dpr - 0.001))
         // Output pixels apps may cover (status bar excluded). ShellSurfaceItem's
         // built-in maximize handling configures clients to this / scaleFactor,
         // which then equals AppWindowModel's own configure size.

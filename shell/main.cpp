@@ -262,6 +262,8 @@ int main(int argc, char *argv[])
     const QByteArray deviceArg = argValue(argc, argv, "--device");
     if (!deviceArg.isEmpty())
         Session::instance()->loadDevice(QString::fromLocal8Bit(deviceArg));
+    else if (deviceSession && qEnvironmentVariableIsEmpty("TESSERA_DEVICE"))
+        Session::instance()->loadDevice(QStringLiteral("auto")); // no profile named: derive it from the panel
     if (qpa.startsWith("eglfs")) {
         // Device: render the logical canvas at the panel's density.
         if (qEnvironmentVariableIsEmpty("QT_SCALE_FACTOR")) {
@@ -275,6 +277,9 @@ int main(int argc, char *argv[])
     }
 
     QGuiApplication app(argc, argv);
+    // Not on eglfs: there the scale (QT_SCALE_FACTOR) was already derived from the DRM panel above.
+    if (Session::instance()->autoDevice() && !qpa.startsWith("eglfs"))
+        Session::instance()->loadAutoDevice(); // now the primary QScreen is known
     QCoreApplication::setApplicationName(QStringLiteral("tessera"));
     QCoreApplication::setApplicationVersion(Session::instance()->version());
     QGuiApplication::setDesktopFileName(QStringLiteral("org.tessera.Shell"));
@@ -285,7 +290,7 @@ int main(int argc, char *argv[])
     parser.addVersionOption();
     QCommandLineOption mockOpt(QStringLiteral("mock"), QStringLiteral("Use mock services and apps (same as TESSERA_MOCK=1)."));
     QCommandLineOption socketOpt(QStringLiteral("socket"), QStringLiteral("Wayland socket name to serve."), QStringLiteral("name"));
-    QCommandLineOption deviceOpt(QStringLiteral("device"), QStringLiteral("Device profile (fairphone-fp4, generic-phone or a .json path)."), QStringLiteral("name"));
+    QCommandLineOption deviceOpt(QStringLiteral("device"), QStringLiteral("Device profile (fairphone-fp4, auto, or a .json path; unknown names mean auto)."), QStringLiteral("name"));
     QCommandLineOption execOpt(QStringLiteral("exec"), QStringLiteral("Launch a client command once the compositor is up (repeatable)."), QStringLiteral("cmd"));
     QCommandLineOption unlockedOpt(QStringLiteral("unlocked"), QStringLiteral("Start unlocked."));
     QCommandLineOption touchesOpt(QStringLiteral("show-touches"), QStringLiteral("Draw touch points."));
