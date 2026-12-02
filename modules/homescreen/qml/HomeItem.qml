@@ -21,16 +21,19 @@ Item {
     readonly property bool editing: ShellState.editMode
     readonly property bool mergeTarget: home.mergeTarget === key
     readonly property string appId: kind === "app" ? itemData.appId : ""
-    readonly property string widgetId: kind === "widget" ? widgetHost.widgetId : ""
+    readonly property string widgetId: kind === "widget" && widgetHost ? widgetHost.widgetId : ""
     readonly property string title: kind === "app" ? (AppModel.app(appId).name || "")
                                   : kind === "folder" ? (itemData.name || "")
                                   : kind === "widget" ? ((W.WidgetCatalog.entry(widgetId) || {}).name || "") : ""
     readonly property int badge: editing ? 0 : (kind === "app" ? home.badgeFor(appId)
                                                : kind === "folder" ? home.folderBadge(itemData.apps) : 0)
     property alias iconBox: iconBox
-    property alias widgetHost: widgetHost
+    // This item, for the components inside Loaders (where `item` means the Loader's item).
+    readonly property Item me: item
+    // The widget host (null for icons and folders: it is only built for widgets).
+    readonly property Item widgetHost: widgetLoader.item
     // The live widget item (WidgetStack for stacks), null for icons.
-    readonly property Item widgetItem: widgetHost.item
+    readonly property Item widgetItem: widgetHost ? widgetHost.item : null
     // Press feedback (the touch layer tells us which key is down).
     readonly property bool pressedDown: home.pressKey === key && !dragging
     // Drawn above the blurred home content (long-press peek / menu).
@@ -48,7 +51,7 @@ Item {
                                                          : slot.page * home.width + home.gridX0 + slot.col * home.cellW)
     readonly property real targetY: !slot ? 0 : (isDock ? home.dockIconY : home.gridY0 + slot.row * home.rowH)
     // Touch area in item coordinates (the touch layer hit-tests with it).
-    readonly property rect hitRect: kind === "widget" ? Qt.rect(widgetHost.x, widgetHost.y, widgetHost.width, widgetHost.height)
+    readonly property rect hitRect: kind === "widget" && widgetHost ? Qt.rect(widgetHost.x, widgetHost.y, widgetHost.width, widgetHost.height)
                                   : Qt.rect(0, 0, width, isDock ? home.iconSize : home.iconSize + 24)
 
     width: slot ? slot.w * home.cellW : 0
@@ -116,6 +119,7 @@ Item {
         sx.snapTo(targetX)
         sy.snapTo(targetY)
         _placed = true
+        _syncJig()
     }
 
     // ------------------------------------------------------------------ jiggle (edit mode)
@@ -127,16 +131,21 @@ Item {
     readonly property bool jiggling: editing && !dragging && !ShellState.reduceMotion
     property real jigAmp: jiggling ? 1 : 0
     Behavior on jigAmp { SpringBehavior { preset: Motion.interactive } }
-    property real jigPhase: 0
-    NumberAnimation on jigPhase {
-        running: item.jiggling && item.onScreen && item.visible
-        from: 0; to: 2 * Math.PI
-        loops: Animation.Infinite
-        duration: Math.round(260 * (0.9 + 0.2 * ((item.seed % 97) / 96)))
+    // One shared clock (JiggleClock) drives every item; this one only picks its period and phase.
+    readonly property real jigPeriod: 0.26 * (0.9 + 0.2 * ((seed % 97) / 96))
+    readonly property bool jigRunning: jiggling && onScreen && visible
+    property bool _jigHeld: false
+    onJigRunningChanged: _syncJig()
+    function _syncJig() {
+        if (jigRunning === _jigHeld) return
+        _jigHeld = jigRunning
+        if (jigRunning) JiggleClock.hold(); else JiggleClock.release()
     }
+    Component.onDestruction: if (_jigHeld) JiggleClock.release()
     readonly property real _phase0: (seed % 360) * Math.PI / 180
-    readonly property real jigRotation: jigAmp * jiggleDegrees * Math.sin(jigPhase + _phase0)
-    readonly property real jigBob: jigAmp * 0.5 * Math.cos(jigPhase + _phase0)
+    // Zero (no binding to the clock) while the amplitude is zero: idle items do no work per frame.
+    readonly property real jigRotation: jigAmp === 0 ? 0 : jigAmp * jiggleDegrees * JiggleClock.wave(jigPeriod, _phase0)
+    readonly property real jigBob: (jigAmp === 0 ? 0 : jigAmp * 0.5 * JiggleClock.cwave(jigPeriod, _phase0))
                                    - (editing && ShellState.reduceMotion && !dragging ? 2 : 0)
 
     // ------------------------------------------------------------------ app / folder
@@ -233,71 +242,91 @@ Item {
     }
 
     // ------------------------------------------------------------------ widget
-    WidgetHost {
-        id: widgetHost
-        objectName: "widgetHost"
-        visible: item.kind === "widget"
-        // the frame is 8 pt wider than the icons it covers and spans icon top to icon bottom
-        x: (item.width - width) / 2
-        y: 0
-        width: item.kind === "widget" ? home.widgetWidth(item.slot.w) : 0
-        height: item.kind === "widget" ? home.widgetHeight(item.slot.h) : 0
-        live: item.onScreen
-        widget: item.kind === "widget" ? item.itemData.widget : ""
-        size: item.kind === "widget" ? item.itemData.size : "small"
-        // the touch layer owns all input on the home screen (it pages stacks itself)
-        enabled: false
-        scale: item.pressedDown ? 0.97 : 1
-        rotation: item.jigRotation
-        transform: Translate { y: item.jigBob }
-        Behavior on scale { SpringBehavior { preset: Motion.snappy } }
+    Loader {
+        id: widgetLoader
+        active: me.kind === "widget"
+        sourceComponent: Component {
+            WidgetHost {
+                id: widgetHost
+                objectName: "widgetHost"
+                visible: me.kind === "widget"
+                // the frame is 8 pt wider than the icons it covers and spans icon top to icon bottom
+                x: (me.width - width) / 2
+                y: 0
+                width: me.kind === "widget" ? home.widgetWidth(me.slot.w) : 0
+                height: me.kind === "widget" ? home.widgetHeight(me.slot.h) : 0
+                live: me.onScreen
+                widget: me.kind === "widget" ? me.itemData.widget : ""
+                size: me.kind === "widget" ? me.itemData.size : "small"
+                // the touch layer owns all input on the home screen (it pages stacks itself)
+                enabled: false
+                scale: me.pressedDown ? 0.97 : 1
+                rotation: me.jigRotation
+                transform: Translate { y: me.jigBob }
+                Behavior on scale { SpringBehavior { preset: Motion.snappy } }
+            }
+        }
     }
     // A stack in the rightmost columns has no room for its indicator outside the tile.
+    readonly property Item _stack: widgetHost ? widgetHost.stack : null
     Binding {
-        target: widgetHost.stack
+        target: item._stack
         property: "indicatorInside"
         value: item.slot ? item.slot.col + item.slot.w >= 4 : false
-        when: widgetHost.stack !== null
+        when: item._stack !== null
     }
     Binding {
-        target: widgetHost.stack
+        target: item._stack
         property: "visibleToUser"
         value: home.contentVisible && item.onScreen
-        when: widgetHost.stack !== null
+        when: item._stack !== null
     }
 
-    // Remove badge (edit mode): centred on the tile's top-left corner, 4 pt inward.
-    Item {
-        id: minus
-        objectName: "minusBadge"
-        readonly property bool shown: item.editing && !item.dragging && item.visible
-        readonly property real cx: item.kind === "widget" ? widgetHost.x + 4 : iconBox.x + 4
-        readonly property real cy: 4
-        x: cx - width / 2
-        y: cy - height / 2
-        width: 22
-        height: 22
-        z: 2
-        opacity: shown ? 1 : 0
-        scale: shown ? 1 : 0.3
-        visible: opacity > 0.01
-        rotation: item.jigRotation
-        transform: Translate { y: item.jigBob }
-        Behavior on opacity { NumberAnimation { duration: Motion.fast } }
-        Behavior on scale { SpringBehavior { preset: home.badgeSpring } }
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Remove %1").arg(item.title)
-        Accessible.onPressAction: home.requestRemove(item.key)
+    // Remove badge (edit mode): centred on the tile's top-left corner, 4 pt inward. Built when
+    // editing starts and dropped shortly after it ends (after the fade-out), not per icon.
+    readonly property real minusCx: kind === "widget" && widgetHost ? widgetHost.x + 4 : iconBox.x + 4
+    readonly property real minusCy: 4
+    property bool _minusKeep: false
+    onEditingChanged: if (editing) { _minusKeep = true; minusTimer.stop() } else minusTimer.restart()
+    Timer { id: minusTimer; interval: 1200; onTriggered: item._minusKeep = false }
+    Loader {
+        id: minusLoader
+        active: me.editing || me._minusKeep
+        sourceComponent: Component {
+            Item {
+                id: minus
+                objectName: "minusBadge"
+                // Armed one tick after creation so the badge pops in with its springs.
+                property bool armed: false
+                Component.onCompleted: Qt.callLater(() => minus.armed = true)
+                readonly property bool shown: !!me && me.editing && !me.dragging && me.visible && armed
+                x: me ? me.minusCx - width / 2 : 0
+                y: me ? me.minusCy - height / 2 : 0
+                width: 22
+                height: 22
+                z: 2
+                opacity: shown ? 1 : 0
+                scale: shown ? 1 : 0.3
+                visible: opacity > 0.01
+                rotation: me ? me.jigRotation : 0
+                transform: Translate { y: me ? me.jigBob : 0 }
+                Behavior on opacity { NumberAnimation { duration: Motion.fast } }
+                Behavior on scale { SpringBehavior { preset: home.badgeSpring } }
+                Accessible.role: Accessible.Button
+                Accessible.name: me ? qsTr("Remove %1").arg(me.title) : ""
+                Accessible.onPressAction: home.requestRemove(me.key)
 
-        Material {
-            anchors.fill: parent
-            kind: "thick"
-            source: Backdrops.wallpaper
-            radius: width / 2
-            live: minus.visible
+                Material {
+                    anchors.fill: parent
+                    kind: "thick"
+                    source: Backdrops.wallpaper
+                    radius: width / 2
+                    live: minus.visible
+                }
+                Rectangle { anchors.centerIn: parent; width: 10; height: 2; radius: 1; color: Theme.label }
+            }
         }
-        Rectangle { anchors.centerIn: parent; width: 10; height: 2; radius: 1; color: Theme.label }
     }
     // Where a tap counts as "remove" (44 x 44 around the badge; checked by the touch layer).
-    readonly property rect minusRect: Qt.rect(minus.cx - 22, minus.cy - 22, 44, 44)
+    readonly property rect minusRect: Qt.rect(minusCx - 22, minusCy - 22, 44, 44)
 }

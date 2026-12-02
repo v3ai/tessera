@@ -118,13 +118,17 @@ Item {
                 // jiggle in Today edit mode
                 property real amp: root.editing && !ShellState.reduceMotion ? 1 : 0
                 Behavior on amp { SpringBehavior { preset: Motion.interactive } }
-                property real phase: 0
-                NumberAnimation on phase {
-                    running: root.editing && !ShellState.reduceMotion && root.visible
-                    from: 0; to: 2 * Math.PI; loops: Animation.Infinite
-                    duration: 250 + (slot.itemId.length * 13) % 30
+                // The shared JiggleClock drives every widget; each picks its own period and phase.
+                readonly property bool jigRunning: root.editing && !ShellState.reduceMotion && root.visible
+                property bool _jigHeld: false
+                onJigRunningChanged: {
+                    if (jigRunning === _jigHeld) return
+                    _jigHeld = jigRunning
+                    if (jigRunning) JiggleClock.hold(); else JiggleClock.release()
                 }
-                rotation: amp * 0.7 * Math.sin(phase + slot.itemId.length)
+                Component.onCompleted: if (jigRunning) { _jigHeld = true; JiggleClock.hold() }
+                Component.onDestruction: if (_jigHeld) JiggleClock.release()
+                rotation: amp === 0 ? 0 : amp * 0.7 * JiggleClock.wave((250 + (slot.itemId.length * 13) % 30) / 1000, slot.itemId.length)
                 WidgetHost {
                     id: host
                     objectName: "todayWidget"

@@ -3,4 +3,5 @@
 tessera_module(homescreen
     URI Tessera.HomeScreen
     DEPENDS Tessera.Core Tessera.AppLibrary Tessera.Widgets
+    SINGLETONS JiggleClock.qml
 )

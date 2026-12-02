@@ -975,6 +975,31 @@ Item {
             compare(widgets[0].item.widget, "clock")
         }
 
+        // Start-up cost: icons carry no widget host and no remove badge outside edit mode; the
+        // jiggle of all items runs off one shared clock.
+        function test_lazyHostsAndSharedJiggleClock() {
+            home.addWidget("clock", "small")
+            wait(50)
+            const wkey = home.slotList.find(s => s.item.type === "widget").key
+            const akey = home.slotList.find(s => s.item.type === "app").key
+            verify(home.delegateOf(wkey).widgetHost !== null)
+            verify(find(home.delegateOf(wkey), "widgetHost") !== null)
+            compare(home.delegateOf(akey).widgetHost, null)
+            compare(find(home.delegateOf(akey), "widgetHost"), null)
+            compare(find(home.delegateOf(akey), "minusBadge"), null)
+            compare(JiggleClock.users, 0)
+            enterEditMode()
+            verify(find(home.delegateOf(akey), "minusBadge") !== null)
+            verify(JiggleClock.users > 0)
+            const t0 = JiggleClock.t
+            const r0 = home.delegateOf(akey).jigRotation
+            tryVerify(() => JiggleClock.t > t0)
+            tryVerify(() => home.delegateOf(akey).jigRotation !== r0)
+            ShellState.editMode = false
+            tryCompare(JiggleClock, "users", 0)
+            tryVerify(() => find(home.delegateOf(akey), "minusBadge") === null, 3000)
+        }
+
         function test_widgetRemovedByMinus() {
             home.addWidget("clock", "small")
             wait(50)
