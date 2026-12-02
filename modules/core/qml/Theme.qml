@@ -537,7 +537,7 @@ QtObject {
 
     // ---------------------------------------------------------------- gestures
     readonly property QtObject edge: QtObject {
-        readonly property real bottom: 24       // home indicator zone height
+        readonly property real bottom: 30       // home indicator zone height (gesture spec 2.1: covers the FP4 bezel start)
         readonly property real top: theme.statusBarHeight
         readonly property real side: 16
         readonly property real dragThreshold: 6
