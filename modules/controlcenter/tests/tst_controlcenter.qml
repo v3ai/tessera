@@ -214,6 +214,38 @@ Item {
             mouseRelease(root, p.x, p.y)
             tryVerify(function () { return Math.abs(s.scale - 1) < 0.002 })
         }
+        // With a finger, a slider drag whose first update is past 6 pt (one frame of a normal
+        // stroke) still moves the slider, both ways, and never closes the panel. The panel's
+        // swipe-to-close drag sits in the input shield that grabs the press, so it saw the move
+        // first and claimed it; sliders then only followed slow starts.
+        function test_touchSliderDragWithBigFirstStep() {
+            openCC()
+            Audio.muted = false
+            Audio.volume = 0.5
+            const bright = Display.brightness
+            for (const name of ["volumeSlider", "brightnessSlider"]) {
+                for (const dir of [1, -1]) {
+                    const s = item(name)
+                    const p = center(s)
+                    const before = name === "volumeSlider" ? Audio.volume : Display.brightness
+                    const t = touchEvent(root)
+                    t.press(0, root, p.x, p.y).commit()
+                    wait(20)
+                    for (let i = 1; i <= 4; ++i) {
+                        t.move(0, root, p.x, p.y + dir * 12 * i).commit()
+                        wait(16)
+                    }
+                    t.release(0, root, p.x, p.y + dir * 48).commit()
+                    const after = name === "volumeSlider" ? Audio.volume : Display.brightness
+                    verify(dir > 0 ? after < before - 0.1 : after > before + 0.1,
+                           name + " dir " + dir + ": " + before + " -> " + after)
+                    verify(ShellState.ccOpen, "the panel stays open")
+                    wait(200)
+                }
+            }
+            Display.brightness = bright
+        }
+
         function test_sliderOverDragStretchesAndOneRigidHaptic() {
             openCC()
             Audio.muted = false

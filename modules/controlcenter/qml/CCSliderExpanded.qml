@@ -11,6 +11,8 @@ Item {
     id: root
 
     property string kind: "brightness"      // "brightness" | "volume"
+    // A finger is on the tall slider (from the press on).
+    readonly property bool sliderPressed: tall.pressed
     property real contentOpacity: 1
 
     readonly property real value: kind === "brightness" ? Display.brightness

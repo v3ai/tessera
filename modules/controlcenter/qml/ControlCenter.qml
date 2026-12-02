@@ -12,6 +12,8 @@ import Tessera.Services
 
 Item {
     id: root
+    // A finger is on one of the sliders (grid or expanded): it owns the drag.
+    readonly property bool sliderHeld: brightnessSlider.pressed || volumeSlider.pressed || sliderExpanded.sliderPressed
 
     // 0..1 visibility (what the other modules would read as "progress").
     readonly property real shown: Motion.clamp(anim.value, 0, 1)
@@ -219,7 +221,12 @@ Item {
                 target: null
                 // Both axes: a sideways drag must be claimed here too, or the home
                 // screen underneath pages (only the vertical part moves the sheet).
-                enabled: ShellState.ccOpen
+                // Off while a finger is on a slider (its press handler reports that on touch-down):
+                // the slider owns that drag. Inside the shield's grab this handler sees each move
+                // first, so a first touch update past 6 pt used to claim the drag before the
+                // slider's 4 pt threshold, and it approves no take-over (the home screen below must
+                // never get one): with a finger, sliders often did not move.
+                enabled: ShellState.ccOpen && !root.sliderHeld
                 dragThreshold: Theme.edge.dragThreshold
                 grabPermissions: PointerHandler.CanTakeOverFromItems
                 property real vel: 0
