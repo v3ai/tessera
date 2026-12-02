@@ -301,6 +301,10 @@ TestCase {
         verify(findChild(s, "cameraErrorDetail").text.indexOf("not-negotiated") >= 0)
         const retry = findChild(s, "cameraRetry")
         verify(retry.visible)
+        // The error column has just changed (title, message, detail, the button shown): its
+        // positions are set when it is polished, before the next frame and before the click is
+        // delivered. A click aimed at the stale spot misses the button (seen under QEMU).
+        waitForItemPolished(retry.parent, 5000 * KitSettings.timeoutScale)
         const n = failed.count
         mouseClick(retry)
         tryVerify(() => failed.count > n, 10000 * KitSettings.timeoutScale)
