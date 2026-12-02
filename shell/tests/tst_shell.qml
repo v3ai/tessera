@@ -190,7 +190,8 @@ Item {
             verify(Math.abs(mid - (old + after) / 2) < 0.04,
                    "no blend: old " + old + " mid " + mid + " new " + after)
             anim.resume()
-            tryVerify(function () { return !fade.fading }, 2000)
+            // The fade advances per frame (capped), so on a slow host it takes longer.
+            tryVerify(function () { return !fade.fading }, 2000 * Session.timeoutScale)
 
             // A switch without a fresh tap (schedule, script) is instant.
             ShellState.darkMode = false
@@ -202,8 +203,59 @@ Item {
             tap = touchTap(p.x, p.y)
             compare(ShellState.darkMode, true)
             verify(fade.fading, "no reduced cross-fade after the tile tap: " + tap)
-            tryVerify(function () { return !fade.fading }, 1000)
+            tryVerify(function () { return !fade.fading }, 1000 * Session.timeoutScale)
             ShellState.ccOpen = false
+        }
+
+        // Redrawing the whole shell in the new look can take longer than the fade on a slow
+        // device (QEMU: the fade was over before the test saw it). A slow frame right after
+        // the flip must not eat the fade: it still runs, and over several frames.
+        Component {
+            id: slowFrames
+            Connections {
+                property int left: 0
+                property int ms: 0
+                target: root.Window.window
+                function onAfterAnimating() {
+                    if (left <= 0)
+                        return
+                    left--
+                    const t = Date.now()
+                    while (Date.now() - t < ms) {}
+                }
+            }
+        }
+        function test_appearanceFadeOutlastsASlowFrame() {
+            ShellState.setupComplete = true
+            ShellState.locked = false
+            ShellState.darkMode = false
+            ShellState.ccOpen = true
+            var tile = findChild(findChild(shell, "slot.controlcenter").item, "appearanceTile")
+            wait(800) // CC settles
+            var fade = findChild(shell, "appearanceFade")
+            var snap = findChild(shell, "appearanceSnapshot")
+            var p = tile.mapToItem(root, tile.width / 2, tile.height / 2)
+            var slow = createTemporaryObject(slowFrames, root)
+            slow.ms = shell.appearanceFadeMs + 100
+            var opacities = []
+            var watch = function () { if (fade.fading) opacities.push(snap.opacity) }
+            snap.opacityChanged.connect(watch)
+            // The flip happens on the release; the frames after it are slower than the fade.
+            var t = touchEvent(root)
+            t.press(0, root, p.x, p.y)
+            t.commit()
+            waitForRendering(root, 2000 * Session.timeoutScale)
+            wait(60)
+            slow.left = 2
+            t.release(0, root, p.x, p.y)
+            t.commit()
+            compare(ShellState.darkMode, true)
+            verify(fade.fading, "the fade ended within the slow frame")
+            tryVerify(function () { return !fade.fading }, 5000 * Session.timeoutScale)
+            snap.opacityChanged.disconnect(watch)
+            verify(opacities.length >= 5, "faded in " + opacities.length + " steps: " + JSON.stringify(opacities))
+            ShellState.ccOpen = false
+            ShellState.darkMode = false
         }
 
         function test_noSnapshotWorkOutsideLikelyFlips() {

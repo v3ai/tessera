@@ -353,9 +353,8 @@ Item {
                 || !presses.syncedSincePress())
             return false
         snapshotAt = -1
-        appearanceSnap.opacity = 1
         appearanceFade.fading = true
-        appearanceFadeAnim.restart()
+        appearanceFadeAnim.begin()
         return true
     }
     Connections {
@@ -382,16 +381,31 @@ Item {
             recursive: true   // the snapshot is part of what it captures (clipped away while idle)
             live: false
         }
-        NumberAnimation {
+        // The fade advances per drawn frame, by at most two 60 Hz frames' worth. The first
+        // frame after a flip redraws the whole shell in the new look; on a slow device (or a
+        // test host under emulation) that one frame can take longer than the whole fade, and
+        // a fade timed by the clock was over before a single faded frame reached the screen
+        // (shell.tst_shell under QEMU). On the phone frames are shorter than the cap, so the
+        // fade keeps its duration. Eased like Motion.easeOut (out cubic).
+        FrameAnimation {
             id: appearanceFadeAnim
             objectName: "appearanceFadeAnim"
-            target: appearanceSnap
-            property: "opacity"
-            from: 1
-            to: 0
-            duration: shell.appearanceFadeMs
-            easing.type: Motion.easeOut
-            onFinished: appearanceFade.fading = false
+            readonly property real maxStepMs: 1000 / 30
+            property real progressMs: 0
+            function begin() {
+                progressMs = 0
+                appearanceSnap.opacity = 1
+                restart()
+            }
+            onTriggered: {
+                progressMs += Math.min(frameTime * 1000, maxStepMs)
+                const t = Math.min(1, progressMs / shell.appearanceFadeMs)
+                appearanceSnap.opacity = Math.pow(1 - t, 3)
+                if (t >= 1) {
+                    stop()
+                    appearanceFade.fading = false
+                }
+            }
         }
     }
 
