@@ -150,11 +150,13 @@ function(tessera_register_tests name target)
         get_filename_component(tname "${t}" NAME_WE)
         add_test(NAME "${name}.${tname}"
                  COMMAND tessera-qmltest -input "${t}" -import "${TESSERA_QML_DIR}")
+        # The timeout is a hang guard, not a speed budget: the longest files (homescreen,
+        # appswitcher, notifications) take 95-110 s on an idle host and more on a loaded one.
         set_tests_properties("${name}.${tname}" PROPERTIES
             LABELS "${name};qml"
             ENVIRONMENT "${TESSERA_TEST_ENV}"
             FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}"
-            TIMEOUT 120)
+            TIMEOUT 300)
     endforeach()
 
     file(GLOB cpp_tests CONFIGURE_DEPENDS "${src}/tests/tst_*.cpp")

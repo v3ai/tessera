@@ -281,7 +281,8 @@ function(tessera_add_app)
                 LABELS "app;app.${ARG_NAME};qml"
                 ENVIRONMENT "${TESSERA_TEST_ENV};XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config"
                 FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}"
-                TIMEOUT 120)
+                # A hang guard, not a speed budget (browser, music, settings: 85-95 s idle).
+                TIMEOUT 300)
         endforeach()
 
         file(GLOB cpp_tests CONFIGURE_DEPENDS "${src}/tests/tst_*.cpp")
