@@ -285,18 +285,21 @@ Item {
             id: topBar
             objectName: "viewerTopBar"
             width: parent.width
-            height: KitTheme.navBarHeight
+            // The bar's fill reaches under the status bar; its items sit below it.
+            height: KitTheme.safeTop + KitTheme.navBarHeight
             color: KitTheme.chromeFill
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: KitTheme.hairline; color: KitTheme.separator }
             NavButton {
                 objectName: "viewerBack"
                 x: KitTheme.spacing.xs
+                y: KitTheme.safeTop
                 iconName: "chevron-left"
                 text: "Back"
                 onClicked: root.close()
             }
             Column {
                 anchors.centerIn: parent
+                anchors.verticalCenterOffset: KitTheme.safeTop / 2
                 KitText {
                     objectName: "viewerTitle"
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -320,6 +323,7 @@ Item {
             }
             NavButton {
                 objectName: "viewerEdit"
+                y: KitTheme.safeTop
                 anchors.right: parent.right
                 anchors.rightMargin: KitTheme.spacing.xs
                 visible: !root.deletedMode

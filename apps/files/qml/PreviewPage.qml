@@ -128,7 +128,7 @@ Page {
     trailing: NavButton {
         objectName: "previewMore"
         iconName: "ellipsis"
-        onClicked: previewMenu.popupAt(page.width - 24, KitTheme.navBarHeight + 8)
+        onClicked: previewMenu.popupAt(page.width - 24, page.barBottom + 8)
     }
     function openWith() {
         openWithSheet.show(page.path)

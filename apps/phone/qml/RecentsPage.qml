@@ -25,7 +25,7 @@ Page {
         width: 180
         height: 32
         x: (page.width - width) / 2
-        y: (KitTheme.navBarHeight - height) / 2
+        y: page.safeTop + (KitTheme.navBarHeight - height) / 2
         model: ["All", "Missed"]
         currentIndex: 0
         onActivated: (i) => { recents.missedOnly = i === 1; KitHaptics.selection() }

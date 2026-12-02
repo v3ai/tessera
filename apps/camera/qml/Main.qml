@@ -5,6 +5,8 @@ import Tessera.Kit
 AppWindow {
     title: "Camera"
     color: "black"
+    // Light status bar content over the black chrome, in both appearances.
+    statusBarStyle: "light"
 
     CameraScreen {
         anchors.fill: parent

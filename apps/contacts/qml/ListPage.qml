@@ -99,7 +99,7 @@ Page {
         }
         list.positionViewAtIndex(i, ListView.Beginning)
         // Land the section header just under the (collapsed) bar.
-        list.contentY -= KitTheme.navBarHeight      // positionViewAtIndex puts the header at the top
+        list.contentY -= page.barBottom      // positionViewAtIndex puts the header at the top
     }
 
     ContactList {
@@ -272,7 +272,7 @@ Page {
     Rectangle {
         id: sticky
         objectName: "stickyHeader"
-        readonly property real barY: KitTheme.navBarHeight
+        readonly property real barY: page.barBottom
         property string letter: ""
         property real pushUp: 0
         function refresh() {
@@ -321,8 +321,8 @@ Page {
     Scrubber {
         id: scrubber
         anchors.right: parent.right
-        availableHeight: page.height - KitTheme.navBarHeight - KitTheme.safeBottom
-        y: KitTheme.navBarHeight + (availableHeight - height) / 2
+        availableHeight: page.height - page.barBottom - KitTheme.safeBottom
+        y: page.barBottom + (availableHeight - height) / 2
         visible: !page.searching && page.pickNumber === "" && ContactStore.totalCount >= ContactsTokens.indexMinContacts
                  && ContactStore.sections.length > 1
         sections: ContactStore.sections

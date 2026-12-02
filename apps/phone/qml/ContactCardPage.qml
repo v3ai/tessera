@@ -66,7 +66,7 @@ Page {
         parent: page
         z: 20
         anchors.horizontalCenter: parent.horizontalCenter
-        y: (KitTheme.navBarHeight - height) / 2
+        y: page.safeTop + (KitTheme.navBarHeight - height) / 2
         width: Math.min(implicitWidth, page.width - 2 * 100)
         text: page.displayName
         font: KitTheme.headline

@@ -81,7 +81,7 @@ Item {
         objectName: "sun"
         readonly property real vis: sky.sunVisibility * sky.daylight
         x: sky.width * 0.84
-        y: 52 + sky.height * 0.22 * (1 - sky.daylight)
+        y: KitTheme.safeTop + 52 + sky.height * 0.22 * (1 - sky.daylight)
         visible: vis > 0.01
         opacity: vis
         Repeater {
@@ -112,7 +112,7 @@ Item {
         objectName: "moon"
         readonly property real vis: sky.sunVisibility * (1 - sky.daylight)
         x: sky.width * 0.17
-        y: 62
+        y: KitTheme.safeTop + 62
         visible: vis > 0.01
         opacity: vis
         Rectangle {

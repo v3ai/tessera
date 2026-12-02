@@ -25,8 +25,8 @@ Page {
     // 0..1: how far the inline title has faded in (1:1 with the scroll over 20 pt).
     readonly property real titleProgress: {
         // The name's bottom edge in page coordinates: the list content starts under the bar.
-        const bottom = KitTheme.navBarHeight + head.y + nameLabel.y + nameLabel.height - page.scrollOffset
-        return KitMotion.clamp((KitTheme.navBarHeight - bottom) / 20 + 1, 0, 1)
+        const bottom = page.barBottom + head.y + nameLabel.y + nameLabel.height - page.scrollOffset
+        return KitMotion.clamp((page.barBottom - bottom) / 20 + 1, 0, 1)
     }
 
     function reload() {

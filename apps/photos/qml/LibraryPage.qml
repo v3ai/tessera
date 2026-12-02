@@ -435,7 +435,7 @@ Page {
         objectName: "dateSpanPill"
         visible: page.level === 2 && !page.selecting && !page.empty && page.dateSpan !== ""
         anchors.horizontalCenter: parent.horizontalCenter
-        y: KitTheme.navBarHeight + 6
+        y: page.barBottom + 6
         z: 5
         width: spanLabel.implicitWidth + 20
         height: 24

@@ -53,7 +53,7 @@ Item {
     // centred in the 4:3 area, 16:9 photo and video top-aligned and tall (the bottom chrome then
     // overlays the frame on a scrim).
     readonly property real controlsHeight: 222
-    readonly property real topBarHeight: 60
+    readonly property real topBarHeight: KitTheme.safeTop + 60   // the bar sits below the status bar
     readonly property real photoHeight: Math.min(width * 4 / 3, height - controlsHeight - topBarHeight)
     readonly property real tallHeight: Math.min(width * 16 / 9, height)
     readonly property bool tallFrame: mode === "video" || aspect === "16:9"
@@ -952,7 +952,7 @@ Item {
         id: topBar
         objectName: "topBar"
         x: 0
-        y: 8
+        y: KitTheme.safeTop + 8
         width: parent.width
         height: 44
 

@@ -293,7 +293,7 @@ Page {
             objectName: "moreButton"
             visible: !page.selecting
             iconName: "ellipsis"
-            onClicked: { page.moreRows = page.buildMoreRows(); moreMenu.popupAt(page.width - 24, KitTheme.navBarHeight + 8, page.moreRows) }
+            onClicked: { page.moreRows = page.buildMoreRows(); moreMenu.popupAt(page.width - 24, page.barBottom + 8, page.moreRows) }
         }
     }
 

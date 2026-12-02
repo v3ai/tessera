@@ -42,7 +42,7 @@ Page {
     trailing: NavButton {
         objectName: "recentsMore"
         iconName: "ellipsis"
-        onClicked: moreMenu.popupAt(page.width - 24, KitTheme.navBarHeight + 8, [
+        onClicked: moreMenu.popupAt(page.width - 24, page.barBottom + 8, [
             page.listView ? { text: "Icons" } : { text: "Icons", icon: "check" },
             page.listView ? { text: "List", icon: "check" } : { text: "List" },
             { text: "Clear Recents", icon: "trash", destructive: true }])

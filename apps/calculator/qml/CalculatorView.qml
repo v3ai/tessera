@@ -137,7 +137,7 @@ Item {
         id: historyButton
         objectName: "historyButton"
         x: KitTheme.margin - (width - 24) / 2
-        y: KitTheme.spacing.m
+        y: KitTheme.safeTop + KitTheme.spacing.m
         width: root.touchMin
         height: root.touchMin
         Accessible.role: Accessible.Button
