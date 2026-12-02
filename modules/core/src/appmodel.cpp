@@ -643,12 +643,30 @@ qint64 AppModel::startCommand(const QStringList &argv, const QString &appId)
         return -1;
     }
     qCInfo(lcLaunch, "tessera: launch %s pid %lld: %s", qPrintable(who), pid, qPrintable(LaunchGuard::quoteArgv(argv)));
+    if (!m_clock.isValid())
+        m_clock.start();
+    // Bounded: an entry goes at the first frame or when the pid is forgotten, but a process that
+    // never maps a window would stay.
+    if (m_startedAt.size() > 64)
+        m_startedAt.clear();
+    m_startedAt.insert(pid, m_clock.elapsed());
     if (!appId.isEmpty()) {
         m_pidToApp.insert(pid, appId);
         m_pending.insert(appId, {pid, QDateTime::currentMSecsSinceEpoch()});
     }
     Q_EMIT processStarted(appId, argv, pid);
     return pid;
+}
+
+qint64 AppModel::msSinceStart(qint64 pid, bool take)
+{
+    const auto it = m_startedAt.constFind(pid);
+    if (it == m_startedAt.cend())
+        return -1;
+    const qint64 ms = m_clock.elapsed() - *it;
+    if (take)
+        m_startedAt.erase(it);
+    return ms;
 }
 
 bool AppModel::launchPending(const QString &appId)

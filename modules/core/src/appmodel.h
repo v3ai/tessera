@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QAbstractListModel>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
@@ -133,7 +134,14 @@ public:
     Q_INVOKABLE void clearUsage();
 
     // Drop the pid -> app mapping (its windows are gone; pids get recycled).
-    void forgetPid(qint64 pid) { m_pidToApp.remove(pid); }
+    void forgetPid(qint64 pid)
+    {
+        m_pidToApp.remove(pid);
+        m_startedAt.remove(pid);
+    }
+    // Milliseconds since startCommand() started `pid` (-1: not started here, or already taken).
+    // take = true forgets it (AppWindowModel's launch trace takes it at the first frame).
+    qint64 msSinceStart(qint64 pid, bool take = false);
     // Map a Wayland client (pid, app_id) back to a desktop id, "" if unknown.
     QString resolveAppId(qint64 pid, const QString &waylandAppId) const;
     const App *find(const QString &appId) const;
@@ -187,6 +195,9 @@ private:
     QList<App> m_apps;
     QStringList m_dirsOverride;
     QHash<qint64, QString> m_pidToApp;
+    // pid -> m_clock time of its start, until its first window shows a frame (launch latency).
+    QHash<qint64, qint64> m_startedAt;
+    QElapsedTimer m_clock;
     struct Pending {
         qint64 pid = 0;
         qint64 startedAt = 0;

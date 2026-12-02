@@ -18,6 +18,7 @@
 #include <QtWaylandCompositor/QWaylandXdgToplevel>
 
 #include <csignal>
+#include <memory>
 
 AppWindowModel *AppWindowModel::instance()
 {
@@ -381,6 +382,34 @@ void AppWindowModel::addXdgToplevel(QObject *xdgSurfaceObj, QObject *toplevelObj
     connect(xdgSurface, &QObject::destroyed, this, [this, id] { removeWindow(id); });
     // A client may destroy only the role object (xdg_toplevel) and keep the surface.
     connect(toplevel, &QObject::destroyed, this, [this, id] { removeWindow(id); });
+
+    // Launch latency on the log: process start -> toplevel -> first buffer on the surface
+    // ("tessera: window N of pid P: toplevel after X ms, first frame after Y ms"). Only for
+    // processes the shell started, once per process (its first window).
+    if (w.surface && w.pid > 0) {
+        const qint64 toplevelMs = AppModel::instance()->msSinceStart(w.pid);
+        if (toplevelMs >= 0) {
+            const qint64 pid = w.pid;
+            QWaylandSurface *surface = w.surface;
+            auto report = [id, pid, toplevelMs] {
+                const qint64 frameMs = AppModel::instance()->msSinceStart(pid, true);
+                if (frameMs >= 0)
+                    qInfo("tessera: window %d of pid %lld: toplevel after %lld ms, first frame after %lld ms", id,
+                          pid, toplevelMs, frameMs);
+            };
+            if (surface->hasContent()) {
+                report();
+            } else {
+                auto conn = std::make_shared<QMetaObject::Connection>();
+                *conn = connect(surface, &QWaylandSurface::hasContentChanged, this, [conn, surface, report] {
+                    if (!surface->hasContent())
+                        return;
+                    QObject::disconnect(*conn);
+                    report();
+                });
+            }
+        }
+    }
 
     insertFront(w);
     updateIdleInhibitors();

@@ -53,6 +53,121 @@ Item {
     // (hardware key wiring, registry entries, D-Bus watchers) exist from the start.
     readonly property var services: [Battery, Network, Bluetooth, Audio, Display, Rotation, Media, Telephony, Flashlight, Android]
 
+    // ------------------------------------------------ boot order
+    // With deferSlots (the compositor; tests and tessera-shot keep it off), Main creates only
+    // what the first frame shows: wallpaper, status bar, home indicator, app windows, and the
+    // lock screen, home screen or setup assistant, whichever the boot starts in. Every other
+    // slot is a LazySlot that waits for that first frame: its module type is then compiled on
+    // Qt's loader thread and created asynchronously (incubated between frames), one slot after
+    // the other in `bootOrder`. The panels nobody can see yet (Control Center, keyboard,
+    // search, ...) no longer hold up the first frame. `bootComplete` turns true once every
+    // slot is up; tessera logs both moments ("tessera: startup: ...").
+    property bool deferSlots: Session.compositor
+    readonly property bool bootComplete: !deferSlots || (_bootStarted && _bootQueue.length === 0)
+    readonly property var bootOrder: [homeSlot, lockSlot, powerSlot, ccSlot, ncSlot, bannersSlot, callSlot,
+                                      osdSlot, searchSlot, keyboardSlot, setupSlot]
+    property bool _bootStarted: false
+    property var _bootQueue: []
+    signal bootSlotsLoaded()
+
+    // A slot whose QML file (uri/typeName, compiled into its module) is loaded when the slot
+    // loads instead of being compiled with Main. Main loads it synchronously while it is created
+    // (deferSlots off, or bootCritical), exactly like a plain ShellSlot; otherwise the boot
+    // sequence does, later. By URL, not Qt.createComponent(uri, type): an asynchronous
+    // module-type component crashes the incubator (Qt 6.10, QQmlComponentPrivate::beginCreate).
+    // Keep every slot's module imported above: the import is what registers its compiled files.
+    component LazySlot: ShellSlot {
+        id: lazy
+        required property string uri
+        required property string typeName
+        readonly property url url: "qrc:/qt/qml/" + uri.replace(/\./g, "/") + "/" + typeName + ".qml"
+        property bool bootCritical: false
+        // Deferred slots: set by the boot sequence, in bootOrder.
+        property bool released: false
+        property Component _pending: null
+        property bool _failed: false
+        readonly property bool settled: !active || status === Loader.Ready || status === Loader.Error
+            || (_pending !== null && _pending.status === Component.Error)
+
+        sourceComponent: null
+        function loadNow() {
+            const c = Qt.createComponent(url)
+            if (c.status === Component.Error)
+                console.error("ShellSlot", name, c.errorString())
+            sourceComponent = c
+        }
+        // Compiles the file off the GUI thread; the item is created (incubated) once released.
+        function prepare() {
+            if (sourceComponent !== null || _pending !== null)
+                return
+            asynchronous = true
+            _pending = Qt.createComponent(url, Component.Asynchronous, lazy)
+            _pending.statusChanged.connect(_apply)
+            _apply()
+        }
+        function _apply() {
+            if (_pending === null)
+                return
+            if (_pending.status === Component.Error) {
+                if (!_failed)
+                    console.error("ShellSlot", name, _pending.errorString())
+                _failed = true
+            } else if (released && _pending.status === Component.Ready && sourceComponent === null)
+                sourceComponent = _pending
+        }
+        onReleasedChanged: _apply()
+    }
+    // Document order: the order in which Main creates them when nothing is deferred.
+    readonly property var lazySlots: [homeSlot, searchSlot, lockSlot, ncSlot, callSlot, bannersSlot, ccSlot,
+                                      osdSlot, powerSlot, setupSlot, keyboardSlot]
+
+    function _startDeferredSlots() {
+        if (_bootStarted)
+            return
+        const queue = []
+        for (const s of bootOrder) {
+            if (s.sourceComponent !== null || !Session.slotEnabled(s.name))
+                continue
+            s.settledChanged.connect(_bootNext)
+            s.prepare()
+            queue.push(s)
+        }
+        _bootQueue = queue
+        _bootStarted = true
+        _bootNext()
+    }
+    property bool _bootBusy: false
+    function _bootNext() {
+        if (!_bootStarted || _bootBusy)
+            return
+        _bootBusy = true
+        let q = _bootQueue
+        // Release the head; a slot that is already settled (failed to compile, or created at
+        // once) gives way to the next one right here.
+        while (q.length > 0) {
+            q[0].released = true
+            if (!q[0].settled)
+                break
+            q = q.slice(1)
+        }
+        _bootBusy = false
+        if (q.length !== _bootQueue.length) {
+            _bootQueue = q
+            if (q.length === 0)
+                bootSlotsLoaded()
+        }
+    }
+    // The first frame is on screen: load the rest. Without a frame (no window), after 2 s.
+    Connections {
+        target: shell.deferSlots && !shell._bootStarted ? shell.Window.window : null
+        function onFrameSwapped() { shell._startDeferredSlots() }
+    }
+    Timer {
+        interval: 2000
+        running: shell.deferSlots && !shell._bootStarted
+        onTriggered: shell._startDeferredSlots()
+    }
+
     Item {
         id: underlay
         objectName: "underlay"
@@ -64,12 +179,13 @@ Item {
             z: 0
             sourceComponent: Component { Wallpaper { variant: "home" } }
         }
-        ShellSlot { id: homeSlot; name: "homescreen"; z: 10; sourceComponent: Component { HomeScreen {} } }
+        LazySlot { id: homeSlot; name: "homescreen"; z: 10; uri: "Tessera.HomeScreen"; typeName: "HomeScreen"
+                   bootCritical: !ShellState.locked }
         ShellSlot { name: "appwindows"; z: 20; sourceComponent: Component { AppWindowLayer {} } }
         ShellSlot { name: "android"; z: 21; sourceComponent: Component { AndroidLaunchSplash {} } }
     }
 
-    ShellSlot { id: searchSlot; name: "search"; z: 25; sourceComponent: Component { SearchOverlay {} } }
+    LazySlot { id: searchSlot; name: "search"; z: 25; uri: "Tessera.Search"; typeName: "SearchOverlay" }
     // The keyboard (z 100) covers the bottom edge. While it is up and nothing that sits
     // between the two layers is open, the switcher - idle it draws only the home indicator
     // and the bottom-edge strip, the rest passes touches through - moves above it, so the
@@ -82,15 +198,17 @@ Item {
         z: shell.switcherOverKeyboard ? 101 : 30
         sourceComponent: Component { AppSwitcher {} }
     }
-    ShellSlot { id: lockSlot; name: "lockscreen"; z: 40; sourceComponent: Component { LockScreen {} } }
-    ShellSlot { id: ncSlot; name: "notificationcenter"; z: 50; sourceComponent: Component { NotificationCenter {} } }
+    LazySlot { id: lockSlot; name: "lockscreen"; z: 40; uri: "Tessera.LockScreen"; typeName: "LockScreen"
+               bootCritical: ShellState.locked || ShellState.ncShown > 0 }
+    LazySlot { id: ncSlot; name: "notificationcenter"; z: 50; uri: "Tessera.Notifications"; typeName: "NotificationCenter" }
     // While power shows its compact banner for an unlocked incoming call, the full-screen call view stays hidden.
     readonly property bool callBannerUp: {
         Registry.names
         const p = Registry.object("slot.power")
         return p ? !!p.useBanner : false
     }
-    ShellSlot { id: callSlot; name: "call"; z: 55; visible: !shell.callBannerUp; sourceComponent: Component { CallOverlay {} } }
+    LazySlot { id: callSlot; name: "call"; z: 55; visible: !shell.callBannerUp; uri: "Tessera.Services"; typeName: "CallOverlay"
+               bootCritical: Telephony.callState !== "idle" }
     ShellSlot {
         name: "statusbar"
         z: 60
@@ -103,11 +221,12 @@ Item {
             }
         }
     }
-    ShellSlot { name: "banners"; z: 65; sourceComponent: Component { NotificationBanners {} } }
-    ShellSlot { name: "controlcenter"; z: 70; sourceComponent: Component { ControlCenter {} } }
-    ShellSlot { name: "osd"; z: 80; sourceComponent: Component { Osd {} } }
-    ShellSlot { name: "power"; z: 90; sourceComponent: Component { PowerLayer {} } }
-    ShellSlot { id: setupSlot; name: "setup"; z: 95; sourceComponent: Component { SetupAssistant {} } }
+    LazySlot { id: bannersSlot; name: "banners"; z: 65; uri: "Tessera.Notifications"; typeName: "NotificationBanners" }
+    LazySlot { id: ccSlot; name: "controlcenter"; z: 70; uri: "Tessera.ControlCenter"; typeName: "ControlCenter" }
+    LazySlot { id: osdSlot; name: "osd"; z: 80; uri: "Tessera.Osd"; typeName: "Osd" }
+    LazySlot { id: powerSlot; name: "power"; z: 90; uri: "Tessera.Power"; typeName: "PowerLayer" }
+    LazySlot { id: setupSlot; name: "setup"; z: 95; uri: "Tessera.Setup"; typeName: "SetupAssistant"
+               bootCritical: !ShellState.setupComplete }
     // Idle frames go with a Qt race: when every running animation is in a pause phase
     // (a Kit press highlight's PauseAnimation, a caret blink) QUnifiedTimer stops the
     // animation driver itself, and stopping that last animation then warns
@@ -140,19 +259,20 @@ Item {
         || (ShellState.locked && ShellState.lockProgress <= 0) || !ShellState.screenOn
     readonly property bool todayShown: homeSlot.item !== null && homeSlot.item.pagePosition !== undefined
         && homeSlot.item.pagePosition < -0.001
+    // Runs on every app launch and close: the tree walk is C++ (ItemSearch), the home
+    // screen has ~2500 items (1.7 ms per walk in JavaScript on the desktop).
     function holdHiddenClocks() {
         const home = homeSlot.item
         if (!home)
             return
-        const walk = function (item, inToday) {
-            const today = inToday || item.objectName === "todayPage"
-            if (item.objectName === "widgetAnalog" && item._ready !== undefined)
-                item._ready = !homeCovered && item.visible && (!today || todayShown)
-            const kids = item.children
-            for (let i = 0; i < kids.length; ++i)
-                walk(kids[i], today)
+        const clocks = ItemSearch.findAll(home, "widgetAnalog")
+        for (let i = 0; i < clocks.length; ++i) {
+            const item = clocks[i]
+            if (item._ready === undefined)
+                continue
+            const today = ItemSearch.insideNamed(item, "todayPage", home)
+            item._ready = !homeCovered && item.visible && (!today || todayShown)
         }
-        walk(home, false)
     }
     onHomeCoveredChanged: Qt.callLater(holdHiddenClocks)
     onTodayShownChanged: Qt.callLater(holdHiddenClocks)
@@ -165,7 +285,7 @@ Item {
         target: ShellState
         function onEditModeChanged() { Qt.callLater(shell.holdHiddenClocks) }
     }
-    ShellSlot { name: "keyboard"; z: 100; sourceComponent: Component { Keyboard {} } }
+    LazySlot { id: keyboardSlot; name: "keyboard"; z: 100; uri: "Tessera.Keyboard"; typeName: "Keyboard" }
 
     // Night shift: a warm wash over the whole UI (the panel has no gamma control through logind).
     Rectangle {
@@ -327,17 +447,7 @@ Item {
     }
     // First visual descendant of `item` (or item itself) with that objectName.
     function findNamed(item, name) {
-        if (!item)
-            return null
-        if (item.objectName === name)
-            return item
-        const kids = item.children
-        for (let i = 0; i < kids.length; ++i) {
-            const hit = findNamed(kids[i], name)
-            if (hit)
-                return hit
-        }
-        return null
+        return item ? ItemSearch.findFirst(item, name) : null
     }
     property var scrollingList: null
     // Returns the list it scrolls (null when nothing on top offers it).
@@ -433,6 +543,10 @@ Item {
     Binding { target: Backdrops; property: "underlay"; value: underlay }
     Binding { target: Backdrops; property: "wallpaper"; value: wallpaperSlot.item }
     Component.onCompleted: {
+        for (const s of lazySlots) {
+            if (!deferSlots || s.bootCritical)
+                s.loadNow()
+        }
         Registry.registerObject("shell", shell)
         // org.tessera.Auth1 (biometrics 3.3) for Settings; a no-op in mock mode or outside the compositor.
         AuthService.start()
