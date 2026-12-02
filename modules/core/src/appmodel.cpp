@@ -174,7 +174,8 @@ QString signature(const AppModel::App &a)
     QStringList parts{e.id, e.path, e.name, e.genericName, e.comment, e.icon, e.exec, e.startupWmClass,
                       e.categories.join(QLatin1Char(';')), e.keywords.join(QLatin1Char(';')),
                       e.mimeTypes.join(QLatin1Char(';')), e.terminal ? QStringLiteral("t") : QString(),
-                      QString::number(a.addedAt), a.androidPackage, a.dynamicIcon};
+                      QString::number(a.addedAt), a.androidPackage, a.dynamicIcon,
+                      e.tesseraApp ? QStringLiteral("k") : QString()};
     for (const DesktopEntry::Action &act : e.actions)
         parts << act.id << act.name << act.icon << act.exec;
     return parts.join(QChar(0x1f));
@@ -485,6 +486,11 @@ void AppModel::loadMock()
         a.color = QString::fromUtf8(m.color);
         a.glyph = QString::fromUtf8(m.glyph);
         a.entry.icon = mockArtwork(m.id); // the real app's artwork when the source tree is there
+        // The mock stand-ins of first-party Kit apps draw edge to edge like the real ones; the
+        // others (bash runs foot; maps, mail, games, ...) stand for clients in the app area.
+        a.entry.tesseraApp = qstrcmp(m.id, "bash") != 0
+            && std::any_of(std::begin(kMockArtwork), std::end(kMockArtwork),
+                           [&m](const char *n) { return qstrcmp(n, m.id) == 0; });
         a.dynamicIcon = dynamicIconOf(a.entry);
         for (const MockAction &ma : kMockActions) {
             if (qstrcmp(ma.app, m.id) != 0)
@@ -570,7 +576,7 @@ QStringList AppModel::childEnvironment()
     for (const char *k : {"QT_SCALE_FACTOR", "QT_SCREEN_SCALE_FACTORS", "QT_SCALE_FACTOR_ROUNDING_POLICY",
                           "QT_QPA_GENERIC_PLUGINS", "QT_QUICK_BACKEND", "QT_IM_MODULE", "QT_IM_MODULES",
                           "QSG_RENDER_LOOP", "QT_WAYLAND_SHELL_INTEGRATION", "DISPLAY", "TESSERA_SESSION",
-                          "TESSERA_SOCKET"})
+                          "TESSERA_SOCKET", "TESSERA_SAFE_AREA"})
         env.remove(QLatin1String(k));
     // Every eglfs/KMS variable is the compositor's (apps given them try to drive DRM themselves).
     const QStringList keys = env.keys();
@@ -605,6 +611,23 @@ QStringList AppModel::childEnvironment()
     return env.toStringList();
 }
 
+QStringList AppModel::environmentFor(const QString &appId) const
+{
+    QStringList env = childEnvironment();
+    if (isEdgeToEdge(appId)) {
+        const QString insets = AppWindowModel::instance()->safeAreaInsets();
+        if (!insets.isEmpty())
+            env << QStringLiteral("TESSERA_SAFE_AREA=") + insets;
+    }
+    return env;
+}
+
+bool AppModel::isEdgeToEdge(const QString &appId) const
+{
+    const App *a = appId.isEmpty() ? nullptr : find(appId);
+    return a && a->entry.tesseraApp;
+}
+
 bool AppModel::startProcess(const QStringList &argv, const QString &appId)
 {
     return startCommand(argv, appId) > 0;
@@ -633,7 +656,7 @@ qint64 AppModel::startCommand(const QStringList &argv, const QString &appId)
         QProcess p;
         p.setProgram(argv.first());
         p.setArguments(argv.mid(1));
-        p.setEnvironment(childEnvironment());
+        p.setEnvironment(environmentFor(appId));
         p.setWorkingDirectory(QDir::homePath());
         p.setStandardInputFile(QProcess::nullDevice());
         // Apps go before the compositor when the kernel OOM killer has to choose: killing

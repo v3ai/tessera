@@ -134,6 +134,14 @@ ScrollPhysics { id: sp; viewportSize: list.height; maximum: list.contentHeight -
   `$TESSERA_SOURCE_DIR` or the source tree) for the mock apps that have one.
 - `ShellState.lockAuthenticated` (biometrics CO-1, W: lockscreen): the owner matched while locked;
   cleared on unlock and screen off, refused while unlocked/blanked.
+- Edge to edge (ARCHITECTURE.md "App windows", foundations 2.3): `DesktopEntry.tesseraApp`
+  (`X-Tessera-App`), `AppModel.isEdgeToEdge(appId)` and `TESSERA_SAFE_AREA` in its launch
+  environment; `AppWindowModel.safeArea` (points, W: appswitcher), `safeAreaInsets()` /
+  `safeAreaInsetsFor(appId)` (client units), roles `edgeToEdge`, `topColor`, `barStyle`,
+  `activeBarStyle`, `setTopColor()`, `setStatusBarStyle(pid, style)` / `setWindowStatusBarStyle()`;
+  `EdgeColorSampler` (top-edge colour of a client); `AppSurfaceView.frame` (screen frame: client at
+  `contentTop`, strip above it in `stripColor`) and `sampleTopEdge`. Tests: `tst_edgetoedge` (configure
+  sizes of real Kit / other clients, launch environment, insets strings, sampled colour, bar styles).
 - `AppWindowModel.requestScrollToTop()` + `scrollToTopRequested(appId)`; the session-bus signal is
   `org.tessera.Shell1.ScrollToTop(s appId)` on `/org/tessera/Shell1`.
 - `ShellState.ncShown` (0..1, notifications), `homePosition` (real, homescreen),

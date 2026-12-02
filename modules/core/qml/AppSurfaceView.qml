@@ -24,6 +24,14 @@
 // translucent panel then show the app's own bottom colour instead of the black backdrop
 // behind the app layer. When the keyboard goes away, the edge fill covers the strip the
 // client has not drawn yet at its grown size for a moment (`edgeHold`).
+//
+// Frame (`frame: true`: app windows on screen, switcher cards, zooms): the view covers the
+// window's whole screen frame. Edge-to-edge (Kit) windows and fullscreen clients fill it; any
+// other app window sits below the status bar (`contentTop`) and the strip above it is filled
+// with the colour of the client's top edge (`stripColor`: the window's sampled `topColor`, the
+// theme background until the first sample), never black. The view on screen samples that
+// colour (`sampleTopEdge`, EdgeColorSampler) into AppWindowModel, so every view of the window
+// (cards, zooms) shows the same strip.
 import QtQuick
 import QtWayland.Compositor
 
@@ -51,6 +59,16 @@ Item {
                                   ? ShellState.keyboardHeight : 0
     // Top of the edge fill in view coordinates (the clipper's bottom while there is none).
     readonly property real edgeFillTop: edgeFill.visible ? edgeFill.y : clipper.height
+    // Screen frame of an app window (see above).
+    property bool frame: false
+    // Sample the client's top edge (only the view on screen does).
+    property bool sampleTopEdge: false
+    readonly property bool edgeToEdge: window !== null && window.edgeToEdge === true
+    readonly property bool fullscreenWindow: window !== null && window.fullscreen === true
+    // Where the client starts inside the view: below the status bar for app-area windows in a frame.
+    readonly property real contentTop: frame && isTopLevel && !edgeToEdge && !fullscreenWindow ? Theme.statusBarHeight : 0
+    readonly property color stripColor: window !== null && window.topColor !== undefined && window.topColor.valid
+                                        ? window.topColor : Theme.background
 
     function takeFocus() {
         if (!isMock && focusable)
@@ -65,6 +83,13 @@ Item {
         interval: 1000
     }
 
+    EdgeColorSampler {
+        id: edgeSampler
+        item: surfaceItem
+        active: root.sampleTopEdge && !root.isMock && root.windowId >= 0
+        onColorChanged: AppWindowModel.setTopColor(root.windowId, color)
+    }
+
     // The view's clip, extended down by the overhang.
     Item {
         id: clipper
@@ -72,8 +97,19 @@ Item {
         height: root.height + root.bottomOverhang
         clip: true
 
+        // The status bar strip of an app-area window (frame).
+        Rectangle {
+            objectName: "topStrip"
+            width: parent.width
+            height: root.contentTop
+            visible: root.contentTop > 0
+            color: root.stripColor
+            Behavior on color { ColorAnimation { duration: Motion.fast } }
+        }
+
         AppShellSurfaceItem {
             id: surfaceItem
+            y: root.contentTop
             visible: !root.isMock
             shellSurface: root.shellSurface
             autoCreatePopupItems: true
@@ -90,7 +126,7 @@ Item {
         ShaderEffectSource {
             id: edgeFill
             objectName: "edgeFill"
-            readonly property real bufferBottom: surfaceItem.height * root.fitScale
+            readonly property real bufferBottom: root.contentTop + surfaceItem.height * root.fitScale
             readonly property real fillTop: root.bottomOverhang > 0 ? Math.max(bufferBottom, root.height) : bufferBottom
             visible: !root.isMock && surfaceItem.height >= 1 && fillTop < clipper.height - 0.5
                      && (root.bottomOverhang > 0 || edgeHold.running)
@@ -106,7 +142,10 @@ Item {
         }
 
         Loader {
-            anchors.fill: parent   // the clipper: a mock window reaches under the keyboard too
+            // The clipper below the strip: a mock window reaches under the keyboard too.
+            y: root.contentTop
+            width: parent.width
+            height: Math.max(0, parent.height - root.contentTop)
             active: root.isMock && root.window !== null
             sourceComponent: Rectangle {
                 readonly property color tint: root.window && root.window.color ? root.window.color : Theme.gray
@@ -117,7 +156,7 @@ Item {
                 Column {
                     // Centred in the view, not in the overhang.
                     anchors.horizontalCenter: parent.horizontalCenter
-                    y: (root.height - height) / 2
+                    y: (root.height - root.contentTop - height) / 2
                     spacing: Theme.spacing.m
                     AppIcon {
                         anchors.horizontalCenter: parent.horizontalCenter

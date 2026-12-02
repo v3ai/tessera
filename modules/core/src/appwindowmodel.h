@@ -2,6 +2,8 @@
 #pragma once
 
 #include <QAbstractListModel>
+#include <QColor>
+#include <QMarginsF>
 #include <QPointer>
 #include <QSet>
 #include <QSizeF>
@@ -32,6 +34,26 @@ class QDBusMessage;
 // configured in surface units = points / surfaceScale (Compositor.qml sets
 // surfaceScale = output.scaleFactor / devicePixelRatio; FP4: 3 / 2.75).
 //
+// Edge to edge (docs/specs/foundations.md 2.3): the app windows of first-party Kit apps
+// (AppModel.isEdgeToEdge: X-Tessera-App=true) are configured to the whole screen
+// (fullscreenSize, with the maximized state) and draw under the status bar and the home
+// indicator; they keep their content out of those regions with the safe-area insets the shell
+// hands them (`safeArea`, points; `safeAreaInsets()` is the same in the client's units):
+//   - at launch: TESSERA_SAFE_AREA="top,right,bottom,left" in the environment (AppModel),
+//   - live: the D-Bus signal org.tessera.Shell1.SafeAreaChanged(s insets) from /org/tessera/Shell1
+//     whenever they change (the keyboard replaces the bottom inset while it is up), and the method
+//     org.tessera.Shell1.SafeArea(s appId) for a Kit app started without the variable
+//     (shell/src/appbus.h).
+// Every other client (GTK/Qt desktop apps, Android, X11) keeps the app area below the status bar
+// (windowSize); the shell fills the strip above it with the colour of the client's top edge
+// (`topColor`, sampled by EdgeColorSampler in AppSurfaceView).
+//
+// Status bar style (`barStyle` role, `activeBarStyle`): the colour of the status bar content over
+// the window, "dark" (dark glyphs, light app top) or "light". Kit apps report theirs
+// (setStatusBarStyle, D-Bus org.tessera.Shell1.SetStatusBarStyle); before a report and for
+// windows that never report it follows the appearance (light content in dark mode). Other
+// clients: the luminance of their sampled top colour.
+//
 // Idle inhibit: idleInhibitors counts windows of the active root (and its dialogs)
 // whose surface holds a zwp_idle_inhibitor_v1 (none while locked: the app is hidden); shell/Main.qml mirrors it into
 // PowerController.inhibitIdle()/uninhibitIdle(), so video playback keeps the screen on.
@@ -43,7 +65,10 @@ class QDBusMessage;
 // Roles: windowId, appId (desktop id when resolvable), waylandAppId, title, name,
 //        pid, surface, shellSurface (XdgSurface), toplevel, active (root on screen),
 //        focused, parentWindowId (-1 = app window), rootWindowId, fullscreen,
-//        mock, color, isAndroid (a Waydroid app window, AppModel.isAndroid)
+//        mock, color, isAndroid (a Waydroid app window, AppModel.isAndroid),
+//        edgeToEdge (configured full screen, see above), topColor (sampled colour of the client's
+//        top edge, invalid until sampled; mock windows: their tint), barStyle ("dark" | "light";
+//        mock Kit windows report the one legible over their tint)
 class AppWindowModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -61,6 +86,11 @@ class AppWindowModel : public QAbstractListModel
     Q_PROPERTY(QSizeF windowSize READ windowSize WRITE setWindowSize NOTIFY windowSizeChanged)
     // Size (logical points) of fullscreen windows. W: appswitcher (AppWindowLayer)
     Q_PROPERTY(QSizeF fullscreenSize READ fullscreenSize WRITE setFullscreenSize NOTIFY fullscreenSizeChanged)
+    // Safe-area insets of an edge-to-edge window, points: {top, right, bottom, left}. Bottom is 0
+    // while the keyboard shortens the windows. W: appswitcher (AppWindowLayer)
+    Q_PROPERTY(QVariantMap safeArea READ safeArea WRITE setSafeArea NOTIFY safeAreaChanged)
+    // Status bar content over the active root window: "dark", "light", or "" (home, fullscreen).
+    Q_PROPERTY(QString activeBarStyle READ activeBarStyle NOTIFY activeBarStyleChanged)
     // Item units per client surface unit. W: core (Compositor.qml)
     Q_PROPERTY(qreal surfaceScale READ surfaceScale WRITE setSurfaceScale NOTIFY surfaceScaleChanged)
     // ms to wait after close() before SIGTERM/SIGKILL of an unresponsive client.
@@ -89,6 +119,9 @@ public:
         RootWindowIdRole,
         FullscreenRole,
         IsAndroidRole,
+        EdgeToEdgeRole,
+        TopColorRole,
+        BarStyleRole,
     };
     Q_ENUM(Roles)
 
@@ -110,6 +143,13 @@ public:
     void setFullscreenSize(const QSizeF &size);
     qreal surfaceScale() const { return m_surfaceScale; }
     void setSurfaceScale(qreal scale);
+    QVariantMap safeArea() const;
+    void setSafeArea(const QVariantMap &insets);
+    QMarginsF safeAreaMargins() const { return m_safeArea; }
+    // The insets in the client's units (points / surfaceScale, rounded up), "top,right,bottom,left";
+    // the value of TESSERA_SAFE_AREA and of the D-Bus signal. "" while no safe area is set.
+    Q_INVOKABLE QString safeAreaInsets() const;
+    QString activeBarStyle() const;
     int idleInhibitors() const { return m_idleInhibitors; }
     int killTimeoutMs() const { return m_killTimeoutMs; }
     void setKillTimeoutMs(int ms);
@@ -137,6 +177,19 @@ public:
     Q_INVOKABLE bool isSharedClientPid(qint64 pid) const { return m_sharedPids.contains(pid); }
     // Idle inhibit of a mock window (stands in for a client's zwp_idle_inhibitor_v1).
     Q_INVOKABLE void setIdleInhibit(int windowId, bool inhibit);
+    // Sampled colour of a window's top edge (AppSurfaceView); an invalid colour forgets it.
+    Q_INVOKABLE void setTopColor(int windowId, const QColor &color);
+    // Status bar style a Kit app reports for its windows: "dark", "light", or "" (follow the
+    // appearance). By process (the D-Bus caller's pid) or by window (tests, mock windows).
+    // Returns the number of windows it applied to.
+    Q_INVOKABLE int setStatusBarStyle(qint64 pid, const QString &style);
+    Q_INVOKABLE bool setWindowStatusBarStyle(int windowId, const QString &style);
+    // Insets for appId's windows ("" when the app does not draw edge to edge).
+    Q_INVOKABLE QString safeAreaInsetsFor(const QString &appId) const;
+    // Pure helpers (unit tests): the status bar content over a colour (luma > 0.6: "dark"), and the
+    // insets string of `points` margins at `surfaceScale`.
+    static QString barStyleOver(const QColor &color);
+    static QString insetsString(const QMarginsF &points, qreal surfaceScale);
 
     Q_INVOKABLE int rowOf(int windowId) const;
     // Status bar tap (motion spec 3.7): asks the foreground app to scroll its primary list to the top.
@@ -170,6 +223,8 @@ Q_SIGNALS:
     void windowAdded(int windowId);
     void windowRemoved(int windowId);
     void scrollToTopRequested(const QString &appId);
+    void safeAreaChanged();
+    void activeBarStyleChanged();
 
 private:
     explicit AppWindowModel(QObject *parent = nullptr);
@@ -183,7 +238,10 @@ private:
         bool mock = false;
         bool fullscreen = false;
         bool mockInhibit = false;
+        bool edgeToEdge = false;
         QString color;
+        QColor topColor;
+        QString reportedBarStyle;
         QPointer<QWaylandXdgSurface> xdgSurface;
         QPointer<QWaylandXdgToplevel> toplevel;
         QPointer<QWaylandSurface> surface;
@@ -194,6 +252,10 @@ private:
     // its newest child). -1 = home.
     void setActive(int windowId);
     void configure(const Window &w);
+    QString barStyleOf(const Window &w) const;
+    void updateActiveBarStyle();
+    void updateEdgeToEdge(int windowId);
+    void sendSafeArea();
     void configureAll();
     void touch(int windowId);
     void emitRowChanged(int windowId, const QList<int> &roles);
@@ -215,6 +277,14 @@ private:
     QSizeF m_windowSize;
     QSizeF m_fullscreenSize;
     qreal m_surfaceScale = 1.0;
+    QMarginsF m_safeArea;
+    bool m_hasSafeArea = false;
+    QString m_activeBarStyle;
+    QString m_sentInsets;
+    // Status bar styles reported by processes (pid -> style), also before their first window maps.
+    QHash<qint64, QString> m_pidBarStyle;
+    bool m_appModelHooked = false;
+    void hookAppModel();
     int m_killTimeoutMs = 3000;
     QSet<qint64> m_sharedPids;
     int m_idleInhibitors = 0;

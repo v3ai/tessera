@@ -27,6 +27,9 @@ struct DesktopEntry {
     QString tryExec;
     QString startupWmClass;
     QString dynamicIcon;  // X-Tessera-DynamicIcon (e.g. "date"): the shell draws the icon live
+    // X-Tessera-App=true: a first-party Tessera.Kit app. It draws edge to edge (full screen, under
+    // the status bar) and keeps its content inside the safe-area insets the shell hands it.
+    bool tesseraApp = false;
     QStringList categories;
     QStringList keywords;
     QStringList mimeTypes;

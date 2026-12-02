@@ -147,6 +147,13 @@ public:
     const App *find(const QString &appId) const;
     // Environment for child processes.
     static QStringList childEnvironment();
+    // childEnvironment() plus, for an edge-to-edge app (isEdgeToEdge), TESSERA_SAFE_AREA="t,r,b,l":
+    // the safe-area insets of a full-screen window in the client's own units (surface units,
+    // AppWindowModel.safeAreaInsets). startCommand() starts an app with this.
+    QStringList environmentFor(const QString &appId) const;
+    // A first-party Kit app (X-Tessera-App=true, or a mock stand-in for one): its windows are
+    // configured full screen and it keeps its content inside the safe-area insets itself.
+    Q_INVOKABLE bool isEdgeToEdge(const QString &appId) const;
     // Start argv detached in the app environment, logged and refused for power commands. For C++
     // modules that start helpers (e.g. a URL opener): use this instead of QProcess::startDetached.
     // Returns the pid, or -1 (refused or failed; appId's launchFailed is emitted when appId is set).

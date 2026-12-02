@@ -84,12 +84,23 @@ A safe area is the part of a surface that no hardware feature or system overlay
 covers. Content may extend *under* unsafe regions (backgrounds, scrolling content,
 wallpaper) but interactive controls and the resting position of text must not.
 
-| Edge | Shell surfaces (full screen) | App windows (app area) |
+| Edge | Shell surfaces and Kit apps (full screen) | Other clients (app area) |
 |---|---|---|
 | Top | 44 pt (status bar; contains the cutout) | 0 (the window starts below the status bar) |
 | Bottom | **34 pt** | **34 pt** |
 | Left / right | 0 (portrait) | 0 (portrait) |
 
+- Kit apps (`X-Tessera-App=true`) are edge to edge: configured to the whole screen,
+  backgrounds and scrolling content run under the status bar and the home indicator,
+  bars keep their items below the top inset. The shell delivers the insets in the
+  client's units (points / surfaceScale, rounded up; FP4 `41,0,32,0`):
+  `TESSERA_SAFE_AREA="top,right,bottom,left"` at launch, `org.tessera.Shell1.SafeAreaChanged(s)`
+  live (session bus, `/org/tessera/Shell1`), `org.tessera.Shell1.SafeArea(s appId) -> s` on
+  request. Kit: `KitSettings.safeArea`, the inherited attached `KitSafeArea.{top,right,bottom,left}`
+  (an item may override an edge for its subtree; a sheet's card sets `top: 0`),
+  `KitTheme.safeTop` / `safeBottom`. Without a shell (desktop runs) top 0, bottom 34.
+- Other clients have no safe-area protocol and keep the app area; the shell fills the
+  44 pt strip above them with the colour sampled from their top edge.
 - The bottom value changes from 21 pt (today) to 34 pt: the home indicator plus its
   breathing room. At 21 pt the last row of a list or the tab bar labels sit visually
   on the indicator. 34 pt = 8 pt below the bar + 5 pt bar + 21 pt above it (est.,
@@ -100,7 +111,8 @@ wallpaper) but interactive controls and the resting position of text must not.
 - Scrollable content scrolls under the bottom safe area; its *content inset* is the
   safe area so the last item can rest above it.
 - When the on-screen keyboard is up, the bottom safe area becomes the keyboard top
-  (apps are resized already; shell surfaces use `ShellState.keyboardHeight`).
+  (apps are resized already and Kit apps get a bottom inset of 0; shell surfaces use
+  `ShellState.keyboardHeight`).
 - Tokens: `Theme.safeArea.{top,bottom,left,right}` (exists; values change),
   `KitTheme.safeBottom` (exists, becomes 34).
 

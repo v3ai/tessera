@@ -131,6 +131,7 @@ DesktopEntry DesktopEntry::parse(const QString &path, const QString &id, const Q
     e.noDisplay = getBool("NoDisplay");
     e.hidden = getBool("Hidden");
     e.terminal = getBool("Terminal");
+    e.tesseraApp = getBool("X-Tessera-App");
     e.valid = !e.name.isEmpty() && (e.type.isEmpty() || e.type == QLatin1String("Application"));
     for (const QString &actionId : getList("Actions")) {
         const auto ag = actionValues.constFind(actionId.trimmed());

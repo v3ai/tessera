@@ -25,6 +25,12 @@ if(TARGET tessera_core_tst_singleinstance)
         TESSERA_TESTCLIENT="$<TARGET_FILE:tessera-testclient>")
     add_dependencies(tessera_core_tst_singleinstance tessera-testclient)
 endif()
+# tst_edgetoedge checks configure sizes and the top-edge colour of real clients.
+if(TARGET tessera_core_tst_edgetoedge)
+    target_compile_definitions(tessera_core_tst_edgetoedge PRIVATE
+        TESSERA_TESTCLIENT="$<TARGET_FILE:tessera-testclient>")
+    add_dependencies(tessera_core_tst_edgetoedge tessera-testclient)
+endif()
 # tst_surfacetouch taps a real client at a non-1 surface scale.
 if(TARGET tessera_core_tst_surfacetouch)
     target_compile_definitions(tessera_core_tst_surfacetouch PRIVATE

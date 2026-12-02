@@ -4,6 +4,23 @@ Changes to `modules/core`, `shell/` and `cmake/` that modules may adopt. Each
 request's outcome is recorded in `docs/core-requests/<module>.md` under
 "Core status".
 
+## edge-to-edge apps (fix/fullscreen-apps)
+
+Details in ARCHITECTURE.md ("App windows") and foundations spec 2.3.
+
+- Every app window rests in a full-screen frame. Kit apps (`X-Tessera-App=true`) are configured to
+  the whole screen and get safe-area insets (`TESSERA_SAFE_AREA`, D-Bus `org.tessera.Shell1` on
+  `/org/tessera/Shell1`: `SafeArea(s)`, `SetStatusBarStyle(s)`, signal `SafeAreaChanged(s)`); other
+  clients keep the app area with a strip in their sampled top colour above them.
+- New: `AppWindowModel.safeArea` (W: appswitcher), `activeBarStyle`, roles `edgeToEdge`,
+  `topColor`, `barStyle`, `setTopColor()`, `setStatusBarStyle(pid, style)`,
+  `setWindowStatusBarStyle()`, `safeAreaInsets()`, `safeAreaInsetsFor(appId)`;
+  `AppModel.isEdgeToEdge()`; `DesktopEntry.tesseraApp`; `EdgeColorSampler`; `AppSurfaceView.frame`
+  / `sampleTopEdge` / `contentTop`.
+- Behaviour: `AppWindowLayer` window views are screen sized (`appWindowView`); switcher cards and
+  zooms use the screen size; the status bar takes the app's style over an app at rest.
+  Mock windows of first-party Kit apps are edge to edge too (bash, maps, mail, ... are not).
+
 ## foundations, motion and requests wave (impl/core)
 
 Adopt at will; nothing was renamed or removed. Details in `modules/core/README.md`.

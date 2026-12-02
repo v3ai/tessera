@@ -17,6 +17,7 @@
 #include <QtWaylandCompositor/QWaylandXdgSurface>
 #include <QtWaylandCompositor/QWaylandXdgToplevel>
 
+#include <cmath>
 #include <csignal>
 #include <memory>
 
@@ -47,6 +48,44 @@ AppWindowModel::AppWindowModel(QObject *parent)
         updateIdleInhibitors();
     });
     connect(st, &ShellState::searchOpenChanged, this, &AppWindowModel::updateSeatFocus);
+    // Windows that follow the appearance change their status bar style with it.
+    connect(st, &ShellState::darkModeChanged, this, [this] {
+        if (!m_windows.isEmpty())
+            Q_EMIT dataChanged(index(0), index(int(m_windows.size()) - 1), {BarStyleRole});
+        updateActiveBarStyle();
+    });
+}
+
+// Not in the constructor: AppModel's own construction reaches AppWindowModel::instance().
+void AppWindowModel::hookAppModel()
+{
+    if (m_appModelHooked)
+        return;
+    m_appModelHooked = true;
+    // Installed apps changed (an entry gained or lost X-Tessera-App): re-check every window.
+    auto recheck = [this] {
+        const QList<Window> copy = m_windows;
+        for (const Window &w : copy)
+            updateEdgeToEdge(w.id);
+    };
+    connect(AppModel::instance(), &QAbstractItemModel::modelReset, this, recheck);
+    connect(AppModel::instance(), &AppModel::countChanged, this, recheck);
+}
+
+void AppWindowModel::updateEdgeToEdge(int windowId)
+{
+    const int row = rowOf(windowId);
+    if (row < 0)
+        return;
+    Window &w = m_windows[row];
+    const bool edge = AppModel::instance()->isEdgeToEdge(w.appId);
+    if (w.edgeToEdge == edge)
+        return;
+    w.edgeToEdge = edge;
+    Q_EMIT dataChanged(index(row), index(row), {EdgeToEdgeRole, BarStyleRole});
+    configure(m_windows.at(row));
+    if (windowId == m_activeId)
+        updateActiveBarStyle();
 }
 
 int AppWindowModel::rowCount(const QModelIndex &parent) const
@@ -74,6 +113,9 @@ QHash<int, QByteArray> AppWindowModel::roleNames() const
         {RootWindowIdRole, "rootWindowId"},
         {FullscreenRole, "fullscreen"},
         {IsAndroidRole, "isAndroid"},
+        {EdgeToEdgeRole, "edgeToEdge"},
+        {TopColorRole, "topColor"},
+        {BarStyleRole, "barStyle"},
     };
 }
 
@@ -104,6 +146,9 @@ QVariant AppWindowModel::data(const QModelIndex &index, int role) const
     case RootWindowIdRole: return rootOf(w.id);
     case FullscreenRole: return w.fullscreen;
     case IsAndroidRole: return AppModel::instance()->isAndroid(w.appId.isEmpty() ? w.waylandAppId : w.appId);
+    case EdgeToEdgeRole: return w.edgeToEdge && w.parentId < 0;
+    case TopColorRole: return w.topColor;
+    case BarStyleRole: return barStyleOf(w);
     default: return {};
     }
 }
@@ -222,6 +267,154 @@ void AppWindowModel::setSurfaceScale(qreal scale)
     m_surfaceScale = scale;
     Q_EMIT surfaceScaleChanged();
     configureAll();
+    sendSafeArea();
+}
+
+QVariantMap AppWindowModel::safeArea() const
+{
+    return {{QStringLiteral("top"), m_safeArea.top()},
+            {QStringLiteral("right"), m_safeArea.right()},
+            {QStringLiteral("bottom"), m_safeArea.bottom()},
+            {QStringLiteral("left"), m_safeArea.left()}};
+}
+
+void AppWindowModel::setSafeArea(const QVariantMap &insets)
+{
+    const QMarginsF m(insets.value(QStringLiteral("left")).toReal(), insets.value(QStringLiteral("top")).toReal(),
+                      insets.value(QStringLiteral("right")).toReal(), insets.value(QStringLiteral("bottom")).toReal());
+    if (m_hasSafeArea && m == m_safeArea)
+        return;
+    m_safeArea = m;
+    m_hasSafeArea = true;
+    Q_EMIT safeAreaChanged();
+    sendSafeArea();
+}
+
+QString AppWindowModel::insetsString(const QMarginsF &points, qreal surfaceScale)
+{
+    const qreal s = surfaceScale > 0 ? surfaceScale : 1;
+    // Rounded up: content kept at the inset never reaches into the region by a fraction.
+    auto unit = [s](qreal pt) { return QString::number(qMax(0, int(std::ceil(pt / s - 0.001)))); };
+    return QStringList{unit(points.top()), unit(points.right()), unit(points.bottom()), unit(points.left())}
+        .join(QLatin1Char(','));
+}
+
+QString AppWindowModel::safeAreaInsets() const
+{
+    return m_hasSafeArea ? insetsString(m_safeArea, m_surfaceScale) : QString();
+}
+
+QString AppWindowModel::safeAreaInsetsFor(const QString &appId) const
+{
+    return AppModel::instance()->isEdgeToEdge(appId) ? safeAreaInsets() : QString();
+}
+
+void AppWindowModel::sendSafeArea()
+{
+    const QString insets = safeAreaInsets();
+    if (insets.isEmpty() || insets == m_sentInsets)
+        return;
+    m_sentInsets = insets;
+    QDBusMessage msg = QDBusMessage::createSignal(QStringLiteral("/org/tessera/Shell1"),
+                                                  QStringLiteral("org.tessera.Shell1"), QStringLiteral("SafeAreaChanged"));
+    msg << insets;
+    if (m_busSender) {
+        m_busSender(msg);
+        return;
+    }
+    if (Session::instance()->mock())
+        return;
+    QDBusConnection::sessionBus().send(msg);
+}
+
+QString AppWindowModel::barStyleOver(const QColor &color)
+{
+    if (!color.isValid())
+        return {};
+    const qreal luma = 0.2126 * color.redF() + 0.7152 * color.greenF() + 0.0722 * color.blueF();
+    return luma > 0.6 ? QStringLiteral("dark") : QStringLiteral("light");
+}
+
+QString AppWindowModel::barStyleOf(const Window &w) const
+{
+    if (w.fullscreen)
+        return {};
+    const bool dark = ShellState::instance()->property("darkMode").toBool();
+    const QString appearance = dark ? QStringLiteral("light") : QStringLiteral("dark");
+    if (w.edgeToEdge && w.parentId < 0)
+        return w.reportedBarStyle.isEmpty() ? appearance : w.reportedBarStyle;
+    const QString sampled = barStyleOver(w.topColor);
+    return sampled.isEmpty() ? appearance : sampled;
+}
+
+QString AppWindowModel::activeBarStyle() const
+{
+    return m_activeBarStyle;
+}
+
+void AppWindowModel::updateActiveBarStyle()
+{
+    const int row = rowOf(m_activeId);
+    const QString style = row < 0 ? QString() : barStyleOf(m_windows.at(row));
+    if (style == m_activeBarStyle)
+        return;
+    m_activeBarStyle = style;
+    Q_EMIT activeBarStyleChanged();
+}
+
+void AppWindowModel::setTopColor(int windowId, const QColor &color)
+{
+    const int row = rowOf(windowId);
+    if (row < 0 || m_windows.at(row).topColor == color)
+        return;
+    m_windows[row].topColor = color;
+    Q_EMIT dataChanged(index(row), index(row), {TopColorRole, BarStyleRole});
+    if (windowId == m_activeId)
+        updateActiveBarStyle();
+}
+
+static QString normalizedBarStyle(const QString &style)
+{
+    const QString s = style.trimmed().toLower();
+    return s == QLatin1String("dark") || s == QLatin1String("light") ? s : QString();
+}
+
+int AppWindowModel::setStatusBarStyle(qint64 pid, const QString &style)
+{
+    if (pid <= 0)
+        return 0;
+    const QString s = normalizedBarStyle(style);
+    // Remembered for windows the process maps later (a Kit app reports before its first frame).
+    if (m_pidBarStyle.size() > 64 && !m_pidBarStyle.contains(pid))
+        m_pidBarStyle.clear();
+    m_pidBarStyle.insert(pid, s);
+    int n = 0;
+    for (int row = 0; row < m_windows.size(); ++row) {
+        Window &w = m_windows[row];
+        if (w.pid != pid)
+            continue;
+        ++n;
+        if (w.reportedBarStyle == s)
+            continue;
+        w.reportedBarStyle = s;
+        Q_EMIT dataChanged(index(row), index(row), {BarStyleRole});
+    }
+    updateActiveBarStyle();
+    return n;
+}
+
+bool AppWindowModel::setWindowStatusBarStyle(int windowId, const QString &style)
+{
+    const int row = rowOf(windowId);
+    if (row < 0)
+        return false;
+    const QString s = normalizedBarStyle(style);
+    if (m_windows.at(row).reportedBarStyle != s) {
+        m_windows[row].reportedBarStyle = s;
+        Q_EMIT dataChanged(index(row), index(row), {BarStyleRole});
+        updateActiveBarStyle();
+    }
+    return true;
 }
 
 void AppWindowModel::setKillTimeoutMs(int ms)
@@ -250,7 +443,9 @@ void AppWindowModel::configure(const Window &w)
         w.toplevel->sendConfigure(QSize(0, 0), states);
         return;
     }
-    const QSizeF logical = w.fullscreen ? m_fullscreenSize : m_windowSize;
+    // Fullscreen clients and edge-to-edge (Kit) app windows get the whole screen; the others the
+    // app area below the status bar.
+    const QSizeF logical = (w.fullscreen || w.edgeToEdge) ? m_fullscreenSize : m_windowSize;
     if (logical.isEmpty())
         return;
     states << (w.fullscreen ? QWaylandXdgToplevel::FullscreenState : QWaylandXdgToplevel::MaximizedState);
@@ -285,7 +480,7 @@ void AppWindowModel::setParent(int windowId, QWaylandXdgToplevel *parentToplevel
     if (m_windows.at(row).parentId == parentId)
         return;
     m_windows[row].parentId = parentId;
-    emitRowChanged(windowId, {ParentWindowIdRole, RootWindowIdRole});
+    emitRowChanged(windowId, {ParentWindowIdRole, RootWindowIdRole, EdgeToEdgeRole, BarStyleRole});
     // Children of this window changed root too.
     for (const Window &w : std::as_const(m_windows))
         if (w.id != windowId && w.parentId >= 0)
@@ -319,6 +514,9 @@ void AppWindowModel::addXdgToplevel(QObject *xdgSurfaceObj, QObject *toplevelObj
             m_compositor = w.surface->compositor();
     }
     w.appId = AppModel::instance()->resolveAppId(w.pid, w.waylandAppId);
+    hookAppModel();
+    w.edgeToEdge = AppModel::instance()->isEdgeToEdge(w.appId);
+    w.reportedBarStyle = m_pidBarStyle.value(w.pid);
     const int id = w.id;
 
     connect(toplevel, &QWaylandXdgToplevel::titleChanged, this, [this, id, toplevel] {
@@ -339,6 +537,7 @@ void AppWindowModel::addXdgToplevel(QObject *xdgSurfaceObj, QObject *toplevelObj
         if (id == m_activeId)
             Q_EMIT activeChanged();
         updateForeground();
+        updateEdgeToEdge(id);
     });
     // Clients send set_parent right after get_toplevel, i.e. after this call.
     connect(toplevel, &QWaylandXdgToplevel::parentToplevelChanged, this,
@@ -354,10 +553,11 @@ void AppWindowModel::addXdgToplevel(QObject *xdgSurfaceObj, QObject *toplevelObj
             return;
         if (m_windows.at(row).fullscreen != on && m_windows.at(row).parentId < 0) {
             m_windows[row].fullscreen = on;
-            emitRowChanged(id, {FullscreenRole});
+            emitRowChanged(id, {FullscreenRole, BarStyleRole});
             if (id == m_activeId) {
                 Q_EMIT activeChanged();
                 updateForeground();
+                updateActiveBarStyle();
             }
         }
         configure(m_windows.at(row));
@@ -439,6 +639,14 @@ int AppWindowModel::addMockWindow(const QString &appId, const QString &title, co
     const AppModel::App *a = AppModel::instance()->find(appId);
     w.title = !title.isEmpty() ? title : (a ? a->entry.name : appId);
     w.color = !color.isEmpty() ? color : (a && !a->color.isEmpty() ? a->color : QStringLiteral("#808890"));
+    hookAppModel();
+    w.edgeToEdge = AppModel::instance()->isEdgeToEdge(appId);
+    // The placeholder's gradient starts at the tint lightened by 35 % (AppSurfaceView).
+    w.topColor = QColor(w.color).lighter(135);
+    // A mock Kit app "reports" the style that stays legible over its placeholder, as the real app
+    // does over its own top (the tint does not follow dark mode).
+    if (w.edgeToEdge)
+        w.reportedBarStyle = barStyleOver(w.topColor);
     insertFront(w);
     setActive(w.id);
     return w.id;
@@ -561,6 +769,7 @@ void AppWindowModel::setActive(int windowId)
     if (oldFocus != focus)
         Q_EMIT focusChanged();
     updateForeground();
+    updateActiveBarStyle();
 }
 
 void AppWindowModel::activate(int windowId)
@@ -660,7 +869,7 @@ void AppWindowModel::removeWindow(int windowId)
             w.parentId = removed.parentId;
             if (w.parentId < 0)
                 promoted << w.id;
-            emitRowChanged(w.id, {ParentWindowIdRole, RootWindowIdRole});
+            emitRowChanged(w.id, {ParentWindowIdRole, RootWindowIdRole, EdgeToEdgeRole, BarStyleRole});
             configure(w);
         }
     }
@@ -668,8 +877,10 @@ void AppWindowModel::removeWindow(int windowId)
         bool pidInUse = false;
         for (const Window &w : std::as_const(m_windows))
             pidInUse = pidInUse || w.pid == removed.pid;
-        if (!pidInUse)
+        if (!pidInUse) {
             AppModel::instance()->forgetPid(removed.pid);
+            m_pidBarStyle.remove(removed.pid);
+        }
     }
     Q_EMIT countChanged();
     Q_EMIT windowRemoved(windowId);

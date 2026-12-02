@@ -61,20 +61,43 @@ Platform plugins:
 Clients render at integer scale `ceil(dpr)` (FP4: 3) and are downscaled to 2.75.
 QWaylandQuickItem draws one surface unit as `output.scaleFactor / dpr` points
 (FP4: 3/2.75), so `AppWindowModel` configures clients in surface units:
-`points / surfaceScale` (393x807 pt -> 360x740). Their 1080 px buffers then map
-1:1 to panel pixels. `WaylandOutput.availableGeometry` is the app area in
+`points / surfaceScale` (393x807 pt -> 360x740, full screen 393x851 pt -> 360x780).
+Their 1080 px buffers then map 1:1 to panel pixels. `WaylandOutput.availableGeometry` is the app area in
 output pixels, so Qt's built-in maximize answer matches our size.
 
 ### App windows
 
-- **Geometry (decided):** app windows get the area below the status bar
-  (`Theme.appArea`, 393x807 pt on the FP4) and extend under the home
-  indicator; the status bar band behind them is black. They are *not* drawn
-  edge-to-edge under a translucent status bar: xdg-shell has no safe-area
-  protocol, so GTK/Qt apps would put their header bar under the clock. A
-  client that asks for **fullscreen** (video, games, browsers) gets the whole
-  screen; the status bar and home indicator hide (`ShellState.appFullscreen`),
-  the home gesture still works. Maximize requests keep the app-area size.
+- **Geometry (decided):** every app window rests in a full-screen frame; what
+  differs is where the client starts (foundations spec 2.3).
+  - **Kit apps** (desktop entry `X-Tessera-App=true`, `AppModel.isEdgeToEdge`)
+    are configured to the whole screen (393x851 pt) and draw edge to edge: the
+    status bar and the home indicator float over them. They keep content out of
+    those regions with the safe-area insets the shell hands them
+    (`AppWindowModel.safeArea`): `TESSERA_SAFE_AREA="top,right,bottom,left"`
+    (client units) in their launch environment, live updates as the D-Bus signal
+    `org.tessera.Shell1.SafeAreaChanged` on `/org/tessera/Shell1`, and the method
+    `SafeArea(appId)` for a Kit app the shell did not start (`shell/src/appbus.h`).
+    Kit turns them into `KitSettings.safeArea` and the inherited `KitSafeArea`
+    attached property its chrome reads.
+  - **Every other client** (GTK/Qt desktop apps, Android, X11) has no way to
+    learn a safe area over xdg-shell, so it keeps the app area below the status
+    bar (`Theme.appArea`, 393x807 pt) and extends under the home indicator. The
+    shell fills the strip above it with the colour of the client's top edge
+    (`EdgeColorSampler`: per-channel median of the top 4 surface units, at most
+    every 500 ms, after commits; `Theme.background` before the first sample), so
+    its header bar continues under the clock instead of a black band.
+  - A client that asks for **fullscreen** (video, games, browsers) gets the
+    whole screen; the status bar and home indicator hide
+    (`ShellState.appFullscreen`), the home gesture still works. Maximize requests
+    keep the size above.
+  - Switcher cards, the launch/close zoom and the home gesture scale that frame,
+    so a card shows the strip (or the Kit app's own top) like the app at rest.
+- **Status bar style:** over an app at rest the status bar takes
+  `AppWindowModel.activeBarStyle`: Kit apps report theirs
+  (`org.tessera.Shell1.SetStatusBarStyle("dark" | "light")`, by the caller's pid;
+  `AppWindow.statusBarStyle`, automatic = follows the appearance), other clients
+  get the luminance of their sampled top colour. Shell surfaces over the app
+  (Notification Center, Control Center, search, switcher) sample as before.
 - **Dialogs:** a toplevel with an xdg parent is a child window: drawn centred
   over its app with a dim, not a switcher card, focused while open; closing it
   returns to the parent. Closing an app window falls back to another window of
@@ -85,7 +108,9 @@ output pixels, so Qt's built-in maximize answer matches our size.
   search moves focus off app surfaces. A window that maps while locked is
   queued and shown on unlock.
 - **Keyboard:** while the on-screen keyboard serves an app, the app is
-  reconfigured `keyboardHeight` shorter, so focused fields stay visible.
+  reconfigured `keyboardHeight` shorter (measured from the bottom of its frame:
+  the screen bottom), so focused fields stay visible; Kit apps get a bottom
+  inset of 0 meanwhile (the keyboard replaces the home indicator area).
 - **Close:** `AppWindowModel.close()` sends xdg close; a client that still has
   the window after 3 s and shows no dialog gets SIGTERM, then SIGKILL.
 
