@@ -55,17 +55,24 @@ Item {
             keyboard.previewLayer = "letters"
             keyboard.previewReturnAutoEnable = false
             lastTapped = ""
+            // Set-up and tear-down slide the keyboard in and out without the spring (about 1.5 s
+            // per test otherwise, which put the whole file at the ctest timeout); the tests
+            // themselves run with real motion.
+            Session.instantAnimations = true
             show()
+            Session.instantAnimations = false
         }
         function cleanup() {
             engine.cancelAll()
             keyboard.previewVisible = false
             keyboard.target = null
+            Session.instantAnimations = true
             tryCompare(keyboard, "presented", false, 3000 * Session.timeoutScale)
             // Let the slide spring come to rest: a spring still running into the next test's
             // setup can stop Qt's animation driver twice under load ("stopAnimationDriver:
             // driver is not running", a QWARN that fails the test).
             tryVerify(function() { return !view.visible }, 2000 * Session.timeoutScale, "keyboard off screen")
+            Session.instantAnimations = false
             ShellState.reset()
         }
 
