@@ -93,9 +93,13 @@ PasscodeAuth::PasscodeAuth(QObject *parent)
     loadState();
 
     m_tick.setInterval(500);
-    connect(&m_tick, &QTimer::timeout, this, [this] {
+    // The lockout end has its own single-shot timer: QML hears about the expiry at the end
+    // itself, not up to one 500 ms tick later.
+    m_endTimer.setSingleShot(true);
+    m_endTimer.setTimerType(Qt::PreciseTimer);
+    auto onTick = [this] {
         if (!lockedOut()) {
-            m_tick.stop();
+            stopTick();
             if (m_lockoutEndMs != 0) { // expired: never re-impose it after a restart
                 m_lockoutEndMs = 0;
                 saveState();
@@ -103,7 +107,9 @@ PasscodeAuth::PasscodeAuth(QObject *parent)
             Q_EMIT stateChanged();
         }
         Q_EMIT lockoutChanged();
-    });
+    };
+    connect(&m_tick, &QTimer::timeout, this, onTick);
+    connect(&m_endTimer, &QTimer::timeout, this, onTick);
 
     // The legacy record (core Passcode) and the stored format can change from another process.
     auto *pc = Passcode::instance();
@@ -180,12 +186,12 @@ void PasscodeAuth::loadState()
     if (m_failed > 0 || end != m_lockoutEndMs)
         saveState();
     if (lockedOut())
-        m_tick.start();
+        startTick();
 }
 
 void PasscodeAuth::reloadState()
 {
-    m_tick.stop();
+    stopTick();
     loadState();
     Q_EMIT failedAttemptsChanged();
     Q_EMIT lockoutChanged();
@@ -226,6 +232,18 @@ qint64 PasscodeAuth::restoredRemainingMs(int failed, qreal scale, const QString 
     return maxMs;
 }
 
+void PasscodeAuth::startTick()
+{
+    m_tick.start();
+    m_endTimer.start(int(qMax<qint64>(1, m_lockoutEndMs - AuthClock::nowMs() + 1)));
+}
+
+void PasscodeAuth::stopTick()
+{
+    m_tick.stop();
+    m_endTimer.stop();
+}
+
 bool PasscodeAuth::lockedOut() const
 {
     return m_lockoutEndMs > 0 && AuthClock::nowMs() < m_lockoutEndMs;
@@ -251,7 +269,7 @@ void PasscodeAuth::reset()
     const bool had = m_failed != 0 || m_lockoutEndMs != 0;
     m_failed = 0;
     m_lockoutEndMs = 0;
-    m_tick.stop();
+    stopTick();
     saveState();
     if (had) {
         Q_EMIT failedAttemptsChanged();
@@ -266,7 +284,7 @@ void PasscodeAuth::countFailure()
     const qreal secs = lockoutSecondsFor(m_failed) * m_lockoutScale;
     if (secs > 0) {
         m_lockoutEndMs = AuthClock::nowMs() + qMax<qint64>(1, qint64(secs * 1000));
-        m_tick.start();
+        startTick();
     }
     saveState();
     Q_EMIT failedAttemptsChanged();

@@ -170,4 +170,7 @@ private:
     QString m_helperOverride;
     QPointer<QProcess> m_helper;
     QTimer m_tick;
+    QTimer m_endTimer;
+    void startTick();
+    void stopTick();
 };
