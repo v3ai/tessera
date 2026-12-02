@@ -112,7 +112,8 @@ the end; they are the contract the other groups code against.
 - Workaround meanwhile: run by hand.
 
 ## Apps should be the OOM killer's first choice, not the compositor (core AppModel)
-- Status: open
+- Status: done (integrate/round3): `AppModel::startCommand()` writes 200 to the child's
+  `/proc/self/oom_score_adj` before exec (`tst_launch` checks a real child).
 - Need: in `AppModel::startCommand()`, give each launched app a higher
   `oom_score_adj` than the compositor, e.g. a `QProcess::setChildProcessModifier`
   that writes `200` to `/proc/self/oom_score_adj` before exec (raising it needs no

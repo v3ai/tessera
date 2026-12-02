@@ -15,6 +15,8 @@
 #include "launchguard.h"
 #include "session.h"
 
+#include <csignal>
+
 using Argv = QStringList;
 
 class TestLaunch : public QObject
@@ -420,6 +422,25 @@ private Q_SLOTS:
 
         QVERIFY(QFile::remove(apps + QStringLiteral("/vendor/two.desktop")));
         QTRY_COMPARE_WITH_TIMEOUT(m->count(), 1, 15000);
+    }
+
+    // A launched app is the OOM killer's choice before the compositor (packaging request).
+    void launchedAppsGoFirstUnderMemoryPressure()
+    {
+        AppModel *m = AppModel::instance();
+        m->setProcessStarter({});   // really start a process
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^tessera: launch \\(command\\) pid")));
+        const qint64 pid = m->startCommand({QStringLiteral("sleep"), QStringLiteral("30")});
+        m->setProcessStarter([this](const QStringList &argv) {
+            m_started << argv;
+            return m_nextPid;
+        });
+        QVERIFY(pid > 0);
+        QFile adj(QStringLiteral("/proc/%1/oom_score_adj").arg(pid));
+        QVERIFY(adj.open(QIODevice::ReadOnly));
+        const int score = adj.readAll().trimmed().toInt();
+        ::kill(pid_t(pid), SIGTERM);
+        QVERIFY2(score >= 200, qPrintable(QString::number(score)));
     }
 };
 

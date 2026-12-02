@@ -21,6 +21,8 @@
 #include <algorithm>
 #include <cerrno>
 #include <csignal>
+#include <fcntl.h>
+#include <unistd.h>
 
 Q_LOGGING_CATEGORY(lcLaunch, "tessera.launch", QtInfoMsg)
 
@@ -634,6 +636,16 @@ qint64 AppModel::startCommand(const QStringList &argv, const QString &appId)
         p.setEnvironment(childEnvironment());
         p.setWorkingDirectory(QDir::homePath());
         p.setStandardInputFile(QProcess::nullDevice());
+        // Apps go before the compositor when the kernel OOM killer has to choose: killing
+        // tessera ends the whole session. Raising one's own score needs no privilege and the
+        // app keeps it. Async-signal-safe calls only (this runs between fork and exec).
+        p.setChildProcessModifier([] {
+            const int fd = ::open("/proc/self/oom_score_adj", O_WRONLY | O_CLOEXEC);
+            if (fd >= 0) {
+                [[maybe_unused]] const ssize_t n = ::write(fd, "200", 3);
+                ::close(fd);
+            }
+        });
         if (!p.startDetached(&pid))
             pid = -1;
     }
