@@ -107,9 +107,13 @@ public:
         });
     }
     void refresh() override {}
+    QString error() const override { return m_state == QLatin1String("error") ? m_error : QString(); }
+    void failSetup(const QString &message) override { m_failSetup = message; }
     void reset(const QString &state, const QString &variant) override
     {
         m_tick.stop();
+        m_failSetup.clear();
+        m_error = state == QLatin1String("error") ? QStringLiteral("Could not reach the Android download server. Check the internet connection.") : QString();
         m_available = state != QLatin1String("absent");
         m_state = m_available ? state : QString();
         m_variant = variant;
@@ -138,6 +142,16 @@ private:
     void step()
     {
         m_percent = std::min(100, m_percent + 5);
+        if (!m_failSetup.isEmpty() && m_percent >= 20) {
+            // Like the shell: the state turns to "error" and says why.
+            m_tick.stop();
+            m_error = m_failSetup;
+            m_failSetup.clear();
+            m_variant.clear();
+            set(QStringLiteral("error"));
+            Q_EMIT finished(QStringLiteral("setup"), false, m_error);
+            return;
+        }
         const QString msg = m_percent < 70 ? QStringLiteral("Downloading the Android system…")
                             : m_percent < 95 ? QStringLiteral("Unpacking…")
                                              : QStringLiteral("Starting Android for the first time…");
@@ -151,6 +165,8 @@ private:
     }
 
     QTimer m_tick;
+    QString m_failSetup;
+    QString m_error;
     QString m_state = QStringLiteral("not-installed");
     QString m_variant;
     QList<AndroidApp> m_apps;
@@ -200,6 +216,7 @@ public:
     bool available() const override { return m_owner; }
     QString state() const override { return m_state; }
     QString variant() const override { return m_variant; }
+    QString error() const override { return m_state == QLatin1String("error") ? m_error : QString(); }
     QList<AndroidApp> apps() const override { return m_apps; }
 
     void setup(const QString &variant) override { call(QStringLiteral("setup"), QStringLiteral("Setup"), {variant}, 60000); }
@@ -221,7 +238,7 @@ public Q_SLOTS:
     {
         if (state == m_state)
             return;
-        m_state = state;
+        setState(state);
         Q_EMIT changed();
         fetchApps();
     }
@@ -243,6 +260,8 @@ private:
         m_owner = on;
         if (!on) {
             m_state.clear();
+            m_error.clear();
+            m_setupFailed = false;
             m_variant.clear();
             m_apps.clear();
         }
@@ -250,12 +269,39 @@ private:
         if (on)
             refresh();
     }
+    // Setup() returns at once; a setup that fails later shows as installing -> error, and the
+    // reason is the Error property. Report it like a failed call, once the reason is known.
+    void setState(const QString &state)
+    {
+        if (state == QLatin1String("error") && m_state == QLatin1String("installing")) {
+            m_setupFailed = true;
+            m_error.clear();
+            fetchProperties(); // a shell that sends no Error with the change
+        } else if (state != QLatin1String("error")) {
+            m_setupFailed = false;
+            m_error.clear();
+        }
+        m_state = state;
+    }
     void apply(const QVariantMap &props)
     {
         bool any = false;
         if (props.contains(QStringLiteral("State"))) {
-            m_state = props.value(QStringLiteral("State")).toString();
+            const QString state = props.value(QStringLiteral("State")).toString();
+            if (state != m_state)
+                setState(state);
             any = true;
+        }
+        if (props.contains(QStringLiteral("Error"))) {
+            m_error = props.value(QStringLiteral("Error")).toString();
+            any = true;
+            if (m_setupFailed && m_state == QLatin1String("error")) {
+                m_setupFailed = false;
+                Q_EMIT changed();
+                Q_EMIT finished(QStringLiteral("setup"), false,
+                                m_error.isEmpty() ? QStringLiteral("Android setup failed") : m_error);
+                return;
+            }
         }
         if (props.contains(QStringLiteral("Variant"))) {
             m_variant = props.value(QStringLiteral("Variant")).toString();
@@ -341,8 +387,10 @@ private:
     QDBusServiceWatcher *m_watch = nullptr;
     QString m_state;
     QString m_variant;
+    QString m_error;
     QList<AndroidApp> m_apps;
     bool m_owner = false;
+    bool m_setupFailed = false;
 };
 
 } // namespace
@@ -449,6 +497,12 @@ void AndroidService::installApk(const QString &path)
 {
     if (!path.isEmpty() && begin(QStringLiteral("install")))
         m_b->installApk(path);
+}
+
+void AndroidService::mockFailSetup(const QString &message)
+{
+    if (m_mock)
+        m_b->failSetup(message);
 }
 
 void AndroidService::mockReset(const QString &state, const QString &variant)

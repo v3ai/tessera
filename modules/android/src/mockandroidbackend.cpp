@@ -4,6 +4,7 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 
+#include "androidservice.h"
 #include "appwindowmodel.h"
 
 namespace {
@@ -38,7 +39,8 @@ QList<AndroidApp> MockAndroidBackend::fakeApps()
 {
     auto app = [](const char *pkg, const char *label, const char *color) {
         const QString p = QString::fromLatin1(pkg);
-        return AndroidApp{p, QString::fromUtf8(label), kPrefix + p, QString(), QString::fromLatin1(color)};
+        return AndroidApp{p, QString::fromUtf8(label), kPrefix + p, AndroidService::iconOverride(p),
+                          QString::fromLatin1(color)};
     };
     return {app("org.fdroid.fdroid", "F-Droid", "#1976D2"), app("com.example.transit", "Transit", "#2E7D32"),
             app("com.example.bank", "Bank", "#6A1B9A"), app("com.example.chat", "Chat", "#00897B")};
@@ -49,6 +51,7 @@ void MockAndroidBackend::reset(const QString &state)
     m_setupTimer.stop();
     m_bootTimer.stop();
     failNext.clear();
+    storeApkPath.clear();
     m_percent = 0;
     const QString s = state.isEmpty() ? initialState() : state;
     const bool installed = s != u"unsupported" && s != u"not-installed" && s != u"installing";
@@ -94,7 +97,10 @@ void MockAndroidBackend::step()
     }
     Q_EMIT setupProgress(100, QStringLiteral("Done"));
     setVariant(m_pendingVariant);
-    setApps(fakeApps());
+    QList<AndroidApp> list = fakeApps();
+    if (!storeApkPath.isEmpty())
+        list.removeFirst(); // the store arrives through installApk(storeApkPath)
+    setApps(list);
     setState(QStringLiteral("stopped"));
 }
 
@@ -145,6 +151,20 @@ void MockAndroidBackend::installApk(const QString &path, Done done)
 {
     if (!path.endsWith(QStringLiteral(".apk"), Qt::CaseInsensitive)) {
         done(false, QStringLiteral("No such APK: %1").arg(path));
+        return;
+    }
+    if (!storeApkPath.isEmpty() && path == storeApkPath) {
+        const QString fail = takeFailure();
+        if (!fail.isEmpty()) {
+            done(false, fail);
+            return;
+        }
+        QList<AndroidApp> withStore = apps();
+        const AndroidApp store = fakeApps().first();
+        if (!withStore.contains(store))
+            withStore.prepend(store);
+        setApps(withStore);
+        done(true, QStringLiteral("Installed %1").arg(store.label));
         return;
     }
     const QString base = QFileInfo(path).completeBaseName();

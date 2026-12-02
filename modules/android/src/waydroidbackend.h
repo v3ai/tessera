@@ -23,6 +23,9 @@ class QFileSystemWatcher;
 //   TESSERA_ANDROID_PKEXEC          privilege wrapper (default pkexec; empty runs the helper directly)
 //   TESSERA_ANDROID_CONTAINER_CHECK 0 skips the id.waydro.Container check before starting
 //   TESSERA_ANDROID_START_TIMEOUT_MS boot timeout (default 180000)
+//   TESSERA_ANDROID_SETUP_STALL_MS  setup helper silent for this long = failed (default 600000)
+//   TESSERA_ANDROID_STORE_APK       the app store APK the helper leaves
+//                                   (default /var/lib/tessera/android/store/F-Droid.apk)
 class WaydroidBackend : public AndroidBackend
 {
     Q_OBJECT
@@ -39,6 +42,7 @@ public:
     void installApk(const QString &path, Done done) override;
     void removeApp(const QString &packageName, Done done) override;
     void shutdown() override;
+    QString storeApk() const override;
 
     // ---- pure helpers (unit tested) ----
     // "vanilla" | "gapps" | "" from waydroid.cfg text (system_ota channel).
@@ -55,6 +59,31 @@ public:
         QString message;
     };
     static SetupLine parseSetupLine(const QString &line);
+    // The whole setup as one 0..100 bar that only moves forward, from the helper's output lines
+    // (packaging/android/tessera-android-setup): the system image is 3..70 %, the vendor image
+    // 72..88 %, then the container (92), the app store (95) and done (100). Also keeps the reason
+    // of a failure and what the helper said about the app store.
+    class SetupProgress
+    {
+    public:
+        // One output line (no line end). True when percent or message changed.
+        bool feed(const QString &line);
+        int percent = 0;
+        QString message;
+        QString error;      // "error=<code> <message>" / "ERROR <message>"
+        QString detail;     // waydroid's own "ERROR: ..." line, the wrapper's detail= line
+        QString storeApk;   // "store=ready <path>"
+        QString storeError; // "store=failed <reason>"
+
+    private:
+        bool set(int percent, const QString &message);
+        int m_image = -1;         // 0 system, 1 vendor
+        double m_lastDone = -1;
+        bool m_explicitStages = false;
+    };
+    // What to tell the user when the helper failed with `code` (the helper's message, else a
+    // sentence for the exit code).
+    static QString setupFailureText(int code, bool viaPkexec, const SetupProgress &progress);
     // Launchers "waydroid.<package>.desktop" in `dir` (NoDisplay and the full-UI entry skipped).
     static QList<AndroidApp> scanApps(const QString &dir);
     static bool isPackageName(const QString &name);
@@ -93,7 +122,13 @@ private:
     bool m_sessionOnBus = false;
     QPointer<QProcess> m_setup;
     QByteArray m_setupBuf;
-    QString m_setupError;
+    SetupProgress m_setupProgress;
+    QTimer m_setupStall;
+    QTimer m_setupFlush;
+    int m_setupStallMs = 600000;
+    QString m_storeApk;
+    void finishSetup(int code, const QString &forcedError = QString());
+    bool m_setupViaPkexec = false;
     QPointer<QProcess> m_probeProc;
     QTimer m_pollTimer;
     QTimer m_startTimeout;

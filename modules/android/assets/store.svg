@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tessera app store tile: original work, drawn from basic shapes (a shopping
+     bag with a download arrow on a blue tile). Full-bleed 1024 canvas; the
+     appicon provider clips it to the tile shape. SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="storeTile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#41B0FF"/>
+      <stop offset="1" stop-color="#0B5FE8"/>
+    </linearGradient>
+    <linearGradient id="storeBag" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E4F1FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#storeTile)"/>
+  <!-- handle -->
+  <path d="M396 420 V352 a116 116 0 0 1 232 0 V420" fill="none" stroke="#FFFFFF" stroke-width="46" stroke-linecap="round"/>
+  <!-- bag body, slightly wider at the bottom -->
+  <path d="M296 396 H728 a44 44 0 0 1 44 40 L796 744 a64 64 0 0 1 -64 68 H292 a64 64 0 0 1 -64 -68 L252 436 a44 44 0 0 1 44 -40 Z" fill="url(#storeBag)"/>
+  <!-- download arrow -->
+  <path d="M512 496 V690 M424 606 L512 694 L600 606" fill="none" stroke="#0F6BEA" stroke-width="50" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -43,6 +43,26 @@ WaydroidBackend::WaydroidBackend(QObject *parent)
     m_checkContainer = qEnvironmentVariable("TESSERA_ANDROID_CONTAINER_CHECK") != u"0";
     if (qEnvironmentVariableIntValue("TESSERA_ANDROID_START_TIMEOUT_MS") > 0)
         m_startTimeoutMs = qEnvironmentVariableIntValue("TESSERA_ANDROID_START_TIMEOUT_MS");
+    if (qEnvironmentVariableIntValue("TESSERA_ANDROID_SETUP_STALL_MS") > 0)
+        m_setupStallMs = qEnvironmentVariableIntValue("TESSERA_ANDROID_SETUP_STALL_MS");
+    m_storeApk = envOr("TESSERA_ANDROID_STORE_APK", QStringLiteral("/var/lib/tessera/android/store/F-Droid.apk"));
+    // The helper prints at least one line a second while it downloads; unpacking a 1 GB image is
+    // the longest silence. Past this it hangs: say so instead of showing a frozen bar for ever.
+    m_setupFlush.setSingleShot(true);
+    m_setupFlush.setInterval(150);
+    connect(&m_setupFlush, &QTimer::timeout, this, [this] {
+        if (!m_setup || !m_setupBuf.startsWith("[Downloading]"))
+            return;
+        const QString line = QString::fromUtf8(m_setupBuf);
+        m_setupBuf.clear();
+        if (m_setupProgress.feed(line))
+            Q_EMIT setupProgress(m_setupProgress.percent, m_setupProgress.message);
+    });
+    m_setupStall.setSingleShot(true);
+    connect(&m_setupStall, &QTimer::timeout, this, [this] {
+        if (m_setup)
+            finishSetup(-1, QStringLiteral("Android setup stopped responding. Check the internet connection and try again."));
+    });
 
     m_pollTimer.setInterval(2000);
     connect(&m_pollTimer, &QTimer::timeout, this, &WaydroidBackend::pollReady);
@@ -573,15 +593,188 @@ void WaydroidBackend::removeApp(const QString &packageName, Done done)
 
 // ------------------------------------------------------------------ setup
 
+bool WaydroidBackend::SetupProgress::set(int p, const QString &m)
+{
+    p = qMax(percent, qBound(0, p, 100)); // never backwards
+    if (p == percent && m == message)
+        return false;
+    percent = p;
+    message = m;
+    return true;
+}
+
+bool WaydroidBackend::SetupProgress::feed(const QString &rawLine)
+{
+    const QString t = rawLine.trimmed();
+    if (t.isEmpty())
+        return false;
+    static const QString kHelper = QStringLiteral("tessera-android-setup: ");
+    // The two images, as shares of the bar: {from, to, what}.
+    struct Range {
+        int from, to;
+        const char *what;
+    };
+    static const Range kRanges[] = {{3, 70, "Downloading Android"}, {72, 88, "Downloading device support"}};
+    auto startImage = [this](int image) {
+        m_image = qBound(0, image, 1);
+        m_lastDone = -1;
+    };
+
+    if (t.startsWith(kHelper)) {
+        const QString rest = t.mid(kHelper.size());
+        if (rest.startsWith(u"stage=init"))
+            return set(2, QStringLiteral("Contacting the download server"));
+        if (rest.startsWith(u"stage=download")) {
+            m_explicitStages = true;
+            startImage(rest.contains(u"image=vendor") ? 1 : rest.contains(u"image=system") ? 0 : qMax(0, m_image));
+            return set(kRanges[m_image].from, QString::fromLatin1(kRanges[m_image].what));
+        }
+        if (rest.startsWith(u"retry=")) {
+            // "retry=2/6 the connection stalled"
+            static const QRegularExpression re(QStringLiteral("^retry=(\\d+)/(\\d+)"));
+            const auto m = re.match(rest);
+            return set(percent, m.hasMatch() ? QStringLiteral("Connection lost. Trying again (%1 of %2)")
+                                                   .arg(m.captured(1), m.captured(2))
+                                             : QStringLiteral("Connection lost. Trying again"));
+        }
+        if (rest.startsWith(u"detail=")) {
+            detail = rest.mid(7).trimmed();
+            return false;
+        }
+        if (rest.startsWith(u"stage=container"))
+            return set(92, QStringLiteral("Starting the Android service"));
+        if (rest.startsWith(u"stage=store"))
+            return set(95, QStringLiteral("Getting the app store"));
+        if (rest.startsWith(u"store=ready")) {
+            storeApk = rest.mid(11).trimmed();
+            storeError.clear();
+            return false;
+        }
+        if (rest.startsWith(u"store=failed")) {
+            storeError = rest.mid(12).trimmed();
+            storeApk.clear();
+            return false;
+        }
+        if (rest.startsWith(u"stage=done"))
+            return set(100, QStringLiteral("Done"));
+        if (rest.startsWith(u"error=")) {
+            error = rest.section(QLatin1Char(' '), 1).trimmed();
+            return false;
+        }
+        return false;
+    }
+    if (t.startsWith(u"[Downloading]")) {
+        // "[Downloading]  120.54 MB/1007.42 MB    1.2 MB/s(approx.)" (waydroid, or our wrapper).
+        static const QRegularExpression dl(QStringLiteral("^\\[Downloading\\]\\s+([0-9.]+)\\s*MB\\s*/\\s*([0-9.]+)\\s*MB"));
+        const auto m = dl.match(t);
+        if (!m.hasMatch())
+            return false;
+        const double done = m.captured(1).toDouble();
+        const double total = m.captured(2).toDouble();
+        if (m_image < 0)
+            startImage(0);
+        else if (!m_explicitStages && done + 1 < m_lastDone)
+            startImage(m_image + 1); // plain waydroid: the counter starting over is the next file
+        m_lastDone = done;
+        const Range &r = kRanges[m_image];
+        bool changed;
+        if (total <= 0) // no Content-Length: no fraction to show
+            changed = set(r.from, QStringLiteral("%1 (%2 MB)").arg(QString::fromLatin1(r.what)).arg(qRound(done)));
+        else
+            changed = set(r.from + int((r.to - r.from) * qBound(0.0, done / total, 1.0)),
+                          QStringLiteral("%1 (%2 of %3 MB)").arg(QString::fromLatin1(r.what)).arg(qRound(done)).arg(qRound(total)));
+        // waydroid's progress has no line end: its next log line ("[12:01:00] Validating system
+        // image") continues this one.
+        const qsizetype next = t.indexOf(QLatin1Char('['), m.capturedEnd());
+        if (next > 0 && feed(t.mid(next)))
+            changed = true;
+        return changed;
+    }
+    // waydroid's log lines: "[12:00:00] Validating system image".
+    if (t.contains(u"Validating system image"))
+        return set(70, QStringLiteral("Checking the download"));
+    if (t.contains(u"Validating vendor image"))
+        return set(88, QStringLiteral("Checking the download"));
+    if (t.contains(u"Extracting to"))
+        return set(m_image >= 1 ? 89 : 71, QStringLiteral("Unpacking Android"));
+    const qsizetype err = t.indexOf(u"ERROR: ");
+    if (err >= 0) {
+        detail = t.mid(err + 7).trimmed();
+        return false;
+    }
+    const SetupLine l = parseSetupLine(t); // spec 5: PROGRESS <n> <msg> / ERROR <msg>
+    if (l.error) {
+        error = l.message;
+        return false;
+    }
+    if (l.progress)
+        return set(l.percent, l.message);
+    return false;
+}
+
+QString WaydroidBackend::setupFailureText(int code, bool viaPkexec, const SetupProgress &progress)
+{
+    if (viaPkexec && code == 126)
+        return QStringLiteral("Authorisation was cancelled");
+    if (viaPkexec && code == 127)
+        return QStringLiteral("Not authorised to set up Android");
+    // The helper's own sentence, unless it had nothing better than "waydroid init failed".
+    if (!progress.error.isEmpty() && (progress.detail.isEmpty() || progress.error != u"waydroid init failed"))
+        return progress.error;
+    if (!progress.detail.isEmpty())
+        return progress.detail;
+    if (code < 0)
+        return QStringLiteral("Could not run the setup helper");
+    return QStringLiteral("Setup failed (exit %1)").arg(code);
+}
+
+QString WaydroidBackend::storeApk() const
+{
+    const QFileInfo fi(m_storeApk);
+    return fi.isFile() && fi.isReadable() ? m_storeApk : QString();
+}
+
+void WaydroidBackend::finishSetup(int code, const QString &forcedError)
+{
+    if (!m_setup)
+        return;
+    m_setupStall.stop();
+    m_setupFlush.stop();
+    QProcess *p = m_setup;
+    m_setup = nullptr;
+    p->disconnect(this);
+    if (p->state() != QProcess::NotRunning) {
+        // Gave up on it. A helper running as root (pkexec) does not take our signal; it ends by
+        // itself (its downloads time out) or is replaced by the next setup run.
+        p->kill();
+        connect(p, &QProcess::finished, p, &QObject::deleteLater);
+        QTimer::singleShot(5000, p, &QObject::deleteLater);
+    } else {
+        p->deleteLater();
+    }
+    if (code == 0 && forcedError.isEmpty()) {
+        if (!m_setupProgress.storeError.isEmpty())
+            qCWarning(lcWaydroid).noquote() << "app store not fetched:" << m_setupProgress.storeError;
+        Q_EMIT setupProgress(100, QStringLiteral("Done"));
+        probe();
+        if (state() == u"not-installed")
+            setState(QStringLiteral("error"), QStringLiteral("Setup finished but Android is still not set up"));
+        return;
+    }
+    const QString msg = forcedError.isEmpty() ? setupFailureText(code, m_setupViaPkexec, m_setupProgress) : forcedError;
+    qCWarning(lcWaydroid).noquote() << "Android setup failed:" << msg;
+    setState(QStringLiteral("error"), msg);
+}
+
 void WaydroidBackend::setup(const QString &variant)
 {
     if (state() == u"unsupported" || state() == u"installing" || m_setup)
         return;
-    m_setupError.clear();
+    m_setupProgress = SetupProgress();
     m_setupBuf.clear();
     m_setup = new QProcess(this);
-    const bool viaPkexec = !m_pkexec.isEmpty();
-    if (viaPkexec) {
+    m_setupViaPkexec = !m_pkexec.isEmpty();
+    if (m_setupViaPkexec) {
         m_setup->setProgram(m_pkexec);
         m_setup->setArguments({m_helper, variant});
     } else {
@@ -591,58 +784,45 @@ void WaydroidBackend::setup(const QString &variant)
     // Merged: the packaged helper reports its error on stderr.
     m_setup->setProcessChannelMode(QProcess::MergedChannels);
     m_setup->setStandardInputFile(QProcess::nullDevice());
-    connect(m_setup, &QProcess::readyReadStandardOutput, this, [this] {
+    auto drain = [this](bool atEnd) {
         if (!m_setup)
             return;
         // waydroid separates its download progress with '\r'.
         m_setupBuf += m_setup->readAllStandardOutput().replace('\r', '\n');
+        if (atEnd && !m_setupBuf.isEmpty() && !m_setupBuf.endsWith('\n'))
+            m_setupBuf += '\n';
         int nl;
         while ((nl = m_setupBuf.indexOf('\n')) >= 0) {
             const QString line = QString::fromUtf8(m_setupBuf.left(nl));
             m_setupBuf.remove(0, nl + 1);
-            const SetupLine l = parseSetupLine(line);
-            if (l.progress)
-                Q_EMIT setupProgress(l.percent, l.message);
-            else if (l.error)
-                m_setupError = l.message;
-            else if (!line.trimmed().isEmpty())
+            if (line.trimmed().isEmpty())
+                continue;
+            if (m_setupProgress.feed(line))
+                Q_EMIT setupProgress(m_setupProgress.percent, m_setupProgress.message);
+            else if (!line.startsWith(u"[Downloading]"))
                 qCInfo(lcWaydroid).noquote() << "setup:" << line.trimmed();
         }
-    });
-    auto finish = [this, viaPkexec](int code) {
-        if (!m_setup)
-            return;
-        m_setup->deleteLater();
-        m_setup = nullptr;
-        if (code == 0) {
-            Q_EMIT setupProgress(100, QStringLiteral("Done"));
-            probe();
-            if (state() == u"not-installed")
-                setState(QStringLiteral("error"), QStringLiteral("Setup finished but Android is still not set up"));
-            return;
-        }
-        QString msg;
-        if (viaPkexec && code == 126)
-            msg = QStringLiteral("Authorisation was cancelled");
-        else if (viaPkexec && code == 127)
-            msg = QStringLiteral("Not authorised to set up Android");
-        else if (!m_setupError.isEmpty())
-            msg = m_setupError;
-        else if (code < 0)
-            msg = QStringLiteral("Could not run the setup helper");
-        else
-            msg = QStringLiteral("Setup failed (exit %1)").arg(code);
-        qCWarning(lcWaydroid).noquote() << "Android setup failed:" << msg;
-        setState(QStringLiteral("error"), msg);
     };
-    connect(m_setup, &QProcess::finished, this, [finish](int code, QProcess::ExitStatus st) {
-        finish(st == QProcess::NormalExit ? code : -1);
+    connect(m_setup, &QProcess::readyReadStandardOutput, this, [this, drain] {
+        m_setupStall.start(m_setupStallMs); // it is alive
+        drain(false);
+        // waydroid ends a progress update with a space, not a line end: the line would only count
+        // when the next one starts, two seconds later. Take it once the pipe is quiet.
+        if (m_setupBuf.startsWith("[Downloading]"))
+            m_setupFlush.start();
+        else
+            m_setupFlush.stop();
     });
-    connect(m_setup, &QProcess::errorOccurred, this, [finish](QProcess::ProcessError e) {
+    connect(m_setup, &QProcess::finished, this, [this, drain](int code, QProcess::ExitStatus st) {
+        drain(true);
+        finishSetup(st == QProcess::NormalExit ? code : -1);
+    });
+    connect(m_setup, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
         if (e == QProcess::FailedToStart)
-            finish(-1);
+            finishSetup(-1);
     });
     setState(QStringLiteral("installing"));
     Q_EMIT setupProgress(0, QStringLiteral("Preparing"));
+    m_setupStall.start(m_setupStallMs);
     m_setup->start();
 }

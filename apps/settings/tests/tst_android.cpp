@@ -40,6 +40,7 @@ class FakeAndroid : public QObject
     Q_CLASSINFO("D-Bus Interface", "org.tessera.Android1")
     Q_PROPERTY(QString State READ state)
     Q_PROPERTY(QString Variant READ variant)
+    Q_PROPERTY(QString Error READ error)
 public:
     explicit FakeAndroid(QDBusConnection bus)
         : m_bus(bus)
@@ -47,6 +48,15 @@ public:
     }
     QString state() const { return m_state; }
     QString variant() const { return m_variant; }
+    QString error() const { return m_error; }
+    // Like the shell: StateChanged first, then PropertiesChanged with State and Error.
+    void fail(const QString &why)
+    {
+        m_error = why;
+        m_state = QStringLiteral("error");
+        emitSignal(QStringLiteral("StateChanged"), {m_state});
+        propsChanged({{QStringLiteral("State"), m_state}, {QStringLiteral("Error"), why}});
+    }
 
     QStringList calls;
     QList<FakeApp> apps{{"org.fdroid.fdroid", "F-Droid", "waydroid.org.fdroid.fdroid.desktop"},
@@ -119,6 +129,7 @@ private:
     QDBusConnection m_bus;
     QString m_state = QStringLiteral("not-installed");
     QString m_variant;
+    QString m_error;
 };
 
 static QStringList labels(const AndroidService &s)
@@ -203,6 +214,53 @@ private Q_SLOTS:
         QCOMPARE(done.first().at(1).toBool(), false);
         QCOMPARE(done.first().at(2).toString(), QStringLiteral("Android apps unavailable"));
         QCOMPARE(s.busy(), QString());
+    }
+
+    // Setup() answers at once; the download failing minutes later arrives as state "error" with
+    // the reason in the Error property. The page gets it as a failed setup, with that reason.
+    void setupFailureCarriesTheReason()
+    {
+        QDBusConnection bus = QDBusConnection::connectToBus(m_address, QStringLiteral("fakeandroid-fail"));
+        QVERIFY(bus.isConnected());
+        FakeAndroid fake(bus);
+        QVERIFY(bus.registerObject(QStringLiteral("/org/tessera/Android1"), &fake,
+                                   QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportAllProperties));
+        QVERIFY(bus.registerService(QStringLiteral("org.tessera.Android1")));
+        AndroidService s(makeDbusAndroidBackend());
+        QTRY_VERIFY(s.available());
+        QTRY_COMPARE(s.state(), QStringLiteral("not-installed"));
+        QSignalSpy done(&s, &AndroidService::finished);
+        s.setup(QStringLiteral("vanilla"));
+        QTRY_COMPARE(done.count(), 1);
+        fake.setState(QStringLiteral("installing"));
+        fake.progress(2, QStringLiteral("Contacting the download server"));
+        QTRY_COMPARE(s.state(), QStringLiteral("installing"));
+        QVERIFY(!s.setupFailed());
+
+        const QString why = QStringLiteral("Could not reach the Android download server. Check the internet connection.");
+        fake.fail(why);
+        QTRY_COMPARE(done.count(), 2);
+        QCOMPARE(done.at(1).at(0).toString(), QStringLiteral("setup"));
+        QVERIFY(!done.at(1).at(1).toBool());
+        QCOMPARE(done.at(1).at(2).toString(), why);
+        QCOMPARE(s.state(), QStringLiteral("error"));
+        QVERIFY(s.setupFailed());
+        QVERIFY(!s.installed());
+        QCOMPARE(s.lastError(), why);
+        QCOMPARE(s.busy(), QString());
+        QTest::qWait(100);
+        QCOMPARE(done.count(), 2); // reported once
+
+        // Trying again clears it.
+        s.setup(QStringLiteral("vanilla"));
+        QTRY_COMPARE(done.count(), 3);
+        fake.setState(QStringLiteral("installing"));
+        QTRY_COMPARE(s.state(), QStringLiteral("installing"));
+        QVERIFY(!s.setupFailed());
+        QCOMPARE(s.lastError(), QString());
+        bus.unregisterService(QStringLiteral("org.tessera.Android1"));
+        bus.unregisterObject(QStringLiteral("/org/tessera/Android1"));
+        QDBusConnection::disconnectFromBus(QStringLiteral("fakeandroid-fail"));
     }
 
     void clientFollowsTheService()

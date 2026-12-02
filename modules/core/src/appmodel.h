@@ -125,6 +125,10 @@ public:
     Q_INVOKABLE int windowFor(const QString &appId) const;
     Q_INVOKABLE bool isAndroid(const QString &appId) const;
     Q_INVOKABLE void reload();
+    // Show `icon` (icon name, file or resource path) for the Android app `package` instead of the
+    // icon Waydroid exported for it; "" removes the override. Used by Tessera.Android for the
+    // bundled app store, whose launcher entry carries Tessera's own artwork.
+    void setAndroidIconOverride(const QString &package, const QString &icon);
     // Usage data shared by home screen, app library and search.
     Q_INVOKABLE int launchCount(const QString &appId) const;
     Q_INVOKABLE qint64 lastLaunched(const QString &appId) const;
@@ -195,6 +199,7 @@ private:
     void watchDirectories(const QStringList &dirs);
     bool sameApps(const QList<App> &a, const QList<App> &b) const;
     QList<App> scanDesktopFiles();
+    QHash<QString, QString> m_androidIcons; // package -> icon override
     // A started process of appId that has no window yet (see pendingLaunchMs).
     bool launchPending(const QString &appId);
 

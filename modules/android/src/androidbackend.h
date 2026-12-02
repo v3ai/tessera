@@ -52,6 +52,8 @@ public:
     virtual void removeApp(const QString &packageName, Done done) = 0;
     // The shell is quitting: end what we started, do not wait.
     virtual void shutdown() {}
+    // The app store APK the setup left for the service to install ("" = none there).
+    virtual QString storeApk() const { return QString(); }
 
 Q_SIGNALS:
     void stateChanged();

@@ -10,7 +10,10 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <QRegularExpression>
+
 #include "androidservice.h"
+#include "session.h"
 #include "waydroidbackend.h"
 
 namespace {
@@ -39,6 +42,10 @@ app)
     case "$2" in
     install)
         case "$3" in *Broken*) echo "[12:00:02] Failed to install $3"; exit 1 ;; esac
+        case "$3" in */F-Droid.apk)
+            printf '[Desktop Entry]\nType=Application\nName=F-Droid\nExec=waydroid app launch org.fdroid.fdroid\nIcon=/nonexistent/fdroid.png\n' > "$FAKE_APPS_DIR/waydroid.org.fdroid.fdroid.desktop"
+            exit 0 ;;
+        esac
         printf '[Desktop Entry]\nType=Application\nName=Fake Maps\nExec=waydroid app launch com.example.fakemaps\nIcon=/nonexistent/maps.png\n' > "$FAKE_APPS_DIR/waydroid.com.example.fakemaps.desktop"
         exit 0 ;;
     remove) rm -f "$FAKE_APPS_DIR/waydroid.$3.desktop"; exit 0 ;;
@@ -53,6 +60,46 @@ exit 0
 
 const char kFakeHelper[] = R"SH(#!/bin/sh
 # Fake tessera-android-setup: $1 = vanilla|gapps
+finish() {
+    mkdir -p "$FAKE_IMAGES_DIR"
+    : > "$FAKE_IMAGES_DIR/system.img"
+    : > "$FAKE_IMAGES_DIR/vendor.img"
+    printf '[waydroid]\nimages_path = %s\nsystem_ota = https://ota.example/system/lineage/waydroid_arm64/VANILLA.json\n' "$FAKE_IMAGES_DIR" > "$TESSERA_WAYDROID_CFG"
+}
+case "${FAKE_SETUP_MODE:-}" in
+packaged)
+    # What the packaged helper prints, with plain waydroid behind it: progress separated by
+    # carriage returns and no line end, then a pause while the download runs.
+    echo "tessera-android-setup: stage=init variant=$1"
+    echo "[12:00:00] Downloading system.zip"
+    printf '\r[Downloading]  100.0 MB/1000.0 MB       2.5 MB/s(approx.) '
+    sleep "${FAKE_SETUP_PAUSE:-0.3}"
+    printf '\r[Downloading] 1000.0 MB/1000.0 MB       2.5 MB/s(approx.) '
+    echo "[12:01:00] Validating system image"
+    echo "[12:01:10] Extracting to /var/lib/waydroid/images"
+    printf '\r[Downloading]  50.0 MB/200.0 MB       2.5 MB/s(approx.) '
+    echo "[12:02:00] Validating vendor image"
+    finish
+    echo "tessera-android-setup: stage=container"
+    echo "tessera-android-setup: stage=store"
+    if [ -n "${FAKE_STORE_APK:-}" ]; then : > "$FAKE_STORE_APK"; echo "tessera-android-setup: store=ready $FAKE_STORE_APK"
+    elif [ -n "${FAKE_STORE_FAIL:-}" ]; then echo "tessera-android-setup: store=failed could not download the app store"; fi
+    echo "tessera-android-setup: stage=done"
+    exit 0 ;;
+hang)
+    echo "tessera-android-setup: stage=init variant=$1"
+    exec sleep 30 ;;
+offline)
+    echo "tessera-android-setup: stage=init variant=$1"
+    echo "[12:00:00] ERROR: Failed to get system OTA channel: ota.example/VANILLA.json, error: -2"
+    echo "tessera-android-setup: error=4 Could not reach the Android download server. Check the internet connection." >&2
+    exit 4 ;;
+unexplained)
+    echo "tessera-android-setup: stage=init variant=$1"
+    echo "[12:00:00] ERROR: lxc is not happy"
+    echo "tessera-android-setup: error=4 waydroid init failed" >&2
+    exit 4 ;;
+esac
 echo "PROGRESS 10 Downloading system image"
 echo "noise that is not part of the protocol"
 if [ -n "$FAKE_SETUP_FAIL" ]; then echo "ERROR Not enough free space"; exit 3; fi
@@ -147,6 +194,15 @@ private Q_SLOTS:
     void init()
     {
         qunsetenv("FAKE_SETUP_FAIL");
+        qunsetenv("FAKE_SETUP_MODE");
+        qunsetenv("FAKE_SETUP_PAUSE");
+        qunsetenv("FAKE_STORE_APK");
+        qunsetenv("FAKE_STORE_FAIL");
+        qunsetenv("TESSERA_ANDROID_SETUP_STALL_MS");
+        setEnv("TESSERA_ANDROID_STORE_APK", path(QStringLiteral("store/F-Droid.apk")));
+        QFile::remove(path(QStringLiteral("store/F-Droid.apk")));
+        QFile::remove(path(QStringLiteral("apps/waydroid.org.fdroid.fdroid.desktop")));
+        QDir().mkpath(path(QStringLiteral("store")));
         qunsetenv("FAKE_SESSION_FAIL");
         qunsetenv("FAKE_SESSION_HANG");
         qunsetenv("TESSERA_ANDROID_START_TIMEOUT_MS");
@@ -297,6 +353,209 @@ private Q_SLOTS:
         b.setup(QStringLiteral("vanilla"));
         QTRY_COMPARE(b.state(), QStringLiteral("error"));
         QCOMPARE(b.errorMessage(), QStringLiteral("Not enough free space"));
+    }
+
+    // The whole setup as one bar: what plain waydroid prints (no stage lines for the images).
+    void progressOfPlainWaydroid()
+    {
+        WaydroidBackend::SetupProgress p;
+        QVERIFY(p.feed(QStringLiteral("tessera-android-setup: stage=init variant=vanilla")));
+        QCOMPARE(p.percent, 2);
+        QVERIFY(!p.feed(QStringLiteral("[12:00:00] Downloading https://example.invalid/system.zip")));
+        QVERIFY(p.feed(QStringLiteral("[Downloading]    0.0 MB/1000.0 MB       0.0 MB/s(approx.) ")));
+        QCOMPARE(p.percent, 3);
+        QVERIFY(p.feed(QStringLiteral("[Downloading]  500.0 MB/1000.0 MB       2.5 MB/s(approx.) ")));
+        QCOMPARE(p.percent, 36);
+        QCOMPARE(p.message, QStringLiteral("Downloading Android (500 of 1000 MB)"));
+        // The same line again changes nothing (no signal for it).
+        QVERIFY(!p.feed(QStringLiteral("[Downloading]  500.0 MB/1000.0 MB       2.5 MB/s(approx.) ")));
+        QVERIFY(p.feed(QStringLiteral("[Downloading] 1000.0 MB/1000.0 MB       2.5 MB/s(approx.) ")));
+        QCOMPARE(p.percent, 70);
+        QVERIFY(p.feed(QStringLiteral("[12:01:00] Validating system image")));
+        QCOMPARE(p.message, QStringLiteral("Checking the download"));
+        QVERIFY(p.feed(QStringLiteral("[12:01:10] Extracting to /var/lib/waydroid/images")));
+        QCOMPARE(p.percent, 71);
+        // The counter starting over is the second file: its own part of the bar, never backwards.
+        QVERIFY(p.feed(QStringLiteral("[Downloading]  100.0 MB/200.0 MB       2.5 MB/s(approx.) ")));
+        QCOMPARE(p.percent, 80);
+        QCOMPARE(p.message, QStringLiteral("Downloading device support (100 of 200 MB)"));
+        // No line end after waydroid's progress: its next log line continues the same line.
+        QVERIFY(p.feed(QStringLiteral("[Downloading]  200.0 MB/200.0 MB       2.5 MB/s(approx.) [12:02:00] Validating vendor image")));
+        QCOMPARE(p.percent, 88);
+        QCOMPARE(p.message, QStringLiteral("Checking the download"));
+        QVERIFY(p.feed(QStringLiteral("[12:02:10] Extracting to /var/lib/waydroid/images")));
+        QCOMPARE(p.percent, 89);
+        QVERIFY(p.feed(QStringLiteral("tessera-android-setup: stage=container")));
+        QCOMPARE(p.percent, 92);
+        QVERIFY(p.feed(QStringLiteral("tessera-android-setup: stage=store")));
+        QCOMPARE(p.percent, 95);
+        QVERIFY(!p.feed(QStringLiteral("tessera-android-setup: store=ready /var/lib/tessera/android/store/F-Droid.apk")));
+        QCOMPARE(p.storeApk, QStringLiteral("/var/lib/tessera/android/store/F-Droid.apk"));
+        QVERIFY(p.feed(QStringLiteral("tessera-android-setup: stage=done")));
+        QCOMPARE(p.percent, 100);
+        QVERIFY(p.error.isEmpty());
+    }
+
+    // ... and what the download wrapper adds: named images, retries that resume, the reason.
+    void progressOfTheWrapper()
+    {
+        WaydroidBackend::SetupProgress p;
+        p.feed(QStringLiteral("tessera-android-setup: stage=init variant=gapps"));
+        QVERIFY(p.feed(QStringLiteral("tessera-android-setup: stage=download image=system total=1000000000")));
+        QCOMPARE(p.percent, 3);
+        QVERIFY(p.feed(QStringLiteral("[Downloading] 400.00 MB/1000.00 MB    3.10 MB/s")));
+        const int before = p.percent;
+        QCOMPARE(before, 29);
+        QVERIFY(p.feed(QStringLiteral("tessera-android-setup: retry=2/6 the connection stalled")));
+        QCOMPARE(p.percent, before);
+        QCOMPARE(p.message, QStringLiteral("Connection lost. Trying again (2 of 6)"));
+        // The resumed attempt announces the image again and continues from where it was.
+        QVERIFY(p.feed(QStringLiteral("tessera-android-setup: stage=download image=system total=1000000000")));
+        QCOMPARE(p.percent, before);
+        QVERIFY(p.feed(QStringLiteral("[Downloading] 450.00 MB/1000.00 MB    3.10 MB/s")));
+        QCOMPARE(p.percent, 33);
+        QVERIFY(p.feed(QStringLiteral("tessera-android-setup: stage=download image=vendor total=200000000")));
+        QCOMPARE(p.percent, 72);
+        QVERIFY(p.feed(QStringLiteral("[Downloading] 200.00 MB/200.00 MB    done")));
+        QCOMPARE(p.percent, 88);
+        // No Content-Length: megabytes without a fraction, the bar stays.
+        WaydroidBackend::SetupProgress q;
+        QVERIFY(q.feed(QStringLiteral("[Downloading] 12.00 MB/0.00 MB    1.00 MB/s")));
+        QCOMPARE(q.percent, 3);
+        QCOMPARE(q.message, QStringLiteral("Downloading Android (12 MB)"));
+
+        QVERIFY(!p.feed(QStringLiteral("tessera-android-setup: detail=Download failed: the connection stalled")));
+        QVERIFY(!p.feed(QStringLiteral("tessera-android-setup: error=4 Download failed: the connection stalled")));
+        QCOMPARE(WaydroidBackend::setupFailureText(4, true, p), QStringLiteral("Download failed: the connection stalled"));
+        QVERIFY(!p.feed(QStringLiteral("tessera-android-setup: store=failed could not download the app store")));
+        QCOMPARE(p.storeError, QStringLiteral("could not download the app store"));
+        QVERIFY(p.storeApk.isEmpty());
+    }
+
+    void failureTexts()
+    {
+        WaydroidBackend::SetupProgress p;
+        QCOMPARE(WaydroidBackend::setupFailureText(126, true, p), QStringLiteral("Authorisation was cancelled"));
+        QCOMPARE(WaydroidBackend::setupFailureText(127, true, p), QStringLiteral("Not authorised to set up Android"));
+        QCOMPARE(WaydroidBackend::setupFailureText(-1, false, p), QStringLiteral("Could not run the setup helper"));
+        QCOMPARE(WaydroidBackend::setupFailureText(9, false, p), QStringLiteral("Setup failed (exit 9)"));
+        // waydroid's own reason beats the helper's "waydroid init failed".
+        p.feed(QStringLiteral("[12:00:00] ERROR: lxc is not happy"));
+        p.feed(QStringLiteral("tessera-android-setup: error=4 waydroid init failed"));
+        QCOMPARE(WaydroidBackend::setupFailureText(4, true, p), QStringLiteral("lxc is not happy"));
+    }
+
+    // "Stuck at 2 %": progress that ends in a carriage return and no line end must move the bar
+    // while the helper is still running, not when it exits.
+    void progressArrivesWhileTheHelperRuns()
+    {
+        QFile::remove(path(QStringLiteral("var/waydroid.cfg")));
+        qputenv("FAKE_SETUP_MODE", "packaged");
+        qputenv("FAKE_SETUP_PAUSE", "2");
+        WaydroidBackend b;
+        QSignalSpy progress(&b, &AndroidBackend::setupProgress);
+        b.setup(QStringLiteral("vanilla"));
+        // 0 Preparing, 2 Contacting, then the first megabytes: within the helper's 2 s pause.
+        QTRY_VERIFY_WITH_TIMEOUT(progress.count() >= 3, 1500 * Session::instance()->timeoutScale());
+        QCOMPARE(b.state(), QStringLiteral("installing"));
+        QCOMPARE(progress.at(2).at(0).toInt(), 9);
+        QCOMPARE(progress.at(2).at(1).toString(), QStringLiteral("Downloading Android (100 of 1000 MB)"));
+        QTRY_COMPARE(b.state(), QStringLiteral("stopped"));
+        QList<int> percents;
+        for (const auto &args : progress)
+            percents << args.at(0).toInt();
+        QCOMPARE(percents, QList<int>({0, 2, 9, 70, 71, 88, 92, 95, 100, 100}));
+        QVERIFY(std::is_sorted(percents.cbegin(), percents.cend()));
+    }
+
+    void silentHelperTimesOut()
+    {
+        QFile::remove(path(QStringLiteral("var/waydroid.cfg")));
+        qputenv("FAKE_SETUP_MODE", "hang");
+        qputenv("TESSERA_ANDROID_SETUP_STALL_MS", "400");
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("Android setup failed: Android setup stopped responding")));
+        WaydroidBackend b;
+        b.setup(QStringLiteral("vanilla"));
+        QCOMPARE(b.state(), QStringLiteral("installing"));
+        QTRY_COMPARE(b.state(), QStringLiteral("error"));
+        QVERIFY(b.errorMessage().startsWith(u"Android setup stopped responding"));
+        // Not stuck: the next attempt runs.
+        qputenv("FAKE_SETUP_MODE", "packaged");
+        qunsetenv("TESSERA_ANDROID_SETUP_STALL_MS");
+        b.setup(QStringLiteral("vanilla"));
+        QCOMPARE(b.state(), QStringLiteral("installing"));
+        QTRY_COMPARE(b.state(), QStringLiteral("stopped"));
+    }
+
+    void failureSaysWhy()
+    {
+        QFile::remove(path(QStringLiteral("var/waydroid.cfg")));
+        qputenv("FAKE_SETUP_MODE", "offline");
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("Android setup failed: Could not reach")));
+        WaydroidBackend b;
+        b.setup(QStringLiteral("vanilla"));
+        QTRY_COMPARE(b.state(), QStringLiteral("error"));
+        QCOMPARE(b.errorMessage(),
+                 QStringLiteral("Could not reach the Android download server. Check the internet connection."));
+
+        qputenv("FAKE_SETUP_MODE", "unexplained");
+        QTest::ignoreMessage(QtWarningMsg, "Android setup failed: lxc is not happy");
+        b.setup(QStringLiteral("vanilla"));
+        QTRY_COMPARE(b.state(), QStringLiteral("installing"));
+        QTRY_COMPARE(b.state(), QStringLiteral("error"));
+        QCOMPARE(b.errorMessage(), QStringLiteral("lxc is not happy"));
+    }
+
+    // After a setup the service starts Android and installs the store the helper fetched; the
+    // entry carries Tessera's artwork, not the app's icon.
+    void storeIsInstalledAfterSetup()
+    {
+        QFile::remove(path(QStringLiteral("var/waydroid.cfg")));
+        qputenv("FAKE_SETUP_MODE", "packaged");
+        setEnv("FAKE_STORE_APK", path(QStringLiteral("store/F-Droid.apk")));
+        AndroidService svc(new WaydroidBackend);
+        svc.setIdleStopMs(0);
+        QCOMPARE(svc.state(), QStringLiteral("not-installed"));
+        QVERIFY(!svc.installStore()); // nothing to install into
+        QSignalSpy finished(&svc, &AndroidService::operationFinished);
+        QVERIFY(svc.setup(QStringLiteral("vanilla")));
+        QTRY_COMPARE(svc.state(), QStringLiteral("running"));
+        QTRY_COMPARE(svc.storeState(), QStringLiteral("installed"));
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished.at(0).at(0).toString(), QStringLiteral("store"));
+        QVERIFY(finished.at(0).at(2).toBool());
+        QVERIFY(calls().contains(u"app install " + path(QStringLiteral("store/F-Droid.apk"))));
+        QTRY_COMPARE(svc.appCount(), 1);
+        const QVariantMap store = svc.app(AndroidService::storePackage());
+        QCOMPARE(store.value(QStringLiteral("label")).toString(), QStringLiteral("F-Droid"));
+        QCOMPARE(store.value(QStringLiteral("icon")).toString(), QStringLiteral(":/qt/qml/Tessera/Android/assets/store.svg"));
+        QVERIFY(QFile::exists(store.value(QStringLiteral("icon")).toString()));
+        // Once is enough: a later session start does not install it again.
+        svc.stopSession();
+        QTRY_COMPARE(svc.state(), QStringLiteral("stopped"));
+        QFile::remove(path(QStringLiteral("state/calls.log")));
+        svc.startSession();
+        QTRY_COMPARE(svc.state(), QStringLiteral("running"));
+        QTest::qWait(200);
+        QVERIFY(!calls().contains(u"app install"));
+        svc.stopSession();
+        QTRY_COMPARE(svc.state(), QStringLiteral("stopped"));
+    }
+
+    // The helper could not fetch the store: Android is set up all the same, nothing is installed.
+    void setupWithoutStore()
+    {
+        QFile::remove(path(QStringLiteral("var/waydroid.cfg")));
+        qputenv("FAKE_SETUP_MODE", "packaged");
+        qputenv("FAKE_STORE_FAIL", "1");
+        QTest::ignoreMessage(QtWarningMsg, "app store not fetched: could not download the app store");
+        AndroidService svc(new WaydroidBackend);
+        QVERIFY(svc.setup(QStringLiteral("vanilla")));
+        QTRY_COMPARE(svc.state(), QStringLiteral("stopped"));
+        QTest::qWait(100);
+        QCOMPARE(svc.state(), QStringLiteral("stopped")); // no session started for nothing
+        QCOMPARE(svc.storeState(), QString());
+        QVERIFY(!calls().contains(u"app install"));
     }
 
     void dismissedAuthorisation()

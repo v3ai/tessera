@@ -28,6 +28,8 @@ public:
     virtual bool available() const = 0;
     virtual QString state() const = 0;
     virtual QString variant() const = 0;        // "vanilla" | "gapps" | ""
+    // Why the state is "error", as a sentence for the user ("" otherwise or when unknown).
+    virtual QString error() const { return QString(); }
     virtual QList<AndroidApp> apps() const = 0;
     // Each answers with finished(op, ok, message); op is "setup", "start", "stop", "remove", "install".
     virtual void setup(const QString &variant) = 0;
@@ -38,6 +40,8 @@ public:
     virtual void refresh() = 0;
     // Mock only: jump to a state ("absent" = the service is not on the bus).
     virtual void reset(const QString &, const QString &) {}
+    // Mock only: the setup that is running, or the next one, fails with this message.
+    virtual void failSetup(const QString &) {}
 Q_SIGNALS:
     void changed();
     void progress(int percent, const QString &message);
@@ -65,6 +69,8 @@ class AndroidService : public QObject
     Q_PROPERTY(QString progressMessage READ progressMessage NOTIFY progressChanged)
     Q_PROPERTY(QString busy READ busy NOTIFY changed)               // the operation in flight ("" = none)
     Q_PROPERTY(QString lastError READ lastError NOTIFY changed)
+    // A setup that failed and left nothing installed: lastError says why, setup() tries again.
+    Q_PROPERTY(bool setupFailed READ setupFailed NOTIFY changed)
     Q_PROPERTY(bool mock READ mock CONSTANT)
 
 public:
@@ -80,7 +86,8 @@ public:
     int progress() const { return m_progress; }
     QString progressMessage() const { return m_progressMessage; }
     QString busy() const { return m_busy; }
-    QString lastError() const { return m_error; }
+    QString lastError() const { return !m_error.isEmpty() ? m_error : m_b->available() ? m_b->error() : QString(); }
+    bool setupFailed() const { return state() == QLatin1String("error") && !installed(); }
     bool mock() const { return m_mock; }
 
     Q_INVOKABLE void setup(const QString &variant);
@@ -92,6 +99,7 @@ public:
 
     // Mock only (tests, screenshots): put the fake container into a state; "absent" = no service.
     Q_INVOKABLE void mockReset(const QString &state, const QString &variant = QString());
+    Q_INVOKABLE void mockFailSetup(const QString &message);
 
 Q_SIGNALS:
     void changed();

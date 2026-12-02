@@ -37,6 +37,8 @@ class AndroidService : public QObject, protected QDBusContext
     Q_PROPERTY(bool running READ running NOTIFY stateChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY stateChanged)             // installing or starting
     Q_PROPERTY(int setupPercent READ setupPercent NOTIFY setupProgressChanged)
+    // The bundled app store: "" (nothing to do) | "installing" | "installed" | "failed".
+    Q_PROPERTY(QString storeState READ storeState NOTIFY storeStateChanged)
     Q_PROPERTY(QString setupMessage READ setupMessage NOTIFY setupProgressChanged)
     Q_PROPERTY(QVariantList apps READ apps NOTIFY appsChanged)
     Q_PROPERTY(int appCount READ appCount NOTIFY appsChanged)
@@ -78,6 +80,7 @@ public:
     bool running() const { return state() == u"running"; }
     bool busy() const { return state() == u"installing" || state() == u"starting"; }
     int setupPercent() const { return m_setupPercent; }
+    QString storeState() const { return m_storeState; }
     QString setupMessage() const { return m_setupMessage; }
     QVariantList apps() const;
     int appCount() const { return int(m_backend->apps().size()); }
@@ -113,6 +116,13 @@ public:
     Q_INVOKABLE void removeApp(const QString &packageName);
     Q_INVOKABLE QVariantMap app(const QString &packageName) const;
     Q_INVOKABLE void refresh() { m_backend->probe(); }
+    // Install the bundled app store (F-Droid) from the APK the setup fetched, starting Android
+    // for it if needed. Happens by itself after a setup; result: operationFinished("store", ...).
+    Q_INVOKABLE bool installStore();
+    // The package of the bundled store, and Tessera's own artwork for an Android package
+    // ("" = the app's own icon).
+    static QString storePackage();
+    static QString iconOverride(const QString &packageName);
     // Mock only: back to a fresh backend state ("" = TESSERA_MOCK_ANDROID / "stopped"),
     // pending launch, queue and timers cleared, idleStopMs back to the default.
     Q_INVOKABLE void mockReset(const QString &state = QString());
@@ -142,6 +152,7 @@ Q_SIGNALS:
     void onBusChanged();
     void mockChanged();
     void operationFinished(const QString &operation, const QString &argument, bool ok, const QString &message);
+    void storeStateChanged();
     void launchFailed(const QString &packageName, const QString &message);
     void idleStopped();
 
@@ -160,6 +171,10 @@ private:
     void updateIdle();
     void setPending(const QString &packageName, bool external);
     void emitPropertiesChanged();
+    bool hasStore() const;
+    QString storeMarker() const;
+    void setStoreState(const QString &s);
+    void considerStore();
 
     AndroidBackend *m_backend = nullptr;
     MockAndroidBackend *m_mock = nullptr;
@@ -175,6 +190,10 @@ private:
     QTimer m_idleTimer;
     QList<Op> m_queue;
     bool m_opRunning = false;
+    QString m_storeState;
+    bool m_storeDone = false;      // installed once (or declined): never again by ourselves
+    int m_storeAttempts = 0;
+    QTimer m_storeTimer;
     QTimer m_opTimeout;
     bool m_onBus = false;
     QDBusConnection m_bus{QString()};
