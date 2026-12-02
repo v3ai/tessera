@@ -17,6 +17,10 @@ Item {
 
     width: parent ? parent.width : 0
     height: 52
+    Accessible.role: root.interactive ? Accessible.Button : Accessible.Grouping
+    Accessible.name: root.detail.length > 0 ? root.text + ", " + root.detail : root.text
+    Accessible.checked: root.checked
+    Accessible.onPressAction: if (root.interactive) root.clicked()
 
     Rectangle {
         anchors.fill: parent

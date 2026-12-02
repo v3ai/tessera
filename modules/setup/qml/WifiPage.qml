@@ -98,6 +98,7 @@ SetupPage {
                     interactive: false
                     last: true
                     SetupSwitch {
+                        accessibleName: qsTr("Wi-Fi")
                         checked: Network.wifiEnabled
                         onToggled: (on) => {
                             Network.wifiEnabled = on

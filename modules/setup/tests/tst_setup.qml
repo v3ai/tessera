@@ -87,8 +87,6 @@ Item {
             wait(30) // positioners lay out lazily once a page becomes visible
         }
         function typeCode(digits) {
-            // A phase change shows and hides rows of the page: the keypad moves when the column
-            // lays out again (polish), which a slow host may not have done before the first tap.
             verify(waitForPolish(root.Window.window, 2000 * Session.timeoutScale), "passcode page laid out")
             for (var i = 0; i < digits.length; ++i)
                 tapIn("page_passcode", "key" + digits[i])
@@ -602,6 +600,92 @@ Item {
             verify(!page("page_wifi").enabled)
             verify(!page("page_hello").enabled)
             verify(page("page_language").enabled)
+        }
+
+        // Leaving while the password is being changed is blocked (Back, edge swipe, Set Up
+        // Later); the result is recorded either way.
+        function test_backWhileSavingIsBlocked() {
+            goTo(3)
+            var pp = page("page_passcode")
+            typeCode("1234")
+            tryCompare(pp, "phase", "confirm")
+            typeCode("1234")
+            tryCompare(pp, "phase", "saving")
+            verify(setup.leaveBlocked)
+            setup.back()
+            compare(setup.step, 3)
+            verify(!pp.interactive)
+            tryCompare(pp, "phase", "set", 3000)
+            verify(pp.codeSet)
+            compare(fakeAuth.code, "1234")
+            verify(!setup.leaveBlocked)
+            setup.back()
+            compare(setup.step, 2)
+        }
+
+        // Even if the page was left some other way, the result of the change is recorded.
+        function test_resultRecordedWhenPageNotCurrent() {
+            goTo(3)
+            var pp = page("page_passcode")
+            typeCode("1234")
+            tryCompare(pp, "phase", "confirm")
+            typeCode("1234")
+            tryCompare(pp, "phase", "saving")
+            setup.goTo(4)
+            tryCompare(setup, "position", 4)
+            tryCompare(pp, "phase", "set", 3000)
+            verify(pp.codeSet)
+            compare(pp.oldCode, "")
+        }
+
+        function test_cancelLabelAfterCodeSet() {
+            goTo(3)
+            var pp = page("page_passcode")
+            compare(pp.secondaryText, "Set Up Later")
+            typeCode("2223")
+            tryCompare(pp, "phase", "confirm")
+            typeCode("2223")
+            tryCompare(pp, "phase", "set", 3000)
+            tapIn("page_passcode", "secondary") // Change Passcode
+            compare(pp.phase, "old")
+            compare(pp.secondaryText, "Cancel")
+            wait(50)
+            tapIn("page_passcode", "secondary") // Cancel: back to the set code, page stays
+            compare(pp.phase, "set")
+            compare(setup.step, 3)
+        }
+
+        function test_optionsSheetMarksCurrentFormat() {
+            goTo(3)
+            var pp = page("page_passcode")
+            function marked(name) { return findChild(pp, name).current }
+            verify(marked("passcodeOption4"))
+            verify(!marked("passcodeOption6"))
+            pp.chooseFormat("digits", 6)
+            verify(!marked("passcodeOption4"))
+            verify(marked("passcodeOption6"))
+            pp.chooseFormat("custom", 0)
+            verify(marked("passcodeOptionCustom"))
+        }
+
+        // The keypad stays put between "Create" (long subtitle) and "Confirm" (short), and a long
+        // custom code keeps its dots on the screen.
+        function test_keypadFixedAndDotsFit() {
+            goTo(3)
+            var pp = page("page_passcode")
+            var pad = findChild(pp, "keypad")
+            var y0 = pad.mapToItem(root, 0, 0).y
+            typeCode("1234")
+            tryCompare(pp, "phase", "confirm")
+            wait(50)
+            compare(pad.mapToItem(root, 0, 0).y, y0)
+            pp.chooseFormat("custom", 0)
+            for (var i = 0; i < 32; ++i)
+                pp.press("7")
+            wait(50)
+            var dots = findChild(pp, "dots")
+            var left = dots.mapToItem(root, 0, 0).x
+            verify(left >= 0 && left + dots.width <= root.width, "32 dots inside the screen: " + left + " " + dots.width)
         }
     }
 }

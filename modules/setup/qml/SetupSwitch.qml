@@ -7,6 +7,15 @@ Item {
     property bool checked: false
     signal toggled(bool checked)
 
+    Accessible.role: Accessible.CheckBox
+    Accessible.name: root.accessibleName
+    Accessible.checkable: true
+    Accessible.checked: root.checked
+    Accessible.onToggleAction: root.toggled(!root.checked)
+    Accessible.onPressAction: root.toggled(!root.checked)
+    // Spoken name (the row title next to it).
+    property string accessibleName: qsTr("Switch")
+
     implicitWidth: 51
     implicitHeight: 31
     width: implicitWidth

@@ -20,6 +20,9 @@ Item {
     // bottom buttons take no touches.
     property bool interactive: true
     property bool fadeBottom: true
+    // Height the subtitle area keeps at least, so content below does not move when the
+    // subtitle changes between short and long texts.
+    property real subtitleReserve: 0
     // True while this is the settled, visible step.
     readonly property bool current: assistant && assistant.step === index
     readonly property real offset: assistant ? index - assistant.position : 0
@@ -71,6 +74,9 @@ Item {
         y: Theme.safeArea.top + 4
         width: backRow.width + 20
         height: 44
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Back")
+        Accessible.onPressAction: { Haptics.selection(); page.assistant.back() }
         Row {
             id: backRow
             x: 10
@@ -124,7 +130,8 @@ Item {
     Item {
         id: area
         enabled: page.interactive
-        y: (subtitleText.visible ? subtitleText.y + subtitleText.height : titleText.y + titleText.height) + Theme.spacing.l
+        y: (subtitleText.visible ? subtitleText.y + Math.max(subtitleText.height, page.subtitleReserve)
+                                 : titleText.y + titleText.height) + Theme.spacing.l
         width: page.width
         height: buttons.y - y - Theme.spacing.s
     }

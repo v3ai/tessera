@@ -49,6 +49,16 @@ SetupPage {
     readonly property int dotCount: !custom ? newLength
                                   : Math.max(minCustom, phase === "set" ? setLength : entry.length)
     readonly property bool optionsOpen: options.shown
+    readonly property string createSubtitle: qsTr("A passcode keeps your data safe when the screen is locked. It also becomes the password of this phone's account.")
+    // The longest keypad-phase subtitle reserves its height: the keypad does not move between
+    // "Create" (3 lines) and "Confirm" (1 line).
+    subtitleReserve: measure.height
+    // Keypad scale: 1 when the content fits the area (FP4), smaller on short screens.
+    readonly property real fullContentHeight: 14 + 2 * Theme.spacing.xxxl + 4 * 74 + 3 * Theme.spacing.m + 20
+    readonly property real fit: Math.max(0.55, Math.min(1, contentArea.height / fullContentHeight))
+    // Dots of long custom codes shrink to stay on screen.
+    readonly property real dotPitch: Math.min(14 + Theme.spacing.l, (page.width - 2 * Theme.margin) / Math.max(1, dotCount))
+    readonly property real dotSize: Math.min(14, Math.max(4, dotPitch - 6))
 
     title: phase === "old" ? (codeSet ? qsTr("Enter Your Passcode") : qsTr("Enter Password"))
          : phase === "create" ? qsTr("Create a Passcode")
@@ -59,7 +69,7 @@ SetupPage {
             : phase === "old" ? (codeSet ? qsTr("Enter your current passcode to change it.")
                                  : pendingCode.length > 0 ? qsTr("Enter the password you chose when installing to finish setting your passcode.")
                                  : qsTr("Enter the password you chose when installing."))
-            : phase === "create" ? qsTr("A passcode keeps your data safe when the screen is locked. It also becomes the password of this phone's account.")
+            : phase === "create" ? createSubtitle
             : custom ? qsTr("Enter the same passcode again.")
             : newLength === 4 ? qsTr("Enter the same four digits again.")
             : qsTr("Enter the same six digits again.")
@@ -68,10 +78,10 @@ SetupPage {
     primaryEnabled: phase === "old" ? entry.length > 0
                   : phase === "create" || phase === "confirm" ? (!custom || entry.length >= minCustom) && !locked
                   : true
-    secondaryText: phase === "set" ? qsTr("Change Passcode") : qsTr("Set Up Later")
+    secondaryText: phase === "set" ? qsTr("Change Passcode") : codeSet ? qsTr("Cancel") : qsTr("Set Up Later")
     // Nothing under the options sheet reacts while it is up or leaving (a tap on a row must not
     // also press the key or button below it).
-    interactive: !options.visible
+    interactive: !options.visible && phase !== "saving"
 
     function press(digit) {
         const max = phase === "old" || custom ? maxOld : length
@@ -164,7 +174,10 @@ SetupPage {
     property bool locked: evaluate.running || phase === "saving"
     readonly property alias keypad: pad
 
-    onCurrentChanged: if (!current) reset()
+    // Leaving is blocked while the password is being changed (touch, Back, edge swipe), and the
+    // result is recorded even if the page is not current any more, so it can never be lost.
+    Binding { target: page.assistant; property: "leaveBlocked"; value: page.phase === "saving"; when: page.assistant !== null }
+    onCurrentChanged: if (!current && phase !== "saving") reset()
     Component.onCompleted: reset()
     onPrimaryClicked: phase === "old" ? submitOld() : phase === "set" ? assistant.next() : submitCustom()
     onSecondaryClicked: {
@@ -172,6 +185,9 @@ SetupPage {
             // Change it again: the passcode just set is the old password now.
             phase = "old"
             message = ""
+        } else if (codeSet) {
+            // Cancel the change: the passcode that was set stays.
+            reset()
         } else {
             first = ""
             entry = ""
@@ -246,14 +262,23 @@ SetupPage {
     Column {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
-        spacing: Theme.spacing.xxxl
+        spacing: Math.round(Theme.spacing.xxxl * page.fit)
 
+        ShellText {
+            id: measure
+            visible: false
+            width: page.width - 2 * (Theme.margin + Theme.spacing.s)
+            text: page.createSubtitle
+            font: Theme.callout
+            wrapMode: Text.Wrap
+            elide: Text.ElideNone
+        }
         Row {
             id: dots
             objectName: "dots"
             visible: page.phase !== "old"
             anchors.horizontalCenter: parent.horizontalCenter
-            spacing: Theme.spacing.l
+            spacing: page.dotPitch - page.dotSize
             transform: Translate { x: shake.value }
             Repeater {
                 model: page.dotCount
@@ -261,9 +286,9 @@ SetupPage {
                     required property int index
                     readonly property bool filled: page.phase === "set" || page.phase === "saving"
                                                    || index < page.entry.length
-                    width: 14
-                    height: 14
-                    radius: 7
+                    width: page.dotSize
+                    height: page.dotSize
+                    radius: page.dotSize / 2
                     color: filled ? (page.phase === "set" ? Theme.green : Theme.label) : "transparent"
                     border.width: 1.5
                     border.color: filled ? (page.phase === "set" ? Theme.green : Theme.label) : Theme.tertiaryLabel
@@ -338,8 +363,8 @@ SetupPage {
             visible: page.phase !== "set" && !page.keyboardMode
             opacity: page.phase === "saving" ? 0.4 : 1
             columns: 3
-            rowSpacing: Theme.spacing.m
-            columnSpacing: Theme.spacing.xl
+            rowSpacing: Math.round(Theme.spacing.m * page.fit)
+            columnSpacing: Math.round(Theme.spacing.xl * page.fit)
             anchors.horizontalCenter: parent.horizontalCenter
             Behavior on opacity { NumberAnimation { duration: Motion.fast } }
             Repeater {
@@ -348,8 +373,12 @@ SetupPage {
                     id: key
                     required property string modelData
                     objectName: modelData === "<" ? "keyDelete" : (modelData === "" ? "keyBlank" : "key" + modelData)
-                    width: 74
-                    height: 74
+                    width: Math.round(74 * page.fit)
+                    height: width
+                    Accessible.role: modelData === "" ? Accessible.NoRole : Accessible.Button
+                    Accessible.name: modelData === "<" ? qsTr("Delete") : modelData
+                    Accessible.ignored: modelData === ""
+                    Accessible.onPressAction: modelData === "<" ? page.erase() : page.press(modelData)
                     opacity: modelData === "" ? 0 : 1
                     enabled: modelData !== ""
                     scale: tap.pressed ? 0.94 : 1
@@ -366,7 +395,7 @@ SetupPage {
                         anchors.centerIn: parent
                         text: key.modelData
                         font.family: Theme.displayFontFamily
-                        font.pixelSize: 30
+                        font.pixelSize: Math.round(30 * page.fit)
                         font.weight: Font.Normal
                     }
                     Chevron {
@@ -475,16 +504,25 @@ SetupPage {
                 property string label
                 property bool bold: false
                 property bool last: false
+                property bool current: false
                 signal chosen()
                 width: parent ? parent.width : 0
                 height: 57
                 Accessible.role: Accessible.Button
                 Accessible.name: label
+                Accessible.checked: current
                 Accessible.onPressAction: chosen()
                 Rectangle {
                     anchors.fill: parent
                     color: Theme.label
                     opacity: rowTap.pressed ? 0.12 : 0
+                }
+                Checkmark {
+                    visible: sheetRow.current
+                    objectName: "currentFormat"
+                    x: Theme.margin
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.accent
                 }
                 ShellText {
                     anchors.centerIn: parent
@@ -528,16 +566,19 @@ SetupPage {
                     SheetRow {
                         objectName: "passcodeOption4"
                         label: qsTr("4-Digit Numeric Code")
+                        current: !page.custom && page.newLength === 4
                         onChosen: options.choose("digits", 4)
                     }
                     SheetRow {
                         objectName: "passcodeOption6"
                         label: qsTr("6-Digit Numeric Code")
+                        current: !page.custom && page.newLength === 6
                         onChosen: options.choose("digits", 6)
                     }
                     SheetRow {
                         objectName: "passcodeOptionCustom"
                         label: qsTr("Custom Numeric Code")
+                        current: page.custom
                         last: true
                         onChosen: options.choose("custom", 0)
                     }

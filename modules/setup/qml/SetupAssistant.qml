@@ -50,8 +50,10 @@ Item {
             goTo(n === stepPasscode && !passcodeStepEnabled ? n + 1 : n)
         }
     }
+    // A page that is saving something (the passcode) cannot be left until it is done.
+    property bool leaveBlocked: false
     function back() {
-        if (step > 0) {
+        if (step > 0 && !leaveBlocked) {
             const n = step - 1
             goTo(n === stepPasscode && !passcodeStepEnabled ? n - 1 : n)
         }
@@ -127,7 +129,7 @@ Item {
         width: Theme.edge.side + 8
         height: parent.height
         z: 50
-        enabled: root.step > 0 && !root.leaving
+        enabled: root.step > 0 && !root.leaving && !root.leaveBlocked
         property real startPos: 0
         property real dx: 0
         property double lastMove: 0

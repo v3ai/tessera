@@ -19,6 +19,7 @@ SetupPage {
             last: true
             SetupSwitch {
                 objectName: "reduceMotion"
+                accessibleName: qsTr("Reduce Motion")
                 checked: ShellState.reduceMotion
                 onToggled: (on) => ShellState.reduceMotion = on
             }
