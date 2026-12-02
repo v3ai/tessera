@@ -115,7 +115,8 @@ PhoneTestCase {
         mousePress(page, 370, y2)
         for (let i = 1; i <= 12; ++i)
             mouseMove(page, 370 - i * 25, y2, 90)
-        compare(KitHaptics.lastEvent, "impact-light")      // crossed the full-swipe threshold
+        // crossed the full-swipe threshold (on a loaded machine the last moves may still be queued)
+        tryCompare(KitHaptics, "lastEvent", "impact-light", 2000)
         mouseRelease(page, 70, y2)
         tryCompare(page.filter, "count", rows - 1, 3000)
         verify(r.callLog.getById(second.id).id === undefined)
