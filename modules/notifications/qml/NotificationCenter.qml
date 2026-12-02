@@ -119,10 +119,14 @@ Item {
             // Taps outside the cards close the sheet.
             TapHandler { onTapped: ShellState.ncOpen = false }
             // Claim drags that nothing above wants, so the home screen (and Search)
-            // below never see them.
+            // below never see them. It must let other handlers take over: with a finger
+            // it can claim the touch before the bottom-edge close gesture (an
+            // EdgeSwipeArea, a DragHandler of a derived QML type), which then could never
+            // get it back (a mouse happened to reach the gesture first). Items still cannot.
             DragHandler {
                 target: null
-                grabPermissions: PointerHandler.CanTakeOverFromItems
+                grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.ApprovesTakeOverByHandlersOfSameType
+                                | PointerHandler.ApprovesTakeOverByHandlersOfDifferentType
             }
         }
 

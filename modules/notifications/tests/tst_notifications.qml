@@ -671,6 +671,24 @@ Item {
             tryVerify(function () { return nc.shown < 0.002 }, 3000)
         }
 
+        // The same with a finger, as on the phone. The sheet's input shield (a MouseArea with a
+        // catch-all DragHandler) took the touch first and, approving no take-over, kept it from the
+        // close gesture: a mouse closed the center, a finger never did.
+        function test_touchSwipeUpFromBottomClosesTheCenter() {
+            ShellState.ncOpen = true
+            tryVerify(function () { return nc.shown > 0.995 }, 3000)
+            var t = touchEvent(root)
+            t.press(0, root, 196, 846).commit()
+            for (var i = 1; i <= 8; ++i) {
+                t.move(0, root, 196, 846 - i * 40).commit()
+                wait(16)
+            }
+            tryVerify(function () { return nc.shown < 0.8 }, 1000 * Session.timeoutScale, "the sheet follows: " + nc.shown)
+            t.release(0, root, 196, 526).commit()
+            verify(!ShellState.ncOpen)
+            tryVerify(function () { return nc.shown < 0.002 }, 3000)
+        }
+
         function test_centerListsGroupsAndClearAllEmptiesIt() {
             chat("one", "first"); chat("two", "second")
             NotificationStore.notify("Calendar", "Standup", "10:00", "", calApp)
