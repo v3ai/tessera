@@ -42,7 +42,7 @@ Item {
     ShaderEffectSource {
         id: capture
         visible: false
-        sourceItem: root.ready ? root.source : null
+        sourceItem: !root.ready ? null : (root.source.backdropSource ? root.source.backdropSource : root.source)
         live: true
         hideSource: false
         width: root.width

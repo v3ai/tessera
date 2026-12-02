@@ -28,6 +28,11 @@ QtObject {
 
     // A blurred copy of `source` for Material (returns its output item, or null). Pair every
     // call with releaseBlur(). Same source + parameters => the same item.
+    //
+    // A source may offer `backdropSource`: an item of its own size and coordinates showing what
+    // the blur should see, without the transforms (zoom, tilt) and animated blur the source
+    // itself carries (the wallpaper does). The blur then captures that item instead, so those
+    // animations never re-run it. All blurs of one source share one capture of it.
     function acquireBlur(source, blur, saturation, blurMax) {
         if (!source || !source.parent)
             return null
@@ -38,12 +43,17 @@ QtObject {
                 return e.item.output
             }
         }
+        const cap = _acquireCapture(source)
+        if (!cap)
+            return null
         // A sibling of the source, never inside it (capturing the source must not include us).
         // Invisible: it only feeds Materials, which render it into their own small textures.
         const item = _blurComponent.createObject(source.parent, {
-            source: source, blurAmount: blur, saturationAmount: saturation, blurMaximum: blurMax })
-        if (!item)
+            source: source, capture: cap, blurAmount: blur, saturationAmount: saturation, blurMaximum: blurMax })
+        if (!item) {
+            _releaseCapture(source)
             return null
+        }
         _blurs.push({ source: source, blur: blur, saturation: saturation, blurMax: blurMax, item: item, users: 1 })
         _count = _blurs.length
         return item.output
@@ -57,6 +67,7 @@ QtObject {
                 _blurs.splice(i, 1)
                 _count = _blurs.length
                 e.item.destroy()
+                _releaseCapture(e.source)
             }
             return
         }
@@ -71,11 +82,58 @@ QtObject {
         }
     }
 
+    // One capture per source, shared by its blurs.
+    property var _caps: []
+    function _acquireCapture(source) {
+        for (let i = 0; i < _caps.length; ++i) {
+            if (_caps[i].source === source) {
+                ++_caps[i].users
+                return _caps[i].item
+            }
+        }
+        const item = _captureComponent.createObject(source.parent, { source: source })
+        if (!item)
+            return null
+        _caps.push({ source: source, item: item, users: 1 })
+        return item
+    }
+    function _releaseCapture(source) {
+        for (let i = 0; i < _caps.length; ++i) {
+            if (_caps[i].source !== source)
+                continue
+            if (--_caps[i].users <= 0) {
+                const it = _caps[i].item
+                _caps.splice(i, 1)
+                it.destroy()
+            }
+            return
+        }
+    }
+
+    property Component _captureComponent: Component {
+        ShaderEffectSource {
+            id: cap
+            objectName: "materialSharedCapture"
+            property Item source: null
+            readonly property Item _what: source && source.backdropSource ? source.backdropSource : source
+            visible: false
+            width: source ? source.width : 0
+            height: source ? source.height : 0
+            sourceItem: _what
+            hideSource: false
+            live: true
+            // Blurred anyway: 1 px per logical point, as each Material captured before.
+            textureSize: Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
+            smooth: true
+        }
+    }
+
     property Component _blurComponent: Component {
         Item {
             id: shared
             objectName: "materialSharedBlur"
             property Item source: null
+            property Item capture: null
             property real blurAmount: 0
             property real saturationAmount: 0
             property real blurMaximum: 64
@@ -84,21 +142,10 @@ QtObject {
             width: source ? source.width : 0
             height: source ? source.height : 0
 
-            ShaderEffectSource {
-                id: cap
-                anchors.fill: parent
-                visible: false
-                sourceItem: shared.source
-                hideSource: false
-                live: true
-                // Blurred anyway: 1 px per logical point, as each Material captured before.
-                textureSize: Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
-                smooth: true
-            }
             MultiEffect {
                 id: fx
                 anchors.fill: parent
-                source: cap
+                source: shared.capture
                 autoPaddingEnabled: false
                 blurEnabled: true
                 blur: shared.blurAmount

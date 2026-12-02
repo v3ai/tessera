@@ -137,8 +137,21 @@ Item {
             sourceRect: Qt.rect(0, surfaceItem.height - 1, surfaceItem.width, 1)
             textureSize: Qt.size(Math.max(1, Math.ceil(surfaceItem.width)), 1)
             hideSource: false
-            live: true
+            // Not live: a live source re-renders the whole client surface into this one row
+            // on every frame it is dirty (every frame of a keyboard slide). It updates when
+            // the client commits a buffer, and when its inputs change.
+            live: false
             smooth: false
+            onSourceItemChanged: scheduleUpdate()
+            onSourceRectChanged: scheduleUpdate()
+            onTextureSizeChanged: scheduleUpdate()
+        }
+        Connections {
+            target: root.isMock ? null : surfaceItem.surface
+            function onRedraw() {
+                if (edgeFill.visible)
+                    edgeFill.scheduleUpdate()
+            }
         }
 
         Loader {
