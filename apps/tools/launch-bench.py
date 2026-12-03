@@ -85,7 +85,15 @@ def run_shell(apps, prewarm, args, scale):
     if args.cpus:
         cmd = ["taskset", "-c", args.cpus] + cmd
     if args.quota:
-        cmd = ["systemd-run", "--user", "--scope", "-q", "-p", "CPUQuota=%d%%" % args.quota, "--"] + cmd
+        # systemd-run talks to the user manager through the real runtime directory; the shell
+        # inside the scope gets the private one.
+        cmd = ["systemd-run", "--user", "--scope", "-q", "-p", "CPUQuota=%d%%" % args.quota, "--",
+               "env", "XDG_RUNTIME_DIR=" + runtime] + cmd
+        for k in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
+            if k in os.environ:
+                env[k] = os.environ[k]
+            else:
+                env.pop(k, None)
     try:
         out = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                              timeout=120 + (t + step) / 1000 * 3).stdout
