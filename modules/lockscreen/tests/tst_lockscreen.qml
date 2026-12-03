@@ -4,6 +4,7 @@ import Tessera.Core
 import Tessera.Services
 import Tessera.LockScreen
 import Tessera.Notifications
+import Tessera.Wallpaper
 
 Item {
     id: root
@@ -35,6 +36,8 @@ Item {
         function cleanup() {
             SettingsStore.remove("notifications.lockDisplay")
             SettingsStore.remove("notifications.previews")
+            SettingsStore.remove("keyboard.haptics")
+            SettingsStore.remove("sound.keyboardHaptics")
             ExternalSettings.end()
             Passcode.clear()
             LockAuth.reset()
@@ -473,6 +476,49 @@ Item {
             var p = center(cancel)
             mouseClick(root, p.x, p.y)
             compare(pad.entered, "12")
+        }
+
+        // Key ticks follow keyboard.haptics (what Settings writes), off by default.
+        function test_padHapticsFollowKeyboardHaptics() {
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            compare(pad.keyHaptics, false)
+            var n = Haptics.eventCount
+            tapKey(1)
+            compare(Haptics.eventCount, n)               // default: no tick
+            SettingsStore.setValue("keyboard.haptics", true)
+            compare(pad.keyHaptics, true)
+            n = Haptics.eventCount
+            tapKey(2)
+            verify(Haptics.eventCount > n, "tick after enabling keyboard.haptics")
+            SettingsStore.setValue("keyboard.haptics", false)
+            n = Haptics.eventCount
+            tapKey(3)
+            compare(Haptics.eventCount, n)
+        }
+        // The old key counts only while keyboard.haptics was never set.
+        function test_padHapticsLegacyKeyFallback() {
+            openPad()
+            var pad = findChild(lock, "passcodePad")
+            SettingsStore.setValue("sound.keyboardHaptics", true)
+            compare(pad.keyHaptics, true)
+            SettingsStore.setValue("keyboard.haptics", false)    // explicit choice wins
+            compare(pad.keyHaptics, false)
+        }
+
+        // White or pastel wallpapers: clock, date and hints switch to dark ink, the dark scrims go.
+        function test_inkFlipsOnLightWallpaper() {
+            const before = WallpaperStore.lockId
+            const clock = findChild(lock, "lockClock")
+            WallpaperStore.setLock("graphite")
+            tryCompare(lock, "lightWallpaper", false)
+            compare(clock.color.r, 1)
+            WallpaperStore.setLock("white")
+            tryCompare(lock, "lightWallpaper", true)
+            verify(clock.color.r < 0.3, "dark clock " + clock.color)
+            verify(findChild(lock, "lockDate").color.r < 0.3, "dark date")
+            WallpaperStore.setLock(before)
+            tryCompare(lock, "lightWallpaper", false)
         }
 
         // Layout of 4.3: Cancel / Delete in the bottom row, 78 pt keys from y 250.

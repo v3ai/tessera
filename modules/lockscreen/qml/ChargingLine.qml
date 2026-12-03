@@ -8,6 +8,7 @@ Row {
 
     // 0..1 (Battery.level)
     property real level: 0
+    property color color: Theme.onWallpaperSecondary
     readonly property int percent: Math.round(Math.max(0, Math.min(1, level)) * 100)
     readonly property string text: percent >= 100 ? qsTr("Charged") : qsTr("Charging, %1%").arg(percent)
 
@@ -28,6 +29,6 @@ Row {
         anchors.verticalCenter: parent.verticalCenter
         text: root.text
         font: Theme.lockDate
-        color: Theme.onWallpaperSecondary
+        color: root.color
     }
 }
