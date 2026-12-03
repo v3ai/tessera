@@ -21,6 +21,8 @@
 #include <QLocalSocket>
 #include <QElapsedTimer>
 #include <QLocale>
+#include <QPointingDevice>
+#include <QTest>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSaveFile>
@@ -34,6 +36,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <functional>
 #include <unistd.h>
 
 namespace {
@@ -75,6 +78,9 @@ double execEpochMs()
 
 // Set by the "activated" event: the next frame is the one the user was waiting for.
 bool g_awaitFrame = false;
+// Asked for by a "scenario ..." event: report the frames so far now (a page that animates
+// never rests, so its bursts never end by themselves).
+std::function<void()> g_flushFrames;
 
 // Frame pacing: frameSwapped times of the app window, reported per burst (frames followed by
 // 250 ms of rest).
@@ -87,6 +93,7 @@ public:
         m_rest.setSingleShot(true);
         m_rest.setInterval(250);
         connect(&m_rest, &QTimer::timeout, this, &FrameTrace::report);
+        g_flushFrames = [this] { report(); };
         // Where a first map spends its time: window exposed, scene graph up, first sync.
         connect(w, &QQuickWindow::sceneGraphInitialized, this, [] {
             BrowserEnv::trace(QStringLiteral("scene-graph-ready"));
@@ -158,6 +165,135 @@ private:
 };
 } // namespace
 
+namespace {
+// Synthetic fingers for the trace scenario: touch events through the platform's own input
+// queue (as QtTest sends them), 120 a second.
+class TouchScript : public QObject
+{
+public:
+    struct Step {
+        QString label;          // announced when the step starts ("" = keep silent)
+        int ms = 0;
+        QPointF from[2], to[2];
+        int fingers = 0;        // 0 = wait
+        bool release = true;    // lift at the end (false: the next step continues the touch)
+    };
+
+    TouchScript(QQuickItem *item, bool quit)
+        : QObject(item)
+        , m_item(item)
+        , m_quit(quit)
+        , m_device(QTest::createTouchDevice())
+    {
+        const qreal w = item->width(), h = item->height();
+        const QPointF mid(w / 2, h / 2);
+        auto wait = [](int ms) { Step s; s.ms = ms; return s; };
+        auto one = [](const QString &label, QPointF a, QPointF b, int ms) {
+            Step s; s.label = label; s.ms = ms; s.fingers = 1; s.from[0] = a; s.to[0] = b; return s;
+        };
+        for (int i = 1; i <= 3; ++i) {
+            m_steps << one(QStringLiteral("fling-%1").arg(i), QPointF(w / 2, h * 0.75), QPointF(w / 2, h * 0.25), 140);
+            m_steps << wait(1600);
+        }
+        m_steps << one(QStringLiteral("drag"), QPointF(w / 2, h * 0.8), QPointF(w / 2, h * 0.15), 2000) << wait(700);
+        Step out;
+        out.label = QStringLiteral("pinch");
+        out.ms = 900;
+        out.fingers = 2;
+        out.from[0] = mid + QPointF(-30, -30);
+        out.from[1] = mid + QPointF(30, 30);
+        out.to[0] = mid + QPointF(-130, -160);
+        out.to[1] = mid + QPointF(130, 160);
+        out.release = false;
+        Step in = out;
+        in.label.clear();
+        std::swap(in.from[0], in.to[0]);
+        std::swap(in.from[1], in.to[1]);
+        in.release = true;
+        m_steps << out << in << wait(700);
+        m_clock.start();
+        m_timer.setInterval(8);
+        m_timer.setTimerType(Qt::PreciseTimer);
+        connect(&m_timer, &QTimer::timeout, this, &TouchScript::tick);
+        QTimer::singleShot(1500, this, [this] { begin(); m_timer.start(); });
+    }
+
+private:
+    void begin()
+    {
+        if (m_at >= m_steps.size()) {
+            m_timer.stop();
+            // Where the page ended up tells whether the fingers reached it at all.
+            BrowserEnv::trace(QStringLiteral("scenario done scrollY=%1 scale=%2")
+                                  .arg(m_item->property("scrollPosition").toPointF().y(), 0, 'f', 0)
+                                  .arg(m_item->property("contentsSize").toSizeF().height(), 0, 'f', 0));
+            if (m_quit)
+                QTimer::singleShot(400, qApp, &QCoreApplication::quit);
+            deleteLater();
+            return;
+        }
+        const Step &s = m_steps.at(m_at);
+        m_stepStart = m_clock.elapsed();
+        if (!s.label.isEmpty())
+            BrowserEnv::trace(QStringLiteral("scenario ") + s.label);
+        if (s.fingers > 0 && !m_down)
+            send(Press, s, 0);
+    }
+    void tick()
+    {
+        const Step &s = m_steps.at(m_at);
+        const qreal t = qMin(1.0, qreal(m_clock.elapsed() - m_stepStart) / qMax(1, s.ms));
+        if (s.fingers > 0)
+            send(Move, s, t);
+        if (t < 1)
+            return;
+        if (s.fingers > 0 && s.release)
+            send(Release, s, 1);
+        ++m_at;
+        begin();
+    }
+    enum Action { Press, Move, Release };
+    void send(Action action, const Step &s, qreal t)
+    {
+        QQuickWindow *w = m_item->window();
+        if (!w)
+            return;
+        QTest::QTouchEventSequence touch = QTest::touchEvent(w, m_device, false);
+        for (int i = 0; i < s.fingers; ++i) {
+            const QPoint p = m_item->mapToScene(s.from[i] + (s.to[i] - s.from[i]) * t).toPoint();
+            if (action == Press)
+                touch.press(i + 1, p, w);
+            else if (action == Move)
+                touch.move(i + 1, p, w);
+            else
+                touch.release(i + 1, p, w);
+        }
+        touch.commit(false);
+        m_down = action != Release;
+    }
+
+    QQuickItem *m_item;
+    bool m_quit;
+    QPointingDevice *m_device;
+    QList<Step> m_steps;
+    QElapsedTimer m_clock;
+    QTimer m_timer;
+    qsizetype m_at = 0;
+    qint64 m_stepStart = 0;
+    bool m_down = false;
+};
+} // namespace
+
+void BrowserEnv::traceScenario(QQuickItem *item)
+{
+    static bool started = false;
+    const QStringList want = qEnvironmentVariable("TESSERA_BROWSER_TRACE_SCENARIO").split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (started || !tracing() || !item || !want.contains(QLatin1String("scroll")))
+        return;
+    started = true;
+    new TouchScript(item, want.contains(QLatin1String("quit")));
+}
+
 bool BrowserEnv::tracing()
 {
     static const bool on = qEnvironmentVariableIntValue("TESSERA_BROWSER_TRACE") > 0;
@@ -175,6 +311,8 @@ void BrowserEnv::traceAt(const QString &event, double epochMs)
         return;
     if (event == QLatin1String("activated"))
         g_awaitFrame = true;
+    if (event.startsWith(QLatin1String("scenario ")) && g_flushFrames)
+        g_flushFrames();
     fprintf(stderr, "browser-trace: %.0f %s\n", epochMs - execEpochMs(), qPrintable(event));
     fflush(stderr);
 }
@@ -361,6 +499,90 @@ void BrowserEnv::listen()
     QGuiApplication::setQuitOnLastWindowClosed(false);
 }
 
+// ------------------------------------------------------------------ memory while in the background
+namespace {
+qint64 memInfoKb(const char *key)
+{
+    QFile f(QStringLiteral("/proc/meminfo"));
+    if (!f.open(QIODevice::ReadOnly))
+        return -1;
+    const QByteArray prefix = QByteArray(key) + ':';
+    const QList<QByteArray> lines = f.readAll().split('\n');
+    for (const QByteArray &line : lines)
+        if (line.startsWith(prefix))
+            return line.mid(prefix.size()).trimmed().split(' ').value(0).toLongLong();
+    return -1;
+}
+} // namespace
+
+BrowserEnv::BackgroundStep BrowserEnv::backgroundStep(qint64 availableKb, qint64 limitKb, qint64 secondsInBackground,
+                                                      qint64 pageKeepSeconds)
+{
+    if (limitKb > 0 && availableKb >= 0 && availableKb < limitKb)
+        return Quit;
+    if (pageKeepSeconds > 0 && secondsInBackground >= pageKeepSeconds)
+        return DropPages;
+    return Keep;
+}
+
+qint64 BrowserEnv::lowMemoryLimitKb(qint64 totalKb)
+{
+    bool ok = false;
+    const qint64 fixed = qEnvironmentVariable("TESSERA_APP_LOWMEM_KB").toLongLong(&ok);
+    if (ok && fixed >= 0)
+        return fixed;
+    if (totalKb <= 0)
+        return 0;
+    return qMax<qint64>(totalKb * 12 / 100, 256 * 1024);
+}
+
+qint64 BrowserEnv::pageKeepSeconds()
+{
+    bool ok = false;
+    const qint64 s = qEnvironmentVariable("TESSERA_BROWSER_PAGE_KEEP_S").toLongLong(&ok);
+    return ok && s >= 0 ? s : 600;
+}
+
+void BrowserEnv::setInBackground(bool on)
+{
+    if (!keepAlive())
+        return;
+    if (!on) {
+        if (m_backgroundTimer)
+            m_backgroundTimer->stop();
+        return;
+    }
+    if (!m_backgroundTimer) {
+        m_backgroundTimer = new QTimer(this);
+        m_backgroundTimer->setInterval(15000);
+        m_backgroundTimer->setTimerType(Qt::VeryCoarseTimer);
+        connect(m_backgroundTimer, &QTimer::timeout, this, &BrowserEnv::checkBackground);
+    }
+    m_backgroundSince = QDateTime::currentSecsSinceEpoch();
+    m_pagesDropped = false;
+    m_backgroundTimer->start();
+}
+
+void BrowserEnv::checkBackground()
+{
+    const qint64 waited = QDateTime::currentSecsSinceEpoch() - m_backgroundSince;
+    switch (backgroundStep(memInfoKb("MemAvailable"), lowMemoryLimitKb(memInfoKb("MemTotal")), waited, pageKeepSeconds())) {
+    case Quit:
+        trace(QStringLiteral("background quit (memory low)"));
+        QCoreApplication::quit();
+        break;
+    case DropPages:
+        if (!m_pagesDropped) {
+            m_pagesDropped = true;
+            trace(QStringLiteral("background pages dropped"));
+            Q_EMIT dropPagesRequested();
+        }
+        break;
+    case Keep:
+        break;
+    }
+}
+
 // ---------------------------------------------------------------------------- last page picture
 QString BrowserEnv::snapshotDir() const
 {
@@ -499,7 +721,7 @@ QStringList BrowserEnv::urlsFromArguments(const QStringList &args)
             continue;
         QString u;
         if (a.startsWith(QLatin1String("http://"), Qt::CaseInsensitive) || a.startsWith(QLatin1String("https://"), Qt::CaseInsensitive)
-            || a.startsWith(QLatin1String("file:"), Qt::CaseInsensitive))
+            || a.startsWith(QLatin1String("file:"), Qt::CaseInsensitive) || a.startsWith(QLatin1String("chrome://"), Qt::CaseInsensitive))
             u = a;
         else if (QFileInfo::exists(a)) {
             // Local documents only (a test runner's own .qml arguments are not pages).
@@ -529,7 +751,8 @@ bool BrowserEnv::isExternalScheme(const QString &url)
         return false;
     static const QStringList web = { QStringLiteral("http"), QStringLiteral("https"), QStringLiteral("file"),
                                      QStringLiteral("about"), QStringLiteral("data"), QStringLiteral("blob"),
-                                     QStringLiteral("tessera"), QStringLiteral("view-source") };
+                                     QStringLiteral("tessera"), QStringLiteral("view-source"),
+                                     QStringLiteral("chrome") };   // the engine's own pages (chrome://gpu)
     return !web.contains(s);
 }
 

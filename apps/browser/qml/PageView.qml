@@ -68,7 +68,14 @@ Item {
     // was put to rest, until it is shown again.
     property string rested: ""
     function rest(keep) { rested = keep ? "frozen" : "discarded" }
-    onVisibleChanged: if (visible) rested = ""
+    onVisibleChanged: {
+        if (!visible)
+            return
+        const dropped = rested === "discarded"
+        rested = ""
+        if (dropped)
+            reload()                          // as the engine does for a discarded page
+    }
     function reload() { if (_url !== "") _start(_url) }
     function stop() {
         ticker.stop()

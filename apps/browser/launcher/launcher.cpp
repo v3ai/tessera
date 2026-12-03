@@ -16,6 +16,7 @@
 // mode and screenshots, TESSERA_BROWSER_KEEPALIVE=0) the launcher becomes the engine with
 // execv(), same arguments and environment.
 #include <cerrno>
+#include <csignal>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
@@ -58,6 +59,14 @@ bool tell(const std::string &path, const std::string &message)
     addr.sun_family = AF_UNIX;
     memcpy(addr.sun_path, path.c_str(), path.size() + 1);
     bool ok = connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0;
+    if (ok) {
+        // An engine somebody stopped (SIGSTOP: a shell that freezes background apps, a
+        // debugger) still accepts connections but would never answer: let it run.
+        ucred peer{};
+        socklen_t len = sizeof(peer);
+        if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &len) == 0 && peer.pid > 1)
+            kill(peer.pid, SIGCONT);
+    }
     size_t sent = 0;
     while (ok && sent < message.size()) {
         const ssize_t n = send(fd, message.data() + sent, message.size() - sent, MSG_NOSIGNAL);

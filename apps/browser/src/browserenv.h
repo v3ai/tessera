@@ -10,6 +10,7 @@
 #include <memory>
 
 class QLocalServer;
+class QTimer;
 class QTemporaryDir;
 
 
@@ -32,6 +33,7 @@ class BrowserEnv : public QObject
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
     Q_PROPERTY(QStringList startUrls READ startUrls CONSTANT)
     Q_PROPERTY(bool tracing READ tracing CONSTANT)
+    Q_PROPERTY(int traceLevel READ traceLevel CONSTANT)
     Q_PROPERTY(bool startHidden READ startHidden CONSTANT)
     Q_PROPERTY(bool keepAlive READ keepAlive CONSTANT)
     Q_PROPERTY(QString snapshotUrl READ snapshotUrl NOTIFY snapshotChanged)
@@ -104,6 +106,24 @@ public:
     // arguments; `show` is false only for a lone "ping".
     static QStringList parseControl(const QByteArray &message, bool *show = nullptr);
 
+    // ---- memory while there is no window
+    // The engine without a window is the cheapest thing to give up. Every 15 s in the
+    // background: when the system's available memory is below the limit the engine ends itself
+    // (tabs and the page picture are saved when the window closes; the next launch is a cold
+    // start), and after `pageKeepSeconds` the frozen page is dropped (dropPagesRequested), which
+    // leaves only the engine itself.
+    enum BackgroundStep { Keep, DropPages, Quit };
+    Q_ENUM(BackgroundStep)
+    static BackgroundStep backgroundStep(qint64 availableKb, qint64 limitKb, qint64 secondsInBackground,
+                                         qint64 pageKeepSeconds);
+    // The shell's own rule for closing background apps (shell/src/appsuspender.h):
+    // TESSERA_APP_LOWMEM_KB, else 12 % of the memory, at least 256 MB. 0 = no limit.
+    static qint64 lowMemoryLimitKb(qint64 totalKb);
+    // TESSERA_BROWSER_PAGE_KEEP_S, default 600; 0 = keep the frozen page as long as the engine.
+    static qint64 pageKeepSeconds();
+    // Called by the window when it hides (true) and shows (false).
+    Q_INVOKABLE void setInBackground(bool on);
+
     // ---- last page picture
     // A picture of the page the user last saw, shown at the next cold start while that page
     // loads again. `item` is grabbed as it is on screen (synchronously) and stored with its
@@ -123,9 +143,15 @@ public:
     // animation); the QML side reports view, load and paint milestones. Used by
     // apps/browser/tools/browser-perf.sh and for checks on the phone.
     static bool tracing();
+    static int traceLevel() { return qEnvironmentVariableIntValue("TESSERA_BROWSER_TRACE"); }
     Q_INVOKABLE static void trace(const QString &event);
     // Same, for an event that happened at `epochMs` (e.g. a paint time read from the page).
     Q_INVOKABLE static void traceAt(const QString &event, double epochMs);
+    // TESSERA_BROWSER_TRACE_SCENARIO=scroll[,quit]: once the first page is painted, synthetic
+    // fingers on `item` (the web view) fling three times, drag slowly for two seconds and
+    // pinch out and in. Every step is announced ("scenario fling-1", ...) and followed by its
+    // "frames" line; "scenario done" ends it (and the app, with ",quit").
+    Q_INVOKABLE void traceScenario(QQuickItem *item);
 
 public Q_SLOTS:
     Q_SCRIPTABLE void Open(const QString &url);
@@ -137,13 +163,18 @@ Q_SIGNALS:
     // `tessera-app-browser --close`: close the window as the shell would (the process stays).
     void closeRequested();
     void snapshotChanged();
+    void dropPagesRequested();
 
 private:
     void listen();
+    void checkBackground();
     void loadSnapshot();
 
     bool m_mock = false;
     bool m_startHidden = false;
+    QTimer *m_backgroundTimer = nullptr;
+    qint64 m_backgroundSince = 0;
+    bool m_pagesDropped = false;
     std::unique_ptr<QTemporaryDir> m_mockDir;
     QLocalServer *m_server = nullptr;
     QString m_snapshotUrl;

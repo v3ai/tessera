@@ -139,6 +139,16 @@ Item {
         if (view.lifecycleState !== want && view.lifecycleState !== WebEngineView.LifecycleState.Discarded)
             view.lifecycleState = want
     }
+    Timer {
+        id: dumpTimer
+        interval: 2500                           // chrome:// pages fill themselves in after the load
+        onTriggered: if (root.view) root.view.runJavaScript(
+            "(function(){var t='';var w=function(n){if(n.shadowRoot)w(n.shadowRoot);for(var c=n.firstChild;c;c=c.nextSibling)"
+            + "{if(c.nodeType===3)t+=c.nodeValue;else if(c.nodeType===1&&c.tagName!=='STYLE'&&c.tagName!=='SCRIPT'){w(c);"
+            + "if(/^(DIV|LI|TR|H[1-6]|P|BR)$/.test(c.tagName))t+='\\n'}}};w(document.body);"
+            + "return t.replace(/[ \\t]+/g,' ').replace(/\\n\\s*/g,'\\n').slice(0,6000)})()",
+            WebEngineScript.ApplicationWorld, function (text) { BrowserEnv.trace("text\n" + text) })
+    }
     // Trace mode: the page's own paint times (first paint, first contentful paint), on our clock.
     function _tracePaint(v) {
         v.runJavaScript("(function(){var p=performance.getEntriesByType('paint'),o={origin:performance.timeOrigin};"
@@ -151,6 +161,7 @@ Item {
             }
             BrowserEnv.traceAt("first-paint", o.origin + o["first-paint"])
             BrowserEnv.traceAt("first-contentful-paint", o.origin + o["first-contentful-paint"])
+            BrowserEnv.traceScenario(v)
         })
     }
     function goForward() { if (view) view.goForward() }
@@ -186,6 +197,10 @@ Item {
                     if (BrowserEnv.tracing) {
                         BrowserEnv.trace("load-finished")
                         root._tracePaint(view)
+                        // TESSERA_BROWSER_TRACE=2: also the page's text, e.g. of chrome://gpu, to
+                        // read the engine's own GPU report on a phone without a keyboard.
+                        if (BrowserEnv.traceLevel >= 2)
+                            dumpTimer.restart()
                     }
                     root.loadFinished(view.url.toString(), view.title)
                     // Reader detection: read the markup in an isolated world (page scripts cannot see

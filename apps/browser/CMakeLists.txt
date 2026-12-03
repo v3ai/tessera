@@ -24,12 +24,13 @@ file(GLOB_RECURSE _browser_qml CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURC
      "${CMAKE_CURRENT_SOURCE_DIR}/qml/*.qml" "${CMAKE_CURRENT_SOURCE_DIR}/qml/*.js")
 # DBus: single instance (a second launch with a URL forwards it to the running browser).
 # Network: the control socket of the engine that stays alive (launcher/launcher.cpp).
-set(_browser_qt QT DBus Network)
-set(_browser_libs LIBS Qt6::DBus Qt6::Network)
+# Test: synthetic touches for the trace scenario (the app runner links it anyway).
+set(_browser_qt QT DBus Network Test)
+set(_browser_libs LIBS Qt6::DBus Qt6::Network Qt6::Test)
 if(_browser_have_engine)
     message(STATUS "browser: building with QtWebEngine")
-    set(_browser_qt QT DBus Network WebEngineQuick)
-    set(_browser_libs LIBS Qt6::DBus Qt6::Network Qt6::WebEngineQuick)
+    set(_browser_qt QT DBus Network Test WebEngineQuick)
+    set(_browser_libs LIBS Qt6::DBus Qt6::Network Qt6::Test Qt6::WebEngineQuick)
 else()
     message(STATUS "browser: QtWebEngine not found - building the placeholder engine (mock pages only)")
     list(FILTER _browser_qml EXCLUDE REGEX "qml/(WebPane|WebProfiles)\\.qml$")

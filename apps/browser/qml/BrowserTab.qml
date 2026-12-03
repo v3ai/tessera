@@ -24,9 +24,17 @@ Item {
     // The window went away but the process stays: `keep` freezes the page as it is (no timers,
     // no sound, back at once when shown), otherwise it is dropped and loads again when shown.
     function rest(keep) {
-        if (engine && engine.rest && _started)
-            engine.rest(keep)
+        if (!engine || !engine.rest || !_started)
+            return
+        engine.rest(keep)
+        // A dropped page loads again when it is shown: until then, its picture (if it is the
+        // page the picture was taken of).
+        if (!keep && !isPrivate && BrowserEnv.snapshotSource !== "" && url === BrowserEnv.snapshotUrl) {
+            _pictureUrl = url
+            _picture = true
+        }
     }
+    property string _pictureUrl: initialUrl
 
     // The picture of this page from the last run, over the engine until the page is there again
     // (cold start only: BrowserEnv.snapshotUrl is the page that was on screen at the last close).
@@ -36,7 +44,7 @@ Item {
     Timer {
         // A page that never finishes (no network) must not hide behind its picture for ever.
         interval: 8000
-        running: tab._picture && tab._started
+        running: tab._picture && tab._started && tab.visible
         onTriggered: tab._picture = false
     }
     function _activateIfCurrent() { if (current) activate() }
@@ -96,7 +104,7 @@ Item {
             return
         }
         _started = true
-        if (u !== initialUrl)
+        if (u !== _pictureUrl)
             _picture = false
         readerActive = false
         certWarning.error = null
