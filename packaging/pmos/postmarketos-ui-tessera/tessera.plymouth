@@ -1,6 +1,6 @@
 [Plymouth Theme]
-Name=Tessera
-Description=Tessera boot splash: the tile logo with a gentle shimmer
+Name=Vera
+Description=Vera boot splash: the V mark with a gentle shimmer
 ModuleName=script
 
 [script]

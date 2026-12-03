@@ -1,44 +1,38 @@
-# Tessera branding
+# Vera branding
 
-Original work by the Tessera developers, drawn for this project. It is not
+Original work by the Vera developers, drawn for this project. It is not
 based on, traced from or derived from any other logo. Licensed with the rest
 of the repository (GPL-3.0-or-later).
 
 | File | What |
 |------|------|
-| `tessera-logo.svg` | The mark: a "T" of five rounded tiles over four small chips, 128 x 128 canvas (10 units padding). |
-| `tessera-logo-text.svg` | Lockup: mark + "Tessera" wordmark, 392 x 128. |
+| `vera-logo.svg` | The mark: a "V" drawn as one round-capped gradient stroke over a faint glass copy of itself, 128 x 128 canvas. |
+| `vera-logo-text.svg` | Lockup: mark + "Vera" wordmark, 290 x 128. |
+| `vera-glow.svg` | The soft highlight the boot splash moves along the V, 64 x 64. |
 | `render.sh` | Renders the boot splash layers and previews (needs Inkscape 1.x). |
+| `splash-frames.png` | Preview of six splash frames (intro, highlight along the V, rest), for review. |
 
 ## The mark
 
-A 3 x 3 grid of tiles (a *tessera* is one tile of a mosaic; the grid also
-echoes a home screen). The five tiles that spell a "T" are full-size and
-coloured; the four other cells hold small, dim chips. Tiles: 32 units, 6 unit
-gaps, corner radius 9; chips: 18 units, radius 5.
+One stroke, 20 units wide, round caps and joins, path `24,30 -> 64,98 -> 104,30`
+(two equal arms meeting at a soft point). The stroke has a left-to-right gradient
+(`#4AE3C4` teal, `#55AEFF` blue at the centre, `#9A7BFF` violet), user-space so
+it stays continuous. Behind it sits the same V in white at 14 % opacity (`#base`),
+a "glass" copy that shows when the coloured stroke dims. The coloured stroke is
+also provided as four copies clipped to the quadrants of the canvas
+(`seg-0` .. `seg-3`, in path order: left arm top, left arm bottom, right arm
+bottom, right arm top); together they are exactly the full stroke, and the boot
+splash fades them individually.
 
-Each tile has a top-to-bottom gradient. Colours, in reading order along the
-"T" (top-left, top, top-right, middle, bottom):
+The faint base and the white wordmark are made for black / dark backgrounds
+(the boot splash, dark UI). On a light background use a dark wordmark (`fill`
+of `#wordmark`) and a darker base (e.g. `#000000` at 12 %).
 
-| Tile | Top | Bottom |
-|------|-----|--------|
-| `tile-0` top-left | `#4AE3C4` | `#22C7A9` |
-| `tile-1` top | `#55AEFF` | `#2F86F5` |
-| `tile-2` top-right | `#837FFF` | `#5B55F0` |
-| `tile-3` middle | `#B07BFF` | `#8B4CF0` |
-| `tile-4` bottom | `#E978E6` | `#C945C9` |
-| chips | `#FFFFFF` at 16 % opacity | |
-
-The chips and the white wordmark are made for black / dark backgrounds (the
-boot splash, dark UI). On a light background use a dark wordmark (`fill`
-of `#wordmark`) and darker chips (e.g. `#000000` at 12 %).
-
-Legibility: the mark reads at 64 px (each tile ~16 px) and is drawn at
-~390 px on the FP4 boot splash.
+Legibility: the mark reads at 64 px and is drawn at ~390 px on the FP4 boot splash.
 
 ## The wordmark
 
-"Tessera" set in Inter Display SemiBold (SIL Open Font License), 72 px,
+"Vera" set in Inter Display SemiBold (SIL Open Font License), 72 px,
 letter-spacing -1.5, and converted to outlines, so rendering does not depend
 on any installed font. To change it: write the text in an SVG, then
 `inkscape in.svg --export-text-to-path --export-plain-svg --export-area-drawing -o out.svg`
@@ -52,10 +46,9 @@ packaging/branding/render.sh ~/previews   # or elsewhere
 ```
 
 This rewrites the Plymouth layers in
-`packaging/pmos/postmarketos-ui-tessera/splash-*.png` (512 x 512 per tile and
-for the chips, so the theme stacks them at one position and fades them one by
-one; the wordmark 112 px high). Commit them: the pmOS package build does not
-run Inkscape. Element ids `tile-0`..`tile-4`, `chips` and `wordmark` are what
+`packaging/pmos/postmarketos-ui-tessera/splash-*.png` (`splash-seg-0..3.png` and `splash-base.png`, 512 x 512 each, so the theme stacks them at one position and fades
+them one by one; `splash-glow.png`, the travelling highlight; the wordmark 112 px high). Commit them: the pmOS package build does not
+run Inkscape. Element ids `seg-0`..`seg-3`, `base` and `wordmark` are what
 `render.sh` cuts out; keep them when editing.
 
 Where the logo is used:

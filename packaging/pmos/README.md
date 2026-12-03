@@ -25,7 +25,7 @@ Two source packages:
   writable by group `video`, a polkit rule for the clock (below), and puts the
   default user in `video`, `input`, `feedbackd`. Its `-systemd` subpackage
   (installed automatically on systemd images) enables `systemd-timesyncd`. It also
-  ships the Tessera boot splash (below).
+  ships the Vera boot splash (below).
 
 ## Session: systemd --user, portals, X11
 
@@ -179,7 +179,7 @@ What the FP4 shows from power-on to the shell, and who draws it:
    (`/usr/share/mkinitfs/files-extra/30-postmarketos-bootsplash.files`).
 4. **Rootfs, systemd**: the same plymouthd keeps running through switch-root
    ("Starting") until `plymouth-quit-wait.service`, which `tinydm.service`
-   waits for, i.e. until the Tessera session starts.
+   waits for, i.e. until the Vera session starts.
 5. **Shutdown / reboot**: `plymouth-poweroff/reboot.service` from the rootfs.
 
 Every Plymouth stage used pmOS's theme `pmos-spin` (the distribution default
@@ -189,9 +189,9 @@ touching any other package's file:
 
 - `/usr/share/plymouth/themes/tessera/`: script theme `tessera`
   (`tessera.plymouth`, `tessera.script`, PNG layers rendered from
-  `packaging/branding/` by `packaging/branding/render.sh`). The tiles of the
-  logo fade in one by one, then a soft dimming wave runs along the "T" while
-  the system boots; messages, warnings (yellow), errors (red, tiles dimmed)
+  `packaging/branding/` by `packaging/branding/render.sh`). The four
+  quarters of the V mark fade in one by one, then a soft highlight runs down the left arm and up the right one while
+  the system boots; messages, warnings (yellow), errors (red, mark dimmed)
   and password prompts are shown under it.
 - `/usr/lib/kernel-cmdline.d/30-tessera-splash.conf`:
   `plymouth.splash=tessera logo.nologo`. `plymouth.splash=` wins over

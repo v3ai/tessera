@@ -1,10 +1,11 @@
-# Tessera boot splash (Plymouth script theme). Original work.
+# Vera boot splash (Plymouth script theme). Original work.
 #
-# The mark is drawn from same-size layers (tile-0..4.png: the five tiles of
-# the "T", chips.png: the four small tiles) so each tile can fade on its own.
-# The wordmark sits under it. The tiles fade in one after another, then a soft
-# dimming wave runs along the "T" (top-left, top, top-right, middle, bottom)
-# while the system boots.
+# The mark is a "V" drawn from same-size layers (seg-0..3.png: the four
+# quarters of the stroke in path order, down the left arm and up the right one;
+# base.png: a faint glass copy of the whole V) so each quarter can fade on its
+# own. The wordmark sits under it. The quarters fade in one after another, then
+# a soft highlight (glow.png) keeps travelling down the left arm and up the
+# right one, lighting the stroke as it passes, while the system boots.
 #
 # Messages come from the postmarketOS initramfs (`plymouth display-message`,
 # `plymouth update --status=warning|error`): "Loading", "Starting", fsck and
@@ -26,16 +27,16 @@ global.win_w = Window.GetWidth();
 global.win_h = Window.GetHeight();
 global.short_side = Math.Min(win_w, win_h);
 
-# The mark canvas is 128 units with 10 units of padding around the tiles.
+# The mark canvas is 128 units; the V spans x 14..114 and y 20..108.
 global.mark_size = Math.Int(short_side * 0.36);
-global.mark_pad = mark_size * 10 / 128;
+global.mark_pad = mark_size * 20 / 128;
 
-global.word_h = Math.Int(mark_size * 0.15);
+global.word_h = Math.Int(mark_size * 0.19);
 word_src = Image("wordmark.png");
 word_image = word_src.Scale(Math.Int(word_src.GetWidth() * word_h / word_src.GetHeight()), word_h);
 
-# Visual height of the unit: tiles, gap, wordmark.
-gap = mark_size * 0.16;
+# Visual height of the unit: the V, gap, wordmark.
+gap = mark_size * 0.14;
 unit_h = (mark_size - 2 * mark_pad) + gap + word_h;
 unit_top = win_y + win_h * 0.46 - unit_h / 2;
 
@@ -49,24 +50,29 @@ global.message_font = "Sans " + font_px;
 # Sprites
 #----------------------------------------
 
-chips_sprite = Sprite(Image("chips.png").Scale(mark_size, mark_size));
-chips_sprite.SetPosition(mark_x, mark_y, 1);
-chips_sprite.SetOpacity(0);
+base_sprite = Sprite(Image("base.png").Scale(mark_size, mark_size));
+base_sprite.SetPosition(mark_x, mark_y, 1);
+base_sprite.SetOpacity(0);
 
-tile_file[0] = "tile-0.png";
-tile_file[1] = "tile-1.png";
-tile_file[2] = "tile-2.png";
-tile_file[3] = "tile-3.png";
-tile_file[4] = "tile-4.png";
-global.tile_count = 5;
+seg_file[0] = "seg-0.png";
+seg_file[1] = "seg-1.png";
+seg_file[2] = "seg-2.png";
+seg_file[3] = "seg-3.png";
+global.seg_count = 4;
 
-for (i = 0; i < tile_count; i = i + 1)
+for (i = 0; i < seg_count; i = i + 1)
 {
-    global.tile_sprite[i] = Sprite(Image(tile_file[i]).Scale(mark_size, mark_size));
-    tile_sprite[i].SetPosition(mark_x, mark_y, 2 + i);
-    tile_sprite[i].SetOpacity(0);
-    global.tile_opacity[i] = -1;
+    global.seg_sprite[i] = Sprite(Image(seg_file[i]).Scale(mark_size, mark_size));
+    seg_sprite[i].SetPosition(mark_x, mark_y, 2 + i);
+    seg_sprite[i].SetOpacity(0);
+    global.seg_opacity[i] = -1;
 }
+
+# Highlight: a soft 64-unit disc (glow.png) centred on the stroke.
+global.glow_size = Math.Int(mark_size * 0.34);
+glow_sprite = Sprite(Image("glow.png").Scale(glow_size, glow_size));
+glow_sprite.SetOpacity(0);
+glow_sprite.SetPosition(0, 0, 20);
 
 word_sprite = Sprite(word_image);
 word_sprite.SetPosition(win_x + win_w / 2 - word_image.GetWidth() / 2,
@@ -82,10 +88,11 @@ global.entry_sprite = Sprite();
 #----------------------------------------
 
 global.t = 0;              # seconds since the theme started
-global.intro_len = 0.9;    # tiles fade in, 0.08 s apart
-global.wave_period = 2.6;  # one dimming wave along the "T", then rest
-global.wave_len = 0.7;     # how long one tile takes to dim and come back
-global.wave_step = 0.14;   # delay between neighbouring tiles
+global.intro_len = 0.9;    # quarters fade in, 0.1 s apart
+global.travel_len = 1.5;   # the highlight runs the whole V (left arm, then right arm)
+global.wave_period = 2.8;  # one run, then rest
+global.reach = 0.3;        # how far (fraction of the V) the highlight lights the stroke
+global.idle = 0.78;        # stroke opacity away from the highlight
 global.status = "normal";  # normal | warning | error
 
 fun clamp01(v)
@@ -93,15 +100,26 @@ fun clamp01(v)
     return Math.Max(0, Math.Min(1, v));
 }
 
-fun set_tile(i, opacity)
+fun set_seg(i, opacity)
 {
     # Only touch sprites whose opacity changed: redraws are not free on
     # framebuffer-only devices.
-    if (Math.Abs(tile_opacity[i] - opacity) > 0.004)
+    if (Math.Abs(seg_opacity[i] - opacity) > 0.004)
     {
-        tile_sprite[i].SetOpacity(opacity);
-        global.tile_opacity[i] = opacity;
+        seg_sprite[i].SetOpacity(opacity);
+        global.seg_opacity[i] = opacity;
     }
+}
+
+# Highlight at position u (0..1 along the V): ease in and out along the run.
+fun place_glow(u, opacity)
+{
+    # Mark units: x runs 24..104; y goes 30 -> 98 on the left arm, back up on the right.
+    px = 24 + 80 * u;
+    py = 30 + 68 * (1 - Math.Abs(2 * u - 1));
+    glow_sprite.SetPosition(mark_x + mark_size * px / 128 - glow_size / 2,
+                            mark_y + mark_size * py / 128 - glow_size / 2, 20);
+    glow_sprite.SetOpacity(opacity);
 }
 
 fun refresh_callback()
@@ -110,39 +128,51 @@ fun refresh_callback()
 
     if (status == "error")
     {
-        for (i = 0; i < tile_count; i = i + 1)
-            set_tile(i, 0.28);
-        chips_sprite.SetOpacity(1);
+        for (i = 0; i < seg_count; i = i + 1)
+            set_seg(i, 0.28);
+        base_sprite.SetOpacity(1);
         word_sprite.SetOpacity(1);
+        glow_sprite.SetOpacity(0);
         return;
     }
 
     if (t < intro_len)
     {
-        for (i = 0; i < tile_count; i = i + 1)
+        for (i = 0; i < seg_count; i = i + 1)
         {
             # ease-out: 1 - (1 - x)^2
-            x = clamp01((t - i * 0.08) / 0.4);
-            set_tile(i, 1 - (1 - x) * (1 - x));
+            x = clamp01((t - i * 0.1) / 0.45);
+            set_seg(i, idle * (1 - (1 - x) * (1 - x)));
         }
         fade = clamp01(t / 0.6);
-        chips_sprite.SetOpacity(fade);
+        base_sprite.SetOpacity(fade);
         word_sprite.SetOpacity(fade);
         return;
     }
 
-    chips_sprite.SetOpacity(1);
+    base_sprite.SetOpacity(1);
     word_sprite.SetOpacity(1);
 
     w = t - intro_len;
     w = w - Math.Int(w / wave_period) * wave_period;
-    for (i = 0; i < tile_count; i = i + 1)
+    u = w / travel_len;
+    if (u < 1)
     {
-        p = (w - i * wave_step) / wave_len;
-        if (p > 0 && p < 1)
-            set_tile(i, 1 - 0.5 * Math.Sin(Math.Pi * p));
+        # Smoothstep envelope so the highlight never pops in or out.
+        env = Math.Min(clamp01(u / 0.12), clamp01((1 - u) / 0.12));
+        place_glow(u, env * env * (3 - 2 * env));
+    }
+    else
+        glow_sprite.SetOpacity(0);
+
+    for (i = 0; i < seg_count; i = i + 1)
+    {
+        d = Math.Abs(u - (i + 0.5) / seg_count);
+        x = 1 - d / reach;
+        if (u < 1 && x > 0)
+            set_seg(i, idle + (1 - idle) * x * x * (3 - 2 * x));
         else
-            set_tile(i, 1);
+            set_seg(i, idle);
     }
 }
 
@@ -188,9 +218,9 @@ fun update_status_callback(new_status)
         global.status = new_status;
     else
         global.status = "normal";
-    # Force every tile to be redrawn when the state changes.
-    for (i = 0; i < tile_count; i = i + 1)
-        global.tile_opacity[i] = -1;
+    # Force every segment to be redrawn when the state changes.
+    for (i = 0; i < seg_count; i = i + 1)
+        global.seg_opacity[i] = -1;
 }
 
 Plymouth.SetUpdateStatusFunction(update_status_callback);
@@ -241,9 +271,10 @@ Plymouth.SetDisplayNormalFunction(display_normal_callback);
 
 fun quit_callback()
 {
-    for (i = 0; i < tile_count; i = i + 1)
-        tile_sprite[i].SetOpacity(1);
-    chips_sprite.SetOpacity(1);
+    for (i = 0; i < seg_count; i = i + 1)
+        seg_sprite[i].SetOpacity(1);
+    glow_sprite.SetOpacity(0);
+    base_sprite.SetOpacity(1);
     word_sprite.SetOpacity(1);
 }
 
