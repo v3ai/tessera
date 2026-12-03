@@ -154,6 +154,37 @@ TestCase {
         tryVerify(() => cam.streaming, 10000 * KitSettings.timeoutScale)
     }
 
+    // Recording on a "full" attempt: the scaled preview stream is what gets encoded, the full
+    // frames stay available for stills, and the attempt comes back afterwards.
+    function test_recordingOnTheFullSensorAttempt() {
+        if (!PipelineCameraProbe.available("test-sensor"))
+            skip("GStreamer with videotestsrc, tee and queue is not installed")
+        if (PipelineCameraProbe.encoder() === "")
+            skip("no video encoder installed")
+        const host = createTemporaryObject(camComp, tc)
+        const cam = host.camera
+        cam.source = "test-sensor"
+        cam.audioSource = "audiotestsrc is-live=true"
+        cam.active = true
+        tryVerify(() => cam.streaming, 10000 * KitSettings.timeoutScale, cam.errorString)
+        verify(cam.attempt.indexOf("full") >= 0, cam.attempt)
+        const saved = createTemporaryQmlObject("import QtTest; SignalSpy { signalName: \"recordingSaved\" }", tc)
+        saved.target = cam
+        const path = store.newVideoPath(cam.videoExtension)
+        cam.startRecording(path)
+        verify(cam.recording)
+        wait(1500)
+        const n = cam.frameCount
+        tryVerify(() => cam.frameCount > n, 5000 * KitSettings.timeoutScale)
+        verify(cam.fullSizeStills)
+        compare(cam.frameSize.width, 640)
+        cam.stopRecording()
+        saved.wait(8000 * KitSettings.timeoutScale)
+        verify(store.fileSize(saved.signalArguments[0][0]) > 1000)
+        tryVerify(() => cam.streaming && !cam.recording, 10000 * KitSettings.timeoutScale)
+        verify(cam.attempt.indexOf("full") >= 0, cam.attempt)
+    }
+
     // The default microphone is broken: the recording starts again without sound and says so.
     function test_brokenMicrophoneFallsBackToVideoOnly() {
         const host = make()
