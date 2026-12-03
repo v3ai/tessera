@@ -181,6 +181,14 @@ The Settings app's keys take effect in the running shell (table: `docs/SETTINGS-
   when a device session is drawn by a CPU rasteriser.
 - ctest `shot.glass_gl` checks these on the GL path.
 
+## Background processes of apps (browser/fast)
+
+- Desktop key `X-Tessera-Prewarm=true` (`DesktopEntry::prewarm`): the app keeps a process without a window.
+  `AppModel.keepsBackgroundProcess(appId)`, `AppModel.startBackgroundApps()` (`Exec --background`, not a launch).
+- `tessera` starts them once `TESSERA_APP_PREWARM_DELAY_MS` (8 s) after start (`TESSERA_APP_PREWARM=0`: off) and
+  `ProcessReaper` leaves their processes alone when the last window closes. Used by the browser's web engine
+  (apps/browser/README.md, "Fast launch"; docs/core-requests/kit-browser.md, 0).
+
 ## Open gaps (not done)
 
 Idle inhibitors (Qt exposes no inhibitor API), UI rotation and output rotation,

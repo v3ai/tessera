@@ -1,5 +1,25 @@
 # Core / Kit requests from the Browser app (apps/browser)
 
+## 0. Done in core / shell for the browser's fast launch (kept small, documented here)
+
+The browser's engine stays alive without a window (apps/browser/README.md, "Fast launch").
+Three things in shared code make that work; everything else is in the app:
+
+* `.desktop` key `X-Tessera-Prewarm=true` -> `DesktopEntry::prewarm`.
+* `AppModel::keepsBackgroundProcess(appId)` and `AppModel::startBackgroundApps()`: runs
+  `Exec --background` of every such app that has no window, with no app id (not a launch:
+  nothing pending, nothing recorded, never handed to the prewarmed app host).
+* `shell/main.cpp`: calls it once, `TESSERA_APP_PREWARM_DELAY_MS` (default 8 s) after start when
+  it is the compositor with real apps (`TESSERA_APP_PREWARM=0`: off), and exempts the pids of
+  such apps from `ProcessReaper` (checked when a window is added and 300 ms later, because
+  clients set their app_id after creating the toplevel).
+
+`AppSuspender` needs nothing: the browser does not opt into freezing, and when memory is short
+the shell closes its window like any other; the engine then ends itself by the same limit
+(`TESSERA_APP_LOWMEM_KB`). Open wish: `tessera_add_app` could take `PREWARM` and write the key
+(the browser appends it to its generated desktop files itself), and the shell's
+"window N of pid: toplevel after ... ms" line counts from the background start for such apps.
+
 ## 1. Host dependency: QtWebEngine (docs/HOST-DEPS.md, packaging)
 
 The Browser renders pages with QtWebEngine (`Qt6::WebEngineQuick`, QML module `QtWebEngine`). The app
