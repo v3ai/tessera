@@ -276,7 +276,15 @@ Item {
             auto.effectsAvailable = true
             auto.blur = 0
             verify(blurred.opacity < 0.01)
+            // Resident but not drawn full-screen: clipped to one point while nothing is blurred.
+            const clip = findNamed(auto, "wallpaperBlurredClip")
+            verify(clip.clip)
+            compare(clip.width, 1)
+            compare(clip.height, 1)
+            verify(blurred.visible === (Backdrops.wallpaper === auto))
             auto.blur = 15
+            compare(clip.width, auto.width)
+            compare(clip.height, auto.height)
             fuzzyCompare(blurred.opacity, 0.5, 0.001)
             auto.blur = 30
             compare(blurred.opacity, 1)
@@ -311,11 +319,13 @@ Item {
             compare(Backdrops.sharedBlurCount, 0)
             Backdrops.wallpaper = saved
         }
-        // The backdrop's dim trails the veil in steps and settles exactly on it.
-        function test_backdropDimSettles() {
+        // The dim is not part of what the shared blurs capture (a dim ramp must not re-blur):
+        // the wallpaper reports it and Materials darken their sample by it.
+        function test_backdropDimIsReportedNotBlurred() {
+            compare(findNamed(auto, "wallpaperBackdropSource").children.length, 1)   // the art only
             auto.dim = 0.2
-            const veil = findNamed(auto, "wallpaperBackdropSource").children[1]
-            tryVerify(() => Math.abs(veil.opacity - 0.2) < 0.001, 2000)
+            compare(auto.backdropDim, auto.veilOpacity)
+            verify(Math.abs(auto.backdropDim - 0.2) < 0.001 || !auto.effectsAvailable)
             auto.dim = Qt.binding(() => auto.autoDim)
         }
         function test_blurFollowsFolderAndLibrary() {

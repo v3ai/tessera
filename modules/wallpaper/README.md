@@ -40,7 +40,7 @@ are ignored. `wallpaper.ini` is still written for older builds and read at start
 ## Rendering
 
 - Three fragment shaders in `shaders/` (`mesh`, `waves`, `orbs`), each a handful of ALU ops with no loops or texture reads, dithered against banding, compiled to `.qsb` by `qt_add_shaders`. Each catalog entry is a style, a seed and a 4-colour light and dark palette.
-- `backdropSource` (read-only Item): what Materials' shared blurs capture instead of the wallpaper itself: the art at rest (no zoom, tilt or blur) under the dim veil (which trails `veilOpacity` in 0.04 steps and settles on it), in the wallpaper's own coordinates. `Backdrops` and `MaterialBackdrop` use it when a source offers it.
+- `backdropSource` (read-only Item): what Materials' shared blurs capture instead of the wallpaper itself: the art at rest (no zoom, tilt, blur or dim), in the wallpaper's own coordinates. `backdropDim` (read-only, = `veilOpacity`) is the black veil Materials apply themselves when they sample the blurred copy, so zoom, tilt, blur and dim ramps never re-run a blur. `Backdrops` and `MaterialBackdrop` use it when a source offers it.
 - The shader output is cached in a layer at half the physical resolution (`WallpaperArt.textureScale`): `zoom`, `dim` and parallax are GPU transforms of that texture, so animating them never re-runs the shader. Only a palette crossfade (dark-mode switch) or a resize re-renders it.
 - The art is oversized by `Theme.spacing.m` on every side so tilting never reveals an edge.
 - With the Qt Quick software renderer (or unknown graphics API) `WallpaperArt` falls back to a gradient with soft discs built from Rectangles.

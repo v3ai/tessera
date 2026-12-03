@@ -39,6 +39,19 @@ Item {
     height: source ? source.height : 0
     enabled: false
 
+    // Counted in Backdrops.underlayUsers while it captures the underlay.
+    readonly property bool _usesUnderlay: ready && source === Backdrops.underlay
+    property bool _underlayCounted: false
+    function _countUnderlay(on) {
+        if (on === _underlayCounted)
+            return
+        _underlayCounted = on
+        Backdrops.underlayUsers += on ? 1 : -1
+    }
+    on_UsesUnderlayChanged: _countUnderlay(_usesUnderlay)
+    Component.onCompleted: _countUnderlay(_usesUnderlay)
+    Component.onDestruction: _countUnderlay(false)
+
     ShaderEffectSource {
         id: capture
         visible: false

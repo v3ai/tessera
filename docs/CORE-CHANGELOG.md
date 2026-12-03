@@ -144,6 +144,17 @@ The Settings app's keys take effect in the running shell (table: `docs/SETTINGS-
   (labels, badges, new apps), search (suggestions), lock screen (shared passcode record), keyboard (clicks flag).
 - Kit: `KitSettings` also watches `settings.json` (text size, bold text, haptics); `KitTheme`/`KitHaptics` follow.
 
+## Glass without offscreen passes (core/prerender-perf)
+
+- `Material` over a wallpaper (`shared`) samples the shared blurred copy directly (shader `materialpatch`, now with a
+  `dim` uniform) instead of copying its rect into a texture of its own and masking that: moving glass (paging, jiggle,
+  folder zoom, the unlock swipe) and dimming the wallpaper cost no offscreen pass. `shared` also covers sources that
+  offer `backdropSource` + `backdropDim` (the lock wallpaper).
+- `Material.live: false` + `refresh()`; `Backdrops.underlayUsers`.
+- `tessera` logs `tessera: renderer: <GL_RENDERER>, <GL_VERSION>, render loop ..., swap interval ...` once and warns
+  when a device session is drawn by a CPU rasteriser.
+- ctest `shot.glass_gl` checks these on the GL path.
+
 ## Open gaps (not done)
 
 Idle inhibitors (Qt exposes no inhibitor API), UI rotation and output rotation,
