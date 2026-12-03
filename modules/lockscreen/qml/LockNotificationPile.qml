@@ -15,6 +15,10 @@ Item {
     id: root
 
     property string mode: "stack"      // "stack" | "count"
+    // What the cards blur: the lock screen passes its wallpaper. (The default, the underlay, is
+    // the home screen under the lock screen: it changes on every frame of an unlock swipe, and
+    // each card then captured and blurred it again.)
+    property Item backdropSource: Backdrops.underlay
     property int count: 0
     // The newest recent notification (a NotificationStore row map).
     property var notification: ({})
@@ -41,7 +45,7 @@ Item {
             y: card.height - Theme.radius.banner * 2
             height: Theme.radius.banner * 2 + depth * root.peekGap
             opacity: depth === 1 ? 0.75 : 0.5
-            Material { anchors.fill: parent; kind: "regular"; radius: Theme.radius.banner }
+            Material { anchors.fill: parent; kind: "regular"; radius: Theme.radius.banner; source: root.backdropSource }
             Rectangle {
                 anchors.fill: parent
                 radius: Theme.radius.banner
@@ -54,6 +58,7 @@ Item {
     NotificationCard {
         id: card
         objectName: "pileCard"
+        backdropSource: root.backdropSource
         visible: root.mode === "stack"
         x: NotificationActions.platterInset
         width: root.width - 2 * x
@@ -69,7 +74,7 @@ Item {
         z: 1
         width: moreLabel.implicitWidth + 2 * Theme.spacing.s
         height: 22
-        Material { anchors.fill: parent; kind: "ultraThin"; radius: height / 2 }
+        Material { anchors.fill: parent; kind: "ultraThin"; radius: height / 2; source: root.backdropSource }
         ShellText {
             id: moreLabel
             anchors.centerIn: parent
@@ -87,7 +92,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: countLabel.implicitWidth + 2 * Theme.spacing.l
         height: 36
-        Material { anchors.fill: parent; kind: "ultraThin"; radius: height / 2 }
+        Material { anchors.fill: parent; kind: "ultraThin"; radius: height / 2; source: root.backdropSource }
         ShellText {
             id: countLabel
             anchors.centerIn: parent
