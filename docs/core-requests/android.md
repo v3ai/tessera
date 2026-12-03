@@ -66,3 +66,21 @@ Spec: `docs/specs/android.md`. Module README: `modules/android/README.md`.
 - Need: a `shell.conf` key `android/idleStopMinutes` (default 5, 0 = never) documented in
   `docs/SETTINGS-KEYS.md` and exposed through LiveSettings, so the Settings app can offer it.
 - Workaround meanwhile: `Android.idleStopMs` property and env `TESSERA_ANDROID_IDLE_STOP_MS`.
+
+## AppModel: hide Android launchers while Android apps are turned off
+- Status: open (core owner)
+- Need: a way to hide the `waydroid.*` entries from the home screen, App Library and search while
+  `Android.enabled` is false, e.g. `AppModel::setAndroidHidden(bool)` (entries stay in the model's data,
+  `NoDisplay`-like), called by `AndroidService::setEnabled`.
+- Why: Settings > Android Apps can be turned off (no session, no memory). The launchers are Waydroid's
+  own files in `~/.local/share/applications`; the module must not delete or rewrite them.
+- Workaround meanwhile: the icons stay; opening one shows the launch splash with "Android apps
+  unavailable / Android apps are turned off in Settings".
+
+## AppModel: the store's launcher before Android has run
+- Status: informational
+- `WaydroidBackend::ensureLauncher` writes `waydroid.org.fdroid.fdroid.desktop` (the file Waydroid itself
+  writes once the app is installed: same name, same `Exec=waydroid app launch org.fdroid.fdroid`) so that
+  F-Droid is on the home screen from the first boot. AppModel treats it like any Waydroid entry; its
+  Exec does nothing while the app is not installed, and `AndroidService` installs the packaged APK and
+  then launches. With the launch hook above the Exec would not run at all.

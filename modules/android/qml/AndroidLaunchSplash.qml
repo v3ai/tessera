@@ -3,6 +3,10 @@
 // inside the underlay above the app windows; status bar and home indicator stay
 // above it. Hides when the app's window maps, on the home gesture or lock; a
 // failed launch shows "Android apps unavailable" and the reason for a moment.
+// Never a silent wait: while Android boots the bar fills (Android.startPercent,
+// an estimate from the last boot) under "Starting Android…" / "Loading
+// Android…"; installing the store on its first launch and opening the app show
+// their own line over a moving thumb.
 import QtQuick
 import Tessera.Core
 
@@ -18,10 +22,20 @@ Item {
     readonly property bool shown: packageName !== "" && !ShellState.locked
     readonly property var appInfo: Android.apps.find(a => a.packageName === packageName) || ({})
     readonly property string label: appInfo.label || packageName
+    // The store is installed into Android the first time it is opened.
+    readonly property bool installing: !failed && packageName === Android.storePackageName
+                                       && Android.storeState === "installing"
+                                       && (Android.state === "running" || Android.state === "starting")
     readonly property string statusLine: failed ? "Android apps unavailable"
+                                       : installing && Android.state === "running" ? "Installing " + label + "…"
                                        : Android.state === "running" ? "Opening " + label + "…"
-                                       : Android.state === "starting" ? "Starting Android…"
+                                       : Android.state === "starting" ? (Android.startMessage !== "" ? Android.startMessage : "Starting Android…")
                                        : Android.statusText
+    // The bar shows how far the boot is; afterwards (installing, opening) a thumb keeps moving.
+    readonly property bool determinate: !failed && Android.state === "starting"
+    readonly property real progress: determinate ? Android.startPercent / 100 : 0
+    onProgressChanged: fill.animateTo(progress)
+    onDeterminateChanged: if (!determinate) fill.snapTo(0)
     property string _failedPackage: ""
 
     function clearFailure() {
@@ -118,7 +132,7 @@ Item {
                 text: root.failureText
             }
 
-            // Indeterminate progress: a short thumb springing between the ends.
+            // Boot progress (a bar that fills), then a short thumb springing between the ends.
             Rectangle {
                 id: track
                 objectName: "androidSplashProgress"
@@ -130,6 +144,16 @@ Item {
                 visible: !root.failed
 
                 Rectangle {
+                    objectName: "androidSplashProgressFill"
+                    visible: root.determinate
+                    width: Math.max(height, track.width * Motion.clamp(fill.value, 0, 1))
+                    height: track.height
+                    radius: height / 2
+                    color: Theme.accent
+                }
+                Rectangle {
+                    objectName: "androidSplashProgressThumb"
+                    visible: !root.determinate
                     width: track.width * 0.3
                     height: track.height
                     radius: height / 2
@@ -141,6 +165,12 @@ Item {
         }
     }
 
+    SpringValue {
+        id: fill
+        objectName: "androidSplashFill"
+        preset: Motion.smooth
+        value: 0
+    }
     SpringValue {
         id: sweep
         preset: Motion.smooth

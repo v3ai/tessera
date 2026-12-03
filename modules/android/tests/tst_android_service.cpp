@@ -363,11 +363,186 @@ private Q_SLOTS:
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("app store not installed")));
         QVERIFY(android()->setup(QStringLiteral("vanilla")));
         QTRY_COMPARE(android()->storeState(), QStringLiteral("failed"));
-        QCOMPARE(android()->appCount(), 3);
+        // Not installed, but its launcher is there: opening it would install it.
+        QCOMPARE(android()->appCount(), 4);
+        QVERIFY(mock->isPlaceholder(AndroidService::storePackage()));
         android()->startSession();
         QTRY_COMPARE(android()->state(), QStringLiteral("running"));
         QTRY_COMPARE_WITH_TIMEOUT(android()->storeState(), QStringLiteral("installed"), 15000);
         QCOMPARE(android()->appCount(), 4);
+        QVERIFY(!mock->isPlaceholder(AndroidService::storePackage()));
+    }
+
+    // ---------------------------------------------------------------- out of the box
+
+    // First boot: Android is set up from the packaged images and not running; F-Droid has its
+    // launcher. Opening it boots Android, installs the store, then opens it.
+    void firstBootStoreInstallsWhenFirstOpened()
+    {
+        android()->mockFirstBoot();
+        android()->setMockBootMs(60);
+        auto *mock = qobject_cast<MockAndroidBackend *>(android()->backend());
+        QCOMPARE(android()->state(), QStringLiteral("stopped"));
+        QVERIFY(android()->bundled());
+        QVERIFY(android()->enabled());
+        QCOMPARE(android()->appCount(), 4);
+        QVERIFY(mock->isPlaceholder(AndroidService::storePackage()));
+        QCOMPARE(android()->app(AndroidService::storePackage()).value(QStringLiteral("label")).toString(), QStringLiteral("F-Droid"));
+        // Nothing starts by itself: Android costs nothing until an app is opened.
+        QTest::qWait(150);
+        QCOMPARE(android()->state(), QStringLiteral("stopped"));
+        QCOMPARE(android()->storeState(), QString());
+
+        QSignalSpy failed(android(), &AndroidService::launchFailed);
+        QStringList storeStates;
+        QObject guard;
+        connect(android(), &AndroidService::storeStateChanged, &guard, [&] {
+            storeStates << android()->storeState();
+            // While it installs the launch is still pending (the splash is up) and no window yet.
+            if (android()->storeState() == u"installing") {
+                QCOMPARE(android()->pendingLaunch(), AndroidService::storePackage());
+                QCOMPARE(windowOf(AndroidService::storePackage()), -1);
+            }
+        });
+        android()->launchApp(AndroidService::storePackage());
+        QCOMPARE(android()->state(), QStringLiteral("starting"));
+        QCOMPARE(android()->pendingLaunch(), AndroidService::storePackage());
+        QTRY_VERIFY(windowOf(AndroidService::storePackage()) >= 0);
+        QCOMPARE(storeStates, (QStringList{QStringLiteral("installing"), QStringLiteral("installed")}));
+        QVERIFY(!mock->isPlaceholder(AndroidService::storePackage()));
+        QCOMPARE(android()->pendingLaunch(), QString());
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(android()->appCount(), 4);
+    }
+
+    // Another app opened first does not wait for the store; the store is installed behind it.
+    void firstBootOtherAppsDoNotWaitForTheStore()
+    {
+        android()->mockFirstBoot();
+        android()->launchApp(QStringLiteral("com.example.chat"));
+        QTRY_VERIFY(windowOf(QStringLiteral("com.example.chat")) >= 0);
+        QCOMPARE(android()->pendingLaunch(), QString()); // opened: nothing waits for the store
+        QTRY_COMPARE_WITH_TIMEOUT(android()->storeState(), QStringLiteral("installed"), 15000);
+        // Opening the store now is an ordinary launch.
+        android()->launchApp(AndroidService::storePackage());
+        QTRY_VERIFY(windowOf(AndroidService::storePackage()) >= 0);
+    }
+
+    // The install failing on that first open says so on the splash instead of waiting for ever.
+    void firstOpenOfTheStoreFailsWithAReason()
+    {
+        android()->mockFirstBoot();
+        QObject guard;
+        connect(android(), &AndroidService::stateChanged, &guard, [] {
+            if (android()->state() == u"running")
+                android()->setMockFailNext(QStringLiteral("Not enough storage"));
+        });
+        QSignalSpy failed(android(), &AndroidService::launchFailed);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("app store not installed")));
+        android()->launchApp(AndroidService::storePackage());
+        QTRY_COMPARE(failed.count(), 1);
+        QCOMPARE(failed.at(0).at(0).toString(), AndroidService::storePackage());
+        QCOMPARE(failed.at(0).at(1).toString(), QStringLiteral("F-Droid could not be installed: Not enough storage"));
+        QCOMPARE(android()->pendingLaunch(), QString());
+        QCOMPARE(windowOf(AndroidService::storePackage()), -1);
+        QCOMPARE(android()->storeState(), QStringLiteral("failed"));
+    }
+
+    // Android not initialised although its images are part of the system (the first-boot unit did
+    // not run): the service sets it up by itself, once, and starts nothing.
+    void setsItselfUpFromPackagedImages()
+    {
+        android()->mockReset(QStringLiteral("not-installed"));
+        android()->setMockStepMs(5);
+        auto *mock = qobject_cast<MockAndroidBackend *>(android()->backend());
+        android()->refresh();
+        QCOMPARE(android()->state(), QStringLiteral("not-installed")); // no packaged images: nothing by itself
+        mock->bundled = true;
+        mock->storeApkPath = QStringLiteral("/usr/share/tessera/android/store/F-Droid.apk");
+        QSignalSpy progress(android(), &AndroidService::setupProgress);
+        android()->refresh();
+        QCOMPARE(android()->state(), QStringLiteral("installing"));
+        QTRY_COMPARE(android()->state(), QStringLiteral("stopped"));
+        QCOMPARE(android()->variant(), QStringLiteral("vanilla"));
+        QVERIFY(progress.count() >= 3);
+        QCOMPARE(progress.at(1).at(1).toString(), QStringLiteral("Preparing Android"));
+        // The store has its launcher; Android was not started for it.
+        QVERIFY(mock->isPlaceholder(AndroidService::storePackage()));
+        QTest::qWait(150);
+        QCOMPARE(android()->state(), QStringLiteral("stopped"));
+        QCOMPARE(android()->storeState(), QString());
+        // A setup the user asks for afterwards still brings the store in at once.
+    }
+
+    void selfSetupHappensOncePerSession()
+    {
+        android()->mockReset(QStringLiteral("not-installed"));
+        android()->setMockStepMs(5);
+        auto *mock = qobject_cast<MockAndroidBackend *>(android()->backend());
+        mock->bundled = true;
+        android()->setMockFailNext(QStringLiteral("binder is missing"));
+        android()->refresh();
+        QTRY_COMPARE(android()->state(), QStringLiteral("error"));
+        android()->refresh();
+        QTest::qWait(60);
+        QCOMPARE(android()->state(), QStringLiteral("error")); // no loop of failing setups
+        QVERIFY(!android()->installed());
+    }
+
+    // Settings > Android Apps off: the session stops, launches and operations are refused with a
+    // sentence, nothing starts; on again and everything works.
+    void turnedOff()
+    {
+        android()->launchApp(QStringLiteral("com.example.chat"));
+        QTRY_VERIFY(windowOf(QStringLiteral("com.example.chat")) >= 0);
+        QSignalSpy changed(android(), &AndroidService::enabledChanged);
+        android()->setEnabled(false);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(android()->state(), QStringLiteral("stopped"));
+        QCOMPARE(windowOf(QStringLiteral("com.example.chat")), -1);
+        QCOMPARE(android()->statusText(), QStringLiteral("Android apps are turned off"));
+
+        QSignalSpy failed(android(), &AndroidService::launchFailed);
+        android()->launchApp(QStringLiteral("com.example.chat"));
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.at(0).at(1).toString(), QStringLiteral("Android apps are turned off in Settings"));
+        Q_EMIT AppModel::instance()->launched(QStringLiteral("waydroid.com.example.bank"));
+        QCOMPARE(failed.count(), 2);
+        Result r;
+        android()->installApk(QStringLiteral("/tmp/Maps.apk"), r.done());
+        QVERIFY(r.called);
+        QVERIFY(!r.ok);
+        android()->startSession();
+        QTest::qWait(80);
+        QCOMPARE(android()->state(), QStringLiteral("stopped"));
+        QCOMPARE(android()->pendingLaunch(), QString());
+
+        android()->setEnabled(true);
+        QCOMPARE(android()->statusText(), QStringLiteral("Android is not running"));
+        android()->launchApp(QStringLiteral("com.example.chat"));
+        QTRY_VERIFY(windowOf(QStringLiteral("com.example.chat")) >= 0);
+    }
+
+    // The splash's bar: progress while Android boots, forward only, complete when it runs.
+    void bootReportsProgress()
+    {
+        android()->setMockBootMs(400);
+        QList<int> seen;
+        QStringList messages;
+        QObject guard;
+        connect(android(), &AndroidService::startProgressChanged, &guard, [&] {
+            seen << android()->startPercent();
+            if (messages.isEmpty() || messages.last() != android()->startMessage())
+                messages << android()->startMessage();
+        });
+        android()->launchApp(QStringLiteral("com.example.chat"));
+        QCOMPARE(android()->startPercent(), 0);
+        QCOMPARE(android()->startMessage(), QStringLiteral("Starting Android…"));
+        QTRY_COMPARE(android()->state(), QStringLiteral("running"));
+        QVERIFY2(seen.size() >= 3, qPrintable(QString::number(seen.size())));
+        QVERIFY(std::is_sorted(seen.cbegin(), seen.cend()));
+        QCOMPARE(seen.last(), 100);
+        QVERIFY(messages.contains(QStringLiteral("Loading Android…")));
     }
 
     void appIdHelpers()

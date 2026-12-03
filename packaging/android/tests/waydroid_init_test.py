@@ -103,8 +103,11 @@ def main():
 import os, sys, types
 from tools import helpers
 import tools.helpers.http
+import tools.config
 def main():
     args = types.SimpleNamespace(work=os.environ["FAKE_WORK"])
+    print("PREINSTALLED " + ",".join(tools.config.defaults["preinstalled_images_paths"]))
+    print("ARGV " + " ".join(sys.argv[1:]))
     try:
         path = helpers.http.download(args, os.environ["FAKE_URL"], "lineage-VANILLA-waydroid_arm64-system.zip", cache=False)
         print("RESULT " + str(path))
@@ -114,16 +117,18 @@ def main():
         return 1
 """)
         write(lib + "/tools/helpers/__init__.py", "")
+        write(lib + "/tools/config/__init__.py",
+              "defaults = {'preinstalled_images_paths': ['/etc/waydroid-extra/images', '/usr/share/waydroid-extra/images']}\n")
         write(lib + "/tools/helpers/http.py", "def download(*a, **k):\n    raise RuntimeError('the original download ran')\n")
         work = tmp + "/work"
         os.makedirs(work)
 
-        def run(url, lib_dir=lib, path=None):
+        def run(url, lib_dir=lib, path=None, flags=()):
             env = dict(os.environ, FAKE_WORK=work, FAKE_URL=url, TESSERA_WAYDROID_LIB=lib_dir,
                        TESSERA_WAYDROID_STALL="2", TESSERA_WAYDROID_ATTEMPTS="5", TESSERA_WAYDROID_BACKOFF="0.1")
             if path:
                 env["PATH"] = path
-            p = subprocess.Popen([sys.executable, "-u", WRAPPER, "init", "-s", "VANILLA"], env=env,
+            p = subprocess.Popen([sys.executable, "-u", WRAPPER, *flags, "init", "-s", "VANILLA"], env=env,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             lines = []
             first_progress = None
@@ -147,6 +152,8 @@ def main():
         check("resumed with Range, not from zero", Handler.ranges[:2] == [1000 * 1000, 1500 * 1000])
         check("two retries reported", sum(1 for l in lines if "retry=" in l) == 2)
         check("retry says the connection stalled", any("retry=3/5 the connection stalled" in l for l in lines))
+        check("preinstalled images stay waydroid's first choice",
+              "PREINSTALLED /etc/waydroid-extra/images,/usr/share/waydroid-extra/images" in lines)
         check("stage line names the image", any(l.startswith("tessera-android-setup: stage=download image=system total=3000000") for l in lines))
         progress = [l for l in lines if l.startswith("[Downloading]")]
         check("progress lines, one per line", len(progress) >= 3 and all("MB/3.00 MB" in l for l in progress))
@@ -174,6 +181,20 @@ def main():
         os.chmod(fake_bin + "/waydroid", 0o755)
         code, lines, _, _ = run(base + "/system.zip", lib_dir=tmp + "/nowhere", path=fake_bin + ":" + os.environ.get("PATH", ""))
         check("fallback runs plain waydroid", code == 7 and "plain waydroid init -s VANILLA unbuffered=1" in lines)
+
+        # 6. --download: waydroid must not see the packaged images (the Google
+        #    variant next to tessera-android-images), and never gets the flag.
+        code, lines, _, _ = run(base + "/system.zip", flags=("--download",))
+        check("--download succeeds", code == 0 and any(l.startswith("RESULT ") for l in lines))
+        check("--download hides preinstalled images", "PREINSTALLED " in lines)
+        check("--download is not passed on", "ARGV init -s VANILLA" in lines)
+        # Without waydroid's package the plain program would take the packaged
+        # images again: that is an error, not a fallback.
+        code, lines, _, _ = run(base + "/system.zip", lib_dir=tmp + "/nowhere",
+                                path=fake_bin + ":" + os.environ.get("PATH", ""), flags=("--download",))
+        check("--download without the package -> 4, no plain run",
+              code == 4 and not any(l.startswith("plain waydroid") for l in lines)
+              and any(l.startswith("tessera-android-setup: detail=") for l in lines))
 
     server.shutdown()
     return 1 if failures else 0

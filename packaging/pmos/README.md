@@ -131,20 +131,97 @@ models and unit.
 Depends on `waydroid`, `waydroid-systemd`, `waydroid-nftrules`, `waydroid-sensors`,
 `waydroid-sensors-systemd` and `lxc`, and enables `waydroid-container.service`
 (preset + post-install; OpenRC: `rc-update add waydroid-container`). The container
-service waits until Waydroid is initialised. The Android system image (several hundred
-MB) is **not** in the image: Settings downloads it when the user turns Android apps on,
-through
+service waits until Waydroid is initialised.
+
+**Android works out of the box.** The Android system is in the image, as the separate
+package `tessera-android-images` (next section), and `tessera-android` initialises
+Waydroid from it at first boot:
+
+- `tessera-android-init.service` (OpenRC: `/etc/init.d/tessera-android-init`), enabled by
+  the preset and post-install, ordered `Before=waydroid-container.service`, runs
+  `/usr/libexec/tessera/tessera-android-setup firstboot` when
+  `/var/lib/waydroid/waydroid.cfg` does not exist and the packaged images do. That is
+  `waydroid init` with the images used where they are: a few seconds, no network,
+  nothing unpacked. A failure does not stop the boot.
+- If that did not happen, the shell runs the same offline setup at session start
+  (`pkexec ... tessera-android-setup vanilla`, once per session; modules/android).
+- F-Droid has its launcher from the first boot; the shell installs the packaged APK into
+  Android the first time Android runs (opening F-Droid: boot, install, open, with the
+  launch splash saying which).
+- Nothing Android runs until an Android app is opened, and the session stops five
+  minutes after the last Android window closed.
+
+Settings > Android Apps still does everything by hand through
 
 ```sh
 pkexec /usr/libexec/tessera/tessera-android-setup vanilla   # or gapps
 ```
 
-which runs `waydroid init -s VANILLA|GAPPS` (`-f` to switch variants) and restarts the
-container. polkit action `org.tessera.android.setup`
+`vanilla` uses the packaged images when they are installed (offline; images an earlier
+download left in `/var/lib/waydroid/images` are deleted), else downloads them. `gapps`
+(Android with Google apps) is always a download to `/var/lib/waydroid/images`: Google's
+apps cannot be redistributed, so they are never in a Tessera package or image. Waydroid
+1.6 always prefers preinstalled images, whatever `-s GAPPS` or `-i` say, so for that
+download the helper calls `tessera-waydroid-init --download`, which empties Waydroid's
+list of preinstalled locations for that one run; `waydroid.cfg` then points at the
+downloaded images and later plain `waydroid` runs (session, upgrade) follow it. The
+packaged images stay installed, so switching back to `vanilla` is offline again.
+
+polkit action `org.tessera.android.setup`
 (`/usr/share/polkit-1/actions/org.tessera.android.policy`); the rule
 `50-tessera-android.rules` allows it without a password for the user of the active
 local session. Output and exit codes: `docs/core-requests/packaging.md`
 ("Interfaces packaging provides").
+
+### The Android system: tessera-android-images
+
+`packaging/pmos/tessera-android-images/APKBUILD`, its own aport (not a subpackage of
+`tessera`, so the 1 GB of images is repackaged only when its version changes;
+`build-local.sh` builds it without `--force`). aarch64 only. `postmarketos-ui-tessera`
+lists it in `_pmb_recommends`: `pmbootstrap install` puts it in the image, and
+`sudo apk del tessera-android-images` gives the space back on a phone that does not
+want Android (Settings then offers the download again).
+
+| Installed file | What | Pinned source |
+|---|---|---|
+| `/usr/share/waydroid-extra/images/system.img` (1.99 GB) | Waydroid VANILLA system, LineageOS 20.0 (Android 13), arm64, build 20260927, no Google apps | `lineage-20.0-20260927-VANILLA-waydroid_arm64-system.zip` from Waydroid's SourceForge files, the newest entry of `https://ota.waydro.id/system/lineage/waydroid_arm64/VANILLA.json` |
+| `/usr/share/waydroid-extra/images/vendor.img` (0.42 GB) | Waydroid MAINLINE vendor (mainline-kernel phones) | `lineage-20.0-20261022-MAINLINE-waydroid_arm64-vendor.zip`, `.../vendor/waydroid_arm64/MAINLINE.json` |
+| `/usr/share/tessera/android/store/F-Droid.apk` (12.8 MB) | F-Droid client, version code 2000053 | `https://f-droid.org/repo/org.fdroid.fdroid_2000053.apk` |
+| `/usr/share/licenses/tessera-android-images/SOURCES` | origins, licences, source code links | `packaging/pmos/tessera-android-images/SOURCES` |
+
+All three are fetched in `source=` at build time with sha512 sums; `prepare()` also checks
+the SHA-256 values Waydroid's index publishes (`id`) and the F-Droid SHA-256 that
+`tessera-android-setup` pins (the helper uses a packaged APK only when it has that
+checksum, so both pins move together). `/usr/share/waydroid-extra/images` is where
+`waydroid init` looks for preinstalled images: it uses them in place (no second copy in
+`/var/lib/waydroid`) and turns Android's own system updater off
+(`waydroid.updater.disabled`), so the Android system is updated by updating this package.
+
+Size: the apk is 989 MB, 2.43 GB installed. In the release image the two images compress
+to 767 MB with `zstd -19`, so `fairphone-fp4.img.zst` grows from 642 MB (0.3.7) to about
+1.42 GB; GitHub's limit per release asset is 2 GiB. The unpacked rootfs image grows by
+2.4 GB.
+
+Licences and source code (details in `SOURCES`, which ships in the package):
+
+- The images are LineageOS 20.0 built by the Waydroid project, redistributed unmodified.
+  Mostly Apache-2.0 (AOSP), with GPL-2.0, LGPL-2.1, BSD and MIT components; no kernel.
+  The notices are inside the images (Android: Settings > About phone > Legal
+  information). Sources: `https://github.com/LineageOS/android` (branch `lineage-20.0`,
+  the repo manifest) and `https://github.com/waydroid` (Waydroid's changes and
+  manifests); how to rebuild: `https://docs.waydro.id/development/compile-waydroid-lineage-os-based-images`.
+- F-Droid is GPL-3.0-or-later; the APK is the one F-Droid signed. Source of exactly this
+  build: `https://f-droid.org/repo/org.fdroid.fdroid_2000053_src.tar.gz`.
+- Passing on GPL binaries obliges whoever publishes the image to make the corresponding
+  source available. Today that is done by pointing at the upstream source locations
+  above, which is what GPL-3.0 6(d) allows for F-Droid as long as those stay reachable;
+  for the GPL-2.0 parts of the Android images a distributor is on the safe side with a
+  copy of the sources next to the release (or a written offer). `SOURCES` carries a
+  contact for source requests. Decide before a public (non-prerelease) release whether
+  to mirror the source tarballs.
+- No Google apps or services are in the images (VANILLA). GAPPS must never be added here.
+
+To update the Android system: see the comment at the top of the APKBUILD.
 
 ## Time
 

@@ -2,7 +2,7 @@
 maintainer="Tessera developers <tessera@example.invalid>"
 pkgname=postmarketos-ui-tessera
 pkgver=0.1.0
-pkgrel=4
+pkgrel=5
 pkgdesc="(Wayland) Vera, a touch-first phone shell (experimental)"
 url="https://example.invalid/tessera" # placeholder until the project is published
 arch="noarch"
@@ -67,8 +67,13 @@ depends="
 	"
 # foot comes with tessera-app-bash: the Bash app runs in it, and foot's own
 # launchers are hidden in favour of Bash.
+# tessera-android-images: the Android system (no Google apps) and F-Droid for
+# tessera-android, 1 GB compressed / 2.4 GB installed, aarch64 only. A
+# recommendation so that `apk del tessera-android-images` gives the space back
+# (Android apps then need the download in Settings).
 _pmb_recommends="
 	gnome-text-editor
+	tessera-android-images
 	"
 # video: backlight/flashlight, input: evdev fallback, feedbackd: haptics.
 _pmb_groups="

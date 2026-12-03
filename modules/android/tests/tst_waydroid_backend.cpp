@@ -50,7 +50,16 @@ app)
         exit 0 ;;
     remove) rm -f "$FAKE_APPS_DIR/waydroid.$3.desktop"; exit 0 ;;
     launch) exit 0 ;;
-    list) printf 'Name: Fake Maps\npackageName: com.example.fakemaps\n'; exit 0 ;;
+    list)
+        # What Android has installed: the launchers with an icon (one written ahead of its app has none).
+        printf 'Name: Settings\npackageName: com.android.settings\n'
+        for f in "$FAKE_APPS_DIR"/waydroid.*.desktop; do
+            [ -f "$f" ] || continue
+            grep -q '^Icon=' "$f" || continue
+            p="${f##*/waydroid.}"
+            printf 'Name: App\npackageName: %s\n' "${p%.desktop}"
+        done
+        exit 0 ;;
     esac ;;
 prop)
     case "$2" in get) echo "false"; exit 0 ;; set) exit 0 ;; esac ;;
@@ -67,6 +76,17 @@ finish() {
     printf '[waydroid]\nimages_path = %s\nsystem_ota = https://ota.example/system/lineage/waydroid_arm64/VANILLA.json\n' "$FAKE_IMAGES_DIR" > "$TESSERA_WAYDROID_CFG"
 }
 case "${FAKE_SETUP_MODE:-}" in
+bundled)
+    # The packaged helper with tessera-android-images installed: no download.
+    echo "helper $1" >> "$FAKE_WAYDROID_DIR/calls.log"
+    echo "tessera-android-setup: stage=init variant=$1 source=bundled"
+    sleep 0.2
+    printf '[waydroid]\nimages_path = %s\nsystem_ota = None\nvendor_ota = None\n' "$TESSERA_ANDROID_BUNDLED_DIR" > "$TESSERA_WAYDROID_CFG"
+    echo "tessera-android-setup: stage=container"
+    echo "tessera-android-setup: stage=store"
+    echo "tessera-android-setup: store=ready $TESSERA_ANDROID_BUNDLED_STORE_APK"
+    echo "tessera-android-setup: stage=done"
+    exit 0 ;;
 packaged)
     # What the packaged helper prints, with plain waydroid behind it: progress separated by
     # carriage returns and no line end, then a pause while the download runs.
@@ -207,7 +227,37 @@ private Q_SLOTS:
         qunsetenv("FAKE_SESSION_HANG");
         qunsetenv("TESSERA_ANDROID_START_TIMEOUT_MS");
         QFile::remove(path(QStringLiteral("state/calls.log")));
+        // No packaged images or store unless a test puts them there (never the host's).
+        setEnv("TESSERA_ANDROID_BUNDLED_DIR", path(QStringLiteral("usr/share/waydroid-extra/images")));
+        setEnv("TESSERA_ANDROID_BUNDLED_STORE_APK", path(QStringLiteral("usr/store/F-Droid.apk")));
+        QDir(path(QStringLiteral("usr"))).removeRecursively();
+        QDir(path(QStringLiteral("images"))).removeRecursively();
+        QFile::remove(path(QStringLiteral("var/waydroid.cfg")));
+        for (const QString &f : QDir(path(QStringLiteral("apps"))).entryList({QStringLiteral("waydroid.*.desktop")}))
+            QFile::remove(path(QStringLiteral("apps/") + f));
     }
+
+private:
+    // tessera-android-images is installed: the images and the store APK are part of the system.
+    void packagedImages()
+    {
+        QVERIFY(QDir().mkpath(path(QStringLiteral("usr/share/waydroid-extra/images"))));
+        QVERIFY(QDir().mkpath(path(QStringLiteral("usr/store"))));
+        QVERIFY(touch(path(QStringLiteral("usr/share/waydroid-extra/images/system.img"))));
+        QVERIFY(touch(path(QStringLiteral("usr/share/waydroid-extra/images/vendor.img"))));
+        QVERIFY(touch(path(QStringLiteral("usr/store/F-Droid.apk"))));
+    }
+    // ... and the first boot initialised Waydroid from them (what `waydroid init` writes then).
+    void firstBootConfig()
+    {
+        packagedImages();
+        QFile cfg(path(QStringLiteral("var/waydroid.cfg")));
+        QVERIFY(cfg.open(QIODevice::WriteOnly));
+        cfg.write(QStringLiteral("[waydroid]\narch = arm64\nimages_path = %1\nsystem_ota = None\nvendor_ota = None\n")
+                      .arg(path(QStringLiteral("usr/share/waydroid-extra/images"))).toUtf8());
+    }
+
+private Q_SLOTS:
 
     // ---------------------------------------------------------------- parsers
 
@@ -222,6 +272,56 @@ private Q_SLOTS:
         QCOMPARE(WaydroidBackend::variantFromConfig(QStringLiteral("system_ota = https://x/VANILLA.json")), QStringLiteral("vanilla"));
         QCOMPARE(WaydroidBackend::variantFromConfig(QStringLiteral("[waydroid]\narch = arm64\n")), QString());
         QCOMPARE(WaydroidBackend::imagesPathFromConfig(QStringLiteral("[waydroid]\n")), QString());
+        // Preinstalled images have no channel; the ones Tessera ships are without Google apps.
+        const QString packaged = QStringLiteral("[waydroid]\narch = arm64\nimages_path = /usr/share/waydroid-extra/images\n"
+                                                "system_ota = None\nvendor_ota = None\n");
+        QCOMPARE(WaydroidBackend::variantFromConfig(packaged), QStringLiteral("vanilla"));
+        QCOMPARE(WaydroidBackend::variantFromConfig(QStringLiteral("images_path = /var/lib/waydroid/images\nsystem_ota = None\n")),
+                 QString());
+    }
+
+    void parsesAppList()
+    {
+        const QString out = QStringLiteral("[12:00:00] something\nName: F-Droid\npackageName: org.fdroid.fdroid\ncategories:\n"
+                                           "\tandroid.intent.category.LAUNCHER\nName: Files\n  packageName: com.android.documentsui  \n");
+        QCOMPARE(WaydroidBackend::packagesFromAppList(out),
+                 (QStringList{QStringLiteral("org.fdroid.fdroid"), QStringLiteral("com.android.documentsui")}));
+        QVERIFY(WaydroidBackend::packagesFromAppList(QStringLiteral("WayDroid session is stopped\n")).isEmpty());
+    }
+
+    // The splash's bar: forward only, near the end at the expected time, never full by itself.
+    void bootEstimate()
+    {
+        QCOMPARE(WaydroidBackend::bootPercent(0, 20000), 0);
+        int last = 0;
+        for (int t = 0; t <= 200000; t += 500) {
+            const int p = WaydroidBackend::bootPercent(t, 20000);
+            QVERIFY(p >= last);
+            QVERIFY(p <= 95);
+            last = p;
+        }
+        QVERIFY(WaydroidBackend::bootPercent(5000, 20000) > 40);
+        QVERIFY(WaydroidBackend::bootPercent(20000, 20000) >= 88);
+        QCOMPARE(WaydroidBackend::bootPercent(200000, 20000), 95);
+        QCOMPARE(WaydroidBackend::bootPercent(1000, 0), 95); // nonsense expectation: no crash
+    }
+
+    // Setup from the packaged images: no "download" wording, straight to the container.
+    void progressOfABundledSetup()
+    {
+        WaydroidBackend::SetupProgress p;
+        QVERIFY(p.feed(QStringLiteral("tessera-android-setup: stage=init variant=vanilla source=bundled")));
+        QCOMPARE(p.message, QStringLiteral("Preparing Android"));
+        QVERIFY(p.percent >= 30);
+        QVERIFY(p.feed(QStringLiteral("tessera-android-setup: stage=container")));
+        QVERIFY(p.feed(QStringLiteral("tessera-android-setup: stage=store")));
+        QVERIFY(!p.feed(QStringLiteral("tessera-android-setup: store=ready /usr/share/tessera/android/store/F-Droid.apk")));
+        QCOMPARE(p.storeApk, QStringLiteral("/usr/share/tessera/android/store/F-Droid.apk"));
+        QVERIFY(p.feed(QStringLiteral("tessera-android-setup: stage=done")));
+        QCOMPARE(p.percent, 100);
+        WaydroidBackend::SetupProgress d;
+        QVERIFY(d.feed(QStringLiteral("tessera-android-setup: stage=init variant=gapps source=download")));
+        QCOMPARE(d.message, QStringLiteral("Contacting the download server"));
     }
 
     void parsesStatus()
@@ -621,6 +721,153 @@ private Q_SLOTS:
         svc.stopSession();
         QTRY_COMPARE(svc.state(), QStringLiteral("stopped"));
         QTRY_VERIFY_WITH_TIMEOUT(calls().contains(u"session stop"), 20000); // the stop runs as its own process after the state change
+    }
+
+    // ---------------------------------------------------------------- packaged images
+
+    // What a phone looks like after its first boot: Waydroid initialised from the packaged images
+    // (no download, nothing for the user to do), Android not running, F-Droid on the home screen.
+    // Opening it boots Android, installs the packaged APK, then opens it.
+    void firstBootIsReadyWithoutADownload()
+    {
+        firstBootConfig();
+        AndroidService svc(new WaydroidBackend);
+        svc.setIdleStopMs(0);
+        QCOMPARE(svc.state(), QStringLiteral("stopped"));
+        QCOMPARE(svc.variant(), QStringLiteral("vanilla"));
+        QVERIFY(svc.installed());
+        QVERIFY(svc.bundled());
+        QVERIFY(svc.enabled());
+        QCOMPARE(svc.backend()->storeApk(), path(QStringLiteral("usr/store/F-Droid.apk")));
+        // The store's launcher is there before Android ever ran.
+        QTRY_COMPARE(svc.appCount(), 1);
+        const QString launcher = path(QStringLiteral("apps/waydroid.org.fdroid.fdroid.desktop"));
+        QVERIFY(QFile::exists(launcher));
+        const QVariantMap store = svc.app(AndroidService::storePackage());
+        QCOMPARE(store.value(QStringLiteral("label")).toString(), QStringLiteral("F-Droid"));
+        QCOMPARE(store.value(QStringLiteral("icon")).toString(), QStringLiteral(":/qt/qml/Tessera/Android/assets/store.svg"));
+        // Nothing runs and nothing was set up or downloaded for it.
+        QTest::qWait(150);
+        QCOMPARE(svc.state(), QStringLiteral("stopped"));
+        QVERIFY(!calls().contains(u"session start"));
+        QVERIFY(!calls().contains(u"helper"));
+        QCOMPARE(svc.storeState(), QString());
+
+        // Android does not have the app yet, whatever the launcher list says.
+        bool answered = false, there = true;
+        svc.backend()->queryPackage(AndroidService::storePackage(), [&](bool installed) {
+            answered = true;
+            there = installed;
+        });
+        QTRY_VERIFY(answered);
+        QVERIFY(!there);
+        QFile::remove(path(QStringLiteral("state/calls.log")));
+
+        QSignalSpy progress(&svc, &AndroidService::startProgressChanged);
+        svc.launchApp(AndroidService::storePackage());
+        QCOMPARE(svc.state(), QStringLiteral("starting"));
+        QCOMPARE(svc.pendingLaunch(), AndroidService::storePackage());
+        QCOMPARE(svc.startMessage(), QStringLiteral("Starting Android…"));
+        QTRY_COMPARE(svc.state(), QStringLiteral("running"));
+        QVERIFY(progress.count() >= 2);
+        QCOMPARE(svc.startPercent(), 100);
+        svc.backend()->queryPackage(AndroidService::storePackage(), [&](bool installed) {
+            answered = true;
+            there = installed;
+        });
+        QTRY_COMPARE(svc.storeState(), QStringLiteral("installed"));
+        QVERIFY(answered);
+        QVERIFY(!there);
+        const QString install = u"app install " + path(QStringLiteral("usr/store/F-Droid.apk"));
+        QTRY_VERIFY(calls().contains(u"app launch org.fdroid.fdroid"));
+        const QString log = calls();
+        QVERIFY(log.contains(install));
+        QVERIFY(log.indexOf(install) < log.indexOf(u"app launch org.fdroid.fdroid"));
+        QCOMPARE(log.count(u"app launch org.fdroid.fdroid"), 1); // not before it was installed
+        there = false;
+        svc.backend()->queryPackage(AndroidService::storePackage(), [&](bool installed) { there = installed; });
+        QTRY_VERIFY(there);
+
+        // The next session neither installs nor asks again.
+        svc.cancelPendingLaunch();
+        svc.stopSession();
+        QTRY_COMPARE(svc.state(), QStringLiteral("stopped"));
+        QFile::remove(path(QStringLiteral("state/calls.log")));
+        svc.launchApp(AndroidService::storePackage());
+        QTRY_COMPARE(svc.state(), QStringLiteral("running"));
+        QTRY_VERIFY(calls().contains(u"app launch org.fdroid.fdroid"));
+        QVERIFY(!calls().contains(u"app install"));
+        svc.cancelPendingLaunch();
+        svc.stopSession();
+        QTRY_COMPARE(svc.state(), QStringLiteral("stopped"));
+    }
+
+    // The first-boot unit did not run (or failed): the shell runs the same offline setup by itself
+    // at session start, once, and does not boot Android for it.
+    void setsItselfUpFromPackagedImages()
+    {
+        packagedImages();
+        qputenv("FAKE_SETUP_MODE", "bundled");
+        AndroidService svc(new WaydroidBackend);
+        svc.setIdleStopMs(0);
+        QCOMPARE(svc.state(), QStringLiteral("not-installed"));
+        QVERIFY(svc.bundled());
+        QSignalSpy progress(&svc, &AndroidService::setupProgress);
+        QTRY_COMPARE(svc.state(), QStringLiteral("installing"));
+        QTRY_COMPARE(svc.state(), QStringLiteral("stopped"));
+        QCOMPARE(svc.variant(), QStringLiteral("vanilla"));
+        QVERIFY(calls().contains(u"helper vanilla"));
+        bool preparing = false;
+        for (const auto &p : progress)
+            preparing = preparing || p.at(1).toString() == u"Preparing Android";
+        QVERIFY(preparing);
+        QTRY_VERIFY(QFile::exists(path(QStringLiteral("apps/waydroid.org.fdroid.fdroid.desktop"))));
+        QTest::qWait(150);
+        QCOMPARE(svc.state(), QStringLiteral("stopped"));
+        QVERIFY(!calls().contains(u"session start"));
+        QCOMPARE(calls().count(u"helper"), 1);
+    }
+
+    // Without the package nothing sets itself up: that would be a download nobody asked for.
+    void noSelfSetupWithoutPackagedImages()
+    {
+        qputenv("FAKE_SETUP_MODE", "bundled");
+        AndroidService svc(new WaydroidBackend);
+        QVERIFY(!svc.bundled());
+        QTest::qWait(150);
+        QCOMPARE(svc.state(), QStringLiteral("not-installed"));
+        QVERIFY(!calls().contains(u"helper"));
+        QVERIFY(!QFile::exists(path(QStringLiteral("apps/waydroid.org.fdroid.fdroid.desktop"))));
+    }
+
+    // Turned off in Settings: set up, but nothing starts, and nothing sets itself up either.
+    void turnedOffStartsNothing()
+    {
+        firstBootConfig();
+        AndroidService svc(new WaydroidBackend);
+        svc.setIdleStopMs(0);
+        QSignalSpy failed(&svc, &AndroidService::launchFailed);
+        svc.setEnabled(false);
+        QCOMPARE(svc.statusText(), QStringLiteral("Android apps are turned off"));
+        svc.launchApp(AndroidService::storePackage());
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.at(0).at(1).toString(), AndroidService::disabledText());
+        svc.startSession();
+        Result r;
+        svc.installApk(path(QStringLiteral("Maps.apk")), r.done());
+        QVERIFY(r.called);
+        QVERIFY(!r.ok);
+        QTest::qWait(100);
+        QCOMPARE(svc.state(), QStringLiteral("stopped"));
+        QVERIFY(!calls().contains(u"session start"));
+        // On again: it works.
+        svc.setEnabled(true);
+        svc.startSession();
+        QTRY_COMPARE(svc.state(), QStringLiteral("running"));
+        // Turning it off stops the session that runs.
+        svc.setEnabled(false);
+        QTRY_COMPARE(svc.state(), QStringLiteral("stopped"));
+        QTRY_VERIFY_WITH_TIMEOUT(calls().contains(u"session stop"), 20000);
     }
 
     void sessionThatDiesIsAnError()

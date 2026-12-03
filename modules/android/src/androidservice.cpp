@@ -27,10 +27,13 @@ const QString kPrefix = QStringLiteral("waydroid.");
 const QString kStorePackage = QStringLiteral("org.fdroid.fdroid");
 // Our own drawing (modules/android/assets/store.svg), not the app's icon.
 const QString kStoreIcon = QStringLiteral(":/qt/qml/Tessera/Android/assets/store.svg");
+const QString kStoreLabel = QStringLiteral("F-Droid");
 constexpr int kStoreAttempts = 3;
 } // namespace
 
 QString AndroidService::storePackage() { return kStorePackage; }
+
+QString AndroidService::disabledText() { return QStringLiteral("Android apps are turned off in Settings"); }
 
 QString AndroidService::iconOverride(const QString &packageName)
 {
@@ -65,6 +68,16 @@ AndroidService::AndroidService(AndroidBackend *backend, QObject *parent)
         if (state() == u"installing")
             Q_EMIT statusTextChanged();
     });
+
+    connect(m_backend, &AndroidBackend::startProgress, this, [this](int percent, const QString &message) {
+        percent = qBound(0, percent, 100);
+        if (percent == m_startPercent && message == m_startMessage)
+            return;
+        m_startPercent = percent;
+        m_startMessage = message;
+        Q_EMIT startProgressChanged();
+    });
+    m_enabled = disabledMarker().isEmpty() || !QFileInfo::exists(disabledMarker());
 
     m_idleTimer.setSingleShot(true);
     connect(&m_idleTimer, &QTimer::timeout, this, [this] {
@@ -109,6 +122,12 @@ AndroidService::AndroidService(AndroidBackend *backend, QObject *parent)
     connect(AppModel::instance(), &AppModel::launched, this, &AndroidService::onAppLaunched);
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { m_backend->shutdown(); });
     recountWindows();
+    // Once the event loop runs: set Android up from the packaged images if the first boot did
+    // not, and give the store its launcher.
+    QTimer::singleShot(0, this, [this] {
+        considerAutoSetup();
+        updateStoreLauncher();
+    });
 }
 
 AndroidService::~AndroidService()
@@ -156,6 +175,8 @@ QString AndroidService::statusText() const
         return QStringLiteral("Android is not set up");
     if (s == u"installing")
         return m_setupMessage.isEmpty() ? QStringLiteral("Setting up Android…") : m_setupMessage;
+    if (!m_enabled && s != u"error")
+        return QStringLiteral("Android apps are turned off");
     if (s == u"stopped")
         return QStringLiteral("Android is not running");
     if (m_storeState == u"installing" && (s == u"starting" || s == u"running"))
@@ -253,6 +274,19 @@ void AndroidService::mockReset(const QString &st)
     m_storeTimer.stop();
     m_storeDone = false;
     m_storeAttempts = 0;
+    m_storeQuery = false;
+    m_storeHeld = false;
+    m_autoSetupTried = false;
+    m_autoSetup = false;
+    if (!m_enabled) {
+        m_enabled = true;
+        Q_EMIT enabledChanged();
+    }
+    if (m_startPercent != 0 || !m_startMessage.isEmpty()) {
+        m_startPercent = 0;
+        m_startMessage.clear();
+        Q_EMIT startProgressChanged();
+    }
     setStoreState(QString());
     m_mock->stepMs = 300;
     m_mock->bootMs = 1500;
@@ -263,6 +297,28 @@ void AndroidService::mockReset(const QString &st)
     m_idleTimer.stop();
     Q_EMIT idleTimerActiveChanged();
     updateIdle();
+}
+
+void AndroidService::mockFirstBoot()
+{
+    if (!m_mock)
+        return;
+    mockReset(QStringLiteral("stopped"));
+    m_mock->firstBoot();
+    updateStoreLauncher();
+}
+
+void AndroidService::mockSetInstallMs(int ms)
+{
+    if (m_mock)
+        m_mock->installMs = qMax(0, ms);
+}
+
+void AndroidService::refresh()
+{
+    m_backend->probe();
+    considerAutoSetup();
+    updateStoreLauncher();
 }
 
 // ------------------------------------------------------------------ helpers
@@ -289,13 +345,84 @@ bool AndroidService::setup(const QString &v)
     m_setupPercent = 0;
     m_setupMessage.clear();
     Q_EMIT setupProgressChanged();
+    m_autoSetup = false; // the user's (or a client's) own setup
     m_backend->setup(v);
     return true;
 }
 
 void AndroidService::startSession()
 {
+    if (!m_enabled)
+        return;
     m_backend->startSession();
+}
+
+// ------------------------------------------------------------------ on / off
+
+QString AndroidService::disabledMarker() const
+{
+    if (Session::instance()->ephemeral())
+        return QString();
+    return Session::instance()->dataDir() + QStringLiteral("/android-disabled");
+}
+
+void AndroidService::setEnabled(bool on)
+{
+    if (m_enabled == on)
+        return;
+    m_enabled = on;
+    const QString marker = disabledMarker();
+    if (!marker.isEmpty()) {
+        if (on) {
+            QFile::remove(marker);
+        } else {
+            QDir().mkpath(QFileInfo(marker).absolutePath());
+            QFile f(marker);
+            if (f.open(QIODevice::WriteOnly))
+                f.close();
+        }
+    }
+    qCInfo(lcWaydroid) << "Android apps turned" << (on ? "on" : "off");
+    if (!on) {
+        if (!m_pending.isEmpty())
+            setPending(QString(), false);
+        failQueue(disabledText());
+        m_idleTimer.stop();
+        m_backend->stopSession();
+    }
+    Q_EMIT enabledChanged();
+    Q_EMIT statusTextChanged();
+    emitPropertiesChanged();
+    if (on) {
+        considerAutoSetup();
+        updateStoreLauncher();
+    }
+    updateIdle();
+}
+
+// The first boot initialises Waydroid from the packaged images (tessera-android-init). When it
+// did not (an image built without the unit, a failure that early), do it now, once per session:
+// the same offline setup, through the same helper.
+void AndroidService::considerAutoSetup()
+{
+    if (!m_enabled || m_autoSetupTried || state() != u"not-installed" || !m_backend->bundledImages())
+        return;
+    m_autoSetupTried = true;
+    qCInfo(lcWaydroid) << "Android is not initialised: setting it up from the packaged images";
+    m_setupPercent = 0;
+    m_setupMessage.clear();
+    Q_EMIT setupProgressChanged();
+    m_autoSetup = true;
+    m_backend->setup(QStringLiteral("vanilla"));
+}
+
+// The store is on the home screen before Android has ever run: its launcher is written ahead,
+// the app itself is installed when Android first starts (see onBackendState / considerStore).
+void AndroidService::updateStoreLauncher()
+{
+    if (!m_enabled || m_storeDone || state() != u"stopped" || m_backend->storeApk().isEmpty())
+        return;
+    m_backend->ensureLauncher(kStorePackage, kStoreLabel);
 }
 
 void AndroidService::stopSession()
@@ -326,6 +453,10 @@ void AndroidService::launchApp(const QString &packageName)
         m_backend->launchApp(packageName);
         return;
     }
+    if (!m_enabled) {
+        Q_EMIT launchFailed(packageName, disabledText());
+        return;
+    }
     if (!installed()) {
         Q_EMIT launchFailed(packageName, statusText());
         return;
@@ -342,8 +473,24 @@ void AndroidService::cancelPendingLaunch()
 void AndroidService::onAppLaunched(const QString &appId)
 {
     const QString pkg = packageOf(appId);
-    if (pkg.isEmpty() || running())
-        return; // running: the launcher's own `waydroid app launch` does it
+    if (pkg.isEmpty())
+        return;
+    if (!m_enabled) {
+        // The launcher's own `waydroid app launch` may start a session: onBackendState stops it.
+        Q_EMIT launchFailed(pkg, disabledText());
+        return;
+    }
+    if (running()) {
+        // The launcher's own `waydroid app launch` does it, except for the store before it is
+        // installed: that launch found nothing to open.
+        if (pkg == kStorePackage && !m_storeDone && !m_backend->storeApk().isEmpty()) {
+            setPending(pkg, true);
+            m_storeHeld = true;
+            m_storeTimer.stop();
+            QTimer::singleShot(0, this, &AndroidService::considerStore);
+        }
+        return;
+    }
     if (!installed()) {
         Q_EMIT launchFailed(pkg, statusText());
         return;
@@ -361,19 +508,41 @@ void AndroidService::onBackendState()
     Q_EMIT statusTextChanged();
     emitPropertiesChanged();
 
+    if (!m_enabled && (s == u"starting" || s == u"running")) {
+        // Turned off, but something started a session (a launcher's own `waydroid app launch`).
+        QTimer::singleShot(0, this, [this] {
+            if (!m_enabled)
+                m_backend->stopSession();
+        });
+    }
     if (prev == u"installing" && installed()) {
-        // A fresh Android: bring the app store in (starts the session for it).
         m_storeDone = false;
         m_storeAttempts = 0;
         if (!storeMarker().isEmpty())
             QFile::remove(storeMarker());
-        QTimer::singleShot(0, this, &AndroidService::installStore);
-    } else if (s == u"running" && !m_storeDone) {
-        m_storeTimer.start(); // an earlier attempt did not get there: once Android has listed its apps
+        // A fresh Android the user asked for: bring the app store in (starts the session for
+        // it). After our own first-run setup nothing starts: the store is installed when Android
+        // first runs, its launcher is there already.
+        if (!m_autoSetup)
+            QTimer::singleShot(0, this, &AndroidService::installStore);
+        m_autoSetup = false;
+    } else if (s == u"running" && !m_storeDone && m_enabled) {
+        m_storeTimer.start(); // not installed yet: once Android has listed its apps
     }
+    if (s != u"installing")
+        m_autoSetup = false;
+    if (s != u"starting" && s != u"running")
+        m_storeHeld = false;
+    considerAutoSetup();
+    updateStoreLauncher();
 
     if (s == u"running") {
-        if (!m_pending.isEmpty()) {
+        if (m_pending == kStorePackage && !m_storeDone && !m_backend->storeApk().isEmpty()) {
+            // The store is opened before it was ever installed: install, then open.
+            m_storeHeld = true;
+            m_storeTimer.stop();
+            QTimer::singleShot(0, this, &AndroidService::considerStore);
+        } else if (!m_pending.isEmpty()) {
             if (m_pendingExternal)
                 m_relaunchTimer.start(); // the desktop file's Exec may already have done it
             else
@@ -396,14 +565,6 @@ void AndroidService::onBackendState()
 
 // ------------------------------------------------------------------ the bundled app store
 
-bool AndroidService::hasStore() const
-{
-    for (const AndroidApp &a : m_backend->apps())
-        if (a.packageName == kStorePackage)
-            return true;
-    return false;
-}
-
 QString AndroidService::storeMarker() const
 {
     // Ephemeral sessions (tests, screenshots) remember nothing.
@@ -421,23 +582,64 @@ void AndroidService::setStoreState(const QString &s)
     Q_EMIT statusTextChanged();
 }
 
+void AndroidService::markStoreDone()
+{
+    m_storeDone = true;
+    const QString marker = storeMarker();
+    if (!marker.isEmpty()) {
+        QDir().mkpath(QFileInfo(marker).absolutePath());
+        QFile f(marker);
+        if (f.open(QIODevice::WriteOnly))
+            f.close();
+    }
+}
+
+void AndroidService::launchHeldStore()
+{
+    if (!m_storeHeld)
+        return;
+    m_storeHeld = false;
+    if (m_pending != kStorePackage || !running())
+        return;
+    m_backend->launchApp(kStorePackage);
+    m_pendingExpiry.start();
+}
+
+void AndroidService::failHeldStore(const QString &message)
+{
+    if (!m_storeHeld)
+        return;
+    m_storeHeld = false;
+    if (m_pending != kStorePackage)
+        return;
+    setPending(QString(), false);
+    Q_EMIT launchFailed(kStorePackage, message.isEmpty() ? QStringLiteral("%1 could not be installed").arg(kStoreLabel)
+                                                         : QStringLiteral("%1 could not be installed: %2").arg(kStoreLabel, message));
+}
+
 void AndroidService::considerStore()
 {
-    if (m_storeDone || !running() || m_storeState == u"installing")
+    if (!running() || !m_enabled || m_storeState == u"installing" || m_storeQuery)
         return;
-    if (hasStore()) {
-        // Already there (an Android that kept its data): nothing to do, now or later.
-        m_storeDone = true;
-        const QString marker = storeMarker();
-        if (!marker.isEmpty()) {
-            QDir().mkpath(QFileInfo(marker).absolutePath());
-            QFile f(marker);
-            if (f.open(QIODevice::WriteOnly))
-                f.close();
-        }
+    if (m_storeDone) {
+        launchHeldStore();
         return;
     }
-    installStore();
+    // Ask Android, not the launcher list: the store's launcher exists before the store does.
+    m_storeQuery = true;
+    m_backend->queryPackage(kStorePackage, [this](bool there) {
+        m_storeQuery = false;
+        if (!running())
+            return;
+        if (there) {
+            // Already there (an Android that kept its data): nothing to do, now or later.
+            markStoreDone();
+            launchHeldStore();
+            return;
+        }
+        if (!installStore() && m_storeState != u"installing")
+            failHeldStore(QString());
+    });
 }
 
 bool AndroidService::installStore()
@@ -451,20 +653,16 @@ bool AndroidService::installStore()
     setStoreState(QStringLiteral("installing"));
     qCInfo(lcWaydroid).noquote() << "installing the app store from" << apk;
     installApk(apk, [this, apk](bool ok, const QString &message) {
-        if (ok) {
-            m_storeDone = true;
-            const QString marker = storeMarker();
-            if (!marker.isEmpty()) {
-                QDir().mkpath(QFileInfo(marker).absolutePath());
-                QFile f(marker);
-                if (f.open(QIODevice::WriteOnly))
-                    f.close();
-            }
-        } else {
+        if (ok)
+            markStoreDone();
+        else
             qCWarning(lcWaydroid).noquote() << "app store not installed:" << message;
-        }
         setStoreState(ok ? QStringLiteral("installed") : QStringLiteral("failed"));
         Q_EMIT operationFinished(QStringLiteral("store"), apk, ok, message);
+        if (ok)
+            launchHeldStore();
+        else
+            failHeldStore(message);
     });
     return true;
 }
@@ -545,6 +743,10 @@ void AndroidService::enqueue(Op op)
 {
     if (!installed()) {
         op.done(false, state() == u"unsupported" ? statusText() : QStringLiteral("Android is not set up"));
+        return;
+    }
+    if (!m_enabled) {
+        op.done(false, disabledText());
         return;
     }
     m_queue << std::move(op);
@@ -635,6 +837,8 @@ void AndroidService::emitPropertiesChanged()
     sig << QString::fromLatin1(kBusName)
         << QVariantMap{{QStringLiteral("State"), state()},
                        {QStringLiteral("Variant"), variant()},
+                       {QStringLiteral("Enabled"), m_enabled},
+                       {QStringLiteral("Bundled"), bundled()},
                        {QStringLiteral("Error"), state() == u"error" ? errorMessage() : QString()}}
         << QStringList();
     m_bus.send(sig);

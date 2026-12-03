@@ -48,7 +48,12 @@ public Q_SLOTS:
     {
         if (iface == kName && changed.contains(QStringLiteral("State")))
             ++propsChanged;
+        if (iface == kName && changed.contains(QStringLiteral("Enabled")))
+            enabled << changed.value(QStringLiteral("Enabled")).toBool();
     }
+
+public:
+    QList<bool> enabled;
 };
 
 class TestAndroidDBus : public QObject
@@ -209,6 +214,38 @@ private Q_SLOTS:
         m_mock->stepMs = 5;
         m_mock->bootMs = 30;
         m_service->setIdleStopMs(0);
+    }
+
+    // Settings turns Android apps off and on, and learns that "vanilla" needs no download.
+    void enabledAndBundledOverTheBus()
+    {
+        QCOMPARE(property(QStringLiteral("Enabled")), QStringLiteral("true"));
+        QCOMPARE(property(QStringLiteral("Bundled")), QStringLiteral("false"));
+        m_mock->bundled = true;
+        QCOMPARE(property(QStringLiteral("Bundled")), QStringLiteral("true"));
+        m_mock->bundled = false;
+
+        Listener l;
+        QVERIFY(l.listen(client()));
+        QCOMPARE(call(QStringLiteral("StartSession")).type(), QDBusMessage::ReplyMessage);
+        QTRY_COMPARE(property(QStringLiteral("State")), QStringLiteral("running"));
+        QCOMPARE(call(QStringLiteral("SetEnabled"), {false}).type(), QDBusMessage::ReplyMessage);
+        QCOMPARE(property(QStringLiteral("Enabled")), QStringLiteral("false"));
+        QTRY_COMPARE(property(QStringLiteral("State")), QStringLiteral("stopped")); // off stops Android
+        QTRY_VERIFY(!l.enabled.isEmpty() && l.enabled.last() == false); // PropertiesChanged carries it
+        // Off: nothing starts, operations are refused with the reason.
+        QCOMPARE(call(QStringLiteral("StartSession")).type(), QDBusMessage::ReplyMessage);
+        const QDBusMessage refused = call(QStringLiteral("InstallApk"), {QStringLiteral("/tmp/Maps.apk")});
+        QCOMPARE(refused.arguments().value(0).toBool(), false);
+        QCOMPARE(refused.arguments().value(1).toString(), QStringLiteral("Android apps are turned off in Settings"));
+        QCOMPARE(property(QStringLiteral("State")), QStringLiteral("stopped"));
+        QCOMPARE(call(QStringLiteral("SetEnabled"), {true}).type(), QDBusMessage::ReplyMessage);
+        QCOMPARE(property(QStringLiteral("Enabled")), QStringLiteral("true"));
+        QTRY_VERIFY(l.enabled.last() == true);
+        QCOMPARE(call(QStringLiteral("StartSession")).type(), QDBusMessage::ReplyMessage);
+        QTRY_COMPARE(property(QStringLiteral("State")), QStringLiteral("running"));
+        QCOMPARE(call(QStringLiteral("StopSession")).type(), QDBusMessage::ReplyMessage);
+        QTRY_COMPARE(property(QStringLiteral("State")), QStringLiteral("stopped"));
     }
 
     void clientFollowsService()

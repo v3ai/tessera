@@ -1,0 +1,21 @@
+# First boot: initialise Waydroid from the Android images that
+# tessera-android-images installed, so Android apps work without a download.
+# Installed by tessera-android to /usr/lib/systemd/system/ and enabled by its
+# preset. Runs once: afterwards /var/lib/waydroid/waydroid.cfg exists. Takes a
+# few seconds (the images are used where they are, nothing is unpacked) and
+# never touches the network. If it fails (journalctl -u tessera-android-init)
+# the boot goes on and the shell runs the same setup at session start.
+[Unit]
+Description=Set up the packaged Android system (first boot)
+ConditionPathExists=!/var/lib/waydroid/waydroid.cfg
+ConditionPathExists=/usr/share/waydroid-extra/images/system.img
+After=local-fs.target systemd-modules-load.service
+Before=waydroid-container.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/tessera/tessera-android-setup firstboot
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target

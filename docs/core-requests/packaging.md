@@ -4,6 +4,21 @@ What the packaging group (packaging/, shell/session/) needs from the shell, core
 services, settings and the Android work. Interfaces packaging provides are listed at
 the end; they are the contract the other groups code against.
 
+## Android in the image: tessera-android-images, first-boot init (done)
+
+- New aport `packaging/pmos/tessera-android-images` (aarch64): Waydroid's VANILLA system + MAINLINE vendor images in
+  `/usr/share/waydroid-extra/images`, the F-Droid APK in `/usr/share/tessera/android/store`, `SOURCES` (origins,
+  licences, source links) in `/usr/share/licenses`. Pinned by URL + sha512 (+ the upstream SHA-256 in `prepare()`).
+  Recommended by `postmarketos-ui-tessera` (`_pmb_recommends`); built by `build-local.sh` without `--force`.
+- `tessera-android`: `tessera-android-init.service` / `/etc/init.d/tessera-android-init` run
+  `tessera-android-setup firstboot` before the container service (enabled by preset and post-install).
+- Helper: `vanilla` is offline when the packaged images exist (and deletes earlier downloads), `gapps` downloads next
+  to them through `tessera-waydroid-init --download`, `firstboot` initialises once and never uses the network. The
+  packaged store APK is used in place when it matches the pinned SHA-256.
+- Tests: `packaging.android_setup` (bundled / gapps beside bundled / back to vanilla / firstboot / the units),
+  `packaging.android_download` (`--download`).
+- Details, sizes, licences: `packaging/pmos/README.md`, "Android apps".
+
 ## Android setup: download wrapper and the bundled store (done)
 - Status: done (packaging/android, APKBUILD `android()`; ctest `packaging.android_setup`, `packaging.android_download`)
 - `tessera-android` installs `/usr/libexec/tessera/tessera-waydroid-init` next to the setup helper (python3, loads
@@ -179,7 +194,7 @@ the end; they are the contract the other groups code against.
   vanilla|gapps`, polkit action `org.tessera.android.setup`, allowed without a password for
   the active local session user. Runs `waydroid init -s VANILLA|GAPPS` (`-f` when Waydroid
   was initialised before, after stopping the container), then enables and (re)starts
-  `waydroid-container`. Stdout: `tessera-android-setup: stage=init variant=<v>`,
+  `waydroid-container`. Stdout: `tessera-android-setup: stage=init variant=<v> source=<bundled|download>`, `stage=skip <reason>` (argument `firstboot`: nothing to do),
   `stage=container`, `stage=done`, with waydroid's own output (download progress lines such
   as `[Downloading] 120.54 MB/1007.42 MB`, `\r`-separated) in between. Stderr on failure:
   `tessera-android-setup: error=<code> <message>`. Exit: 0 done, 1 usage, 2 not root,

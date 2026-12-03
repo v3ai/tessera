@@ -40,7 +40,8 @@ Item {
             compare(Android.state, "starting")
             tryVerify(function() { return card().visible && card().opacity > 0.9 }, 2000)
             compare(text("androidSplashLabel"), "F-Droid")
-            compare(text("androidSplashStatus"), "Starting Android…")
+            // Whichever part of the boot it is in by now (the card needs a moment to fade in).
+            verify(["Starting Android…", "Loading Android…"].indexOf(text("androidSplashStatus")) >= 0)
             verify(findChild(splash, "androidSplashProgress").visible)
             verify(!findChild(splash, "androidSplashDetail").visible)
             verify(findChild(splash, "androidSplashIcon").source.toString().indexOf("image://tessera/appicon/") === 0)
@@ -105,6 +106,77 @@ Item {
             compare(Android.pendingLaunch, "org.fdroid.fdroid")
             ShellState.locked = false
             tryVerify(function() { return card().visible }, 2000)
+        }
+
+        // No silent wait: the bar fills while Android boots, the line says what happens.
+        function test_bootShowsProgress() {
+            Android.mockBootMs = 3000 // long enough to watch, also on a slow (emulated) machine
+            var fill = findChild(splash, "androidSplashProgressFill")
+            var thumb = findChild(splash, "androidSplashProgressThumb")
+            var track = findChild(splash, "androidSplashProgress")
+            Android.launchApp("com.example.chat")
+            tryVerify(function() { return card().visible && card().opacity > 0.9 }, 2000)
+            verify(splash.determinate)
+            verify(fill.visible)
+            verify(!thumb.visible)
+            verify(["Starting Android…", "Loading Android…"].indexOf(text("androidSplashStatus")) >= 0)
+            var early = fill.width
+            var earlyPercent = Android.startPercent
+            tryVerify(function() { return Android.startPercent >= Math.min(90, earlyPercent + 30) }, 8000)
+            tryCompare(findChild(splash, "androidSplashStatus"), "text", "Loading Android…", 8000)
+            tryVerify(function() { return fill.width > early + track.width * 0.15 }, 4000)
+            verify(fill.width <= track.width)
+            tryVerify(function() { return windowOf("com.example.chat") >= 0 }, 10000)
+            tryVerify(function() { return !card().visible }, 3000)
+        }
+
+        // First boot: F-Droid has its launcher but is installed when first opened. The splash stays
+        // up through boot and installation and says which of the two is going on.
+        function test_firstOpenOfTheStoreInstallsIt() {
+            Android.mockFirstBoot()
+            Android.mockBootMs = 1500
+            compare(Android.state, "stopped")
+            verify(Android.apps.some(function(a) { return a.packageName === "org.fdroid.fdroid" }))
+            var lines = []
+            var status = findChild(splash, "androidSplashStatus")
+            var watch = function() { if (lines.indexOf(status.text) < 0) lines.push(status.text) }
+            status.textChanged.connect(watch)
+            Android.launchApp("org.fdroid.fdroid")
+            tryVerify(function() { return card().visible && card().opacity > 0.9 }, 2000)
+            compare(text("androidSplashLabel"), "F-Droid")
+            watch()
+            tryCompare(Android, "storeState", "installed", 10000)
+            tryVerify(function() { return windowOf("org.fdroid.fdroid") >= 0 }, 5000)
+            tryVerify(function() { return !card().visible }, 3000)
+            status.textChanged.disconnect(watch)
+            verify(lines.indexOf("Starting Android…") >= 0, lines.join(" | "))
+            verify(lines.indexOf("Installing F-Droid…") < 0 || lines.indexOf("Installing F-Droid…") > lines.indexOf("Starting Android…"), lines.join(" | "))
+            compare(splash.failed, false)
+        }
+
+        function test_firstOpenOfTheStoreSaysWhyItFailed() {
+            Android.mockFirstBoot()
+            Android.mockBootMs = 200
+            // The installation fails, not the boot.
+            var arm = function() { if (Android.state === "running") Android.mockFailNext = "Not enough storage" }
+            Android.stateChanged.connect(arm)
+            ignoreWarning(/app store not installed/)
+            Android.launchApp("org.fdroid.fdroid")
+            tryCompare(splash, "failed", true, 3000)
+            Android.stateChanged.disconnect(arm)
+            compare(text("androidSplashStatus"), "Android apps unavailable")
+            compare(text("androidSplashDetail"), "F-Droid could not be installed: Not enough storage")
+            tryCompare(splash, "failed", false, 3000)
+        }
+
+        // Turned off in Settings: the launch says so instead of doing nothing.
+        function test_turnedOffSaysSo() {
+            Android.enabled = false
+            Android.launchApp("com.example.chat")
+            compare(splash.failed, true)
+            compare(text("androidSplashDetail"), "Android apps are turned off in Settings")
+            compare(Android.state, "stopped")
+            Android.enabled = true
         }
 
         function test_tapsDoNotFallThrough() {

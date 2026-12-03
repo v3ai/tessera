@@ -2,7 +2,7 @@
 maintainer="Tessera developers <tessera@example.invalid>"
 pkgname=tessera
 pkgver=0.1.0
-pkgrel=2
+pkgrel=3
 pkgdesc="Touch-first phone shell and Wayland compositor (Qt 6)"
 url="https://example.invalid/tessera" # placeholder until the project is published
 arch="all"
@@ -417,11 +417,14 @@ face() {
 		"$subpkgdir"/usr/share/licenses/$subpkgname/LICENSE-sface
 }
 
-# Android apps through Waydroid. The Android system image is not part of the
-# package: Settings downloads it on request through the privileged helper
-# (pkexec /usr/libexec/tessera/tessera-android-setup vanilla|gapps). The
-# helper also fetches the F-Droid client (GPL-3.0-or-later) from f-droid.org,
-# pinned by SHA-256; the APK is not part of this package either.
+# Android apps through Waydroid. The Android system itself (Waydroid's VANILLA
+# images, no Google apps) and the F-Droid APK come from the separate aport
+# tessera-android-images (../tessera-android-images, aarch64 only, 1 GB),
+# which postmarketos-ui-tessera recommends: with it tessera-android-init
+# initialises Waydroid at first boot, offline. Without it, and for the Google
+# variant always, Settings downloads the images through the privileged helper
+# (pkexec /usr/libexec/tessera/tessera-android-setup vanilla|gapps), which then
+# also fetches F-Droid from f-droid.org (pinned by SHA-256).
 android() {
 	pkgdesc="Android app support for Vera (Waydroid)"
 	arch="noarch"
@@ -446,8 +449,13 @@ android() {
 		"$subpkgdir"/usr/share/polkit-1/actions/org.tessera.android.policy
 	install -Dm644 "$a"/50-tessera-android.rules \
 		"$subpkgdir"/usr/share/polkit-1/rules.d/50-tessera-android.rules
+	# First boot: `waydroid init` from the packaged images, before the container.
+	install -Dm644 "$a"/tessera-android-init.service \
+		"$subpkgdir"/usr/lib/systemd/system/tessera-android-init.service
+	install -Dm755 "$a"/tessera-android-init.initd \
+		"$subpkgdir"/etc/init.d/tessera-android-init
 	mkdir -p "$subpkgdir"/usr/lib/systemd/system-preset
-	echo "enable waydroid-container.service" \
+	printf '%s\n' "enable waydroid-container.service" "enable tessera-android-init.service" \
 		> "$subpkgdir"/usr/lib/systemd/system-preset/50-tessera-android.preset
 	# Memory / CPU / IO limits of the container (docs/specs/android.md 8).
 	install -Dm644 "$a"/waydroid-container-tessera.conf \

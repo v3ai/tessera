@@ -1,8 +1,11 @@
 # Tessera.Android (android)
 
-Android apps through Waydroid: first-time setup, starting Android when an Android app is launched,
-stopping it when no Android window is left, installing/removing APKs, and the D-Bus service
-`org.tessera.Android1` for other processes. Design: `docs/specs/android.md`.
+Android apps through Waydroid: ready out of the box when the Android system is part of the image
+(`tessera-android-images`: no setup, no download, F-Droid on the home screen and installed when first
+opened), setup with a download otherwise or for Google Play, starting Android when an Android app is
+launched (splash with progress), stopping it when no Android window is left, turning Android apps
+off, installing/removing APKs, and the D-Bus service `org.tessera.Android1` for other processes.
+Design: `docs/specs/android.md` (section 15: out of the box).
 
 Status: P0 implemented (service, real Waydroid backend, mock backend, D-Bus adaptor, client, launch
 splash, status card). Needs the shell wiring in `docs/core-requests/android.md` to run in the shell.
@@ -25,9 +28,19 @@ Keep these names stable; adding API is fine.
   - `variant: string` "vanilla" | "gapps" | ""; `errorMessage`, `statusText` (one human line, "Android apps unavailable" when unsupported)
   - `available` (state != unsupported), `installed`, `running`, `busy` (installing or starting)
   - `setupPercent`, `setupMessage`; signal `setupProgress(percent, message)` (one bar for the whole setup, never backwards)
-  - `storeState` "" | "installing" | "installed" | "failed", `installStore()`: the bundled app store (F-Droid). After a
-    setup the service starts Android and installs the APK the helper fetched (`operationFinished("store", ...)`), once;
-    a failed attempt is repeated with the next two session starts, a store the user removed stays removed.
+  - `enabled` (read/write, remembered; default on): off stops Android, refuses launches and operations with
+    "Android apps are turned off in Settings" (`launchFailed`), starts nothing by itself
+  - `bundled`: the Android images are part of the system; `setup("vanilla")` is offline. With `bundled` and state
+    "not-installed" the service sets Android up by itself, once per session, without starting it
+  - `startPercent` (0..100, an estimate from the last boot, forward only), `startMessage` ("Starting Android…",
+    "Loading Android…") while the state is "starting"; `storePackageName`
+  - `storeState` "" | "installing" | "installed" | "failed", `installStore()`: the bundled app store (F-Droid). Its
+    launcher exists before the app does (`AndroidBackend::ensureLauncher`); the APK (the package's, or the one a
+    setup fetched) is installed the first time Android runs (`operationFinished("store", ...)`), once. Opening the
+    store before that boots Android, installs it, then opens it; the launch stays pending meanwhile and fails with
+    "F-Droid could not be installed: ..." if the installation does. After a setup the user asked for the service
+    starts Android for it at once. A failed attempt is repeated with the next two session starts, a store the
+    user removed stays removed.
     `storePackage()`, `iconOverride(package)`: the store's entry shows `assets/store.svg` (original artwork), through
     `AppModel::setAndroidIconOverride`
   - `apps: [{packageName, label, desktopId, appId, icon, iconSource}]`, `appCount`, `app(packageName)`
@@ -36,11 +49,14 @@ Keep these names stable; adding API is fine.
   - `setup(variant) -> bool`, `startSession()`, `stopSession()`, `launchApp(packageName)`, `cancelPendingLaunch()`,
     `installApk(path)`, `removeApp(packageName)` (results: `operationFinished(operation, argument, ok, message)`), `refresh()`
   - signals `launchFailed(packageName, message)`, `idleStopped()`
-  - mock only: `mock`, `mockStepMs`, `mockBootMs`, `mockFailNext`, `mockReset(state)`
+  - mock only: `mock`, `mockStepMs`, `mockBootMs`, `mockFailNext`, `mockReset(state)`, `mockFirstBoot()` (set up from
+    bundled images, never started, store not installed yet), `mockSetInstallMs(ms)`
   - Registry name: `Android`
 - **AndroidLaunchSplash** - the launch splash (slot item). `packageName`, `failed`, `failureText`, `failureHoldMs` (2500),
-  `shown`, `clearFailure()`. objectNames `androidLaunchSplashLayer`, `androidLaunchSplash` (card), `androidSplashIcon`,
-  `androidSplashLabel`, `androidSplashStatus`, `androidSplashDetail`, `androidSplashProgress`, `androidSplashAppear`
+  `shown`, `clearFailure()`, `determinate`, `progress`, `installing`. objectNames `androidLaunchSplashLayer`,
+  `androidLaunchSplash` (card), `androidSplashIcon`, `androidSplashLabel`, `androidSplashStatus`, `androidSplashDetail`,
+  `androidSplashProgress` (track), `androidSplashProgressFill` (boot progress), `androidSplashProgressThumb`
+  (installing / opening), `androidSplashAppear`
 - **AndroidStatusCard** - status / setup / start-stop card. `fillBackground`. objectNames `androidStatusCard`,
   `androidStatusText`, `androidStatusDetail`, `androidSetupProgress`, `androidSetupProgressFill`, `androidSetupVanilla`,
   `androidSetupGapps`, `androidRetry`, `androidSessionButton`
@@ -55,8 +71,9 @@ Keep these names stable; adding API is fine.
 `org.tessera.Android1` at `/org/tessera/Android1` on the session bus (real sessions only), exactly as in
 spec section 4: properties `State`, `Variant`; methods `Setup(s)`, `InstallApk(s) -> (b, s)`,
 `RemoveApp(s) -> (b, s)`, `StartSession()`, `StopSession()`, `ListApps() -> a(sss)`; signals
-`SetupProgress(i, s)`, `StateChanged(s)`, `AppsChanged()`; `PropertiesChanged` for State/Variant/Error.
+`SetupProgress(i, s)`, `StateChanged(s)`, `AppsChanged()`; `PropertiesChanged` for State/Variant/Error/Enabled/Bundled.
 Property `Error` (s): why the state is "error", a sentence for the user (Settings shows it when a setup fails).
+Added for the bundled system: properties `Enabled` (b), `Bundled` (b), method `SetEnabled(b)`.
 
 ## ShellState
 
@@ -71,7 +88,10 @@ Rules: write only the properties listed here; anything else -> core-request.
 - Real (`WaydroidBackend`): `waydroid` CLI (`session start|stop`, `status`, `app install|remove|launch|list`,
   `prop get|set`), `id.waydro.Session` (session bus) watcher, `id.waydro.Container` (system bus) check,
   launchers `~/.local/share/applications/waydroid.*.desktop`, setup through
-  `pkexec /usr/libexec/tessera/tessera-android-setup <vanilla|gapps>`. Its output (stage lines, waydroid's
+  `pkexec /usr/libexec/tessera/tessera-android-setup <vanilla|gapps>`; packaged images in
+  `/usr/share/waydroid-extra/images` (`bundledImages()`), the store APK from `/var/lib/tessera/android/store` or
+  the packaged `/usr/share/tessera/android/store/F-Droid.apk`; `waydroid app list` to ask whether a package is
+  installed; boot progress from the elapsed time against the last boot (`bootPercent`). Its output (stage lines, waydroid's
   `[Downloading] a MB/b MB` progress separated by carriage returns, `retry=`, `store=`, `error=`; also the spec's
   `PROGRESS <n> <msg>` / `ERROR <msg>`) becomes one bar in `WaydroidBackend::SetupProgress`. A helper that prints
   nothing for 10 minutes (`TESSERA_ANDROID_SETUP_STALL_MS`) is given up on with a message.
@@ -96,7 +116,13 @@ Rules: write only the properties listed here; anything else -> core-request.
 - Setup progress moves while the helper runs (carriage-return progress, no line ends), a silent helper times out,
   failures say why, the store is installed after setup and only once (`tst_waydroid_backend`, `tst_android_service`;
   the helper and the download wrapper themselves: ctest `packaging.android_setup`, `packaging.android_download`)
-- Screens: `android-splash.png`, `android-splash-dark.png`, `android-splash-failed.png`, `android-setup.png`,
+- First boot with the bundled system: "stopped"/"vanilla" without a setup, the store's launcher there, nothing
+  running; opening the store boots, installs the packaged APK, then launches, in that order; another app does not
+  wait for it; the service sets itself up once when the first-boot unit did not; off refuses and stops
+  (`tst_android_service`, `tst_waydroid_backend`, `tst_android_dbus`)
+- The splash shows boot progress (a bar that fills, "Starting Android…" / "Loading Android…"), then "Installing
+  F-Droid…" on the store's first open, and says why when that fails or Android apps are off (`tst_android_splash`)
+- Screens: `android-splash.png`, `android-splash-dark.png`, `android-splash-installing.png`, `android-splash-failed.png`, `android-setup.png`,
   `android-setup-dark.png`, `android-installing.png`, `android-running.png`, `android-unavailable.png`
 
 ## Commands
@@ -104,9 +130,11 @@ Rules: write only the properties listed here; anything else -> core-request.
 ```sh
 S=modules/android/screens
 build/bin/tessera-shot --component Tessera.Android/AndroidLaunchSplash --out /tmp/x.png --script \
-  '[{"js":"Android.mockBootMs = 60000; Android.launchApp(\"org.fdroid.fdroid\")","imports":["Tessera.Android"]},{"wait":900},{"shot":"'$S'/android-splash.png"}]'
+  '[{"js":"Android.mockBootMs = 3000; Android.launchApp(\"org.fdroid.fdroid\")","imports":["Tessera.Android"]},{"wait":1500},{"shot":"'$S'/android-splash.png"}]'
+build/bin/tessera-shot --component Tessera.Android/AndroidLaunchSplash --out /tmp/x.png --script \
+  '[{"js":"Android.mockFirstBoot(); Android.mockBootMs = 300; Android.mockSetInstallMs(60000); Android.launchApp(\"org.fdroid.fdroid\")","imports":["Tessera.Android"]},{"wait":1600},{"shot":"'$S'/android-splash-installing.png"}]'
 build/bin/tessera-shot --dark --component Tessera.Android/AndroidLaunchSplash --out /tmp/x.png --script \
-  '[{"js":"Android.mockBootMs = 60000; Android.launchApp(\"org.fdroid.fdroid\")","imports":["Tessera.Android"]},{"wait":900},{"shot":"'$S'/android-splash-dark.png"}]'
+  '[{"js":"Android.mockBootMs = 3000; Android.launchApp(\"org.fdroid.fdroid\")","imports":["Tessera.Android"]},{"wait":1500},{"shot":"'$S'/android-splash-dark.png"}]'
 build/bin/tessera-shot --component Tessera.Android/AndroidLaunchSplash --out /tmp/x.png --script \
   '[{"js":"Android.mockBootMs = 200; Android.mockFailNext = \"Android did not finish starting\"; Android.launchApp(\"com.example.bank\")","imports":["Tessera.Android"]},{"wait":900},{"shot":"'$S'/android-splash-failed.png"}]'
 C='--component Tessera.Android/AndroidStatusCard --props {"fillBackground":true} --backdrop none'

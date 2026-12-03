@@ -369,3 +369,44 @@ file's Exec runs (removes the start race in 6), and an app-switcher splash timeo
 | AN-7 | P1 | Files: "Install" on `.apk` | files app |
 | AN-8 | P2 | Notification bridge (section 10) | android + packaging |
 | AN-9 | P2 | Back swipe -> KEYCODE_BACK | android |
+
+## 15. Out of the box: the bundled Android system
+
+Sections 3 and 5 describe a setup the user starts and a download. With `tessera-android-images` installed (the
+release image has it) neither is needed:
+
+1. **First boot.** `tessera-android-init.service` runs `tessera-android-setup firstboot` before
+   `waydroid-container.service`: `waydroid init` on the images in `/usr/share/waydroid-extra/images` (used in place),
+   offline, a few seconds. The first session then finds `State = stopped`, `Variant = vanilla` (preinstalled images
+   have no OTA channel; `images_path` under `waydroid-extra/images` means vanilla), `Bundled = true`.
+2. **Fallback.** `State = not-installed` with `Bundled = true` at session start: the service calls the helper itself
+   (`Setup("vanilla")` semantics, "Preparing Android", no download), once per session, and does not start Android
+   afterwards. A failure is the ordinary `error` state; Settings offers the setup again.
+3. **The store.** F-Droid's launcher (`waydroid.org.fdroid.fdroid.desktop`) is written ahead of the app, so it is on
+   the home screen from the start. The APK (`/usr/share/tessera/android/store/F-Droid.apk`) is installed the first
+   time Android runs: `waydroid app list` tells whether Android has it (the launcher list cannot), then
+   `waydroid app install`. Opening F-Droid before that keeps the launch pending through boot and installation and
+   launches it afterwards; a failed installation fails the launch with "F-Droid could not be installed: <reason>".
+   Another app opened first is not held up; the store is installed behind it. A store the user removed stays removed
+   (marker `android-store-installed` in the session data dir).
+4. **Cost when unused.** Nothing starts by itself: no session at login, none after the first-run setup. The session
+   starts with the first Android app and stops `idleStopMs` (5 min) after the last Android window closed, also when
+   it was only started to install something. What stays is `waydroid-container.service` (a Python daemon, about
+   30 MB resident, about 16 MB of it private, measured for the same imports on the build host **(device-verify)**)
+   and `waydroid-sensors`. A running Android session costs on the order of 1 to 1.5 GB **(est., device-verify)**,
+   capped by the drop-in of section 8. Starting the container service on demand too (it is D-Bus activatable,
+   `id.waydro.Container`) would save those 30 MB; not done, it needs a way to stop it again without root.
+5. **Off.** `Enabled` (property, `SetEnabled(b)`, remembered in the session data dir as `android-disabled`): off
+   stops the session, cancels a pending launch, refuses launches and operations with "Android apps are turned off
+   in Settings", and adopts-then-stops a session something else started. Nothing is uninstalled.
+6. **Google Play.** `Setup("gapps")` downloads next to the bundled images (helper: `tessera-waydroid-init
+   --download`); `Setup("vanilla")` goes back offline and deletes the download.
+7. **Launch splash.** While `starting` the splash shows a bar from `startPercent` (0..95: an exponential approach
+   over the duration of the last boot on this phone, remembered in `android-boot-ms`, 30 s before the first one;
+   100 when Android answers) and `startMessage` ("Starting Android…", then "Loading Android…" once the container
+   reports the session running). Installing the store and opening the app show "Installing F-Droid…" / "Opening
+   <app>…" over a moving thumb.
+
+Only the phone can show: that `waydroid init` works that early in the boot (binder nodes, LXC paths), the real boot
+time and memory numbers, that `waydroid app install` of the bundled APK succeeds on the first session, and that the
+launcher written ahead is replaced by Waydroid's own without a visible flicker.
