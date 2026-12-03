@@ -101,6 +101,7 @@ source="
 	tessera.plymouth
 	tessera.script
 	splash-base.png
+	splash-full.png
 	splash-glow.png
 	splash-seg-0.png
 	splash-seg-1.png
@@ -129,7 +130,7 @@ package() {
 	install -Dm644 "$srcdir"/tessera.plymouth "$theme"/tessera.plymouth
 	install -Dm644 "$srcdir"/tessera.script "$theme"/tessera.script
 	local img
-	for img in base glow seg-0 seg-1 seg-2 seg-3 wordmark; do
+	for img in base full glow seg-0 seg-1 seg-2 seg-3 wordmark; do
 		install -Dm644 "$srcdir"/splash-$img.png "$theme"/$img.png
 	done
 	install -Dm644 "$srcdir"/30-tessera-splash.conf \

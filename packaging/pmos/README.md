@@ -190,7 +190,7 @@ touching any other package's file:
 - `/usr/share/plymouth/themes/tessera/`: script theme `tessera`
   (`tessera.plymouth`, `tessera.script`, PNG layers rendered from
   `packaging/branding/` by `packaging/branding/render.sh`). The four
-  quarters of the V mark fade in one by one, then a soft highlight runs down the left arm and up the right one while
+  quarters of the V mark fade in one by one and cross-fade to the single full V, then a soft glow runs down the left arm and up the right one while
   the system boots; messages, warnings (yellow), errors (red, mark dimmed)
   and password prompts are shown under it.
 - `/usr/lib/kernel-cmdline.d/30-tessera-splash.conf`:

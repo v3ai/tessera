@@ -15,7 +15,8 @@
     <clipPath id="clip-3"><rect x="64" y="0" width="64" height="64"/></clipPath>
   </defs>
   <use id="base" href="#v" stroke="#FFFFFF" stroke-opacity="0.14"/>
-  <g id="segments" stroke="url(#grad)">
+  <use id="full" href="#v" stroke="url(#grad)"/>
+  <g id="segments" stroke="url(#grad)" display="none">
     <g id="seg-0" clip-path="url(#clip-0)"><use href="#v"/></g>
     <g id="seg-1" clip-path="url(#clip-1)"><use href="#v"/></g>
     <g id="seg-2" clip-path="url(#clip-2)"><use href="#v"/></g>

@@ -27,13 +27,19 @@ ink() { inkscape "$@" 2>/dev/null; }
 
 # Plymouth layers: one 512 x 512 PNG per segment of the V (same canvas, so the
 # theme can stack them at one position and fade them individually), the faint
-# base copy of the V, the travelling glow, and the wordmark alone.
+# base copy of the V, the full coloured V, the travelling glow, and the wordmark alone.
+# Hidden in the SVG (so previews show one seamless stroke); un-hide for export.
+segsvg="$(mktemp --suffix=.svg)"
+trap 'rm -f "$segsvg"' EXIT
+sed 's/ display="none"//' "$logo" >"$segsvg"
 for n in 0 1 2 3; do
-	ink "$logo" --export-id="seg-$n" --export-id-only --export-area-page \
+	ink "$segsvg" --export-id="seg-$n" --export-id-only --export-area-page \
 		-w 512 -h 512 -o "$pkg/splash-seg-$n.png"
 done
 ink "$logo" --export-id=base --export-id-only --export-area-page \
 	-w 512 -h 512 -o "$pkg/splash-base.png"
+ink "$logo" --export-id=full --export-id-only --export-area-page \
+	-w 512 -h 512 -o "$pkg/splash-full.png"
 ink "$here/vera-glow.svg" -w 256 -h 256 -o "$pkg/splash-glow.png"
 ink "$lockup" --export-id=wordmark --export-id-only -h 112 \
 	-o "$pkg/splash-wordmark.png"

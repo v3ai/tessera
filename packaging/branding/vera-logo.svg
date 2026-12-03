@@ -1,7 +1,7 @@
 <!-- Vera logo. Original work by the Vera developers; see README.md.
      Mark: a "V" drawn as one round-capped stroke with a left-to-right gradient, over a faint
-     glass copy of itself. 128 x 128 canvas. The four clipped copies (seg-0..seg-3, in path order)
-     are what the boot splash animates; together they equal the full stroke. -->
+     glass copy of itself. 128 x 128 canvas. `full` is the coloured stroke. The four clipped copies (seg-0..seg-3, in path order,
+     hidden here; render.sh exports them by id) are the highlight layers of the boot splash. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <title>Vera</title>
   <defs>
@@ -15,7 +15,8 @@
     <clipPath id="clip-3"><rect x="64" y="0" width="64" height="64"/></clipPath>
   </defs>
   <use id="base" href="#v" stroke="#FFFFFF" stroke-opacity="0.14"/>
-  <g id="segments" stroke="url(#grad)">
+  <use id="full" href="#v" stroke="url(#grad)"/>
+  <g id="segments" stroke="url(#grad)" display="none">
     <g id="seg-0" clip-path="url(#clip-0)"><use href="#v"/></g>
     <g id="seg-1" clip-path="url(#clip-1)"><use href="#v"/></g>
     <g id="seg-2" clip-path="url(#clip-2)"><use href="#v"/></g>

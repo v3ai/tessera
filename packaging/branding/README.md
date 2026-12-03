@@ -18,11 +18,13 @@ One stroke, 20 units wide, round caps and joins, path `24,30 -> 64,98 -> 104,30`
 (two equal arms meeting at a soft point). The stroke has a left-to-right gradient
 (`#4AE3C4` teal, `#55AEFF` blue at the centre, `#9A7BFF` violet), user-space so
 it stays continuous. Behind it sits the same V in white at 14 % opacity (`#base`),
-a "glass" copy that shows when the coloured stroke dims. The coloured stroke is
-also provided as four copies clipped to the quadrants of the canvas
-(`seg-0` .. `seg-3`, in path order: left arm top, left arm bottom, right arm
-bottom, right arm top); together they are exactly the full stroke, and the boot
-splash fades them individually.
+a "glass" copy that shows when the coloured stroke dims. The coloured stroke is `#full`. The SVG also
+holds four copies clipped to the quadrants of the canvas (`seg-0` .. `seg-3`,
+in path order: left arm top, left arm bottom, right arm bottom, right arm top),
+hidden (`display="none"`; render.sh un-hides them for export). The boot splash
+fades them in one by one, then cross-fades to the single `full` layer: stacked
+quarter layers show faint seams once scaled and blended, so the built V is
+always one image.
 
 The faint base and the white wordmark are made for black / dark backgrounds
 (the boot splash, dark UI). On a light background use a dark wordmark (`fill`
@@ -46,9 +48,9 @@ packaging/branding/render.sh ~/previews   # or elsewhere
 ```
 
 This rewrites the Plymouth layers in
-`packaging/pmos/postmarketos-ui-tessera/splash-*.png` (`splash-seg-0..3.png` and `splash-base.png`, 512 x 512 each, so the theme stacks them at one position and fades
+`packaging/pmos/postmarketos-ui-tessera/splash-*.png` (`splash-seg-0..3.png`, `splash-base.png` and `splash-full.png`, 512 x 512 each, so the theme stacks them at one position and fades
 them one by one; `splash-glow.png`, the travelling highlight; the wordmark 112 px high). Commit them: the pmOS package build does not
-run Inkscape. Element ids `seg-0`..`seg-3`, `base` and `wordmark` are what
+run Inkscape. Element ids `seg-0`..`seg-3`, `base`, `full` and `wordmark` are what
 `render.sh` cuts out; keep them when editing.
 
 Where the logo is used:
