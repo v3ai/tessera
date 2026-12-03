@@ -113,6 +113,13 @@ public:
                             const QString &gstDriver, bool libcameraPresent);
     // Position from a description / location hint: 1 back, 2 front, 0 unknown.
     static int positionHint(const QString &description, const QString &location);
+    // Which of several cameras is the back (front = false) or front one. `names` and `positions`
+    // (1 back, 2 front, 0 unknown) run in parallel; `prefer` is a part of the wanted camera's name
+    // ("" = none). With several cameras on the wanted side the first by name wins: libcamera names
+    // a camera by its firmware path, so the main sensor (FP4: .../i2c-bus@0/camera@1a) comes
+    // before the ultra-wide one (.../i2c-bus@1/camera@1a) whatever order they were found in.
+    // -1 when the list is empty.
+    static int choose(const QStringList &names, const QList<int> &positions, bool front, const QString &prefer);
 
 signals:
     void changed();
@@ -125,6 +132,7 @@ private:
         int position = 0;              // 1 back, 2 front, 0 unknown
         int rotation = -1;
         QList<QSize> sizes;            // fixed sizes the GStreamer device lists
+        QSize largest;                 // the largest frame it can give (the whole sensor area)
     };
     int pick(const QList<Entry> &list, bool front) const;
     void probeWith(bool refresh);

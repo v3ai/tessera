@@ -318,11 +318,14 @@ _app() {
 	camera)
 		# Capture pipelines (apps/camera README, core request 7): libcamerasrc,
 		# pipewiresrc, mp4mux/pulsesrc/vp8enc/webmmux (good), h264parse (bad),
-		# x264enc (ugly) as the H.264 encoder.
-		depends="$depends libcamera libcamera-gstreamer libcamera-ipa
-			gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly
+		# x264enc (ugly) as the H.264 encoder. libcamera-tools (cam) and gstreamer-tools
+		# (gst-launch-1.0, gst-device-monitor-1.0) are what the camera check script
+		# (/usr/share/tessera/camera/fp4-camera-check.sh) runs on the phone.
+		depends="$depends libcamera libcamera-gstreamer libcamera-ipa libcamera-tools
+			gstreamer gstreamer-tools gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly
 			gst-plugin-pipewire pipewire pipewire-spa-libcamera
-			qt6-qtmultimedia qt6-qtmultimedia-gstreamer" ;;
+			qt6-qtmultimedia qt6-qtmultimedia-gstreamer"
+		amove usr/share/tessera/camera ;;
 	music)
 		depends="$depends qt6-qtmultimedia qt6-qtmultimedia-gstreamer
 			gst-plugins-base gst-plugins-good gst-plugins-ugly gst-libav gst-plugin-pipewire" ;;

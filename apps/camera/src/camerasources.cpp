@@ -174,6 +174,7 @@ void CameraSources::probeWith(bool refresh)
             e.position = positionHint(g.name, g.location);
             e.rotation = g.rotation;
             e.sizes = g.sizes;
+            e.largest = g.largest;
             m_pipeline.append(e);
         }
         m_report << QStringLiteral("gstreamer device '%1': %2%3").arg(g.name, g.kind,
@@ -289,30 +290,53 @@ int CameraSources::pipelineDeviceCount() const
     return int(m_pipeline.size());
 }
 
+int CameraSources::choose(const QStringList &names, const QList<int> &positions, bool front, const QString &prefer)
+{
+    const int n = int(qMin(names.size(), positions.size()));
+    if (n == 0)
+        return -1;
+    if (!prefer.isEmpty()) {
+        for (int i = 0; i < n; ++i)
+            if (names.at(i).contains(prefer, Qt::CaseInsensitive))
+                return i;
+    }
+    // The first by name of those for which `ok` holds.
+    const auto first = [&](auto ok) {
+        int best = -1;
+        for (int i = 0; i < n; ++i)
+            if (ok(i) && (best < 0 || names.at(i) < names.at(best)))
+                best = i;
+        return best;
+    };
+    const int want = front ? 2 : 1;
+    int i = first([&](int k) { return positions.at(k) == want; });
+    if (i >= 0)
+        return i;
+    if (!front) {
+        i = first([&](int k) { return positions.at(k) != 2; });
+        return i >= 0 ? i : 0;
+    }
+    // No camera is marked front: the back camera is the first one that is not; any other one
+    // stands in for the front camera so flipping still switches.
+    const int back = choose(names, positions, false, QString());
+    i = first([&](int k) { return k != back && positions.at(k) != 1; });
+    if (i >= 0)
+        return i;
+    i = first([&](int k) { return k != back; });
+    return i >= 0 ? i : back;
+}
+
 int CameraSources::pick(const QList<Entry> &list, bool front) const
 {
-    if (list.isEmpty())
-        return -1;
-    const int want = front ? 2 : 1;
-    for (int i = 0; i < list.size(); ++i)
-        if (list.at(i).position == want)
-            return i;
-    if (!front) {
-        for (int i = 0; i < list.size(); ++i)
-            if (list.at(i).position != 2)
-                return i;
-        return 0;
+    QStringList names;
+    QList<int> positions;
+    for (const Entry &e : list) {
+        names << e.name;
+        positions << e.position;
     }
-    // No position known: the back camera is the first one that is not marked front; any other
-    // one stands in for the front camera so flipping still switches.
-    const int back = pick(list, false);
-    for (int i = 0; i < list.size(); ++i)
-        if (i != back && list.at(i).position != 1)
-            return i;
-    for (int i = 0; i < list.size(); ++i)
-        if (i != back)
-            return i;
-    return back;
+    // TESSERA_CAMERA_BACK / TESSERA_CAMERA_FRONT: part of a camera name, e.g. "i2c-bus@1" for
+    // the FP4 ultra-wide camera.
+    return choose(names, positions, front, qEnvironmentVariable(front ? "TESSERA_CAMERA_FRONT" : "TESSERA_CAMERA_BACK"));
 }
 
 QCameraDevice CameraSources::qtDevice(bool front) const
@@ -360,7 +384,8 @@ QVariantList CameraSources::pipelineCandidates(bool front) const
             sizes << s;
         list << QVariantMap { { QStringLiteral("source"), kind },
                               { QStringLiteral("device"), same.at(i).name },
-                              { QStringLiteral("sizes"), sizes } };
+                              { QStringLiteral("sizes"), sizes },
+                              { QStringLiteral("largest"), same.at(i).largest } };
     }
     return list;
 }

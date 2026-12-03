@@ -29,6 +29,9 @@ namespace gstrt { struct Element; struct Bus; struct Sample; struct Message; }
 // held by another process (face unlock, a PipeWire node, an app that has not let go). So the
 // preview walks a ladder of attempts, one candidate source after the other (`candidates`, usually
 // libcamera then PipeWire), and for each a list of heads:
+//   "full"   the largest frame the device can give (the whole sensor area: libcamera's software
+//            ISP crops, it does not scale, so a smaller size is a narrower view), scaled down to
+//            maxSize for the preview while a second sink keeps the full frame for photos
 //   the fixed sizes the device lists (<= maxSize, largest first)
 //   "fit"    any size within maxSize, chosen by the source
 //   1280x720, 640x480
@@ -52,7 +55,8 @@ class PipelineCamera : public QObject
     // "libcamera", "pipewire", "test" (videotestsrc, for tests and screenshots) or "" (none).
     // Test sources that misbehave on purpose: "test-large" (only streams 2592x1944, like a sensor
     // that cannot give a small size), "test-unnegotiated" (buffers without caps: every attempt ends
-    // in "not-negotiated"), "test-busy" ("busy" for its first two starts, then a test pattern).
+    // in "not-negotiated"), "test-busy" ("busy" for its first two starts, then a test pattern),
+    // "test-sensor" (any size up to 2592x1944, like a sensor behind the software ISP).
     Q_PROPERTY(QString source READ source WRITE setSource NOTIFY sourceChanged)
     // Sources to try in order, each { source, device } (device "" = the first of that kind);
     // overrides source / device when not empty.
@@ -74,6 +78,8 @@ class PipelineCamera : public QObject
     // File extension recordings get ("mp4" or "webm"), from the encoders that are installed.
     Q_PROPERTY(QString videoExtension READ videoExtension NOTIFY sourceChanged)
     Q_PROPERTY(QSize frameSize READ frameSize NOTIFY frameSizeChanged)
+    // True while the running attempt keeps full-size frames for photos beside the scaled preview.
+    Q_PROPERTY(bool fullSizeStills READ fullSizeStills NOTIFY diagnosticsChanged)
     Q_PROPERTY(int frameCount READ frameCount NOTIFY frameCountChanged)
     Q_PROPERTY(QString errorString READ errorString NOTIFY errorStringChanged)
     // "idle", "starting" (an attempt runs, no frame yet), "retrying" (waiting to try again),
@@ -114,6 +120,7 @@ public:
     bool recordingAudio() const { return m_recording && m_withAudio; }
     QString videoExtension() const;
     QSize frameSize() const { return m_frameSize; }
+    bool fullSizeStills() const { return m_still != nullptr; }
     int frameCount() const { return m_frameCount; }
     QString errorString() const { return m_error; }
     QString state() const { return m_state; }
@@ -142,10 +149,16 @@ public:
         QString source;
         QString device;
         QString head;           // pipeline text between the source and the preview tail
-        QString label;          // "1280x720", "fit", "any"
+        QString label;          // "full 3996x2256", "1280x720", "fit", "any"
     };
-    // The attempts for these candidates ({ source, device, sizes }) in order (see the class comment).
+    // The attempts for these candidates ({ source, device, sizes, largest }) in order (see the
+    // class comment).
     static QList<Attempt> ladder(const QVariantList &candidates, int maxSize);
+    // The preview size for a `full` frame: within maxSize, same shape, even numbers.
+    static QSize previewSize(const QSize &full, int maxSize);
+    // The largest frame worth asking for whole (pixels): above it the software ISP is too slow
+    // and the "full" rung is left out. TESSERA_CAMERA_FULL=0 leaves it out always.
+    static constexpr qint64 kMaxFullPixels = 13500000;
     // A GStreamer error that means "someone else has the camera": worth waiting for.
     static bool isBusyError(const QString &domain, int code, const QString &message, const QString &debug);
 
@@ -241,6 +254,7 @@ private:
 
     gstrt::Element *m_pipeline = nullptr;
     gstrt::Element *m_sink = nullptr;
+    gstrt::Element *m_still = nullptr;  // full-size frames for photos ("full" attempts)
     gstrt::Bus *m_bus = nullptr;
     QTimer m_busTimer;
     std::thread m_worker;

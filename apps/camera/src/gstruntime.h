@@ -164,6 +164,8 @@ struct DeviceInfo {
     int rotation = -1;         // sensor mounting rotation in degrees, -1 unknown
     QString caps;              // what the provider says the device can stream (for logs)
     QList<QSize> sizes;        // fixed frame sizes found in those caps, largest first
+    QSize largest;             // the largest frame in those caps, size ranges included (may be null)
+    QString model;             // libcamera: sensor model ("imx582"), "" unknown
     Device *device = nullptr;  // referenced until the list is probed again
 };
 // Probes the video source providers once and caches the result (GUI thread). `refresh` probes
@@ -173,5 +175,11 @@ const QList<DeviceInfo> &videoDevices(bool refresh = false);
 // Fixed frame sizes in a caps string ("width=(int)1920, height=(int)1080"), largest first, no
 // duplicates. Ranges are left out: they say nothing about what the sensor really gives.
 QList<QSize> sizesInCaps(const QString &caps);
+// The largest frame a caps string allows, counting the upper end of size ranges
+// ("width=(int)[ 2, 3996, 2 ], height=(int)[ 2, 2256, 2 ]") as well as fixed sizes. For a sensor
+// behind libcamera's software ISP this is the whole sensor area; anything smaller is a crop.
+QSize largestSizeInCaps(const QString &caps);
+// "front" / "back" / "external" from a libcamera Location value (0, 1, 2); "" otherwise.
+QString locationName(int libcameraLocation);
 
 } // namespace gstrt

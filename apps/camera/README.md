@@ -105,10 +105,14 @@ test pattern, `screens/camera-error.png` the error screen.
 
 **Attempt ladder** (`PipelineCamera`): for each candidate source, in order,
 
-1. the fixed sizes the GStreamer device lists (within `maxSize`, the three largest),
-2. `fit`: `width/height=[16,maxSize]`, the source picks,
-3. 1280x720 and 640x480,
-4. `any`: whatever the source streams, then `videoconvert ! videoscale` to square pixels within
+1. `full`: when the device can give a frame larger than `maxSize` (up to 13.5 MP), that frame
+   whole: `caps(WxH) ! tee ! (queue ! appsink "still") + (queue ! videoscale ! caps(preview))`.
+   The preview has the same shape within `maxSize`; photos come from the `still` sink
+   (`fullSizeStills`). Left out with `TESSERA_CAMERA_FULL=0`,
+2. the fixed sizes the GStreamer device lists (within `maxSize`, the three largest),
+3. `fit`: `width/height=[16,maxSize]`, the source picks,
+4. 1280x720 and 640x480,
+5. `any`: whatever the source streams, then `videoconvert ! videoscale` to square pixels within
    `maxSize` (the preview is capped at 1920 px, `TESSERA_CAMERA_MAX_SIZE`).
 
 An attempt fails when it cannot be linked or started, posts a bus error before its first frame, or
@@ -125,9 +129,11 @@ and debug string, and what was retried. `TESSERA_CAMERA_PIPELINE=test-unnegotiat
 
 Recording restarts the pipeline with a `tee`: H.264 in
 fragmented MP4 (`v4l2h264enc`, `x264enc`, `openh264enc`, first that works) or VP8 in WebM, audio from
-the default source (`pulsesrc`, `pipewiresrc`, `autoaudiosrc`). Photos are the last frame converted on
+the default source (`pulsesrc`, `pipewiresrc`, `autoaudiosrc`). Photos are the last frame (the
+full-size one on a `full` attempt) converted on
 the CPU and rotated by `CameraSources.rotationFor()`, a clockwise angle that the viewfinder uses as
-well. A device's `api.libcamera.rotation` is libcamera's Rotation, the counter-clockwise correction,
+well. A device's `api.libcamera.Rotation` (libcamera's own GStreamer devices; PipeWire spells it
+`api.libcamera.rotation`) is libcamera's Rotation, the counter-clockwise correction,
 so it is converted (FP4: front 90 -> 270 clockwise, back 270 -> 90); without it sensor cameras get
 90 (back) / 270 (front); `TESSERA_CAMERA_ROTATION` (clockwise) overrides both.
 
@@ -144,48 +150,89 @@ nodes are there but libcamera lists no camera, "The camera hardware is there, bu
 drive it yet: libcamera finds no supported sensor. This needs camera support in the device’s
 kernel."
 
-## Fairphone 4: what the camera needs (status December 2026)
+## Fairphone 4: the camera stack (checked December 2026)
 
-The FP4 cameras (rear Sony IMX582, ultra-wide, front Sony IMX576, all behind qcom-camss) have no
-hardware ISP path in mainline Linux. They work only as: sensor driver + CAMSS for SM6350/SM7225 in
-the kernel, libcamera's `simple` pipeline handler with the software ISP on top, then
-`libcamerasrc` (this app) or PipeWire.
+The FP4 has three cameras behind qcom-camss, none with a hardware ISP path in Linux: main Sony
+IMX582 (back, CCI bus 0, CSIPHY 2), ultra-wide IMX582 (back, CCI bus 1, CSIPHY 0) and front Sony
+IMX576 (CSIPHY 3). They work as: sensor driver + CAMSS for SM6350/SM7225 + CCI in the kernel,
+libcamera's `simple` pipeline handler with the software ISP on top, then `libcamerasrc` (this app),
+libcamera directly (`tessera-faced`) or PipeWire.
 
-* Kernel: the CAMSS support for SM6350 is a patch series still under review upstream (v1 October
-  2025, v4 in 2026) and was tested by its author "on a Fairphone 4 with WIP sensor drivers (Sony
-  IMX576 and IMX582)"; the sensor drivers are not upstream. postmarketOS carries the work in
-  `linux-postmarketos-qcom-sm6350`; whether a given edge kernel has it is what `cam -l` shows.
-  The FOSDEM 2026 Fairphone mainline talk still lists the FP4 camera as work in progress (focus
-  coils missing; "stability/reliability is also not 100% there yet").
-  Sources: https://lwn.net/Articles/1043258/ ,
-  https://patchew.org/linux/20260213-sm6350-camss-v3-0-30a845b0b7cc@fairphone.com ,
-  https://fosdem.org/2026/events/attachments/ZNAAZX-mainline_kernel_for_fairphones_-_2026_update/slides/266938/fosdem_20_rsemaak.pdf ,
-  https://social.kernel.org/notice/AzZuJ4jgvWjoRMI568 (all three cameras with libcamera's software
-  ISP, no autofocus, no OIS, untuned). The device's postmarketOS wiki page has the current feature
-  table (not checked for this note): https://wiki.postmarketos.org/wiki/Fairphone_4_(fairphone-fp4)
-* So on a kernel without those drivers there is no camera for any app, and this app says so
-  (the last message above). No autofocus, flash control or tuned colours are to be expected even
-  where it streams.
-* What Tessera adds: the packages (`libcamera`, `libcamera-ipa`, `libcamera-gstreamer`,
-  `pipewire-spa-libcamera`, GStreamer plugins), the user in `video`, and `/dev/udmabuf` for the
-  session user (`70-tessera.rules`; the software ISP allocates its buffers there).
+**The postmarketOS packages the image is built from already carry all of it; Tessera ships no
+kernel and no libcamera of its own.** (An earlier version of this note said the kernel support was
+missing. It is missing in *mainline*; the device kernel is the FP4 mainlining tree itself.)
 
-### Camera check (on the phone, over ssh as the session user)
+* Kernel: `device-fairphone-fp4` depends on `linux-postmarketos-qcom-sm6350`, built from
+  https://github.com/sm6350-mainline/linux (tag `v7.3.0-sm6350` for 7.3.0-r0), the tree of the
+  author of the upstream CAMSS SM6350 series. Its config has `CONFIG_VIDEO_QCOM_CAMSS=m`,
+  `CONFIG_VIDEO_IMX582=m`, `CONFIG_VIDEO_IMX576=m`, `CONFIG_I2C_QCOM_CCI=y`, `CONFIG_SM_CAMCC_6350=y`,
+  `CONFIG_UDMABUF=y`, and `sm7225-fairphone-fp4.dts` has the three sensors (with `orientation` and
+  `rotation`: back 270, front 90), their regulators, EEPROMs, both CCI buses and the CAMSS ports.
+  `packaging/pmos/tests/fp4_camera_kernel_test.sh <kernel.apk> [libcamera apks]` checks a kernel
+  package for exactly these pieces (run on 7.3.0-r0: all found). Each sensor driver has one mode:
+  IMX582 4000x2256 10-bit Bayer (binned, 16:9), IMX576 2880x2156 (binned, 4:3). The focus motors
+  are not driven (`lens-focus` is commented out in the device tree; no VCM driver is enabled for the DW9800W node,
+  `CONFIG_VIDEO_DW9719` is off), there is no OIS and no flash control through the camera.
+* libcamera: pmaports carries `libcamera` 0.8.0 (`pkgver` 99990.8.0) with two software-ISP
+  patches (output size limits in tuning files, quad-Bayer layouts). `qcom-camss` is in the simple
+  pipeline handler's device list; the software ISP runs on the GPU (EGL) when it can and on the
+  CPU otherwise. There is no sensor helper, static properties entry or tuning file for imx582 /
+  imx576: libcamera warns, uses `uncalibrated.yaml` (auto black level, AWB, AGC; no colour
+  matrix) and steps the gain as a plain code. Usable, untuned.
+* Evidence from the phone so far: face enrolment showed the front camera's picture (dark and
+  turned, fixed in `tessera-faced` since), and this app got as far as libcamera's stream errors
+  in 0.2.1. So sensors, CAMSS and the software ISP do run on the shipped kernel. What has not
+  been seen on the phone yet is this app's viewfinder with the changes below.
+* What Tessera adds: the packages (`libcamera`, `-ipa`, `-gstreamer`, `-tools`,
+  `pipewire-spa-libcamera`, GStreamer plugins and tools), the user in `video`, and `/dev/udmabuf`
+  for the session user (`70-tessera.rules`; the software ISP allocates its buffers there).
+
+What follows from the software ISP for this app:
+
+* **It crops, it does not scale.** Asked for 1920x1080 from the 4000x2256 sensor frame it returns
+  the middle 1920x1080: half the field of view. So the first attempt (`full`) asks for the
+  largest frame the device offers (3996x2256 / 2876x2156 after the debayer border), scales the
+  preview down with `videoscale`, and keeps the full frame in a second sink for photos (9 MP back,
+  6 MP front instead of 2 MP crops). Recordings use the scaled preview stream.
+* **Three cameras, two on the back.** The order libcamera lists them in is not something to rely on (the
+  ultra-wide sits on CSI port 0). The app takes the side from libcamera's `Location` property and, of
+  two cameras on one side, the first by name: `.../i2c-bus@0/camera@1a` (main) before
+  `.../i2c-bus@1/camera@1a` (ultra-wide). `TESSERA_CAMERA_BACK=i2c-bus@1` shows the ultra-wide;
+  there is no lens switch in the UI yet.
+* No autofocus, flash, exposure control or hardware zoom; colours are untuned.
+
+Sources: https://lwn.net/Articles/1043258/ (CAMSS SM6350 series) ,
+https://patchew.org/linux/20260213-sm6350-camss-v3-0-30a845b0b7cc@fairphone.com ,
+https://social.kernel.org/notice/AzZuJ4jgvWjoRMI568 (all three cameras with the software ISP, no
+autofocus, no OIS, untuned) ,
+https://fosdem.org/2026/events/attachments/ZNAAZX-mainline_kernel_for_fairphones_-_2026_update/slides/266938/fosdem_20_rsemaak.pdf ;
+the kernel config, device tree and driver sources named above were read from pmaports and the
+`v7.3.0-sm6350` tag, the modules and device tree from the built `linux-postmarketos-qcom-sm6350`
+package, libcamera from the v0.8.0 sources with the pmaports patches.
+
+### Camera check (on the phone)
+
+`tools/fp4-camera-check.sh`, installed as `/usr/share/tessera/camera/fp4-camera-check.sh`. Run it
+as the session user (ssh or the terminal app) with the Camera app closed:
 
 ```sh
-uname -r; apk info -e libcamera libcamera-ipa libcamera-gstreamer libcamera-tools
-ls -l /dev/media* /dev/video* /dev/udmabuf; id -nG          # video group, udmabuf access
-cam -l                                # libcamera-tools: must list the cameras ("imx582 ...")
-dmesg | grep -i -e camss -e imx5      # sensor / camss probe errors
-gst-inspect-1.0 libcamerasrc | head -3
-gst-launch-1.0 libcamerasrc ! fakesink num-buffers=10       # does a stream start at all
-journalctl --user -b | grep tessera.camera                  # or ~/.local/state/tinydm.log:
-                                      # "sources: ..." lines, each attempt and its bus error
+sh /usr/share/tessera/camera/fp4-camera-check.sh        # report + pictures in ~/tessera-camera-check
 ```
 
-`cam -l` empty: the kernel has no sensor driver (nothing an app can do). Cameras listed but the
-`gst-launch` line fails: the error (and `LIBCAMERA_LOG_LEVELS=*:DEBUG cam -c 1 -C 5`) names the
-layer; errors about a dma-buf provider or `/dev/udmabuf` permissions are the udev rule above.
+It goes up the stack and prints PASS / FAIL per step: (1) kernel: camera modules, sensors bound
+to their drivers, media device, `dmesg` lines; (2) access: camera nodes, `/dev/udmabuf`, render
+node; (3) libcamera: `cam -l`, then formats, properties and a few captured frames per camera;
+(4) GStreamer: `libcamerasrc`, the device list with caps and properties (what the app reads),
+one JPEG per camera (`gst-cam1.jpg` ...: look at them); (5) the app's own `tessera.camera` log
+lines. The first FAIL names the layer: no sensor bound or `cam -l` empty is the kernel (nothing
+an app can do); frames from `cam` but none from `gst-launch` is the GStreamer plugin; both fine
+but no picture in the app is this app, and step 5 has the attempt that failed and its error.
+
+In the app's log, `sources: ...` lines list each camera with side, rotation and largest frame;
+`attempt libcamera '<id>' full 3996x2256 (1/n)` is the first try; `streaming: ... , 1920x1084`
+means it runs; `photo: 3996x2256 frame (full-size sink)` follows a shot. If `full` is too slow
+on the phone (the CPU software ISP at 9 MP), `TESSERA_CAMERA_FULL=0` goes back to the cropped
+sizes, and `TESSERA_CAMERA_MAX_SIZE` sets the preview size.
 
 ## Running only in front (sensor lifecycle)
 
@@ -212,6 +259,7 @@ qml/CameraScreen.qml    all state and UI: frame, gestures, top bar, zoom pill, s
 src/camerasources.*     CameraSources: probe, backend choice, raw-node filter, formats, rotation
 src/pipelinecamera.*    PipelineCamera (own GStreamer pipeline) and PipelineCameraProbe
 src/gstruntime.*        GStreamer loaded at run time, device listing
+tools/fp4-camera-check.sh  camera check for the phone (kernel, access, libcamera, GStreamer, app log)
 src/appactivity.*       AppActivity: in front or not (expose, activation, sleep, SIGTERM)
 qml/MockViewfinder.qml  test pattern backend         }  same interface: available, canFlip,
 qml/RealViewfinder.qml  QtMultimedia backend (lazy)  }  flashSupported, min/maxZoom, recording,
@@ -245,7 +293,8 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
 * `app.camera.tst_camera` lifecycle: suspended releases at once, unexposed after the delay (short
   gaps do not), focus loss only after being active, sleep and hidden, suspend while recording saves.
 * `app.camera.tst_pipeline` (QML, skipped without GStreamer `videotestsrc`): the own pipeline streams
-  only while active, photo saved, recording saved (with `audiotestsrc`), a broken microphone falls
+  only while active, photo saved, a sensor-like source streams whole with a scaled preview and a
+  full-size photo (`test-sensor`), recording saved (with `audiotestsrc`), a broken microphone falls
   back to video-only with a notice, the whole screen on the pipeline, suspended releases it; the
   attempt ladder on fake sources: a source that only streams 2592x1944 ends on `any` scaled to
   640x480 (4:3 kept), a caps-less source fails every head with "not-negotiated" in the detail, is
@@ -253,7 +302,8 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
   source, a busy camera is waited for on the same attempt, and the screen shows the error, its
   detail and a working Retry.
 * `app.camera.tst_camerasources` (C++): raw-node classification (camss, ISP sizes, libcamera ids),
-  front / back hints, forced `none`, rotation override, libcamera rotation as a counter-clockwise
+  front / back hints, the main back camera and the front one out of the FP4's three, the largest
+  frame in device caps (size ranges), the `full` rung and its preview size, forced `none`, rotation override, libcamera rotation as a counter-clockwise
   correction (an FP4-mounted front sensor's photo comes out upright), custom-focus flag, photo rotation, the
   ladder order, busy-error classification, sizes in device caps, forced test candidates.
 * `app.camera.qml_types`: no Qt types that redeclare Item members (Qt 6.12 load warnings).
@@ -262,14 +312,17 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
 
 ## TODO / known gaps
 
-* Device check after the 0.2.1 "data stream error": which attempt streams on the FP4 (and whether
-  the `fit` / listed sizes give a cropped field of view through the software ISP) is only known from
-  a device log (`tessera.camera` lines).
+* Device check: whether the `full` attempt streams on the FP4 and at what frame rate (GPU or CPU
+  software ISP) is only known from a device log (`tessera.camera` lines, the check script). The
+  listed sizes and `fit` do give a cropped field of view through the software ISP (read from
+  libcamera's debayer code), which is why `full` comes first.
+* The ultra-wide camera has no UI (a 0.5 preset on the zoom capsule would be the place);
+  `TESSERA_CAMERA_BACK=i2c-bus@1` selects it.
 * Real backends are untested on hardware (no camera here): flash, torch, zoom range, custom focus
   point and the mirrored front preview need a pass on the FP4. The sensor rotation follows the
   device tree (front imx576 `rotation = <90>`, back imx582 `<270>`, both counter-clockwise
-  corrections) when the device reports it; the libcamera camera to front / back mapping is a guess;
-  `TESSERA_CAMERA_ROTATION` overrides the rotation.
+  corrections) when the device reports it; front / back comes from libcamera's `Location`
+  (device tree `orientation`); `TESSERA_CAMERA_ROTATION` overrides the rotation.
 * The pipeline backend has no flash, focus, exposure or hardware zoom controls yet (libcamerasrc
   controls), and no video zoom.
 * No exposure slider, no video flash toggle UI beyond torch, no photo library of burst/live shots.

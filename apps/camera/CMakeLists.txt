@@ -11,6 +11,9 @@ tessera_add_app(
     SHOT_SCRIPT "[{\"wait\":300},{\"tap\":[200,300]},{\"wait\":300}]"
 )
 
+# Camera check for the phone (README "Camera check"): /usr/share/tessera/camera/fp4-camera-check.sh
+install(PROGRAMS tools/fp4-camera-check.sh DESTINATION "${CMAKE_INSTALL_DATADIR}/tessera/camera")
+
 # The real QtMultimedia backend must load and degrade to "No camera available" without warnings
 # (CI has no camera; a developer machine with one just shows its feed).
 if(TESSERA_BUILD_TESTS)

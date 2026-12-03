@@ -117,12 +117,17 @@ const FormatMap kFormats[] = {
     { "ABGR", QVideoFrameFormat::Format_ABGR8888 },
 };
 
-QString sinkCaps()
+QString formatNames()
 {
     QStringList names;
     for (const FormatMap &f : kFormats)
         names << QString::fromLatin1(f.gst);
-    return QStringLiteral("capsfilter caps=\"video/x-raw,format=(string){%1}\"").arg(names.join(QLatin1Char(',')));
+    return names.join(QLatin1Char(','));
+}
+
+QString sinkCaps()
+{
+    return QStringLiteral("capsfilter caps=\"video/x-raw,format=(string){%1}\"").arg(formatNames());
 }
 
 QString withExtension(const QString &path, const QString &ext)
@@ -391,6 +396,8 @@ bool PipelineCamera::sourceAvailable(const QString &source)
         return false;
     if (source == QLatin1String("test-unnegotiated"))
         return hasElement("fakesrc");
+    if (source == QLatin1String("test-sensor"))
+        return hasElement("videotestsrc") && hasElement("videoscale") && hasElement("tee") && hasElement("queue");
     if (isTestSource(source))
         return hasElement("videotestsrc") && hasElement("videoscale");
     if (source == QLatin1String("libcamera"))
@@ -468,6 +475,30 @@ QList<PipelineCamera::Attempt> PipelineCamera::ladder(const QVariantList &candid
         const QString device = c.value(QStringLiteral("device")).toString();
         if (source.isEmpty())
             continue;
+        // The whole sensor area first. When it is larger than the preview may be, the preview is
+        // scaled down from it and a second sink ("still") keeps the full frame for photos.
+        const QSize largest = c.value(QStringLiteral("largest")).toSize();
+        if (!largest.isEmpty() && qint64(largest.width()) * largest.height() <= kMaxFullPixels
+            && qEnvironmentVariable("TESSERA_CAMERA_FULL") != QLatin1String("0")
+            && qMax(largest.width(), largest.height()) > maxSize) {
+            const QSize p = previewSize(largest, maxSize);
+            const QString small = QStringLiteral("max-size-buffers=1 max-size-bytes=0 max-size-time=0");
+            list << Attempt { source, device,
+                              QStringLiteral("capsfilter caps=\"video/x-raw,format=(string){%1},width=(int)%2,height=(int)%3\""
+                                             " ! tee name=ft"
+                                             " ft. ! queue name=sq leaky=downstream %6"
+                                             " ! appsink name=still max-buffers=1 drop=true sync=false async=false"
+                                             " ft. ! queue name=pq leaky=downstream %6"
+                                             " ! videoscale name=fscale add-borders=false"
+                                             " ! capsfilter caps=\"video/x-raw,width=(int)%4,height=(int)%5\"")
+                                  .arg(formatNames())
+                                  .arg(largest.width())
+                                  .arg(largest.height())
+                                  .arg(p.width())
+                                  .arg(p.height())
+                                  .arg(small),
+                              QStringLiteral("full %1x%2").arg(largest.width()).arg(largest.height()) };
+        }
         QList<QSize> sizes;
         // What the device lists (fixed sizes only), within maxSize, the three largest.
         for (const QVariant &s : c.value(QStringLiteral("sizes")).toList()) {
@@ -493,6 +524,18 @@ QList<PipelineCamera::Attempt> PipelineCamera::ladder(const QVariantList &candid
     return list;
 }
 
+QSize PipelineCamera::previewSize(const QSize &full, int maxSize)
+{
+    if (full.isEmpty() || maxSize < 16)
+        return QSize();
+    const int longSide = qMax(full.width(), full.height());
+    if (longSide <= maxSize)
+        return full;
+    const auto even = [](double v) { return qMax(2, int(v / 2 + 0.5) * 2); };
+    const double k = double(maxSize) / longSide;
+    return QSize(qMin(maxSize / 2 * 2, even(full.width() * k)), qMin(maxSize / 2 * 2, even(full.height() * k)));
+}
+
 bool PipelineCamera::isBusyError(const QString &domain, int code, const QString &message, const QString &debug)
 {
     // GST_RESOURCE_ERROR_BUSY; libcamerasrc: "Camera '...' is already in use."; V4L2 / media graph:
@@ -515,8 +558,12 @@ QList<PipelineCamera::Attempt> PipelineCamera::buildAttempts() const
     for (QVariant &v : candidates) {
         QVariantMap c = v.toMap();
         const QString source = c.value(QStringLiteral("source")).toString();
-        if (c.contains(QStringLiteral("sizes")) || isTestSource(source))
+        if (source == QLatin1String("test-sensor") && !c.contains(QStringLiteral("largest")))
+            c.insert(QStringLiteral("largest"), QSize(2592, 1944));
+        if (c.contains(QStringLiteral("sizes")) || isTestSource(source)) {
+            v = c;
             continue;
+        }
         const QString device = c.value(QStringLiteral("device")).toString();
         for (const DeviceInfo &d : videoDevices()) {
             if (d.kind == source && (device.isEmpty() || d.name == device)) {
@@ -524,6 +571,8 @@ QList<PipelineCamera::Attempt> PipelineCamera::buildAttempts() const
                 for (const QSize &s : d.sizes)
                     sizes << s;
                 c.insert(QStringLiteral("sizes"), sizes);
+                if (!c.contains(QStringLiteral("largest")))
+                    c.insert(QStringLiteral("largest"), d.largest);
                 break;
             }
         }
@@ -748,6 +797,10 @@ Element *PipelineCamera::makeSource(const Attempt &at, QString *description)
         // Like a sensor that only streams its full size.
         desc = QStringLiteral("videotestsrc is-live=true pattern=smpte"
                               " ! capsfilter caps=\"video/x-raw,format=BGRx,width=2592,height=1944,framerate=10/1\"");
+    } else if (at.source == QLatin1String("test-sensor")) {
+        // Like a sensor behind the software ISP: any size up to the sensor's.
+        desc = QStringLiteral("videotestsrc is-live=true pattern=smpte"
+                              " ! capsfilter caps=\"video/x-raw,format=BGRx,width=[16,2592],height=[16,1944],framerate=10/1\"");
     } else if (at.source == QLatin1String("test-unnegotiated")) {
         // Buffers without caps: the first element that needs them stops with not-negotiated.
         desc = QStringLiteral("fakesrc is-live=true sizetype=fixed sizemax=4096 filltype=zero");
@@ -852,6 +905,7 @@ bool PipelineCamera::start(bool record)
         return false;
     }
     m_sink = a->binGetByName(m_pipeline, "sink");
+    m_still = a->binGetByName(m_pipeline, "still");     // only "full" attempts have one
     m_bus = a->elementGetBus(m_pipeline);
     m_run = true;
     m_framePending = false;
@@ -884,6 +938,9 @@ void PipelineCamera::stop()
         m_worker.join();
     if (m_sink)
         a->objectUnref(m_sink);
+    if (m_still)
+        a->objectUnref(m_still);
+    m_still = nullptr;
     if (m_bus)
         a->objectUnref(m_bus);
     a->objectUnref(m_pipeline);
@@ -1175,8 +1232,24 @@ void PipelineCamera::capturePhoto(const QString &path)
         return;
     }
     QPointer<PipelineCamera> self(this);
-    QThreadPool::globalInstance()->start([self, path, frame] {
-        const QImage image = frameToImage(frame);
+    // A "full" attempt: the photo is the newest full-size frame, not the scaled preview. The sink
+    // is referenced for the worker; when the pipeline stops meanwhile the pull returns nothing
+    // and the preview frame is used.
+    const Api *a = api();
+    Element *still = m_still ? static_cast<Element *>(a->objectRef(m_still)) : nullptr;
+    QThreadPool::globalInstance()->start([self, path, frame, still] {
+        QVideoFrame shot = frame;
+        if (still) {
+            const Api *g = api();
+            if (Sample *sample = g->appSinkTryPullSample(still, 500 * Millisecond)) {
+                const QVideoFrame full = frameFromSample(sample);   // takes the sample
+                if (full.isValid())
+                    shot = full;
+            }
+            g->objectUnref(still);
+        }
+        qCInfo(lcCamera, "photo: %dx%d frame%s", shot.width(), shot.height(), still ? " (full-size sink)" : "");
+        const QImage image = frameToImage(shot);
         QSaveFile f(path);
         const bool ok = !image.isNull() && f.open(QIODevice::WriteOnly)
                         && image.convertToFormat(QImage::Format_RGB888).save(&f, "JPEG", 92) && f.commit();
