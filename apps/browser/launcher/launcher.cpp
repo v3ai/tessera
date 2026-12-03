@@ -93,18 +93,25 @@ int main(int argc, char **argv)
 {
     // Tests, screenshots and mock runs are their own short-lived processes.
     const bool direct = envIs("TESSERA_MOCK", "1") || getenv("TESSERA_APP_SHOT") || envIs("TESSERA_BROWSER_KEEPALIVE", "0");
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--close" || a == "--quit") {
+            // Only ever a message: with no engine there is nothing to close.
+            tell(socketPath(), a.substr(2) + "\n");
+            return 0;
+        }
+    }
+    bool background = false;
+    for (int i = 1; i < argc; ++i)
+        background = background || strcmp(argv[i], "--background") == 0;
+    // Nothing to keep warm in a mock run or when staying alive is turned off.
+    if (direct && background)
+        return 0;
     if (!direct) {
         std::string message;
-        bool background = false;
         for (int i = 1; i < argc; ++i) {
             const std::string a = argv[i];
-            if (a == "--close" || a == "--quit") {
-                // Only ever a message: with no engine there is nothing to close.
-                tell(socketPath(), a.substr(2) + "\n");
-                return 0;
-            } else if (a == "--background") {
-                background = true;
-            } else if (!a.empty() && a[0] != '-' && a.find('\n') == std::string::npos) {
+            if (!a.empty() && a[0] != '-' && a.find('\n') == std::string::npos) {
                 // A relative file name means something only here: send the absolute path.
                 char abs[PATH_MAX];
                 if (a.find(':') == std::string::npos && access(a.c_str(), R_OK) == 0 && realpath(a.c_str(), abs))

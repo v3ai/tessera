@@ -64,6 +64,12 @@ target_link_options(tessera-app-browser PRIVATE "LINKER:--no-as-needed")
 add_executable(tessera_browser_launcher launcher/launcher.cpp)
 set_target_properties(tessera_browser_launcher PROPERTIES OUTPUT_NAME tessera-app-browser)
 install(TARGETS tessera_browser_launcher RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+if(TARGET tessera_app_browser_tst_browsercore)
+    # The launcher tests run the real program against a socket of their own.
+    target_compile_definitions(tessera_app_browser_tst_browsercore PRIVATE
+        BROWSER_LAUNCHER="$<TARGET_FILE:tessera_browser_launcher>")
+    add_dependencies(tessera_app_browser_tst_browsercore tessera_browser_launcher)
+endif()
 
 # tessera_add_app does not know about URL handlers: make the generated .desktop files claim the
 # web schemes and HTML files (the shell or xdg-open starts the handler with the URL in %u).

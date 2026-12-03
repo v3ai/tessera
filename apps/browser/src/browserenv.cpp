@@ -27,10 +27,12 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QSysInfo>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <unistd.h>
 
@@ -85,6 +87,17 @@ public:
         m_rest.setSingleShot(true);
         m_rest.setInterval(250);
         connect(&m_rest, &QTimer::timeout, this, &FrameTrace::report);
+        // Where a first map spends its time: window exposed, scene graph up, first sync.
+        connect(w, &QQuickWindow::sceneGraphInitialized, this, [] {
+            BrowserEnv::trace(QStringLiteral("scene-graph-ready"));
+        }, Qt::DirectConnection);
+        connect(w, &QWindow::visibleChanged, this, [](bool on) {
+            BrowserEnv::trace(on ? QStringLiteral("window-visible") : QStringLiteral("window-hidden"));
+        });
+        connect(w, &QQuickWindow::beforeSynchronizing, this, [this] {
+            if (!m_synced.exchange(true))
+                BrowserEnv::trace(QStringLiteral("first-sync"));
+        }, Qt::DirectConnection);
         // frameSwapped comes from the render thread: hop to ours with the time it happened.
         connect(w, &QQuickWindow::frameSwapped, this, [this] {
             const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -138,6 +151,7 @@ private:
     }
 
     QTimer m_rest;
+    std::atomic<bool> m_synced{false};
     QList<double> m_gaps;
     qint64 m_last = -1;
     bool m_first = false;
@@ -236,16 +250,25 @@ BrowserEnv::BrowserEnv(QObject *parent)
     }
     m_startHidden = !m_mock && QCoreApplication::arguments().contains(QLatin1String("--background"));
     listen();
-    loadSnapshot();
+    // Hidden and unreachable (another engine holds the socket, or there is no runtime dir):
+    // nobody could ever ask for the window.
+    if (m_startHidden && !m_server)
+        QMetaObject::invokeMethod(qApp, &QCoreApplication::quit, Qt::QueuedConnection);
     if (m_mock) {
-        m_downloads = QDir::tempPath() + QStringLiteral("/tessera-browser-mock-downloads");
+        // A folder of this process alone (a shared /tmp name belongs to whoever ran first, and
+        // parallel test runs would see each other's files); removed with us.
+        m_mockDir = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/tessera-browser-mock-XXXXXX"));
+        m_downloads = m_mockDir->filePath(QStringLiteral("downloads"));
     } else {
         m_downloads = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
         if (m_downloads.isEmpty())
             m_downloads = QDir::homePath() + QStringLiteral("/Downloads");
     }
     QDir().mkpath(m_downloads);
+    loadSnapshot();
 }
+
+BrowserEnv::~BrowserEnv() = default;
 
 // ------------------------------------------------------------------------------ staying alive
 QString BrowserEnv::controlSocketPath()
@@ -341,8 +364,8 @@ void BrowserEnv::listen()
 // ---------------------------------------------------------------------------- last page picture
 QString BrowserEnv::snapshotDir() const
 {
-    if (m_mock)
-        return QDir::tempPath() + QStringLiteral("/tessera-browser-mock-snapshot-%1").arg(QCoreApplication::applicationPid());
+    if (m_mockDir)
+        return m_mockDir->filePath(QStringLiteral("snapshot"));
     return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/tessera/browser");
 }
 

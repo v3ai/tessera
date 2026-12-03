@@ -7,7 +7,10 @@
 #include <QStringList>
 #include <QtQml/qqmlregistration.h>
 
+#include <memory>
+
 class QLocalServer;
+class QTemporaryDir;
 
 
 // What the process knows about its environment: mock mode, web engine availability, the
@@ -36,10 +39,11 @@ class BrowserEnv : public QObject
 
 public:
     explicit BrowserEnv(QObject *parent = nullptr);
+    ~BrowserEnv() override;
 
     bool mock() const { return m_mock; }
     static bool engineAvailable();
-    // ~/Downloads (created on demand); a throw-away temp folder in mock mode.
+    // ~/Downloads (created on demand); a throw-away temp folder of this process in mock mode.
     QString downloadsDir() const { return m_downloads; }
     // $XDG_DATA_HOME/tessera/browser: bookmarks, history, reading list.
     QString dataDir() const;
@@ -140,6 +144,7 @@ private:
 
     bool m_mock = false;
     bool m_startHidden = false;
+    std::unique_ptr<QTemporaryDir> m_mockDir;
     QLocalServer *m_server = nullptr;
     QString m_snapshotUrl;
     QString m_snapshotSource;
