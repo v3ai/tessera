@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QInputMethod>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -14,7 +15,12 @@
 #include <QTextBoundaryFinder>
 #include <QTextStream>
 #include <QtMath>
+#include <QtWaylandCompositor/QWaylandClient>
+#include <QtWaylandCompositor/QWaylandQuickItem>
+#include <QtWaylandCompositor/QWaylandSurface>
 #include <algorithm>
+#include <cstring>
+#include <wayland-server-core.h>
 
 namespace {
 
@@ -92,6 +98,15 @@ KeyboardEngine::KeyboardEngine(QObject *parent)
         }
     });
     connect(&m_deleteTimer, &QTimer::timeout, this, &KeyboardEngine::onDeleteTimer);
+    m_contextTimer.setSingleShot(true);
+    m_contextTimer.setInterval(0);
+    connect(&m_contextTimer, &QTimer::timeout, this, &KeyboardEngine::flushContext);
+    m_resyncTimer.setSingleShot(true);
+    m_resyncTimer.setInterval(kResyncMs);
+    connect(&m_resyncTimer, &QTimer::timeout, this, &KeyboardEngine::resyncContext);
+    m_candidateTimer.setSingleShot(true);
+    m_candidateTimer.setInterval(kCandidateDelayMs);
+    connect(&m_candidateTimer, &QTimer::timeout, this, &KeyboardEngine::flushCandidates);
     m_dictionaryTimer.setSingleShot(true);
     connect(&m_dictionaryTimer, &QTimer::timeout, this, &KeyboardEngine::startDictionaryJob);
     scheduleDictionary();
@@ -162,7 +177,7 @@ void KeyboardEngine::setSurroundingText(const QString &t)
     if (t == m_text)
         return;
     m_text = t;
-    syncBeforeFromContext();
+    contextWritten();
     emit contextChanged();
     emit returnKeyChanged();
 }
@@ -172,7 +187,7 @@ void KeyboardEngine::setCursorPosition(int c)
     if (c == m_cursor)
         return;
     m_cursor = c;
-    syncBeforeFromContext();
+    contextWritten();
     emit contextChanged();
 }
 
@@ -189,27 +204,177 @@ void KeyboardEngine::setContextKnown(bool k)
     if (k == m_contextKnown)
         return;
     m_contextKnown = k;
-    syncBeforeFromContext();
+    m_pendingEchoes.clear();
+    m_contextEchoed = false;
+    contextWritten();
     emit contextChanged();
     emit returnKeyChanged();
+}
+
+void KeyboardEngine::setAsynchronous(bool on)
+{
+    if (on == m_asynchronous)
+        return;
+    flush();
+    m_asynchronous = on;
+    emit settingsChanged();
+}
+
+// A context property was written (text, caret or "known").
+void KeyboardEngine::contextWritten()
+{
+    if (!m_contextKnown)
+        return;
+    if (m_selfEdit) {
+        // The owner applied our own edit inside the emit: the caller reads the context
+        // when the emit returns (text and caret are both written by then).
+        m_contextTouched = true;
+        return;
+    }
+    if (m_asynchronous) {
+        // Text and caret are separate writes of one update: look once, when both are in.
+        m_contextDirty = true;
+        m_contextTimer.start();
+        return;
+    }
+    syncBeforeFromContext();
+}
+
+void KeyboardEngine::flushContext()
+{
+    if (!m_contextDirty)
+        return;
+    m_contextDirty = false;
+    m_contextTimer.stop();
+    syncBeforeFromContext();
+}
+
+void KeyboardEngine::flush()
+{
+    flushContext();
+    flushCandidates();
 }
 
 void KeyboardEngine::syncBeforeFromContext()
 {
     if (!m_contextKnown)
         return;
-    const QString b = m_text.left(qBound(0, m_cursor, int(m_text.size())));
+    const QString b = contextBefore();
+    // Echoes arrive in the order of the edits: the oldest match is the one (the same text
+    // may be expected twice, typed and again after a deletion).
+    const qsizetype echo = m_pendingEchoes.indexOf(b);
+    if (echo >= 0) {
+        // The owner caught up with one of our own edits; later ones are still on their
+        // way, so the text we expect stays ahead of what it reported.
+        m_pendingEchoes.remove(0, echo + 1);
+        m_contextEchoed = true;
+        if (m_pendingEchoes.isEmpty())
+            m_resyncTimer.stop();
+        return;
+    }
     if (b == m_before)
         return;
-    m_before = b;
-    if (m_selfEdit) {
-        m_contextTouched = true;
-        return; // our own edit: the caller updates state when it is done
+    if (!m_pendingEchoes.isEmpty()) {
+        // Not the text after any of our edits, but edits are still on their way: this may
+        // be a state from before them (an owner that rewrites what is typed) as well as a
+        // real change. Taking it now would throw the newer edits away, so keep our own
+        // text and look again once the owner has been quiet for a moment.
+        m_resyncTimer.start();
+        return;
     }
+    adoptContext(b);
+}
+
+void KeyboardEngine::resyncContext()
+{
+    m_pendingEchoes.clear();
+    if (!m_contextKnown)
+        return;
+    const QString b = contextBefore();
+    if (b != m_before)
+        adoptContext(b);
+}
+
+void KeyboardEngine::adoptContext(const QString &b)
+{
     // The caret moved or the text changed under us.
+    m_pendingEchoes.clear();
+    m_resyncTimer.stop();
+    m_before = b;
     m_lastSpaceMs = -1000;
     updateAutoCap();
     updateCandidates();
+}
+
+void KeyboardEngine::expectEcho(const QString &before)
+{
+    if (!m_contextKnown)
+        return;
+    if (!m_pendingEchoes.isEmpty() && m_pendingEchoes.constLast() == before)
+        return;
+    m_pendingEchoes.append(before);
+    // An owner that never reports its text (a terminal) never echoes either.
+    if (m_pendingEchoes.size() > kMaxPendingEchoes)
+        m_pendingEchoes.removeFirst();
+}
+
+bool KeyboardEngine::surroundingDeleteSafe()
+{
+    return m_contextKnown && m_contextEchoed && m_pendingEchoes.isEmpty() && !m_contextDirty
+        && contextBefore() == m_before;
+}
+
+namespace {
+// qt_text_input_method_v1 events, in protocol order (qt-text-input-method-unstable-v1.xml).
+constexpr uint32_t kQtStartInputMethodEvent = 3;   // serial, surrounding_text_offset
+constexpr uint32_t kQtEndInputMethodEvent = 5;     // serial, commit, preedit, replace start, length
+
+wl_iterator_result findQtTextInputMethod(wl_resource *resource, void *data)
+{
+    if (std::strcmp(wl_resource_get_class(resource), "qt_text_input_method_v1") != 0)
+        return WL_ITERATOR_CONTINUE;
+    *static_cast<wl_resource **>(data) = resource;
+    return WL_ITERATOR_STOP;
+}
+} // namespace
+
+bool KeyboardEngine::commitToQtClient(const QString &text)
+{
+    const auto *item = qobject_cast<QWaylandQuickItem *>(QGuiApplication::focusObject());
+    const QWaylandSurface *surface = item ? item->surface() : nullptr;
+    const QWaylandClient *client = surface ? surface->client() : nullptr;
+    wl_client *wl = client ? client->client() : nullptr;
+    if (!wl || text.isEmpty())
+        return false;
+    wl_resource *textInput = nullptr;
+    wl_client_for_each_resource(wl, findQtTextInputMethod, &textInput);
+    if (!textInput)
+        return false;
+    // A plain commit at the caret: no attributes, no replacement (the offset of the
+    // surrounding text only matters for those). The client answers with its new state and
+    // an acknowledge, which Qt's compositor takes as usual; nobody waits for it.
+    const uint32_t serial = wl_display_next_serial(wl_client_get_display(wl));
+    wl_resource_post_event(textInput, kQtStartInputMethodEvent, serial, 0);
+    wl_resource_post_event(textInput, kQtEndInputMethodEvent, serial, text.toUtf8().constData(), "", 0, 0);
+    return true;
+}
+
+QString KeyboardEngine::focusProtocol()
+{
+    const auto *item = qobject_cast<QWaylandQuickItem *>(QGuiApplication::focusObject());
+    const QWaylandSurface *surface = item ? item->surface() : nullptr;
+    const QWaylandClient *client = surface ? surface->client() : nullptr;
+    if (!client)
+        return QString();
+    // The order in which Qt's compositor picks a protocol for input method events.
+    const QWaylandClient::TextInputProtocols p = client->textInputProtocols();
+    if (p.testFlag(QWaylandClient::TextInputV2))
+        return QStringLiteral("v2");
+    if (p.testFlag(QWaylandClient::TextInputV3))
+        return QStringLiteral("v3");
+    if (p.testFlag(QWaylandClient::QtTextInputMethodV1))
+        return QStringLiteral("qt");
+    return QString();
 }
 
 void KeyboardEngine::setLanguage(const QString &l)
@@ -735,6 +900,7 @@ KeyboardEngine::Touch *KeyboardEngine::touch(int id)
 
 void KeyboardEngine::touchDown(int id, qreal x, qreal y)
 {
+    flushContext();
     const qint64 t = now();
     const QPointF p(x, y);
     if (m_touches.contains(id))
@@ -954,6 +1120,7 @@ void KeyboardEngine::touchMove(int id, qreal x, qreal y)
 
 void KeyboardEngine::touchUp(int id, qreal x, qreal y)
 {
+    flushContext();
     touchMove(id, x, y);
     Touch *t = touch(id);
     if (!t)
@@ -1124,11 +1291,20 @@ void KeyboardEngine::commitKey(int index, Touch *t)
 
 void KeyboardEngine::typeText(const QString &text)
 {
-    for (const QChar c : text) {
-        if (c == QLatin1Char('\n'))
+    flushContext();
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        const QChar c = text.at(i);
+        if (c == QLatin1Char('\n')) {
             doReturn();
-        else
+        } else if (c == QLatin1Char('\b')) {
+            deletePressed();    // one tap on the delete key
+            deleteReleased();
+        } else if (c.isHighSurrogate() && i + 1 < text.size() && text.at(i + 1).isLowSurrogate()) {
+            insertText(text.mid(i, 2));     // one character outside the BMP (emoji)
+            ++i;
+        } else {
             insertText(QString(c), c == QLatin1Char(' '));
+        }
     }
 }
 
@@ -1136,6 +1312,7 @@ void KeyboardEngine::commitEmoji(const QString &emoji)
 {
     if (emoji.isEmpty())
         return;
+    flushContext();
     emit keySound(QStringLiteral("letter"));
     insertText(emoji);
     emit emojiUsed(emoji);
@@ -1146,6 +1323,9 @@ void KeyboardEngine::insertText(const QString &textIn, bool fromSpace)
     QString text = textIn;
     const QString wordBefore = currentWord();
     const bool boundary = isBoundary(text);
+    // A boundary may apply the highlighted correction: it must be the one for this word.
+    if (boundary)
+        flushCandidates();
     bool corrected = false;
     if (boundary && autoCorrectAllowed() && m_highlighted == 1 && !m_candidates.value(1).isEmpty()
         && !isQuoted(m_candidates.value(1)) && !currentWord().isEmpty()) {
@@ -1219,6 +1399,7 @@ void KeyboardEngine::applyAutoCorrection()
 
 void KeyboardEngine::doReturn()
 {
+    flushCandidates();
     if (autoCorrectAllowed() && m_highlighted == 1 && !m_candidates.value(1).isEmpty() && !currentWord().isEmpty()) {
         applyAutoCorrection();
         m_correctionBoundary = QStringLiteral("\n");
@@ -1232,7 +1413,15 @@ void KeyboardEngine::doReturn()
     m_selfEdit = true;
     emit keyAction(Qt::Key_Return, 0);
     m_selfEdit = false;
-    m_before = m_contextKnown && m_contextTouched ? contextBefore() : expected;
+    if (m_contextKnown && m_contextTouched) {
+        m_before = contextBefore();
+        m_pendingEchoes.clear();
+        m_contextEchoed = true;
+    } else {
+        m_before = expected;
+        if (multi)
+            expectEcho(expected);
+    }
     m_lastSpaceMs = -1000;
     if (m_autoReturn && (m_layer == kNumbers || m_layer == kSymbols)) {
         m_autoReturn = false;
@@ -1246,6 +1435,7 @@ void KeyboardEngine::doReturn()
 
 void KeyboardEngine::deletePressed()
 {
+    flushContext();
     emit keySound(QStringLiteral("delete"));
     emit haptic(QStringLiteral("selection"));
     m_deleteHeld.start();
@@ -1262,6 +1452,7 @@ void KeyboardEngine::deleteReleased()
 
 void KeyboardEngine::onDeleteTimer()
 {
+    flushContext();
     const bool words = m_deleteHeld.elapsed() >= kDeleteWordAfterMs;
     deleteOnce(words);
     m_deleteTimer.setInterval(words ? kDeleteWordRepeatMs : kDeleteRepeatMs);
@@ -1408,6 +1599,38 @@ QVariant KeyboardEngine::focusQuery(int query)
     return QInputMethod::queryFocusObject(Qt::InputMethodQuery(query), QVariant());
 }
 
+QVariantMap KeyboardEngine::stallWatch(double thresholdMs)
+{
+    const QVariantMap result { { QStringLiteral("count"), m_stallCount },
+                               { QStringLiteral("totalMs"), m_stallTotal },
+                               { QStringLiteral("maxMs"), m_stallMax } };
+    m_stallCount = 0;
+    m_stallTotal = m_stallMax = m_stallLast = 0;
+    m_stallThreshold = thresholdMs;
+    if (thresholdMs <= 0) {
+        delete m_stallTimer;
+        m_stallTimer = nullptr;
+        return result;
+    }
+    if (!m_stallTimer) {
+        m_stallTimer = new QTimer(this);
+        m_stallTimer->setTimerType(Qt::PreciseTimer);
+        m_stallTimer->setInterval(1);
+        connect(m_stallTimer, &QTimer::timeout, this, [this] {
+            const double t = monotonicMs();
+            const double late = t - m_stallLast;
+            if (m_stallLast > 0 && late > m_stallThreshold) {
+                ++m_stallCount;
+                m_stallTotal += late;
+                m_stallMax = std::max(m_stallMax, late);
+            }
+            m_stallLast = t;
+        });
+    }
+    m_stallTimer->start();
+    return result;
+}
+
 void KeyboardEngine::reset()
 {
     cancelAll();
@@ -1422,6 +1645,11 @@ void KeyboardEngine::reset()
     m_correctionApplied.clear();
     m_correctionBoundary.clear();
     m_correctionReopened = false;
+    m_contextDirty = false;
+    m_contextTimer.stop();
+    m_resyncTimer.stop();
+    m_pendingEchoes.clear();
+    m_contextEchoed = false;
     m_before = m_contextKnown ? m_text.left(qBound(0, m_cursor, int(m_text.size()))) : QString();
     buildLayout();
     emit layoutChanged();
@@ -1684,6 +1912,27 @@ void KeyboardEngine::setCandidates(const QStringList &c, int highlighted)
 
 void KeyboardEngine::updateCandidates()
 {
+    if (m_asynchronous && barVisible()) {
+        // The key goes out first; the lookup (a scan of the word list) follows once the
+        // event loop has flushed it to the client, and only for the latest text.
+        m_candidatesDirty = true;
+        m_candidateTimer.start();
+        return;
+    }
+    computeCandidates();
+}
+
+void KeyboardEngine::flushCandidates()
+{
+    if (!m_candidatesDirty)
+        return;
+    computeCandidates();
+}
+
+void KeyboardEngine::computeCandidates()
+{
+    m_candidatesDirty = false;
+    m_candidateTimer.stop();
     if (!barVisible()) {
         setCandidates({}, -1);
         return;
@@ -1742,6 +1991,7 @@ void KeyboardEngine::updateCandidates()
 
 void KeyboardEngine::tapCandidate(int slot)
 {
+    flushContext();
     const QString text = m_candidates.value(slot);
     if (text.isEmpty())
         return;
@@ -1809,15 +2059,43 @@ void KeyboardEngine::outCommit(const QString &text)
     m_selfEdit = true;
     emit commitText(text);
     m_selfEdit = false;
-    m_before = m_contextKnown && m_contextTouched ? contextBefore() : expected;
+    if (m_contextKnown && m_contextTouched) {
+        m_before = contextBefore();
+        m_pendingEchoes.clear();
+        m_contextEchoed = true;
+    } else {
+        m_before = expected;
+        expectEcho(expected);
+    }
 }
 
 void KeyboardEngine::outDelete(int count, int keyPresses)
 {
+    const QString start = m_before;
     const QString expected = count > 0 ? m_before.left(std::max(0, int(m_before.size()) - count)) : m_before;
     m_contextTouched = false;
     m_selfEdit = true;
     emit deleteBackward(count, keyPresses);
     m_selfEdit = false;
-    m_before = m_contextKnown && m_contextTouched ? contextBefore() : expected;
+    if (m_contextKnown && m_contextTouched) {
+        m_before = contextBefore();
+        m_pendingEchoes.clear();
+        m_contextEchoed = true;
+        return;
+    }
+    m_before = expected;
+    if (count <= 0)
+        return;     // a selection or unknown text: what the owner reports next is the truth
+    // Sent as key presses the owner reports the text after each one: expect every step.
+    if (keyPresses > 1) {
+        QTextBoundaryFinder bf(QTextBoundaryFinder::Grapheme, start);
+        bf.toEnd();
+        for (int i = 1; i < keyPresses; ++i) {
+            const qsizetype prev = bf.toPreviousBoundary();
+            if (prev <= expected.size())
+                break;
+            expectEcho(start.left(prev));
+        }
+    }
+    expectEcho(expected);
 }

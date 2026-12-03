@@ -665,6 +665,64 @@ Item {
             compare(engine.shiftState, "shifted", "new line capitalises")
         }
 
+        // The caps of the first row stay inside the panel's rounded corners, with and
+        // without the predictive bar above them (letters, numbers, pads), on several widths.
+        function test_topRowInsidePanel_data() {
+            return [
+                { tag: "bar", hints: Qt.ImhNone, layer: "letters", bar: true },
+                { tag: "no bar", hints: Qt.ImhNoPredictiveText, layer: "letters", bar: false },
+                { tag: "no bar numbers", hints: Qt.ImhNoPredictiveText, layer: "numbers", bar: false },
+                { tag: "password", hints: Qt.ImhHiddenText | Qt.ImhNoPredictiveText, layer: "letters", bar: false },
+                { tag: "number pad", hints: Qt.ImhDigitsOnly, layer: "letters", bar: false },
+                { tag: "phone pad", hints: Qt.ImhDialableCharactersOnly, layer: "letters", bar: false }
+            ]
+        }
+        function test_topRowInsidePanel(data) {
+            var widths = [393, 360, 412]
+            for (var w = 0; w < widths.length; ++w) {
+                root.width = widths[w]
+                show(data.hints)
+                if (data.layer !== "letters")
+                    engine.layer = data.layer
+                compare(engine.barVisible, data.bar)
+                var panel = findChild(view, "keyboardMaterial")
+                verify(panel)
+                var R = panel.radius
+                var keys = engine.keys
+                var checked = 0
+                for (var i = 0; i < keys.length; ++i) {
+                    var k = keys[i]
+                    if (!k.cap || k.row !== 0)
+                        continue
+                    var cap = findChild(keyItem(k.id), "cap")
+                    verify(cap, k.id)
+                    var r = cap.radius
+                    // The points of the cap's two upper corner arcs that reach furthest out.
+                    var d = r * (1 - Math.SQRT1_2)
+                    var pts = [Qt.point(k.x + d, k.y + d), Qt.point(k.x + k.width - d, k.y + d)]
+                    for (var j = 0; j < pts.length; ++j) {
+                        var p = view.content.mapToItem(view, pts[j].x, pts[j].y)
+                        verify(p.y >= 2, k.id + " below the panel's top edge: " + p.y)
+                        verify(p.x >= 2 && p.x <= view.width - 2, k.id + " inside the panel's sides: " + p.x)
+                        // Inside the corner circles, with 2 pt of panel left around the cap.
+                        var cx = p.x < R ? R : (p.x > view.width - R ? view.width - R : p.x)
+                        if (p.y < R && cx !== p.x) {
+                            var dist = Math.sqrt((p.x - cx) * (p.x - cx) + (p.y - R) * (p.y - R))
+                            verify(dist <= R - 2, k.id + " at width " + widths[w] + " stands " + (dist - R).toFixed(1)
+                                   + " pt over the panel's corner (radius " + R + ")")
+                        }
+                        checked++
+                    }
+                }
+                verify(checked >= 6, "first row checked: " + checked)
+                keyboard.previewVisible = false
+                Session.instantAnimations = true
+                tryCompare(keyboard, "presented", false, 3000 * Session.timeoutScale)
+                Session.instantAnimations = false
+            }
+            root.width = 393
+        }
+
         function test_secureField() {
             show(Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase)
             verify(engine.secure)

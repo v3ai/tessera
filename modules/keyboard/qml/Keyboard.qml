@@ -146,6 +146,8 @@ Item {
                              ? (root.target.returnKeyAutoEnable ? 1 : 0)
                              : (!panel.active && root.previewReturnAutoEnable ? 1 : -1)
         contextKnown: root.target !== null || (panel.active && root._query(Qt.ImSurroundingText) !== undefined)
+        // Fields behind the input context (Wayland clients above all) answer later.
+        asynchronous: root.target === null
         surroundingText: root.target ? root.target.text : (panel.active ? InputContext.surroundingText : "")
         cursorPosition: root.target ? root.target.cursorPosition : (panel.active ? InputContext.cursorPosition : 0)
         anchorPosition: root.target ? (root.target.selectionStart === root.target.cursorPosition
@@ -220,8 +222,34 @@ Item {
             target.insert(target.cursorPosition, text)
             return
         }
-        if (panel.active)
-            InputContext.commit(text)
+        if (!panel.active)
+            return
+        if (root._qtKeys()) {
+            // Text a key event cannot carry: Qt's text items insert a key's text only when
+            // it starts with a printable character, which no half of a surrogate pair is
+            // (emoji). It goes to the client as an input method event of our own making.
+            if (/[\uD800-\uDFFF]/.test(text) && engine.commitToQtClient(text))
+                return
+            // A Qt client on qt_text_input_method_v1. Qt's compositor sends an input method
+            // event over that protocol and then spins the event loop until the client has
+            // answered: every key would stop the whole shell for as long as the app takes
+            // to handle it (a re-layout, a save, a garbage collection), and for good if the
+            // app is itself waiting for the shell. Key events on the same protocol are not
+            // answered, so the text goes out as one key event that carries it.
+            InputContext.sendKeyClick(root._keyForText(text), text, 0)
+            return
+        }
+        InputContext.commit(text)
+    }
+    function _qtKeys() { return !engine.qtInputMethodEvents && engine.focusProtocol() === "qt" }
+    // Qt key of a one-character text (Qt.Key_A ... are the upper-case Latin-1 codes).
+    function _keyForText(text) {
+        if (text.length === 1) {
+            var c = text.toUpperCase().charCodeAt(0)
+            if (c >= 0x20 && c <= 0x7e)
+                return c
+        }
+        return Qt.Key_unknown
     }
     function _deleteBackward(count, presses) {
         if (target) {
@@ -238,7 +266,12 @@ Item {
         }
         if (!panel.active)
             return
-        if (count > 0 && engine.contextKnown) {
+        // "Delete surrounding text" only where it is known to work: not on the Qt protocol
+        // (it blocks, see _commit), and not before the client has shown that it reports the
+        // text around its caret and agrees with us about it. A terminal never reports any
+        // and ignores the request; the compositor may even still hold the previous client's
+        // text. Backspace key presses work everywhere.
+        if (count > 0 && !root._qtKeys() && engine.surroundingDeleteSafe()) {
             InputContext.commit("", -count, count)
         } else {
             for (var i = 0; i < Math.max(1, presses); ++i)
@@ -250,8 +283,13 @@ Item {
             _targetKey(key, modifiers)
             return
         }
-        if (panel.active)
-            InputContext.sendKeyClick(key, key === Qt.Key_Return ? "\r" : "", modifiers)
+        if (!panel.active)
+            return
+        // text-input-v3 has no key events: Qt's compositor commits a key's text as a string
+        // and sends a key without text as a real keyboard key. Return must be the real key
+        // there (a terminal, a GTK entry that activates on Return), not the string "\r".
+        var text = key === Qt.Key_Return && engine.focusProtocol() !== "v3" ? "\r" : ""
+        InputContext.sendKeyClick(key, text, modifiers)
     }
     function _targetKey(key, modifiers) {
         var t = target
@@ -319,17 +357,31 @@ Item {
     // ---- self-typing end-to-end hook (TESSERA_KEYBOARD_SELFTYPE, inert unless set)
     property bool _selfTyped: false
     on_FieldActiveChanged: {
-        if (_fieldActive && !_selfTyped && engine.selfTypeText !== "") {
-            _selfTyped = true
-            selfTypeTimer.start()
-        }
+        // Once the field has had the keyboard for 300 ms without a break (a client's
+        // text-input focus may bounce while its window is being activated).
+        if (_fieldActive && !_selfTyped && engine.selfTypeText !== "")
+            selfTypeTimer.restart()
+        else if (!_fieldActive)
+            selfTypeTimer.stop()
     }
     Timer {
         id: selfTypeTimer
         interval: 300
         onTriggered: {
+            // An app view takes no input while its launch animation runs: wait for it.
+            var it = root._focusItem
+            if (it && it.inputEventsEnabled === false) {
+                restart()
+                return
+            }
+            root._selfTyped = true
             console.info("keyboard: self-typing " + JSON.stringify(engine.selfTypeText))
+            var t0 = engine.monotonicMs()
             engine.typeText(engine.selfTypeText)
+            var took = engine.monotonicMs() - t0
+            console.info("keyboard: self-typing took " + took.toFixed(1) + " ms")
+            if (engine.selfTypeMaxMs > 0 && took > engine.selfTypeMaxMs)
+                console.info("keyboard: self-typing blocked the shell for " + took.toFixed(0) + " ms")
             if (engine.selfTypeLeft > 0) {
                 root._leftsSent = 0
                 caretTimer.start()

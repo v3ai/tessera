@@ -3,13 +3,16 @@
 # (src/protocolversions.*).
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server)
+# libwayland-client: one private connection to our own display at start
+# (src/textinputprimer.*).
+pkg_check_modules(WAYLAND_CLIENT_SHELL REQUIRED IMPORTED_TARGET wayland-client)
 tessera_module(shell
     URI Tessera.Shell
     DEPENDS Tessera.Core Tessera.Wallpaper Tessera.HomeScreen Tessera.AppSwitcher Tessera.Search
             Tessera.LockScreen Tessera.Notifications Tessera.StatusBar Tessera.ControlCenter
             Tessera.Osd Tessera.Power Tessera.Setup Tessera.Keyboard Tessera.Services Tessera.Android
             QtWayland.Compositor QtWayland.Compositor.XdgShell
-    LIBS Qt6::DBus Qt6::WaylandCompositor PkgConfig::WAYLAND_SERVER
+    LIBS Qt6::DBus Qt6::WaylandCompositor PkgConfig::WAYLAND_SERVER PkgConfig::WAYLAND_CLIENT_SHELL
     QT DBus WaylandCompositor
 )
 

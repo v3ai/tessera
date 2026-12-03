@@ -13,6 +13,7 @@
 //   --unfocus-after MS  drop the focus again MS ms later ("keyboard-client: unfocus at ...")
 //   --cycles N          focus and unfocus N times (default 1), MS ms apart
 //   --slow-resize MS    stall MS ms before drawing at a new size (a slow app re-layout)
+//   --slow-text MS      stall MS ms on every text change (a slow app: re-layout, saving)
 // Every configured size is printed as "keyboard-client: size WxH at <epoch ms>" and the
 // first frame drawn at that size as "keyboard-client: drawn WxH at <epoch ms>".
 #include <QGuiApplication>
@@ -34,6 +35,7 @@ int main(int argc, char **argv)
     int unfocusAfter = -1;
     int cycles = 1;
     int slowResize = 0;
+    int slowText = 0;
     const QStringList args = app.arguments();
     for (int i = 1; i + 1 < args.size(); ++i) {
         if (args.at(i) == QLatin1String("--focus-after"))
@@ -44,6 +46,8 @@ int main(int argc, char **argv)
             cycles = args.at(i + 1).toInt();
         else if (args.at(i) == QLatin1String("--slow-resize"))
             slowResize = args.at(i + 1).toInt();
+        else if (args.at(i) == QLatin1String("--slow-text"))
+            slowText = args.at(i + 1).toInt();
     }
 
     QQmlEngine engine;
@@ -60,6 +64,7 @@ int main(int argc, char **argv)
             property int unfocusAfter: -1
             property int cycles: 1
             property int slowResize: 0
+            property int slowText: 0
             readonly property bool deferred: focusAfter >= 0
             property string _pending: ""
             onWidthChanged: _sized()
@@ -84,7 +89,10 @@ int main(int argc, char **argv)
                     anchors.fill: parent; anchors.margins: 10
                     font.pixelSize: 18
                     focus: !win.deferred
-                    onTextChanged: console.info("keyboard-client: text=" + text)
+                    onTextChanged: {
+                        console.info("keyboard-client: text=" + text)
+                        for (const end = Date.now() + win.slowText; Date.now() < end;) {}
+                    }
                     Component.onCompleted: if (!win.deferred) forceActiveFocus()
                 }
             }
@@ -139,6 +147,7 @@ int main(int argc, char **argv)
         {QStringLiteral("unfocusAfter"), unfocusAfter},
         {QStringLiteral("cycles"), cycles},
         {QStringLiteral("slowResize"), slowResize},
+        {QStringLiteral("slowText"), slowText},
     });
     if (!root)
         return 1;

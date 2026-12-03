@@ -8,7 +8,7 @@ Item {
     property int level: 4
     property color color: Theme.label
     readonly property real barWidth: 3
-    readonly property real gap: 1.5
+    readonly property real gap: 2
     implicitWidth: 4 * barWidth + 3 * gap
     implicitHeight: 12
 

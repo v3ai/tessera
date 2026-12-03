@@ -56,6 +56,47 @@ private Q_SLOTS:
         QCOMPARE(CameraSources::classify(description, sizes, gstKind, driver, libcamera), expected);
     }
 
+    // Why there is no camera, in words for the screen: nothing there, no permission, software
+    // missing, or (a phone whose sensors the kernel cannot drive yet) hardware without a driver.
+    void diagnose()
+    {
+        CameraSources::Facts f;
+        QVERIFY(CameraSources::diagnose(f).contains(QLatin1String("No camera was found")));
+        f.cameraService = true;     // a PipeWire camera node may still appear: no verdict
+        QCOMPARE(CameraSources::diagnose(f), QString());
+
+        // Fairphone 4 without sensor drivers: qcom-camss capture nodes and a media controller,
+        // all accessible, the software installed, and no libcamera camera.
+        f = {};
+        f.deviceNodes = 14;
+        f.accessibleNodes = 14;
+        f.rawNodes = 12;
+        f.mediaController = true;
+        f.gstreamer = f.libcameraSource = true;
+        f.cameraService = true;
+        const QString unsupported = CameraSources::diagnose(f);
+        QVERIFY2(unsupported.contains(QLatin1String("kernel")), qPrintable(unsupported));
+        QVERIFY(unsupported.contains(QLatin1String("libcamera finds no supported sensor")));
+
+        // The same without access to the nodes (user not in the video group).
+        f.accessibleNodes = 0;
+        QVERIFY(CameraSources::diagnose(f).contains(QLatin1String("video")));
+        QVERIFY(CameraSources::diagnose(f).contains(QLatin1String("not allowed")));
+
+        // ... and with access but without the libcamera GStreamer element.
+        f.accessibleNodes = 14;
+        f.libcameraSource = false;
+        QVERIFY(CameraSources::diagnose(f).contains(QLatin1String("not installed")));
+        f.gstreamer = false;
+        QVERIFY(CameraSources::diagnose(f).contains(QLatin1String("not installed")));
+
+        // A webcam node that just did not work: nothing particular to say.
+        f = {};
+        f.deviceNodes = f.accessibleNodes = 2;
+        f.gstreamer = f.libcameraSource = true;
+        QCOMPARE(CameraSources::diagnose(f), QString());
+    }
+
     void positionHint()
     {
         QCOMPARE(CameraSources::positionHint(QStringLiteral("Built-in Front Camera"), QString()), 2);

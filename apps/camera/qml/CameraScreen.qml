@@ -862,7 +862,9 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 text: root.cameraError !== "" ? root.cameraError
-                      : (root.loadFailed ? "The camera service could not be started." : "Check that a camera is connected and that this app may use it.")
+                      : root.loadFailed ? "The camera service could not be started."
+                      : root.sources.diagnosis !== "" ? root.sources.diagnosis
+                      : "Check that a camera is connected and that this app may use it."
                 font: KitTheme.subheadline
                 color: Qt.rgba(1, 1, 1, 0.6)
             }

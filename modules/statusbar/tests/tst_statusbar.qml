@@ -95,6 +95,71 @@ Item {
             var row = findChild(bar, "rightRow")
             verify(row.x >= 0 && row.x + row.width <= r.width)
         }
+        // The Wi-Fi arcs are drawn inside their item, with three arcs and with two: the canvas
+        // clips at the item's edges (the outer arc used to lose its top).
+        function test_wifiGlyphDrawnInsideItsItem() {
+            Network.wifiEnabled = true
+            Network.wifiConnected = true
+            var w = findChild(bar, "wifiGlyph")
+            tryVerify(function() { return w.visible })
+            for (var arcs = 3; arcs >= 2; --arcs) {
+                w.arcs = arcs
+                var ink = w.inkRect
+                verify(ink.y >= 0, arcs + " arcs: top of the outer arc at " + ink.y)
+                verify(ink.x >= 0 && ink.x + ink.width <= w.width + 0.001, arcs + " arcs: " + ink.x + " + " + ink.width + " in " + w.width)
+                verify(ink.y + ink.height <= w.height + 0.001)
+                verify(w.centreY + w.dotRadius <= w.height + 0.001, "the dot ends on the bottom edge")
+            }
+            w.arcs = Qt.binding(function() { return bar.wifiTwoArcs ? 2 : 3 })
+        }
+        // The right ear: every glyph inside the bar and the screen's safe area, clear of the
+        // top edge, with air between neighbours.
+        function test_rightEarSpacingAndSafeArea() {
+            Network.wifiEnabled = true
+            Network.wifiConnected = true
+            Battery.present = true
+            var b = findChild(bar, "statusBar")
+            var row = findChild(bar, "rightRow")
+            var shown = []
+            for (var i = 0; i < row.children.length; ++i) {
+                var c = row.children[i]
+                if (c.visible && c.width > 0)
+                    shown.push(c)
+            }
+            verify(shown.length >= 3, "cellular, Wi-Fi and battery are shown: " + shown.length)
+            var prevRight = -1
+            for (i = 0; i < shown.length; ++i) {
+                var p = shown[i].mapToItem(bar, 0, 0)
+                verify(p.y >= 8, "clear of the top edge of the screen: " + p.y)
+                verify(p.y + shown[i].height <= b.height, "inside the bar")
+                verify(Math.abs(p.y + shown[i].height / 2 - bar.contentCentreY) <= 0.5, "on the centre line")
+                if (prevRight >= 0)
+                    verify(p.x - prevRight >= 6, "at least 6 pt between neighbours: " + (p.x - prevRight))
+                prevRight = p.x + shown[i].width
+            }
+            verify(prevRight <= bar.width - bar.sideInset + 0.01, "inside the side inset: " + prevRight)
+            verify(bar.sideInset >= bar.edgeInset)
+            // Under the cutout nothing; right of it at least 4 pt of air.
+            if (Theme.cutout.width > 0)
+                verify(shown[0].mapToItem(bar, 0, 0).x >= Theme.cutout.x + Theme.cutout.width + 4)
+        }
+        // Rounded display corners: the content stays where the screen is, also on a panel
+        // with a larger radius than its edge inset.
+        function test_cornerInset() {
+            var r = Theme.displayCornerRadius
+            compare(bar.cornerInset(r + 1), 0)
+            if (r > 0) {
+                fuzzyCompare(bar.cornerInset(0), r, 0.001)
+                verify(bar.cornerInset(bar.contentTop) < r)
+                // The top corner of the outermost glyph is inside the corner's circle.
+                var x = bar.sideInset, y = bar.contentTop
+                if (x < r && y < r)
+                    verify(Math.sqrt((r - x) * (r - x) + (r - y) * (r - y)) <= r - 4, "glyph corner inside the display corner")
+            }
+            compare(bar.contentCentreY, Theme.statusBarContentY)
+            verify(bar.contentTop >= 8)
+        }
+
         function test_foregroundAdapts() {
             compare(bar.foreground, Theme.onWallpaper)
             bar.lightBackdrop = true

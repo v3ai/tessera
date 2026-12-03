@@ -22,6 +22,10 @@ QtObject {
     readonly property rect cutout: device.cutout ? Qt.rect(device.cutout.x, device.cutout.y, device.cutout.width, device.cutout.height)
                                                  : Qt.rect(0, 0, 0, 0)
     readonly property real statusBarHeight: device.statusBarHeight || 44
+    // Vertical centre of the status bar's content (clock, signal, battery). A device profile
+    // may move it (`statusBarContentY`, points from the top of the screen) when its cutout or
+    // corners call for it; the default is one point below the middle of the bar.
+    readonly property real statusBarContentY: device.statusBarContentY || statusBarHeight / 2 + 1
     readonly property real homeIndicatorHeight: device.homeIndicatorHeight || 21
     // One physical pixel in points (separators, material rims) [2.1]; FP4: 1 / 2.75.
     readonly property real hairline: 1 / Math.max(1, Screen.devicePixelRatio)

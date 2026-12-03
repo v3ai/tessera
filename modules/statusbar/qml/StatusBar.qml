@@ -94,23 +94,39 @@ Item {
     readonly property real fixedCarrierSize: 15
 
     // ---- layout (spec 3.1)
-    readonly property real contentCentreY: 23
+    // Vertical centre of the content: one point below the middle of the bar, or what the
+    // device profile says (`statusBarContentY`, for a panel whose cutout or corners need
+    // the row lower).
+    readonly property real contentCentreY: Theme.statusBarContentY
     readonly property real edgeInset: 20
-    readonly property real rightGap: 5
+    readonly property real rightGap: 7
+    // Rounded display corners: at height y the screen starts this far in from its side.
+    function cornerInset(y) {
+        const r = Theme.displayCornerRadius
+        if (r <= 0 || y >= r)
+            return 0
+        return r - Math.sqrt(r * r - (r - y) * (r - y))
+    }
+    // Tallest glyph of the row (14 pt) around the centre line.
+    readonly property real contentTop: contentCentreY - 7
+    readonly property real cornerClearance: 8
+    // Distance the content keeps from the left and right screen edges: the edge inset, or
+    // more where the display's corner is still curving at the height of the content.
+    readonly property real sideInset: Math.max(edgeInset, cornerInset(contentTop) + cornerClearance)
     readonly property real earPadding: 12
     readonly property bool wifiShown: Network.wifiEnabled && Network.wifiConnected
     readonly property bool technologyWanted: cellularShown && !simMissing && !wifiShown
                                              && Network.cellularEnabled && technology.length > 0
     // Overflow (spec 3.2): drop the technology label, then move the privacy dot to
     // the left ear, then draw Wi-Fi with two arcs. Battery and cellular never drop.
-    readonly property real rightAvailable: (width - rightZoneX) - 2 * earPadding
+    readonly property real rightAvailable: (width - rightZoneX) - earPadding - Math.max(earPadding, sideInset - 8)
     function _rightWidth(withTech, withPrivacy, wifiArcs) {
         const items = []
         if (withPrivacy && privacyActive) items.push(6)
         if (Network.airplaneMode) items.push(14)
-        if (cellularShown) items.push(simMissing ? 40 : 17)
+        if (cellularShown) items.push(simMissing ? 40 : 18)
         if (withTech && technologyWanted) items.push(technology.length * 7)
-        if (wifiShown) items.push(wifiArcs >= 3 ? 15.5 : 11)
+        if (wifiShown) items.push(wifiArcs >= 3 ? 16 : 12)
         if (Battery.present) items.push(27)
         let w = 0
         for (let i = 0; i < items.length; ++i) w += items[i]
@@ -168,7 +184,7 @@ Item {
                 id: leftGroup
                 objectName: "leftGroup"
                 y: root.contentCentreY - height / 2
-                x: root.hasCutout ? Math.max(root.edgeInset, (leftZone.width - width) / 2) : 28
+                x: root.hasCutout ? Math.max(root.sideInset, (leftZone.width - width) / 2) : Math.max(28, root.sideInset)
                 spacing: 4
 
                 Item {
@@ -279,7 +295,7 @@ Item {
                 objectName: "rightRow"
                 y: root.contentCentreY - height / 2
                 // Centred in the ear, never closer than the edge inset.
-                x: Math.max(4, Math.min((rightZone.width - width) / 2, rightZone.width - width - root.edgeInset))
+                x: Math.max(4, Math.min((rightZone.width - width) / 2, rightZone.width - width - root.sideInset))
                 spacing: root.rightGap
 
                 // Privacy dot: green camera wins over orange microphone.

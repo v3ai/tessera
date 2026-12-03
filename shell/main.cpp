@@ -34,6 +34,7 @@
 #include "incubationcontroller.h"
 #include "processreaper.h"
 #include "protocolversions.h"
+#include "textinputprimer.h"
 #include "session.h"
 #include "shellstate.h"
 #include "startuptrace.h"
@@ -404,6 +405,20 @@ int main(int argc, char *argv[])
                 if (id >= 0)
                     qInfo("tessera: window %d frames %s", id, paused ? "paused (hidden)" : "resumed");
             });
+        }
+
+        // text-input-v3: have Qt create the seat's text input object before any app
+        // surface exists, or the first GTK app of a session gets no on-screen keyboard
+        // (src/textinputprimer.h; TESSERA_TEXT_INPUT_PRIMER=0 turns it off).
+        if (qgetenv("TESSERA_TEXT_INPUT_PRIMER") != "0") {
+            auto *primer = new TextInputPrimer(compositor, &app);
+            QObject::connect(primer, &TextInputPrimer::finished, primer, [primer](bool created) {
+                if (!created)
+                    qWarning("tessera: could not create the text-input-v3 object up front");
+                primer->deleteLater();
+            });
+            if (primer->done())
+                primer->deleteLater();
         }
 
         // Seat keyboard focus as clients see it (the model's focus is traced below).

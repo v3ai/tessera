@@ -136,6 +136,57 @@ Microphone: the recording starts with the default source; when that fails right 
 available: recording without sound". The Qt backend does the same with its `AudioInput`, which is only
 attached while recording.
 
+With no camera at all the screen says why when the probe can tell (`CameraSources.diagnosis`,
+also one `sources: no camera: ...` line in the log): "No camera was found on this device", "This app
+is not allowed to use the camera devices. The user has to be in the “video” group", "The camera
+software is not installed ..." (no GStreamer or no `libcamerasrc`), or, when the camera subsystem's
+nodes are there but libcamera lists no camera, "The camera hardware is there, but the system cannot
+drive it yet: libcamera finds no supported sensor. This needs camera support in the device’s
+kernel."
+
+## Fairphone 4: what the camera needs (status December 2026)
+
+The FP4 cameras (rear Sony IMX582, ultra-wide, front Sony IMX576, all behind qcom-camss) have no
+hardware ISP path in mainline Linux. They work only as: sensor driver + CAMSS for SM6350/SM7225 in
+the kernel, libcamera's `simple` pipeline handler with the software ISP on top, then
+`libcamerasrc` (this app) or PipeWire.
+
+* Kernel: the CAMSS support for SM6350 is a patch series still under review upstream (v1 October
+  2025, v4 in 2026) and was tested by its author "on a Fairphone 4 with WIP sensor drivers (Sony
+  IMX576 and IMX582)"; the sensor drivers are not upstream. postmarketOS carries the work in
+  `linux-postmarketos-qcom-sm6350`; whether a given edge kernel has it is what `cam -l` shows.
+  The FOSDEM 2026 Fairphone mainline talk still lists the FP4 camera as work in progress (focus
+  coils missing; "stability/reliability is also not 100% there yet").
+  Sources: https://lwn.net/Articles/1043258/ ,
+  https://patchew.org/linux/20260213-sm6350-camss-v3-0-30a845b0b7cc@fairphone.com ,
+  https://fosdem.org/2026/events/attachments/ZNAAZX-mainline_kernel_for_fairphones_-_2026_update/slides/266938/fosdem_20_rsemaak.pdf ,
+  https://social.kernel.org/notice/AzZuJ4jgvWjoRMI568 (all three cameras with libcamera's software
+  ISP, no autofocus, no OIS, untuned). The device's postmarketOS wiki page has the current feature
+  table (not checked for this note): https://wiki.postmarketos.org/wiki/Fairphone_4_(fairphone-fp4)
+* So on a kernel without those drivers there is no camera for any app, and this app says so
+  (the last message above). No autofocus, flash control or tuned colours are to be expected even
+  where it streams.
+* What Tessera adds: the packages (`libcamera`, `libcamera-ipa`, `libcamera-gstreamer`,
+  `pipewire-spa-libcamera`, GStreamer plugins), the user in `video`, and `/dev/udmabuf` for the
+  session user (`70-tessera.rules`; the software ISP allocates its buffers there).
+
+### Camera check (on the phone, over ssh as the session user)
+
+```sh
+uname -r; apk info -e libcamera libcamera-ipa libcamera-gstreamer libcamera-tools
+ls -l /dev/media* /dev/video* /dev/udmabuf; id -nG          # video group, udmabuf access
+cam -l                                # libcamera-tools: must list the cameras ("imx582 ...")
+dmesg | grep -i -e camss -e imx5      # sensor / camss probe errors
+gst-inspect-1.0 libcamerasrc | head -3
+gst-launch-1.0 libcamerasrc ! fakesink num-buffers=10       # does a stream start at all
+journalctl --user -b | grep tessera.camera                  # or ~/.local/state/tinydm.log:
+                                      # "sources: ..." lines, each attempt and its bus error
+```
+
+`cam -l` empty: the kernel has no sensor driver (nothing an app can do). Cameras listed but the
+`gst-launch` line fails: the error (and `LIBCAMERA_LOG_LEVELS=*:DEBUG cam -c 1 -C 5`) names the
+layer; errors about a dma-buf provider or `/dev/udmabuf` permissions are the udev rule above.
+
 ## Running only in front (sensor lifecycle)
 
 `AppActivity` (C++) decides `CameraScreen.running`; the camera streams only while it is true:
