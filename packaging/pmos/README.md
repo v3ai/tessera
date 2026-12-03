@@ -335,6 +335,37 @@ To undo a change: `systemctl edit tinydm` (empty `ExecStartPost=` / `CPUWeight=`
 `/etc/systemd/journald.conf.d/50-tessera.conf`; files in `/etc` replace same-named ones in
 `/usr/lib`.
 
+## Camera (Fairphone 4): no kernel or libcamera package of our own
+
+The FP4 cameras need CAMSS for SM6350, the CCI controller, the IMX582 / IMX576 sensor drivers and
+their device tree nodes, none of which is complete in mainline Linux. All of it is in
+`linux-postmarketos-qcom-sm6350` (pmaports `device/community`, built from
+github.com/sm6350-mainline/linux, tag `v7.3.0-sm6350` for 7.3.0-r0), which `device-fairphone-fp4`
+depends on, and pmaports' `temp/libcamera` (0.8.0 with software-ISP patches) has the userspace
+side. So the image gets the camera stack from the stock device package; a kernel of our own would
+be a copy of that tree to keep in step by hand, with `deviceinfo_flash_kernel_on_update` flashing
+whichever of the two apk prefers. Details and sources: apps/camera/README.md ("Fairphone 4: the
+camera stack").
+
+What guards it:
+
+```sh
+work="$(pmbootstrap config work)"      # after an install, or any build that pulled the packages
+sh packaging/pmos/tests/fp4_camera_kernel_test.sh \
+    "$work"/cache_apk_aarch64/linux-postmarketos-qcom-sm6350-*.apk \
+    "$work"/cache_apk_aarch64/libcamera-[0-9]*.apk "$work"/cache_apk_aarch64/libcamera-ipa-*.apk \
+    "$work"/cache_apk_aarch64/libcamera-gstreamer-*.apk
+```
+
+It unpacks the kernel apk and fails when a piece is gone: the `qcom-camss` (with its
+`qcom,sm6350-camss` match), `imx582`, `imx576` modules, the built-in `i2c-qcom-cci` and
+`camcc-sm6350`, and in `sm7225-fairphone-fp4.dtb` the two imx582 nodes, the imx576 node, CCI,
+CAMSS and the sensors' `orientation` / `rotation`; for libcamera the `qcom-camss` entry of the
+simple pipeline handler, the software ISP and its IPA module, and `libcamerasrc`. Run it before a
+release image when the kernel or libcamera version changed. On the phone,
+`/usr/share/tessera/camera/fp4-camera-check.sh` (from `tessera-app-camera`, which also pulls
+`libcamera-tools` and `gstreamer-tools` for it) checks the same stack live.
+
 ## Build for aarch64 (Fairphone 4)
 
 Prerequisite: an initialised pmbootstrap (`pmbootstrap init`, device
