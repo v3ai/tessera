@@ -60,6 +60,112 @@ TESSERA_MOCK=1 TESSERA_BROWSER_DBUS=1 build/bin/tessera-app-browser https://harb
 # the second process exits at once; the first opens harbor.example in a new tab
 ```
 
+## Fast launch: the engine stays alive
+
+QtWebEngine needs seconds of CPU before it can show a page on a phone (dynamic linking, Qt, the
+QML scene, Chromium's start, the first frame, then the page), and no Chromium switch removes
+that. So the app is two programs and a launch is normally a window map:
+
+* **`tessera-app-browser`**, the launcher (`launcher/launcher.cpp`, plain libc, a few
+  milliseconds). The desktop entry runs it. It sends one message to
+  `$XDG_RUNTIME_DIR/tessera-browser.sock` and exits: `show`, `open <address>` (one line per
+  argument, then the window is shown), `ping` (a second `--background` start), `close`
+  (`tessera-app-browser --close`: close the window as the shell would) or `quit`
+  (`tessera-app-browser --quit`: end the engine). When nobody answers "ok" within 3 s it
+  `execv`s the engine with the same arguments. Before waiting it sends SIGCONT to the socket's
+  owner, in case something stopped it.
+* **`tessera-app-browser-engine`**, the app itself. It listens on that socket and outlives its
+  window:
+  * `--background` builds everything (Chromium included) and maps nothing. The shell starts it
+    this way 8 s after boot (desktop key `X-Tessera-Prewarm=true`, `AppModel.startBackgroundApps`;
+    `TESSERA_APP_PREWARM=0` turns that off) and does not end the process when its window closes.
+    Nothing is loaded from the network meanwhile: a restored tab starts loading when the window
+    first shows.
+  * Closing the window (swiping the card away) hides it: `BrowserRoot.enterBackground()` saves a
+    picture of the page, closes the private tabs, saves the tab list, freezes the current page
+    (`WebEngineView.LifecycleState.Frozen`: no timers, no sound, no CPU) and discards the
+    others. The next launch shows the window with the page as it was.
+  * Memory: every 15 s without a window the engine reads `/proc/meminfo`. Below the shell's own
+    limit for closing background apps (`TESSERA_APP_LOWMEM_KB`, default 12 % of the memory, at
+    least 256 MB) it ends itself: the next launch is a cold start with the saved tabs. After
+    `TESSERA_BROWSER_PAGE_KEEP_S` (default 600) it also discards the frozen page and keeps only
+    the engine. The shell's `AppSuspender` never stops the browser (it has no
+    `X-Tessera-Suspend`, downloads and audio go on behind other apps); under memory pressure the
+    shell closes the browser's window like any other, and the rule above frees the rest.
+  * It leaves with its compositor (the Wayland connection breaks), and a hidden engine that
+    cannot own the socket quits at once.
+* **The last page's picture**: the page as it was on screen when the window closed
+  (`$XDG_CACHE_HOME/tessera/browser/last-page.jpg` + `.json`, never a private tab, the start page
+  or the reader). After a cold start, and when a discarded page comes back, it covers the page
+  until that has loaded again (8 s at most).
+* Mock mode, screenshots (`TESSERA_APP_SHOT`) and `TESSERA_BROWSER_KEEPALIVE=0` always run the
+  engine as a process of their own, with no socket; `--background` does nothing there.
+* The engine executable links the app library with `--no-as-needed`. With `--as-needed` (the
+  default on Alpine and Ubuntu) the library was dropped from the executable and loaded with the
+  QML module, after `QGuiApplication` existed, so `QtWebEngineQuick::initialize()` and the
+  Chromium switches came too late (Qt warned about it).
+
+### Numbers
+
+Development host (Ryzen, llvmpipe, QtWebEngine 6.10 unpacked privately), a heavy local page (160
+cards, 40 images, a blurred sticky header, 4000 script functions). The host was busy with other
+builds: ranges, not precise values. Nothing here was measured on the phone.
+
+| Launch (nested shell under weston, ms after the launch) | first frame | page painted |
+|---|---|---|
+| cold: process start, as before | 491 (433-1001) | 667 (645-1292) |
+| engine started in the background, first window | 171 (164-212) | 171 (144-248) |
+| engine kept after closing the window | **16 (7-31)** | already there |
+
+| Cold start alone, ms since exec | first frame | page painted |
+|---|---|---|
+| host | 449 | 586 |
+| two cores at half speed (cgroup quota), fresh profile | 1860 | 2869 |
+| two cores at half speed, warm profile | 912 | 1684 |
+
+The launcher itself takes 17-22 ms including the engine's answer. The first window of a
+background engine still pays for Qt Quick's window start, which cannot happen before the window
+is exposed: `show()` 35-50 ms, 150-250 ms until the scene graph is ready (render thread, EGL
+context), 150-180 ms for the first frame (shaders, glyphs, textures), measured on a loaded host;
+loading the restored page adds 100-250 ms. Loading that page while hidden would save those, at
+the price of network use nobody asked for; it is not done.
+
+Memory (PSS of the engine and its children; llvmpipe inflates it): background engine without a
+page 267 MB, heavy page open 401 MB, window closed with the page frozen 400 MB, page discarded
+339 MB.
+
+Touch scenario (`TESSERA_BROWSER_TRACE_SCENARIO=scroll`: three flings, a two second drag, a
+pinch out and in; frame intervals of the window, software compositing, no vsync under Xvfb):
+
+| Chromium switches | fling p50 / p95 / over 34 ms | drag p50 / p95 | pinch p50 / p95 |
+|---|---|---|---|
+| ours (below) | 15.9 / 28.1 ms / 4.1 % | 10.9 / 20.7 ms | 10.8 / 22.9 ms |
+| + `--num-raster-threads=4` | 16.2 / 31.8 / 3.2 % | 11.9 / 22.0 | 12.3 / 22.4 |
+| + `--num-raster-threads=1` | 15.5 / 27.8 / 1.8 % | 10.6 / 19.7 | 10.6 / 21.1 |
+| + `--ignore-gpu-blocklist --enable-gpu-rasterization` | 21.4 / 38.5 / 12.7 % | 10.1 / 24.8 | 11.3 / 24.6 |
+
+The raster thread counts are within the noise. Forcing the GPU path where Chromium had chosen
+software (llvmpipe here) made flings clearly worse and the first paint several times slower, so
+no switch that overrides Chromium's own GPU decisions is set. Whether the phone's GPU path is
+on is a question for the phone: see "Measuring" below. The sandbox stays on.
+
+### Measuring (also on the phone)
+
+`TESSERA_BROWSER_TRACE=1` prints `browser-trace: <ms since exec> <event>` on stderr: `engine-init`,
+`app`, `view-created`, `window-visible` / `window-hidden`, `activated` (the launcher asked for the
+window), `scene-graph-ready`, `first-sync`, `first-frame`, `frame-after-activate`, `load-started`,
+`load-finished`, `first-paint`, `first-contentful-paint` (read from the page), and after every
+burst of frames `frames n= fps= p50= p95= max= over20= over34=` (intervals in ms).
+`TESSERA_BROWSER_TRACE=2` also prints the text of each loaded page: with `chrome://gpu` as the
+address that is Chromium's own report (GPU compositing, rasterization, the GL renderer), readable
+over ssh. `TESSERA_BROWSER_TRACE_SCENARIO=scroll[,quit]` runs the touch scenario above once the
+first page is painted. Example, on the phone, from a shell with the session's environment:
+
+```sh
+tessera-app-browser --quit
+TESSERA_BROWSER_TRACE=2 TESSERA_BROWSER_TRACE_SCENARIO=scroll tessera-app-browser chrome://gpu
+```
+
 ## Engine setup
 
 | Situation | Engine | Notes |
@@ -98,15 +204,19 @@ group properties initialises the default profile while it is built; its
 ## Structure
 
 ```
-CMakeLists.txt        engine detection + tessera_add_app, .desktop %u / MimeType post-edit
+CMakeLists.txt        engine detection + tessera_add_app, launcher + engine executables,
+                      .desktop %u / MimeType / X-Tessera-Prewarm post-edit
+launcher/launcher.cpp tessera-app-browser: wakes the living engine or becomes it (libc only)
 assets/icon.svg       original icon (globe of tiles with a compass needle)
 src/urlutil.*         UrlUtil         address text <-> URL, display host, normalisation
 src/browserstore.*    BrowserStore    bookmarks, history (per day, pruning, range clear), reading list,
                                       downloads log, saved tabs, settings, permissions (JSON)
 src/browserenv.*      BrowserEnv      mock flag, engine flags / user agent, D-Bus Open hand-off,
-                                      downloads dir, unique file names, clipboard, xdg-open
+                                      downloads dir, unique file names, clipboard, xdg-open,
+                                      control socket / staying alive, background memory rule,
+                                      last page picture, trace and touch scenario
 src/readerextractor.* ReaderExtractor article extraction and allow-listed HTML
-qml/Main.qml          AppWindow + BrowserRoot
+qml/Main.qml          AppWindow + BrowserRoot; hidden start, close = background, show on request
 qml/BrowserRoot.qml   tabs model and persistence, bar layouts and minimise logic, overview zoom,
                       menus, sheets, find, zoom / desktop per host, toast
 qml/BrowserTab.qml    one tab: engine (WebPane | PageView), StartPage, ReaderView, lazy restore
@@ -124,7 +234,7 @@ qml/PageView.qml, MockSite.js      mock web / placeholder
 `$XDG_DATA_HOME/tessera/browser/browser.json`: `version`, `bookmarks`, `history`, `reading`,
 `downloads`, `tabs`, `currentTab`, `settings` and `permissions`. It is written atomically after
 every change. Saved tabs are written 400 ms after a change and on exit. Mock mode keeps everything
-in memory and seeds a fixed set (clock frozen at 2026-03-14 12:00 UTC so history sections are
+in memory (downloads and the page picture in a temporary folder of the process) and seeds a fixed set (clock frozen at 2026-03-14 12:00 UTC so history sections are
 stable) and does not restore tabs. Downloads land in `QStandardPaths::DownloadLocation`; mock mode
 uses a temp folder. WebEngine keeps cookies and cache under its own storage name `tessera-browser`.
 
@@ -151,6 +261,13 @@ uses a temp folder. WebEngine keeps cookies and cache under its own storage name
   * reader: available hint, themes, persistence, links;
   * certificate page, permission alert, foreign schemes, forwarded launch;
   * downloads, share sheet, pull to refresh.
+  * staying alive: control messages, the engine's socket (open / show / ping / close, a second
+    engine, a stale socket file), the real launcher (becomes the engine when none answers, wakes
+    a living one, full paths for local files, mock / screenshot / keep-alive-off runs), the
+    background memory rule, the page picture (saved, forgotten, read at the next start).
+* `tst_browser.qml` also covers the background mode: pages rested and private browsing ended,
+  other tabs discarded, a long rest dropping the page and showing its picture, nothing loading
+  while started in the background, a restored tab under its picture until it has loaded.
 * `tst_webengine.cpp` (QtTest, QtWebEngine builds only; skipped elsewhere): three tabs (one
   private) appended through `BrowserTab` the way `BrowserRoot` does, each on the right profile,
   pages loaded, then a tab added and one closed (`tests/engine/tabs.qml`).
@@ -170,6 +287,14 @@ uses a temp folder. WebEngine keeps cookies and cache under its own storage name
 
 ## Known gaps / TODO
 
+* Fast launch is measured on the development host only. To check on the phone: the trace
+  numbers for a cold, a background-started and a kept launch; `chrome://gpu` (hardware
+  compositing and rasterization on the phone's GPU); touch scroll and pinch; memory of the idle
+  engine; that audio stops when the window is closed.
+* The first window of a background engine still takes a few hundred milliseconds (Qt Quick's
+  window start, see "Numbers").
+* Not checked: a download still running when the window is closed. The engine keeps running,
+  so it should finish, but nothing shows it until the window is back.
 * The QtWebEngine path is not compiled on the dev host (only by the package build and its
   `tst_webengine`). A phone run is still needed for: downloads, pull
   to refresh over `WebEngineView`, scroll-driven minimising, find, zoom, history lists, the

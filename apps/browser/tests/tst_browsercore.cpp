@@ -738,6 +738,35 @@ private slots:
     }
 #endif
 
+    // ---- memory while there is no window
+    void backgroundPolicy()
+    {
+        using B = BrowserEnv;
+        const qint64 limit = 700 * 1024;
+        QCOMPARE(B::backgroundStep(3000 * 1024, limit, 5, 600), B::Keep);
+        QCOMPARE(B::backgroundStep(3000 * 1024, limit, 600, 600), B::DropPages);     // long unused: only the engine stays
+        QCOMPARE(B::backgroundStep(3000 * 1024, limit, 99999, 0), B::Keep);          // 0 = keep the page for ever
+        QCOMPARE(B::backgroundStep(600 * 1024, limit, 5, 600), B::Quit);             // memory is short: the engine goes
+        QCOMPARE(B::backgroundStep(600 * 1024, limit, 9999, 600), B::Quit);
+        QCOMPARE(B::backgroundStep(600 * 1024, 0, 5, 600), B::Keep);                 // no limit
+        QCOMPARE(B::backgroundStep(-1, limit, 5, 600), B::Keep);                     // unreadable /proc/meminfo
+
+        qunsetenv("TESSERA_APP_LOWMEM_KB");
+        QCOMPARE(B::lowMemoryLimitKb(8000000), qint64(960000));                      // 12 %
+        QCOMPARE(B::lowMemoryLimitKb(1000000), qint64(256 * 1024));                  // at least 256 MB
+        QCOMPARE(B::lowMemoryLimitKb(0), qint64(0));
+        qputenv("TESSERA_APP_LOWMEM_KB", "123456");                                  // the shell's variable
+        QCOMPARE(B::lowMemoryLimitKb(8000000), qint64(123456));
+        qputenv("TESSERA_APP_LOWMEM_KB", "0");
+        QCOMPARE(B::lowMemoryLimitKb(8000000), qint64(0));
+        qunsetenv("TESSERA_APP_LOWMEM_KB");
+        qunsetenv("TESSERA_BROWSER_PAGE_KEEP_S");
+        QCOMPARE(B::pageKeepSeconds(), qint64(600));
+        qputenv("TESSERA_BROWSER_PAGE_KEEP_S", "0");
+        QCOMPARE(B::pageKeepSeconds(), qint64(0));
+        qunsetenv("TESSERA_BROWSER_PAGE_KEEP_S");
+    }
+
     // ---- last page picture
     void pagePictureIsSavedAndForgotten()
     {

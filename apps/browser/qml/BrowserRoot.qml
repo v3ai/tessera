@@ -318,6 +318,7 @@ Item {
         saveTabs()
         collapseRaw = 0
         inBackground = true
+        BrowserEnv.setInBackground(true)
         Qt.callLater(_restTabs)
     }
     function _restTabs() {
@@ -328,6 +329,7 @@ Item {
                 tabItems[i].rest(i === currentIndex)
     }
     function leaveBackground() {
+        BrowserEnv.setInBackground(false)
         inBackground = false
     }
 
@@ -360,6 +362,8 @@ Item {
             currentIndex = BrowserEnv.startUrls.length > 0 ? tabsModel.count - 1 : 0
         }
         _ready = true
+        if (inBackground)
+            BrowserEnv.setInBackground(true)
     }
     Component.onDestruction: saveTabs()
 
@@ -436,6 +440,17 @@ Item {
     Connections {
         target: tabsModel
         function onCountChanged() { if (root._ready) saveTimer.restart() }
+    }
+    // Long in the background: the frozen page goes too, only the engine stays warm.
+    Connections {
+        target: BrowserEnv
+        function onDropPagesRequested() {
+            if (!root.inBackground)
+                return
+            for (let i = 0; i < root.tabItems.length; ++i)
+                if (root.tabItems[i])
+                    root.tabItems[i].rest(false)
+        }
     }
     // A second launch with a URL (forwarded over the session bus) opens it in a new tab.
     Connections {

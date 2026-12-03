@@ -542,6 +542,23 @@ TestCase {
         r.leaveBackground()
     }
 
+    function test_longInTheBackgroundDropsThePageAndShowsItsPicture() {
+        const r = make()
+        r.enterBackground()
+        tryCompare(r.tabItems[0].engine, "rested", "frozen")
+        BrowserEnv.dropPagesRequested()           // what the engine does after ten idle minutes
+        compare(r.tabItems[0].engine.rested, "discarded")
+        verify(r.tabItems[0].pictureShown)        // the picture of this page covers the reload
+        r.leaveBackground()
+        verify(find(r.tabItems[0], "lastPagePicture").visible)
+        loaded(r)
+        tryCompare(r.tabItems[0], "pictureShown", false, 3000)
+        BrowserEnv.clearSnapshot()
+        // while the window is there, nothing is dropped
+        BrowserEnv.dropPagesRequested()
+        compare(r.tabItems[0].engine.rested, "")
+    }
+
     function test_nothingLoadsWhileStartedInTheBackground() {
         const path = BrowserEnv.dataDir + "/tabs-bg-" + Date.now() + ".json"
         const r1 = persistComp.createObject(tc, { storagePath: path })
