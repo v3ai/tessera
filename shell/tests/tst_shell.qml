@@ -43,7 +43,10 @@ Item {
             var s = findChild(shell, "slot." + name)
             verify(s, "slot " + name + " missing")
             verify(s.item !== null, "slot " + name + " did not load")
-            // underlay slots are children of the underlay item (z 0)
+            // underlay slots are children of the underlay item (z 0); the wallpaper slot sits in
+            // its clip item there (Main.wallpaperClip).
+            if (s.parent.objectName === "wallpaperClip")
+                return s.parent.z - 1000
             return s.parent.objectName === "underlay" ? s.z - 1000 : s.z
         }
 
@@ -70,6 +73,38 @@ Item {
             AppWindowModel.close(a)
             compare(AppWindowModel.idleInhibitors, 0)
             compare(PowerController.idleInhibitors, 0)
+        }
+
+        // Under the resting lock screen the home wallpaper is clipped to a point (not hidden: its
+        // cached layers must survive), and is whole again as soon as the lock screen lifts or
+        // glass captures the underlay.
+        function test_homeWallpaperIsNotDrawnUnderTheRestingLockScreen() {
+            var clip = findChild(shell, "wallpaperClip")
+            var slot = findChild(shell, "slot.wallpaper")
+            verify(clip && slot)
+            ShellState.locked = false
+            tryVerify(function() { return !clip.clip })
+            compare(clip.width, shell.width)
+            compare(clip.height, shell.height)
+            ShellState.locked = true
+            ShellState.lockProgress = 0
+            tryVerify(function() { return clip.clip }, 3000)
+            compare(clip.width, 1)
+            compare(clip.height, 1)
+            compare(slot.width, shell.width)            // the wallpaper keeps its size and layers
+            compare(slot.height, shell.height)
+            verify(slot.item.visible)
+            ShellState.lockProgress = 0.3               // the unlock swipe: home shows below
+            verify(!clip.clip)
+            compare(clip.width, shell.width)
+            ShellState.lockProgress = 0
+            verify(clip.clip)
+            Backdrops.underlayUsers += 1                // Control Center over the lock screen
+            verify(!clip.clip)
+            Backdrops.underlayUsers -= 1
+            verify(clip.clip)
+            ShellState.locked = false
+            verify(!clip.clip)
         }
 
         function test_allSlotsLoadedInOrder() {

@@ -17,6 +17,18 @@ ListView {
     // MaterialBackdrop the cards and the options menu sample (the center passes its own;
     // null: every card blurs its backdrop on its own).
     property Item sharedBackdrop: null
+    // What the cards sample: the given backdrop, else one of our own over `backdropSource` when
+    // that is not the underlay (the lock screen's wallpaper). Without it every card captured
+    // and blurred the underlay on its own, again on every frame of an unlock swipe.
+    readonly property Item glass: sharedBackdrop ? sharedBackdrop : (ownBackdrop.active ? ownBackdrop : null)
+    MaterialBackdrop {
+        id: ownBackdrop
+        parent: list.parent
+        source: list.backdropSource
+        active: list.visible && list.count > 0 && list.sharedBackdrop === null && list.style === "material"
+                && list.backdropSource !== null && list.backdropSource !== Backdrops.underlay
+        blur: Theme.materials.regular.blur
+    }
     // Keys of the app groups the user expanded.
     property var expandedKeys: ({})
     readonly property real cardMargin: NotificationActions.platterInset
@@ -114,7 +126,7 @@ ListView {
                 target: list
                 function onHistoryClearArmedChanged() { arm.animateTo(list.historyClearArmed ? 1 : 0) }
             }
-            Material { anchors.fill: parent; backdrop: list.sharedBackdrop; kind: "ultraThin"; radius: height / 2 }
+            Material { anchors.fill: parent; backdrop: list.glass; kind: "ultraThin"; radius: height / 2 }
             Icon {
                 anchors.centerIn: parent
                 name: "window-close-symbolic"
@@ -160,7 +172,7 @@ ListView {
             width: cell.width - 2 * list.cardMargin
             group: cell.model
             style: list.style
-            sharedBackdrop: list.sharedBackdrop
+            sharedBackdrop: list.glass
             expanded: list.isExpanded(cell.model.key)
             onToggled: (on) => list.setExpanded(cell.model.key, on)
             onOpenRequested: (notification, origin) => NotificationActions.open(notification, origin)
@@ -214,7 +226,7 @@ ListView {
         width: parent ? parent.width : 0
         height: parent ? parent.height : 0
         z: 101
-        sharedBackdrop: list.sharedBackdrop
+        sharedBackdrop: list.glass
         onIsOpenChanged: if (!isOpen) list.closeRows(null)
     }
 

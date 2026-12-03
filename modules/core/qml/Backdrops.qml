@@ -7,8 +7,9 @@
 //
 // Shared blurs (Material's wallpaper path): every Material over the wallpaper with the same
 // blur and saturation uses ONE blurred copy of the whole wallpaper, made here. It renders again
-// only when the wallpaper itself changes (palette crossfade, zoom, parallax, overlay blur), never
-// because a Material moved: a Material only cuts its rect out of it (one small textured pass).
+// only when the wallpaper's art changes (palette crossfade, another wallpaper), never because a
+// Material moved or the wallpaper dims, zooms or tilts: a Material samples its rect of that
+// texture in its own draw call (no offscreen pass), and applies the source's `backdropDim` there.
 // Without this every widget, folder and badge re-captured and re-blurred (5+ offscreen passes)
 // on every frame it moved, e.g. each frame of a Home Screen page swipe.
 pragma Singleton
@@ -20,6 +21,11 @@ QtObject {
 
     property Item underlay: null
     property Item wallpaper: null
+
+    // Visible Materials and MaterialBackdrops that capture `underlay` right now. While it is 0
+    // nothing but the screen shows the underlay, so the shell may stop drawing the parts of it
+    // that are covered (the home wallpaper under the lock screen).
+    property int underlayUsers: 0
 
     // Number of shared blurs alive (tests, diagnostics).
     readonly property int sharedBlurCount: _count
@@ -151,6 +157,10 @@ QtObject {
                 blur: shared.blurAmount
                 blurMax: shared.blurMaximum
                 saturation: shared.saturationAmount
+                // A texture Materials sample directly (1 px per point, like the capture).
+                layer.enabled: true
+                layer.smooth: true
+                layer.textureSize: shared.capture ? shared.capture.textureSize : Qt.size(1, 1)
             }
             Component.onDestruction: backdrops._forget(shared)
         }

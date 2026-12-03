@@ -194,6 +194,27 @@ Item {
         }
 
         // Default display mode: one pile of every recent notification, a tap lists them.
+        // Glass on the lock screen blurs the lock wallpaper, never the underlay (the home screen
+        // under it changes on every frame of an unlock swipe; each card re-blurred it).
+        function test_glassBlursTheLockWallpaper() {
+            const wall = findChild(lock, "lockWallpaperLayer").children[0]
+            verify(wall.backdropSource !== undefined, "the lock wallpaper")
+            compare(findChild(lock, "lockPile").backdropSource, wall)
+            compare(findChild(lock, "pileCard").backdropSource, wall)
+            compare(findChild(lock, "lockNotifications").backdropSource, wall)
+            let checked = 0
+            function walk(it) {
+                if (it.usesBackdrop !== undefined && it.kind !== undefined && it.visible) {
+                    ++checked
+                    verify(it.source !== Backdrops.underlay || it.backdrop !== null,
+                           "a lock screen Material blurs the underlay: " + it.parent.objectName)
+                }
+                for (let i = 0; i < it.children.length; ++i)
+                    walk(it.children[i])
+            }
+            walk(findChild(lock, "lockLayer"))
+            verify(checked >= 1, "Materials found: " + checked)
+        }
         function test_stackModeShowsOnePile() {
             SettingsStore.remove("notifications.lockDisplay")
             compare(lock.displayMode, "stack")

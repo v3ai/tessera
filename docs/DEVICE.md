@@ -82,8 +82,11 @@ volume). Keys arrive as `Qt::Key_PowerOff`/`Key_PowerDown`,
 7. **Cutout and corners**: take a photo/screenshot with
    `tessera --screenshot /tmp/fp4.png` and compare the status bar with the
    physical notch. Adjust `cutout` and `cornerRadius` in the profile.
-8. **Refresh / smoothness**: `QSG_INFO=1` prints the renderer; expect
-   `opengl` on freedreno. Check `MultiEffect` blur cost in Control Center;
+8. **Refresh / smoothness**: the log line `tessera: renderer: ...` names the GPU (expect
+   `FD619`/freedreno, a threaded render loop = "default" on eglfs, swap interval 1); a warning
+   follows when a CPU rasteriser (llvmpipe) draws the session. `QSG_INFO=1` prints more; expect
+   `opengl` on freedreno. Qt keeps its pipeline cache in `~/.cache/tessera/` and Mesa its
+   shader cache in `~/.cache/mesa_shader_cache`, so shaders compile on the first boot only. Check `MultiEffect` blur cost in Control Center;
    reduce `Theme.blurMax` if frames drop.
 9. **Haptics**: `busctl --user introspect org.sigxcpu.Feedback /org/sigxcpu/Feedback`
    should list `org.sigxcpu.Feedback.Haptic`. If not, Tessera falls back to

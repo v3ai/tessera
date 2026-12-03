@@ -282,6 +282,101 @@ Item {
 
         // A Material with a MaterialBackdrop blurs what the backdrop blurs; it samples the
         // backdrop only when that is ready (GL) and serves its blur, else it blurs on its own.
+        // A source that offers its own backdropSource and backdropDim (a wallpaper) is blurred once
+        // for all Materials over it; the underlay and plain items are not.
+        function test_materialSharesWallpaperLikeSources() {
+            const wall = createTemporaryQmlObject(
+                "import QtQuick; Item { width: 200; height: 200; property Item backdropSource: inner; property real backdropDim: 0.25; Item { id: inner; anchors.fill: parent } }",
+                root)
+            const plain = createTemporaryQmlObject("import QtQuick; Item { width: 200; height: 200 }", root)
+            const m = createTemporaryQmlObject(
+                "import QtQuick; import Tessera.Core; Material { width: 80; height: 40; kind: 'regular' }", root)
+            verify(!m.shared)                       // the underlay
+            m.source = plain
+            verify(!m.shared)
+            m.source = wall
+            verify(m.shared)
+            compare(m._sourceDim, 0.25)
+            wall.backdropDim = 0.5
+            compare(m._sourceDim, 0.5)              // a dim ramp is a uniform, not a new blur
+            if (GraphicsInfo.api === GraphicsInfo.Software) {
+                compare(findChild(m, "sharedPatch"), null)
+                compare(m._sharedBlur, null)
+            } else {
+                tryVerify(() => findChild(m, "sharedPatch") !== null)
+                verify(m._sharedBlur !== null)
+            }
+            verify(!m._usesUnderlay)                // a shared Material never captures the underlay
+            m.live = false
+            m.refresh()                             // harmless without a capture of its own
+        }
+        // A full-screen veil at full strength puts an opaque quad under its blur (what it covers
+        // is then rejected by the depth test); never while it fades, has round corners or draws
+        // the flat fallback.
+        function test_materialOccludesAtFullStrength() {
+            const m = createTemporaryQmlObject(
+                "import QtQuick; import Tessera.Core; Material { width: 200; height: 200; kind: 'overlay'; occlude: true }", root)
+            const quad = findChild(m, "materialOccluder")
+            verify(quad)
+            if (!m.effectsAvailable) {
+                verify(!m.occluding)
+                verify(!quad.visible)
+                return
+            }
+            tryVerify(() => m.occluding)
+            verify(quad.visible)
+            compare(quad.color.a, 1)
+            m.strength = 0.5
+            verify(!m.occluding)
+            m.strength = 1
+            verify(m.occluding)
+            m.radius = 20
+            verify(!m.occluding)
+            m.radius = 0
+            m.occlude = false
+            verify(!m.occluding)
+            verify(!quad.visible)
+        }
+        // A veil that covers its whole source is drawn from a cached texture; shaped or partial
+        // Materials keep their full-resolution mask edge.
+        function test_materialCachesFullSourceVeils() {
+            const full = createTemporaryQmlObject(
+                "import QtQuick; import Tessera.Core; Material { kind: 'overlay' }", root)
+            full.source = backdrop
+            full.width = backdrop.width
+            full.height = backdrop.height
+            const part = createTemporaryQmlObject(
+                "import QtQuick; import Tessera.Core; Material { x: 20; y: 20; width: 60; height: 40; kind: 'overlay' }", root)
+            part.source = backdrop
+            if (!full.effectsAvailable) {
+                verify(!full.cached)
+                verify(!part.cached)
+                return
+            }
+            tryVerify(() => full.cached)
+            verify(!part.cached)
+            full.radius = 12
+            verify(!full.cached)
+        }
+        // Backdrops.underlayUsers counts what captures the underlay right now; without effects
+        // (software renderer, Reduce Transparency) nothing does.
+        function test_underlayUsersCount() {
+            const before = Backdrops.underlayUsers
+            const m = createTemporaryQmlObject(
+                "import QtQuick; import Tessera.Core; Material { width: 80; height: 40; kind: 'regular' }", root)
+            const b = createTemporaryQmlObject("import QtQuick; import Tessera.Core; MaterialBackdrop { }", root)
+            const live = m.effectsAvailable && m.source === Backdrops.underlay ? 1 : 0
+            compare(m._usesUnderlay, live === 1)
+            compare(Backdrops.underlayUsers, before + live + (b.ready && b.source === Backdrops.underlay ? 1 : 0))
+            m.visible = false
+            b.active = false
+            compare(Backdrops.underlayUsers, before)
+            m.visible = true
+            compare(Backdrops.underlayUsers, before + live)
+            m.destroy()
+            b.destroy()
+            tryCompare(Backdrops, "underlayUsers", before)
+        }
         function test_materialBackdropWiring() {
             const shared = createTemporaryQmlObject(
                 "import QtQuick; import Tessera.Core; MaterialBackdrop { blur: Theme.materials.regular.blur }",

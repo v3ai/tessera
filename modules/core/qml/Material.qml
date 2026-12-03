@@ -17,8 +17,8 @@
 //  * Children pick their label/fill colours from `vibrant` (dark or light set by `darkStyle`).
 //  * Over Backdrops.wallpaper (`shared`) the blur is not done per Material: all Materials with the
 //    same blur and saturation share one blurred copy of the wallpaper (Backdrops.acquireBlur) and
-//    each one only cuts its own rect out of it. Moving such a Material (paging, jiggle, folder
-//    zoom) costs one small textured pass per frame instead of a capture plus a multi-pass blur.
+//    each one samples its own rect of that texture in its draw call. Moving such a Material
+//    (paging, jiggle, folder zoom) and dimming the wallpaper cost no offscreen pass at all.
 //  * Panels full of glass that move together (Notification Center, App Library, banners, OSD) set
 //    `backdrop` to one MaterialBackdrop: it blurs its source once and every Material whose blur
 //    is one of its two amounts samples it in its own draw call, with no offscreen pass at all
@@ -36,6 +36,9 @@ Item {
     property real radius: 0
     // Continuous corners (foundations 6.1) for radii of 12 pt and more; false = circular arcs.
     property bool continuous: radius >= 12
+    // false: the backdrop is captured (and blurred) once, when the Material becomes visible, and
+    // again on refresh(); what moves behind it afterwards is not seen. For a veil that fades in
+    // over a scene which only changes because of that fade, a live capture re-blurs every frame.
     property bool live: true
     // > 0: the captured rect moves in steps of this many points, so a Material that only jiggles
     // (rotation or bob of a parent, a fraction of a point) does not re-capture every frame.
@@ -46,6 +49,17 @@ Item {
     property real saturation: spec.saturation
     // Extra opacity multiplier for the whole material (e.g. fade in with a gesture)
     property real strength: 1.0
+    // For full-screen veils over an opaque backdrop (the underlay, a wallpaper): at full
+    // strength nothing below shows through, so an opaque quad goes under the blur and the depth
+    // test rejects every pixel of what the veil covers (home screen, wallpaper) instead of
+    // drawing it for nothing in each frame the open panel renders. Only with square corners,
+    // and only where no ancestor fades (an occluder under a translucent parent would darken).
+    property bool occlude: false
+    // The blurred backdrop is drawn from a cached texture (see the blur machinery).
+    readonly property bool cached: _ownBlur && !shared && radius === 0 && _off.x === 0 && _off.y === 0
+                                   && _rect.width === width && _rect.height === height
+    readonly property bool occluding: occlude && effectsAvailable && strength >= 1 && radius === 0
+                                      && visible && (usesBackdrop || _built)
 
     readonly property var spec: Theme.materials[kind] !== undefined ? Theme.materials[kind] : Theme.materials.regular
     // Appearance of the material (the "overlay" veil is always dark) and the vibrant colour set for
@@ -66,9 +80,16 @@ Item {
     // Drawn from `backdrop`'s blur (its first or second amount) instead of blurring here.
     readonly property bool _second: backdrop !== null && blur !== backdrop.blur && blur === backdrop.secondBlur
     readonly property bool usesBackdrop: backdrop !== null && backdrop.ready && (blur === backdrop.blur || _second)
-    // Blur shared with every other Material over the (static) wallpaper; see the header.
-    readonly property bool shared: !usesBackdrop && source !== null && source === Backdrops.wallpaper
+    // Blur shared with every other Material over the same (static) wallpaper; see the header.
+    // That is Backdrops.wallpaper and any other source that offers a `backdropSource` and a
+    // `backdropDim` of its own (the lock screen's wallpaper).
+    readonly property bool shared: !usesBackdrop && source !== null
+                                   && (source === Backdrops.wallpaper
+                                       || (source.backdropDim !== undefined && !!source.backdropSource))
     readonly property bool _ownBlur: effectsAvailable && !usesBackdrop
+    // A uniform black veil the source lays over itself (the wallpaper's dim), applied when
+    // sampling a shared texture instead of being blurred into it.
+    readonly property real _sourceDim: source && source.backdropDim !== undefined ? source.backdropDim : 0
     // The shared blur's output item while `shared` and effects are on.
     property Item _sharedBlur: null
     property var _sharedKey: null
@@ -82,21 +103,29 @@ Item {
     // transparent. _off is where that rect starts relative to us.
     property point _off: Qt.point(-_pad, -_pad)
 
-    function updateRect() {
-        if (!source || !_ownBlur)
+    // Counted in Backdrops.underlayUsers while this Material itself captures the underlay.
+    readonly property bool _usesUnderlay: _ownBlur && !shared && visible && source !== null && source === Backdrops.underlay
+    property bool _underlayCounted: false
+    function _countUnderlay(on) {
+        if (on === _underlayCounted)
             return
+        _underlayCounted = on
+        Backdrops.underlayUsers += on ? 1 : -1
+    }
+    on_UsesUnderlayChanged: _countUnderlay(_usesUnderlay)
+
+    // Capture the backdrop again now (only needed with `live: false`).
+    function refresh() {
+        if (blurLoader.item)
+            blurLoader.item.refresh()
+    }
+
+    function updateRect() {
+        if (!source || !_ownBlur || shared)
+            return      // the shared path samples; it captures nothing (see sharedPatch)
         var p = root.mapToItem(source, 0, 0)
         if (snap > 0)
             p = Qt.point(Math.round(p.x / snap) * snap, Math.round(p.y / snap) * snap)
-        if (shared) {
-            // Unclamped (the shared texture is transparent outside the source) so the texture
-            // size stays fixed while the Material moves partly off the source.
-            if (p.x !== _rect.x || p.y !== _rect.y || width !== _rect.width || height !== _rect.height)
-                _rect = Qt.rect(p.x, p.y, width, height)
-            if (_off.x !== 0 || _off.y !== 0)
-                _off = Qt.point(0, 0)
-            return
-        }
         var x0 = Math.max(0, p.x - _pad), y0 = Math.max(0, p.y - _pad)
         var x1 = Math.min(source.width, p.x + width + _pad), y1 = Math.min(source.height, p.y + height + _pad)
         var r = Qt.rect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0))
@@ -112,32 +141,36 @@ Item {
     // MaterialBackdrop, is hidden, or draws the flat fallback owns none of it. Once built it
     // stays while effects stay on (hiding and showing again, as paging does, must not
     // recreate textures).
+    Rectangle {
+        objectName: "materialOccluder"
+        anchors.fill: parent
+        visible: root.occluding
+        color: "black"
+    }
+
     property bool _built: false
     on_OwnBlurChanged: _built = _ownBlur && visible
     on_BuiltChanged: _syncShared()
     onVisibleChanged: if (visible && _ownBlur) _built = true
     Loader {
         id: blurLoader
-        active: root._ownBlur && root._built
+        active: root._ownBlur && root._built && !root.shared
         onLoaded: root.updateRect()
         sourceComponent: Item {
             id: machinery
+            function refresh() { capture.scheduleUpdate() }
             ShaderEffectSource {
                 id: capture
                 visible: false
                 sourceItem: !root._ownBlur ? null
-                            : root.shared ? root._sharedBlur
                             : root.visible ? root.source : null
                 sourceRect: root._rect
                 live: root.live
                 hideSource: false
                 width: root._rect.width
                 height: root._rect.height
-                // Blurred anyway: capture at 1 px per logical point to save fill-rate. On the shared path
-                // the size steps in 16 px so a Material whose size animates (the page control capsule)
-                // does not reallocate its texture on every frame; the rect is resampled, never shifted.
-                textureSize: root.shared ? Qt.size(root._step(width), root._step(height))
-                                         : Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
+                // Blurred anyway: capture at 1 px per logical point to save fill-rate.
+                textureSize: Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
                 smooth: true
             }
 
@@ -175,21 +208,30 @@ Item {
                 visible: root._ownBlur
                 source: capture
                 autoPaddingEnabled: false
-                // The shared path is blurred and saturated already.
-                blurEnabled: !root.shared
+                blurEnabled: true
                 blur: root.blur
                 blurMax: Theme.blurMax
-                saturation: root.shared ? 0 : root.saturation
+                saturation: root.saturation
                 maskEnabled: true
                 maskSource: mask
+                // A veil that covers its whole source (Control Center, the switcher, the power
+                // sheet) is cached: the blur's last pass mixes six blur levels per pixel, and
+                // without the cache it ran at full resolution in every frame the veil was on
+                // screen. Cached, a frame draws one texture and the blur runs only when the
+                // backdrop or the amount changes. Not for shaped or partial Materials: their
+                // mask edge would be drawn at the cache's resolution (1 px per point).
+                layer.enabled: root.cached
+                layer.smooth: true
+                layer.textureSize: capture.textureSize
             }
         }
     }
 
-    // Sampling `backdrop`: its blurred texture at our position, with our saturation and shape.
+    // Sampling a shared texture at our position, with our shape: `backdrop`'s blur (with our
+    // saturation), or the shared blur of the wallpaper (blurred and saturated already).
     Loader {
         anchors.fill: parent
-        active: root.usesBackdrop
+        active: root.usesBackdrop || (root.shared && root._ownBlur && root._built && root._sharedBlur !== null)
         sourceComponent: Item {
             id: patch
 
@@ -197,12 +239,12 @@ Item {
             // visible, like the capture rect above.
             property rect area: Qt.rect(0, 0, 1, 1)
             function updateArea() {
-                const b = root.backdrop
-                if (!b || !b.source || b.width <= 0 || b.height <= 0)
+                const s = root.usesBackdrop ? root.backdrop.source : root.source
+                if (!s || s.width <= 0 || s.height <= 0)
                     return
-                const p0 = patch.mapToItem(b.source, 0, 0)
-                const p1 = patch.mapToItem(b.source, patch.width, patch.height)
-                const r = Qt.rect(p0.x / b.width, p0.y / b.height, (p1.x - p0.x) / b.width, (p1.y - p0.y) / b.height)
+                const p0 = patch.mapToItem(s, 0, 0)
+                const p1 = patch.mapToItem(s, patch.width, patch.height)
+                const r = Qt.rect(p0.x / s.width, p0.y / s.height, (p1.x - p0.x) / s.width, (p1.y - p0.y) / s.height)
                 if (r.x !== area.x || r.y !== area.y || r.width !== area.width || r.height !== area.height)
                     area = r
             }
@@ -216,7 +258,7 @@ Item {
             Component.onCompleted: updateArea()
 
             // Visible users of the second blur keep that texture alive.
-            readonly property bool usesSecond: root._second && visible
+            readonly property bool usesSecond: root.usesBackdrop && root._second && visible
             property bool _counted: false
             function countSecond(on) {
                 if (on === _counted || !root.backdrop)
@@ -249,13 +291,15 @@ Item {
             }
 
             ShaderEffect {
-                objectName: "backdropPatch"
+                objectName: root.usesBackdrop ? "backdropPatch" : "sharedPatch"
                 anchors.fill: parent
-                property var source: root._second ? (patch._counted ? root.backdrop.secondTexture : null)
-                                                  : root.backdrop.texture
+                property var source: !root.usesBackdrop ? root._sharedBlur
+                                     : root._second ? (patch._counted ? root.backdrop.secondTexture : null)
+                                                    : root.backdrop.texture
                 property var maskSource: patchMask
                 property rect area: patch.area
-                property real saturation: root.saturation
+                property real saturation: root.usesBackdrop ? root.saturation : 0
+                property real dim: root._sourceDim
                 fragmentShader: Qt.resolvedUrl("shaders/materialpatch.frag.qsb")
             }
         }
@@ -285,7 +329,7 @@ Item {
 
     Connections {
         target: root.Window.window
-        enabled: root._ownBlur && root.visible
+        enabled: root._ownBlur && !root.shared && root.visible
         function onAfterAnimating() { root.updateRect() }
     }
     onWidthChanged: updateRect()
@@ -296,10 +340,9 @@ Item {
     onUsesBackdropChanged: updateRect()
     onBlurChanged: _syncShared()
     onSaturationChanged: _syncShared()
-    Component.onCompleted: { _completed = true; if (visible && _ownBlur) _built = true; _syncShared(); updateRect() }
-    Component.onDestruction: _releaseShared()
+    Component.onCompleted: { _completed = true; if (visible && _ownBlur) _built = true; _syncShared(); updateRect(); _countUnderlay(_usesUnderlay) }
+    Component.onDestruction: { _countUnderlay(false); _releaseShared() }
 
-    function _step(v) { return Math.max(16, Math.ceil(v / 16) * 16) }
     property bool _completed: false
     function _syncShared() {
         if (!_completed)

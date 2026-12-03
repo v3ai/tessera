@@ -16,6 +16,8 @@
 #include <QFileInfo>
 #include <QProcessEnvironment>
 #include <QGuiApplication>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQuickItem>
@@ -371,6 +373,30 @@ int main(int argc, char *argv[])
         qInfo("tessera: holding slots back: %s", qPrintable(entries.join(QLatin1Char(','))));
     }
     (new StartupTrace(&app))->shellCreated(outputWindow, shellRoot);
+    // Which GPU draws the shell, on the log once. A phone that fell back to a CPU rasteriser
+    // (llvmpipe: the driver failed to load, or the environment asks for it) renders every frame
+    // of the shell and of each app several times slower; nothing else looks wrong, so say it.
+    if (outputWindow) {
+        QObject::connect(outputWindow, &QQuickWindow::sceneGraphInitialized, outputWindow, [deviceSession] {
+            QOpenGLContext *ctx = QOpenGLContext::currentContext();
+            if (!ctx || QQuickWindow::graphicsApi() != QSGRendererInterface::OpenGL)
+                return;
+            const auto text = [ctx](GLenum name) {
+                const GLubyte *s = ctx->functions()->glGetString(name);
+                return s ? QByteArray(reinterpret_cast<const char *>(s)) : QByteArray("?");
+            };
+            const QByteArray renderer = text(GL_RENDERER);
+            const QByteArray loop = qEnvironmentVariableIsSet("QSG_RENDER_LOOP") ? qgetenv("QSG_RENDER_LOOP")
+                                                                                 : QByteArray("default");
+            qInfo("tessera: renderer: %s, %s, render loop %s, swap interval %d", renderer.constData(),
+                  text(GL_VERSION).constData(), loop.constData(), ctx->format().swapInterval());
+            const QByteArray lower = renderer.toLower();
+            if (deviceSession && (lower.contains("llvmpipe") || lower.contains("softpipe") || lower.contains("swrast")))
+                qWarning("tessera: the display is rendered on the CPU (%s): expect a slow interface. "
+                         "Check that the GPU driver loads (LIBGL_ALWAYS_SOFTWARE, GALLIUM_DRIVER, mesa packages).",
+                         renderer.constData());
+        }, Qt::DirectConnection);
+    }
     if (compositor) {
         auto *viewporter = new QWaylandViewporter(compositor);
         if (compositor->isCreated())

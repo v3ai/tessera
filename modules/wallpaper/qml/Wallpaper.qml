@@ -161,14 +161,21 @@ Item {
     // The blurred art, made once per art change at reduced resolution (a layer: it renders
     // again only when the art's colours change, never for zoom, tilt or the blur amount).
     // The blur amount is the opacity of this copy over the sharp art.
+    // Kept resident while effects are on, so the first frame of a blur ramp only fades it in
+    // instead of rendering it. At rest it is clipped to one point: its layer stays alive, but
+    // it is not one more full-screen blended quad in every frame of the home screen.
+    Item {
+        id: blurredClip
+        objectName: "wallpaperBlurredClip"
+        clip: true
+        width: root._blurFrac > 0 ? root.width : 1
+        height: root._blurFrac > 0 ? root.height : 1
     MultiEffect {
         id: blurredArt
         objectName: "wallpaperBlurred"
         x: art.x; y: art.y; width: art.width; height: art.height
         transformOrigin: Item.Center
         scale: root.zoom
-        // Kept resident (a nearly transparent draw of a cached texture) while effects are on, so
-        // the first frame of a blur ramp only fades it in instead of rendering it.
         visible: root.effectsAvailable && (root._blurFrac > 0 || Backdrops.wallpaper === root)
         opacity: Math.max(root._blurFrac, 0.004)
         source: ShaderEffectSource {
@@ -186,11 +193,14 @@ Item {
         layer.smooth: true
         layer.textureSize: root._texSize(art.width, art.height, 0.5)
     }
+    }
 
     // What the shared blurs of Materials (Backdrops) capture instead of this item: the art as it
-    // sits at rest (no zoom, no tilt, not blurred) under the dim veil, in this item's own
-    // coordinates. Zoom, tilt and the blur ramp therefore never re-run those blurs.
+    // sits at rest (no zoom, no tilt, not blurred, not dimmed), in this item's own coordinates.
+    // Zoom, tilt, the blur ramp and the dim therefore never re-run those blurs; Materials apply
+    // `backdropDim` themselves when they sample the blurred copy.
     readonly property Item backdropSource: backdropPlain
+    readonly property real backdropDim: veilOpacity
     Item {
         id: backdropPlain
         objectName: "wallpaperBackdropSource"
@@ -199,32 +209,13 @@ Item {
         height: root.height
         ShaderEffectSource {
             anchors.fill: parent
-            sourceItem: Backdrops.wallpaper === root ? art : null
+            // Only ever rendered while a shared blur captures this item.
+            sourceItem: art
             sourceRect: Qt.rect(root.range, root.range, root.width, root.height)
             live: true
             textureSize: root._texSize(root.width, root.height, 0.5)
             smooth: true
         }
-        Rectangle {
-            anchors.fill: parent
-            color: "black"
-            opacity: root._backdropDim
-        }
-    }
-    // The dim the backdrop shows trails `veilOpacity` in steps (and settles on it when it stops):
-    // every change re-runs the shared blurs and every Material that shows them, ~16 offscreen
-    // passes a frame, which a 0.4 s dim ramp would pay on all of its frames.
-    property real _backdropDim: veilOpacity
-    onVeilOpacityChanged: {
-        if (Math.abs(veilOpacity - _backdropDim) >= 0.04)
-            _backdropDim = veilOpacity
-        else
-            _dimSettle.restart()
-    }
-    Timer {
-        id: _dimSettle
-        interval: 120
-        onTriggered: root._backdropDim = root.veilOpacity
     }
 
     // Keep last: the veil (tests and docs address it as the final child).

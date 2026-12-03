@@ -173,6 +173,7 @@ Item {
             id: veil
             anchors.fill: parent
             kind: "overlay"
+            occlude: true
             // Blur and dim ramp together with the finger so the home screen
             // visibly softens under the sheet instead of cross-fading.
             strength: Motion.map(root.shown, 0, 0.45, 0, 1)

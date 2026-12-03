@@ -50,10 +50,23 @@ See ARCHITECTURE.md ("Core") for the full type list. Quick reference:
   border; `Material.vibrant` (`Theme.vibrantFor(darkStyle)`) is the label/fill set for content on it.
   `Material.continuous` (radius >= 12) uses continuous corners.
 - Material blur sharing (GL only; the software renderer draws the fallback tint):
-  - `Material.shared` (read-only): over `Backdrops.wallpaper`, all Materials with the same blur and
-    saturation cut their rect out of one blurred copy of the wallpaper (`Backdrops.acquireBlur(source,
-    blur, saturation, blurMax)` / `releaseBlur(output)`, `Backdrops.sharedBlurCount`), re-rendered only
-    when the wallpaper changes.
+  - `Material.shared` (read-only): over `Backdrops.wallpaper`, and over any source that offers
+    `backdropSource` and `backdropDim` (the lock screen's wallpaper), all Materials with the same blur
+    and saturation sample one blurred copy of the wallpaper in their own draw call
+    (`Backdrops.acquireBlur(source, blur, saturation, blurMax)` / `releaseBlur(output)`,
+    `Backdrops.sharedBlurCount`): no offscreen pass per Material, none when it moves. The copy renders
+    again only when the art changes; the wallpaper's dim is a shader uniform (`source.backdropDim`),
+    so a dim ramp re-blurs nothing.
+  - `Material.live: false` captures the backdrop once each time the Material becomes visible (and on
+    `refresh()`): for a veil that fades in over a scene which only changes because of that fade
+    (the search veil).
+  - `Material.occlude: true` (full-screen veils over an opaque backdrop, no fading ancestor): at full
+    strength an opaque quad under the blur lets the depth test reject everything the veil covers
+    (`occluding`). `Material.cached` (read-only): a square Material that covers its whole source draws
+    its blur from a cached texture instead of running MultiEffect's last pass every frame.
+    `MaterialBackdrop.live: false` / `refresh()`: capture once per activation.
+  - `Backdrops.underlayUsers`: visible Materials / MaterialBackdrops that capture the underlay right
+    now. While it is 0 the shell does not draw the home wallpaper under the resting lock screen.
   - `MaterialBackdrop { source; active; blur; secondBlur }` blurs `source` once per amount; a Material
     with `backdrop: thatBackdrop` and a kind whose blur is one of the two samples it in its own draw
     call (`Material.usesBackdrop`), no offscreen pass while it moves. For panels full of glass that move

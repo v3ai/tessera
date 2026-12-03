@@ -21,6 +21,8 @@ Item {
     property bool drawBackground: true
     // A MaterialBackdrop the glass samples instead of blurring on its own (the center's).
     property Item sharedBackdrop: null
+    // What the glass blurs when it has no shared backdrop (the lock screen: its wallpaper).
+    property Item backdropSource: Backdrops.underlay
     // Lines of the body at expansion 1 (the long look shows it all).
     property int expandedLines: 12
     // Action buttons below the body while expanded (the long look shows them in a menu instead).
@@ -113,6 +115,7 @@ Item {
         anchors.fill: parent
         visible: root.drawBackground
         backdrop: root.sharedBackdrop
+        source: root.sharedBackdrop && root.sharedBackdrop.source ? root.sharedBackdrop.source : root.backdropSource
         kind: "regular"
         radius: Theme.radius.banner
     }

@@ -940,6 +940,7 @@ Item {
         LockNotificationPile {
             id: pile
             objectName: "lockPile"
+            backdropSource: lockWallpaper
             width: parent.width
             y: root.listBottom - height
             mode: root.effectiveMode === "count" ? "count" : "stack"
@@ -958,7 +959,7 @@ Item {
             visible: ShellState.doNotDisturb
             width: pillRow.implicitWidth + 2 * Theme.spacing.m
             height: 30
-            Material { anchors.fill: parent; kind: "ultraThin"; radius: height / 2 }
+            Material { anchors.fill: parent; kind: "ultraThin"; radius: height / 2; source: lockWallpaper }
             Row {
                 id: pillRow
                 anchors.centerIn: parent
