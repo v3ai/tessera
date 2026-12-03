@@ -8,7 +8,9 @@ Item {
     property var entry
     property bool isHome: false
     property bool isLock: false
-    readonly property var colors: entry ? (KitTheme.dark ? entry.dark : entry.light) : ["#000", "#000", "#000", "#000"]
+    readonly property bool solid: entry ? entry.solid === true : false
+    readonly property var colors: entry && !solid ? (KitTheme.dark ? entry.dark : entry.light) : ["#000", "#000", "#000", "#000"]
+    readonly property color plain: entry && solid ? (KitTheme.dark ? entry.dark : entry.light) : "#000000"
     signal clicked()
 
     Rectangle {
@@ -16,13 +18,16 @@ Item {
         anchors.fill: parent
         radius: 14
         clip: true
-        gradient: Gradient {
+        color: thumb.plain
+        gradient: thumb.solid ? null : gradientArt
+        Gradient {
+            id: gradientArt
             GradientStop { position: 0.0; color: thumb.colors[0] }
             GradientStop { position: 0.55; color: thumb.colors[1] }
             GradientStop { position: 1.0; color: thumb.colors[2] }
         }
-        Rectangle { x: parent.width * 0.32; y: parent.height * 0.5; width: parent.width * 0.58; height: width; radius: width / 2; color: thumb.colors[3]; opacity: 0.55 }
-        Rectangle { x: parent.width * 0.08; y: parent.height * 0.24; width: parent.width * 0.5; height: width; radius: width / 2; color: thumb.colors[2]; opacity: 0.4 }
+        Rectangle { visible: !thumb.solid; x: parent.width * 0.32; y: parent.height * 0.5; width: parent.width * 0.58; height: width; radius: width / 2; color: thumb.colors[3]; opacity: 0.55 }
+        Rectangle { visible: !thumb.solid; x: parent.width * 0.08; y: parent.height * 0.24; width: parent.width * 0.5; height: width; radius: width / 2; color: thumb.colors[2]; opacity: 0.4 }
         // A hint of lock-screen furniture so the preview reads as a phone screen.
         Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: parent.height * 0.12; width: parent.width * 0.5; height: 6; radius: 3; color: "#FFFFFF"; opacity: 0.85 }
         Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: parent.height * 0.12 + 14; width: parent.width * 0.3; height: 4; radius: 2; color: "#FFFFFF"; opacity: 0.5 }

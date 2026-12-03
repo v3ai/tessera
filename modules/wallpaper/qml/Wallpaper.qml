@@ -37,13 +37,36 @@ Item {
                                     && GraphicsInfo.api !== GraphicsInfo.Unknown
                                     && !LiveSettings.reduceTransparency
     // What the veil shows: `dim`, plus the blur fallback when there is no GPU blur.
-    readonly property real veilOpacity: Math.min(1, dim + (effectsAvailable ? 0
-                                                 : fallbackDim * Math.min(1, blur / overlayBlur)))
+    // A plain colour has nothing to blur (the blur of a solid colour is that colour): no blur copy
+    // is made and the no-GPU fallback adds no extra dim. Light plain colours get a faint veil
+    // (`legibilityVeil`) so the white shell text stays readable.
+    readonly property bool solid: entry.style === "solid"
+    readonly property real veilOpacity: Math.min(1, dim + legibilityVeil
+                                                 + (effectsAvailable || solid ? 0
+                                                    : fallbackDim * Math.min(1, blur / overlayBlur)))
+    // Mean luminance (0..1) of the art as shown, in the current appearance, veil included. The shell's
+    // status bar samples the rendered pixels; this is the same number without a readback, and
+    // `lightArt` is the status bar's rule: dark content above 0.62.
+    readonly property real artLuminance: {
+        var l = 0
+        for (var i = 0; i < 4; ++i) {
+            var c = _mix(i)
+            l += 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+        }
+        return l / 4 * (1 - veilOpacity)
+    }
+    readonly property bool lightArt: artLuminance > 0.62
 
     // Local tokens (spec 11.1); see docs/core-requests/wallpaper.md.
     readonly property real overlayBlur: 30      // folder, App Library, search fully shown
     readonly property real maxBlur: 40          // largest radius the effect is set up for
     readonly property real fallbackDim: 0.15    // extra veil instead of blur
+    // Veil over light plain colours: 0 up to luminance 0.6, 0.55 per luminance above it (white: 0.22).
+    readonly property real legibilityVeil: solid ? Math.max(0, _plainLuminance - 0.6) * 0.55 : 0
+    readonly property real _plainLuminance: {
+        var c = _mix(0)
+        return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+    }
 
     // --- automatic values (home variant) ------------------------------------
     readonly property real searchShown: ShellState.searchOpen ? 1 : Math.max(0, Math.min(1, ShellState.searchProgress))
@@ -57,7 +80,7 @@ Item {
     property real _overlayBlurNow: ShellState.folderOpen || ShellState.appLibraryOpen ? overlayBlur : 0
     Behavior on _overlayBlurNow { SpringBehavior { preset: Motion.smooth } }
     readonly property real autoBlur: Math.max(_overlayBlurNow, overlayBlur * searchShown)
-    readonly property bool _blurOn: effectsAvailable && blur > 0.2
+    readonly property bool _blurOn: effectsAvailable && blur > 0.2 && !solid
     // 0 sharp .. 1 fully blurred (the blur radius is fixed at overlayBlur; larger values clamp).
     readonly property real _blurFrac: _blurOn ? Math.min(1, blur / overlayBlur) : 0
     function _texSize(w, h, k) {
@@ -176,7 +199,7 @@ Item {
         x: art.x; y: art.y; width: art.width; height: art.height
         transformOrigin: Item.Center
         scale: root.zoom
-        visible: root.effectsAvailable && (root._blurFrac > 0 || Backdrops.wallpaper === root)
+        visible: root.effectsAvailable && !root.solid && (root._blurFrac > 0 || Backdrops.wallpaper === root)
         opacity: Math.max(root._blurFrac, 0.004)
         source: ShaderEffectSource {
             sourceItem: art

@@ -428,6 +428,47 @@ Item {
             ShellState.searchOpen = false
         }
 
+        // A pull while a system overlay covers the home screen belongs to that overlay (the
+        // Notification Center list overscrolling at its top used to open search underneath).
+        function test_pullIgnoredWhileAnOverlayIsOpen() {
+            const flags = ["ncOpen", "ccOpen", "powerMenuOpen", "switcherOpen"]
+            for (let k = 0; k < flags.length; ++k) {
+                ShellState[flags[k]] = true
+                mousePress(root, 200, 300)
+                for (let i = 1; i <= 8; ++i) { mouseMove(root, 200, 300 + i * 12); wait(8) }
+                compare(ShellState.searchProgress, 0, flags[k] + " pull progress")
+                mouseMove(root, 200, 300 + 190); wait(120)
+                mouseRelease(root, 200, 490)
+                compare(ShellState.searchOpen, false, flags[k] + " opened search")
+                compare(ShellState.searchProgress, 0)
+                ShellState[flags[k]] = false
+                wait(30)
+            }
+            // and it works again once they are closed
+            drag(200, 300, 200, 500, 8)
+            compare(ShellState.searchOpen, true)
+            ShellState.searchOpen = false
+        }
+
+        // Labels drawn on the wallpaper flip to dark ink (and a light drop) on light art.
+        Item { id: lightStub; property bool lightArt: true }
+        Item { id: darkStub; property bool lightArt: false }
+        function test_labelsFlipOnLightWallpaper() {
+            const saved = Backdrops.wallpaper
+            Backdrops.wallpaper = darkStub
+            compare(HomeInk.light, false)
+            compare(HomeInk.primary, Theme.onWallpaper)
+            Backdrops.wallpaper = lightStub
+            compare(HomeInk.light, true)
+            verify(HomeInk.primary.r < 0.3 && HomeInk.primary.a > 0.8, "dark primary ink")
+            verify(HomeInk.shadow.r > 0.9, "light drop shadow")
+            const dots = find(home, "pageDots")
+            verify(dots, "page dots exist")
+            Backdrops.wallpaper = darkStub
+            compare(HomeInk.light, false)
+            Backdrops.wallpaper = saved
+        }
+
         function test_shortPullDoesNotOpenSearch() {
             drag(200, 300, 200, 340, 5)
             compare(ShellState.searchOpen, false)

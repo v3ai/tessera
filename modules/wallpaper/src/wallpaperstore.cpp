@@ -7,6 +7,7 @@
 
 #include <QDir>
 #include <QJSEngine>
+#include <QRegularExpression>
 #include <QSettings>
 
 namespace {
@@ -26,6 +27,13 @@ QVariantList toVariant(const QList<QColor> &c)
     for (const QColor &x : c)
         l << x;
     return l;
+}
+
+// A plain colour: the same colour in the four slots; `dark` is the colour in the dark appearance.
+WallpaperEntry solid(const char *id, const char *name, const char *light, const char *dark)
+{
+    return { QLatin1String(id), QLatin1String(name), QStringLiteral("solid"), 0.0,
+             pal({ light, light, light, light }), pal({ dark, dark, dark, dark }) };
 }
 
 QList<WallpaperEntry> builtin()
@@ -50,6 +58,34 @@ QList<WallpaperEntry> builtin()
         { "orchid", "Orchid", "orbs", 2.1,
           pal({ "#3B1E78", "#C95BE0", "#6F8CFF", "#FFD1F0" }),
           pal({ "#12072E", "#6E2A86", "#2F3C98", "#7A4F7A" }) },
+        // More original gradients (same shaders, new palettes and seeds).
+        { "aurora", "Aurora", "waves", 8.1,
+          pal({ "#06323A", "#1FA58A", "#6EE0B0", "#8E7CE8" }),
+          pal({ "#020F1A", "#0B4A48", "#1C7A62", "#3A2F7A" }) },
+        { "ember", "Ember", "orbs", 4.4,
+          pal({ "#2A0F1E", "#E5483A", "#FF9A4D", "#FFD27A" }),
+          pal({ "#0F050C", "#7A2024", "#9A5224", "#7A5A2A" }) },
+        { "lagoon", "Lagoon", "mesh", 6.2,
+          pal({ "#0B4F6C", "#20B2AA", "#9AE6D4", "#F4E9B8" }),
+          pal({ "#031C2A", "#0D5E5A", "#25705F", "#6B6A3E" }) },
+        { "petal", "Petal", "orbs", 7.7,
+          pal({ "#E8A0B8", "#F7CFD8", "#FFE6C7", "#C9B6F0" }),
+          pal({ "#4A2237", "#6B3A4C", "#6E5640", "#3F3466" }) },
+        { "slate", "Slate", "waves", 2.9,
+          pal({ "#20242C", "#3A4250", "#5C6778", "#A9B4C4" }),
+          pal({ "#08090C", "#161B24", "#262F3E", "#4A5568" }) },
+        // Plain colours. Black is true #000000 (off pixels on an OLED panel) in both appearances.
+        solid("black", "Black", "#000000", "#000000"),
+        solid("graphite", "Graphite", "#2B2D31", "#1A1B1E"),
+        solid("navy", "Navy", "#12264A", "#0A1530"),
+        solid("forest", "Forest", "#15402F", "#0C2A1F"),
+        solid("plum", "Plum", "#43204A", "#2A1230"),
+        solid("sand", "Sand", "#D9C9A6", "#6E6450"),
+        solid("blush", "Blush", "#F2C6D2", "#6B4550"),
+        solid("mint", "Mint", "#BFE3CF", "#3F5E4D"),
+        solid("sky", "Sky", "#BCD8F0", "#3C5870"),
+        solid("lavender", "Lavender", "#D5CCF0", "#4F4A6E"),
+        solid("white", "White", "#FFFFFF", "#8E8E93"),
     };
 }
 } // namespace
@@ -82,6 +118,7 @@ QVariant WallpaperCatalog::data(const QModelIndex &index, int role) const
     case DarkRole: return toVariant(e.dark);
     case IsHomeRole: return m_store && m_store->homeId() == e.id;
     case IsLockRole: return m_store && m_store->lockId() == e.id;
+    case SolidRole: return e.style == QLatin1String("solid");
     }
     return {};
 }
@@ -89,7 +126,7 @@ QVariant WallpaperCatalog::data(const QModelIndex &index, int role) const
 QHash<int, QByteArray> WallpaperCatalog::roleNames() const
 {
     return { { IdRole, "id" }, { NameRole, "name" }, { StyleRole, "style" }, { SeedRole, "seed" },
-             { LightRole, "light" }, { DarkRole, "dark" }, { IsHomeRole, "isHome" }, { IsLockRole, "isLock" } };
+             { LightRole, "light" }, { DarkRole, "dark" }, { IsHomeRole, "isHome" }, { IsLockRole, "isLock" }, { SolidRole, "solid" } };
 }
 
 void WallpaperCatalog::selectionChanged()
@@ -158,7 +195,49 @@ int WallpaperStore::indexOf(const QString &id) const
     return -1;
 }
 
-bool WallpaperStore::has(const QString &id) const { return indexOf(id) >= 0; }
+// "color:#rrggbb": a plain colour chosen by the user (not in the catalog).
+bool WallpaperStore::parseCustom(const QString &id, QColor *out)
+{
+    static const QRegularExpression re(QStringLiteral("^color:#[0-9a-fA-F]{6}$"));
+    if (!re.match(id).hasMatch())
+        return false;
+    if (out)
+        *out = QColor(id.mid(6));
+    return true;
+}
+
+bool WallpaperStore::has(const QString &id) const { return indexOf(id) >= 0 || parseCustom(id); }
+
+bool WallpaperStore::isSolid(const QString &id) const
+{
+    return parseCustom(id) || entryFor(id).style == QLatin1String("solid");
+}
+
+QString WallpaperStore::customId(const QColor &c) const
+{
+    return c.isValid() ? QStringLiteral("color:") + c.name(QColor::HexRgb).toLower() : QString();
+}
+
+WallpaperEntry WallpaperStore::entryFor(const QString &id) const
+{
+    QColor c;
+    if (parseCustom(id, &c))
+        return { id.toLower(), QStringLiteral("Custom"), QStringLiteral("solid"), 0.0, { c, c, c, c }, { c, c, c, c } };
+    int i = indexOf(id);
+    if (i < 0)
+        i = qMax(0, indexOf(defaultId()));
+    return m_catalog.entries().at(i);
+}
+
+qreal WallpaperStore::luminance(const QString &id, bool dark) const
+{
+    const WallpaperEntry e = entryFor(id);
+    const QList<QColor> &p = dark ? e.dark : e.light;
+    qreal sum = 0;
+    for (const QColor &c : p)
+        sum += 0.2126 * c.redF() + 0.7152 * c.greenF() + 0.0722 * c.blueF();
+    return p.isEmpty() ? 0 : sum / p.size();
+}
 
 QStringList WallpaperStore::ids() const
 {
@@ -210,10 +289,7 @@ QString WallpaperStore::idFor(const QString &variant) const
 
 QVariantMap WallpaperStore::entry(const QString &id) const
 {
-    int i = indexOf(id);
-    if (i < 0)
-        i = qMax(0, indexOf(defaultId()));
-    const WallpaperEntry &e = m_catalog.entries().at(i);
+    const WallpaperEntry e = entryFor(id);
     return { { "id", e.id }, { "name", e.name }, { "style", e.style }, { "seed", e.seed },
              { "light", toVariant(e.light) }, { "dark", toVariant(e.dark) } };
 }

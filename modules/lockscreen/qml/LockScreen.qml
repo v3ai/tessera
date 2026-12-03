@@ -49,6 +49,14 @@ Item {
     property int padIdleTimeout: 10000
     // How far wallpaper and cover are lifted, pt (0 = resting, height = gone): the "allowed in" path.
     readonly property real lift: layerLift.value
+
+    // Ink for text and marks drawn directly on the lock wallpaper (clock, date, hints, home
+    // indicator, padlock): white on dark art, dark on light art (the wallpaper's own known
+    // luminance, no sampling). The dark legibility scrims are dropped on light art.
+    // Local until core has an adaptive Theme.onWallpaper (docs/core-requests/lockscreen.md).
+    readonly property bool lightWallpaper: lockWallpaper.lightArt
+    readonly property color ink: lightWallpaper ? Qt.rgba(0.11, 0.11, 0.12, 0.92) : Theme.onWallpaper
+    readonly property color inkSecondary: lightWallpaper ? Qt.rgba(0.11, 0.11, 0.12, 0.62) : Theme.onWallpaperSecondary
     readonly property real travel: height * 0.4
 
     // ---- passcode path tuning (lock-swipe-to-passcode.md 2.3 / 2.4, est., tune on the FP4)
@@ -676,7 +684,7 @@ Item {
                 width: parent.width
                 height: 300
                 gradient: Gradient {
-                    GradientStop { position: 0; color: Qt.rgba(0, 0, 0, ShellState.darkMode ? 0.42 : 0.26) }
+                    GradientStop { position: 0; color: Qt.rgba(0, 0, 0, root.lightWallpaper ? 0 : ShellState.darkMode ? 0.42 : 0.26) }
                     GradientStop { position: 1; color: "transparent" }
                 }
             }
@@ -686,7 +694,7 @@ Item {
                 height: 320
                 gradient: Gradient {
                     GradientStop { position: 0; color: "transparent" }
-                    GradientStop { position: 1; color: Qt.rgba(0, 0, 0, ShellState.darkMode ? 0.5 : 0.3) }
+                    GradientStop { position: 1; color: Qt.rgba(0, 0, 0, root.lightWallpaper ? 0 : ShellState.darkMode ? 0.5 : 0.3) }
                 }
             }
             Rectangle {
@@ -843,12 +851,13 @@ Item {
                     anchors.centerIn: parent
                     text: Clock.longDate
                     font: Theme.lockDate
-                    color: Theme.onWallpaperSecondary
+                    color: root.inkSecondary
                     opacity: 1 - chargingFade.value
                 }
                 ChargingLine {
                     id: chargingLine
                     objectName: "lockCharging"
+                    color: root.inkSecondary
                     anchors.centerIn: parent
                     level: Battery.level
                     opacity: chargingFade.value
@@ -864,7 +873,7 @@ Item {
                 y: root.clockTop - Math.max(0, clockMetrics.ascent + clockMetrics.tightBoundingRect("0").y)
                 text: Clock.time
                 font: root.clockFont
-                color: Theme.onWallpaper
+                color: root.ink
                 // A tap on the clock while charging shows the charging line again.
                 TapHandler {
                     objectName: "lockClockTap"
@@ -933,7 +942,7 @@ Item {
             visible: root.historyShown && NotificationStore.historyCount === 0
             text: qsTr("No Older Notifications")
             font: NotificationActions.weighted(Theme.subheadline, Font.DemiBold)
-            color: Theme.onWallpaperSecondary
+            color: root.inkSecondary
         }
 
         // ---- stack / count display modes of the recent notifications
@@ -1021,6 +1030,7 @@ Item {
         LockGlyph {
             id: lockGlyph
             objectName: "lockGlyph"
+            color: root.ink
             anchors.horizontalCenter: parent.horizontalCenter
             y: 50
             visible: root.faceOn
@@ -1044,7 +1054,7 @@ Item {
             Accessible.role: Accessible.StaticText
             Accessible.name: root.faceMatched ? qsTr("Unlocked. Swipe up to open.") : text
             font: Theme.subheadline
-            color: Theme.onWallpaperSecondary
+            color: root.inkSecondary
             opacity: openHintFade.value
             visible: opacity > 0.01
             readonly property bool wanted: root.faceMatched || (root.faceOn && root.blinkHintShown)
@@ -1059,7 +1069,7 @@ Item {
             y: homeIndicator.y - 16 - height
             text: qsTr("Swipe up to unlock")
             font: Theme.subheadline
-            color: Theme.onWallpaperSecondary
+            color: root.inkSecondary
             opacity: hintFade.value * (root.faceMatched ? 0 : 1)
             visible: opacity > 0.01
         }
@@ -1074,7 +1084,7 @@ Item {
             width: 134
             height: 5
             radius: 2.5
-            color: Theme.onWallpaper
+            color: root.ink
             opacity: 0.85
         }
     }

@@ -11,6 +11,15 @@ Page {
 
     readonly property bool use24h: PrefsStore.value("datetime.use24h", true, PrefsStore.revision)
     readonly property bool automatic: TimeService.ntp
+    // Zone from the network (geo-IP lookup by tessera-time-sync, which reads the same key).
+    readonly property bool autoZone: PrefsStore.value("datetime.autoZone", true, PrefsStore.revision)
+    readonly property bool zoneEditable: !automatic || !autoZone
+    readonly property string syncTitle: TimeService.syncSource === "ntp" ? "Synced via network"
+                                      : TimeService.syncSource === "https" ? "Synced via network (web)"
+                                      : "Network time"
+    readonly property string syncValue: TimeService.syncSource === ""
+        ? "Not synced yet"
+        : Qt.formatTime(TimeService.lastSync, use24h ? "HH:mm" : "h:mm AP")
     property bool pickerOpen: false
     readonly property var clock: TimeService.clock
     // Built from the zone's wall-clock parts, so formatting does not depend on the process zone.
@@ -53,16 +62,32 @@ Page {
                 enabled: TimeService.available
                 onToggled: (on) => page.setAutomatic(on)
             }
+            ListRow {
+                objectName: "syncRow"
+                visible: page.automatic
+                title: page.syncTitle
+                value: page.syncValue
+            }
         }
 
         ListSection {
-            footer: page.automatic ? "Date, time and time zone are set from the network." : ""
+            footer: !page.automatic ? ""
+                  : page.autoZone ? "The time zone is looked up from this phone's internet address (a request to a public geo-IP service over HTTPS each time you connect). Turn it off to choose a zone yourself."
+                  : "Date and time are set from the network."
+            ListRow {
+                objectName: "autoZone"
+                visible: page.automatic
+                title: "Set Time Zone Automatically"
+                showSwitch: true
+                checked: page.autoZone
+                onToggled: (on) => PrefsStore.setValue("datetime.autoZone", on)
+            }
             ListRow {
                 objectName: "zoneRow"
                 title: "Time Zone"
                 value: TimeService.timezoneCity
-                chevron: !page.automatic
-                enabled: !page.automatic
+                chevron: page.zoneEditable
+                enabled: page.zoneEditable
                 onClicked: page.stack.push(Qt.resolvedUrl("TimeZonePage.qml"))
             }
             ListRow {

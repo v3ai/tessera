@@ -61,6 +61,10 @@ if(TESSERA_BUILD_TESTS)
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/session_boost_test.sh"
                      "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-session-boost")
     set_tests_properties(packaging.session_boost PROPERTIES LABELS "packaging" TIMEOUT 60)
+    add_test(NAME packaging.time_sync
+             COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/time_sync_test.sh"
+                     "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-time-sync")
+    set_tests_properties(packaging.time_sync PROPERTIES LABELS "packaging" TIMEOUT 60)
 endif()
 
 include(cmake/Tessera.cmake)

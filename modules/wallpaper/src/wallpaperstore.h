@@ -20,18 +20,18 @@ class WallpaperStore;
 struct WallpaperEntry {
     QString id;
     QString name;
-    QString style; // "mesh" | "waves" | "orbs" (selects the fragment shader)
+    QString style; // "mesh" | "waves" | "orbs" (fragment shader) | "solid" (plain colour, palette[0])
     qreal seed;    // shifts the pattern so two entries of one style differ
     QList<QColor> light;
     QList<QColor> dark;
 };
 
-// Picker model: roles id, name, style, seed, light, dark, isHome, isLock.
+// Picker model: roles id, name, style, seed, light, dark, isHome, isLock, solid.
 class WallpaperCatalog : public QAbstractListModel
 {
     Q_OBJECT
 public:
-    enum Role { IdRole = Qt::UserRole + 1, NameRole, StyleRole, SeedRole, LightRole, DarkRole, IsHomeRole, IsLockRole };
+    enum Role { IdRole = Qt::UserRole + 1, NameRole, StyleRole, SeedRole, LightRole, DarkRole, IsHomeRole, IsLockRole, SolidRole };
     explicit WallpaperCatalog(QObject *parent = nullptr);
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
@@ -76,6 +76,13 @@ public:
     // {id,name,style,seed,light:[colors],dark:[colors]}; falls back to the default entry.
     Q_INVOKABLE QVariantMap entry(const QString &id) const;
     Q_INVOKABLE bool has(const QString &id) const;
+    // Plain-colour wallpapers: the catalog's "solid" entries plus any custom "color:#rrggbb" id.
+    Q_INVOKABLE bool isSolid(const QString &id) const;
+    // The id of a custom plain colour ("color:#rrggbb"); "" for an invalid colour.
+    Q_INVOKABLE QString customId(const QColor &c) const;
+    // Mean relative luminance (0 black .. 1 white, on the displayed values) of the wallpaper in
+    // the light or dark appearance, before any veil. Status bar content is dark above ~0.62.
+    Q_INVOKABLE qreal luminance(const QString &id, bool dark) const;
     Q_INVOKABLE QStringList ids() const;
     // Back to defaults (tests).
     Q_INVOKABLE void reset();
@@ -87,6 +94,8 @@ Q_SIGNALS:
 private:
     explicit WallpaperStore(QObject *parent = nullptr);
     int indexOf(const QString &id) const;
+    static bool parseCustom(const QString &id, QColor *out = nullptr);
+    WallpaperEntry entryFor(const QString &id) const;
     void load();
     void applyFromStore();
     void save() const;

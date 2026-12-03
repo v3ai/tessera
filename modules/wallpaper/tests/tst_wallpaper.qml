@@ -92,7 +92,7 @@ Item {
                 var e = WallpaperStore.entry(WallpaperStore.ids()[i])
                 compare(e.light.length, 4)
                 compare(e.dark.length, 4)
-                verify(["mesh", "waves", "orbs"].indexOf(e.style) >= 0)
+                verify(["mesh", "waves", "orbs", "solid"].indexOf(e.style) >= 0)
             }
         }
         function test_separateLockAndHome() {
@@ -378,6 +378,76 @@ Item {
             auto.effectsAvailable = Qt.binding(() => GraphicsInfo.api !== GraphicsInfo.Software
                                                       && GraphicsInfo.api !== GraphicsInfo.Unknown
                                                       && !LiveSettings.reduceTransparency)
+        }
+
+        // ---- plain colours
+        function test_solidCatalog() {
+            verify(WallpaperStore.has("black"))
+            verify(WallpaperStore.isSolid("black"))
+            verify(WallpaperStore.isSolid("white"))
+            verify(!WallpaperStore.isSolid("dusk"))
+            compare(WallpaperStore.entry("black").light[0].toString(), "#000000")   // true black
+            compare(WallpaperStore.entry("black").dark[0].toString(), "#000000")
+            for (const id of ["graphite", "navy", "forest", "plum", "sand", "blush", "mint", "sky", "lavender"])
+                verify(WallpaperStore.isSolid(id), id)
+            verify(WallpaperStore.has("aurora") && !WallpaperStore.isSolid("aurora"))
+        }
+        function test_selectSolidColour() {
+            compare(WallpaperStore.setBoth("black"), true)
+            compare(home.wallpaperId, "black")
+            compare(lock.wallpaperId, "black")
+            verify(home.solid)
+            var solid = findChild(home, "wallpaperSolid")
+            verify(solid.visible)
+            compare(solid.color.toString(), "#000000")
+        }
+        function test_customColour() {
+            compare(WallpaperStore.customId("#336699"), "color:#336699")
+            compare(WallpaperStore.customId("not a colour"), "")
+            verify(WallpaperStore.has("color:#A1B2C3"))
+            verify(!WallpaperStore.has("color:#12345"))
+            compare(WallpaperStore.setHome("color:#336699"), true)
+            compare(home.wallpaperId, "color:#336699")
+            compare(findChild(home, "wallpaperSolid").color.toString(), "#336699")
+            compare(WallpaperStore.setHome("color:zzzzzz"), false)
+            compare(WallpaperStore.homeId, "color:#336699")
+        }
+        // A solid colour has no blur to do and no extra dim in place of it.
+        function test_solidSkipsBlur() {
+            WallpaperStore.setHome("black")
+            auto.effectsAvailable = true
+            auto.blur = 30
+            verify(!findChild(auto, "wallpaperBlurred").visible)
+            compare(auto._blurFrac, 0)
+            auto.effectsAvailable = false
+            auto.blur = 30
+            compare(auto.veilOpacity, 0)               // gradients would add 0.15 here
+            auto.effectsAvailable = Qt.binding(() => GraphicsInfo.api !== GraphicsInfo.Software
+                                                      && GraphicsInfo.api !== GraphicsInfo.Unknown
+                                                      && !LiveSettings.reduceTransparency)
+            auto.blur = Qt.binding(() => auto.autoBlur)
+        }
+        // Status bar contrast: light content over dark colours, dark content over light ones.
+        function test_statusBarContrast() {
+            WallpaperStore.setHome("black")
+            verify(home.artLuminance < 0.01)
+            verify(!home.lightArt)
+            WallpaperStore.setHome("sand")
+            verify(home.lightArt)
+            WallpaperStore.setHome("white")
+            verify(home.lightArt)
+            verify(home.legibilityVeil > 0.15)         // faint veil under the white shell text
+            WallpaperStore.setHome("navy")
+            verify(!home.lightArt)
+            compare(home.legibilityVeil, 0)
+            WallpaperStore.setHome("blush")
+            verify(home.lightArt)
+            home.dark = true
+            tryVerify(() => !home.lightArt, 3000)       // the dark appearance dims the pastels
+            home.dark = Qt.binding(() => ShellState.darkMode)
+            verify(WallpaperStore.luminance("white", false) > 0.99)
+            verify(WallpaperStore.luminance("black", false) === 0)
+            verify(WallpaperStore.luminance("color:#ffffff", false) > 0.99)
         }
     }
 }

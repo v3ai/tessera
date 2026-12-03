@@ -150,7 +150,7 @@ Item {
             horizontalAlignment: TextInput.AlignHCenter
             text: root.name
             font: Theme.title1
-            color: Theme.onWallpaper
+            color: HomeInk.primary
             clip: true
             selectByMouse: false
             inputMethodHints: Qt.ImhNoPredictiveText
@@ -169,7 +169,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             name: "edit-clear-symbolic"
             size: 18
-            color: Theme.onWallpaperSecondary
+            color: HomeInk.secondary
             TapHandler { onTapped: titleField.text = "" }
         }
         // Tapping the title edits it (the folder stays open under the keyboard).
@@ -286,9 +286,9 @@ Item {
                             elide: Text.ElideRight
                             text: AppModel.app(cell.appId).name || ""
                             font: Theme.iconLabel
-                            color: Theme.onWallpaper
+                            color: HomeInk.primary
                             style: Text.Raised
-                            styleColor: Qt.rgba(0, 0, 0, 0.3)
+                            styleColor: HomeInk.shadow
                             // labels fade in during the last 40 % of the zoom
                             opacity: cell.dragging ? 0 : Motion.clamp((root.shown - 0.6) / 0.4, 0, 1)
                         }
@@ -323,7 +323,7 @@ Item {
                 Rectangle {
                     required property int index
                     width: 7; height: 7; radius: 3.5
-                    color: Theme.onWallpaper
+                    color: HomeInk.primary
                     opacity: 0.35 + 0.65 * Math.max(0, 1 - Math.abs(fpos.value - index))
                 }
             }

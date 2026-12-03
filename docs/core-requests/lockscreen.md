@@ -103,3 +103,9 @@
   `busy`, `failedAttempts`, `lockedOut`, `lockoutRemaining`).
 - Until then the built-in fallbacks (PAM / legacy record / mock for passcodes, a fake for face) keep the lock
   screen, power and setup working; the fake also registers itself as Registry `"FaceAuth"`.
+
+## Adaptive `Theme.onWallpaper` (light wallpapers)
+
+See docs/core-requests/homescreen.md: the lock screen derives `ink` / `inkSecondary` from its own
+wallpaper's `lightArt` and drops the dark legibility scrims on light art. It can use the core token
+once it exists.

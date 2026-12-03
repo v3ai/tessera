@@ -254,6 +254,39 @@ private Q_SLOTS:
         QVERIFY(calls.contains("SetTimezone Europe/Lisbon"));
     }
 
+    // tessera-time-sync's state file: how and when the clock was last set from the network.
+    void timeServiceReadsSyncState()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath("state");
+        TimeService t(makeMockTimeBackend());
+        t.setSyncStatePath(path);
+        QCOMPARE(t.syncSource(), QString());                     // no file: not synced yet
+        QVERIFY(!t.lastSync().isValid());
+        QSignalSpy changed(&t, &TimeService::syncChanged);
+
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("source=https\nepoch=1796000000\nzone=Europe/Lisbon\n");
+        f.close();
+        t.reloadSync();
+        QCOMPARE(t.syncSource(), QString("https"));
+        QCOMPARE(t.lastSync().toSecsSinceEpoch(), qint64(1796000000));
+        QCOMPARE(t.networkZone(), QString("Europe/Lisbon"));
+        QCOMPARE(changed.count(), 1);
+        t.reloadSync();                                          // unchanged: no signal
+        QCOMPARE(changed.count(), 1);
+
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("source=bogus\nepoch=abc\nzone=Not/AZone\n");  // garbage is ignored
+        f.close();
+        t.reloadSync();
+        QCOMPARE(t.syncSource(), QString());
+        QVERIFY(!t.lastSync().isValid());
+        QCOMPARE(t.networkZone(), QString());
+    }
+
     void timeZoneNamesAndSearch()
     {
         QCOMPARE(zoneCity("America/Argentina/Buenos_Aires"), QString("Buenos Aires"));

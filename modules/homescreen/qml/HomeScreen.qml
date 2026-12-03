@@ -356,6 +356,11 @@ Item {
     property rect folderOrigin: Qt.rect(0, 0, 0, 0)
     property bool pickerOpen: false
     property string pickerTarget: "home"   // "home" or "today": where the gallery adds
+    // A system overlay (Notification Center, Control Center, power sheet, switcher, lock screen)
+    // covers the home screen: its strokes belong to that overlay, never to the pager or the
+    // search pull underneath (the NC list's overscroll at its top used to open search).
+    readonly property bool systemOverlayUp: ShellState.ncOpen || ShellState.ncShown > 0 || ShellState.ccOpen
+                                           || ShellState.powerMenuOpen || ShellState.switcherOpen || ShellState.locked
     readonly property bool overlayUp: menu.open || folderView.open || folderView.dragOutActive || confirm.open || pickerOpen
 
     // ---------------------------------------------------------------- page control faces
@@ -662,7 +667,7 @@ Item {
                 longPressThreshold: 0.5
                 onPressedChanged: {
                     if (pressed) {
-                        stage.ignorePress = root.overlayUp
+                        stage.ignorePress = root.overlayUp || root.systemOverlayUp
                         stage.caught = false
                         stage.moved = false
                         stage.armedKey = ""
@@ -815,7 +820,8 @@ Item {
                         today.scrollBegin()
                         return
                     }
-                    if (dy > 0 && !root.editing && !ShellState.searchOpen && ShellState.searchProgress === 0
+                    if (dy > 0 && !root.editing && !root.systemOverlayUp && !ShellState.folderOpen && !ShellState.appLibraryOpen
+                               && !ShellState.searchOpen && ShellState.searchProgress === 0
                                && pos.value > -0.5 && pos.value < root.pageCount - 0.5) {
                         dragMode = "search"
                         pastDetent = false
