@@ -4,7 +4,7 @@ tessera_add_app(
     DESKTOP_ID org.tessera.Template
     ICON assets/icon.svg
     CATEGORIES "Utility;"
-    COMMENT "Starting point for a new Tessera app"
+    COMMENT "Starting point for a new Vera app"
     KEYWORDS template example
     NODISPLAY
     DEV

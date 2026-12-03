@@ -1,13 +1,13 @@
-# Tessera
+# Vera
 
 A FOSS, iOS-inspired mobile shell for postmarketOS: a single Qt 6 process that
 is both the Wayland compositor and the phone UI. First target: Fairphone 4.
 
 <p align="center">
   <img src="docs/screens/hero.png" width="100%"
-       alt="Tessera's Lock Screen, Home Screen, Control Center, Settings and Weather">
+       alt="Vera's Lock Screen, Home Screen, Control Center, Settings and Weather">
 </p>
-<p align="center"><sub>Lock Screen · Home Screen · Control Center · Settings · Weather, rendered by Tessera at the Fairphone 4's resolution</sub></p>
+<p align="center"><sub>Lock Screen · Home Screen · Control Center · Settings · Weather, rendered by Vera at the Fairphone 4's resolution</sub></p>
 
 Grab a flashable image from [Releases](../../releases).
 

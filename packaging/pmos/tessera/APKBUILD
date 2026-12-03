@@ -274,7 +274,7 @@ tools() {
 }
 
 kit() {
-	pkgdesc="Tessera.Kit, the touch UI toolkit shared by the Tessera apps"
+	pkgdesc="The Vera touch UI toolkit (Tessera.Kit) shared by the apps"
 	depends="
 		adwaita-icon-theme
 		font-inter
@@ -310,7 +310,7 @@ _move_app() {
 
 _app() {
 	local n="${subpkgname#"$pkgname"-app-}"
-	pkgdesc="Tessera $n app"
+	pkgdesc="Vera $n app"
 	depends="$pkgname-kit=$pkgver-r$pkgrel"
 	case "$n" in
 	browser)
@@ -353,7 +353,7 @@ _app() {
 # alone; `apk del tessera-app-bash` brings its launchers back.
 # font-dejavu: DejaVu Sans Mono, the terminal font (Inter has no monospace).
 _app_bash() {
-	pkgdesc="Tessera Bash app (bash in the foot terminal)"
+	pkgdesc="Vera Bash app (bash in the foot terminal)"
 	arch="noarch"
 	depends="bash foot font-dejavu"
 	local icons=usr/share/icons/hicolor/scalable/apps
@@ -367,7 +367,7 @@ _app_bash() {
 }
 
 face() {
-	pkgdesc="Tessera face unlock engine (libcamera, OpenCV YuNet + SFace)"
+	pkgdesc="Vera face unlock engine (libcamera, OpenCV YuNet + SFace)"
 	license="GPL-3.0-or-later AND MIT AND Apache-2.0"
 	depends="
 		$pkgname=$pkgver-r$pkgrel
@@ -420,7 +420,7 @@ face() {
 # helper also fetches the F-Droid client (GPL-3.0-or-later) from f-droid.org,
 # pinned by SHA-256; the APK is not part of this package either.
 android() {
-	pkgdesc="Android app support for Tessera (Waydroid)"
+	pkgdesc="Android app support for Vera (Waydroid)"
 	arch="noarch"
 	depends="
 		curl
@@ -452,7 +452,7 @@ android() {
 }
 
 dev_apps() {
-	pkgdesc="Tessera developer apps (Kit Gallery, app template)"
+	pkgdesc="Vera developer apps (Kit Gallery, app template)"
 	depends="$pkgname-kit=$pkgver-r$pkgrel"
 	_move_app kitgallery
 	_move_app template

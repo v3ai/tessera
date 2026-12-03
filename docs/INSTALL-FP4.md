@@ -1,4 +1,4 @@
-# Installing Tessera on the Fairphone 4
+# Installing Vera on the Fairphone 4
 
 Status: images build and the package test suite passes under QEMU, but nothing
 has been booted on real hardware yet. Steps marked VERIFY come from the
@@ -65,7 +65,7 @@ the keymaster is apparently accepted once per power-on). Run
 **The vbmeta step is optional.** postmarketOS's own FP4 procedure does not flash
 vbmeta: on an unlocked FP4 the bootloader accepts the boot image with the stock
 vbmeta (it shows the unlocked warning and boots). The verification-disabled
-vbmeta also works; it was used on the first device that booted Tessera.
+vbmeta also works; it was used on the first device that booted Vera.
 
 Plain fastboot equivalent (FP4 is A/B; pmOS boots slot `a`):
 
@@ -103,7 +103,7 @@ use Fairphone's official recovery image / "Fairphone OS installer".
 ## 3. First boot
 
 - First boot takes about a minute (initramfs unlocks and resizes the rootfs;
-  the screen shows the postmarketOS splash, then the Tessera lock screen /
+  the screen shows the postmarketOS splash, then the Vera lock screen /
   first-run setup).
 - User: `user`, **password `147147`** (also the lock screen passcode: the PAM
   service `tessera` checks the account password). SSH over USB networking:
@@ -120,10 +120,10 @@ use Fairphone's official recovery image / "Fairphone OS installer".
   last saved time until `systemd-timesyncd` reaches an NTP server. Connect Wi-Fi or
   mobile data once and check `timedatectl` (`System clock synchronized: yes`).
 - Wi-Fi: `nmcli device wifi connect <SSID> password <pw>` over USB networking.
-- Expected: Tessera lock screen, swipe up, home screen. Status bar clears the
+- Expected: Vera lock screen, swipe up, home screen. Status bar clears the
   waterdrop notch. If the screen stays black, SSH in and read the log (below).
 
-## 4. Updating Tessera
+## 4. Updating Vera
 
 From the build host (aarch64 packages are in `$(pmbootstrap config work)/packages/`):
 
@@ -207,7 +207,7 @@ Nothing is downloaded on the phone. Face data stays in `~/.local/share/tessera/f
 
 ## 5. Logs
 
-Tessera runs under tinydm, which redirects the session output to a file:
+Vera runs under tinydm, which redirects the session output to a file:
 
 ```sh
 less ~/.local/state/tinydm.log        # current session (stdout + stderr of tessera)
@@ -220,7 +220,7 @@ journalctl -b -u ModemManager -u NetworkManager -u bluetooth
 dmesg | tail -n 100                   # kernel (needs sudo)
 ```
 
-More verbose Tessera logging: add to `/etc/tessera/session.conf` (read by
+More verbose Vera logging: add to `/etc/tessera/session.conf` (read by
 `tessera-session`):
 
 ```sh
@@ -249,7 +249,7 @@ physical VT; see `docs/DEVICE.md` for the bring-up checklist.
 - Fingerprint (side button), NFC and the FM radio are unsupported.
 - GPU: freedreno (Adreno 619) on mainline; blur effects may cost frames
   (`docs/DEVICE.md`, item 8).
-- Tessera itself: first hardware boot, so cutout/corner values, power-key
+- Vera itself: first hardware boot, so cutout/corner values, power-key
   handling and the on-screen keyboard are unverified (`docs/DEVICE.md` VERIFY items).
 
 ## Untested on aarch64
@@ -264,5 +264,5 @@ into the pmbootstrap work dir): `boot.img` (27 MB), `fairphone-fp4.img`
 (1.36 GB rootfs, sparse-flashable), `initramfs`, `vmlinuz`, `dtbs/`. Built with
 `pmbootstrap install --password 147147 --add postmarketos-ui-tessera` (edge,
 systemd, `ui = none`: the UI package comes in as an extra package, so
-`tinydm.service` starts Tessera). `pmbootstrap export` produces no vbmeta image;
+`tinydm.service` starts Vera). `pmbootstrap export` produces no vbmeta image;
 the release attaches `vbmeta-disabled.img` (optional, see above).

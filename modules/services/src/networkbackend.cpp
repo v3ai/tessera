@@ -24,7 +24,7 @@ MockNetworkBackend::MockNetworkBackend(QObject *parent)
     m_s.wwanRadio = true;
     m_s.cellularData = true;
     m_s.cellularConnected = false;
-    m_s.hotspotSsid = QStringLiteral("Tessera Hotspot");
+    m_s.hotspotSsid = QStringLiteral("Vera Hotspot");
     m_s.hotspotPassword = QStringLiteral("mock-hotspot-psk");
     refreshAps();
 }
