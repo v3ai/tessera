@@ -23,12 +23,13 @@ endif()
 file(GLOB_RECURSE _browser_qml CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
      "${CMAKE_CURRENT_SOURCE_DIR}/qml/*.qml" "${CMAKE_CURRENT_SOURCE_DIR}/qml/*.js")
 # DBus: single instance (a second launch with a URL forwards it to the running browser).
-set(_browser_qt QT DBus)
-set(_browser_libs LIBS Qt6::DBus)
+# Network: the control socket of the engine that stays alive (launcher/launcher.cpp).
+set(_browser_qt QT DBus Network)
+set(_browser_libs LIBS Qt6::DBus Qt6::Network)
 if(_browser_have_engine)
     message(STATUS "browser: building with QtWebEngine")
-    set(_browser_qt QT DBus WebEngineQuick)
-    set(_browser_libs LIBS Qt6::DBus Qt6::WebEngineQuick)
+    set(_browser_qt QT DBus Network WebEngineQuick)
+    set(_browser_libs LIBS Qt6::DBus Qt6::Network Qt6::WebEngineQuick)
 else()
     message(STATUS "browser: QtWebEngine not found - building the placeholder engine (mock pages only)")
     list(FILTER _browser_qml EXCLUDE REGEX "qml/(WebPane|WebProfiles)\\.qml$")
@@ -51,6 +52,19 @@ if(_browser_have_engine)
     target_compile_definitions(tessera_app_browser PUBLIC BROWSER_HAS_WEBENGINE=1)
 endif()
 
+# Two executables. `tessera-app-browser` (what the desktop entry runs) is the launcher: plain
+# libc, it asks a living engine to show its window and otherwise becomes the engine.
+# `tessera-app-browser-engine` is the app itself (the target tessera_add_app made).
+set_target_properties(tessera-app-browser PROPERTIES OUTPUT_NAME tessera-app-browser-engine)
+# The generated main() uses nothing of the app library, so a linker that drops unused libraries
+# (--as-needed: the default on Alpine and Ubuntu) left it out and it was only loaded with the
+# QML module, after QGuiApplication existed. Its static initialiser has to run before that:
+# QtWebEngineQuick::initialize() and the Chromium switches belong before the application object.
+target_link_options(tessera-app-browser PRIVATE "LINKER:--no-as-needed")
+add_executable(tessera_browser_launcher launcher/launcher.cpp)
+set_target_properties(tessera_browser_launcher PROPERTIES OUTPUT_NAME tessera-app-browser)
+install(TARGETS tessera_browser_launcher RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+
 # tessera_add_app does not know about URL handlers: make the generated .desktop files claim the
 # web schemes and HTML files (the shell or xdg-open starts the handler with the URL in %u).
 foreach(_desktop
@@ -62,6 +76,10 @@ foreach(_desktop
             string(REGEX REPLACE "Exec=([^\n]*)" "Exec=\\1 %u" _content "${_content}")
             string(APPEND _content "MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;application/xhtml+xml;\n")
             file(WRITE "${_desktop}" "${_content}")
+        endif()
+        # The shell starts `Exec --background` at idle after boot (AppModel.prewarmApps).
+        if(NOT _content MATCHES "X-Tessera-Prewarm")
+            file(APPEND "${_desktop}" "X-Tessera-Prewarm=true\n")
         endif()
     endif()
 endforeach()
