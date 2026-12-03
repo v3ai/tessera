@@ -161,7 +161,8 @@ the kernel, libcamera's `simple` pipeline handler with the software ISP on top, 
   https://patchew.org/linux/20260213-sm6350-camss-v3-0-30a845b0b7cc@fairphone.com ,
   https://fosdem.org/2026/events/attachments/ZNAAZX-mainline_kernel_for_fairphones_-_2026_update/slides/266938/fosdem_20_rsemaak.pdf ,
   https://social.kernel.org/notice/AzZuJ4jgvWjoRMI568 (all three cameras with libcamera's software
-  ISP, no autofocus, no OIS, untuned), https://wiki.postmarketos.org/wiki/Fairphone_4_(fairphone-fp4)
+  ISP, no autofocus, no OIS, untuned). The device's postmarketOS wiki page has the current feature
+  table (not checked for this note): https://wiki.postmarketos.org/wiki/Fairphone_4_(fairphone-fp4)
 * So on a kernel without those drivers there is no camera for any app, and this app says so
   (the last message above). No autofocus, flash control or tuned colours are to be expected even
   where it streams.
