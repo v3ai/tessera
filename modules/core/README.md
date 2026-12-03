@@ -60,6 +60,11 @@ See ARCHITECTURE.md ("Core") for the full type list. Quick reference:
   - `Material.live: false` captures the backdrop once each time the Material becomes visible (and on
     `refresh()`): for a veil that fades in over a scene which only changes because of that fade
     (the search veil).
+  - `Material.occlude: true` (full-screen veils over an opaque backdrop, no fading ancestor): at full
+    strength an opaque quad under the blur lets the depth test reject everything the veil covers
+    (`occluding`). `Material.cached` (read-only): a square Material that covers its whole source draws
+    its blur from a cached texture instead of running MultiEffect's last pass every frame.
+    `MaterialBackdrop.live: false` / `refresh()`: capture once per activation.
   - `Backdrops.underlayUsers`: visible Materials / MaterialBackdrops that capture the underlay right
     now. While it is 0 the shell does not draw the home wallpaper under the resting lock screen.
   - `MaterialBackdrop { source; active; blur; secondBlur }` blurs `source` once per amount; a Material

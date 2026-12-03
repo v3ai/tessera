@@ -49,6 +49,17 @@ Item {
     property real saturation: spec.saturation
     // Extra opacity multiplier for the whole material (e.g. fade in with a gesture)
     property real strength: 1.0
+    // For full-screen veils over an opaque backdrop (the underlay, a wallpaper): at full
+    // strength nothing below shows through, so an opaque quad goes under the blur and the depth
+    // test rejects every pixel of what the veil covers (home screen, wallpaper) instead of
+    // drawing it for nothing in each frame the open panel renders. Only with square corners,
+    // and only where no ancestor fades (an occluder under a translucent parent would darken).
+    property bool occlude: false
+    // The blurred backdrop is drawn from a cached texture (see the blur machinery).
+    readonly property bool cached: _ownBlur && !shared && radius === 0 && _off.x === 0 && _off.y === 0
+                                   && _rect.width === width && _rect.height === height
+    readonly property bool occluding: occlude && effectsAvailable && strength >= 1 && radius === 0
+                                      && visible && (usesBackdrop || _built)
 
     readonly property var spec: Theme.materials[kind] !== undefined ? Theme.materials[kind] : Theme.materials.regular
     // Appearance of the material (the "overlay" veil is always dark) and the vibrant colour set for
@@ -130,6 +141,13 @@ Item {
     // MaterialBackdrop, is hidden, or draws the flat fallback owns none of it. Once built it
     // stays while effects stay on (hiding and showing again, as paging does, must not
     // recreate textures).
+    Rectangle {
+        objectName: "materialOccluder"
+        anchors.fill: parent
+        visible: root.occluding
+        color: "black"
+    }
+
     property bool _built: false
     on_OwnBlurChanged: _built = _ownBlur && visible
     on_BuiltChanged: _syncShared()
@@ -196,6 +214,15 @@ Item {
                 saturation: root.saturation
                 maskEnabled: true
                 maskSource: mask
+                // A veil that covers its whole source (Control Center, the switcher, the power
+                // sheet) is cached: the blur's last pass mixes six blur levels per pixel, and
+                // without the cache it ran at full resolution in every frame the veil was on
+                // screen. Cached, a frame draws one texture and the blur runs only when the
+                // backdrop or the amount changes. Not for shaped or partial Materials: their
+                // mask edge would be drawn at the cache's resolution (1 px per point).
+                layer.enabled: root.cached
+                layer.smooth: true
+                layer.textureSize: capture.textureSize
             }
         }
     }

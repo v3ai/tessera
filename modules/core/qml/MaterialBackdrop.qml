@@ -21,6 +21,11 @@ Item {
 
     property Item source: Backdrops.underlay
     property bool active: true
+    // false: the source is captured once each time the backdrop becomes active (and on
+    // refresh()), not whenever it changes. For a veil that fades in over a scene which only
+    // changes because of that fade.
+    property bool live: true
+    function refresh() { capture.scheduleUpdate() }
     // The two blur amounts this backdrop serves (Theme.materials[kind].blur).
     property real blur: 1.0
     property real secondBlur: Theme.materials.ultraThin.blur
@@ -56,7 +61,7 @@ Item {
         id: capture
         visible: false
         sourceItem: !root.ready ? null : (root.source.backdropSource ? root.source.backdropSource : root.source)
-        live: true
+        live: root.live
         hideSource: false
         width: root.width
         height: root.height

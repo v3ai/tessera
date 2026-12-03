@@ -108,6 +108,7 @@ Item {
             anchors.fill: parent
             backdrop: ncBackdrop
             kind: "overlay"
+            occlude: true
             strength: Motion.map(root.shown, 0, 0.25, 0, 1)
         }
 

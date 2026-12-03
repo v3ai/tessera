@@ -310,6 +310,54 @@ Item {
             m.live = false
             m.refresh()                             // harmless without a capture of its own
         }
+        // A full-screen veil at full strength puts an opaque quad under its blur (what it covers
+        // is then rejected by the depth test); never while it fades, has round corners or draws
+        // the flat fallback.
+        function test_materialOccludesAtFullStrength() {
+            const m = createTemporaryQmlObject(
+                "import QtQuick; import Tessera.Core; Material { width: 200; height: 200; kind: 'overlay'; occlude: true }", root)
+            const quad = findChild(m, "materialOccluder")
+            verify(quad)
+            if (!m.effectsAvailable) {
+                verify(!m.occluding)
+                verify(!quad.visible)
+                return
+            }
+            tryVerify(() => m.occluding)
+            verify(quad.visible)
+            compare(quad.color.a, 1)
+            m.strength = 0.5
+            verify(!m.occluding)
+            m.strength = 1
+            verify(m.occluding)
+            m.radius = 20
+            verify(!m.occluding)
+            m.radius = 0
+            m.occlude = false
+            verify(!m.occluding)
+            verify(!quad.visible)
+        }
+        // A veil that covers its whole source is drawn from a cached texture; shaped or partial
+        // Materials keep their full-resolution mask edge.
+        function test_materialCachesFullSourceVeils() {
+            const full = createTemporaryQmlObject(
+                "import QtQuick; import Tessera.Core; Material { kind: 'overlay' }", root)
+            full.source = backdrop
+            full.width = backdrop.width
+            full.height = backdrop.height
+            const part = createTemporaryQmlObject(
+                "import QtQuick; import Tessera.Core; Material { x: 20; y: 20; width: 60; height: 40; kind: 'overlay' }", root)
+            part.source = backdrop
+            if (!full.effectsAvailable) {
+                verify(!full.cached)
+                verify(!part.cached)
+                return
+            }
+            tryVerify(() => full.cached)
+            verify(!part.cached)
+            full.radius = 12
+            verify(!full.cached)
+        }
         // Backdrops.underlayUsers counts what captures the underlay right now; without effects
         // (software renderer, Reduce Transparency) nothing does.
         function test_underlayUsersCount() {

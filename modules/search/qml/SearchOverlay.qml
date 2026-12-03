@@ -151,16 +151,26 @@ Item {
         objectName: "searchBackdrop"
         anchors.fill: parent
 
+        // Everything that moves under the veil while it fades in (the wallpaper's dim and
+        // blur) moves because of the veil: a live capture re-captured and re-blurred the
+        // home screen on every frame of the pull (15 offscreen passes a frame). The home
+        // screen as it was when the pull began is captured and blurred once, each time search
+        // shows; the veil then samples that texture (one lookup per pixel, where a Material
+        // blurring on its own mixes six blur levels per pixel in every frame it is on screen).
+        MaterialBackdrop {
+            id: veilGlass
+            objectName: "searchVeilGlass"
+            active: root.visible
+            live: false
+            blur: Theme.materials.overlay.blur
+        }
         Material {
             id: veil
             anchors.fill: parent
+            backdrop: veilGlass
             kind: "overlay"
+            occlude: true
             strength: root.shown
-            // Everything that moves under the veil while it fades in (the wallpaper's dim and
-            // blur) moves because of the veil: a live capture re-captured and re-blurred the
-            // home screen on every frame of the pull (15 offscreen passes a frame). The home
-            // screen as it was when the pull began is captured once, each time search shows.
-            live: false
             // The dimmer folded into the tint: one full-screen blend less per frame. With
             // the material at opacity s, tint (c1, a1) then dimmer (c2, a2) at opacity s give
             // the same pixels as one tint of alpha a1 + a2 - s a1 a2 and premultiplied

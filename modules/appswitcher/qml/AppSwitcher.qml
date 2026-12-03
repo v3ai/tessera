@@ -709,6 +709,8 @@ Item {
             objectName: "switcherVeil"
             anchors.fill: parent
             kind: "overlay"
+            // Fully in, it hides the wallpaper and the home screen: they are not drawn then.
+            occlude: true
             strength: veil.value
             visible: veil.value > 0.01
         }
