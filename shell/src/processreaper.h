@@ -22,6 +22,14 @@ class AppWindowModel;
 // serves every X11 app from one pid), pids <= 1, and a pid that was reused by a
 // different process (start time recorded at window creation is compared before
 // every signal).
+//
+// Also never touched: a client the window model calls shared, and a process in
+// another PID namespace. Both are Waydroid's display service (Android's hardware
+// composer): one process inside the container that owns every Android window and
+// runs under the session user's uid, so our signals reach it. When the last
+// Android window closed, the reaper used to end it, which restarts Android's
+// display stack and takes every running Android app with it, again and again
+// (0.3.7). Checked when the window goes and again before each signal.
 class ProcessReaper : public QObject
 {
     Q_OBJECT
@@ -44,6 +52,11 @@ public:
     // Tests: replaces kill(2). Returns 0 on success like kill().
     using Killer = std::function<int(qint64 pid, int signal)>;
     void setKiller(Killer killer) { m_killer = std::move(killer); }
+    // Tests: replaces the "is this process ours to end?" check (shared client or in a container).
+    using Protector = std::function<bool(qint64 pid)>;
+    void setProtector(Protector protector) { m_protector = std::move(protector); }
+    // A shared client (window model) or a process in another PID namespace.
+    bool isProtected(qint64 pid) const;
 
     // Track/forget windows directly (the model signals call these).
     void windowAdded(int windowId, qint64 pid);
@@ -65,4 +78,5 @@ private:
     QHash<qint64, int> m_pending; // pid -> generation, so a stale timer is ignored
     int m_generation = 0;
     Killer m_killer;
+    Protector m_protector;
 };

@@ -60,6 +60,13 @@ quint64 ProcessReaper::startTime(qint64 pid)
     return fields.at(19).toULongLong();
 }
 
+bool ProcessReaper::isProtected(qint64 pid) const
+{
+    if (m_protector)
+        return m_protector(pid);
+    return (m_model && m_model->isSharedClientPid(pid)) || AppWindowModel::processInContainer(pid);
+}
+
 void ProcessReaper::windowAdded(int windowId, qint64 pid)
 {
     if (pid <= 0)
@@ -81,6 +88,10 @@ void ProcessReaper::windowRemoved(int windowId)
     const quint64 started = m_started.take(pid);
     if (pid == QCoreApplication::applicationPid() || pid <= 1 || m_exempt.contains(pid))
         return;
+    if (isProtected(pid)) {
+        qInfo("tessera: pid %lld has no window left; it is a shared or container client (Android), left running", pid);
+        return;
+    }
     schedule(pid, started);
 }
 
@@ -98,7 +109,7 @@ void ProcessReaper::schedule(qint64 pid, quint64 started)
     m_pending.insert(pid, generation);
     // Same process still there: alive, not exempt, not back with a window, not reused.
     auto stillOurs = [this, pid, started, generation] {
-        if (m_pending.value(pid, -1) != generation || m_exempt.contains(pid))
+        if (m_pending.value(pid, -1) != generation || m_exempt.contains(pid) || isProtected(pid))
             return false;
         if (m_killer)
             return true; // tests: no real process behind the pid

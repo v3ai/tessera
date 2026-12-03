@@ -170,11 +170,27 @@ public:
     // A client that serves windows of several apps (xwayland-satellite: every X11 window) or
     // still has other windows is never signalled: when such a window ignores close(), it is only
     // dropped from the model.
+    //
+    // The same holds for Android: every Android window belongs to one client, Waydroid's
+    // display service (the hardware composer inside the container), and that process runs
+    // under the session user's own uid, so a signal from the shell does reach it. Ending it
+    // restarts Android's whole display stack and with it every Android app. A client is taken
+    // for that (and marked shared by itself) when one of its windows has an Android app id
+    // ("waydroid.<package>", "Waydroid") or when its process lives in another PID namespace
+    // (a container: processInContainer()).
     Q_INVOKABLE void close(int windowId);
     Q_INVOKABLE void closeAll();
     // Mark a client process as shared (the shell does this for xwayland-satellite).
     Q_INVOKABLE void setSharedClientPid(qint64 pid, bool shared);
     Q_INVOKABLE bool isSharedClientPid(qint64 pid) const { return m_sharedPids.contains(pid); }
+    // True when process `pid` runs in a PID namespace below ours (LXC: Waydroid). Read from the
+    // "NSpid:" line of /proc/<pid>/status, which lists one pid per nested namespace and is
+    // readable for every process. False when the process is gone or the kernel has no such line.
+    static bool processInContainer(qint64 pid);
+    // The same from the text of a /proc/<pid>/status file (tests).
+    static bool nestedPidNamespace(const QByteArray &procStatus);
+    // An app id only Waydroid's windows carry.
+    static bool isAndroidWindowAppId(const QString &waylandAppId);
     // Idle inhibit of a mock window (stands in for a client's zwp_idle_inhibitor_v1).
     Q_INVOKABLE void setIdleInhibit(int windowId, bool inhibit);
     // Sampled colour of a window's top edge (AppSurfaceView); an invalid colour forgets it.
@@ -287,6 +303,7 @@ private:
     void hookAppModel();
     int m_killTimeoutMs = 3000;
     QSet<qint64> m_sharedPids;
+    void protectAndroidClient(qint64 pid, const QString &waylandAppId);
     int m_idleInhibitors = 0;
     QPointer<QWaylandCompositor> m_compositor;
     BusSender m_busSender;

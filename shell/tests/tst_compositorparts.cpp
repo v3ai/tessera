@@ -13,6 +13,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include "appwindowmodel.h"
 #include "clientbuffers.h"
 #include "framethrottle.h"
 #include "processreaper.h"
@@ -194,6 +195,84 @@ private Q_SLOTS:
         reaper.windowRemoved(6);
         QTest::qWait(250);
         QVERIFY2(hit.isEmpty(), qPrintable(QStringLiteral("signalled %1 pids").arg(hit.size())));
+    }
+
+    // 0.3.7: closing the last Android window ended Waydroid's display service three seconds
+    // later (it runs under the session user's uid, inside the container), which restarts
+    // Android's display stack and every Android app with it.
+    void reaperLeavesAndroidDisplayServiceAlone()
+    {
+        ProcessReaper reaper(nullptr);
+        reaper.setGraceMs(50);
+        QList<qint64> hit;
+        reaper.setKiller([&hit](qint64 pid, int) { hit << pid; return 0; });
+        QSet<qint64> android{6001};
+        reaper.setProtector([&android](qint64 pid) { return android.contains(pid); });
+        // The composer: two Android windows, both closed.
+        reaper.windowAdded(1, 6001);
+        reaper.windowAdded(2, 6001);
+        reaper.windowRemoved(1);
+        reaper.windowRemoved(2);
+        QVERIFY(!reaper.isPending(6001));
+        // An ordinary app next to it is still ended.
+        reaper.windowAdded(3, 6002);
+        reaper.windowRemoved(3);
+        QVERIFY(reaper.isPending(6002));
+        // A client that turns out to be Android's while the grace runs (its app id came late).
+        reaper.windowAdded(4, 6003);
+        reaper.windowRemoved(4);
+        QVERIFY(reaper.isPending(6003));
+        android.insert(6003);
+        QTRY_VERIFY(!reaper.isPending(6002));
+        QTest::qWait(150);
+        QCOMPARE(hit, (QList<qint64>{6002, 6002})); // SIGTERM, SIGKILL: only the ordinary app
+        QVERIFY(!reaper.isPending(6003));
+    }
+
+    // How a container process is told apart: /proc/<pid>/status lists one pid per PID namespace.
+    void containerProcessesAreRecognised()
+    {
+        const QByteArray host = "Name:\tfoot\nUmask:\t0022\nPid:\t4242\nNSpid:\t4242\nNSpgid:\t4242\n";
+        const QByteArray waydroid = "Name:\tcomposer@2.1-se\nPid:\t9133\nPPid:\t8800\nNSpid:\t9133\t212\nNSpgid:\t9133\t212\n";
+        QVERIFY(!AppWindowModel::nestedPidNamespace(host));
+        QVERIFY(AppWindowModel::nestedPidNamespace(waydroid));
+        QVERIFY(AppWindowModel::nestedPidNamespace("NSpid:\t9133\t212\t7\n"));
+        QVERIFY(!AppWindowModel::nestedPidNamespace("Name:\told kernel\nPid:\t1\n"));
+        QVERIFY(!AppWindowModel::nestedPidNamespace(QByteArray()));
+        QVERIFY(!AppWindowModel::processInContainer(QCoreApplication::applicationPid()));
+        QVERIFY(!AppWindowModel::processInContainer(0));
+        QVERIFY(!AppWindowModel::processInContainer(-1));
+        QVERIFY(AppWindowModel::isAndroidWindowAppId(QStringLiteral("waydroid.org.fdroid.fdroid")));
+        QVERIFY(AppWindowModel::isAndroidWindowAppId(QStringLiteral("Waydroid")));
+        QVERIFY(!AppWindowModel::isAndroidWindowAppId(QStringLiteral("org.tessera.Notes")));
+        QVERIFY(!AppWindowModel::isAndroidWindowAppId(QString()));
+
+        // A real process in a PID namespace of its own, where the host allows making one.
+        QProcess boxed;
+        boxed.start(QStringLiteral("unshare"), {QStringLiteral("--user"), QStringLiteral("--map-root-user"), QStringLiteral("--pid"),
+                                                QStringLiteral("--fork"), QStringLiteral("sh"), QStringLiteral("-c"),
+                                                QStringLiteral("echo $$; exec sleep 30")});
+        if (!boxed.waitForStarted(3000) || !boxed.waitForReadyRead(3000)) {
+            boxed.kill();
+            boxed.waitForFinished(1000);
+            QSKIP("no unprivileged PID namespaces here: the real-process check is skipped");
+        }
+        // The shell inside is pid 1 of its namespace; find it among unshare's children.
+        qint64 inner = 0;
+        QFile children(QStringLiteral("/proc/%1/task/%1/children").arg(boxed.processId()));
+        if (children.open(QIODevice::ReadOnly))
+            inner = children.readAll().trimmed().split(' ').value(0).toLongLong();
+        if (inner <= 0) {
+            boxed.kill();
+            boxed.waitForFinished(1000);
+            QSKIP("cannot find the namespaced child here");
+        }
+        const bool nested = AppWindowModel::processInContainer(inner);
+        const bool outer = AppWindowModel::processInContainer(boxed.processId());
+        boxed.kill();
+        boxed.waitForFinished(1000);
+        QVERIFY(nested);
+        QVERIFY(!outer);
     }
 
     void reaperIgnoresReusedPid()

@@ -20,6 +20,10 @@
 //   tessera-shellclient --linger       on xdg_toplevel.close destroys its window
 //       but keeps running ("linger: window closed, still running"); SIGTERM is
 //       ignored with --ignore-term (the shell must then SIGKILL it).
+//   tessera-shellclient --app-id ID    uses ID as its xdg_toplevel app id (an
+//       Android window: "waydroid.<package>" or "Waydroid").
+//   tessera-shellclient --ignore-close keeps its window on xdg_toplevel.close
+//       ("client: close ignored").
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -75,6 +79,7 @@ struct conn {
 };
 
 static int g_linger;
+static int g_ignore_close;
 static int g_min_w, g_min_h;
 static int g_failed;
 
@@ -331,6 +336,10 @@ static void tl_close(void *d, struct xdg_toplevel *t)
 {
     (void)t;
     struct conn *c = d;
+    if (g_ignore_close) {
+        say(c, "close %s", "ignored");
+        return;
+    }
     c->closed = 1;
     if (g_linger) {
         destroy_window(c);
@@ -440,12 +449,15 @@ static int pump(struct conn **cs, int n, int timeout_ms)
 int main(int argc, char **argv)
 {
     const char *pair = NULL;
+    const char *app_id = NULL;
     int animate = 0, ignore_term = 0;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--pair") && i + 1 < argc) pair = argv[++i];
         else if (!strcmp(argv[i], "--animate")) animate = 1;
         else if (!strcmp(argv[i], "--linger")) g_linger = 1;
         else if (!strcmp(argv[i], "--ignore-term")) ignore_term = 1;
+        else if (!strcmp(argv[i], "--ignore-close")) g_ignore_close = 1;
+        else if (!strcmp(argv[i], "--app-id") && i + 1 < argc) app_id = argv[++i];
         else if (!strcmp(argv[i], "--min-size") && i + 1 < argc) {
             if (sscanf(argv[++i], "%dx%d", &g_min_w, &g_min_h) != 2) return 2;
         }
@@ -483,7 +495,9 @@ int main(int argc, char **argv)
         return 0;
     }
     const char *tag = animate ? "animator" : (g_linger ? "linger" : "client");
-    if (conn_open(&a, tag, animate ? "org.tessera.ShellClient.Animator" : "org.tessera.ShellClient", 0xff20a060) != 0)
+    if (!app_id)
+        app_id = animate ? "org.tessera.ShellClient.Animator" : "org.tessera.ShellClient";
+    if (conn_open(&a, tag, app_id, 0xff20a060) != 0)
         return 2;
     a.animate = animate;
     long long next = now_ms() + 500;
