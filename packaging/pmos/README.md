@@ -160,6 +160,17 @@ network). `systemd-timesyncd` syncs as soon as the phone is online:
   `org.freedesktop.timedate1` `SetTime`/`SetTimezone`/`SetNTP` (Settings > Date & Time,
   time zone and clock from the cellular network).
 
+- `tessera-time-sync` (`/usr/lib/NetworkManager/dispatcher.d/50-tessera-time-sync`, systemd image) runs
+  when a connection comes up (Wi-Fi or mobile data) or connectivity becomes FULL: it restarts
+  timesyncd, waits up to 25 s for `NTPSynchronized`, else sets the clock from the HTTPS `Date:`
+  header (TLS verified; for networks that block UDP 123), then, unless `datetime.autoZone` is false in
+  the user's settings.json, asks `ipapi.co/timezone` (fallback `ipinfo.io/timezone`) for the IANA zone
+  over HTTPS and calls `timedatectl set-timezone`. It does nothing while "Set Automatically" is off.
+  It writes `/run/tessera-time/state` (`source=ntp|https`, `epoch`, `zone`) which Settings > Date &
+  Time shows ("Synced via network"). Privacy: the geo-IP service sees the phone's public IP; the
+  switch "Set Time Zone Automatically" turns that off. Test: `packaging.time_sync` (fake curl,
+  timedatectl, date). The image's default time zone only matters until the first connection.
+
 Check: `timedatectl` (`NTP service: active`, `System clock synchronized: yes` once online).
 
 ## Boot splash

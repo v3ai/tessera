@@ -1,0 +1,110 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Tessera: get the clock and time zone right as soon as the phone is online.
+#
+# Installed as a NetworkManager dispatcher script (/usr/lib/NetworkManager/dispatcher.d/
+# 50-tessera-time-sync) and also runnable by hand (`tessera-time-sync`, as root):
+#   1. kick systemd-timesyncd (after a boot without network it only retries on a slow backoff);
+#   2. if NTP (UDP 123) did not sync within TESSERA_TIME_WAIT seconds, take the time from the
+#      `Date:` header of an HTTPS response (TLS verified, 1 s accuracy is plenty);
+#   3. if automatic time zone is on, ask a geo-IP service for the zone (HTTPS, plain IANA id) and
+#      set it through timedated. Off with the "Set Time Zone Automatically" switch in Settings
+#      (`datetime.autoZone` in the user's settings.json), or by removing this script.
+# Nothing happens while "Set Automatically" (timedated NTP) is off: the user owns the clock then.
+# Result for Settings: $TESSERA_TIME_STATE (default /run/tessera-time/state, world readable):
+#   source=ntp|https  epoch=<last sync>  zone=<IANA id>  zone_epoch=<last zone lookup>
+# The environment overrides exist for the tests only.
+
+STATE="${TESSERA_TIME_STATE:-/run/tessera-time/state}"
+WAIT="${TESSERA_TIME_WAIT:-25}"
+ZONEINFO="${TESSERA_ZONEINFO:-/usr/share/zoneinfo}"
+SETTINGS_GLOB="${TESSERA_SETTINGS_GLOB:-/home/*/.config/tessera/settings.json}"
+DATE_URLS="${TESSERA_DATE_URLS:-https://www.google.com/generate_204 https://www.cloudflare.com/cdn-cgi/trace https://www.debian.org/}"
+ZONE_URLS="${TESSERA_ZONE_URLS:-https://ipapi.co/timezone https://ipinfo.io/timezone}"
+LOCK="${TESSERA_TIME_LOCK:-/run/tessera-time/lock}"
+
+# Dispatcher call: $1 interface, $2 action. Only react to a connection coming up.
+if [ $# -ge 2 ]; then
+    [ "$1" = lo ] && exit 0
+    case "$2" in
+    up | vpn-up) ;;
+    connectivity-change) [ "${CONNECTIVITY_STATE:-}" = FULL ] || exit 0 ;;
+    *) exit 0 ;;
+    esac
+    # NetworkManager waits for dispatcher scripts: do the work in the background.
+    if [ -z "${TESSERA_TIME_FOREGROUND:-}" ]; then
+        "$0" >/dev/null 2>&1 &
+        exit 0
+    fi
+fi
+
+mkdir -p "$(dirname "$STATE")" "$(dirname "$LOCK")" 2>/dev/null
+mkdir "$LOCK.d" 2>/dev/null || exit 0 # another run is active
+trap 'rmdir "$LOCK.d" 2>/dev/null' EXIT
+
+log() { echo "tessera-time-sync: $*"; logger -t tessera-time-sync "$*" 2>/dev/null; }
+put() { # key value: keeps the other keys
+    { grep -v "^$1=" "$STATE" 2>/dev/null; echo "$1=$2"; } >"$STATE.tmp" && mv "$STATE.tmp" "$STATE" && chmod 644 "$STATE"
+}
+synced() { [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = yes ]; }
+
+[ "$(timedatectl show -p NTP --value 2>/dev/null)" = yes ] || { log "automatic time is off"; exit 0; }
+
+# 1. NTP
+systemctl restart systemd-timesyncd 2>/dev/null
+i=0
+while [ "$i" -lt "$WAIT" ] && ! synced; do
+    sleep 1
+    i=$((i + 1))
+done
+if synced; then
+    put source ntp
+    put epoch "$(date +%s)"
+    log "clock synchronized by NTP"
+else
+    # 2. HTTPS Date header
+    for url in $DATE_URLS; do
+        hdr="$(curl -sI --max-time 8 "$url" 2>/dev/null | tr -d '\r' | sed -n 's/^[Dd]ate: *//p' | head -n 1)"
+        [ -n "$hdr" ] || continue
+        # "Wed, 02 Dec 2026 10:11:12 GMT" -> "2026-12-02 10:11:12" (busybox date cannot parse it)
+        ts="$(echo "$hdr" | awk '{
+            m = index("JanFebMarAprMayJunJulAugSepOctNovDec", $3); if (!m || NF < 5) exit
+            printf "%s-%02d-%02d %s", $4, (m + 2) / 3, $2, $5 }')"
+        [ -n "$ts" ] || continue
+        year="${ts%%-*}"
+        [ "$year" -ge 2024 ] 2>/dev/null || continue
+        want="$(date -u -d "$ts" +%s 2>/dev/null)" || continue
+        have="$(date -u +%s)"
+        diff=$((want - have))
+        [ "$diff" -lt 0 ] && diff=$((-diff))
+        if [ "$diff" -gt 5 ]; then
+            date -u -s "$ts" >/dev/null 2>&1 || continue
+            log "clock set from HTTPS Date header ($url), was ${diff} s off"
+        fi
+        put source https
+        put epoch "$(date +%s)"
+        break
+    done
+fi
+
+# 3. Time zone
+# shellcheck disable=SC2086 # a glob
+if grep -qs '"datetime.autoZone" *: *false' $SETTINGS_GLOB; then
+    log "automatic time zone is off"
+    exit 0
+fi
+for url in $ZONE_URLS; do
+    tz="$(curl -sf --max-time 8 "$url" 2>/dev/null | tr -d '\r\n ' | head -c 64)"
+    case "$tz" in
+    [A-Z][A-Za-z_]*/[A-Za-z0-9_+-]*) ;;
+    *) continue ;;
+    esac
+    [ -e "$ZONEINFO/$tz" ] || continue
+    if [ "$tz" != "$(timedatectl show -p Timezone --value 2>/dev/null)" ]; then
+        timedatectl set-timezone "$tz" && log "time zone set to $tz"
+    fi
+    put zone "$tz"
+    put zone_epoch "$(date +%s)"
+    break
+done
+exit 0

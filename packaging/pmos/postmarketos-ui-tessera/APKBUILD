@@ -97,6 +97,7 @@ source="
 	tessera-session-boost
 	50-tessera-time.rules
 	50-tessera-timesyncd.conf
+	tessera-time-sync
 	30-tessera-splash.conf
 	tessera.plymouth
 	tessera.script
@@ -159,11 +160,14 @@ _systemd() {
 	install_if="$pkgname=$pkgver-r$pkgrel systemd"
 	install="$subpkgname.post-install $subpkgname.post-upgrade"
 	depends="
+		curl
 		systemd-timesyncd
 		xdg-desktop-portal-systemd
 		"
 	install -Dm644 "$srcdir"/50-tessera-timesyncd.conf \
 		"$subpkgdir"/usr/lib/systemd/timesyncd.conf.d/50-tessera.conf
+	install -Dm755 "$srcdir"/tessera-time-sync \
+		"$subpkgdir"/usr/lib/NetworkManager/dispatcher.d/50-tessera-time-sync
 
 	# The session's cgroup (tinydm.service): CPU weight, oomd preference and the
 	# uclamp touch boost; a smaller journal.
@@ -176,6 +180,7 @@ _systemd() {
 }
 
 sha512sums="
+SKIP
 SKIP
 SKIP
 SKIP

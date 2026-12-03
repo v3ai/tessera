@@ -9,6 +9,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusVariant>
+#include <QFile>
 #include <QTimeZone>
 
 #include <algorithm>
@@ -196,6 +197,8 @@ TimeService::TimeService(std::unique_ptr<TimeBackend> backend, QObject *parent)
 void TimeService::init()
 {
     m_b->setParent(this);
+    m_syncPath = qEnvironmentVariable("TESSERA_TIME_STATE", QStringLiteral("/run/tessera-time/state"));
+    reloadSync();
     connect(m_b.get(), &TimeBackend::changed, this, [this] {
         Q_EMIT changed();
         Q_EMIT nowChanged();
@@ -205,8 +208,43 @@ void TimeService::init()
     if (!mockMode()) {
         m_tick.setInterval(1000);
         connect(&m_tick, &QTimer::timeout, this, &TimeService::nowChanged);
+        connect(&m_tick, &QTimer::timeout, this, &TimeService::reloadSync);
         m_tick.start();
     }
+}
+
+void TimeService::setSyncStatePath(const QString &path)
+{
+    m_syncPath = path;
+    reloadSync();
+}
+
+void TimeService::reloadSync()
+{
+    QString source, zone;
+    QDateTime last;
+    QFile f(m_syncPath);
+    if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        while (!f.atEnd()) {
+            const QString line = QString::fromUtf8(f.readLine()).trimmed();
+            const qsizetype eq = line.indexOf(QLatin1Char('='));
+            if (eq < 0)
+                continue;
+            const QString k = line.left(eq), v = line.mid(eq + 1);
+            if (k == QLatin1String("source") && (v == QLatin1String("ntp") || v == QLatin1String("https")))
+                source = v;
+            else if (k == QLatin1String("epoch") && v.toLongLong() > 0)
+                last = QDateTime::fromSecsSinceEpoch(v.toLongLong());
+            else if (k == QLatin1String("zone") && QTimeZone(v.toUtf8()).isValid())
+                zone = v;
+        }
+    }
+    if (source == m_syncSource && last == m_lastSync && zone == m_networkZone)
+        return;
+    m_syncSource = source;
+    m_lastSync = last;
+    m_networkZone = zone;
+    Q_EMIT syncChanged();
 }
 
 QDateTime TimeService::now() const { return m_b->now(); }

@@ -779,6 +779,30 @@ TestCase {
         compare(PrefsStore.value("wallpaper.home"), "orchid")
     }
 
+    function test_wallpaperPlainColours() {
+        start()
+        const p = open("wallpaper")
+        const f = p.flickable
+        const b = findChild(p, "wp-black")
+        verify(b)
+        f.contentY = Math.max(0, b.mapToItem(f.contentItem, 0, 0).y - 100)
+        wait(100)
+        mouseClick(b)
+        compare(PrefsStore.wallpaperId("home"), "black")
+        compare(PrefsStore.wallpaperId("lock"), "black")
+        compare(findChild(p, "wp-black").isHome, true)
+        compare(PrefsStore.value("wallpaper.home"), "black")
+        // custom colour: sliders preview, release applies a color:#rrggbb id
+        const c = findChild(p, "wp-custom")
+        verify(c)
+        f.contentY = Math.max(0, c.mapToItem(f.contentItem, 0, 0).y - 100)
+        wait(100)
+        mouseClick(c)
+        verify(/^color:#[0-9a-f]{6}$/.test(PrefsStore.wallpaperId("home")))
+        compare(findChild(p, "wp-custom").isHome, true)
+        PrefsStore.setWallpaper("both", "dusk")
+    }
+
     // ------------------------------------------------------------------ Home screen, accessibility, battery
 
     function test_homeScreenOptions() {
@@ -988,6 +1012,30 @@ TestCase {
         compare(findChild(p, "timePillText").text, "10:30 AM")
         tapSwitch(p, "use24h")
         compare(PrefsStore.value("datetime.use24h"), true)
+    }
+
+    // Network time: sync status row and the automatic time zone switch (default on, the zone is the network's).
+    function test_dateTimeAutoZoneAndSyncStatus() {
+        start()
+        PrefsStore.remove("datetime")
+        const p = open("datetime")
+        compare(findChild(p, "syncRow").visible, true)
+        compare(findChild(findChild(p, "syncRow"), "rowTitle").text, "Network time")
+        compare(findChild(findChild(p, "syncRow"), "rowValue").text, "Not synced yet")
+        compare(sw(p, "autoZone").checked, true)                // on by default
+        verify(!findChild(p, "zoneRow").enabled)
+        tapSwitch(p, "autoZone")
+        compare(PrefsStore.value("datetime.autoZone"), false)   // what tessera-time-sync reads
+        verify(findChild(p, "zoneRow").enabled)                 // pick a zone yourself
+        tapSwitch(p, "autoZone")
+        compare(PrefsStore.value("datetime.autoZone"), true)
+        verify(!findChild(p, "zoneRow").enabled)
+        tapSwitch(p, "autoTime")                                // automatic time off: no sync row, no switch
+        verify(!findChild(p, "syncRow").visible)
+        verify(!findChild(p, "autoZone").visible)
+        verify(findChild(p, "zoneRow").enabled)
+        tapSwitch(p, "autoTime")
+        PrefsStore.remove("datetime")
     }
 
     // B-S2: with automatic time off the clock and the zone can be set (timedated through TimeService).

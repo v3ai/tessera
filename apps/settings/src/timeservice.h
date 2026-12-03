@@ -58,6 +58,12 @@ class TimeService : public QObject
     // The wall clock in `timezone` (not the process zone): {year, month (1..12), day, hour, minute, second}.
     Q_PROPERTY(QVariantMap clock READ clock NOTIFY nowChanged)
     Q_PROPERTY(QStringList calls READ calls NOTIFY changed)
+    // How the clock was last set from the network, from tessera-time-sync's state file
+    // ($TESSERA_TIME_STATE, default /run/tessera-time/state): "ntp" | "https" | "" (not yet).
+    Q_PROPERTY(QString syncSource READ syncSource NOTIFY syncChanged)
+    Q_PROPERTY(QDateTime lastSync READ lastSync NOTIFY syncChanged)
+    // Time zone the network lookup last found (may differ from `timezone` after a manual change).
+    Q_PROPERTY(QString networkZone READ networkZone NOTIFY syncChanged)
 
 public:
     explicit TimeService(QObject *parent = nullptr);
@@ -70,6 +76,12 @@ public:
     QDateTime now() const;
     QVariantMap clock() const;
     QStringList calls() const { return m_calls; }
+    QString syncSource() const { return m_syncSource; }
+    QDateTime lastSync() const { return m_lastSync; }
+    QString networkZone() const { return m_networkZone; }
+    // Re-read the state file (every second in the real app; tests point it at a temp file).
+    Q_INVOKABLE void setSyncStatePath(const QString &path);
+    Q_INVOKABLE void reloadSync();
 
     Q_INVOKABLE void setTime(const QDateTime &t);
     // Keeps the time of day and changes the date (the calendar of the inline picker).
@@ -85,6 +97,7 @@ public:
 Q_SIGNALS:
     void changed();
     void nowChanged();
+    void syncChanged();
     void failed(const QString &what);
 
 private:
@@ -92,4 +105,8 @@ private:
     std::unique_ptr<settingsapp::TimeBackend> m_b;
     QStringList m_calls;
     QTimer m_tick;
+    QString m_syncPath;
+    QString m_syncSource;
+    QDateTime m_lastSync;
+    QString m_networkZone;
 };
