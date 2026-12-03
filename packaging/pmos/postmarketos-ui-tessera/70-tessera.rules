@@ -3,6 +3,11 @@
 # a fallback for the display backlight and the torch/flash LED (flashlight).
 SUBSYSTEM=="backlight", ACTION=="add|change", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod g+w /sys/class/backlight/%k/brightness"
 SUBSYSTEM=="leds", KERNEL=="*flash*|*torch*", ACTION=="add|change", RUN+="/bin/chgrp video /sys/class/leds/%k/brightness", RUN+="/bin/chmod g+w /sys/class/leds/%k/brightness"
+# Phone cameras: libcamera's software ISP (qcom-camss sensors have no hardware ISP path in
+# mainline) allocates its frame buffers through /dev/udmabuf, which a normal user may not
+# open by default. Give it to the user of the active session, like the camera nodes
+# themselves; without access libcamera can list the cameras but cannot start a stream.
+KERNEL=="udmabuf", TAG+="uaccess"
 # GPU clock (msm devfreq, simple_ondemand): look at the GPU load every 25 ms
 # instead of 50 ms, so the clock follows the start of a touch animation within
 # about two frames (packaging/pmos/README.md, "Device tuning").
