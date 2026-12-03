@@ -87,8 +87,11 @@ makedepends="
 # run-nested.sh (bash arrays/PIPESTATUS). grep: check-names.sh relies on GNU
 # grep (--exclude-dir, \b in -E patterns); do not depend on busybox for that.
 # python3: shell/session/tests/session_env_test.sh makes real Unix sockets with it.
+# curl: packaging.android_setup fetches the app store APK from a file:// URL, which only
+# curl reads (busybox wget, the helper's fallback, does not); tessera-android depends on it.
 checkdepends="
 	bash
+	curl
 	font-inter
 	font-noto-emoji
 	grep
