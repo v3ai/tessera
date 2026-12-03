@@ -35,6 +35,8 @@ class Session : public QObject
     // jump to their target and Motion durations become 0. TESSERA_INSTANT_ANIMATIONS=1, or set it from
     // a test (restore it afterwards).
     Q_PROPERTY(bool instantAnimations READ instantAnimations WRITE setInstantAnimations NOTIFY instantAnimationsChanged)
+    // Display name of the product ("Vera"): the one place user-visible texts take it from.
+    Q_PROPERTY(QString productName READ productName CONSTANT)
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QString configDir READ configDir CONSTANT)
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
@@ -70,6 +72,7 @@ public:
     void warnAboutInputMethod();
     void setInstantAnimations(bool on);
     void setFakeTime(const QString &t);
+    static QString productName() { return QStringLiteral("Vera"); }
     QString version() const;
     QString configDir() const;
     QString dataDir() const;
