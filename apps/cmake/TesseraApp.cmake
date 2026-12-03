@@ -16,6 +16,9 @@
 #                                          # .desktop files and a %u (one URI/file) Exec argument
 #       [MULTIPLE_URIS]                    # with MIME_TYPES: %U instead of %u (several files at once)
 #       [SHOT_SCRIPT "[...]"]              # JSON steps for the ctest smoke screenshot
+#       [NO_PREWARM]                       # never start this app from the prewarmed host (an app
+#                                          # that must run code before QGuiApplication exists;
+#                                          # automatic for apps that use Qt WebEngine)
 #       [NODISPLAY]                        # hide from the launcher (template, helpers)
 #       [DEV]                              # developer-only: installed only with -DTESSERA_INSTALL_DEV_APPS=ON
 #   )
@@ -115,7 +118,7 @@ if(TESSERA_BUILD_TESTS AND NOT CMAKE_SCRIPT_MODE_FILE)
 endif()
 
 function(tessera_add_app)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "NODISPLAY;DEV;MULTIPLE_URIS" "NAME;TITLE;DESKTOP_ID;ICON;ICON_DARK;ICON_TINTED;COMMENT;CATEGORIES;SHOT_SCRIPT"
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "NODISPLAY;DEV;MULTIPLE_URIS;NO_PREWARM" "NAME;TITLE;DESKTOP_ID;ICON;ICON_DARK;ICON_TINTED;COMMENT;CATEGORIES;SHOT_SCRIPT"
         "QML;SOURCES;LIBS;QT;KEYWORDS;MIME_TYPES")
     if(NOT ARG_NAME OR NOT ARG_NAME MATCHES "^[a-z][a-z0-9-]*$")
         message(FATAL_ERROR "tessera_add_app: NAME must match [a-z][a-z0-9-]* (got '${ARG_NAME}')")
@@ -231,6 +234,13 @@ function(tessera_add_app)
     set(APP_NODISPLAY "false")
     if(ARG_NODISPLAY)
         set(APP_NODISPLAY "true")
+    endif()
+    # X-Tessera-Module lets the shell start the app from its prewarmed host (tessera-apphost):
+    # the host loads <module>/Main into an engine that is already warm. The app's library is
+    # then loaded after QGuiApplication exists, which Qt WebEngine cannot take.
+    set(APP_MODULE_LINE "X-Tessera-Module=${uri}\n")
+    if(ARG_NO_PREWARM OR "WebEngineQuick" IN_LIST ARG_QT)
+        set(APP_MODULE_LINE "")
     endif()
     tessera_app_mime_value(_mime ${ARG_MIME_TYPES})
     if(ARG_MULTIPLE_URIS AND _mime STREQUAL "")

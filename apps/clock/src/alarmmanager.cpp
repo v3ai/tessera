@@ -23,6 +23,15 @@ static bool isMockEnv()
     return qEnvironmentVariable("TESSERA_MOCK") == QLatin1String("1") || qEnvironmentVariableIsSet("TESSERA_APP_SHOT");
 }
 
+// The executable to start for an alarm: the one this app was started as. A process that began
+// as the shell's prewarmed host reports the host as applicationFilePath(); the runner keeps
+// the app's own path in a property of qApp.
+static QString appExecutable()
+{
+    const QString own = qApp ? qApp->property("tesseraAppExecutable").toString() : QString();
+    return own.isEmpty() ? QCoreApplication::applicationFilePath() : own;
+}
+
 static AlarmManager::Options defaultOptions()
 {
     AlarmManager::Options o;
@@ -37,7 +46,7 @@ static AlarmManager::Options defaultOptions()
     } else {
         o.zone = QStringLiteral("Europe/Berlin");
     }
-    o.exe = QCoreApplication::applicationFilePath();
+    o.exe = appExecutable();
     return o;
 }
 
@@ -120,7 +129,7 @@ AlarmManager::AlarmManager(const Options &opts, QObject *parent)
     , m_sound(opts.mock, this)
 {
     if (m_opts.exe.isEmpty())
-        m_opts.exe = QCoreApplication::applicationFilePath();
+        m_opts.exe = appExecutable();
     if (m_opts.dbus) {
         QDBusConnection bus = QDBusConnection::sessionBus();
         if (bus.isConnected()) {

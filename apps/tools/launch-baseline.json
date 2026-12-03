@@ -1,0 +1,5 @@
+{
+ "comment": "ctest apps.launch_prewarmed: a launch from the prewarmed host must reach its first frame in at most ratioMax of the time of an exec launch (best of the runs). Measured 0.3 on a desktop host; the limit leaves room for noise.",
+ "ratioMax": 0.75,
+ "apps": ["notes", "settings", "calculator"]
+}

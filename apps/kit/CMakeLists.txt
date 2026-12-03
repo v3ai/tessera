@@ -50,8 +50,25 @@ install(DIRECTORY "${TESSERA_QML_DIR}/Tessera/Kit/" DESTINATION "${TESSERA_INSTA
 add_library(tessera_apprunner STATIC runner/apprunner.cpp)
 target_include_directories(tessera_apprunner PUBLIC "${src}/runner")
 target_link_libraries(tessera_apprunner PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick PRIVATE Qt6::Test)
+# The Kit types the prewarmed host loads ahead of the app (every QML type but the singletons).
+set(_kit_types "")
+foreach(f IN LISTS kit_qml)
+    get_filename_component(base "${f}" NAME_WE)
+    if(f MATCHES "\\.qml$" AND NOT base STREQUAL "KitTheme" AND NOT base STREQUAL "KitMotion")
+        string(APPEND _kit_types "${base}:")
+    endif()
+endforeach()
 target_compile_definitions(tessera_apprunner PRIVATE
-    TESSERA_APP_INSTALL_QML_REL="${TESSERA_INSTALL_QMLDIR}")
+    TESSERA_APP_INSTALL_QML_REL="${TESSERA_INSTALL_QMLDIR}"
+    TESSERA_KIT_TYPES="${_kit_types}")
+
+# The prewarmed app host: one idle process that has already started Qt and the Kit and becomes
+# the next Kit app the shell launches (runner/README.md).
+add_executable(tessera-apphost runner/apphost_main.cpp)
+set_target_properties(tessera-apphost PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+target_link_libraries(tessera-apphost PRIVATE tessera_apprunner tessera_kit)
+add_dependencies(tessera-apphost tessera_kitplugin)
+install(TARGETS tessera-apphost RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 add_dependencies(tessera_apprunner tessera_kit)
 
 # Creation-cost benchmark of Kit components (apps/kit/perf/README.md); not installed.

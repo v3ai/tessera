@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "appmodel.h"
 
+#include "appprewarmer.h"
 #include "appwindowmodel.h"
 #include "imageprovider.h"
 #include "launchguard.h"
@@ -14,6 +15,7 @@
 #include <QFileSystemWatcher>
 #include <QFile>
 #include <QJSEngine>
+#include <QJsonArray>
 #include <QLoggingCategory>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -219,6 +221,58 @@ AppModel::AppModel(QObject *parent)
             Q_EMIT dataChanged(index(0), index(int(m_apps.size()) - 1), {LastLaunchedRole, LaunchCountRole});
     });
     reload();
+    AppPrewarmer *prewarmer = AppPrewarmer::instance();
+    prewarmer->setProgramProvider([this] { return appHostProgram(); });
+    // Every edge-to-edge app gets the same environment; "" asks for exactly that.
+    prewarmer->setEnvironmentProvider([this] { return hostEnvironment(); });
+}
+
+QStringList AppModel::hostEnvironment() const
+{
+    QStringList env = childEnvironment();
+    const QString insets = AppWindowModel::instance()->safeAreaInsets();
+    if (!insets.isEmpty())
+        env << QStringLiteral("TESSERA_SAFE_AREA=") + insets;
+    return env;
+}
+
+QString AppModel::appHostProgram() const
+{
+    const QString name = QStringLiteral("tessera-apphost");
+    const QString fromEnv = qEnvironmentVariable("TESSERA_APPHOST");
+    if (!fromEnv.isEmpty())
+        return fromEnv;
+    for (const App &a : m_apps) {
+        if (a.entry.tesseraModule.isEmpty())
+            continue;
+        const QStringList argv = a.entry.commandLine();
+        if (argv.isEmpty())
+            continue;
+        QString exe = argv.first();
+        if (!exe.contains(QLatin1Char('/')))
+            exe = QStandardPaths::findExecutable(exe);
+        const QString host = QFileInfo(exe).absolutePath() + QLatin1Char('/') + name;
+        if (!exe.isEmpty() && QFileInfo(host).isExecutable())
+            return host;
+        break;
+    }
+    return QStandardPaths::findExecutable(name);
+}
+
+QJsonObject AppModel::hostMessage(const QString &appId, const QStringList &argv) const
+{
+    const App *a = appId.isEmpty() ? nullptr : find(appId);
+    if (!a || a->entry.tesseraModule.isEmpty() || !a->entry.tesseraApp || a->entry.terminal || argv.isEmpty())
+        return {};
+    // Only the app's own executable (not a terminal or wrapper command line), and only a first
+    // instance: a second process of a running app just forwards its arguments and exits.
+    const QStringList own = a->entry.commandLine();
+    if (own.isEmpty() || own.first() != argv.first() || windowFor(appId) >= 0)
+        return {};
+    return QJsonObject{{QStringLiteral("module"), a->entry.tesseraModule},
+                       {QStringLiteral("desktopId"), a->entry.id},
+                       {QStringLiteral("title"), a->entry.name},
+                       {QStringLiteral("argv"), QJsonArray::fromStringList(argv)}};
 }
 
 int AppModel::rowCount(const QModelIndex &parent) const
@@ -673,7 +727,16 @@ qint64 AppModel::startCommand(const QStringList &argv, const QString &appId)
         return -1;
     }
     qint64 pid = -1;
-    if (m_starter) {
+    bool prewarmed = false;
+    if (AppPrewarmer *prewarmer = AppPrewarmer::instance(); prewarmer->ready() && (!m_starter || m_hostInTests)) {
+        const QJsonObject message = hostMessage(appId, argv);
+        if (!message.isEmpty())
+            pid = prewarmer->launch(message);
+        prewarmed = pid > 0;
+    }
+    if (prewarmed) {
+        // the host is the app now
+    } else if (m_starter) {
         pid = m_starter(argv);
     } else {
         QProcess p;
@@ -700,7 +763,8 @@ qint64 AppModel::startCommand(const QStringList &argv, const QString &appId)
         Q_EMIT launchFailed(appId, QStringLiteral("could not start %1").arg(argv.first()));
         return -1;
     }
-    qCInfo(lcLaunch, "tessera: launch %s pid %lld: %s", qPrintable(who), pid, qPrintable(LaunchGuard::quoteArgv(argv)));
+    qCInfo(lcLaunch, "tessera: launch %s pid %lld%s: %s", qPrintable(who), pid, prewarmed ? " (prewarmed host)" : "",
+           qPrintable(LaunchGuard::quoteArgv(argv)));
     if (!m_clock.isValid())
         m_clock.start();
     // Bounded: an entry goes at the first frame or when the pid is forgotten, but a process that

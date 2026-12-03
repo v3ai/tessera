@@ -29,6 +29,7 @@
 #include <QtWaylandCompositor/QWaylandViewporter>
 
 #include "appmodel.h"
+#include "appprewarmer.h"
 #include "appwindowmodel.h"
 #include "clientbuffers.h"
 #include "framethrottle.h"
@@ -545,6 +546,21 @@ int main(int argc, char *argv[])
                 QCoreApplication::exit(rc);
         });
     }
+    // First-party apps start from a prewarmed host (modules/core/src/appprewarmer.h): one idle
+    // process that has Qt, the Kit and the GL driver loaded already. Only as the compositor
+    // with real apps; TESSERA_APP_PREWARM=0 turns it off, TESSERA_APP_PREWARM_DELAY_MS sets
+    // how long after start the first host is made (default 5 s, when boot work is over).
+    if (compositor && !AppModel::instance()->mock() && qgetenv("TESSERA_APP_PREWARM") != "0") {
+        AppPrewarmer *prewarmer = AppPrewarmer::instance();
+        bool ok = false;
+        const int delay = qEnvironmentVariableIntValue("TESSERA_APP_PREWARM_DELAY_MS", &ok);
+        if (ok && delay >= 0) {
+            prewarmer->setStartDelayMs(delay);
+            prewarmer->setRespawnDelayMs(delay);
+        }
+        prewarmer->setEnabled(true);
+    }
+
     // The eglfs/KMS variables and TESSERA_SESSION are for this process only: drop them once the
     // first frame is out (eglfs reads some of them while it creates the window surface), so no
     // child started outside AppModel (helpers, QProcess in modules) inherits them.
