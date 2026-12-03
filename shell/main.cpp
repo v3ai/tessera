@@ -461,6 +461,34 @@ int main(int argc, char *argv[])
     if (const int grace = qEnvironmentVariableIntValue("TESSERA_REAP_GRACE_MS"); grace > 0)
         reaper->setGraceMs(grace); // tests
 
+    // Apps that keep a background process of their own (X-Tessera-Prewarm=true: the browser's
+    // web engine takes seconds to start, so it stays alive without a window and a launch is a
+    // window map). Their process is left alone when the last window closes, and it is started
+    // once at idle after boot. TESSERA_APP_PREWARM=0 turns the start off,
+    // TESSERA_APP_PREWARM_DELAY_MS sets the delay (default 8 s).
+    QObject::connect(AppWindowModel::instance(), &AppWindowModel::windowAdded, reaper, [reaper](int id) {
+        const auto exempt = [reaper, id] {
+            const QVariantMap w = AppWindowModel::instance()->window(id);
+            const qint64 pid = w.value(QStringLiteral("pid")).toLongLong();
+            if (pid > 1 && AppModel::instance()->keepsBackgroundProcess(w.value(QStringLiteral("appId")).toString()))
+                reaper->setExempt(pid, true);
+        };
+        // Clients name themselves (app_id) right after creating the toplevel, not with it.
+        exempt();
+        QTimer::singleShot(300, reaper, exempt);
+    });
+    if (compositor && !AppModel::instance()->mock() && qgetenv("TESSERA_APP_PREWARM") != "0") {
+        bool ok = false;
+        int delay = qEnvironmentVariableIntValue("TESSERA_APP_PREWARM_DELAY_MS", &ok);
+        if (!ok || delay < 0)
+            delay = 8000;
+        QTimer::singleShot(delay, AppModel::instance(), [] {
+            const int n = AppModel::instance()->startBackgroundApps();
+            if (n > 0)
+                qInfo("tessera: started %d background app process(es)", n);
+        });
+    }
+
     // X11 apps: xwayland-satellite on demand.
     QString x11Display;
     if (XWaylandSatellite::wanted(session->mock())) {

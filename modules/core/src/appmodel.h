@@ -158,6 +158,13 @@ public:
     // A first-party Kit app (X-Tessera-App=true, or a mock stand-in for one): its windows are
     // configured full screen and it keeps its content inside the safe-area insets itself.
     Q_INVOKABLE bool isEdgeToEdge(const QString &appId) const;
+    // An app that keeps a background process of its own (desktop key X-Tessera-Prewarm=true: the
+    // browser's web engine). Its process is not ended when its last window closes.
+    Q_INVOKABLE bool keepsBackgroundProcess(const QString &appId) const;
+    // Starts `Exec --background` of every such app that has no window (no window appears, no
+    // launch is recorded; the app's own launcher makes a second start harmless). Called by the
+    // shell once at idle after boot. Returns how many were started; nothing in mock mode.
+    Q_INVOKABLE int startBackgroundApps();
     // Start argv detached in the app environment, logged and refused for power commands. For C++
     // modules that start helpers (e.g. a URL opener): use this instead of QProcess::startDetached.
     // Returns the pid, or -1 (refused or failed; appId's launchFailed is emitted when appId is set).

@@ -30,6 +30,10 @@ struct DesktopEntry {
     // X-Tessera-App=true: a first-party Tessera.Kit app. It draws edge to edge (full screen, under
     // the status bar) and keeps its content inside the safe-area insets the shell hands it.
     bool tesseraApp = false;
+    // X-Tessera-Prewarm=true: the app keeps a background process of its own (the browser's web
+    // engine). The shell starts `Exec --background` at idle after boot (AppModel
+    // startBackgroundApps) and does not end the process when its last window closes.
+    bool prewarm = false;
     QStringList categories;
     QStringList keywords;
     QStringList mimeTypes;
