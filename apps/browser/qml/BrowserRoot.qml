@@ -293,6 +293,44 @@ Item {
     }
     function showToast(text) { toast.show(text) }
 
+    // ------------------------------------------------------------------ staying alive
+    // No window on screen: started with --background, or the window was closed and the process
+    // kept. Nothing loads meanwhile (a restored tab starts when the window first shows).
+    property bool inBackground: BrowserEnv.startHidden
+    // The window is about to close but stays ours: keep a picture of the page for the next cold
+    // start, end private browsing, and put the pages to rest (the current one frozen as it is,
+    // the others dropped until they are shown again).
+    function enterBackground() {
+        if (inBackground)
+            return
+        if (editing)
+            endEditing()
+        if (overviewOpen)
+            hideOverview()
+        if (findActive)
+            findBar.close()
+        const t = currentTab
+        if (t && !t.isPrivate && !t.showsStart && !t.readerShown)
+            BrowserEnv.saveSnapshot(t, t.url)
+        else
+            BrowserEnv.saveSnapshot(null, "")
+        closeGroup(true)
+        saveTabs()
+        collapseRaw = 0
+        inBackground = true
+        Qt.callLater(_restTabs)
+    }
+    function _restTabs() {
+        if (!inBackground)
+            return
+        for (let i = 0; i < tabItems.length; ++i)
+            if (tabItems[i])
+                tabItems[i].rest(i === currentIndex)
+    }
+    function leaveBackground() {
+        inBackground = false
+    }
+
     // ------------------------------------------------------------------ plumbing
     Timer {
         id: thumbTimer
@@ -525,7 +563,7 @@ Item {
                 objectName: "tab" + index
                 anchors.fill: parent
                 // While the overview is open every tab is shown (behind it) so thumbnails can be captured.
-                visible: index === root.currentIndex || root.overviewOpen
+                visible: (index === root.currentIndex || root.overviewOpen) && !root.inBackground
                 z: index === root.currentIndex ? 1 : 0
                 isPrivate: privateTab
                 initialUrl: startUrl
@@ -533,7 +571,7 @@ Item {
                 deferred: lazy
                 zoomFactor: root.zoomFor(tabItem.host)
                 desktopMode: root.desktopFor(tabItem.host)
-                current: index === root.currentIndex
+                current: index === root.currentIndex && !root.inBackground
                 profiles: profileLoader.item
                 store: root.store
                 bottomInset: bar.topLayout ? KitTheme.safeBottom : root.collapsedBarHeight

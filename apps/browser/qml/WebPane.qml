@@ -33,6 +33,7 @@ Item {
         if (view || !profile)
             return
         view = viewComponent.createObject(root, { profile: profile })
+        BrowserEnv.trace("view-created")
         if (_pendingUrl !== "") {
             const u = _pendingUrl
             _pendingUrl = ""
@@ -127,6 +128,31 @@ Item {
             _pendingUrl = ""
     }
     function goBack() { if (view) view.goBack() }
+    // The window is gone but the process stays (BrowserRoot.enterBackground): freeze this page
+    // (`keep`) or drop its renderer. Either way the view comes back by itself when it is shown.
+    function rest(keep) {
+        if (!view)
+            return
+        if (view.lifecycleState === undefined)
+            return
+        const want = keep ? WebEngineView.LifecycleState.Frozen : WebEngineView.LifecycleState.Discarded
+        if (view.lifecycleState !== want && view.lifecycleState !== WebEngineView.LifecycleState.Discarded)
+            view.lifecycleState = want
+    }
+    // Trace mode: the page's own paint times (first paint, first contentful paint), on our clock.
+    function _tracePaint(v) {
+        v.runJavaScript("(function(){var p=performance.getEntriesByType('paint'),o={origin:performance.timeOrigin};"
+                        + "for(var i=0;i<p.length;i++)o[p[i].name]=p[i].startTime;return JSON.stringify(o)})()",
+                        WebEngineScript.ApplicationWorld, function (json) {
+            const o = JSON.parse(json || "{}")
+            if (o["first-contentful-paint"] === undefined) {
+                Qt.callLater(root._tracePaint, v)
+                return
+            }
+            BrowserEnv.traceAt("first-paint", o.origin + o["first-paint"])
+            BrowserEnv.traceAt("first-contentful-paint", o.origin + o["first-contentful-paint"])
+        })
+    }
     function goForward() { if (view) view.goForward() }
 
     Component {
@@ -155,7 +181,12 @@ Item {
             onLoadingChanged: (info) => {
                 if (info.status === WebEngineView.LoadStartedStatus) {
                     root.article = null
+                    BrowserEnv.trace("load-started")
                 } else if (info.status === WebEngineView.LoadSucceededStatus) {
+                    if (BrowserEnv.tracing) {
+                        BrowserEnv.trace("load-finished")
+                        root._tracePaint(view)
+                    }
                     root.loadFinished(view.url.toString(), view.title)
                     // Reader detection: read the markup in an isolated world (page scripts cannot see
                     // or change this call) and extract natively.

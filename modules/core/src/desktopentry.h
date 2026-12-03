@@ -36,6 +36,10 @@ struct DesktopEntry {
     // X-Tessera-Suspend=true: the app does nothing useful while it is out of sight, so the shell
     // may stop it there and continue it when it is shown again (shell/src/appsuspender.h).
     bool suspendable = false;
+    // X-Tessera-Prewarm=true: the app keeps a background process of its own (the browser's web
+    // engine). The shell starts `Exec --background` at idle after boot (AppModel
+    // startBackgroundApps) and does not end the process when its last window closes.
+    bool prewarm = false;
     QStringList categories;
     QStringList keywords;
     QStringList mimeTypes;

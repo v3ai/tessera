@@ -349,6 +349,11 @@ _app() {
 		depends="$depends feedbackd" ;;
 	esac
 	_move_app "$n"
+	# The browser is two programs: tessera-app-browser (a libc-only launcher) and the
+	# engine it starts or wakes (apps/browser/README.md, "Staying alive").
+	if [ "$n" = browser ]; then
+		amove usr/bin/tessera-app-browser-engine
+	fi
 }
 
 # Bash (apps/bash): not a Kit app. tessera-app-bash opens foot (app_id

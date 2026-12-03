@@ -494,6 +494,104 @@ TestCase {
         compare(find(r, "addressBar").hasNext, false)
     }
 
+    // ---------------------------------------------------------------- staying alive
+    function test_backgroundRestsThePagesAndEndsPrivateBrowsing() {
+        const r = make()
+        r.newTab("https://secret.example/plans", true, true)
+        loaded(r)
+        compare(r.tabCount, 3)
+        r.selectTab(0)
+        r.beginEditing()
+        settledEdit(r)
+        r.enterBackground()                       // what closing the window does when the engine stays
+        compare(r.inBackground, true)
+        compare(r.editing, false)
+        compare(r.tabCount, 2)                    // the private tab ended with the window
+        compare(r.currentIndex, 0)
+        verify(!r.tabItems[0].visible)
+        verify(!r.tabItems[0].current)
+        tryCompare(r.tabItems[0].engine, "rested", "frozen")      // the page on screen is kept as it is
+        compare(r.tabItems[1].engine.rested, "")                  // a start page has nothing to rest
+        // the picture of the page for the next cold start
+        compare(BrowserEnv.snapshotUrl, "https://orchard.example/pruning-in-march")
+        verify(BrowserEnv.snapshotSource !== "")
+
+        r.leaveBackground()                       // the launcher asked for the window again
+        compare(r.inBackground, false)
+        verify(r.tabItems[0].visible)
+        verify(r.tabItems[0].current)
+        compare(r.tabItems[0].engine.rested, "")
+        compare(r.currentTab.url, "https://orchard.example/pruning-in-march")
+        BrowserEnv.clearSnapshot()
+        compare(BrowserEnv.snapshotUrl, "")
+    }
+
+    function test_backgroundDropsOtherLoadedTabs() {
+        const r = make()
+        r.newTab("https://harbor.example/tides", false, true)
+        loaded(r)
+        r.enterBackground()
+        tryCompare(r.tabItems[2].engine, "rested", "frozen")
+        compare(r.tabItems[0].engine.rested, "discarded")
+        // on a start page there is no page picture to keep
+        r.leaveBackground()
+        r.selectTab(1)
+        verify(r.currentTab.showsStart)
+        r.enterBackground()
+        compare(BrowserEnv.snapshotUrl, "")
+        r.leaveBackground()
+    }
+
+    function test_nothingLoadsWhileStartedInTheBackground() {
+        const path = BrowserEnv.dataDir + "/tabs-bg-" + Date.now() + ".json"
+        const r1 = persistComp.createObject(tc, { storagePath: path })
+        verify(r1)
+        wait(250)
+        r1.openUrl("https://kiln.example/")
+        loaded(r1)
+        r1.destroy()
+        wait(100)
+
+        // as with --background: built, but no window yet
+        const r2 = persistComp.createObject(tc, { storagePath: path, inBackground: true })
+        verify(r2)
+        wait(400)
+        compare(r2.tabCount, 1)
+        verify(!r2.currentTab.started)
+        compare(r2.currentTab.url, "https://kiln.example/")      // it knows its page
+        r2.leaveBackground()
+        tryVerify(() => r2.currentTab.started, 2000)
+        loaded(r2)
+        compare(r2.currentTab.url, "https://kiln.example/")
+        r2.destroy()
+    }
+
+    function test_restoredTabShowsItsPictureUntilThePageIsBack() {
+        const path = BrowserEnv.dataDir + "/tabs-pic-" + Date.now() + ".json"
+        const r1 = persistComp.createObject(tc, { storagePath: path })
+        verify(r1)
+        wait(250)
+        r1.openUrl("https://kiln.example/")
+        loaded(r1)
+        r1.enterBackground()
+        compare(BrowserEnv.snapshotUrl, "https://kiln.example/")
+        r1.destroy()
+        wait(100)
+
+        const r2 = persistComp.createObject(tc, { storagePath: path, inBackground: true })
+        verify(r2)
+        wait(300)
+        const picture = find(r2.currentTab, "lastPagePicture")
+        verify(r2.currentTab.pictureShown)
+        r2.leaveBackground()
+        verify(picture.visible)                              // there with the first frame
+        loaded(r2)
+        tryCompare(r2.currentTab, "pictureShown", false, 3000)
+        verify(!picture.visible)
+        r2.destroy()
+        BrowserEnv.clearSnapshot()
+    }
+
     // ---------------------------------------------------------------- library, share, downloads
     function test_shareSheetAddsBookmarkAndReadingListItem() {
         const r = make()

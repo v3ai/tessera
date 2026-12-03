@@ -5,6 +5,7 @@
 
 #include <QClipboard>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
@@ -13,12 +14,26 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QElapsedTimer>
 #include <QLocale>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QSaveFile>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QSysInfo>
+#include <QTemporaryDir>
+#include <QTimer>
 #include <QUrl>
 
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
 #include <unistd.h>
 
 namespace {
@@ -36,6 +51,134 @@ QString switchName(const QString &s)
 }
 }
 
+// ---------------------------------------------------------------------------------- trace
+namespace {
+// Wall-clock time of exec(), from the start time in /proc (10 ms resolution).
+double execEpochMs()
+{
+    static const double value = [] {
+        const double now = double(QDateTime::currentMSecsSinceEpoch());
+        QFile stat(QStringLiteral("/proc/self/stat"));
+        QFile up(QStringLiteral("/proc/uptime"));
+        if (!stat.open(QIODevice::ReadOnly) || !up.open(QIODevice::ReadOnly))
+            return now;
+        const QByteArray s = stat.readAll();
+        const QList<QByteArray> f = s.mid(s.lastIndexOf(')') + 2).split(' ');
+        if (f.size() < 20)
+            return now;
+        const double startS = f.at(19).toDouble() / double(sysconf(_SC_CLK_TCK));
+        const double uptimeS = up.readAll().split(' ').value(0).toDouble();
+        return now - (uptimeS - startS) * 1000.0;
+    }();
+    return value;
+}
+
+// Set by the "activated" event: the next frame is the one the user was waiting for.
+bool g_awaitFrame = false;
+
+// Frame pacing: frameSwapped times of the app window, reported per burst (frames followed by
+// 250 ms of rest).
+class FrameTrace : public QObject
+{
+public:
+    explicit FrameTrace(QQuickWindow *w)
+        : QObject(w)
+    {
+        m_rest.setSingleShot(true);
+        m_rest.setInterval(250);
+        connect(&m_rest, &QTimer::timeout, this, &FrameTrace::report);
+        // Where a first map spends its time: window exposed, scene graph up, first sync.
+        connect(w, &QQuickWindow::sceneGraphInitialized, this, [] {
+            BrowserEnv::trace(QStringLiteral("scene-graph-ready"));
+        }, Qt::DirectConnection);
+        connect(w, &QWindow::visibleChanged, this, [](bool on) {
+            BrowserEnv::trace(on ? QStringLiteral("window-visible") : QStringLiteral("window-hidden"));
+        });
+        connect(w, &QQuickWindow::beforeSynchronizing, this, [this] {
+            if (!m_synced.exchange(true))
+                BrowserEnv::trace(QStringLiteral("first-sync"));
+        }, Qt::DirectConnection);
+        // frameSwapped comes from the render thread: hop to ours with the time it happened.
+        connect(w, &QQuickWindow::frameSwapped, this, [this] {
+            const qint64 now = QDateTime::currentMSecsSinceEpoch();
+            static QElapsedTimer clock;
+            if (!clock.isValid())
+                clock.start();
+            const qint64 ns = clock.nsecsElapsed();
+            QMetaObject::invokeMethod(this, [this, now, ns] { frame(now, ns); }, Qt::QueuedConnection);
+        }, Qt::DirectConnection);
+    }
+
+private:
+    void frame(qint64 epochMs, qint64 ns)
+    {
+        if (!m_first) {
+            m_first = true;
+            g_awaitFrame = false;
+            BrowserEnv::traceAt(QStringLiteral("first-frame"), double(epochMs));
+        } else if (g_awaitFrame) {
+            g_awaitFrame = false;
+            BrowserEnv::traceAt(QStringLiteral("frame-after-activate"), double(epochMs));
+        }
+        if (m_last >= 0)
+            m_gaps.append(double(ns - m_last) / 1e6);
+        m_last = ns;
+        m_rest.start();
+    }
+    void report()
+    {
+        QList<double> g;
+        g.swap(m_gaps);
+        m_last = -1;
+        if (g.size() < 8)
+            return;
+        std::sort(g.begin(), g.end());
+        int over20 = 0, over34 = 0;
+        double sum = 0;
+        for (double v : std::as_const(g)) {
+            sum += v;
+            over20 += v > 20.0;
+            over34 += v > 34.0;
+        }
+        BrowserEnv::trace(QStringLiteral("frames n=%1 fps=%2 p50=%3 p95=%4 max=%5 over20=%6 over34=%7")
+                              .arg(g.size())
+                              .arg(1000.0 * double(g.size()) / sum, 0, 'f', 1)
+                              .arg(g.at(g.size() / 2), 0, 'f', 1)
+                              .arg(g.at(qMin(g.size() - 1, g.size() * 95 / 100)), 0, 'f', 1)
+                              .arg(g.last(), 0, 'f', 1)
+                              .arg(over20)
+                              .arg(over34));
+    }
+
+    QTimer m_rest;
+    std::atomic<bool> m_synced{false};
+    QList<double> m_gaps;
+    qint64 m_last = -1;
+    bool m_first = false;
+};
+} // namespace
+
+bool BrowserEnv::tracing()
+{
+    static const bool on = qEnvironmentVariableIntValue("TESSERA_BROWSER_TRACE") > 0;
+    return on;
+}
+
+void BrowserEnv::trace(const QString &event)
+{
+    traceAt(event, double(QDateTime::currentMSecsSinceEpoch()));
+}
+
+void BrowserEnv::traceAt(const QString &event, double epochMs)
+{
+    if (!tracing())
+        return;
+    if (event == QLatin1String("activated"))
+        g_awaitFrame = true;
+    fprintf(stderr, "browser-trace: %.0f %s\n", epochMs - execEpochMs(), qPrintable(event));
+    fflush(stderr);
+}
+
 #ifdef BROWSER_HAS_WEBENGINE
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 namespace {
@@ -51,6 +194,7 @@ struct EngineInit {
                                                     + BrowserEnv::environmentChromiumSwitches())
                     .toUtf8());
         QtWebEngineQuick::initialize();
+        BrowserEnv::trace(QStringLiteral("engine-init"));
     }
 } engineInit;
 }
@@ -88,20 +232,198 @@ BrowserEnv::BrowserEnv(QObject *parent)
     : QObject(parent)
 {
     m_mock = mockMode();
+    if (tracing()) {
+        trace(QStringLiteral("app"));
+        // The window does not exist yet: the QML that made us is still loading.
+        QTimer::singleShot(0, this, [] {
+            const auto windows = QGuiApplication::topLevelWindows();
+            for (QWindow *w : windows)
+                if (auto *q = qobject_cast<QQuickWindow *>(w))
+                    new FrameTrace(q);
+        });
+    }
     m_startUrls = urlsFromArguments(QCoreApplication::arguments());
     if (busEnabled()) {
         QDBusConnection bus = QDBusConnection::sessionBus();
         if (bus.isConnected() && bus.registerService(kService))
             bus.registerObject(QStringLiteral("/"), this, QDBusConnection::ExportScriptableSlots);
     }
+    m_startHidden = !m_mock && QCoreApplication::arguments().contains(QLatin1String("--background"));
+    listen();
+    // Hidden and unreachable (another engine holds the socket, or there is no runtime dir):
+    // nobody could ever ask for the window.
+    if (m_startHidden && !m_server)
+        QMetaObject::invokeMethod(qApp, &QCoreApplication::quit, Qt::QueuedConnection);
     if (m_mock) {
-        m_downloads = QDir::tempPath() + QStringLiteral("/tessera-browser-mock-downloads");
+        // A folder of this process alone (a shared /tmp name belongs to whoever ran first, and
+        // parallel test runs would see each other's files); removed with us.
+        m_mockDir = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/tessera-browser-mock-XXXXXX"));
+        m_downloads = m_mockDir->filePath(QStringLiteral("downloads"));
     } else {
         m_downloads = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
         if (m_downloads.isEmpty())
             m_downloads = QDir::homePath() + QStringLiteral("/Downloads");
     }
     QDir().mkpath(m_downloads);
+    loadSnapshot();
+}
+
+BrowserEnv::~BrowserEnv() = default;
+
+// ------------------------------------------------------------------------------ staying alive
+QString BrowserEnv::controlSocketPath()
+{
+    const QString fixed = qEnvironmentVariable("TESSERA_BROWSER_SOCKET");
+    if (!fixed.isEmpty())
+        return fixed;
+    const QString run = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    return run.isEmpty() ? QString() : run + QStringLiteral("/tessera-browser.sock");
+}
+
+QStringList BrowserEnv::parseControl(const QByteArray &message, bool *show)
+{
+    QStringList args{QString()};
+    bool ping = false, other = false;
+    const QList<QByteArray> lines = message.split('\n');
+    for (const QByteArray &raw : lines) {
+        const QByteArray line = raw.trimmed();
+        if (line.startsWith("open "))
+            args << QString::fromUtf8(line.mid(5));
+        else if (line == "ping")
+            ping = true;
+        else if (!line.isEmpty())
+            other = true;
+    }
+    const QStringList urls = urlsFromArguments(args);
+    if (show)
+        *show = other || args.size() > 1 || !ping;
+    return urls;
+}
+
+void BrowserEnv::listen()
+{
+    // Mock runs (tests, screenshots) are short-lived and may run side by side: no socket unless
+    // a test names one.
+    if (m_mock ? !qEnvironmentVariableIsSet("TESSERA_BROWSER_SOCKET")
+               : qEnvironmentVariable("TESSERA_BROWSER_KEEPALIVE") == QLatin1String("0"))
+        return;
+    const QString path = controlSocketPath();
+    if (path.isEmpty())
+        return;
+    {
+        // Somebody alive already answers there: leave it alone (we are a stray second engine).
+        QLocalSocket probe;
+        probe.connectToServer(path);
+        if (probe.waitForConnected(200))
+            return;
+    }
+    QLocalServer::removeServer(path);
+    auto *server = new QLocalServer(this);
+    server->setSocketOptions(QLocalServer::UserAccessOption);
+    if (!server->listen(path)) {
+        delete server;
+        return;
+    }
+    m_server = server;
+    connect(server, &QLocalServer::newConnection, this, [this, server] {
+        while (QLocalSocket *c = server->nextPendingConnection()) {
+            // The launcher sends its lines and half-closes; a full line is enough to act on.
+            auto handle = [this, c] {
+                if (c->property("done").toBool() || !c->peek(4096).contains('\n'))
+                    return;
+                c->setProperty("done", true);
+                bool show = true;
+                const QByteArray message = c->readAll();
+                const QStringList urls = parseControl(message, &show);
+                c->write("ok\n");
+                c->flush();
+                c->disconnectFromServer();
+                const QList<QByteArray> lines = message.split('\n');
+                if (lines.contains("quit")) {
+                    QCoreApplication::quit();
+                    return;
+                }
+                if (lines.contains("close")) {
+                    Q_EMIT closeRequested();
+                    return;
+                }
+                for (const QString &u : urls)
+                    Q_EMIT openRequested(u);
+                if (show)
+                    Q_EMIT activateRequested();
+            };
+            connect(c, &QLocalSocket::readyRead, this, handle);
+            connect(c, &QLocalSocket::disconnected, c, &QObject::deleteLater);
+            handle();
+        }
+    });
+    // Closing the window hides it; the process stays for the next launch.
+    QGuiApplication::setQuitOnLastWindowClosed(false);
+}
+
+// ---------------------------------------------------------------------------- last page picture
+QString BrowserEnv::snapshotDir() const
+{
+    if (m_mockDir)
+        return m_mockDir->filePath(QStringLiteral("snapshot"));
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/tessera/browser");
+}
+
+void BrowserEnv::loadSnapshot()
+{
+    if (m_mock)
+        return;
+    QFile meta(snapshotDir() + QStringLiteral("/last-page.json"));
+    const QString picture = snapshotDir() + QStringLiteral("/last-page.jpg");
+    if (!meta.open(QIODevice::ReadOnly) || !QFileInfo::exists(picture))
+        return;
+    m_snapshotUrl = QJsonDocument::fromJson(meta.readAll()).object().value(QLatin1String("url")).toString();
+    if (!m_snapshotUrl.isEmpty())
+        m_snapshotSource = QUrl::fromLocalFile(picture).toString();
+}
+
+bool BrowserEnv::saveSnapshot(QQuickItem *item, const QString &url)
+{
+    if (url.isEmpty() || !item || !item->window() || !item->window()->isVisible() || item->width() < 1 || item->height() < 1) {
+        if (url.isEmpty())
+            clearSnapshot();
+        return false;
+    }
+    QQuickWindow *w = item->window();
+    const QImage whole = w->grabWindow();
+    if (whole.isNull())
+        return false;
+    const qreal dpr = whole.devicePixelRatio();
+    const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+    const QImage page = whole.copy(QRectF(r.x() * dpr, r.y() * dpr, r.width() * dpr, r.height() * dpr).toRect()
+                                       .intersected(whole.rect()));
+    if (page.isNull() || !QDir().mkpath(snapshotDir()))
+        return false;
+    const QString picture = snapshotDir() + QStringLiteral("/last-page.jpg");
+    QSaveFile image(picture);
+    if (!image.open(QIODevice::WriteOnly) || !page.save(&image, "JPG", 82) || !image.commit())
+        return false;
+    QSaveFile meta(snapshotDir() + QStringLiteral("/last-page.json"));
+    if (!meta.open(QIODevice::WriteOnly))
+        return false;
+    meta.write(QJsonDocument(QJsonObject{{QStringLiteral("url"), url}}).toJson(QJsonDocument::Compact));
+    if (!meta.commit())
+        return false;
+    m_snapshotUrl = url;
+    m_snapshotSource = QUrl::fromLocalFile(picture).toString();
+    Q_EMIT snapshotChanged();
+    return true;
+}
+
+void BrowserEnv::clearSnapshot()
+{
+    QFile::remove(snapshotDir() + QStringLiteral("/last-page.jpg"));
+    QFile::remove(snapshotDir() + QStringLiteral("/last-page.json"));
+    if (m_snapshotUrl.isEmpty() && m_snapshotSource.isEmpty())
+        return;
+    m_snapshotUrl.clear();
+    m_snapshotSource.clear();
+    Q_EMIT snapshotChanged();
 }
 
 QStringList BrowserEnv::mobileChromiumSwitches()

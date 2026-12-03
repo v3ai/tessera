@@ -21,6 +21,24 @@ Item {
         load(initialUrl)
     }
     onCurrentChanged: if (current) activate()
+    // The window went away but the process stays: `keep` freezes the page as it is (no timers,
+    // no sound, back at once when shown), otherwise it is dropped and loads again when shown.
+    function rest(keep) {
+        if (engine && engine.rest && _started)
+            engine.rest(keep)
+    }
+
+    // The picture of this page from the last run, over the engine until the page is there again
+    // (cold start only: BrowserEnv.snapshotUrl is the page that was on screen at the last close).
+    property bool _picture: deferred && !isPrivate && initialUrl !== "" && BrowserEnv.snapshotSource !== ""
+                            && initialUrl === BrowserEnv.snapshotUrl
+    readonly property bool pictureShown: _picture
+    Timer {
+        // A page that never finishes (no network) must not hide behind its picture for ever.
+        interval: 8000
+        running: tab._picture && tab._started
+        onTriggered: tab._picture = false
+    }
     function _activateIfCurrent() { if (current) activate() }
     property var profiles: null
     property var store: null
@@ -78,6 +96,8 @@ Item {
             return
         }
         _started = true
+        if (u !== initialUrl)
+            _picture = false
         readerActive = false
         certWarning.error = null
         if (engine)
@@ -144,12 +164,25 @@ Item {
     Connections {
         target: loader.item
         ignoreUnknownSignals: true      // downloadFinished exists only on the mock PageView; the engine path reports through WebProfiles
-        function onLoadFinished(url, title) { tab.loadFinished(url, title) }
+        function onLoadFinished(url, title) {
+            tab._picture = false
+            tab.loadFinished(url, title)
+        }
         function onDownloadFinished(name, path, size) { tab.downloadFinished(name, path, size) }
         function onNewTabRequested(url) { tab.newTabRequested(url) }
         function onPermissionRequested(request) { tab.permissionRequested(request) }
         function onExternalUrlRequested(url) { tab.externalUrlRequested(url) }
         function onCertificateError(error) { certWarning.error = error }
+    }
+
+    Image {
+        objectName: "lastPagePicture"
+        anchors.fill: parent
+        visible: tab._picture
+        source: tab._picture ? BrowserEnv.snapshotSource : ""
+        cache: false
+        fillMode: Image.PreserveAspectCrop
+        verticalAlignment: Image.AlignTop
     }
 
     StartPage {

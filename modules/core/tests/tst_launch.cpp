@@ -305,6 +305,36 @@ private Q_SLOTS:
         m->clearUsage();
     }
 
+    // X-Tessera-Prewarm=true: the app keeps a process without a window. The shell starts it once
+    // with --background; that is not a launch (nothing pending, nothing recorded).
+    void backgroundAppsAreStartedWithoutALaunch()
+    {
+        const QString dir = m_tmp.filePath(QStringLiteral("background/applications"));
+        QVERIFY(write(dir + QStringLiteral("/web.desktop"), entry("Web", "web-app %u", "X-Tessera-Prewarm=true\n")));
+        QVERIFY(write(dir + QStringLiteral("/plain.desktop"), entry("Plain", "plain-app")));
+        AppModel *m = AppModel::instance();
+        m->setApplicationDirs({dir});
+        QVERIFY(m->keepsBackgroundProcess(QStringLiteral("web")));
+        QVERIFY(!m->keepsBackgroundProcess(QStringLiteral("plain")));
+        QVERIFY(!m->keepsBackgroundProcess(QStringLiteral("missing")));
+
+        m_nextPid = QCoreApplication::applicationPid(); // alive
+        QSignalSpy launched(m, &AppModel::launched);
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^tessera: launch \\(command\\) pid")));
+        QCOMPARE(m->startBackgroundApps(), 1);
+        QCOMPARE(m_started.size(), 1);
+        QCOMPARE(m_started.first(), (QStringList{QStringLiteral("web-app"), QStringLiteral("--background")}));
+        QCOMPARE(launched.count(), 0);
+        QCOMPARE(m->launchCount(QStringLiteral("web")), 0);
+
+        // A tap right after is a real launch, not "still starting".
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^tessera: launch web pid")));
+        QVERIFY(m->launch(QStringLiteral("web")));
+        QCOMPARE(m_started.size(), 2);
+        QCOMPARE(m_started.last(), QStringList{QStringLiteral("web-app")});
+        m->clearUsage();
+    }
+
     void waydroidEntries()
     {
         const QString home = m_tmp.filePath(QStringLiteral("waydroid-home"));

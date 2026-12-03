@@ -4,7 +4,15 @@
 #include "readerextractor.h"
 #include "urlutil.h"
 
+#include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QImage>
+#include <QLocalSocket>
+#include <QProcess>
+#include <QQuickItem>
+#include <QQuickView>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QUrl>
@@ -498,6 +506,316 @@ private slots:
         // Broken markup never hangs or crashes.
         QVERIFY(!ReaderExtractor::extract("<p>unclosed <b>bold <a href='x", "https://a.example/").value("readable").toBool());
         QVERIFY(!ReaderExtractor::extract("<<<>>> </p></div> &#xZZ; &unknown; <!-- open", "https://a.example/").value("readable").toBool());
+    }
+
+    // ---- staying alive: the control socket and the launcher
+    void controlMessages()
+    {
+        bool show = false;
+        QCOMPARE(BrowserEnv::parseControl("show\n", &show), QStringList());
+        QVERIFY(show);
+        QCOMPARE(BrowserEnv::parseControl("ping\n", &show), QStringList());
+        QVERIFY(!show);                                     // a second --background start
+        QCOMPARE(BrowserEnv::parseControl("open https://orchard.example/a\nopen harbor.example\n", &show),
+                 (QStringList{"https://orchard.example/a", "https://harbor.example"}));
+        QVERIFY(show);
+        // Other apps' schemes and options are not pages, but the window still comes.
+        QCOMPARE(BrowserEnv::parseControl("open tel:+15550100\nopen --version\n", &show), QStringList());
+        QVERIFY(show);
+        QCOMPARE(BrowserEnv::parseControl(QByteArray(), &show), QStringList());
+        QVERIFY(show);
+    }
+
+    void controlSocketPathFollowsTheEnvironment()
+    {
+        const QByteArray run = qgetenv("XDG_RUNTIME_DIR");
+        qunsetenv("TESSERA_BROWSER_SOCKET");
+        qputenv("XDG_RUNTIME_DIR", "/run/user/4242");
+        QCOMPARE(BrowserEnv::controlSocketPath(), QStringLiteral("/run/user/4242/tessera-browser.sock"));
+        qputenv("TESSERA_BROWSER_SOCKET", "/tmp/elsewhere.sock");
+        QCOMPARE(BrowserEnv::controlSocketPath(), QStringLiteral("/tmp/elsewhere.sock"));
+        qunsetenv("TESSERA_BROWSER_SOCKET");
+        qputenv("XDG_RUNTIME_DIR", run);
+    }
+
+    void engineAnswersTheControlSocket()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("b.sock");
+        qputenv("TESSERA_MOCK", "1");
+        {
+            BrowserEnv plain;                               // mock runs take no socket by themselves
+            QVERIFY(!plain.keepAlive());
+        }
+        qputenv("TESSERA_BROWSER_SOCKET", QFile::encodeName(path));
+        BrowserEnv env;
+        QVERIFY(env.keepAlive());
+        QVERIFY(!env.startHidden());
+        QSignalSpy opened(&env, &BrowserEnv::openRequested);
+        QSignalSpy activated(&env, &BrowserEnv::activateRequested);
+        QSignalSpy closed(&env, &BrowserEnv::closeRequested);
+        auto say = [&](const QByteArray &message) {
+            QLocalSocket s;
+            s.connectToServer(path);
+            if (!s.waitForConnected(2000))
+                return QByteArray("no connection");
+            s.write(message);
+            s.flush();
+            QByteArray answer;
+            QElapsedTimer t;
+            t.start();
+            while (!answer.contains('\n') && t.elapsed() < 5000) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                answer += s.readAll();
+            }
+            return answer;
+        };
+        QCOMPARE(say("open https://orchard.example/a\n"), QByteArray("ok\n"));
+        QTRY_COMPARE(opened.size(), 1);
+        QCOMPARE(opened.first().first().toString(), QStringLiteral("https://orchard.example/a"));
+        QCOMPARE(activated.size(), 1);
+        QCOMPARE(say("show\n"), QByteArray("ok\n"));
+        QTRY_COMPARE(activated.size(), 2);
+        QCOMPARE(say("ping\n"), QByteArray("ok\n"));
+        QCOMPARE(say("close\n"), QByteArray("ok\n"));
+        QTRY_COMPARE(closed.size(), 1);
+        QCOMPARE(activated.size(), 2);
+        QCOMPARE(opened.size(), 1);
+
+        // A second engine leaves the living one its socket.
+        BrowserEnv second;
+        QVERIFY(!second.keepAlive());
+        QCOMPARE(say("show\n"), QByteArray("ok\n"));
+        QTRY_COMPARE(activated.size(), 3);
+        qunsetenv("TESSERA_BROWSER_SOCKET");
+        QGuiApplication::setQuitOnLastWindowClosed(true);
+    }
+
+    void staleSocketIsTakenOver()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("b.sock");
+        {
+            QFile f(path);                                  // what a killed engine leaves behind
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+        qputenv("TESSERA_MOCK", "1");
+        qputenv("TESSERA_BROWSER_SOCKET", QFile::encodeName(path));
+        BrowserEnv env;
+        QVERIFY(env.keepAlive());
+        qunsetenv("TESSERA_BROWSER_SOCKET");
+        QGuiApplication::setQuitOnLastWindowClosed(true);
+    }
+
+#ifdef BROWSER_LAUNCHER
+    // The launcher: `engine` stands in for tessera-app-browser-engine and prints its arguments.
+private:
+    struct Launch {
+        int exit = -1;
+        QByteArray out;
+    };
+    static Launch launch(const QString &socket, const QStringList &args, const QStringList &extraEnv = {})
+    {
+        QProcess p;
+        QProcessEnvironment e = QProcessEnvironment::systemEnvironment();
+        e.remove(QStringLiteral("TESSERA_MOCK"));
+        e.remove(QStringLiteral("TESSERA_APP_SHOT"));
+        e.remove(QStringLiteral("TESSERA_BROWSER_KEEPALIVE"));
+        e.insert(QStringLiteral("TESSERA_BROWSER_SOCKET"), socket);
+        e.insert(QStringLiteral("TESSERA_BROWSER_ENGINE"), QStringLiteral("/bin/echo"));
+        for (const QString &kv : extraEnv)
+            e.insert(kv.section(QLatin1Char('='), 0, 0), kv.section(QLatin1Char('='), 1));
+        p.setProcessEnvironment(e);
+        p.start(QStringLiteral(BROWSER_LAUNCHER), args);
+        Launch l;
+        QElapsedTimer t;
+        t.start();
+        // The engine's side of the socket lives in this thread: keep its event loop going.
+        while (p.state() != QProcess::NotRunning && t.elapsed() < 20000)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        if (p.state() != QProcess::NotRunning) {
+            p.kill();
+            p.waitForFinished();
+            return l;
+        }
+        l.exit = p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -2;
+        l.out = p.readAllStandardOutput().trimmed();
+        return l;
+    }
+
+private slots:
+    void launcherBecomesTheEngineWhenNoneRuns()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("b.sock");
+        Launch l = launch(path, {"https://orchard.example/a"});
+        QCOMPARE(l.exit, 0);
+        QCOMPARE(l.out, QByteArray("https://orchard.example/a"));       // exec'd with the same arguments
+        l = launch(path, {"--background"});
+        QCOMPARE(l.out, QByteArray("--background"));
+        l = launch(path, {});
+        QCOMPARE(l.exit, 0);
+        QCOMPARE(l.out, QByteArray());
+        // Closing or ending an engine that is not there starts nothing.
+        l = launch(path, {"--quit"});
+        QCOMPARE(l.exit, 0);
+        QCOMPARE(l.out, QByteArray());
+    }
+
+    void launcherWakesTheLivingEngine()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("b.sock");
+        qputenv("TESSERA_MOCK", "1");
+        qputenv("TESSERA_BROWSER_SOCKET", QFile::encodeName(path));
+        BrowserEnv env;
+        qunsetenv("TESSERA_BROWSER_SOCKET");
+        QVERIFY(env.keepAlive());
+        QSignalSpy opened(&env, &BrowserEnv::openRequested);
+        QSignalSpy activated(&env, &BrowserEnv::activateRequested);
+        QSignalSpy closed(&env, &BrowserEnv::closeRequested);
+
+        Launch l = launch(path, {});
+        QCOMPARE(l.exit, 0);
+        QCOMPARE(l.out, QByteArray());                      // no second engine
+        QTRY_COMPARE(activated.size(), 1);
+        QCOMPARE(opened.size(), 0);
+
+        l = launch(path, {"https://orchard.example/a", "harbor.example"});
+        QCOMPARE(l.out, QByteArray());
+        QTRY_COMPARE(opened.size(), 2);
+        QCOMPARE(opened.at(1).first().toString(), QStringLiteral("https://harbor.example"));
+        QCOMPARE(activated.size(), 2);
+
+        // A local file is sent with its full path (the engine has another working directory).
+        QFile page(dir.filePath("page.html"));
+        QVERIFY(page.open(QIODevice::WriteOnly));
+        page.write("<p>hello</p>");
+        page.close();
+        {
+            QProcess p;
+            QProcessEnvironment e = QProcessEnvironment::systemEnvironment();
+            e.remove(QStringLiteral("TESSERA_MOCK"));
+            e.remove(QStringLiteral("TESSERA_APP_SHOT"));
+            e.insert(QStringLiteral("TESSERA_BROWSER_SOCKET"), path);
+            e.insert(QStringLiteral("TESSERA_BROWSER_ENGINE"), QStringLiteral("/bin/echo"));
+            p.setProcessEnvironment(e);
+            p.setWorkingDirectory(dir.path());
+            p.start(QStringLiteral(BROWSER_LAUNCHER), {"page.html"});
+            QElapsedTimer t;
+            t.start();
+            while (p.state() != QProcess::NotRunning && t.elapsed() < 20000)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            QCOMPARE(p.exitCode(), 0);
+        }
+        QTRY_COMPARE(opened.size(), 3);
+        QCOMPARE(opened.at(2).first().toString(), QUrl::fromLocalFile(QFileInfo(page).canonicalFilePath()).toString());
+
+        // A second --background start neither opens nor shows anything.
+        l = launch(path, {"--background"});
+        QCOMPARE(l.exit, 0);
+        QCOMPARE(l.out, QByteArray());
+        QCOMPARE(activated.size(), 3);
+
+        l = launch(path, {"--close"});
+        QCOMPARE(l.exit, 0);
+        QTRY_COMPARE(closed.size(), 1);
+        QCOMPARE(activated.size(), 3);
+
+        // Mock runs, screenshots and TESSERA_BROWSER_KEEPALIVE=0 are always their own process.
+        l = launch(path, {"https://orchard.example/b"}, {"TESSERA_MOCK=1"});
+        QCOMPARE(l.out, QByteArray("https://orchard.example/b"));
+        l = launch(path, {"x.example"}, {"TESSERA_BROWSER_KEEPALIVE=0"});
+        QCOMPARE(l.out, QByteArray("x.example"));
+        l = launch(path, {"y.example"}, {"TESSERA_APP_SHOT=/tmp/none.png"});
+        QCOMPARE(l.out, QByteArray("y.example"));
+        // ... and there is nothing to keep warm for them.
+        l = launch(path, {"--background"}, {"TESSERA_MOCK=1"});
+        QCOMPARE(l.exit, 0);
+        QCOMPARE(l.out, QByteArray());
+        QCOMPARE(opened.size(), 3);
+        QGuiApplication::setQuitOnLastWindowClosed(true);
+    }
+#endif
+
+    // ---- last page picture
+    void pagePictureIsSavedAndForgotten()
+    {
+        qputenv("TESSERA_MOCK", "1");
+        BrowserEnv env;
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+        QQuickView view;
+        view.setColor(Qt::white);
+        view.resize(200, 300);
+        auto *page = new QQuickItem(view.contentItem());
+        page->setPosition(QPointF(0, 40));
+        page->setSize(QSizeF(200, 220));
+        QSignalSpy changed(&env, &BrowserEnv::snapshotChanged);
+
+        QVERIFY(!env.saveSnapshot(page, "https://orchard.example/a"));      // not on screen: no picture
+        QCOMPARE(env.snapshotUrl(), QString());
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QVERIFY(env.saveSnapshot(page, "https://orchard.example/a"));
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(env.snapshotUrl(), QStringLiteral("https://orchard.example/a"));
+        const QString file = QUrl(env.snapshotSource()).toLocalFile();
+        QVERIFY(file.startsWith(env.snapshotDir()));
+        const QImage img(file);
+        QVERIFY(!img.isNull());
+        // Only the page item, at the window's pixel density.
+        QCOMPARE(img.size(), QSize(200, 220) * view.devicePixelRatio());
+
+        // An empty address (start page, private tab) forgets the picture.
+        QVERIFY(!env.saveSnapshot(page, QString()));
+        QCOMPARE(env.snapshotUrl(), QString());
+        QCOMPARE(env.snapshotSource(), QString());
+        QVERIFY(!QFile::exists(file));
+        QDir(env.snapshotDir()).removeRecursively();
+    }
+
+    void pagePictureComesBackAtTheNextStart()
+    {
+        // Not mock: the picture lives in the cache dir and is read when the engine starts.
+        QTemporaryDir dir;
+        const QByteArray cache = qgetenv("XDG_CACHE_HOME"), data = qgetenv("XDG_DATA_HOME"), config = qgetenv("XDG_CONFIG_HOME"),
+                         bus = qgetenv("DBUS_SESSION_BUS_ADDRESS"), home = qgetenv("HOME");
+        qunsetenv("TESSERA_MOCK");
+        qputenv("TESSERA_BROWSER_KEEPALIVE", "0");
+        qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/tessera-test-bus");
+        qputenv("HOME", QFile::encodeName(dir.path()));
+        qputenv("XDG_CACHE_HOME", QFile::encodeName(dir.filePath("cache")));
+        qputenv("XDG_DATA_HOME", QFile::encodeName(dir.filePath("data")));
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(dir.filePath("config")));
+        {
+            BrowserEnv env;
+            QVERIFY(!env.mock());
+            QVERIFY(!env.keepAlive());
+            QCOMPARE(env.snapshotUrl(), QString());
+            QVERIFY(env.snapshotDir().startsWith(dir.path()));
+            QQuickView view;
+            view.resize(120, 160);
+            view.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&view));
+            QVERIFY(env.saveSnapshot(view.contentItem(), "https://kiln.example/"));
+        }
+        {
+            BrowserEnv next;
+            QCOMPARE(next.snapshotUrl(), QStringLiteral("https://kiln.example/"));
+            QVERIFY(QFile::exists(QUrl(next.snapshotSource()).toLocalFile()));
+            next.clearSnapshot();
+        }
+        {
+            BrowserEnv after;
+            QCOMPARE(after.snapshotUrl(), QString());
+        }
+        qputenv("XDG_CACHE_HOME", cache);
+        qputenv("XDG_DATA_HOME", data);
+        qputenv("XDG_CONFIG_HOME", config);
+        qputenv("DBUS_SESSION_BUS_ADDRESS", bus);
+        qputenv("HOME", home);
+        qunsetenv("TESSERA_BROWSER_KEEPALIVE");
+        qputenv("TESSERA_MOCK", "1");
     }
 
     void mockDownloadLandsInDownloadsDir()

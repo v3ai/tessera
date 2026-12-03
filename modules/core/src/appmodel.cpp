@@ -705,6 +705,32 @@ bool AppModel::isEdgeToEdge(const QString &appId) const
     return a && a->entry.tesseraApp;
 }
 
+bool AppModel::keepsBackgroundProcess(const QString &appId) const
+{
+    const App *a = appId.isEmpty() ? nullptr : find(appId);
+    return a && a->entry.prewarm;
+}
+
+int AppModel::startBackgroundApps()
+{
+    if (m_mock)
+        return 0;
+    int started = 0;
+    for (const App &a : std::as_const(m_apps)) {
+        if (!a.entry.prewarm || a.entry.terminal || windowFor(a.entry.id) >= 0)
+            continue;
+        QStringList argv = a.entry.commandLine();
+        if (argv.isEmpty())
+            continue;
+        argv << QStringLiteral("--background");
+        // No app id: this is not a launch (nothing is pending, no window will come). The app
+        // asks the shell for its safe area when it maps one.
+        if (startCommand(argv) > 0)
+            ++started;
+    }
+    return started;
+}
+
 bool AppModel::startProcess(const QStringList &argv, const QString &appId)
 {
     return startCommand(argv, appId) > 0;
