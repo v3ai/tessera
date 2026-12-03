@@ -6,7 +6,7 @@ SetupPage {
     id: page
     objectName: "page_language"
     title: qsTr("Language & Region")
-    subtitle: qsTr("Choose how Tessera shows text, dates and numbers.")
+    subtitle: qsTr("Choose how Vera shows text, dates and numbers.")
     readonly property var store: assistant.store
 
     Flickable {

@@ -6,7 +6,7 @@ SetupPage {
     id: page
     objectName: "page_accessibility"
     title: qsTr("Motion")
-    subtitle: qsTr("Tessera uses lively spring animations. You can tone them down.")
+    subtitle: qsTr("Vera uses lively spring animations. You can tone them down.")
     onPrimaryClicked: assistant.next()
 
     SetupGroup {
