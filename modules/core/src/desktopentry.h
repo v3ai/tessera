@@ -30,6 +30,12 @@ struct DesktopEntry {
     // X-Tessera-App=true: a first-party Tessera.Kit app. It draws edge to edge (full screen, under
     // the status bar) and keeps its content inside the safe-area insets the shell hands it.
     bool tesseraApp = false;
+    // X-Tessera-Module=TesseraApp.<Name>: the QML module holding the app's Main, for apps that a
+    // prewarmed app host can become (AppPrewarmer). Empty: always started from the Exec line.
+    QString tesseraModule;
+    // X-Tessera-Suspend=true: the app does nothing useful while it is out of sight, so the shell
+    // may stop it there and continue it when it is shown again (shell/src/appsuspender.h).
+    bool suspendable = false;
     QStringList categories;
     QStringList keywords;
     QStringList mimeTypes;

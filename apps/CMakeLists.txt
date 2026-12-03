@@ -59,4 +59,21 @@ if(TESSERA_BUILD_TESTS)
             ENVIRONMENT "${_nested_env};BUILD=${CMAKE_BINARY_DIR}"
             TIMEOUT 120)
     endif()
+
+    # Launch latency guard (label perf): the same apps started by exec and from the prewarmed
+    # host inside the nested compositor. Fails when an app no longer starts from the host;
+    # prints the exec / host table and a note when the host launch is not clearly faster
+    # (wall-clock, so not a failure here: run apps/tools/launch-bench.py --check ... --strict
+    # on a quiet machine to gate on it).
+    find_program(TESSERA_PYTHON3 python3)
+    if(TESSERA_PYTHON3 AND TARGET tessera-apphost)
+        add_test(NAME apps.launch_prewarmed
+                 COMMAND "${TESSERA_PYTHON3}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/launch-bench.py" --runs 3
+                         --check "${CMAKE_CURRENT_SOURCE_DIR}/tools/launch-baseline.json")
+        set_tests_properties(apps.launch_prewarmed PROPERTIES
+            LABELS "apps;compositor;perf"
+            ENVIRONMENT "BUILD=${CMAKE_BINARY_DIR}"
+            RUN_SERIAL TRUE
+            TIMEOUT 600)
+    endif()
 endif()

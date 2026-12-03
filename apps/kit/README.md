@@ -24,6 +24,7 @@ tests/              tst_kitcontrols / tst_kitnavigation / tst_kitlists / tst_kit
                     tst_kittextfields, tst_kitperf (QML), tst_kitsettings, tst_kitcollation (C++), check-tokens.sh (ctest kit.token_sync),
                     qmloverrides.cpp (tessera-qml-overrides: ctests kit.no_member_overrides, apps.no_member_overrides),
                     check-literals.sh (ctest kit.no_literal_radius)
+runner/             apprunner (runApp: every app's main; runHost: tessera-apphost, the prewarmed host), README
 perf/               ListPerf.qml (app-perf.sh kit), RowBench.qml + kitbench.cpp (tessera-kit-bench), README: how to measure
 screens/            Kit screenshots: foundations (text sizes, contrast, elevation, reduce transparency/motion) and
                     navigation/lists/tabs scenes (scenes/*.qml loaded via TESSERA_APP_SHOT_QML); make-screens.sh regenerates them

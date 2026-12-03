@@ -29,6 +29,8 @@
 #include <QtWaylandCompositor/QWaylandViewporter>
 
 #include "appmodel.h"
+#include "appprewarmer.h"
+#include "appsuspender.h"
 #include "appwindowmodel.h"
 #include "clientbuffers.h"
 #include "framethrottle.h"
@@ -461,6 +463,19 @@ int main(int argc, char *argv[])
     if (const int grace = qEnvironmentVariableIntValue("TESSERA_REAP_GRACE_MS"); grace > 0)
         reaper->setGraceMs(grace); // tests
 
+    // Apps out of sight: opted-in ones are frozen after a while and continued when shown; under
+    // memory pressure the least recently used one is closed (src/appsuspender.h).
+    if (compositor && !session->mock()) {
+        auto *suspender = new AppSuspender(AppWindowModel::instance(), AppModel::instance(), &app);
+        suspender->setObjectName(QStringLiteral("appSuspender"));
+        suspender->setFreezing(qgetenv("TESSERA_APP_FREEZE") != "0");
+        bool ok = false;
+        if (const int ms = qEnvironmentVariableIntValue("TESSERA_APP_FREEZE_MS", &ok); ok && ms >= 0)
+            suspender->setFreezeDelayMs(ms);
+        if (const qint64 kb = qEnvironmentVariable("TESSERA_APP_LOWMEM_KB").toLongLong(&ok); ok && kb >= 0)
+            suspender->setLowMemoryKb(kb);
+    }
+
     // X11 apps: xwayland-satellite on demand.
     QString x11Display;
     if (XWaylandSatellite::wanted(session->mock())) {
@@ -545,6 +560,21 @@ int main(int argc, char *argv[])
                 QCoreApplication::exit(rc);
         });
     }
+    // First-party apps start from a prewarmed host (modules/core/src/appprewarmer.h): one idle
+    // process that has Qt, the Kit and the GL driver loaded already. Only as the compositor
+    // with real apps; TESSERA_APP_PREWARM=0 turns it off, TESSERA_APP_PREWARM_DELAY_MS sets
+    // how long after start the first host is made (default 5 s, when boot work is over).
+    if (compositor && !AppModel::instance()->mock() && qgetenv("TESSERA_APP_PREWARM") != "0") {
+        AppPrewarmer *prewarmer = AppPrewarmer::instance();
+        bool ok = false;
+        const int delay = qEnvironmentVariableIntValue("TESSERA_APP_PREWARM_DELAY_MS", &ok);
+        if (ok && delay >= 0) {
+            prewarmer->setStartDelayMs(delay);
+            prewarmer->setRespawnDelayMs(delay);
+        }
+        prewarmer->setEnabled(true);
+    }
+
     // The eglfs/KMS variables and TESSERA_SESSION are for this process only: drop them once the
     // first frame is out (eglfs reads some of them while it creates the window surface), so no
     // child started outside AppModel (helpers, QProcess in modules) inherits them.

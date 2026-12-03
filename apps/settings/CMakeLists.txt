@@ -9,6 +9,7 @@ endif()
 
 tessera_add_app(
     NAME settings
+    SUSPEND_IN_BACKGROUND
     TITLE "Settings"
     DESKTOP_ID org.tessera.Settings
     ICON assets/icon.svg

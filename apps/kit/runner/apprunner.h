@@ -34,8 +34,26 @@ struct AppInfo {
 // TESSERA_APP_PERF=1 (also outside the screenshot mode, e.g. on the phone): prints
 // "tessera-perf: {json}" lines to stderr: startup (exec -> main, main -> QML loaded, main ->
 // first frame swapped, RSS) and the frame statistics of perf sections. Forces the basic render
-// loop. TESSERA_APP_PERF_EXIT=1 exits right after the first frame (startup timing loops).
+// loop. TESSERA_APP_PERF_EXIT=1 exits right after the first frame (startup timing loops),
+// =2 after the "content" line (last frame before the app went quiet, apps/kit/perf/README.md).
 // apps/tools/app-perf.sh wraps it.
 int runApp(int argc, char **argv, const AppInfo &info);
+
+// The executable an app was started as, for code that must start itself again (alarms): a
+// dynamic property of qApp, because QCoreApplication::applicationFilePath() is the shared
+// host's path when the app was started from a prewarmed host (see runHost).
+//   qApp->property(tessera::kExecutableProperty).toString()
+inline constexpr char kExecutableProperty[] = "tesseraAppExecutable";
+
+// The prewarmed app host (tessera-apphost, apps/kit/runner/README.md). Starts everything every
+// Kit app needs before it knows which app it will be - QGuiApplication (Wayland connection),
+// the QML engine, the Tessera.Kit module with its types and singletons, the fonts, the GL
+// driver - then waits for one launch message on stdin, a single JSON line
+//   {"module":"TesseraApp.Notes","desktopId":"org.tessera.Notes","title":"Notes",
+//    "argv":["/usr/bin/tessera-app-notes","file:///..."]}
+// and becomes that app: process name and command line, application name, app_id and
+// arguments are the app's, and <module>/Main is loaded into the warm engine. End of input
+// without a message ends the host (the shell is gone). Exit status 3: the app could not load.
+int runHost(int argc, char **argv);
 
 } // namespace tessera

@@ -28,6 +28,8 @@ Item {
     // The client has put its first buffer on screen (mock windows always are).
     readonly property bool ready: !sw.neverMapForTest && (surfaceView.isMock || surfaceView.surfaceWidth > 0)
     readonly property string label: win.name || win.title || ""
+    // The item showing the window's pixels (launch snapshots are grabbed from it).
+    readonly property Item surfaceItem: surfaceView
 
     // Vertical offset while the card is dragged up/down to close it.
     property bool closing: false

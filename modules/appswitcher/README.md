@@ -72,6 +72,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
   dragged back down into the app
 - [x] Quick switch walks a frozen stack (snapshot at the first swipe, dropped after 3 s or by a home/switcher gesture)
 - [x] A touch on a moving switcher row only stops it (no accidental tap)
+- [x] The splash shows the app's launch snapshot (`LaunchSnapshots`, core) when there is one: the card grows out of the icon as the plain card and turns into the picture of the app's first screen above 45 % size; 1.5 s after a cold start that came through the splash settled (`snapshotDelayMs`, retried while still zooming) the app's surface is grabbed for the next time, only while it is still the app on screen
 - [x] Tapping an icon during the close zoom launches with a zoom; a splash (window colour + icon) zooms
   from the tap until the client maps its first buffer (5 s timeout shrinks back)
 - [x] The app keeps keyboard focus and its size during drags and quick switches

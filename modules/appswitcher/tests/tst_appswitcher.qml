@@ -921,6 +921,51 @@ Item {
             compare(switcher.splashAppId, notes)
         }
 
+        function test_launchSnapshotIsTakenAndShownByTheNextSplash() {
+            Registry.registerObject("homescreen", fakeHome)
+            LaunchSnapshots.clear()
+            switcher.snapshotDelayMs = 150
+            const r = Qt.rect(40, 120, 62, 62)
+            const shot = findChild(switcher, "splashSnapshot")
+            verify(shot)
+            // First cold start: nothing to show, the plain card; a picture is taken afterwards.
+            ShellState.beginLaunch(notes, r)
+            tryCompare(switcher, "mode", "opening", 1000)
+            verify(!shot.shown)
+            AppModel.launch(notes)
+            tryCompare(switcher, "mode", "idle", 3000)
+            tryVerify(function () { return LaunchSnapshots.has(notes, ShellState.darkMode) }, 5000)
+            verify(!LaunchSnapshots.has(notes, !ShellState.darkMode), "one picture per appearance")
+            verify(!LaunchSnapshots.has(browser, ShellState.darkMode))
+            // Next cold start: the splash carries the picture once it is large, until the window is there.
+            AppWindowModel.closeAll()
+            tryCompare(switcher, "mode", "idle", 3000)
+            ShellState.beginLaunch(notes, r)
+            tryCompare(switcher, "mode", "opening", 1000)
+            compare(switcher.heroId, -2)
+            tryVerify(function () { return shot.shown }, 3000)
+            tryVerify(function () { return switcher.heroS > 0.9 }, 3000)
+            verify(shot.visible)
+            verify(shot.opacity > 0.9, "picture covers the card at rest, opacity " + shot.opacity)
+            AppModel.launch(notes)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(switcher.splashAppId, "")
+            verify(!shot.visible)
+            // Not taken when the app is no longer on screen by the time the picture is due.
+            LaunchSnapshots.clear()
+            AppWindowModel.closeAll()
+            tryCompare(switcher, "mode", "idle", 3000)
+            ShellState.beginLaunch(notes, r)
+            tryCompare(switcher, "mode", "opening", 1000)
+            AppModel.launch(notes)
+            tryCompare(switcher, "mode", "idle", 3000)
+            AppWindowModel.closeAll()
+            wait(400)
+            verify(!LaunchSnapshots.has(notes, ShellState.darkMode))
+            switcher.snapshotDelayMs = 1500
+            LaunchSnapshots.clear()
+        }
+
         function test_switcherOpenedFromOutsideAnimatesTheFrontApp() {
             launchAndSettle(notes)
             launchAndSettle(browser)

@@ -4,6 +4,32 @@ Changes to `modules/core`, `shell/` and `cmake/` that modules may adopt. Each
 request's outcome is recorded in `docs/core-requests/<module>.md` under
 "Core status".
 
+## fast app launch (apps/fast-launch)
+
+Details: `apps/kit/runner/README.md` (the host), `modules/core/src/appprewarmer.h`,
+`shell/src/appsuspender.h`, `modules/core/src/launchsnapshots.h`.
+
+- **Prewarmed app host.** First-party apps start from an idle `tessera-apphost` process instead
+  of a fresh exec when their `.desktop` file names the module (`X-Tessera-Module=TesseraApp.Notes`,
+  written by `tessera_add_app`; `NO_PREWARM` and Qt WebEngine apps leave it out). New:
+  `AppPrewarmer` (C++ singleton: `enabled`, `ready`, `launch(message)`, `setSuspended()`),
+  `DesktopEntry.tesseraModule`, `AppModel::hostMessage()`, `hostEnvironment()`,
+  `appHostProgram()`, `setHostInTests()`. `AppModel.launch()` and friends are unchanged for
+  callers; the log line says `(prewarmed host)`. Env: `TESSERA_APP_PREWARM=0`,
+  `TESSERA_APP_PREWARM_DELAY_MS`, `TESSERA_APPHOST`.
+- **Apps out of sight.** `AppSuspender` (shell): apps with `X-Tessera-Suspend=true`
+  (`tessera_add_app(... SUSPEND_IN_BACKGROUND)`, `DesktopEntry.suspendable`) are stopped 30 s
+  after they left the screen and continued when shown, launched again, closed, or when the
+  switcher opens. Under memory pressure the least recently used background app is closed and
+  the idle host is given up. New signal `AppWindowModel.closeRequested(windowId)`. Env:
+  `TESSERA_APP_FREEZE=0`, `TESSERA_APP_FREEZE_MS`, `TESSERA_APP_LOWMEM_KB`.
+- **Launch snapshots.** `LaunchSnapshots` (QML singleton in Tessera.Core: `source(appId, dark)`,
+  `has()`, `capture(item, appId, dark)`, `remove()`, `clear()`, `enabled`, `revision`): the app
+  switcher stores a picture of an app's first screen after a cold start and its splash shows it
+  at the next one. `TESSERA_LAUNCH_SNAPSHOTS=0` turns it off.
+- Other `.desktop` keys of first-party apps stay independent of these (each feature reads only
+  its own `X-Tessera-*` key), so further keys can be added without touching this code.
+
 ## edge-to-edge apps (fix/fullscreen-apps)
 
 Details in ARCHITECTURE.md ("App windows") and foundations spec 2.3.

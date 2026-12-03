@@ -25,7 +25,22 @@
 #include <algorithm>
 #include <cmath>
 #include <ctime>
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
+#include <functional>
+#include <poll.h>
+#include <sys/prctl.h>
+#include <tuple>
 #include <unistd.h>
+
+#include <QFont>
+#include <QOffscreenSurface>
+#include <QOpenGLContext>
+#include <QQmlComponent>
+#include <QRegularExpression>
+#include <QSocketNotifier>
+#include <QTextLayout>
 
 namespace {
 
@@ -112,8 +127,13 @@ public:
         connect(win, &QQuickWindow::frameSwapped, this, [this] { onFrame(); }, Qt::DirectConnection);
     }
 
-    void startup(double loadedMs)
+    // cpuBase: process CPU time to leave out of the startup line (a host's prewarming).
+    void startup(double loadedMs, const double marks[3], double cpuBase = 0)
     {
+        m_cpuBase = cpuBase;
+        m_marks[0] = marks[0];
+        m_marks[1] = marks[1];
+        m_marks[2] = marks[2];
         m_loadedMs = loadedMs;
         m_waitFirstFrame = true;
     }
@@ -208,12 +228,56 @@ private:
             o[QStringLiteral("execToMainMs")] = std::round(m_execToMain);
             o[QStringLiteral("mainToLoadedMs")] = std::round(m_loadedMs * 10) / 10;
             o[QStringLiteral("mainToFirstFrameMs")] = std::round(double(m_sinceMain.nsecsElapsed()) / 1e5) / 10;
-            o[QStringLiteral("processCpuMs")] = round2(processCpuMs());
+            o[QStringLiteral("processCpuMs")] = round2(processCpuMs() - m_cpuBase);
+            o[QStringLiteral("prewarmed")] = m_cpuBase > 0;
+            // Process CPU time at the phase marks (load independent, unlike the wall clock):
+            // QGuiApplication constructed, engine ready, Main.qml created.
+            o[QStringLiteral("cpuAtAppMs")] = round2(m_marks[0]);
+            o[QStringLiteral("cpuAtEngineMs")] = round2(m_marks[1]);
+            o[QStringLiteral("cpuAtLoadedMs")] = round2(m_marks[2]);
             o[QStringLiteral("rssKb")] = rssKb();
             printPerf(o);
             // TESSERA_APP_PERF_EXIT=1: startup measurement only, leave right after the first frame.
-            if (qEnvironmentVariableIntValue("TESSERA_APP_PERF_EXIT") > 0)
+            const int exitMode = qEnvironmentVariableIntValue("TESSERA_APP_PERF_EXIT");
+            if (exitMode == 1)
                 ::_exit(0);
+            // "content": the app is done starting when it stops producing frames (data loaded,
+            // placeholders replaced, images decoded, entry animations over): the last frame
+            // before 300 ms of quiet, looked for during 5 s. "interactiveMs" is when the GUI
+            // thread first had nothing left to do after the first frame (it could take a touch).
+            m_contentWatch = true;
+            m_lastFrameMs = double(m_sinceMain.nsecsElapsed()) / 1e6;
+            m_frameCount = 1;
+            QMetaObject::invokeMethod(this, [this, exitMode] {
+                auto *idle = new QTimer(this);
+                idle->setSingleShot(true);
+                connect(idle, &QTimer::timeout, this, [this] { m_interactiveMs = double(m_sinceMain.nsecsElapsed()) / 1e6; });
+                idle->start(0);
+                auto *quiet = new QTimer(this);
+                quiet->setInterval(50);
+                connect(quiet, &QTimer::timeout, this, [this, quiet, exitMode] {
+                    const double now = double(m_sinceMain.nsecsElapsed()) / 1e6;
+                    if (now - m_lastFrameMs < 300 && now < m_loadedMs + 5000)
+                        return;
+                    quiet->stop();
+                    m_contentWatch = false;
+                    QJsonObject c;
+                    c[QStringLiteral("label")] = QStringLiteral("content");
+                    c[QStringLiteral("mainToContentMs")] = std::round(m_lastFrameMs * 10) / 10;
+                    c[QStringLiteral("interactiveMs")] = std::round(m_interactiveMs * 10) / 10;
+                    c[QStringLiteral("startupFrames")] = m_frameCount;
+                    c[QStringLiteral("settled")] = now - m_lastFrameMs >= 300;
+                    c[QStringLiteral("processCpuMs")] = round2(processCpuMs() - m_cpuBase);
+                    c[QStringLiteral("rssKb")] = rssKb();
+                    printPerf(c);
+                    if (exitMode == 2)
+                        ::_exit(0);
+                });
+                quiet->start();
+            }, Qt::QueuedConnection);
+        } else if (m_contentWatch) {
+            m_lastFrameMs = double(m_sinceMain.nsecsElapsed()) / 1e6;
+            ++m_frameCount;
         }
         if (!m_recording)
             return;
@@ -249,6 +313,12 @@ private:
     bool m_recording = false;
     bool m_waitFirstFrame = false;
     double m_loadedMs = 0;
+    double m_marks[3] = {0, 0, 0};
+    double m_cpuBase = 0;
+    bool m_contentWatch = false;
+    double m_lastFrameMs = 0;
+    double m_interactiveMs = 0;
+    int m_frameCount = 0;
     QList<double> m_frames;
 };
 
@@ -562,6 +632,19 @@ private:
     QString m_out;
 };
 
+// Import paths. addImportPath() prepends, so add in reverse priority: the build tree
+// (applicationDirPath()/../qml), the installed prefix, then the explicit override last so it wins.
+void addImportPaths(QQmlEngine &engine)
+{
+    engine.addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/../qml"));
+#ifdef TESSERA_APP_INSTALL_QML_REL
+    engine.addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/../" TESSERA_APP_INSTALL_QML_REL));
+#endif
+    const QString envDir = qEnvironmentVariable("TESSERA_QML_DIR");
+    if (!envDir.isEmpty())
+        engine.addImportPath(envDir);
+}
+
 } // namespace
 
 namespace tessera {
@@ -594,23 +677,19 @@ int runApp(int argc, char **argv, const AppInfo &info)
     if (qEnvironmentVariableIntValue("TESSERA_APP_SOFTWARE") > 0)
         setDefaultEnv("QT_QUICK_BACKEND", "software");
 
+    double marks[3] = {0, 0, 0};
     QGuiApplication app(argc, argv);
+    marks[0] = processCpuMs();
     app.setApplicationName(info.desktopId);
     app.setApplicationDisplayName(info.title);
     app.setDesktopFileName(info.desktopId);
+    app.setProperty(kExecutableProperty, QCoreApplication::applicationFilePath());
 
     QQmlApplicationEngine engine;
     g_engine = &engine;
-    // Import paths. addImportPath() prepends, so add in reverse priority: the build tree
-    // (applicationDirPath()/../qml), the installed prefix, then the explicit override last so it wins.
-    engine.addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/../qml"));
-#ifdef TESSERA_APP_INSTALL_QML_REL
-    engine.addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/../" TESSERA_APP_INSTALL_QML_REL));
-#endif
-    const QString envDir = qEnvironmentVariable("TESSERA_QML_DIR");
-    if (!envDir.isEmpty())
-        engine.addImportPath(envDir);
+    addImportPaths(engine);
 
+    marks[1] = processCpuMs();
     int loadFailed = 0;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [&] {
         loadFailed = 3;
@@ -630,7 +709,8 @@ int runApp(int argc, char **argv, const AppInfo &info)
     auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (perfEnabled() && win) {
         g_perf = new PerfMeter(win, sinceMain, execToMain);
-        g_perf->startup(double(sinceMain.nsecsElapsed()) / 1e6);
+        marks[2] = processCpuMs();
+        g_perf->startup(double(sinceMain.nsecsElapsed()) / 1e6, marks);
     }
     if (!shot)
         return app.exec();
@@ -675,6 +755,255 @@ int runApp(int argc, char **argv, const AppInfo &info)
     });
     app.exec();
     return rc;
+}
+
+} // namespace tessera
+
+// ---------------------------------------------------------------------------------------- host
+namespace {
+
+constexpr int kMaxHostArgs = 62;
+int g_hostArgc = 1;
+char *g_hostArgv[kMaxHostArgs + 2] = {nullptr};
+
+bool inputPending(int fd)
+{
+    pollfd p{fd, POLLIN | POLLHUP, 0};
+    return ::poll(&p, 1, 0) > 0;
+}
+
+// A screen like the first one of most apps, created once and thrown away: the first
+// instantiation of a type pays for its property caches, binding lookups, metatypes and the
+// text layout machinery; the app's own first page then costs about half.
+const char kWarmScene[] = R"(
+import QtQuick
+import Tessera.Kit
+Item {
+    width: 393; height: 851
+    NavigationStack {
+        anchors.fill: parent
+        initialItem: Component {
+            Page {
+                title: "Warm"
+                trailing: NavButton { iconName: "plus" }
+                InsetGroupedList {
+                    anchors.fill: parent
+                    ListSection {
+                        header: "Header"
+                        footer: "Footer"
+                        ListRow { title: "Title"; subtitle: "Subtitle"; value: "Value"; chevron: true; iconName: "info" }
+                        ListRow { title: "Switch"; showSwitch: true }
+                    }
+                }
+            }
+        }
+    }
+    Column {
+        KitButton { text: "Button" }
+        KitButton { text: "Plain"; style: "plain"; iconName: "plus" }
+        SearchField { width: 300 }
+        KitText { text: "Text" }
+        Avatar { name: "A B" }
+        SegmentedControl { }
+        TabBar { }
+    }
+}
+)";
+
+// Everything an app needs that does not depend on which app it is. `stop` is polled between
+// the steps: a launch that arrives while the host is still warming up is served at once.
+void prewarm(QQmlEngine &engine, const std::function<bool()> &stop)
+{
+    // 1. The Kit module: plugin, type registration, the singletons (KitTheme reads the
+    //    settings and builds the text styles).
+    for (const char *name : {"KitSettings", "KitTheme", "KitMotion"}) {
+        if (stop())
+            return;
+        (void)engine.singletonInstance<QObject *>(QStringLiteral("Tessera.Kit"), QLatin1String(name));
+    }
+    // 2. The compilation units of the Kit types (resolved and linked, nothing instantiated).
+    const QStringList types = QStringLiteral(TESSERA_KIT_TYPES).split(QLatin1Char(':'), Qt::SkipEmptyParts);
+    for (const QString &type : types) {
+        if (stop())
+            return;
+        QQmlComponent c(&engine);
+        c.loadFromModule(QStringLiteral("Tessera.Kit"), type);
+    }
+    if (stop())
+        return;
+    // 3. Fonts: family matching, the font files and the shaper for the text styles in use.
+    QObject *theme = engine.singletonInstance<QObject *>(QStringLiteral("Tessera.Kit"), QStringLiteral("KitTheme"));
+    const QString family = theme ? theme->property("fontFamily").toString() : QString();
+    const QString display = theme ? theme->property("displayFontFamily").toString() : QString();
+    const QString sample = QStringLiteral("Hamburgefonstiv 0123456789");
+    for (const auto &[fam, size, weight] : {std::tuple{family, 17, QFont::Normal}, std::tuple{family, 17, QFont::DemiBold},
+                                            std::tuple{family, 13, QFont::Normal}, std::tuple{family, 15, QFont::Normal},
+                                            std::tuple{display, 34, QFont::Bold}, std::tuple{display, 22, QFont::Bold}}) {
+        if (stop())
+            return;
+        QFont f(fam);
+        f.setPixelSize(size);
+        f.setWeight(weight);
+        QTextLayout layout(sample, f);
+        layout.beginLayout();
+        (void)layout.createLine();
+        layout.endLayout();
+    }
+    if (stop())
+        return;
+    if (qgetenv("TESSERA_APPHOST_SCENE") != "0") {
+        QQmlComponent c(&engine);
+        c.setData(kWarmScene, QUrl(QStringLiteral("qrc:/tessera/apphost/Warm.qml")));
+        delete c.create();
+    }
+    if (stop())
+        return;
+    // 5. The GL driver (libEGL, the DRI driver and its relocations) and the shader cache index.
+#if QT_CONFIG(opengl)
+    if (qgetenv("QT_QUICK_BACKEND") != "software" && qgetenv("TESSERA_APPHOST_GL") != "0"
+        && QGuiApplication::platformName() != QLatin1String("offscreen")
+        && QGuiApplication::platformName() != QLatin1String("minimal")) {
+        QOffscreenSurface surface;
+        surface.create();
+        QOpenGLContext context;
+        if (context.create() && context.makeCurrent(&surface))
+            context.doneCurrent();
+    }
+#endif
+}
+
+// The launch message: false when it is not one this host may serve.
+bool parseLaunch(const QByteArray &line, tessera::AppInfo *info, QStringList *argv)
+{
+    const QJsonObject o = QJsonDocument::fromJson(line).object();
+    info->module = o.value(QStringLiteral("module")).toString();
+    info->desktopId = o.value(QStringLiteral("desktopId")).toString();
+    info->title = o.value(QStringLiteral("title")).toString();
+    const QJsonArray args = o.value(QStringLiteral("argv")).toArray();
+    for (const QJsonValue &v : args)
+        argv->append(v.toString());
+    // Only app modules, by name: nothing in the message is a path the engine would load.
+    static const QRegularExpression module(QStringLiteral("^TesseraApp\\.[A-Za-z][A-Za-z0-9]*$"));
+    static const QRegularExpression id(QStringLiteral("^[A-Za-z0-9._-]+$"));
+    return module.match(info->module).hasMatch() && id.match(info->desktopId).hasMatch() && !argv->isEmpty()
+           && !argv->first().isEmpty() && argv->size() <= kMaxHostArgs;
+}
+
+// Process identity of the app: argv as Qt sees it, /proc/<pid>/comm and /proc/<pid>/cmdline.
+void becomeProcess(const QStringList &argv, char *area, size_t areaSize)
+{
+    int n = 0;
+    for (const QString &a : argv)
+        g_hostArgv[n++] = ::strdup(a.toLocal8Bit().constData());
+    g_hostArgv[n] = nullptr;
+    g_hostArgc = n;
+    const QByteArray name = QFileInfo(argv.first()).fileName().toLocal8Bit();
+    ::prctl(PR_SET_NAME, name.constData(), 0, 0, 0);
+    if (area && areaSize > 1) {
+        QByteArray cmdline;
+        for (const QString &a : argv)
+            cmdline += a.toLocal8Bit() + '\0';
+        ::memset(area, 0, areaSize);
+        ::memcpy(area, cmdline.constData(), std::min(size_t(cmdline.size()), areaSize - 1));
+    }
+}
+
+} // namespace
+
+namespace tessera {
+
+int runHost(int argc, char **argv)
+{
+    QElapsedTimer sinceMain;
+    sinceMain.start();
+    const double execToMain = perfEnabled() ? msSinceExec() : -1;
+    if (perfEnabled())
+        setDefaultEnv("QSG_RENDER_LOOP", "basic");
+    if (qEnvironmentVariableIntValue("TESSERA_APP_SOFTWARE") > 0)
+        setDefaultEnv("QT_QUICK_BACKEND", "software");
+
+    // The kernel's argument area (contiguous), rewritten when the host becomes an app; the
+    // launcher pads the command line so that it is large enough.
+    char *area = argc > 0 ? argv[0] : nullptr;
+    const size_t areaSize = argc > 0 ? size_t(argv[argc - 1] + ::strlen(argv[argc - 1]) + 1 - argv[0]) : 0;
+    const int controlFd = ::dup(STDIN_FILENO);
+    {
+        // The app must not read the control pipe as its standard input.
+        const int null = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+        if (null >= 0) {
+            ::dup2(null, STDIN_FILENO);
+            ::close(null);
+        }
+        ::fcntl(controlFd, F_SETFD, FD_CLOEXEC);
+    }
+
+    // Qt keeps a reference to argc and the argv pointer: both are replaced at the hand-over.
+    g_hostArgv[0] = ::strdup(argc > 0 ? argv[0] : "tessera-apphost");
+    QGuiApplication app(g_hostArgc, g_hostArgv);
+    QQmlApplicationEngine engine;
+    g_engine = &engine;
+    addImportPaths(engine);
+
+    int rc = 0;
+    QByteArray buffer;
+    QSocketNotifier notifier(controlFd, QSocketNotifier::Read);
+    QElapsedTimer sinceHandover;
+    const auto takeOver = [&] {
+        char chunk[4096];
+        const ssize_t n = ::read(controlFd, chunk, sizeof chunk);
+        if (n < 0 && (errno == EINTR || errno == EAGAIN))
+            return;
+        if (n > 0)
+            buffer.append(chunk, n);
+        const qsizetype eol = buffer.indexOf('\n');
+        if (eol < 0 && n > 0 && buffer.size() < 65536)
+            return; // more to come
+        notifier.setEnabled(false);
+        ::close(controlFd);
+        if (eol < 0) { // end of input without a launch: the shell is gone, or does not need us
+            QCoreApplication::exit(0);
+            return;
+        }
+        sinceHandover.start();
+        AppInfo info;
+        QStringList args;
+        if (!parseLaunch(buffer.left(eol), &info, &args)) {
+            fprintf(stderr, "tessera-apphost: refused a malformed launch message\n");
+            rc = 2;
+            QCoreApplication::exit(2);
+            return;
+        }
+        becomeProcess(args, area, areaSize);
+        app.setApplicationName(info.desktopId);
+        app.setApplicationDisplayName(info.title);
+        app.setDesktopFileName(info.desktopId);
+        app.setProperty(kExecutableProperty, args.first());
+        const double cpu = processCpuMs();
+        engine.loadFromModule(info.module, info.type);
+        if (engine.rootObjects().isEmpty()) {
+            fprintf(stderr, "tessera-app: could not load %s/%s\n", qPrintable(info.module), qPrintable(info.type));
+            rc = 3;
+            QCoreApplication::exit(3);
+            return;
+        }
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        if (perfEnabled() && win) {
+            // Times count from the hand-over; the phase marks are the CPU spent since then.
+            const double marks[3] = {0, 0, processCpuMs() - cpu};
+            g_perf = new PerfMeter(win, sinceHandover, execToMain);
+            g_perf->startup(double(sinceHandover.nsecsElapsed()) / 1e6, marks, cpu);
+        }
+    };
+    QObject::connect(&notifier, &QSocketNotifier::activated, &app, takeOver);
+
+    prewarm(engine, [controlFd] { return inputPending(controlFd); });
+    if (perfEnabled() || qEnvironmentVariableIntValue("TESSERA_APPHOST_VERBOSE") > 0) {
+        fprintf(stderr, "tessera-apphost: ready after %lld ms, %.1f ms CPU, RSS %lld kB\n",
+                static_cast<long long>(sinceMain.elapsed()), processCpuMs(), static_cast<long long>(rssKb()));
+        fflush(stderr);
+    }
+    const int execRc = app.exec();
+    return rc ? rc : execRc;
 }
 
 } // namespace tessera

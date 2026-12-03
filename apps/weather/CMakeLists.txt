@@ -1,5 +1,6 @@
 tessera_add_app(
     NAME weather
+    SUSPEND_IN_BACKGROUND
     TITLE "Weather"
     DESKTOP_ID org.tessera.Weather
     ICON assets/icon.svg

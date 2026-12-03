@@ -4,6 +4,7 @@
 #include <QAbstractListModel>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QJsonObject>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
 #include <functional>
@@ -162,12 +163,22 @@ public:
     // modules that start helpers (e.g. a URL opener): use this instead of QProcess::startDetached.
     // Returns the pid, or -1 (refused or failed; appId's launchFailed is emitted when appId is set).
     qint64 startCommand(const QStringList &argv, const QString &appId = QString());
+    // The prewarmed host program for first-party apps ("" = none): $TESSERA_APPHOST, else
+    // tessera-apphost next to the executable of an app that names its module, else in PATH.
+    QString appHostProgram() const;
+    // The launch message for AppPrewarmer when `argv` starts appId's own executable and the app
+    // can be hosted (X-Tessera-Module, no window yet); an empty object otherwise.
+    QJsonObject hostMessage(const QString &appId, const QStringList &argv) const;
     // Android package of a Waydroid desktop entry ("" when it is not one): Exec=waydroid app launch <pkg>,
     // or a desktop id "waydroid.<pkg>".
     static QString androidPackageOf(const DesktopEntry &e);
     // Tests: replace the process start (argv -> pid, -1 = failure); nullptr restores QProcess.
     using ProcessStarter = std::function<qint64(const QStringList &argv)>;
     void setProcessStarter(ProcessStarter starter) { m_starter = std::move(starter); }
+    // Tests: let a ready AppPrewarmer host take launches although a process starter is set.
+    void setHostInTests(bool on) { m_hostInTests = on; }
+    // The environment a prewarmed host is started with: that of every edge-to-edge app.
+    QStringList hostEnvironment() const;
     int pendingLaunchMs() const { return m_pendingLaunchMs; }
     void setPendingLaunchMs(int ms);
     // Desktop names OnlyShowIn/NotShowIn are matched against: $XDG_CURRENT_DESKTOP (':' list) + "Tessera".
@@ -217,6 +228,7 @@ private:
     QHash<QString, Pending> m_pending;
     int m_pendingLaunchMs = 20000;
     ProcessStarter m_starter;
+    bool m_hostInTests = false;
     QFileSystemWatcher *m_watcher = nullptr;
     QTimer m_reloadTimer;
     struct Usage {

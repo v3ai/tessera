@@ -639,19 +639,58 @@ Item {
     }
     property var splashIcon: ({ cx: 0, cy: 0, s: 0.2, r: 12 })
     // The window is mapped: fade the splash out (mock windows are ready at once).
+    // The card's `ready` is watched directly, so the fade starts in the frame the
+    // first buffer arrives; the timer covers a card that does not exist yet when
+    // the window attaches.
+    function splashCheck() {
+        if (splashAppId === "" || heroId < 0 || settleAction !== "")
+            return
+        const c = cardOfWindow(heroId)
+        if (!c || !c.ready)
+            return
+        splashTimeout.stop()
+        animate(sSplash, 0)
+        settleAction = "idle"
+        Qt.callLater(checkSettled)
+        snapshotTimer.windowId = heroId
+        snapshotTimer.appId = splashAppId
+        snapshotTimer.tries = 0
+        snapshotTimer.restart()
+    }
     Timer {
         id: splashReady
         interval: 40
         repeat: true
         running: root.splashAppId !== "" && root.heroId >= 0 && root.settleAction === ""
+        onTriggered: root.splashCheck()
+    }
+    Connections {
+        target: splashReady.running ? root.cardOfWindow(root.heroId) : null
+        ignoreUnknownSignals: true
+        function onReadyChanged() { root.splashCheck() }
+    }
+    // A cold start that came through the splash: once the app has had time to
+    // load and draw its first screen, keep a picture of it for the splash of its
+    // next cold start. Only while it is still the app on screen, at rest.
+    property int snapshotDelayMs: 1500
+    Timer {
+        id: snapshotTimer
+        objectName: "snapshotTimer"
+        property int windowId: -1
+        property string appId: ""
+        property int tries: 0
+        interval: root.snapshotDelayMs
         onTriggered: {
-            const c = root.cardOfWindow(root.heroId)
-            if (!c || !c.ready)
+            const c = root.cardOfWindow(windowId)
+            // Still zooming (a slow start, a long spring): look again shortly.
+            if (c && root.mode === "opening" && root.heroId === windowId && ++tries < 40) {
+                restart()
                 return
-            splashTimeout.stop()
-            root.animate(sSplash, 0)
-            root.settleAction = "idle"
-            Qt.callLater(root.checkSettled)
+            }
+            if (!c || !c.ready || root.mode !== "idle" || ShellState.locked || ShellState.switcherOpen
+                    || AppWindowModel.activeWindowId !== windowId || AppWindowModel.window(windowId).appId !== appId)
+                return
+            LaunchSnapshots.capture(c.surfaceItem, appId, ShellState.darkMode)
         }
     }
     property int splashTimeoutMs: 5000
@@ -866,6 +905,24 @@ Item {
                 anchors.centerIn: parent
                 appId: root.splashAppId
                 size: 88
+                opacity: 1 - splashShot.opacity
+            }
+            // The app's first screen as it looked after its last cold start
+            // (LaunchSnapshots): the card grows out of the icon as before and
+            // turns into the picture once it is large enough that the picture's
+            // square corners do not show; the first real frame then fades in
+            // over it like over the plain card.
+            Image {
+                id: splashShot
+                objectName: "splashSnapshot"
+                anchors.fill: parent
+                readonly property bool shown: status === Image.Ready
+                source: root.splashAppId !== "" && LaunchSnapshots.revision >= 0
+                        ? LaunchSnapshots.source(root.splashAppId, ShellState.darkMode) : ""
+                asynchronous: true
+                cache: false
+                visible: shown
+                opacity: shown ? Motion.clamp((root.heroS - 0.45) / 0.3, 0, 1) : 0
             }
         }
 

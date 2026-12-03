@@ -27,6 +27,16 @@ the runner's `TESSERA_APP_PERF=1` mode and prints the median of N runs, one JSON
 
 Script steps are the screenshot steps (apps/README.md) plus `{"perf":"begin"}`,
 `{"perf":"end","label":"x"}` and `{"flick":{"objectName":"list","vx":0,"vy":-5000}}`.
+After the startup line comes a `content` line: `mainToContentMs` is the last frame before the app
+went quiet for 300 ms (data loaded and shown, images decoded, entry animations over; `settled`
+is false when it never did within 5 s, e.g. a running clock hand), `interactiveMs` the first
+moment the GUI thread had nothing left to do after the first frame, `startupFrames` how many
+frames it took. `TESSERA_APP_PERF_EXIT=1` exits after the first frame, `=2` after the content
+line. `cpuAt*Ms` in the startup line are process CPU times at the phase marks (QGuiApplication,
+engine, Main.qml created): they barely change on a loaded machine, unlike the wall clock.
+Launch latency under the shell, exec against the prewarmed host: `apps/tools/launch-bench.py`
+(../runner/README.md).
+
 On the phone: `TESSERA_APP_PERF=1 tessera-app-notes` prints the startup line (and the render loop
 is the basic one while it is set, so frame numbers are comparable).
 

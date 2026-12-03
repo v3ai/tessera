@@ -4,6 +4,7 @@ set_source_files_properties(qml/NotesTheme.qml PROPERTIES QT_QML_SINGLETON_TYPE 
 
 tessera_add_app(
     NAME notes
+    SUSPEND_IN_BACKGROUND
     TITLE "Notes"
     DESKTOP_ID org.tessera.Notes
     ICON assets/icon.svg

@@ -13,7 +13,8 @@ apps/
   kit/                  Tessera.Kit: the QML component toolkit + the app runner (README inside)
   _template/            copy me (apps/tools/new-app.sh does it for you)
   kitgallery/           every Kit component, live; screenshots in kitgallery/screens
-  tools/                app-shot.sh, app-perf.sh (frame cost / startup, apps/kit/perf/README.md), new-app.sh, run-nested-app.sh
+  tools/                app-shot.sh, app-perf.sh (frame cost / startup, apps/kit/perf/README.md), new-app.sh, run-nested-app.sh,
+                        launch-bench.py (launch latency in the nested shell: exec vs the prewarmed host)
   tests/                tst_discovery.cpp: built .desktop files show up in the shell's AppModel
   <name>/               one app each
 ```
@@ -69,6 +70,14 @@ development point it at the build tree:
 ```sh
 TESSERA_APPLICATIONS_DIRS=$PWD/build/share/applications scripts/run-dev.sh   # real apps, no mock list
 ```
+
+**Fast start.** Under the shell an app is normally not exec'd: the shell keeps one idle
+`tessera-apphost` that has Qt and the Kit loaded and turns it into the app (about a third of
+the time to the first frame). Your app needs nothing for that, but must not rely on code that
+runs before `QGuiApplication` exists, and must take its own executable path from
+`qApp->property("tesseraAppExecutable")` rather than `applicationFilePath()`. Details, the
+`NO_PREWARM` opt-out and `SUSPEND_IN_BACKGROUND` (let the shell stop the app while it is out of
+sight): [kit/runner/README.md](kit/runner/README.md) and the header of `cmake/TesseraApp.cmake`.
 
 Setting `TESSERA_APPLICATIONS_DIRS` turns the mock app list off. ctest `apps.discovery` checks that
 every built `.desktop` is listed by `AppModel`, has an executable `Exec`, an SVG icon and Categories.

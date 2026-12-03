@@ -3,6 +3,7 @@ set_source_files_properties(qml/ContactsTokens.qml PROPERTIES QT_QML_SINGLETON_T
 
 tessera_add_app(
     NAME contacts
+    SUSPEND_IN_BACKGROUND
     TITLE "Contacts"
     DESKTOP_ID org.tessera.Contacts
     ICON assets/icon.svg
