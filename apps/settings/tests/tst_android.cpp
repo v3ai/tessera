@@ -41,6 +41,8 @@ class FakeAndroid : public QObject
     Q_PROPERTY(QString State READ state)
     Q_PROPERTY(QString Variant READ variant)
     Q_PROPERTY(QString Error READ error)
+    Q_PROPERTY(bool Enabled READ enabled)
+    Q_PROPERTY(bool Bundled READ bundled)
 public:
     explicit FakeAndroid(QDBusConnection bus)
         : m_bus(bus)
@@ -49,6 +51,10 @@ public:
     QString state() const { return m_state; }
     QString variant() const { return m_variant; }
     QString error() const { return m_error; }
+    bool enabled() const { return m_enabled; }
+    bool bundled() const { return m_bundled; }
+    bool m_enabled = true;
+    bool m_bundled = true;
     // Like the shell: StateChanged first, then PropertiesChanged with State and Error.
     void fail(const QString &why)
     {
@@ -99,7 +105,16 @@ public Q_SLOTS:
     Q_SCRIPTABLE void StartSession()
     {
         calls << QStringLiteral("StartSession");
-        setState(QStringLiteral("running"));
+        if (m_enabled)
+            setState(QStringLiteral("running"));
+    }
+    Q_SCRIPTABLE void SetEnabled(bool on)
+    {
+        calls << QStringLiteral("SetEnabled %1").arg(on ? "true" : "false");
+        m_enabled = on;
+        if (!on && m_state == QLatin1String("running"))
+            setState(QStringLiteral("stopped"));
+        propsChanged({{QStringLiteral("Enabled"), on}});
     }
     Q_SCRIPTABLE void StopSession()
     {
@@ -152,7 +167,53 @@ private Q_SLOTS:
     {
         AndroidService s(makeMockAndroidBackend());
         QVERIFY(s.available());
+        // Out of the box: set up from the system that came with the phone, on, not running.
+        QCOMPARE(s.state(), QStringLiteral("stopped"));
+        QCOMPARE(s.variant(), QStringLiteral("vanilla"));
+        QVERIFY(s.installed());
+        QVERIFY(s.enabled());
+        QVERIFY(s.bundled());
+        QVERIFY(labels(s).contains(QStringLiteral("F-Droid")));
+        // Off stops Android and keeps it from starting; on again and it starts.
+        s.start();
+        QTRY_COMPARE(s.state(), QStringLiteral("running"));
+        QTRY_COMPARE(s.busy(), QString());
+        s.setEnabled(false);
+        QVERIFY(!s.enabled());
+        QCOMPARE(s.state(), QStringLiteral("stopped"));
+        QTRY_COMPARE(s.busy(), QString());
+        QSignalSpy refused(&s, &AndroidService::finished);
+        s.start();
+        QTRY_COMPARE(refused.count(), 1);
+        QCOMPARE(refused.first().at(1).toBool(), false);
+        QCOMPARE(s.state(), QStringLiteral("stopped"));
+        s.setEnabled(true);
+        QTRY_COMPARE(s.busy(), QString());
+        QVERIFY(s.enabled());
+        // Setting up again from the phone's own system is quick, says so, and keeps the apps.
+        const int appsBefore = s.apps().size();
+        QStringList messages;
+        connect(&s, &AndroidService::progressChanged, &s, [&] { if (!s.progressMessage().isEmpty()) messages << s.progressMessage(); });
+        s.setup(QStringLiteral("vanilla"));
+        QTRY_COMPARE(s.state(), QStringLiteral("installing"));
+        QTRY_COMPARE_WITH_TIMEOUT(s.state(), QStringLiteral("stopped"), 3000);
+        QVERIFY(!messages.isEmpty());
+        for (const QString &m : messages)
+            QVERIFY2(!m.contains(QStringLiteral("Download")), qPrintable(m));
+        QCOMPARE(s.apps().size(), appsBefore);
+        QTRY_COMPARE(s.busy(), QString());
+
+        // A phone without the bundled system: nothing is set up until the user asks (a download).
+        s.mockReset(QStringLiteral("not-installed"));
+        QVERIFY(s.available());
+    }
+
+    void mockDownloadSetup()
+    {
+        AndroidService s(makeMockAndroidBackend());
+        s.backendForTests()->reset(QStringLiteral("not-installed"), QString());
         QCOMPARE(s.state(), QStringLiteral("not-installed"));
+        QVERIFY(!s.bundled());
         QVERIFY(!s.installed());
         s.setup(QStringLiteral("nonsense"));          // only the two variants exist
         QCOMPARE(s.busy(), QString());
@@ -278,6 +339,21 @@ private Q_SLOTS:
         QVERIFY(bus.registerService(QStringLiteral("org.tessera.Android1")));
         QTRY_VERIFY(s.available());
         QTRY_COMPARE(s.state(), QStringLiteral("not-installed"));
+        // What the shell says about on/off and the bundled system.
+        QTRY_VERIFY(s.bundled());
+        QVERIFY(s.enabled());
+        {
+            QSignalSpy toggled(&s, &AndroidService::finished);
+            s.setEnabled(false);
+            QTRY_COMPARE(toggled.count(), 1);
+            QVERIFY(toggled.first().at(1).toBool());
+            QCOMPARE(toggled.first().at(0).toString(), QStringLiteral("enable"));
+            QTRY_VERIFY(!s.enabled());
+            QVERIFY(fake.calls.contains(QStringLiteral("SetEnabled false")));
+            s.setEnabled(true);
+            QTRY_VERIFY(s.enabled());
+            QTRY_COMPARE(s.busy(), QString());
+        }
 
         // Setup: the call, then progress and state arrive as signals.
         QSignalSpy done(&s, &AndroidService::finished);

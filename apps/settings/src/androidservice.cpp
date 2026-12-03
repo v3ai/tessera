@@ -25,7 +25,9 @@ const QString kUnavailable = QStringLiteral("Android apps unavailable");
 
 // ---------------------------------------------------------------- mock
 
-// A container that sets itself up in about two seconds, starts in 0.6 s and holds three apps.
+// A container that sets itself up in about two seconds (from the phone's own images: half a second),
+// starts in 0.6 s and holds three apps. Without TESSERA_MOCK_ANDROID it is what a phone is out of the
+// box: set up from the images that came with it, not running, F-Droid there.
 class MockAndroid : public AndroidBackend
 {
 public:
@@ -34,10 +36,15 @@ public:
         m_tick.setInterval(100);
         connect(&m_tick, &QTimer::timeout, this, [this] { step(); });
         // Screenshots: TESSERA_MOCK_ANDROID=absent | <state>[:<variant>] starts the fake in that state
-        // ("installing:gapps:40" also sets the progress).
+        // ("installing:gapps:40" also sets the progress; a fourth field "bundled" = the Android system
+        // came with the phone).
         const QStringList env = qEnvironmentVariable("TESSERA_MOCK_ANDROID").split(QLatin1Char(':'));
-        if (!env.first().isEmpty()) {
+        if (env.first().isEmpty()) {
+            reset(QStringLiteral("stopped"), QStringLiteral("vanilla"));
+            m_bundled = true;
+        } else {
             reset(env.first(), env.value(1));
+            m_bundled = env.value(3) == QLatin1String("bundled");
             if (m_state == QLatin1String("installing")) {
                 m_percent = env.value(2).toInt();
                 QTimer::singleShot(0, this, [this] { Q_EMIT progress(m_percent, QStringLiteral("Downloading the Android system…")); });
@@ -48,21 +55,43 @@ public:
     QString state() const override { return m_state; }
     QString variant() const override { return m_variant; }
     QList<AndroidApp> apps() const override { return m_apps; }
+    bool enabled() const override { return m_enabled; }
+    void setEnabled(bool on) override
+    {
+        m_enabled = on;
+        if (!on && (m_state == QLatin1String("running") || m_state == QLatin1String("starting")))
+            m_state = QStringLiteral("stopped");
+        Q_EMIT changed();
+        later(QStringLiteral("enable"), true, QString());
+    }
+    bool bundled() const override { return m_bundled; }
+    void setBundled(bool on) override
+    {
+        m_bundled = on;
+        Q_EMIT changed();
+    }
     void setup(const QString &variant) override
     {
-        if (m_state != QLatin1String("not-installed") && m_state != QLatin1String("error")) {
-            later(QStringLiteral("setup"), false, QStringLiteral("Android apps are already set up"));
+        // Like the shell: not while Android runs; setting up again (another system, a repair) is fine.
+        if (m_state == QLatin1String("running") || m_state == QLatin1String("starting") || m_state == QLatin1String("installing")) {
+            later(QStringLiteral("setup"), false, QStringLiteral("Stop Android first"));
             return;
         }
+        m_keepApps = m_state == QLatin1String("stopped");
         m_variant = variant;
         m_percent = 0;
+        m_local = m_bundled && variant == QLatin1String("vanilla");
         set(QStringLiteral("installing"));
-        Q_EMIT progress(0, QStringLiteral("Downloading the Android system…"));
+        Q_EMIT progress(0, m_local ? QStringLiteral("Preparing Android…") : QStringLiteral("Downloading the Android system…"));
         m_tick.start();
         later(QStringLiteral("setup"), true, QString());    // Setup() itself returns at once
     }
     void startSession() override
     {
+        if (!m_enabled) {
+            later(QStringLiteral("start"), false, QStringLiteral("Android apps are turned off"));
+            return;
+        }
         if (m_state != QLatin1String("stopped") && m_state != QLatin1String("error")) {
             later(QStringLiteral("start"), m_state == QLatin1String("running"), QString());
             return;
@@ -113,6 +142,8 @@ public:
     {
         m_tick.stop();
         m_failSetup.clear();
+        m_enabled = true;
+        m_bundled = false;
         m_error = state == QLatin1String("error") ? QStringLiteral("Could not reach the Android download server. Check the internet connection.") : QString();
         m_available = state != QLatin1String("absent");
         m_state = m_available ? state : QString();
@@ -141,7 +172,7 @@ private:
     }
     void step()
     {
-        m_percent = std::min(100, m_percent + 5);
+        m_percent = std::min(100, m_percent + (m_local ? 20 : 5));
         if (!m_failSetup.isEmpty() && m_percent >= 20) {
             // Like the shell: the state turns to "error" and says why.
             m_tick.stop();
@@ -152,13 +183,16 @@ private:
             Q_EMIT finished(QStringLiteral("setup"), false, m_error);
             return;
         }
-        const QString msg = m_percent < 70 ? QStringLiteral("Downloading the Android system…")
+        const QString msg = m_local ? QStringLiteral("Preparing Android…")
+                            : m_percent < 70 ? QStringLiteral("Downloading the Android system…")
                             : m_percent < 95 ? QStringLiteral("Unpacking…")
                                              : QStringLiteral("Starting Android for the first time…");
         Q_EMIT progress(m_percent, msg);
         if (m_percent >= 100) {
             m_tick.stop();
-            if (m_variant == QLatin1String("vanilla"))
+            if (m_keepApps)
+                ; // setting up again keeps the apps
+            else if (m_variant == QLatin1String("vanilla"))
                 m_apps = {{QStringLiteral("org.fdroid.fdroid"), QStringLiteral("F-Droid"), QStringLiteral("waydroid.org.fdroid.fdroid.desktop")}};
             set(QStringLiteral("stopped"));
         }
@@ -172,6 +206,10 @@ private:
     QList<AndroidApp> m_apps;
     int m_percent = 0;
     bool m_available = true;
+    bool m_enabled = true;
+    bool m_bundled = false;
+    bool m_local = false;    // the setup that runs uses the phone's own images
+    bool m_keepApps = false;
 };
 
 // ---------------------------------------------------------------- org.tessera.Android1
@@ -218,6 +256,10 @@ public:
     QString variant() const override { return m_variant; }
     QString error() const override { return m_state == QLatin1String("error") ? m_error : QString(); }
     QList<AndroidApp> apps() const override { return m_apps; }
+    // A shell without these properties: on, nothing bundled.
+    bool enabled() const override { return m_enabled; }
+    bool bundled() const override { return m_bundled; }
+    void setEnabled(bool on) override { call(QStringLiteral("enable"), QStringLiteral("SetEnabled"), {on}, 60000); }
 
     void setup(const QString &variant) override { call(QStringLiteral("setup"), QStringLiteral("Setup"), {variant}, 60000); }
     void startSession() override { call(QStringLiteral("start"), QStringLiteral("StartSession"), {}, 120000); }
@@ -264,6 +306,8 @@ private:
             m_setupFailed = false;
             m_variant.clear();
             m_apps.clear();
+            m_enabled = true;
+            m_bundled = false;
         }
         Q_EMIT changed();
         if (on)
@@ -305,6 +349,14 @@ private:
         }
         if (props.contains(QStringLiteral("Variant"))) {
             m_variant = props.value(QStringLiteral("Variant")).toString();
+            any = true;
+        }
+        if (props.contains(QStringLiteral("Enabled"))) {
+            m_enabled = props.value(QStringLiteral("Enabled")).toBool();
+            any = true;
+        }
+        if (props.contains(QStringLiteral("Bundled"))) {
+            m_bundled = props.value(QStringLiteral("Bundled")).toBool();
             any = true;
         }
         if (any)
@@ -391,6 +443,8 @@ private:
     QList<AndroidApp> m_apps;
     bool m_owner = false;
     bool m_setupFailed = false;
+    bool m_enabled = true;
+    bool m_bundled = false;
 };
 
 } // namespace
@@ -485,6 +539,18 @@ void AndroidService::stop()
 {
     if (begin(QStringLiteral("stop")))
         m_b->stopSession();
+}
+
+void AndroidService::setEnabled(bool on)
+{
+    if (on != enabled() && begin(QStringLiteral("enable")))
+        m_b->setEnabled(on);
+}
+
+void AndroidService::mockSetBundled(bool bundled)
+{
+    if (m_mock)
+        m_b->setBundled(bundled);
 }
 
 void AndroidService::removeApp(const QString &package)

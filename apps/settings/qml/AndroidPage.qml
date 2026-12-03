@@ -2,8 +2,10 @@ import QtQuick
 import Tessera.Kit
 import "Glyphs.js" as Glyphs
 
-// Settings > Android Apps: set up the Android container (with or without Google Play), start and stop
-// it, list and remove the Android apps installed in it. Everything goes through AndroidService
+// Settings > Android Apps. Out of the box Android is ready (its system, without Google, comes with the
+// phone) and on: the page says so and offers turning Android apps off, stopping Android now, adding
+// Google Play (a download), setting the system up again, and removing apps. Without the bundled system
+// it offers the setup with a download as before. Everything goes through AndroidService
 // (org.tessera.Android1 in the shell; a mock in TESSERA_MOCK=1). Without the service the page says so.
 Page {
     id: page
@@ -19,16 +21,19 @@ Page {
         return v === "gapps" ? "With Google Play" : (v === "vanilla" ? "Without Google" : "")
     }
     function stateText(s) {
+        if (!AndroidService.enabled)
+            return "Off"
         switch (s) {
         case "running": return "Running"
         case "starting": return "Starting…"
-        case "stopped": return "Stopped"
+        case "stopped": return "Ready"
         case "error": return "Not Working"
         default: return ""
         }
     }
-    function beginSetup() {
-        page.chosen = "vanilla"
+    // The setup sheet, with `variant` picked ("" = without Google).
+    function beginSetup(variant) {
+        page.chosen = variant === "gapps" ? "gapps" : "vanilla"
         setupSheet.present("large")
     }
     function confirmRemove(app) {
@@ -47,6 +52,7 @@ Page {
             }
             KitHaptics.notification(KitHaptics.Error)
             failure.title = op === "setup" ? "Couldn’t Set Up Android Apps"
+                          : op === "enable" ? "Couldn’t Change Android Apps"
                           : op === "remove" ? "Couldn’t Remove the App"
                           : op === "start" ? "Couldn’t Start Android" : "Something Went Wrong"
             failure.message = message
@@ -127,8 +133,9 @@ Page {
         Hint {
             visible: AndroidService.available && page.st === "not-installed"
             mode: "footer"
-            text: AndroidService.available && page.st === "not-installed"
-                  ? "Setup downloads the Android system (several hundred megabytes). Connect to Wi-Fi first." : ""
+            text: !(AndroidService.available && page.st === "not-installed") ? ""
+                  : AndroidService.bundled ? "The Android system is part of this phone’s software. Setting it up takes a moment and needs no download."
+                  : "Setup downloads the Android system (several hundred megabytes). Connect to Wi-Fi first."
         }
 
         // ------------------------------------------------ setup failed: why, and again
@@ -182,13 +189,13 @@ Page {
         ListSection {
             visible: AndroidService.installed
             ListRow {
-                objectName: "androidRunning"
-                title: "Android"
+                objectName: "androidEnabled"
+                title: "Android Apps"
                 subtitle: page.stateText(page.st)
                 showSwitch: true
-                checked: page.running
-                enabled: AndroidService.busy === "" && page.st !== "starting"
-                onToggled: (on) => { KitHaptics.selection(); if (on) AndroidService.start(); else AndroidService.stop() }
+                checked: AndroidService.enabled
+                enabled: AndroidService.busy === ""
+                onToggled: (on) => { KitHaptics.selection(); AndroidService.setEnabled(on) }
             }
             ListRow {
                 objectName: "androidVariant"
@@ -196,13 +203,50 @@ Page {
                 value: page.variantName(AndroidService.variant)
                 selectable: false
             }
+            ButtonRow {
+                objectName: "androidStop"
+                visible: page.running
+                text: "Stop Android Now"
+                enabled: AndroidService.busy === ""
+                onClicked: { KitHaptics.selection(); AndroidService.stop() }
+            }
         }
         Hint {
+            objectName: "androidStateHint"
             visible: AndroidService.installed
             mode: "footer"
             text: !AndroidService.installed ? ""
-                  : page.st === "error" ? "Android stopped working. Turn it on again to retry."
-                  : "Android starts by itself when you open one of its apps. Turn it off to save power and memory."
+                  : !AndroidService.enabled ? "Android apps are off: Android does not run and its apps do not open. The apps and their data are kept."
+                  : page.st === "error" ? "Android stopped working. Open an Android app to try again, or set the system up again below."
+                  : "Android starts when you open one of its apps and stops by itself a few minutes after the last one is closed. In between it uses no memory."
+        }
+
+        // ------------------------------------------------ the system: Google Play, set up again
+        ListSection {
+            visible: AndroidService.installed
+            ButtonRow {
+                objectName: "androidChange"
+                text: AndroidService.variant === "gapps" ? "Change Android System…" : "Add Google Play…"
+                enabled: AndroidService.busy === "" && !page.running && AndroidService.enabled
+                onClicked: page.beginSetup(AndroidService.variant === "gapps" ? "vanilla" : "gapps")
+            }
+            ButtonRow {
+                objectName: "androidReset"
+                text: "Set Up Android Again…"
+                enabled: AndroidService.busy === "" && !page.running && AndroidService.enabled
+                onClicked: resetSheet.present()
+            }
+        }
+        Hint {
+            objectName: "androidSystemHint"
+            visible: AndroidService.installed
+            mode: "footer"
+            text: !AndroidService.installed ? ""
+                  : page.running ? "Stop Android to change its system."
+                  : AndroidService.variant === "gapps" ? "Google Play was downloaded to this phone. The system without Google "
+                    + (AndroidService.bundled ? "is still here; going back to it needs no download." : "can be downloaded instead.")
+                  : AndroidService.bundled ? "The Android system without Google is part of this phone’s software and is updated with it. Google Play is an extra download of about 1 GB."
+                  : "Google Play is a separate download of about 1 GB."
         }
 
         Hint { visible: AndroidService.installed; mode: "header"; text: "Installed Apps" }
@@ -259,19 +303,20 @@ Page {
         }
         InsetGroupedList {
             anchors.fill: parent
-            Hint { text: "Choose the Android system to install. You can set it up again later to switch." }
+            Hint { text: "Choose the Android system to use. You can switch again later; your Android apps are kept." }
             ListSection {
                 ListRow {
                     objectName: "variant-vanilla"
                     title: "Without Google"
-                    subtitle: "Open-source Android. Get apps from F-Droid or APK files."
+                    subtitle: AndroidService.bundled ? "Open-source Android, already on this phone: no download. Get apps from F-Droid or APK files."
+                                                     : "Open-source Android. Get apps from F-Droid or APK files."
                     checkmark: page.chosen === "vanilla"
                     onClicked: { page.chosen = "vanilla"; KitHaptics.selection() }
                 }
                 ListRow {
                     objectName: "variant-gapps"
                     title: "With Google Play"
-                    subtitle: "Adds Google Play services and the Play Store. Needs a Google account."
+                    subtitle: "Adds Google Play services and the Play Store. A download of about 1 GB; needs a Google account."
                     checkmark: page.chosen === "gapps"
                     onClicked: { page.chosen = "gapps"; KitHaptics.selection() }
                 }
@@ -282,6 +327,18 @@ Page {
                 text: "Some apps check that they run on a certified phone. Banking and payment apps, and streaming apps that protect their videos (DRM), may refuse to start or to play here, with either choice. Google Play does not make this phone certified."
             }
         }
+    }
+
+    ActionSheet {
+        id: resetSheet
+        objectName: "androidResetSheet"
+        anchors.fill: parent
+        title: "Set Up Android Again?"
+        message: AndroidService.bundled && AndroidService.variant !== "gapps"
+                 ? "The Android system is set up again from this phone’s software. Nothing is downloaded; your Android apps and their data are kept."
+                 : "The Android system is downloaded and set up again. Your Android apps and their data are kept."
+        actions: [{ text: "Set Up Again" }]
+        onTriggered: (i) => { if (i === 0) AndroidService.setup(AndroidService.variant === "gapps" ? "gapps" : "vanilla") }
     }
 
     ActionSheet {

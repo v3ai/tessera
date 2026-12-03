@@ -30,6 +30,11 @@ public:
     virtual QString variant() const = 0;        // "vanilla" | "gapps" | ""
     // Why the state is "error", as a sentence for the user ("" otherwise or when unknown).
     virtual QString error() const { return QString(); }
+    // Android apps are turned on (the default). Off: Android does not run and its apps do not open.
+    virtual bool enabled() const { return true; }
+    virtual void setEnabled(bool) {}
+    // The Android system (without Google) is part of this phone's software: "vanilla" needs no download.
+    virtual bool bundled() const { return false; }
     virtual QList<AndroidApp> apps() const = 0;
     // Each answers with finished(op, ok, message); op is "setup", "start", "stop", "remove", "install".
     virtual void setup(const QString &variant) = 0;
@@ -42,6 +47,8 @@ public:
     virtual void reset(const QString &, const QString &) {}
     // Mock only: the setup that is running, or the next one, fails with this message.
     virtual void failSetup(const QString &) {}
+    // Mock only: the Android system is / is not part of the phone's software.
+    virtual void setBundled(bool) {}
 Q_SIGNALS:
     void changed();
     void progress(int percent, const QString &message);
@@ -71,6 +78,10 @@ class AndroidService : public QObject
     Q_PROPERTY(QString lastError READ lastError NOTIFY changed)
     // A setup that failed and left nothing installed: lastError says why, setup() tries again.
     Q_PROPERTY(bool setupFailed READ setupFailed NOTIFY changed)
+    // Android apps are on (default). setEnabled(false) stops Android and keeps it from starting.
+    Q_PROPERTY(bool enabled READ enabled NOTIFY changed)
+    // The Android system without Google is part of the phone's software: setting it up needs no download.
+    Q_PROPERTY(bool bundled READ bundled NOTIFY changed)
     Q_PROPERTY(bool mock READ mock CONSTANT)
 
 public:
@@ -88,11 +99,14 @@ public:
     QString busy() const { return m_busy; }
     QString lastError() const { return !m_error.isEmpty() ? m_error : m_b->available() ? m_b->error() : QString(); }
     bool setupFailed() const { return state() == QLatin1String("error") && !installed(); }
+    bool enabled() const { return m_b->enabled(); }
+    bool bundled() const { return m_b->available() && m_b->bundled(); }
     bool mock() const { return m_mock; }
 
     Q_INVOKABLE void setup(const QString &variant);
     Q_INVOKABLE void start();
     Q_INVOKABLE void stop();
+    Q_INVOKABLE void setEnabled(bool on);
     Q_INVOKABLE void removeApp(const QString &package);
     Q_INVOKABLE void installApk(const QString &path);
     Q_INVOKABLE void refresh() { m_b->refresh(); }
@@ -100,6 +114,8 @@ public:
     // Mock only (tests, screenshots): put the fake container into a state; "absent" = no service.
     Q_INVOKABLE void mockReset(const QString &state, const QString &variant = QString());
     Q_INVOKABLE void mockFailSetup(const QString &message);
+    Q_INVOKABLE void mockSetBundled(bool bundled);
+    settingsapp::AndroidBackend *backendForTests() const { return m_b.get(); }
 
 Q_SIGNALS:
     void changed();

@@ -69,7 +69,7 @@ In mock mode (`TESSERA_MOCK=1`, screenshot runs) `PrefsStore` is memory-only: no
 | `AppCatalog` | scans `.desktop` files (visible apps), icons resolved from hicolor / pixmaps (`AppCatalog.icon(id)`) | 7 apps Tessera ships (names and icons from the built `.desktop` files) |
 | `StorageService` | `QStorageInfo` + folder sizes on a worker thread: Apps (per-app data folders), Photos, Media, Documents, System, Other | fixed 128 GB split |
 | `TimeService` | systemd-timedated | Europe/Amsterdam, records calls |
-| `AndroidService` | `org.tessera.Android1` on the session bus (object `/org/tessera/Android1`, exported by modules/android in the shell): properties `State`, `Variant`, methods `Setup(s)`, `StartSession`, `StopSession`, `ListApps -> a(sss)`, `RemoveApp(s) -> (b, s)`, `InstallApk(s) -> (b, s)`, signals `SetupProgress(i, s)`, `StateChanged(s)`, `AppsChanged`. Every call is asynchronous; a `QDBusServiceWatcher` follows the service coming and going, and without it the page says "Android apps unavailable" | starts `not-installed`; setup runs 0..100 % in about 2 s, start takes 0.6 s, three apps. `TESSERA_MOCK_ANDROID=absent \| <state>[:<variant>[:<percent>]]` starts it in another state (screenshots) |
+| `AndroidService` | `org.tessera.Android1` on the session bus (object `/org/tessera/Android1`, exported by modules/android in the shell): properties `State`, `Variant`, `Error`, `Enabled`, `Bundled` (a shell without the last two counts as on / nothing bundled), methods `Setup(s)`, `SetEnabled(b)`, `StartSession`, `StopSession`, `ListApps -> a(sss)`, `RemoveApp(s) -> (b, s)`, `InstallApk(s) -> (b, s)`, signals `SetupProgress(i, s)`, `StateChanged(s)`, `AppsChanged`. Every call is asynchronous; a `QDBusServiceWatcher` follows the service coming and going, and without it the page says "Android apps unavailable" | starts as a phone is out of the box: `stopped`, `vanilla`, bundled, on, three apps; a setup with a download runs 0..100 % in about 2 s, one from the bundled system in half a second, start takes 0.6 s. `TESSERA_MOCK_ANDROID=absent \| <state>[:<variant>[:<percent>[:bundled]]]` starts it in another state (screenshots); `mockReset(state, variant)` + `mockSetBundled(bool)` in tests |
 | `AuthClient` | `org.tessera.Auth1` on the session bus (docs/specs/biometrics.md 3.3): `GetState`/`StateChanged(a{sv})`, `VerifyPasscode -> (b, s token, i retryAfter)`, `ChangePasscode(old, new, kind) -> (b, s error)`, `SetPasscodeEnabled`, `SetFaceOptions`, `ResetFace` (token), `EnrolBegin/NextScan/Cancel/Commit` with the unicast `EnrolProgress` / `EnrolPreview` / `EnrolFinished`. All calls asynchronous; the page token lives 290 s and is forgotten when the page closes; preview JPEGs go to `image://face/preview/<serial>` (memory only). While nothing owns Auth1 it falls back to the pbkdf2 record through `PasscodeStore` (no face unlock, no account password) | code `123456`, 6 digits, face available; scripted enrolment (2 s per scan, a generated gradient preview). `TESSERA_MOCK_PASSCODE=1` passcode on, `TESSERA_MOCK_FACE=1` enrolled and on, `TESSERA_MOCK_LEGACY_PASSCODE=1` the "Update Passcode" banner; `AuthClient.mockReset({...})` in tests |
 | `SearchHistory` | the last 6 opened search results in the app's data folder (`search.json`) | memory only |
 
@@ -157,8 +157,12 @@ screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
   shakes, the account-password footer; search by "4 digit"), Update Passcode, face rows absent without face support, enrolment to Done
   turns Phone Unlock on, enrolment errors and cancel, Reset, Require Blink off and Open on Match on need the token,
   Require Passcode stored, deep link.
-* `tst_androidpage.qml`: "Android apps unavailable" without the service, setup with the variant choice and progress,
-  start/stop and removing an app, deep link and search.
+* `tst_androidpage.qml`: "Android apps unavailable" without the service; ready out of the box (on, "Ready", F-Droid
+  listed, no setup) and turning Android apps off and on; adding Google Play (a download) and going back to the
+  bundled system (none); setting up again; setup with the variant choice and progress on a phone without the
+  bundled system; Stop Android Now and removing an app; deep link and search. Screens `android.png`,
+  `android-dark.png`, `android-off.png`, `android-google.png` (default mock; `android-off`: tap the switch,
+  `android-google`: `androidPage.beginSetup("gapps")`).
 * `tst_auth`: weak-code list and format rules, mock lockout table and enrolment script, the legacy fallback, and the
   Auth1 client against a fake Auth1 on a private bus (state, verify, change, token errors, unicast enrolment signals
   with another session's ignored, engine errors, cancel, the service leaving).
