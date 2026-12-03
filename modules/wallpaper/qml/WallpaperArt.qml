@@ -6,7 +6,7 @@ import QtQuick
 
 Item {
     id: root
-    property string style: "mesh"      // "mesh" | "waves" | "orbs"
+    property string style: "mesh"      // "mesh" | "waves" | "orbs" | "solid" (plain c0, no shader)
     property real seed: 0
     property color c0: "black"
     property color c1: "black"
@@ -20,12 +20,21 @@ Item {
     // Only a known software renderer takes the fallback; Unknown (not yet
     // resolved at first evaluation) stays on the shader path.
     readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
+    readonly property bool plain: style === "solid"
+
+    // A plain colour: one rectangle, no shader and no cached layer.
+    Rectangle {
+        objectName: "wallpaperSolid"
+        anchors.fill: parent
+        visible: root.plain
+        color: root.c0
+    }
 
     ShaderEffect {
         anchors.fill: parent
-        visible: !root.software
+        visible: !root.software && !root.plain
         // Cached: scale/translate of the parent never re-runs the fragment shader.
-        layer.enabled: !root.software
+        layer.enabled: !root.software && !root.plain
         layer.smooth: true
         layer.textureSize: Qt.size(Math.max(1, Math.ceil(root.width * Screen.devicePixelRatio * root.textureScale)),
                                    Math.max(1, Math.ceil(root.height * Screen.devicePixelRatio * root.textureScale)))
@@ -42,7 +51,7 @@ Item {
     // --- software fallback ---------------------------------------------------
     Item {
         anchors.fill: parent
-        visible: root.software
+        visible: root.software && !root.plain
 
         Rectangle {
             anchors.fill: parent
