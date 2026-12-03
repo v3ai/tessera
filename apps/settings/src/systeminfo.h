@@ -17,6 +17,8 @@ class SystemInfo : public QObject
     QML_SINGLETON
     Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceNameChanged)
     Q_PROPERTY(bool powerOffRequested READ powerOffRequested NOTIFY powerOffRequestedChanged)   // mock: what a real run would do
+    // Display name of the product: the one place the Settings app takes it from (core: Session.productName).
+    Q_PROPERTY(QString productName READ productName CONSTANT)
     Q_PROPERTY(QString model READ model CONSTANT)
     Q_PROPERTY(QString osName READ osName CONSTANT)
     Q_PROPERTY(QString osVersion READ osVersion CONSTANT)
@@ -34,6 +36,7 @@ public:
     explicit SystemInfo(QObject *parent = nullptr);
 
     QString deviceName() const { return m_deviceName; }
+    static QString productName() { return QStringLiteral("Vera"); }
     QString model() const { return m_model; }
     QString osName() const { return m_osName; }
     QString osVersion() const { return m_osVersion; }
@@ -53,7 +56,7 @@ public:
     // Renames the phone: pretty name as typed, static hostname as a DNS-safe version of it (hostnamed).
     // Returns false for an empty name.
     Q_INVOKABLE bool setDeviceName(const QString &name);
-    // "Tessera Phone 2" -> "tessera-phone-2" (lower case, [a-z0-9-], at most 63 characters).
+    // "Vera Phone 2" -> "tessera-phone-2" (lower case, [a-z0-9-], at most 63 characters).
     static QString hostnameFor(const QString &name);
     // Shut Down: logind PowerOff (interactive). Mock: only records the request.
     Q_INVOKABLE void powerOff();

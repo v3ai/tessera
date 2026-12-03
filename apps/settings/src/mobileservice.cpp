@@ -35,7 +35,7 @@ public:
         m_info.present = true;
         m_info.simPresent = true;
         m_info.signal = 75;
-        m_info.operatorName = QStringLiteral("Tessera Mobile");
+        m_info.operatorName = QStringLiteral("Vera Mobile");
         m_info.imei = QStringLiteral("356938035643809");
         m_info.number = QStringLiteral("+31 6 1234 5678");
         m_info.pinAttemptsLeft = 3;
