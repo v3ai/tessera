@@ -75,12 +75,32 @@ Item {
             surfaceItem.takeFocus()
     }
 
-    onBottomOverhangChanged: edgeHold.restart()
+    onBottomOverhangChanged: { edgeHold.restart(); refreshEdgeFill() }
+
+    // The edge fill is not live (a live source re-renders the whole client surface every frame),
+    // so it must be told when what it shows may have changed: the client committed a buffer, the
+    // buffer's size or the keyboard's inset changed, or the fill appeared. A capture taken in the
+    // frame where the geometry changed can still hold the previous buffer (its new row is not
+    // uploaded yet), and no commit follows to correct it, which left a stale, stretched band of
+    // old content (it reads as a blurred area) around the keyboard. So every request is repeated
+    // after the next frames (`edgeSettle`). `edgeFillRefreshes` counts the requests (tests).
+    property int edgeFillRefreshes: 0
+    function refreshEdgeFill() {
+        ++edgeFillRefreshes
+        edgeFill.scheduleUpdate()
+        edgeSettle.restart()
+    }
+    Timer {
+        id: edgeSettle
+        interval: 48     // a few frames: the new buffer is on the GPU by then
+        onTriggered: edgeFill.scheduleUpdate()
+    }
     Timer {
         id: edgeHold
         // Long enough for a busy client to redraw at its grown size; a client that keeps a
         // shorter size than configured gets the plain backdrop back afterwards.
         interval: 1000
+        onTriggered: root.refreshEdgeFill()     // the fill hides now: leave nothing stale behind
     }
 
     EdgeColorSampler {
@@ -142,9 +162,10 @@ Item {
             // the client commits a buffer, and when its inputs change.
             live: false
             smooth: false
-            onSourceItemChanged: scheduleUpdate()
-            onSourceRectChanged: scheduleUpdate()
-            onTextureSizeChanged: scheduleUpdate()
+            onSourceItemChanged: root.refreshEdgeFill()
+            onSourceRectChanged: root.refreshEdgeFill()
+            onTextureSizeChanged: root.refreshEdgeFill()
+            onVisibleChanged: if (visible) root.refreshEdgeFill()
         }
         Connections {
             target: root.isMock ? null : surfaceItem.surface
@@ -152,6 +173,12 @@ Item {
                 if (edgeFill.visible)
                     edgeFill.scheduleUpdate()
             }
+        }
+        // The buffer's size changes before its first new row can be sampled.
+        Connections {
+            target: root.isMock ? null : surfaceItem
+            function onHeightChanged() { root.refreshEdgeFill() }
+            function onWidthChanged() { root.refreshEdgeFill() }
         }
 
         Loader {

@@ -151,7 +151,7 @@ Item {
     property bool _built: false
     on_OwnBlurChanged: _built = _ownBlur && visible
     on_BuiltChanged: _syncShared()
-    onVisibleChanged: if (visible && _ownBlur) _built = true
+    onVisibleChanged: if (visible && _ownBlur) { _built = true; updateRect() }
     Loader {
         id: blurLoader
         active: root._ownBlur && root._built && !root.shared
