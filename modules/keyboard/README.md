@@ -113,7 +113,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - `lastSound`, `soundCount`: last requested click (tests)
 - objectNames: `keyboardView`, `keyboardContent`, `keyboardTouchArea`, `predictiveBar`,
   `candidate_0..2`, `key_<id>` (`key_q`, `key_shift`, `key_delete`, `key_space`, `key_return`,
-  `key_mode`, `key_symbols`, `key_at`, `key_dot`, `key_slash`, `key_dotcom`, `key_decimal`,
+  `key_mode`, `key_symbols`, `key_at`, `key_dot`, `key_slash`, `key_decimal`,
   `key_phoneSymbols`, `key_phoneDigits`, `key_1`...), `keyPreview`, `keyPreviewText`,
   `alternatesStrip`, `alternate_<i>`, `emojiButton` / `globeButton`, `hideButton`, `emojiPage`,
   `emojiGrid`, `emojiCategory_<id>`, `emojiAbc`, `emojiDelete`, `emojiTones`.

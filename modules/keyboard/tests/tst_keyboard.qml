@@ -554,7 +554,7 @@ Item {
                 { tag: "decimal pad", hints: Qt.ImhFormattedNumbersOnly, type: "decimalPad", has: ["1", "0", "decimal", "delete"], not: ["space"] },
                 { tag: "phone pad", hints: Qt.ImhDialableCharactersOnly, type: "phonePad", has: ["1", "0", "phoneSymbols", "delete"], not: ["space"] },
                 { tag: "email", hints: Qt.ImhEmailCharactersOnly, type: "email", has: ["space", "at", "dot", "q"], not: [] },
-                { tag: "url", hints: Qt.ImhUrlCharactersOnly, type: "url", has: ["dot", "slash", "dotcom"], not: ["space"] },
+                { tag: "url", hints: Qt.ImhUrlCharactersOnly, type: "url", has: ["space", "dot", "slash", "q"], not: ["at", "dotcom"] },
                 { tag: "default", hints: Qt.ImhNone, type: "default", has: ["space", "q"], not: ["at", "dotcom"] }
             ]
         }
@@ -576,7 +576,9 @@ Item {
 
         function test_urlKeysGeometry() {
             show(Qt.ImhUrlCharactersOnly)
-            fuzzyCompare(engine.keyRect("dotcom").width, (393 - 6 - 184 - 24) / 3, 0.05)
+            fuzzyCompare(engine.keyRect("space").width, 95, 0.05)
+            fuzzyCompare(engine.keyRect("slash").width, 42, 0.05)
+            fuzzyCompare(engine.keyRect("dot").width, 42, 0.05)
             show(Qt.ImhEmailCharactersOnly)
             fuzzyCompare(engine.keyRect("space").width, 95, 0.05)
             show(Qt.ImhNone, Qt.EnterKeySearch)

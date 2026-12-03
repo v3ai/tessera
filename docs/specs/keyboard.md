@@ -181,7 +181,7 @@ Row 4 variants (gap 6 between all keys, mode key and return always 92 wide):
 |---|---|
 | default, ascii, name | space (191) |
 | email | space (fills, 95), "@" (42), "." (42) |
-| url | "." , "/" , ".com" three equal keys, each (W - 6 - 184 - 24) / 3 = 59.7; **no space key** |
+| url | space bar (W - 6 - 184 - 2 * (42 + 6) = 95), then "/" and "." at 42 each, as the email row; a space key because address fields double as search boxes |
 | web search | space (fills, 143), "." (42); return shows "Go" |
 | numbers / symbols layers | space (191); mode key reads "ABC" |
 
@@ -217,7 +217,7 @@ Text sizes (all Inter, `Theme.fontFamily`):
 |---|---|
 | Letter key label | 22, Regular (est. from cap-height ratio) |
 | Digits and punctuation on rows 1-3 | 22, Regular |
-| Function labels ("123", "ABC", "#+=", return words, ".com") | 16, Regular (est.) |
+| Function labels ("123", "ABC", "#+=", return words) | 16, Regular (est.) |
 | Number-pad digit | 26, Regular (est.) |
 | Number-pad letters under the digit ("ABC", "DEF" ...) | 10, DemiBold, letter spacing 2 (est.) |
 | Preview balloon glyph | 34, Regular (est.) |
@@ -329,7 +329,7 @@ row 4: [ABC] [          space          ] [return]
 ```
 
 On the numbers and symbols layers of the **url** keyboard, row 4 keeps the
-url keys (". / .com"); on **email**, "@" and ".".
+url keys ("/" and "."); on **email**, "@" and ".".
 
 Number pad:
 
