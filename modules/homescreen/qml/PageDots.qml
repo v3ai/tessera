@@ -28,7 +28,7 @@ Item {
             width: root.dot
             height: root.dot
             radius: root.dot / 2
-            color: Theme.onWallpaper
+            color: HomeInk.primary
             opacity: 0.35 + 0.65 * near
         }
     }

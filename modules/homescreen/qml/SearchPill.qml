@@ -14,7 +14,7 @@ Item {
         id: row
         anchors.centerIn: parent
         spacing: 5
-        Icon { anchors.verticalCenter: parent.verticalCenter; name: "system-search-symbolic"; size: 13; color: Theme.onWallpaper }
-        ShellText { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Search"); font: Theme.footnote; color: Theme.onWallpaper }
+        Icon { anchors.verticalCenter: parent.verticalCenter; name: "system-search-symbolic"; size: 13; color: HomeInk.primary }
+        ShellText { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Search"); font: Theme.footnote; color: HomeInk.primary }
     }
 }

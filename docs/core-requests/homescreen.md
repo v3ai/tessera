@@ -127,3 +127,13 @@
   fractions moves at 0.5-5 units/s, so its hand-off velocity always came out as 0 (the home pager lost its fling this way).
   Proposed: scale the floor to the spring's units or skip it in SpringValue. Workaround meanwhile: the home pager tracks the
   finger in points itself and passes the velocity to `animateTo(target, velocity)` explicitly.
+
+## Adaptive `Theme.onWallpaper` / `Theme.onWallpaperSecondary` (light wallpapers)
+
+What: on a light wallpaper (white or pastel plain colours, `Wallpaper.lightArt`) text drawn
+directly on the wallpaper must be dark, with a light drop instead of the dark one.
+Proposed API: `Theme.onWallpaper`, `Theme.onWallpaperSecondary` and `Theme.wallpaperTextShadow.color`
+follow `Backdrops.wallpaper.lightArt` (the wallpaper's known luminance, no sampling); dark ink
+`rgba(28, 28, 30, 0.92)` / `0.62`, shadow `rgba(255, 255, 255, 0.45)`.
+Meanwhile: `HomeInk` (module-local singleton) does this for icon labels, page dots, the search pill
+and folder labels; the lock screen has the same in `LockScreen.ink`. Both can go once core has the token.

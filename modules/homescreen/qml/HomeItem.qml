@@ -232,10 +232,10 @@ Item {
             maximumLineCount: 1
             text: item.title
             font: Theme.iconLabel
-            color: Theme.onWallpaper
+            color: HomeInk.primary
             // legibility on light wallpapers: a 1 pt dark drop
             style: Text.Raised
-            styleColor: Qt.rgba(0, 0, 0, 0.3)
+            styleColor: HomeInk.shadow
             opacity: item.dragging || (item.lifted && home.menuCommitted) ? 0 : 1   // the lifted icon shows without its label
             Behavior on opacity { NumberAnimation { duration: Motion.instant } }
         }
