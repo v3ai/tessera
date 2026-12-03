@@ -94,7 +94,11 @@ private Q_SLOTS:
         // Same pid, the app's identity: comm (15 characters, as after an exec) and cmdline.
         QCOMPARE(host.processId(), pid);
         QCOMPARE(proc(pid, "comm").trimmed(), QByteArray("tessera-app-kit"));
-        const QList<QByteArray> cmdline = proc(pid, "cmdline").split('\0');
+        QList<QByteArray> cmdline = proc(pid, "cmdline").split('\0');
+        // Under QEMU user-mode emulation (the aarch64 package check on an x86 build host) the
+        // kernel's cmdline is the emulator's: "qemu-aarch64-static <program> <arguments>".
+        if (!cmdline.isEmpty() && QFileInfo(QString::fromLocal8Bit(cmdline.first())).fileName().startsWith(QLatin1String("qemu-")))
+            cmdline.removeFirst();
         QVERIFY(cmdline.size() >= 2);
         QCOMPARE(cmdline.at(0), exe.toLocal8Bit());
         QCOMPARE(cmdline.at(1), QByteArray("--some=argument"));
