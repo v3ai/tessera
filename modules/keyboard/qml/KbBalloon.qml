@@ -13,6 +13,12 @@ Item {
     property real keyRadius: KbStyle.keyRadius
     property real headRadius: KbStyle.previewHeadRadius
     property color fill: KbStyle.keyFill
+    // Hide with this instead of `visible`: a Shape that becomes visible again rebuilds its
+    // geometry (the outline is triangulated on the GUI thread) and its shadow layer.
+    property bool shown: true
+    opacity: shown ? 1 : 0
+    // Identifies the outline (KeyboardView reuses a balloon whose outline already fits).
+    property string outline: ""
     readonly property bool _gl: GraphicsInfo.api !== GraphicsInfo.Software && GraphicsInfo.api !== GraphicsInfo.Unknown
 
     // Own geometry = bounding box of the outline (+ room for the shadow), so the GL layer

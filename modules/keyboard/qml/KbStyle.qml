@@ -14,6 +14,11 @@ QtObject {
     readonly property color panelTint: dark ? Qt.rgba(0x17 / 255, 0x17 / 255, 0x17 / 255, 0.86) : Qt.rgba(0xE3 / 255, 0xE5 / 255, 0xE9 / 255, 0.86)
     readonly property color panelFallback: dark ? "#171717" : "#E3E5E9"
     readonly property real panelRadius: 26
+    // Without the predictive bar the first key row starts 6 pt below the panel's top edge
+    // and 3 pt from its sides: under a 26 pt corner the caps of the outer keys (q, p, 1, 3)
+    // stood out over the panel's rounded corners. A tighter corner keeps them inside with
+    // the same 3 pt of panel around them.
+    readonly property real panelRadiusCompact: 12
 
     // ---- keys
     readonly property color keyFill: dark ? "#404040" : "#FFFFFF"
@@ -50,6 +55,8 @@ QtObject {
     readonly property real previewHeadRadius: 10
     readonly property real previewNeckRadius: 8
     readonly property real previewEdgeMargin: 2
+    // Preview balloons kept built (KeyboardView): centred, left edge, right edge, wide key.
+    readonly property int previewBalloons: 4
     readonly property color alternatesHighlight: Theme.accent
     readonly property color alternatesHighlightLabel: "#FFFFFF"
     readonly property real alternatesRadius: 10

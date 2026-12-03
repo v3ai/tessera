@@ -47,6 +47,11 @@ class KeyboardEngine : public QObject
     Q_PROPERTY(int cursorPosition READ cursorPosition WRITE setCursorPosition NOTIFY contextChanged)
     Q_PROPERTY(int anchorPosition READ anchorPosition WRITE setAnchorPosition NOTIFY contextChanged)
     Q_PROPERTY(bool contextKnown READ contextKnown WRITE setContextKnown NOTIFY contextChanged)
+    // The owner of the field answers later (a Wayland client, or any field behind the input
+    // context): text and caret updates that arrive together are handled once, and the
+    // predictive bar is looked up after the key went out instead of in front of it.
+    // false (default): everything happens inside the call (in-process `target` fields).
+    Q_PROPERTY(bool asynchronous READ asynchronous WRITE setAsynchronous NOTIFY settingsChanged)
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged)
     Q_PROPERTY(QStringList languages READ languages WRITE setLanguages NOTIFY languageChanged)
     Q_PROPERTY(bool systemDictionary READ systemDictionary WRITE setSystemDictionary NOTIFY languageChanged)
@@ -110,6 +115,12 @@ class KeyboardEngine : public QObject
     // Caret hook: after the self-typed text, N Left arrow keys (as the space-bar trackpad
     // sends them), then one "X": TESSERA_KEYBOARD_SELFTYPE_LEFT (0 unless set).
     Q_PROPERTY(int selfTypeLeft READ selfTypeLeft CONSTANT)
+    // Budget for the self-typing call itself: TESSERA_KEYBOARD_SELFTYPE_MAX_MS (0 = none).
+    // Typing must not wait for the client; Keyboard.qml logs when the call took longer.
+    Q_PROPERTY(int selfTypeMaxMs READ selfTypeMaxMs CONSTANT)
+    // Diagnosis only: TESSERA_KEYBOARD_QT_IM_EVENTS=1 sends text to Qt clients as input
+    // method events again (the path that blocks the shell until the client has answered).
+    Q_PROPERTY(bool qtInputMethodEvents READ qtInputMethodEvents CONSTANT)
 
 public:
     enum Shift { ShiftOff, ShiftOn, CapsLock };
@@ -144,6 +155,9 @@ public:
     static constexpr qreal kAltCancelBelow = 54;
     static constexpr qreal kTrackpadStepX = 8;
     static constexpr qreal kTrackpadStepY = 22;
+    static constexpr int kCandidateDelayMs = 30;
+    static constexpr int kMaxPendingEchoes = 64;
+    static constexpr int kResyncMs = 250;
 
     qreal width() const { return m_width; }
     void setWidth(qreal w);
@@ -165,6 +179,8 @@ public:
     void setAnchorPosition(int a);
     bool contextKnown() const { return m_contextKnown; }
     void setContextKnown(bool k);
+    bool asynchronous() const { return m_asynchronous; }
+    void setAsynchronous(bool on);
     QString language() const { return m_language; }
     void setLanguage(const QString &l);
     QStringList languages() const { return m_languages; }
@@ -222,6 +238,8 @@ public:
     bool deleteRepeating() const { return m_deleteTimer.isActive(); }
     static QString selfTypeText() { return qEnvironmentVariable("TESSERA_KEYBOARD_SELFTYPE"); }
     static int selfTypeLeft() { return qEnvironmentVariableIntValue("TESSERA_KEYBOARD_SELFTYPE_LEFT"); }
+    static int selfTypeMaxMs() { return qEnvironmentVariableIntValue("TESSERA_KEYBOARD_SELFTYPE_MAX_MS"); }
+    static bool qtInputMethodEvents() { return qEnvironmentVariableIntValue("TESSERA_KEYBOARD_QT_IM_EVENTS") > 0; }
 
     // Hit testing: index into `keys`, or -1. Only the key area maps to keys.
     Q_INVOKABLE int keyAt(qreal x, qreal y) const;
@@ -252,6 +270,33 @@ public:
     // An input method query on the focused field (Qt::InputMethodQuery, e.g. Qt.ImEnterKeyType),
     // for Keyboard.qml: QInputMethod::queryFocusObject() is not invokable from QML in Qt 6.
     Q_INVOKABLE static QVariant focusQuery(int query);
+    // Text-input protocol of the focused Wayland client: "qt" (qt_text_input_method_v1),
+    // "v2", "v3", or "" for an in-process field. Keyboard.qml routes by it: Qt's compositor
+    // blocks the GUI thread on every input method event it sends over the Qt protocol until
+    // the client has answered, so those clients get their text as key events instead.
+    Q_INVOKABLE static QString focusProtocol();
+    // Commits `text` to the focused Qt client as an input method event, written straight to
+    // its qt_text_input_method_v1 object (start_input_method_event + end_input_method_event)
+    // without Qt's compositor in between. For text a key event cannot carry (emoji: Qt's
+    // text items do not insert a key's text that starts with half a surrogate pair). Qt's
+    // own path cannot be used for it: besides blocking, it hands every input method event
+    // to the seat's text-input-v3 object once one exists, whatever protocol the focused
+    // client speaks, and the event is lost. False when the client has no such object.
+    Q_INVOKABLE static bool commitToQtClient(const QString &text);
+    // True when a deletion may go out as "delete surrounding text": the owner has echoed
+    // one of our edits since it got the keyboard (it really reports the text around its
+    // caret; a terminal never does, and the compositor may still hold the previous
+    // client's text) and its view of the text matches ours. Otherwise the deletion must
+    // be sent as Backspace key presses, which every client understands.
+    Q_INVOKABLE bool surroundingDeleteSafe();
+    // Applies context updates and bar lookups that are still pending (tests, tools).
+    Q_INVOKABLE void flush();
+    // Monotonic time in ms with sub-millisecond resolution (tools/kb-type-probe.qml).
+    Q_INVOKABLE double monotonicMs() const { return m_clock.nsecsElapsed() / 1e6; }
+    // GUI-thread stall watch for tools/kb-type-probe.qml: a precise 1 ms timer whose late
+    // ticks (> thresholdMs) are counted as time the thread was busy. stallWatch(0) stops it
+    // and returns { count, totalMs, maxMs }.
+    Q_INVOKABLE QVariantMap stallWatch(double thresholdMs);
 
 Q_SIGNALS:
     void layoutChanged();
@@ -341,6 +386,13 @@ private:
     bool doubleSpaceAllowed() const;
     QString before() const { return m_before; }
     void syncBeforeFromContext();
+    void contextWritten();
+    void flushContext();
+    void flushCandidates();
+    void computeCandidates();
+    void expectEcho(const QString &before);
+    void adoptContext(const QString &before);
+    void resyncContext();
     void setPreview(int key);
     void showAlternates(int touchId);
     void hideAlternates();
@@ -367,6 +419,7 @@ private:
     int m_cursor = 0;
     int m_anchor = 0;
     bool m_contextKnown = false;
+    bool m_asynchronous = false;
     QString m_language = QStringLiteral("en_US");
     QStringList m_languages { QStringLiteral("en_US") };
     bool m_systemDictionary = false;
@@ -414,6 +467,13 @@ private:
     qint64 m_lastSpaceMs = -1000;
     bool m_selfEdit = false;
     bool m_contextTouched = false;    // the context changed during our own emit
+    bool m_contextDirty = false;      // asynchronous: a context write waits for flushContext()
+    QTimer m_contextTimer;
+    // Text before the caret after each of our own edits the owner has not reported back
+    // yet, oldest first. A report equal to one of them is an echo, not a change by the user.
+    QStringList m_pendingEchoes;
+    bool m_contextEchoed = false;     // the owner echoed an edit since reset()
+    QTimer m_resyncTimer;             // an unexpected report while echoes are pending
 
     // delete
     QTimer m_deleteTimer;
@@ -435,6 +495,14 @@ private:
     QPointF m_trackpadAccum;
     qreal m_trackpadSpeed = 0;
 
+    // stall watch (tools)
+    QTimer *m_stallTimer = nullptr;
+    double m_stallThreshold = 0;
+    double m_stallLast = 0;
+    int m_stallCount = 0;
+    double m_stallTotal = 0;
+    double m_stallMax = 0;
+
     // predictions
     WordPredictor m_predictor;
     bool m_dictionaryLoaded = false;
@@ -446,6 +514,8 @@ private:
     std::future<WordPredictor> m_dictionaryJob;
     QString m_jobLanguage;
     bool m_jobSystemDictionary = false;
+    bool m_candidatesDirty = false;   // asynchronous: the bar lookup waits for the timer
+    QTimer m_candidateTimer;
     QStringList m_candidates { QString(), QString(), QString() };
     int m_highlighted = -1;
     QString m_correctionOriginal;     // after an auto-correction: the word as typed

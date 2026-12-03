@@ -9,12 +9,14 @@ Item {
     // rebinds them when the layout changes).
     property var modelData
     property KeyboardEngine engine
-    property var pressedKeys: engine ? engine.pressedKeys : []
+    // Set by KeyboardView for the caps whose state changes (a binding here would be
+    // evaluated by every cap on every touch).
+    property bool pressed: false
+    property var pressedKeys: null         // not used any more; kept for tools that look for it
     property real contentOpacity: 1        // trackpad mode fades labels and fills
     property string spaceText: "space"
 
     readonly property string type: modelData.type
-    readonly property bool pressed: modelData.index >= 0 && pressedKeys.indexOf(modelData.index) >= 0
     readonly property bool isReturn: type === "return"
     readonly property bool actionStyle: isReturn && engine.returnAction && engine.returnEnabled
     readonly property bool disabled: (isReturn && !engine.returnEnabled) || (type === "shift" && !engine.shiftEnabled)
@@ -111,6 +113,9 @@ Item {
         anchors.centerIn: parent
         visible: key.glyph !== ""
         name: key.glyph
+        // Both looks of the keys that change glyph while typing are built once.
+        preload: key.type === "delete" ? ["delete", "deleteOn"]
+               : key.type === "shift" ? ["shift", "shiftOn", "capsLock"] : []
         size: key.type === "delete" && !key.modelData.cap ? 28 : 24
         opacity: key.contentOpacity
         color: key.labelColor

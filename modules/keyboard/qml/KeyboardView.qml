@@ -25,9 +25,76 @@ Item {
                                     x: 0, y: 0, width: 0, height: 0 })
     // Caps in the pool: the most keys any layout has had (never shrinks).
     property int keyPool: 0
-    onKeysChanged: if (keys.length > keyPool) keyPool = keys.length
+    onKeysChanged: {
+        if (keys.length > keyPool)
+            keyPool = keys.length
+        _syncPressed(true)
+    }
+    onPressedKeysChanged: _syncPressed(false)
+    // Pressed state goes to the caps that change, not through a binding in every cap.
+    property var _pressedCaps: []
+    function _syncPressed(all) {
+        var now = pressedKeys
+        var i, cap
+        if (all) {
+            for (i = 0; i < keyRepeater.count; ++i) {
+                cap = keyRepeater.itemAt(i)
+                if (cap)
+                    cap.pressed = now.indexOf(i) >= 0
+            }
+        } else {
+            for (i = 0; i < _pressedCaps.length; ++i) {
+                if (now.indexOf(_pressedCaps[i]) < 0) {
+                    cap = keyRepeater.itemAt(_pressedCaps[i])
+                    if (cap)
+                        cap.pressed = false
+                }
+            }
+            for (i = 0; i < now.length; ++i) {
+                cap = keyRepeater.itemAt(now[i])
+                if (cap)
+                    cap.pressed = true
+            }
+        }
+        _pressedCaps = now
+    }
     Component.onCompleted: if (keys.length > keyPool) keyPool = keys.length
     readonly property real letterKeyWidth: (width - 2 * 3 - 9 * 6) / 10
+    property int _balloonTurn: 0
+    function _placeBalloon() {
+        var i, b
+        var key = preview.key
+        if (!preview.visible || !key) {
+            for (i = 0; i < balloons.count; ++i) {
+                b = balloons.itemAt(i)
+                if (b)
+                    b.shown = false
+            }
+            return
+        }
+        var head = preview.headRect
+        function r(v) { return Math.round(v * 100) / 100 }
+        var outline = [r(key.width), r(key.height), r(head.x - key.x), r(head.y - key.y), r(head.width), r(head.height)].join(" ")
+        var use = -1
+        for (i = 0; i < balloons.count; ++i)
+            if (balloons.itemAt(i) && balloons.itemAt(i).outline === outline)
+                use = i
+        if (use < 0) {
+            use = _balloonTurn % Math.max(1, balloons.count)
+            _balloonTurn++
+        }
+        for (i = 0; i < balloons.count; ++i) {
+            b = balloons.itemAt(i)
+            if (!b)
+                continue
+            if (i === use) {
+                b.keyRect = Qt.rect(key.x, key.y, key.width, key.height)
+                b.headRect = head
+                b.outline = outline
+            }
+            b.shown = i === use
+        }
+    }
     // Trackpad: labels, candidates and glyphs fade out, key fills fade into the panel tint.
     property real contentOpacity: engine && engine.trackpadActive ? 0 : 1
     Behavior on contentOpacity { SpringBehavior { preset: KbMotion.trackpad; epsilon: 0.005 } }
@@ -42,7 +109,9 @@ Item {
             objectName: "keyboardMaterial"
             width: parent.width
             height: parent.height + KbStyle.panelRadius
-            radius: KbStyle.panelRadius
+            // The corner follows what sits under it: the predictive bar (or the emoji
+            // page's band), or directly the first row of keys.
+            radius: view.engine && view.engine.keyAreaTop > 0 ? KbStyle.panelRadius : KbStyle.panelRadiusCompact
             kind: "chrome"
             tint: effectsAvailable ? KbStyle.panelTint : KbStyle.panelFallback
         }
@@ -75,7 +144,6 @@ Item {
                 modelData: index < view.keys.length ? view.keys[index] : view.noKey
                 visible: index < view.keys.length
                 engine: view.engine
-                pressedKeys: view.pressedKeys
                 contentOpacity: view.contentOpacity
                 spaceText: view.spaceText
             }
@@ -167,7 +235,7 @@ Item {
         Item {
             id: preview
             objectName: "keyPreview"
-            readonly property var key: view.engine.previewKey >= 0 ? view.engine.keys[view.engine.previewKey] : null
+            readonly property var key: view.engine.previewKey >= 0 ? view.keys[view.engine.previewKey] || null : null
             readonly property real headWidth: key ? Math.max(key.width + 20, view.letterKeyWidth * 1.6) : 0
             readonly property rect headRect: key ? Qt.rect(Math.max(KbStyle.previewEdgeMargin,
                                                              Math.min(view.width - KbStyle.previewEdgeMargin - headWidth,
@@ -182,13 +250,12 @@ Item {
             height: headRect.height
             z: 10
 
-            KbBalloon {
-                parent: content
-                visible: preview.visible
-                z: 9
-                keyRect: preview.key ? Qt.rect(preview.key.x, preview.key.y, preview.key.width, preview.key.height) : Qt.rect(0, 0, 0, 0)
-                headRect: preview.headRect
-            }
+            // The balloon behind the text. A small pool, one per outline in use (centred,
+            // pushed in at the left or right screen edge, a wider key): showing a preview
+            // moves a balloon that is already built instead of rebuilding its shape and
+            // shadow on every key press.
+            onVisibleChanged: view._placeBalloon()
+            onHeadRectChanged: view._placeBalloon()
             Text {
                 objectName: "keyPreviewText"
                 anchors.centerIn: parent
@@ -200,11 +267,20 @@ Item {
             }
         }
 
+        Repeater {
+            id: balloons
+            model: KbStyle.previewBalloons
+            KbBalloon {
+                z: 9
+                shown: false
+            }
+        }
+
         // ---- long-press alternates
         Item {
             id: alternates
             objectName: "alternatesStrip"
-            readonly property var key: view.engine.alternatesKey >= 0 ? view.engine.keys[view.engine.alternatesKey] : null
+            readonly property var key: view.engine.alternatesKey >= 0 ? view.keys[view.engine.alternatesKey] || null : null
             readonly property int count: view.engine.alternates.length
             visible: key !== null
             z: 10

@@ -37,12 +37,51 @@ Keyboard.qml            slot root; hidden InputPanel (input-context host, `activ
                          frequently used with decay (~/.local/share/tessera/keyboard/emoji-usage.json)
 ```
 
-Output never goes through QtVirtualKeyboard's layouts or input methods: characters are
-committed with `InputContext.commit(text)`, word replacements with
-`InputContext.commit(text, -n, n)`, and backspace / arrows / return with
-`InputContext.sendKeyClick(...)` (deviation from spec 2.1 rule 3, which names
-`virtualKeyClick`: sending the key directly keeps a hunspell input method from building its
-own preedit underneath Tessera's predictions).
+Output never goes through QtVirtualKeyboard's layouts or input methods. How an edit goes out
+depends on the focused client's text-input protocol (`KeyboardEngine.focusProtocol()`):
+
+| Field | Text | Delete | Return, arrows |
+|---|---|---|---|
+| in-process (shell fields) | `InputContext.commit(text)` | `commit("", -n, n)` once the field has echoed an edit, else Backspace keys | `sendKeyClick` |
+| Qt client (`qt_text_input_method_v1`: every Tessera app) | **one key event carrying the text** (`sendKeyClick(key, text)`); emoji as an input method event written to the client's protocol object (`KeyboardEngine.commitToQtClient`) | Backspace key events | key events |
+| text-input v2 / v3 (GTK, terminals, ...) | `commit(text)` -> `commit_string` | `delete_surrounding_text` only when `surroundingDeleteSafe()`, else Backspace keys | key events; on v3 Return is the real keyboard key (no text) |
+
+Why:
+
+- **Qt's compositor blocks on the Qt protocol.** `QWaylandQtTextInputMethod::sendInputMethodEvent`
+  sends the event and then spins `processEvents()` until the client has answered. Every key typed
+  into a Tessera app stopped the shell's GUI thread for as long as the app needed to handle it (and
+  ran the event loop recursively inside the key handler; a second key in that time was dropped with
+  "Input method event sent while client is updating"). With a client that takes 150 ms per key the
+  shell spent 142 ms per key inside the touch handler (worst 2.1 s) and lost characters. Key events
+  on the same protocol are not answered, so text now goes out as key events: 1 ms per key, whatever
+  the client does. `TESSERA_KEYBOARD_QT_IM_EVENTS=1` brings the old path back for comparison.
+- **Qt's compositor loses input method events for Qt clients once a text-input-v3 object exists.**
+  `QWaylandInputMethodControl::inputMethodEvent` picks the seat's `QWaylandTextInputV3` whenever
+  there is one, without looking at the protocol of the focused client; for a Qt-protocol client
+  that object has no resource and the event is dropped. The object is created by the first v3
+  client of a session (foot, any GTK app): from then on no typed character reached any Tessera
+  app until the shell was restarted, only keys did. (`TESSERA_KEYBOARD_QT_IM_EVENTS=1 ctest -R
+  keyboard.e2e_selftype` shows it: the v3 object exists from the start now.) Key events are routed
+  by the client's protocol and are not affected; the one thing a key event cannot carry (emoji:
+  Qt's text items do not insert a key's text that starts with half a surrogate pair) is written to
+  the client's `qt_text_input_method_v1` object directly, as a plain commit.
+- **A terminal needs real keys.** foot (and any client that never calls `set_surrounding_text`)
+  ignores `delete_surrounding_text`; Qt's compositor answers "surrounding text" for every v3 client
+  (empty, or still the previous client's), so the keyboard believed it could delete that way and
+  Backspace did nothing after the first typed character. A deletion now goes out as "delete
+  surrounding text" only when the owner has echoed one of our edits since it got the keyboard and
+  its text matches ours (`surroundingDeleteSafe()`); in every other case as Backspace key presses
+  (one per grapheme), which every client understands.
+- **The owner answers later.** With `asynchronous` (everything behind the input context) the engine
+  keeps the text it expects after each of its own edits (`m_pendingEchoes`). A report equal to one
+  of them is an echo of that edit and never takes a newer edit back; text and caret of one report are
+  handled together; a report that matches nothing while edits are on their way is taken only after
+  the owner has been quiet for 250 ms. The predictive bar is looked up 30 ms after the key went out
+  (and at once before a boundary that may apply a correction), not in front of it.
+- The shell creates the seat's text-input-v3 object at start (`shell/src/textinputprimer.*`): Qt
+  creates it with the first client that asks, and a surface that existed before never got the
+  keyboard (the first GTK app of a session).
 
 Local tokens: `KbStyle` (colours, metrics, type), `KbMotion` (`present` spring, fades),
 `KbSettings` (`keyboard.*` keys of settings.json, read through `SettingsStore` until core adds
@@ -78,7 +117,9 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   `key_phoneSymbols`, `key_phoneDigits`, `key_1`...), `keyPreview`, `keyPreviewText`,
   `alternatesStrip`, `alternate_<i>`, `emojiButton` / `globeButton`, `hideButton`, `emojiPage`,
   `emojiGrid`, `emojiCategory_<id>`, `emojiAbc`, `emojiDelete`, `emojiTones`.
-  `key_shift.state` is "off" | "shifted" | "capsLock".
+  `key_shift.state` is "off" | "shifted" | "capsLock". `keyboardMaterial` (the panel; `radius` is
+  `KbStyle.panelRadius` 26 under the predictive bar or the emoji band, `panelRadiusCompact` 12 when
+  the first key row is the top of the panel).
 
 ## Settings
 
@@ -146,6 +187,21 @@ corrections off, alternates (grow right / left, cancel band), trackpad (in-proce
 arrow keys), space moved = space, emoji page (category jump, commit, frequently used, ABC),
 emoji delete, skin tones, smart dash, sentence starters, layer switches keep the key caps.
 
+`tests/tst_keyboardasync.qml` (the engine with an owner that answers later): the key goes out
+before the bar lookup, a boundary still corrects the right word, a terminal that never reports
+text and stale text of another client get Backspace keys, an echo makes "delete surrounding" safe,
+text and caret of one report are one update, the same text expected twice, a word deleted with keys
+is followed step by step, an unexpected report waits for quiet. `test_topRowInsidePanel` (in
+`tst_keyboard.qml`): the caps of the first row stay inside the panel's rounded corners with and
+without the bar, pads included, at 360 / 393 / 412 pt.
+
+End to end (nested shell, real clients): `keyboard.e2e_emoji` (a letter, an emoji, an accented
+letter into a Qt client), `keyboard.e2e_slowclient` (a Qt client that stalls 300 ms
+per key: typing must not take the shell that long), `keyboard.e2e_terminal`
+(`tessera-keyboard-rawclient`, a text-input-v3 client that behaves like a terminal: "lsx",
+Backspace, " -la", Return arrive as the line "ls -la"), `keyboard.e2e_field_v3` (the same client
+as a text field that reports its text and creates its text input late, like GTK).
+
 `tests/tst_keyboardpresent.qml`: the boot warm-up draws the panel only below the screen edge
 and stops, a show during the warm-up is undisturbed, and the app view's keyboard inset
 (core `AppSurfaceView.bottomOverhang`: top-level interactive views only, not while locked).
@@ -168,7 +224,19 @@ and stops, a show during the warm-up is undisturbed, and the app view's keyboard
   per spec 2.14 (90 % in 240 ms, settled ~490 ms). No show delay; hiding waits the 60 ms
   debounce (spec).
 
-- Lookups (`WordPredictor::suggest`, on the GUI thread on every key press) skip the edit
+- Typing (`tools/kb-typing.sh`: real touches on the caps into a real client, host numbers; the
+  phone is 5-8x slower): time inside the two touch calls per key 1.8 -> 0.75 ms, scene graph
+  polish over 62 keys 263 -> 100 ms (single frames of 5-12 ms gone), and no wait for the client
+  (see the protocol table above). What changed besides the routing:
+  - the key preview balloon is no longer hidden with `visible` (a `Shape` that becomes visible
+    again re-triangulates its outline and re-renders its shadow layer on every key press); a pool
+    of `KbStyle.previewBalloons` balloons, one per outline in use (centred, left edge, right edge,
+    wide key), is moved and shown by opacity;
+  - `KbGlyph` keeps every glyph it has shown (delete / pressed delete, shift / shifted / caps
+    lock are built once) instead of destroying and creating `Shape` items on each change;
+  - pressed state is written to the caps that change, not evaluated by a binding in all 35;
+  - the engine's `keys` list is converted to JS once per layout, not on every preview.
+- Lookups (`WordPredictor::suggest`, 30 ms after the key for clients, see above) skip the edit
   distance for words whose letter sets differ in more than two letters (a per-word letter
   mask computed at load), compute the distance without heap allocations and stop collecting
   completions once the best `max` are in (the scan goes by rank). Same answers. Host, 80k
