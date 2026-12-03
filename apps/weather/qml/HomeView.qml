@@ -93,7 +93,9 @@ Item {
         highlightMoveDuration: KitMotion.reduced ? 0 : 380
         boundsBehavior: Flickable.DragAndOvershootBounds
         flickDeceleration: 4000
-        cacheBuffer: width
+        // The neighbouring places are built once the place on screen has been shown, not
+        // before the first frame (each page is a full forecast).
+        cacheBuffer: KitSettings.startupDone ? width : 0
         model: home.ids
         onCurrentIndexChanged: if (count > 1) KitHaptics.selection()
         onMovementStarted: if (home._jumpTarget >= 0) { pageSpring.snapTo(contentX); home._finishJump() }

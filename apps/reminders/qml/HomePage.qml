@@ -13,7 +13,7 @@ Page {
     trailing: NavButton {
         objectName: "addListButton"
         text: qsTr("Add List")
-        onClicked: listEditor.open("")
+        onClicked: _listEditor().open("")
     }
 
     function openSmart(filter, title, tint, empty) {
@@ -121,7 +121,7 @@ Page {
             emptyMessage: search.text === "" ? qsTr("Find titles, notes and subtasks.") : ""
             inlineEdit: false
             viewName: "searchView"
-            onOpenDetails: (id) => details.open(id)
+            onOpenDetails: (id) => _details().open(id)
         }
     }
 
@@ -142,18 +142,38 @@ Page {
             style: "plain"
             iconName: "plus"
             text: qsTr("New Reminder")
-            onClicked: details.open("", { listId: Reminders.defaultListId() })
+            onClicked: _details().open("", { listId: Reminders.defaultListId() })
         }
     }
 
-    DetailsSheet {
-        id: details
-        anchors.fill: parent
+    // Not part of the first screen: built right after the app's first frame, or at the first use.
+    function _details() {
+        detailsLoader.active = true
+        return detailsLoader.item
     }
-    ListEditor {
-        id: listEditor
+    Loader {
+        id: detailsLoader
         anchors.fill: parent
-        onSaved: (id) => page.openList(id)
+        active: KitSettings.startupDone
+        sourceComponent: DetailsSheet {
+            id: details
+            anchors.fill: parent
+        }
+    }
+    // Not part of the first screen: built right after the app's first frame, or at the first use.
+    function _listEditor() {
+        listEditorLoader.active = true
+        return listEditorLoader.item
+    }
+    Loader {
+        id: listEditorLoader
+        anchors.fill: parent
+        active: KitSettings.startupDone
+        sourceComponent: ListEditor {
+            id: listEditor
+            anchors.fill: parent
+            onSaved: (id) => page.openList(id)
+        }
     }
     ContextMenu {
         id: listMenu
@@ -162,7 +182,7 @@ Page {
         items: [{ text: qsTr("List Info"), icon: "pencil" }, { text: qsTr("Delete List"), icon: "trash", destructive: true }]
         onTriggered: (i) => {
             if (i === 0)
-                listEditor.open(listId)
+                _listEditor().open(listId)
             else
                 deleteList.present()
         }

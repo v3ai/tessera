@@ -5,7 +5,7 @@ import "Glyphs.js" as Glyphs
 
 // Conversation list (spec 5.2): large title, search, pinned avatar grid, plain rows with leading
 // (Read / Unread) and trailing (Delete, Alerts) swipe actions, context menu with a thread preview,
-// search results split into conversations and messages, compose.
+// search results split into conversations and messages, _compose().
 Page {
     id: page
     objectName: "listPage"
@@ -57,7 +57,7 @@ Page {
             return null
         if (r.numbers.length > 1) {
             // Group messages are not supported yet: open compose with the recipients as tokens.
-            compose.presentWith(r.numbers, r.body)
+            _compose().presentWith(r.numbers, r.body)
             return null
         }
         return openThread(service.keyFor(r.numbers[0]), { body: r.body, focusInput: true })
@@ -88,7 +88,7 @@ Page {
     trailing: NavButton {
         objectName: "composeButton"
         iconName: "pencil"
-        onClicked: compose.present("large")
+        onClicked: _compose().present("large")
     }
 
     GroupedListView {
@@ -299,7 +299,7 @@ Page {
         title: page.searching ? qsTr("No Results for “%1”").arg(page.service.filter.trim()) : qsTr("No Messages")
         message: page.searching ? qsTr("Check the spelling or try a new search.") : qsTr("Start a conversation with the compose button.")
         actionText: page.searching ? "" : qsTr("New Message")
-        onAction: compose.present("large")
+        onAction: _compose().present("large")
     }
 
     ContextMenu {
@@ -394,17 +394,27 @@ Page {
         }
     }
 
-    ComposeSheet {
-        id: compose
-        objectName: "composeSheet"
+    // Not part of the first screen: built right after the app's first frame, or at the first use.
+    function _compose() {
+        composeLoader.active = true
+        return composeLoader.item
+    }
+    Loader {
+        id: composeLoader
         anchors.fill: parent
-        service: page.service
-        onSendRequested: (number, text) => {
-            const key = page.service.keyFor(number)
-            if (text !== "" && !page.service.send(number, text))
-                return
-            compose.dismiss()
-            page.openThread(key, { focusInput: text === "" })
+        active: KitSettings.startupDone
+        sourceComponent: ComposeSheet {
+            id: compose
+            objectName: "composeSheet"
+            anchors.fill: parent
+            service: page.service
+            onSendRequested: (number, text) => {
+                const key = page.service.keyFor(number)
+                if (text !== "" && !page.service.send(number, text))
+                    return
+                compose.dismiss()
+                page.openThread(key, { focusInput: text === "" })
+            }
         }
     }
 }

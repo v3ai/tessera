@@ -21,7 +21,7 @@ Page {
     trailing: NavButton {
         objectName: "addButton"
         iconName: "plus"
-        onClicked: edit.openNew()
+        onClicked: _edit().openNew()
     }
 
     function openContact(uid) {
@@ -43,7 +43,7 @@ Page {
         const r = ContactStore.parseContactUri(uri)
         if (r.action === "new") {
             stack.popToRoot()
-            edit.openNew({ tel: r.tel, name: r.name })
+            _edit().openNew({ tel: r.tel, name: r.name })
             return null
         }
         if (r.action === "add") {
@@ -66,7 +66,7 @@ Page {
         if (ContactStore.hasMe)
             openContact("me")
         else
-            edit.openFor(ContactStore.me, true)
+            _edit().openFor(ContactStore.me, true)
     }
     function askDelete(uid) {
         pendingUid = uid
@@ -340,7 +340,7 @@ Page {
         title: page.searching ? "No Results for “" + ContactStore.filter + "”" : "No contacts yet"
         message: page.searching ? "Check the spelling or try a new search." : "Add a contact, or import a .vcf file."
         actionText: page.searching ? "" : "New Contact"
-        onAction: edit.openNew()
+        onAction: _edit().openNew()
     }
 
     ContextMenu {
@@ -381,7 +381,7 @@ Page {
         actions: [{ text: "Import Contacts…" }, { text: "Export All Contacts" }]
         onTriggered: (i) => {
             if (i === 0) {
-                importSheet.openSheet()
+                _importSheet().openSheet()
             } else {
                 const path = ContactStore.exportAll()
                 notice.title = path !== "" ? "Exported " + ContactStore.totalCount + " contacts" : "Could not export"
@@ -395,25 +395,45 @@ Page {
         objectName: "notice"
         anchors.fill: parent
     }
-    EditSheet {
-        id: edit
-        objectName: "listEdit"
+    // Not part of the first screen: built right after the app's first frame, or at the first use.
+    function _edit() {
+        editLoader.active = true
+        return editLoader.item
+    }
+    Loader {
+        id: editLoader
         anchors.fill: parent
-        // New contact: show its card after Done (4.4).
-        onSaved: (uid) => {
-            if (uid === "me" || uid === "")
-                return
-            ContactStore.filter = ""
-            page.openContact(uid)
+        active: KitSettings.startupDone
+        sourceComponent: EditSheet {
+            id: edit
+            objectName: "listEdit"
+            anchors.fill: parent
+            // New contact: show its card after Done (4.4).
+            onSaved: (uid) => {
+                if (uid === "me" || uid === "")
+                    return
+                ContactStore.filter = ""
+                page.openContact(uid)
+            }
         }
     }
-    ImportSheet {
-        id: importSheet
+    // Not part of the first screen: built right after the app's first frame, or at the first use.
+    function _importSheet() {
+        importSheetLoader.active = true
+        return importSheetLoader.item
+    }
+    Loader {
+        id: importSheetLoader
         anchors.fill: parent
-        onFinished: (count, name) => {
-            notice.title = count < 0 ? "Could not read " + name : (count === 1 ? "Imported 1 contact" : "Imported " + count + " contacts")
-            notice.message = ""
-            notice.present()
+        active: KitSettings.startupDone
+        sourceComponent: ImportSheet {
+            id: importSheet
+            anchors.fill: parent
+            onFinished: (count, name) => {
+                notice.title = count < 0 ? "Could not read " + name : (count === 1 ? "Imported 1 contact" : "Imported " + count + " contacts")
+                notice.message = ""
+                notice.present()
+            }
         }
     }
 }

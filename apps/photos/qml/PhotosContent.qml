@@ -74,10 +74,13 @@ Item {
 
     onTabsGoneChanged: tabSpring.animateTo(tabsGone ? 1 : 0, 0)
 
-    PhotoViewer {
-        id: viewer
+    // The full-screen viewer (more than a thousand items) is not part of the first screen: it
+    // is built right after the app's first frame, before a tap on a photo can arrive.
+    Loader {
         anchors.fill: parent
         z: 100
+        active: KitSettings.startupDone
+        onLoaded: UiHost.viewer = item
+        sourceComponent: PhotoViewer { }
     }
-    Component.onCompleted: UiHost.viewer = viewer
 }
