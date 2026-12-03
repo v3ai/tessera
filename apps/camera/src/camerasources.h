@@ -43,6 +43,9 @@ class CameraSources : public QObject
     Q_PROPERTY(int pipelineDeviceCount READ pipelineDeviceCount NOTIFY changed)
     // One line per device and the decision, for logs and diagnostics.
     Q_PROPERTY(QStringList report READ report NOTIFY changed)
+    // With backend "none": why there is no camera, in words for the screen ("" when the probe
+    // found nothing particular to say).
+    Q_PROPERTY(QString diagnosis READ diagnosis NOTIFY changed)
 
 public:
     explicit CameraSources(QObject *parent = nullptr);
@@ -53,6 +56,22 @@ public:
     int qtDeviceCount() const { return int(m_qt.size()); }
     int pipelineDeviceCount() const;
     QStringList report() const { return m_report; }
+    QString diagnosis() const { return m_diagnosis; }
+
+    // What the probe saw of the system, for diagnose().
+    struct Facts {
+        int deviceNodes = 0;         // /dev/video* and /dev/media*
+        int accessibleNodes = 0;     // of those, readable and writable by this user
+        int rawNodes = 0;            // camera-subsystem / ISP capture nodes (only libcamera drives them)
+        bool mediaController = false; // a /dev/media* node exists (a camera subsystem, not a webcam)
+        bool gstreamer = false;      // GStreamer could be loaded
+        bool libcameraSource = false; // its libcamerasrc element is installed
+        bool cameraService = false;  // a PipeWire socket exists (a camera node may still appear)
+    };
+    // The reason no camera can be used, most specific first: nothing there, no permission,
+    // software missing, or hardware the kernel / libcamera cannot drive yet.
+    static QString diagnose(const Facts &facts);
+    static Facts systemFacts(int rawNodes);
 
     Q_INVOKABLE void probe();
     // probe() again with a fresh GStreamer device list (a PipeWire node or libcamera camera that
@@ -117,4 +136,5 @@ private:
     QList<Entry> m_pipeline;           // devices of the chosen own-pipeline kind (flip, rotation)
     QList<Entry> m_allPipeline;        // libcamera and PipeWire devices (candidates)
     QStringList m_report;
+    QString m_diagnosis;
 };

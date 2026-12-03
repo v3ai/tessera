@@ -12,6 +12,8 @@
 #include <QRegularExpression>
 #include <QVariantMap>
 
+#include <unistd.h>
+
 namespace {
 
 // Card / driver names of camera-subsystem and ISP capture nodes that only libcamera can drive.
@@ -97,8 +99,57 @@ bool CameraSources::cameraMayAppear() const
     return !run.isEmpty() && QFileInfo::exists(run + QStringLiteral("/pipewire-0"));
 }
 
+QString CameraSources::diagnose(const Facts &f)
+{
+    if (f.deviceNodes == 0) {
+        return f.cameraService ? QString()
+                               : QStringLiteral("No camera was found on this device.");
+    }
+    if (f.accessibleNodes == 0) {
+        return QStringLiteral("This app is not allowed to use the camera devices. "
+                              "The user has to be in the \u201Cvideo\u201D group.");
+    }
+    const bool subsystem = f.mediaController || f.rawNodes > 0;
+    if (subsystem && (!f.gstreamer || !f.libcameraSource)) {
+        return QStringLiteral("The camera software is not installed: this camera needs libcamera "
+                              "and its GStreamer plugin.");
+    }
+    if (subsystem) {
+        // The capture nodes of a camera subsystem are there, but libcamera lists no camera: it
+        // found no sensor it can drive (no sensor driver in this kernel, or no libcamera support
+        // for this camera subsystem yet).
+        return QStringLiteral("The camera hardware is there, but the system cannot drive it yet: "
+                              "libcamera finds no supported sensor. This needs camera support in "
+                              "the device\u2019s kernel.");
+    }
+    return QString();
+}
+
+CameraSources::Facts CameraSources::systemFacts(int rawNodes)
+{
+    Facts f;
+    f.rawNodes = rawNodes;
+    const QDir dev(QStringLiteral("/dev"));
+    const QStringList nodes = dev.entryList({ QStringLiteral("video*"), QStringLiteral("media*") },
+                                            QDir::System | QDir::Files | QDir::NoDotAndDotDot);
+    f.deviceNodes = int(nodes.size());
+    for (const QString &n : nodes) {
+        if (n.startsWith(QLatin1String("media")))
+            f.mediaController = true;
+        if (::access(QFile::encodeName(dev.filePath(n)).constData(), R_OK | W_OK) == 0)
+            ++f.accessibleNodes;
+    }
+    f.gstreamer = gstrt::api() != nullptr;
+    f.libcameraSource = f.gstreamer && gstrt::hasElement("libcamerasrc");
+    const QString run = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    f.cameraService = !run.isEmpty() && QFileInfo::exists(run + QStringLiteral("/pipewire-0"));
+    return f;
+}
+
 void CameraSources::probeWith(bool refresh)
 {
+    m_diagnosis.clear();
+    int rawNodes = 0;
     m_qt.clear();
     m_pipeline.clear();
     m_report.clear();
@@ -152,8 +203,10 @@ void CameraSources::probeWith(bool refresh)
                 sizes << f.resolution();
             const QString kind = classify(dev.description(), sizes, gstKind, gstDriver, libcameraPresent);
             m_report << QStringLiteral("qt '%1': %2").arg(dev.description(), kind);
-            if (kind == QLatin1String("raw"))
+            if (kind == QLatin1String("raw")) {
+                ++rawNodes;
                 continue;
+            }
             Entry e;
             e.device = dev;
             e.name = dev.description();
@@ -215,6 +268,16 @@ void CameraSources::probeWith(bool refresh)
     }
     m_report << QStringLiteral("backend %1%2").arg(m_backend,
                                                    m_fallback.isEmpty() ? QString() : QStringLiteral(" (fallback %1)").arg(m_fallback));
+    if (m_backend == QLatin1String("none") && forced.isEmpty()) {
+        const Facts f = systemFacts(rawNodes);
+        m_diagnosis = diagnose(f);
+        m_report << QStringLiteral("no camera: %1 device nodes (%2 accessible, %3 raw, media controller %4), "
+                                   "gstreamer %5, libcamerasrc %6, pipewire socket %7: %8")
+                        .arg(f.deviceNodes).arg(f.accessibleNodes).arg(f.rawNodes)
+                        .arg(f.mediaController ? "yes" : "no", f.gstreamer ? "yes" : "no",
+                             f.libcameraSource ? "yes" : "no", f.cameraService ? "yes" : "no",
+                             m_diagnosis.isEmpty() ? QStringLiteral("no particular reason found") : m_diagnosis);
+    }
     for (const QString &line : std::as_const(m_report))
         qCInfo(lcCamera, "sources: %s", qPrintable(line));
     m_probed = true;
