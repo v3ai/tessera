@@ -377,7 +377,7 @@ Item {
                 label: "Share"
                 onClicked: root.message("Sharing is not available yet")
             }
-            // Opens Tessera Photos once the shell can launch an app with a file (core request 2).
+            // Opens Photos once the shell can launch an app with a file (core request 2).
             Rectangle {
                 objectName: "reviewAllPhotos"
                 visible: false

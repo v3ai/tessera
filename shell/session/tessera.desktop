@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=Tessera
+Name=Vera
 Comment=Touch-first phone shell
 Exec=tessera-session
 TryExec=tessera

@@ -490,7 +490,7 @@ void NmNetworkBackend::setHotspot(bool on)
         return;
     }
     if (!hot) {
-        const QString ssid = QStringLiteral("Tessera-") + randomString(4, QStringLiteral("0123456789ABCDEF"));
+        const QString ssid = QStringLiteral("Vera-") + randomString(4, QStringLiteral("0123456789ABCDEF"));
         const QString psk = randomString(12, QStringLiteral("abcdefghjkmnpqrstuvwxyz23456789"));
         storePsk(psk);
         ConnectionSettings cs(ConnectionSettings::Wireless);

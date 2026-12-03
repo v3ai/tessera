@@ -514,7 +514,7 @@ TestCase {
         const p = open("bluetooth")
         compare(BluetoothService.discoverable, true)
         compare(findChild(p, "bluetoothHint").text,
-                "This phone is discoverable as “Tessera Phone” while Bluetooth settings are open.")
+                "This phone is discoverable as “Vera Phone” while Bluetooth settings are open.")
         nav.pop()
         tryCompare(nav, "depth", 1, 3000)
         tryCompare(BluetoothService, "discoverable", false, 3000)
@@ -535,7 +535,7 @@ TestCase {
     function test_mobileDataToggleAndSimPin() {
         start()
         const p = open("mobile")
-        compare(findChild(findChild(p, "operatorRow"), "rowValue").text, "Tessera Mobile")
+        compare(findChild(findChild(p, "operatorRow"), "rowValue").text, "Vera Mobile")
         tapSwitch(p, "dataToggle")
         compare(MobileService.dataEnabled, false)
         tapSwitch(p, "dataToggle")
@@ -917,6 +917,7 @@ TestCase {
         tryCompare(nav, "progress", 1, 3000)
         const a = nav.currentPage
         compare(a.objectName, "aboutPage")
+        compare(findChild(a, "productName").text, "Vera")
         compare(findChild(findChild(a, "modelRow"), "rowValue").text, "Fairphone 4")
         compare(findChild(findChild(a, "osRow"), "rowValue").text, "postmarketOS v25.06")
         compare(findChild(findChild(a, "imeiRow"), "rowValue").text, "356938035643809")

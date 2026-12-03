@@ -41,7 +41,7 @@ while IFS= read -r -d '' f; do
         -e "s/name: \"Template\"/name: \"$CAMEL\"/" \
         -e "s|CATEGORIES \"Utility;\"|CATEGORIES \"$CATEGORIES\"|" \
         -e "/^    NODISPLAY$/d" \
-        -e "s/COMMENT \"Starting point for a new Tessera app\"/COMMENT \"$TITLE\"/" \
+        -e "s/COMMENT \"Starting point for a new Vera app\"/COMMENT \"$TITLE\"/" \
         -e "s/KEYWORDS template example/KEYWORDS ${NAME//-/ }/" \
         "$f"
 done < <(find "$DEST" -type f \( -name '*.qml' -o -name CMakeLists.txt -o -name '*.md' \) -print0)

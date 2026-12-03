@@ -12,6 +12,29 @@ Page {
         anchors.fill: parent
 
         ListSection {
+            Item {
+                objectName: "productHeader"
+                width: parent.width
+                height: 88
+                Row {
+                    anchors.centerIn: parent
+                    spacing: KitTheme.spacing.m
+                    Image {
+                        objectName: "productMark"
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 48
+                        height: 48
+                        sourceSize: Qt.size(96, 96)
+                        source: "qrc:/qt/qml/TesseraApp/Settings/assets/vera-mark.svg"
+                    }
+                    KitText {
+                        objectName: "productName"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: SystemInfo.productName
+                        font: KitTheme.title2
+                    }
+                }
+            }
             ListRow {
                 objectName: "nameRow"
                 title: "Name"

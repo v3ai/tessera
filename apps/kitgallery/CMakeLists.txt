@@ -4,7 +4,7 @@ tessera_add_app(
     DESKTOP_ID org.tessera.KitGallery
     ICON assets/icon.svg
     CATEGORIES "Development;Utility;"
-    COMMENT "Every Tessera Kit component, live"
+    COMMENT "Every Vera Kit component, live"
     KEYWORDS kit components gallery widgets controls
     DEV
 )

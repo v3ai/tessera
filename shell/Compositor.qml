@@ -31,7 +31,7 @@ WaylandCompositor {
             width: Theme.screenWidth
             height: Theme.screenHeight
             color: "black"
-            title: "Tessera"
+            title: Session.productName
             readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
 
             Main {

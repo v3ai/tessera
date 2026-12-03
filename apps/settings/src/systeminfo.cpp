@@ -68,7 +68,7 @@ SystemInfo::SystemInfo(QObject *parent)
     : QObject(parent)
 {
     if (settingsapp::mockMode()) {
-        m_deviceName = QStringLiteral("Tessera Phone");
+        m_deviceName = QStringLiteral("Vera Phone");
         m_model = QStringLiteral("Fairphone 4");
         m_osName = QStringLiteral("postmarketOS");
         m_osVersion = QStringLiteral("v25.06");
