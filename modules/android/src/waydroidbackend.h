@@ -26,6 +26,12 @@ class QFileSystemWatcher;
 //   TESSERA_ANDROID_SETUP_STALL_MS  setup helper silent for this long = failed (default 600000)
 //   TESSERA_ANDROID_STORE_APK       the app store APK the helper leaves
 //                                   (default /var/lib/tessera/android/store/F-Droid.apk)
+//   TESSERA_ANDROID_BUNDLED_STORE_APK the app store APK of tessera-android-images
+//                                   (default /usr/share/tessera/android/store/F-Droid.apk)
+//   TESSERA_ANDROID_BUNDLED_DIR     the packaged Android images
+//                                   (default /usr/share/waydroid-extra/images)
+//   TESSERA_ANDROID_BOOT_MS         how long Android is expected to boot, for the progress
+//                                   estimate (default: the last boot, else 30000)
 class WaydroidBackend : public AndroidBackend
 {
     Q_OBJECT
@@ -43,10 +49,20 @@ public:
     void removeApp(const QString &packageName, Done done) override;
     void shutdown() override;
     QString storeApk() const override;
+    bool bundledImages() const override;
+    void queryPackage(const QString &packageName, std::function<void(bool installed)> done) override;
+    void ensureLauncher(const QString &packageName, const QString &label) override;
 
     // ---- pure helpers (unit tested) ----
-    // "vanilla" | "gapps" | "" from waydroid.cfg text (system_ota channel).
+    // "vanilla" | "gapps" | "" from waydroid.cfg text: the system_ota channel, or "vanilla" for
+    // preinstalled images (images_path .../waydroid-extra/images, system_ota None): Tessera only
+    // ships the variant without Google apps.
     static QString variantFromConfig(const QString &cfgText);
+    // Packages in `waydroid app list` output ("packageName: org.fdroid.fdroid" lines).
+    static QStringList packagesFromAppList(const QString &output);
+    // Boot progress estimate: 0..95 after `elapsedMs` of a boot expected to take `expectedMs`
+    // (about 90 at the expected time, then creeping; never 100 before Android answers).
+    static int bootPercent(qint64 elapsedMs, int expectedMs);
     // [waydroid] images_path from waydroid.cfg text ("" if missing).
     static QString imagesPathFromConfig(const QString &cfgText);
     // `waydroid status` output -> {"Session": "RUNNING", "Container": "FROZEN", ...}.
@@ -127,6 +143,13 @@ private:
     QTimer m_setupFlush;
     int m_setupStallMs = 600000;
     QString m_storeApk;
+    QString m_bundledStoreApk;
+    QString m_bundledDir;
+    QElapsedTimer m_bootClock;
+    QTimer m_bootTick;
+    int m_expectedBootMs = 30000;
+    QString m_bootMessage;
+    QString bootTimeFile() const;
     void finishSetup(int code, const QString &forcedError = QString());
     bool m_setupViaPkexec = false;
     QPointer<QProcess> m_probeProc;

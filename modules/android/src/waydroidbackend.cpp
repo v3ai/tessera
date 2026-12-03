@@ -11,11 +11,14 @@
 #include <QLoggingCategory>
 #include <QRegularExpression>
 #include <QSet>
+#include <QSaveFile>
 #include <QStandardPaths>
+#include <cmath>
 #include <memory>
 
 #include "appmodel.h"
 #include "desktopentry.h"
+#include "session.h"
 
 Q_LOGGING_CATEGORY(lcWaydroid, "tessera.android")
 
@@ -46,6 +49,28 @@ WaydroidBackend::WaydroidBackend(QObject *parent)
     if (qEnvironmentVariableIntValue("TESSERA_ANDROID_SETUP_STALL_MS") > 0)
         m_setupStallMs = qEnvironmentVariableIntValue("TESSERA_ANDROID_SETUP_STALL_MS");
     m_storeApk = envOr("TESSERA_ANDROID_STORE_APK", QStringLiteral("/var/lib/tessera/android/store/F-Droid.apk"));
+    m_bundledStoreApk = envOr("TESSERA_ANDROID_BUNDLED_STORE_APK",
+                              QStringLiteral("/usr/share/tessera/android/store/F-Droid.apk"));
+    m_bundledDir = envOr("TESSERA_ANDROID_BUNDLED_DIR", QStringLiteral("/usr/share/waydroid-extra/images"));
+    // The boot estimate: how long the last boot took on this phone.
+    if (qEnvironmentVariableIntValue("TESSERA_ANDROID_BOOT_MS") > 0) {
+        m_expectedBootMs = qEnvironmentVariableIntValue("TESSERA_ANDROID_BOOT_MS");
+    } else if (!bootTimeFile().isEmpty()) {
+        QFile f(bootTimeFile());
+        if (f.open(QIODevice::ReadOnly)) {
+            const int ms = f.readAll().trimmed().toInt();
+            if (ms > 0)
+                m_expectedBootMs = qBound(3000, ms, 180000);
+        }
+    }
+    m_bootTick.setInterval(250);
+    connect(&m_bootTick, &QTimer::timeout, this, [this] {
+        if (state() != u"starting") {
+            m_bootTick.stop();
+            return;
+        }
+        Q_EMIT startProgress(bootPercent(m_bootClock.elapsed(), m_expectedBootMs), m_bootMessage);
+    });
     // The helper prints at least one line a second while it downloads; unpacking a 1 GB image is
     // the longest silence. Past this it hangs: say so instead of showing a frozen bar for ever.
     m_setupFlush.setSingleShot(true);
@@ -138,7 +163,43 @@ QString WaydroidBackend::variantFromConfig(const QString &cfgText)
         return QStringLiteral("gapps");
     if (ota.contains(u"vanilla"))
         return QStringLiteral("vanilla");
+    // Preinstalled images have no channel ("None"); the ones Tessera ships are without Google apps.
+    if (imagesPathFromConfig(cfgText).contains(u"waydroid-extra/images"))
+        return QStringLiteral("vanilla");
     return QString();
+}
+
+QStringList WaydroidBackend::packagesFromAppList(const QString &output)
+{
+    QStringList out;
+    static const QRegularExpression re(QStringLiteral("^\\s*packageName:\\s*(\\S+)\\s*$"),
+                                       QRegularExpression::MultilineOption);
+    auto it = re.globalMatch(output);
+    while (it.hasNext())
+        out << it.next().captured(1);
+    return out;
+}
+
+int WaydroidBackend::bootPercent(qint64 elapsedMs, int expectedMs)
+{
+    if (elapsedMs <= 0)
+        return 0;
+    const double x = double(elapsedMs) / double(qMax(1, expectedMs));
+    return qBound(0, qRound(95.0 * (1.0 - std::exp(-3.0 * x))), 95);
+}
+
+QString WaydroidBackend::bootTimeFile() const
+{
+    // Ephemeral sessions (tests, screenshots) remember nothing.
+    if (Session::instance()->ephemeral())
+        return QString();
+    return Session::instance()->dataDir() + QStringLiteral("/android-boot-ms");
+}
+
+bool WaydroidBackend::bundledImages() const
+{
+    const QDir d(m_bundledDir);
+    return d.exists(QStringLiteral("system.img")) && d.exists(QStringLiteral("vendor.img"));
 }
 
 QString WaydroidBackend::imagesPathFromConfig(const QString &cfgText)
@@ -352,7 +413,11 @@ QProcess *WaydroidBackend::runCli(const QStringList &args, std::function<void(in
 
 void WaydroidBackend::enterStarting()
 {
+    m_bootMessage = QStringLiteral("Starting Android…");
+    m_bootClock.start();
+    m_bootTick.start();
     setState(QStringLiteral("starting"));
+    Q_EMIT startProgress(0, m_bootMessage);
     m_startTimeout.start(m_startTimeoutMs);
     m_pollTimer.start();
 }
@@ -454,6 +519,8 @@ void WaydroidBackend::pollReady()
             return;
         if (parseStatus(out).value(QStringLiteral("Session")) != u"RUNNING")
             return;
+        // The container is up; what is left is Android's own boot.
+        m_bootMessage = QStringLiteral("Loading Android…");
         // The platform service answers only after Android has booted.
         m_probeProc = runCli({QStringLiteral("app"), QStringLiteral("list")}, [this](int code, const QString &list) {
             m_probeProc = nullptr;
@@ -469,7 +536,21 @@ void WaydroidBackend::becomeRunning()
         return;
     m_pollTimer.stop();
     m_startTimeout.stop();
-    qCInfo(lcWaydroid) << "Android is running";
+    m_bootTick.stop();
+    const qint64 took = m_bootClock.isValid() ? m_bootClock.elapsed() : 0;
+    qCInfo(lcWaydroid) << "Android is running after" << took << "ms";
+    if (took > 0) {
+        m_expectedBootMs = int(qBound(qint64(3000), took, qint64(180000)));
+        if (!bootTimeFile().isEmpty()) {
+            QDir().mkpath(QFileInfo(bootTimeFile()).absolutePath());
+            QSaveFile f(bootTimeFile());
+            if (f.open(QIODevice::WriteOnly)) {
+                f.write(QByteArray::number(m_expectedBootMs));
+                f.commit();
+            }
+        }
+    }
+    Q_EMIT startProgress(100, QStringLiteral("Android is running"));
     setState(QStringLiteral("running"));
     rescanApps();
     checkMultiWindow();
@@ -525,6 +606,35 @@ void WaydroidBackend::rescanApps()
     if (QFileInfo(m_appsDir).isDir() && !m_appsWatcher->directories().contains(m_appsDir))
         m_appsWatcher->addPath(m_appsDir);
     setApps(scanApps(m_appsDir));
+}
+
+void WaydroidBackend::queryPackage(const QString &packageName, std::function<void(bool)> done)
+{
+    runCli({QStringLiteral("app"), QStringLiteral("list")}, [done, packageName](int code, const QString &out) {
+        done(code == 0 && packagesFromAppList(out).contains(packageName));
+    }, 20000);
+}
+
+void WaydroidBackend::ensureLauncher(const QString &packageName, const QString &label)
+{
+    if (!isPackageName(packageName) || m_appsDir.isEmpty())
+        return;
+    // The file waydroid itself writes once the app is installed (same name, same Exec): it
+    // replaces this one then, and removes it at a boot that finds the app missing.
+    const QString path = m_appsDir + QLatin1Char('/') + kPrefix + packageName + QStringLiteral(".desktop");
+    if (QFileInfo::exists(path))
+        return;
+    QDir().mkpath(m_appsDir);
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly))
+        return;
+    f.write(QStringLiteral("[Desktop Entry]\nType=Application\nName=%1\nExec=waydroid app launch %2\n"
+                           "Categories=X-WayDroid-App;\nX-Purism-FormFactor=Workstation;Mobile;\n")
+                .arg(label, packageName)
+                .toUtf8());
+    if (f.commit())
+        qCInfo(lcWaydroid).noquote() << "launcher for" << packageName << "written ahead of its installation";
+    rescanApps();
 }
 
 void WaydroidBackend::launchApp(const QString &packageName)
@@ -622,8 +732,12 @@ bool WaydroidBackend::SetupProgress::feed(const QString &rawLine)
 
     if (t.startsWith(kHelper)) {
         const QString rest = t.mid(kHelper.size());
-        if (rest.startsWith(u"stage=init"))
+        if (rest.startsWith(u"stage=init")) {
+            // The images are part of the system: nothing to download, a few seconds of work.
+            if (rest.contains(u"source=bundled"))
+                return set(40, QStringLiteral("Preparing Android"));
             return set(2, QStringLiteral("Contacting the download server"));
+        }
         if (rest.startsWith(u"stage=download")) {
             m_explicitStages = true;
             startImage(rest.contains(u"image=vendor") ? 1 : rest.contains(u"image=system") ? 0 : qMax(0, m_image));
@@ -730,8 +844,13 @@ QString WaydroidBackend::setupFailureText(int code, bool viaPkexec, const SetupP
 
 QString WaydroidBackend::storeApk() const
 {
-    const QFileInfo fi(m_storeApk);
-    return fi.isFile() && fi.isReadable() ? m_storeApk : QString();
+    // A downloaded one (a newer pin than the package's) first, then the packaged one.
+    for (const QString &apk : {m_storeApk, m_bundledStoreApk}) {
+        const QFileInfo fi(apk);
+        if (fi.isFile() && fi.isReadable())
+            return apk;
+    }
+    return QString();
 }
 
 void WaydroidBackend::finishSetup(int code, const QString &forcedError)

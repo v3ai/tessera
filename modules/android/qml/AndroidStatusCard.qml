@@ -22,7 +22,9 @@ Rectangle {
     function detailText() {
         switch (androidState) {
         case "unsupported": return Android.errorMessage
-        case "not-installed": return "Run Android apps next to your other apps. Setup needs about 3 GB of free space and a network connection."
+        case "not-installed": return Android.bundled
+                ? "Run Android apps next to your other apps. The Android system is part of this phone’s software: setting it up takes a moment and needs no download."
+                : "Run Android apps next to your other apps. Setup needs about 3 GB of free space and a network connection."
         case "installing": return Android.setupPercent + " %"
         case "stopped":
         case "starting":

@@ -19,6 +19,12 @@ class MockAndroidBackend;
 // Android apps through Waydroid (docs/specs/android.md). QML singleton `Android`;
 // owns org.tessera.Android1 at /org/tessera/Android1 on the session bus (not in
 // mock mode). Policy on top of the backend:
+//  - with the Android images in the system (tessera-android-images) nothing has to be set up
+//    by the user: Waydroid is initialised at first boot, and if that did not happen the service
+//    runs the same offline setup by itself once per session;
+//  - the bundled store (F-Droid) has a launcher from the start and is installed into Android
+//    the first time Android runs; opening it before that installs it first, then opens it;
+//  - `enabled` (Settings) off: no session, launches are refused with a sentence;
 //  - an Android app launch (AppModel `launched("waydroid.<pkg>")` or launchApp())
 //    starts the session and keeps a pending launch for the splash;
 //  - installApk/removeApp wait (queued, one at a time) for a running session;
@@ -37,9 +43,17 @@ class AndroidService : public QObject, protected QDBusContext
     Q_PROPERTY(bool running READ running NOTIFY stateChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY stateChanged)             // installing or starting
     Q_PROPERTY(int setupPercent READ setupPercent NOTIFY setupProgressChanged)
+    // Android apps are turned on (default; remembered). Off stops Android and refuses launches.
+    Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
+    // The Android system is part of the installed system: "vanilla" needs no download.
+    Q_PROPERTY(bool bundled READ bundled NOTIFY stateChanged)
+    // While starting: boot progress 0..100 (an estimate from the last boot) and what happens.
+    Q_PROPERTY(int startPercent READ startPercent NOTIFY startProgressChanged)
+    Q_PROPERTY(QString startMessage READ startMessage NOTIFY startProgressChanged)
     // The bundled app store: "" (nothing to do) | "installing" | "installed" | "failed".
     Q_PROPERTY(QString storeState READ storeState NOTIFY storeStateChanged)
     Q_PROPERTY(QString setupMessage READ setupMessage NOTIFY setupProgressChanged)
+    Q_PROPERTY(QString storePackageName READ storePackage CONSTANT)
     Q_PROPERTY(QVariantList apps READ apps NOTIFY appsChanged)
     Q_PROPERTY(int appCount READ appCount NOTIFY appsChanged)
     Q_PROPERTY(int windowCount READ windowCount NOTIFY windowCountChanged)
@@ -80,6 +94,12 @@ public:
     bool running() const { return state() == u"running"; }
     bool busy() const { return state() == u"installing" || state() == u"starting"; }
     int setupPercent() const { return m_setupPercent; }
+    bool enabled() const { return m_enabled; }
+    void setEnabled(bool on);
+    bool bundled() const { return m_backend->bundledImages(); }
+    int startPercent() const { return m_startPercent; }
+    QString startMessage() const { return m_startMessage; }
+    static QString disabledText();
     QString storeState() const { return m_storeState; }
     QString setupMessage() const { return m_setupMessage; }
     QVariantList apps() const;
@@ -115,7 +135,7 @@ public:
     Q_INVOKABLE void installApk(const QString &path);
     Q_INVOKABLE void removeApp(const QString &packageName);
     Q_INVOKABLE QVariantMap app(const QString &packageName) const;
-    Q_INVOKABLE void refresh() { m_backend->probe(); }
+    Q_INVOKABLE void refresh();
     // Install the bundled app store (F-Droid) from the APK the setup fetched, starting Android
     // for it if needed. Happens by itself after a setup; result: operationFinished("store", ...).
     Q_INVOKABLE bool installStore();
@@ -126,6 +146,11 @@ public:
     // Mock only: back to a fresh backend state ("" = TESSERA_MOCK_ANDROID / "stopped"),
     // pending launch, queue and timers cleared, idleStopMs back to the default.
     Q_INVOKABLE void mockReset(const QString &state = QString());
+    // Mock only: a first boot (Android set up from the packaged images, never started; the
+    // store has its launcher but is installed when Android first runs).
+    Q_INVOKABLE void mockFirstBoot();
+    // Mock only: installing the store takes this long (screenshots of the splash meanwhile).
+    Q_INVOKABLE void mockSetInstallMs(int ms);
 
     void installApk(const QString &path, Done done);
     void removeApp(const QString &packageName, Done done);
@@ -153,6 +178,8 @@ Q_SIGNALS:
     void mockChanged();
     void operationFinished(const QString &operation, const QString &argument, bool ok, const QString &message);
     void storeStateChanged();
+    void enabledChanged();
+    void startProgressChanged();
     void launchFailed(const QString &packageName, const QString &message);
     void idleStopped();
 
@@ -171,10 +198,15 @@ private:
     void updateIdle();
     void setPending(const QString &packageName, bool external);
     void emitPropertiesChanged();
-    bool hasStore() const;
     QString storeMarker() const;
     void setStoreState(const QString &s);
     void considerStore();
+    void markStoreDone();
+    void launchHeldStore();
+    void failHeldStore(const QString &message);
+    void considerAutoSetup();
+    void updateStoreLauncher();
+    QString disabledMarker() const;
 
     AndroidBackend *m_backend = nullptr;
     MockAndroidBackend *m_mock = nullptr;
@@ -194,6 +226,13 @@ private:
     bool m_storeDone = false;      // installed once (or declined): never again by ourselves
     int m_storeAttempts = 0;
     QTimer m_storeTimer;
+    bool m_storeQuery = false;     // asking Android whether the store is installed
+    bool m_storeHeld = false;      // the pending launch is the store's and waits for its installation
+    bool m_enabled = true;
+    bool m_autoSetupTried = false; // once per session
+    bool m_autoSetup = false;      // the setup that runs is ours, not the user's
+    int m_startPercent = 0;
+    QString m_startMessage;
     QTimer m_opTimeout;
     bool m_onBus = false;
     QDBusConnection m_bus{QString()};

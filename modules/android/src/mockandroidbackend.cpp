@@ -27,10 +27,22 @@ MockAndroidBackend::MockAndroidBackend(QObject *parent)
     m_bootTimer.setSingleShot(true);
     connect(&m_bootTimer, &QTimer::timeout, this, [this] {
         const QString fail = takeFailure();
-        if (!fail.isEmpty())
+        m_bootTick.stop();
+        if (!fail.isEmpty()) {
             setState(QStringLiteral("error"), fail);
-        else
-            setState(QStringLiteral("running"));
+            return;
+        }
+        Q_EMIT startProgress(100, QStringLiteral("Android is running"));
+        setState(QStringLiteral("running"));
+    });
+    m_bootTick.setInterval(50);
+    connect(&m_bootTick, &QTimer::timeout, this, [this] {
+        if (state() != u"starting") {
+            m_bootTick.stop();
+            return;
+        }
+        const int p = bootMs > 0 ? int(qMin<qint64>(95, m_bootClock.elapsed() * 100 / bootMs)) : 95;
+        Q_EMIT startProgress(p, p < 50 ? QStringLiteral("Starting Android…") : QStringLiteral("Loading Android…"));
     });
     reset(QString());
 }
@@ -52,12 +64,46 @@ void MockAndroidBackend::reset(const QString &state)
     m_bootTimer.stop();
     failNext.clear();
     storeApkPath.clear();
+    bundled = false;
+    installMs = 0;
+    m_bootTick.stop();
+    m_placeholders.clear();
     m_percent = 0;
     const QString s = state.isEmpty() ? initialState() : state;
     const bool installed = s != u"unsupported" && s != u"not-installed" && s != u"installing";
     setVariant(installed ? QStringLiteral("vanilla") : QString());
     setApps(installed ? fakeApps() : QList<AndroidApp>{});
     setState(s, s == u"unsupported" ? QStringLiteral("Waydroid is not installed") : QString());
+}
+
+void MockAndroidBackend::firstBoot()
+{
+    reset(QStringLiteral("stopped"));
+    bundled = true;
+    storeApkPath = QStringLiteral("/usr/share/tessera/android/store/F-Droid.apk");
+    QList<AndroidApp> list = fakeApps();
+    list.removeFirst();
+    setApps(list);
+}
+
+void MockAndroidBackend::queryPackage(const QString &packageName, std::function<void(bool)> done)
+{
+    bool found = false;
+    for (const AndroidApp &a : apps())
+        found = found || a.packageName == packageName;
+    done(found && !m_placeholders.contains(packageName));
+}
+
+void MockAndroidBackend::ensureLauncher(const QString &packageName, const QString &label)
+{
+    QList<AndroidApp> list = apps();
+    for (const AndroidApp &a : list)
+        if (a.packageName == packageName)
+            return;
+    m_placeholders.insert(packageName);
+    list.prepend(AndroidApp{packageName, label, kPrefix + packageName, AndroidService::iconOverride(packageName),
+                            QStringLiteral("#1976D2")});
+    setApps(list);
 }
 
 QString MockAndroidBackend::takeFailure()
@@ -82,9 +128,10 @@ void MockAndroidBackend::setup(const QString &variant)
 void MockAndroidBackend::step()
 {
     m_percent = qMin(100, m_percent + 10);
-    const QString msg = m_percent < 60 ? QStringLiteral("Downloading system image")
-        : m_percent < 90                ? QStringLiteral("Downloading vendor image")
-                                        : QStringLiteral("Initialising");
+    const QString msg = bundled && m_pendingVariant == u"vanilla" ? QStringLiteral("Preparing Android")
+        : m_percent < 60 ? QStringLiteral("Downloading system image")
+        : m_percent < 90 ? QStringLiteral("Downloading vendor image")
+                         : QStringLiteral("Initialising");
     if (m_percent < 100) {
         Q_EMIT setupProgress(m_percent, msg);
         return;
@@ -109,6 +156,9 @@ void MockAndroidBackend::startSession()
     if (variant().isEmpty() || state() == u"starting" || state() == u"running" || state() == u"installing")
         return;
     setState(QStringLiteral("starting"));
+    m_bootClock.start();
+    m_bootTick.start();
+    Q_EMIT startProgress(0, QStringLiteral("Starting Android…"));
     m_bootTimer.start(qMax(0, bootMs));
 }
 
@@ -129,8 +179,8 @@ void MockAndroidBackend::stopSession()
 
 void MockAndroidBackend::launchApp(const QString &packageName)
 {
-    if (state() != u"running")
-        return;
+    if (state() != u"running" || m_placeholders.contains(packageName))
+        return; // a launcher without its app opens nothing
     QString label = packageName, color = QStringLiteral("#3DDC84");
     for (const AndroidApp &a : apps()) {
         if (a.packageName == packageName) {
@@ -153,6 +203,19 @@ void MockAndroidBackend::installApk(const QString &path, Done done)
         done(false, QStringLiteral("No such APK: %1").arg(path));
         return;
     }
+    if (!storeApkPath.isEmpty() && path == storeApkPath && installMs > 0) {
+        // Takes a while, like the real thing; then as below.
+        const int ms = installMs;
+        installMs = 0;
+        QTimer::singleShot(ms, this, [this, path, done, ms] {
+            if (state() == u"running")
+                installApk(path, done);
+            else
+                done(false, QStringLiteral("The Android session stopped"));
+            installMs = ms;
+        });
+        return;
+    }
     if (!storeApkPath.isEmpty() && path == storeApkPath) {
         const QString fail = takeFailure();
         if (!fail.isEmpty()) {
@@ -161,6 +224,8 @@ void MockAndroidBackend::installApk(const QString &path, Done done)
         }
         QList<AndroidApp> withStore = apps();
         const AndroidApp store = fakeApps().first();
+        if (m_placeholders.remove(store.packageName))
+            withStore.removeIf([&store](const AndroidApp &a) { return a.packageName == store.packageName; });
         if (!withStore.contains(store))
             withStore.prepend(store);
         setApps(withStore);

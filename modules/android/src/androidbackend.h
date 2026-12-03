@@ -52,14 +52,37 @@ public:
     virtual void removeApp(const QString &packageName, Done done) = 0;
     // The shell is quitting: end what we started, do not wait.
     virtual void shutdown() {}
-    // The app store APK the setup left for the service to install ("" = none there).
+    // The app store APK to install into Android ("" = none there): the one the system image
+    // package carries, or the one a setup downloaded.
     virtual QString storeApk() const { return QString(); }
+    // The Android system images are part of the installed system (tessera-android-images):
+    // setup("vanilla") needs no download.
+    virtual bool bundledImages() const { return false; }
+    // Is `packageName` installed in the running Android? The launcher list cannot tell while the
+    // store's placeholder launcher (ensureLauncher) is there. Default: what apps() says.
+    virtual void queryPackage(const QString &packageName, std::function<void(bool installed)> done)
+    {
+        bool found = false;
+        for (const AndroidApp &a : m_apps)
+            found = found || a.packageName == packageName;
+        done(found);
+    }
+    // Make sure a launcher for `packageName` exists before Android has installed the app (the
+    // bundled store: on the home screen from the first boot, installed when first opened).
+    virtual void ensureLauncher(const QString &packageName, const QString &label)
+    {
+        Q_UNUSED(packageName)
+        Q_UNUSED(label)
+    }
 
 Q_SIGNALS:
     void stateChanged();
     void variantChanged();
     void errorMessageChanged();
     void setupProgress(int percent, const QString &message);
+    // While the state is "starting": how far the boot is (0..100, an estimate that only moves
+    // forward) and what is happening.
+    void startProgress(int percent, const QString &message);
     void appsChanged();
 
 protected:

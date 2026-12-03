@@ -107,6 +107,9 @@ bool AndroidAdaptor::RemoveApp(const QString &package, QString &message)
 
 void AndroidAdaptor::StartSession() { m_service->startSession(); }
 void AndroidAdaptor::StopSession() { m_service->stopSession(); }
+void AndroidAdaptor::SetEnabled(bool enabled) { m_service->setEnabled(enabled); }
+bool AndroidAdaptor::enabled() const { return m_service->enabled(); }
+bool AndroidAdaptor::bundled() const { return m_service->bundled(); }
 
 AndroidAppEntryList AndroidAdaptor::ListApps()
 {
