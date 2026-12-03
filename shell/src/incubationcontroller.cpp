@@ -8,6 +8,12 @@ IncubationController::IncubationController(QObject *parent)
 {
 }
 
+void IncubationController::configureGarbageCollector()
+{
+    if (!qEnvironmentVariableIsSet("QV4_GC_TIMELIMIT"))
+        qputenv("QV4_GC_TIMELIMIT", "0");
+}
+
 void IncubationController::incubatingObjectCountChanged(int count)
 {
     if (count > 0 && !m_timer.isActive())

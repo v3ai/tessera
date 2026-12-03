@@ -26,6 +26,14 @@ public:
     // Slices run so far (tests).
     int slices() const { return m_slices; }
 
+    // Call before the first QQmlEngine exists. Turns off the JavaScript engine's incremental
+    // (time-sliced) garbage collection unless QV4_GC_TIMELIMIT is already set. With it on, a
+    // collection step that runs between two incubation slices can free the JS wrapper (and the
+    // method storage) of an object that is created but not finished, and the Connections in it
+    // then dereference null in finalize (SIGSEGV at 0x20 in QQmlConnections::
+    // connectSignalsToMethods, Qt 6.10). Collections still run, whole and inside a slice.
+    static void configureGarbageCollector();
+
 protected:
     void incubatingObjectCountChanged(int count) override;
     void timerEvent(QTimerEvent *event) override;

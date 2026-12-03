@@ -111,6 +111,15 @@ if(TESSERA_BUILD_TESTS)
         # Qt logs a refused connect() as a category message, not as QWARN.
         FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}|screenshot failed|QObject::connect[(:]"
         TIMEOUT 60)
+    # Boot the shell 24 times, 12 at once: the deferred slots' asynchronous creation crashed
+    # about 1 run in 7 under load (see src/incubationcontroller.h). Skipped under emulation.
+    add_test(NAME shell.stress_boot
+             COMMAND "${CMAKE_SOURCE_DIR}/shell/tests/stress-boot.sh" -n 24 -j 12)
+    set_tests_properties(shell.stress_boot PROPERTIES
+        LABELS "shell;compositor;stress"
+        ENVIRONMENT "${_nested_env};BUILD=${CMAKE_BINARY_DIR};DELAY=3500"
+        SKIP_RETURN_CODE 77
+        TIMEOUT 300)
 endif()
 
 if(TESSERA_BUILD_TESTS)

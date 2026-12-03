@@ -338,6 +338,8 @@ int main(int argc, char *argv[])
               chosen.isEmpty() ? "" : " (chosen by tessera)");
     }
 
+    // Before the engine exists: no incremental GC (see IncubationController).
+    IncubationController::configureGarbageCollector();
     QQmlApplicationEngine engine;
     engine.addImportPath(qmlImportDir());
     // Asynchronous creation (the slots Main defers past the first frame) in slices between
