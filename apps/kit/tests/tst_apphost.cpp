@@ -94,14 +94,18 @@ private Q_SLOTS:
         // Same pid, the app's identity: comm (15 characters, as after an exec) and cmdline.
         QCOMPARE(host.processId(), pid);
         QCOMPARE(proc(pid, "comm").trimmed(), QByteArray("tessera-app-kit"));
-        QList<QByteArray> cmdline = proc(pid, "cmdline").split('\0');
+        const QList<QByteArray> cmdline = proc(pid, "cmdline").split('\0');
         // Under QEMU user-mode emulation (the aarch64 package check on an x86 build host) the
-        // kernel's cmdline is the emulator's: "qemu-aarch64-static <program> <arguments>".
-        if (!cmdline.isEmpty() && QFileInfo(QString::fromLocal8Bit(cmdline.first())).fileName().startsWith(QLatin1String("qemu-")))
-            cmdline.removeFirst();
-        QVERIFY(cmdline.size() >= 2);
-        QCOMPARE(cmdline.at(0), exe.toLocal8Bit());
-        QCOMPARE(cmdline.at(1), QByteArray("--some=argument"));
+        // kernel's cmdline is the emulator's own ("qemu-aarch64-static <program> <arguments>"),
+        // taken from its start: the argv the host rewrites lives in guest memory and never shows
+        // there. Only on a real kernel can the rewritten command line be checked.
+        const bool emulated = !cmdline.isEmpty()
+            && QFileInfo(QString::fromLocal8Bit(cmdline.first())).fileName().startsWith(QLatin1String("qemu-"));
+        if (!emulated) {
+            QVERIFY(cmdline.size() >= 2);
+            QCOMPARE(cmdline.at(0), exe.toLocal8Bit());
+            QCOMPARE(cmdline.at(1), QByteArray("--some=argument"));
+        }
         QVERIFY2(log.contains("\"prewarmed\":true"), log.constData());
         // Nothing the app printed is a QML warning (the warm-up scene included).
         QVERIFY2(!log.contains(".qml:") && !log.contains("Warm.qml"), log.constData());
