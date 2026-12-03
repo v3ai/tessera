@@ -65,7 +65,10 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
       charging bolt left of it. Rotation lock and alarm are not on the bar (Control Center status row).
 - [x] Overflow: technology label drops first, then the privacy dot moves to the left ear, then Wi-Fi draws two arcs;
       battery and cellular never drop (`dropTechnology`, `privacyInLeftEar`, `wifiTwoArcs`)
-- [x] Content centred at y 23, 20 pt minimum edge inset, 5 pt gaps
+- [x] Content centred at `Theme.statusBarContentY` (23 on a 44 pt bar; a device profile may set
+      `statusBarContentY`), 7 pt gaps, 20 pt minimum edge inset, more where the display's rounded corner
+      (`Theme.displayCornerRadius`) still curves at the height of the content (`sideInset`, `cornerInset()`)
+- [x] Every glyph is drawn inside its item (`WifiGlyph.inkRect`: the outer Wi-Fi arc used to be cut flat at the top)
 - [x] Locked or cover sheet open: the left ear shows the carrier (`carrierLabel`: operator, "Mobile", "No SIM",
       or the Wi-Fi network without telephony) instead of the time; a call keeps its pill (lockscreen SB-1)
 - [x] Fixed styles (foundations F-21): clock, call text, technology and "No SIM" ignore the text size setting;
