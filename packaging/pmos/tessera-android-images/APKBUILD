@@ -1,0 +1,73 @@
+# The Android system Tessera ships: Waydroid's VANILLA images (LineageOS, no
+# Google apps) and the F-Droid client, so Android apps work on first boot
+# without a download. Everything here is someone else's build, redistributed
+# unmodified: see SOURCES (installed to /usr/share/licenses/$pkgname/) for
+# origins, licences and source code. packaging/pmos/README.md, "Android apps".
+#
+# Never add the GAPPS images here: Google's apps may not be redistributed.
+#
+# To update: take the newest entries of
+#   https://ota.waydro.id/system/lineage/waydroid_arm64/VANILLA.json
+#   https://ota.waydro.id/vendor/waydroid_arm64/MAINLINE.json
+# ("filename" -> _system/_vendor below, "id" -> the sha256 in prepare()),
+# set pkgver to <android version>.<system build date>, reset pkgrel, update
+# SOURCES and run `pmbootstrap checksum tessera-android-images`. The F-Droid
+# pin (_store_code + sha256) must stay the one in
+# packaging/android/tessera-android-setup: the helper only uses an APK with
+# that checksum.
+maintainer="Tessera developers <tessera@example.invalid>"
+pkgname=tessera-android-images
+pkgver=20.0.20260927
+pkgrel=0
+pkgdesc="Android system for Tessera: Waydroid LineageOS images without Google apps, F-Droid"
+url="https://waydro.id"
+# The images are arm64 Android; vendor MAINLINE = phones on a mainline kernel.
+arch="aarch64"
+license="Apache-2.0 AND GPL-2.0-only AND LGPL-2.1-or-later AND BSD-3-Clause AND MIT AND GPL-3.0-or-later"
+# Data only: nothing to test, strip or scan for shared-library dependencies
+# (the images are 2.4 GB of someone else's ext4).
+options="!check !strip !tracedeps"
+makedepends="unzip"
+_system="lineage-20.0-20260927-VANILLA-waydroid_arm64-system.zip"
+_vendor="lineage-20.0-20261022-MAINLINE-waydroid_arm64-vendor.zip"
+_sf="https://sourceforge.net/projects/waydroid/files/images"
+_store_code=2000053
+source="$_system::$_sf/system/lineage/waydroid_arm64/$_system/download
+	$_vendor::$_sf/vendor/waydroid_arm64/$_vendor/download
+	F-Droid-$_store_code.apk::https://f-droid.org/repo/org.fdroid.fdroid_$_store_code.apk
+	SOURCES
+	"
+builddir="$srcdir"
+
+prepare() {
+	default_prepare
+	# The values Waydroid's own index ("id") and tessera-android-setup pin.
+	cat > "$srcdir"/pinned.sha256 <<-EOF
+	5fb8179ed4455f45919c5a2bfbfdd1591619295994ad321217f03bb1dcfc53a7  $_system
+	89d5fb9a5c977adcc9fc7755483d3762c397b9c8579524f9d1df052b51c83fb3  $_vendor
+	dac55a0d17b1edf7e7286b48cfbd70c7c52fbb32a00af062c68830a437c47959  F-Droid-$_store_code.apk
+	EOF
+	(cd "$srcdir" && sha256sum -c pinned.sha256)
+}
+
+package() {
+	# Where `waydroid init` looks for preinstalled images: it then uses them
+	# in place (no copy to /var/lib/waydroid) and turns its own updater off.
+	# abuild unpacked the two zips into $srcdir.
+	local images="$pkgdir"/usr/share/waydroid-extra/images
+	install -Dm644 "$srcdir"/system.img "$images"/system.img
+	install -Dm644 "$srcdir"/vendor.img "$images"/vendor.img
+
+	local store="$pkgdir"/usr/share/tessera/android/store
+	install -Dm644 "$srcdir"/F-Droid-$_store_code.apk "$store"/F-Droid.apk
+	echo "$_store_code" > "$store"/version
+
+	install -Dm644 "$srcdir"/SOURCES "$pkgdir"/usr/share/licenses/$pkgname/SOURCES
+}
+
+sha512sums="
+2215fd7de205927680ab3db6f10ccc9ba884553fc8c31191be2f803855b17bf186499070c2e97966d87b29fd79aa16f655d53ade9a17d1743bebf807f4d181c3  lineage-20.0-20260927-VANILLA-waydroid_arm64-system.zip
+d8d01b22dfc953b952e84ea50fdb7bb1d19fe630bf8176d7cbd10b088ec6766fa3e2b0a7ce77377377dcbd113b1da9991cf613f75e0872c3626c2a789af93136  lineage-20.0-20261022-MAINLINE-waydroid_arm64-vendor.zip
+cb1cb897799e80bbfee8dc33500257efe29f84d3f4c5b0eb3e42dff64e14a125cce6a51e193307d839acbc8b7d92a36a81ff2b588128f3076d52b56c379ba09a  F-Droid-2000053.apk
+aca719d6b56dd2566387f65e057ace329239cb3c1ca42abdc18840e4841eaf3cd3846441fbbeafe9020ec5d0eddd055019248058c8cb688b83965cea517078ba  SOURCES
+"

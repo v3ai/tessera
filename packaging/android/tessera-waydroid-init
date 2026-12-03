@@ -5,7 +5,17 @@
 Installed to /usr/libexec/tessera/tessera-waydroid-init and called by
 tessera-android-setup (as root) as:
 
-    tessera-waydroid-init init -s VANILLA|GAPPS [-f]
+    tessera-waydroid-init [--download] init -s VANILLA|GAPPS [-f]
+
+--download: download the images even when preinstalled ones exist
+(/usr/share/waydroid-extra/images, from tessera-android-images). waydroid
+itself always takes preinstalled images when it finds them, whatever
+"-s GAPPS" or "-i" say; with this flag the wrapper empties waydroid's list of
+preinstalled locations for this one run, so the images go to
+/var/lib/waydroid/images and waydroid.cfg points there. Later plain waydroid
+runs read the path from waydroid.cfg and leave it alone. Without the wrapper's
+patches this cannot be done, so with --download a waydroid package that cannot
+be loaded is an error (exit 4) instead of a plain run.
 
 Why: waydroid's own image download (tools/helpers/http.py)
   - calls urlopen() without a timeout, so a mirror that stops sending keeps
@@ -193,6 +203,10 @@ def plain_waydroid(argv):
 
 
 def main(argv):
+    force_download = False
+    if argv and argv[0] == "--download":
+        force_download = True
+        argv = argv[1:]
     lib = "/usr/lib/waydroid"
     if TEST and os.environ.get("TESSERA_WAYDROID_LIB"):
         lib = os.environ["TESSERA_WAYDROID_LIB"]
@@ -205,7 +219,13 @@ def main(argv):
         import tools
         import tools.helpers.http as http
         http.download = make_download(http.download)
+        if force_download:
+            import tools.config
+            tools.config.defaults["preinstalled_images_paths"] = []
     except Exception as e:  # other layout, other version: run it unchanged
+        if force_download:
+            say("detail=This version of Waydroid cannot download while packaged images are installed (%s)" % e)
+            return 4
         say("note=plain waydroid (%s)" % e)
         sys.stdout.flush()
         plain_waydroid(argv)

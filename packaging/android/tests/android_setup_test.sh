@@ -55,6 +55,7 @@ setup() { # args... ; env from the caller's assignments
         TESSERA_ANDROID_STORE_URL="${STORE_URL:-file://$tmp/store.apk}" \
         TESSERA_ANDROID_STORE_SHA256="${STORE_SHA:-$store_sha}" \
         TESSERA_ANDROID_SETUP_WRAPPER="${WRAPPER:-}" \
+        TESSERA_ANDROID_BUNDLED_DIR="${BUNDLED:-}" TESSERA_ANDROID_BUNDLED_STORE="${BUNDLED_STORE:-}" \
         FAKE_LOG="$tmp/log" FAKE_INIT_FAIL="${FAKE_INIT_FAIL:-}" FAKE_INIT_SLEEP="${FAKE_INIT_SLEEP:-}" \
         $SH "$helper" "$@"
 }
@@ -80,7 +81,7 @@ check "vanilla -> 0" [ $? -eq 0 ]
 check "init VANILLA without force" grep -qx "waydroid init -s VANILLA" "$tmp/log"
 check "container enabled" grep -qx "systemctl enable waydroid-container.service" "$tmp/log"
 check "container started" grep -qx "systemctl start waydroid-container.service" "$tmp/log"
-check "stages in order" sh -c "grep '^tessera-android-setup: stage=' '$tmp/out' | tr '\n' ' ' | grep -qx 'tessera-android-setup: stage=init variant=vanilla tessera-android-setup: stage=container tessera-android-setup: stage=store tessera-android-setup: stage=done '"
+check "stages in order" sh -c "grep '^tessera-android-setup: stage=' '$tmp/out' | tr '\n' ' ' | grep -qx 'tessera-android-setup: stage=init variant=vanilla source=download tessera-android-setup: stage=container tessera-android-setup: stage=store tessera-android-setup: stage=done '"
 check "waydroid progress passed through" grep -q "Downloading" "$tmp/out"
 check "init before start" sh -c "grep -n '' '$tmp/log' | awk -F: '/waydroid init/{i=\$1} /systemctl start/{s=\$1} END{exit !(i && s && i < s)}'"
 
@@ -145,6 +146,99 @@ fi
 fresh
 FAKE_START_FAIL=1 setup vanilla > /dev/null 2>"$tmp/err"
 check "container failure -> 5" [ $? -eq 5 ]
+
+# ---- Packaged images (tessera-android-images): no download for vanilla.
+images="$tmp/bundled/images"
+mkdir -p "$images"
+: > "$images/system.img"
+: > "$images/vendor.img"
+cp "$tmp/store.apk" "$tmp/bundled/F-Droid.apk"
+# A stand-in for the download wrapper: logs how it was called, then acts like waydroid.
+cat > "$tmp/wrapper" <<'EOF'
+import os, subprocess, sys
+open(os.environ["FAKE_LOG"], "a").write("wrapper " + " ".join(sys.argv[1:]) + "\n")
+sys.exit(subprocess.call(["waydroid"] + [a for a in sys.argv[1:] if a != "--download"]))
+EOF
+
+fresh
+BUNDLED="$images" BUNDLED_STORE="$tmp/bundled/F-Droid.apk" STORE_URL="file://$tmp/nowhere.apk" \
+    WRAPPER="$tmp/wrapper" setup vanilla > "$tmp/out" 2>"$tmp/err"
+check "bundled vanilla -> 0" [ $? -eq 0 ]
+check "bundled vanilla: says so" grep -qx "tessera-android-setup: stage=init variant=vanilla source=bundled" "$tmp/out"
+check "bundled vanilla: plain waydroid init" grep -qx "waydroid init -s VANILLA" "$tmp/log"
+check "bundled vanilla: no download wrapper" sh -c "! grep -q '^wrapper' '$tmp/log'"
+check "bundled vanilla: container started" grep -qx "systemctl start waydroid-container.service" "$tmp/log"
+check "bundled store used where it is, no fetch" grep -qx "tessera-android-setup: store=ready $tmp/bundled/F-Droid.apk" "$tmp/out"
+check "bundled store: nothing copied" sh -c "! [ -e '$tmp/state/store/F-Droid.apk' ]"
+
+# A bundled APK that is not the pinned one is not trusted: fetched instead.
+fresh
+printf 'tampered\n' > "$tmp/bundled/other.apk"
+BUNDLED="$images" BUNDLED_STORE="$tmp/bundled/other.apk" setup vanilla > "$tmp/out" 2>"$tmp/err"
+check "wrong bundled store -> fetched one" grep -qx "tessera-android-setup: store=ready $tmp/state/store/F-Droid.apk" "$tmp/out"
+
+# Google variant next to the packaged images: a download, through the wrapper with --download.
+: > "$tmp/log"
+BUNDLED="$images" BUNDLED_STORE="$tmp/bundled/F-Droid.apk" WRAPPER="$tmp/wrapper" setup gapps > "$tmp/out" 2>"$tmp/err"
+check "gapps beside bundled -> 0" [ $? -eq 0 ]
+check "gapps beside bundled: a download" grep -qx "tessera-android-setup: stage=init variant=gapps source=download" "$tmp/out"
+check "gapps beside bundled: wrapper told to download" grep -qx "wrapper --download init -s GAPPS -f" "$tmp/log"
+: > "$tmp/log"
+BUNDLED="$images" WRAPPER="" setup gapps > "$tmp/out" 2>"$tmp/err"
+check "gapps beside bundled without the wrapper -> 4" [ $? -eq 4 ]
+check "gapps without the wrapper: waydroid not run" sh -c "! grep -q 'waydroid init' '$tmp/log'"
+
+# Back to vanilla: offline again, and the downloaded images are deleted.
+mkdir -p "$tmp/state/images"
+: > "$tmp/state/images/system.img"
+: > "$tmp/state/images/vendor.img"
+: > "$tmp/log"
+BUNDLED="$images" BUNDLED_STORE="$tmp/bundled/F-Droid.apk" setup vanilla > "$tmp/out" 2>"$tmp/err"
+check "back to bundled vanilla -> 0" [ $? -eq 0 ]
+check "back to bundled vanilla: forced" grep -qx "waydroid init -s VANILLA -f" "$tmp/log"
+check "downloaded images removed" sh -c "! [ -e '$tmp/state/images/system.img' ] && ! [ -e '$tmp/state/images/vendor.img' ]"
+check "packaged images untouched" sh -c "[ -e '$images/system.img' ] && [ -e '$images/vendor.img' ]"
+
+# ---- First boot (tessera-android-init.service): offline, once, container left to the init system.
+fresh
+BUNDLED="$images" BUNDLED_STORE="$tmp/bundled/F-Droid.apk" STORE_URL="file://$tmp/store.apk" \
+    setup firstboot > "$tmp/out" 2>"$tmp/err"
+check "firstboot -> 0" [ $? -eq 0 ]
+check "firstboot: init from the packaged images" grep -qx "waydroid init -s VANILLA" "$tmp/log"
+check "firstboot: bundled" grep -qx "tessera-android-setup: stage=init variant=vanilla source=bundled" "$tmp/out"
+check "firstboot: container enabled" grep -qx "systemctl enable waydroid-container.service" "$tmp/log"
+check "firstboot: container neither stopped nor started" sh -c "! grep -Eq 'systemctl (start|stop)' '$tmp/log'"
+check "firstboot: done" grep -qx "tessera-android-setup: stage=done" "$tmp/out"
+# Already initialised (waydroid.cfg + rootfs): nothing happens.
+mkdir -p "$tmp/state/rootfs"
+: > "$tmp/log"
+BUNDLED="$images" setup firstboot > "$tmp/out" 2>"$tmp/err"
+check "firstboot again -> 0" [ $? -eq 0 ]
+check "firstboot again: skipped" grep -q "^tessera-android-setup: stage=skip already initialised" "$tmp/out"
+check "firstboot again: waydroid not run" sh -c "! [ -s '$tmp/log' ]"
+# No packaged images: nothing to do, not an error, no download.
+fresh
+setup firstboot > "$tmp/out" 2>"$tmp/err"
+check "firstboot without images -> 0" [ $? -eq 0 ]
+check "firstboot without images: skipped" grep -q "^tessera-android-setup: stage=skip no packaged" "$tmp/out"
+check "firstboot without images: waydroid not run" sh -c "! [ -s '$tmp/log' ]"
+# The store is never fetched at boot.
+fresh
+BUNDLED="$images" STORE_URL="file://$tmp/store.apk" setup firstboot > "$tmp/out" 2>"$tmp/err"
+check "firstboot without a bundled store: no fetch" sh -c "grep -q '^tessera-android-setup: store=failed' '$tmp/out' && ! [ -e '$tmp/state/store/F-Droid.apk' ]"
+# A failing init fails the unit (the shell then sets Android up at session start).
+fresh
+FAKE_INIT_FAIL="binder is missing" BUNDLED="$images" setup firstboot > /dev/null 2>"$tmp/err"
+check "firstboot init failure -> 4" [ $? -eq 4 ]
+
+# ---- The first-boot units call the helper as packaged.
+units="$(dirname "$helper")"
+check "systemd unit runs firstboot" grep -qx "ExecStart=/usr/libexec/tessera/tessera-android-setup firstboot" "$units/tessera-android-init.service"
+check "systemd unit: before the container" grep -q "^Before=.*waydroid-container.service" "$units/tessera-android-init.service"
+check "systemd unit: only without waydroid.cfg" grep -qx "ConditionPathExists=!/var/lib/waydroid/waydroid.cfg" "$units/tessera-android-init.service"
+check "openrc script runs firstboot" grep -q "tessera-android-setup firstboot" "$units/tessera-android-init.initd"
+check "openrc script: before the container" grep -q "before waydroid-container" "$units/tessera-android-init.initd"
+check "openrc script parses" $SH -n "$units/tessera-android-init.initd"
 
 # OpenRC.
 fresh

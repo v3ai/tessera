@@ -185,19 +185,26 @@ sudo apk del postmarketos-ui-tessera tessera-app-browser
 
 ## 4b. Android apps (Waydroid)
 
-`tessera-android` (pulled in by the UI package) installs Waydroid and enables its
-container service, but not the Android system itself (several hundred MB). Settings
-downloads it when you turn Android apps on (choose the plain or the Google-apps
-variant); it runs `pkexec /usr/libexec/tessera/tessera-android-setup vanilla|gapps`,
-which the active session user may do without a password. By hand over SSH:
+Android apps work on the first boot: the image contains the Android system (LineageOS
+without Google apps, package `tessera-android-images`) and F-Droid, and Waydroid is
+initialised from it while the phone boots, without a download. F-Droid is on the home
+screen; the first time it is opened Android starts (a splash shows the progress) and
+F-Droid is installed into it. Android runs only while one of its apps is open.
+
+Settings > Android Apps turns Android apps off, adds Google Play (a download of about
+1 GB, never part of the image) and sets the system up again. By hand over SSH:
 
 ```sh
-sudo /usr/libexec/tessera/tessera-android-setup vanilla    # or gapps; needs network
+journalctl -u tessera-android-init                          # the first-boot setup
+sudo /usr/libexec/tessera/tessera-android-setup vanilla    # again, offline
+sudo /usr/libexec/tessera/tessera-android-setup gapps      # with Google apps; needs network
 systemctl status waydroid-container                         # active (running)
 waydroid status
 ```
 
-Not needed? `sudo apk del tessera-android` (removes the UI meta package with it, see 4a).
+Not needed? `sudo apk del tessera-android-images` frees 2.4 GB (Settings can download
+the system later); `sudo apk del tessera-android` removes Android support altogether
+(and the UI meta package with it, see 4a).
 
 ## 4c. Face unlock models
 

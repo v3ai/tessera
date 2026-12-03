@@ -1,17 +1,35 @@
 #!/bin/sh
-# Download and install the Android system image for Waydroid, then start the
-# Android container. Installed to /usr/libexec/tessera/tessera-android-setup
-# by the tessera-android package and run as root through polkit:
+# Set the Android system up for Waydroid, then start the Android container.
+# Installed to /usr/libexec/tessera/tessera-android-setup by the
+# tessera-android package and run as root:
 #
 #   pkexec /usr/libexec/tessera/tessera-android-setup vanilla|gapps
+#   /usr/libexec/tessera/tessera-android-setup firstboot
 #
 # polkit action org.tessera.android.setup (org.tessera.android.policy); the
 # rule 50-tessera-android.rules lets the user of the active local session run
 # it without a password.
 #
+#   vanilla    Android without Google apps. With the images of the
+#              tessera-android-images package in place
+#              (/usr/share/waydroid-extra/images/system.img + vendor.img)
+#              nothing is downloaded: "waydroid init" takes them from there
+#              and images an earlier download left in /var/lib/waydroid/images
+#              are deleted. Without that package the images are downloaded.
+#   gapps      Android with Google apps: always a download (Tessera cannot
+#              ship them), to /var/lib/waydroid/images. The packaged images
+#              stay where they are, so "vanilla" switches back offline.
+#   firstboot  What tessera-android-init.service (OpenRC: tessera-android-init)
+#              runs once, before the container service: "vanilla" from the
+#              packaged images when Waydroid is not initialised yet, nothing
+#              (exit 0) when it is or when there are no packaged images. Never
+#              touches the network and does not start the container (the init
+#              system does that next).
+#
 # Output (stdout, one item per line; waydroid's own output is passed through
 # in between, including its download progress):
-#   tessera-android-setup: stage=init variant=<vanilla|gapps>
+#   tessera-android-setup: stage=init variant=<vanilla|gapps> source=<bundled|download>
+#   tessera-android-setup: stage=skip <reason>         (firstboot: nothing to do)
 #   tessera-android-setup: stage=download image=<system|vendor> total=<bytes>
 #   [Downloading] <done> MB/<total> MB ...             (about once a second)
 #   tessera-android-setup: retry=<n>/<max> <reason>    (a download attempt failed)
@@ -24,6 +42,7 @@
 #   0 done            1 usage (bad or missing argument)
 #   2 not root        3 waydroid not installed
 #   4 waydroid init failed (network, disk space, ...); the message says why
+#     (also: gapps asked for while the download wrapper cannot run)
 #   5 the Android container service could not be started
 #
 # The image download goes through tessera-waydroid-init (next to this file):
@@ -31,12 +50,14 @@
 # where it stopped, six attempts per file. Without python3 or that wrapper,
 # plain "waydroid init" runs, unbuffered.
 #
-# The app store: F-Droid (GPL-3.0-or-later, https://f-droid.org) is fetched
-# from f-droid.org, checked against the pinned SHA-256 below and left in
-# /var/lib/tessera/android/store/F-Droid.apk; the shell installs it into
-# Android with "waydroid app install" (that needs the user's session, not
-# root). Tessera does not redistribute the APK. A failure here does not fail
-# the setup: Android works, only the store is missing (store=failed).
+# The app store: F-Droid (GPL-3.0-or-later, https://f-droid.org). The shell
+# installs it into Android with "waydroid app install" the first time Android
+# runs (that needs the user's session, not root). tessera-android-images
+# carries the APK (/usr/share/tessera/android/store/F-Droid.apk); when it is
+# there and matches the pinned SHA-256 below it is used as it is. Otherwise
+# the APK is fetched from f-droid.org, checked against the same SHA-256 and
+# left in /var/lib/tessera/android/store/F-Droid.apk. A failure here does not
+# fail the setup: Android works, only the store is missing (store=failed).
 #
 # Test mode: TESSERA_ANDROID_SETUP_TEST=1 skips the root check and takes the
 # commands (waydroid, systemctl, rc-service) from PATH. It is honoured only
@@ -51,11 +72,13 @@ die() { # code message
     exit "$1"
 }
 
-[ $# -eq 1 ] || die 1 "usage: tessera-android-setup vanilla|gapps"
+[ $# -eq 1 ] || die 1 "usage: tessera-android-setup vanilla|gapps|firstboot"
+firstboot=0
 case "$1" in
 vanilla) variant=vanilla system_type=VANILLA ;;
 gapps) variant=gapps system_type=GAPPS ;;
-*) die 1 "unknown variant '$1' (vanilla or gapps)" ;;
+firstboot) variant=vanilla system_type=VANILLA firstboot=1 ;;
+*) die 1 "unknown variant '$1' (vanilla, gapps or firstboot)" ;;
 esac
 
 # The pinned store client. To update: new version code and the `sha256sum` of
@@ -65,6 +88,10 @@ store_version=2000053
 store_sha256=dac55a0d17b1edf7e7286b48cfbd70c7c52fbb32a00af062c68830a437c47959
 store_url="https://f-droid.org/repo/org.fdroid.fdroid_$store_version.apk"
 store_dir=/var/lib/tessera/android/store
+# What tessera-android-images installs: the images where waydroid looks for
+# preinstalled ones, and the store APK.
+bundled_dir=/usr/share/waydroid-extra/images
+bundled_store=/usr/share/tessera/android/store/F-Droid.apk
 
 waydroid_dir=/var/lib/waydroid
 wrapper="$(dirname "$0")/tessera-waydroid-init"
@@ -82,8 +109,24 @@ elif [ "${TESSERA_ANDROID_SETUP_TEST:-}" = 1 ]; then
     store_sha256="${TESSERA_ANDROID_STORE_SHA256:-$store_sha256}"
     wrapper="${TESSERA_ANDROID_SETUP_WRAPPER-$wrapper}"
     run_dir="${TESSERA_ANDROID_SETUP_RUN:-$waydroid_dir}"
+    bundled_dir="${TESSERA_ANDROID_BUNDLED_DIR:-$waydroid_dir/no-bundled-images}"
+    bundled_store="${TESSERA_ANDROID_BUNDLED_STORE:-$waydroid_dir/no-bundled-store.apk}"
 else
     die 2 "must run as root (pkexec $0 $1)"
+fi
+
+bundled=0
+[ -f "$bundled_dir/system.img" ] && [ -f "$bundled_dir/vendor.img" ] && bundled=1
+if [ $firstboot -eq 1 ]; then
+    # Nothing to do is not an error: the unit must not fail the boot.
+    if [ $bundled -eq 0 ]; then
+        say "stage=skip no packaged Android images"
+        exit 0
+    fi
+    if [ -e "$waydroid_dir/waydroid.cfg" ] && [ -d "$waydroid_dir/rootfs" ]; then
+        say "stage=skip already initialised"
+        exit 0
+    fi
 fi
 
 command -v waydroid >/dev/null 2>&1 || die 3 "waydroid is not installed (apk add tessera-android)"
@@ -140,7 +183,20 @@ trap 'exit 143' TERM INT HUP
 force=
 if [ -e "$waydroid_dir/waydroid.cfg" ]; then
     force=-f
-    container stop >/dev/null 2>&1
+    [ $firstboot -eq 1 ] || container stop >/dev/null 2>&1
+fi
+
+# Where the images come from. waydroid prefers preinstalled images over a
+# download whenever they exist, so the Google variant goes through the wrapper,
+# which can tell it not to (--download).
+source=download
+download=
+if [ $bundled -eq 1 ]; then
+    if [ "$variant" = vanilla ]; then
+        source=bundled
+    else
+        download=--download
+    fi
 fi
 
 # Why "waydroid init" failed, from what it printed: the wrapper's detail line,
@@ -161,13 +217,18 @@ why_failed() {
     esac
 }
 
-say "stage=init variant=$variant"
+say "stage=init variant=$variant source=$source"
 # waydroid is a Python program: without this its progress sits in an 8 KiB
 # buffer for minutes when stdout is a pipe.
 PYTHONUNBUFFERED=1
 export PYTHONUNBUFFERED
-if [ -n "$wrapper" ] && [ -r "$wrapper" ] && command -v python3 >/dev/null 2>&1; then
-    set -- python3 -u "$wrapper"
+if [ "$source" = bundled ]; then
+    # Nothing to download: plain waydroid.
+    set -- waydroid
+elif [ -n "$wrapper" ] && [ -r "$wrapper" ] && command -v python3 >/dev/null 2>&1; then
+    set -- python3 -u "$wrapper" $download
+elif [ -n "$download" ]; then
+    die 4 "Cannot download Android with Google apps: python3 or tessera-waydroid-init is missing."
 else
     set -- waydroid
 fi
@@ -185,10 +246,18 @@ else
 fi
 [ "${rc:-1}" -eq 0 ] || die 4 "$(why_failed)"
 
+# The packaged images are in use: an earlier download is dead weight (2 GB).
+if [ "$source" = bundled ]; then
+    rm -f "$waydroid_dir/images/system.img" "$waydroid_dir/images/vendor.img"
+    rmdir "$waydroid_dir/images" 2>/dev/null
+fi
+
 say "stage=container"
 container enable >/dev/null 2>&1
-container stop >/dev/null 2>&1
-container start || die 5 "could not start waydroid-container"
+if [ $firstboot -eq 0 ]; then
+    container stop >/dev/null 2>&1
+    container start || die 5 "could not start waydroid-container"
+fi
 
 # The app store APK (see the header). Never fatal.
 fetch() { # url file
@@ -205,6 +274,12 @@ sha_ok() { # file
     [ -f "$1" ] && [ "$(sha256sum "$1" 2>/dev/null | cut -d' ' -f1)" = "$store_sha256" ]
 }
 store() {
+    # The packaged APK, when it is the pinned one: nothing to fetch or copy.
+    if sha_ok "$bundled_store"; then
+        say "store=ready $bundled_store"
+        return 0
+    fi
+    [ $firstboot -eq 0 ] || return 1 # no network this early
     apk="$store_dir/F-Droid.apk"
     mkdir -p "$store_dir" || return 1
     if ! sha_ok "$apk"; then
@@ -226,7 +301,7 @@ store() {
     say "store=ready $apk"
 }
 say "stage=store"
-store || say "store=failed could not download the app store"
+store || say "store=failed could not get the app store"
 
 say "stage=done"
 exit 0
