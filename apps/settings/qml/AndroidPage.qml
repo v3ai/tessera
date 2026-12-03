@@ -131,6 +131,29 @@ Page {
                   ? "Setup downloads the Android system (several hundred megabytes). Connect to Wi-Fi first." : ""
         }
 
+        // ------------------------------------------------ setup failed: why, and again
+        ListSection {
+            visible: AndroidService.available && AndroidService.setupFailed
+            ListRow {
+                objectName: "androidSetupFailed"
+                title: "Setup Didn’t Finish"
+                subtitle: AndroidService.lastError
+                selectable: false
+            }
+            ButtonRow {
+                objectName: "androidSetupRetry"
+                text: "Try Again"
+                enabled: AndroidService.busy === ""
+                onClicked: page.beginSetup()
+            }
+        }
+        Hint {
+            visible: AndroidService.available && AndroidService.setupFailed
+            mode: "footer"
+            text: AndroidService.available && AndroidService.setupFailed
+                  ? "What was already downloaded is kept; trying again continues from there." : ""
+        }
+
         // ------------------------------------------------ installing
         ListSection {
             visible: page.st === "installing"
@@ -215,7 +238,7 @@ Page {
             mode: "footer"
             text: !AndroidService.installed ? ""
                   : AndroidService.variant === "gapps" ? "Install apps from the Play Store. They show up in the App Library like any other app."
-                  : "Install apps from F-Droid or from APK files. They show up in the App Library like any other app."
+                  : "F-Droid, a store of free and open-source apps, is installed for you. Apps from it or from APK files show up in the App Library like any other app."
         }
     }
 

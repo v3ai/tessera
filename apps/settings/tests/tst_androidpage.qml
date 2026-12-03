@@ -126,6 +126,43 @@ TestCase {
         compare(findChild(findChild(nav, "row-android"), "rowValue").text, "Off")
     }
 
+    // A setup that fails says why and offers to try again; nothing is left blank.
+    function test_androidSetupFailureShowsWhyAndRetries() {
+        start()
+        const p = open("android")
+        verify(!findChild(p, "androidSetupFailed").visible)
+        AndroidService.mockFailSetup("Could not reach the Android download server. Check the internet connection.")
+        mouseClick(findChild(p, "androidSetup"))
+        const sheet = findChild(p, "androidSetupSheet")
+        tryVerify(() => sheet.presented)
+        tryVerify(() => sheet.position < sheet.largeY + 1, 3000)
+        mouseClick(findChild(sheet, "androidSetupStart"))
+        tryCompare(AndroidService, "state", "installing", 2000)
+        tryCompare(AndroidService, "state", "error", 4000)
+        // The alert with the reason, then the page keeps saying it.
+        const alert = findChild(p, "androidFailure")
+        tryVerify(() => alert.presented, 2000)
+        compare(alert.title, "Couldn’t Set Up Android Apps")
+        verify(alert.message.indexOf("download server") >= 0)
+        alert.dismiss()
+        const failed = findChild(p, "androidSetupFailed")
+        tryVerify(() => failed.visible)
+        verify(failed.subtitle.indexOf("download server") >= 0)
+        verify(!findChild(p, "androidSetup").visible)
+        verify(!findChild(p, "androidRunning").visible)
+        // Try Again opens the same sheet; this time it works.
+        tryVerify(() => !alert.presented, 3000)
+        wait(300)
+        mouseClick(findChild(p, "androidSetupRetry"))
+        tryVerify(() => sheet.presented)
+        tryVerify(() => sheet.position < sheet.largeY + 1, 3000)
+        mouseClick(findChild(sheet, "androidSetupStart"))
+        tryCompare(AndroidService, "state", "installing", 2000)
+        verify(!failed.visible)
+        tryCompare(AndroidService, "state", "stopped", 6000)
+        tryVerify(() => findChild(p, "androidApp-org.fdroid.fdroid") !== null)
+    }
+
     function test_androidStartStopAndRemoveAnApp() {
         AndroidService.mockReset("stopped", "vanilla")
         start()

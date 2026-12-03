@@ -46,6 +46,10 @@ AndroidAdaptor::AndroidAdaptor(AndroidService *service)
 
 QString AndroidAdaptor::state() const { return m_service->state(); }
 QString AndroidAdaptor::variant() const { return m_service->variant(); }
+QString AndroidAdaptor::error() const
+{
+    return m_service->state() == u"error" ? m_service->errorMessage() : QString();
+}
 
 void AndroidAdaptor::Setup(const QString &variant)
 {

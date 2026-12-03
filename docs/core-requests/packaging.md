@@ -4,6 +4,20 @@ What the packaging group (packaging/, shell/session/) needs from the shell, core
 services, settings and the Android work. Interfaces packaging provides are listed at
 the end; they are the contract the other groups code against.
 
+## Android setup: download wrapper and the bundled store (done)
+- Status: done (packaging/android, APKBUILD `android()`; ctest `packaging.android_setup`, `packaging.android_download`)
+- `tessera-android` installs `/usr/libexec/tessera/tessera-waydroid-init` next to the setup helper (python3, loads
+  waydroid's package from `/usr/lib/waydroid` and replaces its image download: 60 s stall timeout, resume, six
+  attempts, flushed progress; falls back to plain unbuffered `waydroid` when that package is not there). New
+  depends: `python3` (waydroid needs it anyway), `curl` (the store download).
+- The helper's new lines: `stage=download image=<system|vendor> total=<bytes>`, `retry=<n>/<max> <reason>`,
+  `stage=store`, `store=ready <path>` / `store=failed <reason>`; `error=4 <why>` now carries the reason (no network,
+  damaged download, no space). A second run ends a first one that is still going (`/run/tessera-android-setup.pid`).
+- F-Droid (GPL-3.0-or-later) is downloaded from f-droid.org by the helper, pinned by version code and SHA-256 in the
+  helper (`store_version`, `store_sha256`), to `/var/lib/tessera/android/store/F-Droid.apk`; the shell installs it with
+  `waydroid app install`. It is not in the package and not redistributed by Tessera. To update the pin: new version
+  code and `sha256sum` of `https://f-droid.org/repo/org.fdroid.fdroid_<code>.apk`.
+
 ## Install the session files from shell/CMakeLists.txt and register their tests
 - Status: done (shell/CMakeLists.txt installs them, plus `tessera-x11.conf` for tmpfiles.d; ctest `shell.session_env`, `packaging.android_setup`; the APKBUILD no longer installs them by hand)
 - Need: in `shell/CMakeLists.txt`:

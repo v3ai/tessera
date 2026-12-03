@@ -12,14 +12,31 @@
 # Output (stdout, one item per line; waydroid's own output is passed through
 # in between, including its download progress):
 #   tessera-android-setup: stage=init variant=<vanilla|gapps>
+#   tessera-android-setup: stage=download image=<system|vendor> total=<bytes>
+#   [Downloading] <done> MB/<total> MB ...             (about once a second)
+#   tessera-android-setup: retry=<n>/<max> <reason>    (a download attempt failed)
 #   tessera-android-setup: stage=container
+#   tessera-android-setup: stage=store                 (fetching the app store APK)
+#   tessera-android-setup: store=ready <path> | store=failed <reason>
 #   tessera-android-setup: stage=done
 #   tessera-android-setup: error=<code> <message>     (on stderr)
 # Exit status:
 #   0 done            1 usage (bad or missing argument)
 #   2 not root        3 waydroid not installed
-#   4 waydroid init failed (network, disk space, ...)
+#   4 waydroid init failed (network, disk space, ...); the message says why
 #   5 the Android container service could not be started
+#
+# The image download goes through tessera-waydroid-init (next to this file):
+# no attempt can hang (60 s without data fails it), a failed attempt resumes
+# where it stopped, six attempts per file. Without python3 or that wrapper,
+# plain "waydroid init" runs, unbuffered.
+#
+# The app store: F-Droid (GPL-3.0-or-later, https://f-droid.org) is fetched
+# from f-droid.org, checked against the pinned SHA-256 below and left in
+# /var/lib/tessera/android/store/F-Droid.apk; the shell installs it into
+# Android with "waydroid app install" (that needs the user's session, not
+# root). Tessera does not redistribute the APK. A failure here does not fail
+# the setup: Android works, only the store is missing (store=failed).
 #
 # Test mode: TESSERA_ANDROID_SETUP_TEST=1 skips the root check and takes the
 # commands (waydroid, systemctl, rc-service) from PATH. It is honoured only
@@ -41,7 +58,17 @@ gapps) variant=gapps system_type=GAPPS ;;
 *) die 1 "unknown variant '$1' (vanilla or gapps)" ;;
 esac
 
+# The pinned store client. To update: new version code and the `sha256sum` of
+# https://f-droid.org/repo/org.fdroid.fdroid_<code>.apk (signature: the same
+# URL + .asc).
+store_version=2000053
+store_sha256=dac55a0d17b1edf7e7286b48cfbd70c7c52fbb32a00af062c68830a437c47959
+store_url="https://f-droid.org/repo/org.fdroid.fdroid_$store_version.apk"
+store_dir=/var/lib/tessera/android/store
+
 waydroid_dir=/var/lib/waydroid
+wrapper="$(dirname "$0")/tessera-waydroid-init"
+run_dir=/run
 init=
 if [ "$(id -u)" -eq 0 ]; then
     PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -50,6 +77,11 @@ elif [ "${TESSERA_ANDROID_SETUP_TEST:-}" = 1 ]; then
     # Test mode only: state dir and init system of the fake environment.
     waydroid_dir="${TESSERA_ANDROID_SETUP_STATE:-$waydroid_dir}"
     init="${TESSERA_ANDROID_SETUP_INIT:-}"
+    store_dir="${TESSERA_ANDROID_STORE_DIR:-$waydroid_dir/store}"
+    store_url="${TESSERA_ANDROID_STORE_URL:-$store_url}"
+    store_sha256="${TESSERA_ANDROID_STORE_SHA256:-$store_sha256}"
+    wrapper="${TESSERA_ANDROID_SETUP_WRAPPER-$wrapper}"
+    run_dir="${TESSERA_ANDROID_SETUP_RUN:-$waydroid_dir}"
 else
     die 2 "must run as root (pkexec $0 $1)"
 fi
@@ -76,6 +108,33 @@ container() { # start|stop|enable
     esac
 }
 
+# One setup at a time: a newer run replaces an older one that is still going
+# (the shell gave up on it, or the user asked again).
+mkdir -p "$run_dir" 2>/dev/null
+pidfile="$run_dir/tessera-android-setup.pid"
+if [ -r "$pidfile" ]; then
+    old="$(cat "$pidfile" 2>/dev/null)"
+    case "$old" in
+    '' | *[!0-9]*) ;;
+    *)
+        if [ "$old" != "$$" ] && kill -0 "$old" 2>/dev/null \
+            && grep -qs tessera-android-setup "/proc/$old/cmdline"; then
+            pkill -TERM -P "$old" 2>/dev/null
+            kill -TERM "$old" 2>/dev/null
+            sleep 1
+        fi
+        ;;
+    esac
+fi
+echo $$ > "$pidfile" 2>/dev/null
+log="$(mktemp "${TMPDIR:-/tmp}/tessera-android-setup.XXXXXX")" || log=
+cleanup() {
+    [ -z "$log" ] || rm -f "$log" "$log.rc"
+    [ "$(cat "$pidfile" 2>/dev/null)" != "$$" ] || rm -f "$pidfile"
+}
+trap cleanup EXIT
+trap 'exit 143' TERM INT HUP
+
 # Re-initialising (another variant, or a broken earlier attempt) needs --force,
 # and the container must not run while its images are replaced.
 force=
@@ -84,13 +143,90 @@ if [ -e "$waydroid_dir/waydroid.cfg" ]; then
     container stop >/dev/null 2>&1
 fi
 
+# Why "waydroid init" failed, from what it printed: the wrapper's detail line,
+# else waydroid's own "ERROR: ..." line, as something a person can act on.
+why_failed() {
+    detail=
+    if [ -n "$log" ]; then
+        detail="$(sed -n 's/^tessera-android-setup: detail=//p' "$log" | tail -n 1)"
+        [ -n "$detail" ] || detail="$(tr '\r' '\n' < "$log" | sed -n 's/^.*ERROR: //p' | tail -n 1)"
+    fi
+    case "$detail" in
+    *"OTA channel"*) echo "Could not reach the Android download server. Check the internet connection." ;;
+    *"hash doesn't match"*) echo "The downloaded Android image is damaged. Try again." ;;
+    *"o space left"*) echo "Not enough free storage for the Android system." ;;
+    *"No images found"*) echo "The Android download server has no image for this phone." ;;
+    '') echo "waydroid init failed" ;;
+    *) echo "$detail" ;;
+    esac
+}
+
 say "stage=init variant=$variant"
-waydroid init -s "$system_type" $force || die 4 "waydroid init failed"
+# waydroid is a Python program: without this its progress sits in an 8 KiB
+# buffer for minutes when stdout is a pipe.
+PYTHONUNBUFFERED=1
+export PYTHONUNBUFFERED
+if [ -n "$wrapper" ] && [ -r "$wrapper" ] && command -v python3 >/dev/null 2>&1; then
+    set -- python3 -u "$wrapper"
+else
+    set -- waydroid
+fi
+if [ -n "$log" ]; then
+    # Through tee, so the reason of a failure can be read back; the exit status
+    # travels in a file (no pipefail in POSIX sh).
+    {
+        "$@" init -s "$system_type" $force 2>&1
+        echo $? > "$log.rc"
+    } | tee "$log"
+    rc="$(cat "$log.rc" 2>/dev/null)"
+else
+    "$@" init -s "$system_type" $force
+    rc=$?
+fi
+[ "${rc:-1}" -eq 0 ] || die 4 "$(why_failed)"
 
 say "stage=container"
 container enable >/dev/null 2>&1
 container stop >/dev/null 2>&1
 container start || die 5 "could not start waydroid-container"
+
+# The app store APK (see the header). Never fatal.
+fetch() { # url file
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --connect-timeout 30 --speed-limit 1024 --speed-time 60 \
+            --retry 4 --retry-delay 3 -C - -o "$2" "$1"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q -c -T 60 -O "$2" "$1"
+    else
+        return 127
+    fi
+}
+sha_ok() { # file
+    [ -f "$1" ] && [ "$(sha256sum "$1" 2>/dev/null | cut -d' ' -f1)" = "$store_sha256" ]
+}
+store() {
+    apk="$store_dir/F-Droid.apk"
+    mkdir -p "$store_dir" || return 1
+    if ! sha_ok "$apk"; then
+        try=1
+        while :; do
+            fetch "$store_url" "$apk.part"
+            sha_ok "$apk.part" && break
+            # A complete file that fails the check cannot be resumed into a good one.
+            rm -f "$apk.part"
+            try=$((try + 1))
+            [ $try -le 3 ] || return 1
+            sleep 2
+        done
+        mv -f "$apk.part" "$apk" || return 1
+    fi
+    chmod 644 "$apk"
+    chmod 755 "$store_dir" "$(dirname "$store_dir")" 2>/dev/null
+    echo "$store_version" > "$store_dir/version"
+    say "store=ready $apk"
+}
+say "stage=store"
+store || say "store=failed could not download the app store"
 
 say "stage=done"
 exit 0

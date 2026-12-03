@@ -47,7 +47,16 @@ if(TESSERA_BUILD_TESTS)
     add_test(NAME packaging.android_setup
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/android/tests/android_setup_test.sh"
                      "${CMAKE_SOURCE_DIR}/packaging/android/tessera-android-setup")
-    set_tests_properties(packaging.android_setup PROPERTIES LABELS "packaging" TIMEOUT 60)
+    set_tests_properties(packaging.android_setup PROPERTIES LABELS "packaging" TIMEOUT 120)
+    # The image download behind it: resume, stall timeout, retries, line-by-line progress
+    # (a fake waydroid package and a local HTTP server that misbehaves).
+    find_program(TESSERA_PYTHON3 python3)
+    if(TESSERA_PYTHON3)
+        add_test(NAME packaging.android_download
+                 COMMAND "${TESSERA_PYTHON3}" "${CMAKE_SOURCE_DIR}/packaging/android/tests/waydroid_init_test.py"
+                         "${CMAKE_SOURCE_DIR}/packaging/android/tessera-waydroid-init")
+        set_tests_properties(packaging.android_download PROPERTIES LABELS "packaging" TIMEOUT 180)
+    endif()
     add_test(NAME packaging.session_boost
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/session_boost_test.sh"
                      "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-session-boost")

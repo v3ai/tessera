@@ -3,6 +3,9 @@
 
 #include <QCoreApplication>
 #include <QDBusMessage>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QJSEngine>
 #include <QLoggingCategory>
 
@@ -21,7 +24,18 @@ namespace {
 const char kBusName[] = "org.tessera.Android1";
 const char kBusPath[] = "/org/tessera/Android1";
 const QString kPrefix = QStringLiteral("waydroid.");
+const QString kStorePackage = QStringLiteral("org.fdroid.fdroid");
+// Our own drawing (modules/android/assets/store.svg), not the app's icon.
+const QString kStoreIcon = QStringLiteral(":/qt/qml/Tessera/Android/assets/store.svg");
+constexpr int kStoreAttempts = 3;
 } // namespace
+
+QString AndroidService::storePackage() { return kStorePackage; }
+
+QString AndroidService::iconOverride(const QString &packageName)
+{
+    return packageName == kStorePackage ? kStoreIcon : QString();
+}
 
 AndroidService::AndroidService(AndroidBackend *backend, QObject *parent)
     : QObject(parent)
@@ -80,6 +94,13 @@ AndroidService::AndroidService(AndroidBackend *backend, QObject *parent)
             failQueue(QStringLiteral("Android did not start in time"));
     });
 
+    // The launcher entry of the bundled store shows Tessera's artwork.
+    AppModel::instance()->setAndroidIconOverride(kStorePackage, kStoreIcon);
+    m_storeDone = QFileInfo::exists(storeMarker());
+    m_storeTimer.setSingleShot(true);
+    m_storeTimer.setInterval(3000);
+    connect(&m_storeTimer, &QTimer::timeout, this, &AndroidService::considerStore);
+
     AppWindowModel *windows = AppWindowModel::instance();
     connect(windows, &AppWindowModel::countChanged, this, &AndroidService::recountWindows);
     connect(windows, &AppWindowModel::windowAdded, this, &AndroidService::recountWindows);
@@ -137,6 +158,8 @@ QString AndroidService::statusText() const
         return m_setupMessage.isEmpty() ? QStringLiteral("Setting up Android…") : m_setupMessage;
     if (s == u"stopped")
         return QStringLiteral("Android is not running");
+    if (m_storeState == u"installing" && (s == u"starting" || s == u"running"))
+        return QStringLiteral("Installing the app store…");
     if (s == u"starting")
         return QStringLiteral("Starting Android…");
     if (s == u"running")
@@ -158,12 +181,14 @@ QVariantMap AndroidService::app(const QString &packageName) const
         if (a.packageName != packageName)
             continue;
         // Installed launchers are AppModel entries; others (mock apps) get a tile with their initial.
+        const QString own = iconOverride(a.packageName);
+        const QString icon = own.isEmpty() ? a.icon : own;
         QString iconSource = AppModel::instance()->app(a.desktopId).value(QStringLiteral("iconSource")).toString();
         if (iconSource.isEmpty())
-            iconSource = TesseraImageProvider::appIconUrl(a.desktopId, a.icon, QString(), QString(), a.label);
+            iconSource = TesseraImageProvider::appIconUrl(a.desktopId, icon, QString(), QString(), a.label);
         return {{QStringLiteral("packageName"), a.packageName}, {QStringLiteral("label"), a.label},
                 {QStringLiteral("desktopId"), a.desktopId},     {QStringLiteral("appId"), a.desktopId},
-                {QStringLiteral("icon"), a.icon},               {QStringLiteral("iconSource"), iconSource}};
+                {QStringLiteral("icon"), icon},                 {QStringLiteral("iconSource"), iconSource}};
     }
     return {};
 }
@@ -225,6 +250,10 @@ void AndroidService::mockReset(const QString &st)
     m_setupPercent = 0;
     m_setupMessage.clear();
     Q_EMIT setupProgressChanged();
+    m_storeTimer.stop();
+    m_storeDone = false;
+    m_storeAttempts = 0;
+    setStoreState(QString());
     m_mock->stepMs = 300;
     m_mock->bootMs = 1500;
     m_mock->reset(st);
@@ -332,6 +361,17 @@ void AndroidService::onBackendState()
     Q_EMIT statusTextChanged();
     emitPropertiesChanged();
 
+    if (prev == u"installing" && installed()) {
+        // A fresh Android: bring the app store in (starts the session for it).
+        m_storeDone = false;
+        m_storeAttempts = 0;
+        if (!storeMarker().isEmpty())
+            QFile::remove(storeMarker());
+        QTimer::singleShot(0, this, &AndroidService::installStore);
+    } else if (s == u"running" && !m_storeDone) {
+        m_storeTimer.start(); // an earlier attempt did not get there: once Android has listed its apps
+    }
+
     if (s == u"running") {
         if (!m_pending.isEmpty()) {
             if (m_pendingExternal)
@@ -352,6 +392,81 @@ void AndroidService::onBackendState()
             failQueue(s == u"stopped" ? QStringLiteral("The Android session stopped") : statusText());
     }
     updateIdle();
+}
+
+// ------------------------------------------------------------------ the bundled app store
+
+bool AndroidService::hasStore() const
+{
+    for (const AndroidApp &a : m_backend->apps())
+        if (a.packageName == kStorePackage)
+            return true;
+    return false;
+}
+
+QString AndroidService::storeMarker() const
+{
+    // Ephemeral sessions (tests, screenshots) remember nothing.
+    if (Session::instance()->ephemeral())
+        return QString();
+    return Session::instance()->dataDir() + QStringLiteral("/android-store-installed");
+}
+
+void AndroidService::setStoreState(const QString &s)
+{
+    if (m_storeState == s)
+        return;
+    m_storeState = s;
+    Q_EMIT storeStateChanged();
+    Q_EMIT statusTextChanged();
+}
+
+void AndroidService::considerStore()
+{
+    if (m_storeDone || !running() || m_storeState == u"installing")
+        return;
+    if (hasStore()) {
+        // Already there (an Android that kept its data): nothing to do, now or later.
+        m_storeDone = true;
+        const QString marker = storeMarker();
+        if (!marker.isEmpty()) {
+            QDir().mkpath(QFileInfo(marker).absolutePath());
+            QFile f(marker);
+            if (f.open(QIODevice::WriteOnly))
+                f.close();
+        }
+        return;
+    }
+    installStore();
+}
+
+bool AndroidService::installStore()
+{
+    if (!installed() || m_storeState == u"installing" || m_storeAttempts >= kStoreAttempts)
+        return false;
+    const QString apk = m_backend->storeApk();
+    if (apk.isEmpty())
+        return false; // the helper could not fetch it; a later setup tries again
+    ++m_storeAttempts;
+    setStoreState(QStringLiteral("installing"));
+    qCInfo(lcWaydroid).noquote() << "installing the app store from" << apk;
+    installApk(apk, [this, apk](bool ok, const QString &message) {
+        if (ok) {
+            m_storeDone = true;
+            const QString marker = storeMarker();
+            if (!marker.isEmpty()) {
+                QDir().mkpath(QFileInfo(marker).absolutePath());
+                QFile f(marker);
+                if (f.open(QIODevice::WriteOnly))
+                    f.close();
+            }
+        } else {
+            qCWarning(lcWaydroid).noquote() << "app store not installed:" << message;
+        }
+        setStoreState(ok ? QStringLiteral("installed") : QStringLiteral("failed"));
+        Q_EMIT operationFinished(QStringLiteral("store"), apk, ok, message);
+    });
+    return true;
 }
 
 // ------------------------------------------------------------------ windows / idle
@@ -518,6 +633,9 @@ void AndroidService::emitPropertiesChanged()
                                                   QStringLiteral("org.freedesktop.DBus.Properties"),
                                                   QStringLiteral("PropertiesChanged"));
     sig << QString::fromLatin1(kBusName)
-        << QVariantMap{{QStringLiteral("State"), state()}, {QStringLiteral("Variant"), variant()}} << QStringList();
+        << QVariantMap{{QStringLiteral("State"), state()},
+                       {QStringLiteral("Variant"), variant()},
+                       {QStringLiteral("Error"), state() == u"error" ? errorMessage() : QString()}}
+        << QStringList();
     m_bus.send(sig);
 }

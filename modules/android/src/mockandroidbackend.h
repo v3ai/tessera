@@ -23,6 +23,7 @@ public:
     void launchApp(const QString &packageName) override;
     void installApk(const QString &path, Done done) override;
     void removeApp(const QString &packageName, Done done) override;
+    QString storeApk() const override { return storeApkPath; }
 
     // Back to a fresh state (tests): "" reads TESSERA_MOCK_ANDROID again.
     void reset(const QString &state);
@@ -30,6 +31,9 @@ public:
     int stepMs = 300;
     int bootMs = 1500;
     QString failNext;
+    // Tests: with a path here a setup leaves the app store to be installed from it (like the
+    // real helper), instead of Android coming with F-Droid already in it.
+    QString storeApkPath;
 
     static QList<AndroidApp> fakeApps();
 

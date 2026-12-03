@@ -30,6 +30,7 @@ class AndroidAdaptor : public QDBusAbstractAdaptor
                 "  <interface name=\"org.tessera.Android1\">\n"
                 "    <property name=\"State\" type=\"s\" access=\"read\"/>\n"
                 "    <property name=\"Variant\" type=\"s\" access=\"read\"/>\n"
+                "    <property name=\"Error\" type=\"s\" access=\"read\"/>\n"
                 "    <method name=\"Setup\">\n"
                 "      <arg direction=\"in\" name=\"variant\" type=\"s\"/>\n"
                 "    </method>\n"
@@ -60,12 +61,15 @@ class AndroidAdaptor : public QDBusAbstractAdaptor
                 "  </interface>\n")
     Q_PROPERTY(QString State READ state)
     Q_PROPERTY(QString Variant READ variant)
+    // Why the state is "error" (a sentence for the user); "" otherwise.
+    Q_PROPERTY(QString Error READ error)
 
 public:
     explicit AndroidAdaptor(AndroidService *service);
 
     QString state() const;
     QString variant() const;
+    QString error() const;
 
 public Q_SLOTS:
     void Setup(const QString &variant);

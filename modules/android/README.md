@@ -24,7 +24,12 @@ Keep these names stable; adding API is fine.
   - `state: string` "unsupported" | "not-installed" | "installing" | "stopped" | "starting" | "running" | "error"
   - `variant: string` "vanilla" | "gapps" | ""; `errorMessage`, `statusText` (one human line, "Android apps unavailable" when unsupported)
   - `available` (state != unsupported), `installed`, `running`, `busy` (installing or starting)
-  - `setupPercent`, `setupMessage`; signal `setupProgress(percent, message)`
+  - `setupPercent`, `setupMessage`; signal `setupProgress(percent, message)` (one bar for the whole setup, never backwards)
+  - `storeState` "" | "installing" | "installed" | "failed", `installStore()`: the bundled app store (F-Droid). After a
+    setup the service starts Android and installs the APK the helper fetched (`operationFinished("store", ...)`), once;
+    a failed attempt is repeated with the next two session starts, a store the user removed stays removed.
+    `storePackage()`, `iconOverride(package)`: the store's entry shows `assets/store.svg` (original artwork), through
+    `AppModel::setAndroidIconOverride`
   - `apps: [{packageName, label, desktopId, appId, icon, iconSource}]`, `appCount`, `app(packageName)`
   - `windowCount` (Android windows in AppWindowModel), `pendingLaunch` (package), `pendingLabel`, `launchPending`
   - `idleStopMs` (default 300000, 0 = never; env `TESSERA_ANDROID_IDLE_STOP_MS`), `idleTimerActive`, `queuedOperations`, `onBus`
@@ -50,7 +55,8 @@ Keep these names stable; adding API is fine.
 `org.tessera.Android1` at `/org/tessera/Android1` on the session bus (real sessions only), exactly as in
 spec section 4: properties `State`, `Variant`; methods `Setup(s)`, `InstallApk(s) -> (b, s)`,
 `RemoveApp(s) -> (b, s)`, `StartSession()`, `StopSession()`, `ListApps() -> a(sss)`; signals
-`SetupProgress(i, s)`, `StateChanged(s)`, `AppsChanged()`; `PropertiesChanged` for State/Variant.
+`SetupProgress(i, s)`, `StateChanged(s)`, `AppsChanged()`; `PropertiesChanged` for State/Variant/Error.
+Property `Error` (s): why the state is "error", a sentence for the user (Settings shows it when a setup fails).
 
 ## ShellState
 
@@ -65,8 +71,15 @@ Rules: write only the properties listed here; anything else -> core-request.
 - Real (`WaydroidBackend`): `waydroid` CLI (`session start|stop`, `status`, `app install|remove|launch|list`,
   `prop get|set`), `id.waydro.Session` (session bus) watcher, `id.waydro.Container` (system bus) check,
   launchers `~/.local/share/applications/waydroid.*.desktop`, setup through
-  `pkexec /usr/libexec/tessera/tessera-android-setup <vanilla|gapps>` (stdout `PROGRESS <n> <msg>` / `ERROR <msg>`).
+  `pkexec /usr/libexec/tessera/tessera-android-setup <vanilla|gapps>`. Its output (stage lines, waydroid's
+  `[Downloading] a MB/b MB` progress separated by carriage returns, `retry=`, `store=`, `error=`; also the spec's
+  `PROGRESS <n> <msg>` / `ERROR <msg>`) becomes one bar in `WaydroidBackend::SetupProgress`. A helper that prints
+  nothing for 10 minutes (`TESSERA_ANDROID_SETUP_STALL_MS`) is given up on with a message.
   Overrides: see `src/waydroidbackend.h`.
+- Why setup used to sit at 2 %: waydroid prints its download progress every 2 s with `print(end=" ")`, which Python
+  block-buffers (8 KiB) when stdout is a pipe, so the first update arrived after about five minutes; and its
+  `urlopen()` has no timeout, so a stalled mirror froze it for good. The helper now runs waydroid unbuffered through
+  `tessera-waydroid-init` (socket timeout, resume with HTTP Range, six attempts per file).
 - Mock (`TESSERA_MOCK=1`): `TESSERA_MOCK_ANDROID` = unsupported | not-installed | stopped (default) | running; fake
   apps F-Droid, Transit, Bank, Chat; launching opens a mock window `waydroid.<package>`.
 
@@ -80,6 +93,9 @@ Rules: write only the properties listed here; anything else -> core-request.
 - Clients cope with the service missing (`AndroidClient`, `tst_android_dbus`)
 - Real backend: helper progress/error contract, pkexec 126/127, boot timeout, session death, multi-window
   property, launcher scan (`tst_waydroid_backend`, fake `waydroid` + helper scripts)
+- Setup progress moves while the helper runs (carriage-return progress, no line ends), a silent helper times out,
+  failures say why, the store is installed after setup and only once (`tst_waydroid_backend`, `tst_android_service`;
+  the helper and the download wrapper themselves: ctest `packaging.android_setup`, `packaging.android_download`)
 - Screens: `android-splash.png`, `android-splash-dark.png`, `android-splash-failed.png`, `android-setup.png`,
   `android-setup-dark.png`, `android-installing.png`, `android-running.png`, `android-unavailable.png`
 

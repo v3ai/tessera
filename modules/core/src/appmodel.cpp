@@ -369,6 +369,24 @@ void AppModel::setApplicationDirs(const QStringList &dirs)
     reload();
 }
 
+void AppModel::setAndroidIconOverride(const QString &package, const QString &icon)
+{
+    if (package.isEmpty() || m_androidIcons.value(package) == icon)
+        return;
+    if (icon.isEmpty())
+        m_androidIcons.remove(package);
+    else
+        m_androidIcons.insert(package, icon);
+    if (m_mock)
+        return;
+    for (const App &a : std::as_const(m_apps)) {
+        if (a.androidPackage == package) {
+            reload();
+            return;
+        }
+    }
+}
+
 void AppModel::reload()
 {
     if (!m_mock) {
@@ -538,6 +556,11 @@ QList<AppModel::App> AppModel::scanDesktopFiles()
                 const QString png = waydroidIcons + a.androidPackage + QStringLiteral(".png");
                 if (QFileInfo::exists(png))
                     a.entry.icon = png;
+            }
+            if (!a.androidPackage.isEmpty()) {
+                const QString own = m_androidIcons.value(a.androidPackage);
+                if (!own.isEmpty())
+                    a.entry.icon = own;
             }
             a.dynamicIcon = dynamicIconOf(e);
             apps << a;

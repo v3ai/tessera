@@ -413,13 +413,17 @@ face() {
 
 # Android apps through Waydroid. The Android system image is not part of the
 # package: Settings downloads it on request through the privileged helper
-# (pkexec /usr/libexec/tessera/tessera-android-setup vanilla|gapps).
+# (pkexec /usr/libexec/tessera/tessera-android-setup vanilla|gapps). The
+# helper also fetches the F-Droid client (GPL-3.0-or-later) from f-droid.org,
+# pinned by SHA-256; the APK is not part of this package either.
 android() {
 	pkgdesc="Android app support for Tessera (Waydroid)"
 	arch="noarch"
 	depends="
+		curl
 		lxc
 		polkit
+		python3
 		waydroid
 		waydroid-nftrules
 		waydroid-sensors
@@ -429,6 +433,9 @@ android() {
 	local a="$builddir"/packaging/android
 	install -Dm755 "$a"/tessera-android-setup \
 		"$subpkgdir"/usr/libexec/tessera/tessera-android-setup
+	# The image download with resume, timeouts and retries (run by the helper).
+	install -Dm755 "$a"/tessera-waydroid-init \
+		"$subpkgdir"/usr/libexec/tessera/tessera-waydroid-init
 	install -Dm644 "$a"/org.tessera.android.policy \
 		"$subpkgdir"/usr/share/polkit-1/actions/org.tessera.android.policy
 	install -Dm644 "$a"/50-tessera-android.rules \

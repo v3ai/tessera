@@ -2,10 +2,12 @@
 // AndroidService on the mock backend: setup, on-demand start for a launch,
 // idle stop, the operation queue and failures (docs/specs/android.md 3, 6, 9).
 #include <QGuiApplication>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTest>
 
 #include "androidservice.h"
+#include "mockandroidbackend.h"
 #include "appmodel.h"
 #include "appwindowmodel.h"
 #include "shellstate.h"
@@ -302,6 +304,70 @@ private Q_SLOTS:
         QCOMPARE(done.at(0).at(0).toString(), QStringLiteral("install"));
         QCOMPARE(done.at(0).at(1).toString(), QStringLiteral("/x/Notes.apk"));
         QVERIFY(done.at(0).at(2).toBool());
+    }
+
+    // A setup leaves the store's APK; the service starts Android, installs it once and the entry
+    // carries Tessera's own store artwork.
+    void storeInstalledAfterSetup()
+    {
+        android()->mockReset(QStringLiteral("not-installed"));
+        auto *mock = qobject_cast<MockAndroidBackend *>(android()->backend());
+        QVERIFY(mock);
+        mock->storeApkPath = QStringLiteral("/var/lib/tessera/android/store/F-Droid.apk");
+        android()->setMockStepMs(5);
+        android()->setMockBootMs(30);
+        QSignalSpy finished(android(), &AndroidService::operationFinished);
+        QVERIFY(android()->setup(QStringLiteral("vanilla")));
+        QTRY_COMPARE(android()->storeState(), QStringLiteral("installed"));
+        QCOMPARE(android()->state(), QStringLiteral("running")); // started for the install
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished.at(0).at(0).toString(), QStringLiteral("store"));
+        QVERIFY(finished.at(0).at(2).toBool());
+        QCOMPARE(android()->appCount(), 4);
+        const QVariantMap store = android()->app(AndroidService::storePackage());
+        QCOMPARE(store.value(QStringLiteral("label")).toString(), QStringLiteral("F-Droid"));
+        QCOMPARE(store.value(QStringLiteral("icon")).toString(), QStringLiteral(":/qt/qml/Tessera/Android/assets/store.svg"));
+        QVERIFY(store.value(QStringLiteral("iconSource")).toString().contains(u"store.svg"));
+
+        // The user removes it: it stays removed over the next session starts.
+        bool removed = false;
+        android()->removeApp(AndroidService::storePackage(), [&](bool ok, const QString &) { removed = ok; });
+        QTRY_VERIFY(removed);
+        android()->stopSession();
+        QTRY_COMPARE(android()->state(), QStringLiteral("stopped"));
+        android()->startSession();
+        QTRY_COMPARE(android()->state(), QStringLiteral("running"));
+        QTest::qWait(100);
+        QCOMPARE(android()->appCount(), 3);
+        QCOMPARE(finished.count(), 1);
+    }
+
+    // The install failing (Android did not come up, the package manager refused) is tried again
+    // with the next session, not for ever.
+    void storeInstallIsRetriedWithTheNextSession()
+    {
+        android()->mockReset(QStringLiteral("not-installed"));
+        auto *mock = qobject_cast<MockAndroidBackend *>(android()->backend());
+        mock->storeApkPath = QStringLiteral("/var/lib/tessera/android/store/F-Droid.apk");
+        android()->setMockStepMs(5);
+        android()->setMockBootMs(30);
+        // The first boot (the one the store install asks for) fails.
+        QObject guard;
+        bool armed = false;
+        connect(android(), &AndroidService::stateChanged, &guard, [&armed] {
+            if (!armed && android()->state() == u"starting") {
+                armed = true;
+                android()->setMockFailNext(QStringLiteral("Android did not finish starting"));
+            }
+        });
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("app store not installed")));
+        QVERIFY(android()->setup(QStringLiteral("vanilla")));
+        QTRY_COMPARE(android()->storeState(), QStringLiteral("failed"));
+        QCOMPARE(android()->appCount(), 3);
+        android()->startSession();
+        QTRY_COMPARE(android()->state(), QStringLiteral("running"));
+        QTRY_COMPARE_WITH_TIMEOUT(android()->storeState(), QStringLiteral("installed"), 15000);
+        QCOMPARE(android()->appCount(), 4);
     }
 
     void appIdHelpers()

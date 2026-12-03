@@ -338,6 +338,18 @@ private Q_SLOTS:
         QVERIFY(m->isAndroid(QStringLiteral("waydroid.com.example.game")));
         QVERIFY(!m->isAndroid(QStringLiteral("org.example.Native")));
 
+        // An icon override (the bundled store's own artwork) wins over the exported icon, applies
+        // to an entry that is already listed, and goes away again.
+        const QString exported = game.value(QStringLiteral("icon")).toString();
+        m->setAndroidIconOverride(QStringLiteral("com.example.game"), QStringLiteral("own-artwork"));
+        QCOMPARE(m->app(QStringLiteral("waydroid.com.example.game")).value(QStringLiteral("icon")).toString(),
+                 QStringLiteral("own-artwork"));
+        QVERIFY(m->app(QStringLiteral("waydroid.com.example.game")).value(QStringLiteral("iconSource")).toString().contains(u"own-artwork"));
+        QVERIFY(m->app(QStringLiteral("waydroid.com.example.game.pro")).value(QStringLiteral("icon")).toString()
+                != QStringLiteral("own-artwork"));
+        m->setAndroidIconOverride(QStringLiteral("com.example.game"), QString());
+        QCOMPARE(m->app(QStringLiteral("waydroid.com.example.game")).value(QStringLiteral("icon")).toString(), exported);
+
         // Window app_ids map back by package prefix (longest wins); others are left alone.
         QCOMPARE(m->resolveAppId(0, QStringLiteral("waydroid.com.example.game")), QStringLiteral("waydroid.com.example.game"));
         QCOMPARE(m->resolveAppId(0, QStringLiteral("com.example.game")), QStringLiteral("waydroid.com.example.game"));
