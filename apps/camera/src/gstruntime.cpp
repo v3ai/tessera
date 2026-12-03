@@ -178,6 +178,50 @@ QList<QSize> sizesInCaps(const QString &caps)
     return sizes;
 }
 
+QSize largestSizeInCaps(const QString &caps)
+{
+    QSize best;
+    const auto take = [&best](int w, int h) {
+        if (w > 0 && h > 0 && qint64(w) * h > qint64(best.width()) * best.height())
+            best = QSize(w, h);
+    };
+    for (const QSize &s : sizesInCaps(caps))
+        take(s.width(), s.height());
+    // One caps structure at a time: a width range belongs to the height of the same structure.
+    static const QRegularExpression range(QStringLiteral("(width|height)=\\(int\\)\\[\\s*\\d+\\s*,\\s*(\\d+)"));
+    static const QRegularExpression fixed(QStringLiteral("(width|height)=\\(int\\)(\\d+)"));
+    const QStringList structures = caps.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+    for (const QString &st : structures) {
+        int w = 0, h = 0;
+        bool ranged = false;
+        for (auto it = range.globalMatch(st); it.hasNext();) {
+            const QRegularExpressionMatch m = it.next();
+            (m.captured(1) == QLatin1String("width") ? w : h) = m.captured(2).toInt();
+            ranged = true;
+        }
+        if (!ranged)
+            continue;
+        for (auto it = fixed.globalMatch(st); it.hasNext();) {
+            const QRegularExpressionMatch m = it.next();
+            int &v = m.captured(1) == QLatin1String("width") ? w : h;
+            if (v == 0)
+                v = m.captured(2).toInt();
+        }
+        take(w, h);
+    }
+    return best;
+}
+
+QString locationName(int libcameraLocation)
+{
+    switch (libcameraLocation) {
+    case 0: return QStringLiteral("front");
+    case 1: return QStringLiteral("back");
+    case 2: return QStringLiteral("external");
+    default: return QString();
+    }
+}
+
 const QList<DeviceInfo> &videoDevices(bool refresh)
 {
     static QList<DeviceInfo> list;
@@ -226,8 +270,17 @@ const QList<DeviceInfo> &videoDevices(bool refresh)
         info.location = structString(a, props, "api.libcamera.location");
         if (info.location.isEmpty())
             info.location = structString(a, props, "camera.location");
+        // libcamera's own device provider names the fields after the libcamera properties
+        // ("api.libcamera.Location" = 0 front / 1 back / 2 external, "api.libcamera.Rotation",
+        // "api.libcamera.Model"); PipeWire has lower-case names and words.
+        int loc = -1;
+        if (info.location.isEmpty() && props && a->structureGetInt(props, "api.libcamera.Location", &loc))
+            info.location = locationName(loc);
+        info.model = structString(a, props, "api.libcamera.Model");
         int rot = -1;
-        if (props && a->structureGetInt(props, "api.libcamera.rotation", &rot))
+        if (props && a->structureGetInt(props, "api.libcamera.Rotation", &rot))
+            info.rotation = rot;
+        else if (props && a->structureGetInt(props, "api.libcamera.rotation", &rot))
             info.rotation = rot;
         else if (const QString r = structString(a, props, "api.libcamera.rotation"); !r.isEmpty())
             info.rotation = r.toInt();
@@ -239,9 +292,13 @@ const QList<DeviceInfo> &videoDevices(bool refresh)
             a->gFree(text);
             a->miniObjectUnref(caps);
             info.sizes = sizesInCaps(info.caps);
+            info.largest = largestSizeInCaps(info.caps);
         }
-        qCInfo(lcCamera, "video source '%s' (%s%s%s) caps: %s", qPrintable(info.name), qPrintable(info.kind),
-               info.path.isEmpty() ? "" : ", ", qPrintable(info.path), qPrintable(info.caps.left(600)));
+        qCInfo(lcCamera, "video source '%s' (%s%s%s%s%s%s%s, rotation %d, largest %dx%d) caps: %s", qPrintable(info.name),
+               qPrintable(info.kind), info.path.isEmpty() ? "" : ", ", qPrintable(info.path),
+               info.model.isEmpty() ? "" : ", ", qPrintable(info.model), info.location.isEmpty() ? "" : ", ",
+               qPrintable(info.location), info.rotation, info.largest.width(), info.largest.height(),
+               qPrintable(info.caps.left(600)));
         list.append(info);
     }
     a->gListFree(devices);

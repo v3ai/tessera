@@ -180,6 +180,84 @@ private Q_SLOTS:
         QVERIFY(gstrt::sizesInCaps(QString()).isEmpty());
     }
 
+    // The whole sensor area is what the upper end of a size range says (software ISP: 4000x2256
+    // sensor mode, 3996x2256 after the debayer border), not the largest listed standard size.
+    void largestSizeInCaps()
+    {
+        const QString fp4 = QStringLiteral(
+            "video/x-raw, format=(string)BGR, width=(int)1920, height=(int)1080; "
+            "video/x-raw, format=(string)BGR, width=(int)[ 2, 3996, 2 ], height=(int)[ 2, 2256, 2 ]; "
+            "video/x-raw, format=(string)BGRx, width=(int)3840, height=(int)2160; "
+            "video/x-raw, format=(string)BGRx, width=(int)[ 2, 3996, 2 ], height=(int)[ 2, 2256, 2 ]");
+        QCOMPARE(gstrt::largestSizeInCaps(fp4), QSize(3996, 2256));
+        // A range in one direction only, fixed sizes only, nothing.
+        QCOMPARE(gstrt::largestSizeInCaps(QStringLiteral(
+                     "video/x-raw, width=(int)[ 16, 2880 ], height=(int)2156, framerate=(fraction)30/1")),
+                 QSize(2880, 2156));
+        QCOMPARE(gstrt::largestSizeInCaps(QStringLiteral(
+                     "video/x-raw, width=(int)640, height=(int)480; video/x-raw, width=(int)1280, height=(int)720")),
+                 QSize(1280, 720));
+        QVERIFY(gstrt::largestSizeInCaps(QString()).isEmpty());
+        QCOMPARE(gstrt::locationName(0), QStringLiteral("front"));
+        QCOMPARE(gstrt::locationName(1), QStringLiteral("back"));
+        QCOMPARE(gstrt::locationName(7), QString());
+    }
+
+    // FP4: three libcamera cameras, found in the order of the CSI ports (ultra-wide first).
+    // Back is the main sensor, front the one marked front; never the ultra-wide for either.
+    void choosesMainBackAndFront()
+    {
+        const QStringList names { QStringLiteral("/base/soc@0/cci@ac4a000/i2c-bus@1/camera@1a"),     // ultra-wide
+                                  QStringLiteral("/base/soc@0/cci@ac4a000/i2c-bus@0/camera@1a"),     // main
+                                  QStringLiteral("/base/soc@0/cci@ac4b000/i2c-bus@0/camera@10") };   // front
+        const QList<int> located { 1, 1, 2 };
+        QCOMPARE(CameraSources::choose(names, located, false, QString()), 1);
+        QCOMPARE(CameraSources::choose(names, located, true, QString()), 2);
+        // A name part picks another one (the ultra-wide as the back camera).
+        QCOMPARE(CameraSources::choose(names, located, false, QStringLiteral("i2c-bus@1")), 0);
+        // Nothing located: back is the first by name, front another one.
+        const QList<int> unknown { 0, 0, 0 };
+        QCOMPARE(CameraSources::choose(names, unknown, false, QString()), 1);
+        QVERIFY(CameraSources::choose(names, unknown, true, QString()) != 1);
+        // One camera stands in for both sides; none gives -1.
+        QCOMPARE(CameraSources::choose({ QStringLiteral("a") }, { 0 }, true, QString()), 0);
+        QCOMPARE(CameraSources::choose({ QStringLiteral("a") }, { 1 }, true, QString()), 0);
+        QCOMPARE(CameraSources::choose({}, {}, false, QString()), -1);
+    }
+
+    // A device that can give more than the preview may be: the whole sensor area first, scaled
+    // for the preview, with a sink that keeps the full frame for photos; then the usual ladder.
+    void ladderStartsWithTheFullSensor()
+    {
+        const QVariantMap fp4 { { QStringLiteral("source"), QStringLiteral("libcamera") },
+                                { QStringLiteral("device"), QStringLiteral("/base/soc@0/cci@ac4a000/i2c-bus@0/camera@1a") },
+                                { QStringLiteral("sizes"), QVariantList { QSize(3840, 2160), QSize(1920, 1080) } },
+                                { QStringLiteral("largest"), QSize(3996, 2256) } };
+        const auto list = PipelineCamera::ladder({ fp4 }, 1920);
+        QStringList labels;
+        for (const auto &a : list)
+            labels << a.label;
+        QCOMPARE(labels, (QStringList { QStringLiteral("full 3996x2256"), QStringLiteral("1920x1080"), QStringLiteral("fit"),
+                                        QStringLiteral("1280x720"), QStringLiteral("640x480"), QStringLiteral("any") }));
+        const QString head = list.first().head;
+        QVERIFY2(head.contains(QStringLiteral("width=(int)3996,height=(int)2256")), qPrintable(head));
+        QVERIFY2(head.contains(QStringLiteral("appsink name=still")), qPrintable(head));
+        QVERIFY2(head.endsWith(QStringLiteral("capsfilter caps=\"video/x-raw,width=(int)1920,height=(int)1084\"")), qPrintable(head));
+        QCOMPARE(PipelineCamera::previewSize(QSize(3996, 2256), 1920), QSize(1920, 1084));
+        QCOMPARE(PipelineCamera::previewSize(QSize(2876, 2156), 1920), QSize(1920, 1440));
+        QCOMPARE(PipelineCamera::previewSize(QSize(1280, 720), 1920), QSize(1280, 720));
+        // No "full" rung: the largest frame fits the preview anyway, is not known, or is a
+        // full-resolution mode the software ISP cannot keep up with.
+        for (const QSize &largest : { QSize(1920, 1080), QSize(), QSize(8000, 6000) }) {
+            QVariantMap c = fp4;
+            c.insert(QStringLiteral("largest"), largest);
+            QCOMPARE(PipelineCamera::ladder({ c }, 1920).first().label, QStringLiteral("1920x1080"));
+        }
+        qputenv("TESSERA_CAMERA_FULL", "0");
+        QCOMPARE(PipelineCamera::ladder({ fp4 }, 1920).first().label, QStringLiteral("1920x1080"));
+        qunsetenv("TESSERA_CAMERA_FULL");
+    }
+
     // Forced test source: one candidate, the test pattern.
     void forcedTestCandidates()
     {

@@ -82,6 +82,42 @@ TestCase {
         verify(store.fileSize(path) > 1000)
     }
 
+    // A sensor that can give more than the preview may be (test-sensor: up to 2592x1944, preview
+    // capped at 640): the "full" attempt streams the whole frame, the preview is a scaled copy
+    // of the same shape and the photo has every pixel of the sensor frame.
+    function test_fullSensorPreviewAndPhoto() {
+        if (!PipelineCameraProbe.available("test-sensor"))
+            skip("GStreamer with videotestsrc, tee and queue is not installed")
+        const host = createTemporaryObject(camComp, tc)
+        const cam = host.camera
+        cam.source = "test-sensor"
+        cam.active = true
+        tryVerify(() => cam.streaming, 10000 * KitSettings.timeoutScale,
+                  "no frames: " + cam.errorString + " / " + cam.attemptLog.join(" | "))
+        verify(cam.attempt.indexOf("full 2592x1944") >= 0, cam.attempt)
+        compare(cam.attemptLog.length, 0)
+        verify(cam.fullSizeStills)
+        compare(cam.frameSize.width, 640)
+        compare(cam.frameSize.height, 480)
+        const spy = createTemporaryQmlObject("import QtTest; SignalSpy { signalName: \"photoSaved\" }", tc)
+        spy.target = cam
+        const path = store.newPhotoPath()
+        cam.capturePhoto(path)
+        spy.wait(10000 * KitSettings.timeoutScale)
+        const img = createTemporaryQmlObject("import QtQuick; Image { asynchronous: false; cache: false }", tc)
+        img.source = store.fileUrl(path)
+        compare(img.status, Image.Ready)
+        compare(img.implicitWidth, 2592)
+        compare(img.implicitHeight, 1944)
+        // Released like any other attempt, and the same attempt comes back.
+        cam.active = false
+        compare(cam.streaming, false)
+        compare(cam.fullSizeStills, false)
+        cam.active = true
+        tryVerify(() => cam.streaming, 10000 * KitSettings.timeoutScale, cam.errorString)
+        verify(cam.fullSizeStills)
+    }
+
     function test_photoWithoutFramesFails() {
         const host = make()
         const cam = host.camera
