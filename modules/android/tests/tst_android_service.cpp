@@ -421,7 +421,7 @@ private Q_SLOTS:
         android()->mockFirstBoot();
         android()->launchApp(QStringLiteral("com.example.chat"));
         QTRY_VERIFY(windowOf(QStringLiteral("com.example.chat")) >= 0);
-        QVERIFY(android()->storeState() != u"installed");
+        QCOMPARE(android()->pendingLaunch(), QString()); // opened: nothing waits for the store
         QTRY_COMPARE_WITH_TIMEOUT(android()->storeState(), QStringLiteral("installed"), 15000);
         // Opening the store now is an ordinary launch.
         android()->launchApp(AndroidService::storePackage());

@@ -40,7 +40,8 @@ Item {
             compare(Android.state, "starting")
             tryVerify(function() { return card().visible && card().opacity > 0.9 }, 2000)
             compare(text("androidSplashLabel"), "F-Droid")
-            compare(text("androidSplashStatus"), "Starting Android…")
+            // Whichever part of the boot it is in by now (the card needs a moment to fade in).
+            verify(["Starting Android…", "Loading Android…"].indexOf(text("androidSplashStatus")) >= 0)
             verify(findChild(splash, "androidSplashProgress").visible)
             verify(!findChild(splash, "androidSplashDetail").visible)
             verify(findChild(splash, "androidSplashIcon").source.toString().indexOf("image://tessera/appicon/") === 0)
