@@ -199,11 +199,27 @@ Item {
         objectName: "underlay"
         anchors.fill: parent
 
-        ShellSlot {
-            id: wallpaperSlot
-            name: "wallpaper"
+        // Under the resting lock screen (its own wallpaper is opaque) nobody sees the home
+        // wallpaper, yet it was a full-screen blended quad in every frame the lock screen drew.
+        // It is clipped to one point then, not hidden: hiding drops its cached layers, and the
+        // first frame of the unlock swipe would render the art and every blur of it again.
+        // Glass that blurs the underlay (Control Center over the lock screen, the volume HUD)
+        // brings it back for as long as it looks.
+        Item {
+            id: wallpaperClip
+            objectName: "wallpaperClip"
             z: 0
-            sourceComponent: Component { Wallpaper { variant: "home" } }
+            clip: shell.wallpaperCovered
+            width: shell.wallpaperCovered ? 1 : underlay.width
+            height: shell.wallpaperCovered ? 1 : underlay.height
+            ShellSlot {
+                id: wallpaperSlot
+                name: "wallpaper"
+                anchors.fill: undefined
+                width: underlay.width
+                height: underlay.height
+                sourceComponent: Component { Wallpaper { variant: "home" } }
+            }
         }
         LazySlot { id: homeSlot; name: "homescreen"; z: 10; uri: "Tessera.HomeScreen"; typeName: "HomeScreen"
                    bootCritical: !ShellState.locked }
@@ -281,6 +297,9 @@ Item {
     // Hidden clocks jump instead (one frame per tick): while an app, the lock screen or a
     // blank display covers the home screen, and on the Today page (left of page 0) while it
     // is scrolled off. The widget module is asked to do this itself (core-requests/shell.md).
+    readonly property bool wallpaperCovered: Backdrops.underlayUsers === 0 && lockSlot.item !== null
+        && lockSlot.status === Loader.Ready && lockSlot.item.visible
+        && ShellState.locked && ShellState.lockProgress <= 0 && !ShellState.appVisible
     readonly property bool homeCovered: (ShellState.appVisible && !ShellState.switcherOpen)
         || (ShellState.locked && ShellState.lockProgress <= 0) || !ShellState.screenOn
     readonly property bool todayShown: homeSlot.item !== null && homeSlot.item.pagePosition !== undefined
@@ -604,6 +623,7 @@ Item {
                 s.loadNow()
         }
         Registry.registerObject("shell", shell)
+        Registry.registerObject("wallpaperClip", wallpaperClip)
         // org.tessera.Auth1 (biometrics 3.3) for Settings; a no-op in mock mode or outside the compositor.
         AuthService.start()
         syncIdleInhibits()

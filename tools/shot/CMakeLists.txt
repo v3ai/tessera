@@ -31,9 +31,16 @@ if(TESSERA_BUILD_TESTS)
                  --out "${CMAKE_BINARY_DIR}/test-shots/shell-gl.png")
         add_test(NAME shot.cc_gl COMMAND tessera-shot --backend xvfb --strict --state "{\"ccOpen\":true}"
                  --out "${CMAKE_BINARY_DIR}/test-shots/cc-gl.png")
+        # Glass on the GL path: the dock samples the shared wallpaper blur, nothing on the lock
+        # screen captures the underlay (so an unlock swipe re-blurs nothing), the home wallpaper
+        # is not drawn under the resting lock screen and comes back for Control Center, the
+        # search veil captures once. Each check warns, and --strict fails on a warning.
+        add_test(NAME shot.glass_gl COMMAND tessera-shot --backend xvfb --strict
+                 --script "${CMAKE_CURRENT_SOURCE_DIR}/tests/glass_gl.json"
+                 --out "${CMAKE_BINARY_DIR}/test-shots/glass-gl.png")
         set(_gl_env "${TESSERA_TEST_ENV}")
         list(FILTER _gl_env EXCLUDE REGEX "^QT_QPA_PLATFORM=")
-        set_tests_properties(shot.shell_gl shot.cc_gl PROPERTIES
+        set_tests_properties(shot.shell_gl shot.cc_gl shot.glass_gl PROPERTIES
             LABELS "shot;gl" ENVIRONMENT "${_gl_env}" TIMEOUT 90)
     endif()
 endif()
