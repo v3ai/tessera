@@ -799,6 +799,7 @@ void AppWindowModel::close(int windowId)
     const int row = rowOf(windowId);
     if (row < 0)
         return;
+    Q_EMIT closeRequested(windowId);
     const Window &w = m_windows.at(row);
     if (w.mock || !w.toplevel) {
         removeWindow(windowId);

@@ -238,8 +238,46 @@ private:
             o[QStringLiteral("rssKb")] = rssKb();
             printPerf(o);
             // TESSERA_APP_PERF_EXIT=1: startup measurement only, leave right after the first frame.
-            if (qEnvironmentVariableIntValue("TESSERA_APP_PERF_EXIT") > 0)
+            const int exitMode = qEnvironmentVariableIntValue("TESSERA_APP_PERF_EXIT");
+            if (exitMode == 1)
                 ::_exit(0);
+            // "content": the app is done starting when it stops producing frames (data loaded,
+            // placeholders replaced, images decoded, entry animations over): the last frame
+            // before 300 ms of quiet, looked for during 5 s. "interactiveMs" is when the GUI
+            // thread first had nothing left to do after the first frame (it could take a touch).
+            m_contentWatch = true;
+            m_lastFrameMs = double(m_sinceMain.nsecsElapsed()) / 1e6;
+            m_frameCount = 1;
+            QMetaObject::invokeMethod(this, [this, exitMode] {
+                auto *idle = new QTimer(this);
+                idle->setSingleShot(true);
+                connect(idle, &QTimer::timeout, this, [this] { m_interactiveMs = double(m_sinceMain.nsecsElapsed()) / 1e6; });
+                idle->start(0);
+                auto *quiet = new QTimer(this);
+                quiet->setInterval(50);
+                connect(quiet, &QTimer::timeout, this, [this, quiet, exitMode] {
+                    const double now = double(m_sinceMain.nsecsElapsed()) / 1e6;
+                    if (now - m_lastFrameMs < 300 && now < m_loadedMs + 5000)
+                        return;
+                    quiet->stop();
+                    m_contentWatch = false;
+                    QJsonObject c;
+                    c[QStringLiteral("label")] = QStringLiteral("content");
+                    c[QStringLiteral("mainToContentMs")] = std::round(m_lastFrameMs * 10) / 10;
+                    c[QStringLiteral("interactiveMs")] = std::round(m_interactiveMs * 10) / 10;
+                    c[QStringLiteral("startupFrames")] = m_frameCount;
+                    c[QStringLiteral("settled")] = now - m_lastFrameMs >= 300;
+                    c[QStringLiteral("processCpuMs")] = round2(processCpuMs() - m_cpuBase);
+                    c[QStringLiteral("rssKb")] = rssKb();
+                    printPerf(c);
+                    if (exitMode == 2)
+                        ::_exit(0);
+                });
+                quiet->start();
+            }, Qt::QueuedConnection);
+        } else if (m_contentWatch) {
+            m_lastFrameMs = double(m_sinceMain.nsecsElapsed()) / 1e6;
+            ++m_frameCount;
         }
         if (!m_recording)
             return;
@@ -277,6 +315,10 @@ private:
     double m_loadedMs = 0;
     double m_marks[3] = {0, 0, 0};
     double m_cpuBase = 0;
+    bool m_contentWatch = false;
+    double m_lastFrameMs = 0;
+    double m_interactiveMs = 0;
+    int m_frameCount = 0;
     QList<double> m_frames;
 };
 

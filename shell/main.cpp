@@ -30,6 +30,7 @@
 
 #include "appmodel.h"
 #include "appprewarmer.h"
+#include "appsuspender.h"
 #include "appwindowmodel.h"
 #include "clientbuffers.h"
 #include "framethrottle.h"
@@ -461,6 +462,19 @@ int main(int argc, char *argv[])
     auto *reaper = new ProcessReaper(AppWindowModel::instance(), &app);
     if (const int grace = qEnvironmentVariableIntValue("TESSERA_REAP_GRACE_MS"); grace > 0)
         reaper->setGraceMs(grace); // tests
+
+    // Apps out of sight: opted-in ones are frozen after a while and continued when shown; under
+    // memory pressure the least recently used one is closed (src/appsuspender.h).
+    if (compositor && !session->mock()) {
+        auto *suspender = new AppSuspender(AppWindowModel::instance(), AppModel::instance(), &app);
+        suspender->setObjectName(QStringLiteral("appSuspender"));
+        suspender->setFreezing(qgetenv("TESSERA_APP_FREEZE") != "0");
+        bool ok = false;
+        if (const int ms = qEnvironmentVariableIntValue("TESSERA_APP_FREEZE_MS", &ok); ok && ms >= 0)
+            suspender->setFreezeDelayMs(ms);
+        if (const qint64 kb = qEnvironmentVariable("TESSERA_APP_LOWMEM_KB").toLongLong(&ok); ok && kb >= 0)
+            suspender->setLowMemoryKb(kb);
+    }
 
     // X11 apps: xwayland-satellite on demand.
     QString x11Display;

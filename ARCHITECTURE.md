@@ -46,7 +46,26 @@ import `Tessera.Shell`.
    └─ D-Bus clients       UPower, NetworkManager, BlueZ, MPRIS, feedbackd, logind ...
  apps: separate processes launched by AppModel.launch() with
        WAYLAND_DISPLAY=<our socket>, QT_QPA_PLATFORM=wayland, GDK_BACKEND=wayland, ...
+ tessera-apphost: one idle, prewarmed process that becomes the next first-party app
 ```
+
+### App lifecycle
+
+- **Start.** `AppModel` execs the `.desktop` Exec line, or, for a first-party Kit app, hands
+  the launch to the idle `tessera-apphost` (`AppPrewarmer`): a process that has Qt, the Kit, the
+  fonts and the GL driver loaded already and becomes the app in place (same pid; own
+  process, environment and identity as after an exec; exec is the fallback for everything
+  that does not fit). See `apps/kit/runner/README.md`.
+- **While starting** the app switcher zooms a splash out of the icon: the picture of the app's
+  first screen from its last cold start (`LaunchSnapshots`), or the window colour and icon; the
+  first real frame fades in over it.
+- **In the background** an app keeps its process as long as it has a card in the switcher, so
+  going back is a window activation. Hidden windows get no frame callbacks (`FrameThrottle`);
+  apps that opted in are stopped after 30 s out of sight and continued when needed
+  (`AppSuspender`).
+- **End.** Swiping the card away closes the window and `ProcessReaper` ends a process without
+  windows. When memory is short `AppSuspender` closes the least recently used background app
+  and gives up the idle host.
 
 Platform plugins:
 

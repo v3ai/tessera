@@ -286,7 +286,10 @@ kit() {
 		qt6-qtwayland
 		shared-mime-info
 		"
-	amove usr/lib/tessera/libtessera_kit.so usr/lib/tessera/qml/Tessera/Kit
+	# tessera-apphost: the prewarmed host the shell turns into the next Kit app
+	# (apps/kit/runner/README.md). It is useless without the Kit, so it lives here.
+	amove usr/lib/tessera/libtessera_kit.so usr/lib/tessera/qml/Tessera/Kit \
+		usr/bin/tessera-apphost
 }
 
 # Names that differ from the capitalised app name.

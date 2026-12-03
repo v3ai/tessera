@@ -1,5 +1,6 @@
 tessera_add_app(
     NAME photos
+    SUSPEND_IN_BACKGROUND
     TITLE "Photos"
     DESKTOP_ID org.tessera.Photos
     ICON assets/icon.svg

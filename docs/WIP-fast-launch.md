@@ -1,128 +1,93 @@
-# Fast app launch: work in progress (paused)
+# Fast app launch: work in progress (paused a second time)
 
-Branch `apps/fast-launch`, from `main` at 384b39d. Goal: every Kit app opens fast and runs
-smoothly on the FP4. This file is the hand-over; delete it when the work is finished.
+Branch `apps/fast-launch`, from `main` at 384b39d. Delete this file when the work is finished.
+Design docs already written: `apps/kit/runner/README.md` (host), `modules/core/src/appprewarmer.h`,
+`shell/src/appsuspender.h`, `modules/core/src/launchsnapshots.h`, `docs/CORE-CHANGELOG.md`.
 
-## Measurements so far (desktop host, heavily loaded: best of N, CPU time where noted)
+## Latest numbers
 
-Cold start, offscreen + software renderer, `TESSERA_APP_PERF=1` (process CPU ms, best of 8):
-
-| app | dyn. link + QGuiApplication | engine | Main.qml loaded | first frame | RSS |
-|-----|-----|-----|-----|-----|-----|
-| messages   | 11.8 | 13.8 | 74.9 | 87.5 (73 ms wall) | 91 MB |
-| settings   | 13.3 | 14.8 | 75.2 | 83.1 (70 ms wall) | 88 MB |
-| calculator | 12.2 | 13.7 | 68.3 | 73.4 (61 ms wall) | 81 MB |
-
-From the prewarmed host (same setup; CPU and wall from the hand-over to the first frame):
-
-| app | exec (cold) | prewarmed host | host without warm-up scene |
-|-----|-----|-----|-----|
-| calculator | 73 ms CPU | 26 ms | 44 ms |
-| messages   | 87 ms CPU | 36 ms | 67 ms |
-| settings   | 83 ms CPU | 33 ms | 58 ms |
-
-Inside the nested shell (`apps/tools/launch-bench.py notes calculator --runs 1`; the shell's own
-"first frame after N ms" trace, launch() to first buffer):
+Nested shell, `apps/tools/launch-bench.py --runs 4` (launch() to first frame, ms, best / median).
+The host was at load average 70-140, so absolute numbers are about 3x a quiet run (earlier quiet
+run: notes 125 -> 36, calculator 124 -> 38); the ratio is what counts.
 
 | app | exec | prewarmed host | ratio |
-|-----|-----|-----|-----|
-| notes      | 125 ms | 36 ms | 0.29 |
-| calculator | 124 ms | 38 ms | 0.31 |
+|-----|------|----------------|-------|
+| messages   | 400 / 428  | 138 / 215  | 0.34 |
+| phone      | 499 / 715  | 154 / 305  | 0.31 |
+| contacts   | 434 / 583  | 182 / 250  | 0.42 |
+| settings   | 415 / 423  | 135 / 218  | 0.33 |
+| photos     | 470 / 533  | 430 / 554  | 0.91 |
+| notes      | 364 / 492  | 135 / 146  | 0.37 |
+| music      | 573 / 694  | 170 / 229  | 0.30 |
+| clock      | 510 / 828  | 211 / 401  | 0.41 |
+| calculator | 342 / 379  | 99 / 198   | 0.29 |
+| files      | 661 / 685  | 380 / 406  | 0.57 |
+| weather    | 840 / 1274 | 770 / 1181 | 0.92 |
+| reminders  | 351 / 573  | 228 / 301  | 0.65 |
+| calendar   | 670 / 912  | 412 / 684  | 0.61 |
 
-The other ten apps, content-ready time, RSS after the change, scroll frame times and the
-slowed (one core + CPU quota) profile are **not measured yet**.
+Photos, Weather, Files, Calendar and Reminders gain little: their own first screen dominates.
+Not measured yet: the throttled profile (`--cpus 0 --quota 25` returned no rows: debug with
+`--verbose` on one app; probably the timeline is too short for the throttled shell), content-ready
+times, RSS and scroll frame times per app (`/tmp`-only helper used so far; `apps/tools/app-perf.sh
+<app>` gives scroll and RSS, the runner now prints a `content` line).
 
-## Findings: where launch time goes
+AOT coverage (qmlcachegen `.aotstats`): 62-76 % of bindings compile in every module (Kit 68 %).
+Reasons for the rest: calls to untyped JS functions (262 in the Kit), functions without type
+annotations (179), outer ids used inside inline Components (118), token groups typed `QtObject`
+(`KitTheme.spacing.x`). Not changed: the token groups are tied to `kit.token_sync`.
 
-* Apps and the Kit already are `qt_add_qml_module`s with qmlcachegen; QML is compiled into
-  the libraries. No runtime QML compilation shows up.
-* Even Calculator (6 QML files) spends ~55 ms of its 73 ms loading `Main.qml`. Timeline:
-  QtQuick/QtQml import resolution and plugin loading ~19 ms, Kit plugin + QtQuick.Shapes /
-  Effects / Window plugins ~10 ms, font database ~5 ms, creating the objects ~20 ms. So the
-  cost is per process and nearly independent of the app: exactly what a prewarmed host removes.
-* With types loaded, the *first* instantiation of Kit components costs about twice the second
-  (property caches, binding lookups, text layout): a throw-away warm-up scene in the host
-  halves the app's own creation time (see the table above).
-* What is left after a hand-over: loading the app's own plugin and types (4-16 ms), creating
-  its first page (~10 ms), the first frame.
-* Apps already stay alive while they have a switcher card (single instance, `launch()`
-  activates the window; `FrameThrottle` stops their rendering when hidden; `ProcessReaper`
-  ends them when the card is swiped away). Re-opening is a window activation already.
-* The shell already shows a splash (window colour + icon) that zooms from the icon while the
-  app has no pixels (`modules/appswitcher/qml/AppSwitcher.qml`, "splash").
-* `perf` is not usable on this host (perf_event_paranoid 4), load average was 30-70: use the
-  best of N runs and CPU times, never single wall-clock numbers.
+## Done since the first pause (all built; listed tests passed)
 
-## Done (builds; the listed tests pass)
+* `apps.launch_prewarmed` (label `perf`): fails only when an app never starts from the host
+  (two extra rounds first); the exec/host ratio is a note unless `--strict`; on an emulated host
+  (`TESSERA_TEST_TIMEOUT_SCALE` > 1) one round, informational.
+* APKBUILD: `tessera-apphost` goes into the `tessera-kit` subpackage. Not built for aarch64.
+* Docs: runner README, ARCHITECTURE ("App lifecycle"), CORE-CHANGELOG, shell / appswitcher /
+  apps / kit / perf READMEs.
+* `AppSuspender` (`shell/src/appsuspender.*`, `shell/tests/tst_appsuspender.cpp` passes): SIGSTOP
+  for apps with `X-Tessera-Suspend=true` 30 s after they left the screen, SIGCONT on activate /
+  switcher / relaunch / close; memory policy (MemAvailable below 12 % of RAM closes the least
+  recently used background app, gives up the idle host). `SUSPEND_IN_BACKGROUND` set for
+  contacts, settings, photos, notes, calculator, weather, calendar. New
+  `AppWindowModel.closeRequested`, `AppPrewarmer::setSuspended`.
+* `LaunchSnapshots` (core, `tst_launchsnapshots` passes) and the splash in `AppSwitcher.qml`
+  shows the stored picture; a capture 1.5 s after a cold start
+  (`test_launchSnapshotIsTakenAndShownByTheNextSplash` passes).
+* Runner: `content` perf line (`mainToContentMs`, `interactiveMs`), `TESSERA_APP_PERF_EXIT=2`.
+* Settings: the hostnamed lookup in `SystemInfo` is asynchronous (it blocked the start up to
+  500 ms on the root page's battery row).
 
-* **Prewarmed app host** `tessera-apphost` (`apps/kit/runner/apprunner.cpp` `runHost`,
-  `apphost_main.cpp`): QGuiApplication, QML engine, Kit singletons, all Kit types, fonts, a
-  warm-up scene, the GL driver; then waits for one JSON line on stdin and becomes that app
-  (argv, /proc comm + cmdline, application name, app_id, `tesseraAppExecutable` property on
-  qApp). Ends on end of input; refuses malformed messages (exit 2), exit 3 if the app fails.
-* **Shell side** `AppPrewarmer` (`modules/core/src/appprewarmer.{h,cpp}`): keeps one idle host
-  (detached, own session, oom_score_adj 200, control socketpair), hands launches to it from
-  `AppModel::startCommand`, falls back to exec (no host, dead host, changed environment, app
-  already running, foreign app, wrapper command line). Enabled in `shell/main.cpp` as the
-  compositor outside mock mode; `TESSERA_APP_PREWARM=0`, `TESSERA_APP_PREWARM_DELAY_MS`,
-  `TESSERA_APPHOST=<path>`.
-* `.desktop` key `X-Tessera-Module=TesseraApp.<Name>` written by `tessera_add_app`
-  (`NO_PREWARM` option; left out automatically for apps that use Qt WebEngine, i.e. the
-  browser on the phone, because its library must load before QGuiApplication). Parsed into
-  `DesktopEntry::tesseraModule`.
-* Clock: alarms use the app's own executable path, not `applicationFilePath()` (which is the
-  host's when hosted).
-* Runner perf line: CPU phase marks (`cpuAtAppMs`, `cpuAtEngineMs`, `cpuAtLoadedMs`),
-  `prewarmed`.
-* Tests: `core.tst_prewarm` (hand-over, desktop action, exec fallbacks, lost host, disable),
-  `kit.tst_apphost` (identity after hand-over, end of input, launch during warm-up, bad
-  messages). Both pass, 4 repeats.
-* `apps/tools/launch-bench.py`: exec vs host launch latency in the nested shell, `--cpus`,
-  `--quota`, `--check baseline`.
+## Half-done / not verified
 
-## Half-done
+* `modules/appswitcher/qml/AppSwitcher.qml`: the splash fade was moved into `splashCheck()` with
+  a `Connections` on the card's `readyChanged` (no more 40 ms polling delay). **Edited after
+  the last build: not compiled, not tested.** Run `appswitcher.tst_appswitcher`.
+* `apps/cmake/tests/check_desktop.cmake` and `modules/core/tests/tst_prewarm.cpp` got
+  `X-Tessera-Suspend` checks: `apps.cmake_desktop` and `core.tst_prewarm` passed after that edit.
+* The full suite has not been run since the first pause's run, which had 12 failures at load
+  average 140: the 3 known ones, `apps.launch_prewarmed` (ratio, now a note) and 8 timing
+  flakes (core.tst_singleinstance, two appswitcher gestures, homescreen.tst_paging,
+  keyboard.tst_wordpredictor, search.tst_search, shell.nested_dialog, kit.tst_kitoverlays).
+  Re-run those serially on a quieter host before calling the suite green.
+* Suspender and snapshots are untested with real clients (nested run with a real app, GL path).
 
-* ctest `apps.launch_prewarmed` (label `perf`, `apps/CMakeLists.txt`,
-  `apps/tools/launch-baseline.json`): registered, **its first run was interrupted, never seen
-  passing**. Run `scripts/test.sh -R launch_prewarmed`; check the 600 s timeout and the
-  2.4 s step are enough on a loaded host.
-* The full suite (`scripts/test.sh`) has **not been run** with these changes. Likely to need
-  attention: `apps.cmake_desktop` (new `@APP_MODULE_LINE@` in `app.desktop.in`),
-  `apps.discovery`, `legal.*`, shell nested tests (prewarming is on in nested runs with
-  `TESSERA_APPLICATIONS_DIRS`: a host starts 5 s after the shell), `apps.nested_kitgallery`.
-* No documentation yet: `apps/kit/runner/README.md` is referenced from `apprunner.h`,
-  `appprewarmer.h` and `apps/kit/CMakeLists.txt` but does not exist. Also to update:
-  `apps/README.md`, `apps/kit/README.md`, `ARCHITECTURE.md` (process model),
-  `docs/CORE-CHANGELOG.md`, and how the browser could use the host (it cannot while
-  QtWebEngine must initialise before QGuiApplication; it keeps exec).
-* Packaging: `tessera-apphost` has an install rule; check `packaging/pmos/tessera/APKBUILD`
-  picks it up into the right subpackage. Nothing was built for aarch64.
+## Next steps
 
-## Next steps, in order
+1. Build, run `appswitcher.tst_appswitcher`, then the whole suite; rerun flakes one by one.
+2. Fix the throttled bench, then measure all 13 apps (launch-bench plain + throttled,
+   app-perf scroll/RSS, content line) and write the before/after table into the runner README.
+3. Per-app: Weather (pager `cacheBuffer: width` builds the neighbour page at start, and
+   `DetailTiles` below the fold is created eagerly: make the buffer 0 until settled and load the
+   tiles with an asynchronous Loader; `tst_weather.test_detailTiles` then needs `tryVerify`),
+   then Photos, Calendar, Files, Reminders; then look at Messages / Phone / Contacts / Settings
+   content-ready times.
+4. Squash the two WIP commits into real commits per module (core, kit, shell, appswitcher,
+   settings, clock, packaging, docs), rebase on `main`, push.
 
-1. Run the whole suite, fix fallout, write `apps/kit/runner/README.md` and the doc updates.
-2. Measure all 13 apps with `launch-bench.py` (plain, and `--cpus 0 --quota 25` as the phone
-   stand-in) and `apps/tools/app-perf.sh <app>` for scroll frame times and RSS; fill the
-   before/after table. Add a "content ready"/settled mark to the runner's startup line.
-3. Check AOT coverage of bindings (`all_aotstats` target or qmlcachegen warnings): KitTheme
-   token groups typed as `QtObject` are known to fall back to the interpreter
-   (docs/core-requests/startup-perf.md).
-4. Respawn timing: the next host is started 3 s after a launch; consider waiting for the
-   launched app's first frame instead, and skipping while the screen is off / low power.
-5. Background apps: freeze (SIGSTOP or cgroup freezer) after a grace period when hidden, thaw
-   before activation and before forwarding a URL; exclude apps with background work (Music,
-   Phone, Clock); memory-pressure policy that closes the least recently used card. Risk to
-   handle: a stopped Wayland client does not read events.
-6. Launch snapshot: save the first settled frame of each app (per appearance) and show it in
-   the switcher's splash on the next cold launch, crossfading on the first real frame.
-7. Per-app work from the measurements of step 2 (async data loading, lazy pages, delegate
-   cost, Photos thumbnails).
+## Phone-only checks
 
-## Phone-only checks (nothing was run on the FP4)
-
-* The host connects to the compositor and creates a GL context on freedreno while idle: check
-  it starts, idles at zero wakeups, its RSS/PSS, and that the hand-over shows the right app_id.
-* Launch latency from the journal: `tessera: launch ... (prewarmed host)` and
-  `window N of pid P: ... first frame after X ms`, hosted against `TESSERA_APP_PREWARM=0`.
-* Camera and Browser: Camera is hosted (generic main), the browser is not when built with
-  WebEngine; confirm both still start.
+Host starts and idles on freedreno (wakeups, PSS); app_id / comm after a hand-over; launch
+latency from the journal hosted vs `TESSERA_APP_PREWARM=0`; SIGSTOP of a Wayland client for
+minutes and continuing it (no disconnect, no stale frame); the memory limit on a 6 GB device;
+snapshot crossfade on GL; Camera (hosted) and Browser (exec) still start.

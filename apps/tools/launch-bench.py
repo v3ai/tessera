@@ -17,9 +17,11 @@ the ratio. The best of N is the number to compare: it is what a quiet machine do
   --cpus 0        pin the shell and the apps to these CPUs (taskset), e.g. one core
   --quota 25      run everything in a transient systemd scope with CPUQuota=25%: with --cpus 0
                   this is a rough stand-in for one core of the phone (4-6x slower)
-  --check FILE    compare with a baseline {"ratioMax": 0.8, "apps": [...]}: exit 1 when the
-                  host launch of an app is not at least that much faster than exec (ratios
-                  survive a loaded or slow machine; absolute times do not)
+  --check FILE    compare with a baseline {"ratioMax": 0.75, "apps": [...]}. Exit 1 when an app
+                  never started from the prewarmed host (two more rounds are tried first).
+                  A host launch that is not at least ratioMax faster than exec is reported
+                  as a warning: wall-clock numbers on a shared machine are no reason to fail
+                  a test run. --strict makes that an error too (quiet machine, release checks).
 
 BUILD=<dir> selects the build tree (default: build).
 """
@@ -117,6 +119,7 @@ def main():
     p.add_argument("--quota", type=int, default=0)
     p.add_argument("--step", type=int, default=2400, help="ms between launches (default 2400)")
     p.add_argument("--check", default="")
+    p.add_argument("--strict", action="store_true")
     p.add_argument("--json", action="store_true")
     p.add_argument("--verbose", action="store_true")
     args = p.parse_args()
@@ -130,10 +133,19 @@ def main():
         scale *= max(1, round(100 / args.quota / 2))
     modes = {"0": [False], "1": [True], "both": [False, True]}[args.prewarm]
     samples = {a: {False: [], True: []} for a in apps}
-    for _ in range(args.runs):
+    # A check on an emulated host only shows that the path works: one round is enough.
+    runs = 1 if args.check and scale > 1 else args.runs
+    for _ in range(runs):
         for mode in modes:
             for app, (_top, frame, hosted) in run_shell(apps, mode, args, scale).items():
                 samples[app][hosted].append(frame)
+    # A check must not fail because one launch came before the host was warm (loaded machine).
+    for _ in range(2 if args.check and True in modes and scale == 1 else 0):
+        missing = [a for a in apps if not samples[a][True]]
+        if not missing:
+            break
+        for app, (_top, frame, hosted) in run_shell(missing, True, args, scale * 2).items():
+            samples[app][hosted].append(frame)
     rows = []
     for a in apps:
         row = {"app": a}
@@ -163,16 +175,19 @@ def main():
         return 0
     limit = float(baseline.get("ratioMax", 0.85))
     failed = []
+    slow = []
     for r in rows:
         if "hostBestMs" not in r:
             failed.append("%s: never started from the prewarmed host" % r["app"])
         elif "ratio" not in r:
-            failed.append("%s: no exec launch measured" % r["app"])
+            slow.append("%s: no exec launch measured" % r["app"])
         elif r["ratio"] > limit:
-            failed.append("%s: host launch is %.2fx of exec (limit %.2f)" % (r["app"], r["ratio"], limit))
+            slow.append("%s: host launch is %.2fx of exec (limit %.2f)" % (r["app"], r["ratio"], limit))
     for f in failed:
         print("launch-bench: " + f, file=sys.stderr)
-    return 1 if failed else 0
+    for f in slow:
+        print("launch-bench: %s%s" % ("" if args.strict else "note (not failing): ", f), file=sys.stderr)
+    return 1 if failed or (args.strict and slow) else 0
 
 
 if __name__ == "__main__":

@@ -117,9 +117,22 @@ void AppPrewarmer::setEnabled(bool on)
     Q_EMIT enabledChanged();
 }
 
+void AppPrewarmer::setSuspended(bool on)
+{
+    if (m_suspended == on)
+        return;
+    m_suspended = on;
+    if (on) {
+        m_timer.stop();
+        discard();
+    } else {
+        schedule(m_respawnDelayMs);
+    }
+}
+
 void AppPrewarmer::schedule(int ms)
 {
-    if (m_enabled && m_pid <= 0)
+    if (m_enabled && !m_suspended && m_pid <= 0)
         m_timer.start(qMax(0, ms));
 }
 
@@ -148,6 +161,8 @@ bool AppPrewarmer::spawnNow()
 {
     if (m_pid > 0)
         return true;
+    if (m_suspended)
+        return false;
     const QString program = m_program ? m_program() : QString();
     if (program.isEmpty() || !QFileInfo(program).isExecutable())
         return false;

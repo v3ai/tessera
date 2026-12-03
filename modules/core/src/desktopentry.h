@@ -33,6 +33,9 @@ struct DesktopEntry {
     // X-Tessera-Module=TesseraApp.<Name>: the QML module holding the app's Main, for apps that a
     // prewarmed app host can become (AppPrewarmer). Empty: always started from the Exec line.
     QString tesseraModule;
+    // X-Tessera-Suspend=true: the app does nothing useful while it is out of sight, so the shell
+    // may stop it there and continue it when it is shown again (shell/src/appsuspender.h).
+    bool suspendable = false;
     QStringList categories;
     QStringList keywords;
     QStringList mimeTypes;

@@ -61,7 +61,7 @@ private Q_SLOTS:
         QVERIFY(write(out("tessera-apphost"), host, true));
         QVERIFY(write(out("bin/tessera-app-notes"), "#!/bin/sh\n", true));
         const QByteArray notes = "[Desktop Entry]\nType=Application\nName=Notes\nExec=" + out("bin/tessera-app-notes").toLocal8Bit()
-                                 + " %u\nX-Tessera-App=true\nX-Tessera-Module=TesseraApp.Notes\nMimeType=text/plain;\n"
+                                 + " %u\nX-Tessera-App=true\nX-Tessera-Module=TesseraApp.Notes\nX-Tessera-Suspend=true\nMimeType=text/plain;\n"
                                    "Actions=new;\n\n[Desktop Action new]\nName=New Note\nExec="
                                  + out("bin/tessera-app-notes").toLocal8Bit() + " --new\n";
         QVERIFY(write(m_tmp.filePath(QStringLiteral("apps/org.tessera.Notes.desktop")), notes));
@@ -108,6 +108,9 @@ private Q_SLOTS:
         const AppModel *apps = AppModel::instance();
         QCOMPARE(apps->find(QStringLiteral("org.tessera.Notes"))->entry.tesseraModule, QStringLiteral("TesseraApp.Notes"));
         QVERIFY(apps->find(QStringLiteral("org.tessera.Web"))->entry.tesseraModule.isEmpty());
+        // X-Tessera-Suspend is its own key: off unless the app opted in.
+        QVERIFY(apps->find(QStringLiteral("org.tessera.Notes"))->entry.suspendable);
+        QVERIFY(!apps->find(QStringLiteral("org.tessera.Web"))->entry.suspendable);
         // Hosted: the app's own executable, with its arguments.
         const QStringList argv{out("bin/tessera-app-notes"), QStringLiteral("file:///a.txt")};
         const QJsonObject m = apps->hostMessage(QStringLiteral("org.tessera.Notes"), argv);

@@ -222,6 +222,9 @@ Q_SIGNALS:
     void idleInhibitorsChanged();
     void windowAdded(int windowId);
     void windowRemoved(int windowId);
+    // close(windowId) was called: the client is about to be asked to close (AppSuspender
+    // continues a frozen one so that it can answer).
+    void closeRequested(int windowId);
     void scrollToTopRequested(const QString &appId);
     void safeAreaChanged();
     void activeBarStyleChanged();

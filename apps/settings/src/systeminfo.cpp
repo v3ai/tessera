@@ -5,6 +5,8 @@
 
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDBusPendingCall>
 #include <QDBusVariant>
 #include <QDir>
@@ -92,12 +94,18 @@ SystemInfo::SystemInfo(QObject *parent)
         QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.hostname1"), QStringLiteral("/org/freedesktop/hostname1"),
                                                          QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
         m << QStringLiteral("org.freedesktop.hostname1") << QStringLiteral("PrettyHostname");
-        const QDBusMessage r = QDBusConnection::systemBus().call(m, QDBus::Block, 500);
-        if (r.type() == QDBusMessage::ReplyMessage && !r.arguments().isEmpty()) {
-            const QString pretty = r.arguments().first().value<QDBusVariant>().variant().toString();
-            if (!pretty.isEmpty())
+        // Asynchronously: hostnamed is started on demand, and the root page reads this
+        // singleton (battery row) while the app starts. The host name stands in until then.
+        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, 2000), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+            w->deleteLater();
+            const QDBusPendingReply<QDBusVariant> reply = *w;
+            const QString pretty = reply.isValid() ? reply.value().variant().toString() : QString();
+            if (!pretty.isEmpty() && pretty != m_deviceName) {
                 m_deviceName = pretty;
-        }
+                Q_EMIT deviceNameChanged();
+            }
+        });
     }
     m_model = readLine(QStringLiteral("/sys/firmware/devicetree/base/model"));
     m_model.remove(QChar(0));

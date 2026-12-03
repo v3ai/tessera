@@ -67,6 +67,9 @@ public:
     bool spawnNow();
     // End the idle host (it is also ended with the shell: its control socket closes).
     void discard();
+    // Memory is short (AppSuspender): give the idle host up and make none until this is false.
+    bool suspended() const { return m_suspended; }
+    void setSuspended(bool on);
 
 Q_SIGNALS:
     void enabledChanged();
@@ -89,4 +92,5 @@ private:
     int m_startDelayMs = 5000;
     int m_respawnDelayMs = 3000;
     int m_failures = 0;
+    bool m_suspended = false;
 };

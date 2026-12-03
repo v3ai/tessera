@@ -34,8 +34,11 @@ struct AppInfo {
 // TESSERA_APP_PERF=1 (also outside the screenshot mode, e.g. on the phone): prints
 // "tessera-perf: {json}" lines to stderr: startup (exec -> main, main -> QML loaded, main ->
 // first frame swapped, RSS) and the frame statistics of perf sections. Forces the basic render
-// loop. TESSERA_APP_PERF_EXIT=1 exits right after the first frame (startup timing loops).
+// loop. TESSERA_APP_PERF_EXIT=1 exits right after the first frame (startup timing loops),
+// =2 after the "content" line (last frame before the app went quiet, apps/kit/perf/README.md).
 // apps/tools/app-perf.sh wraps it.
+int runApp(int argc, char **argv, const AppInfo &info);
+
 // The executable an app was started as, for code that must start itself again (alarms): a
 // dynamic property of qApp, because QCoreApplication::applicationFilePath() is the shared
 // host's path when the app was started from a prewarmed host (see runHost).
@@ -52,7 +55,5 @@ inline constexpr char kExecutableProperty[] = "tesseraAppExecutable";
 // arguments are the app's, and <module>/Main is loaded into the warm engine. End of input
 // without a message ends the host (the shell is gone). Exit status 3: the app could not load.
 int runHost(int argc, char **argv);
-
-int runApp(int argc, char **argv, const AppInfo &info);
 
 } // namespace tessera

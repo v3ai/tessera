@@ -58,6 +58,18 @@ expect_line("${OUT}/photos.desktop" "^Exec=tessera-app-photos %U$" "Exec %U")
 tessera_app_mime_value(mime)
 tessera_app_write_desktop("${OUT}/plain.desktop" "tessera-app-notes" "org.example.Notes" "${mime}" "%u")
 expect_no_line("${OUT}/plain.desktop" "^MimeType=" "plain app")
+# No module line either (NO_PREWARM, Qt WebEngine apps): the app is always exec'd.
+expect_no_line("${OUT}/plain.desktop" "^X-Tessera-Module=" "app without a module line")
+expect_no_line("${OUT}/plain.desktop" "^X-Tessera-Suspend=" "app without a suspend line")
+
+# 3b. The module (prewarmed host) and suspend keys, as tessera_add_app() passes them, and the
+# MimeType line still after them.
+set(APP_MODULE_LINE "X-Tessera-Module=TesseraApp.Notes\nX-Tessera-Suspend=true\n")
+tessera_app_write_desktop("${OUT}/hosted.desktop" "tessera-app-notes" "org.example.Notes" "text/plain;" "%u")
+expect_line("${OUT}/hosted.desktop" "^X-Tessera-Module=TesseraApp.Notes$" "module line")
+expect_line("${OUT}/hosted.desktop" "^X-Tessera-Suspend=true$" "suspend line")
+expect_line("${OUT}/hosted.desktop" "^MimeType=text/plain;$" "MimeType after the module line")
+set(APP_MODULE_LINE "")
 expect_line("${OUT}/plain.desktop" "^Exec=tessera-app-notes$" "plain Exec")
 
 
