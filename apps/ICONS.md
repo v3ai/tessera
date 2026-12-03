@@ -46,7 +46,7 @@ Tile gradients run top to bottom (top lighter).
 | Phone | green `#67E27C -> #1FAF41` | white handset |
 | Messages | green `#6AE37E -> #1FAF41` | white speech bubble with swept tail |
 | Contacts | grey `#C7CAD1 -> #8C919B` | white bust clipped to an avatar circle (white 0.2 disc) |
-| Settings | light grey `#D3D6DB -> #999EA7` | graphite 12-tooth gear `#62666E -> #3A3D43`, six lightening holes |
+| Settings | graphite grey `#9EA3AC -> #5C6069` | white 8-tooth gear `#FFFFFF -> #E4E6EB` with a round hub hole |
 | Camera | light grey `#F3F4F6 -> #C5C8CE` | graphite body, light lens ring, blue glass, amber dot `#FFC23D` |
 | Photos | white `#FFFFFF -> #F0F0F4` | six-petal pinwheel, petals at 0.86 opacity: `#FF5B61 #FFAE1F #A2D838 #1FC7B3 #3E8CFF #A660F3` |
 | Music | pink-red `#FF6C86 -> #F2264C` | white beamed eighth notes |
