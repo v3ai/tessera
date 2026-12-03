@@ -451,7 +451,8 @@ private Q_SLOTS:
     {
         QFile::remove(path(QStringLiteral("var/waydroid.cfg")));
         qputenv("FAKE_SETUP_MODE", "packaged");
-        qputenv("FAKE_SETUP_PAUSE", "2");
+        // The pause grows with the wait below, so emulation cannot turn "while it runs" into "at the end".
+        qputenv("FAKE_SETUP_PAUSE", QByteArray::number(2 * Session::instance()->timeoutScale()));
         WaydroidBackend b;
         QSignalSpy progress(&b, &AndroidBackend::setupProgress);
         b.setup(QStringLiteral("vanilla"));
@@ -460,7 +461,7 @@ private Q_SLOTS:
         QCOMPARE(b.state(), QStringLiteral("installing"));
         QCOMPARE(progress.at(2).at(0).toInt(), 9);
         QCOMPARE(progress.at(2).at(1).toString(), QStringLiteral("Downloading Android (100 of 1000 MB)"));
-        QTRY_COMPARE(b.state(), QStringLiteral("stopped"));
+        QTRY_COMPARE_WITH_TIMEOUT(b.state(), QStringLiteral("stopped"), 5000 + 3000 * Session::instance()->timeoutScale());
         QList<int> percents;
         for (const auto &args : progress)
             percents << args.at(0).toInt();
