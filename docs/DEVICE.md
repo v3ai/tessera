@@ -15,7 +15,7 @@ and fed back into `modules/core/assets/devices/fairphone-fp4.json`.
 | Buttons | power, volume up, volume down (right side). No home button, no ringer switch |
 | Cutout | waterdrop, top centre. Profile estimate: x 172, y 0, 49 x 26 pt - VERIFY |
 | Display corners | radius estimate 36 pt - VERIFY |
-| Status bar | 44 pt (clears the cutout); home indicator area 21 pt |
+| Status bar | 44 pt (clears the cutout); home indicator area 21 pt. Its content is centred at `statusBarContentY` (default: one point below the middle, 23 pt); set that key in the profile if the clock and status glyphs sit too high or low next to the real cutout |
 | Haptics | vibra motor via feedbackd (`org.sigxcpu.Feedback`) - VERIFY the Haptic interface is present |
 
 ## Launch command (what the session runs)
