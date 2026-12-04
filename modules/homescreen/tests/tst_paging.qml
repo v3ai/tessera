@@ -300,8 +300,13 @@ Item {
             tryVerify(() => home.libraryWarmed, 3000 * Session.timeoutScale, "the library is drawn once at rest")
             verify(!library.visible, "and hidden again on a home page")
             verify(library.keepReady && library.sharedBackdrop.active, "its glass stays ready while hidden")
-            // new cards (an app installed, a launch reordering them) are drawn again at rest
+            // a launch only reorders (Suggestions, the apps in a card): nothing new to draw
+            const first = library.cards[0].apps[0].appId
             library.recordLaunch(library.sortedApps[library.sortedApps.length - 1].appId)
+            tryVerify(() => library.cards[0].apps[0].appId !== first, 3000 * Session.timeoutScale, "the order is updated in place")
+            verify(home.libraryWarmed, "a reorder does not draw the library again")
+            // a changed card set (an app installed or removed) is drawn again at rest
+            library.cardSetChanged()
             tryVerify(() => !home.libraryWarmed, 1000 * Session.timeoutScale, "changed cards are not yet drawn")
             tryVerify(() => home.libraryWarmed && !library.visible, 3000 * Session.timeoutScale, "and are drawn at rest")
             library.clearHistory()

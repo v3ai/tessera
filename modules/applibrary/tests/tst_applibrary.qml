@@ -11,6 +11,25 @@ Item {
 
     AppLibrary { id: library; anchors.fill: parent }
     SignalSpy { id: spy; target: library; signalName: "launchRequested" }
+    // The shell's home gesture sits above everything (z 10, bottom strip, late zone), as in the
+    // app switcher module; the library must not take the bottom edge from it.
+    EdgeSwipeArea {
+        id: homeGesture
+        objectName: "testHomeGesture"
+        name: "home"
+        edge: EdgeSwipeArea.BottomEdge
+        lateZone: Theme.edge.lateZone
+        z: 10
+        travel: Theme.screenHeight * 0.45
+        property int startedCount: 0
+        property real lastVelocity: 0
+        onStarted: startedCount++
+        onReleased: (v) => lastVelocity = v
+    }
+    SignalSpy { id: cardAdded; target: cardRepeater; signalName: "itemAdded" }
+    SignalSpy { id: cardRemoved; target: cardRepeater; signalName: "itemRemoved" }
+    property Item cardRepeater: null
+    Component.onCompleted: cardRepeater = find(library, "cardRepeater")
 
     function find(item, name) {
         if (item.objectName === name)
@@ -41,6 +60,8 @@ Item {
         function cleanup() { AppWindowModel.closeAll() }
 
         function cardIds() { return library.cards.map(c => c.id) }
+        // The app switcher's part of a launch: the animation ends and the user is home again.
+        function backHome() { AppWindowModel.closeAll(); ShellState.launchingAppId = "" }
         function waitSettled(prop, v) { tryVerify(() => Math.abs(library[prop] - v) < 0.01, 3000) }
 
         function test_contract() {
@@ -106,6 +127,7 @@ Item {
             const id = "org.tessera.mock.weather"
             verify(library.cards[0].apps.map(a => a.appId).indexOf(id) < 0)
             library.launch(id, null)
+            backHome()
             tryVerify(() => library.cards[0].apps[0].appId === id)
         }
 
@@ -542,12 +564,142 @@ Item {
             verify(cardIds()[2] !== cat.id)
             AppModel.launch(id)
             AppModel.launch(id)
+            backHome()
             tryVerify(() => cardIds()[2] === cat.id)
             compare(library.cards[0].apps[0].appId, id)
             compare(library.cards.find(c => c.id === cat.id).apps[0].appId, id)
+            library.flushHistory()
             compare(JSON.parse(SettingsStore.value("applibrary.launches"))[id].length, 2)
             AppWindowModel.closeAll()
         }
+        // ------------------------------------------------------------ launches do not rebuild (#16)
+        function cardObjects() {
+            const grid = find(library, "cardGrid")
+            return grid.children.filter(c => c.objectName.indexOf("card_") === 0)
+        }
+        function tileObjects() {
+            const all = []
+            cardObjects().forEach(c => {
+                all.push(c)
+                ;["bigIcon0", "bigIcon1", "bigIcon2", "miniIcon0", "miniIcon1"].forEach(n => { const t = find(c, n); if (t) all.push(t) })
+            })
+            return all
+        }
+        function countItems(item) {
+            let n = 1
+            for (let i = 0; i < item.children.length; ++i) n += countItems(item.children[i])
+            return n
+        }
+        function test_launchKeepsDelegates() {
+            const before = tileObjects()
+            verify(before.length > 8)
+            const itemsBefore = countItems(library)
+            const suggBefore = library.cards[0].apps.map(a => a.appId)
+            cardAdded.clear(); cardRemoved.clear()
+            const id = "org.tessera.mock.weather"
+            verify(suggBefore.indexOf(id) < 0)
+            library.launch(id, null)
+            AppModel.launch("org.tessera.mock.music")
+            wait(600)
+            compare(library.cards[0].apps.map(a => a.appId).join(), suggBefore.join())   // not during the launch
+            backHome()
+            tryVerify(() => library.cards[0].apps[0].appId !== suggBefore[0], 3000)
+            const after = tileObjects()
+            compare(after.length, before.length)
+            for (let i = 0; i < before.length; ++i)
+                verify(after.indexOf(before[i]) >= 0, "delegate " + before[i] + " kept its identity")
+            compare(cardAdded.count, 0)
+            compare(cardRemoved.count, 0)
+            compare(countItems(library), itemsBefore)
+            // only the order of Suggestions changed: the tiles show the new apps in place
+            const sugg = find(library, "card_suggestions")
+            compare(find(sugg, "bigIcon0").appId, library.cards[0].apps[0].appId)
+            verify(library.cards[0].apps.map(a => a.appId).join() !== suggBefore.join())
+        }
+        function test_launchDoesNotSignalChangedCardSet() {
+            let sets = 0
+            const f = () => sets++
+            library.cardSetChanged.connect(f)
+            library.launch("org.tessera.mock.weather", null)
+            backHome()
+            tryVerify(() => library.cards[0].apps[0].appId === "org.tessera.mock.weather", 3000)
+            compare(sets, 0)                  // the home screen need not draw the library again
+            library.cardSetChanged.disconnect(f)
+        }
+        function test_updateWaitsForIdle() {
+            ShellState.launchingAppId = "org.tessera.mock.notes"       // a launch animation is running
+            const first = library.cards[0].apps[0].appId
+            library.recordLaunch("org.tessera.mock.weather")
+            library.recordLaunch("org.tessera.mock.weather")
+            wait(700)
+            compare(library.cards[0].apps[0].appId, first)             // nothing is touched meanwhile
+            ShellState.launchingAppId = ""
+            tryVerify(() => library.cards[0].apps[0].appId === "org.tessera.mock.weather", 3000)
+        }
+        function test_updateWhenLibraryOpens() {
+            ShellState.launchingAppId = "org.tessera.mock.notes"
+            library.recordLaunch("org.tessera.mock.weather")
+            wait(300)
+            verify(library.cards[0].apps[0].appId !== "org.tessera.mock.weather")
+            ShellState.appLibraryOpen = true                            // about to be shown: apply now
+            compare(library.cards[0].apps[0].appId, "org.tessera.mock.weather")
+        }
+        function test_historyWriteIsDebounced() {
+            library.historyWriteDelay = 400
+            SettingsStore.remove("applibrary.launches")
+            library.recordLaunch("org.tessera.mock.weather")
+            library.recordLaunch("org.tessera.mock.music")
+            wait(100)
+            compare(SettingsStore.value("applibrary.launches", ""), "", "not written during the launch")
+            tryVerify(() => SettingsStore.value("applibrary.launches", "") !== "", 3000)
+            const h = JSON.parse(SettingsStore.value("applibrary.launches"))
+            compare(h["org.tessera.mock.weather"].length, 1)
+            compare(h["org.tessera.mock.music"].length, 1)
+            // screen off writes right away
+            library.recordLaunch("org.tessera.mock.weather")
+            ShellState.screenOn = false
+            compare(JSON.parse(SettingsStore.value("applibrary.launches"))["org.tessera.mock.weather"].length, 2)
+            ShellState.screenOn = true
+            library.historyWriteDelay = 5000
+        }
+
+        // ------------------------------------------------------------ bottom swipe goes home (#15 item 4)
+        function bottomSwipe(x, y0, y1, ms) {
+            const steps = 6
+            touchEvent(top).press(0, top, x, y0).commit()
+            for (let i = 1; i <= steps; ++i) {
+                wait(ms / steps)
+                touchEvent(top).move(0, top, x, y0 + (y1 - y0) * i / steps).commit()
+            }
+            touchEvent(top).release(0, top, x, y1).commit()
+        }
+        function test_bottomSwipeGoesHome() {
+            const flick = find(library, "cardsFlick")
+            compare(flick.contentY, 0)
+            homeGesture.startedCount = 0
+            // 1 px above the bottom edge, 150 ms, in the library's card grid
+            bottomSwipe(120, top.height - 1, top.height - 260, 150)
+            wait(50)
+            compare(homeGesture.startedCount, 1, "the home gesture took the stroke")
+            verify(homeGesture.lastVelocity > 0)
+            verify(Math.abs(flick.contentY) < 1, "the card list did not scroll: " + flick.contentY)
+            // also a short, quick one starting just above the strip
+            homeGesture.startedCount = 0
+            bottomSwipe(200, top.height - 20, top.height - 120, 100)
+            wait(50)
+            compare(homeGesture.startedCount, 1)
+            verify(Math.abs(flick.contentY) < 1, "the card list did not scroll: " + flick.contentY)
+        }
+        function test_scrollAboveBottomEdgeStillScrolls() {
+            const flick = find(library, "cardsFlick")
+            homeGesture.startedCount = 0
+            bottomSwipe(120, top.height - 120, top.height - 400, 400)
+            wait(50)
+            compare(homeGesture.startedCount, 0)
+            verify(flick.contentY > 20, "scrolled: " + flick.contentY)
+            flick.contentY = 0
+        }
+
         function test_pullDownEntersListMode() {
             const flick = find(library, "cardsFlick")
             // a short pull springs back

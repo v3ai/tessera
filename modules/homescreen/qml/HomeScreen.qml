@@ -535,7 +535,7 @@ Item {
                 // page starts to follow the finger (see libraryWarmed).
                 keepReady: true
                 onLaunchRequested: (appId) => root.launchRequested(appId)
-                onCardsChanged: root.libraryWarmed = false
+                onCardSetChanged: root.libraryWarmed = false
             }
             // The library is hidden until the pager reaches it, so its first frame used to be
             // the first frame of the swipe into it: scene graph nodes for every card, icon

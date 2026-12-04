@@ -33,17 +33,34 @@ Item {
     function _loadHistory(): var {
         try { return JSON.parse(SettingsStore.value(historyKey, "{}")) || ({}) } catch (e) { return ({}) }
     }
+    // A launch only updates the history in memory and marks the library dirty: the settings
+    // file is written `historyWriteDelay` ms later (or when the screen turns off, or the library
+    // goes away), and the cards are updated in place once the shell is idle or the library is
+    // about to be shown (see _schedule), never during the launch animation.
+    property int historyWriteDelay: 5000
+    property bool _historyDirty: false
     function recordLaunch(appId: var): void {
         history = Lib.recordLaunch(history, appId, Clock.now.getTime())
+        _historyDirty = true
+        historyWriteTimer.restart()
+        _schedule()
+    }
+    // Write the pending launch history now.
+    function flushHistory(): void {
+        if (!_historyDirty) return
+        _historyDirty = false
+        historyWriteTimer.stop()
         SettingsStore.setValue(historyKey, JSON.stringify(history), true)
-        Qt.callLater(_rebuild)
     }
     function clearHistory(): void {
         const had = Object.keys(history).length > 0
+        historyWriteTimer.stop(); _historyDirty = false
         history = ({})
         SettingsStore.remove(historyKey)
         if (had) _rebuild()
     }
+    Timer { id: historyWriteTimer; interval: root.historyWriteDelay; onTriggered: root.flushHistory() }
+    Component.onDestruction: flushHistory()
     // The home pager holds the finger (a sideways swipe out of the library): the cards and the
     // list stop scrolling and drop a drag they may have begun. Without this a list that had
     // started to drag never saw the finger lift (the pager took it), stayed `dragging` and ate
@@ -66,6 +83,15 @@ Item {
 
     property var _apps: []
     property var _cards: []
+    property string _appsSignature: ""
+    // The card set (cards, or the apps inside them, or a title) changed, not just an order: what
+    // is drawn is stale (the home screen draws the library once more ahead of time).
+    signal cardSetChanged()
+    readonly property alias cardModel: cardModel
+    LibraryCardModel {
+        id: cardModel
+        onContentChanged: root.cardSetChanged()
+    }
     property var _sorted: []
     property string _folderId: ""
 
@@ -105,10 +131,8 @@ Item {
         // Leave the library at its base state for when the user comes back.
         closeFolder()
         endSearch()
-        Qt.callLater(() => {
-            root.recents = [appId].concat(root.recents.filter(r => r !== appId)).slice(0, 8)
-            root._rebuild()
-        })
+        root.recents = [appId].concat(root.recents.filter(r => r !== appId)).slice(0, 8)
+        _schedule()
     }
 
     // ---- long-press menu
@@ -177,14 +201,55 @@ Item {
         else if (actionId === "addToHome") addToHome(appId)
     }
 
+    // Update the cards later: when the library is shown (or about to be) or the shell is idle
+    // (no launch animation, no app in front, no gesture, no scrolling). The model updates in
+    // place (moves, changed apps) so this is cheap, but not free, and a launch animation is the
+    // wrong moment for it.
+    property bool _dirty: false
+    property int _deferred: 0
+    readonly property bool _idle: ShellState.launchingAppId === "" && !ShellState.appVisible
+                                  && ShellState.activeGesture === "" && !cardsFlick.moving
+    function _schedule(): void {
+        _dirty = true
+        _deferred = 0
+        if (ShellState.appLibraryOpen || (_idle && !applyTimer.running)) applyTimer.restart()
+        else if (!applyTimer.running) applyTimer.start()
+    }
+    Timer {
+        id: applyTimer
+        interval: 250
+        repeat: true
+        running: root._dirty
+        onTriggered: {
+            // 40 x 250 ms = 10 s: apply anyway rather than show stale cards for ever
+            if (root._idle || ShellState.appLibraryOpen || ++root._deferred > 40) {
+                root._dirty = false
+                root._rebuild()
+            }
+        }
+    }
+    Connections {
+        target: ShellState
+        function onAppLibraryOpenChanged() { if (ShellState.appLibraryOpen && root._dirty) { root._dirty = false; root._rebuild() } }
+        function onScreenOnChanged() { if (!ShellState.screenOn) root.flushHistory() }
+    }
+
     function _rebuild(): void {
+        _dirty = false
         const apps = []
         for (let i = 0; i < AppModel.count; ++i)
             apps.push(AppModel.get(i))
         _apps = apps
-        _sorted = Lib.sortedByName(apps)
+        // The alphabetical list only changes with the installed apps, not with launches.
+        const sig = apps.map(a => a.appId + "\u0001" + a.name).join("\u0002")
+        const appsChanged = sig !== _appsSignature
+        _appsSignature = sig
+        if (appsChanged)
+            _sorted = Lib.sortedByName(apps)
         _cards = Lib.buildCards(apps, recents, history, Clock.now.getTime())
-        _updateRows()
+        cardModel.setCards(_cards)
+        if (appsChanged)
+            _updateRows()
     }
     function _updateRows(): void {
         let rows = _sorted
@@ -200,8 +265,8 @@ Item {
     Component.onCompleted: _rebuild()
     Connections {
         target: AppModel
-        function onModelReset() { Qt.callLater(root._rebuild) }
-        function onCountChanged() { Qt.callLater(root._rebuild) }
+        function onModelReset() { root._schedule() }
+        function onCountChanged() { root._schedule() }
         function onLaunched(appId) { root.recordLaunch(appId) }
     }
     Connections {
@@ -263,16 +328,16 @@ Item {
             rowSpacing: root.cardRowGap
             readonly property real cardWidth: (cardsFlick.width - 2 * root.cardInset - columnSpacing) / 2
             Repeater {
-                model: root.cards
+                objectName: "cardRepeater"
+                model: cardModel
                 delegate: CategoryCard {
-                    required property var modelData
-                    objectName: "card_" + modelData.id
+                    required cardId
+                    required title
+                    required apps
+                    required launchOnly
+                    objectName: "card_" + cardId
                     width: grid.cardWidth
                     height: implicitHeight
-                    cardId: modelData.id
-                    title: modelData.title
-                    apps: modelData.apps
-                    launchOnly: modelData.launchOnly
                     sharedBackdrop: libraryBackdrop
                     onAppActivated: (id, item) => root.launch(id, item)
                     onAppHeld: (id, item) => root.showMenu(id, item)
