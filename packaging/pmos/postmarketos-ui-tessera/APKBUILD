@@ -2,7 +2,7 @@
 maintainer="Tessera developers <tessera@example.invalid>"
 pkgname=postmarketos-ui-tessera
 pkgver=0.1.0
-pkgrel=6
+pkgrel=7
 pkgdesc="(Wayland) Vera, a touch-first phone shell (experimental)"
 url="https://example.invalid/tessera" # placeholder until the project is published
 arch="noarch"
@@ -53,6 +53,7 @@ depends="
 	tessera-app-reminders
 	tessera-app-settings
 	tessera-app-weather
+	tessera-appimage
 	tessera-face
 	tinydm
 	upower

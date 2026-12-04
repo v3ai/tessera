@@ -45,5 +45,5 @@ package() {
 }
 
 sha512sums="
-SKIP  tessera-appimage-runtime-20261203-aarch64.tar.zst
+a23093ba13abc3fdef9039d1b240526c783a8d0f4ff386866f24c3dd05cdff3a3be88e6411c62bd407624b829849d9eb3961b89b2adb59d95d924b81c4c7278f  tessera-appimage-runtime-20261203-aarch64.tar.zst
 "

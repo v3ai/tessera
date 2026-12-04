@@ -142,9 +142,7 @@ AppImages are glibc programs and postmarketOS is musl, so apps run in a small De
   CLI mounts it as `/usr`, `/etc`, `/bin` and `/lib` of each app and binds the phone's `/dev`,
   `/sys`, `/proc`, `$HOME`, `$XDG_RUNTIME_DIR` (Wayland, audio, D-Bus), fonts and network config.
 
-`postmarketos-ui-tessera` does not depend on `tessera-appimage` yet (the runtime's release asset
-has to exist first): add it to an image with `pmbootstrap install --add tessera-appimage` or
-`sudo apk add tessera-appimage` on the phone.
+`postmarketos-ui-tessera` depends on `tessera-appimage`, so every image can install AppImages.
 
 The shell is not touched: AppImage apps are ordinary Wayland (or Xwayland) clients and the shell
 protects their processes through `AppWindowModel::protectContainerClient`. The shell also offers
