@@ -141,11 +141,27 @@ Item {
     // lock, reduceMotion) so the art glides back instead of snapping.
     property real _tiltGain: parallaxWanted ? 1 : 0
     Behavior on _tiltGain { SpringBehavior { preset: Motion.smooth } }
-    // Whole physical pixels only: a sub-pixel step moves nothing visible but still repaints.
+    // The tilt target is a whole physical pixel, so a phone at rest shows the art on the pixel grid.
+    // Parallax publishes in ~1 px steps at most every 50 ms; the art does not jump between them but
+    // follows through a spring that runs on the animation driver only while it is moving (no frames
+    // at rest, and sensor noise below Parallax's dead band never retargets it). Moving the art is a
+    // transform of its cached layer: the shader, the blurred copy and the shared Material blurs
+    // (which capture the art at rest) are not re-rendered by tilt.
     readonly property real _dpr: Math.max(1, Screen.devicePixelRatio)
     function _snap(v) { return Math.round(v * range * _dpr) / (range * _dpr) }
-    readonly property real tiltX: _snap(-Parallax.x * _tiltGain)
-    readonly property real tiltY: _snap(-Parallax.y * _tiltGain)
+    readonly property real tiltTargetX: _snap(-Parallax.x * _tiltGain)
+    readonly property real tiltTargetY: _snap(-Parallax.y * _tiltGain)
+    // Local tokens: a short critically damped follow (core has no preset this quick and non-bouncy).
+    readonly property var _tiltPreset: ({ response: 0.2, dampingFraction: 1.0 })
+    readonly property real _tiltEpsilon: 0.002    // tilt units (1 = range points): about 0.1 physical pixel
+    readonly property real tiltX: _tiltSpringX.value
+    readonly property real tiltY: _tiltSpringY.value
+    // True while the art is gliding between pixel targets (tests and measurements).
+    readonly property bool tiltMoving: _tiltSpringX.running || _tiltSpringY.running
+    onTiltTargetXChanged: _tiltSpringX.animateTo(tiltTargetX)
+    onTiltTargetYChanged: _tiltSpringY.animateTo(tiltTargetY)
+    SpringValue { id: _tiltSpringX; preset: root._tiltPreset; epsilon: root._tiltEpsilon }
+    SpringValue { id: _tiltSpringY; preset: root._tiltPreset; epsilon: root._tiltEpsilon }
 
     clip: true
 

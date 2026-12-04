@@ -19,7 +19,7 @@ Item {
         name: "Wallpaper"
         when: windowShown
 
-        function init() { ShellState.reset(); WallpaperStore.reset(); Parallax.simulate(false) }
+        function init() { ShellState.reset(); WallpaperStore.reset(); Parallax.simulate(false); tryVerify(() => !home.tiltMoving, 3000) }
         function cleanup() { ShellState.reset(); WallpaperStore.reset(); Parallax.simulate(false) }
 
         // The Settings app writes wallpaper.home / wallpaper.lock into settings.json: the shell shows it at once.
@@ -168,19 +168,55 @@ Item {
         }
         // A phone lying still: the sensor jitters by a few hundredths of m/s^2. That must not move
         // the wallpaper (each move re-renders every blur of it); a real tilt still does.
-        // Tilt moves the art in whole physical pixels and is published at most 10 times a second.
-        function test_parallaxIsPixelSnappedAndRateCapped() {
+        // Published at most 20 times a second (one per active sample); the art glides between targets.
+        function test_parallaxRateCapped() {
             Parallax.simulate(true)
             Parallax.feed(0, 0, 33)
             tiltSpy.clear()
-            const art = home.children[0]
-            for (let i = 0; i < 90; ++i) {          // ~3 s of 30 Hz samples
+            for (let i = 0; i < 90; ++i)            // ~3 s of 30 Hz samples
                 Parallax.feed(i < 45 ? 3 : -3, 0, 33)
-                const px = (art.x + home.range) * home._dpr
-                verify(Math.abs(px - Math.round(px)) < 1e-6, "whole pixels: " + px)
-            }
             verify(tiltSpy.count > 3, "tilt published: " + tiltSpy.count)
-            verify(tiltSpy.count <= 32, "at most ~10 Hz: " + tiltSpy.count)
+            verify(tiltSpy.count <= 62, "at most ~20 Hz: " + tiltSpy.count)
+        }
+        // Between two published targets the art moves over several frames (a spring, not a jump),
+        // monotonically, and at rest it sits on a whole physical pixel and requests no frames.
+        function test_parallaxGlidesAndSettlesOnPixel() {
+            const art = home.children[0]
+            Parallax.simulate(true)
+            Parallax.feed(0, 0, 33)
+            tryVerify(() => !home.tiltMoving, 2000)
+            const x0 = art.x
+            settleTilt(3.5, 0, 6)
+            const target = home.tiltTargetX
+            verify(target < -0.05, "target " + target)
+            const seen = []
+            let last = art.x
+            for (let i = 0; i < 400 && home.tiltMoving; ++i) {
+                wait(16)
+                verify(art.x <= last + 1e-6, "monotone")
+                last = art.x
+                if (seen.length === 0 || Math.abs(seen[seen.length - 1] - art.x) > 1e-6)
+                    seen.push(art.x)
+            }
+            // Several distinct intermediate positions, i.e. interpolated over frames.
+            verify(seen.length >= 4, "distinct positions while moving: " + seen.length)
+            verify(!home.tiltMoving, "stops")
+            const frozen = art.x
+            wait(100)
+            compare(art.x, frozen)                  // no more movement, no more frames
+            const px = (art.x + home.range) * home._dpr
+            verify(Math.abs(px - Math.round(px)) < 1e-3, "rest on a whole pixel: " + px)
+            verify(art.x < x0)
+        }
+        // The blur captures never depend on the art's position: tilt does not touch what they source.
+        function test_tiltDoesNotMoveBackdropSource() {
+            const src = home.backdropSource
+            Parallax.simulate(true)
+            Parallax.feed(0, 0, 33)
+            settleTilt(3.5, 0, 10)
+            tryVerify(() => !home.tiltMoving, 3000)
+            compare(src.x, 0)
+            compare(src.y, 0)
         }
         function test_parallaxIgnoresSensorNoise() {
             Parallax.simulate(true)
@@ -190,6 +226,7 @@ Item {
                 Parallax.feed(i % 2 ? 0.04 : -0.04, i % 3 ? 0.03 : -0.03, 50)
             compare(tiltSpy.count, 0)
             compare(Parallax.x, 0)
+            verify(!home.tiltMoving, "dead band: no animation requested")
             settleTilt(1.0, 0, 6)
             verify(tiltSpy.count > 0)
             verify(Parallax.x > 0.05, "x " + Parallax.x)

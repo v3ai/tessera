@@ -19,10 +19,11 @@ constexpr qreal kMoveThreshold = 0.25; // m/s^2 between samples that counts as m
 // Smallest change that is published, and the longest rate: every published change repaints the
 // scene, and sensor noise on a phone lying still would do that at the full sample rate for
 // sub-pixel moves. 0.03 of the range is about a physical pixel on the FP4 (the wallpaper snaps to
-// whole pixels itself); at most 10 publishes a second. The smoothed value underneath stays
+// whole pixels itself and glides between publishes); at most 20 publishes a second (one per
+// active sensor sample). The smoothed value underneath stays
 // continuous, so nothing drifts.
 constexpr qreal kPublishStep = 0.03;
-constexpr qreal kPublishMinMs = 100;
+constexpr qreal kPublishMinMs = 50;
 }
 
 Parallax *Parallax::instance()
