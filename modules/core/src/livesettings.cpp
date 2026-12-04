@@ -185,6 +185,7 @@ void LiveSettings::refresh()
         const QString q = s->value(QStringLiteral("display.blurQuality"), QStringLiteral("efficient")).toString();
         upd(m_blurQuality, q == QLatin1String("full") ? q : QStringLiteral("efficient"), &LiveSettings::blurQualityChanged);
     }
+    upd(m_perfOverlay, s->value(QStringLiteral("developer.perfOverlay"), false).toBool(), &LiveSettings::perfOverlayChanged);
     upd(m_increaseContrast, s->value(QStringLiteral("accessibility.increaseContrast"), false).toBool(),
         &LiveSettings::increaseContrastChanged);
     bool a11yFlag = false, kbFlag = false, lockFlag = false, iconFlag = false;

@@ -17,7 +17,8 @@ var panels = [
     { id: "sound",         title: "Sounds & Haptics",     page: "SoundPage.qml",         glyph: "sound",         tint: "pink",   keywords: "volume ringtone ringer keyboard clicks vibration haptics" },
     { id: "focus",         title: "Focus",                page: "FocusPage.qml",         glyph: "moon",          tint: "indigo", keywords: "dnd do not disturb quiet silence schedule calls" },
     { id: "passcode",      title: "Passcode",             page: "PasscodePage.qml",      glyph: "lock",          tint: "green",  keywords: "security pin code lock privacy unlock face" },
-    { id: "appimages",     title: "Downloaded Apps",      page: "AppImagesPage.qml",     glyph: "package",       tint: "green",  keywords: "appimage install delete uninstall apps programs" }
+    { id: "appimages",     title: "Downloaded Apps",      page: "AppImagesPage.qml",     glyph: "package",       tint: "green",  keywords: "appimage install delete uninstall apps programs" },
+    { id: "developer",     title: "Developer",            page: "DeveloperPage.qml",     glyph: "developer",     tint: "gray",   keywords: "debug performance overlay fps frame time gpu load clock dropped frames profiling" }
 ]
 
 // Pages that live below General (reached by their own deep link as well).
@@ -45,6 +46,7 @@ var searchOnly = [
     { title: "Brightness",        parent: "Display & Brightness", panel: "display",       row: "row-brightness",    glyph: "display",       tint: "blue",   keywords: "dim screen light" },
     { title: "Text Size",         parent: "Display & Brightness", panel: "display",       row: "textSizeNav",       glyph: "display",       tint: "blue",   keywords: "font larger smaller" },
     { title: "Blur Quality",      parent: "Display & Brightness", panel: "display",       row: "blurQualityRow",    glyph: "display",       tint: "blue",   keywords: "blur efficient full smooth performance glass material" },
+    { title: "Performance Overlay", parent: "Developer",         panel: "developer",     row: "perfOverlayRow",    glyph: "developer",     tint: "gray",   keywords: "fps frame time gpu load jank stutter dropped frames debug" },
     { title: "Auto-Lock",         parent: "Display & Brightness", panel: "display",       row: "autoLockRow",       glyph: "display",       tint: "blue",   keywords: "screen timeout sleep" },
     { title: "Dark Mode",         parent: "Display & Brightness", panel: "display",       row: "darkCard",          glyph: "display",       tint: "blue",   keywords: "appearance night theme" },
     { title: "Bold Text",         parent: "Display & Text Size",  panel: "displaytext",   row: "boldText",          glyph: "textsize",      tint: "blue",   keywords: "font weight heavier" },
