@@ -144,7 +144,12 @@ QString PerfStats::logPath()
     const QByteArray env = qgetenv("TESSERA_PERF_LOG");
     if (!env.isEmpty())
         return QString::fromLocal8Bit(env);
-    if (qEnvironmentVariableIsSet("TESSERA_EPHEMERAL"))
+    // Same rule as Session: mock implies ephemeral; "0" / "false" / "no" mean off.
+    const auto flag = [](const char *name) {
+        const QByteArray v = qgetenv(name).toLower();
+        return !v.isEmpty() && v != "0" && v != "false" && v != "no";
+    };
+    if (flag("TESSERA_EPHEMERAL") || flag("TESSERA_MOCK"))
         return {};            // tests and mock runs leave nothing in the home directory
     QString base = qEnvironmentVariable("XDG_STATE_HOME");
     if (base.isEmpty())

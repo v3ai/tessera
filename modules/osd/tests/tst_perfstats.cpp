@@ -162,7 +162,7 @@ private Q_SLOTS:
         QTemporaryDir root;
         const QString d = root.path() + "/proc/self/fdinfo/";
         auto info = [&](qint64 ns) {
-            return QByteArray("pos:\t0\ndrm-driver:\tmsm\ndrm-client-id:\t7\ndrm-engine-gfx:\t" + QByteArray::number(ns) + " ns\n");
+            return QByteArray("pos:\t0\ndrm-driver:\tmsm\ndrm-client-id:\t7\ndrm-engine-gpu:\t" + QByteArray::number(ns) + " ns\n");
         };
         write(d + "12", info(1'000 * kMs));
         write(d + "13", info(1'000 * kMs));                   // the same client again: counted once

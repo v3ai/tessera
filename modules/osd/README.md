@@ -42,7 +42,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
     `noRepaintLoop`: 0 frames in 2 s idle, <= 6 republishes in ~3 s of animation, 0 frames after it ends).
   - `GpuProbe` (C++): clock from devfreq `cur_freq` (`/sys/class/devfreq/*gpu*`, `/sys/class/drm/card*/device/devfreq/*`)
     or kgsl `clock_mhz`; load from kgsl `gpu_busy_percentage`, a devfreq `gpu_load` / `load` file, else (mainline
-    freedreno, which has none) the shell's own busy time: `drm-engine-gfx` of its msm DRM fds in `/proc/self/fdinfo`
+    freedreno, which has none) the shell's own busy time: `drm-engine-gpu` (any `drm-engine-*`) of its msm DRM fds in `/proc/self/fdinfo`
     between two reads over the wall time between them. The load is therefore the shell process's GPU share.
   - Log: one line per second while busy (and one `idle` line per still period) to `~/.local/state/tessera/perf.log`
     (`$XDG_STATE_HOME`, `$TESSERA_PERF_LOG` overrides; none under `TESSERA_EPHEMERAL`, i.e. tests and mock runs),

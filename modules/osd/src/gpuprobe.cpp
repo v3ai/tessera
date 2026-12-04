@@ -73,7 +73,8 @@ int GpuProbe::sysfsLoad() const
     return -1;
 }
 
-// Sum of drm-engine-gfx over the distinct msm DRM clients this process holds open.
+// Sum of the drm-engine-* busy times (msm: drm-engine-gpu) over the distinct msm DRM clients this
+// process holds open.
 qint64 GpuProbe::fdinfoBusyNs(bool *found) const
 {
     *found = false;
@@ -89,8 +90,14 @@ qint64 GpuProbe::fdinfoBusyNs(bool *found) const
         for (const QString &line : text.split(QLatin1Char('\n'))) {
             if (line.startsWith(QLatin1String("drm-client-id:")))
                 client = line.mid(14).trimmed();
-            else if (line.startsWith(QLatin1String("drm-engine-gfx:")))
-                busy = leadingInt(line.mid(15).trimmed());
+            else if (line.startsWith(QLatin1String("drm-engine-"))
+                     && !line.startsWith(QLatin1String("drm-engine-capacity-"))) {
+                // Mainline msm reports "drm-engine-gpu"; other drivers name theirs ("gfx", ...).
+                const qsizetype colon = line.indexOf(QLatin1Char(':'));
+                const qint64 ns = colon > 0 ? leadingInt(line.mid(colon + 1).trimmed()) : -1;
+                if (ns >= 0)
+                    busy = (busy < 0 ? 0 : busy) + ns;
+            }
         }
         if (busy < 0 || (!client.isEmpty() && clients.contains(client)))
             continue;
