@@ -56,6 +56,9 @@ build() {
 	for f in $_deps; do
 		cp "$srcdir/$f" build/
 	done
+	# GCC 15 no longer pulls <cstdint> in transitively; kaldi_native_io (fetched by
+	# sherpa-onnx's cmake, not a patchable source here) uses int64_t without it.
+	export CXXFLAGS="$CXXFLAGS -include cstdint"
 	SHERPA_ONNXRUNTIME_INCLUDE_DIR=/usr/include/onnxruntime \
 	SHERPA_ONNXRUNTIME_LIB_DIR=/usr/lib \
 	cmake -G Ninja -B build \
