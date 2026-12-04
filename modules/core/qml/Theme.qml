@@ -557,5 +557,11 @@ QtObject {
         readonly property real top: theme.statusBarHeight
         readonly property real side: 16
         readonly property real dragThreshold: 6
+        // Late start above the bottom strip (EdgeSwipeArea.lateZone): extra depth, and the quick
+        // upward start a press there needs (distance within window, sideways share of it).
+        readonly property real lateZone: 24
+        readonly property real lateMinDistance: 10
+        readonly property real lateWindowMs: 60
+        readonly property real lateSideRatio: 0.6
     }
 }

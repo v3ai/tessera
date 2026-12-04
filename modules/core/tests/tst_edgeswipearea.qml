@@ -48,6 +48,16 @@ Item {
         }
     }
 
+    EdgeSwipeArea {
+        id: late
+        name: "t-late"
+        edge: EdgeSwipeArea.BottomEdge
+        lateZone: 24
+        travel: 300
+        enabled: false
+    }
+    SignalSpy { id: lateStartedSpy; target: late; signalName: "started" }
+
     SignalSpy { id: startedSpy; target: bottom; signalName: "started" }
     SignalSpy { id: releasedSpy; target: bottom; signalName: "released" }
     SignalSpy { id: trReleasedSpy; target: topRight; signalName: "released" }
@@ -66,6 +76,7 @@ Item {
 
         function cleanup() {
             deep.enabled = false
+            late.enabled = false
             ShellState.activeGesture = ""
         }
 
@@ -74,6 +85,57 @@ Item {
             startedSpy.clear()
             releasedSpy.clear()
             trReleasedSpy.clear()
+        }
+
+        function test_lateStartGeometry() {
+            compare(late.height, Theme.edge.bottom + 24)
+            compare(late.y, root.height - Theme.edge.bottom - 24)
+        }
+        function test_lateStartFastUpClaimsAndFollows() {
+            late.enabled = true
+            lateStartedSpy.clear()
+            var y0 = root.height - 45
+            mousePress(root, 100, y0)
+            for (var i = 1; i <= 8; ++i) { mouseMove(root, 100, y0 - i * 8); wait(5) }
+            verify(late.active)
+            // Counts from touch-down: the whole stroke is followed 1:1.
+            fuzzyCompare(late.distance, 64, 1)
+            mouseRelease(root, 100, y0 - 64)
+            verify(!late.active)
+        }
+        function test_lateStartSlowUpRejected() {
+            late.enabled = true
+            var y0 = root.height - 45
+            mousePress(root, 100, y0)
+            for (var i = 1; i <= 10; ++i) { mouseMove(root, 100, y0 - i * 3, 40) }
+            verify(!late.active)
+            mouseRelease(root, 100, y0 - 30)
+        }
+        function test_lateStartSidewaysRejected() {
+            late.enabled = true
+            var y0 = root.height - 45
+            mousePress(root, 100, y0)
+            for (var i = 1; i <= 6; ++i) { mouseMove(root, 100 + i * 20, y0 - i * 3); wait(5) }
+            verify(!late.active)
+            mouseRelease(root, 220, y0 - 18)
+        }
+        function test_lateStartTapIsNotAGesture() {
+            late.enabled = true
+            lateStartedSpy.clear()
+            mousePress(root, 100, root.height - 45)
+            mouseRelease(root, 100, root.height - 45)
+            compare(lateStartedSpy.count, 0)
+        }
+        function test_lateStartStripPressKeepsOldBehaviour() {
+            late.enabled = true
+            var y0 = root.height - 10
+            mousePress(root, 100, y0)
+            for (var i = 1; i <= 4; ++i) { mouseMove(root, 100, y0 - i * 4); wait(40) }
+            verify(late.active, "slow drag from inside the strip still claims at 6 pt")
+            mouseRelease(root, 100, y0 - 16)
+        }
+        function test_lateStartOffByDefault() {
+            compare(bottom.height, Theme.edge.bottom)
         }
 
         function test_geometry() {
