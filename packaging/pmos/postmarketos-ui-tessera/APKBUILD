@@ -2,7 +2,7 @@
 maintainer="Tessera developers <tessera@example.invalid>"
 pkgname=postmarketos-ui-tessera
 pkgver=0.1.0
-pkgrel=8
+pkgrel=9
 pkgdesc="(Wayland) Vera, a touch-first phone shell (experimental)"
 url="https://example.invalid/tessera" # placeholder until the project is published
 arch="noarch"
@@ -93,7 +93,6 @@ source="
 	50-tessera-journald.conf
 	50-tessera-tuning.tmpfiles
 	tessera-session-boost
-	tessera-boostd.c
 	tessera-boost.socket
 	tessera-boost.service
 	boost.conf
@@ -115,11 +114,6 @@ source="
 	splash-wordmark.png
 	"
 options="!check pmb:drm pmb:default-systemd pmb:support-openrc pmb:support-systemd" # meta package
-
-# The boost helper (packaging/pmos/README.md, "Interaction and launch boost"): one C file.
-build() {
-	${CC:-cc} -std=gnu11 -O2 -Wall -Wextra -o "$srcdir"/tessera-boostd "$srcdir"/tessera-boostd.c
-}
 
 package() {
 	install -Dm644 "$srcdir"/session.conf "$pkgdir"/etc/tessera/session.conf
@@ -188,9 +182,9 @@ _systemd() {
 		"$subpkgdir"/usr/lib/systemd/system/tinydm.service.d/50-tessera.conf
 	install -Dm755 "$srcdir"/tessera-session-boost \
 		"$subpkgdir"/usr/libexec/tessera/tessera-session-boost
-	# Interaction and launch boost: helper (root), socket for the session user, config.
-	install -Dm755 "$srcdir"/tessera-boostd \
-		"$subpkgdir"/usr/libexec/tessera/tessera-boostd
+	# Interaction and launch boost: socket for the session user, service, config.
+	# (the helper itself, /usr/libexec/tessera/tessera-boostd, is an ELF: it is built and
+	# installed by the arch-specific "tessera" package; this noarch subpackage only has files)
 	install -Dm644 "$srcdir"/tessera-boost.socket \
 		"$subpkgdir"/usr/lib/systemd/system/tessera-boost.socket
 	install -Dm644 "$srcdir"/tessera-boost.service \

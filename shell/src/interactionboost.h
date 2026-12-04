@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QByteArray>
 #include <QElapsedTimer>
 #include <QObject>
 #include <QString>
@@ -10,12 +11,14 @@ class AppModel;
 class QWindow;
 class ShellState;
 
-// Tells the privileged boost helper (packaging/pmos/postmarketos-ui-tessera/tessera-boostd.c,
+// Tells the privileged boost helper (packaging/pmos/tessera-boostd/tessera-boostd.c,
 // docs/PERF-ROADMAP.md P1) when the user is interacting, so it can raise the CPU and GPU clock
 // floors for the first frames of a gesture or an app launch:
 //
-//   touch          a finger went down (resent every `renewMs` while any finger is down, so the
-//                  helper's 2 s expiry never cuts a long drag but a hung shell stops boosting)
+//   touch          a finger went down (resent every `renewMs` while the finger is moving, so the
+//                  helper's 2 s expiry never cuts a drag, but a hung shell, a finger left on the
+//                  glass, a lost TouchEnd, screen off or lock stop it; one sequence boosts at most
+//                  30 s)
 //   release        the last finger is up
 //   launch / idle  an app launch started (ShellState.launchingAppId set, or AppModel::launched)
 //                  / resolved (launchingAppId cleared: the first buffer replaced the splash)
@@ -31,6 +34,8 @@ class InteractionBoost : public QObject
 public:
     static constexpr int kDefaultRenewMs = 800;
     static constexpr int kDefaultRetryMs = 3000;
+    // One touch sequence never boosts longer than this, whatever the events say (a lost TouchEnd).
+    static constexpr int kMaxTouchMs = 30000;
 
     explicit InteractionBoost(const QString &socketPath, QObject *parent = nullptr);
     ~InteractionBoost() override;
@@ -51,16 +56,21 @@ public:
 
     bool connected() const { return m_fd >= 0; }
     bool touching() const { return m_touching; }
+    int fdForTest() const { return m_fd; } // tests that replace writeBytes()
     void setRenewMs(int ms);
     void setRetryMs(int ms) { m_retryMs = ms; }
+    void setMaxTouchMs(int ms) { m_maxTouchMs = ms; }
     // Messages written / dropped (no helper, would block).
     int sentCount() const { return m_sent; }
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    // The one place bytes leave the process (a seam for tests: partial writes, failures).
+    virtual qint64 writeBytes(const char *data, qint64 len);
 
 private:
     bool send(const char *line);
+    bool flushPending();
     bool ensureConnected();
     void disconnectNow();
 
@@ -70,6 +80,10 @@ private:
     bool m_tried = false;
     int m_retryMs = kDefaultRetryMs;
     bool m_touching = false;
+    bool m_moved = false; // a touch update / mouse move since the last renewal tick
+    QElapsedTimer m_touchStart;
+    int m_maxTouchMs = kMaxTouchMs;
+    QByteArray m_pending; // the unsent rest of a message that was only partly written
     bool m_launching = false;
     QTimer m_renew;
     QElapsedTimer m_lastLaunch;

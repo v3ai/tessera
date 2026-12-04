@@ -50,8 +50,9 @@ if(TESSERA_BUILD_TESTS)
     # tessera-boostd (interaction and launch boost helper) against a fake cgroup/devfreq tree.
     add_test(NAME packaging.boostd
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/boostd_test.sh"
-                     "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-boostd.c")
-    set_tests_properties(packaging.boostd PROPERTIES LABELS "packaging" TIMEOUT 120 SKIP_RETURN_CODE 77)
+                     "${CMAKE_SOURCE_DIR}/packaging/pmos/tessera-boostd/tessera-boostd.c")
+    # "timing": wall-clock windows of 100-300 ms; not run under QEMU (it passed there once, see the commit message).
+    set_tests_properties(packaging.boostd PROPERTIES LABELS "packaging;timing" TIMEOUT 120 SKIP_RETURN_CODE 77)
     add_test(NAME packaging.time_sync
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/time_sync_test.sh"
                      "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-time-sync")

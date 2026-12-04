@@ -1,6 +1,6 @@
 #!/bin/sh
 # tessera-boostd against a fake cgroup and devfreq tree (compiled here; needs cc and python3).
-#   sh packaging/pmos/tests/boostd_test.sh packaging/pmos/postmarketos-ui-tessera/tessera-boostd.c
+#   sh packaging/pmos/tests/boostd_test.sh packaging/pmos/tessera-boostd/tessera-boostd.c
 set -u
 src="${1:?usage: $0 path/to/tessera-boostd.c}"
 command -v python3 >/dev/null && command -v "${CC:-cc}" >/dev/null || { echo "skipped: needs cc and python3"; exit 77; }
@@ -15,6 +15,15 @@ check() { # name, expected, actual
 }
 ${CC:-cc} -std=gnu11 -O2 -Wall -Wextra -Werror -o "$tmp/boostd" "$src" || { echo "FAIL: build"; exit 1; }
 
+me="$(id -u)"
+# The exe the daemon will see for a python client: read it the way the daemon does, from another
+# process (under QEMU user-mode emulation, as in the aarch64 package build, that is the emulator).
+python3 -I -c 'import time; time.sleep(30)' &
+probe=$!
+n=0
+while [ ! -e "/proc/$probe/exe" ] && [ $n -lt 40 ]; do sleep 0.05; n=$((n + 1)); done
+pyexe="$(readlink "/proc/$probe/exe")"
+kill "$probe" 2>/dev/null; wait "$probe" 2>/dev/null
 cg="$tmp/cg" dev="$tmp/dev" sock="$tmp/boost.sock" state="$tmp/state"
 tree() {
     rm -rf "$cg" "$dev" "$state"
@@ -30,7 +39,8 @@ tree() {
 start() { # extra TESSERA_BOOST_* assignments in "$@"
     rm -f "$sock"
     env TESSERA_BOOST_CONF=/nonexistent TESSERA_BOOST_CGROUP_FS="$cg" TESSERA_BOOST_DEVFREQ_DIR="$dev" \
-        TESSERA_BOOST_SOCKET="$sock" TESSERA_BOOST_STATE_FILE="$state" "$@" "$tmp/boostd" 2>"$tmp/log" &
+        TESSERA_BOOST_SOCKET="$sock" TESSERA_BOOST_STATE_FILE="$state" \
+        TESSERA_BOOST_SHELL_EXE="$pyexe" TESSERA_BOOST_UID="$me" TESSERA_BOOST_GPU_BOOST=mid "$@" "$tmp/boostd" 2>"$tmp/log" &
     pid=$!
     n=0
     while [ ! -S "$sock" ] && [ $n -lt 100 ]; do sleep 0.05; n=$((n + 1)); done
@@ -39,6 +49,16 @@ stop() { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; pid=""; }
 now() { echo "$(cat "$cg/system.slice/tinydm.service/cpu.uclamp.min") $(cat "$cg/system.slice/cpu.uclamp.min") $(cat "$dev/3d00000.gpu/min_freq")"; }
 cl() { python3 -I "$here/boostd_client.py" "$sock" "$cg" "$dev" "$1"; }
 last() { awk '{print $NF}'; }
+# hold VERB SECONDS: a client that stays connected (pid in $hpid), returned once the daemon has
+# had time to see its verb (a python start takes seconds under emulation, so no fixed sleep).
+hold() {
+    rm -f "$tmp/ready"
+    python3 -I "$here/boostd_hold.py" "$sock" "$1" "$2" "$tmp/ready" &
+    hpid=$!
+    n=0
+    while [ ! -e "$tmp/ready" ] && [ $n -lt 200 ]; do sleep 0.1; n=$((n + 1)); done
+    sleep 0.3
+}
 REST="20.00 0.00 253000000"
 
 # touch: level while held, a short tail after release, then the originals
@@ -84,17 +104,15 @@ stop
 
 # SIGTERM restores; after SIGKILL the boost stays until --restore or the next start
 tree; start
-python3 -I "$here/boostd_hold.py" "$sock" launch 5 &
-cpid=$!
-sleep 0.3
+hold launch 5
+cpid=$hpid
 check "boosted while the client lives" "60 60 565000000" "$(now)"
 kill -TERM "$pid"; wait "$pid" 2>/dev/null; pid=""
 check "SIGTERM restores" "$REST" "$(now)"
 kill "$cpid" 2>/dev/null
 tree; start
-python3 -I "$here/boostd_hold.py" "$sock" launch 5 &
-cpid=$!
-sleep 0.3
+hold launch 5
+cpid=$hpid
 kill -KILL "$pid"; wait "$pid" 2>/dev/null; pid=""
 check "SIGKILL leaves the boost, state file saved" "60 60 565000000 yes" "$(now) $([ -e "$state" ] && echo yes || echo no)"
 env TESSERA_BOOST_CONF=/nonexistent TESSERA_BOOST_CGROUP_FS="$cg" TESSERA_BOOST_DEVFREQ_DIR="$dev" \
@@ -102,14 +120,66 @@ env TESSERA_BOOST_CONF=/nonexistent TESSERA_BOOST_CGROUP_FS="$cg" TESSERA_BOOST_
 check "--restore after a crash" "$REST" "$(now)"
 kill "$cpid" 2>/dev/null
 tree; start
-python3 -I "$here/boostd_hold.py" "$sock" launch 5 &
-cpid=$!
-sleep 0.3
+hold launch 5
+cpid=$hpid
 kill -KILL "$pid"; wait "$pid" 2>/dev/null; pid=""
 kill "$cpid" 2>/dev/null
 start
 check "a restart recovers the originals first" "$REST" "$(cl 'sleep 50;print')"
 stop
+
+# line parser: an overlong line is discarded up to its newline, not parsed in pieces
+tree; start
+check "overlong line: the tail is not a verb" "$REST" "$(cl 'rawA 64;raw touch\n;sleep 100;print')"
+check "the next line after it still works" "40 40 565000000" "$(cl 'rawA 200;raw \n;send touch;sleep 100;print')"
+check "bad lines are forgiven by a good one" "40 40 565000000" \
+    "$(cl 'send x;send x;send x;send x;send x;send x;send x;send release;send x;send x;send x;send x;send x;send x;send x;send touch;sleep 100;print')"
+check "eight bad lines in a row drop the client" "$REST" \
+    "$(cl 'send x;send x;send x;send x;send x;send x;send x;send x;send x;send x;sleep 100;send touch;sleep 100;print' 2>/dev/null)"
+stop
+
+# only the shell may connect: right uid and exe, and no more than two connections
+tree; start TESSERA_BOOST_SHELL_EXE=/usr/bin/tessera
+check "another program of the session user is refused" "$REST" "$(cl 'send touch;sleep 150;print' 2>/dev/null)"
+stop
+tree; start TESSERA_BOOST_UID=$((me + 1))
+check "another user is refused" "$REST" "$(cl 'send touch;sleep 150;print' 2>/dev/null)"
+stop
+tree; start TESSERA_BOOST_SHELL_EXE="$pyexe (deleted)x"
+check "a different exe string is refused" "$REST" "$(cl 'send touch;sleep 150;print' 2>/dev/null)"
+stop
+tree; start
+hold release 20
+h1=$hpid
+hold release 20
+h2=$hpid
+check "a third connection cannot boost while two are open" "$REST" "$(cl 'send touch;sleep 150;print' 2>/dev/null)"
+kill "$h1" "$h2" 2>/dev/null; wait "$h1" "$h2" 2>/dev/null
+sleep 0.2
+check "slots free again after they close" "40 40 565000000" "$(cl 'send touch;sleep 100;print')"
+stop
+
+# originals are read again before each boost; "max" counts as 100 %
+tree; start
+cl 'send touch;sleep 100' ; sleep 0.3
+echo 30.00 > "$cg/system.slice/tinydm.service/cpu.uclamp.min"
+echo 355000000 > "$dev/3d00000.gpu/min_freq"
+cl 'send touch;sleep 100' ; sleep 0.3
+check "restores what the files held before the boost, not the value from the start" "30.00 0.00 355000000" "$(now)"
+echo max > "$cg/system.slice/tinydm.service/cpu.uclamp.min"
+check "uclamp max is never lowered" "max" "$(cl 'send launch;sleep 100;print' | awk '{print $1}')"
+sleep 0.3
+check "and is put back as max" "max" "$(cat "$cg/system.slice/tinydm.service/cpu.uclamp.min")"
+stop
+
+# SIGTERM while idle ends the daemon at once
+tree; start
+sleep 0.2
+kill -TERM "$pid"
+n=0
+while kill -0 "$pid" 2>/dev/null && [ $n -lt 20 ]; do sleep 0.05; n=$((n + 1)); done
+check "SIGTERM while idle: exits within 1 s" "gone" "$(kill -0 "$pid" 2>/dev/null && echo alive || echo gone)"
+wait "$pid" 2>/dev/null; pid=""
 
 # variants
 tree; rm -f "$cg/system.slice/tinydm.service/cpu.uclamp.min"; start
