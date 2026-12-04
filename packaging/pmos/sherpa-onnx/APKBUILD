@@ -19,7 +19,7 @@ pkgdesc="Offline speech recognition, keyword spotting and text to speech (C API)
 url="https://github.com/k2-fsa/sherpa-onnx"
 arch="aarch64 x86_64"
 license="Apache-2.0"
-makedepends="cmake samurai onnxruntime-dev"
+makedepends="cmake samurai onnxruntime-dev python3"
 subpackages="$pkgname-dev"
 source="$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz
 	kaldi-native-fbank-1.23.1.tar.gz::https://github.com/csukuangfj/kaldi-native-fbank/archive/refs/tags/v1.23.1.tar.gz
