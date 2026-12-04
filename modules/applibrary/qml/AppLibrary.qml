@@ -209,10 +209,13 @@ Item {
     property int _deferred: 0
     readonly property bool _idle: ShellState.launchingAppId === "" && !ShellState.appVisible
                                   && ShellState.activeGesture === "" && !cardsFlick.moving
+    // The library is on screen (appLibraryOpen stays true while an app launches from it).
+    readonly property bool _shown: ShellState.appLibraryOpen && !ShellState.appVisible
+                                   && ShellState.launchingAppId === ""
     function _schedule(): void {
         _dirty = true
         _deferred = 0
-        if (ShellState.appLibraryOpen || (_idle && !applyTimer.running)) applyTimer.restart()
+        if (_shown || (_idle && !applyTimer.running)) applyTimer.restart()
         else if (!applyTimer.running) applyTimer.start()
     }
     Timer {
@@ -222,7 +225,7 @@ Item {
         running: root._dirty
         onTriggered: {
             // 40 x 250 ms = 10 s: apply anyway rather than show stale cards for ever
-            if (root._idle || ShellState.appLibraryOpen || ++root._deferred > 40) {
+            if (root._idle || root._shown || ++root._deferred > 40) {
                 root._dirty = false
                 root._rebuild()
             }
