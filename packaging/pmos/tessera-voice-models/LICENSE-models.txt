@@ -13,8 +13,11 @@ kws-zipformer-en  (wake phrase "hey vera")
   3.3M-parameter streaming zipformer transducer from icefall (open vocabulary: the phrase is a
   token list in keywords.txt, no training for it), trained on GigaSpeech XL.
   Source: https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models
-          (sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01)
-  Licence: Apache-2.0 (model card, and the pkufool/keyword-spotting-models repository).
+          (sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01), published by its author at
+          ModelScope as pkufool/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.
+  Licence: "Apache License 2.0" (the README.md inside the archive, installed next to the model).
+  This model is its own package (tessera-voice-wake) so an image can leave it out: the assistant
+  then starts from the power button only.
   Note: the GigaSpeech audio itself is available for non-commercial research and education
   only (https://github.com/SpeechColab/GigaSpeech); the published model weights carry
   Apache-2.0. Anyone redistributing an image commercially should weigh that; the keyword
@@ -27,7 +30,7 @@ tts-piper-en  (voice)
   Source: https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models
           (vits-piper-en_US-ljspeech-medium-int8); voice by
           https://huggingface.co/rhasspy/piper-voices (en/en_US/ljspeech/medium, MODEL_CARD).
-  Licence: LJ Speech is public domain; piper voices are MIT-licensed releases of rhasspy/piper.
+  Licence: LJ Speech is public domain; the piper voice release is MIT-licensed (rhasspy/piper).
 
 Not used on purpose: openWakeWord pretrained models (CC BY-NC-SA), Kroko streaming ASR (custom
 "test" licence), piper voices trained on RyanSpeech (CC BY-NC-SA) or the Blizzard 2013 Lessac

@@ -12,14 +12,16 @@
 maintainer="Tessera developers <tessera@example.invalid>"
 pkgname=tessera-voice-models
 pkgver=1
-pkgrel=0
+pkgrel=1
 pkgdesc="Speech models for the Vera voice assistant (recognition, wake phrase, voice)"
 url="https://github.com/k2-fsa/sherpa-onnx"
 arch="noarch"
-license="Apache-2.0 AND custom:public-domain"
+license="Apache-2.0 AND MIT AND custom:public-domain"
 # Data: nothing to scan, strip or test.
 options="!check !strip !tracedeps"
 depends="espeak-ng"
+# The wake phrase model is a subpackage (tessera-voice-wake) so it can be left out.
+subpackages="tessera-voice-wake:wake"
 _asr=https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26/resolve/672fbf1b30579d6585301139bb363f42a0ad4a24
 _rel=https://github.com/k2-fsa/sherpa-onnx/releases/download
 source="
@@ -70,6 +72,14 @@ package() {
 	install -Dm644 "$srcdir"/LICENSE-models.txt "$pkgdir"/usr/share/licenses/$pkgname/LICENSE-models.txt
 }
 
+wake() {
+	pkgdesc="The \"Hey Vera\" wake phrase model for the Vera assistant (optional)"
+	license="Apache-2.0"
+	depends=""
+	amove usr/share/tessera/voice/kws-zipformer-en
+	install -Dm644 "$srcdir"/LICENSE-models.txt "$subpkgdir"/usr/share/licenses/$subpkgname/LICENSE-models.txt
+}
+
 sha512sums="
 26390a4fe412784ab4af2a63ada6b8b0017dffb937f14cfe5b5c6ee88e85a61682631295d43aaef780bc5141058858e6a937585e7e08c919f43c4ee039df4589  asr-encoder.int8.onnx
 29d4ce8ca094cae8c1105c71a44679156740accb515e2a5ee17d3e6fa9ddfc75908d686d6bf940e51d06faba8b48ddf94f77a8e7aaf7cc3729ba95b2a9e07f63  asr-decoder.onnx
@@ -78,5 +88,5 @@ sha512sums="
 0de8196e553d682766a4254d5acf2083a5049790e80e3eb3fcada4fc8cf7f21eb1a0e87891ed7cbdfec85b8d7ff509341fe6f660820eedd170b18d9e163196ac  sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2
 7990790516c963ab4b4f9dc1dec167e0a41b0c873cb4ba0616a71ffa249d16dfe381ef6e8cb64aa7eab59ec56d8149d5c76ff19b0f5e9a81729d96368dadfdb6  vits-piper-en_US-ljspeech-medium-int8.tar.bz2
 48de49396e8e3188222df5540a9bf18f55490b2426e5a7a6e557f5121fdeb8ad7c90b8fba17a818d072b52a117c107399c4f2e0182c7fe658544b2cdba481c09  kws-keywords.txt
-201c3a937bb2a4b25b86152b8f66452ffb2d0053e69abb07a9dd576135c38d97ecbfc329de306db19c53639f5e61464834354b88fad5098dd2f2898ee27b2630  LICENSE-models.txt
+cb7ce7903aefe2cc1f9539132244e5106173176d9fbaa209fb9a1aa646deff7187d85de7b57689892c8e38e495b7bb0ccf9b3e43d605164c4931e3c778e6c31d  LICENSE-models.txt
 "
