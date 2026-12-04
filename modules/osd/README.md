@@ -37,10 +37,24 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
     `LiveSettings.perfOverlay` (`developer.perfOverlay`, Settings > Developer > Performance Overlay) is on.
   - `PerfStats` (C++, `QML_ELEMENT`): time-stamps `frameSwapped` of its window on the render thread; every
     500 ms, and only while frames keep arriving, it publishes fps / medianMs / worstMs / dropped / gpuLoad /
-    gpuMHz. Intervals over 500 ms are idle gaps, not stalls (left out of median / worst / dropped). It never
+    gpuMHz. Only intervals in which the UI was working count toward median / worst / dropped / hitch (rule below);
+    a pause between two animations, or one repaint 250 ms after things settled, does not (it used to read as a 260 ms
+    freeze). It never
     requests a frame: at rest its timer is stopped (no wake-ups), and the one frame its own text update costs
     is recognised and not counted, so showing the numbers cannot start a repaint loop (guard: `tst_perfstats`
     `noRepaintLoop`: 0 frames in 2 s idle, <= 6 republishes in ~3 s of animation, 0 frames after it ends).
+  - Which intervals count (`judgeFrame`, `hitch.h`): an interval between two swaps is a frame interval when it is at
+    most 3 vsyncs, or the work inside it (GUI thread busy + render + present) is at least half of it, or a finger was
+    down at both swaps and it is at most 250 ms. So a 120 ms GUI stall or an 80 ms GPU-bound frame counts, a 250 ms pause
+    does not. The GUI thread's busy time is a heartbeat: while frames flow a helper thread posts a queued call to the GUI
+    thread every 10 ms and the time it waited is time the GUI thread was unresponsive (the event dispatcher's `awake` signal
+    cannot be used: glib emits it after the timers ran). The heartbeat sleeps when the UI is idle. Touch state comes from
+    an event filter on the window (press/release only). Resolution is about one beat (10 ms) and a loaded host adds
+    ~1-2 ms of noise per beat.
+  - GPU probe thread: `GpuProbe::read()` blocks on small files and /proc, so `PerfStats` runs it on its own worker
+    thread (`GpuSampler`); `publish()` only posts a request and shows the last result (test: `probeNeverRunsOnTheGuiThread`
+    asserts the thread). The DRM fds are found once (`readlink` of `/proc/self/fd/*` -> `/dev/dri/*`, re-resolved only
+    when the number of fds changes) and only their fdinfo is read; the devfreq directories are looked up once.
   - `GpuProbe` (C++): clock from devfreq `cur_freq` (`/sys/class/devfreq/*gpu*`, `/sys/class/drm/card*/device/devfreq/*`)
     or kgsl `clock_mhz`; load from kgsl `gpu_busy_percentage`, a devfreq `gpu_load` / `load` file, else (mainline
     freedreno, which has none) the shell's own busy time: `drm-engine-gpu` (any `drm-engine-*`) of its msm DRM fds in `/proc/self/fdinfo`
@@ -71,10 +85,10 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
       (`redraw`) before it was quiet for 500 ms (an app's own startupDone is not available). Written 500 ms after
       the last commit, or 10 s after the tap. Windows are followed through `AppWindowModel.windowAdded`, no hook in
       appswitcher or core.
-    - `stall <ms> [during=<names>]`: the GUI thread kept the next frame waiting more than 2 vsyncs (previous swap ->
-      start of synchronize) while frames were flowing (>= 3 frames in the interaction, previous interval <= 4 vsyncs);
-      at most one per 500 ms. Heuristic: input that arrives mid-animation after the GUI went quiet can look like a stall.
-      Gaps over 500 ms count as "idle", so a stall that long is not reported.
+    - `stall <ms> [during=<names>]`: the GUI thread was unresponsive for more than 2 vsyncs inside one frame interval
+      (heartbeat, see above) while an interaction ran (>= 3 frames); at most one per 500 ms. The longest such time is
+      also `stall_ms=` in the per-second line, `stall=` in the `interaction` line and `PerfStats.stallMs`: the longest
+      stall during animation, separate from `worst_ms` (the longest counted frame interval).
   - Tests: `tst_perfstats` (C++: stats math on fed timestamps, hitch math / attribution / segments / stall /
     launch timeline on synthetic stamps, GPU probe on fake sysfs trees, no repaint loop, log, inactive = no effect),
     `tst_perfoverlay` (QML: position, text, taps go through, a mock-window launch leaves its `launch` line, a
@@ -83,6 +97,15 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
     120 ms: hitch in red).
 
 ## Performance
+
+Overlay cost (`tst_perfstats` `publishCostOnTheGuiThread`, fake tree shaped like the FP4: 79 fds, 4 DRM, tmpfs on a
+busy host): one GPU sample read on the GUI thread the old way (all 79 fdinfo files) 0.8-1.2 ms, with the cached 4 DRM
+fds 0.08-0.13 ms (and now on the worker thread); `publish()` on the GUI thread, worst of 20 calls: 0.01-0.46 ms
+(it only posts the request). On the phone the old way was ~15 ms per sample because reading a DRM fdinfo makes the
+kernel walk every GEM object of the client; that walk is not modelled here, the real saving is larger. The remaining
+GUI-thread cost of the overlay is the heartbeat (a queued call every 10 ms, only while frames flow: ~0.1 ms per beat
+on a loaded host), the text update twice a second (one frame, recognised and not counted), and the log write once a
+second. Overlay off: none of it exists.
 
 The pill and the toast are Materials whose `backdrop` is one core `MaterialBackdrop` of the underlay,
 active while either is on screen, instead of each blurring on its own: sliding in, stretching and
