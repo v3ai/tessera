@@ -35,7 +35,7 @@ Item {
     SpringValue { id: track; preset: Motion.snappy }
     SpringValue { id: exit; preset: Motion.smooth; epsilon: 0.002 }
 
-    function goTo(n, velocity) {
+    function goTo(n: var, velocity: var): void {
         step = Motion.clamp(n, 0, stepCount - 1)
         track.animateTo(step, velocity)
     }
@@ -43,7 +43,7 @@ Item {
     // (docs/specs/biometrics.md, SU-1), which the lock screen verifies against. Without it
     // (older services) the step is skipped: a code that locks nothing would be a false promise.
     property bool passcodeStepEnabled: store.passcodeAuth !== null
-    function next() {
+    function next(): void {
         if (step < stepCount - 1) {
             Haptics.selection()
             const n = step + 1
@@ -52,7 +52,7 @@ Item {
     }
     // A page that is saving something (the passcode) cannot be left until it is done.
     property bool leaveBlocked: false
-    function back() {
+    function back(): void {
         if (step > 0 && !leaveBlocked) {
             const n = step - 1
             goTo(n === stepPasscode && !passcodeStepEnabled ? n - 1 : n)
@@ -60,12 +60,12 @@ Item {
     }
 
     // Appearance: "light" | "dark" | "auto". Writes ShellState.darkMode.
-    function isNight(hour) { return hour >= 19 || hour < 7 }
-    function setAppearance(mode) {
+    function isNight(hour: var): bool { return hour >= 19 || hour < 7 }
+    function setAppearance(mode: var): void {
         store.appearance = mode
         applyAppearance()
     }
-    function applyAppearance() {
+    function applyAppearance(): void {
         const m = store.appearance
         ShellState.darkMode = m === "dark" || (m === "auto" && isNight(Clock.now.getHours()))
     }
@@ -82,7 +82,7 @@ Item {
     // The store (settings.json) and ShellState.setupComplete (shell.conf) are two copies of
     // one fact. If the shell state was lost, the store restores it; the stored appearance is
     // re-applied once so Auto/Dark survive a restart.
-    function syncFromStore() {
+    function syncFromStore(): void {
         if (store.complete) {
             if (!ShellState.setupComplete)
                 ShellState.setupComplete = true
@@ -90,7 +90,7 @@ Item {
         }
     }
     Component.onCompleted: syncFromStore()
-    function finish() {
+    function finish(): void {
         store.complete = true
         ShellState.setupComplete = true
         Haptics.notification(Haptics.Success)
@@ -158,7 +158,7 @@ Item {
                     const dx = edge.dx
                     // A finger that rested before lifting has no fling velocity.
                     const vx = Date.now() - edge.lastMove > 80 ? 0 : centroid.velocity.x
-                    const goBack = Motion.project(dx, vx) > w / 2
+                    const goBack = Motion.project(dx, vx, 0.998) > w / 2
                     root.goTo(goBack ? root.step - 1 : root.step, -vx / w)
                     if (goBack)
                         Haptics.impact(Haptics.Light)

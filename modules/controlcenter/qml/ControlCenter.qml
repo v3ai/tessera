@@ -36,8 +36,8 @@ Item {
     readonly property real _x0: (width - _w) / 2
     readonly property real _y0: CCStyle.gridTop
     readonly property real _half: 2 * _u + _gap
-    function cellX(c) { return _x0 + c * (_u + _gap) }
-    function rowY(r) { return _y0 + r * (_u + _gap) }
+    function cellX(c: real): real { return _x0 + c * (_u + _gap) }
+    function rowY(r: real): real { return _y0 + r * (_u + _gap) }
 
 
     // ---------------------------------------------------------------- state
@@ -73,14 +73,14 @@ Item {
         }
     }
 
-    function expand() {
+    function expand(): void {
         if (_expanded)
             return
         expandedView.reset()
         _expanded = true
         zoom.animateTo(1)
     }
-    function expandSlider(kind) {
+    function expandSlider(kind: var): void {
         if (_expanded || _sliderKind !== "")
             return
         _sliderShown = kind
@@ -95,20 +95,20 @@ Item {
     // ---- opening choreography (spec 4.2): everything is a function of p.
     // Row r (0 = top) reveals with a stagger; Reduce Motion cross-fades only.
     readonly property real _p: anim.value
-    function rowP(r) {
+    function rowP(r: real): real {
         return Motion.clamp((_p - CCStyle.rowStagger * r) / (1 - CCStyle.rowStagger * r), 0, 1)
     }
-    function rowOpacity(r) { return Motion.map(rowP(r), 0, 0.6, 0, 1) }
-    function rowScale(r) {
+    function rowOpacity(r: real): real { return Motion.map(rowP(r), 0, 0.6, 0, 1) }
+    function rowScale(r: real): real {
         return ShellState.reduceMotion ? 1 : CCStyle.rowScaleFrom + (1 - CCStyle.rowScaleFrom) * rowP(r)
     }
-    function rowShift(r) { return ShellState.reduceMotion ? 0 : -(1 - rowP(r)) * CCStyle.rowRise }
+    function rowShift(r: real): real { return ShellState.reduceMotion ? 0 : -(1 - rowP(r)) * CCStyle.rowRise }
     readonly property real chromeOpacity: Motion.map(_p, 0.3, 0.8, 0, 1)
     signal powerRequested()
     // Alarm indicator in the status row; no alarm service exists yet.
     property bool alarmSet: false
 
-    function collapse() {
+    function collapse(): void {
         if (_sliderKind !== "") {
             _sliderKind = ""
             sliderZoom.animateTo(0)
@@ -120,26 +120,26 @@ Item {
     }
 
     // Finger progress -> visual progress, with a rubber band past fully open.
-    function _visual(p) {
+    function _visual(p: real): real {
         if (p <= 0)
             return 0
         if (p <= 1)
             return p
-        return 1 + Motion.rubberBand((p - 1) * travel, 160) / travel
+        return 1 + Motion.rubberBand((p - 1) * travel, 160, 0.55) / travel
     }
 
-    function _beginDrag() {
+    function _beginDrag(): void {
         _dragging = true
         _base = anim.value
         anim.stop()
     }
-    function _track(p) {
+    function _track(p: real): void {
         anim.snapTo(_visual(p))
         ShellState.ccProgress = Motion.clamp(p, 0, 1)
     }
     // pxPerSec: finger velocity in the direction of opening (down is positive).
-    function _endDrag(p, pxPerSec, threshold) {
-        var open = Motion.project(Motion.clamp(p, 0, 1.5) * travel, pxPerSec) > threshold * travel
+    function _endDrag(p: real, pxPerSec: real, threshold: real): void {
+        var open = Motion.project(Motion.clamp(p, 0, 1.5) * travel, pxPerSec, 0.998) > threshold * travel
         ShellState.ccOpen = open
         anim.animateTo(open ? 1 : 0, pxPerSec / travel)
         _dragging = false
@@ -629,7 +629,7 @@ Item {
     }
 
     // ---------------------------------------------------------------- apps
-    function _resolve(mockId, query) {
+    function _resolve(mockId: var, query: var): var {
         var id = "org.tessera.mock." + mockId
         if (AppModel.indexOf(id) >= 0)
             return id
@@ -640,7 +640,7 @@ Item {
     readonly property string _calculatorId: { AppModel.count; return _resolve("calculator", "calculator") }
     readonly property string _cameraId: { AppModel.count; return _resolve("camera", "camera") }
 
-    function _launch(appId, tile) {
+    function _launch(appId: var, tile: var): void {
         ShellState.launchOrigin = tile.mapToItem(null, 0, 0, tile.width, tile.height)
         ShellState.launchingAppId = appId
         ShellState.ccOpen = false

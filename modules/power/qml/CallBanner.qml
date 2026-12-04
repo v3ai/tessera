@@ -138,7 +138,7 @@ Item {
                     return
                 }
                 const vy = centroid.velocity.y
-                if (offset.value < -root.bannerHeight * 0.3 || Motion.project(offset.value, vy) < -root.bannerHeight) {
+                if (offset.value < -root.bannerHeight * 0.3 || Motion.project(offset.value, vy, 0.998) < -root.bannerHeight) {
                     offset.animateTo(-(root.bannerHeight + 2 * Theme.spacing.l), vy)
                     root.dismissed()
                 } else {
@@ -151,7 +151,7 @@ Item {
                 const dy = centroid.scenePosition.y - centroid.scenePressPosition.y
                 const v = root._startY + dy
                 // Free upwards, rubber band downwards.
-                offset.snapTo(v < 0 ? v : Motion.rubberBand(v, root.bannerHeight))
+                offset.snapTo(v < 0 ? v : Motion.rubberBand(v, root.bannerHeight, 0.55))
             }
         }
     }

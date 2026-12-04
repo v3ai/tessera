@@ -166,7 +166,7 @@ Item {
             if (over > 0)
                 root._stretchUp = raw > 1
             const L = CCStyle.sliderStretchLength
-            stretch.snapTo(1 + CCStyle.sliderStretch * Motion.rubberBand(over, L) / L)
+            stretch.snapTo(1 + CCStyle.sliderStretch * Motion.rubberBand(over, L, 0.55) / L)
             if (v !== root.value)
                 root.moved(v)
         }

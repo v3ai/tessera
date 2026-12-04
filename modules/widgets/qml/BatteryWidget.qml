@@ -16,8 +16,8 @@ WidgetFrame {
         { name: "Watch", type: "watch", battery: 0.41 },
         { name: "Keyboard", type: "keyboard", battery: 0.87 }
     ]
-    function _norm(b) { return b > 1 ? b / 100 : b }
-    function _glyph(type) {
+    function _norm(b: var): var { return b > 1 ? b / 100 : b }
+    function _glyph(type: var): var {
         switch (type) {
         case "headphones": case "headset": return "audio-headphones-symbolic"
         case "keyboard": return "input-keyboard-symbolic"
@@ -50,13 +50,13 @@ WidgetFrame {
     readonly property int maxEntries: isLarge ? 5 : 4
     readonly property var shownEntries: entries.slice(0, maxEntries)
 
-    function levelColor(e) {
+    function levelColor(e: var): var {
         if (e.level <= 0.2 && !e.charging) return Theme.red
         if (e.phone && ShellState.lowPowerMode) return Theme.yellow
         return Theme.green
     }
-    function percent(e) { return Math.round(e.level * 100) + "%" }
-    function detail(e) {
+    function percent(e: var): var { return Math.round(e.level * 100) + "%" }
+    function detail(e: var): var {
         if (!e.phone || !Battery.present) return ""
         if (e.charging) return Battery.timeToFull > 0 ? qsTr("%1 until full").arg(WidgetStyle.duration(Battery.timeToFull)) : qsTr("Charging")
         if (Battery.timeToEmpty > 0) return qsTr("%1 remaining").arg(WidgetStyle.duration(Battery.timeToEmpty))
@@ -87,7 +87,7 @@ WidgetFrame {
                 anchors.centerIn: parent
                 visible: ri.showPercent
                 text: root.percent(ri.entry)
-                font: WidgetStyle.font(ri.ringSize * 0.24, Font.Bold)
+                font: WidgetStyle.font(ri.ringSize * 0.24, Font.Bold, 0)
                 color: Theme.label
             }
             BoltGlyph {
@@ -155,7 +155,7 @@ WidgetFrame {
                 ShellText {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: root.percent(modelData)
-                    font: WidgetStyle.font(15, Font.DemiBold)
+                    font: WidgetStyle.font(15, Font.DemiBold, 0)
                     color: Theme.label
                 }
                 ShellText {
@@ -214,7 +214,7 @@ WidgetFrame {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.right: parent.right
                     text: root.percent(modelData)
-                    font: WidgetStyle.font(20, Font.DemiBold)
+                    font: WidgetStyle.font(20, Font.DemiBold, 0)
                     color: Theme.label
                 }
             }

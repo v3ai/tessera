@@ -27,7 +27,7 @@ Item {
     height: implicitHeight
     width: implicitWidth
 
-    function _exitTime() { return ShellState.reduceMotion ? 120 : 380 }
+    function _exitTime(): var { return ShellState.reduceMotion ? 120 : 380 }
 
     // One Text per word: shaping, kerning and right-to-left scripts stay intact.
     // The word rises, blurs in through opacity and a slight scale, lifts away on exit.

@@ -5,7 +5,7 @@ import QtQuick
 import Tessera.Core
 
 QtObject {
-    function _b(key, dflt, revision) {
+    function _b(key: var, dflt: var, revision: var): var {
         var v = SettingsStore.value(key, dflt)
         return v === undefined || v === null ? dflt : !!v
     }

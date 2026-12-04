@@ -142,7 +142,7 @@ Item {
         MouseArea {
             anchors.fill: parent
             preventStealing: true
-            function rowAt(y) { return y < 0 || y >= height ? -1 : Math.floor(y / root.rowHeight) }
+            function rowAt(y: var): var { return y < 0 || y >= height ? -1 : Math.floor(y / root.rowHeight) }
             onPressed: (m) => root.hoverIndex = rowAt(m.y)
             onPositionChanged: (m) => {
                 const i = m.x < 0 || m.x > width ? -1 : rowAt(m.y)

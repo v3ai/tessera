@@ -16,7 +16,7 @@ Item {
     height: implicitHeight
 
     // Which dot is at x (item coordinates); clamped.
-    function indexAt(x) { return Math.max(0, Math.min(count - 1, Math.floor(x / pitch))) }
+    function indexAt(x: var): real { return Math.max(0, Math.min(count - 1, Math.floor(x / pitch))) }
 
     Repeater {
         model: root.count

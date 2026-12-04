@@ -54,7 +54,7 @@ Item {
     SpringValue { id: stretch; preset: root.releasePreset; value: 0 }
     property bool _stretchFromBottom: true
 
-    function bumpLimit(up) {
+    function bumpLimit(up: var): void {
         _stretchFromBottom = !up
         stretch.snapTo(0.06)
         stretch.animateTo(0)
@@ -141,12 +141,12 @@ Item {
         property real lastX: 0
         property real lastT: 0
         property real vx: 0
-        function setFrom(y) {
+        function setFrom(y: var): void {
             var raw = startLevel - (y - startY) / root.expandedHeight
             var over = raw > 1 ? raw - 1 : (raw < 0 ? raw : 0)
             if (over !== 0) {
                 root._stretchFromBottom = over < 0
-                stretch.snapTo(0.12 * Motion.rubberBand(Math.abs(over) * root.expandedHeight, root.expandedHeight) / root.expandedHeight)
+                stretch.snapTo(0.12 * Motion.rubberBand(Math.abs(over) * root.expandedHeight, root.expandedHeight, 0.55) / root.expandedHeight)
             } else {
                 stretch.snapTo(0)
             }
@@ -158,7 +158,7 @@ Item {
                 Haptics.impact(Haptics.Rigid)
             atEnd = end
         }
-        function finish() {
+        function finish(): void {
             atEnd = false
             stretch.animateTo(0)
             ex.animateTo(0)

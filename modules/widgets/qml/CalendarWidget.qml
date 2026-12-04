@@ -31,17 +31,17 @@ WidgetFrame {
     readonly property var next: upcoming.length > 0 ? upcoming[0] : null
     readonly property int maxRows: isLarge ? 5 : 3
 
-    function timeText(d) { return Qt.formatTime(d, Clock.use24h ? "H:mm" : "h:mm ap") }
-    function sameDay(a, b) {
+    function timeText(d: var): var { return Qt.formatTime(d, Clock.use24h ? "H:mm" : "h:mm ap") }
+    function sameDay(a: var, b: var): bool {
         return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
     }
-    function dayName(d) {
+    function dayName(d: var): var {
         if (sameDay(d, Clock.now)) return qsTr("Today")
         var t = new Date(Clock.now.getFullYear(), Clock.now.getMonth(), Clock.now.getDate() + 1)
         if (sameDay(d, t)) return qsTr("Tomorrow")
         return Qt.formatDate(d, "dddd")
     }
-    function subtitle(e, withDay) {
+    function subtitle(e: var, withDay: var): var {
         var s = e.allDay ? qsTr("All day") : timeText(e.start) + " – " + timeText(e.end)
         if (withDay && !sameDay(e.start, Clock.now)) s = dayName(e.start) + ", " + (e.allDay ? qsTr("all day") : timeText(e.start))
         return s
@@ -69,7 +69,7 @@ WidgetFrame {
             ShellText {
                 width: parent.width
                 text: row.ev.title
-                font: WidgetStyle.font(15, Font.DemiBold)
+                font: WidgetStyle.font(15, Font.DemiBold, 0)
                 color: Theme.label
             }
             ShellText {
@@ -196,7 +196,7 @@ WidgetFrame {
                         visible: show
                         height: show ? 22 : 0
                         text: root.dayName(modelData.start)
-                        font: WidgetStyle.font(12, Font.DemiBold)
+                        font: WidgetStyle.font(12, Font.DemiBold, 0)
                         color: Theme.secondaryLabel
                         width: parent.width
                         verticalAlignment: Text.AlignBottom

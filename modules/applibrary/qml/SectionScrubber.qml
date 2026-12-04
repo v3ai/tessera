@@ -23,7 +23,7 @@ Item {
 
     implicitWidth: columnWidth
 
-    function letterAt(y) {
+    function letterAt(y: var): var {
         if (letters.length === 0)
             return ""
         const i = Math.floor(Motion.clamp(y / height, 0, 0.9999) * letters.length)
@@ -31,7 +31,7 @@ Item {
     }
     // The letter itself if it has apps, else the next one that does (the last
     // available one past the end); "" when nothing is available.
-    function resolve(letter) {
+    function resolve(letter: var): var {
         const i = letters.indexOf(letter)
         if (i < 0)
             return ""
@@ -43,7 +43,7 @@ Item {
                 return letters[j]
         return ""
     }
-    function _select(y) {
+    function _select(y: var): void {
         const l = resolve(letterAt(y))
         if (l === "" || l === current)
             return

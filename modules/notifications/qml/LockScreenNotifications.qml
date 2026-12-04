@@ -39,9 +39,9 @@ ListView {
     // call NotificationStore.invokeAction).
     signal lockedActionRequested(int id, string key)
 
-    function isExpanded(key) { return expandedKeys[key] === true }
+    function isExpanded(key: var): bool { return expandedKeys[key] === true }
     // Close every swiped-open row (but `keep`): a new swipe, scrolling, the menu closing.
-    function closeRows(keep) {
+    function closeRows(keep: var): void {
         for (var i = 0; i < list.count; ++i) {
             var cell = list.itemAtIndex(i)
             var g = cell ? cell.groupItem : null
@@ -51,7 +51,7 @@ ListView {
     }
     onMovementStarted: closeRows(null)
     // Expanded stacks collapse again on re-lock and when the center closes (6.3).
-    function collapseAll() {
+    function collapseAll(): void {
         expandedKeys = ({})
         closeRows(null)
         optionsLayer.close()
@@ -61,7 +61,7 @@ ListView {
         function onLockedChanged() { if (ShellState.locked) list.collapseAll() }
         function onNcOpenChanged() { if (!ShellState.ncOpen) list.collapseAll() }
     }
-    function setExpanded(key, on) {
+    function setExpanded(key: var, on: var): void {
         var next = Object.assign({}, expandedKeys)
         if (on)
             next[key] = true
@@ -79,7 +79,7 @@ ListView {
     property bool showHistoryHeader: true
     property bool historyClearArmed: false
     readonly property real historyHeaderHeight: NotificationActions.groupHeaderHeight + NotificationActions.groupHeaderGap
-    function clearHistory() {
+    function clearHistory(): void {
         historyClearArmed = false
         var keys = []
         for (var i = 0; i < NotificationStore.historyModel.count; ++i)
@@ -191,10 +191,10 @@ ListView {
     // What the long look blurs behind it (the lock screen passes its wallpaper).
     property Item backdropSource: Backdrops.underlay
 
-    function showExpanded(notification, origin) {
+    function showExpanded(notification: var, origin: var): void {
         longLook.show(notification, origin)
     }
-    function hideExpanded() {
+    function hideExpanded(): void {
         longLook.hide()
     }
 

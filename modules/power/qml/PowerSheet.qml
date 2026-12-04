@@ -45,7 +45,7 @@ Item {
                 stop()
         }
     }
-    function _to(sv, v) {
+    function _to(sv: var, v: var): void {
         if (ShellState.reduceMotion) sv.snapTo(v)
         else sv.animateTo(v)
     }
@@ -82,7 +82,7 @@ Item {
             sv.snapTo(v)
     }
 
-    function close() { ShellState.powerMenuOpen = false }
+    function close(): void { ShellState.powerMenuOpen = false }
 
     // ------------------------------------------------------------ dismissal
     Timer {
@@ -126,7 +126,7 @@ Item {
         interval: 4000
         onTriggered: root.close()
     }
-    function _endCommit() {
+    function _endCommit(): void {
         stillAlive.stop()
         controlsFade.stop()
         blackout.stop()
@@ -134,7 +134,7 @@ Item {
         controlsOpacity = 1
         blackOpacity = 0
     }
-    function commit(kind) {
+    function commit(kind: var): void {
         if (_committing !== "")
             return
         _committing = kind
@@ -164,7 +164,7 @@ Item {
         color: PowerStyle.veil
         opacity: Motion.clamp(root.presence, 0, 1)
     }
-    function _foldTint(t1, t2, s) {
+    function _foldTint(t1: var, t2: var, s: var): var {
         s = Math.max(s, 0.001)
         const a = t1.a + t2.a - s * t1.a * t2.a
         if (a <= 0)

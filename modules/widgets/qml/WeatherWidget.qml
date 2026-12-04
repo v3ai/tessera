@@ -8,7 +8,7 @@ WidgetFrame {
     id: root
     size: "small"
 
-    function conditionText(c) {
+    function conditionText(c: var): var {
         switch (c) {
         case "clear": return WeatherData.isDay ? qsTr("Sunny") : qsTr("Clear")
         case "partlyCloudy": return qsTr("Partly Cloudy")
@@ -21,11 +21,11 @@ WidgetFrame {
         default: return ""
         }
     }
-    function deg(c) { return WeatherData.display(c) + "°" }
-    function hourLabel(t, i) {
+    function deg(c: var): var { return WeatherData.display(c) + "°" }
+    function hourLabel(t: var, i: var): var {
         return i === 0 ? qsTr("Now") : Qt.formatTime(t, Clock.use24h ? "HH" : "ha").toLowerCase()
     }
-    function dayLabel(d, i) { return i === 0 ? qsTr("Today") : Qt.formatDate(d, "ddd") }
+    function dayLabel(d: var, i: var): var { return i === 0 ? qsTr("Today") : Qt.formatDate(d, "ddd") }
 
     readonly property bool hasData: WeatherData.available
 
@@ -41,7 +41,7 @@ WidgetFrame {
             id: loc
             width: parent.width - (root.isLarge ? 80 : 0)
             text: WeatherData.locationName
-            font: WidgetStyle.font(15, Font.DemiBold)
+            font: WidgetStyle.font(15, Font.DemiBold, 0)
             color: Theme.label
         }
         ShellText {
@@ -73,7 +73,7 @@ WidgetFrame {
                 objectName: "weatherCondition"
                 width: parent.width
                 text: root.conditionText(WeatherData.condition)
-                font: WidgetStyle.font(13, Font.DemiBold)
+                font: WidgetStyle.font(13, Font.DemiBold, 0)
                 color: Theme.label
             }
             ShellText {
@@ -118,7 +118,7 @@ WidgetFrame {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     text: root.hourLabel(modelData.time, index)
-                    font: WidgetStyle.font(12, Font.Medium)
+                    font: WidgetStyle.font(12, Font.Medium, 0)
                     color: Theme.secondaryLabel
                 }
                 Item {
@@ -134,7 +134,7 @@ WidgetFrame {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     text: root.deg(modelData.temp)
-                    font: WidgetStyle.font(15, Font.DemiBold)
+                    font: WidgetStyle.font(15, Font.DemiBold, 0)
                     color: Theme.label
                 }
             }
@@ -159,7 +159,7 @@ WidgetFrame {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 64
                     text: root.dayLabel(modelData.date, index)
-                    font: WidgetStyle.font(15, Font.DemiBold)
+                    font: WidgetStyle.font(15, Font.DemiBold, 0)
                     color: Theme.label
                 }
                 WeatherGlyph {
@@ -173,7 +173,7 @@ WidgetFrame {
                     anchors.right: lowBar.left
                     anchors.rightMargin: Theme.spacing.s
                     text: root.deg(modelData.low)
-                    font: WidgetStyle.font(15, Font.Medium)
+                    font: WidgetStyle.font(15, Font.Medium, 0)
                     color: Theme.secondaryLabel
                 }
                 Rectangle {
@@ -203,7 +203,7 @@ WidgetFrame {
                     width: 34
                     horizontalAlignment: Text.AlignRight
                     text: root.deg(modelData.high)
-                    font: WidgetStyle.font(15, Font.DemiBold)
+                    font: WidgetStyle.font(15, Font.DemiBold, 0)
                     color: Theme.label
                 }
             }

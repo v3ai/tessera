@@ -52,7 +52,7 @@ Item {
     readonly property real pad: NotificationActions.platterPadding
     readonly property real platterWidth: width - 2 * NotificationActions.platterInset
 
-    function show(n, origin) {
+    function show(n: var, origin: var): void {
         if (!n || !n.id)
             return
         lift.snapTo(0)
@@ -65,7 +65,7 @@ Item {
         grow.preset = openSpring
         grow.animateTo(1)
     }
-    function hide() {
+    function hide(): void {
         if (!notification || _closing)
             return
         _closing = true
@@ -77,7 +77,7 @@ Item {
             _finish()
     }
     // Swipe up: the card leaves off the top with the finger's velocity.
-    function _flyUp(velocity) {
+    function _flyUp(velocity: var): void {
         if (!notification || _closing)
             return
         _closing = true
@@ -87,7 +87,7 @@ Item {
         if (!grow.running)
             _finish()
     }
-    function _finish() {
+    function _finish(): void {
         notification = null
         _closing = false
         lift.snapTo(0)
@@ -307,13 +307,13 @@ Item {
                         return
                     lastMove = Date.now()
                     var t = translation.y
-                    lift.snapTo(t < 0 ? t : Motion.rubberBand(t, 120))
+                    lift.snapTo(t < 0 ? t : Motion.rubberBand(t, 120, 0.55))
                 }
                 onActiveChanged: {
                     if (active)
                         return
                     var v = Date.now() - lastMove > 80 ? 0 : lift.velocity
-                    if (lift.value < -card.height * 0.3 || Motion.project(lift.value, v) < -card.height * 0.6 || v < -500)
+                    if (lift.value < -card.height * 0.3 || Motion.project(lift.value, v, 0.998) < -card.height * 0.6 || v < -500)
                         root._flyUp(Math.min(0, v))
                     else
                         lift.animateTo(0, v)

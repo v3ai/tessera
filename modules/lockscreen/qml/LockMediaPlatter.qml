@@ -40,16 +40,16 @@ Item {
     // previous / playPause / next / seek: tests and the lock screen hear what was asked.
     signal transportInvoked(string action)
 
-    function format(seconds) {
+    function format(seconds: var): var {
         var s = Math.max(0, Math.round(seconds))
         var m = Math.floor(s / 60)
         s = s % 60
         return m + ":" + (s < 10 ? "0" : "") + s
     }
-    function previous() { Haptics.selection(); Media.previous(); transportInvoked("previous") }
-    function playPause() { Haptics.selection(); Media.playPause(); transportInvoked("playPause") }
-    function next() { Haptics.selection(); Media.next(); transportInvoked("next") }
-    function seekTo(seconds) { Media.seek(seconds); transportInvoked("seek") }
+    function previous(): void { Haptics.selection(); Media.previous(); transportInvoked("previous") }
+    function playPause(): void { Haptics.selection(); Media.playPause(); transportInvoked("playPause") }
+    function next(): void { Haptics.selection(); Media.next(); transportInvoked("next") }
+    function seekTo(seconds: var): void { Media.seek(seconds); transportInvoked("seek") }
 
     height: compact ? compactHeight : expandedHeight
     Behavior on height { SpringBehavior { preset: Motion.snappy } }
@@ -84,7 +84,7 @@ Item {
         // the shell's image provider (regular files, size capped, off the GUI thread),
         // remote art is fetched by Qt, any other scheme is dropped. Same rules as the
         // Control Center media module.
-        function artSource(url) {
+        function artSource(url: var): var {
             if (!url)
                 return ""
             if (url.indexOf("file://") === 0) {

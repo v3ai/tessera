@@ -33,7 +33,7 @@ Item {
     onPressedKeysChanged: _syncPressed(false)
     // Pressed state goes to the caps that change, not through a binding in every cap.
     property var _pressedCaps: []
-    function _syncPressed(all) {
+    function _syncPressed(all: var): void {
         var now = pressedKeys
         var i, cap
         if (all) {
@@ -61,7 +61,7 @@ Item {
     Component.onCompleted: if (keys.length > keyPool) keyPool = keys.length
     readonly property real letterKeyWidth: (width - 2 * 3 - 9 * 6) / 10
     property int _balloonTurn: 0
-    function _placeBalloon() {
+    function _placeBalloon(): var {
         var i, b
         var key = preview.key
         if (!preview.visible || !key) {
@@ -73,7 +73,7 @@ Item {
             return
         }
         var head = preview.headRect
-        function r(v) { return Math.round(v * 100) / 100 }
+        function r(v: var): var { return Math.round(v * 100) / 100 }
         var outline = [r(key.width), r(key.height), r(head.x - key.x), r(head.y - key.y), r(head.width), r(head.height)].join(" ")
         var use = -1
         for (i = 0; i < balloons.count; ++i)

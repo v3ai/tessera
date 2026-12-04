@@ -17,7 +17,7 @@ Item {
     readonly property alias scrubber: scrubber
     property bool showScrubber: true
 
-    function scrollToLetter(letter) {
+    function scrollToLetter(letter: var): void {
         const r = Lib.rowForLetter(rows, letter)
         if (r >= 0)
             list.positionViewAtIndex(r, ListView.Beginning)

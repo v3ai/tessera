@@ -22,8 +22,8 @@ Item {
     width: parent ? parent.width : Theme.screenWidth
     height: parent ? parent.height : Theme.screenHeight
 
-    function ms(v) { return v > 0 ? v.toFixed(1) : "-" }
-    function format(s) {
+    function ms(v: var): var { return v > 0 ? v.toFixed(1) : "-" }
+    function format(s: var): var {
         const gpu = (s.gpuLoad >= 0 ? s.gpuLoad + "%" : "n/a") + (s.gpuMHz >= 0 ? " " + s.gpuMHz + " MHz" : "")
         if (s.idle)
             return "idle  ·  GPU " + gpu

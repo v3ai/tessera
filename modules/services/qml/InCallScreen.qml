@@ -54,7 +54,7 @@ Item {
             Qt.callLater(root._resetIfGone)
         }
     }
-    function _resetIfGone() {
+    function _resetIfGone(): void {
         if (showing)
             return
         headerDelay.stop()
@@ -90,14 +90,14 @@ Item {
         }
     }
 
-    function durationText(seconds) {
+    function durationText(seconds: var): var {
         const h = Math.floor(seconds / 3600)
         const m = Math.floor((seconds % 3600) / 60)
         const s = seconds % 60
         const two = n => (n < 10 ? "0" : "") + n
         return h > 0 ? h + ":" + two(m) + ":" + two(s) : two(m) + ":" + two(s)
     }
-    function initials(name) {
+    function initials(name: var): var {
         const parts = name.trim().split(/\s+/).filter(p => p.length > 0)
         if (parts.length === 0) return ""
         const first = parts[0][0]
@@ -106,7 +106,7 @@ Item {
     }
     // Message: hand the number to the SMS app; the call keeps running behind the
     // status-bar pill.
-    function openMessage() {
+    function openMessage(): void {
         const number = callerNumber
         if (number.length === 0)
             return
