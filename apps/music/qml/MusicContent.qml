@@ -12,7 +12,7 @@ Item {
 
     property int tab: 0
     readonly property alias libraryStack: libraryStack
-    readonly property alias searchStack: searchStack
+    readonly property Item searchStack: searchLoader.item
     readonly property alias tabBar: tabBar
     readonly property alias mini: mini
     readonly property alias nowPlaying: np
@@ -62,13 +62,20 @@ Item {
             enabled: !np.dragging
             initialItem: Component { LibraryPage { } }
         }
-        NavigationStack {
-            id: searchStack
-            objectName: "searchStack"
+        Loader {
+            id: searchLoader
             anchors.fill: parent
             visible: win.tab === 1
             enabled: !np.dragging
-            initialItem: Component { SearchPage { } }
+            // Built when first shown, or right after the app's first frame, and kept from then on.
+            readonly property bool due: visible || KitSettings.startupDone
+            onDueChanged: if (due) active = true
+            Component.onCompleted: if (due) active = true
+            active: false
+            sourceComponent: NavigationStack {
+                objectName: "searchStack"
+                initialItem: Component { SearchPage { } }
+            }
         }
 
         MiniPlayer {
@@ -95,7 +102,7 @@ Item {
             onSelected: (i) => {
                 if (i === win.tab) {
                     // tapping the current tab pops to its root
-                    (i === 0 ? libraryStack : searchStack).popToRoot()
+                    (i === 0 ? libraryStack : searchLoader.item).popToRoot()
                 } else {
                     win.tab = i
                 }

@@ -3,6 +3,9 @@
 //
 // The page is not resized while the address bar collapses: its bottom edge is `bottomInset`
 // above the window edge (the collapsed bar), so scrolling never triggers a relayout.
+// Its top edge is `topInset` below the window edge: the status bar is the shell's (its touches
+// pull down Notification / Control Center), so a page's own top bar (a site's search field)
+// must not sit under it. The strip there has the app background, as the status bar style expects.
 //
 // The WebEngineView is created only once this tab's profile exists, with the profile passed as an
 // initial property, and its profile never changes afterwards. A view declared statically with
@@ -18,6 +21,7 @@ Item {
 
     property bool isPrivate: false
     property real bottomInset: 0
+    property real topInset: 0
     property var profiles: null              // WebProfiles.qml instance
     property real zoomFactor: 1                 // per-host text size (spec 5.9 / 5.10)
     property bool desktopMode: false            // per-host "Request Desktop Website"
@@ -92,7 +96,7 @@ Item {
     readonly property bool canGoForward: view ? view.canGoForward : false
     readonly property real scrollY: view ? view.scrollPosition.y : 0
     readonly property real contentHeight: view ? view.contentsSize.height : 0
-    readonly property real viewportHeight: view ? view.height : height - bottomInset
+    readonly property real viewportHeight: view ? view.height : height - bottomInset - topInset
     readonly property bool dragging: pullHandler.active
     property var article: null                 // ReaderExtractor result, after each finished load
 
@@ -174,6 +178,7 @@ Item {
             objectName: "webEngineView"
             z: -1                                // under the pull-to-refresh indicator
             anchors.fill: parent
+            anchors.topMargin: root.topInset
             anchors.bottomMargin: root.bottomInset
             zoomFactor: root.zoomFactor
 
@@ -295,6 +300,15 @@ Item {
         }
     }
 
+    // Behind the status bar: the page starts below it (see top).
+    Rectangle {
+        objectName: "statusBarStrip"
+        width: parent.width
+        height: root.topInset
+        color: KitTheme.background
+        visible: height > 0
+    }
+
     // Pull to refresh. WebEngineView owns the touch input, so this handler only observes the drag
     // (it never takes the grab) and fires when the page is at its top and the finger travelled far enough.
     Item {
@@ -302,7 +316,7 @@ Item {
         property real distance: 0
         property bool armed: false
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.min(distance, 90) / 2 - 14
+        y: root.topInset + Math.min(distance, 90) / 2 - 14
         width: 28
         height: 28
         opacity: distance > 8 ? Math.min(1, distance / 90) : 0

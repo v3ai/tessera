@@ -20,8 +20,7 @@
 //   tessera-shellclient --linger       on xdg_toplevel.close destroys its window
 //       but keeps running ("linger: window closed, still running"); SIGTERM is
 //       ignored with --ignore-term (the shell must then SIGKILL it).
-//   tessera-shellclient --app-id ID    uses ID as its xdg_toplevel app id (an
-//       Android window: "waydroid.<package>" or "Waydroid").
+//   tessera-shellclient --app-id ID    uses ID as its xdg_toplevel app id.
 //   tessera-shellclient --ignore-close keeps its window on xdg_toplevel.close
 //       ("client: close ignored").
 #define _GNU_SOURCE

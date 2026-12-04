@@ -574,6 +574,37 @@ Item {
             verify(home.iconRect(settings).width > 0)
         }
 
+        // Ordinary apps only leave the home screen; the dialog's "Delete App" row (AppImages,
+        // which can be uninstalled) appears only when extraText is set and reports separately.
+        function test_removeDialogDeleteChoice() {
+            longPress(photos)
+            mouseRelease(root, 100, 100)
+            tryVerify(() => find(home, "contextMenu").shown > 0.95)
+            const rm = find(home, "menuAction_remove")
+            const c = rm.mapToItem(root, rm.width / 2, rm.height / 2)
+            mouseClick(root, c.x, c.y)
+            const dlg = find(home, "removeConfirm")
+            tryVerify(() => dlg.shown > 0.95)
+            compare(dlg.extraText, "")
+            verify(!find(dlg, "confirm_extra"))
+            mouseClick(find(dlg, "confirm_cancel"))
+            tryVerify(() => dlg.shown < 0.05)
+            let extra = 0
+            const count = () => extra++
+            dlg.extraConfirmed.connect(count)
+            dlg.extraText = "Delete App"
+            dlg.open = true
+            tryVerify(() => dlg.shown > 0.95)
+            const del = find(dlg, "confirm_extra")
+            verify(del)
+            mouseClick(del)
+            compare(extra, 1)
+            verify(!dlg.open)
+            verify(home.iconRect(photos).width > 0, "the extra choice is not the plain remove")
+            dlg.extraConfirmed.disconnect(count)
+            dlg.extraText = ""
+        }
+
         function test_minusBadgeRemovesAfterConfirm() {
             enterEditMode()
             const d = home.delegateOf("app:" + settings)

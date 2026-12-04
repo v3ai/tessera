@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Launch audit + shutdown safeguard (LaunchGuard, AppModel::startCommand), the "still starting"
-// single-instance rule, Waydroid entries, XDG_CURRENT_DESKTOP filtering and live directory watching.
+// single-instance rule, AppImage entries, XDG_CURRENT_DESKTOP filtering and live directory watching.
 // No process is ever started here: AppModel's process starter is replaced by a recorder.
 #include <QCoreApplication>
 #include <QDir>
@@ -143,7 +143,7 @@ private Q_SLOTS:
         add("session dbus", {"dbus-send", "--session", "--dest=org.example.App", "/x", "org.example.App.PowerOff"});
         add("wrapper arg", {"nohup", "cat", "reboot"});
         add("flatpak", {"flatpak", "run", "org.example.Reboot"});
-        add("waydroid", {"waydroid", "app", "launch", "com.example.poweroff"});
+        add("appimage", {"tessera-appimage", "run", "com.example.poweroff"});
         add("terminal app", {"foot", "-e", "htop"});
         add("echo", {"echo", "reboot"});
     }
@@ -335,69 +335,64 @@ private Q_SLOTS:
         m->clearUsage();
     }
 
-    void waydroidEntries()
+    void appImageEntries()
     {
-        const QString home = m_tmp.filePath(QStringLiteral("waydroid-home"));
+        const QString home = m_tmp.filePath(QStringLiteral("appimage-home"));
         const QString apps = home + QStringLiteral("/applications");
-        const QString icons = home + QStringLiteral("/waydroid/data/icons/");
-        const QByteArray oldDataHome = qgetenv("XDG_DATA_HOME");
-        qputenv("XDG_DATA_HOME", home.toUtf8());
-        QVERIFY(write(icons + QStringLiteral("com.example.game.png"), "png"));
-        QVERIFY(write(icons + QStringLiteral("com.example.game.pro.png"), "png"));
-        QVERIFY(write(apps + QStringLiteral("/waydroid.com.example.game.desktop"),
-                      entry("Game", "waydroid app launch com.example.game",
-                            "Icon=" + icons.toUtf8() + "com.example.game.png\nCategories=X-WayDroid-App;\n")));
-        QVERIFY(write(apps + QStringLiteral("/waydroid.com.example.game.pro.desktop"),
-                      entry("Game Pro", "waydroid app launch com.example.game.pro", "Icon=/gone/icon.png\n")));
-        QVERIFY(write(apps + QStringLiteral("/Waydroid.desktop"), entry("Waydroid", "waydroid first-launch")));
+        QVERIFY(write(apps + QStringLiteral("/io.example.Music.desktop"),
+                      entry("Music", "tessera-appimage run io.example.Music %u",
+                            "StartupWMClass=example-music\nX-Tessera-AppImage=io.example.Music\n")));
         QVERIFY(write(apps + QStringLiteral("/org.example.Native.desktop"), entry("Native", "native-app")));
         AppModel *m = AppModel::instance();
         m->setApplicationDirs({apps});
-        qputenv("XDG_DATA_HOME", oldDataHome);
-        QCOMPARE(m->count(), 4);
+        QCOMPARE(m->count(), 2);
 
-        const QVariantMap game = m->app(QStringLiteral("waydroid.com.example.game"));
-        QVERIFY(game.value(QStringLiteral("isAndroid")).toBool());
-        QCOMPARE(game.value(QStringLiteral("androidPackage")).toString(), QStringLiteral("com.example.game"));
-        QCOMPARE(game.value(QStringLiteral("categories")).toStringList(), QStringList{QStringLiteral("X-WayDroid-App")});
-        const QVariantMap pro = m->app(QStringLiteral("waydroid.com.example.game.pro"));
-        QVERIFY(pro.value(QStringLiteral("isAndroid")).toBool());
-        QCOMPARE(pro.value(QStringLiteral("icon")).toString(), icons + QStringLiteral("com.example.game.pro.png"));
-        QVERIFY(!m->app(QStringLiteral("Waydroid")).value(QStringLiteral("isAndroid")).toBool());
-        QVERIFY(!m->app(QStringLiteral("org.example.Native")).value(QStringLiteral("isAndroid")).toBool());
-        QVERIFY(m->isAndroid(QStringLiteral("waydroid.com.example.game")));
-        QVERIFY(!m->isAndroid(QStringLiteral("org.example.Native")));
+        const QVariantMap music = m->app(QStringLiteral("io.example.Music"));
+        QVERIFY(music.value(QStringLiteral("isAppImage")).toBool());
+        QCOMPARE(music.value(QStringLiteral("appImageId")).toString(), QStringLiteral("io.example.Music"));
+        QVERIFY(m->isAppImage(QStringLiteral("io.example.Music")));
+        QVERIFY(!m->isAppImage(QStringLiteral("org.example.Native")));
+        QVERIFY(!m->app(QStringLiteral("org.example.Native")).value(QStringLiteral("isAppImage")).toBool());
 
-        // An icon override (the bundled store's own artwork) wins over the exported icon, applies
-        // to an entry that is already listed, and goes away again.
-        const QString exported = game.value(QStringLiteral("icon")).toString();
-        m->setAndroidIconOverride(QStringLiteral("com.example.game"), QStringLiteral("own-artwork"));
-        QCOMPARE(m->app(QStringLiteral("waydroid.com.example.game")).value(QStringLiteral("icon")).toString(),
-                 QStringLiteral("own-artwork"));
-        QVERIFY(m->app(QStringLiteral("waydroid.com.example.game")).value(QStringLiteral("iconSource")).toString().contains(u"own-artwork"));
-        QVERIFY(m->app(QStringLiteral("waydroid.com.example.game.pro")).value(QStringLiteral("icon")).toString()
-                != QStringLiteral("own-artwork"));
-        m->setAndroidIconOverride(QStringLiteral("com.example.game"), QString());
-        QCOMPARE(m->app(QStringLiteral("waydroid.com.example.game")).value(QStringLiteral("icon")).toString(), exported);
-
-        // Window app_ids map back by package prefix (longest wins); others are left alone.
-        QCOMPARE(m->resolveAppId(0, QStringLiteral("waydroid.com.example.game")), QStringLiteral("waydroid.com.example.game"));
-        QCOMPARE(m->resolveAppId(0, QStringLiteral("com.example.game")), QStringLiteral("waydroid.com.example.game"));
-        QCOMPARE(m->resolveAppId(0, QStringLiteral("waydroid.com.example.game.pro.MainActivity")),
-                 QStringLiteral("waydroid.com.example.game.pro"));
-        QCOMPARE(m->resolveAppId(0, QStringLiteral("com.example.game/.Main")), QStringLiteral("waydroid.com.example.game"));
-        QCOMPARE(m->resolveAppId(0, QStringLiteral("waydroid.com.example.game:2")), QStringLiteral("waydroid.com.example.game"));
-        QCOMPARE(m->resolveAppId(0, QStringLiteral("com.example.gamex")), QStringLiteral("com.example.gamex"));
-        QCOMPARE(m->resolveAppId(0, QStringLiteral("waydroid")), QStringLiteral("Waydroid"));
-
-        // Their windows carry the flag too, and launching one activates its window.
+        // GTK apps name their window after the application id or StartupWMClass.
+        QCOMPARE(m->resolveAppId(0, QStringLiteral("example-music")), QStringLiteral("io.example.Music"));
         AppWindowModel *w = AppWindowModel::instance();
-        const int win = w->addMockWindow(QStringLiteral("waydroid.com.example.game"));
-        QVERIFY(w->window(win).value(QStringLiteral("isAndroid")).toBool());
+        const int win = w->addMockWindow(QStringLiteral("io.example.Music"));
+        QVERIFY(w->window(win).value(QStringLiteral("isAppImage")).toBool());
         w->minimizeAll();
-        QVERIFY(m->launch(QStringLiteral("waydroid.com.example.game")));
+        QVERIFY(m->launch(QStringLiteral("io.example.Music")));
         QCOMPARE(w->activeWindowId(), win);
         QCOMPARE(m_started.size(), 0);
+
+        // Uninstall: only AppImages; their window is closed and the tool removes the files.
+        QVERIFY(!m->uninstall(QStringLiteral("org.example.Native")));
+        const QString tool = m_tmp.filePath(QStringLiteral("fake-appimage-tool"));
+        const QString log = m_tmp.filePath(QStringLiteral("fake-appimage-tool.log"));
+        QVERIFY(write(tool, "#!/bin/sh\necho \"$@\" > '" + log.toUtf8() + "'\nrm -f '" + apps.toUtf8()
+                                + "/io.example.Music.desktop'\n"));
+        QFile::setPermissions(tool, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        qputenv("TESSERA_APPIMAGE_TOOL", tool.toUtf8());
+        QSignalSpy done(m, &AppModel::uninstalled);
+        QVERIFY(m->uninstall(QStringLiteral("io.example.Music")));
+        QCOMPARE(m->windowFor(QStringLiteral("io.example.Music")), -1);   // mock windows close at once
+        QVERIFY(done.wait(5000));
+        QCOMPARE(done.at(0).at(0).toString(), QStringLiteral("io.example.Music"));
+        QVERIFY(done.at(0).at(1).toBool());
+        QFile l(log);
+        QVERIFY(l.open(QIODevice::ReadOnly));
+        QCOMPARE(l.readAll().trimmed(), QByteArray("remove io.example.Music"));
+        QCOMPARE(m->count(), 1);
+
+        // A failing tool reports its last line.
+        QVERIFY(write(apps + QStringLiteral("/io.example.Music.desktop"),
+                      entry("Music", "tessera-appimage run io.example.Music", "X-Tessera-AppImage=io.example.Music\n")));
+        m->reload();
+        QVERIFY(write(tool, "#!/bin/sh\necho starting\necho 'cannot remove: busy' >&2\nexit 1\n"));
+        QVERIFY(m->uninstall(QStringLiteral("io.example.Music")));
+        QVERIFY(done.wait(5000));
+        QVERIFY(!done.at(1).at(1).toBool());
+        QCOMPARE(done.at(1).at(2).toString(), QStringLiteral("cannot remove: busy"));
+        qunsetenv("TESSERA_APPIMAGE_TOOL");
         w->closeAll();
         m->clearUsage();
     }

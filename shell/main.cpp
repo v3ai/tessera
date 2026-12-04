@@ -38,6 +38,7 @@
 #include "incubationcontroller.h"
 #include "processreaper.h"
 #include "protocolversions.h"
+#include "serverdecoration.h"
 #include "textinputprimer.h"
 #include "session.h"
 #include "shellstate.h"
@@ -416,6 +417,9 @@ int main(int argc, char *argv[])
             auto *frames = new PointerFrames(compositor, &app);
             frames->watch(outputWindow);
         }
+        // GTK 3 apps (most AppImages) leave out their desktop title bar.
+        if (qgetenv("TESSERA_SERVER_DECORATION") != "0" && !ServerDecoration::install(compositor->display()))
+            qWarning("tessera: could not offer org_kde_kwin_server_decoration_manager");
 
         // Hidden windows get no frame callbacks, so background apps stop drawing and
         // stop making the shell render (TESSERA_FRAME_THROTTLE=0 turns it off).

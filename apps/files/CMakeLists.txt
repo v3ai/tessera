@@ -6,9 +6,6 @@ tessera_add_app(
     CATEGORIES "Utility;FileManager;"
     COMMENT "Browse, preview and organise files"
     KEYWORDS files folders documents downloads storage browse
-    # DBus: "Install Android App" (org.tessera.Android1 on the session bus).
-    QT DBus
-    LIBS Qt6::DBus
 )
 
 # PDF preview needs QtPdf; without it PDFs get an "open with another app" card.

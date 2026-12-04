@@ -14,7 +14,7 @@
 class QWaylandSurface;
 
 // EdgeColorSampler — the colour of a client's top edge, so the strip the shell draws above a
-// window that is not edge to edge (GTK/Qt desktop apps, Android, X11; they keep the app area
+// window that is not edge to edge (GTK/Qt desktop apps, AppImages, X11; they keep the app area
 // below the status bar) continues the app's own header instead of showing black.
 //
 //   AppShellSurfaceItem { id: surfaceItem ... }

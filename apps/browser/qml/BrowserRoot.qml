@@ -476,7 +476,45 @@ Item {
     function _downloaded(name, path, size, isPrivate) {
         if (!isPrivate)
             store.addDownload(name, path, size)     // private downloads never reach the library
-        showToast("Downloaded " + name)
+        if (AppImageApps.isAppImage(path))
+            offerInstall(name, path)
+        else
+            showToast("Downloaded " + name)
+    }
+
+    // ------------------------------------------------------------------ apps (AppImages)
+    // A downloaded AppImage becomes an app on the Home Screen (tessera-appimage, Tessera.Kit
+    // AppImageApps); one built for another kind of computer is explained instead.
+    property string _installPath: ""
+    function offerInstall(name, path) {
+        const info = AppImageApps.info(path)
+        _installPath = path
+        if (info.compatible) {
+            installAlert.title = "Install “" + name.replace(/\.appimage$/i, "") + "”?"
+            installAlert.message = "It will be on your Home Screen like your other apps."
+            installAlert.actions = [{ text: "Not Now" }, { text: "Install", bold: true }]
+        } else {
+            installAlert.title = "This App Can’t Run on This Phone"
+            installAlert.message = info.message || "This file is not an app this phone can install."
+            installAlert.actions = [{ text: "OK", bold: true }]
+        }
+        installAlert.present()
+    }
+    function _install() {
+        if (_installPath === "")
+            return
+        if (AppImageApps.install(_installPath))
+            showToast("Installing…")
+        else
+            showToast(AppImageApps.statusText !== "" ? AppImageApps.statusText : "Another app is being installed")
+    }
+    Connections {
+        target: AppImageApps
+        function onInstallFinished(path, ok, message, appName) {
+            if (path !== root._installPath)
+                return
+            root.showToast(ok ? message : "Not installed: " + message)
+        }
     }
     function _visited(url, title, isPrivate) {
         if (!isPrivate) {
@@ -831,6 +869,7 @@ Item {
                 root.currentTab.load(u)
         }
         onInfo: (t) => root.showToast(t)
+        onInstallRequested: (n, p) => root.offerInstall(n, p)
         onOpenPrivate: (u) => root.newTab(u, true, true)
         onClearWebsiteData: if (profileLoader.item) profileLoader.item.clearWebsiteData()
     }
@@ -890,6 +929,13 @@ Item {
         onSizeChosen: (i) => root.store.setSetting("browser.reader.size", Math.max(0, Math.min(11, i)))
         onSerifChosen: (on) => root.store.setSetting("browser.reader.font", on ? "serif" : "sans")
         onThemeChosen: (t) => root.store.setSetting("browser.reader.theme", t)
+    }
+
+    Alert {
+        id: installAlert
+        objectName: "installAlert"
+        anchors.fill: parent
+        onTriggered: (i) => { if (i === 1) root._install() }
     }
 
     Alert {

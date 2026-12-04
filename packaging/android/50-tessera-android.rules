@@ -1,9 +1,0 @@
-// Tessera: the user of the active local session (the phone's owner, logged in
-// on the screen) may install the Android system from Settings without typing
-// a password: pkexec /usr/libexec/tessera/tessera-android-setup vanilla|gapps.
-// Installed to /usr/share/polkit-1/rules.d/50-tessera-android.rules.
-polkit.addRule(function(action, subject) {
-    if (action.id == "org.tessera.android.setup" && subject.local && subject.active) {
-        return polkit.Result.YES;
-    }
-});

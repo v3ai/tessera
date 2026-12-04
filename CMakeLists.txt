@@ -43,20 +43,6 @@ if(TESSERA_BUILD_TESTS)
     # Modules write only the ShellState properties their README "Writes:" line lists.
     add_test(NAME legal.shellstate_writes COMMAND "${CMAKE_SOURCE_DIR}/scripts/check-shellstate-writes.sh")
     set_tests_properties(legal.names legal.shellstate_writes PROPERTIES LABELS "legal")
-    # The privileged Android setup helper's stdout / exit-code contract (fake waydroid).
-    add_test(NAME packaging.android_setup
-             COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/android/tests/android_setup_test.sh"
-                     "${CMAKE_SOURCE_DIR}/packaging/android/tessera-android-setup")
-    set_tests_properties(packaging.android_setup PROPERTIES LABELS "packaging" TIMEOUT 120)
-    # The image download behind it: resume, stall timeout, retries, line-by-line progress
-    # (a fake waydroid package and a local HTTP server that misbehaves).
-    find_program(TESSERA_PYTHON3 python3)
-    if(TESSERA_PYTHON3)
-        add_test(NAME packaging.android_download
-                 COMMAND "${TESSERA_PYTHON3}" "${CMAKE_SOURCE_DIR}/packaging/android/tests/waydroid_init_test.py"
-                         "${CMAKE_SOURCE_DIR}/packaging/android/tessera-waydroid-init")
-        set_tests_properties(packaging.android_download PROPERTIES LABELS "packaging" TIMEOUT 180)
-    endif()
     add_test(NAME packaging.session_boost
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/session_boost_test.sh"
                      "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-session-boost")
@@ -82,6 +68,7 @@ foreach(module_list IN LISTS TESSERA_MODULE_LISTS)
     endif()
 endforeach()
 
+add_subdirectory(tools/appimage)
 add_subdirectory(tools/testclient)  # before shell: sets TESSERA_HAVE_IDLECLIENT
 add_subdirectory(shell)
 add_subdirectory(tools/qmltest)

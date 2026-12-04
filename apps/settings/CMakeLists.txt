@@ -2,7 +2,7 @@
 # Wi-Fi uses NetworkManagerQt when it is installed; Bluetooth, ModemManager, logind and the
 # shell's files are reached over plain D-Bus / files, so nothing else is required at build time.
 find_package(KF6NetworkManagerQt QUIET)
-set(_settings_libs Qt6::DBus)
+set(_settings_libs Qt6::DBus tessera_appimage)  # Downloaded Apps (tools/appimage)
 if(KF6NetworkManagerQt_FOUND)
     list(APPEND _settings_libs KF6::NetworkManagerQt)
 endif()

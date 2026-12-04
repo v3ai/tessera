@@ -49,6 +49,12 @@ TestCase {
         const a = createTemporaryObject(appComp, tc)
         verify(a)
         wait(250)               // first polish pass; the mock provider answers after ~30 ms
+        // The detail tiles (below the fold) are built right after the first frame.
+        tryVerify(() => {
+            const p = pageItem(a, 0)
+            const t = p ? findChild(p, "detailTiles") : null
+            return !p || (t !== null && t.height > 0)
+        }, 5000)
         return a
     }
     function home(a) { return a.nav._pages[0] }
@@ -231,9 +237,32 @@ TestCase {
         verify(bar.width > 20 && bar.width < daily.width)
     }
 
+    // Start-up guard: the tiles below the fold and the neighbouring places are not part of the
+    // first frame.
+    function test_firstFrameBuildsOnlyWhatIsOnScreen() {
+        KitSettings.restartStartup()
+        const a = createTemporaryObject(appComp, tc)
+        verify(a)
+        compare(home(a).pager.cacheBuffer, 0)
+        tryVerify(() => pageItem(a, 0) !== null, 3000)
+        // (Only while the timers that build the rest have not fired: a loaded machine may be late.)
+        const loader = findChild(pageItem(a, 0), "detailTilesLoader")
+        verify(loader)
+        if (!loader.active)
+            compare(findChild(pageItem(a, 0), "detailTiles"), null)
+        // (The pager always has the place next to the one on screen; not the ones after it.)
+        if (home(a).pager.cacheBuffer === 0)
+            compare(pageItem(a, 2), null)
+        verify(findChild(pageItem(a, 0), "hourlyCard"))
+        tryVerify(() => findChild(pageItem(a, 0), "detailTiles") !== null, 5000)
+        tryVerify(() => pageItem(a, 2) !== null, 5000)
+    }
+
     function test_detailTiles() {
         const a = app()
         const lisbon = pageItem(a, 0)
+        // Built after the first frame (below the fold).
+        tryVerify(() => findChild(lisbon, "tilePressure") !== null, 5000)
         for (const n of ["tileUv", "tileSun", "tileWind", "tilePrecip", "tileFeels", "tileHumidity", "tileVisibility", "tilePressure"])
             verify(findChild(lisbon, n), n)
         compare(findChild(lisbon, "tileSun").title, "Sunset")      // daytime: next event is the sunset

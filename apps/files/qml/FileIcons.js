@@ -9,6 +9,7 @@ var paths = {
     "audio": "M9 17V5l10-2v12M9 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM19 15a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
     "video": "M4 5h16v14H4zM8 5v14M16 5v14M4 9.5h4M4 14.5h4M16 9.5h4M16 14.5h4",
     "archive": "M4 4h16v5H4zM5.5 9v11h13V9M10 13h4",
+    "app": "M5 5h5.5v5.5H5zM13.5 5H19v5.5h-5.5zM5 13.5h5.5V19H5zM13.5 13.5H19V19h-5.5z",
     "other": DOC
 }
 function glyph(kind) { return paths[kind] !== undefined ? paths[kind] : paths.other }

@@ -84,7 +84,10 @@ Item {
     }
 
     function openVoicemailSetup() {
-        tabBar.currentIndex = 4
+        tabBar.currentIndex = 4         // builds the tab if it was not built yet
+        const voicemailStack = voicemailStackLoader.item
+        if (!voicemailStack)
+            return
         if (voicemailStack.depth > 1)
             voicemailStack.popToRoot()
         Qt.callLater(() => { if (voicemailStack.currentPage) voicemailStack.currentPage.openSetNumber() })
@@ -109,6 +112,17 @@ Item {
             tabBar.currentIndex = phoneSettings.lastTab
         if (phoneLinks.launchUri !== "")
             handleUri(phoneLinks.launchUri)
+    }
+
+    // Only the tab on screen (and the keypad, which tel: links fill) is built before the first
+    // frame; the other tabs follow one by one right after it, Recents first, and a tab that is
+    // opened earlier is built at that moment.
+    property int _built: 0
+    Timer {
+        interval: 120
+        repeat: true
+        running: KitSettings.startupDone && root._built < 4
+        onTriggered: root._built += 1
     }
 
     // ----- "Touch to return to call" (the call screen is minimised)
@@ -143,26 +157,47 @@ Item {
         anchors.top: banner.bottom
         anchors.bottom: tabBar.top
 
-        NavigationStack {
-            id: favStack
-            objectName: "favoritesStack"
+        Loader {
+            id: favStackLoader
             anchors.fill: parent
             visible: tabBar.currentIndex === 0
-            initialItem: Component { FavoritesPage { app: root } }
+            // Built when first shown or when its turn comes, and kept from then on.
+            readonly property bool due: visible || root._built >= 2
+            onDueChanged: if (due) active = true
+            Component.onCompleted: if (due) active = true
+            active: false
+            sourceComponent: NavigationStack {
+                objectName: "favoritesStack"
+                initialItem: Component { FavoritesPage { app: root } }
+            }
         }
-        NavigationStack {
-            id: recentsStack
-            objectName: "recentsStack"
+        Loader {
+            id: recentsStackLoader
             anchors.fill: parent
             visible: tabBar.currentIndex === 1
-            initialItem: Component { RecentsPage { app: root } }
+            // Built when first shown or when its turn comes, and kept from then on.
+            readonly property bool due: visible || root._built >= 1
+            onDueChanged: if (due) active = true
+            Component.onCompleted: if (due) active = true
+            active: false
+            sourceComponent: NavigationStack {
+                objectName: "recentsStack"
+                initialItem: Component { RecentsPage { app: root } }
+            }
         }
-        NavigationStack {
-            id: contactsStack
-            objectName: "contactsStack"
+        Loader {
+            id: contactsStackLoader
             anchors.fill: parent
             visible: tabBar.currentIndex === 2
-            initialItem: Component { ContactsPage { app: root } }
+            // Built when first shown or when its turn comes, and kept from then on.
+            readonly property bool due: visible || root._built >= 3
+            onDueChanged: if (due) active = true
+            Component.onCompleted: if (due) active = true
+            active: false
+            sourceComponent: NavigationStack {
+                objectName: "contactsStack"
+                initialItem: Component { ContactsPage { app: root } }
+            }
         }
         KeypadPage {
             id: keypad
@@ -171,12 +206,19 @@ Item {
             visible: tabBar.currentIndex === 3
             app: root
         }
-        NavigationStack {
-            id: voicemailStack
-            objectName: "voicemailStack"
+        Loader {
+            id: voicemailStackLoader
             anchors.fill: parent
             visible: tabBar.currentIndex === 4
-            initialItem: Component { VoicemailPage { app: root } }
+            // Built when first shown or when its turn comes, and kept from then on.
+            readonly property bool due: visible || root._built >= 4
+            onDueChanged: if (due) active = true
+            Component.onCompleted: if (due) active = true
+            active: false
+            sourceComponent: NavigationStack {
+                objectName: "voicemailStack"
+                initialItem: Component { VoicemailPage { app: root } }
+            }
         }
     }
 
@@ -207,7 +249,8 @@ Item {
             phoneSettings.lastTab = currentIndex
         }
         onReselected: (i) => {
-            const stacks = [favStack, recentsStack, contactsStack, null, voicemailStack]
+            const stacks = [favStackLoader.item, recentsStackLoader.item, contactsStackLoader.item, null,
+                            voicemailStackLoader.item]
             const s = stacks[i]
             if (s && s.depth > 1) {
                 s.popToRoot()

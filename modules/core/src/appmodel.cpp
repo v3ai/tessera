@@ -5,6 +5,7 @@
 #include "appwindowmodel.h"
 #include "imageprovider.h"
 #include "launchguard.h"
+#include "launchsnapshots.h"
 #include "session.h"
 #include "settingsstore.h"
 
@@ -136,23 +137,6 @@ QString dynamicIconOf(const DesktopEntry &e)
     return {};
 }
 
-// Length of the Android package `pkg` matched by Wayland app_id `wl` ("waydroid.<pkg>", "<pkg>", either
-// followed by '.', '/' or ':' and more), 0 if it does not match.
-int androidMatch(const QString &wl, const QString &pkg)
-{
-    if (pkg.isEmpty())
-        return 0;
-    QString rest = wl;
-    if (rest.startsWith(QLatin1String("waydroid."), Qt::CaseInsensitive))
-        rest = rest.mid(9);
-    if (!rest.startsWith(pkg, Qt::CaseInsensitive))
-        return 0;
-    if (rest.size() == pkg.size())
-        return int(pkg.size());
-    const QChar next = rest.at(pkg.size());
-    return next == QLatin1Char('.') || next == QLatin1Char('/') || next == QLatin1Char(':') ? int(pkg.size()) : 0;
-}
-
 // Linux: a process that exists and is not a zombie.
 bool processAlive(qint64 pid)
 {
@@ -176,7 +160,7 @@ QString signature(const AppModel::App &a)
     QStringList parts{e.id, e.path, e.name, e.genericName, e.comment, e.icon, e.exec, e.startupWmClass,
                       e.categories.join(QLatin1Char(';')), e.keywords.join(QLatin1Char(';')),
                       e.mimeTypes.join(QLatin1Char(';')), e.terminal ? QStringLiteral("t") : QString(),
-                      QString::number(a.addedAt), a.androidPackage, a.dynamicIcon,
+                      QString::number(a.addedAt), e.appImage, a.dynamicIcon,
                       e.tesseraApp ? QStringLiteral("k") : QString()};
     for (const DesktopEntry::Action &act : e.actions)
         parts << act.id << act.name << act.icon << act.exec;
@@ -299,8 +283,8 @@ QHash<int, QByteArray> AppModel::roleNames() const
         {LastLaunchedRole, "lastLaunched"},
         {LaunchCountRole, "launchCount"},
         {ActionsRole, "actions"},
-        {IsAndroidRole, "isAndroid"},
-        {AndroidPackageRole, "androidPackage"},
+        {IsAppImageRole, "isAppImage"},
+        {AppImageIdRole, "appImageId"},
         {DynamicIconRole, "dynamicIcon"},
     };
 }
@@ -332,8 +316,8 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
     case LastLaunchedRole: return lastLaunched(a.entry.id);
     case LaunchCountRole: return launchCount(a.entry.id);
     case ActionsRole: return actions(a.entry.id);
-    case IsAndroidRole: return !a.androidPackage.isEmpty();
-    case AndroidPackageRole: return a.androidPackage;
+    case IsAppImageRole: return !a.entry.appImage.isEmpty();
+    case AppImageIdRole: return a.entry.appImage;
     case DynamicIconRole: return a.dynamicIcon;
     default: return {};
     }
@@ -423,24 +407,6 @@ void AppModel::setApplicationDirs(const QStringList &dirs)
     reload();
 }
 
-void AppModel::setAndroidIconOverride(const QString &package, const QString &icon)
-{
-    if (package.isEmpty() || m_androidIcons.value(package) == icon)
-        return;
-    if (icon.isEmpty())
-        m_androidIcons.remove(package);
-    else
-        m_androidIcons.insert(package, icon);
-    if (m_mock)
-        return;
-    for (const App &a : std::as_const(m_apps)) {
-        if (a.androidPackage == package) {
-            reload();
-            return;
-        }
-    }
-}
-
 void AppModel::reload()
 {
     if (!m_mock) {
@@ -522,7 +488,7 @@ void AppModel::watchDirectories(const QStringList &dirs)
         if (QFileInfo(parent).isDir() && parent != QLatin1String("/"))
             want << parent;
     }
-    // Files of the user's own directory (the first one) too: waydroid rewrites its entries in place.
+    // Files of the user's own directory (the first one) too: installers rewrite entries in place.
     if (!dirs.isEmpty() && QFileInfo(dirs.first()).isDir()) {
         QDirIterator it(dirs.first(), {QStringLiteral("*.desktop")}, QDir::Files);
         while (it.hasNext())
@@ -581,8 +547,6 @@ QList<AppModel::App> AppModel::scanDesktopFiles()
     QHash<QString, bool> seen;
     const QStringList desktops = currentDesktops();
     watchDirectories(dirs);
-    const QString waydroidIcons = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-        + QStringLiteral("/waydroid/data/icons/");
 
     QList<App> apps;
     for (const QString &dir : dirs) {
@@ -603,19 +567,7 @@ QList<AppModel::App> AppModel::scanDesktopFiles()
                 continue;
             const QFileInfo fi(path);
             const QDateTime born = fi.birthTime().isValid() ? fi.birthTime() : fi.lastModified();
-            App a{e, QString(), QString(), born.isValid() ? born.toMSecsSinceEpoch() : 0, QString(), QString()};
-            a.androidPackage = androidPackageOf(e);
-            if (!a.androidPackage.isEmpty()
-                && (e.icon.isEmpty() || (QFileInfo(e.icon).isAbsolute() && !QFileInfo::exists(e.icon)))) {
-                const QString png = waydroidIcons + a.androidPackage + QStringLiteral(".png");
-                if (QFileInfo::exists(png))
-                    a.entry.icon = png;
-            }
-            if (!a.androidPackage.isEmpty()) {
-                const QString own = m_androidIcons.value(a.androidPackage);
-                if (!own.isEmpty())
-                    a.entry.icon = own;
-            }
+            App a{e, QString(), QString(), born.isValid() ? born.toMSecsSinceEpoch() : 0, QString()};
             a.dynamicIcon = dynamicIconOf(e);
             apps << a;
         }
@@ -629,22 +581,44 @@ QList<AppModel::App> AppModel::scanDesktopFiles()
     return apps;
 }
 
-QString AppModel::androidPackageOf(const DesktopEntry &e)
-{
-    const QStringList argv = e.commandLine();
-    for (qsizetype i = 0; i + 3 < argv.size(); ++i)
-        if (QFileInfo(argv.at(i)).fileName() == QLatin1String("waydroid") && argv.at(i + 1) == QLatin1String("app")
-            && argv.at(i + 2) == QLatin1String("launch"))
-            return argv.at(i + 3);
-    if (e.id.startsWith(QLatin1String("waydroid."), Qt::CaseInsensitive) && e.id.size() > 9)
-        return e.id.mid(9);
-    return {};
-}
-
-bool AppModel::isAndroid(const QString &appId) const
+bool AppModel::isAppImage(const QString &appId) const
 {
     const App *a = find(appId);
-    return a ? !a->androidPackage.isEmpty() : appId.startsWith(QLatin1String("waydroid."), Qt::CaseInsensitive);
+    return a && !a->entry.appImage.isEmpty();
+}
+
+bool AppModel::uninstall(const QString &appId)
+{
+    const App *a = find(appId);
+    if (!a || a->entry.appImage.isEmpty())
+        return false;
+    const QString imageId = a->entry.appImage;
+    // Its windows go first: the files are about to disappear under the running app.
+    if (const int w = windowFor(appId); w >= 0)
+        AppWindowModel::instance()->close(w);
+    const QString tool = qEnvironmentVariableIsEmpty("TESSERA_APPIMAGE_TOOL")
+        ? QStringLiteral("tessera-appimage") : qEnvironmentVariable("TESSERA_APPIMAGE_TOOL");
+    auto *proc = new QProcess(this);
+    proc->setProcessChannelMode(QProcess::MergedChannels);
+    connect(proc, &QProcess::finished, this, [this, proc, appId](int code, QProcess::ExitStatus status) {
+        const bool ok = status == QProcess::NormalExit && code == 0;
+        const QString out = QString::fromUtf8(proc->readAll()).trimmed();
+        const QString message = ok ? QString() : out.section(QLatin1Char('\n'), -1);
+        qCInfo(lcLaunch, "uninstall %s: %s", qPrintable(appId), ok ? "done" : qPrintable(message));
+        proc->deleteLater();
+        if (ok)
+            LaunchSnapshots::instance()->remove(appId);
+        reload();
+        Q_EMIT uninstalled(appId, ok, message);
+    });
+    connect(proc, &QProcess::errorOccurred, this, [this, proc, appId, tool](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart)
+            return;
+        proc->deleteLater();
+        Q_EMIT uninstalled(appId, false, tool + QStringLiteral(" is not installed"));
+    });
+    proc->start(tool, {QStringLiteral("remove"), imageId});
+    return true;
 }
 
 QStringList AppModel::childEnvironment()
@@ -845,8 +819,7 @@ int AppModel::windowFor(const QString &appId) const
             return true;
         if (!a->entry.startupWmClass.isEmpty() && wl.compare(a->entry.startupWmClass, Qt::CaseInsensitive) == 0)
             return true;
-        if (androidMatch(wl, a->androidPackage) > 0)
-            return resolveAppId(pid, wl) == appId;
+        Q_UNUSED(pid)
         return false;
     });
 }
@@ -1052,18 +1025,6 @@ QString AppModel::resolveAppId(qint64 pid, const QString &waylandAppId) const
                 || a.entry.id.endsWith(QLatin1Char('.') + waylandAppId, Qt::CaseInsensitive))
                 return a.entry.id;
         }
-        // Android (Waydroid) windows: the longest package matching the app_id (see the class comment).
-        const App *best = nullptr;
-        int bestLen = 0;
-        for (const App &a : m_apps) {
-            const int len = androidMatch(waylandAppId, a.androidPackage);
-            if (len > bestLen) {
-                best = &a;
-                bestLen = len;
-            }
-        }
-        if (best)
-            return best->entry.id;
     }
     if (m_pidToApp.contains(pid))
         return m_pidToApp.value(pid);

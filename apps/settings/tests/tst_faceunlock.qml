@@ -76,7 +76,6 @@ TestCase {
         PrefsStore.setShellValue("airplaneMode", false)
         BluetoothService.enabled = true
         MobileService.setRadioEnabled(true)
-        AndroidService.mockReset("not-installed")
         AuthClient.mockReset({})
         PrefsStore.setValue("lock.requirePasscodeAfter", 0)
     }

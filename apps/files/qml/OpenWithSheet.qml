@@ -2,7 +2,7 @@ import QtQuick
 import Tessera.Kit
 
 // "Open With": the installed apps that declare the file's type (DesktopApps, the default one
-// first), "Install Android App" for Android packages, and the system default (xdg-open) last.
+// first), "Install App" for AppImages, and the system default (xdg-open) last.
 // The page shows the result: launched(appName) / installRequested().
 Sheet {
     id: sheet
@@ -12,7 +12,8 @@ Sheet {
 
     property string path
     property var apps: []
-    readonly property bool apk: path !== "" && AndroidApps.isApk(path)
+    readonly property bool appImage: path !== "" && AppImageApps.isAppImage(path)
+    readonly property var appImageInfo: appImage ? AppImageApps.info(path) : ({})
 
     signal launched(string appName)
     signal installRequested()
@@ -20,7 +21,7 @@ Sheet {
     function show(p) {
         path = p
         apps = DesktopApps.appsFor(p)
-        present(apps.length + (apk ? 1 : 0) > 4 ? "large" : "medium")
+        present(apps.length + (appImage ? 1 : 0) > 4 ? "large" : "medium")
     }
 
     trailing: NavButton { text: "Cancel"; objectName: "openWithCancel"; onClicked: sheet.dismiss() }
@@ -30,14 +31,15 @@ Sheet {
         topPadding: KitTheme.spacing.m
 
         ListSection {
-            visible: sheet.apk
-            footer: AndroidApps.canInstall ? "" : AndroidApps.statusText
+            visible: sheet.appImage
+            footer: !AppImageApps.available ? AppImageApps.statusText
+                    : (sheet.appImageInfo.compatible === false ? sheet.appImageInfo.message : "")
             ListRow {
-                objectName: "openWithInstallApk"
-                title: "Install Android App"
+                objectName: "openWithInstallApp"
+                title: "Install App"
                 iconName: "arrow-down"
                 iconColor: KitTheme.green
-                enabled: AndroidApps.canInstall && !AndroidApps.installing
+                enabled: AppImageApps.canInstall && sheet.appImageInfo.compatible === true
                 onClicked: {
                     sheet.dismiss()
                     sheet.installRequested()
@@ -77,7 +79,7 @@ Sheet {
         }
 
         ListSection {
-            footer: sheet.apps.length === 0 && !sheet.apk ? "No installed app says it opens this kind of file." : ""
+            footer: sheet.apps.length === 0 && !sheet.appImage ? "No installed app says it opens this kind of file." : ""
             ListRow {
                 objectName: "openWithDefault"
                 title: "Other App…"

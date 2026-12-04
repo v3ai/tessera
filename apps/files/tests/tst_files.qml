@@ -473,8 +473,8 @@ TestCase {
         compare(DesktopApps.appsFor(FilesBackend.home + "/Documents/Handbook.pdf")[0].isDefault, true)
         // text/markdown has its own app list entry and inherits text/plain's.
         verify(DesktopApps.appsFor(FilesBackend.home + "/Documents/Reading list.md").map(a => a.name).indexOf("Text Editor") >= 0)
-        // An Android package is a zip: archive tools may open it (installing is a separate row).
-        compare(DesktopApps.appsFor(FilesBackend.home + "/Downloads/Trail Maps.apk").map(a => a.name), ["Archive Manager"])
+        // An AppImage is a program: no app opens it (installing is a separate row).
+        compare(DesktopApps.appsFor(FilesBackend.home + "/Downloads/Trail Maps.AppImage").map(a => a.name), [])
     }
 
     function test_openWithLaunchesTheChosenApp() {
@@ -525,104 +525,106 @@ TestCase {
         tryCompare(sheet, "presented", false, 3000)
     }
 
-    // ---- Android packages
+    // ---- AppImages
 
-    function openApk() {
+    function openAppImage(name) {
         const nav = openFolderPage(FilesBackend.home + "/Downloads")
         const depth = nav.depth
-        mouseClick(rowNamed(nav, "Trail Maps.apk"))
-        compare(nav.depth, depth + 1, "an APK opens the preview card, not xdg-open")
+        mouseClick(rowNamed(nav, name || "Trail Maps.AppImage"))
+        compare(nav.depth, depth + 1, "an AppImage opens the preview card, not xdg-open")
         settle(nav)
         const page = nav.currentPage
         compare(page.mode, "card")
-        verify(page.isApk)
+        verify(page.isAppImage)
         return page
     }
-
-    function test_apkInstallShowsProgressThenResult() {
-        AndroidApps.setMockState("running")
-        const page = openApk()
-        const button = find(page, "installApkButton")
-        verify(button.visible)
-        verify(button.enabled)
-        verify(!find(page, "androidStatus").visible)
-        mouseClick(button)
-        tryCompare(AndroidApps, "installing", true, 1000)
-        verify(find(page, "installProgress").visible)
-        verify(!button.visible)
-        tryCompare(AndroidApps, "installing", false, 5000)
-        compare(page.installResult, "installed")
-        verify(!find(page, "installProgress").visible)
-        compare(find(page, "androidStatus").text, "Trail Maps is installed.")
-        compare(button.text, "Installed")
-        verify(!button.enabled)
-        tryVerify(() => find(page, "toastText").text === "Trail Maps is installed.")
+    // A copy of the sample AppImage under another name (deleted again by the caller).
+    function copyAppImage(name) {
+        const dir = FilesBackend.home + "/Downloads"
+        compare(FilesBackend.duplicate([dir + "/Trail Maps.AppImage"]), "")
+        compare(FilesBackend.rename(dir + "/Trail Maps copy.AppImage", name), "")
+        return dir + "/" + name
+    }
+    function dropFile(path) {
+        // A new file (modified "now") would lead Recents in later tests.
+        FilesBackend.deletePermanently([path])
+        FilesBackend.removeRecent(path)
     }
 
-    function test_apkInstallFromTheOpenWithSheet() {
-        AndroidApps.setMockState("stopped")         // the service starts Android itself
-        const page = openApk()
+    function test_appImageInstallShowsProgressThenResult() {
+        const page = openAppImage()
+        const button = find(page, "installAppButton")
+        compare(button.text, "Install App")
+        verify(button.visible)
+        verify(button.enabled)
+        verify(!find(page, "installStatus").visible)
+        mouseClick(button)
+        tryCompare(AppImageApps, "installing", true, 1000)
+        verify(find(page, "installProgress").visible)
+        verify(!button.visible)
+        tryCompare(AppImageApps, "installing", false, 5000)
+        compare(page.installResult, "installed")
+        verify(!find(page, "installProgress").visible)
+        compare(find(page, "installStatus").text, "Trail Maps is on your Home Screen.")
+        compare(button.text, "Installed")
+        verify(!button.enabled)
+        tryVerify(() => find(page, "toastText").text === "Trail Maps is on your Home Screen.")
+    }
+
+    function test_appImageInstallFromTheOpenWithSheet() {
+        const page = openAppImage()
         mouseClick(find(page, "openButton"))
         const sheet = find(page, "openWithSheet")
         tryCompare(sheet, "presented", true, 2000)
         wait(300)
-        const row = find(sheet, "openWithInstallApk")
+        const row = find(sheet, "openWithInstallApp")
         verify(row.visible)
         verify(row.enabled)
         mouseClick(row)
-        tryCompare(AndroidApps, "installing", true, 1000)
+        tryCompare(AppImageApps, "installing", true, 1000)
         tryCompare(sheet, "presented", false, 3000)
         tryCompare(page, "installResult", "installed", 5000)
-        AndroidApps.setMockState("running")
     }
 
-    function test_apkInstallFailureIsShown() {
-        AndroidApps.setMockState("running")
-        const dir = FilesBackend.home + "/Downloads"
-        compare(FilesBackend.duplicate([dir + "/Trail Maps.apk"]), "")
-        compare(FilesBackend.rename(dir + "/Trail Maps copy.apk", "Broken Maps.apk"), "")
+    function test_appImageInstallFailureIsShown() {
+        const path = copyAppImage("Broken Maps.AppImage")
         try {
-            const nav = openFolderPage(dir)
-            mouseClick(rowNamed(nav, "Broken Maps.apk"))
-            settle(nav)
-            const page = nav.currentPage
-            mouseClick(find(page, "installApkButton"))
+            const page = openAppImage("Broken Maps.AppImage")
+            mouseClick(find(page, "installAppButton"))
             tryCompare(page, "installResult", "failed", 5000)
-            const status = find(page, "androidStatus")
-            compare(status.text, "The package is damaged.")
+            const status = find(page, "installStatus")
+            compare(status.text, "This AppImage is damaged (no file system after its runtime).")
             compare(status.color, KitTheme.red)
-            verify(find(page, "installApkButton").enabled, "a failed install can be tried again")
-            tryVerify(() => find(page, "toastText").text === "Not installed: The package is damaged.")
+            verify(find(page, "installAppButton").enabled, "a failed install can be tried again")
+            tryVerify(() => find(page, "toastText").text.indexOf("Not installed: This AppImage is damaged") === 0)
         } finally {
-            // A new file (modified "now") would lead Recents in later tests.
-            FilesBackend.deletePermanently([dir + "/Broken Maps.apk"])
-            FilesBackend.removeRecent(dir + "/Broken Maps.apk")
+            dropFile(path)
         }
     }
 
-    function test_apkWithoutAndroidSaysSo() {
-        AndroidApps.setMockState("")               // no service on this phone
-        const page = openApk()
-        const button = find(page, "installApkButton")
-        verify(!button.enabled)
-        const status = find(page, "androidStatus")
-        verify(status.visible)
-        compare(status.text, "Android apps unavailable")
-        mouseClick(button)
-        verify(!AndroidApps.installing)
-        // The sheet offers the row, disabled, with the reason underneath.
-        mouseClick(find(page, "openButton"))
-        const sheet = find(page, "openWithSheet")
-        tryCompare(sheet, "presented", true, 2000)
-        wait(300)
-        verify(!find(sheet, "openWithInstallApk").enabled)
-        mouseClick(find(sheet, "openWithCancel"))
-        tryCompare(sheet, "presented", false, 3000)
-        AndroidApps.setMockState("not-installed")
-        compare(status.text, "Android apps are not set up. Turn them on in Settings.")
-        AndroidApps.setMockState("running")
-        verify(button.enabled)
-        verify(!status.visible)
+    // The music player's release AppImage is built for PCs: the card says so before any install.
+    function test_appImageForAnotherComputerSaysSo() {
+        const path = copyAppImage("Maps-x86_64.AppImage")
+        try {
+            const page = openAppImage("Maps-x86_64.AppImage")
+            const button = find(page, "installAppButton")
+            verify(!button.enabled)
+            const status = find(page, "installStatus")
+            verify(status.visible)
+            verify(status.text.indexOf("built for x86-64 PCs") >= 0, status.text)
+            mouseClick(button)
+            verify(!AppImageApps.installing)
+            // The sheet offers the row, disabled, with the reason underneath.
+            mouseClick(find(page, "openButton"))
+            const sheet = find(page, "openWithSheet")
+            tryCompare(sheet, "presented", true, 2000)
+            wait(300)
+            verify(!find(sheet, "openWithInstallApp").enabled)
+            mouseClick(find(sheet, "openWithCancel"))
+            tryCompare(sheet, "presented", false, 3000)
+        } finally {
+            dropFile(path)
+        }
     }
 
     function test_iconViewAndSort() {

@@ -122,11 +122,13 @@ ScrollPhysics { id: sp; viewportSize: list.height; maximum: list.contentHeight -
 - `AppModel` lists every installed application (`$XDG_DATA_HOME` + `$XDG_DATA_DIRS` `applications/`,
   NoDisplay/Hidden/TryExec, OnlyShowIn/NotShowIn against `$XDG_CURRENT_DESKTOP` + "Tessera") and
   watches the directories (also not-yet-existing ones and subdirectories): installs appear live, an
-  unchanged rescan keeps the model. Waydroid entries (`waydroid.<package>.desktop`,
-  `Exec=waydroid app launch <package>`) get `isAndroid` / `androidPackage` roles, their icon falls back
-  to `~/.local/share/waydroid/data/icons/<package>.png`, and Android windows map back by app_id
-  prefix (`waydroid.<package>`, `<package>`, either followed by `.`/`/`/`:`; longest package wins).
-  `AppWindowModel` has `isAndroid` too.
+  unchanged rescan keeps the model. Entries written by `tessera-appimage` carry the key `X-Tessera-AppImage=<id>`
+  (read by `DesktopEntry`); they get `isAppImage` / `appImageId` roles, and `AppWindowModel` has
+  `isAppImage` too (`protectContainerClient`: processes in a container get their windows closed,
+  never signalled). `Q_INVOKABLE isAppImage(appId)` tells whether an app is one, and
+  `uninstall(appId)` (the Home Screen's "Delete App") closes its window, runs
+  `$TESSERA_APPIMAGE_TOOL` (default `tessera-appimage`) `remove <id>`, removes the app's launch
+  snapshots, reloads the model and emits `uninstalled(appId, ok, message)`.
 - Launch audit + shutdown safeguard: every process the shell starts is logged at info level
   (`tessera.launch`: `tessera: launch <desktop id> pid <pid>: <argv>`). `LaunchGuard` refuses
   poweroff/reboot/halt/suspend commands (also behind env, `sh -c`, sudo-style and terminal wrappers,
@@ -134,7 +136,7 @@ ScrollPhysics { id: sp; viewportSize: list.height; maximum: list.contentHeight -
   `launchFailed("refused: ...")`, nothing started. Only the power module's slider powers off (logind).
   C++ modules start helpers with `AppModel::startCommand(argv)` (guarded and logged) rather than QProcess.
 - Single instance: `launch()` activates the app's window when one exists (`windowFor(appId)`: desktop
-  id, app_id == id or `StartupWMClass`, Android prefix), and does not start a second process while
+  id, app_id == id or `StartupWMClass`), and does not start a second process while
   the first is still starting (alive, no window, younger than `pendingLaunchMs`, 20 s).
 - App icon appearances: `AppIcon.appearance` ("default" / "dark" / "tinted", bound to
   `LiveSettings.iconStyle`: "auto" follows `ShellState.darkMode`, "light" = default) and `tint`
@@ -177,7 +179,7 @@ tst_contrast (WCAG ratios of labels on every background), tst_edgeswipearea (geo
 ranges, arbitration, axis lock, rest rule, touch), tst_springvalue (physics, rest rule, reduce
 motion, instant switch, VelocityTracker), tst_scrollphysics (coast, curve, rubber band, edge
 bounce, catch), tst_shapes (continuous corner geometry), tst_launch (launch guard table, refused launches, audit
-log, still-starting rule, Waydroid entries and window mapping, XDG_CURRENT_DESKTOP, live directory
+log, still-starting rule, AppImage entries (roles, window mapping, `uninstall` with a fake tool), XDG_CURRENT_DESKTOP, live directory
 watching), tst_singleinstance (real tessera-testclient processes on an in-process compositor:
 second launch activates, double tap, StartupWMClass), tst_appicons (dark/tinted variants and
 fallbacks, generated tiles, calendar date tile, mock artwork), tst_appmodel (.desktop parsing incl.

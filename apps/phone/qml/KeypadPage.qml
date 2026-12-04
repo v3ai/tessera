@@ -18,19 +18,24 @@ Item {
     // The number stays on screen until the call screen covers it.
     property bool clearWhenCovered: false
 
+    // Digit and delete ticks follow Settings > Keyboard > Keyboard Haptics (default off).
+    function _keyTick() {
+        if (KitSettings.keyboardHaptics)
+            KitHaptics.selection()
+    }
     function type(d) {
         page.number += d
     }
     function backspace() {
         if (page.number.length > 0) {
             page.number = page.number.slice(0, -1)
-            KitHaptics.selection()
+            page._keyTick()
         }
     }
     function press(d) {
         if (app)
             app.engine.playTone(d)       // the local tone hook; the keypad tab never sends DTMF
-        KitHaptics.selection()
+        _keyTick()
         type(d)
     }
     function paste(text) {

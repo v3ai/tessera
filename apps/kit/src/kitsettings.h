@@ -12,7 +12,7 @@
 // $XDG_CONFIG_HOME/tessera/shell.conf (INI); apps read `darkMode` and
 // `reduceMotion` from there and follow changes live. The shared settings.json
 // (written by the Settings app) supplies `display.textSize`, the `accessibility.*`
-// display options and `sound.haptics`, also followed live.
+// display options, `sound.haptics` and `keyboard.haptics`, also followed live.
 //
 // Overrides, strongest first:
 //   darkOverride property (tests, gallery toggle)   -1 follow / 0 light / 1 dark
@@ -68,7 +68,18 @@ class KitSettings : public QObject
     // Settings > Display > Accent (appearance.accent): blue, purple, pink, red, orange, yellow, green, gray.
     Q_PROPERTY(QString accent READ accent NOTIFY accentChanged)
     Q_PROPERTY(bool hapticsEnabled READ hapticsEnabled NOTIFY hapticsEnabledChanged)
+    // Settings > Keyboard > Keyboard Haptics (`keyboard.haptics`, default off): key ticks of keypads.
+    Q_PROPERTY(bool keyboardHaptics READ keyboardHaptics NOTIFY hapticsEnabledChanged)
     Q_PROPERTY(bool mock READ mock CONSTANT)
+    // The app's first frame is on screen (and 100 ms have passed). The moment to build what the
+    // first screen does not show: other tabs, content below the fold, neighbouring pages.
+    //   Loader { active: visible || KitSettings.startupDone }
+    //   Timer { running: KitSettings.startupDone && ...; ... }      // to stagger several
+    // Counted from the first frame the first Qt Quick window of the process swaps, not from
+    // the creation of the UI: on a slow device the two are far apart, and work started by a
+    // plain timer would land before the first frame. Also true 3 s after the window was first
+    // exposed if no frame came (a window that never renders must not keep content unbuilt).
+    Q_PROPERTY(bool startupDone READ startupDone NOTIFY startupDoneChanged)
     // {top, right, bottom, left} in window units (see above).
     Q_PROPERTY(QVariantMap safeArea READ safeArea NOTIFY safeAreaChanged)
     // The insets come from the shell (or an override): the window covers the whole screen.
@@ -102,11 +113,17 @@ public:
     bool differentiateWithoutColor() const { return m_dwc; }
     QString accent() const { return m_accent; }
     bool hapticsEnabled() const { return m_haptics; }
+    bool keyboardHaptics() const { return m_keyboardHaptics; }
     // sound.haptics as last read by any KitSettings of this process (true until one was created).
     static bool systemHaptics();
     // instantAnimations of any KitSettings of this process (KitSpring reads it without an engine).
     static bool systemInstantAnimations();
     bool mock() const { return m_mock; }
+    bool startupDone() const { return m_startupDone; }
+    // Tests: start over (false until the next frame of a window), to check what a first
+    // frame builds in a process that has drawn many.
+    Q_INVOKABLE void restartStartup();
+    bool eventFilter(QObject *watched, QEvent *event) override;
     QString configFile() const { return m_file; }
     QVariantMap safeArea() const;
     bool edgeToEdge() const { return m_edgeToEdge; }
@@ -152,6 +169,7 @@ Q_SIGNALS:
     void accentChanged();
     void safeAreaChanged();
     void statusBarStyleChanged();
+    void startupDoneChanged();
 
 private:
     void reloadJson();
@@ -175,6 +193,7 @@ private:
     bool m_dwc = false;
     QString m_accent = QStringLiteral("blue");
     bool m_haptics = true;
+    bool m_keyboardHaptics = false;
     bool m_fileDark = false;
     bool m_reduceMotion = false;
     bool m_instant = false;
@@ -188,6 +207,11 @@ private:
     bool m_shellLinked = false; // talks to the shell over D-Bus
     QString m_barStyle;
     int m_barReports = 0;
+    bool m_startupDone = false;
+    bool m_startupWatched = false;
+    int m_startupGeneration = 0;
+    void finishStartup();
+    void watchStartup(class QQuickWindow *window);
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
 };

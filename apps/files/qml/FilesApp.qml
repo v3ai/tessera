@@ -9,17 +9,24 @@ Item {
     id: root
 
     property int tab: 1                     // 0 Recents, 1 Browse, 2 Search
-    readonly property Item currentStack: tab === 0 ? recentsStack : (tab === 2 ? searchStack : browseStack)
-    readonly property Item topPage: currentStack.currentPage   // (not "currentPage": tests treat that as a stack)
+    readonly property Item currentStack: tab === 0 ? recentsStackLoader.item : (tab === 2 ? searchStackLoader.item : browseStack)
+    readonly property Item topPage: currentStack ? currentStack.currentPage : null   // (not "currentPage": tests treat that as a stack)
     readonly property bool tabsHidden: topPage !== null && topPage.hidesTabBar === true
     readonly property real tabsHeight: KitTheme.tabBarHeight + KitTheme.safeBottom
 
-    NavigationStack {
-        id: recentsStack
-        objectName: "recentsStack"
+    Loader {
+        id: recentsStackLoader
         anchors.fill: parent
         visible: root.tab === 0
-        initialItem: Component { RecentsPage { bottomInset: root.tabsHeight } }
+        // Built when first shown, or right after the app's first frame, and kept from then on.
+        readonly property bool due: visible || KitSettings.startupDone
+        onDueChanged: if (due) active = true
+        Component.onCompleted: if (due) active = true
+        active: false
+        sourceComponent: NavigationStack {
+            objectName: "recentsStack"
+            initialItem: Component { RecentsPage { bottomInset: root.tabsHeight } }
+        }
     }
     NavigationStack {
         id: browseStack
@@ -29,12 +36,19 @@ Item {
         initialItem: Component { BrowsePage { bottomInset: root.tabsHeight } }
     }
 
-    NavigationStack {
-        id: searchStack
-        objectName: "searchStack"
+    Loader {
+        id: searchStackLoader
         anchors.fill: parent
         visible: root.tab === 2
-        initialItem: Component { SearchPage { bottomInset: root.tabsHeight } }
+        // Built when first shown, or right after the app's first frame, and kept from then on.
+        readonly property bool due: visible || KitSettings.startupDone
+        onDueChanged: if (due) active = true
+        Component.onCompleted: if (due) active = true
+        active: false
+        sourceComponent: NavigationStack {
+            objectName: "searchStack"
+            initialItem: Component { SearchPage { bottomInset: root.tabsHeight } }
+        }
     }
 
     TabBar {

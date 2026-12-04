@@ -98,7 +98,7 @@ output pixels, so Qt's built-in maximize answer matches our size.
     `SafeArea(appId)` for a Kit app the shell did not start (`shell/src/appbus.h`).
     Kit turns them into `KitSettings.safeArea` and the inherited `KitSafeArea`
     attached property its chrome reads.
-  - **Every other client** (GTK/Qt desktop apps, Android, X11) has no way to
+  - **Every other client** (GTK/Qt desktop apps, AppImages, X11) has no way to
     learn a safe area over xdg-shell, so it keeps the app area below the status
     bar (`Theme.appArea`, 393x807 pt) and extends under the home indicator. The
     shell fills the strip above it with the colour of the client's top edge
@@ -245,7 +245,6 @@ app apply live and each property writes only its own key. Other Settings keys: `
  30 appswitcher         Tessera.AppSwitcher  home indicator, home/switcher gestures
  25 search              Tessera.Search
   0 underlay            ── Backdrops.underlay: the source blurred by Materials ──
-      21 android        Tessera.Android      (AndroidLaunchSplash)
       20 appwindows     Tessera.AppSwitcher (AppWindowLayer)
       10 homescreen     Tessera.HomeScreen
        0 wallpaper      Tessera.Wallpaper    (Backdrops.wallpaper)

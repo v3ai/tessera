@@ -50,7 +50,7 @@ Item {
     function _activateIfCurrent() { if (current) activate() }
     property var profiles: null
     property var store: null
-    property real topInset: 0                 // status bar height when the page runs under it
+    property real topInset: 0                 // status bar height: pages start below it
     property real bottomInset: 0             // collapsed address bar + home indicator
     property real zoomFactor: 1               // per-host text size (1 = 100 %)
     property bool desktopMode: false          // per-host desktop user agent
@@ -166,6 +166,7 @@ Item {
         }
     }
     Binding { target: loader.item; property: "bottomInset"; value: tab.bottomInset; when: loader.item !== null }
+    Binding { target: loader.item; property: "topInset"; value: tab.topInset; when: loader.item !== null }
     Binding { target: loader.item; property: "profiles"; value: tab.profiles; when: loader.item !== null }
     Binding { target: loader.item; property: "zoomFactor"; value: tab.zoomFactor; when: loader.item !== null }
     Binding { target: loader.item; property: "desktopMode"; value: tab.desktopMode; when: loader.item !== null }

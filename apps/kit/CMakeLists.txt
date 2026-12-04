@@ -39,7 +39,8 @@ endif()
 
 target_include_directories(tessera_kit PUBLIC "$<BUILD_INTERFACE:${src}/src>")
 # QuickControls2 only for QQuickAttachedPropertyPropagator (Elevation); no Controls style is loaded.
-target_link_libraries(tessera_kit PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus)
+target_link_libraries(tessera_kit PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus
+    PRIVATE tessera_appimage)  # AppImageApps: installing AppImages from Files and Browser
 
 install(TARGETS tessera_kit LIBRARY DESTINATION "${TESSERA_INSTALL_LIBDIR}")
 install(TARGETS tessera_kitplugin LIBRARY DESTINATION "${TESSERA_INSTALL_QMLDIR}/Tessera/Kit")

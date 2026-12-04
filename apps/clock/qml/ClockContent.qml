@@ -13,6 +13,17 @@ Item {
     function ringAlarm(id) { AlarmManager.ringAlarm(id) }
     function ringTimer(title) { AlarmManager.ringTimer(title) }
 
+    // Only the tab on screen is built before the first frame. The others follow one by one
+    // right after it (a tab that is opened earlier is built at that moment), so their state is
+    // there without delaying the start: the timers page restores running countdowns.
+    property int _built: 0
+    Timer {
+        interval: 120
+        repeat: true
+        running: KitSettings.startupDone && win._built < 3
+        onTriggered: win._built += 1
+    }
+
     Item {
         id: pages
         anchors.left: parent.left
@@ -26,23 +37,44 @@ Item {
             visible: tabs.currentIndex === 0
             initialItem: Component { WorldClockPage { } }
         }
-        NavigationStack {
-            objectName: "alarmStack"
+        Loader {
             anchors.fill: parent
             visible: tabs.currentIndex === 1
-            initialItem: Component { AlarmsPage { } }
+            // Built when first shown or when its turn comes, and kept from then on.
+            readonly property bool due: visible || win._built >= 1
+            onDueChanged: if (due) active = true
+            Component.onCompleted: if (due) active = true
+            active: false
+            sourceComponent: NavigationStack {
+                objectName: "alarmStack"
+                initialItem: Component { AlarmsPage { } }
+            }
         }
-        NavigationStack {
-            objectName: "stopwatchStack"
+        Loader {
             anchors.fill: parent
             visible: tabs.currentIndex === 2
-            initialItem: Component { StopwatchPage { } }
+            // Built when first shown or when its turn comes, and kept from then on.
+            readonly property bool due: visible || win._built >= 2
+            onDueChanged: if (due) active = true
+            Component.onCompleted: if (due) active = true
+            active: false
+            sourceComponent: NavigationStack {
+                objectName: "stopwatchStack"
+                initialItem: Component { StopwatchPage { } }
+            }
         }
-        NavigationStack {
-            objectName: "timerStack"
+        Loader {
             anchors.fill: parent
             visible: tabs.currentIndex === 3
-            initialItem: Component { TimersPage { } }
+            // Built when first shown or when its turn comes, and kept from then on.
+            readonly property bool due: visible || win._built >= 3
+            onDueChanged: if (due) active = true
+            Component.onCompleted: if (due) active = true
+            active: false
+            sourceComponent: NavigationStack {
+                objectName: "timerStack"
+                initialItem: Component { TimersPage { } }
+            }
         }
     }
 

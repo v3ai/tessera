@@ -44,7 +44,7 @@ class QDBusMessage;
 //     whenever they change (the keyboard replaces the bottom inset while it is up), and the method
 //     org.tessera.Shell1.SafeArea(s appId) for a Kit app started without the variable
 //     (shell/src/appbus.h).
-// Every other client (GTK/Qt desktop apps, Android, X11) keeps the app area below the status bar
+// Every other client (GTK/Qt desktop apps, AppImages, X11) keeps the app area below the status bar
 // (windowSize); the shell fills the strip above it with the colour of the client's top edge
 // (`topColor`, sampled by EdgeColorSampler in AppSurfaceView).
 //
@@ -65,7 +65,7 @@ class QDBusMessage;
 // Roles: windowId, appId (desktop id when resolvable), waylandAppId, title, name,
 //        pid, surface, shellSurface (XdgSurface), toplevel, active (root on screen),
 //        focused, parentWindowId (-1 = app window), rootWindowId, fullscreen,
-//        mock, color, isAndroid (a Waydroid app window, AppModel.isAndroid),
+//        mock, color, isAppImage (AppModel.isAppImage of its app),
 //        edgeToEdge (configured full screen, see above), topColor (sampled colour of the client's
 //        top edge, invalid until sampled; mock windows: their tint), barStyle ("dark" | "light";
 //        mock Kit windows report the one legible over their tint)
@@ -118,7 +118,7 @@ public:
         ParentWindowIdRole,
         RootWindowIdRole,
         FullscreenRole,
-        IsAndroidRole,
+        IsAppImageRole,
         EdgeToEdgeRole,
         TopColorRole,
         BarStyleRole,
@@ -171,26 +171,21 @@ public:
     // still has other windows is never signalled: when such a window ignores close(), it is only
     // dropped from the model.
     //
-    // The same holds for Android: every Android window belongs to one client, Waydroid's
-    // display service (the hardware composer inside the container), and that process runs
-    // under the session user's own uid, so a signal from the shell does reach it. Ending it
-    // restarts Android's whole display stack and with it every Android app. A client is taken
-    // for that (and marked shared by itself) when one of its windows has an Android app id
-    // ("waydroid.<package>", "Waydroid") or when its process lives in another PID namespace
-    // (a container: processInContainer()).
+    // The same holds for a client whose process lives in another PID namespace (a container:
+    // processInContainer()): it may serve the windows of everything inside the container, so it
+    // is marked shared by itself. (AppImages run in a sandbox that shares our PID namespace:
+    // they are ordinary clients.)
     Q_INVOKABLE void close(int windowId);
     Q_INVOKABLE void closeAll();
     // Mark a client process as shared (the shell does this for xwayland-satellite).
     Q_INVOKABLE void setSharedClientPid(qint64 pid, bool shared);
     Q_INVOKABLE bool isSharedClientPid(qint64 pid) const { return m_sharedPids.contains(pid); }
-    // True when process `pid` runs in a PID namespace below ours (LXC: Waydroid). Read from the
+    // True when process `pid` runs in a PID namespace below ours (a container). Read from the
     // "NSpid:" line of /proc/<pid>/status, which lists one pid per nested namespace and is
     // readable for every process. False when the process is gone or the kernel has no such line.
     static bool processInContainer(qint64 pid);
     // The same from the text of a /proc/<pid>/status file (tests).
     static bool nestedPidNamespace(const QByteArray &procStatus);
-    // An app id only Waydroid's windows carry.
-    static bool isAndroidWindowAppId(const QString &waylandAppId);
     // Idle inhibit of a mock window (stands in for a client's zwp_idle_inhibitor_v1).
     Q_INVOKABLE void setIdleInhibit(int windowId, bool inhibit);
     // Sampled colour of a window's top edge (AppSurfaceView); an invalid colour forgets it.
@@ -306,7 +301,7 @@ private:
     void hookAppModel();
     int m_killTimeoutMs = 3000;
     QSet<qint64> m_sharedPids;
-    void protectAndroidClient(qint64 pid, const QString &waylandAppId);
+    void protectContainerClient(qint64 pid);
     int m_idleInhibitors = 0;
     QPointer<QWaylandCompositor> m_compositor;
     BusSender m_busSender;

@@ -220,7 +220,11 @@ PhoneTestCase {
         key(r, "7")
         compare(r.engine.lastTone, "7")
         compare(r.engine.dtmf, "")                    // the keypad tab never sends DTMF
+        compare(KitHaptics.eventCount, 0)             // Keyboard Haptics is off by default
+        KitSettings.setOverride("keyboard.haptics", true)
+        key(r, "8")
         compare(KitHaptics.lastEvent, "selection")
+        KitSettings.setOverride("keyboard.haptics", null)
     }
 
     function test_callButtonDialsShowsCallScreenAndLogsTheCall() {

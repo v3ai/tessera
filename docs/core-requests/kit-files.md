@@ -121,19 +121,9 @@ tab bar's trailing search circle that focuses a bottom field (2.6). *Why*: the F
 (4.7). *Workaround*: a third plain tab with the field at the top and the token as a chip under it
 with a tap-to-remove.
 
-## 17. Android: org.tessera.Android1 on the session bus (APK install)
+## 17. Android: org.tessera.Android1 on the session bus (APK install) (removed)
 
-*What*: the Files app installs `.apk` files through `org.tessera.Android1` at
-`/org/tessera/Android1` on the session bus: it reads the `State` property, listens to
-`StateChanged(s)` and `org.freedesktop.DBus.Properties.PropertiesChanged`, and calls
-`InstallApk(s path) -> (b ok, s message)` (10 minute timeout). It treats `stopped` and `starting`
-as installable (the service is expected to start the session itself) and shows a one-line reason
-for `""`/`unsupported` ("Android apps unavailable"), `not-installed`, `installing` and `error`.
-*Why*: "Install Android App" on the preview card and in the Open With sheet. *Needs*: the service
-(modules/android) to own the name on the session bus and to emit `StateChanged` on every change;
-`message` on success should name the app ("Trail Maps is installed.") because Files shows it
-verbatim. *Mock*: `AndroidApps` has an in-process stand-in (`TESSERA_MOCK=1`,
-`TESSERA_FAKE_ANDROID_STATE`).
+Removed: Android (Waydroid) support was dropped in favour of AppImages (tools/appimage/README.md).
 
 ## 18. Kit: icons from the freedesktop icon theme for app rows
 

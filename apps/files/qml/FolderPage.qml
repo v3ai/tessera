@@ -37,8 +37,7 @@ Page {
         }
         if (renamingPath !== "")
             return
-        // An Android package is a zip too, but tapping it offers to install it (preview card).
-        if (FilesBackend.kindOf(itemPath) === "archive" && !isTrash && !AndroidApps.isApk(itemPath)) {
+        if (FilesBackend.kindOf(itemPath) === "archive" && !isTrash) {
             if (!FilesBackend.expand(itemPath)) {
                 errorAlert.message = "There is no program to open archives on this phone."
                 errorAlert.present()

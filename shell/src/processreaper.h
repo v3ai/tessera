@@ -24,12 +24,9 @@ class AppWindowModel;
 // every signal).
 //
 // Also never touched: a client the window model calls shared, and a process in
-// another PID namespace. Both are Waydroid's display service (Android's hardware
-// composer): one process inside the container that owns every Android window and
-// runs under the session user's uid, so our signals reach it. When the last
-// Android window closed, the reaper used to end it, which restarts Android's
-// display stack and takes every running Android app with it, again and again
-// (0.3.7). Checked when the window goes and again before each signal.
+// another PID namespace (a container's display service may own the windows of
+// everything inside it; ending it would take all of them down). Checked when the
+// window goes and again before each signal.
 class ProcessReaper : public QObject
 {
     Q_OBJECT

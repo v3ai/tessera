@@ -192,15 +192,31 @@ Item {
                         stickY: view.stickFor(y)
                         onDayClicked: (day) => view.detailRequested("conditions", day)
                     }
-                    DetailTiles {
-                        objectName: "detailTiles"
+                    // The detail tiles are below the fold of every phone and are the most expensive
+                    // part of the page (dials, ticks, a canvas): they are built right after the
+                    // first frame, or as soon as the page is scrolled. The space is reserved, so
+                    // nothing moves when they arrive.
+                    Item {
+                        id: tilesSlot
                         width: parent.width
-                        fc: view.fc
-                        nowLocal: view.nowLocal
-                        imperial: view.imperial
-                        fill: view.cardFill
-                        stickY: view.stickFor(y)
-                        onTileClicked: (metric) => view.detailRequested(metric, 0)
+                        // (A fresh item has no height until its Flow is laid out.)
+                        height: tilesLoader.item && tilesLoader.item.height > 0 ? tilesLoader.item.height
+                                                                                : 5 * (width - 12) / 2 + 4 * 12
+                        Loader {
+                            id: tilesLoader
+                            objectName: "detailTilesLoader"
+                            active: KitSettings.startupDone || view.scrollY > 0
+                            sourceComponent: DetailTiles {
+                                objectName: "detailTiles"
+                                width: tilesSlot.width
+                                fc: view.fc
+                                nowLocal: view.nowLocal
+                                imperial: view.imperial
+                                fill: view.cardFill
+                                stickY: view.stickFor(tilesSlot.y)
+                                onTileClicked: (metric) => view.detailRequested(metric, 0)
+                            }
+                        }
                     }
                     KitText {
                         objectName: "attribution"

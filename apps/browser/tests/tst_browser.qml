@@ -81,6 +81,19 @@ TestCase {
         compare(find(r, "tabCount").text, "2")
     }
 
+    // The status bar belongs to the shell (its touches pull down Notification / Control Center):
+    // a page's own top bar, e.g. a site's search field, must start below it.
+    function test_pageStartsBelowTheStatusBar() {
+        KitSettings.setOverride("safeArea", "44,0,34,0")
+        const r = make()
+        compare(KitTheme.safeTop, 44)
+        const page = r.currentTab.engine
+        compare(page.topInset, KitTheme.safeTop)
+        const flick = find(page, "pageFlick")
+        compare(flick.mapToItem(r, 0, 0).y, KitTheme.safeTop)
+        KitSettings.setOverride("safeArea", null)
+    }
+
     function test_typingAnAddressLoadsItAndRecordsHistory() {
         const r = make()
         const before = r.store.historyCount
@@ -748,6 +761,29 @@ TestCase {
         verify(d.path.startsWith(BrowserEnv.downloadsDir))
         compare(d.name, "pruning-in-march.txt")
         tryVerify(() => find(r, "toastText").text.indexOf("Downloaded") === 0, 1000)
+    }
+
+    // A downloaded AppImage offers to become an app; one built for PCs is explained instead.
+    function test_downloadedAppImageOffersInstall() {
+        const r = make()
+        r._downloaded("Tune.AppImage", "/nonexistent/Downloads/Tune.AppImage", 1000, true)
+        const alert = find(r, "installAlert")
+        tryVerify(() => alert.presented, 2000)
+        compare(alert.title, "Install “Tune”?")
+        compare(alert.actions.length, 2)
+        alert.triggered(1)
+        tryCompare(AppImageApps, "installing", true, 1000)
+        tryCompare(AppImageApps, "installing", false, 5000)
+        tryVerify(() => find(r, "toastText").text === "Tune is on your Home Screen.", 2000)
+        alert.dismiss()
+        tryVerify(() => !alert.presented, 2000)
+
+        r._downloaded("Maps-x86_64.AppImage", "/nonexistent/Downloads/Maps-x86_64.AppImage", 1000, true)
+        tryVerify(() => alert.presented, 2000)
+        compare(alert.title, "This App Can’t Run on This Phone")
+        verify(alert.message.indexOf("built for x86-64 PCs") >= 0, alert.message)
+        compare(alert.actions.length, 1)
+        alert.dismiss()
     }
 
     function test_privateDownloadsStayOutOfTheLibrary() {

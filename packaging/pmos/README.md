@@ -11,11 +11,11 @@ Two source packages:
   weather; each depends on `tessera-kit` plus its own runtime deps),
   `tessera-app-bash` (the terminal, below; noarch, depends on `bash`, `foot`,
   `font-dejavu`), `tessera-face` (face unlock engine and models, below),
-  `tessera-android` (Waydroid, below) and `tessera-dev-apps` (Kit Gallery, app template; nothing
-  depends on it). calendar and contacts are `DEV` in their CMakeLists, so the
+  `tessera-appimage` (AppImage support, below) and `tessera-dev-apps` (Kit Gallery, app template;
+  nothing depends on it). calendar and contacts are `DEV` in their CMakeLists, so the
   build passes `-DTESSERA_INSTALL_DEV_APPS=ON`.
 - `postmarketos-ui-tessera/` - the pmOS UI meta package: depends on `tessera`, the 16
-  `tessera-app-*` packages, `tessera-face`, `tessera-android`, the system services it
+  `tessera-app-*` packages, `tessera-face`, the system services it
   talks to (NetworkManager, ModemManager, BlueZ, upower, feedbackd, iio-sensor-proxy,
   callaudiod, PipeWire/WirePlumber), `xdg-desktop-portal` + `xdg-desktop-portal-gtk`
   and `xwayland-satellite` + `xwayland`. It starts the
@@ -126,102 +126,62 @@ as `LICENSE-yunet`/`LICENSE-sface` next to the models and in
 If the daemon was not built, `abuild` prints a warning and the package carries only the
 models and unit.
 
-## Android apps: tessera-android
+## AppImages: tessera-appimage and tessera-appimage-runtime
 
-Depends on `waydroid`, `waydroid-systemd`, `waydroid-nftrules`, `waydroid-sensors`,
-`waydroid-sensors-systemd` and `lxc`, and enables `waydroid-container.service`
-(preset + post-install; OpenRC: `rc-update add waydroid-container`). The container
-service waits until Waydroid is initialised.
+AppImages are glibc programs and postmarketOS is musl, so apps run in a small Debian trixie
+(glibc) system through bubblewrap. Two packages (tools/appimage/README.md has the behaviour):
 
-**Android works out of the box.** The Android system is in the image, as the separate
-package `tessera-android-images` (next section), and `tessera-android` initialises
-Waydroid from it at first boot:
+- `tessera-appimage`, a subpackage of `tessera` (`appimage()` in `tessera/APKBUILD`): the
+  `tessera-appimage` CLI (install, remove, list, info, run). Depends on `bubblewrap`,
+  `squashfs-tools` and `tessera-appimage-runtime`. Apps are installed per user under
+  `$XDG_DATA_HOME/tessera/appimages/<id>` with a desktop entry carrying `X-Tessera-AppImage=<id>`.
+  `squashfs-tools` is also a `checkdepends` of `tessera` (the ctest label `appimage`,
+  `tst_appimage`, builds and unpacks small AppImages).
+- `tessera-appimage-runtime`, its own aport (aarch64, data only: `!check !strip !tracedeps`):
+  the runtime unpacked to `/usr/lib/tessera/appimage-runtime`. Nothing in it runs by itself; the
+  CLI mounts it as `/usr`, `/etc`, `/bin` and `/lib` of each app and binds the phone's `/dev`,
+  `/sys`, `/proc`, `$HOME`, `$XDG_RUNTIME_DIR` (Wayland, audio, D-Bus), fonts and network config.
 
-- `tessera-android-init.service` (OpenRC: `/etc/init.d/tessera-android-init`), enabled by
-  the preset and post-install, ordered `Before=waydroid-container.service`, runs
-  `/usr/libexec/tessera/tessera-android-setup firstboot` when
-  `/var/lib/waydroid/waydroid.cfg` does not exist and the packaged images do. That is
-  `waydroid init` with the images used where they are: a few seconds, no network,
-  nothing unpacked. A failure does not stop the boot.
-- If that did not happen, the shell runs the same offline setup at session start
-  (`pkexec ... tessera-android-setup vanilla`, once per session; modules/android).
-- F-Droid has its launcher from the first boot; the shell installs the packaged APK into
-  Android the first time Android runs (opening F-Droid: boot, install, open, with the
-  launch splash saying which).
-- Nothing Android runs until an Android app is opened, and the session stops five
-  minutes after the last Android window closed.
+`postmarketos-ui-tessera` depends on `tessera-appimage`, so every image can install AppImages.
 
-Settings > Android Apps still does everything by hand through
+The shell is not touched: AppImage apps are ordinary Wayland (or Xwayland) clients and the shell
+protects their processes through `AppWindowModel::protectContainerClient`. The shell also offers
+the KDE server-decoration protocol (`shell/src/serverdecoration.*`) so GTK 3 apps drop their
+client-side title bar (`TESSERA_SERVER_DECORATION=0` disables it).
+
+### The runtime tarball
+
+`packaging/appimage-runtime/build-runtime.sh --arch arm64 OUT.tar.zst` builds it with
+mmdebstrap (a foreign architecture needs qemu-user binfmt; without newuidmap run it as root with
+`MMDEBSTRAP_MODE=root sudo -E`): GTK 3, Mesa, Wayland/X11 client libraries, ALSA through
+PulseAudio/PipeWire, NSS, fonts configuration, GStreamer and what Electron and Flutter apps load.
+
+The APKBUILD downloads `tessera-appimage-runtime-<pkgver>-aarch64.tar.zst` from the GitHub
+release asset `appimage-runtime-<pkgver>` (`pkgver` is the build date, yyyymmdd). To update:
+build the tarball, name it with the new date, set `pkgver` and reset `pkgrel`, upload the file as
+the asset of a release called `appimage-runtime-<yyyymmdd>`, then run
+`pmbootstrap checksum tessera-appimage-runtime`.
+
+To build without a release (before the asset exists, or offline):
 
 ```sh
-pkexec /usr/libexec/tessera/tessera-android-setup vanilla   # or gapps
+TESSERA_APPIMAGE_RUNTIME_TARBALL=/path/to/runtime.tar.zst packaging/pmos/build-local.sh
 ```
 
-`vanilla` uses the packaged images when they are installed (offline; images an earlier
-download left in `/var/lib/waydroid/images` are deleted), else downloads them. `gapps`
-(Android with Google apps) is always a download to `/var/lib/waydroid/images`: Google's
-apps cannot be redistributed, so they are never in a Tessera package or image. Waydroid
-1.6 always prefers preinstalled images, whatever `-s GAPPS` or `-i` say, so for that
-download the helper calls `tessera-waydroid-init --download`, which empties Waydroid's
-list of preinstalled locations for that one run; `waydroid.cfg` then points at the
-downloaded images and later plain `waydroid` runs (session, upgrade) follow it. The
-packaged images stay installed, so switching back to `vanilla` is offline again.
+`build-local.sh` copies the tarball into pmbootstrap's distfiles cache under the name the
+APKBUILD expects and builds `tessera-appimage-runtime` together with `tessera` and the UI package.
 
-polkit action `org.tessera.android.setup`
-(`/usr/share/polkit-1/actions/org.tessera.android.policy`); the rule
-`50-tessera-android.rules` allows it without a password for the user of the active
-local session. Output and exit codes: `docs/core-requests/packaging.md`
-("Interfaces packaging provides").
+### Licences
 
-### The Android system: tessera-android-images
-
-`packaging/pmos/tessera-android-images/APKBUILD`, its own aport (not a subpackage of
-`tessera`, so the 1 GB of images is repackaged only when its version changes;
-`build-local.sh` builds it without `--force`). aarch64 only. `postmarketos-ui-tessera`
-lists it in `_pmb_recommends`: `pmbootstrap install` puts it in the image, and
-`sudo apk del tessera-android-images` gives the space back on a phone that does not
-want Android (Settings then offers the download again).
-
-| Installed file | What | Pinned source |
-|---|---|---|
-| `/usr/share/waydroid-extra/images/system.img` (1.99 GB) | Waydroid VANILLA system, LineageOS 20.0 (Android 13), arm64, build 20260927, no Google apps | `lineage-20.0-20260927-VANILLA-waydroid_arm64-system.zip` from Waydroid's SourceForge files, the newest entry of `https://ota.waydro.id/system/lineage/waydroid_arm64/VANILLA.json` |
-| `/usr/share/waydroid-extra/images/vendor.img` (0.42 GB) | Waydroid MAINLINE vendor (mainline-kernel phones) | `lineage-20.0-20261022-MAINLINE-waydroid_arm64-vendor.zip`, `.../vendor/waydroid_arm64/MAINLINE.json` |
-| `/usr/share/tessera/android/store/F-Droid.apk` (12.8 MB) | F-Droid client, version code 2000053 | `https://f-droid.org/repo/org.fdroid.fdroid_2000053.apk` |
-| `/usr/share/licenses/tessera-android-images/SOURCES` | origins, licences, source code links | `packaging/pmos/tessera-android-images/SOURCES` |
-
-All three are fetched in `source=` at build time with sha512 sums; `prepare()` also checks
-the SHA-256 values Waydroid's index publishes (`id`) and the F-Droid SHA-256 that
-`tessera-android-setup` pins (the helper uses a packaged APK only when it has that
-checksum, so both pins move together). `/usr/share/waydroid-extra/images` is where
-`waydroid init` looks for preinstalled images: it uses them in place (no second copy in
-`/var/lib/waydroid`) and turns Android's own system updater off
-(`waydroid.updater.disabled`), so the Android system is updated by updating this package.
-
-Size: the apk is 989 MB, 2.43 GB installed. In the release image the two images compress
-to 767 MB with `zstd -19`, so `fairphone-fp4.img.zst` grows from 642 MB (0.3.7) to about
-1.42 GB; GitHub's limit per release asset is 2 GiB. The unpacked rootfs image grows by
-2.4 GB.
-
-Licences and source code (details in `SOURCES`, which ships in the package):
-
-- The images are LineageOS 20.0 built by the Waydroid project, redistributed unmodified.
-  Mostly Apache-2.0 (AOSP), with GPL-2.0, LGPL-2.1, BSD and MIT components; no kernel.
-  The notices are inside the images (Android: Settings > About phone > Legal
-  information). Sources: `https://github.com/LineageOS/android` (branch `lineage-20.0`,
-  the repo manifest) and `https://github.com/waydroid` (Waydroid's changes and
-  manifests); how to rebuild: `https://docs.waydro.id/development/compile-waydroid-lineage-os-based-images`.
-- F-Droid is GPL-3.0-or-later; the APK is the one F-Droid signed. Source of exactly this
-  build: `https://f-droid.org/repo/org.fdroid.fdroid_2000053_src.tar.gz`.
-- Passing on GPL binaries obliges whoever publishes the image to make the corresponding
-  source available. Today that is done by pointing at the upstream source locations
-  above, which is what GPL-3.0 6(d) allows for F-Droid as long as those stay reachable;
-  for the GPL-2.0 parts of the Android images a distributor is on the safe side with a
-  copy of the sources next to the release (or a written offer). `SOURCES` carries a
-  contact for source requests. Decide before a public (non-prerelease) release whether
-  to mirror the source tarballs.
-- No Google apps or services are in the images (VANILLA). GAPPS must never be added here.
-
-To update the Android system: see the comment at the top of the APKBUILD.
+- The runtime is made of Debian packages, redistributed unmodified apart from the placeholder
+  files the build script adds. Every package's copyright and licence text is kept in
+  `usr/share/doc/<package>/copyright` inside the runtime
+  (`/usr/lib/tessera/appimage-runtime/usr/share/doc/*/copyright`); the package also installs a
+  short README pointing there to `/usr/share/licenses/tessera-appimage-runtime/`. Sources are
+  Debian's (`https://sources.debian.org`, `deb-src` of trixie).
+- `package()` strips setuid/setgid bits from everything in the runtime, so nothing in it can
+  gain privileges, and leaves `/dev` empty (the tarball's device nodes are excluded; the phone's
+  `/dev` is bound in at run time).
 
 ## Time
 
@@ -311,7 +271,7 @@ systemd 262, 7.4 GB RAM).
 | Change | File (installed as) | Why |
 |---|---|---|
 | Touch boost: `cpu.uclamp.min` 20 % for the session's cgroup | `50-tessera-tinydm.conf` (`/usr/lib/systemd/system/tinydm.service.d/50-tessera.conf`), `tessera-session-boost` (`/usr/libexec/tessera/`) | The kernel has no input boost. After idle, schedutil's load average starts near zero, so the first frames of a gesture can run on the idle clock for tens of milliseconds until it climbs (PELT half-life 32 ms). With uclamp (the kernel has `CONFIG_UCLAMP_TASK_GROUP=y`) any runnable thread of the compositor or an app counts as at least 20 % of the capacity scale: an A55 core then runs at roughly two thirds of its top clock instead of its lowest, and the scheduler places the thread on a core that fits. An idle session has no runnable threads, so it costs nothing at rest. The parent `system.slice` is raised too (a child's floor is capped by its parent's); its other services keep requesting 0. |
-| `CPUWeight=400` for `tinydm.service` | same drop-in | When the CPUs are contended (apk and its triggers, mkinitfs, the Waydroid container, ...), the session (compositor + apps) gets four times the share of any other system service. Also enables the cpu controller that uclamp needs. Nothing is reniced: apps inherit the compositor's nice value, so a nice value would leak into them. |
+| `CPUWeight=400` for `tinydm.service` | same drop-in | When the CPUs are contended (apk and its triggers, mkinitfs, ...), the session (compositor + apps) gets four times the share of any other system service. Also enables the cpu controller that uclamp needs. Nothing is reniced: apps inherit the compositor's nice value, so a nice value would leak into them. |
 | `ManagedOOMPreference=avoid` for `tinydm.service` | same drop-in | postmarketOS turns on systemd-oomd for `system.slice` (kill above 80 % memory pressure). The session is one cgroup there; oomd now picks any other cgroup first. earlyoom is not installed. |
 | Transparent huge pages `always` -> `madvise` | `50-tessera-tuning.tmpfiles` (`/usr/lib/tmpfiles.d/50-tessera-tuning.conf`) | The FP4 kernel is built with THP `always`: every large anonymous mapping of tessera and of each app (190-340 MB RSS each on the first run, tessera 603 MB) is backed by 2 MB pages, zeroed in one go on first touch (stalls while apps start) and inflating resident memory. `madvise` is what most distributions use. |
 | GPU devfreq polling 50 ms -> 25 ms | `70-tessera.rules` (`/usr/lib/udev/rules.d/`) | msm's `simple_ondemand` re-evaluates the GPU load every 50 ms; at 25 ms the clock follows the start of an animation within about two frames. msm already restores the last clock when the GPU wakes, so this only shortens the first ramp. |
@@ -353,7 +313,7 @@ stream/client events no longer spawn `wpctl`.
   logind, PipeWire/WirePlumber/pipewire-pulse, callaudiod and its idle-suspend workaround,
   rmtfs, tqftpserv, hexagonrpcd (sensors), 81voltd (IMS), q6voiced, routewrangler,
   iio-sensor-proxy, feedbackd, upower, polkit, sshd and unudhcpd (USB debugging),
-  systemd-resolved/timesyncd/oomd, waydroid-container (tessera-android's choice).
+  systemd-resolved/timesyncd/oomd.
   Socket-activated units (systemd-report*, ...) cost nothing until used.
 
 ### Numbers
@@ -600,7 +560,7 @@ taps on the phone (Qt 6.12 there too).
 
 ### Failed once under QEMU, passed on retry
 
-`android.tst_waydroid_backend`, `shell.tst_idleframes`, `app.calendar.tst_calendar`,
+`shell.tst_idleframes`, `app.calendar.tst_calendar`,
 `app.messages.tst_messages`, `app.phone.tst_lists`, `app.browser.tst_browser`
 and `keyboard.tst_keyboard` (its failures were the QUnifiedTimer warning, now
 filtered). `--repeat until-pass:3` retries a failing test up to twice. A test
@@ -641,12 +601,11 @@ Checked for musl, BusyBox and no-ICU assumptions:
 
 ## Session and helper tests
 
-Shell tests with fakes for tessera, systemctl, D-Bus, xwayland-satellite,
-waydroid and the cgroup tree; they run on any host:
+Shell tests with fakes for tessera, systemctl, D-Bus, xwayland-satellite
+and the cgroup tree; they run on any host:
 
 ```sh
 sh shell/session/tests/session_env_test.sh shell/session [busybox sh]
-sh packaging/android/tests/android_setup_test.sh packaging/android/tessera-android-setup
 sh packaging/pmos/tests/session_boost_test.sh packaging/pmos/postmarketos-ui-tessera/tessera-session-boost [busybox sh]
 ```
 

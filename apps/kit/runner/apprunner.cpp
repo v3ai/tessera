@@ -103,12 +103,51 @@ double processCpuMs()
     return double(ts.tv_sec) * 1e3 + double(ts.tv_nsec) / 1e6;
 }
 
+// Items below `item` (itself included), and how many of each QML type / C++ class.
+int countItems(QQuickItem *item, QHash<QByteArray, int> *types, int *hidden)
+{
+    if (!item)
+        return 0;
+    int n = 1;
+    if (hidden && !item->isVisible())
+        ++*hidden;
+    if (types) {
+        QByteArray name = item->metaObject()->className();
+        if (const qsizetype cut = name.indexOf("_QMLTYPE_"); cut > 0)
+            name.truncate(cut);
+        ++(*types)[name];
+    }
+    const QList<QQuickItem *> children = item->childItems();
+    for (QQuickItem *c : children)
+        n += countItems(c, types, hidden);
+    return n;
+}
+
+// The hidden subtrees of a window: roots (an invisible item whose parent is visible) with their
+// size, largest first.
+void hiddenRoots(QQuickItem *item, QList<QPair<int, QString>> *out)
+{
+    const QList<QQuickItem *> children = item->childItems();
+    for (QQuickItem *c : children) {
+        if (c->isVisible()) {
+            hiddenRoots(c, out);
+            continue;
+        }
+        QByteArray name = c->metaObject()->className();
+        if (const qsizetype cut = name.indexOf("_QMLTYPE_"); cut > 0)
+            name.truncate(cut);
+        out->append({countItems(c, nullptr, nullptr),
+                     QString::fromLatin1(name) + (c->objectName().isEmpty() ? QString() : QStringLiteral(" \"%1\"").arg(c->objectName()))});
+    }
+}
+
 class PerfMeter : public QObject
 {
 public:
     PerfMeter(QQuickWindow *win, const QElapsedTimer &sinceMain, double execToMain)
         : m_sinceMain(sinceMain)
         , m_execToMain(execToMain)
+        , m_window(win)
     {
         m_clock.start();
         m_status = QStringLiteral("/proc/self/task/%1/status").arg(gettid());
@@ -236,7 +275,29 @@ private:
             o[QStringLiteral("cpuAtEngineMs")] = round2(m_marks[1]);
             o[QStringLiteral("cpuAtLoadedMs")] = round2(m_marks[2]);
             o[QStringLiteral("rssKb")] = rssKb();
+            // What the first screen is made of: the number of items in the window, and with
+            // TESSERA_APP_PERF_TREE=1 the 25 most frequent types (what to make lazy or cheaper).
+            QHash<QByteArray, int> types;
+            const bool tree = qEnvironmentVariableIntValue("TESSERA_APP_PERF_TREE") > 0;
+            // "hiddenItems": built for the first frame although not visible in it (other tabs,
+            // closed sheets, pages below): candidates for KitSettings.startupDone.
+            int hidden = 0;
+            o[QStringLiteral("items")] = countItems(m_window->contentItem(), tree ? &types : nullptr, &hidden);
+            o[QStringLiteral("hiddenItems")] = hidden;
             printPerf(o);
+            if (tree) {
+                QList<QPair<int, QByteArray>> sorted;
+                for (auto it = types.cbegin(); it != types.cend(); ++it)
+                    sorted.append({it.value(), it.key()});
+                std::sort(sorted.begin(), sorted.end(), std::greater<>());
+                for (qsizetype i = 0; i < std::min<qsizetype>(25, sorted.size()); ++i)
+                    fprintf(stderr, "tessera-perf-tree: %5d %s\n", sorted[i].first, sorted[i].second.constData());
+                QList<QPair<int, QString>> roots;
+                hiddenRoots(m_window->contentItem(), &roots);
+                std::sort(roots.begin(), roots.end(), std::greater<>());
+                for (qsizetype i = 0; i < std::min<qsizetype>(12, roots.size()); ++i)
+                    fprintf(stderr, "tessera-perf-hidden: %5d %s\n", roots[i].first, qPrintable(roots[i].second));
+            }
             // TESSERA_APP_PERF_EXIT=1: startup measurement only, leave right after the first frame.
             const int exitMode = qEnvironmentVariableIntValue("TESSERA_APP_PERF_EXIT");
             if (exitMode == 1)
@@ -315,6 +376,7 @@ private:
     double m_loadedMs = 0;
     double m_marks[3] = {0, 0, 0};
     double m_cpuBase = 0;
+    QQuickWindow *m_window = nullptr;
     bool m_contentWatch = false;
     double m_lastFrameMs = 0;
     double m_interactiveMs = 0;

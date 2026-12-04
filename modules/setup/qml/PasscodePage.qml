@@ -83,11 +83,16 @@ SetupPage {
     // also press the key or button below it).
     interactive: !options.visible && phase !== "saving"
 
+    // Key ticks follow Settings > Keyboard > Keyboard Haptics (`keyboard.haptics`, default off),
+    // like the lock screen's passcode pad and the on-screen keyboard.
+    readonly property bool keyHaptics: SettingsStore.revision >= 0 && SettingsStore.value("keyboard.haptics", false) === true
+    function _keyTick() { if (keyHaptics) Haptics.selection() }
+
     function press(digit) {
         const max = phase === "old" || custom ? maxOld : length
         if (phase === "set" || entry.length >= max || locked || optionsOpen)
             return
-        Haptics.selection()
+        _keyTick()
         entry += digit
         message = ""
         if (phase !== "old" && !custom && entry.length === length)
@@ -113,7 +118,7 @@ SetupPage {
     function erase() {
         if (entry.length === 0 || locked)
             return
-        Haptics.selection()
+        _keyTick()
         entry = entry.slice(0, -1)
     }
     // Old password entered (Next / Return).

@@ -406,13 +406,12 @@ Page {
         ListSection {
             visible: !page.searchView
             SRow {
-                objectName: "row-android"
+                objectName: "row-appimages"
                 glyph: "package"; tint: KitTheme.green
-                title: "Android Apps"
-                value: !AndroidService.available ? "" : (AndroidService.installed ? (AndroidService.enabled ? "On" : "Off")
-                       : (AndroidService.state === "installing" ? AndroidService.progress + "%" : ""))
+                title: "Downloaded Apps"
+                value: AppImageService.count > 0 ? String(AppImageService.count) : ""
                 chevron: true
-                onClicked: page.open("android")
+                onClicked: page.open("appimages")
             }
         }
     }

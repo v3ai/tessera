@@ -89,7 +89,7 @@ void ProcessReaper::windowRemoved(int windowId)
     if (pid == QCoreApplication::applicationPid() || pid <= 1 || m_exempt.contains(pid))
         return;
     if (isProtected(pid)) {
-        qInfo("tessera: pid %lld has no window left; it is a shared or container client (Android), left running", pid);
+        qInfo("tessera: pid %lld has no window left; it is a shared or container client, left running", pid);
         return;
     }
     schedule(pid, started);

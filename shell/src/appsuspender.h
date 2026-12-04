@@ -26,7 +26,7 @@ class AppWindowModel;
 //      * a close of one of its windows is requested, or its window goes away.
 //    "Out of sight" = not the active window, or the screen is locked or off. Never frozen:
 //    apps without the key (music, phone, clock, messages, files: they work in the background),
-//    non-Kit apps, clients sharing one process (X11 through xwayland-satellite, Android), a
+//    non-Kit apps, clients sharing one process (X11 through xwayland-satellite, containers), a
 //    process that holds an idle inhibitor, the shell itself. A pid is checked against the
 //    process start time recorded when its window appeared before every signal.
 //
