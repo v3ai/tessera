@@ -40,7 +40,7 @@ Item {
     property bool _volumeMoved: false
     property bool _limitBuzzed: false
 
-    function show(k) {
+    function show(k: var): void {
         if (suppressed)
             return
         kind = k
@@ -49,17 +49,17 @@ Item {
         hideTimer.interval = hideDelay
         hideTimer.restart()
     }
-    function hide() {
+    function hide(): void {
         _shown = false
         hideTimer.stop()
         appear.animateTo(0)
     }
-    function dismissToast() {
+    function dismissToast(): void {
         toastTimer.stop()
         toastShown = false
         toastAppear.animateTo(0)
     }
-    function toast(text, icon, slashed) {
+    function toast(text: var, icon: var, slashed: var): void {
         if (toastShown) { toastPulse.snapTo(0.06); toastPulse.animateTo(0) }
         toastText = text
         _toastIcon = icon || ""
@@ -71,7 +71,7 @@ Item {
     }
 
     // A key press that cannot move the level further: stretch, one haptic per arrival.
-    function _limitPress(up) {
+    function _limitPress(up: var): void {
         if (kind !== "" && _shown)
             pill.bumpLimit(up)
         if (!_limitBuzzed) {
@@ -79,7 +79,7 @@ Item {
             _limitBuzzed = true
         }
     }
-    function _volumeKey(up) {
+    function _volumeKey(up: var): void {
         // Audio has already applied the step (it is connected first).
         var lvl = Audio.muted ? 0 : Audio.volume
         var atLimit = up ? lvl >= 1 : lvl <= 0
@@ -93,7 +93,7 @@ Item {
         else if (!atLimit)
             _limitBuzzed = false
     }
-    function brightnessKey(up) {
+    function brightnessKey(up: var): void {
         var b = Display.brightness
         var nb = Motion.clamp(b + (up ? brightnessStep : -brightnessStep), 0.01, 1)
         if (nb !== b)

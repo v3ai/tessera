@@ -60,7 +60,7 @@ WidgetFrame {
     property real _lastRotate: -1e15
     property real _lastManual: -1e15
     readonly property int _hour: Clock.now.getHours()
-    function relevanceIndex(hour) {
+    function relevanceIndex(hour: var): var {
         // weather in the morning, calendar through the working day, battery late
         // at night, clock in the evening.
         var best = -1, bestScore = -1
@@ -74,7 +74,7 @@ WidgetFrame {
         }
         return best
     }
-    function _applySuggestion(animated) {
+    function _applySuggestion(animated: var): void {
         var i = suggestedIndex
         if (i < 0 || i >= count || i === currentIndex)
             return
@@ -95,7 +95,7 @@ WidgetFrame {
     onSuggestedIndexChanged: if (!visibleToUser) _applySuggestion(false)
     onVisibleToUserChanged: if (visibleToUser) _applySuggestion(true)
 
-    function componentFor(id) {
+    function componentFor(id: var): var {
         switch (id) {
         case "clock": return clockC
         case "battery": return batteryC
@@ -109,15 +109,15 @@ WidgetFrame {
     Component { id: weatherC; WeatherWidget {} }
     Component { id: calendarC; CalendarWidget {} }
 
-    function goTo(index) {
+    function goTo(index: var): void {
         var i = Math.max(0, Math.min(count - 1, index))
         if (i !== currentIndex)
             Haptics.selection()
         pos.animateTo(i)
         currentIndex = i
     }
-    function next() { goTo(currentIndex + 1) }
-    function previous() { goTo(currentIndex - 1) }
+    function next(): void { goTo(currentIndex + 1) }
+    function previous(): void { goTo(currentIndex - 1) }
 
     // Crisp settle without overshoot, like the home pager.
     readonly property var pageSpring: ({ response: 0.36, dampingFraction: 1.0 })
@@ -131,12 +131,12 @@ WidgetFrame {
     // ---- paging (own DragHandler or a host's touch layer)
     property real _startPos: 0
     property bool _external: false
-    function _begin() {
+    function _begin(): void {
         _startPos = pos.value
         pos.stop()
     }
     // dy: finger translation in points since the drag began (down is positive).
-    function _track(dy) {
+    function _track(dy: var): void {
         var h = Math.max(1, root.height)
         var raw = _startPos - dy / h
         var lo = 0, hi = Math.max(0, count - 1)
@@ -145,9 +145,9 @@ WidgetFrame {
         pos.snapTo(raw)
     }
     // vy: finger velocity in points/s at lift (0 if it rested).
-    function _end(vy) {
+    function _end(vy: var): void {
         var vPages = -vy / Math.max(1, root.height)
-        var projected = Motion.project(pos.value, vPages)
+        var projected = Motion.project(pos.value, vPages, 0.998)
         var target = Math.round(Math.max(0, Math.min(count - 1, projected)))
         // never more than one page per flick
         var base = Math.round(_startPos)
@@ -160,9 +160,9 @@ WidgetFrame {
         pos.animateTo(target, vPages)
         currentIndex = target
     }
-    function beginExternalDrag() { _external = true; _begin() }
-    function externalDragTo(dy) { if (_external) _track(dy) }
-    function endExternalDrag(vy) { if (!_external) return; _external = false; _end(vy || 0) }
+    function beginExternalDrag(): void { _external = true; _begin() }
+    function externalDragTo(dy: var): void { if (_external) _track(dy) }
+    function endExternalDrag(vy: var): void { if (!_external) return; _external = false; _end(vy || 0) }
 
     Item {
         id: viewport

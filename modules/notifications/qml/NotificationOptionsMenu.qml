@@ -24,7 +24,7 @@ Item {
 
     visible: notification !== null
 
-    function open(n, anchor) {
+    function open(n: var, anchor: var): void {
         if (!n)
             return
         notification = n
@@ -40,7 +40,7 @@ Item {
         grow.snapTo(0)
         grow.animateTo(1)
     }
-    function close() {
+    function close(): void {
         if (!notification || _closing)
             return
         _closing = true

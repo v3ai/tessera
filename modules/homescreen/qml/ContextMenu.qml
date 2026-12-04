@@ -59,8 +59,8 @@ Item {
     }
     SpringValue { id: prog; preset: root.openSpring }
 
-    function _onMenu(p) { return p.x >= menu.x && p.x <= menu.x + menu.width && p.y >= menu.y && p.y <= menu.y + menu.height }
-    function _onItem(p) { const r = itemRect; return p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height }
+    function _onMenu(p: var): bool { return p.x >= menu.x && p.x <= menu.x + menu.width && p.y >= menu.y && p.y <= menu.y + menu.height }
+    function _onItem(p: var): bool { const r = itemRect; return p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height }
     // Scrim (input only; the home screen dims and blurs its own content).
     TapHandler {
         gesturePolicy: TapHandler.WithinBounds
@@ -195,7 +195,7 @@ Item {
         MouseArea {
             anchors.fill: parent
             preventStealing: true
-            function track(m) {
+            function track(m: var): void {
                 const i = Math.floor(m.y / root.rowHeight)
                 const inside = m.x >= 0 && m.x <= width && i >= 0 && i < root.displayRows.length
                 const idx = inside ? i : -1

@@ -7,7 +7,7 @@
 //       rangeStart: 0.6; rangeEnd: 1.0            // right part of the top edge
 //       travel: 300                               // px for progress == 1
 //       onMoved: panel.y = -h + distance          // follow the finger
-//       onReleased: (velocity) => open = Motion.project(distance, velocity) > travel / 2
+//       onReleased: (velocity) => open = Motion.project(distance, velocity, 0.998) > travel / 2
 //   }
 //
 // Coordinates: `distance` is measured INTO the screen from the edge
@@ -77,7 +77,7 @@ Item {
     readonly property real lateralVelocity: _lateralVelocity
     // Event-clock time (ms) of the newest sample; now() is the same clock.
     readonly property real sampleTime: _sampleTime
-    function now() { return tracker.now() }
+    function now(): real { return tracker.now() }
     // Current and press positions in parent coordinates.
     readonly property point position: _position
     readonly property point startPosition: _start
@@ -119,7 +119,7 @@ Item {
     width: vertical ? _edgeLength * (rangeEnd - rangeStart) : thickness
     height: vertical ? thickness + _lateDepth : _edgeLength * (rangeEnd - rangeStart)
 
-    function _axes(dx, dy) {
+    function _axes(dx: real, dy: real): list<real> {
         switch (edge) {
         case EdgeSwipeArea.BottomEdge: return [-dy, dx]
         case EdgeSwipeArea.TopEdge: return [dy, dx]
@@ -128,12 +128,12 @@ Item {
         }
     }
 
-    function _update() {
+    function _update(): void {
         var c = handler.centroid
         _sample(c.scenePosition.x, c.scenePosition.y)
     }
 
-    function _sample(sx, sy) {
+    function _sample(sx: real, sy: real): void {
         if (!parent)
             return
         var p = parent.mapFromItem(null, sx, sy)
@@ -152,7 +152,7 @@ Item {
 
     // The release point is a sample of its own (Qt does not report a move to
     // it), so the end of a flick between two frames still counts.
-    function _releaseSample() {
+    function _releaseSample(): void {
         var sp = tracker.eventPointPosition(handler.centroid.id)
         if (!parent || sp === undefined)
             return
@@ -164,14 +164,14 @@ Item {
     }
 
     // Velocity at release: zero if the finger rested before lifting.
-    function _releaseVelocity() {
+    function _releaseVelocity(): real {
         var v = tracker.releaseVelocity()
         _lateralVelocity = v.y
         return v.x
     }
 
     // Is the movement since the press inside this area's axis cone?
-    function _inCone() {
+    function _inCone(): bool {
         var c = handler.centroid
         var a = _axes(c.scenePosition.x - c.scenePressPosition.x, c.scenePosition.y - c.scenePressPosition.y)
         return Math.abs(a[0]) > axisCone * Math.abs(a[1])
@@ -181,7 +181,7 @@ Item {
     // drag is about to be taken, so the stroke must already be a clear upward one.
     // A bezel swipe is fast: lateMinDistance up within lateWindowMs of the press (event time);
     // slower (a scroll flick, a drag) is rejected and stays with the content.
-    function _lateOk(pt, claiming) {
+    function _lateOk(pt: var, claiming: bool): bool {
         var l = _axes(pt.scenePosition.x - pt.scenePressPosition.x, pt.scenePosition.y - pt.scenePressPosition.y)
         var side = Math.abs(l[1])
         var inTime = tracker.eventTimestamp() - _pressTime <= Theme.edge.lateWindowMs

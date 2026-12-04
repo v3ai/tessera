@@ -25,7 +25,7 @@ Item {
     // refresh()), not whenever it changes. For a veil that fades in over a scene which only
     // changes because of that fade.
     property bool live: true
-    function refresh() { _grab() }
+    function refresh(): void { _grab() }
     // Blur Quality "efficient": the underlay is a snapshot, grabbed when this becomes ready, its
     // source or size changes, and on Backdrops.invalidateUnderlay() (windows, page, appearance,
     // wallpaper). There is no timer: a static screen behind an open veil renders nothing.
@@ -33,8 +33,8 @@ Item {
     readonly property bool snapshot: Theme.blurSnapshot && source === Backdrops.underlay
     readonly property bool grabsOnce: snapshot || !live
     property int grabSerial: 0
-    function _grab() { ++grabSerial; capture.scheduleUpdate() }
-    function _grabIfReady() { if (ready && ((Theme.blurSnapshot && source === Backdrops.underlay) || !live)) _grab() }
+    function _grab(): void { ++grabSerial; capture.scheduleUpdate() }
+    function _grabIfReady(): void { if (ready && ((Theme.blurSnapshot && source === Backdrops.underlay) || !live)) _grab() }
     onReadyChanged: _grabIfReady()
     onSourceChanged: _grabIfReady()
     onWidthChanged: _grabIfReady()
@@ -65,7 +65,7 @@ Item {
     // Counted in Backdrops.underlayUsers while it captures the underlay.
     readonly property bool _usesUnderlay: ready && source === Backdrops.underlay
     property bool _underlayCounted: false
-    function _countUnderlay(on) {
+    function _countUnderlay(on: var): void {
         if (on === _underlayCounted)
             return
         _underlayCounted = on

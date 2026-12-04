@@ -28,12 +28,12 @@ Item {
     readonly property real scrollY: scroll.value
 
     // Widget rect (page coordinates, before scrolling) of a packed slot.
-    function slotRect(s) {
+    function slotRect(s: var): var {
         const w = home.widgetWidth(s.w), h = home.widgetHeight(s.h)
         return Qt.rect(home.gridX0 + s.col * home.cellW + (s.w * home.cellW - w) / 2, gridTop + s.row * home.rowH, w, h)
     }
     // What is under p (this item's coordinates): {kind: "search"|"widget"|"minus"|"edit"|"add"|"", id}
-    function hitAt(p) {
+    function hitAt(p: var): var {
         const y = p.y + scrollY
         if (p.y >= searchY && p.y <= searchY + searchH && p.x >= search.x && p.x <= search.x + search.width)
             return { kind: "search", id: "" }
@@ -48,7 +48,7 @@ Item {
         }
         return { kind: "", id: "" }
     }
-    function widgetItem(id) {
+    function widgetItem(id: var): var {
         for (let i = 0; i < hosts.count; ++i) {
             const h = hosts.itemAt(i)
             if (h && h.itemId === id) return h
@@ -58,18 +58,18 @@ Item {
 
     // ---- vertical scrolling, 1:1 with rubber band at both ends, projected on release
     property real _start: 0
-    function scrollBegin() { _start = scroll.value; scroll.stop() }
-    function scrollTo(dy) {
+    function scrollBegin(): void { _start = scroll.value; scroll.stop() }
+    function scrollTo(dy: var): void {
         let v = _start - dy
-        if (v < 0) v = -Motion.rubberBand(-v, height)
-        else if (v > maxScroll) v = maxScroll + Motion.rubberBand(v - maxScroll, height)
+        if (v < 0) v = -Motion.rubberBand(-v, height, 0.55)
+        else if (v > maxScroll) v = maxScroll + Motion.rubberBand(v - maxScroll, height, 0.55)
         scroll.snapTo(v)
     }
-    function scrollEnd(vy) {
-        const t = Motion.clamp(Motion.project(scroll.value, -vy), 0, maxScroll)
+    function scrollEnd(vy: var): void {
+        const t = Motion.clamp(Motion.project(scroll.value, -vy, 0.998), 0, maxScroll)
         scroll.animateTo(t, -vy)
     }
-    function resetScroll() { scroll.snapTo(0) }
+    function resetScroll(): void { scroll.snapTo(0) }
     SpringValue { id: scroll; preset: Motion.smooth }
     onMaxScrollChanged: if (scroll.value > maxScroll && !scroll.running) scroll.animateTo(maxScroll)
 

@@ -18,7 +18,7 @@ Item {
 
     SpringValue { id: pos; preset: Motion.snappy }
 
-    function _settle(open, velocity) {
+    function _settle(open: var, velocity: var): void {
         // velocity is px/s along the pull; the spring wants units of `shown` per second.
         pos.animateTo(open ? 1 : 0, velocity / root.travel)
     }
@@ -53,7 +53,7 @@ Item {
             ShellState.ncProgress = Math.max(0, progress)
         }
         onReleased: (velocity) => {
-            var open = distance > 0.25 * travel || Motion.project(distance, velocity) > 0.4 * travel
+            var open = distance > 0.25 * travel || Motion.project(distance, velocity, 0.998) > 0.4 * travel
             ShellState.ncProgress = 0
             ShellState.ncOpen = open
             root._settle(open, velocity)
@@ -81,7 +81,7 @@ Item {
             ShellState.ncProgress = p
         }
         onReleased: (velocity) => {
-            var close = distance > 0.25 * travel || Motion.project(distance, velocity) > 0.4 * travel
+            var close = distance > 0.25 * travel || Motion.project(distance, velocity, 0.998) > 0.4 * travel
             ShellState.ncProgress = 0
             ShellState.ncOpen = !close
             root._settle(!close, -velocity)

@@ -48,7 +48,7 @@ WidgetFrame {
             width: parent.width
             visible: root.city.length > 0
             text: root.city
-            font: WidgetStyle.font(13, Font.DemiBold)
+            font: WidgetStyle.font(13, Font.DemiBold, 0)
             color: Theme.orange
             horizontalAlignment: root.isLarge ? Text.AlignHCenter : Text.AlignLeft
         }

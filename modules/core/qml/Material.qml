@@ -113,7 +113,7 @@ Item {
     // Counted in Backdrops.underlayUsers while this Material itself captures the underlay.
     readonly property bool _usesUnderlay: _ownBlur && !shared && visible && source !== null && source === Backdrops.underlay
     property bool _underlayCounted: false
-    function _countUnderlay(on) {
+    function _countUnderlay(on: var): void {
         if (on === _underlayCounted)
             return
         _underlayCounted = on
@@ -124,16 +124,16 @@ Item {
     // Capture the backdrop again now (only needed with `live: false`).
     // Blur Quality "efficient": a capture of the underlay is a snapshot (see MaterialBackdrop).
     readonly property bool snapshot: Theme.blurSnapshot && source !== null && source === Backdrops.underlay
-    function refresh() { _grab() }
+    function refresh(): void { _grab() }
 
     // The capture is grabbed once and not drawn again by itself (a snapshot, or live: false):
     // every event that makes the picture stale bumps grabSerial; the capture follows it.
     readonly property bool grabsOnce: _needsGrab()
     // Evaluated on the spot (a change handler may run before the bindings it depends on update).
-    function _needsGrab() { return source !== null && ((Theme.blurSnapshot && source === Backdrops.underlay) || !live) }
+    function _needsGrab(): bool { return source !== null && ((Theme.blurSnapshot && source === Backdrops.underlay) || !live) }
     property int grabSerial: 0
-    function _grab() { ++grabSerial }
-    function _grabIfShown() { if (visible && _needsGrab()) _grab() }
+    function _grab(): void { ++grabSerial }
+    function _grabIfShown(): void { if (visible && _needsGrab()) _grab() }
     Connections {
         target: Backdrops
         enabled: root.snapshot && root.visible
@@ -157,7 +157,7 @@ Item {
         }
     }
 
-    function updateRect() {
+    function updateRect(): var {
         if (!source || !_ownBlur || shared)
             return      // the shared path samples; it captures nothing (see sharedPatch)
         var p = root.mapToItem(source, 0, 0)
@@ -291,7 +291,7 @@ Item {
             // Where this item lies in the backdrop (0..1), refreshed every animation frame while
             // visible, like the capture rect above.
             property rect area: Qt.rect(0, 0, 1, 1)
-            function updateArea() {
+            function updateArea(): void {
                 const s = root.usesBackdrop ? root.backdrop.source : root.source
                 if (!s || s.width <= 0 || s.height <= 0)
                     return
@@ -313,7 +313,7 @@ Item {
             // Visible users of the second blur keep that texture alive.
             readonly property bool usesSecond: root.usesBackdrop && root._second && visible
             property bool _counted: false
-            function countSecond(on) {
+            function countSecond(on: var): void {
                 if (on === _counted || !root.backdrop)
                     return
                 _counted = on
@@ -401,7 +401,7 @@ Item {
     Component.onDestruction: { _countUnderlay(false); _releaseShared() }
 
     property bool _completed: false
-    function _syncShared() {
+    function _syncShared(): void {
         if (!_completed)
             return
         const want = shared && effectsAvailable && _built
@@ -415,7 +415,7 @@ Item {
         _sharedKey = k
         _sharedBlur = Backdrops.acquireBlur(source, blur, saturation, Theme.blurMax)
     }
-    function _releaseShared() {
+    function _releaseShared(): void {
         if (_sharedBlur)
             Backdrops.releaseBlur(_sharedBlur)
         _sharedBlur = null

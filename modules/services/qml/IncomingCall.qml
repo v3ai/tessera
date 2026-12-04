@@ -25,9 +25,9 @@ Item {
     signal declined()
 
     // Spring the slider back and re-arm it (next call, or the modem refused the answer).
-    function reset() { slider.reset() }
+    function reset(): void { slider.reset() }
     // Visible, animated variant for a refused answer.
-    function springBack() { slider.springBack() }
+    function springBack(): void { slider.springBack() }
 
     Column {
         id: header

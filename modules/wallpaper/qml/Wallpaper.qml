@@ -87,7 +87,7 @@ Item {
     // 0.5 pixel per logical point (Blur Quality "efficient"; at 2.75x that is 0.18 of the physical
     // pixels). The blur strength (blurMax) does not depend on the texture size.
     readonly property real _blurK: Theme.blurEfficient ? 0.5 / _dpr : 0.5
-    function _texSize(w, h, k) {
+    function _texSize(w: var, h: var, k: var): var {
         return Qt.size(Math.max(1, Math.ceil(w * _dpr * k)), Math.max(1, Math.ceil(h * _dpr * k)))
     }
     readonly property real autoZoom: 1 + Math.max(_appZoom, _lockZoom)
@@ -112,7 +112,7 @@ Item {
     // 0 = light palette, 1 = dark; springs so a mode switch is a crossfade.
     property real _mode: dark ? 1 : 0
     Behavior on _mode { SpringBehavior { preset: Motion.smooth } }
-    function _mix(i, e) {
+    function _mix(i: var, e: var): var {
         e = e || entry
         var a = e.light[i], b = e.dark[i], t = Math.max(0, Math.min(1, _mode))
         return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1)
@@ -127,7 +127,7 @@ Item {
     Component.onCompleted: { _lastEntry = entry; _ready = true; _syncParallax() }
     Component.onDestruction: _syncParallax(true)
     property bool _holding: false
-    function _syncParallax(destroying) {
+    function _syncParallax(destroying: var): void {
         var want = parallaxWanted && !destroying
         if (want === _holding)
             return
@@ -148,7 +148,7 @@ Item {
     // transform of its cached layer: the shader, the blurred copy and the shared Material blurs
     // (which capture the art at rest) are not re-rendered by tilt.
     readonly property real _dpr: Math.max(1, Screen.devicePixelRatio)
-    function _snap(v) { return Math.round(v * range * _dpr) / (range * _dpr) }
+    function _snap(v: var): real { return Math.round(v * range * _dpr) / (range * _dpr) }
     readonly property real tiltTargetX: _snap(-Parallax.x * _tiltGain)
     readonly property real tiltTargetY: _snap(-Parallax.y * _tiltGain)
     // Local tokens: a short critically damped follow (core has no preset this quick and non-bouncy).

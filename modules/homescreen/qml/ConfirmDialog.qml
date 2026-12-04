@@ -16,7 +16,7 @@ Item {
     signal confirmed()
     signal extraConfirmed()
     signal canceled()
-    function _choose(id) {
+    function _choose(id: var): void {
         open = false
         if (id === "confirm") confirmed()
         else if (id === "extra") extraConfirmed()

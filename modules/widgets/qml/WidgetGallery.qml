@@ -25,8 +25,8 @@ Item {
     signal addRequested(string widgetId, string size)
     signal dismissed()
 
-    function show() { open = true }
-    function hide() { open = false }
+    function show(): void { open = true }
+    function hide(): void { open = false }
 
     visible: progress > 0.005 || open
     enabled: open
@@ -119,7 +119,7 @@ Item {
                         return
                     }
                     var v = -centroid.velocity.y / Math.max(1, root.sheetHeight) // progress per second
-                    var projected = Motion.project(sheetSpring.value, v)
+                    var projected = Motion.project(sheetSpring.value, v, 0.998)
                     var wantOpen = projected > 0.5
                     root.open = wantOpen
                     sheetSpring.animateTo(wantOpen ? 1 : 0, v)
@@ -128,7 +128,7 @@ Item {
                     if (!active)
                         return
                     var p = startProgress - translation.y / Math.max(1, root.sheetHeight)
-                    sheetSpring.snapTo(p > 1 ? 1 + Motion.rubberBand(p - 1, 1) * 0.1 : Math.max(0, p))
+                    sheetSpring.snapTo(p > 1 ? 1 + Motion.rubberBand(p - 1, 1, 0.55) * 0.1 : Math.max(0, p))
                 }
             }
         }
@@ -201,7 +201,7 @@ Item {
                                     id: sizeText
                                     anchors.centerIn: parent
                                     text: WidgetCatalog.sizeLabel(parent.modelData)
-                                    font: WidgetStyle.font(13, Font.DemiBold)
+                                    font: WidgetStyle.font(13, Font.DemiBold, 0)
                                     color: parent.on ? Theme.background : Theme.label
                                 }
                                 TapHandler {

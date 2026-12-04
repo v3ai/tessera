@@ -27,7 +27,7 @@ Item {
         coverSpring.snapTo(blanked ? 1 : 0)
         findRingView()
     }
-    function findRingView() {
+    function findRingView(): void {
         ringView = null
         const host = callView
         if (!host)

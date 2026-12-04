@@ -19,7 +19,7 @@ SetupPage {
     readonly property bool sheetSettled: Math.abs(sheetValue.value - sheetValue.target) < 0.001
     readonly property alias passwordField: field
 
-    function select(ap) {
+    function select(ap: var): void {
         errorText = ""
         if (ap.connected)
             return
@@ -32,7 +32,7 @@ SetupPage {
             join(ap.ssid, "")
         }
     }
-    function join(ssid, password) {
+    function join(ssid: var, password: var): void {
         if (joining)
             return
         errorText = ""
@@ -52,13 +52,13 @@ SetupPage {
             fail(ssid, "")
         }
     }
-    function fail(ssid, reason) {
+    function fail(ssid: var, reason: var): void {
         Haptics.notification(Haptics.Error)
         errorText = qsTr("Unable to join \"%1\". Check the password and try again.").arg(ssid)
         shake.snapTo(12)
         shake.animateTo(0)
     }
-    function closeSheet() {
+    function closeSheet(): void {
         field.focus = false
         field.text = ""
         sheetValue.animateTo(0)

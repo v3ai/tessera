@@ -13,17 +13,17 @@ Item {
     property string page: "main"
     property real contentOpacity: 1
 
-    function reset() { page = "main" }
+    function reset(): void { page = "main" }
 
     readonly property real _pad: Theme.spacing.l
 
-    function _wifiIcon(s) {
+    function _wifiIcon(s: var): var {
         return s > 0.75 ? "network-wireless-signal-excellent-symbolic"
              : s > 0.5 ? "network-wireless-signal-good-symbolic"
              : s > 0.25 ? "network-wireless-signal-ok-symbolic"
              : "network-wireless-signal-weak-symbolic"
     }
-    function _btIcon(type) {
+    function _btIcon(type: var): var {
         return type === "headphones" || type === "headset" ? "audio-headphones-symbolic"
              : type === "keyboard" ? "input-keyboard-symbolic"
              : "bluetooth-active-symbolic"

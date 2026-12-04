@@ -12,12 +12,12 @@ QtObject {
     property real t: 0
     property int users: 0
 
-    function hold() { users += 1 }
-    function release() { users = Math.max(0, users - 1) }
+    function hold(): void { users += 1 }
+    function release(): void { users = Math.max(0, users - 1) }
 
     // sin / cos (2 pi t / period + phase) for a period in seconds.
-    function wave(period, phase) { return Math.sin(2 * Math.PI * t / period + phase) }
-    function cwave(period, phase) { return Math.cos(2 * Math.PI * t / period + phase) }
+    function wave(period: var, phase: var): var { return Math.sin(2 * Math.PI * t / period + phase) }
+    function cwave(period: var, phase: var): var { return Math.cos(2 * Math.PI * t / period + phase) }
 
     property NumberAnimation _anim: NumberAnimation {
         target: clock

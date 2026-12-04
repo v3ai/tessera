@@ -31,7 +31,7 @@ Item {
             ctx.lineCap = "round"
             ctx.lineJoin = "round"
             const m = lw / 2 + 0.5, arm = 8 * k, r = 4 * k
-            function corner(x0, y0, dx, dy) {
+            function corner(x0: var, y0: var, dx: var, dy: var): void {
                 // bracket: arm along y, rounded corner, arm along x
                 ctx.beginPath()
                 ctx.moveTo(ox + x0, oy + y0 + dy * arm)

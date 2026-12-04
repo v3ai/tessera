@@ -37,20 +37,20 @@ QtObject {
     ]
     readonly property var sizeNames: ["small", "medium", "large"]
 
-    function list() { return all.slice() }
-    function entry(id) {
+    function list(): var { return all.slice() }
+    function entry(id: var): var {
         for (var i = 0; i < all.length; ++i)
             if (all[i].id === id)
                 return all[i]
         return null
     }
-    function sizes(id) {
+    function sizes(id: var): var {
         var e = entry(id)
         return e ? e.sizes.slice() : []
     }
-    function supports(id, size) { return sizes(id).indexOf(size) >= 0 }
+    function supports(id: var, size: var): bool { return sizes(id).indexOf(size) >= 0 }
     // Footprint on the home grid (columns x rows of icon cells).
-    function cells(size) {
+    function cells(size: var): var {
         switch (size) {
         case "small": return { cols: 2, rows: 2 }
         case "medium": return { cols: 4, rows: 2 }
@@ -60,7 +60,7 @@ QtObject {
     }
     // App a tap on widget `id` launches: the first of the entry's `apps` that is installed, else
     // "". For a stack, pass the WidgetStack item: its current widget decides.
-    function appFor(id, widgetItem) {
+    function appFor(id: var, widgetItem: var): var {
         if (id === "stack") {
             var ids = widgetItem && widgetItem.widgetIds ? widgetItem.widgetIds : []
             var i = widgetItem && widgetItem.currentIndex !== undefined ? widgetItem.currentIndex : 0
@@ -82,13 +82,13 @@ QtObject {
     readonly property real rowPitch: 98
     readonly property real overhang: 4
     // Frame size of a widget size on the home grid: small 158 x 158, medium 338 x 158, large 338 x 354.
-    function frameSize(size) {
+    function frameSize(size: var): var {
         var c = cells(size)
         if (c.cols === 0)
             c = cells("small")
         return Qt.size((c.cols - 1) * columnPitch + iconSize + 2 * overhang, (c.rows - 1) * rowPitch + iconSize)
     }
-    function sizeLabel(size) {
+    function sizeLabel(size: var): var {
         return size === "small" ? qsTr("Small") : size === "medium" ? qsTr("Medium") : size === "large" ? qsTr("Large") : size
     }
 
@@ -98,7 +98,7 @@ QtObject {
     readonly property Component calendarC: Component { CalendarWidget {} }
     readonly property Component stackC: Component { WidgetStack {} }
 
-    function component(id) {
+    function component(id: var): var {
         switch (id) {
         case "clock": return clockC
         case "battery": return batteryC
@@ -109,7 +109,7 @@ QtObject {
         }
     }
     // Instantiate `id` at `size` under `parent`; null for an unknown id or size.
-    function create(id, size, parent, props) {
+    function create(id: var, size: var, parent: var, props: var): var {
         var c = component(id)
         if (!c || !supports(id, size))
             return null

@@ -26,7 +26,7 @@ Item {
     }
     Component.onCompleted: _ready = true
 
-    function _near(a, b, tol) {
+    function _near(a: var, b: var, tol: var): bool {
         var d = Math.abs(((a - b) % 360 + 540) % 360 - 180)
         return d < tol
     }
@@ -73,7 +73,7 @@ Item {
             // hide the numeral while a hand sweeps over it
             opacity: (root._near(root.minuteAngle, modelData.a, 16) || root._near(root.hourAngle, modelData.a, 12)) ? 0 : 1
             Behavior on opacity { SpringBehavior { preset: Motion.fade } }
-            font: WidgetStyle.font(Math.round(root.d * 0.15), Font.DemiBold)
+            font: WidgetStyle.font(Math.round(root.d * 0.15), Font.DemiBold, 0)
             color: Theme.label
             horizontalAlignment: Text.AlignHCenter
         }

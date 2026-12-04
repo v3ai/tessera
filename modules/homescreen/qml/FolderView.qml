@@ -71,31 +71,31 @@ Item {
     // Release rule of the home pager, mirrored for both directions: a flick of 250 pt/s that moved
     // 10 pt its way goes one page that way; slower, the projected rest point decides (no tie bias).
     // start/p in pages, v in pages/s; at most one page from the start.
-    function releaseTarget(start, p, v) {
+    function releaseTarget(start: var, p: var, v: var): var {
         const base = Math.round(start)
         const movedPt = (p - start) * panelW, vPt = v * panelW
         let t
         if (Math.abs(vPt) >= 250 && movedPt * Math.sign(vPt) >= 10)
             t = vPt > 0 ? Math.floor(p + 1e-6) + 1 : Math.ceil(p - 1e-6) - 1
         else {
-            const d = Motion.project(p, v) - base
+            const d = Motion.project(p, v, 0.998) - base
             t = base + Math.sign(d) * Math.round(Math.abs(d))
         }
         return Motion.clamp(t, base - 1, base + 1)
     }
-    function goToPage(p) {
+    function goToPage(p: var): void {
         p = Motion.clamp(p, 0, pageCount - 1)
         if (ShellState.reduceMotion) fpos.snapTo(p)
         else fpos.animateTo(p)
     }
     // Rename: the title becomes an editable field.
-    function beginRename() {
+    function beginRename(): void {
         titleField.forceActiveFocus()
         titleField.selectAll()
     }
 
     // Icon rect of one of the folder's apps (scene), for the launch zoom.
-    function iconRectOf(appId) {
+    function iconRectOf(appId: var): var {
         for (let i = 0; i < cells.count; ++i) {
             const c = cells.itemAt(i)
             if (c && c.appId === appId && c.onPage)
@@ -104,7 +104,7 @@ Item {
         return Qt.rect(0, 0, 0, 0)
     }
     // Order index for a point in panel coordinates on the current page, clamped to existing cells.
-    function cellIndexAt(local) {
+    function cellIndexAt(local: var): real {
         const col = Motion.clamp(Math.floor((local.x - gridX0) / cellW), 0, 2)
         const row = Motion.clamp(Math.floor((local.y - gridY0) / cellH), 0, 2)
         return Math.min(order.length - 1, currentPage * perPage + row * 3 + col)
@@ -331,7 +331,7 @@ Item {
 
         // ---- input inside the panel
         property string pressApp: ""
-        function cellAt(p) {   // p in panel coordinates -> appId or ""
+        function cellAt(p: var): var {   // p in panel coordinates -> appId or ""
             for (let i = 0; i < cells.count; ++i) {
                 const c = cells.itemAt(i)
                 if (c && c.visible && c.onPage && p.x >= c.x && p.x <= c.x + c.width && p.y >= c.y && p.y <= c.y + c.height)
@@ -339,7 +339,7 @@ Item {
             }
             return ""
         }
-        function cellItem(appId) {
+        function cellItem(appId: var): var {
             for (let i = 0; i < cells.count; ++i)
                 if (cells.itemAt(i) && cells.itemAt(i).appId === appId) return cells.itemAt(i)
             return null
@@ -435,8 +435,8 @@ Item {
                 if (zoom.paging) {
                     let raw = zoom.pageStart - translation.x / root.panelW
                     const hi = root.pageCount - 1
-                    if (raw < 0) raw = -Motion.rubberBand(-raw * root.panelW, root.panelW) / root.panelW
-                    else if (raw > hi) raw = hi + Motion.rubberBand((raw - hi) * root.panelW, root.panelW) / root.panelW
+                    if (raw < 0) raw = -Motion.rubberBand(-raw * root.panelW, root.panelW, 0.55) / root.panelW
+                    else if (raw > hi) raw = hi + Motion.rubberBand((raw - hi) * root.panelW, root.panelW, 0.55) / root.panelW
                     fpos.snapTo(raw)
                 } else if (root.dragApp !== "" || root.dragOutActive) {
                     zoom.moveDrag()
@@ -458,7 +458,7 @@ Item {
                 restart()
             }
         }
-        function moveDrag() {
+        function moveDrag(): void {
             // The finger in home coordinates: the panel itself is scaling and moving while it closes.
             const sp = drag.centroid.scenePosition
             const fp = root.home.mapFromItem(null, sp.x, sp.y)
@@ -501,7 +501,7 @@ Item {
                 Haptics.selection()
             }
         }
-        function finishDrag() {
+        function finishDrag(): void {
             edgeFlip.stop()
             zoom._edgeWant = 0
             if (root.dragOutActive) {

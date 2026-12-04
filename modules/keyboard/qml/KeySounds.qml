@@ -9,7 +9,7 @@ QtObject {
     readonly property SoundEffect del: SoundEffect { source: "assets/sounds/delete.wav"; volume: 0.5 }
     readonly property SoundEffect modifier: SoundEffect { source: "assets/sounds/modifier.wav"; volume: 0.5 }
 
-    function play(kind) {
+    function play(kind: var): void {
         var s = kind === "delete" ? del : kind === "modifier" ? modifier : letter
         if (s.status === SoundEffect.Ready)
             s.play()

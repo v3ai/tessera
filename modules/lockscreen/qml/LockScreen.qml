@@ -107,14 +107,14 @@ Item {
     // "Swipe up to unlock" after a tap on empty wallpaper (4.5).
     property bool hintShown: false
 
-    function showHistory(on) {
+    function showHistory(on: var): void {
         if (historyShown === on)
             return
         historyShown = on
         if (on)
             notifications.positionViewAtBeginning()
     }
-    function showHint() {
+    function showHint(): void {
         hintShown = true
         hintTimer.restart()
         hintBounce.snapTo(0)
@@ -129,7 +129,7 @@ Item {
 
     // The newest recent notification (top of the pile).
     property var _newest: ({})
-    function _refreshNewest() {
+    function _refreshNewest(): void {
         var m = NotificationStore.recentModel
         _newest = m.count > 0 && m.get(0).items && m.get(0).items.length > 0 ? m.get(0).items[0] : ({})
     }
@@ -166,7 +166,7 @@ Item {
     readonly property bool inGracePeriod: _graceRunning && requirePasscodeAfter > 0 && !LockAuth.lockedOut
                                           && LockFace.requireReason !== "lockdown"
     Timer { id: graceTimer; onTriggered: root._graceRunning = false }
-    function _startGrace() {
+    function _startGrace(): void {
         graceTimer.stop()
         _graceRunning = _unlockedThisSession && requirePasscodeAfter > 0
         if (!_graceRunning)
@@ -175,7 +175,7 @@ Item {
         graceTimer.interval = requirePasscodeAfter * 1000
         graceTimer.start()
     }
-    function _checkGrace() {
+    function _checkGrace(): void {
         if (_graceRunning && Date.now() >= _graceUntil) {
             graceTimer.stop()
             _graceRunning = false
@@ -201,14 +201,14 @@ Item {
     property bool blinkHintShown: false
     Timer { id: blinkHintTimer; interval: 1000; onTriggered: root.blinkHintShown = LockFace.state === "FaceAwaitingBlink" }
 
-    function faceScan(reason) {
+    function faceScan(reason: var): void {
         if (!LockFace.allowed || LockFace.scanning || faceMatched)
             return
         _userScan = reason === "tap" || reason === "pad"
         LockFace.scan(reason)
     }
     // Pad message line text for a face policy reason (5.3).
-    function faceReasonText(reason) {
+    function faceReasonText(reason: var): var {
         switch (reason) {
         case "boot": return qsTr("Your passcode is required after a restart")
         case "idle": return qsTr("Your passcode is required after 48 hours")
@@ -220,7 +220,7 @@ Item {
         default: return ""
         }
     }
-    function failedText(n) {
+    function failedText(n: var): var {
         return n === 1 ? qsTr("1 Failed Passcode Attempt") : qsTr("%1 Failed Passcode Attempts").arg(n)
     }
     // Pad message line, by precedence: delay > failures > face reason > face unavailable (4.7).
@@ -356,14 +356,14 @@ Item {
         }
     }
     // A press on the page or a key: the idle timer starts over.
-    function _padTouched() {
+    function _padTouched(): void {
         if (padOpen && !exiting)
             padIdle.restart()
     }
     // Returning to the lock screen (Cancel, swipe down, timeout) until the cover is back at rest.
     property bool _closing: false
 
-    function _resetState() {
+    function _resetState(): void {
         exiting = false
         padOpen = false
         listForced = false
@@ -392,13 +392,13 @@ Item {
 
     // Move the cover to `target` (0 rest, height gone) on `preset`, starting at `velocity` pt/s
     // (positive = upwards).
-    function _flyCover(target, preset, velocity) {
+    function _flyCover(target: var, preset: var, velocity: var): void {
         _stopCrossfade()
         coverSpring.preset = preset
         coverSpring.animateTo(target, velocity === undefined ? 0 : velocity)
     }
     // Reduce Motion, no finger: crossfade between the lock screen (0) and the page (1) in place.
-    function _crossfadeTo(shown) {
+    function _crossfadeTo(shown: var): void {
         const from = padProgress
         if (Math.abs(from - shown) < 0.001 || Session.instantAnimations) {
             coverSpring.stop()
@@ -413,7 +413,7 @@ Item {
         coverSpring.snapTo(shown ? height : 0)
         xfade.animateTo(shown)
     }
-    function _stopCrossfade() {
+    function _stopCrossfade(): void {
         if (!_xfading)
             return
         const p = xfade.value
@@ -421,7 +421,7 @@ Item {
         _xfading = false
         coverSpring.snapTo(p * height)
     }
-    function _endCrossfade() {
+    function _endCrossfade(): void {
         _xfading = false
         if (!padOpen && _closing) {
             _closing = false
@@ -429,7 +429,7 @@ Item {
         }
     }
     // Swiping up rescans once per opening (no automatic scan otherwise: 5.4), as the swipe starts.
-    function _rescanOnce() {
+    function _rescanOnce(): void {
         if (_padRescanned || !LockFace.allowed || LockFace.scanning)
             return
         _padRescanned = true
@@ -439,7 +439,7 @@ Item {
 
     // Reveal the passcode page without a finger (camera button, notification tap, accessibility):
     // the cover slides up from rest (a crossfade with Reduce Motion).
-    function openPad() {
+    function openPad(): void {
         if (exiting)
             return
         padOpen = true
@@ -453,7 +453,7 @@ Item {
     }
     // A finger released a passcode drag past the threshold: the cover keeps going to the top on
     // a spring that starts at the finger's speed.
-    function _commitPad(velocity) {
+    function _commitPad(velocity: var): void {
         padOpen = true
         _closing = false
         padIdle.restart()
@@ -469,7 +469,7 @@ Item {
     // Back to the lock screen: whatever waited for the unlock (an app to open, a notification tap
     // or action) is dropped. `velocity` (pt/s, upwards positive): a finger let go; none: Cancel or
     // the idle timeout (slides down, crossfades with Reduce Motion).
-    function closePad(velocity) {
+    function closePad(velocity: var): void {
         padOpen = false
         _closing = true
         _padRescanned = false
@@ -485,7 +485,7 @@ Item {
             _flyCover(0, Motion.push, 0)
     }
     // Screen off: everything at once, no animation (it happens in the dark).
-    function _closePadNow() {
+    function _closePadNow(): void {
         closePad(0)
         _stopCrossfade()
         coverSpring.stop()
@@ -495,7 +495,7 @@ Item {
 
     // Unlock now (the "allowed in" path): wallpaper and cover leave on a spring, then `locked`
     // turns false.
-    function unlock(velocity) {
+    function unlock(velocity: var): void {
         if (exiting || !ShellState.locked)
             return
         exiting = true
@@ -504,7 +504,7 @@ Item {
     // Unlock from the passcode page (right code, face match while the page is up or flying in):
     // the page and the wallpaper fade, home zooms in through lockProgress; a cover still on its
     // way up simply keeps going.
-    function _unlockFromPad() {
+    function _unlockFromPad(): void {
         if (exiting || !ShellState.locked)
             return
         exiting = true
@@ -515,7 +515,7 @@ Item {
     }
     // The lock screen has left: unlocked. Then whatever asked for the unlock continues: the pending
     // app opens (launch zoom from where it was tapped), then the pending notification tap / action runs.
-    function _finishUnlock() {
+    function _finishUnlock(): void {
         exiting = false
         const app = ShellState.pendingLaunchAppId
         ShellState.pendingLaunchAppId = ""
@@ -544,7 +544,7 @@ Item {
     }
 
     // Unlock entry point without a drag: with a passcode the keypad comes first.
-    function requestUnlock(velocity) {
+    function requestUnlock(velocity: var): void {
         _checkGrace()
         if (needsPasscode) {
             openPad()
@@ -555,7 +555,7 @@ Item {
         }
     }
 
-    function _cameraAppId() {
+    function _cameraAppId(): var {
         // Exact id / name first, then a Camera-named app; never an arbitrary search hit.
         const hits = AppModel.search("camera", 12)
         let best = ""
@@ -570,7 +570,7 @@ Item {
         return best
     }
     // The app behind the playing player (by its name), opened after the unlock.
-    function _mediaAppId() {
+    function _mediaAppId(): var {
         const name = String(Media.playerName || "").toLowerCase()
         if (name.length === 0)
             return ""
@@ -581,19 +581,19 @@ Item {
         }
         return hits.length > 0 ? hits[0].appId : ""
     }
-    function openMediaApp() {
+    function openMediaApp(): void {
         const id = _mediaAppId()
         if (id.length === 0)
             return
         ShellState.pendingLaunchAppId = id
         requestUnlock(0)
     }
-    function openCamera() {
+    function openCamera(): void {
         cameraRequested()
         ShellState.pendingLaunchAppId = _cameraAppId()
         requestUnlock(0)
     }
-    function toggleFlashlight() {
+    function toggleFlashlight(): void {
         if (!Flashlight.available)
             return
         Flashlight.on = !Flashlight.on
@@ -775,7 +775,7 @@ Item {
                     const dy = _dy
                     const vDown = dismissVelocity.releaseVelocity().y
                     if (vDown >= -root.commitMinVelocity
-                            || (dy >= root.commitMinTravel && Motion.project(dy, vDown) >= root.height * root.commitFraction)) {
+                            || (dy >= root.commitMinTravel && Motion.project(dy, vDown, 0.998) >= root.height * root.commitFraction)) {
                         root.closePad(-vDown)
                     } else {
                         root._flyCover(root.height, Motion.snappy, -vDown)
@@ -1100,7 +1100,7 @@ Item {
         interval: root.chargingDwell
         onTriggered: root.chargingShown = false
     }
-    function showCharging() {
+    function showCharging(): void {
         if (!Battery.charging)
             return
         chargingShown = true
@@ -1130,7 +1130,7 @@ Item {
     }
 
     // "Try again in 1 minute" / "... N minutes" / "... 1 hour": rounded up, minutes below an hour (4.7).
-    function _lockoutText(seconds) {
+    function _lockoutText(seconds: var): var {
         const minutes = Math.max(1, Math.ceil(seconds / 60))
         if (minutes >= 60)
             return qsTr("Try again in 1 hour")
@@ -1153,7 +1153,7 @@ Item {
     property bool _padPath: false
     // The unlock needs the passcode page (sampled at drag start with the path).
     property bool _needsPad: false
-    function _dragStarted(distance, lateral, history) {
+    function _dragStarted(distance: var, lateral: var, history: var): var {
         _checkGrace()
         _dragActive = true
         _sideways = Math.abs(lateral) > 1.2 * Math.abs(distance)
@@ -1174,12 +1174,12 @@ Item {
             _base = layerLift.value
         }
     }
-    function _dragMoved(distance) {
+    function _dragMoved(distance: var): void {
         if (_sideways)
             return
         const raw = _base + distance
         // Pulling up is 1:1; pulling below the resting place rubber-bands.
-        const v = raw >= 0 ? raw : -Motion.rubberBand(-raw, root.height * 0.2)
+        const v = raw >= 0 ? raw : -Motion.rubberBand(-raw, root.height * 0.2, 0.55)
         if (_padPath)
             coverSpring.snapTo(Math.min(v, root.height))
         else
@@ -1187,11 +1187,11 @@ Item {
     }
     // Release (both paths, 2.4): momentum, not position. A finger clearly moving down cancels, a
     // twitch never commits, otherwise the projected travel must reach a fifth of the screen.
-    function _commits(position, velocity) {
+    function _commits(position: var, velocity: var): bool {
         return velocity > commitMinVelocity && position >= commitMinTravel
-               && Motion.project(position, velocity) >= height * commitFraction
+               && Motion.project(position, velocity, 0.998) >= height * commitFraction
     }
-    function _dragReleased(distance, velocity) {
+    function _dragReleased(distance: var, velocity: var): void {
         const sideways = _sideways
         const commit = !sideways && _commits(_base + distance, velocity)
         const padPath = _padPath
@@ -1234,7 +1234,7 @@ Item {
             }
         }
     }
-    function _dragCanceled() {
+    function _dragCanceled(): void {
         _sideways = false
         _dragActive = false
         layerLift.animateTo(0)

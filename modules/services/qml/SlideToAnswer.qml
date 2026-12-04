@@ -34,7 +34,7 @@ Item {
     signal committed()
     signal cancelled()
 
-    function _follow() {
+    function _follow(): void {
         if (!drag.active)
             return
         const dx = drag.centroid.scenePosition.x - drag.centroid.scenePressPosition.x
@@ -43,14 +43,14 @@ Item {
 
     // Put the knob back at the start (a new call starts ringing; the view is not
     // showing at that moment, so this is a jump, not an animation).
-    function reset() {
+    function reset(): void {
         _committed = false
         _armed = false
         spring.snapTo(0)
     }
 
     // The answer did not go through: the knob returns by itself.
-    function springBack() {
+    function springBack(): void {
         _committed = false
         _armed = false
         spring.animateTo(0, 0)
@@ -144,7 +144,7 @@ Item {
             }
             // Released.
             const vx = centroid.velocity.x
-            const flick = Motion.project(spring.value, vx) >= root.travel * 1.1 && root.progress > 0.35
+            const flick = Motion.project(spring.value, vx, 0.998) >= root.travel * 1.1 && root.progress > 0.35
             if (root.progress >= root.threshold || flick) {
                 root._committed = true
                 spring.animateTo(root.travel, vx)

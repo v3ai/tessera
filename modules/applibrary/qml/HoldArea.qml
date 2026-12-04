@@ -23,7 +23,7 @@ MouseArea {
 
     pressAndHoldInterval: holdMs
     // `_held` survives the release so a click after a hold is not taken as a tap.
-    function _reset() { _dragging = false; preventStealing = false }
+    function _reset(): void { _dragging = false; preventStealing = false }
     onPressed: (m) => { _reset(); _held = false; _start = Qt.point(m.x, m.y) }
     onPressAndHold: { _held = true; preventStealing = true; root.held() }
     onPositionChanged: (m) => {

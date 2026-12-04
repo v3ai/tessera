@@ -34,7 +34,7 @@ Item {
 
     // Pure in its arguments: bindings update in no fixed order, so a stale _day (from the previous
     // source) must not leak into a new one.
-    function _decorate(src, look, colour, day) {
+    function _decorate(src: var, look: var, colour: var, day: var): var {
         if (src.indexOf("image://tessera/appicon/") !== 0)
             return src
         if (src.indexOf("dynamic=date") < 0)

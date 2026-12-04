@@ -14,7 +14,7 @@ Item {
     property bool _hadWifi: false
     property bool _hadBluetooth: false
 
-    function setAirplane(on) {
+    function setAirplane(on: var): void {
         if (on === Network.airplaneMode)
             return
         if (on) {

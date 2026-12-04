@@ -37,7 +37,7 @@ Item {
     readonly property real iconSize: big ? 52 : 36
 
     // Title as styled text: the matched part at full white, the rest at 85 %.
-    function esc(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
+    function esc(t: var): var { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     readonly property string titleMarkup: {
         const t = plainTitle
         const q = query.trim()

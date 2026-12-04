@@ -34,7 +34,7 @@ Item {
     onDotsChanged: ShellState.reduceMotion ? faceSpring.snapTo(dots ? 1 : 0) : faceSpring.animateTo(dots ? 1 : 0)
 
     // Which dot is at x (this item's coordinates); clamped.
-    function indexAt(x) { return dotsFace.indexAt(x - dotsFace.x) }
+    function indexAt(x: var): var { return dotsFace.indexAt(x - dotsFace.x) }
 
     Material {
         id: plate

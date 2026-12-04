@@ -37,7 +37,7 @@ Item {
             _scale.animateTo(1.0)
     }
 
-    function _pop() {
+    function _pop(): void {
         _scale.snapTo(1.16)
         _scale.animateTo(1.0, -2.2)
     }

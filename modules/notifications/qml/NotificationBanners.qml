@@ -43,7 +43,7 @@ Item {
     // Delay of the next banner's entry after the old one started to leave.
     readonly property int replaceOverlap: 80
     // Settings > Notifications > <app> > Banner style: "temporary" (default) | "persistent".
-    function isPersistent(d) {
+    function isPersistent(d: var): var {
         if (!d || !d.appId)
             return false
         return SettingsStore.valueAt(["notifications", "apps", d.appId, "bannerStyle"], "temporary") === "persistent"
@@ -52,7 +52,7 @@ Item {
 
     readonly property bool _canShow: !ShellState.locked && !ShellState.ncOpen && !ShellState.ccOpen && ShellState.ncProgress === 0
 
-    function _show(id) {
+    function _show(id: var): void {
         var d = NotificationStore.get(id)
         if (!d.id)
             return
@@ -94,7 +94,7 @@ Item {
 
     // The current card hands over to a ghost copy that leaves on its own spring, so the next
     // banner can start its entry before the old one is gone.
-    function _replace() {
+    function _replace(): void {
         if (!_current || _leaving)
             return
         if (_expanded) {
@@ -116,14 +116,14 @@ Item {
     }
     Timer { id: overlap; interval: root.replaceOverlap; onTriggered: root._next() }
 
-    function _restartHold() {
+    function _restartHold(): void {
         if (persistent)
             hold.stop()
         else
             hold.restart()
     }
 
-    function _present(d) {
+    function _present(d: var): void {
         _current = d
         _expanded = false
         _leaving = false
@@ -135,7 +135,7 @@ Item {
         _restartHold()
     }
 
-    function _leave(velocity) {
+    function _leave(velocity: var): void {
         if (!_current || _leaving)
             return
         _leaving = true
@@ -152,7 +152,7 @@ Item {
             _next()
     }
 
-    function _next() {
+    function _next(): void {
         if (_current)
             NotificationStore.markSeen(_current.id)   // it has been shown: history from now on
         _current = null
@@ -171,12 +171,12 @@ Item {
         }
     }
 
-    function _dropAll() {
+    function _dropAll(): void {
         _queue = []
         _leave(0)
     }
 
-    function _open() {
+    function _open(): void {
         if (!_current)
             return
         var d = _current
@@ -185,7 +185,7 @@ Item {
     }
 
     // Pulled down far enough: the long look opens out of the banner's frame.
-    function _openLongLook() {
+    function _openLongLook(): void {
         if (!_current || _expanded || _leaving)
             return
         _expanded = true
@@ -341,7 +341,7 @@ Item {
                 // The finger velocity goes to the spring (zero if it rested before lifting).
                 var v = Date.now() - lastMove > 80 ? 0 : slide.velocity
                 var up = slide.value - root.restY
-                if (Motion.project(up, v) < -card.height * 0.5 || up < -card.height * 0.45 || v < -500) {
+                if (Motion.project(up, v, 0.998) < -card.height * 0.5 || up < -card.height * 0.45 || v < -500) {
                     root._leave(v)
                     return
                 }
@@ -363,7 +363,7 @@ Item {
                 var rest = root.restY
                 if (y > rest) {
                     // Pulling down: resistance, and more of the text shows along with it.
-                    var pull = Motion.rubberBand(y - rest, 120)
+                    var pull = Motion.rubberBand(y - rest, 120, 0.55)
                     slide.snapTo(rest + pull)
                     grow.snapTo(Motion.clamp(pull / 40, 0, 1))
                 } else {

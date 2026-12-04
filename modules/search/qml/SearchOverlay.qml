@@ -43,7 +43,7 @@ Item {
     }
 
     // ------------------------------------------------------------ state sync
-    function settle() {
+    function settle(): void {
         if (_dragging || ShellState.searchProgress > 0)
             return
         const target = ShellState.searchOpen ? 1 : 0
@@ -97,7 +97,7 @@ Item {
     // Give the field keyboard focus and ask for the on-screen keyboard: a
     // programmatic focus change alone does not raise the input panel.
     property int focusRequests: 0   // keyboard requests since load (tests)
-    function focusField() {
+    function focusField(): void {
         ++focusRequests
         field.forceActiveFocus()
         Qt.inputMethod.show()
@@ -109,14 +109,14 @@ Item {
     }
 
     // ------------------------------------------------------------ dismiss drag
-    function beginDrag() {
+    function beginDrag(): void {
         _dragging = true
         _startProgress = prog.value
         _pastDetent = prog.value < 0.5
         prog.stop()
         Qt.inputMethod.hide()
     }
-    function dragTo(dy) {
+    function dragTo(dy: var): void {
         const p = Motion.clamp(_startProgress + dy / dismissTravel, 0, 1)
         prog.snapTo(p)
         _lastMoveMs = Date.now()
@@ -127,12 +127,12 @@ Item {
             Haptics.selection()
         }
     }
-    function endDrag() {
+    function endDrag(): void {
         if (!_dragging)
             return
         // A finger that rested before lifting has no fling velocity.
         const v = Date.now() - _lastMoveMs > 90 ? 0 : prog.velocity
-        const open = Motion.project(prog.value, v) > 0.5
+        const open = Motion.project(prog.value, v, 0.998) > 0.5
         _dragging = false
         ShellState.searchProgress = 0
         ShellState.searchOpen = open
@@ -143,7 +143,7 @@ Item {
             prog.animateTo(0, v)
         }
     }
-    function dismiss() { ShellState.searchOpen = false }
+    function dismiss(): void { ShellState.searchOpen = false }
 
     // ------------------------------------------------------------ backdrop
     Item {
@@ -603,7 +603,7 @@ Item {
     }
 
     readonly property var noResult: ({ kind: "", id: "", title: "" })
-    function veilTint(t1, t2, s) {
+    function veilTint(t1: var, t2: var, s: var): var {
         s = Math.max(s, 0.001)
         const a = t1.a + t2.a - s * t1.a * t2.a
         if (a <= 0)
@@ -611,11 +611,11 @@ Item {
         const k1 = t1.a * (1 - s * t2.a), k2 = t2.a
         return Qt.rgba((t1.r * k1 + t2.r * k2) / a, (t1.g * k1 + t2.g * k2) / a, (t1.b * k1 + t2.b * k2) / a, a)
     }
-    function springTo(sv, target) {
+    function springTo(sv: var, target: var): void {
         if (ShellState.reduceMotion) sv.snapTo(target)
         else sv.animateTo(target)
     }
-    function sectionById(id) {
+    function sectionById(id: var): var {
         const m = sectionModel
         for (let i = 0; i < m.length; ++i)
             if (m[i].id === id)
@@ -643,7 +643,7 @@ Item {
 
     // ------------------------------------------------------------ actions
     // Launch/open a result row; `item` is the visual it came from (zoom origin).
-    function open(row, item) {
+    function open(row: var, item: var): void {
         if (row.kind === "app") {
             const from = item || sectionRepeater.itemAt(0) || sectionRepeater.itemAt(2)   // Enter: zoom from the top result
             if (from) {
@@ -667,7 +667,7 @@ Item {
         }
     }
     // Enter: the top hit, else the first result of any section.
-    function activateDefault() {
+    function activateDefault(): void {
         const r = results
         if (r.topHit) { open(r.topHit, null); return }
         for (const s of r.sections)

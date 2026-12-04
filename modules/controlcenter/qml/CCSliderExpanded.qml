@@ -17,7 +17,7 @@ Item {
 
     readonly property real value: kind === "brightness" ? Display.brightness
                                                         : (Audio.muted ? 0 : Audio.volume)
-    function setValue(v) {
+    function setValue(v: var): void {
         if (kind === "brightness") {
             Display.brightness = Math.max(0.01, v)
         } else {

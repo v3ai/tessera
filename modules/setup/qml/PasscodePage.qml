@@ -86,9 +86,9 @@ SetupPage {
     // Key ticks follow Settings > Keyboard > Keyboard Haptics (`keyboard.haptics`, default on),
     // like the lock screen's passcode pad and the on-screen keyboard.
     readonly property bool keyHaptics: SettingsStore.revision >= 0 && SettingsStore.value("keyboard.haptics", true) === true
-    function _keyTick() { if (keyHaptics) Haptics.selection() }
+    function _keyTick(): void { if (keyHaptics) Haptics.selection() }
 
-    function press(digit) {
+    function press(digit: var): void {
         const max = phase === "old" || custom ? maxOld : length
         if (phase === "set" || entry.length >= max || locked || optionsOpen)
             return
@@ -99,14 +99,14 @@ SetupPage {
             evaluate.restart()
     }
     // Custom format: Next submits the new code (4..32 digits).
-    function submitCustom() {
+    function submitCustom(): void {
         if (!custom || (phase !== "create" && phase !== "confirm") || entry.length < minCustom || locked)
             return
         Haptics.selection()
         evaluate.restart()
     }
     // "Passcode Options": the format of the new code. Starts the entry over.
-    function chooseFormat(kind, len) {
+    function chooseFormat(kind: var, len: var): void {
         newKind = kind === "custom" ? "custom" : "digits"
         newLength = kind === "custom" ? 0 : (len === 4 ? 4 : 6)
         entry = ""
@@ -115,14 +115,14 @@ SetupPage {
         if (phase === "confirm")
             phase = "create"
     }
-    function erase() {
+    function erase(): void {
         if (entry.length === 0 || locked)
             return
         _keyTick()
         entry = entry.slice(0, -1)
     }
     // Old password entered (Next / Return).
-    function submitOld() {
+    function submitOld(): void {
         if (phase !== "old" || entry.length === 0 || locked)
             return
         Haptics.selection()
@@ -140,14 +140,14 @@ SetupPage {
         }
         phase = "create"
     }
-    function setKeyboardMode(on) {
+    function setKeyboardMode(on: var): void {
         keyboardMode = on
         if (on)
             oldField.forceActiveFocus()
         else
             oldField.focus = false
     }
-    function reset() {
+    function reset(): void {
         phase = codeSet ? "set" : (askOld ? "old" : "create")
         entry = ""
         first = ""
@@ -161,7 +161,7 @@ SetupPage {
         options.hide()
         setKeyboardMode(false)
     }
-    function fail(text, toPhase) {
+    function fail(text: var, toPhase: var): void {
         Haptics.notification(Haptics.Error)
         shake.snapTo(16)
         shake.animateTo(0)
@@ -478,9 +478,9 @@ SetupPage {
         z: 10
         property bool shown: false
         visible: sheetIn.value > 0.002
-        function show() { shown = true; sheetIn.animateTo(1) }
-        function hide() { shown = false; sheetIn.animateTo(0) }
-        function choose(kind, len) {
+        function show(): void { shown = true; sheetIn.animateTo(1) }
+        function hide(): void { shown = false; sheetIn.animateTo(0) }
+        function choose(kind: var, len: var): void {
             hide()
             Haptics.selection()
             page.chooseFormat(kind, len)
