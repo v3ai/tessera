@@ -17,10 +17,21 @@ def rd(path):
         return "-"
 
 
+def put(data):
+    try:
+        s.sendall(data)
+    except OSError:  # the daemon closed us (refused or dropped)
+        pass
+
+
 for line in sys.argv[4].split(";"):
     op, _, arg = line.partition(" ")
     if op == "send":
-        s.sendall((arg + "\n").encode())
+        put((arg + "\n").encode())
+    elif op == "raw":  # bytes as given, python escapes decoded, no newline added
+        put(arg.encode().decode("unicode_escape").encode("latin-1"))
+    elif op == "rawA":  # <n> letters A, no newline
+        put(b"A" * int(arg))
     elif op == "sleep":
         time.sleep(int(arg) / 1000)
     elif op == "print":

@@ -2,6 +2,7 @@
 // InteractionBoost: the right verbs reach a (fake) helper socket for touches and launches, are
 // rate-limited, survive a helper that goes away and comes back, and nothing breaks without one.
 #include <QDir>
+#include <functional>
 #include <QElapsedTimer>
 #include <QPointingDevice>
 #include <QSignalSpy>
@@ -51,7 +52,15 @@ public:
         char buf[512];
         while (m_cfd >= 0) {
             const ssize_t r = ::read(m_cfd, buf, sizeof buf);
-            if (r <= 0)
+            if (r == 0) { // that client is gone: what it left unfinished is not a message
+                const int nl = int(m_data.lastIndexOf('\n'));
+                m_orphans += m_data.mid(nl + 1);
+                m_data.truncate(nl + 1);
+                ::close(m_cfd);
+                m_cfd = ::accept4(m_lfd, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
+                continue;
+            }
+            if (r < 0)
                 break;
             m_data += QByteArray(buf, int(r));
         }
@@ -62,11 +71,26 @@ public:
         return lines;
     }
     void clear() { poll(); m_data.clear(); }
+    QByteArray orphans() const { return m_orphans; }
 
 private:
     QString m_path;
     int m_lfd = -1, m_cfd = -1;
-    QByteArray m_data;
+    QByteArray m_data, m_orphans;
+};
+
+// Lets a test decide what a write does (partial, broken pipe).
+class HookedBoost : public InteractionBoost
+{
+public:
+    using InteractionBoost::InteractionBoost;
+    std::function<qint64(const char *, qint64)> hook;
+
+protected:
+    qint64 writeBytes(const char *data, qint64 len) override
+    {
+        return hook ? hook(data, len) : InteractionBoost::writeBytes(data, len);
+    }
 };
 
 class TestInteractionBoost : public QObject
@@ -206,6 +230,103 @@ private Q_SLOTS:
         QTest::qWait(120);
         boost.animating(-5);
         QTRY_COMPARE(helper.poll().last(), QStringLiteral("animating 1"));
+    }
+
+    void aFingerLeftStillIsNotRenewed()
+    {
+        FakeHelper helper(path());
+        InteractionBoost boost(path());
+        boost.setRenewMs(30);
+        QWindow w;
+        w.resize(100, 100);
+        w.show();
+        boost.install(&w);
+        QTest::touchEvent(&w, m_touch).press(1, QPoint(10, 10), &w);
+        QTest::qWait(300); // ten ticks, no event: the helper's own expiry ends the boost
+        QCOMPARE(helper.poll(), QStringList{"touch"});
+        QTest::touchEvent(&w, m_touch).move(1, QPoint(12, 10), &w);
+        QTRY_COMPARE(helper.poll().size(), 2); // moving again renews
+        QTest::touchEvent(&w, m_touch).release(1, QPoint(12, 10), &w);
+    }
+
+    void aTouchSequenceIsCappedEvenWhileMoving()
+    {
+        FakeHelper helper(path());
+        InteractionBoost boost(path());
+        boost.setRenewMs(20);
+        boost.setMaxTouchMs(150);
+        QWindow w;
+        w.resize(100, 100);
+        w.show();
+        boost.install(&w);
+        QTest::touchEvent(&w, m_touch).press(1, QPoint(10, 10), &w);
+        for (int i = 0; i < 60 && boost.touching(); ++i) {
+            QTest::touchEvent(&w, m_touch).move(1, QPoint(10 + i % 5, 10), &w);
+            QTest::qWait(10);
+        }
+        QVERIFY(!boost.touching()); // ended by the cap, though no TouchEnd came
+        QTRY_COMPARE(helper.poll().last(), QStringLiteral("release"));
+        const int n = helper.poll().size();
+        QTest::touchEvent(&w, m_touch).release(1, QPoint(10, 10), &w); // the late TouchEnd
+        QTest::qWait(60);
+        QCOMPARE(helper.poll().size(), n); // no second release
+    }
+
+    void screenOffAndLockEndTheTouch()
+    {
+        FakeHelper helper(path());
+        InteractionBoost boost(path());
+        boost.setRenewMs(10000);
+        boost.connectShell(ShellState::instance(), nullptr);
+        boost.touchBegan();
+        ShellState::instance()->setProperty("screenOn", false);
+        QTRY_COMPARE(helper.poll(), (QStringList{"touch", "release"}));
+        QVERIFY(!boost.touching());
+        ShellState::instance()->setProperty("screenOn", true);
+        helper.clear();
+        ShellState::instance()->setProperty("locked", false); // (reset() leaves it locked)
+        boost.touchBegan();
+        ShellState::instance()->setProperty("locked", true);
+        QTRY_COMPARE(helper.poll(), (QStringList{"touch", "release"}));
+        QVERIFY(!boost.touching());
+        ShellState::instance()->setProperty("locked", false);
+    }
+
+    void aPartialWriteIsFinishedBeforeAnythingElse()
+    {
+        FakeHelper helper(path());
+        HookedBoost boost(path());
+        boost.setRenewMs(10000);
+        int calls = 0;
+        boost.hook = [&](const char *data, qint64 len) -> qint64 {
+            // the first write takes 2 bytes only; later ones are normal
+            return ::send(boost.fdForTest(), data, calls++ == 0 ? size_t(2) : size_t(len), MSG_NOSIGNAL | MSG_DONTWAIT);
+        };
+        boost.touchBegan(); // "to" written, "uch\n" pending
+        boost.touchEnded(); // sends "uch\n" first, then "release\n"
+        QTRY_COMPARE(helper.poll(), (QStringList{"touch", "release"}));
+    }
+
+    void aBrokenLinkNeverContinuesAFragment()
+    {
+        FakeHelper helper(path());
+        HookedBoost boost(path());
+        boost.setRenewMs(10000);
+        int calls = 0;
+        boost.hook = [&](const char *data, qint64 len) -> qint64 {
+            const int n = calls++;
+            if (n == 0)
+                return ::send(boost.fdForTest(), data, 2, MSG_NOSIGNAL | MSG_DONTWAIT); // "to"
+            if (n == 1) {
+                errno = EPIPE; // finishing it fails: the link is gone
+                return -1;
+            }
+            return ::send(boost.fdForTest(), data, size_t(len), MSG_NOSIGNAL | MSG_DONTWAIT);
+        };
+        boost.touchBegan();
+        boost.touchEnded(); // reconnects and sends a whole "release", never "uch\nrelease"
+        QTRY_COMPARE(helper.poll(), QStringList{"release"});
+        QCOMPARE(helper.orphans(), QByteArray("to"));
     }
 
     void nothingBreaksWithoutAHelper()

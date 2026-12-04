@@ -19,7 +19,10 @@
  *   - the original values are restored when the last boost lapses, when its client
  *     disconnects, on SIGTERM/SIGINT/exit, and on the next start or `--restore` after a crash
  *     (they are kept in STATE_FILE while a boost is applied);
- *   - a boost never lowers a value (it writes only what is above the original).
+ *   - a boost never lowers a value (it writes only what is above the original);
+ *   - only the shell may connect: on accept the peer's uid must be UID and its /proc/<pid>/exe
+ *     SHELL_EXE (any other program of the session user is closed at once), and at most
+ *     MAX_CLIENTS connections are open, so nothing else can hold a boost or fill the slots.
  *
  * Config: /etc/tessera/boost.conf (KEY=VALUE lines, # comments; TESSERA_BOOST_CONF names
  * another file); each key can also be set as environment TESSERA_BOOST_<KEY> (units, tests).
@@ -45,7 +48,7 @@
 #include <unistd.h>
 
 #define HARD_MAX_MS 2000 /* no boost outlives its last renewal by more than this */
-#define MAX_CLIENTS 8
+#define MAX_CLIENTS 2 /* the shell needs one; a second covers its reconnect */
 #define MAX_BAD_LINES 8
 #define MAX_PATHS 16
 #define LINE_MAX_LEN 64
@@ -58,6 +61,8 @@ static struct {
     char devfreq_dir[256];
     char socket[256];
     char state_file[256];
+    char shell_exe[256]; /* the only program allowed to connect */
+    long uid;            /* ... and the only user */
 } cfg;
 
 static const struct { const char *key, *def; } defaults[] = {
@@ -71,7 +76,9 @@ static const struct { const char *key, *def; } defaults[] = {
     {"CGROUP_FS", "/sys/fs/cgroup"},
     {"DEVFREQ_DIR", "/sys/class/devfreq"},
     {"SOCKET", "/run/tessera-boost.sock"},
-    {"STATE_FILE", "/run/tessera-boost.state"},
+    {"STATE_FILE", "/run/tessera-boost/state"},
+    {"SHELL_EXE", "/usr/bin/tessera"},
+    {"UID", "10000"},
 };
 
 /* A file we change: its value before the first boost, and what we wrote ("" = untouched). */
@@ -90,6 +97,7 @@ static int applied; /* originals are saved in the state file */
 struct client {
     int fd;
     int bad, len;
+    int discard; /* inside an overlong line: ignore everything up to its newline */
     char buf[LINE_MAX_LEN];
     long long launch_until, touch_until; /* CLOCK_MONOTONIC ms, 0 = none */
 };
@@ -128,6 +136,12 @@ static int parse_long(const char *s, long max, long *out)
     return *out <= max;
 }
 
+/* A uclamp value as the kernel prints it: "20.00", or "max" (= 100 %). */
+static double uclamp_value(const char *s)
+{
+    return strcmp(s, "max") == 0 ? 100.0 : atof(s);
+}
+
 static int read_file(const char *path, char *buf, size_t n)
 {
     FILE *f = fopen(path, "r");
@@ -164,12 +178,14 @@ static void set_key(const char *key, const char *val)
     else if (!strcmp(key, "LAUNCH_MS")) num = &cfg.launch_ms;
     else if (!strcmp(key, "TOUCH_MAX_MS")) num = &cfg.touch_max_ms;
     else if (!strcmp(key, "RELEASE_TAIL_MS")) num = &cfg.release_tail_ms;
+    else if (!strcmp(key, "UID")) num = &cfg.uid;
     STR("GPU_BOOST", gpu_boost)
     STR("CGROUP", cgroup)
     STR("CGROUP_FS", cgroup_fs)
     STR("DEVFREQ_DIR", devfreq_dir)
     STR("SOCKET", socket)
     STR("STATE_FILE", state_file)
+    STR("SHELL_EXE", shell_exe)
     else { say("unknown config key %s", key); return; }
 #undef STR
     if (num) {
@@ -382,6 +398,18 @@ static void restore_all(void)
     applied = 0;
 }
 
+/* What the files hold now, while nothing of ours is applied: they may have changed since the
+ * start (another tool, a reconfigured session). */
+static void refresh_originals(void)
+{
+    char v[64];
+    for (int i = 0; i < ncpu; ++i)
+        if (!cpu_t[i].cur[0] && read_file(cpu_t[i].path, v, sizeof v))
+            memcpy(cpu_t[i].orig, v, sizeof v);
+    if (have_gpu && !gpu_t.cur[0] && read_file(gpu_t.path, v, sizeof v))
+        memcpy(gpu_t.orig, v, sizeof v);
+}
+
 /* cpu_pct < 0: no CPU boost wanted. */
 static void apply(int cpu_pct, int gpu_on)
 {
@@ -390,11 +418,12 @@ static void apply(int cpu_pct, int gpu_on)
         return;
     }
     if (!applied && (ncpu || have_gpu)) {
+        refresh_originals();
         save_state();
         applied = 1;
     }
     for (int i = 0; i < ncpu; ++i) {
-        if (cpu_pct >= 0 && cpu_pct > atof(cpu_t[i].orig)) {
+        if (cpu_pct >= 0 && cpu_pct > uclamp_value(cpu_t[i].orig)) {
             char v[16];
             snprintf(v, sizeof v, "%d", cpu_pct);
             put(&cpu_t[i], v);
@@ -484,20 +513,48 @@ static void read_client(struct client *c)
     for (ssize_t i = 0; i < r; ++i) {
         if (tmp[i] == '\n') {
             c->buf[c->len] = 0;
-            c->len = 0;
-            if (!handle_line(c, c->buf) && ++c->bad > MAX_BAD_LINES) {
+            int skip = c->discard;
+            c->len = c->discard = 0;
+            if (skip)
+                continue; /* the tail of an overlong line, already counted */
+            if (handle_line(c, c->buf)) {
+                c->bad = 0; /* a good line forgives earlier slips */
+            } else if (++c->bad > MAX_BAD_LINES) {
                 drop_client(c);
                 return;
             }
+        } else if (c->discard) {
+            continue;
         } else if (c->len < LINE_MAX_LEN - 1) {
             c->buf[c->len++] = tmp[i];
-        } else if (++c->bad > MAX_BAD_LINES) { /* an endless line */
-            drop_client(c);
-            return;
-        } else {
+        } else { /* too long to be a verb: discard it all, up to the newline */
+            c->discard = 1;
             c->len = 0;
+            if (++c->bad > MAX_BAD_LINES) {
+                drop_client(c);
+                return;
+            }
         }
     }
+}
+
+/* May this connection talk to us? The session user's shell, nothing else. */
+static int peer_allowed(int fd)
+{
+    struct ucred cred;
+    socklen_t len = sizeof cred;
+    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0 || (long)cred.uid != cfg.uid)
+        return 0;
+    char link[64], exe[512];
+    snprintf(link, sizeof link, "/proc/%ld/exe", (long)cred.pid);
+    ssize_t n = readlink(link, exe, sizeof exe - 1);
+    if (n <= 0)
+        return 0;
+    exe[n] = 0;
+    /* an upgraded package replaces the running binary: the kernel appends " (deleted)" */
+    if (has_suffix(exe, " (deleted)"))
+        exe[n - 10] = 0;
+    return strcmp(exe, cfg.shell_exe) == 0;
 }
 
 static int open_socket(void)
@@ -531,9 +588,16 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: tessera-boostd [--restore]\n");
         return 2;
     }
+    /* SIGTERM/SIGINT stay blocked except inside ppoll, so one that arrives between the `quit`
+     * check and the wait is not lost and the daemon never sleeps through a stop. */
     struct sigaction sa = {.sa_handler = on_signal};
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGINT, &sa, NULL);
+    sigset_t blocked, waitmask;
+    sigemptyset(&blocked);
+    sigaddset(&blocked, SIGTERM);
+    sigaddset(&blocked, SIGINT);
+    sigprocmask(SIG_BLOCK, &blocked, &waitmask);
     signal(SIGPIPE, SIG_IGN);
     for (int i = 0; i < MAX_CLIENTS; ++i)
         clients[i].fd = -1;
@@ -558,7 +622,8 @@ int main(int argc, char **argv)
                 p[n] = (struct pollfd){.fd = clients[i].fd, .events = POLLIN};
                 idx[n++] = i;
             }
-        int r = poll(p, (nfds_t)n, timeout);
+        struct timespec ts = {.tv_sec = timeout / 1000, .tv_nsec = (long)(timeout % 1000) * 1000000L};
+        int r = ppoll(p, (nfds_t)n, timeout < 0 ? NULL : &ts, &waitmask);
         if (r < 0 && errno != EINTR)
             break;
         for (int k = 0; r > 0 && k < n; ++k) {
@@ -572,7 +637,7 @@ int main(int argc, char **argv)
                 for (int i = 0; i < MAX_CLIENTS && slot < 0; ++i)
                     if (clients[i].fd < 0)
                         slot = i;
-                if (slot >= 0)
+                if (slot >= 0 && peer_allowed(cfd))
                     clients[slot].fd = cfd;
                 else
                     close(cfd);
