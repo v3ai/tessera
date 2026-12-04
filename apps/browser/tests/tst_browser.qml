@@ -81,6 +81,19 @@ TestCase {
         compare(find(r, "tabCount").text, "2")
     }
 
+    // The status bar belongs to the shell (its touches pull down Notification / Control Center):
+    // a page's own top bar, e.g. a site's search field, must start below it.
+    function test_pageStartsBelowTheStatusBar() {
+        KitSettings.setOverride("safeArea", "44,0,34,0")
+        const r = make()
+        compare(KitTheme.safeTop, 44)
+        const page = r.currentTab.engine
+        compare(page.topInset, KitTheme.safeTop)
+        const flick = find(page, "pageFlick")
+        compare(flick.mapToItem(r, 0, 0).y, KitTheme.safeTop)
+        KitSettings.setOverride("safeArea", null)
+    }
+
     function test_typingAnAddressLoadsItAndRecordsHistory() {
         const r = make()
         const before = r.store.historyCount

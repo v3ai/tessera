@@ -2,7 +2,7 @@
 // "web", no network, see MockSite.js) and builds without QtWebEngine (a clear placeholder).
 // It implements the same contract as WebPane.qml, so BrowserTab does not care which one it hosts:
 //
-//   in : isPrivate, bottomInset, profiles, zoomFactor (text size, 1 = 100 %), desktopMode
+//   in : isPrivate, topInset (status bar: the page starts below it), bottomInset, profiles, zoomFactor (text size, 1 = 100 %), desktopMode
 //   out: url, title, dragging, loading, progress, canGoBack, canGoForward, scrollY, contentHeight, viewportHeight,
 //        article (ReaderExtractor result of the loaded page, or null before a load finished),
 //        findMatches, findCurrent (1-based, 0 = none), backList / forwardList ([{url, title}], nearest first)
@@ -23,6 +23,7 @@ Item {
 
     property bool isPrivate: false
     property real bottomInset: 0
+    property real topInset: 0
     property var profiles: null
     property real zoomFactor: 1
     property bool desktopMode: false
@@ -250,7 +251,9 @@ Item {
 
     Flickable {
         id: flick
+        objectName: "pageFlick"
         anchors.fill: parent
+        anchors.topMargin: root.topInset
         visible: !root.placeholder && root._page !== null
         contentWidth: width
         contentHeight: pageColumn.height + root.bottomInset
