@@ -26,6 +26,21 @@ Item {
     // changes because of that fade.
     property bool live: true
     function refresh() { capture.scheduleUpdate() }
+    // Blur Quality "efficient": the underlay is captured when this becomes active, on
+    // Backdrops.invalidateUnderlay() and every Theme.blurSnapshotInterval, not on every change.
+    readonly property bool snapshot: Theme.blurSnapshot && source === Backdrops.underlay
+    Timer {
+        objectName: "backdropSnapshotTimer"
+        interval: Theme.blurSnapshotInterval
+        repeat: true
+        running: root.ready && root.live && root.snapshot && root.visible
+        onTriggered: capture.scheduleUpdate()
+    }
+    Connections {
+        target: Backdrops
+        enabled: root.ready && root.snapshot
+        function onUnderlayInvalidated() { capture.scheduleUpdate() }
+    }
     // The two blur amounts this backdrop serves (Theme.materials[kind].blur).
     property real blur: 1.0
     property real secondBlur: Theme.materials.ultraThin.blur
@@ -34,7 +49,7 @@ Item {
                                              && GraphicsInfo.api !== GraphicsInfo.Unknown
                                              && source !== null
     readonly property bool ready: active && effectsAvailable
-    // Texture providers with the blurred source (1 px per point; it is blurred anyway).
+    // Texture providers with the blurred source (Theme.blurTexScale px per point; it is blurred anyway).
     readonly property Item texture: blurred
     readonly property Item secondTexture: secondBlurred
     // Visible Materials using the second blur (each counts itself in and out).
@@ -61,11 +76,11 @@ Item {
         id: capture
         visible: false
         sourceItem: !root.ready ? null : (root.source.backdropSource ? root.source.backdropSource : root.source)
-        live: root.live
+        live: root.live && !root.snapshot
         hideSource: false
         width: root.width
         height: root.height
-        textureSize: Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
+        textureSize: Theme.blurTexSize(width, height)
         smooth: true
     }
 

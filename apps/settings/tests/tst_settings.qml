@@ -775,6 +775,27 @@ TestCase {
         PrefsStore.setValue("display.autoLock", 30)
     }
 
+    function test_displayBlurQualityPicker() {
+        start()
+        const p = open("display")
+        compare(findChild(findChild(p, "blurQualityRow"), "rowValue").text, "Efficient")
+        findChild(p, "blurQualityRow").clicked()
+        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const a = nav.currentPage
+        compare(findChild(a, "blur-efficient").checkmark, true)
+        compare(findChild(a, "blur-full").checkmark, false)
+        mouseClick(findChild(a, "blur-full"))
+        compare(PrefsStore.value("display.blurQuality"), "full")
+        compare(findChild(a, "blur-full").checkmark, true)
+        mouseClick(findChild(a, "blur-efficient"))
+        compare(PrefsStore.value("display.blurQuality"), "efficient")
+        nav.pop()
+        tryCompare(nav, "depth", 2, 3000)
+        compare(findChild(findChild(p, "blurQualityRow"), "rowValue").text, "Efficient")
+        PrefsStore.setValue("display.blurQuality", "efficient")
+    }
+
     // ------------------------------------------------------------------ Wallpaper
 
     function test_wallpaperPickerWritesHomeAndLockSeparately() {

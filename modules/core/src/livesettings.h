@@ -43,6 +43,8 @@ class LiveSettings : public QObject
     Q_PROPERTY(bool largerText READ largerText NOTIFY largerTextChanged)
     Q_PROPERTY(bool boldText READ boldText NOTIFY boldTextChanged)
     Q_PROPERTY(bool reduceTransparency READ reduceTransparency NOTIFY reduceTransparencyChanged)
+    // display.blurQuality: "efficient" (default: half-resolution blurs, snapshots of the underlay) or "full".
+    Q_PROPERTY(QString blurQuality READ blurQuality NOTIFY blurQualityChanged)
     // accessibility.* display options (foundations spec 9)
     Q_PROPERTY(bool increaseContrast READ increaseContrast NOTIFY increaseContrastChanged)
     Q_PROPERTY(bool buttonShapes READ buttonShapes NOTIFY accessibilityOptionsChanged)
@@ -103,6 +105,7 @@ public:
     bool largerText() const { return m_largerText; }
     bool boldText() const { return m_bold; }
     bool reduceTransparency() const { return m_reduceTransparency; }
+    QString blurQuality() const { return m_blurQuality; }
     bool increaseContrast() const { return m_increaseContrast; }
     bool buttonShapes() const { return m_buttonShapes; }
     bool onOffLabels() const { return m_onOffLabels; }
@@ -163,6 +166,7 @@ Q_SIGNALS:
     void boldTextChanged();
     void largerTextChanged();
     void reduceTransparencyChanged();
+    void blurQualityChanged();
     void increaseContrastChanged();
     void accessibilityOptionsChanged();
     void accentChanged();
@@ -187,6 +191,7 @@ private:
     bool m_bold = false;
     bool m_largerText = false;
     bool m_reduceTransparency = false;
+    QString m_blurQuality = QStringLiteral("efficient");
     bool m_increaseContrast = false;
     bool m_buttonShapes = false;
     bool m_onOffLabels = false;

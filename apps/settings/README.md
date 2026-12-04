@@ -36,7 +36,7 @@ write re-reads the file and patches only the key it owns (the shell and the setu
 | Per-app notifications | `settings.json` | `notifications.apps` = `{<desktop id>: {allow, banners, sounds}}` (one key: ids contain dots), `notifications.previews` = `always` / `unlocked` / `never` (an old bool is read as always / never) |
 | Sound | `settings.json` | `sound.volume`, `sound.ringtone`, `sound.keyboardClicks`, `sound.lockSound`, `sound.haptics` |
 | Focus | `settings.json` | `focus.scheduled`, `focus.fromHour`, `focus.toHour`, `focus.allowCalls` (0 everyone, 1 favorites, 2 no one), `focus.repeatCalls` |
-| Display | `settings.json` | `display.autoLock` (seconds, 0 = never), `display.textSize` (0..6, default 3) |
+| Display | `settings.json` | `display.autoLock` (seconds, 0 = never), `display.textSize` (0..6, default 3), `display.blurQuality` (`efficient` default, `full`; Display & Brightness > Blur Quality, `BlurQualityPage`, rows `blur-efficient` / `blur-full`) |
 | Home Screen | `settings.json` | `home.newApps` (home/library), `home.labels`, `home.badges`, `home.suggestions`; "Reset Launch History" removes `usage` |
 | Accessibility | `settings.json` | `accessibility.largerText`, `.boldText`, `.reduceTransparency` |
 | Date & language | `settings.json` | `datetime.use24h`, `datetime.automatic`, `locale` (BCP-47, the key `Session.locale` restores) |

@@ -489,6 +489,10 @@ Item {
             readonly property real focusProgress: Math.max(menu.shown, folderView.shown, root.peekProgress * 0.25)
             scale: 1 - 0.04 * folderView.shown
             layer.enabled: blurRadius > 0.2 && root.effectsAvailable
+            // Blur Quality: the stage is blurred at Theme.blurTexScale px per point (the blur
+            // strength does not depend on the texture size).
+            layer.smooth: true
+            layer.textureSize: Theme.blurEfficient ? Theme.blurTexSize(width, height) : Qt.size(0, 0)
             layer.effect: MultiEffect {
                 blurEnabled: true
                 blur: Math.min(1, stage.blurRadius / 32)

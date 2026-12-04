@@ -27,6 +27,12 @@ QtObject {
     // that are covered (the home wallpaper under the lock screen).
     property int underlayUsers: 0
 
+    // Blur Quality "efficient" blurs a snapshot of the underlay, taken when a veil opens and then
+    // every Theme.blurSnapshotInterval. Call this when the underlay changed in a way that shows
+    // through a veil (an app closed, the page changed) to re-capture now.
+    signal underlayInvalidated()
+    function invalidateUnderlay() { underlayInvalidated() }
+
     // Number of shared blurs alive (tests, diagnostics).
     readonly property int sharedBlurCount: _count
     property int _count: 0
@@ -128,8 +134,8 @@ QtObject {
             sourceItem: _what
             hideSource: false
             live: true
-            // Blurred anyway: 1 px per logical point, as each Material captured before.
-            textureSize: Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
+            // Blurred anyway: Theme.blurTexScale pixels per logical point (1 for Full).
+            textureSize: Theme.blurTexSize(width, height)
             smooth: true
         }
     }
@@ -142,7 +148,7 @@ QtObject {
             property Item capture: null
             property real blurAmount: 0
             property real saturationAmount: 0
-            property real blurMaximum: 64
+            property real blurMaximum: Theme.blurMax
             readonly property Item output: fx
             visible: false
             width: source ? source.width : 0
@@ -157,7 +163,7 @@ QtObject {
                 blur: shared.blurAmount
                 blurMax: shared.blurMaximum
                 saturation: shared.saturationAmount
-                // A texture Materials sample directly (1 px per point, like the capture).
+                // A texture Materials sample directly (same size as the capture).
                 layer.enabled: true
                 layer.smooth: true
                 layer.textureSize: shared.capture ? shared.capture.textureSize : Qt.size(1, 1)

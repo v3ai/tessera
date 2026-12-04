@@ -181,6 +181,10 @@ void LiveSettings::refresh()
     upd(m_bold, s->value(QStringLiteral("accessibility.boldText"), false).toBool(), &LiveSettings::boldTextChanged);
     upd(m_reduceTransparency, s->value(QStringLiteral("accessibility.reduceTransparency"), false).toBool(),
         &LiveSettings::reduceTransparencyChanged);
+    {
+        const QString q = s->value(QStringLiteral("display.blurQuality"), QStringLiteral("efficient")).toString();
+        upd(m_blurQuality, q == QLatin1String("full") ? q : QStringLiteral("efficient"), &LiveSettings::blurQualityChanged);
+    }
     upd(m_increaseContrast, s->value(QStringLiteral("accessibility.increaseContrast"), false).toBool(),
         &LiveSettings::increaseContrastChanged);
     bool a11yFlag = false, kbFlag = false, lockFlag = false, iconFlag = false;

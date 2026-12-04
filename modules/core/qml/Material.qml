@@ -10,6 +10,10 @@
 //  * Use ONE Material per panel; draw tiles/rows on top with Theme.fill colours.
 //  * Items that live inside the underlay (dock, folders, widgets) must use
 //    `source: Backdrops.wallpaper` (capturing your own ancestor is recursive).
+//  * Blur Quality (LiveSettings.blurQuality, Theme.blur* tokens): "efficient" (default) captures at
+//    0.5 px per point with blurMax 32 px (the same 64 pt blur) and blurs a snapshot of the underlay
+//    (taken when the veil shows, refreshed every Theme.blurSnapshotInterval and on
+//    Backdrops.invalidateUnderlay()); "full" captures at 1 px per point, live.
 //  * Software renderer (tests) has no shader effects: we draw `fallback`, an
 //    opaque-ish tint, so layouts stay readable.
 //  * Accessibility > Reduce Transparency draws the kind's opaque `solid` colour (no blur, nothing
@@ -115,6 +119,8 @@ Item {
     on_UsesUnderlayChanged: _countUnderlay(_usesUnderlay)
 
     // Capture the backdrop again now (only needed with `live: false`).
+    // Blur Quality "efficient": a capture of the underlay is a snapshot (see MaterialBackdrop).
+    readonly property bool snapshot: Theme.blurSnapshot && source !== null && source === Backdrops.underlay
     function refresh() {
         if (blurLoader.item)
             blurLoader.item.refresh()
@@ -159,18 +165,30 @@ Item {
         sourceComponent: Item {
             id: machinery
             function refresh() { capture.scheduleUpdate() }
+            Timer {
+                objectName: "materialSnapshotTimer"
+                interval: Theme.blurSnapshotInterval
+                repeat: true
+                running: root.snapshot && root.live && root.visible && root._ownBlur
+                onTriggered: capture.scheduleUpdate()
+            }
+            Connections {
+                target: Backdrops
+                enabled: root.snapshot && root._ownBlur
+                function onUnderlayInvalidated() { capture.scheduleUpdate() }
+            }
             ShaderEffectSource {
                 id: capture
                 visible: false
                 sourceItem: !root._ownBlur ? null
                             : root.visible ? root.source : null
                 sourceRect: root._rect
-                live: root.live
+                live: root.live && !root.snapshot
                 hideSource: false
                 width: root._rect.width
                 height: root._rect.height
-                // Blurred anyway: capture at 1 px per logical point to save fill-rate.
-                textureSize: Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
+                // Blurred anyway: capture at Theme.blurTexScale px per logical point (0.5 efficient, 1 full).
+                textureSize: Theme.blurTexSize(width, height)
                 smooth: true
             }
 
@@ -219,7 +237,7 @@ Item {
                 // without the cache it ran at full resolution in every frame the veil was on
                 // screen. Cached, a frame draws one texture and the blur runs only when the
                 // backdrop or the amount changes. Not for shaped or partial Materials: their
-                // mask edge would be drawn at the cache's resolution (1 px per point).
+                // mask edge would be drawn at the cache's resolution (Theme.blurTexScale px per point).
                 layer.enabled: root.cached
                 layer.smooth: true
                 layer.textureSize: capture.textureSize
