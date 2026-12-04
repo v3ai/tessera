@@ -194,6 +194,15 @@ TestCase {
         Backdrops.underlay = under
     }
 
+    // developer.perfOverlay: off by default, live.
+    function test_perf_overlay() {
+        compare(LiveSettings.perfOverlay, false)
+        ExternalSettings.writeJson("developer.perfOverlay", true)
+        tryCompare(LiveSettings, "perfOverlay", true, within)
+        ExternalSettings.writeJson("developer.perfOverlay", false)
+        tryCompare(LiveSettings, "perfOverlay", false, within)
+    }
+
     function test_use24h() {
         ExternalSettings.writeJson("datetime.use24h", false)
         tryCompare(Clock, "use24h", false, within)

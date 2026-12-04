@@ -412,6 +412,33 @@ TestCase {
         tryCompare(WifiService.knownNetworks, "length", 0)
     }
 
+    // Developer > Performance Overlay writes developer.perfOverlay; the search finds it.
+    function test_developerPerformanceOverlay() {
+        start()
+        verify(findChild(root(), "row-developer"))
+        const p = open("developer")
+        compare(p.objectName, "developerPage")
+        compare(PrefsStore.value("developer.perfOverlay", false), false)
+        tapSwitch(p, "perfOverlayRow")
+        compare(PrefsStore.value("developer.perfOverlay"), true)
+        tapSwitch(p, "perfOverlayRow")
+        compare(PrefsStore.value("developer.perfOverlay"), false)
+        PrefsStore.setValue("developer.perfOverlay", false)
+        nav.pop()
+        tryCompare(nav, "depth", 1, 3000)
+        // Search finds the setting and points at its row.
+        mouseClick(findChild(nav, "searchField"))
+        tryCompare(root(), "searchView", true)
+        for (const c of "overlay")
+            keyClick(c)
+        tryCompare(root(), "query", "overlay")
+        const hit = root().results.find(r => r.title === "Performance Overlay")
+        verify(hit)
+        compare(hit.panel, "developer")
+        compare(hit.row, "perfOverlayRow")
+        root().endSearch()
+    }
+
     // Downloaded Apps: the installed AppImages with version and size; swiping one deletes it.
     function test_downloadedAppsListsAndDeletes() {
         AppImageService.mockReset()

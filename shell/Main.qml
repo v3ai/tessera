@@ -25,6 +25,7 @@
 //    100  keyboard            Tessera.Keyboard       Keyboard (above setup: setup needs text entry)
 //    105  nightshift (plain overlay, not a slot) warm tint while Display.nightShift
 //    110  touches             Tessera.Core           TouchVisualizer (dev)
+//    115  perf                Tessera.Osd            PerfOverlay (developer.perfOverlay; loaded only while on)
 import QtQuick
 import Tessera.Core
 import Tessera.Wallpaper
@@ -426,6 +427,7 @@ Item {
     }
 
     ShellSlot { name: "touches"; z: 110; sourceComponent: Component { TouchVisualizer {} } }
+    ShellSlot { name: "perf"; z: 115; active: LiveSettings.perfOverlay; sourceComponent: Component { PerfOverlay {} } }
 
     // ------------------------------------------------ status bar backdrop (3.4)
     // Mean luminance of everything drawn under the status bar band, composited

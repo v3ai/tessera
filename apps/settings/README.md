@@ -16,7 +16,7 @@ before any QML is loaded, so the second instance never builds a window. `DeepLin
 `RootPage.open()` pushes the page (pages below General open with General in the back stack).
 
 Panels: `wifi bluetooth mobile notifications sound focus general about update storage datetime keyboard language
-reset display displaytext wallpaper home accessibility passcode battery airplane appimages`; aliases `privacy`, `faceunlock`, `face` (passcode),
+reset display displaytext wallpaper home accessibility passcode battery airplane appimages developer`; aliases `privacy`, `faceunlock`, `face` (passcode),
 `sounds`, `dnd`, `cellular`, `brightness`, `appearance`. The shell's own list (`SettingsLinks.panels`) is covered.
 
 ## Where things are stored
@@ -36,6 +36,7 @@ write re-reads the file and patches only the key it owns (the shell and the setu
 | Per-app notifications | `settings.json` | `notifications.apps` = `{<desktop id>: {allow, banners, sounds}}` (one key: ids contain dots), `notifications.previews` = `always` / `unlocked` / `never` (an old bool is read as always / never) |
 | Sound | `settings.json` | `sound.volume`, `sound.ringtone`, `sound.keyboardClicks`, `sound.lockSound`, `sound.haptics` |
 | Focus | `settings.json` | `focus.scheduled`, `focus.fromHour`, `focus.toHour`, `focus.allowCalls` (0 everyone, 1 favorites, 2 no one), `focus.repeatCalls` |
+| Developer | `settings.json` | `developer.perfOverlay` (bool, default false; Developer > Performance Overlay, `DeveloperPage`, row `perfOverlayRow`; shows the frame-time / GPU pill, see modules/osd) |
 | Display | `settings.json` | `display.autoLock` (seconds, 0 = never), `display.textSize` (0..6, default 3), `display.blurQuality` (`efficient` default, `full`; Display & Brightness > Blur Quality, `BlurQualityPage`, rows `blur-efficient` / `blur-full`) |
 | Home Screen | `settings.json` | `home.newApps` (home/library), `home.labels`, `home.badges`, `home.suggestions`; "Reset Launch History" removes `usage` |
 | Accessibility | `settings.json` | `accessibility.largerText`, `.boldText`, `.reduceTransparency` |

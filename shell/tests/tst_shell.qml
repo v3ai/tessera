@@ -107,6 +107,25 @@ Item {
             verify(!clip.clip)
         }
 
+        // developer.perfOverlay loads the performance overlay (slot "perf") above everything, and
+        // switching it off unloads it again.
+        function test_perfOverlayFollowsTheSetting() {
+            verify(ExternalSettings.begin())
+            const slot = findChild(shell, "slot.perf")
+            verify(slot)
+            verify(slot.item === null)
+            verify(!findChild(shell, "perfOverlay"))
+            ExternalSettings.writeJson("developer.perfOverlay", true)
+            tryVerify(() => slot.item !== null, 3000 * Session.timeoutScale)
+            const overlay = findChild(shell, "perfOverlay")
+            verify(overlay)
+            verify(!overlay.enabled)
+            verify(slot.z > slotZ("touches"))
+            ExternalSettings.writeJson("developer.perfOverlay", false)
+            tryVerify(() => slot.item === null, 3000 * Session.timeoutScale)
+            ExternalSettings.end()
+        }
+
         function test_allSlotsLoadedInOrder() {
             var last = -1e9
             for (var i = 0; i < expectedOrder.length; ++i) {
