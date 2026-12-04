@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "telephony.h"
 #include "networktime.h"
+#include "timezonewatcher.h"
 
 #include "callaudio.h"
 #include "mmtelephony.h"
@@ -69,6 +70,7 @@ Telephony::Telephony(QObject *parent)
         setBackend(new MockTelephony);
     } else {
         setBackend(new MmTelephony);
+        TimeZoneWatcher::instance(); // the shell follows the system time zone (issue 11)
         NetworkTime::instance(); // the clock from the cellular network when NTP cannot help (P2)
     }
 }

@@ -11,16 +11,20 @@
 namespace {
 constexpr qreal kFullTilt = 4.0;   // m/s^2 away from rest that gives +-1 (about 24 degrees)
 constexpr qreal kBaseTauMs = 2500; // rest-pose adaptation
-constexpr qreal kSmoothTauMs = 90; // output low-pass
+constexpr qreal kSmoothTauMs = 150; // output low-pass (hand tremor is 6-12 Hz; a deliberate tilt is slower)
 constexpr int kActiveHz = 20;
-constexpr int kIdleHz = 5;         // after kIdleMs without movement
-constexpr qint64 kIdleMs = 4000;
-constexpr qreal kMoveThreshold = 0.25; // m/s^2 between samples that counts as movement
+constexpr int kIdleHz = 4;         // after kIdleMs without a deliberate movement
+constexpr qreal kIdleMs = 2000;
+// Dead band: the smoothed tilt must leave the last published tilt by this much (about 1.6 degrees,
+// 0.065 of the range) before anything is published at all. Hand tremor and sensor noise stay inside
+// it, so a phone held in a hand redraws nothing; once a real tilt starts the output follows
+// continuously until it has been steady for kSettleMs, then the dead band closes again.
+constexpr qreal kDeadBand = 0.065;
+constexpr qreal kSettleMs = 300;
 // Smallest change that is published, and the longest rate: every published change repaints the
-// scene, and sensor noise on a phone lying still would do that at the full sample rate for
-// sub-pixel moves. 0.03 of the range is about a physical pixel on the FP4 (the wallpaper snaps to
-// whole pixels itself and glides between publishes); at most 20 publishes a second (one per
-// active sensor sample). The smoothed value underneath stays
+// scene. 0.03 of the range is about a physical pixel on the FP4 (the wallpaper snaps to whole
+// pixels itself, so nothing below 0.5 px ever moves it and glides between publishes); at most 20
+// publishes a second (one per active sensor sample). The smoothed value underneath stays
 // continuous, so nothing drifts.
 constexpr qreal kPublishStep = 0.03;
 constexpr qreal kPublishMinMs = 50;
@@ -95,7 +99,6 @@ void Parallax::startSensor()
             const qint64 us = qint64(r->timestamp());
             const qreal dt = m_lastUs ? qreal(us - m_lastUs) / 1000.0 : 33.0;
             m_lastUs = us;
-            noteActivity(r->x(), r->y(), us);
             feed(r->x(), r->y(), qBound<qreal>(1, dt, 500));
         });
     }
@@ -106,23 +109,21 @@ void Parallax::startSensor()
     }
     m_lastUs = 0;
     m_idle = false;
+    m_lastMoveMs = m_nowMs;
     m_sensor->setDataRate(kActiveHz);
     setAvailable(m_sensor->start());
 }
 
-// Drop to a trickle when the phone lies still, back to full rate on movement.
-void Parallax::noteActivity(qreal ax, qreal ay, qint64 us)
+// Drop to a trickle when the phone is not being tilted on purpose, back to full rate on a tilt.
+void Parallax::updateRate()
 {
-    const bool moved = m_haveLast && (qAbs(ax - m_lastAx) > kMoveThreshold || qAbs(ay - m_lastAy) > kMoveThreshold);
-    m_lastAx = ax;
-    m_lastAy = ay;
-    m_haveLast = true;
-    if (moved)
-        m_lastMoveUs = us;
-    const bool idle = us - m_lastMoveUs > kIdleMs * 1000;
-    if (idle == m_idle || !m_sensor)
+    const bool idle = !m_tracking && m_nowMs - m_lastMoveMs > kIdleMs;
+    if (idle == m_idle)
         return;
     m_idle = idle;
+    Q_EMIT idleChanged();
+    if (!m_sensor || !m_sensor->isActive())
+        return;
     m_sensor->stop();
     m_sensor->setDataRate(idle ? kIdleHz : kActiveHz);
     m_sensor->start();
@@ -138,6 +139,7 @@ void Parallax::stopSensor()
 void Parallax::recenter()
 {
     m_haveBase = false;
+    m_tracking = false;
     m_sx = m_sy = 0;
     if (m_x != 0 || m_y != 0) {
         m_x = m_y = 0;
@@ -170,11 +172,28 @@ void Parallax::feed(qreal ax, qreal ay, qreal dtMs)
     m_sx += (tx - m_sx) * as;
     m_sy += (ty - m_sy) * as;
     m_sincePublishMs += dtMs;
-    if (m_sincePublishMs >= kPublishMinMs
-        && (qAbs(m_sx - m_x) >= kPublishStep || qAbs(m_sy - m_y) >= kPublishStep)) {
-        m_sincePublishMs = 0;
-        m_x = m_sx;
-        m_y = m_sy;
-        Q_EMIT changed();
+    m_nowMs += dtMs;
+    const qreal dev = qMax(qAbs(m_sx - m_x), qAbs(m_sy - m_y));
+    if (!m_tracking) {
+        if (dev >= kDeadBand) {
+            m_tracking = true;
+            m_settledMs = 0;
+        }
+    } else if (dev < kPublishStep) {
+        m_settledMs += dtMs;
+        if (m_settledMs >= kSettleMs)
+            m_tracking = false;
+    } else {
+        m_settledMs = 0;
     }
+    if (m_tracking) {
+        m_lastMoveMs = m_nowMs;
+        if (m_sincePublishMs >= kPublishMinMs && dev >= kPublishStep) {
+            m_sincePublishMs = 0;
+            m_x = m_sx;
+            m_y = m_sy;
+            Q_EMIT changed();
+        }
+    }
+    updateRate();
 }

@@ -22,6 +22,7 @@ class Parallax : public QObject
     Q_PROPERTY(bool enabled READ enabled NOTIFY enabledChanged)
     Q_PROPERTY(qreal x READ x NOTIFY changed)
     Q_PROPERTY(qreal y READ y NOTIFY changed)
+    Q_PROPERTY(bool idle READ idle NOTIFY idleChanged)
 
 public:
     static Parallax *instance();
@@ -35,6 +36,8 @@ public:
     Q_INVOKABLE void release();
     qreal x() const { return m_x; }
     qreal y() const { return m_y; }
+    // True while the sensor runs at the slow idle rate (nothing but tremor for a while).
+    bool idle() const { return m_idle; }
 
     // Feed one accelerometer sample (m/s^2, device axes) taken dtMs after the
     // previous one. The sensor path and tests both go through this.
@@ -47,19 +50,20 @@ Q_SIGNALS:
     void availableChanged();
     void enabledChanged();
     void changed();
+    void idleChanged();
 
 private:
     explicit Parallax(QObject *parent = nullptr);
     void startSensor();
     void stopSensor();
-    void noteActivity(qreal ax, qreal ay, qint64 us);
+    void updateRate();
     void setAvailable(bool on);
     void setEnabled(bool on);
 
     QAccelerometer *m_sensor = nullptr;
-    qint64 m_lastUs = 0, m_lastMoveUs = 0;
-    qreal m_lastAx = 0, m_lastAy = 0;
-    bool m_haveLast = false, m_idle = false;
+    qint64 m_lastUs = 0;
+    qreal m_nowMs = 0, m_lastMoveMs = 0, m_settledMs = 0;
+    bool m_idle = false, m_tracking = false;
     bool m_available = false;
     bool m_simulated = false;
     int m_users = 0;
