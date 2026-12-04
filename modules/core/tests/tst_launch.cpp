@@ -16,6 +16,11 @@
 #include "session.h"
 
 #include <csignal>
+#include <cstring>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 using Argv = QStringList;
 
@@ -478,6 +483,58 @@ private Q_SLOTS:
         const int score = adj.readAll().trimmed().toInt();
         ::kill(pid_t(pid), SIGTERM);
         QVERIFY2(score >= 200, qPrintable(QString::number(score)));
+    }
+
+    // An app's stdout and stderr go to the journal's stream socket (timestamps, identifier =
+    // program name) instead of the session log. A fake journal socket stands in for journald.
+    void appOutputGoesToTheJournal()
+    {
+        const QString path = m_tmp.filePath(QStringLiteral("journal-stdout"));
+        const QByteArray local = QFile::encodeName(path);
+        sockaddr_un addr{};
+        QVERIFY(local.size() < int(sizeof addr.sun_path));
+        const int srv = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        QVERIFY(srv >= 0);
+        addr.sun_family = AF_UNIX;
+        ::memcpy(addr.sun_path, local.constData(), size_t(local.size()));
+        QVERIFY(::bind(srv, reinterpret_cast<const sockaddr *>(&addr), sizeof addr) == 0);
+        QVERIFY(::listen(srv, 1) == 0);
+        qputenv("TESSERA_JOURNAL_STDOUT", local);
+        qputenv("JOURNAL_STREAM", "8:1");
+
+        AppModel *m = AppModel::instance();
+        m->setProcessStarter({});   // really start a process
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^tessera: launch \\(command\\) pid")));
+        const qint64 pid = m->startCommand({QStringLiteral("sh"), QStringLiteral("-c"),
+                                            QStringLiteral("echo to-stdout; echo to-stderr >&2")});
+        m->setProcessStarter([this](const QStringList &argv) {
+            m_started << argv;
+            return m_nextPid;
+        });
+        qunsetenv("TESSERA_JOURNAL_STDOUT");
+        qunsetenv("JOURNAL_STREAM");
+        QVERIFY(pid > 0);
+
+        pollfd p{srv, POLLIN, 0, };
+        QVERIFY(::poll(&p, 1, 10000) == 1);
+        const int conn = ::accept(srv, nullptr, nullptr);
+        QVERIFY(conn >= 0);
+        QByteArray got;
+        for (;;) {
+            pollfd c{conn, POLLIN, 0, };
+            if (::poll(&c, 1, 10000) != 1)
+                break;
+            char buf[512];
+            const ssize_t n = ::read(conn, buf, sizeof buf);
+            if (n <= 0)
+                break;
+            got.append(buf, int(n));
+        }
+        ::close(conn);
+        ::close(srv);
+        QVERIFY2(got.startsWith("sh\n\n"), got.constData());   // identifier = program name
+        QVERIFY2(got.contains("to-stdout\n"), got.constData());
+        QVERIFY2(got.contains("to-stderr\n"), got.constData());
     }
 };
 

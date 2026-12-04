@@ -142,6 +142,9 @@ public:
     // Milliseconds since startCommand() started `pid` (-1: not started here, or already taken).
     // take = true forgets it (AppWindowModel's launch trace takes it at the first frame).
     qint64 msSinceStart(qint64 pid, bool take = false);
+    // Milliseconds since the last startCommand() for `appId` (the launch request; a keep-alive app's
+    // window belongs to a process started long before). -1: none. take = true forgets it.
+    qint64 msSinceLaunchRequest(const QString &appId, bool take = false);
     // Map a Wayland client (pid, app_id) back to a desktop id, "" if unknown.
     QString resolveAppId(qint64 pid, const QString &waylandAppId) const;
     const App *find(const QString &appId) const;
@@ -220,6 +223,7 @@ private:
     QHash<qint64, QString> m_pidToApp;
     // pid -> m_clock time of its start, until its first window shows a frame (launch latency).
     QHash<qint64, qint64> m_startedAt;
+    QHash<QString, qint64> m_launchRequestedAt;
     QElapsedTimer m_clock;
     struct Pending {
         qint64 pid = 0;

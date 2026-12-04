@@ -441,6 +441,20 @@ release image when the kernel or libcamera version changed. On the phone,
 `/usr/share/tessera/camera/fp4-camera-check.sh` (from `tessera-app-camera`, which also pulls
 `libcamera-tools` and `gstreamer-tools` for it) checks the same stack live.
 
+## Versions
+
+The release number lives in three places that must agree:
+
+1. `project(tessera VERSION x.y.z)` in the root `CMakeLists.txt` (shown in Settings > General >
+   About as "Vera version", through the `TESSERA_VERSION` define of the settings app);
+2. `pkgver=` in `tessera/APKBUILD`;
+3. `pkgver=` in `postmarketos-ui-tessera/APKBUILD`.
+
+Releases are named "Vera 0.6.x" in git (tags `v0.6.1`); the packages follow them (0.7.0 is the
+next one, set in the same commit as the release notes). To cut a release: change the three
+numbers, set `pkgrel=0` in both APKBUILDs, tag `v<version>`. Rebuilding the same release bumps
+only `pkgrel`. `build-local.sh` refuses to stage when the APKBUILD and CMake versions differ.
+
 ## Build for aarch64 (Fairphone 4)
 
 Prerequisite: an initialised pmbootstrap (`pmbootstrap init`, device
@@ -636,7 +650,9 @@ sh shell/session/tests/session_env_test.sh shell/session [busybox sh]
 sh packaging/pmos/tests/session_boost_test.sh packaging/pmos/postmarketos-ui-tessera/tessera-session-boost [busybox sh]
 ```
 
-They are not in ctest yet (registration requested in `docs/core-requests/packaging.md`).
+(`shell/session/tests/session_env_test.sh` is in ctest as `shell.session_env`; it also covers
+`tessera-xwayland` standing down when the compositor offers `xdg_wm_base` v1 and the session log
+going to the journal.) The others are not in ctest yet (registration requested in `docs/core-requests/packaging.md`).
 
 ## Notes
 

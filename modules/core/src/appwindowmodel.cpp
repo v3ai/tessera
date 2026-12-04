@@ -585,16 +585,23 @@ void AppWindowModel::addXdgToplevel(QObject *xdgSurfaceObj, QObject *toplevelObj
     // A client may destroy only the role object (xdg_toplevel) and keep the surface.
     connect(toplevel, &QObject::destroyed, this, [this, id] { removeWindow(id); });
 
-    // Launch latency on the log: process start -> toplevel -> first buffer on the surface
-    // ("tessera: window N of pid P: toplevel after X ms, first frame after Y ms"). Only for
-    // processes the shell started, once per process (its first window).
+    // Launch latency on the log: launch request -> toplevel -> first buffer on the surface
+    // ("tessera: window N of pid P: toplevel after X ms, first frame after Y ms"). Measured from
+    // the launch request of the app (a keep-alive app's process started long before), else from
+    // the start of a process the shell started; once per launch.
     if (w.surface && w.pid > 0) {
-        const qint64 toplevelMs = AppModel::instance()->msSinceStart(w.pid);
+        AppModel *apps = AppModel::instance();
+        const bool byApp = !w.appId.isEmpty() && apps->msSinceLaunchRequest(w.appId) >= 0;
+        const QString appId = w.appId;
+        const qint64 pid = w.pid;
+        auto elapsed = [apps, byApp, appId, pid](bool take) {
+            return byApp ? apps->msSinceLaunchRequest(appId, take) : apps->msSinceStart(pid, take);
+        };
+        const qint64 toplevelMs = elapsed(false);
         if (toplevelMs >= 0) {
-            const qint64 pid = w.pid;
             QWaylandSurface *surface = w.surface;
-            auto report = [id, pid, toplevelMs] {
-                const qint64 frameMs = AppModel::instance()->msSinceStart(pid, true);
+            auto report = [id, pid, toplevelMs, elapsed] {
+                const qint64 frameMs = elapsed(true);
                 if (frameMs >= 0)
                     qInfo("tessera: window %d of pid %lld: toplevel after %lld ms, first frame after %lld ms", id,
                           pid, toplevelMs, frameMs);
