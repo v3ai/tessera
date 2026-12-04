@@ -52,6 +52,9 @@ Q_SIGNALS:
     void powerReleased();
     void powerShortPress();   // released before longPressMs
     void powerLongPress();    // held for longPressMs (fires while still held)
+    // Power and volume up held together for longPressMs (the power menu). While they are down
+    // neither powerLongPress nor powerShortPress nor volumeUp fires for them.
+    void powerVolumeUpLongPress();
     void volumeUp();          // on press and on auto-repeat
     void volumeDown();
     void homePressed();       // dev mapping / hardware home key
@@ -68,6 +71,9 @@ private:
     bool m_installed = false;
     bool m_powerHeld = false;
     bool m_longFired = false;
+    bool m_volUpHeld = false;
+    bool m_comboActive = false; // power + volume up are both down (or were, this power press)
+    QTimer m_comboTimer;
     bool m_devKeys = false;
     int m_longPressMs = 600;
     QTimer m_longTimer;

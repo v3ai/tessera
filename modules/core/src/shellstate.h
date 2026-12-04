@@ -50,6 +50,8 @@ class ShellState : public QObject
     Q_PROPERTY(qreal ncShown MEMBER m_ncShown NOTIFY ncShownChanged)             // W: notifications
     Q_PROPERTY(bool switcherOpen MEMBER m_switcherOpen NOTIFY switcherOpenChanged) // W: appswitcher
     Q_PROPERTY(qreal switcherProgress MEMBER m_switcherProgress NOTIFY switcherProgressChanged) // W: appswitcher
+    // Vera (the voice assistant) overlay is up: listening, thinking or showing a reply. W: voice
+    Q_PROPERTY(bool voiceOpen MEMBER m_voiceOpen NOTIFY voiceOpenChanged)
     Q_PROPERTY(bool searchOpen MEMBER m_searchOpen NOTIFY searchOpenChanged)     // W: homescreen (open), search (close)
     Q_PROPERTY(qreal searchProgress MEMBER m_searchProgress NOTIFY searchProgressChanged) // W: homescreen (pull), search
 
@@ -179,6 +181,7 @@ Q_SIGNALS:
     void switcherOpenChanged();
     void switcherProgressChanged();
     void searchOpenChanged();
+    void voiceOpenChanged();
     void searchProgressChanged();
     void editModeChanged();
     void homePageChanged();
@@ -233,6 +236,7 @@ private:
     bool m_switcherOpen = false;
     qreal m_switcherProgress = 0;
     bool m_searchOpen = false;
+    bool m_voiceOpen = false;
     qreal m_searchProgress = 0;
     bool m_editMode = false;
     int m_homePage = 0;

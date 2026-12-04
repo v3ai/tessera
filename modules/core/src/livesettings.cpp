@@ -187,6 +187,18 @@ void LiveSettings::refresh()
     }
     upd(m_perfOverlay, s->value(QStringLiteral("developer.perfOverlay"), false).toBool(), &LiveSettings::perfOverlayChanged);
     upd(m_showTouches, s->value(QStringLiteral("developer.showTouches"), false).toBool(), &LiveSettings::showTouchesChanged);
+    {
+        bool voiceFlag = false;
+        updQuiet(m_voiceWakeWord, s->value(QStringLiteral("voice.wakeWord"), true).toBool(), voiceFlag);
+        updQuiet(m_voicePressPower, s->value(QStringLiteral("voice.pressPower"), true).toBool(), voiceFlag);
+        updQuiet(m_voiceWhenLocked, s->value(QStringLiteral("voice.whenLocked"), true).toBool(), voiceFlag);
+        QString sp = s->value(QStringLiteral("voice.speakReplies"), QStringLiteral("silent")).toString();
+        if (sp != QLatin1String("always") && sp != QLatin1String("never"))
+            sp = QStringLiteral("silent");
+        updQuiet(m_voiceSpeak, sp, voiceFlag);
+        if (voiceFlag)
+            Q_EMIT voiceOptionsChanged();
+    }
     upd(m_increaseContrast, s->value(QStringLiteral("accessibility.increaseContrast"), false).toBool(),
         &LiveSettings::increaseContrastChanged);
     bool a11yFlag = false, kbFlag = false, lockFlag = false, iconFlag = false;
