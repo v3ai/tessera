@@ -44,7 +44,7 @@ Item {
     }
 
     readonly property bool isHero: sw.heroId === windowId
-    readonly property bool isNeighbor: sw.mode === "quick" && sw.quickNeighborId === windowId
+    readonly property bool isNeighbor: (sw.mode === "quick" || sw.mode === "drag") && sw.quickNeighborId === windowId
     // Relative position in the row: 0 = focus, > 0 newer (right), < 0 older (left).
     readonly property real q: sw.focusIndex - visIndex
     readonly property real absT: Math.abs(q)
@@ -70,7 +70,7 @@ Item {
     // Black overlay on older cards so the pile reads as depth.
     readonly property real depthDim: isHero || isNeighbor ? 0 : 0.12 * Math.min(2, Math.max(0, -q))
     readonly property real a: isHero ? sw.heroAlpha
-                              : isNeighbor ? 1
+                              : isNeighbor ? sw.neighborAlpha
                               : sw.cardsAlpha * (1 - Motion.clamp(-dyValue.value / (cardH * 0.7), 0, 1) * 0.6)
 
     readonly property bool shown: !dismissed && (isHero || isNeighbor

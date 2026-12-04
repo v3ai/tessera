@@ -71,8 +71,9 @@ Item {
     property bool resample: Theme.edge.resample
     // Late start (bottom edge only): extra depth above the strip where a press that is NOT
     // inside `thickness` may still become the swipe, if its first movement is a clear, quick
-    // upward stroke (>= Theme.edge.lateMinDistance, a real bezel-swipe speed, up within
-    // Theme.edge.lateWindowMs of the press, sideways <= Theme.edge.lateSideRatio of it). Anything else (taps, slow or sideways drags) is rejected
+    // upward stroke (>= Theme.edge.lateMinDistance up at Theme.edge.lateMinSpeed or faster, i.e.
+    // within Theme.edge.lateWindowMs of the press, sideways <= Theme.edge.lateSideRatio of it: up to
+    // 70 degrees off vertical). Anything else (taps, slow or flat sideways drags) is rejected
     // and stays with the items underneath, which saw the press all along. A thumb sliding up from
     // the bezel is often first reported above the strip. 0 = off.
     property real lateZone: 0
@@ -336,8 +337,10 @@ Item {
         dragThreshold: root._latePress && !root._lateGo ? 1000 : Theme.edge.dragThreshold
         grabPermissions: PointerHandler.CanTakeOverFromAnything
         // With the axis lock, only movement along the gesture axis counts towards the threshold.
-        // A late press counts only its upward travel.
-        xAxis.enabled: !(root.axisLock && root.vertical) && !root._latePress
+        // A late press counts only its upward travel until it has proven itself; then both axes (a
+        // one-axis DragHandler never claims a stroke more than 45 degrees off its axis, and a thumb
+        // from the bezel may come in at up to Theme.edge.lateSideRatio).
+        xAxis.enabled: !(root.axisLock && root.vertical) && (!root._latePress || root._lateGo)
         yAxis.enabled: !(root.axisLock && !root.vertical)
         enabled: root.enabled && !root._rejected && (!root.exclusive || ShellState.activeGesture === ""
                                                      || ShellState.activeGesture === root.name)

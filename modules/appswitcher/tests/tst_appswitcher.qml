@@ -675,11 +675,30 @@ Item {
             verify(ShellState.appVisible)
             compare(AppWindowModel.activeAppId, browser)
         }
-        function test_homeSwipeLeftDoesNothing() {
+        // Left and down on the home screen follow the finger (the waiting app and the veil move
+        // along) and settle back.
+        function test_homeSwipeLeftFollowsAndSettles() {
             launchAndSettle(notes)
             ShellState.goHome()
             tryCompare(switcher, "mode", "idle", 3000)
-            swipe(300, 845, 40, 845, 8, 10)
+            swipe(300, 845, 40, 845, 8, 10, false)
+            compare(switcher.mode, "homedrag")
+            fuzzyCompare(switcher.heroCx, switcher.homePeek.cx - 260, 0.5)
+            verify(switcher.veilValue > 0, "the reveal follows")
+            mouseRelease(root, 40, 845)
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(!ShellState.appVisible)
+            verify(!ShellState.switcherOpen)
+        }
+        function test_homeSwipeDownFollowsAndSettles() {
+            launchAndSettle(notes)
+            ShellState.goHome()
+            tryCompare(switcher, "mode", "idle", 3000)
+            mousePress(root, 196, 826)
+            for (var i = 1; i <= 5; ++i) { mouseMove(root, 196 + i * 2, 826 + i * 4); wait(10) }
+            compare(switcher.mode, "homedrag")
+            fuzzyCompare(switcher.heroCy, switcher.homePeek.cy + 20, 0.5)
+            mouseRelease(root, 206, 846)
             tryCompare(switcher, "mode", "idle", 3000)
             verify(!ShellState.appVisible)
         }
@@ -784,7 +803,8 @@ Item {
             mouseMove(root, 120, 845); wait(10)
             mouseMove(root, 160, 845); wait(10)
             mouseMove(root, 190, 845); wait(10)
-            compare(switcher.mode, "quick")
+            // The sheet model: no early commitment, the card is dragged (the release decides).
+            compare(switcher.mode, "drag")
             verify(switcher.quickNeighborId >= 0)
             verify(switcher.heroCx > Theme.screenWidth / 2 + 40, "hero follows finger")
             verify(switcher.neighborCx < switcher.heroCx - 300, "neighbour waits on the left")
@@ -795,17 +815,21 @@ Item {
             compare(AppWindowModel.activeWindowId, browserId)
         }
 
-        function test_quickSwitchRubberBandsWithoutNeighbour() {
+        // Without a neighbour the card still follows the finger 1:1 (a sheet, not a rubber band)
+        // and goes back into the app on release.
+        function test_sidewaysWithoutNeighbourFollowsAndReturns() {
             launchAndSettle(notes)
+            var id = AppWindowModel.activeWindowId
             mousePress(root, 100, 845)
             mouseMove(root, 160, 845); wait(10)
             mouseMove(root, 300, 845); wait(10)
-            compare(switcher.mode, "quick")
+            compare(switcher.mode, "drag")
             compare(switcher.quickNeighborId, -1)
-            verify(switcher.heroCx - Theme.screenWidth / 2 < 120, "resists: " + (switcher.heroCx - Theme.screenWidth / 2))
+            fuzzyCompare(switcher.heroCx - Theme.screenWidth / 2, 200, 0.5)
             mouseRelease(root, 300, 845)
             tryCompare(switcher, "mode", "idle", 3000)
             compare(AppWindowModel.count, 1)
+            compare(AppWindowModel.activeWindowId, id)
         }
 
         // ---- misc
@@ -1490,6 +1514,149 @@ Item {
             trace(line(110, 848, data.dx, data.dy, 6), 16, 0)
             tryCompare(switcher, "mode", "idle", 3000)
             compare(AppWindowModel.activeWindowId, notesId, "neighbour app")
+        }
+
+        // ---- the sheet model (spec 7): any stroke from anywhere on the strip follows the finger
+        // 1:1 from the first frame; only the release decides.
+        // Largest distance between the finger (as the edge area received it: test input is
+        // delivered at whole points) and the grabbed point of the drawn card (the hero springs, as
+        // the cards draw them) over a stroke that starts at pts[0].
+        property real maxAnchorError: 0
+        function sheetTrace(pts, stepMs, releaseMs) {
+            if (Session.timeoutScale > 1)
+                skip("needs real-time event delivery (finger velocity)")
+            var area = findChild(switcher, "homeGesture")
+            maxAnchorError = 0
+            mousePress(root, pts[0][0], pts[0][1])
+            for (var i = 1; i < pts.length; ++i) {
+                mouseMove(root, pts[i][0], pts[i][1], stepMs)
+                if (switcher.mode !== "drag")
+                    continue
+                var ax = area.startPosition.x - Theme.screenWidth / 2, ay = area.startPosition.y - Theme.screenHeight / 2
+                var e = Math.hypot(switcher.heroCx + ax * switcher.heroS - area.position.x,
+                                   switcher.heroCy + ay * switcher.heroS - area.position.y)
+                maxAnchorError = Math.max(maxAnchorError, e)
+            }
+            if (releaseMs === false)
+                return
+            if (releaseMs > 0)
+                wait(releaseMs)
+            mouseRelease(root, pts[pts.length - 1][0], pts[pts.length - 1][1])
+        }
+        function test_sheetAnyAngleFollowsAndFlicksHome_data() {
+            var rows = []
+            for (var deg of [10, 30, 45, 60, 80])
+                for (var xf of [0.02, 0.5, 0.98])
+                    rows.push({ tag: deg + " deg from " + Math.round(xf * 100) + "%", deg: deg, x: 393 * xf,
+                                side: xf > 0.6 ? -1 : 1 })
+            return rows
+        }
+        // A flick (200 pt at 2000 pt/s) at any angle up to 80 degrees off vertical, from the corners
+        // and the middle: the grabbed point of the card stays under the finger, and it goes home.
+        function test_sheetAnyAngleFollowsAndFlicksHome(data) {
+            launchAndSettle(notes)
+            var r = data.deg * Math.PI / 180
+            var pts = [[data.x, 847]]
+            for (var i = 1; i <= 6; ++i)
+                pts.push([data.x + data.side * 200 * Math.sin(r) * i / 6, 847 - 200 * Math.cos(r) * i / 6])
+            sheetTrace(pts, 16, 0)
+            verify(maxAnchorError < 0.01, "card under the finger within " + maxAnchorError + " pt")
+            expectHome(data.tag)
+        }
+        // With a neighbour app on that side, 60 degrees is still home (only a stroke flatter than
+        // the side cone, 63 degrees off vertical, can be a quick switch).
+        function test_sheetSixtyDegreesWithNeighbourGoesHome_data() {
+            return [ { tag: "left corner", x: 8, side: 1 }, { tag: "right corner", x: 385, side: -1 } ]
+        }
+        function test_sheetSixtyDegreesWithNeighbourGoesHome(data) {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            trace(angled(data.x, 847, 200, 60 * data.side, 6), 16, 0)
+            expectHome(data.tag)
+        }
+        // The finger's first report (6 pt, the claim) already has the card under it, sideways
+        // included: nothing jumps when the direction becomes clear.
+        function test_sheetNoJumpAtTheClaim() {
+            launchAndSettle(notes)
+            var ax = 60 - Theme.screenWidth / 2, ay = 847 - Theme.screenHeight / 2
+            mousePress(root, 60, 847)
+            mouseMove(root, 69, 843, 16)          // Qt's 6 pt threshold is per axis
+            compare(switcher.mode, "drag")
+            fuzzyCompare(switcher.heroCx + ax * switcher.heroS, 69, 0.1)
+            fuzzyCompare(switcher.heroCy + ay * switcher.heroS, 843, 0.1)
+            mouseMove(root, 75, 838, 16)
+            fuzzyCompare(switcher.heroCx + ax * switcher.heroS, 75, 0.1)
+            mouseMove(root, 75, 846, 16)
+            mouseRelease(root, 75, 846, Qt.LeftButton, Qt.NoModifier, 100)
+            tryCompare(switcher, "mode", "idle", 3000)
+            verify(ShellState.appVisible)
+        }
+        // Starts sideways along the bottom, then curves up: home (it used to stay a quick switch).
+        function test_sheetSidewaysThenUpGoesHome() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            var pts = [[60, 847]]
+            for (var i = 1; i <= 6; ++i) pts.push([60 + i * 15, 846])
+            for (i = 1; i <= 6; ++i) pts.push([150 + i * 5, 846 - i * 35])
+            sheetTrace(pts, 16, 0)
+            verify(maxAnchorError < 0.01, "under the finger: " + maxAnchorError)
+            expectHome("sideways then up")
+        }
+        // Starts up, then curves sideways low: the neighbour, either way.
+        function test_sheetUpThenSidewaysLowSwitches() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            var notesId = idOf(notes), browserId = idOf(browser)
+            var pts = [[100, 847]]
+            for (var i = 1; i <= 4; ++i) pts.push([100, 847 - i * 10])
+            for (i = 1; i <= 8; ++i) pts.push([100 + i * 20, 807 - i * 0.5])
+            sheetTrace(pts, 16, 0)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.activeWindowId, notesId, "previous app (finger right)")
+            // ... and back the other way while the quick-switch order is kept.
+            pts = [[300, 847]]
+            for (i = 1; i <= 4; ++i) pts.push([300, 847 - i * 10])
+            for (i = 1; i <= 8; ++i) pts.push([300 - i * 20, 807 - i * 0.5])
+            sheetTrace(pts, 16, 0)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.activeWindowId, browserId, "next app (finger left)")
+        }
+        // While dragged sideways the neighbour comes in beside the card.
+        function test_sheetShowsTheNeighbourWhileDraggedSideways() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            mousePress(root, 60, 847)
+            for (var i = 1; i <= 6; ++i) { mouseMove(root, 60 + i * 20, 847 - i * 6); wait(16) }
+            compare(switcher.mode, "drag")
+            compare(switcher.quickNeighborId, idOf(notes))
+            verify(switcher.neighborAlpha > 0.99)
+            var nb = null
+            for (var c of cards())
+                if (c.windowId === idOf(notes)) nb = c
+            verify(nb && nb.isNeighbor && nb.visible)
+            verify(nb.cx < switcher.heroCx - 300)
+            mouseMove(root, 60, 846, 16)
+            mouseRelease(root, 60, 846, Qt.LeftButton, Qt.NoModifier, 120)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.activeWindowId, idOf(browser))
+        }
+        // Late zone (above the strip): a fast stroke up to 70 degrees off vertical is the gesture;
+        // a slow one (a list scroll near the bottom of an app) stays with the app.
+        function test_lateStartAngledFastSwipeGoesHome_data() {
+            return [ { tag: "60 deg right", dx: 1 }, { tag: "60 deg left", dx: -1 } ]
+        }
+        function test_lateStartAngledFastSwipeGoesHome(data) {
+            launchAndSettle(notes)
+            trace(angled(196, 806, 140, 60 * data.dx, 6), 10, 0)
+            expectHome(data.tag)
+        }
+        function test_lateStartAngledSlowScrollStaysWithApp() {
+            launchAndSettle(notes)
+            dockProbe.cancels = 0
+            trace(angled(196, 806, 120, 50, 12), 40, 0)      // 250 pt/s
+            compare(dockProbe.cancels, 0, "the app kept its touch")
+            verify(ShellState.appVisible)
+            compare(switcher.mode, "idle")
         }
 
         // ---- resampling on (TouchTune.force): the main gestures with uneven report timing. The same

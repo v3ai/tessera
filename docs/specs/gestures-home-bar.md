@@ -6,6 +6,12 @@ bottom-edge gestures (swipe up to go home, sideways along the bottom to switch
 apps) need noticeably more finger travel than on other phones. Implementers
 work from this document; they do not need the reference material.
 
+**Section 7 (the sheet model) is the current behaviour.** It replaces the
+early classification at 10 pt (2.1), the quick-switch and arc cones (2.2,
+2.3) and the rubber band without a neighbour; the release numbers, the pause
+detector and the velocity rules of section 2 still apply where section 7
+refers to them.
+
 Conventions as in `overlays.md` section 0: logical points (pt), FP4 screen
 `W x H = 393 x 851 pt`, scale 2.75, `d` = upward finger travel from touch-down,
 `l` = sideways travel (right positive), `v` / `vl` = upward / sideways release
@@ -248,9 +254,121 @@ parallel, to confirm causes 1, 3 and 4 and to tune the (est.) values.
 - `modules/core` (core-request from appswitcher): `VelocityTracker` reversal
   hysteresis and main-axis option, event timestamps through `EdgeSwipeArea`,
   explicit release sample, `Theme.edge.bottom` 24 -> 30.
-- `modules/appswitcher`: classification cone, release table, pause lift
-  guard, quick-switch / arc commit, tracking
-  before classification, pose anchor rule, tests above.
+- `modules/core`: the late-zone capture tokens (`Theme.edge.lateMinSpeed`,
+  `lateSideRatio`, section 7.1) used by `EdgeSwipeArea`.
+- `modules/appswitcher`: `SheetGesture` (pose, pause detector, release
+  table, section 7), tests above.
 - `overlays.md` 5.2-5.7 and `motion.md` 4.3 should be updated to these
   numbers once tuned on hardware; until then this document wins where they
   differ.
+
+---
+
+## 7. The sheet model (current; supersedes the classification in 2.1 and the cones in 2.2-2.3)
+
+Product direction, in the owner's words: "Think about it like pushing a sheet
+of paper up. If you have a sheet of paper on a desk you can push up on it from
+any point and at any angle and by and large it will go up." Any swipe that
+starts on the bottom edge is the sheet, at any angle, and the sheet follows
+the finger. Implementation: `SheetGesture` (C++,
+`modules/appswitcher/src/sheetgesture.*`); `AppSwitcher.qml` feeds it the
+`EdgeSwipeArea` samples and draws its pose. Unit tests:
+`modules/appswitcher/tests/tst_sheetgesture.cpp`.
+
+### 7.1 Capture
+
+| Item | Rule |
+|---|---|
+| Strip | the bottom 30 pt, edge to edge, corners included; no axis lock. A press there that moves 6 pt (`Theme.edge.dragThreshold`) in **any** direction is the sheet |
+| Travel origin | the press point; the pose at the claim already includes the 6 pt (no jump) |
+| Late zone | 24 pt above the strip. Claims only a fast stroke: `Theme.edge.lateMinDistance` (30 pt) up at `Theme.edge.lateMinSpeed` (500 pt/s) or faster (= within `lateWindowMs`, 60 ms), at most `Theme.edge.lateSideRatio` (2.75 = 70 degrees off vertical) sideways per point up; or the graze proof (12 pt at 400 pt/s). Off while the keyboard is up |
+
+Trade-off of the late zone: it overlaps the bottom of every app. The speed
+gate is what keeps a list scroll (typically 150-400 pt/s at the start) that
+begins near the bottom with the app; the angle is relaxed (45 -> 70 degrees)
+because a thumb coming off the bezel is rarely vertical, but a stroke flatter
+than 70 degrees there is a horizontal scroll or slider and stays with the
+app. Raising `lateMinSpeed` protects scrolling more and misses more slow bezel
+swipes that the panel first reports above the strip; lowering it does the
+opposite. Inside the strip there is no speed or angle gate. (Before this
+change the late zone's real limit was 45 degrees whatever the token said: a
+DragHandler with one axis enabled never claims a stroke more than 45 degrees
+off that axis. `EdgeSwipeArea` now enables both axes once a late stroke has
+proven itself.)
+
+### 7.2 Follow
+
+No direction lock, no early classification: the pose is a function of the
+finger's travel `d` (up) and `l` (sideways) since the press, from the first
+report to the release.
+
+| Item | Rule |
+|---|---|
+| Scale | 1 -> 0.62 over the first 320 pt up (ease out), then -> 0.35 over 300 pt more; sideways travel does not shrink it |
+| Anchor | the point of the card under the finger at the press stays under the finger in x and y, at every scale (`lateTrack` 1: 1:1 all the way; the 0.8 lag above 0.62 is gone). Down travel follows too |
+| Corners | from the card's radius to `Theme.radius.card` over 110 pt up or 12 pt sideways, whichever is further |
+| Neighbour | while the card is off its rest sideways, the app on that side (if any) is drawn beside it at one card step (scaled with the card below 0.9), fading in over the first 40 pt |
+| Veil | up: 0 -> 0.55 between 20 and 200 pt, back to 0 above 330 pt; sideways: 0 -> 1 over 60 pt (less higher up) |
+| Without a neighbour | the card still follows 1:1 (no rubber band) and goes back on release |
+| Home screen | the newest app waits one card step off the left edge at 0.9; it moves with the finger in every direction (right brings it in 1:1); the veil follows up and sideways |
+| Pause | unchanged (2.2): from 70 pt up, a hard stop or < 60 pt/s for 100 ms arms the switcher; the card then hovers around its slot (and grows back as the finger comes down); 90 pt further up disarms and the card follows again from where it is drawn |
+
+Measured "card under finger" error (distance between the finger and the
+grabbed point of the drawn card, every report of the drag, resampling off):
+0.00 pt in the unit tests (5 angles x 3 start points, curves, slow wanders)
+and 0.0000 pt end to end in `tst_appswitcher.qml` (`test_sheet*`: the finger
+as the edge area received it against the hero springs the cards draw). With
+resampling on, the card follows the resampled finger, which trails the newest
+report by the resampling offset (5 ms of finger travel, checked by the
+`test_resampled*` cases).
+
+### 7.3 Release (the only decision)
+
+`d`, `l`: travel since the press; `off`: how far the card is sideways from its
+rest (`l` plus the offset of a grabbed, settling quick switch); `v`, `vl`: the
+release velocity (VelocityTracker, the resampled series is not used for it).
+In this order:
+
+| # | Outcome | Rule |
+|---|---|---|
+| 1 | Quick switch to the neighbour on side `sign(off)` | a neighbour there; `project(off, vl)` past `quickCommitFraction` (0.4) of a card step (W + 20) in the same direction, after `quickMinOffset` (16 pt) or a `quickMinVelocity` (300 pt/s) flick; the stroke ends **mostly sideways**: a flick (speed >= 300) with `abs(vl) >= sideCone x abs(v)` (2.0, i.e. flatter than 63 degrees off vertical), a slow release with `abs(l) >= sideCone x d`; and either **low** (`d < quickMaxUp`, 50 pt) or a sideways fling (`abs(vl) >= 300`, the arc: up, then sideways) |
+| 2 | Back into the app | moving down: `v <= backVelocity` (-250) |
+| 3 | Home (home screen: "home again") | `v >= 100`, `project(d, v) >= 120` (home screen 80) and `d >= 24`; or a graze: `d >= 8`, `v >= 250`, `abs(l) <= sideCone x d` |
+| 4 | Switcher | not armed, still finger (`abs(v) < 100`) and `d >= 110` |
+| 5 | Back | everything else (also: no neighbour on that side) |
+
+Armed (paused): unchanged from 2.2: lift guard (released within 80 ms of
+arming after >= 600 pt/s: home), back if 60 pt below the pause point or moving
+down, home above 900 pt/s, else the switcher. On the home screen an armed
+switcher stays open.
+
+The springs get the pose's derivatives times the release velocity, both axes
+(`velocityCx/Cy/Scale/Radius`).
+
+Consequences, deliberately: a swipe that starts sideways and curves up goes
+home (the release is up); one that starts up and curves sideways low switches
+(the release is sideways and low); 10-60 degree flicks from either corner go
+home with apps on both sides. A flick flatter than 63 degrees off vertical that
+stays low is the quick switch when there is an app on that side, and is judged
+by its upward part otherwise (an 80 degree flick of 200 pt goes home when there
+is no app on that side, and back when it does not rise 24 pt).
+
+### 7.4 Tokens to tune on the phone
+
+All in `SheetGesture` (Q_PROPERTYs with these defaults, readable and writable
+from QML as `AppSwitcher.sheet.<name>`) and in `Theme.edge`:
+
+| Token | Default | Raise it to ... / lower it to ... |
+|---|---|---|
+| `sideCone` | 2.0 (63 degrees off vertical) | more angled flicks go home / more of them switch apps |
+| `quickMaxUp` | 50 pt | slow sideways drags higher up still switch / need to stay lower |
+| `quickCommitFraction`, `quickMinOffset`, `quickMinVelocity` | 0.4, 16, 300 | quick switch needs more / less sideways travel or speed |
+| `homeMinVelocity`, `homeMinProjection`, `homeMinDistance` | 100, 120, 24 | home needs a stronger / lighter flick |
+| `grazeMinVelocity`, `grazeMinDistance` | 250, 8 | fewer / more light bezel flicks go home |
+| `switcherMaxSpeed`, `switcherMinDistance` | 100, 110 | the switcher on release without a pause |
+| `pauseMinDistance`, `pauseStillSpeed`, `pauseGentleMs`, `pauseHardStopMs`, `pauseFastSpeed` | 70, 60, 100, 60, 400 | pause detection |
+| `liftGuardMs`, `liftGuardSpeed`, `armedHomeVelocity` | 80, 600, 900 | flicks that stop just before the lift |
+| `lateTrack` | 1.0 | card speed per finger speed above scale 0.62 |
+| `Theme.edge.lateMinSpeed` | 500 pt/s | late zone: fewer scrolls taken / fewer slow bezel swipes caught |
+| `Theme.edge.lateSideRatio` | 2.75 (70 degrees) | late zone angle |
+| `Theme.edge.bottom` | 30 pt | strip height |
