@@ -18,12 +18,23 @@ QtObject {
     // Accessibility display options (settings.json, live).
     readonly property bool increaseContrast: KitSettings.increaseContrast
     readonly property bool reduceTransparency: KitSettings.reduceTransparency
-    // display.blurQuality: "efficient" (default) or "full". Efficient blur captures at
-    // blurTextureScale texels per point with blurMax <= blurMaxEfficient and caches the capture.
+    // display.blurQuality: "efficient" (default) or "full". Efficient blur captures and blurs at
+    // blurTextureScale texels per point, with the same visual radius as full.
     readonly property string blurQuality: KitSettings.blurQuality
     readonly property bool blurEfficient: blurQuality !== "full"
     readonly property real blurTextureScale: 0.5
-    readonly property int blurMaxEfficient: 32
+    // The blur passes themselves run on a proxy item blurProxyScale(dpr) times the panel's size
+    // (scaled back up): its first blur level is blurLevelTexelsPerPoint (1) texel per point, i.e. a
+    // proxy of 0.36 x the size on the phone (dpr 2.75), 0.5 x at dpr 2: 7x / 4x fewer texels per
+    // blur level than full. Going lower (0.5 per point) makes MultiEffect leave a ghosted, readable
+    // copy of text behind the blur whatever blurMax is (measured on scenes/Blur.qml and the context
+    // menu), so 1 per point is the floor. Full uses blurMaxFull (48); with the proxy at scale k
+    // the blurMax that gives the same radius in points and the same look is 64 k (RMSE vs full
+    // 0.004 at dpr 2; 28 / 32 at dpr 1 / 2 were the swept optima).
+    readonly property int blurMaxFull: 48
+    readonly property real blurLevelTexelsPerPoint: 1
+    function blurProxyMax(k) { return k >= 1 ? blurMaxFull : 64 * k }
+    function blurProxyScale(dpr) { return Math.min(1, blurLevelTexelsPerPoint / Math.max(1, dpr)) }
     readonly property bool buttonShapes: KitSettings.buttonShapes
     readonly property bool onOffLabels: KitSettings.onOffLabels
     readonly property bool differentiateWithoutColor: KitSettings.differentiateWithoutColor
