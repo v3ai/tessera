@@ -277,13 +277,13 @@ private Q_SLOTS:
         QVERIFY(home);
         QObject *homeScreen = home->property("item").value<QObject *>();
         QVERIFY(homeScreen);
-        QVERIFY(QMetaObject::invokeMethod(homeScreen, "goToPage", Q_ARG(QVariant, -1), Q_ARG(QVariant, false)));
+        QVERIFY(QMetaObject::invokeMethod(homeScreen, "goToPage", Q_ARG(double, -1), Q_ARG(bool, false)));
         QTRY_COMPARE(analog->property("_ready").toBool(), true);
         const int id = AppWindowModel::instance()->addMockWindow(QStringLiteral("org.tessera.Notes"));
         QTRY_COMPARE(analog->property("_ready").toBool(), false);
         AppWindowModel::instance()->close(id);
         QTRY_COMPARE(analog->property("_ready").toBool(), true);
-        QVERIFY(QMetaObject::invokeMethod(homeScreen, "goToPage", Q_ARG(QVariant, 0), Q_ARG(QVariant, false)));
+        QVERIFY(QMetaObject::invokeMethod(homeScreen, "goToPage", Q_ARG(double, 0), Q_ARG(bool, false)));
         QTRY_COMPARE(analog->property("_ready").toBool(), false);
     }
 
