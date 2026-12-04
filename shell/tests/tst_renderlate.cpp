@@ -214,6 +214,30 @@ private slots:
         QCOMPARE(s.plan(r.endT + 1000 * ms), qint64(0)); // a second of idle: the phase is stale
     }
 
+    void aRequestWithoutSwapDoesNotConfuseLaterFrames()
+    {
+        FrameScheduler s(cfg());
+        const SimResult a = simulate(s, Swap::Blocking, 16'666'667, 0, 200, [](int) { return 4 * ms; });
+        QCOMPARE(a.misses, 0);
+        // An update request whose sync found nothing to draw: started (planned for a vblank),
+        // but there is no renderBegin, no swap.
+        qint64 t = a.endT + 2 * ms;
+        s.plan(t);
+        s.started(t);
+        const SimResult b = simulate(s, Swap::Blocking, 16'666'667, 0, 200, [](int) { return 4 * ms; }, t + 50 * ms);
+        QCOMPARE(b.misses, 0);
+        QVERIFY(b.delayed > 100);
+        QVERIFY(s.predictedCost() < 6 * ms);
+    }
+
+    void delayNeverReachesTwoIntervals()
+    {
+        FrameScheduler s(cfg());
+        const SimResult r = simulate(s, Swap::Blocking, 16'666'667, 0, 200, [](int) { return 1 * ms; });
+        for (qint64 off = 0; off < 40 * ms; off += 700'000)
+            QVERIFY(s.plan(r.endT + off) < 2 * 16'666'667);
+    }
+
     void delayNeverReachesOneInterval()
     {
         FrameScheduler s(cfg());
@@ -241,6 +265,29 @@ private slots:
         late.setEnabled(false);
         QCoreApplication::sendEvent(&window, &ev);
         QCOMPARE(counter.n, 2);
+    }
+
+    void disablingWhileHeldDeliversAtOnce()
+    {
+        QQuickWindow window;
+        Counter counter;
+        window.installEventFilter(&counter);
+        RenderLate late(&window);
+        late.setEnabled(true);
+        FrameScheduler &s = late.schedulerForTest();
+        FrameScheduler probe(s.config());
+        const qint64 span = simulate(probe, Swap::Blocking, 16'666'667, 0, 40, [](int) { return 4 * ms; }, 1000 * ms).endT
+                            - 1000 * ms;
+        const qint64 start = RenderLate::nowNs() - span;
+        simulate(s, Swap::Blocking, 16'666'667, start, 40, [](int) { return 4 * ms; }, start);
+        QEvent ev(QEvent::UpdateRequest);
+        QCoreApplication::sendEvent(&window, &ev);
+        QCOMPARE(counter.n, 0);                 // held (several ms)
+        QCOMPARE(late.delayedFrames(), 1);
+        late.setEnabled(false);
+        QCOMPARE(counter.n, 1);                 // released immediately, not after the delay
+        QTest::qWait(40);
+        QCOMPARE(counter.n, 1);                 // and only once
     }
 
     void hookHoldsOneRequestAndReleasesIt()

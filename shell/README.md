@@ -95,7 +95,7 @@ fetch, so function names are exact but the line numbers below are approximate, +
   time of a late frame does not: the buffer is free and the swap returns when the render ends).
   The period is refined from calibrations far apart (a refresh rate 0.1 % off drifts 1 ms/s).
 - Plan for an update request: target = first vblank at or after `now + cost + margin` and after
-  the vblank of the frame in flight; hold the request until `target - cost - margin`. No delay
+  the vblank of the frame in flight; hold the request until `target - cost - margin` (up to two intervals: the request comes while the previous frame is still in flight and the new frame is shown one vblank after that one). No delay
   when `cost + margin` exceeds 90 % of a frame, before 8 frames of history, while the phase is
   unknown, or after more than 0.5 s idle (the first frame after idle starts at once; a single
   touch after idle gains nothing anyway).
