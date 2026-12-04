@@ -164,6 +164,8 @@ void HardwareKeys::handle(const QString &key, bool pressed, bool autoRepeat)
         }
     } else if (key == QLatin1String("volumeUp")) {
         if (!pressed) {
+            if (autoRepeat)
+                return; // X11 sends release + press pairs while a key repeats: the key is still down
             m_volUpHeld = false;
             m_comboTimer.stop();
             return;
@@ -178,8 +180,8 @@ void HardwareKeys::handle(const QString &key, bool pressed, bool autoRepeat)
             // Power + volume up: the power menu combo. Cancels a pending power long press.
             m_comboActive = true;
             m_longTimer.stop();
-            if (!m_longFired)
-                m_comboTimer.start(m_longPressMs);
+            // Also after the plain long press fired (Vera is up): adding volume up still reaches the menu.
+            m_comboTimer.start(m_longPressMs);
             return;
         }
         Q_EMIT volumeUp();
