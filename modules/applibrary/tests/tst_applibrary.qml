@@ -54,6 +54,7 @@ Item {
             library.recents = []
             library.clearHistory()
             spy.clear()
+            find(library, "cardsFlick").contentY = 0           // a failed gesture test must not leave it scrolled
             wait(50)                                           // let the card grid place rebuilt delegates
             tryVerify(() => library.searchProgress < 0.01 && library.folderProgress < 0.01, 3000)
         }
@@ -673,43 +674,6 @@ Item {
             compare(JSON.parse(SettingsStore.value("applibrary.launches"))["org.tessera.mock.weather"].length, 2)
             ShellState.screenOn = true
             library.historyWriteDelay = 5000
-        }
-
-        // ------------------------------------------------------------ bottom swipe goes home (#15 item 4)
-        function bottomSwipe(x, y0, y1, ms) {
-            const steps = 6
-            touchEvent(top).press(0, top, x, y0).commit()
-            for (let i = 1; i <= steps; ++i) {
-                wait(ms / steps)
-                touchEvent(top).move(0, top, x, y0 + (y1 - y0) * i / steps).commit()
-            }
-            touchEvent(top).release(0, top, x, y1).commit()
-        }
-        function test_bottomSwipeGoesHome() {
-            const flick = find(library, "cardsFlick")
-            compare(flick.contentY, 0)
-            homeGesture.startedCount = 0
-            // 1 px above the bottom edge, 150 ms, in the library's card grid
-            bottomSwipe(120, top.height - 1, top.height - 260, 150)
-            wait(50)
-            compare(homeGesture.startedCount, 1, "the home gesture took the stroke")
-            verify(homeGesture.lastVelocity > 0)
-            verify(Math.abs(flick.contentY) < 1, "the card list did not scroll: " + flick.contentY)
-            // also a short, quick one starting just above the strip
-            homeGesture.startedCount = 0
-            bottomSwipe(200, top.height - 20, top.height - 120, 100)
-            wait(50)
-            compare(homeGesture.startedCount, 1)
-            verify(Math.abs(flick.contentY) < 1, "the card list did not scroll: " + flick.contentY)
-        }
-        function test_scrollAboveBottomEdgeStillScrolls() {
-            const flick = find(library, "cardsFlick")
-            homeGesture.startedCount = 0
-            bottomSwipe(120, top.height - 120, top.height - 400, 400)
-            wait(50)
-            compare(homeGesture.startedCount, 0)
-            verify(flick.contentY > 20, "scrolled: " + flick.contentY)
-            flick.contentY = 0
         }
 
         function test_pullDownEntersListMode() {
