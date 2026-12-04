@@ -391,6 +391,13 @@ Page {
                 chevron: true
                 onClicked: page.open("focus")
             }
+            SRow {
+                objectName: "row-vera"
+                glyph: "vera"; tint: KitTheme.indigo
+                title: "Vera"
+                chevron: true
+                onClicked: page.open("vera")
+            }
         }
         ListSection {
             visible: !page.searchView

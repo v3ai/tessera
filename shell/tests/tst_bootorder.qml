@@ -22,7 +22,7 @@ Item {
         property var loadOrder: []
         readonly property var alwaysAtBoot: ["wallpaper", "appwindows", "appswitcher", "statusbar", "touches"]
         readonly property var deferrable: ["homescreen", "search", "lockscreen", "notificationcenter", "call", "banners",
-            "controlcenter", "osd", "power", "setup", "keyboard"]
+            "controlcenter", "osd", "power", "voice", "setup", "keyboard"]
 
         function init() {
             ShellState.reset()

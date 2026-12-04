@@ -374,6 +374,85 @@ private Q_SLOTS:
         k->setLongPressMs(600);
     }
 
+    void hardwareKeysPowerVolumeUpCombo()
+    {
+        HardwareKeys *k = HardwareKeys::instance();
+        k->setLongPressMs(80);
+        QSignalSpy shortPress(k, &HardwareKeys::powerShortPress);
+        QSignalSpy longPress(k, &HardwareKeys::powerLongPress);
+        QSignalSpy combo(k, &HardwareKeys::powerVolumeUpLongPress);
+        QSignalSpy up(k, &HardwareKeys::volumeUp);
+        const QString power = QStringLiteral("power"), vol = QStringLiteral("volumeUp");
+        // power first, then volume up: the combo, not the plain long press, and no volume step.
+        k->simulate(power, true);
+        k->simulate(vol, true);
+        QVERIFY(combo.wait(1000));
+        QCOMPARE(longPress.count(), 0);
+        QCOMPARE(up.count(), 0);
+        k->simulate(vol, false);
+        k->simulate(power, false);
+        QCOMPARE(shortPress.count(), 0);
+        // volume up first, then power.
+        k->simulate(vol, true);
+        QCOMPARE(up.count(), 1);
+        k->simulate(power, true);
+        QVERIFY(combo.wait(1000));
+        QCOMPARE(combo.count(), 2);
+        QCOMPARE(longPress.count(), 0);
+        k->simulate(power, false);
+        k->simulate(vol, false);
+        QCOMPARE(shortPress.count(), 0);
+        // released before the time: nothing fires, and no short press (power was part of a chord).
+        k->simulate(power, true);
+        k->simulate(vol, true);
+        k->simulate(vol, false);
+        QTest::qWait(200);
+        QCOMPARE(combo.count(), 2);
+        QCOMPARE(longPress.count(), 0);
+        k->simulate(power, false);
+        // plain power long press still works afterwards.
+        k->simulate(power, true);
+        QVERIFY(longPress.wait(1000));
+        k->simulate(power, false);
+        QCOMPARE(combo.count(), 2);
+        k->setLongPressMs(600);
+    }
+
+    void hardwareKeysChordAfterLongPressAndAutoRepeat()
+    {
+        HardwareKeys *k = HardwareKeys::instance();
+        k->setLongPressMs(80);
+        QSignalSpy longPress(k, &HardwareKeys::powerLongPress);
+        QSignalSpy combo(k, &HardwareKeys::powerVolumeUpLongPress);
+        QSignalSpy shortPress(k, &HardwareKeys::powerShortPress);
+        const QString power = QStringLiteral("power"), vol = QStringLiteral("volumeUp");
+        // hold power until the long press fired, then add volume up: the chord still fires
+        k->simulate(power, true);
+        QVERIFY(longPress.wait(1000));
+        k->simulate(vol, true);
+        QVERIFY(combo.wait(1000));
+        k->simulate(vol, false);
+        k->simulate(power, false);
+        QCOMPARE(shortPress.count(), 0);
+        // key auto-repeat sends release + press pairs: the release must not drop the held volume key
+        k->install();
+        QWindow w;
+        k->simulate(power, true);
+        k->simulate(vol, true);
+        for (int i = 0; i < 4; ++i) {
+            QKeyEvent rel(QEvent::KeyRelease, Qt::Key_VolumeUp, Qt::NoModifier, 0, 0, 0, QString(), true);
+            QKeyEvent prs(QEvent::KeyPress, Qt::Key_VolumeUp, Qt::NoModifier, 0, 0, 0, QString(), true);
+            QCoreApplication::sendEvent(&w, &rel);
+            QCoreApplication::sendEvent(&w, &prs);
+            QTest::qWait(10);
+        }
+        QVERIFY(combo.wait(1000));
+        QCOMPARE(combo.count(), 2);
+        k->simulate(vol, false);
+        k->simulate(power, false);
+        k->setLongPressMs(600);
+    }
+
     void hardwareKeysFilterSwallowsVolume()
     {
         HardwareKeys *k = HardwareKeys::instance();
