@@ -37,6 +37,14 @@ for the inhibitor) would remove that coupling.
 
 ## 4. Sound events
 
-There is no shell-level way to play a sound (only haptics through feedbackd). Vera plays her ring tone by
-starting `pw-play`, `paplay` or `aplay` on a generated WAV, like the Clock app. A core `Sound` service
+There is no shell-level way to play a sound (only haptics through feedbackd). Vera plays her generated ring tone
+in-process with a `QAudioSink`. A core `Sound` service
 (play a named event, loop until stopped, honour the ringer and `sound.*` settings) would replace both.
+
+## 5. RTC wake for alarms
+
+Vera keeps the phone from suspending while an alarm is due within 12 h (a logind sleep block inhibitor), which
+costs battery. A proper fix is a wake from suspend: write the next alarm time to `/sys/class/rtc/rtc0/wakealarm`
+(or use `rtcwake`). That file is `root:root 0644`, so the shell (a user session) cannot. Request: a small
+privileged helper or a udev rule/group giving the session write access, and a `PowerController` API
+`scheduleWake(epochSeconds)` that takes the earliest request from Clock and Vera and releases the inhibitor.

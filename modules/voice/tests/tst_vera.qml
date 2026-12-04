@@ -859,6 +859,46 @@ Item {
             Telephony.simulateSimPresent(true)
         }
 
+        // ------------------------------------------------------------ locked cancel (review item 9)
+        function test_lockedCancelOfAlarmsAndTimersAsksToUnlock() {
+            VoiceActions.addTimer(3600, "alarm", "")
+            VoiceActions.addTimer(1800, "timer", "")
+            ShellState.locked = true
+            top.vera.open("button")
+            say("cancel my alarm")
+            tryCompare(top.vera, "action", "unlock", within)
+            compare(VoiceActions.timerCount, 2)
+            say("cancel the timer")
+            tryCompare(top.vera, "action", "unlock", within)
+            compare(VoiceActions.timerCount, 2)
+            top.vera.close(false)
+            // unlocked, it works
+            ShellState.locked = false
+            top.vera.open("button")
+            say("cancel my alarm")
+            tryCompare(VoiceActions, "timerCount", 1, within)
+        }
+
+        // Control Center does not gate its connectivity toggles on the lock screen: neither does Vera.
+        function test_lockedConnectivityTogglesMatchControlCenter() {
+            ShellState.locked = true
+            top.vera.open("button")
+            say("turn on airplane mode")
+            tryCompare(Network, "airplaneMode", true, within)
+            say("turn off airplane mode")
+            tryCompare(Network, "airplaneMode", false, within)
+        }
+
+        function test_suspendResumeRingsDueAlarmThroughTheOverlay() {
+            VoiceActions.addTimer(3600, "alarm", "")
+            VoiceActions.shiftEntriesForTesting(2 * 3600 * 1000)
+            ShellState.screenOn = false
+            ShellState.screenOn = true                  // waking the screen looks at the clock again
+            tryCompare(ShellState, "voiceOpen", true, within)
+            compare(top.vera.action, "ring")
+            top.vera.close(false)
+        }
+
         // ------------------------------------------------------------ Reduce Motion
         function test_reduceMotionIsStatic() {
             ShellState.reduceMotion = true

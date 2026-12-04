@@ -9,12 +9,14 @@
 
 #include <QDateTime>
 #include <QObject>
-#include <QProcess>
+#include <QBuffer>
+#include <QDBusUnixFileDescriptor>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
+class QAudioSink;
 class QQmlEngine;
 class QJSEngine;
 
@@ -72,6 +74,18 @@ public:
     Q_INVOKABLE void startRinging();
     Q_INVOKABLE void stopRinging();
     Q_INVOKABLE int ringStarts() const { return m_ringStarts; }
+    // The tone is being played right now (false while the audio output fails; haptics and screen go on).
+    Q_INVOKABLE bool playerRunning() const { return m_playing; }
+    Q_INVOKABLE int playAttempts() const { return m_playAttempts; }
+    // Tests: make audio output fail (the retry is throttled to one per second).
+    Q_INVOKABLE void setPlaybackFailsForTesting(bool fails) { m_failPlayback = fails; }
+
+    // The phone resumed from suspend (also screen on): ring what came due meanwhile, re-arm the rest.
+    Q_INVOKABLE void resumed();
+    // A logind sleep inhibitor is held because something is due within 12 h.
+    Q_INVOKABLE bool sleepInhibited() const { return m_inhibiting; }
+    // Tests: pretend `ms` of wall-clock time passed while the monotonic timer stood still.
+    Q_INVOKABLE void shiftEntriesForTesting(qint64 ms);
 
     // ---- a notification through org.freedesktop.Notifications (the shell's own server); in mock mode only recorded
     Q_INVOKABLE void notify(const QString &summary, const QString &body);
@@ -86,6 +100,9 @@ Q_SIGNALS:
     void timersChanged();
     void ringingChanged();
     void fired(const QString &kind, const QString &label, int seconds);
+
+private Q_SLOTS:
+    void onPrepareForSleep(bool starting);
 
 private:
     struct Contact {
@@ -112,10 +129,19 @@ private:
     QVariantList m_tooOld;      // [{kind, endMs}] announced by notification
     bool m_ringing = false;
     int m_ringStarts = 0;
-    QProcess m_player;
+    QAudioSink *m_sink = nullptr;
+    QBuffer m_pcm;
+    QTimer m_retry;
+    bool m_playing = false;
+    bool m_failPlayback = false;
+    int m_playAttempts = 0;
+    bool m_inhibiting = false;
+    QDBusUnixFileDescriptor m_sleepFd;
     QString m_lastNotification;
     int m_notifications = 0;
-    void playOnce();
+    void playLoop();
+    void fireDue();
+    void updateSleepInhibitor();
     QTimer m_timer;
     int m_nextId = 1;
 };

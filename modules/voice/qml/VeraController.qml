@@ -423,6 +423,10 @@ Item {
     function _needsUnlock(it: var): bool {
         if (!ShellState.locked)
             return false
+        // Cancelling someone's alarms or timers is not for a bystander (stopping one that is ringing, on the
+        // ring card, stays possible).
+        if (it.intent === "timer.cancel" || it.intent === "alarm.cancel")
+            return true
         if (it.intent === "media")
             return !!it.query
         if (it.intent === "call" && it.number && VoiceActions.isEmergencyNumber(it.number))
@@ -681,7 +685,7 @@ Item {
     }
     // Vera keeps these herself (the Clock app has no outside entry point) and the shell timers do not
     // wake a suspended phone.
-    readonly property string keptNote: qsTr("Kept by Vera, not in the Clock app. It rings only while the phone is awake.")
+    readonly property string keptNote: qsTr("Kept by Vera, not in the Clock app. She keeps the phone from sleeping while it is due within 12 hours.")
 
     function _timer(it: var): void {
         if (it.missing === "duration" || !it.seconds) {
@@ -989,6 +993,8 @@ Item {
                 root.close(false)
         }
         function onScreenOnChanged() {
+            if (ShellState.screenOn)
+                VoiceActions.resumed()      // ring what came due while the screen (and maybe the phone) was off
             if (!ShellState.screenOn) {
                 root._forgetParked()
                 if (ShellState.voiceOpen)
