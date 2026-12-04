@@ -40,9 +40,9 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 ## Acceptance criteria
 
-- Late start: the home gesture also takes a quick upward stroke that begins up to
+- Late start: the home gesture also takes a fast upward stroke (>= `Theme.edge.lateMinDistance`, 30 pt, within `lateWindowMs`, 60 ms of touch-down: a bezel swipe, not a scroll flick) that begins up to
   `Theme.edge.bottom + Theme.edge.lateZone` (54 pt) above the bottom (thumbs sliding up from the bezel are
-  first reported there); slower, sideways or tap presses go to the app. Off while the keyboard is visible.
+  first reported there); slower, sideways or tap presses go to the app and never lose their touch (no cancel). Off while the keyboard is visible.
 - Swipe up from bottom edge in an app goes home and keeps the window alive (test exists)
 - Swipe up and pause -> card switcher; flick cards up to close; tap card to activate
 - Horizontal swipe on home indicator switches to previous/next app

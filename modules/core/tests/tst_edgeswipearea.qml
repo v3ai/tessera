@@ -48,6 +48,16 @@ Item {
         }
     }
 
+    // Stand-in for an app / list under the late band: must keep a rejected press.
+    MouseArea {
+        id: under
+        anchors.fill: parent
+        enabled: false   // only the late-start tests turn it on
+        property int cancels: 0
+        property bool gotRelease: false
+        onCanceled: cancels++
+        onReleased: gotRelease = true
+    }
     EdgeSwipeArea {
         id: late
         name: "t-late"
@@ -77,6 +87,7 @@ Item {
         function cleanup() {
             deep.enabled = false
             late.enabled = false
+            under.enabled = false
             ShellState.activeGesture = ""
         }
 
@@ -118,6 +129,62 @@ Item {
             for (var i = 1; i <= 6; ++i) { mouseMove(root, 100 + i * 20, y0 - i * 3); wait(5) }
             verify(!late.active)
             mouseRelease(root, 220, y0 - 18)
+        }
+        function resetUnder() { under.cancels = 0; under.gotRelease = false; under.enabled = true }
+        // Fast sideways swipe in the band: the first report is already 14+ pt sideways. The
+        // gesture must not start AND must not steal the touch from the item underneath.
+        function test_lateStartFastSidewaysKeepsTouchUnderneath() {
+            late.enabled = true
+            resetUnder(); lateStartedSpy.clear()
+            var y0 = root.height - 45
+            mousePress(root, 100, y0)
+            mouseMove(root, 114, y0, 5)
+            mouseMove(root, 140, y0, 5)
+            mouseMove(root, 180, y0, 5)
+            mouseRelease(root, 180, y0, Qt.LeftButton, Qt.NoModifier, 5)
+            compare(lateStartedSpy.count, 0)
+            compare(under.cancels, 0, "the item underneath was cancelled")
+            verify(under.gotRelease, "the item underneath got its release")
+        }
+        // Finger rests 80 ms, then 12+ pt up in one report: too slow for a bezel swipe, and the
+        // jump past the threshold must not take the grab before the check rejects it.
+        function test_lateStartRestThenUpKeepsTouchUnderneath() {
+            late.enabled = true
+            resetUnder(); lateStartedSpy.clear()
+            var y0 = root.height - 45
+            mousePress(root, 100, y0)
+            mouseMove(root, 100, y0 - 12, 80)
+            mouseMove(root, 100, y0 - 60, 5)
+            mouseRelease(root, 100, y0 - 60, Qt.LeftButton, Qt.NoModifier, 5)
+            compare(lateStartedSpy.count, 0)
+            compare(under.cancels, 0)
+            verify(under.gotRelease)
+        }
+        // A typical scroll flick starting in the band (18 pt in 60 ms = 300 pt/s) stays with the content.
+        function test_lateStartScrollFlickStaysWithContent() {
+            late.enabled = true
+            resetUnder(); lateStartedSpy.clear()
+            var y0 = root.height - 45
+            mousePress(root, 100, y0)
+            for (var i = 1; i <= 6; ++i) mouseMove(root, 100, y0 - i * 3, 10)
+            for (i = 1; i <= 6; ++i) mouseMove(root, 100, y0 - 18 - i * 12, 10)
+            mouseRelease(root, 100, y0 - 90, Qt.LeftButton, Qt.NoModifier, 10)
+            compare(lateStartedSpy.count, 0)
+            compare(under.cancels, 0)
+            verify(under.gotRelease)
+        }
+        // A fast bezel swipe (36 pt in 40 ms) starts the gesture and is followed from touch-down.
+        function test_lateStartFastBezelSwipeStarts() {
+            late.enabled = true
+            lateStartedSpy.clear()
+            var y0 = root.height - 45
+            mousePress(root, 100, y0)
+            // 36 pt reached at 30 ms proves the stroke; the claim follows with the next report.
+            for (var i = 1; i <= 5; ++i) mouseMove(root, 100, y0 - i * 9, 10)
+            verify(late.active)
+            for (i = 6; i <= 8; ++i) mouseMove(root, 100, y0 - i * 9, 10)
+            fuzzyCompare(late.distance, 72, 1)
+            mouseRelease(root, 100, y0 - 72, Qt.LeftButton, Qt.NoModifier, 10)
         }
         function test_lateStartTapIsNotAGesture() {
             late.enabled = true
