@@ -46,15 +46,19 @@ Loaded *loadOnce()
     static QMutex mutex;
     static Loaded *loaded = nullptr;
     QMutexLocker lock(&mutex);
-    if (loaded)
+    if (loaded && loaded->ok)
         return loaded;
-    loaded = new Loaded; // lives for the process: the library is never unloaded
+    // A failure is not final (the library may be installed later, tests switch libraries): look
+    // again. A good load stays for the process.
+    loaded = new Loaded;
     const QString path = libraryPath();
     if (path.isEmpty()) {
         loaded->error = QStringLiteral("libsherpa-onnx-c-api was not found");
         return loaded;
     }
     static QLibrary lib; // keep loaded
+    if (lib.isLoaded())
+        lib.unload();
     lib.setFileName(path);
     lib.setLoadHints(QLibrary::ResolveAllSymbolsHint);
     if (!lib.load()) {

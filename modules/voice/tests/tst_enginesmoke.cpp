@@ -15,6 +15,14 @@
 
 namespace {
 
+QStringList g_voiceLog; // every tessera.voice message of the run (all levels on)
+
+void collectVoiceLog(QtMsgType, const QMessageLogContext &ctx, const QString &msg)
+{
+    if (ctx.category && QByteArray(ctx.category).startsWith("tessera.voice"))
+        g_voiceLog << msg;
+}
+
 QVector<float> to16k(const QVector<float> &in, int rate)
 {
     Resampler r(rate, 16000);
@@ -68,6 +76,8 @@ private slots:
         QVERIFY2(p.tts, "voice model missing");
         QVERIFY2(p.phonemizer, "libespeak-ng missing (set TESSERA_ESPEAK_LIB)");
 
+        QLoggingCategory::setFilterRules(QStringLiteral("tessera.voice*=true"));
+        qInstallMessageHandler(collectVoiceLog);
         qputenv("TESSERA_VOICE_TTS_NOISE", "0"); // a deterministic voice makes a deterministic test
         qputenv("TESSERA_VOICE_TTS_NOISEW", "0");
         m_worker = new EngineWorker;
@@ -256,6 +266,41 @@ private slots:
         }, Qt::QueuedConnection);
         QTRY_COMPARE_WITH_TIMEOUT(fin.count(), 1, 20000);
         QVERIFY(fin.count() == 1); // stopListening() ends the listen with a final result right away
+    }
+
+    // The speech library must be gone when the engine goes: destroying the worker while the voice
+    // is generating must neither crash nor leave a thread behind.
+    void shutdownWhileSpeakingIsSafe()
+    {
+        const QString root = qEnvironmentVariable("TESSERA_VOICE_MODELS");
+        auto *thread = new QThread;
+        auto *w = new EngineWorker;
+        w->setNullAudio(true);
+        w->moveToThread(thread);
+        thread->start();
+        QMetaObject::invokeMethod(w, [w, root] { w->init(root); }, Qt::BlockingQueuedConnection);
+        QSignalSpy chunk(w, &EngineWorker::speakingFinished);
+        QMetaObject::invokeMethod(w, [w] {
+            w->speak(QStringLiteral("This is a long text. It has several sentences. The engine goes away while it speaks. "
+                                    "And there is one more sentence for good measure."), 1);
+        }, Qt::QueuedConnection);
+        QTest::qWait(900); // inside the voice (model load, then generation)
+        QMetaObject::invokeMethod(w, &EngineWorker::shutdown, Qt::BlockingQueuedConnection);
+        QObject::connect(thread, &QThread::finished, w, &QObject::deleteLater);
+        thread->quit();
+        QVERIFY(thread->wait(20000));
+        delete thread; // the worker (and with it the voice) was deleted by the finished thread's event
+        QCOMPARE(chunk.count(), 0);
+    }
+
+    // Nothing that was heard or said is in the log, even with every level switched on.
+    void logHasNoTranscripts()
+    {
+        QVERIFY2(!g_voiceLog.isEmpty(), "the test did not see the engine's log at all");
+        for (const QString &m : std::as_const(g_voiceLog)) {
+            for (const char *word : {"camera", "opened", "chimera", "vera", "half past", "flashlight"})
+                QVERIFY2(!m.contains(QLatin1String(word), Qt::CaseInsensitive), qPrintable(m));
+        }
     }
 
 private:

@@ -28,14 +28,14 @@ VoiceEngine::VoiceEngine(QObject *parent)
     if (!Session::instance()->mock()) {
         const EngineWorker::Probe p = EngineWorker::probe(sherpart::modelsRoot());
         if (p.problem.isEmpty()) {
-            startRealEngine(p.root);
             m_wakeSupported = p.kws;
+            startRealEngine(p.root);
         } else {
             // No speech library or models: say so instead of pretending.
             m_backend = QStringLiteral("none");
             m_available = false;
             m_error = p.problem;
-            qCInfo(lcVoice) << "voice engine unavailable:" << m_error;
+            qCInfo(lcVoice) << "voice engine unavailable:" << m_error; // a fixed message, no user text
         }
     }
 }
@@ -54,18 +54,34 @@ void VoiceEngine::startRealEngine(const QString &modelsRoot)
     m_worker = new EngineWorker; // no parent: lives in m_thread
     m_worker->moveToThread(m_thread);
     connect(m_thread, &QThread::finished, m_worker, &QObject::deleteLater);
+    connectWorker();
+    connect(qApp, &QCoreApplication::aboutToQuit, this, &VoiceEngine::shutdownWorker);
+    m_thread->start();
+    QMetaObject::invokeMethod(m_worker, [w = m_worker, modelsRoot] { w->init(modelsRoot); }, Qt::QueuedConnection);
+}
+
+void VoiceEngine::attachWorkerForTest(EngineWorker *worker)
+{
+    m_backend = QStringLiteral("sherpa-onnx");
+    m_available = true;
+    m_worker = worker;
+    connectWorker();
+}
+
+void VoiceEngine::connectWorker()
+{
     connect(m_worker, &EngineWorker::wakeDetected, this, [this] {
         if (wakeWordActive())
             Q_EMIT wakeWordDetected();
     });
-    connect(m_worker, &EngineWorker::partial, this, [this](const QString &text) {
-        if (m_state != QLatin1String("listening"))
+    connect(m_worker, &EngineWorker::partial, this, [this](const QString &text, int id) {
+        if (m_state != QLatin1String("listening") || id != m_listenId)
             return;
         setPartial(text);
         Q_EMIT partialResult(text);
     });
-    connect(m_worker, &EngineWorker::finalReady, this, [this](const QString &text) {
-        if (m_state != QLatin1String("listening"))
+    connect(m_worker, &EngineWorker::finalReady, this, [this](const QString &text, int id) {
+        if (m_state != QLatin1String("listening") || id != m_listenId)
             return;
         setLevel(0);
         m_final = text;
@@ -76,13 +92,38 @@ void VoiceEngine::startRealEngine(const QString &modelsRoot)
     connect(m_worker, &EngineWorker::level, this, [this](qreal l) {
         setLevel(m_state == QLatin1String("listening") ? l : 0);
     });
-    connect(m_worker, &EngineWorker::speakingFinished, this, [this] {
-        if (m_state != QLatin1String("speaking"))
+    connect(m_worker, &EngineWorker::speakingFinished, this, [this](int id) {
+        if (m_state != QLatin1String("speaking") || id != m_speakId)
             return;
         setState(QStringLiteral("idle"));
         Q_EMIT speakingFinished();
     });
-    connect(m_worker, &EngineWorker::failed, this, &VoiceEngine::fail);
+    connect(m_worker, &EngineWorker::failed, this, [this](const QString &msg, int id) {
+        const bool current = (m_state == QLatin1String("listening") && id == m_listenId)
+            || (m_state == QLatin1String("speaking") && id == m_speakId);
+        if (current)
+            fail(msg);
+    });
+    connect(m_worker, &EngineWorker::unavailable, this, [this](const QString &msg) {
+        // The library is there but unusable (wrong version, missing symbols).
+        qCWarning(lcVoice) << "voice engine unusable:" << msg;
+        const bool wasActive = wakeWordActive();
+        m_listenId = m_speakId = 0;
+        setLevel(0);
+        setPartial(QString());
+        m_backend = QStringLiteral("none");
+        m_available = false;
+        m_error = msg;
+        if (m_state != QLatin1String("idle"))
+            m_state = QStringLiteral("idle"), Q_EMIT stateChanged();
+        Q_EMIT backendChanged();
+        Q_EMIT availableChanged();
+        Q_EMIT errorStringChanged();
+        if (wasActive != wakeWordActive())
+            Q_EMIT wakeWordActiveChanged();
+        syncWorkerWake();
+        Q_EMIT errorOccurred(msg);
+    });
     connect(m_worker, &EngineWorker::notice, this, [this](const QString &msg) {
         qCWarning(lcVoice) << msg;
         if (m_error != msg) {
@@ -91,9 +132,6 @@ void VoiceEngine::startRealEngine(const QString &modelsRoot)
         }
         Q_EMIT errorOccurred(msg);
     });
-    connect(qApp, &QCoreApplication::aboutToQuit, this, &VoiceEngine::shutdownWorker);
-    m_thread->start();
-    QMetaObject::invokeMethod(m_worker, [w = m_worker, modelsRoot] { w->init(modelsRoot); }, Qt::QueuedConnection);
 }
 
 void VoiceEngine::shutdownWorker()
@@ -207,7 +245,8 @@ void VoiceEngine::startListening(const QString &source)
     setState(QStringLiteral("listening"));
     if (m_worker) {
         const bool fromWake = source == QLatin1String("wake");
-        QMetaObject::invokeMethod(m_worker, [w = m_worker, fromWake] { w->startListening(fromWake); },
+        m_listenId = ++m_nextRequest;
+        QMetaObject::invokeMethod(m_worker, [w = m_worker, fromWake, id = m_listenId] { w->startListening(fromWake, id); },
                                   Qt::QueuedConnection);
         return;
     }
@@ -256,8 +295,10 @@ void VoiceEngine::stopListening()
 
 void VoiceEngine::cancel()
 {
-    if (m_worker)
+    if (m_worker) {
+        m_listenId = m_speakId = 0; // whatever the worker still reports for them is stale
         QMetaObject::invokeMethod(m_worker, &EngineWorker::cancel, Qt::QueuedConnection);
+    }
     m_mockTimer.stop();
     m_speakTimer.stop();
     m_mockWords.clear();
@@ -278,7 +319,9 @@ void VoiceEngine::speak(const QString &text)
     m_mockTimer.stop();
     setState(QStringLiteral("speaking"));
     if (m_worker) {
-        QMetaObject::invokeMethod(m_worker, [w = m_worker, text] { w->speak(text); }, Qt::QueuedConnection);
+        m_speakId = ++m_nextRequest;
+        QMetaObject::invokeMethod(m_worker, [w = m_worker, text, id = m_speakId] { w->speak(text, id); },
+                                  Qt::QueuedConnection);
         return;
     }
     const int words = int(text.split(QLatin1Char(' '), Qt::SkipEmptyParts).size());
@@ -290,8 +333,10 @@ void VoiceEngine::stopSpeaking()
     if (m_state != QLatin1String("speaking"))
         return;
     m_speakTimer.stop();
-    if (m_worker)
+    if (m_worker) {
+        m_speakId = 0;
         QMetaObject::invokeMethod(m_worker, &EngineWorker::stopSpeaking, Qt::QueuedConnection);
+    }
     setState(QStringLiteral("idle"));
     Q_EMIT speakingFinished();
 }

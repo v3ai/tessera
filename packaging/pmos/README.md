@@ -457,7 +457,11 @@ phone. Two more source packages, both pulled in by `postmarketos-ui-tessera`:
 - `tessera-voice-models/` (noarch, ~99 MB installed, ~110 MB download): the models in
   `/usr/share/tessera/voice/{asr-zipformer-en,kws-zipformer-en,tts-piper-en}/` fetched from pinned
   Hugging Face commits / GitHub release assets (sha512), plus `kws-keywords.txt` (the wake
-  phrase as sentencepiece tokens) and `LICENSE-models.txt` (sources and licences). It depends on
+  phrase as sentencepiece tokens) and `LICENSE-models.txt` (sources and licences). The wake
+  phrase model is the subpackage `tessera-voice-wake` (Apache-2.0; its training data is licensed
+  for research only, see LICENSE-models.txt): `postmarketos-ui-tessera` depends on it for now; an
+  image can leave it out, then the engine reports `wakeWordAvailable` false and the assistant
+  starts from the power button only. It depends on
   `espeak-ng` (Alpine community), which phonemizes the text for the voice.
 
 `tessera` gained `qt6-qtmultimedia` + `qt6-qtmultimedia-gstreamer` (microphone and speaker

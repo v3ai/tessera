@@ -151,8 +151,22 @@ sherpa-onnx, hence `packaging/pmos/sherpa-onnx`.
   the first listen starts, so the first reply does not wait for them.
 - Errors (no microphone, models not loadable, device lost): state `error`, `errorString`,
   `errorOccurred`, then `idle`.
-- Logging category `tessera.voice` (info on): model load times, real-time factor of every listen,
-  first-audio latency of every reply, the wake detector's CPU share every minute.
+- Logging: category `tessera.voice` (warnings only by default; enable info with
+  `QT_LOGGING_RULES=tessera.voice.info=true`): model load times, real-time factor of every listen
+  (with the number of words), first-audio latency of every reply, the wake detector's CPU share
+  every minute. What was heard or said is never logged, at any level (`tst_enginefix` and the smoke
+  test check that); the journal must not keep transcripts.
+- Privacy of audio: the last 3 s of microphone audio live in a ring buffer excluded from core
+  dumps (`MADV_DONTDUMP`), wiped when the microphone is released and after the wake backlog was
+  handed to the recogniser.
+- Robustness: results carry the request number `VoiceEngine` gave, so a final result or "finished"
+  of a cancelled request is dropped; a lost microphone (PipeWire restart) is reopened for the wake
+  detector after 1 s, 2 s, 5 s, then every 30 s; shutdown joins the voice thread before the voice is
+  destroyed; a speech library that is present but unusable (version, symbols) makes the engine
+  `available` false with the reason, checked when the engine starts.
+- `wakeWordAvailable` (read only): the models include a wake phrase model. False when the optional
+  `tessera-voice-wake` package is not installed: `wakeWordActive` stays false and only the power
+  button starts the assistant (the Settings page should show the wake phrase as unavailable).
 
 ### Measurements
 
