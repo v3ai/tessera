@@ -32,6 +32,9 @@
 // Late start (`lateZone`): see the property. Travel counts from touch-down as always, so the
 // finger is followed 1:1 including the stroke made before the claim.
 //
+// Velocity: the series starts at the press (the stroke before the claim counts) so a light graze
+// has a slope; a stroke with no slope at all (<= Theme.edge.grazeMaxMs of contact) falls back to
+// distance / time since the press.
 // Velocity follows VelocityTracker: 100 ms window (up to 150 ms while fewer than
 // 3 samples), 0 if the finger rested 80 ms before lifting, capped at 8000 pt/s.
 // Samples carry the pointer event's own time (not the frame that delivers it),
@@ -102,6 +105,8 @@ Item {
     property real _pressTime: 0
     // The late press has shown a bezel-swipe stroke: only now may the DragHandler claim it.
     property bool _lateGo: false
+    // The DragHandler claimed the current press (the late-lift fallback must not run again).
+    property bool _claimed: false
     readonly property real _lateDepth: edge === EdgeSwipeArea.BottomEdge ? Math.max(0, lateZone) : 0
 
     VelocityTracker {
@@ -166,6 +171,15 @@ Item {
     // Velocity at release: zero if the finger rested before lifting.
     function _releaseVelocity(): real {
         var v = tracker.releaseVelocity()
+        // A stroke too short to give a slope (all its reports in one frame, or one report): the
+        // distance since the press over the time since it, at least one touch report long.
+        if (v.x === 0 && v.y === 0 && _distance > 0 && tracker.sampleCount >= 1 && tracker.idleMs() <= tracker.restMs) {
+            var dt = tracker.lastSampleTime() - _pressTime
+            if (dt <= Theme.edge.grazeMaxMs) {
+                var d = Math.max(dt, Theme.edge.reportMs)
+                v = Qt.point(_distance * 1000 / d, _lateral * 1000 / d)
+            }
+        }
         _lateralVelocity = v.y
         return v.x
     }
@@ -177,6 +191,17 @@ Item {
         return Math.abs(a[0]) > axisCone * Math.abs(a[1])
     }
 
+    // Has a late press shown a bezel-swipe stroke? Either lateMinDistance up, or (a light graze: the
+    // finger leaves the glass after a short stroke) at least lateFastDistance up at lateFastSpeed or
+    // more, measured from the press (a floor of one touch report on the elapsed time: a press and
+    // its first move may carry the same timestamp).
+    function _lateProven(up: real, dt: real): bool {
+        if (up >= Theme.edge.lateMinDistance)
+            return true
+        return up >= Theme.edge.lateFastDistance
+               && up * 1000 >= Theme.edge.lateFastSpeed * Math.max(dt, Theme.edge.reportMs)
+    }
+
     // Late-start check for a press above the strip (`pt` is a handler point). `claiming`: the
     // drag is about to be taken, so the stroke must already be a clear upward one.
     // A bezel swipe is fast: lateMinDistance up within lateWindowMs of the press (event time);
@@ -184,8 +209,9 @@ Item {
     function _lateOk(pt: var, claiming: bool): bool {
         var l = _axes(pt.scenePosition.x - pt.scenePressPosition.x, pt.scenePosition.y - pt.scenePressPosition.y)
         var side = Math.abs(l[1])
-        var inTime = tracker.eventTimestamp() - _pressTime <= Theme.edge.lateWindowMs
-        if (l[0] >= Theme.edge.lateMinDistance)
+        var dt = tracker.eventTimestamp() - _pressTime
+        var inTime = dt <= Theme.edge.lateWindowMs
+        if (_lateProven(l[0], dt))
             return inTime && side <= Theme.edge.lateSideRatio * l[0]
         if (claiming || !inTime)
             return false
@@ -193,23 +219,59 @@ Item {
         return side < Theme.edge.dragThreshold || (l[0] > 0 && side <= Theme.edge.lateSideRatio * l[0])
     }
 
+    // The late-start claim for a stroke that lifted before the DragHandler could take it (the
+    // proof arrives with the last report): start, and release with the tracked velocity.
+    function _lateClaimAtLift(scenePos: point): void {
+        var sp = pressWatch.point.scenePressPosition
+        _start = parent ? parent.mapFromItem(null, sp.x, sp.y) : Qt.point(0, 0)
+        _canceled = false
+        _velocity = 0
+        _lateralVelocity = 0
+        if (exclusive)
+            ShellState.activeGesture = name
+        handler._live = true
+        _sample(scenePos.x, scenePos.y)
+        started()
+        handler._live = false
+        if (exclusive && ShellState.activeGesture === name)
+            ShellState.activeGesture = ""
+        released(_velocity = _releaseVelocity())
+    }
+
     // Axis lock: watches the press (passively) and rejects it as soon as its first threshold of
     // movement leaves the cone, before the DragHandler would claim it. Re-armed on every press/release.
     PointHandler {
         id: pressWatch
-        enabled: root.enabled && (root.axisLock || root._lateDepth > 0)
+        enabled: root.enabled
         onActiveChanged: {
+            // A late stroke proved itself on the very report before the finger lifted: the
+            // DragHandler never got the next move to claim it. Run the gesture now, in one go.
+            if (!active && root._lateGo && !root._rejected && !root._claimed && !handler.active && handler.enabled)
+                root._lateClaimAtLift(point.scenePosition)
             root._rejected = false
             root._latePress = false
             root._lateGo = false
-            if (active && root._lateDepth > 0 && root.parent) {
-                root._pressTime = tracker.eventTimestamp()
+            root._claimed = false
+            if (!active)
+                return
+            // The stroke starts at the press: it is the first sample of the velocity series (a light
+            // graze reaches the claim with one or two reports, which alone give no speed).
+            root._pressTime = tracker.eventTimestamp()
+            tracker.reset()
+            tracker.addSample(0, 0, root._pressTime)
+            if (root._lateDepth > 0 && root.parent) {
                 var p = root.parent.mapFromItem(null, point.scenePressPosition.x, point.scenePressPosition.y)
                 root._latePress = root.parent.height - p.y > root.thickness
             }
         }
         onPointChanged: {
-            if (!active || handler.active || root._rejected)
+            if (!active || handler.active)
+                return
+            // Moves before the claim count for the velocity too (the claim no longer restarts it).
+            var q = root._axes(point.scenePosition.x - point.scenePressPosition.x,
+                               point.scenePosition.y - point.scenePressPosition.y)
+            tracker.addSample(q[0], q[1])
+            if (root._rejected)
                 return
             if (root._latePress) {
                 // The DragHandler sees each move before this one and must not claim a late press
@@ -221,7 +283,7 @@ Item {
                 }
                 var l = root._axes(point.scenePosition.x - point.scenePressPosition.x,
                                    point.scenePosition.y - point.scenePressPosition.y)
-                if (l[0] >= Theme.edge.lateMinDistance)
+                if (root._lateProven(l[0], tracker.eventTimestamp() - root._pressTime))
                     root._lateGo = true
             }
             if (!root.axisLock)
@@ -263,12 +325,12 @@ Item {
                     return
                 }
                 _live = true
+                root._claimed = true
                 var sp = centroid.scenePressPosition
                 root._start = root.parent ? root.parent.mapFromItem(null, sp.x, sp.y) : Qt.point(0, 0)
                 root._canceled = false
                 root._velocity = 0
                 root._lateralVelocity = 0
-                tracker.reset()
                 if (root.exclusive)
                     ShellState.activeGesture = root.name
                 root._update()
@@ -296,5 +358,4 @@ Item {
         }
         onCanceled: root._canceled = true
     }
-
 }

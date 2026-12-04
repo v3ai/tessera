@@ -46,6 +46,7 @@ var searchOnly = [
     { title: "Brightness",        parent: "Display & Brightness", panel: "display",       row: "row-brightness",    glyph: "display",       tint: "blue",   keywords: "dim screen light" },
     { title: "Text Size",         parent: "Display & Brightness", panel: "display",       row: "textSizeNav",       glyph: "display",       tint: "blue",   keywords: "font larger smaller" },
     { title: "Blur Quality",      parent: "Display & Brightness", panel: "display",       row: "blurQualityRow",    glyph: "display",       tint: "blue",   keywords: "blur efficient full smooth performance glass material" },
+    { title: "Show Touches",         parent: "Developer",         panel: "developer",     row: "showTouchesRow",    glyph: "developer",     tint: "gray",   keywords: "touch points finger ring pointer debug display taps gesture bezel" },
     { title: "Performance Overlay", parent: "Developer",         panel: "developer",     row: "perfOverlayRow",    glyph: "developer",     tint: "gray",   keywords: "fps frame time gpu load jank stutter dropped frames debug" },
     { title: "Auto-Lock",         parent: "Display & Brightness", panel: "display",       row: "autoLockRow",       glyph: "display",       tint: "blue",   keywords: "screen timeout sleep" },
     { title: "Dark Mode",         parent: "Display & Brightness", panel: "display",       row: "darkCard",          glyph: "display",       tint: "blue",   keywords: "appearance night theme" },

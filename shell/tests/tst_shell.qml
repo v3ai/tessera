@@ -126,6 +126,20 @@ Item {
             ExternalSettings.end()
         }
 
+        // developer.showTouches (Settings > Developer > Show Touches) shows the touch ring.
+        function test_showTouchesFollowsTheSetting() {
+            verify(ExternalSettings.begin())
+            const slot = findChild(shell, "slot.touches")
+            verify(slot)
+            tryVerify(() => slot.item !== null, 3000 * Session.timeoutScale)
+            verify(!slot.item.visible || Session.showTouches)
+            ExternalSettings.writeJson("developer.showTouches", true)
+            tryVerify(() => slot.item.visible, 3000 * Session.timeoutScale)
+            ExternalSettings.writeJson("developer.showTouches", false)
+            tryVerify(() => Session.showTouches || !slot.item.visible, 3000 * Session.timeoutScale)
+            ExternalSettings.end()
+        }
+
         function test_allSlotsLoadedInOrder() {
             var last = -1e9
             for (var i = 0; i < expectedOrder.length; ++i) {
