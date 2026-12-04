@@ -22,6 +22,7 @@ arch="aarch64"
 license="custom:Debian"
 # Data only, from another distribution: no tests, no stripping, no musl dependency scan.
 options="!check !strip !tracedeps !fhs"
+makedepends="zstd"
 # Named for its architecture explicitly: checksums are generated on the build host.
 _tarball="$pkgname-$pkgver-aarch64.tar.zst"
 source="$_tarball::$url/releases/download/appimage-runtime-$pkgver/$_tarball"
