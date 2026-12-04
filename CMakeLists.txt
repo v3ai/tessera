@@ -47,6 +47,11 @@ if(TESSERA_BUILD_TESTS)
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/session_boost_test.sh"
                      "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-session-boost")
     set_tests_properties(packaging.session_boost PROPERTIES LABELS "packaging" TIMEOUT 60)
+    # tessera-boostd (interaction and launch boost helper) against a fake cgroup/devfreq tree.
+    add_test(NAME packaging.boostd
+             COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/boostd_test.sh"
+                     "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-boostd.c")
+    set_tests_properties(packaging.boostd PROPERTIES LABELS "packaging" TIMEOUT 120 SKIP_RETURN_CODE 77)
     add_test(NAME packaging.time_sync
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/time_sync_test.sh"
                      "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-time-sync")

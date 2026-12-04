@@ -1,0 +1,135 @@
+#!/bin/sh
+# tessera-boostd against a fake cgroup and devfreq tree (compiled here; needs cc and python3).
+#   sh packaging/pmos/tests/boostd_test.sh packaging/pmos/postmarketos-ui-tessera/tessera-boostd.c
+set -u
+src="${1:?usage: $0 path/to/tessera-boostd.c}"
+command -v python3 >/dev/null && command -v "${CC:-cc}" >/dev/null || { echo "skipped: needs cc and python3"; exit 77; }
+here="$(cd "$(dirname "$0")" && pwd)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/boostd-test-XXXXXX")"
+pid=""
+cleanup() { [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null; kill $(jobs -p) 2>/dev/null; rm -rf "${tmp:?}"; }
+trap cleanup EXIT
+fails=0
+check() { # name, expected, actual
+    if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected '$2', got '$3'"; fails=$((fails + 1)); fi
+}
+${CC:-cc} -std=gnu11 -O2 -Wall -Wextra -Werror -o "$tmp/boostd" "$src" || { echo "FAIL: build"; exit 1; }
+
+cg="$tmp/cg" dev="$tmp/dev" sock="$tmp/boost.sock" state="$tmp/state"
+tree() {
+    rm -rf "$cg" "$dev" "$state"
+    mkdir -p "$cg/system.slice/tinydm.service" "$cg/system.slice/other.service" "$dev/3d00000.gpu" "$dev/soc:cpu-bw"
+    echo 0.00 > "$cg/system.slice/cpu.uclamp.min"
+    echo 20.00 > "$cg/system.slice/tinydm.service/cpu.uclamp.min"
+    echo 0.00 > "$cg/system.slice/other.service/cpu.uclamp.min"
+    echo 253000000 > "$dev/3d00000.gpu/min_freq"
+    echo 850000000 > "$dev/3d00000.gpu/max_freq"
+    echo "253000000 355000000 430000000 565000000 650000000 800000000 850000000" > "$dev/3d00000.gpu/available_frequencies"
+    echo 1 > "$dev/soc:cpu-bw/min_freq"
+}
+start() { # extra TESSERA_BOOST_* assignments in "$@"
+    rm -f "$sock"
+    env TESSERA_BOOST_CONF=/nonexistent TESSERA_BOOST_CGROUP_FS="$cg" TESSERA_BOOST_DEVFREQ_DIR="$dev" \
+        TESSERA_BOOST_SOCKET="$sock" TESSERA_BOOST_STATE_FILE="$state" "$@" "$tmp/boostd" 2>"$tmp/log" &
+    pid=$!
+    n=0
+    while [ ! -S "$sock" ] && [ $n -lt 100 ]; do sleep 0.05; n=$((n + 1)); done
+}
+stop() { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; pid=""; }
+now() { echo "$(cat "$cg/system.slice/tinydm.service/cpu.uclamp.min") $(cat "$cg/system.slice/cpu.uclamp.min") $(cat "$dev/3d00000.gpu/min_freq")"; }
+cl() { python3 -I "$here/boostd_client.py" "$sock" "$cg" "$dev" "$1"; }
+last() { awk '{print $NF}'; }
+REST="20.00 0.00 253000000"
+
+# touch: level while held, a short tail after release, then the originals
+tree; start
+check "at rest: untouched" "$REST" "$(cl 'sleep 50;print')"
+check "touch: 40 %, slice raised, gpu mid" "40 40 565000000" "$(cl 'send touch;sleep 100;print')"
+sleep 0.3
+check "disconnect restores" "$REST" "$(now)"
+check "sibling untouched" "0.00" "$(cat "$cg/system.slice/other.service/cpu.uclamp.min")"
+check "other devfreq node untouched" 1 "$(cat "$dev/soc:cpu-bw/min_freq")"
+check "state file removed" "no" "$([ -e "$state" ] && echo yes || echo no)"
+check "release: tail then restore" "40 40 565000000;$REST" \
+    "$(cl 'send touch;send release;sleep 100;print;sleep 500;print' | paste -sd';')"
+stop
+
+# launch: 60 %, idle ends it, a touch during it stays under it
+tree; start
+check "launch 60 %" "60 60 565000000" "$(cl 'send launch;sleep 100;print')"
+check "idle ends launch" "$REST" "$(cl 'send launch;send idle;sleep 100;print')"
+check "touch during launch keeps the launch level" "60 60 565000000" "$(cl 'send launch;send touch;sleep 100;print')"
+stop
+
+# expiry without a renewal and without a close
+tree; start TESSERA_BOOST_TOUCH_MAX_MS=300 TESSERA_BOOST_LAUNCH_MS=200
+check "touch lapses by itself" "40 40 565000000;$REST" "$(cl 'send touch;sleep 100;print;sleep 400;print' | paste -sd';')"
+check "launch lapses by itself" "60 60 565000000;$REST" "$(cl 'send launch;sleep 100;print;sleep 300;print' | paste -sd';')"
+check "animating <ms> is clamped to the touch max" "$REST" "$(cl 'send animating 100000;sleep 450;print')"
+check "animating below the max" "40 40 565000000" "$(cl 'send animating 250;sleep 100;print')"
+stop
+tree; start TESSERA_BOOST_TOUCH_MAX_MS=999999 TESSERA_BOOST_LAUNCH_MS=999999
+# not observable in 2 s, but the daemon must still run and boost (the clamp itself is covered above)
+check "huge config values accepted" "40 40 565000000" "$(cl 'send touch;sleep 100;print')"
+stop
+
+# garbage: no effect, the client is dropped after a few bad lines, the daemon lives
+tree; start
+check "garbage verbs do nothing" "$REST" "$(cl 'send boost;send touch now;send animating -1;send animating 1e9;send /etc/passwd;send launch extra;send ../../x;send TOUCH;sleep 100;print')"
+python3 -I "$here/boostd_garbage.py" "$sock"
+sleep 0.2
+check "binary garbage and a long line" "$REST" "$(now)"
+check "daemon still serves" "40 40 565000000" "$(cl 'send touch;sleep 100;print')"
+stop
+
+# SIGTERM restores; after SIGKILL the boost stays until --restore or the next start
+tree; start
+python3 -I "$here/boostd_hold.py" "$sock" launch 5 &
+cpid=$!
+sleep 0.3
+check "boosted while the client lives" "60 60 565000000" "$(now)"
+kill -TERM "$pid"; wait "$pid" 2>/dev/null; pid=""
+check "SIGTERM restores" "$REST" "$(now)"
+kill "$cpid" 2>/dev/null
+tree; start
+python3 -I "$here/boostd_hold.py" "$sock" launch 5 &
+cpid=$!
+sleep 0.3
+kill -KILL "$pid"; wait "$pid" 2>/dev/null; pid=""
+check "SIGKILL leaves the boost, state file saved" "60 60 565000000 yes" "$(now) $([ -e "$state" ] && echo yes || echo no)"
+env TESSERA_BOOST_CONF=/nonexistent TESSERA_BOOST_CGROUP_FS="$cg" TESSERA_BOOST_DEVFREQ_DIR="$dev" \
+    TESSERA_BOOST_STATE_FILE="$state" "$tmp/boostd" --restore 2>/dev/null
+check "--restore after a crash" "$REST" "$(now)"
+kill "$cpid" 2>/dev/null
+tree; start
+python3 -I "$here/boostd_hold.py" "$sock" launch 5 &
+cpid=$!
+sleep 0.3
+kill -KILL "$pid"; wait "$pid" 2>/dev/null; pid=""
+kill "$cpid" 2>/dev/null
+start
+check "a restart recovers the originals first" "$REST" "$(cl 'sleep 50;print')"
+stop
+
+# variants
+tree; rm -f "$cg/system.slice/tinydm.service/cpu.uclamp.min"; start
+check "no uclamp: no CPU boost, gpu still boosted" "- 0.00 565000000" "$(cl 'send touch;sleep 100;print')"
+stop
+tree; start TESSERA_BOOST_GPU_BOOST=off
+check "gpu off" "40 40 253000000" "$(cl 'send touch;sleep 100;print')"
+stop
+tree; start TESSERA_BOOST_GPU_BOOST=max
+check "gpu max" "850000000" "$(cl 'send touch;sleep 100;print' | last)"
+stop
+tree; start TESSERA_BOOST_GPU_BOOST=600000000
+check "gpu by frequency: next one up" "650000000" "$(cl 'send touch;sleep 100;print' | last)"
+stop
+tree; echo 700000000 > "$dev/3d00000.gpu/min_freq"; start
+check "never lowers an already higher gpu floor" "700000000" "$(cl 'send touch;sleep 100;print' | last)"
+stop
+tree; printf '# comment\nCPU_TOUCH_PCT = 10\nCPU_LAUNCH_PCT=75\n' > "$tmp/c.conf"; start TESSERA_BOOST_CONF="$tmp/c.conf"
+check "config file: touch 10 % is below the 20 % floor" "20.00" "$(cl 'send touch;sleep 100;print' | awk '{print $1}')"
+check "config file: launch 75 %" "75" "$(cl 'send launch;sleep 100;print' | awk '{print $1}')"
+stop
+
+[ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

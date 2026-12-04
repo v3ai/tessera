@@ -93,6 +93,10 @@ source="
 	50-tessera-journald.conf
 	50-tessera-tuning.tmpfiles
 	tessera-session-boost
+	tessera-boostd.c
+	tessera-boost.socket
+	tessera-boost.service
+	boost.conf
 	50-tessera-time.rules
 	50-tessera-timesyncd.conf
 	tessera-time-sync
@@ -111,6 +115,11 @@ source="
 	splash-wordmark.png
 	"
 options="!check pmb:drm pmb:default-systemd pmb:support-openrc pmb:support-systemd" # meta package
+
+# The boost helper (packaging/pmos/README.md, "Interaction and launch boost"): one C file.
+build() {
+	${CC:-cc} -std=gnu11 -O2 -Wall -Wextra -o "$srcdir"/tessera-boostd "$srcdir"/tessera-boostd.c
+}
 
 package() {
 	install -Dm644 "$srcdir"/session.conf "$pkgdir"/etc/tessera/session.conf
@@ -179,6 +188,14 @@ _systemd() {
 		"$subpkgdir"/usr/lib/systemd/system/tinydm.service.d/50-tessera.conf
 	install -Dm755 "$srcdir"/tessera-session-boost \
 		"$subpkgdir"/usr/libexec/tessera/tessera-session-boost
+	# Interaction and launch boost: helper (root), socket for the session user, config.
+	install -Dm755 "$srcdir"/tessera-boostd \
+		"$subpkgdir"/usr/libexec/tessera/tessera-boostd
+	install -Dm644 "$srcdir"/tessera-boost.socket \
+		"$subpkgdir"/usr/lib/systemd/system/tessera-boost.socket
+	install -Dm644 "$srcdir"/tessera-boost.service \
+		"$subpkgdir"/usr/lib/systemd/system/tessera-boost.service
+	install -Dm644 "$srcdir"/boost.conf "$subpkgdir"/etc/tessera/boost.conf
 	install -Dm644 "$srcdir"/50-tessera-journald.conf \
 		"$subpkgdir"/usr/lib/systemd/journald.conf.d/50-tessera.conf
 	# The boot splash stays until the session draws: no text console in between.

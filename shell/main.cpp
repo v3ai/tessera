@@ -36,6 +36,7 @@
 #include "framethrottle.h"
 #include "hardwarekeys.h"
 #include "incubationcontroller.h"
+#include "interactionboost.h"
 #include "processreaper.h"
 #include "protocolversions.h"
 #include "serverdecoration.h"
@@ -469,6 +470,15 @@ int main(int argc, char *argv[])
     if (const int grace = qEnvironmentVariableIntValue("TESSERA_REAP_GRACE_MS"); grace > 0)
         reaper->setGraceMs(grace); // tests
 
+    // CPU/GPU clock floors for the first frames of a touch and of an app launch: tells the boost
+    // helper (tessera-boostd, systemd images only) when a finger is down / a launch starts. No
+    // helper socket = nothing happens (src/interactionboost.h). TESSERA_BOOST_SOCKET=off disables.
+    if (compositor && !session->mock() && outputWindow) {
+        auto *boost = new InteractionBoost(InteractionBoost::defaultSocketPath(), &app);
+        boost->setObjectName(QStringLiteral("interactionBoost"));
+        boost->install(outputWindow);
+        boost->connectShell(ShellState::instance(), AppModel::instance());
+    }
     // Apps out of sight: opted-in ones are frozen after a while and continued when shown; under
     // memory pressure the least recently used one is closed (src/appsuspender.h).
     if (compositor && !session->mock()) {
