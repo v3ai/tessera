@@ -11,9 +11,12 @@
 //  * Items that live inside the underlay (dock, folders, widgets) must use
 //    `source: Backdrops.wallpaper` (capturing your own ancestor is recursive).
 //  * Blur Quality (LiveSettings.blurQuality, Theme.blur* tokens): "efficient" (default) captures at
-//    0.5 px per point with blurMax 32 px (the same 64 pt blur) and blurs a snapshot of the underlay
-//    (taken when the veil shows, refreshed every Theme.blurSnapshotInterval and on
-//    Backdrops.invalidateUnderlay()); "full" captures at 1 px per point, live.
+//    0.5 px per point and runs the blur passes themselves at that resolution too (the MultiEffect
+//    sits on a proxy item Theme.blurProxyScale times the size, drawn scaled up, with blurMax scaled
+//    down by the same factor, so the radius in points is Theme.blurMax = 64 either way). It blurs a
+//    snapshot of the underlay, grabbed again whenever the veil shows, its source or rect changes and
+//    on Backdrops.invalidateUnderlay() (windows, page, appearance, wallpaper), with no timer: an open
+//    veil over a static screen renders no frames. "full" captures at 1 px per point, live.
 //  * Software renderer (tests) has no shader effects: we draw `fallback`, an
 //    opaque-ish tint, so layouts stay readable.
 //  * Accessibility > Reduce Transparency draws the kind's opaque `solid` colour (no blur, nothing
@@ -121,9 +124,37 @@ Item {
     // Capture the backdrop again now (only needed with `live: false`).
     // Blur Quality "efficient": a capture of the underlay is a snapshot (see MaterialBackdrop).
     readonly property bool snapshot: Theme.blurSnapshot && source !== null && source === Backdrops.underlay
-    function refresh() {
-        if (blurLoader.item)
-            blurLoader.item.refresh()
+    function refresh() { _grab() }
+
+    // The capture is grabbed once and not drawn again by itself (a snapshot, or live: false):
+    // every event that makes the picture stale bumps grabSerial; the capture follows it.
+    readonly property bool grabsOnce: _needsGrab()
+    // Evaluated on the spot (a change handler may run before the bindings it depends on update).
+    function _needsGrab() { return source !== null && ((Theme.blurSnapshot && source === Backdrops.underlay) || !live) }
+    property int grabSerial: 0
+    function _grab() { ++grabSerial }
+    function _grabIfShown() { if (visible && _needsGrab()) _grab() }
+    Connections {
+        target: Backdrops
+        enabled: root.snapshot && root.visible
+        function onUnderlayInvalidated() { root._grab() }
+    }
+    // A moving or resizing panel re-grabs at most every 100 ms (leading and trailing).
+    property bool _rectPending: false
+    Timer {
+        id: rectGrab
+        interval: 100
+        onTriggered: if (root._rectPending) { root._rectPending = false; root._grabIfShown(); start() }
+    }
+    on_RectChanged: {
+        if (!visible || !_needsGrab())
+            return
+        if (rectGrab.running) {
+            _rectPending = true
+        } else {
+            _grab()
+            rectGrab.start()
+        }
     }
 
     function updateRect() {
@@ -157,25 +188,20 @@ Item {
     property bool _built: false
     on_OwnBlurChanged: _built = _ownBlur && visible
     on_BuiltChanged: _syncShared()
-    onVisibleChanged: if (visible && _ownBlur) { _built = true; updateRect() }
+    onVisibleChanged: {
+        if (visible && _ownBlur) { _built = true; updateRect() }
+        _grabIfShown()
+    }
     Loader {
         id: blurLoader
         active: root._ownBlur && root._built && !root.shared
         onLoaded: root.updateRect()
         sourceComponent: Item {
             id: machinery
-            function refresh() { capture.scheduleUpdate() }
-            Timer {
-                objectName: "materialSnapshotTimer"
-                interval: Theme.blurSnapshotInterval
-                repeat: true
-                running: root.snapshot && root.live && root.visible && root._ownBlur
-                onTriggered: capture.scheduleUpdate()
-            }
+            Component.onCompleted: capture.scheduleUpdate()
             Connections {
-                target: Backdrops
-                enabled: root.snapshot && root._ownBlur
-                function onUnderlayInvalidated() { capture.scheduleUpdate() }
+                target: root
+                function onGrabSerialChanged() { capture.scheduleUpdate() }
             }
             ShaderEffectSource {
                 id: capture
@@ -185,6 +211,10 @@ Item {
                 sourceRect: root._rect
                 live: root.live && !root.snapshot
                 hideSource: false
+                // A texture that is not live is only drawn again on scheduleUpdate(): grab when
+                // the source is (re)set, or the area or resolution changes while it shows.
+                onSourceItemChanged: if (sourceItem && !live) scheduleUpdate()
+                onTextureSizeChanged: if (sourceItem && !live) scheduleUpdate()
                 width: root._rect.width
                 height: root._rect.height
                 // Blurred anyway: capture at Theme.blurTexScale px per logical point (0.5 efficient, 1 full).
@@ -218,17 +248,22 @@ Item {
                 }
             }
 
+            // The blur levels are sized from the item's size in points, so the effect runs on a
+            // proxy item Theme.blurProxyScale (k) times the size, drawn scaled back up, with
+            // blurMax scaled by k: the same radius in points, with k^2 the pixels per pass.
             MultiEffect {
                 x: root._off.x
                 y: root._off.y
-                width: capture.width
-                height: capture.height
+                width: capture.width * Theme.blurProxyScale
+                height: capture.height * Theme.blurProxyScale
+                scale: 1 / Theme.blurProxyScale
+                transformOrigin: Item.TopLeft
                 visible: root._ownBlur
                 source: capture
                 autoPaddingEnabled: false
                 blurEnabled: true
                 blur: root.blur
-                blurMax: Theme.blurMax
+                blurMax: Theme.blurMax * Theme.blurProxyScale
                 saturation: root.saturation
                 maskEnabled: true
                 maskSource: mask
@@ -352,10 +387,14 @@ Item {
     }
     onWidthChanged: updateRect()
     onHeightChanged: updateRect()
-    onSourceChanged: { _syncShared(); updateRect() }
+    onSourceChanged: { _syncShared(); updateRect(); _grabIfShown() }
     onSharedChanged: { _syncShared(); updateRect() }
     onEffectsAvailableChanged: { _syncShared(); updateRect() }
     onUsesBackdropChanged: updateRect()
+    Connections {
+        target: Theme
+        function onBlurSnapshotChanged() { root._grabIfShown() }
+    }
     onBlurChanged: _syncShared()
     onSaturationChanged: _syncShared()
     Component.onCompleted: { _completed = true; if (visible && _ownBlur) _built = true; _syncShared(); updateRect(); _countUnderlay(_usesUnderlay) }

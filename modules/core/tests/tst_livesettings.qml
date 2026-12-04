@@ -170,6 +170,9 @@ TestCase {
         verify(Theme.blurEfficient)
         compare(Theme.blurTexScale, 0.5)
         compare(Theme.blurTexSize(393, 851), Qt.size(197, 426))
+        // the blur passes run on a proxy: 0.5 px per point at the screen's pixel ratio
+        compare(Theme.blurProxyScale, Math.max(0.15, 0.5 / Math.max(1, Screen.devicePixelRatio)), 1e-9)
+        verify(Theme.blurProxyScale < 1)
         verify(Theme.blurSnapshot)
         const under = Backdrops.underlay
         Backdrops.underlay = plain
@@ -182,6 +185,7 @@ TestCase {
         tryCompare(LiveSettings, "blurQuality", "full", within)
         compare(Theme.blurTexScale, 1)
         compare(Theme.blurMax, 64)
+        compare(Theme.blurProxyScale, 1)
         compare(Theme.blurTexSize(393, 851), Qt.size(393, 851))
         verify(!Theme.blurSnapshot)
         verify(!m.snapshot)                     // Full keeps today's live capture
@@ -342,6 +346,69 @@ TestCase {
             compare(invalidatedSpy.count, 0)
         } finally {
             Backdrops.underlayUsers = users
+        }
+    }
+
+    // A snapshot (or live: false) capture is only drawn again when asked: a veil that shows again, gets
+    // another source, or hears of a change behind it grabs again (`grabSerial`), so it never shows
+    // the picture from the last time it was open. Hidden veils ask for nothing.
+    function test_veilGrabsAgainWhenItShows() {
+        const plain = createTemporaryQmlObject("import QtQuick; Item { width: 100; height: 100 }", tc)
+        const other = createTemporaryQmlObject("import QtQuick; Item { width: 100; height: 100 }", tc)
+        const wasVisible = tc.visible
+        tc.visible = true       // Material.visible follows the ancestors
+        const under = Backdrops.underlay
+        Backdrops.underlay = plain
+        try {
+            const m = createTemporaryQmlObject(
+                "import QtQuick; import Tessera.Core; Material { width: 80; height: 40; visible: false }", tc)
+            m.source = plain
+            verify(m.snapshot)
+            verify(m.grabsOnce)
+            const n0 = m.grabSerial
+            Backdrops.invalidateUnderlay()
+            compare(m.grabSerial, n0, "nothing while hidden")
+            m.visible = true
+            compare(m.grabSerial, n0 + 1, "shows: grab")
+            m.visible = false
+            m.visible = true
+            compare(m.grabSerial, n0 + 2, "shows again: grab again")
+            Backdrops.invalidateUnderlay()
+            compare(m.grabSerial, n0 + 3, "change behind the veil: grab")
+            m.source = other
+            verify(!m.snapshot)
+            verify(!m.grabsOnce, "a live source needs no grabs")
+            compare(m.grabSerial, n0 + 3)
+            m.live = false
+            verify(m.grabsOnce)
+            m.visible = false
+            m.visible = true
+            compare(m.grabSerial, n0 + 4, "live: false grabs when it shows")
+            m.source = plain
+            compare(m.grabSerial, n0 + 5, "a new source is grabbed")
+            m.refresh()
+            compare(m.grabSerial, n0 + 6)
+            m.destroy()
+        } finally {
+            Backdrops.underlay = under
+            tc.visible = wasVisible
+        }
+    }
+
+    // A veil that stays open also shows what an appearance change did to the screen behind it:
+    // the dark/light switch asks the underlay to be captured again once the crossfade is over.
+    function test_appearanceChangeInvalidatesTheUnderlay() {
+        const users = Backdrops.underlayUsers
+        const dark = ShellState.darkMode
+        try {
+            Backdrops.underlayUsers = 1
+            invalidatedSpy.clear()
+            ShellState.darkMode = !dark
+            compare(invalidatedSpy.count, 0, "not before the crossfade")
+            tryCompare(invalidatedSpy, "count", 1, 3000)
+        } finally {
+            Backdrops.underlayUsers = users
+            ShellState.darkMode = dark
         }
     }
 }

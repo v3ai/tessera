@@ -321,14 +321,17 @@ QtObject {
     // Blur range in points (Theme.glass and the materials are tuned against it).
     readonly property real blurMax: 64
     // Blur Quality (Settings > Display & Brightness, LiveSettings.blurQuality). "efficient" (default)
-    // captures and blurs at half a pixel per point and snapshots the underlay (live content behind a
-    // veil is re-captured every blurSnapshotInterval, not every frame); "full" is one pixel per point
-    // and live captures. Same blur strength either way: the MultiEffect's blurMax stays Theme.blurMax
-    // (measured: halving blurMax visibly weakens the blur, halving the texture does not).
+    // captures and blurs at half a pixel per point and snapshots the underlay (re-captured when a
+    // veil shows and when the screen behind it changes, never on a timer); "full" is one pixel per
+    // point and live captures. The blur radius in points is blurMax either way: efficient runs the
+    // MultiEffect on a proxy item blurProxyScale times the size with blurMax scaled by the same
+    // factor (the passes' resolution follows the item's size in points, not the capture's texture).
     readonly property bool blurEfficient: LiveSettings.blurQuality !== "full"
     readonly property real blurTexScale: blurEfficient ? 0.5 : 1.0
+    // Proxy scale k of the blur passes: the first blur level is blurTexScale px per point (0.18 on
+    // the phone at 2.75x, 0.25 at 2x, 0.5 at 1x), never below 0.15 and never above 1.
+    readonly property real blurProxyScale: blurEfficient ? Math.max(0.15, Math.min(1, blurTexScale / Math.max(1, Screen.devicePixelRatio))) : 1
     readonly property bool blurSnapshot: blurEfficient
-    readonly property int blurSnapshotInterval: 2000
     readonly property int blurSettleMs: 350     // re-capture this long after the underlay last changed
     // Texture size for capturing an item of w x h points that is blurred anyway.
     function blurTexSize(w, h) { return Qt.size(Math.max(1, Math.ceil(w * blurTexScale)), Math.max(1, Math.ceil(h * blurTexScale))) }

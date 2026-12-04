@@ -25,21 +25,24 @@ Item {
     // refresh()), not whenever it changes. For a veil that fades in over a scene which only
     // changes because of that fade.
     property bool live: true
-    function refresh() { capture.scheduleUpdate() }
-    // Blur Quality "efficient": the underlay is captured when this becomes active, on
-    // Backdrops.invalidateUnderlay() and every Theme.blurSnapshotInterval, not on every change.
+    function refresh() { _grab() }
+    // Blur Quality "efficient": the underlay is a snapshot, grabbed when this becomes ready, its
+    // source or size changes, and on Backdrops.invalidateUnderlay() (windows, page, appearance,
+    // wallpaper). There is no timer: a static screen behind an open veil renders nothing.
+    // `live: false` grabs the same way, for any source. grabSerial counts the grabs asked for.
     readonly property bool snapshot: Theme.blurSnapshot && source === Backdrops.underlay
-    Timer {
-        objectName: "backdropSnapshotTimer"
-        interval: Theme.blurSnapshotInterval
-        repeat: true
-        running: root.ready && root.live && root.snapshot && root.visible
-        onTriggered: capture.scheduleUpdate()
-    }
+    readonly property bool grabsOnce: snapshot || !live
+    property int grabSerial: 0
+    function _grab() { ++grabSerial; capture.scheduleUpdate() }
+    function _grabIfReady() { if (ready && ((Theme.blurSnapshot && source === Backdrops.underlay) || !live)) _grab() }
+    onReadyChanged: _grabIfReady()
+    onSourceChanged: _grabIfReady()
+    onWidthChanged: _grabIfReady()
+    onHeightChanged: _grabIfReady()
     Connections {
         target: Backdrops
         enabled: root.ready && root.snapshot
-        function onUnderlayInvalidated() { capture.scheduleUpdate() }
+        function onUnderlayInvalidated() { root._grab() }
     }
     // The two blur amounts this backdrop serves (Theme.materials[kind].blur).
     property real blur: 1.0
@@ -82,19 +85,23 @@ Item {
         height: root.height
         textureSize: Theme.blurTexSize(width, height)
         smooth: true
+        onSourceItemChanged: if (sourceItem && !live) scheduleUpdate()
+        onTextureSizeChanged: if (sourceItem && !live) scheduleUpdate()
     }
 
     MultiEffect {
         id: blurred
         objectName: "sharedBackdropBlur"
         visible: false
-        width: root.width
-        height: root.height
+        // The blur runs on a proxy of Theme.blurProxyScale times the size (see Material); the
+        // result is a texture that is sampled by coordinates, so it needs no scaling back up.
+        width: root.width * Theme.blurProxyScale
+        height: root.height * Theme.blurProxyScale
         source: capture
         autoPaddingEnabled: false
         blurEnabled: true
         blur: root.blur
-        blurMax: Theme.blurMax
+        blurMax: Theme.blurMax * Theme.blurProxyScale
         layer.enabled: root.ready
         layer.smooth: true
         layer.textureSize: capture.textureSize
@@ -102,13 +109,13 @@ Item {
     MultiEffect {
         id: secondBlurred
         visible: false
-        width: root.width
-        height: root.height
+        width: root.width * Theme.blurProxyScale
+        height: root.height * Theme.blurProxyScale
         source: capture
         autoPaddingEnabled: false
         blurEnabled: true
         blur: root.secondBlur
-        blurMax: Theme.blurMax
+        blurMax: Theme.blurMax * Theme.blurProxyScale
         layer.enabled: root.ready && root.secondUsers > 0
         layer.smooth: true
         layer.textureSize: capture.textureSize

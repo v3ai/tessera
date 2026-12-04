@@ -489,10 +489,11 @@ Item {
             readonly property real focusProgress: Math.max(menu.shown, folderView.shown, root.peekProgress * 0.25)
             scale: 1 - 0.04 * folderView.shown
             layer.enabled: blurRadius > 0.2 && root.effectsAvailable
-            // Blur Quality: the stage is blurred at Theme.blurTexScale px per point (the blur
-            // strength does not depend on the texture size).
+            // Blur Quality: once the blur is strong enough to hide it (blurRadius > 12 pt of 32) the
+            // stage is blurred at Theme.blurTexScale px per point; below that it keeps its full
+            // resolution, so icons and widgets do not drop in sharpness when a peek or menu starts.
             layer.smooth: true
-            layer.textureSize: Theme.blurEfficient ? Theme.blurTexSize(width, height) : Qt.size(0, 0)
+            layer.textureSize: Theme.blurEfficient && blurRadius > 12 ? Theme.blurTexSize(width, height) : Qt.size(0, 0)
             layer.effect: MultiEffect {
                 blurEnabled: true
                 blur: Math.min(1, stage.blurRadius / 32)
