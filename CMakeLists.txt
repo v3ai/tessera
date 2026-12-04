@@ -42,7 +42,9 @@ if(TESSERA_BUILD_TESTS)
     add_test(NAME legal.names COMMAND "${CMAKE_SOURCE_DIR}/scripts/check-names.sh")
     # Modules write only the ShellState properties their README "Writes:" line lists.
     add_test(NAME legal.shellstate_writes COMMAND "${CMAKE_SOURCE_DIR}/scripts/check-shellstate-writes.sh")
-    set_tests_properties(legal.names legal.shellstate_writes PROPERTIES LABELS "legal")
+    # JS-free QML: no file may gain imperative JavaScript (AGENTS.md, issue #21).
+    add_test(NAME legal.js_ratchet COMMAND "${CMAKE_SOURCE_DIR}/scripts/check-js.sh")
+    set_tests_properties(legal.names legal.shellstate_writes legal.js_ratchet PROPERTIES LABELS "legal")
     add_test(NAME packaging.session_boost
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/session_boost_test.sh"
                      "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-session-boost")
