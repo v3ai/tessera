@@ -3,7 +3,8 @@
 
 #include <algorithm>
 
-FrameStats computeFrameStats(const QVector<qint64> &stamps, qint64 nowNs, qint64 windowNs, double vsyncMs, qint64 idleGapNs)
+FrameStats computeFrameStats(const QVector<qint64> &stamps, qint64 nowNs, qint64 windowNs, double vsyncMs, qint64 idleGapNs,
+                             const QVector<bool> *counted)
 {
     FrameStats r;
     const qint64 from = nowNs - windowNs;
@@ -16,7 +17,8 @@ FrameStats computeFrameStats(const QVector<qint64> &stamps, qint64 nowNs, qint64
         if (i == 0)
             continue;
         const qint64 d = stamps[i] - stamps[i - 1];
-        if (d > 0 && d <= idleGapNs)
+        const bool isFrame = counted ? (i < counted->size() && counted->at(i)) : d <= idleGapNs;
+        if (d > 0 && isFrame)
             intervals << d / 1e6;
     }
     if (frames == 0)

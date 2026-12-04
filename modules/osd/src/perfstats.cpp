@@ -2,6 +2,7 @@
 #include "perfstats.h"
 
 #include <QDateTime>
+#include <QEvent>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -33,6 +34,135 @@ PerfStats::PerfStats(QObject *parent) : QObject(parent)
 PerfStats::~PerfStats()
 {
     disconnectWindow();
+    stopWorkers();
+}
+
+void GpuSampler::sample(qint64 nowNs)
+{
+    m_lastThread = QThread::currentThread();
+    const GpuProbe::Reading r = m_probe.read(nowNs);
+    Q_EMIT sampled(r.loadPercent, r.clockMHz);
+}
+
+void PerfStats::startWorkers()
+{
+    if (m_gpuThread.isRunning())
+        return;
+    m_sampler = new GpuSampler;
+    m_sampler->setRoot(m_gpuRoot);
+    m_sampler->moveToThread(&m_gpuThread);
+    connect(m_sampler, &GpuSampler::sampled, this, &PerfStats::onGpuSampled);
+    m_gpuThread.start();
+    m_beat = new HeartBeat(&m_clock);
+    m_beat->moveToThread(&m_beatThread);
+    connect(m_beat, &HeartBeat::beat, this, &PerfStats::onBeat);
+    m_beatThread.start();
+    m_busyTotal = 0;
+    m_covered = m_beatHandledSent = m_clock.nsecsElapsed();
+}
+
+void HeartBeat::start()
+{
+    if (!m_timer) {
+        m_timer = new QTimer(this);
+        m_timer->setTimerType(Qt::PreciseTimer);
+        m_timer->setInterval(periodMs);
+        connect(m_timer, &QTimer::timeout, this, [this] {
+            const qint64 now = m_clock->nsecsElapsed();
+            lastSentNs = now;
+            Q_EMIT beat(now);
+        });
+    }
+    m_timer->start();
+}
+
+void HeartBeat::stop()
+{
+    if (m_timer)
+        m_timer->stop();
+}
+
+void PerfStats::stopWorkers()
+{
+    if (m_beatThread.isRunning()) {
+        QMetaObject::invokeMethod(m_beat, "stop", Qt::BlockingQueuedConnection);
+        m_beatThread.quit();
+        m_beatThread.wait();
+    }
+    delete m_beat;
+    m_beat = nullptr;
+    m_beating = false;
+    if (m_gpuThread.isRunning()) {
+        m_gpuThread.quit();
+        m_gpuThread.wait();
+    }
+    delete m_sampler;
+    m_sampler = nullptr;
+    m_gpuInFlight = false;
+}
+
+void PerfStats::setGpuRoot(const QString &root)
+{
+    m_gpuRoot = root;
+    if (m_sampler)
+        QMetaObject::invokeMethod(m_sampler, "setRoot", Qt::QueuedConnection, Q_ARG(QString, root));
+}
+
+// A heartbeat made it to the GUI thread. It left the helper thread at `sentNs`; what it waited is time the GUI
+// thread was busy. Beats that queued up behind one long handler overlap: count the union.
+void PerfStats::onBeat(qint64 sentNs)
+{
+    const qint64 now = m_clock.nsecsElapsed();
+    const qint64 from = qMax<qint64>(sentNs, m_covered);
+    if (now > from)
+        m_busyTotal += now - from;
+    m_covered = qMax<qint64>(m_covered, now);
+    m_beatHandledSent = sentNs;
+}
+
+// GUI thread busy time up to ns, from any thread. A beat that has not arrived for over two periods counts as
+// busy up to ns (the GUI thread is stuck right now).
+qint64 PerfStats::busyAt(qint64 ns) const
+{
+    qint64 total = m_busyTotal;
+    const qint64 unhandledSince = qMax<qint64>(m_beatHandledSent + qint64(HeartBeat::periodMs) * 1'000'000, m_covered);
+    if (m_beating && m_beat && m_beat->lastSentNs > m_beatHandledSent && ns - unhandledSince > 2 * qint64(HeartBeat::periodMs) * 1'000'000)
+        total += ns - unhandledSince;
+    return total;
+}
+
+void PerfStats::onGpuSampled(int loadPercent, int clockMHz)
+{
+    m_gpu.loadPercent = loadPercent;
+    m_gpu.clockMHz = clockMHz;
+    m_gpuInFlight = false;
+}
+
+void PerfStats::requestGpu(qint64 nowNs)
+{
+    if (!m_sampler || m_gpuInFlight)
+        return;
+    m_gpuInFlight = true;
+    QMetaObject::invokeMethod(m_sampler, "sample", Qt::QueuedConnection, Q_ARG(qint64, nowNs));
+}
+
+bool PerfStats::eventFilter(QObject *watched, QEvent *event)
+{
+    // Touch / mouse state: a finger down counts as "interacting" for the frame intervals.
+    switch (event->type()) {
+    case QEvent::TouchBegin:
+    case QEvent::MouseButtonPress:
+        m_touching = true;
+        break;
+    case QEvent::TouchEnd:
+    case QEvent::TouchCancel:
+    case QEvent::MouseButtonRelease:
+        m_touching = false;
+        break;
+    default:
+        break;
+    }
+    return QObject::eventFilter(watched, event);
 }
 
 void PerfStats::setWindow(QQuickWindow *w)
@@ -52,15 +182,22 @@ void PerfStats::setActive(bool on)
         return;
     m_active = on;
     if (on) {
+        startWorkers();
         connectWindow();
     } else {
         disconnectWindow();
+        stopWorkers();
+        m_touching = false;
+        m_beating = false;
+        m_busyPrev = -1;
+        m_touchPrev = false;
         m_timer.stop();
         m_launchTimer.stop();
         dropLaunchContexts();
         QMutexLocker l(&m_mutex);
         m_armed = false;
         m_stamps.clear();
+        m_counted.clear();
         m_tracker.reset();
         m_launch = LaunchTimeline();
         m_lastSwapSeen = 0;
@@ -80,12 +217,16 @@ void PerfStats::connectWindow()
     connect(m_window, &QQuickWindow::afterSynchronizing, this, &PerfStats::onSyncEnd, Qt::DirectConnection);
     connect(m_window, &QQuickWindow::afterRendering, this, &PerfStats::onRenderEnd, Qt::DirectConnection);
     connect(m_window, &QQuickWindow::frameSwapped, this, &PerfStats::onSwapped, Qt::DirectConnection);
+    m_window->installEventFilter(this);
 }
 
 void PerfStats::disconnectWindow()
 {
     if (m_window)
+    {
         disconnect(m_window, nullptr, this, nullptr);
+        m_window->removeEventFilter(this);
+    }
 }
 
 void PerfStats::onSwapped()
@@ -95,6 +236,13 @@ void PerfStats::onSwapped()
     t.syncBeginNs = m_tSyncBegin;
     t.syncEndNs = m_tSyncEnd;
     t.renderEndNs = m_tRenderEnd;
+    // GUI busy time and finger state across the interval that ends with this swap.
+    const qint64 busyNow = busyAt(t.swapNs);
+    t.guiBusyNs = m_busyPrev >= 0 ? qMax<qint64>(0, busyNow - m_busyPrev) : -1;
+    m_busyPrev = busyNow;
+    const bool touch = m_touching;
+    t.touching = touch && m_touchPrev;
+    m_touchPrev = touch;
     recordTiming(t);
 }
 
@@ -119,10 +267,12 @@ void PerfStats::recordTiming(const FrameTiming &timing)
         // The frame our own text update caused, after a still period: not a sample.
         if (ns < m_selfDeadline && ns - last > kStillNs)
             return;
-        m_tracker.addFrame(t);
+        m_counted.append(m_tracker.addFrame(t).counted);
         m_stamps.append(ns);
-        while (m_stamps.size() > 1 && m_stamps.first() < ns - kKeepNs)
+        while (m_stamps.size() > 1 && m_stamps.first() < ns - kKeepNs) {
             m_stamps.removeFirst();
+            m_counted.removeFirst();
+        }
         if (!m_armed) {
             m_armed = true;
             needArm = true;
@@ -134,6 +284,11 @@ void PerfStats::recordTiming(const FrameTiming &timing)
 
 void PerfStats::arm()
 {
+    if (m_active && m_beat && !m_beating) {
+        m_beating = true;
+        m_covered = m_beatHandledSent = m_clock.nsecsElapsed();
+        QMetaObject::invokeMethod(m_beat, "start", Qt::QueuedConnection);
+    }
     if (m_active && !m_timer.isActive())
         m_timer.start();
 }
@@ -161,7 +316,7 @@ void PerfStats::publish()
     {
         QMutexLocker l(&m_mutex);
         m_tracker.setVsyncMs(vsyncMs());
-        s = computeFrameStats(m_stamps, now, kWindowNs, vsyncMs());
+        s = computeFrameStats(m_stamps, now, kWindowNs, vsyncMs(), 500'000'000, &m_counted);
         m_tracker.closeIfIdle(now);
         m_hitch = s.idle ? HitchTracker::Window() : m_tracker.window(now, kWindowNs);
         if (s.idle) {
@@ -169,13 +324,18 @@ void PerfStats::publish()
             m_timer.stop();
         }
     }
-    const GpuProbe::Reading g = m_probe.read(now);
+    requestGpu(now);                    // the worker reads sysfs / procfs; we show its last result
+    if (s.idle && m_beating && m_beat) {
+        m_beating = false;                // nothing animates: the helper thread sleeps again
+        QMetaObject::invokeMethod(m_beat, "stop", Qt::QueuedConnection);
+    }
+    const GpuProbe::Reading g = m_gpu;
     const bool same = s.fps == m_stats.fps && s.idle == m_stats.idle && s.dropped == m_stats.dropped
         && qFuzzyCompare(s.medianMs + 1, m_stats.medianMs + 1) && qFuzzyCompare(s.worstMs + 1, m_stats.worstMs + 1)
         && qFuzzyCompare(m_hitch.hitch + 1, m_shownHitch + 1)
-        && g.loadPercent == m_gpu.loadPercent && g.clockMHz == m_gpu.clockMHz;
+        && g.loadPercent == m_shownGpu.loadPercent && g.clockMHz == m_shownGpu.clockMHz;
     m_stats = s;
-    m_gpu = g;
+    m_shownGpu = g;
     m_shownHitch = m_hitch.hitch;
     flushEvents();
     appendLog();
@@ -240,9 +400,9 @@ void PerfStats::appendLog()
     if (m_stats.idle)
         body = QStringLiteral("idle");
     else
-        body = QStringLiteral("fps=%1 median_ms=%2 worst_ms=%3 dropped=%4 hitch=%5 hitch_gui=%6 hitch_render=%7 hitch_present=%8")
+        body = QStringLiteral("fps=%1 median_ms=%2 worst_ms=%3 dropped=%4 hitch=%5 hitch_gui=%6 hitch_render=%7 hitch_present=%8 stall_ms=%9")
                    .arg(m_stats.fps).arg(f1(m_stats.medianMs), f1(m_stats.worstMs)).arg(m_stats.dropped)
-                   .arg(f1(m_hitch.hitch), f1(m_hitch.gui), f1(m_hitch.render), f1(m_hitch.present));
+                   .arg(f1(m_hitch.hitch), f1(m_hitch.gui), f1(m_hitch.render), f1(m_hitch.present), f1(m_hitch.stallMs));
     body += QStringLiteral(" gpu_load=") + (m_gpu.loadPercent < 0 ? QStringLiteral("n/a") : QString::number(m_gpu.loadPercent) + QLatin1Char('%'))
         + QStringLiteral(" gpu_mhz=") + (m_gpu.clockMHz < 0 ? QStringLiteral("n/a") : QString::number(m_gpu.clockMHz));
     writeLine(body);

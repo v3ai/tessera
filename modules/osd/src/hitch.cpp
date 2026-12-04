@@ -15,26 +15,36 @@ const char *hitchCauseName(HitchCause c)
     return "unknown";
 }
 
-FrameVerdict judgeFrame(const FrameTiming &t, double vsyncMs, qint64 idleGapNs)
+FrameVerdict judgeFrame(const FrameTiming &t, double vsyncMs)
 {
     FrameVerdict v;
     if (t.prevSwapNs <= 0 || t.swapNs <= t.prevSwapNs)
         return v;
     const qint64 interval = t.swapNs - t.prevSwapNs;
-    if (interval > idleGapNs)
-        return v;                                   // the UI stood still, not a late frame
-    v.counted = true;
-    v.intervalMs = interval / 1e6;
+    const double intervalMs = interval / 1e6;
 
     // Phases, when this frame's stamps are usable (a render-only frame has no synchronize of its own).
     if (t.renderEndNs >= t.prevSwapNs && t.swapNs >= t.renderEndNs) {
         const bool synced = t.syncBeginNs >= t.prevSwapNs && t.syncEndNs >= t.syncBeginNs && t.renderEndNs >= t.syncEndNs;
         const qint64 renderFrom = synced ? t.syncEndNs : t.prevSwapNs;
         v.guiMs = synced ? (t.syncEndNs - t.prevSwapNs) / 1e6 : 0;
-        v.guiGapMs = synced ? (t.syncBeginNs - t.prevSwapNs) / 1e6 : 0;
         v.renderMs = (t.renderEndNs - renderFrom) / 1e6;
         v.presentMs = (t.swapNs - t.renderEndNs) / 1e6;
     }
+    if (t.guiBusyNs >= 0) {
+        v.guiBusyMs = std::min<double>(t.guiBusyNs / 1e6, intervalMs);
+        v.guiMs = v.guiBusyMs;                      // idle waiting before the frame is not GUI work
+    }
+
+    // Was the UI working during this interval, or standing still?
+    const bool cadence = intervalMs <= HitchTracker::kCadenceVsyncs * vsyncMs;
+    const double work = v.guiBusyMs + v.renderMs + v.presentMs;
+    const bool busy = work >= 0.5 * intervalMs;
+    const bool finger = t.touching && interval <= HitchTracker::kTouchMaxNs;
+    if (!cadence && !busy && !finger)
+        return v;                                   // a pause, not a late frame
+    v.counted = true;
+    v.intervalMs = intervalMs;
     if (v.intervalMs > 1.5 * vsyncMs) {
         v.lateMs = v.intervalMs - vsyncMs;
         if (v.guiMs + v.renderMs + v.presentMs > 0) {
@@ -51,12 +61,13 @@ FrameVerdict judgeFrame(const FrameTiming &t, double vsyncMs, qint64 idleGapNs)
 
 QString HitchTracker::Segment::line() const
 {
-    return QStringLiteral("interaction name=%1 dur=%2ms frames=%3 hitch=%4ms/s worst=%5ms late=%6 gui=%7 render=%8 present=%9")
+    return QStringLiteral("interaction name=%1 dur=%2ms frames=%3 hitch=%4ms/s worst=%5ms stall=%6ms late=%7 gui=%8 render=%9 present=%10")
         .arg(names.isEmpty() ? QStringLiteral("-") : names)
         .arg(qRound(durationMs()))
         .arg(frames)
         .arg(hitchPerSec(), 0, 'f', 1)
         .arg(worstMs, 0, 'f', 1)
+        .arg(stallMs, 0, 'f', 1)
         .arg(late)
         .arg(gui)
         .arg(render)
@@ -70,7 +81,6 @@ void HitchTracker::reset()
     m_seg = {};
     m_segNames.clear();
     m_lastSwapNs = 0;
-    m_lastIntervalMs = 0;
     m_pending.clear();
     m_finished.clear();
     m_stalls.clear();
@@ -95,7 +105,7 @@ void HitchTracker::finish()
 
 FrameVerdict HitchTracker::addFrame(const FrameTiming &t)
 {
-    const FrameVerdict v = judgeFrame(t, m_vsyncMs, kIdleGapNs);
+    const FrameVerdict v = judgeFrame(t, m_vsyncMs);
     if (!v.counted) {
         // First frame after a still period: a new interaction starts here.
         finish();
@@ -103,7 +113,6 @@ FrameVerdict HitchTracker::addFrame(const FrameTiming &t)
         m_seg.startNs = m_seg.endNs = t.swapNs;
         m_seg.frames = 1;
         m_lastSwapNs = t.swapNs;
-        m_lastIntervalMs = 0;
         for (const Pending &p : std::as_const(m_pending))
             if (p.ns >= t.swapNs - kNameLeadNs && !m_segNames.contains(p.name))
                 m_segNames << p.name;
@@ -119,13 +128,12 @@ FrameVerdict HitchTracker::addFrame(const FrameTiming &t)
     m_seg.endNs = t.swapNs;
     m_seg.worstMs = std::max(m_seg.worstMs, v.intervalMs);
 
-    // GUI thread busy for over two vsyncs while frames were flowing smoothly: a stall.
-    if (v.guiGapMs > 2 * m_vsyncMs && m_seg.frames >= kMinSegmentFrames && m_lastIntervalMs > 0
-        && m_lastIntervalMs <= 4 * m_vsyncMs && t.swapNs - m_lastStallNs >= kStallRateNs) {
+    // The GUI thread itself was busy for over two vsyncs inside one frame interval: a stall.
+    m_seg.stallMs = std::max(m_seg.stallMs, v.guiBusyMs);
+    if (v.guiBusyMs > 2 * m_vsyncMs && m_seg.frames >= kMinSegmentFrames && t.swapNs - m_lastStallNs >= kStallRateNs) {
         m_lastStallNs = t.swapNs;
-        m_stalls << Stall{ v.guiGapMs, t.swapNs, currentNames() };
+        m_stalls << Stall{ v.guiBusyMs, t.swapNs, currentNames() };
     }
-    m_lastIntervalMs = v.intervalMs;
     m_lastSwapNs = t.swapNs;
 
     if (v.lateMs > 0) {
@@ -138,7 +146,7 @@ FrameVerdict HitchTracker::addFrame(const FrameTiming &t)
         case HitchCause::None: ++m_seg.unknown; break;
         }
     }
-    m_entries.push_back({ t.swapNs, float(v.lateMs), v.cause });
+    m_entries.push_back({ t.swapNs, float(v.lateMs), float(v.guiBusyMs), v.cause });
     while (!m_entries.empty() && m_entries.front().swapNs < t.swapNs - 2'000'000'000)
         m_entries.pop_front();
     return v;
@@ -181,7 +189,10 @@ HitchTracker::Window HitchTracker::window(qint64 nowNs, qint64 windowNs) const
         return w;
     double sum = 0;
     for (const Entry &e : m_entries) {
-        if (e.swapNs <= nowNs - windowNs || e.swapNs > nowNs || e.lateMs <= 0)
+        if (e.swapNs <= nowNs - windowNs || e.swapNs > nowNs)
+            continue;
+        w.stallMs = std::max<double>(w.stallMs, e.busyMs);
+        if (e.lateMs <= 0)
             continue;
         sum += e.lateMs;
         ++w.late;
