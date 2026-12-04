@@ -152,6 +152,70 @@ Item {
             ExternalSettings.end()
         }
 
+        // Power off must stay reachable: a second long press while Vera is up, a call, a locked phone with
+        // "Allow Vera When Locked" off, and a missing speech engine all give the long press to the power menu.
+        function holdPower() {
+            HardwareKeys.simulate("power", true)
+            wait(250)                                    // longPressMs is 60 here
+            HardwareKeys.simulate("power", false)
+        }
+        function test_longPressWhileVeraIsUpOpensThePowerMenu() {
+            verify(ExternalSettings.begin())
+            ShellState.setupComplete = true
+            HardwareKeys.longPressMs = 60
+            holdPower()
+            verify(ShellState.voiceOpen)
+            verify(!ShellState.powerMenuOpen)
+            holdPower()                                  // again, with the overlay up
+            tryCompare(ShellState, "powerMenuOpen", true, 3000 * Session.timeoutScale)
+            tryCompare(ShellState, "voiceOpen", false, 3000 * Session.timeoutScale)
+            ShellState.powerMenuOpen = false
+            // and while she shows an error card
+            findChild(shell, "voiceOverlay").controller.open("button")
+            findChild(shell, "voiceOverlay").controller._fail("Speech recognition is not installed.", true)
+            holdPower()
+            tryCompare(ShellState, "powerMenuOpen", true, 3000 * Session.timeoutScale)
+            ShellState.powerMenuOpen = false
+            HardwareKeys.longPressMs = 600
+            ExternalSettings.end()
+        }
+        function test_longPressOpensThePowerMenuWhenVeraCannotRun() {
+            verify(ExternalSettings.begin())
+            ShellState.setupComplete = true
+            HardwareKeys.longPressMs = 60
+            ShellState.callActive = true
+            holdPower()
+            tryCompare(ShellState, "powerMenuOpen", true, 3000 * Session.timeoutScale)
+            verify(!ShellState.voiceOpen)
+            ShellState.powerMenuOpen = false
+            ShellState.callActive = false
+            ExternalSettings.writeJson("voice.whenLocked", false)
+            tryCompare(LiveSettings, "voiceWhenLocked", false, 3000 * Session.timeoutScale)
+            ShellState.locked = true
+            holdPower()
+            tryCompare(ShellState, "powerMenuOpen", true, 3000 * Session.timeoutScale)
+            verify(!ShellState.voiceOpen)
+            ShellState.powerMenuOpen = false
+            ExternalSettings.writeJson("voice.whenLocked", true)
+            HardwareKeys.longPressMs = 600
+            ExternalSettings.end()
+        }
+        function test_longPressOpensThePowerMenuWhenTheEngineIsUnavailable() {
+            if (typeof VoiceEngine.mockSetAvailable !== "function")
+                skip("needs VoiceEngine.mockSetAvailable")
+            verify(ExternalSettings.begin())
+            ShellState.setupComplete = true
+            HardwareKeys.longPressMs = 60
+            VoiceEngine.mockSetAvailable(false, "Speech recognition is not installed.")
+            holdPower()
+            tryCompare(ShellState, "powerMenuOpen", true, 3000 * Session.timeoutScale)
+            verify(!ShellState.voiceOpen)
+            ShellState.powerMenuOpen = false
+            VoiceEngine.mockSetAvailable(true, "")
+            HardwareKeys.longPressMs = 600
+            ExternalSettings.end()
+        }
+
         function test_wakeWordFollowsSettingScreenSetupAndCalls() {
             verify(ExternalSettings.begin())
             const within = 3000 * Session.timeoutScale

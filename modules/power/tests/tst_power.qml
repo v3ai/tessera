@@ -518,14 +518,28 @@ Item {
         QtObject {
             id: fakeVera
             property bool handlesPowerButton: true
+            property int opened: 0
+            function open(source) { opened++ }
         }
         function test_longPressLeftToVeraWhenSheCanTakeIt() {
+            fakeVera.opened = 0
             Registry.registerObject("Vera", fakeVera)
             HardwareKeys.simulate("power", true)
             wait(300)
             HardwareKeys.simulate("power", false)
             verify(!ShellState.powerMenuOpen)
+            compare(fakeVera.opened, 1)          // PowerLayer started her
             Registry.unregisterObject("Vera")
+        }
+        // Vera's overlay keeps the screen awake (the locked 10 s idle timeout must not blank it).
+        function test_voiceOverlayHoldsAnIdleInhibit() {
+            const before = PowerController.idleInhibitors
+            ShellState.voiceOpen = true
+            compare(PowerController.idleInhibitors, before + 1)
+            ShellState.voiceOpen = true
+            compare(PowerController.idleInhibitors, before + 1)
+            ShellState.voiceOpen = false
+            compare(PowerController.idleInhibitors, before)
         }
         function test_longPressOpensSheetWhenVeraStandsDown() {
             fakeVera.handlesPowerButton = false      // voice.pressPower off, or no speech engine
