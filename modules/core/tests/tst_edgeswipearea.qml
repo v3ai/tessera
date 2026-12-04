@@ -9,12 +9,14 @@ Item {
 
     EdgeSwipeArea {
         id: bottom
+        resample: false   // these tests assert exact positions; resampling has its own tests below
         name: "t-bottom"
         edge: EdgeSwipeArea.BottomEdge
         travel: 300
     }
     EdgeSwipeArea {
         id: topRight
+        resample: false   // these tests assert exact positions; resampling has its own tests below
         name: "t-topright"
         edge: EdgeSwipeArea.TopEdge
         rangeStart: 0.5
@@ -22,6 +24,7 @@ Item {
     }
     EdgeSwipeArea {
         id: left
+        resample: false   // these tests assert exact positions; resampling has its own tests below
         name: "t-left"
         edge: EdgeSwipeArea.LeftEdge
     }
@@ -60,6 +63,7 @@ Item {
     }
     EdgeSwipeArea {
         id: late
+        resample: false   // these tests assert exact positions; resampling has its own tests below
         name: "t-late"
         edge: EdgeSwipeArea.BottomEdge
         lateZone: 24
@@ -68,6 +72,11 @@ Item {
     }
     SignalSpy { id: lateStartedSpy; target: late; signalName: "started" }
 
+    property var seen: []     // distance after every move of the resampling tests
+    Connections {
+        target: bottom
+        function onMoved() { root.seen.push(bottom.distance) }
+    }
     SignalSpy { id: startedSpy; target: bottom; signalName: "started" }
     SignalSpy { id: releasedSpy; target: bottom; signalName: "released" }
     SignalSpy { id: trReleasedSpy; target: topRight; signalName: "released" }
@@ -413,6 +422,68 @@ Item {
             mouseMove(root, 200, root.height - 68, 16)
             verify(bottom.active)
             mouseRelease(root, 200, root.height - 68)
+        }
+
+        // ---- resampling: a finger at constant speed, reports at uneven intervals ----
+
+        // Moves a finger up at `speed` pt/s with `gaps` ms between reports (cycled), positions taken
+        // from the real elapsed time. Returns the raw distance of the last report.
+        function constantSpeedStroke(speed, gaps, n) {
+            root.seen = []
+            var y0 = 845
+            mousePress(root, 200, y0)
+            var t0 = Date.now()
+            var raw = 0
+            for (var i = 0; i < n; ++i) {
+                wait(gaps[i % gaps.length])
+                raw = speed * (Date.now() - t0) / 1000
+                mouseMove(root, 200, y0 - raw)
+            }
+            return raw
+        }
+
+        function test_resampledFollowIsMonotonicAndBoundedBehindTheFinger_data() {
+            return [
+                { tag: "even 16 ms", gaps: [16] },
+                { tag: "uneven 4/28", gaps: [4, 28] },
+                { tag: "uneven 8/8/24", gaps: [8, 8, 24] },
+                { tag: "burst then stall", gaps: [2, 2, 2, 40] }
+            ]
+        }
+        function test_resampledFollowIsMonotonicAndBoundedBehindTheFinger(data) {
+            bottom.resample = true
+            var speed = 900
+            var raw = constantSpeedStroke(speed, data.gaps, 24)
+            var seen = root.seen
+            verify(bottom.active)
+            verify(seen.length > 8, "moves: " + seen.length)
+            for (var i = 1; i < seen.length; ++i)
+                verify(seen[i] >= seen[i - 1] - 0.001, "went back at " + i + ": " + seen[i - 1] + " -> " + seen[i])
+            // Never ahead of the finger, and at most the offset (plus an uneven gap's worth of
+            // extrapolation bound) behind the newest report.
+            var maxLag = speed * (Theme.edge.resampleOffsetMs + 40) / 1000
+            verify(seen[seen.length - 1] <= raw + 1)
+            verify(seen[seen.length - 1] >= raw - maxLag, "last " + seen[seen.length - 1] + " raw " + raw)
+            mouseRelease(root, 200, 845 - raw)
+            // The finger lifts where it was: the release distance is the last report.
+            fuzzyCompare(bottom.distance, raw, 1)
+            bottom.resample = false
+        }
+
+        // The release velocity is from the raw reports: resampling does not change it.
+        function test_resamplingKeepsTheReleaseVelocity() {
+            var v = []
+            for (var k = 0; k < 2; ++k) {
+                bottom.resample = k === 1
+                releasedSpy.clear()
+                var raw = constantSpeedStroke(1200, [8, 8, 8], 20)
+                mouseRelease(root, 200, 845 - raw)
+                compare(releasedSpy.count, 1)
+                v.push(releasedSpy.signalArguments[0][0])
+            }
+            bottom.resample = false
+            fuzzyCompare(v[1], v[0], v[0] * 0.15)
+            verify(v[1] > 900 && v[1] < 1500, "velocity " + v[1])
         }
     }
 }

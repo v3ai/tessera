@@ -34,6 +34,7 @@ Item {
             ShellState.locked = true
         }
         function cleanup() {
+            TouchTune.force = -1
             SettingsStore.remove("notifications.lockDisplay")
             SettingsStore.remove("notifications.previews")
             SettingsStore.remove("keyboard.haptics")
@@ -305,6 +306,78 @@ Item {
             wait(100)
             mouseRelease(root, 196, 815)
             verify(ShellState.locked)
+            tryCompare(lock, "lift", 0, 3000)
+        }
+
+        // ---- resampling on (TouchTune.force 1), uneven report timing. The tests below end in the same
+        // state as their resampling-off twins; while an edge area follows the finger, its distance /
+        // lateral never go back, never run ahead of the finger and lag it by at most
+        // (segment speed x (Theme.edge.resampleOffsetMs + 4 ms of handler delay on a loaded host) + 1 pt). `areaName` "": no EdgeSwipeArea to check.
+        function rsDrag(owner, areaName, pts, stepMs, restMs) {
+            if (Session.timeoutScale > 1)
+                skip("needs real-time event delivery (finger velocity)")
+            TouchTune.force = 1
+            verify(Theme.edge.resample)
+            var area = areaName === "" ? null : findChild(owner, areaName)
+            if (areaName !== "")
+                verify(area, areaName)
+            var x0 = pts[0][0], y0 = pts[0][1]
+            var edgeDown = area && area.edge === 0     // TopEdge: inward is +y
+            var last = pts[pts.length - 1]
+            var tot = [(edgeDown ? 1 : -1) * (last[1] - y0), last[0] - x0]
+            var prevRaw = [0, 0], prevShown = [0, 0], tPrev = Date.now(), checked = 0, prevSpeed = [0, 0]
+            mousePress(root, x0, y0)
+            for (var i = 1; i < pts.length; ++i) {
+                mouseMove(root, pts[i][0], pts[i][1], stepMs * (i % 2 ? 0.7 : 1.3))
+                var now = Date.now()
+                var raw = [(edgeDown ? 1 : -1) * (pts[i][1] - y0), pts[i][0] - x0]
+                if (area && area.active) {
+                    var shown = [area.distance, area.lateral]
+                    for (var a = 0; a < 2; ++a) {
+                        if (Math.abs(tot[a]) < 3)
+                            continue
+                        var sg = tot[a] > 0 ? 1 : -1
+                        // pt/ms; a late event (loaded host) stretches the segment: allow the faster of this and the last
+                        var speed = Math.max(prevSpeed[a], Math.abs(raw[a] - prevRaw[a]) / Math.max(1, now - tPrev))
+                        prevSpeed[a] = Math.abs(raw[a] - prevRaw[a]) / Math.max(1, now - tPrev)
+                        var lag = (raw[a] - shown[a]) * sg
+                        verify(lag >= -1, "ahead of the finger by " + (-lag) + " at move " + i + " axis " + a)
+                        verify(lag <= speed * (Theme.edge.resampleOffsetMs + 4) + 1,
+                               "lag " + lag + " > speed " + speed + " x 9 ms + 1 at move " + i + " axis " + a)
+                        if (checked > 0)
+                            verify((shown[a] - prevShown[a]) * sg >= -0.01, "moved back at move " + i + " axis " + a)
+                    }
+                    prevShown = shown
+                    ++checked
+                }
+                prevRaw = raw
+                tPrev = now
+            }
+            if (area)
+                verify(checked > 0, "the gesture was never followed")
+            if (restMs > 0)
+                wait(restMs)
+            mouseRelease(root, last[0], last[1])
+        }
+        function rsLine(x0, y0, x1, y1, steps) {
+            var pts = []
+            for (var i = 0; i <= steps; ++i)
+                pts.push([x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps])
+            return pts
+        }
+
+        function test_resampledSwipeUpOpensThePasscodePad() {
+            LockAuth.passcodeSet = true
+            rsDrag(lock, "unlockGesture", rsLine(196, 840, 196, 400, 10), 16, 0)
+            tryVerify(function() { return lock.padOpen && lock.padShown > 0.99 }, 3000 * Session.timeoutScale)
+            verify(ShellState.locked)
+            verify(findChild(lock, "passcodePad").visible)
+        }
+        function test_resampledShortSwipeSnapsBack() {
+            LockAuth.passcodeSet = true
+            rsDrag(lock, "unlockGesture", rsLine(196, 840, 196, 790, 5), 30, 120)
+            verify(ShellState.locked)
+            verify(!lock.padOpen)
             tryCompare(lock, "lift", 0, 3000)
         }
 
