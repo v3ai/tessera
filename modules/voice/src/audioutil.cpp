@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <sys/mman.h>
+#include <unistd.h>
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
@@ -13,6 +15,12 @@ constexpr double kPi = 3.14159265358979323846;
 AudioRing::AudioRing(int capacity)
     : m_buf(size_t(std::max(1, capacity)), 0.f)
 {
+    // What was just said must not end up in a core dump or crash report: exclude the pages.
+    const uintptr_t page = uintptr_t(sysconf(_SC_PAGESIZE));
+    const uintptr_t begin = (uintptr_t(m_buf.data()) + page - 1) & ~(page - 1);
+    const uintptr_t end = (uintptr_t(m_buf.data()) + m_buf.size() * sizeof(float)) & ~(page - 1);
+    if (end > begin)
+        madvise(reinterpret_cast<void *>(begin), end - begin, MADV_DONTDUMP);
 }
 
 void AudioRing::push(const float *samples, int n)

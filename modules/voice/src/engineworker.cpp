@@ -19,7 +19,9 @@
 #include "audiocapture.h"
 #include "audioplayer.h"
 
-Q_LOGGING_CATEGORY(lcVoice, "tessera.voice")
+// Warnings only by default: the journal must never get what was said or what the voice says. Even
+// with info/debug on, only sizes and timings are logged, never recognised or spoken text.
+Q_LOGGING_CATEGORY(lcVoice, "tessera.voice", QtWarningMsg)
 
 using namespace sherpart;
 
@@ -67,13 +69,20 @@ EngineWorker::EngineWorker(QObject *parent)
     : QObject(parent)
     , m_ttsMutex(std::make_shared<std::mutex>())
 {
+    m_retryTimer.setSingleShot(true);
+    connect(&m_retryTimer, &QTimer::timeout, this, [this] { updateCapture(); });
 }
 
 EngineWorker::~EngineWorker()
 {
     stopTtsJob();
-    if (m_ttsThread.joinable())
-        m_ttsThread.join();
+    retireTtsJob();
+    for (RetiredJob &j : m_retired) {
+        j.cancel->store(true);
+        if (j.thread.joinable())
+            j.thread.join();
+    }
+    m_retired.clear();
     if (m_loadThread.joinable())
         m_loadThread.join();
     if (m_api) {
@@ -104,6 +113,22 @@ EngineWorker::Probe EngineWorker::probe(const QString &root)
 void EngineWorker::init(const QString &modelsRoot)
 {
     m_root = modelsRoot;
+    if (m_skipModels)
+        return;
+    // The library and its version are checked now, not at the first listen: a library that is
+    // there but cannot be used must show as "unavailable" before anyone relies on the assistant.
+    QString err;
+    if (!api(&err)) {
+        Q_EMIT unavailable(err);
+        return;
+    }
+    if (findTts(m_root).ok && enginephon::Espeak::libraryPresent()) {
+        // The voice's phonemizer; the job thread only uses it afterwards.
+        if (!m_espeak.init(qEnvironmentVariable("TESSERA_ESPEAK_DATA"), QStringLiteral("en-us"), &err)) {
+            m_ttsFailed = true;
+            Q_EMIT notice(err);
+        }
+    }
     // Nice +5: the engine must never compete with the compositor for a core. Threads created
     // later (onnxruntime's pool) inherit it.
     if (!m_nullAudio)
@@ -115,6 +140,8 @@ void EngineWorker::init(const QString &modelsRoot)
 
 bool EngineWorker::loadKws()
 {
+    if (m_skipModels)
+        return true;
     if (m_spotter)
         return true;
     if (m_kwsFailed)
@@ -256,7 +283,7 @@ void EngineWorker::adoptPreloaded()
         const QString text = m_pendingSpeak;
         m_pendingSpeak = QString();
         m_mode = Mode::Idle;
-        speak(text);
+        speak(text, m_speakId);
     }
 }
 
@@ -266,7 +293,7 @@ bool EngineWorker::loadAsr()
     if (m_asr)
         return true;
     if (m_asrFailed) {
-        Q_EMIT failed(m_asrError);
+        Q_EMIT failed(m_asrError, m_listenId);
         return false;
     }
     QString err;
@@ -275,14 +302,14 @@ bool EngineWorker::loadAsr()
     if (!m_api || !f.ok) {
         m_asrFailed = true;
         m_asrError = m_api ? tr("The speech recognition model is not installed.") : err;
-        Q_EMIT failed(m_asrError);
+        Q_EMIT failed(m_asrError, m_listenId);
         return false;
     }
     m_asr = makeRecognizer(m_api, f);
     if (!m_asr) {
         m_asrFailed = true;
         m_asrError = tr("The speech recognition model could not be loaded.");
-        Q_EMIT failed(m_asrError);
+        Q_EMIT failed(m_asrError, m_listenId);
         return false;
     }
     return true;
@@ -352,10 +379,20 @@ void EngineWorker::resetKws()
 void EngineWorker::shutdown()
 {
     m_shutdown = true;
+    m_retryTimer.stop();
     m_capture.reset();
+    m_ring.clear();
     if (m_player)
         m_player->stop();
     stopTtsJob();
+    retireTtsJob();
+    // Quitting: wait for the voice's thread now, so nothing outlives the engine.
+    for (RetiredJob &j : m_retired) {
+        j.cancel->store(true);
+        if (j.thread.joinable())
+            j.thread.join();
+    }
+    m_retired.clear();
 }
 
 // --------------------------------------------------------------------------------- microphone
@@ -364,30 +401,58 @@ void EngineWorker::updateCapture()
 {
     const bool wake = m_wakeActive && m_mode == Mode::Idle && !m_kwsFailed;
     const bool want = (m_mode == Mode::Listening || wake) && !m_shutdown;
-    if (m_nullAudio)
+    if (m_nullAudio && !m_captureFactory)
         return;
     if (want && (!m_capture || !m_capture->isOpen())) {
+        // After a loss the wake detector waits for its backoff; a listen the user asked for
+        // tries at once.
+        if (m_retryTimer.isActive() && m_mode != Mode::Listening)
+            return;
         if (!m_capture) {
-            m_capture = std::make_unique<AudioCapture>();
+            m_capture = m_captureFactory ? m_captureFactory() : std::make_unique<AudioCapture>();
             m_capture->setBlockHandler([this](const float *s, int n) { onBlock(s, n); });
             connect(m_capture.get(), &AudioCapture::failed, this, [this](const QString &msg) {
-                m_capture->close();
-                if (m_mode == Mode::Listening)
-                    failListen(msg);
-                else
-                    Q_EMIT notice(msg);
+                // Queued by AudioCapture: closing the device is safe here.
+                if (m_capture)
+                    m_capture->close();
+                captureLost(msg);
             });
         }
         QString err;
-        if (!m_capture->open(&err)) {
-            if (m_mode == Mode::Listening)
-                failListen(err);
-            else
-                Q_EMIT notice(err);
+        if (m_capture->open(&err)) {
+            m_retryStep = 0;
+            m_retryTimer.stop();
+        } else {
+            captureLost(err);
         }
     } else if (!want && m_capture && m_capture->isOpen()) {
         m_capture->close();
+        m_ring.clear(); // nothing is kept of what the microphone heard
+        resetKws();
     }
+}
+
+// The microphone could not be opened or was lost (PipeWire restarted, device unplugged): end a
+// listen with the error, tell the user once, and keep trying for the wake detector with a growing
+// delay (1 s, 2 s, 5 s, then every 30 s).
+void EngineWorker::captureLost(const QString &msg)
+{
+    m_ring.clear();
+    resetKws();
+    if (m_mode == Mode::Listening)
+        failListen(msg);
+    else
+        Q_EMIT notice(msg);
+    scheduleCaptureRetry();
+}
+
+void EngineWorker::scheduleCaptureRetry()
+{
+    if (m_shutdown || m_retryDelays.isEmpty() || !m_wakeActive || m_kwsFailed)
+        return;
+    const int delay = m_retryDelays.at(std::min<int>(m_retryStep, int(m_retryDelays.size()) - 1));
+    ++m_retryStep;
+    m_retryTimer.start(delay);
 }
 
 void EngineWorker::onBlock(const float *s, int n)
@@ -440,14 +505,14 @@ void EngineWorker::kwsFeed(const float *s, int n)
             m_api->kwsDecode(m_spotter, m_kwsStream);
             const KeywordResult *r = m_api->kwsResult(m_spotter, m_kwsStream);
             if (r && r->keyword && r->keyword[0]) {
-                qCInfo(lcVoice) << "wake phrase heard:" << r->keyword;
+                qCInfo(lcVoice) << "wake phrase heard";
                 hit = true;
                 // Where the phrase ended (the stream's clock starts at its last reset): the
                 // recogniser starts there, so "hey vera, open the camera" in one breath works.
                 const float lastToken = r->count > 0 && r->timestamps ? r->timestamps[r->count - 1] : 0.f;
                 const qint64 phraseEnd = m_kwsStreamStart + qint64(lastToken * kRate) + qint64(kWakeMarginSec * kRate);
                 m_wakeIndex = std::min<qint64>(phraseEnd, m_ring.end());
-                qCDebug(lcVoice) << "wake spotter:" << r->json << "ends at" << m_wakeIndex << "of" << m_ring.end();
+                qCDebug(lcVoice) << "wake phrase ends at sample" << m_wakeIndex << "of" << m_ring.end();
             }
             if (r)
                 m_api->kwsDestroyResult(r);
@@ -473,8 +538,9 @@ void EngineWorker::kwsFeed(const float *s, int n)
 
 // ----------------------------------------------------------------------------------- listening
 
-void EngineWorker::startListening(bool fromWake)
+void EngineWorker::startListening(bool fromWake, int id)
 {
+    m_listenId = id;
     if (m_mode == Mode::Listening || m_shutdown)
         return;
     if (m_mode == Mode::Speaking)
@@ -494,7 +560,10 @@ void EngineWorker::startListening(bool fromWake)
         const int block = kRate / 25;
         for (int i = 0; i < n && m_mode == Mode::Listening; i += block)
             asrFeed(backlog.data() + i, std::min(block, n - i));
+        std::fill(backlog.begin(), backlog.end(), 0.f);
     }
+    if (fromWake)
+        m_ring.clear();
 }
 
 void EngineWorker::asrBegin(bool fromWake)
@@ -536,7 +605,7 @@ void EngineWorker::asrFeed(const float *s, int n)
     const bool changed = text != m_lastText;
     if (changed) {
         m_lastText = text;
-        Q_EMIT partial(text);
+        Q_EMIT partial(text, m_listenId);
     }
 
     const qreal lv = m_meter.update(blockRms, seconds);
@@ -570,8 +639,8 @@ void EngineWorker::asrEnd(bool emitFinal)
     }
     const double cpu = threadCpuSeconds() - m_asrCpuStart;
     if (m_asrAudioSec > 0)
-        qCInfo(lcVoice, "listen: %.1f s of audio, %.2f s CPU (real-time factor %.2f), text \"%s\"", m_asrAudioSec,
-               cpu, cpu / m_asrAudioSec, qUtf8Printable(text));
+        qCInfo(lcVoice, "listen: %.1f s of audio, %.2f s CPU (real-time factor %.2f), %lld words", m_asrAudioSec, cpu,
+               cpu / m_asrAudioSec, qint64(text.split(QLatin1Char(' '), Qt::SkipEmptyParts).size()));
     if (m_asrStream) {
         m_api->destroyStream(m_asrStream);
         m_asrStream = nullptr;
@@ -583,7 +652,7 @@ void EngineWorker::asrEnd(bool emitFinal)
         resetKws();
     Q_EMIT level(0);
     if (emitFinal)
-        Q_EMIT finalReady(text);
+        Q_EMIT finalReady(text, m_listenId);
 }
 
 void EngineWorker::stopListening()
@@ -601,7 +670,7 @@ void EngineWorker::failListen(const QString &msg)
     m_mode = Mode::Idle;
     updateCapture();
     Q_EMIT level(0);
-    Q_EMIT failed(msg);
+    Q_EMIT failed(msg, m_listenId);
 }
 
 void EngineWorker::cancel()
@@ -615,23 +684,37 @@ void EngineWorker::cancel()
 
 // -------------------------------------------------------------------------------------- speech
 
+// A cancelled job ends within one generated sentence; do not wait for it here (the worker
+// thread serves the microphone) but keep its thread to join: it uses the voice, which is only
+// destroyed after every job has ended.
+void EngineWorker::retireTtsJob()
+{
+    // Reap the finished ones first.
+    for (size_t i = 0; i < m_retired.size();) {
+        if (m_retired[i].done->load()) {
+            m_retired[i].thread.join();
+            m_retired.erase(m_retired.begin() + long(i));
+        } else {
+            ++i;
+        }
+    }
+    if (m_ttsThread.joinable())
+        m_retired.push_back({std::move(m_ttsThread), m_ttsCancel, m_ttsDone});
+}
+
 void EngineWorker::stopTtsJob()
 {
     if (m_ttsCancel)
         m_ttsCancel->store(true);
     ++m_ttsJob; // results of the old job are dropped
-    if (m_ttsThread.joinable()) {
-        // The job ends within one generated sentence once cancelled; do not block the thread:
-        // a reaper joins it.
-        std::thread reaper([t = std::move(m_ttsThread)]() mutable { t.join(); });
-        reaper.detach();
-    }
+    retireTtsJob();
     m_ttsStarted = false;
     m_ttsCollected.clear();
 }
 
-void EngineWorker::speak(const QString &text)
+void EngineWorker::speak(const QString &text, int id)
 {
+    m_speakId = id;
     if (m_shutdown)
         return;
     if (m_mode == Mode::Listening)
@@ -648,11 +731,13 @@ void EngineWorker::speak(const QString &text)
     }
     if (!loadTts()) {
         m_mode = Mode::Idle;
-        Q_EMIT speakingFinished();
+        Q_EMIT speakingFinished(m_speakId);
         return;
     }
     const int job = m_ttsJob;
     m_ttsCancel = std::make_shared<std::atomic_bool>(false);
+    m_ttsDone = std::make_shared<std::atomic_bool>(false);
+    const std::shared_ptr<std::atomic_bool> jobDone = m_ttsDone;
     m_ttsTimer.start();
     m_ttsStarted = false;
     const auto *apiPtr = m_api;
@@ -665,6 +750,10 @@ void EngineWorker::speak(const QString &text)
     enginephon::Espeak *espeak = &m_espeak;
 
     m_ttsThread = std::thread([=]() {
+        struct Finished {
+            std::atomic_bool *flag;
+            ~Finished() { flag->store(true); }
+        } finished{jobDone.get()};
         std::lock_guard<std::mutex> lock(*mutex);
         QString error;
         auto post = [&](auto fn) {
@@ -738,7 +827,7 @@ void EngineWorker::ttsChunk(int job, const std::vector<float> &samples, int rate
                         updateCapture();
                         if (m_wakeActive && m_spotter)
                             resetKws();
-                        Q_EMIT speakingFinished();
+                        Q_EMIT speakingFinished(m_speakId);
                     }
                 });
                 connect(m_player.get(), &AudioPlayer::failed, this, [this](const QString &msg) {
@@ -746,7 +835,7 @@ void EngineWorker::ttsChunk(int job, const std::vector<float> &samples, int rate
                         stopTtsJob();
                         m_mode = Mode::Idle;
                         updateCapture();
-                        Q_EMIT failed(msg);
+                        Q_EMIT failed(msg, m_speakId);
                     }
                 });
             }
@@ -755,7 +844,7 @@ void EngineWorker::ttsChunk(int job, const std::vector<float> &samples, int rate
                 stopTtsJob();
                 m_mode = Mode::Idle;
                 updateCapture();
-                Q_EMIT failed(err);
+                Q_EMIT failed(err, m_speakId);
                 return;
             }
         }
@@ -775,7 +864,7 @@ void EngineWorker::ttsDone(int job, const QString &error)
             m_player->stop();
         m_mode = Mode::Idle;
         updateCapture();
-        Q_EMIT failed(error);
+        Q_EMIT failed(error, m_speakId);
         return;
     }
     qCInfo(lcVoice, "voice: generated in %lld ms", m_ttsTimer.elapsed());
@@ -786,7 +875,7 @@ void EngineWorker::ttsDone(int job, const QString &error)
         m_ttsCollected.clear();
         if (m_nullAudio)
             Q_EMIT speechSynthesized(QVector<float>(all.begin(), all.end()), m_ttsRate);
-        Q_EMIT speakingFinished();
+        Q_EMIT speakingFinished(m_speakId);
         return;
     }
     m_player->end(); // speakingFinished() follows when it has played out
@@ -810,5 +899,5 @@ void EngineWorker::endSpeaking(bool notify)
     if (m_wakeActive && m_spotter)
         resetKws();
     if (notify)
-        Q_EMIT speakingFinished();
+        Q_EMIT speakingFinished(m_speakId);
 }

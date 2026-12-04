@@ -7,7 +7,7 @@
 #include <QLoggingCategory>
 #include <QMediaDevices>
 
-Q_LOGGING_CATEGORY(lcVoiceAudio, "tessera.voice.audio")
+Q_LOGGING_CATEGORY(lcVoiceAudio, "tessera.voice.audio", QtWarningMsg)
 
 AudioCapture::AudioCapture(QObject *parent)
     : QObject(parent)
@@ -57,12 +57,13 @@ bool AudioCapture::open(QString *error)
     connect(source.get(), &QAudioSource::stateChanged, this, [this](QAudio::State s) {
         if (s == QAudio::StoppedState && m_source && m_source->error() != QAudio::NoError) {
             qCWarning(lcVoiceAudio) << "capture stopped with error" << m_source->error();
-            Q_EMIT failed(tr("The microphone stopped working."));
+            QMetaObject::invokeMethod(this, [this] { Q_EMIT failed(tr("The microphone stopped working.")); },
+                                      Qt::QueuedConnection);
         }
     });
     m_source = std::move(source);
-    qCInfo(lcVoiceAudio) << "capture open" << dev.description() << fmt.sampleRate() << "Hz"
-                         << fmt.channelCount() << "ch" << fmt.sampleFormat();
+    qCInfo(lcVoiceAudio) << "capture open" << fmt.sampleRate() << "Hz" << fmt.channelCount() << "ch"
+                         << fmt.sampleFormat();
     return true;
 }
 
@@ -74,7 +75,8 @@ void AudioCapture::close()
     if (m_io)
         m_io->disconnect(this);
     m_source->stop();
-    m_source.reset();
+    // Not deleted here: close() may run inside one of the source's own signals.
+    m_source.release()->deleteLater();
     m_io = nullptr;
     m_resampler.reset();
 }

@@ -29,13 +29,15 @@ public:
 
     // `block` is called from readyRead (about every 40 ms).
     void setBlockHandler(BlockFn fn) { m_block = std::move(fn); }
-    bool open(QString *error);
-    void close();
-    bool isOpen() const { return m_source != nullptr; }
+    // Virtual so tests can swap in a fake that fails.
+    virtual bool open(QString *error);
+    virtual void close();
+    virtual bool isOpen() const { return m_source != nullptr; }
     QAudioFormat format() const { return m_format; }
 
 Q_SIGNALS:
-    // The device failed while open (unplugged, server gone).
+    // The device failed while open (unplugged, server gone). Always delivered queued, after the
+    // device's own signal has returned: the receiver may close() this object.
     void failed(const QString &message);
 
 private:

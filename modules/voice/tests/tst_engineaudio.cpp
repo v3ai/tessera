@@ -81,6 +81,20 @@ private slots:
         QCOMPARE(out[9], 24.f);
     }
 
+    void ring_clearWipesWhatWasHeard()
+    {
+        AudioRing ring(100);
+        std::vector<float> a(80, 0.5f);
+        ring.push(a.data(), 80);
+        ring.clear();
+        QCOMPARE(ring.end(), qint64(0));
+        std::vector<float> out(100, 1.f);
+        QCOMPARE(ring.readFrom(0, out.data(), 100), 0);
+        ring.push(a.data(), 10);
+        QCOMPARE(ring.readFrom(0, out.data(), 100), 10);
+        QCOMPARE(ring.oldest(), qint64(0));
+    }
+
     void resampler_passThroughWhenRatesMatch()
     {
         Resampler r(16000, 16000);

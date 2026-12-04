@@ -39,6 +39,9 @@ class VoiceEngine : public QObject
     Q_PROPERTY(bool wakeWordEnabled READ wakeWordEnabled WRITE setWakeWordEnabled NOTIFY wakeWordEnabledChanged)
     // The detector is running right now (enabled, available, not listening/speaking).
     Q_PROPERTY(bool wakeWordActive READ wakeWordActive NOTIFY wakeWordActiveChanged)
+    // The models offer the "Hey Vera" detector (read only). False: only the power button starts
+    // the assistant; Settings should show the wake phrase as unavailable.
+    Q_PROPERTY(bool wakeWordAvailable READ wakeWordAvailable NOTIFY wakeWordAvailableChanged)
     Q_PROPERTY(QString errorString READ errorString NOTIFY errorStringChanged)
 
 public:
@@ -56,6 +59,7 @@ public:
     bool wakeWordEnabled() const { return m_wakeWordEnabled; }
     void setWakeWordEnabled(bool on);
     bool wakeWordActive() const;
+    bool wakeWordAvailable() const { return m_wakeSupported; }
     QString errorString() const { return m_error; }
 
     // source: "button" (power key), "wake" (Hey Vera), "tap" (overlay mic). No-op while listening.
@@ -87,6 +91,7 @@ Q_SIGNALS:
     void levelChanged();
     void wakeWordEnabledChanged();
     void wakeWordActiveChanged();
+    void wakeWordAvailableChanged();
     void errorStringChanged();
 
     void wakeWordDetected();
@@ -104,6 +109,12 @@ private:
 
     // Real engine (sherpa-onnx; see README.md "Engine"): everything heavy runs in m_worker's thread.
     void startRealEngine(const QString &modelsRoot);
+public:
+    // Tests only: drive the engine with this worker (no thread: its signals are delivered directly).
+    void attachWorkerForTest(EngineWorker *worker);
+
+private:
+    void connectWorker();
     void syncWorkerWake();
     void fail(const QString &message);
     void shutdownWorker();
@@ -130,4 +141,5 @@ private:
     QThread *m_thread = nullptr;
     bool m_wakeSupported = true; // the models offer a wake phrase detector
     bool m_lastWakeSync = false;
+    int m_nextRequest = 0, m_listenId = 0, m_speakId = 0; // stale results of cancelled requests are dropped
 };
