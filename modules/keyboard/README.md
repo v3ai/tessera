@@ -264,6 +264,9 @@ keyboard), `keyboard-under-cc.png` (Control Center open: keyboard slid away),
 the rising panel), `keyboard-over-app.png`, `keyboard-over-app-dark.png` (settled: the rounded
 corners and the Material show the app's colour).
 
+`keyboard-slide-before.png` / `keyboard-slide-after.png`: the same frame of the slide over the
+home screen, before and after the glass fix below.
+
 The dev host has no colour emoji font: the emoji page shows monochrome fallback glyphs there
 (Noto Color Emoji is a packaging dependency, core-request §1).
 
@@ -280,6 +283,18 @@ modules/keyboard/tools/gen-clicks.py modules/keyboard/assets/sounds
 # Show / hide timing and mid-slide screenshots with a real client (Xvfb, GL, needs the plugin):
 modules/keyboard/tools/kb-timing.sh --shots 60,150,600 [--dark] [-- --focus-after 1500 --unfocus-after 1500 --cycles 3 --slow-resize 250]
 ```
+
+## Glass while the panel moves
+
+The panel's Material is not drawn while the panel slides or changes height (`KeyboardView.settled`
+false): a flat denser tint (`KbStyle.panelFlatTint`, object `keyboardFlatGlass`) covers it at once and
+the Material is hidden, so it captures and blurs nothing during the motion. The live capture
+followed the panel's rect while what is behind it changed in the same frames (the app makes
+room, the dock fades), which showed as coloured blobs smearing under the keys. When the panel
+rests the blur fades in (`glassMix`, `KbMotion.glass`). Reduce Transparency and the software
+renderer have no blur, so the Material is simply always shown there. The blur amount is the
+local `KeyboardView.glassBlur` (to follow `display.blurQuality` later). Test:
+`test_glassStillWhileSliding`.
 
 ## Behind the keyboard over an app
 

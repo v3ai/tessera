@@ -6,6 +6,8 @@ import Tessera.Core
 
 QtObject {
     // Panel slide: critically damped, slightly quicker than Motion.smooth.
+    // The blur fading in once the panel has come to rest.
+    readonly property var glass: ({ response: 0.2, dampingFraction: 1.0 })
     readonly property var present: ({ response: 0.38, dampingFraction: 1.0 })
     // Reduce motion: the panel fades in place instead of sliding. Not scaled by
     // Motion.timeScale on purpose (the fade *is* the reduced motion).
