@@ -528,6 +528,37 @@ Item {
             compare(sampler.busy, false)
         }
 
+        // Everything that changes what sits under the bar is part of the remembered-state key (folder and
+        // edit mode too, but the home screen resets them when it has no folder, so they are not driven here).
+        function test_barSamplerKeyCoversWhatIsUnderTheBar() {
+            unlockNow()
+            var sampler = findChild(shell, "barSampler")
+            var seen = {}
+            function distinct(what) {
+                verify(!seen[sampler.stateKey], what + ": key unchanged " + sampler.stateKey)
+                seen[sampler.stateKey] = true
+            }
+            seen[sampler.stateKey] = true
+            // The home page index leads the key (the home screen owns the writes to it).
+            verify(sampler.stateKey.indexOf(String(ShellState.homePage) + ":") === 0, sampler.stateKey)
+            ShellState.appLibraryOpen = true; distinct("App Library"); ShellState.appLibraryOpen = false
+            ShellState.searchOpen = true; distinct("search"); ShellState.searchOpen = false
+            ShellState.ncOpen = true; distinct("Notification Center"); ShellState.ncOpen = false
+            ShellState.ccOpen = true; distinct("Control Center"); ShellState.ccOpen = false
+            ShellState.locked = true; distinct("lock screen")
+            ShellState.locked = false
+            const dark = ShellState.darkMode
+            ShellState.darkMode = !dark; distinct("dark mode"); ShellState.darkMode = dark
+            ShellState.reset()
+            seen = {}; seen[sampler.stateKey] = true
+            const a = AppWindowModel.addMockWindow("org.example.one")
+            AppWindowModel.activate(a)
+            distinct("app in front")
+            const b = AppWindowModel.addMockWindow("org.example.two")
+            AppWindowModel.activate(b)
+            distinct("another app in front")
+        }
+
         function test_statusBarTurnsDarkOverLightWallpaper() {
             unlockNow()
             var wall = findChild(shell, "slot.wallpaper").item

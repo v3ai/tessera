@@ -3,6 +3,7 @@
 
 #include "readbackgate.h"
 
+#include <QDateTime>
 #include <QImage>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -79,6 +80,18 @@ void BackdropSampler::setStateKey(const QString &key)
         return;
     m_stateKey = key;
     Q_EMIT stateKeyChanged();
+    // The key is what decides what is under the region: a change is a request (a handler
+    // that ran before the key updated saw the old one).
+    request();
+}
+
+void BackdropSampler::setMemoryMs(int ms)
+{
+    ms = qMax(0, ms);
+    if (ms == m_memoryMs)
+        return;
+    m_memoryMs = ms;
+    Q_EMIT memoryMsChanged();
 }
 
 void BackdropSampler::invalidate()
@@ -93,11 +106,15 @@ void BackdropSampler::request()
             ReadbackGate::instance()->watch(item->window());
     }
     // Seen this combination of states before: what sits under the bar is the same.
-    const auto it = m_stateKey.isEmpty() ? m_known.end() : m_known.find(m_stateKey);
+    auto it = m_stateKey.isEmpty() ? m_known.end() : m_known.find(m_stateKey);
+    if (it != m_known.end() && QDateTime::currentMSecsSinceEpoch() - it->at > m_memoryMs) {
+        m_known.erase(it); // too old: the content may have changed on its own
+        it = m_known.end();
+    }
     if (it != m_known.end()) {
         m_soon.stop();
         m_settle.stop();
-        setLuminance(it.value());
+        setLuminance(it->luminance);
         return;
     }
     m_soon.start();
@@ -187,7 +204,7 @@ void BackdropSampler::finish(quint64 generation)
     const qreal l = compositeLuminance(layers, rects);
     setLuminance(l);
     if (!m_grabKey.isEmpty() && m_grabKey == m_stateKey)
-        m_known.insert(m_grabKey, qBound<qreal>(0, l, 1));
+        m_known.insert(m_grabKey, {qBound<qreal>(0, l, 1), QDateTime::currentMSecsSinceEpoch()});
     ++m_count;
     Q_EMIT busyChanged();
     Q_EMIT sampled();

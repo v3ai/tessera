@@ -53,6 +53,9 @@ class BackdropSampler : public QObject
     // result without a readback. Empty: no memory. Changing sources/region or calling
     // invalidate() forgets everything.
     Q_PROPERTY(QString stateKey READ stateKey WRITE setStateKey NOTIFY stateKeyChanged)
+    // How long a remembered result stays valid (ms): content under the bar (widgets, clocks,
+    // pages) changes without any shell state changing, so memory is short.
+    Q_PROPERTY(int memoryMs READ memoryMs WRITE setMemoryMs NOTIFY memoryMsChanged)
     // Readbacks issued so far (tests assert none happen during gestures).
     Q_PROPERTY(int grabCount READ grabCount NOTIFY sampled)
 
@@ -72,6 +75,8 @@ public:
     bool busy() const { return m_pending > 0 || m_waiting; }
     QString stateKey() const { return m_stateKey; }
     void setStateKey(const QString &key);
+    int memoryMs() const { return m_memoryMs; }
+    void setMemoryMs(int ms);
     int grabCount() const { return m_grabCount; }
     // Forget remembered results (wallpaper or appearance changed under the same state).
     Q_INVOKABLE void invalidate();
@@ -95,6 +100,7 @@ Q_SIGNALS:
     void settleDelayChanged();
     void busyChanged();
     void stateKeyChanged();
+    void memoryMsChanged();
     void sampled();
 
 private:
@@ -119,7 +125,9 @@ private:
     int m_grabCount = 0;
     QString m_stateKey;
     QString m_grabKey;               // stateKey at the time the grab started
-    QHash<QString, qreal> m_known;
+    struct Known { qreal luminance; qint64 at; };
+    QHash<QString, Known> m_known;
+    int m_memoryMs = 20000;
     QList<Pending> m_grabs;
     QTimer m_soon;
     QTimer m_settle;

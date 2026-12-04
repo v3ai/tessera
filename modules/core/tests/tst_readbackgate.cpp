@@ -28,6 +28,9 @@ private Q_SLOTS:
             Rectangle {
                 width: 100; height: 100; color: "red"
                 function run() { anim.restart() }
+                function loop() { spin.running = true }
+                function stop() { spin.running = false }
+                NumberAnimation on y { id: spin; running: false; from: 0; to: 20; duration: 100; loops: Animation.Infinite }
                 NumberAnimation on x { id: anim; running: false; from: 0; to: 20; duration: 400 }
             })", QUrl());
         m_box = qobject_cast<QQuickItem *>(c.create());
@@ -88,6 +91,61 @@ private Q_SLOTS:
         }
         QTRY_COMPARE_WITH_TIMEOUT(ran, 1, 5000);
         QVERIFY(t.elapsed() >= 400);
+    }
+
+    // An app that draws every frame never leaves 100 ms of rest: the readback runs anyway after
+    // maxWaitMs, and is counted as forced.
+    void continuousAnimationForcesAReadbackAfterTheMaxWait()
+    {
+        auto *g = ReadbackGate::instance();
+        QCOMPARE(g->maxWaitMs(), 1500);
+        int ran = 0;
+        QElapsedTimer t;
+        t.start();
+        QVERIFY(QMetaObject::invokeMethod(m_box, "loop"));
+        QTest::qWait(200);
+        QVERIFY(!g->idle());
+        g->runWhenIdle(QStringLiteral("c"), [&] { ++ran; });
+        QTest::qWait(1000);
+        QCOMPARE(ran, 0);
+        QCOMPARE(g->forcedCount(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(ran, 1, 3000);
+        QVERIFY(t.elapsed() >= 1500);
+        QVERIFY(t.elapsed() < 3000);
+        QCOMPARE(g->forcedCount(), 1);
+        QCOMPARE(g->violations(), 0); // forced is not a violation
+        QTest::qWait(1500);
+        QVERIFY(QMetaObject::invokeMethod(m_box, "stop"));
+    }
+
+    // A finger held down for 3 s: no forced readback (only the hard cap would release it).
+    void heldFingerIsNeverForcedBeforeTheHardCap()
+    {
+        auto *g = ReadbackGate::instance();
+        QVERIFY(QMetaObject::invokeMethod(m_box, "loop"));
+        int ran = 0;
+        QTest::mousePress(m_win, Qt::LeftButton, {}, QPoint(10, 10));
+        g->runWhenIdle(QStringLiteral("d"), [&] { ++ran; });
+        QTest::qWait(3000);
+        QCOMPARE(ran, 0);
+        QCOMPARE(g->forcedCount(), 0);
+        QCOMPARE(g->pending(), 1);
+        QVERIFY(QMetaObject::invokeMethod(m_box, "stop"));
+        QTest::mouseRelease(m_win, Qt::LeftButton, {}, QPoint(10, 10));
+        QTRY_COMPARE_WITH_TIMEOUT(ran, 1, 5000); // released: the waited time now allows it
+    }
+
+    void hardCapReleasesAStuckFinger()
+    {
+        auto *g = ReadbackGate::instance();
+        g->setHardCapMs(800);
+        int ran = 0;
+        QTest::mousePress(m_win, Qt::LeftButton, {}, QPoint(10, 10));
+        g->runWhenIdle(QStringLiteral("e"), [&] { ++ran; });
+        QTRY_COMPARE_WITH_TIMEOUT(ran, 1, 3000);
+        QCOMPARE(g->forcedCount(), 1);
+        QTest::mouseRelease(m_win, Qt::LeftButton, {}, QPoint(10, 10));
+        g->setHardCapMs(5000);
     }
 
     void sameKeyKeepsTheLatestCallback()

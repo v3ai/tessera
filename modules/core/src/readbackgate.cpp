@@ -51,6 +51,24 @@ void ReadbackGate::watch(QQuickWindow *window)
     m_lastActivity = nowMs();
 }
 
+void ReadbackGate::setMaxWaitMs(int ms)
+{
+    ms = qMax(0, ms);
+    if (ms == m_maxWaitMs)
+        return;
+    m_maxWaitMs = ms;
+    Q_EMIT limitsChanged();
+}
+
+void ReadbackGate::setHardCapMs(int ms)
+{
+    ms = qMax(0, ms);
+    if (ms == m_hardCapMs)
+        return;
+    m_hardCapMs = ms;
+    Q_EMIT limitsChanged();
+}
+
 void ReadbackGate::setQuietMs(int ms)
 {
     ms = qMax(0, ms);
@@ -124,7 +142,9 @@ void ReadbackGate::runWhenIdle(const QString &key, std::function<void()> fn)
     }
     if (!m_waiting.contains(key))
         m_order << key;
-    m_waiting.insert(key, std::move(fn));
+    // Re-queueing keeps the original time: the limit counts from the first request.
+    const qint64 queuedAt = m_waiting.contains(key) ? m_waiting.value(key).queuedAt : nowMs();
+    m_waiting.insert(key, {std::move(fn), queuedAt});
     if (!m_poll.isActive()) {
         m_lastPoll = nowMs();
         m_poll.start();
@@ -151,20 +171,36 @@ void ReadbackGate::poll()
     m_lastPoll = now;
     if (late)
         m_lastActivity = now;
-    if (!idle())
-        return;
+    bool forced = false;
+    if (!idle()) {
+        // Starvation: the oldest waiter has been held back long enough.
+        qint64 oldest = now;
+        for (const QString &k : std::as_const(m_order))
+            oldest = qMin(oldest, m_waiting.value(k).queuedAt);
+        const qint64 waited = now - oldest;
+        const bool allowed = m_down > 0 ? waited >= m_hardCapMs : waited >= m_maxWaitMs;
+        if (!allowed)
+            return;
+        forced = true;
+    }
     // One readback per poll: the next waits until the frame the first one caused is quiet.
     if (m_order.isEmpty()) {
         m_poll.stop();
         return;
     }
     const QString key = m_order.takeFirst();
-    const auto fn = m_waiting.take(key);
+    const Waiting w = m_waiting.take(key);
     if (m_waiting.isEmpty())
         m_poll.stop();
     Q_EMIT pendingChanged();
-    if (fn) {
-        fn();
+    if (w.fn) {
+        if (forced) {
+            ++m_forced;
+            Q_EMIT readbackCountChanged();
+        }
+        m_forcing = forced;
+        w.fn();
+        m_forcing = false;
         // The readback itself schedules a frame; stay quiet until that has settled.
         m_lastActivity = nowMs();
     }
@@ -173,7 +209,7 @@ void ReadbackGate::poll()
 void ReadbackGate::noteReadback()
 {
     ++m_count;
-    if (!idle())
+    if (!m_forcing && !idle())
         ++m_violations;
     Q_EMIT readbackCountChanged();
 }
@@ -185,6 +221,7 @@ void ReadbackGate::reset()
     m_poll.stop();
     m_count = 0;
     m_violations = 0;
+    m_forced = 0;
     Q_EMIT readbackCountChanged();
     Q_EMIT pendingChanged();
 }

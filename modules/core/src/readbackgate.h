@@ -44,6 +44,13 @@ class ReadbackGate : public QObject
     Q_PROPERTY(int readbackCount READ readbackCount NOTIFY readbackCountChanged)
     Q_PROPERTY(int violations READ violations NOTIFY readbackCountChanged)
     Q_PROPERTY(int pending READ pending NOTIFY pendingChanged)
+    // Starvation limits: a queued readback that waited `maxWaitMs` runs anyway (an app that draws
+    // every frame, a video, a long scroll never leaves 100 ms of rest), but never while a finger is
+    // down, unless it has waited `hardCapMs`.
+    Q_PROPERTY(int maxWaitMs READ maxWaitMs WRITE setMaxWaitMs NOTIFY limitsChanged)
+    Q_PROPERTY(int hardCapMs READ hardCapMs WRITE setHardCapMs NOTIFY limitsChanged)
+    // Readbacks that ran because of those limits (tests, diagnostics).
+    Q_PROPERTY(int forcedCount READ forcedCount NOTIFY readbackCountChanged)
 
 public:
     static ReadbackGate *instance();
@@ -57,6 +64,11 @@ public:
     void setQuietMs(int ms);
     int readbackCount() const { return m_count; }
     int violations() const { return m_violations; }
+    int maxWaitMs() const { return m_maxWaitMs; }
+    void setMaxWaitMs(int ms);
+    int hardCapMs() const { return m_hardCapMs; }
+    void setHardCapMs(int ms);
+    int forcedCount() const { return m_forced; }
     int pending() const { return int(m_waiting.size()); }
 
     // Run `fn` now when idle, else on the first idle poll. `key` dedupes (latest wins).
@@ -75,6 +87,7 @@ Q_SIGNALS:
     void quietMsChanged();
     void readbackCountChanged();
     void pendingChanged();
+    void limitsChanged();
 
 private:
     explicit ReadbackGate(QObject *parent = nullptr);
@@ -82,11 +95,19 @@ private:
     qint64 sinceActivity() const;
 
     QList<QPointer<QQuickWindow>> m_windows;
-    QHash<QString, std::function<void()>> m_waiting;
+    struct Waiting {
+        std::function<void()> fn;
+        qint64 queuedAt = 0;
+    };
+    QHash<QString, Waiting> m_waiting;
     QList<QString> m_order;
     QTimer m_poll;
     qint64 m_lastPoll = 0;
     int m_quietMs = 100;
+    int m_maxWaitMs = 1500;
+    int m_hardCapMs = 5000;
+    int m_forced = 0;
+    bool m_forcing = false;
     int m_down = 0;                          // fingers/buttons currently down
     int m_count = 0;
     int m_violations = 0;
