@@ -298,6 +298,7 @@ systemd 262, 7.4 GB RAM).
 | Change | File (installed as) | Why |
 |---|---|---|
 | Touch boost: `cpu.uclamp.min` 20 % for the session's cgroup | `50-tessera-tinydm.conf` (`/usr/lib/systemd/system/tinydm.service.d/50-tessera.conf`), `tessera-session-boost` (`/usr/libexec/tessera/`) | The kernel has no input boost. After idle, schedutil's load average starts near zero, so the first frames of a gesture can run on the idle clock for tens of milliseconds until it climbs (PELT half-life 32 ms). With uclamp (the kernel has `CONFIG_UCLAMP_TASK_GROUP=y`) any runnable thread of the compositor or an app counts as at least 20 % of the capacity scale: an A55 core then runs at roughly two thirds of its top clock instead of its lowest, and the scheduler places the thread on a core that fits. An idle session has no runnable threads, so it costs nothing at rest. The parent `system.slice` is raised too (a child's floor is capped by its parent's); its other services keep requesting 0. |
+| Interaction and launch boost: CPU `cpu.uclamp.min` 40 % while a finger is down, 60 % for up to 1.5 s of an app launch, GPU devfreq `min_freq` to the middle clock (565 MHz) meanwhile; everything restored at rest | `tessera-boostd.c` built to `/usr/libexec/tessera/tessera-boostd`, `tessera-boost.socket` / `tessera-boost.service` (`/usr/lib/systemd/system/`), `/etc/tessera/boost.conf`; shell side `shell/src/interactionboost.*` | The flat 20 % floor above still leaves the first frames of a gesture or launch at a low clock: schedutil climbs with a 32 ms half-life, and msm's GPU `simple_ondemand` looks at the load only every 25 ms (50 ms by default) and steps up one level per look. Pixel does the same in its power HAL: a LAUNCH hint sets top-app `uclamp.min` 612/1024 (60 %) for up to 5 s and touch boost lasts about 2 s; mainline Linux has no input boost (research and plan: `docs/PERF-ROADMAP.md`, P1). Design: the shell, running as the session user, sends one-line verbs (`launch`, `idle`, `touch`, `release`, `animating <ms>`) on `/run/tessera-boost.sock` (socket-activated, mode 0600, owner uid 10000 = the tinydm user); the helper, root, maps them to the fixed levels of `boost.conf` and never takes a path or a value from the client. Safety: every boost expires by itself (`TOUCH_MAX_MS`/`LAUNCH_MS`, hard cap 2 s, renewed by the shell every 0.8 s while a finger is down); the original values are put back when the last boost lapses, when the shell's connection closes (shell exit or crash), on stop/SIGTERM, and after a crash of the helper itself (`ExecStopPost=... --restore`, or its next start, from `/run/tessera-boost.state`); a boost never lowers a floor (never below the 20 % session floor or an already higher GPU `min_freq`); 8 clients and 64-byte lines at most, a client sending garbage is dropped. No helper (host, mock, OpenRC, socket disabled) means the shell's calls are no-ops. The effect on the phone is not measured yet: it needs the P2 hitch metrics (`perf.log`) on the device. |
 | `CPUWeight=400` for `tinydm.service` | same drop-in | When the CPUs are contended (apk and its triggers, mkinitfs, ...), the session (compositor + apps) gets four times the share of any other system service. Also enables the cpu controller that uclamp needs. Nothing is reniced: apps inherit the compositor's nice value, so a nice value would leak into them. |
 | `ManagedOOMPreference=avoid` for `tinydm.service` | same drop-in | postmarketOS turns on systemd-oomd for `system.slice` (kill above 80 % memory pressure). The session is one cgroup there; oomd now picks any other cgroup first. earlyoom is not installed. |
 | Transparent huge pages `always` -> `madvise` | `50-tessera-tuning.tmpfiles` (`/usr/lib/tmpfiles.d/50-tessera-tuning.conf`) | The FP4 kernel is built with THP `always`: every large anonymous mapping of tessera and of each app (190-340 MB RSS each on the first run, tessera 603 MB) is backed by 2 MB pages, zeroed in one go on first touch (stalls while apps start) and inflating resident memory. `madvise` is what most distributions use. |
@@ -356,7 +357,7 @@ counts, so they carry over, only their cost per event is 3-5 times higher on the
 | Backend timers running with the screen off | 2 (5 s brightness poll, 250 ms position) | 0 | `tst_idlewakeups` |
 | `wpctl` processes for 2 s of stream traffic | 2 | 0 | `tst_idlewakeups`, fake `pactl subscribe` |
 | Whole nested shell, 10 s idle on the home screen, music playing: frames/s screen on / off | - | 2.1 / 1.1 | `QSG_RENDER_TIMING=1`; the 1.1 left with the screen off is `Clock`'s 1 s timer, the same without music (core request) |
-| Touch boost, THP, devfreq, CPU weight, avahi, journald | - | - | device only, see below |
+| Touch boost, interaction/launch boost, THP, devfreq, CPU weight, avahi, journald | - | - | device only, see below |
 
 ### Check on the phone
 
@@ -403,6 +404,39 @@ systemd-analyze critical-chain tinydm.service
 top -b -n 2 -d 10 | head -30                                       # tessera ~0 %
 cat /sys/class/devfreq/3d00000.gpu/cur_freq                        # lowest clock, not 800 MHz
 ```
+
+### Interaction and launch boost: configure, disable, check
+
+Levels and limits are in `/etc/tessera/boost.conf` (documented in the file; `CPU_LAUNCH_PCT`,
+`LAUNCH_MS`, `CPU_TOUCH_PCT`, `TOUCH_MAX_MS`, `RELEASE_TAIL_MS`, `GPU_BOOST` = `mid` | `max` | `off` | Hz,
+`CGROUP`); after an edit `sudo systemctl restart tessera-boost.service`. Durations are capped at
+2000 ms and percentages at 100 in the helper, whatever the file says.
+
+```sh
+# Disable (shell calls become no-ops; nothing stays boosted)
+sudo systemctl disable --now tessera-boost.socket tessera-boost.service
+#   or only the shell side: TESSERA_BOOST_SOCKET=off in /etc/tessera/session.conf
+#   or only the GPU: GPU_BOOST=off in /etc/tessera/boost.conf; only the CPU: CPU_*_PCT=0
+
+# Check
+systemctl status tessera-boost.socket                       # listening on /run/tessera-boost.sock
+ls -l /run/tessera-boost.sock                               # srw------- <session user>
+journalctl -b -u tessera-boost                              # "ready: cpu 60/40 %, ... gpu yes"
+# While holding a finger on the screen (second ssh shell), floors rise, then fall ~0.3 s after release:
+watch -n 0.1 'cat /sys/fs/cgroup/system.slice/tinydm.service/cpu.uclamp.min /sys/class/devfreq/3d00000.gpu/min_freq'
+# At rest: 20.00 and the lowest GPU clock (253000000), /run/tessera-boost.state absent.
+# Launch an app: 60 for up to 1.5 s (less once the first frame is there). Clocks while scrolling:
+watch -n 0.2 cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq /sys/class/devfreq/3d00000.gpu/cur_freq
+# By hand (as the session user): printf 'touch\n' | nc -U /run/tessera-boost.sock   (lapses after 2 s)
+# Does it help? Compare hitch time and launch times in perf.log (P2) with TESSERA_BOOST_SOCKET=off.
+```
+
+If the session user is not uid 10000, give the socket to it: `systemctl edit tessera-boost.socket`,
+`[Socket]` with an empty `SocketUser=` and then `SocketUser=<name>`. The session's cgroup is
+assumed to be `system.slice/tinydm.service` like `tessera-session-boost` does; check
+`cat /proc/$(pidof tessera)/cgroup` and set `CGROUP=` if it differs. Tests:
+`sh packaging/pmos/tests/boostd_test.sh packaging/pmos/postmarketos-ui-tessera/tessera-boostd.c`
+(fake cgroup and devfreq tree; ctest `packaging.boostd`) and `shell.tst_interactionboost` (fake socket).
 
 To undo a change: `systemctl edit tinydm` (empty `ExecStartPost=` / `CPUWeight=`), an empty
 `/etc/tmpfiles.d/50-tessera-tuning.conf`, an empty `/etc/udev/rules.d/70-tessera.rules`

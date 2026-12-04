@@ -29,6 +29,7 @@
 #include <QtWaylandCompositor/QWaylandViewporter>
 
 #include "appmodel.h"
+#include "livesettings.h"
 #include "appprewarmer.h"
 #include "appsuspender.h"
 #include "appwindowmodel.h"
@@ -36,8 +37,10 @@
 #include "framethrottle.h"
 #include "hardwarekeys.h"
 #include "incubationcontroller.h"
+#include "interactionboost.h"
 #include "processreaper.h"
 #include "protocolversions.h"
+#include "renderlate.h"
 #include "serverdecoration.h"
 #include "textinputprimer.h"
 #include "session.h"
@@ -378,6 +381,19 @@ int main(int argc, char *argv[])
         qInfo("tessera: holding slots back: %s", qPrintable(entries.join(QLatin1Char(','))));
     }
     (new StartupTrace(&app))->shellCreated(outputWindow, shellRoot);
+    // Render late (developer.renderLate or TESSERA_RENDER_LATE=<margin ms>, default off):
+    // start frames just before the vblank (src/renderlate.h).
+    if (outputWindow) {
+        auto *renderLate = new RenderLate(outputWindow, &app);
+        bool envOn = false;
+        const double margin = RenderLate::marginFromEnvironment(qgetenv("TESSERA_RENDER_LATE"), &envOn);
+        if (margin > 0)
+            renderLate->setMarginMs(margin);
+        LiveSettings *live = LiveSettings::instance();
+        auto apply = [renderLate, live, envOn] { renderLate->setEnabled(envOn || live->renderLate()); };
+        QObject::connect(live, &LiveSettings::renderLateChanged, renderLate, apply);
+        apply();
+    }
     // Which GPU draws the shell, on the log once. A phone that fell back to a CPU rasteriser
     // (llvmpipe: the driver failed to load, or the environment asks for it) renders every frame
     // of the shell and of each app several times slower; nothing else looks wrong, so say it.
@@ -469,6 +485,15 @@ int main(int argc, char *argv[])
     if (const int grace = qEnvironmentVariableIntValue("TESSERA_REAP_GRACE_MS"); grace > 0)
         reaper->setGraceMs(grace); // tests
 
+    // CPU/GPU clock floors for the first frames of a touch and of an app launch: tells the boost
+    // helper (tessera-boostd, systemd images only) when a finger is down / a launch starts. No
+    // helper socket = nothing happens (src/interactionboost.h). TESSERA_BOOST_SOCKET=off disables.
+    if (compositor && !session->mock() && outputWindow) {
+        auto *boost = new InteractionBoost(InteractionBoost::defaultSocketPath(), &app);
+        boost->setObjectName(QStringLiteral("interactionBoost"));
+        boost->install(outputWindow);
+        boost->connectShell(ShellState::instance(), AppModel::instance());
+    }
     // Apps out of sight: opted-in ones are frozen after a while and continued when shown; under
     // memory pressure the least recently used one is closed (src/appsuspender.h).
     if (compositor && !session->mock()) {

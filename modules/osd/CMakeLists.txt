@@ -3,4 +3,6 @@
 tessera_module(osd
     URI Tessera.Osd
     DEPENDS Tessera.Core Tessera.Services
+    QT WaylandCompositor
+    LIBS Qt6::WaylandCompositor
 )

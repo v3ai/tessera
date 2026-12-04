@@ -616,6 +616,15 @@ QtObject {
         // total contact for which distance / time since the press stands in for a missing velocity slope.
         readonly property real reportMs: 16
         readonly property real grazeMaxMs: 100
+        // Touch resampling (TouchResampler): finger-following positions are read from the touch
+        // reports at (frame time - resampleOffsetMs); false = the newest report. Velocity is unaffected.
+        // Off in mock mode (tests, tessera-shot, dev runs): synthetic strokes have no device report
+        // timing, and tests assert the exact position under the finger. TESSERA_TOUCH_RESAMPLE=1/0
+        // forces it; tests set TouchTune.force = 1 (and back to -1). EdgeSwipeArea.resample
+        // overrides it per area.
+        readonly property bool resample: TouchTune.resample
+        readonly property real resampleOffsetMs: 5
+        readonly property real resampleMaxExtrapolationMs: 8
     }
     readonly property TEdge edge: TEdge { _statusBarHeight: theme.statusBarHeight }
 }

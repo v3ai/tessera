@@ -2,4 +2,7 @@
 # Called on install and upgrade (post-upgrade is a symlink to this file).
 # Keep the clock in sync whenever the phone is online (systemd-timesyncd).
 systemctl enable systemd-timesyncd.service >/dev/null 2>&1 || true
+# Keep the interaction and launch boost helper reachable (socket-activated, so it costs nothing
+# until the shell connects; packaging/pmos/README.md, "Interaction and launch boost").
+systemctl enable tessera-boost.socket >/dev/null 2>&1 || true
 exit 0
