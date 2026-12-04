@@ -1136,4 +1136,68 @@ TestCase {
         compare(find(m, "menuItem1"), null)
         m.dismiss()
     }
+
+    // ------------------------------------------------------------------ blur quality
+    Component {
+        id: materialComp
+        Item {
+            width: 393
+            height: 807
+            property alias src: src
+            property alias mat: mat
+            property alias backdrop: backdrop
+            Rectangle { id: src; anchors.fill: parent; color: "white" }
+            KitMaterial { id: mat; x: 20; y: 100; width: 300; height: 200; source: src }
+            Backdrop { id: backdrop; anchors.fill: parent; source: src }
+        }
+    }
+
+    // display.blurQuality: efficient (the default) captures at 0.5 texel per point, blurMax <= 32, not live.
+    function test_blurQualityEfficientIsTheDefault() {
+        compare(KitSettings.blurQuality, "efficient")
+        compare(KitTheme.blurQuality, "efficient")
+        const h = createTemporaryObject(materialComp, tc)
+        for (const m of [h.mat, h.backdrop]) {
+            verify(m.efficient)
+            verify(!m.captureLive)
+            verify(m.blurMax <= 32)
+            verify(m.captureTextureSize.width <= Math.ceil(m.width * 0.5))
+            verify(m.captureTextureSize.height <= Math.ceil(m.height * 0.5))
+            verify(m.captureTextureSize.width > 0)
+        }
+        compare(h.mat.captureTextureSize, Qt.size(150, 100))
+    }
+
+    // "full" keeps device resolution (textureSize 0 = source size), live capture and blurMax 48.
+    function test_blurQualityFullKeepsTheOldValues() {
+        KitSettings.setOverride("display.blurQuality", "full")
+        compare(KitTheme.blurQuality, "full")
+        const h = createTemporaryObject(materialComp, tc)
+        for (const m of [h.mat, h.backdrop]) {
+            verify(!m.efficient)
+            verify(m.captureLive)
+            compare(m.blurMax, 48)
+            compare(m.captureTextureSize, Qt.size(0, 0))
+        }
+        // back to efficient at runtime; unknown values count as efficient
+        KitSettings.setOverride("display.blurQuality", "bogus")
+        verify(h.mat.efficient)
+        verify(!h.mat.captureLive)
+    }
+
+    // Reduce Transparency still wins over both qualities: the solid colour, no blur.
+    function test_blurQualityReduceTransparencyStillSolid() {
+        const h = createTemporaryObject(materialComp, tc)
+        for (const q of ["efficient", "full"]) {
+            KitSettings.setOverride("display.blurQuality", q)
+            KitSettings.setOverride("accessibility.reduceTransparency", true)
+            verify(!h.mat.effects)
+            verify(!h.backdrop.effects)
+            compare(h.mat.captureItem, null)
+            const tint = find(h.backdrop, "backdropTint")
+            compare(tint.color.a, 1)
+            verify(Qt.colorEqual(tint.color, KitTheme.bg("secondary", true)))
+            KitSettings.setOverride("accessibility.reduceTransparency", false)
+        }
+    }
 }

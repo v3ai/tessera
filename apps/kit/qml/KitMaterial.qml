@@ -31,17 +31,50 @@ Item {
         return mapToItem(source, 0, 0, width, height)
     }
 
+    // Blur quality (display.blurQuality): "full" captures at device resolution every frame with
+    // blurMax 48; "efficient" (default) captures at KitTheme.blurTextureScale texels per point,
+    // blurMax <= 32 and only re-captures when the panel moved/resized (after it settles) or on
+    // a slow cadence (`refreshInterval`, ms; 0 = never), because what is behind a floating
+    // panel is normally static.
+    readonly property bool efficient: KitTheme.blurEfficient
+    property int refreshInterval: 250
+    readonly property size captureTextureSize: efficient ? Qt.size(Math.max(1, Math.ceil(width * KitTheme.blurTextureScale)),
+                                                                    Math.max(1, Math.ceil(height * KitTheme.blurTextureScale)))
+                                                          : Qt.size(0, 0)
+    readonly property int blurMax: efficient ? KitTheme.blurMaxEfficient : 48
+    readonly property bool captureLive: !efficient
+    readonly property Item captureItem: loader.item ? loader.item.capture : null
+
     Loader {
+        id: loader
         anchors.fill: parent
         active: root.effects && root.visible && root.width > 0 && root.height > 0
         sourceComponent: Item {
+            property alias capture: capture
             ShaderEffectSource {
                 id: capture
+                objectName: "kitMaterialCapture"
                 anchors.fill: parent
                 sourceItem: root.source
                 sourceRect: root._area
-                live: true
+                textureSize: root.captureTextureSize
+                live: root.captureLive
                 visible: false
+                Component.onCompleted: if (!live) scheduleUpdate()
+            }
+            // efficient: re-capture once the panel stops moving, and now and then in case the
+            // content behind it animates
+            Connections {
+                target: root
+                enabled: !root.captureLive
+                function on_AreaChanged() { settle.restart() }
+            }
+            Timer { id: settle; interval: 90; onTriggered: capture.scheduleUpdate() }
+            Timer {
+                interval: Math.max(50, root.refreshInterval)
+                running: !root.captureLive && root.refreshInterval > 0 && root.visible
+                repeat: true
+                onTriggered: capture.scheduleUpdate()
             }
             Rectangle {
                 id: mask
@@ -49,12 +82,13 @@ Item {
                 radius: root.radius
                 visible: false
                 layer.enabled: true
+                layer.textureSize: root.captureTextureSize
             }
             MultiEffect {
                 anchors.fill: parent
                 source: capture
                 blurEnabled: true
-                blurMax: 48
+                blurMax: root.blurMax
                 blur: 1.0
                 saturation: 0.35
                 maskEnabled: true

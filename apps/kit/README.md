@@ -83,7 +83,7 @@ screens/            Kit screenshots: foundations (text sizes, contrast, elevatio
 | `KitDragFilter` | C++ drag arbiter for sheets: decides once per gesture (`wants(dx, dy, x, y)`) whether to steal from child Flickables; `translation`, `velocity()`, `onStarted`, `onFinished(v)`. |
 | `KitTheme`, `KitMotion` | tokens and spring presets (singletons). |
 | `KitSpring`, `KitSpringBehavior` | gesture springs (`snapTo` while dragging, `animateTo(target, velocity?)` on release; without a velocity it uses `releaseVelocity()`, which is 0 when the finger rested > 80 ms) and a `Behavior`-style spring. |
-| `KitSettings`, `KitHaptics` | `dark`, `reduceMotion`, `darkOverride`, `reduceMotionOverride` (-1 / 0 / 1, same as the `reduceMotion` override), `instantAnimations`, `timeoutScale` (tests: TESSERA_TEST_TIMEOUT_SCALE, at least 1), `startupDone` (true 100 ms after the app's first frame is on screen: gate everything the first screen does not show on it, e.g. `Loader { active: visible || KitSettings.startupDone }`), `textStep`, `largerText`, `boldText`, `reduceTransparency`, `increaseContrast`, `buttonShapes`, `onOffLabels`, `differentiateWithoutColor`, `accent` (appearance.accent), `setOverride(key, value)`, `clearOverrides()`; `selection(source?)` (35 ms rate limit per source and after any haptic), `impact(style)`, `notification(type)`. |
+| `KitSettings`, `KitHaptics` | `dark`, `reduceMotion`, `darkOverride`, `reduceMotionOverride` (-1 / 0 / 1, same as the `reduceMotion` override), `instantAnimations`, `timeoutScale` (tests: TESSERA_TEST_TIMEOUT_SCALE, at least 1), `startupDone` (true 100 ms after the app's first frame is on screen: gate everything the first screen does not show on it, e.g. `Loader { active: visible || KitSettings.startupDone }`), `textStep`, `largerText`, `boldText`, `reduceTransparency`, `blurQuality` (display.blurQuality, `"efficient"` default or `"full"`), `increaseContrast`, `buttonShapes`, `onOffLabels`, `differentiateWithoutColor`, `accent` (appearance.accent), `setOverride(key, value)`, `clearOverrides()`; `selection(source?)` (35 ms rate limit per source and after any haptic), `impact(style)`, `notification(type)`. |
 | `Elevation` | attached: `Elevation.elevated` (set by `Overlay`); `KitTheme.bg(name, Elevation.elevated)` picks the lifted dark backgrounds. |
 
 The gallery (`apps/kitgallery`) shows every one of them; its screenshots are in
@@ -140,6 +140,18 @@ place and alerts/menus do not scale. Tests that want no animation at all set
   `gray` ... `gray6`, all with dark and Increase Contrast variants. `accentForeground` /
   `foregroundOn(color)` for text on tinted fills. `dim.modal` behind alerts and sheets.
 * Reduce transparency: `Backdrop` and bars draw opaque `chromeFill`.
+* Blur quality (`display.blurQuality`, read by `KitSettings.blurQuality`, exposed as `KitTheme.blurQuality` /
+  `blurEfficient`): `KitMaterial` and `Backdrop` blur a `ShaderEffectSource` capture of `source`.
+  `"full"` captures at device resolution, `live: true`, `blurMax: 48` (the original behaviour).
+  `"efficient"` (default) captures at `KitTheme.blurTextureScale` (0.5) texels per point
+  (`textureSize`), `blurMax: KitTheme.blurMaxEfficient` (32) and is not live: it captures once when the
+  panel appears, again 90 ms after the panel moved/resized (springs settle) or the backdrop resized, and
+  every `refreshInterval` ms (default 250, 0 = never) in case the content behind animates. The rounded
+  mask layer shares the capture's size. Reduce Transparency wins over both (solid colour, no capture).
+  The effective values are readable on the items (`efficient`, `captureLive`, `captureTextureSize`,
+  `blurMax`, `captureItem`). `KitLoupe` (magnifier) and the `ContextMenu` source preview are
+  live copies, not blurs, and stay live. `KitButton` glass has no `source`, so it never captures.
+  `screens/scenes/Blur.qml` is the measurement scene (`blur-full-*.png` / `blur-efficient-*.png`).
 * Shape: `KitTheme.radius.*` (`groupedCard`, `alert`, `menu`, `button`, `iconTile`, `capsule(h)`,
   `concentric(outer, inset, fallback)`), `hairline` (one device pixel), `safeTop` / `safeBottom` (the window's safe-area insets: 0 / 34 in a plain window, the
   shell's under Tessera, e.g. 41 / 32 units on the FP4; bottom 0 while the keyboard is up).
