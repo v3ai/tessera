@@ -441,6 +441,30 @@ release image when the kernel or libcamera version changed. On the phone,
 `/usr/share/tessera/camera/fp4-camera-check.sh` (from `tessera-app-camera`, which also pulls
 `libcamera-tools` and `gstreamer-tools` for it) checks the same stack live.
 
+## Voice assistant: sherpa-onnx and tessera-voice-models
+
+Vera's assistant (modules/voice; its README "Engine" has the choices, licences and
+measurements) does speech recognition, the "Hey Vera" wake phrase and the spoken replies on the
+phone. Two more source packages, both pulled in by `postmarketos-ui-tessera`:
+
+- `sherpa-onnx/` - sherpa-onnx 2.0.3 (k2-fsa, Apache-2.0), only the C API shared library,
+  built against Alpine's `onnxruntime` (community, 1.30) instead of the prebuilt one its cmake
+  would download. Alpine does not package it. Its fetched C++ dependencies are `source=` entries
+  with sha512 sums (their sha256 equal the ones in sherpa-onnx's `cmake/*.cmake`) copied to
+  `$builddir/build/`, where its cmake looks first, so the build needs no network. The library is
+  installed as `libsherpa-onnx-c-api.so.2` (it has no SONAME; the bare `.so` goes to `-dev`);
+  the shell loads it with dlopen, so `tessera` does not depend on it.
+- `tessera-voice-models/` (noarch, ~99 MB installed, ~110 MB download): the models in
+  `/usr/share/tessera/voice/{asr-zipformer-en,kws-zipformer-en,tts-piper-en}/` fetched from pinned
+  Hugging Face commits / GitHub release assets (sha512), plus `kws-keywords.txt` (the wake
+  phrase as sentencepiece tokens) and `LICENSE-models.txt` (sources and licences). It depends on
+  `espeak-ng` (Alpine community), which phonemizes the text for the voice.
+
+`tessera` gained `qt6-qtmultimedia` + `qt6-qtmultimedia-gstreamer` (microphone and speaker
+through Qt Multimedia). `build-local.sh` stages and builds the two new packages too.
+Not verified here (no aarch64 chroot): a pmbootstrap build of `sherpa-onnx` against Alpine's
+onnxruntime 1.30 (sherpa-onnx 2.0.3 was built and tested on x86_64 against its own 1.28.2).
+
 ## Build for aarch64 (Fairphone 4)
 
 Prerequisite: an initialised pmbootstrap (`pmbootstrap init`, device

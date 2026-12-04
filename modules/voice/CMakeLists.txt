@@ -4,6 +4,6 @@ tessera_module(voice
     URI Tessera.Voice
     SINGLETONS VeraTokens.qml
     DEPENDS Tessera.Core Tessera.Services
-    QT DBus
-    LIBS Qt6::DBus
+    QT DBus Multimedia
+    LIBS Qt6::DBus Qt6::Multimedia
 )

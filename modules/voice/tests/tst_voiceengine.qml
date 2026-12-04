@@ -82,4 +82,24 @@ TestCase {
         compare(VoiceEngine.spokenCount(), n + 1)
         compare(VoiceEngine.lastSpoken(), "It is ten thirty")
     }
+
+    // The mock can pretend there is no engine (assistant tests), and back.
+    function test_mockSetAvailable() {
+        VoiceEngine.wakeWordEnabled = true
+        verify(VoiceEngine.wakeWordActive)
+        VoiceEngine.mockUtterance("call mom")
+        VoiceEngine.startListening("button")
+        compare(VoiceEngine.state, "listening")
+        VoiceEngine.mockSetAvailable(false, "No speech engine")
+        verify(!VoiceEngine.available)
+        compare(VoiceEngine.errorString, "No speech engine")
+        compare(VoiceEngine.state, "idle")
+        verify(!VoiceEngine.wakeWordActive)
+        VoiceEngine.startListening("button")
+        compare(VoiceEngine.state, "idle")
+        VoiceEngine.mockSetAvailable(true)
+        verify(VoiceEngine.available)
+        compare(VoiceEngine.errorString, "")
+        verify(VoiceEngine.wakeWordActive)
+    }
 }

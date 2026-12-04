@@ -2,7 +2,7 @@
 maintainer="Tessera developers <tessera@example.invalid>"
 pkgname=tessera
 pkgver=0.1.0
-pkgrel=4
+pkgrel=5
 pkgdesc="Touch-first phone shell and Wayland compositor (Qt 6)"
 url="https://example.invalid/tessera" # placeholder until the project is published
 arch="all"
@@ -26,6 +26,8 @@ depends="
 	mesa-gbm
 	mesa-gles
 	qt6-qtdeclarative
+	qt6-qtmultimedia
+	qt6-qtmultimedia-gstreamer
 	qt6-qtsensors
 	qt6-qtshadertools
 	qt6-qtsvg
@@ -38,6 +40,10 @@ depends="
 # xwayland, xwayland-satellite: X11 apps. tessera starts the satellite on demand
 #   (and tessera-xwayland.service steps aside); without the binary the feature
 #   stays off and Wayland apps are unaffected.
+# qt6-qtmultimedia(-gstreamer): Tessera.Voice records the microphone (QAudioSource, PipeWire) and
+# plays the assistant's voice. Its speech engine (sherpa-onnx, espeak-ng and the models in
+# tessera-voice-models) is loaded at run time and only recommended by postmarketos-ui-tessera:
+# without it the assistant reports "speech recognition is not installed".
 # Shared libraries (so:) are added automatically. The D-Bus services the shell
 # talks to (NetworkManager, ModemManager, BlueZ, upower, ...) are pulled in by
 # postmarketos-ui-tessera; without them the matching features report

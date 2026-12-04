@@ -19,6 +19,8 @@
 
 class QQmlEngine;
 class QJSEngine;
+class QThread;
+class EngineWorker;
 
 class VoiceEngine : public QObject
 {
@@ -67,6 +69,9 @@ public:
 
     // Mock backend (tests, TESSERA_MOCK): the next or current listen hears `text` (word by word).
     Q_INVOKABLE void mockUtterance(const QString &text);
+    // Mock backend only (no-op elsewhere): the engine becomes (un)available with this errorString,
+    // e.g. to test the assistant without a speech engine. Cancels a running listen or speech.
+    Q_INVOKABLE void mockSetAvailable(bool available, const QString &error = QString());
     // Mock backend: as if "Hey Vera" was heard (only while wakeWordActive).
     Q_INVOKABLE void mockWakeWord();
     // Number of speak() calls and the last text (tests).
@@ -97,6 +102,12 @@ private:
     void mockStep();
     void finishListening();
 
+    // Real engine (sherpa-onnx; see README.md "Engine"): everything heavy runs in m_worker's thread.
+    void startRealEngine(const QString &modelsRoot);
+    void syncWorkerWake();
+    void fail(const QString &message);
+    void shutdownWorker();
+
     QString m_backend = QStringLiteral("mock");
     bool m_available = true;
     QString m_state = QStringLiteral("idle");
@@ -113,4 +124,10 @@ private:
     int m_mockIndex = 0;
     QTimer m_mockTimer;
     QTimer m_speakTimer;
+
+    // real engine
+    EngineWorker *m_worker = nullptr;
+    QThread *m_thread = nullptr;
+    bool m_wakeSupported = true; // the models offer a wake phrase detector
+    bool m_lastWakeSync = false;
 };
