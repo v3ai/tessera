@@ -107,6 +107,26 @@ Item {
 
         // ------------------------------------------------------------------ K2 view + layouts
 
+        // The blur is not drawn while the panel slides (it smeared what moves behind it): the
+        // glass mix is 0 during the whole slide, in both directions, and 1 once it rests.
+        function test_glassStillWhileSliding() {
+            compare(view.settled, true)
+            compare(view.glassMix, 1)
+            keyboard.previewVisible = false
+            tryVerify(function() { return !view.settled }, 1000 * Session.timeoutScale, "hiding slide started")
+            compare(view.glassMix, 0)
+            var flat = findChild(view, "keyboardFlatGlass")
+            verify(flat)
+            compare(flat.visible, view.blurred)
+            tryVerify(function() { return !view.visible }, 3000 * Session.timeoutScale, "slid off")
+            keyboard.previewVisible = true
+            tryVerify(function() { return view.visible && !view.settled }, 1000 * Session.timeoutScale, "show slide started")
+            compare(view.glassMix, 0)
+            tryVerify(function() { return view.settled }, 3000 * Session.timeoutScale, "slide ended")
+            tryCompare(view, "glassMix", 1, 2000 * Session.timeoutScale)
+            compare(flat.visible, false)
+        }
+
         function test_hiddenUntilNeeded() {
             keyboard.previewVisible = false
             tryCompare(keyboard, "presented", false, 3000 * Session.timeoutScale)

@@ -490,6 +490,8 @@ Item {
         y: root._warmDraw ? root.height + Theme.spacing.xxl
                           : root.height - height + (height + Theme.spacing.xxl) * slide.value
         opacity: root._warmDraw ? 1 : root._fade
+        // Warm-up draws at rest (below the screen) so the blur's pipelines get built.
+        settled: root._warmDraw || (!slide.running && !heightSpring.running)
         visible: root._warmDraw || (slide.value < 0.999 && opacity > 0.001)
     }
 

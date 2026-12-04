@@ -97,6 +97,30 @@ Item {
     }
     // Trackpad: labels, candidates and glyphs fade out, key fills fade into the panel tint.
     property real contentOpacity: engine && engine.trackpadActive ? 0 : 1
+
+    // ---- glass: the blur is not drawn while the panel moves (slide, height change). A live
+    // capture follows the panel's rect, but what is behind changes in the same frames (the app
+    // makes room, the dock fades) and the blurred copy of it smeared coloured blobs under the
+    // keys. In motion a flat tint (KbStyle.panelFlatTint) is drawn; once the panel rests the
+    // blur fades in over it (glassMix 0 -> 1). Reduce Transparency and the software renderer
+    // have no blur: the Material is flat there and always shown.
+    property bool settled: true
+    readonly property bool blurred: material.effectsAvailable
+    readonly property real glassMix: glassSpring.value
+    SpringValue {
+        id: glassSpring
+        preset: KbMotion.glass
+        epsilon: 0.01
+        Component.onCompleted: snapTo(view.settled ? 1 : 0)
+    }
+    onSettledChanged: {
+        if (settled)
+            glassSpring.animateTo(1, 0)
+        else
+            glassSpring.snapTo(0)       // the flat tint covers at once
+    }
+    // Local blur parameters (to follow a LiveSettings.blurQuality later).
+    readonly property real glassBlur: material.spec.blur
     Behavior on contentOpacity { SpringBehavior { preset: KbMotion.trackpad; epsilon: 0.005 } }
 
     // ---- panel: rounded top corners, square bottom (the display mask rounds those)
@@ -113,7 +137,20 @@ Item {
             // page's band), or directly the first row of keys.
             radius: view.engine && view.engine.keyAreaTop > 0 ? KbStyle.panelRadius : KbStyle.panelRadiusCompact
             kind: "chrome"
+            blur: view.glassBlur
             tint: effectsAvailable ? KbStyle.panelTint : KbStyle.panelFallback
+            // Hidden while moving: no capture, no blur (Material drops its source when hidden).
+            visible: !view.blurred || view.glassMix > 0.001
+            strength: view.blurred ? view.glassMix : 1
+        }
+        Rectangle {
+            objectName: "keyboardFlatGlass"
+            visible: view.blurred && view.glassMix < 0.999
+            width: material.width
+            height: material.height
+            radius: material.radius
+            color: KbStyle.panelFlatTint
+            opacity: 1 - view.glassMix
         }
     }
 
