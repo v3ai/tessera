@@ -250,7 +250,10 @@ Item {
 
         onActiveChanged: {
             if (active) {
-                if (root._latePress && !root._lateOk(centroid, true)) {
+                // pressWatch already proved the stroke in time (_lateGo); the claim comes one report
+                // later, possibly past the window, and must not re-judge it: by now the grab is
+                // taken and a reject would strand the touch. Backstop only for an unproven claim.
+                if (root._latePress && !root._lateGo && !root._lateOk(centroid, true)) {
                     root._rejected = true
                     return
                 }

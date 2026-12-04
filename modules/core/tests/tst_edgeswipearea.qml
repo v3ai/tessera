@@ -186,6 +186,37 @@ Item {
             fuzzyCompare(late.distance, 72, 1)
             mouseRelease(root, 100, y0 - 72, Qt.LeftButton, Qt.NoModifier, 10)
         }
+        // Real touch arrives once per frame (16 ms at 60 Hz, 33 ms on a slow frame): a stroke that
+        // reaches 30 pt inside the window is claimed on the NEXT report, which may already be past
+        // the window. It must still start; and no stroke may cancel the app's touch without
+        // starting the gesture.
+        function test_lateStartAtFrameRate_data() {
+            return [
+                { tag: "625 pt/s, 16 ms reports", step: 10, ms: 16, n: 10, starts: true },
+                { tag: "900 pt/s, 16 ms reports", step: 15, ms: 16, n: 8, starts: true },
+                { tag: "1000 pt/s, 30 ms reports", step: 30, ms: 30, n: 5, starts: true },
+                { tag: "1500 pt/s, 33 ms (slow frame)", step: 50, ms: 33, n: 5, starts: true },
+                { tag: "750 pt/s, 8 ms reports", step: 6, ms: 8, n: 20, starts: true },
+                { tag: "600 pt/s, 20 ms reports", step: 12, ms: 20, n: 8, starts: false },
+                { tag: "500 pt/s, 16 ms reports", step: 8, ms: 16, n: 10, starts: false }
+            ]
+        }
+        function test_lateStartAtFrameRate(d) {
+            late.enabled = true
+            resetUnder(); lateStartedSpy.clear()
+            var y0 = root.height - 45
+            mousePress(root, 100, y0)
+            for (var i = 1; i <= d.n; ++i) mouseMove(root, 100, y0 - i * d.step, d.ms)
+            mouseRelease(root, 100, y0 - d.n * d.step, Qt.LeftButton, Qt.NoModifier, d.ms)
+            verify(lateStartedSpy.count === 1 || under.cancels === 0, "touch taken without a gesture")
+            if (d.starts) {
+                compare(lateStartedSpy.count, 1)
+            } else {
+                compare(lateStartedSpy.count, 0)
+                compare(under.cancels, 0)
+                verify(under.gotRelease)
+            }
+        }
         function test_lateStartTapIsNotAGesture() {
             late.enabled = true
             lateStartedSpy.clear()
