@@ -329,6 +329,7 @@ QtObject {
     readonly property real blurTexScale: blurEfficient ? 0.5 : 1.0
     readonly property bool blurSnapshot: blurEfficient
     readonly property int blurSnapshotInterval: 2000
+    readonly property int blurSettleMs: 350     // re-capture this long after the underlay last changed
     // Texture size for capturing an item of w x h points that is blurred anyway.
     function blurTexSize(w, h) { return Qt.size(Math.max(1, Math.ceil(w * blurTexScale)), Math.max(1, Math.ceil(h * blurTexScale))) }
     // Increase Contrast border of materials (one hairline inside the shape).

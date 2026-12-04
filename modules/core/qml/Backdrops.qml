@@ -33,6 +33,26 @@ QtObject {
     signal underlayInvalidated()
     function invalidateUnderlay() { underlayInvalidated() }
 
+    // The underlay changes in ways a veil shows: a window opens, closes or comes to the front,
+    // the Home Screen page changes. Re-capture once the transition has settled
+    // (Theme.blurSettleMs after the last change), so an open Control Center or app switcher
+    // does not show the old screen until the next periodic snapshot.
+    property Timer _settle: Timer {
+        interval: Theme.blurSettleMs
+        onTriggered: backdrops.invalidateUnderlay()
+    }
+    function _underlayChanged() { if (Theme.blurSnapshot && underlayUsers > 0) _settle.restart() }
+    property Connections _windows: Connections {
+        target: AppWindowModel
+        function onCountChanged() { backdrops._underlayChanged() }
+        function onActiveChanged() { backdrops._underlayChanged() }
+    }
+    property Connections _shell: Connections {
+        target: ShellState
+        function onHomePageChanged() { backdrops._underlayChanged() }
+        function onAppVisibleChanged() { backdrops._underlayChanged() }
+    }
+
     // Number of shared blurs alive (tests, diagnostics).
     readonly property int sharedBlurCount: _count
     property int _count: 0

@@ -71,6 +71,8 @@ Item {
         name: "notificationcenter-close"
         z: 1   // above the sheet: sees the press first, so the sheet's drag blocker cannot beat it
         edge: EdgeSwipeArea.BottomEdge
+        // Thumbs coming off the bezel are first seen above the 30 pt strip (see EdgeSwipeArea).
+        lateZone: ShellState.keyboardVisible ? 0 : Theme.edge.lateZone
         travel: root.travel
         enabled: ShellState.ncOpen && !ShellState.locked
         onMoved: {

@@ -308,4 +308,31 @@ TestCase {
         ExternalSettings.removeJson("usage")
         tryVerify(() => AppModel.launchCount("org.tessera.test") === 0, within)
     }
+
+    // Efficient blur snapshots the underlay: a change behind an open veil (here the Home Screen
+    // page) re-captures it once, Theme.blurSettleMs after the last change; nothing while no
+    // veil uses the underlay.
+    SignalSpy { id: invalidatedSpy; target: Backdrops; signalName: "underlayInvalidated" }
+    function test_underlaySnapshotRefreshesAfterChanges() {
+        verify(Theme.blurSnapshot)
+        const users = Backdrops.underlayUsers
+        try {
+            Backdrops.underlayUsers = 1
+            invalidatedSpy.clear()
+            ShellState.homePage = 1
+            ShellState.homePage = 2        // a burst of changes: one refresh
+            compare(invalidatedSpy.count, 0)
+            tryCompare(invalidatedSpy, "count", 1, Theme.blurSettleMs + 1000)
+            wait(Theme.blurSettleMs + 100)
+            compare(invalidatedSpy.count, 1)
+
+            Backdrops.underlayUsers = 0
+            invalidatedSpy.clear()
+            ShellState.homePage = 0
+            wait(Theme.blurSettleMs + 200)
+            compare(invalidatedSpy.count, 0)
+        } finally {
+            Backdrops.underlayUsers = users
+        }
+    }
 }
