@@ -71,7 +71,7 @@ static const struct { const char *key, *def; } defaults[] = {
     {"LAUNCH_MS", "1500"},
     {"TOUCH_MAX_MS", "2000"},
     {"RELEASE_TAIL_MS", "300"},
-    {"GPU_BOOST", "mid"},
+    {"GPU_BOOST", "off"},
     {"CGROUP", "/system.slice/tinydm.service"},
     {"CGROUP_FS", "/sys/fs/cgroup"},
     {"DEVFREQ_DIR", "/sys/class/devfreq"},

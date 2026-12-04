@@ -40,7 +40,7 @@ start() { # extra TESSERA_BOOST_* assignments in "$@"
     rm -f "$sock"
     env TESSERA_BOOST_CONF=/nonexistent TESSERA_BOOST_CGROUP_FS="$cg" TESSERA_BOOST_DEVFREQ_DIR="$dev" \
         TESSERA_BOOST_SOCKET="$sock" TESSERA_BOOST_STATE_FILE="$state" \
-        TESSERA_BOOST_SHELL_EXE="$pyexe" TESSERA_BOOST_UID="$me" "$@" "$tmp/boostd" 2>"$tmp/log" &
+        TESSERA_BOOST_SHELL_EXE="$pyexe" TESSERA_BOOST_UID="$me" TESSERA_BOOST_GPU_BOOST=mid "$@" "$tmp/boostd" 2>"$tmp/log" &
     pid=$!
     n=0
     while [ ! -S "$sock" ] && [ $n -lt 100 ]; do sleep 0.05; n=$((n + 1)); done
