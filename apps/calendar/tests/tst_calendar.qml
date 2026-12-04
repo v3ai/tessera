@@ -52,6 +52,8 @@ TestCase {
         const nav = createTemporaryObject(stackComp, tc)
         verify(nav)
         wait(300)
+        // The day and year views (not on screen at start) are built right after the first frame.
+        tryVerify(() => findChild(nav, "yearView") !== null && findChild(nav, "dayView") !== null, 5000)
         return nav
     }
     // the on-screen cell of a date in the month grid
@@ -88,10 +90,23 @@ TestCase {
 
     // Performance guard: the hidden year overview starts at this year without building every
     // year since 1970 (that cost ~450 ms and 150 MB at start).
+    // Start-up guard: only the month view is part of the first frame.
+    function test_firstFrameBuildsOnlyTheMonth() {
+        KitSettings.restartStartup()
+        const nav = createTemporaryObject(stackComp, tc)
+        verify(nav)
+        compare(findChild(nav, "yearView"), null)
+        compare(findChild(nav, "dayView"), null)
+        compare(findAll(nav, "miniTitle").length, 0)
+        verify(findAll(nav, "dayDisc").length > 0)
+        tryVerify(() => findChild(nav, "yearView") !== null, 5000)
+    }
+
     function test_yearViewBuildsOnlyYearsNearToday() {
         const nav = create()
+        // Not on screen at start: built in the background after the first frame.
+        tryVerify(() => findAll(nav, "miniTitle").length > 0, 5000)
         const minis = findAll(nav, "miniTitle")
-        verify(minis.length > 0)
         verify(minis.length <= 6 * 12, "mini months built: " + minis.length)
         const years = {}
         for (let i = 0; i < minis.length; ++i)

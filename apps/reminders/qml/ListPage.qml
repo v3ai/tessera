@@ -63,7 +63,7 @@ Page {
         showList: !page.custom
         allowAdd: page.filter !== "completed"
         emptyMessage: page.emptyMessage
-        onOpenDetails: (id) => details.open(id)
+        onOpenDetails: (id) => _details().open(id)
         onAddRequested: (t) => {
             const extra = {}
             if (page.filter === "today")
@@ -74,13 +74,33 @@ Page {
         }
     }
 
-    DetailsSheet {
-        id: details
-        anchors.fill: parent
+    // Not part of the first screen: built right after the app's first frame, or at the first use.
+    function _details() {
+        detailsLoader.active = true
+        return detailsLoader.item
     }
-    ListEditor {
-        id: editor
+    Loader {
+        id: detailsLoader
         anchors.fill: parent
+        active: KitSettings.startupDone
+        sourceComponent: DetailsSheet {
+            id: details
+            anchors.fill: parent
+        }
+    }
+    // Not part of the first screen: built right after the app's first frame, or at the first use.
+    function _editor() {
+        editorLoader.active = true
+        return editorLoader.item
+    }
+    Loader {
+        id: editorLoader
+        anchors.fill: parent
+        active: KitSettings.startupDone
+        sourceComponent: ListEditor {
+            id: editor
+            anchors.fill: parent
+        }
     }
     ActionSheet {
         id: more
@@ -95,7 +115,7 @@ Page {
             if (act === "toggle")
                 rlv.showCompleted = !rlv.showCompleted
             else if (act === "info")
-                editor.open(page.listId)
+                _editor().open(page.listId)
             else if (act === "clear")
                 Reminders.clearCompleted(page.custom ? page.listId : "")
             else

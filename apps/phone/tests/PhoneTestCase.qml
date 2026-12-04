@@ -59,6 +59,8 @@ TestCase {
         r.engine.mockDelay = 20
         current = r
         wait(80)            // first polish pass
+        // The tabs that are not on screen are built one by one after the first frame.
+        tryCompare(r, "_built", 4, 5000)
         return r
     }
     function openTab(r, i) {

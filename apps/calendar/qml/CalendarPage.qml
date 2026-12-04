@@ -23,6 +23,29 @@ Page {
         Component.onCompleted: snapTo(page.mode)
     }
 
+    // The year overview and the day timeline are not on screen at start (the app opens on the
+    // month): they are built one after the other shortly after the first frame, or at once
+    // when the user gets there first. Building them up front cost more than the month itself.
+    function _year() {
+        yearLoader.active = true
+        return yearLoader.item
+    }
+    function _day() {
+        dayLoader.active = true
+        return dayLoader.item
+    }
+    Timer {
+        interval: 150
+        repeat: true
+        running: KitSettings.startupDone && !yearLoader.active
+        onTriggered: {
+            if (!dayLoader.active)
+                dayLoader.active = true
+            else
+                yearLoader.active = true
+        }
+    }
+
     // ---- navigation between levels
     function _origin(p) { zoomOx = p.x; zoomOy = p.y }
     function openMonth(y, m, origin) {
@@ -35,8 +58,8 @@ Page {
     }
     function openDay(d, origin) {
         selected = H.startOfDay(d)
-        dayView.resetScroll()
-        dayView.showDate(selected)
+        _day().resetScroll()
+        _day().showDate(selected)
         _origin(origin)
         mode = 2
         lvl.animateTo(2)
@@ -49,8 +72,8 @@ Page {
             mode = 1
             lvl.animateTo(1)
         } else if (mode === 1) {
-            yearView.showMonth(selected.getFullYear(), selected.getMonth())
-            _origin(yearView.monthCenter(selected.getFullYear(), selected.getMonth()))
+            _year().showMonth(selected.getFullYear(), selected.getMonth())
+            _origin(_year().monthCenter(selected.getFullYear(), selected.getMonth()))
             mode = 0
             lvl.animateTo(0)
         }
@@ -59,9 +82,9 @@ Page {
         KitHaptics.impact(KitHaptics.Light)
         const t = H.startOfDay(CalendarStore.now)
         if (mode === 0)
-            yearView.animateToYear(t.getFullYear())
+            _year().animateToYear(t.getFullYear())
         if (mode === 2)
-            dayView.resetScroll()
+            _day().resetScroll()
         selected = t
     }
     function openEvent(occ, day) {
@@ -92,7 +115,7 @@ Page {
         objectName: "addButton"
         tint: KitTheme.red
         iconName: "plus"
-        onClicked: editor.openNew(page.mode === 0 ? CalendarStore.now : page.selected)
+        onClicked: _editor().openNew(page.mode === 0 ? CalendarStore.now : page.selected)
     }
 
     // ---- the three zoom levels
@@ -121,11 +144,15 @@ Page {
         ZoomLayer {
             zoomLevel: 0
             anchors.fill: parent
-            YearView {
-                id: yearView
+            Loader {
+                id: yearLoader
                 anchors.fill: parent
-                Component.onCompleted: showMonth(page.selected.getFullYear(), page.selected.getMonth())
-                onMonthPicked: (y, m, origin) => page.openMonth(y, m, origin)
+                active: false
+                // Positioned once the Loader has given it its size.
+                onLoaded: item.showMonth(page.selected.getFullYear(), page.selected.getMonth())
+                sourceComponent: YearView {
+                    onMonthPicked: (y, m, origin) => page.openMonth(y, m, origin)
+                }
             }
         }
         ZoomLayer {
@@ -148,16 +175,19 @@ Page {
         ZoomLayer {
             zoomLevel: 2
             anchors.fill: parent
-            DayView {
-                id: dayView
+            Loader {
+                id: dayLoader
                 anchors.fill: parent
-                selected: page.selected
-                Component.onCompleted: resetScroll()
-                onSelectRequested: (d) => page.selected = H.startOfDay(d)
-                onEventClicked: (occ, day) => page.openEvent(occ, day)
-                onEventLongPressed: (occ, day, src, x, y) => {
-                    page.pendingOcc = occ
-                    ctxMenu.popupFrom(src, x, y)
+                active: false
+                onLoaded: item.resetScroll()
+                sourceComponent: DayView {
+                    selected: page.selected
+                    onSelectRequested: (d) => page.selected = H.startOfDay(d)
+                    onEventClicked: (occ, day) => page.openEvent(occ, day)
+                    onEventLongPressed: (occ, day, src, x, y) => {
+                        page.pendingOcc = occ
+                        ctxMenu.popupFrom(src, x, y)
+                    }
                 }
             }
         }
@@ -200,15 +230,25 @@ Page {
     }
 
     // ---- overlays
-    EventEditor {
-        id: editor
+    // Not part of the first screen: built right after the app's first frame, or at the first use.
+    function _editor() {
+        editorLoader.active = true
+        return editorLoader.item
+    }
+    Loader {
+        id: editorLoader
         anchors.fill: parent
-        onSaved: (uid) => {
-            const e = CalendarStore.eventData(uid)
-            if (e.start)
-                page.selected = H.startOfDay(e.start)
+        active: KitSettings.startupDone
+        sourceComponent: EventEditor {
+            id: editor
+            anchors.fill: parent
+            onSaved: (uid) => {
+                const e = CalendarStore.eventData(uid)
+                if (e.start)
+                    page.selected = H.startOfDay(e.start)
+            }
+            onDeleteRequested: editor.dismiss()
         }
-        onDeleteRequested: editor.dismiss()
     }
     CalendarsSheet {
         id: calendarsSheet
@@ -223,7 +263,7 @@ Page {
             if (!page.pendingOcc)
                 return
             if (i === 0)
-                editor.openEdit(page.pendingOcc.uid)
+                _editor().openEdit(page.pendingOcc.uid)
             else
                 page.requestDelete(page.pendingOcc)
         }

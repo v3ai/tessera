@@ -44,10 +44,16 @@ Item {
             fade.snapTo(0)
             fade.animateTo(1)
         }
-        if (visible)
+        if (visible) {
             _shownOnce = true
+            _built = true
+        }
     }
-    Component.onCompleted: _shownOnce = visible
+    Component.onCompleted: {
+        _shownOnce = visible
+        if (visible)
+            _built = true
+    }
     KitSpring {
         id: fade
         preset: KitMotion.smooth
@@ -55,81 +61,88 @@ Item {
         value: 1
     }
 
-    Column {
+    // The content is built when the state is first shown: most are declared next to a list that
+    // is not empty and never appear (about 70 items each).
+    property bool _built: false
+    Loader {
         id: col
         anchors.centerIn: parent
         anchors.verticalCenterOffset: -0.05 * root.height
         width: Math.min(root.width - 2 * KitTheme.margin * 2, 300)
-        spacing: 0
-        opacity: fade.value
+        active: root._built
+        sourceComponent: Column {
+            width: col.width
+            spacing: 0
+            opacity: fade.value
 
-        Item {
-            objectName: "emptyIcon"
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: 48
-            height: 48
-            Rectangle {
-                visible: root.iconStyle === "platter" && root.kind !== "loading"
-                anchors.fill: parent
-                radius: width / 2
-                color: Qt.rgba(root.tint.r, root.tint.g, root.tint.b, 0.18)
+            Item {
+                objectName: "emptyIcon"
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 48
+                height: 48
+                Rectangle {
+                    visible: root.iconStyle === "platter" && root.kind !== "loading"
+                    anchors.fill: parent
+                    radius: width / 2
+                    color: Qt.rgba(root.tint.r, root.tint.g, root.tint.b, 0.18)
+                }
+                KitIcon {
+                    visible: root.kind !== "loading"
+                    anchors.centerIn: parent
+                    name: root.iconName
+                    size: root.iconStyle === "platter" ? 24 : 48
+                    strokeWidth: root.iconStyle === "platter" ? 2 : 1.5
+                    color: root.iconStyle === "platter" ? root.tint : KitTheme.tertiaryLabel
+                }
+                Spinner {
+                    visible: root.kind === "loading"
+                    running: visible
+                    anchors.centerIn: parent
+                    size: 28
+                }
             }
-            KitIcon {
-                visible: root.kind !== "loading"
-                anchors.centerIn: parent
-                name: root.iconName
-                size: root.iconStyle === "platter" ? 24 : 48
-                strokeWidth: root.iconStyle === "platter" ? 2 : 1.5
-                color: root.iconStyle === "platter" ? root.tint : KitTheme.tertiaryLabel
+            Item { width: 1; height: KitTheme.spacing.m }
+            KitText {
+                objectName: "emptyTitle"
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: root.effectiveTitle
+                font: KitTheme.headline
+                color: KitTheme.secondaryLabel
+                visible: text !== ""
+                wrapMode: Text.WordWrap
             }
-            Spinner {
-                visible: root.kind === "loading"
-                running: visible
-                anchors.centerIn: parent
-                size: 28
+            Item { width: 1; height: 2; visible: root.effectiveMessage !== "" }
+            KitText {
+                objectName: "emptyMessage"
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: root.effectiveMessage
+                font: KitTheme.body
+                color: KitTheme.secondaryLabel
+                visible: text !== ""
+                wrapMode: Text.WordWrap
             }
-        }
-        Item { width: 1; height: KitTheme.spacing.m }
-        KitText {
-            objectName: "emptyTitle"
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            text: root.effectiveTitle
-            font: KitTheme.headline
-            color: KitTheme.secondaryLabel
-            visible: text !== ""
-            wrapMode: Text.WordWrap
-        }
-        Item { width: 1; height: 2; visible: root.effectiveMessage !== "" }
-        KitText {
-            objectName: "emptyMessage"
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            text: root.effectiveMessage
-            font: KitTheme.body
-            color: KitTheme.secondaryLabel
-            visible: text !== ""
-            wrapMode: Text.WordWrap
-        }
-        Item { width: 1; height: KitTheme.spacing.m; visible: root.effectiveActionText !== "" }
-        KitButton {
-            objectName: "emptyAction"
-            anchors.horizontalCenter: parent.horizontalCenter
-            visible: root.effectiveActionText !== ""
-            text: root.effectiveActionText
-            style: "tinted"
-            compact: true
-            onClicked: root.action()
-        }
-        Item { width: 1; height: KitTheme.spacing.s; visible: root.secondaryActionText !== "" }
-        KitButton {
-            objectName: "emptySecondaryAction"
-            anchors.horizontalCenter: parent.horizontalCenter
-            visible: root.secondaryActionText !== ""
-            text: root.secondaryActionText
-            style: "plain"
-            compact: true
-            onClicked: root.secondaryAction()
+            Item { width: 1; height: KitTheme.spacing.m; visible: root.effectiveActionText !== "" }
+            KitButton {
+                objectName: "emptyAction"
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: root.effectiveActionText !== ""
+                text: root.effectiveActionText
+                style: "tinted"
+                compact: true
+                onClicked: root.action()
+            }
+            Item { width: 1; height: KitTheme.spacing.s; visible: root.secondaryActionText !== "" }
+            KitButton {
+                objectName: "emptySecondaryAction"
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: root.secondaryActionText !== ""
+                text: root.secondaryActionText
+                style: "plain"
+                compact: true
+                onClicked: root.secondaryAction()
+            }
         }
     }
 }

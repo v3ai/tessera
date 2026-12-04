@@ -47,7 +47,7 @@ Page {
         objectName: "addCity"
         tint: KitTheme.orange
         iconName: "plus"
-        onClicked: picker.openPicker()
+        onClicked: _picker().openPicker()
     }
 
     InsetGroupedList {
@@ -133,10 +133,20 @@ Page {
         }
     }
 
-    CityPicker {
-        id: picker
+    // Not part of the first screen: built right after the app's first frame, or at the first use.
+    function _picker() {
+        pickerLoader.active = true
+        return pickerLoader.item
+    }
+    Loader {
+        id: pickerLoader
         anchors.fill: parent
-        chosen: page.cities
-        onPicked: (c) => { KitHaptics.notification(KitHaptics.Success); page.addCity(c) }
+        active: KitSettings.startupDone
+        sourceComponent: CityPicker {
+            id: picker
+            anchors.fill: parent
+            chosen: page.cities
+            onPicked: (c) => { KitHaptics.notification(KitHaptics.Success); page.addCity(c) }
+        }
     }
 }

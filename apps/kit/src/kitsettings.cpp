@@ -7,7 +7,9 @@
 #include <QDBusPendingReply>
 #include <QDir>
 #include <QFile>
+#include <QEvent>
 #include <QGuiApplication>
+#include <QQuickWindow>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -71,9 +73,67 @@ int KitSettings::styleLeading(const QString &style, int step) const { return tab
 
 qreal KitSettings::textScale() const { return tableSize(QStringLiteral("body"), m_textStep) / 17.0; }
 
+// Startup: wait (without polling: a prewarmed host may sit idle for hours) for the first Qt
+// Quick window to be exposed, then for its first swapped frame.
+bool KitSettings::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::Expose && !m_startupWatched)
+        watchStartup(qobject_cast<QQuickWindow *>(watched));
+    return false;
+}
+
+void KitSettings::watchStartup(QQuickWindow *window)
+{
+    if (!window || !window->isExposed() || m_startupWatched)
+        return;
+    m_startupWatched = true;
+    qApp->removeEventFilter(this);
+    const int generation = m_startupGeneration;
+    const auto finish = [this, generation] {
+        if (generation == m_startupGeneration)
+            finishStartup();
+    };
+    connect(window, &QQuickWindow::frameSwapped, this, [this, finish] { QTimer::singleShot(100, this, finish); },
+            static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+    // No frame (nothing changes in a window that is up already, or it never renders).
+    QTimer::singleShot(m_mock ? 400 : 3000, this, finish);
+}
+
+void KitSettings::restartStartup()
+{
+    ++m_startupGeneration;
+    m_startupWatched = false;
+    if (m_startupDone) {
+        m_startupDone = false;
+        Q_EMIT startupDoneChanged();
+    }
+    const QWindowList windows = QGuiApplication::allWindows();
+    for (QWindow *w : windows)
+        watchStartup(qobject_cast<QQuickWindow *>(w));
+    if (!m_startupWatched && qApp)
+        qApp->installEventFilter(this);
+}
+
+void KitSettings::finishStartup()
+{
+    if (m_startupDone)
+        return;
+    m_startupDone = true;
+    Q_EMIT startupDoneChanged();
+}
+
 KitSettings::KitSettings(QObject *parent)
     : QObject(parent)
 {
+    if (qApp)
+        qApp->installEventFilter(this);
+    // A window that is on screen already (tests, tools: the Kit is loaded into a running
+    // window): count from its next frame. Queued: m_mock is read below.
+    QMetaObject::invokeMethod(this, [this] {
+        const QWindowList windows = QGuiApplication::allWindows();
+        for (QWindow *w : windows)
+            watchStartup(qobject_cast<QQuickWindow *>(w));
+    }, Qt::QueuedConnection);
     m_mock = qEnvironmentVariable("TESSERA_MOCK") == QLatin1String("1") || qEnvironmentVariableIsSet("TESSERA_APP_SHOT");
     if (qEnvironmentVariableIsSet("TESSERA_KIT_DARK"))
         m_envDark = qEnvironmentVariableIntValue("TESSERA_KIT_DARK") ? 1 : 0;

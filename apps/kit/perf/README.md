@@ -27,6 +27,13 @@ the runner's `TESSERA_APP_PERF=1` mode and prints the median of N runs, one JSON
 
 Script steps are the screenshot steps (apps/README.md) plus `{"perf":"begin"}`,
 `{"perf":"end","label":"x"}` and `{"flick":{"objectName":"list","vx":0,"vy":-5000}}`.
+`items` in the startup line is the number of items the first screen consists of, `hiddenItems`
+how many of them are not visible in it (other tabs, closed sheets: build those after
+`KitSettings.startupDone`);
+`TESSERA_APP_PERF_TREE=1` also prints the 25 most frequent item types (`tessera-perf-tree:` lines):
+the quickest way to see what a slow first screen spends its time creating, and the 12 largest
+hidden subtrees (`tessera-perf-hidden:` lines: item count, type, objectName).
+
 After the startup line comes a `content` line: `mainToContentMs` is the last frame before the app
 went quiet for 300 ms (data loaded and shown, images decoded, entry animations over; `settled`
 is false when it never did within 5 s, e.g. a running clock hand), `interactiveMs` the first
