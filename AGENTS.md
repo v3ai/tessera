@@ -82,6 +82,18 @@ any change to `shell/`, `cmake/` or core needs a core-request.
 - C++20 + Qt 6. Warnings are errors in review (`-Wall -Wextra` clean).
 - QML: `import QtQuick`, `import Tessera.Core`, `import Tessera.Services`
   (+ the modules your CMake `DEPENDS` lists). No `import Tessera.Shell`.
+- **JS-free QML** (issue #21). QML is a declarative tree of typed property bindings. State,
+  models and logic live in C++: `QAbstractListModel` with stable row identity, `Q_PROPERTY`,
+  `Q_INVOKABLE`, `QQuickItem` for per-frame work. That means no new:
+  - `function` blocks or arrow-function blocks;
+  - multi-statement handlers (`onX: { ... }`);
+  - `.js` libraries;
+  - `Qt.callLater` or `Qt.binding`.
+
+  A one-line handler that calls C++ (`onClicked: model.open(index)`) is fine. Never rebuild a
+  JS-array model to change it: that recreates every delegate. ctest `legal.js_ratchet`
+  (`scripts/check-js.sh`) fails if any file gains JS. When you remove JS, lower the baseline
+  with `scripts/check-js.sh --update` in the same commit. Tests (`tests/tst_*.qml`) are exempt.
 - No hard-coded colors, fonts, sizes, durations: use `Theme.*` and `Motion.*`.
   Missing a token? Add a local one in your module and file a core-request.
 - Animations: springs (`SpringValue`, `SpringBehavior`, Motion presets), not
