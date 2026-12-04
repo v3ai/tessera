@@ -160,6 +160,40 @@ TestCase {
         tryCompare(LiveSettings, "reduceTransparency", false, within)
     }
 
+    // Blur Quality: efficient by default, "full" and "efficient" accepted, anything else is efficient.
+    // The Theme blur tokens and Material's snapshot mode follow it.
+    function test_blur_quality() {
+        const m = createTemporaryQmlObject(
+            "import QtQuick; import Tessera.Core; Material { width: 80; height: 40 }", tc)
+        const plain = createTemporaryQmlObject("import QtQuick; Item { width: 10; height: 10 }", tc)
+        compare(LiveSettings.blurQuality, "efficient")
+        verify(Theme.blurEfficient)
+        compare(Theme.blurTexScale, 0.5)
+        compare(Theme.blurTexSize(393, 851), Qt.size(197, 426))
+        verify(Theme.blurSnapshot)
+        const under = Backdrops.underlay
+        Backdrops.underlay = plain
+        m.source = plain
+        verify(m.snapshot)                      // the underlay is a snapshot in efficient mode...
+        m.source = tc
+        verify(!m.snapshot)                     // ...other sources stay live
+        m.source = plain
+        ExternalSettings.writeJson("display.blurQuality", "full")
+        tryCompare(LiveSettings, "blurQuality", "full", within)
+        compare(Theme.blurTexScale, 1)
+        compare(Theme.blurMax, 64)
+        compare(Theme.blurTexSize(393, 851), Qt.size(393, 851))
+        verify(!Theme.blurSnapshot)
+        verify(!m.snapshot)                     // Full keeps today's live capture
+        ExternalSettings.writeJson("display.blurQuality", "bogus")
+        tryCompare(LiveSettings, "blurQuality", "efficient", within)
+        ExternalSettings.writeJson("display.blurQuality", "full")
+        tryCompare(LiveSettings, "blurQuality", "full", within)
+        ExternalSettings.writeJson("display.blurQuality", "efficient")
+        tryCompare(LiveSettings, "blurQuality", "efficient", within)
+        Backdrops.underlay = under
+    }
+
     function test_use24h() {
         ExternalSettings.writeJson("datetime.use24h", false)
         tryCompare(Clock, "use24h", false, within)

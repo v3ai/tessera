@@ -83,6 +83,10 @@ Item {
     readonly property bool _blurOn: effectsAvailable && blur > 0.2 && !solid
     // 0 sharp .. 1 fully blurred (the blur radius is fixed at overlayBlur; larger values clamp).
     readonly property real _blurFrac: _blurOn ? Math.min(1, blur / overlayBlur) : 0
+    // Texture scale of the blurred copies, relative to physical pixels: half resolution (Full), or
+    // 0.5 pixel per logical point (Blur Quality "efficient"; at 2.75x that is 0.18 of the physical
+    // pixels). The blur strength (blurMax) does not depend on the texture size.
+    readonly property real _blurK: Theme.blurEfficient ? 0.5 / _dpr : 0.5
     function _texSize(w, h, k) {
         return Qt.size(Math.max(1, Math.ceil(w * _dpr * k)), Math.max(1, Math.ceil(h * _dpr * k)))
     }
@@ -205,16 +209,16 @@ Item {
             sourceItem: art
             visible: false
             live: true
-            textureSize: root._texSize(art.width, art.height, 0.5)
+            textureSize: root._texSize(art.width, art.height, root._blurK)
             smooth: true
         }
         autoPaddingEnabled: false
         blurEnabled: true
-        blurMax: root.maxBlur * 0.5     // pixels of the half-resolution texture
+        blurMax: root.maxBlur * 0.5     // strength does not depend on the texture size
         blur: root.overlayBlur / root.maxBlur
         layer.enabled: visible
         layer.smooth: true
-        layer.textureSize: root._texSize(art.width, art.height, 0.5)
+        layer.textureSize: root._texSize(art.width, art.height, root._blurK)
     }
     }
 
@@ -236,7 +240,7 @@ Item {
             sourceItem: art
             sourceRect: Qt.rect(root.range, root.range, root.width, root.height)
             live: true
-            textureSize: root._texSize(root.width, root.height, 0.5)
+            textureSize: root._texSize(root.width, root.height, root._blurK)
             smooth: true
         }
     }

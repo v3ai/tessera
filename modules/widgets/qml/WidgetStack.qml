@@ -189,6 +189,9 @@ WidgetFrame {
                 opacity: 1 - 0.75 * Math.pow(Math.min(1, Math.abs(d)), 2)
                 scale: 1 - 0.05 * Math.min(1, Math.abs(d))
                 layer.enabled: Math.abs(d) > 0.01 && Math.abs(d) < 1
+                // Blur Quality: blurred at Theme.blurTexScale px per point.
+                layer.smooth: true
+                layer.textureSize: Theme.blurEfficient ? Theme.blurTexSize(width, height) : Qt.size(0, 0)
                 layer.effect: MultiEffect {
                     blurEnabled: true
                     blurMax: 24

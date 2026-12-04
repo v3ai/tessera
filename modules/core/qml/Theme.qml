@@ -318,7 +318,19 @@ QtObject {
         "overlay":   { blur: 1.00, saturation: 0.40, tint: _tint(Qt.rgba(0.04, 0.04, 0.06, 0.38)), fallback: Qt.rgba(0.06, 0.06, 0.08, 0.78), solid: _rgb(16, 16, 20), darkStyle: true },
         "dock":      { blur: 1.00, saturation: 0.40, tint: _tint(dark ? Qt.rgba(0.20, 0.20, 0.22, 0.38) : Qt.rgba(1, 1, 1, 0.26)), fallback: dark ? Qt.rgba(0.20, 0.20, 0.22, 0.75) : Qt.rgba(1, 1, 1, 0.55), solid: dark ? _rgb(44, 44, 46) : _rgb(229, 229, 234), darkStyle: dark }
     })
+    // Blur range in points (Theme.glass and the materials are tuned against it).
     readonly property real blurMax: 64
+    // Blur Quality (Settings > Display & Brightness, LiveSettings.blurQuality). "efficient" (default)
+    // captures and blurs at half a pixel per point and snapshots the underlay (live content behind a
+    // veil is re-captured every blurSnapshotInterval, not every frame); "full" is one pixel per point
+    // and live captures. Same blur strength either way: the MultiEffect's blurMax stays Theme.blurMax
+    // (measured: halving blurMax visibly weakens the blur, halving the texture does not).
+    readonly property bool blurEfficient: LiveSettings.blurQuality !== "full"
+    readonly property real blurTexScale: blurEfficient ? 0.5 : 1.0
+    readonly property bool blurSnapshot: blurEfficient
+    readonly property int blurSnapshotInterval: 2000
+    // Texture size for capturing an item of w x h points that is blurred anyway.
+    function blurTexSize(w, h) { return Qt.size(Math.max(1, Math.ceil(w * blurTexScale)), Math.max(1, Math.ceil(h * blurTexScale))) }
     // Increase Contrast border of materials (one hairline inside the shape).
     function materialBorder(darkStyle) { return darkStyle ? Qt.rgba(1, 1, 1, 0.25) : Qt.rgba(0, 0, 0, 0.20) }
 
