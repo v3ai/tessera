@@ -48,7 +48,19 @@ Item {
         function onPowerLongPress() {
             if (!ShellState.screenOn)
                 return
+            // voice.pressPower: holding power starts Vera (Tessera.Voice, registered as "Vera") and the
+            // power menu moves to power + volume up. Without Vera (setting off, no speech engine, no
+            // voice slot) the long press opens the power menu as it always did.
+            const vera = Registry.object("Vera")
+            if (vera && vera.handlesPowerButton)
+                return
             ShellState.powerMenuOpen = true   // the sheet gives the Medium impact as it appears
+        }
+        // Power + volume up held together: the power menu, whatever voice.pressPower says.
+        function onPowerVolumeUpLongPress() {
+            if (!ShellState.screenOn)
+                return
+            ShellState.powerMenuOpen = true
         }
     }
 

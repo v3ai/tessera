@@ -3,6 +3,7 @@ import QtTest
 import Tessera.Core
 import Tessera.Services
 import Tessera.Power
+import Tessera.Voice
 import Tessera.Notifications
 import Tessera.Shell
 
@@ -30,7 +31,7 @@ Item {
         when: windowShown
 
         readonly property var expectedOrder: ["wallpaper", "homescreen", "appwindows", "search", "appswitcher",
-            "lockscreen", "notificationcenter", "call", "statusbar", "banners", "controlcenter", "osd", "power",
+            "lockscreen", "voice", "notificationcenter", "call", "statusbar", "banners", "controlcenter", "osd", "power",
             "setup", "keyboard", "touches"]
 
         function init() {
@@ -105,6 +106,85 @@ Item {
             verify(clip.clip)
             ShellState.locked = false
             verify(!clip.clip)
+        }
+
+        // Vera: slot "voice" sits above apps and the lock screen, below the call UI and the power menu.
+        // Holding power starts her, power + volume up opens the power menu; voice.pressPower off puts
+        // the old long press back; "Hey Vera" follows the setting, the screen, setup and calls.
+        function test_voiceSlotAndTriggers() {
+            const slot = findChild(shell, "slot.voice")
+            verify(slot)
+            verify(slot.item !== null)
+            verify(slot.z > slotZ("lockscreen") && slot.z > slotZ("appwindows"))
+            verify(slot.z < slotZ("call") && slot.z < slotZ("power"))
+            const vera = findChild(shell, "voiceOverlay")
+            verify(vera)
+            verify(ExternalSettings.begin())
+            ShellState.setupComplete = true
+            HardwareKeys.longPressMs = 60
+            // hold power: Vera, not the power menu
+            HardwareKeys.simulate("power", true)
+            tryCompare(ShellState, "voiceOpen", true, 3000 * Session.timeoutScale)
+            verify(!ShellState.powerMenuOpen)
+            compare(VoiceEngine.state, "listening")
+            HardwareKeys.simulate("power", false)
+            vera.controller.close(false)
+            tryCompare(ShellState, "voiceOpen", false, 3000 * Session.timeoutScale)
+            // power + volume up: the power menu
+            HardwareKeys.simulate("power", true)
+            HardwareKeys.simulate("volumeUp", true)
+            tryCompare(ShellState, "powerMenuOpen", true, 3000 * Session.timeoutScale)
+            verify(!ShellState.voiceOpen)
+            HardwareKeys.simulate("volumeUp", false)
+            HardwareKeys.simulate("power", false)
+            ShellState.powerMenuOpen = false
+            // voice.pressPower off: the long press opens the power menu again
+            ExternalSettings.writeJson("voice.pressPower", false)
+            tryCompare(LiveSettings, "voicePressPower", false, 3000 * Session.timeoutScale)
+            HardwareKeys.simulate("power", true)
+            tryCompare(ShellState, "powerMenuOpen", true, 3000 * Session.timeoutScale)
+            verify(!ShellState.voiceOpen)
+            HardwareKeys.simulate("power", false)
+            ShellState.powerMenuOpen = false
+            ExternalSettings.writeJson("voice.pressPower", true)
+            tryCompare(LiveSettings, "voicePressPower", true, 3000 * Session.timeoutScale)
+            HardwareKeys.longPressMs = 600
+            ExternalSettings.end()
+        }
+
+        function test_wakeWordFollowsSettingScreenSetupAndCalls() {
+            verify(ExternalSettings.begin())
+            const within = 3000 * Session.timeoutScale
+            ShellState.setupComplete = true
+            ShellState.locked = false
+            tryCompare(VoiceEngine, "wakeWordEnabled", true, within)
+            ShellState.screenOn = false
+            tryCompare(VoiceEngine, "wakeWordEnabled", false, within)
+            ShellState.screenOn = true
+            tryCompare(VoiceEngine, "wakeWordEnabled", true, within)
+            ShellState.callActive = true
+            tryCompare(VoiceEngine, "wakeWordEnabled", false, within)
+            ShellState.callActive = false
+            ShellState.setupComplete = false
+            tryCompare(VoiceEngine, "wakeWordEnabled", false, within)
+            ShellState.setupComplete = true
+            ExternalSettings.writeJson("voice.wakeWord", false)
+            tryCompare(VoiceEngine, "wakeWordEnabled", false, within)
+            ExternalSettings.writeJson("voice.wakeWord", true)
+            tryCompare(VoiceEngine, "wakeWordEnabled", true, within)
+            // locked: only with "Allow Vera When Locked"
+            ShellState.locked = true
+            tryCompare(VoiceEngine, "wakeWordEnabled", true, within)
+            ExternalSettings.writeJson("voice.whenLocked", false)
+            tryCompare(VoiceEngine, "wakeWordEnabled", false, within)
+            ExternalSettings.end()
+            // "Hey Vera" through the whole shell
+            ShellState.reset()
+            ShellState.setupComplete = true
+            tryCompare(VoiceEngine, "wakeWordEnabled", true, within)
+            VoiceEngine.mockWakeWord()
+            tryCompare(ShellState, "voiceOpen", true, within)
+            findChild(shell, "voiceOverlay").controller.close(false)
         }
 
         // developer.perfOverlay loads the performance overlay (slot "perf") above everything, and

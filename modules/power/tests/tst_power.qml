@@ -513,6 +513,40 @@ Item {
             verify(ShellState.screenOn)
             verify(findChild(power, "powerSheet").visible)
         }
+        // voice.pressPower: Vera (Tessera.Voice, found in the Registry) takes the long press and the
+        // power menu moves to power + volume up. A stand-in plays Vera here.
+        QtObject {
+            id: fakeVera
+            property bool handlesPowerButton: true
+        }
+        function test_longPressLeftToVeraWhenSheCanTakeIt() {
+            Registry.registerObject("Vera", fakeVera)
+            HardwareKeys.simulate("power", true)
+            wait(300)
+            HardwareKeys.simulate("power", false)
+            verify(!ShellState.powerMenuOpen)
+            Registry.unregisterObject("Vera")
+        }
+        function test_longPressOpensSheetWhenVeraStandsDown() {
+            fakeVera.handlesPowerButton = false      // voice.pressPower off, or no speech engine
+            Registry.registerObject("Vera", fakeVera)
+            HardwareKeys.simulate("power", true)
+            tryCompare(ShellState, "powerMenuOpen", true, 2000)
+            HardwareKeys.simulate("power", false)
+            Registry.unregisterObject("Vera")
+            fakeVera.handlesPowerButton = true
+        }
+        function test_powerAndVolumeUpOpenSheetWhateverVeraSays() {
+            Registry.registerObject("Vera", fakeVera)
+            HardwareKeys.simulate("power", true)
+            HardwareKeys.simulate("volumeUp", true)
+            tryCompare(ShellState, "powerMenuOpen", true, 2000)
+            verify(findChild(power, "powerSheet").visible)
+            HardwareKeys.simulate("volumeUp", false)
+            HardwareKeys.simulate("power", false)
+            verify(ShellState.screenOn)                // the chord is not a short press: the screen stays on
+            Registry.unregisterObject("Vera")
+        }
         function test_sheetCancelCloses() {
             const sheet = openSheet()
             tapItem(findChild(power, "powerCancel"))
