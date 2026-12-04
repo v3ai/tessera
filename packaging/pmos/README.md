@@ -242,7 +242,8 @@ touching any other package's file:
   the system boots; messages, warnings (yellow), errors (red, mark dimmed)
   and password prompts are shown under it.
 - `/usr/lib/kernel-cmdline.d/30-tessera-splash.conf`:
-  `plymouth.splash=tessera logo.nologo`. `plymouth.splash=` wins over
+  `plymouth.splash=tessera logo.nologo` and the quiet-boot options (below).
+  `plymouth.splash=` wins over
   `/etc/plymouth/plymouthd.conf` and `plymouthd.defaults`; if the theme were
   missing Plymouth falls back to them. `generate-kernel-cmdline` (run by
   boot-deploy) merges the drop-in into the command line baked into `boot.img`.
@@ -260,6 +261,32 @@ a fresh image gets both. Check on the phone:
 line overrides it). To go back to pmos-spin, mask the drop-in with an empty
 `/etc/kernel-cmdline.d/30-tessera-splash.conf` (UAPI drop-ins in `/etc`
 replace same-named ones in `/usr/lib`) and run `sudo mkinitfs`.
+
+### Quiet boot
+
+From power-on to the Home Screen the screen shows the splash and nothing else:
+no kernel messages, systemd status lines, login prompt or cursor. Everything
+is still logged (`dmesg`, `journalctl -b`, `/pmOS_init.log` in the initramfs).
+
+- Command line (same drop-in as the splash; pmOS already adds `quiet splash`):
+  `loglevel=3` (only critical kernel messages reach the console),
+  `systemd.show_status=false rd.systemd.show_status=false` (no `[  OK  ]`
+  lines, also from the initramfs), `udev.log_level=3 rd.udev.log_level=3`, and
+  `vt.global_cursor_default=0` (no blinking text cursor).
+- `/usr/lib/sysctl.d/60-tessera-quiet.conf`: `kernel.printk = 3 4 1 3`, so
+  kernel messages stay off the screen after boot too, even if a package adds
+  a lower-numbered sysctl file that raises the console level (nothing in the
+  image sets it today).
+- `/usr/lib/systemd/system/plymouth-quit.service.d/50-tessera.conf` (systemd
+  images): `plymouth quit --retain-splash`, so the last splash frame stays on
+  the screen until the compositor draws, instead of the text console showing
+  in the gap before tinydm starts the session. tinydm already replaces
+  `getty@tty1`, so there is no login prompt on tty1.
+
+Debugging: `sudo dmesg -n 7` shows kernel messages on the console again until
+the next boot. For a verbose boot, mask the drop-in as above (empty
+`/etc/kernel-cmdline.d/30-tessera-splash.conf`; this also brings back
+pmos-spin) and run `sudo mkinitfs`. Serial and USB logging are unaffected.
 
 ## Device tuning
 

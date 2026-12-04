@@ -2,7 +2,7 @@
 maintainer="Tessera developers <tessera@example.invalid>"
 pkgname=postmarketos-ui-tessera
 pkgver=0.1.0
-pkgrel=7
+pkgrel=8
 pkgdesc="(Wayland) Vera, a touch-first phone shell (experimental)"
 url="https://example.invalid/tessera" # placeholder until the project is published
 arch="noarch"
@@ -97,6 +97,8 @@ source="
 	50-tessera-timesyncd.conf
 	tessera-time-sync
 	30-tessera-splash.conf
+	50-tessera-plymouth-quit.conf
+	60-tessera-quiet.sysctl
 	tessera.plymouth
 	tessera.script
 	splash-base.png
@@ -134,6 +136,9 @@ package() {
 	done
 	install -Dm644 "$srcdir"/30-tessera-splash.conf \
 		"$pkgdir"/usr/lib/kernel-cmdline.d/30-tessera-splash.conf
+	# Quiet boot (with the command line above): no kernel messages on the screen later either.
+	install -Dm644 "$srcdir"/60-tessera-quiet.sysctl \
+		"$pkgdir"/usr/lib/sysctl.d/60-tessera-quiet.conf
 	mkdir -p "$pkgdir"/usr/share/mkinitfs-triggers
 	touch "$pkgdir"/usr/share/mkinitfs-triggers/tessera-splash
 }
@@ -176,9 +181,15 @@ _systemd() {
 		"$subpkgdir"/usr/libexec/tessera/tessera-session-boost
 	install -Dm644 "$srcdir"/50-tessera-journald.conf \
 		"$subpkgdir"/usr/lib/systemd/journald.conf.d/50-tessera.conf
+	# The boot splash stays until the session draws: no text console in between.
+	install -Dm644 "$srcdir"/50-tessera-plymouth-quit.conf \
+		"$subpkgdir"/usr/lib/systemd/system/plymouth-quit.service.d/50-tessera.conf
 }
 
 sha512sums="
+SKIP
+SKIP
+SKIP
 SKIP
 SKIP
 SKIP

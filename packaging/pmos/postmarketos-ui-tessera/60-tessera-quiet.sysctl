@@ -1,0 +1,6 @@
+# Installed as /usr/lib/sysctl.d/60-tessera-quiet.conf by postmarketos-ui-tessera.
+# Only critical kernel messages on the screen, also after boot: loglevel=3 on the command
+# line covers the boot, and this keeps it if a package adds a lower-numbered file that
+# raises the console level again (procps' 10-console-messages.conf sets 4 elsewhere).
+# Everything is still in dmesg and the journal.
+kernel.printk = 3 4 1 3
