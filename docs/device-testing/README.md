@@ -124,6 +124,12 @@ Read the current values first (`cat ~/.config/tessera/settings.json`) and restor
 - With Performance Overlay on, `~/.local/state/tessera/perf.log` gets one line per second while
   something animates, plus an `idle` line when it stops.
 - Each line has fps, median and worst frame time, dropped frames (frames over 1.5x the vsync interval), GPU load and GPU clock.
+- Since 0.7.0:
+  - **Pauses don't count.** A pause between two animations is no longer counted as a frame interval. An interval counts only if it is at most 3 vsyncs, the shell was busy for at least half of it, or a finger was down throughout (up to 250 ms). So `worst_ms` no longer shows pauses.
+  - **New `stall_ms`.** It is the longest real stall during an animation. Report `stall_ms` next to `worst_ms`.
+  - **New lines.** The `interaction` lines (per gesture) and `launch` lines (tap to first frame) carry the same numbers.
+  - **The overlay's own cost.** The GPU probe now runs off the GUI thread. Confirm the overlay's cost is gone by comparing one action with the overlay on against page-flip tracing with it off.
+- Page-flip tracing (overlay off) stays the reference: `perf record -k mono -e dpu:dpu_crtc_complete_flip -a`. It gives one event per displayed frame.
 - Follow it live with:
   ```sh
   ssh user@172.16.42.1 'tail -F ~/.local/state/tessera/perf.log'
@@ -196,6 +202,11 @@ the person to do each kind of swipe 10 times from inside an app (Notes), and cou
 | Slow long swipe up, then hold still | app switcher | |
 | Quick sideways swipe along the bottom edge | switches to the previous app | |
 | Fast scroll flick that starts a finger's width above the bottom | scrolls the app (does not go home) | |
+| Steep diagonal (60–80° from vertical) from each bottom corner, then up | the app follows the finger in x and y, goes home | |
+| Start sideways along the bottom, then curve up | goes home (decided at release, not at the start) | |
+| Start up, then curve sideways and stay low | switches to the neighbour app | |
+| Fast flat thumb swipe (about 20° above horizontal) on a bottom tab bar or carousel, 2–4 finger-widths above the edge | stays with the app (checks the 70° zone above the strip) | |
+| On the Home Screen: swipe from the bottom left, right, down | the newest app follows the finger; right brings it in, left and down settle back | |
 | Tap near the bottom of an app | tap reaches the app | |
 
 For failures, ask where the touch dot first appeared. From the raw events, report:
@@ -204,7 +215,10 @@ For failures, ask where the touch dot first appeared. From the raw events, repor
 - how many pixels a quick graze lasts before lift.
 
 These numbers tell the developers how to tune `Theme.edge` in `modules/core/qml/Theme.qml`
-and `tune` in `modules/appswitcher/qml/AppSwitcher.qml`. Do the same for closing the
+(`lateMinSpeed`, `lateSideRatio`, `bottom`) and the `SheetGesture` tokens (`AppSwitcher.sheet.*`,
+listed in `docs/specs/gestures-home-bar.md` section 7). The bottom swipe is a "sheet of paper"
+since 0.7.0: it follows the finger 1:1 in x and y and only decides at release. Also report whether
+the card ever lags behind or jumps away from the finger. Do the same for closing the
 Notification Center by swiping up from the bottom.
 
 ### 4.4 Keyboard
@@ -254,6 +268,57 @@ command block over SSH, and copy back `/tmp/f-*.bin`, `/tmp/g-*.jpg` and the
 After using many apps, run `free -m`, check swap use, and the RSS of the shell and each app
 (`processes.txt` from a second `vera-report.sh` run). Do apps get killed? Does going back to one
 reload it?
+
+### 4.10 Checks for 0.7.0 (fixes for issues #9–#21)
+
+**First:** confirm `apk info -v tessera` shows 0.7.0 and Settings › General › About shows "Vera version 0.7.0".
+
+**Smoothness.** Re-run the #20 page-flip measurements (same injected gestures, overlay off, 10× each) and put the table next to the one in #20:
+- launch Settings and Notes, then go home (#16, #17);
+- app switcher (#17, #19);
+- App Library scroll, and launching from inside the App Library;
+- Search plus typing;
+- Notification Center.
+
+**Profile.** Run `perf record -g` again during launches and the switcher, and check:
+- `QSGDefaultPainterNode` / `ContinuousRect::paint` no longer appear;
+- `QQmlIncubator` shows no work during a launch;
+- `BackdropSampler` / `grabToImage` appear only at rest.
+
+**Boost helper.**
+- Run `systemctl status tessera-boost.socket tessera-boost.service` and `journalctl -u tessera-boost`.
+- During a launch, `cat /sys/fs/cgroup/<shell cgroup>/cpu.uclamp.min` should show 60, and 40 while a finger moves.
+- If nothing changes, report the journal lines: the systemd hardening (`ProtectSystem=strict` plus the `/sys` paths) may be too tight.
+
+**Browser (#9).** Open it, go home, open it again, three times. It shows every time.
+
+**X11 (#10).**
+- `systemctl --user status tessera-xwayland` shows no restart loop.
+- `coredumpctl list` shows no new `xwayland-satellite` dumps.
+- Start an X11 app if one is installed, e.g. `xeyes`.
+
+**Clock (#11).** Change the timezone (`timedatectl set-timezone Europe/Berlin`, then back). The status bar and lock screen follow within a second.
+
+**Parallax (#13).** Hold the phone in a hand on the Home Screen for 30 s with the overlay on. `perf.log` should stay `idle`; at most one line per minute for the clock.
+
+**Face unlock (#14).**
+- Wake the screen 10 times, with face unlock off and then on.
+- With it off: no `tessera-faced` start in the journal.
+- With it on, while locked:
+  - `ls -l /proc/$(pidof tessera-faced)/fd | grep video`;
+  - the camera privacy LED;
+  - the sensors' runtime PM, e.g. `cat /sys/bus/i2c/devices/*/power/runtime_status`.
+
+  If video nodes stay open, or the pipeline stays powered while locked, that's a release blocker.
+
+**Logs (#15).**
+- App output and the shell's lines are in `journalctl --user`, with timestamps.
+- There's no duplicate `wp_viewporter`.
+- The `toplevel after N ms` lines measure from the tap.
+
+**Bottom swipe.** Use the table in 4.3, including the new rows. Report especially the 70° zone (does it steal fast flat swipes?) and the App Library: does a bottom swipe go home from inside it (#15 item 4)?
+
+**Power off.** Launch two apps, then power off within 5 s. After the reboot, their launch order is kept in App Library Suggestions.
 
 ## 5. Finish
 
