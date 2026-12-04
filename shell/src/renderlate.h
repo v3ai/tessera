@@ -49,7 +49,9 @@ public:
     const Config &config() const { return m_cfg; }
 
     // GUI thread, when an update request arrives: how long to hold it back (0 = start now).
-    // Never more than one interval, and 0 whenever delaying could cost a frame.
+    // 0 whenever delaying could cost a frame. The delay can exceed one interval (at most two):
+    // the request arrives while the previous frame is still in flight, and the new frame is
+    // shown on the vblank after that one, so it may start up to two periods from now.
     qint64 plan(qint64 nowNs);
     // GUI thread: the frame's work begins now (after the delay).
     void started(qint64 nowNs);
@@ -74,6 +76,7 @@ public:
     int immediateFrames() const { return m_immediate; }
 
 private:
+    void expireFlight(qint64 now);
     Config m_cfg;
     std::deque<qint64> m_costs;
     qint64 m_interval = 0;       // refined period, 0 = nominal

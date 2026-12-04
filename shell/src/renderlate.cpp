@@ -97,6 +97,7 @@ void FrameScheduler::started(qint64 now)
 {
     // Several frames can be in flight: the next one is requested while the previous one still
     // renders or waits in its swap. They finish in order.
+    expireFlight(now);
     if (m_flight.size() >= 4)
         m_flight.clear(); // frames we never saw complete (window hidden, resize): start over
     Frame f;
@@ -107,6 +108,15 @@ void FrameScheduler::started(qint64 now)
     m_target = 0;
 }
 
+// An update request can end without a swap (nothing changed at sync). Such a frame never
+// completes; entries older than a few periods are dropped so they cannot be matched with a later
+// frame's renderBegin/swap (wrong cost, a spurious miss and holdoff).
+void FrameScheduler::expireFlight(qint64 now)
+{
+    while (!m_flight.empty() && now - m_flight.front().start > 3 * interval())
+        m_flight.pop_front();
+}
+
 void FrameScheduler::guiDone(qint64 now)
 {
     if (!m_flight.empty() && m_flight.back().guiCost < 0)
@@ -115,6 +125,7 @@ void FrameScheduler::guiDone(qint64 now)
 
 void FrameScheduler::renderBegin(qint64 now)
 {
+    expireFlight(now);
     for (Frame &f : m_flight) {
         if (f.renderBegin == 0) {
             f.renderBegin = now;
@@ -143,6 +154,7 @@ void FrameScheduler::swapped(qint64 now)
 {
     const qint64 T = interval();
     const qint64 sinceSwap = now - m_lastSwap;
+    expireFlight(now);
     Frame f; // a swap with no frame of ours (expose, resize): only the swap time is known
     const bool ours = !m_flight.empty();
     if (ours) {
@@ -268,8 +280,10 @@ void RenderLate::setEnabled(bool on)
             m_connected = true;
             // Render thread, right after the scene graph's draw calls / after eglSwapBuffers.
             connect(m_window, &QQuickWindow::afterAnimating, this, [this] { // GUI thread, polish done
-                QMutexLocker l(&m_mutex);
-                m_sched.guiDone(nowNs());
+                if (m_live.load(std::memory_order_relaxed)) {
+                    QMutexLocker l(&m_mutex);
+                    m_sched.guiDone(nowNs());
+                }
             }, Qt::DirectConnection);
             connect(m_window, &QQuickWindow::beforeFrameBegin, this, [this] {
                 if (m_live.load(std::memory_order_relaxed)) {
