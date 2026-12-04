@@ -123,6 +123,13 @@ if(TESSERA_BUILD_TESTS)
 endif()
 
 if(TESSERA_BUILD_TESTS)
+    # Render-late latency bench (tests/renderlate_bench.cpp, scripts/renderlate-bench.sh). Not a ctest.
+    add_executable(tessera-renderlate-bench tests/renderlate_bench.cpp)
+    target_link_libraries(tessera-renderlate-bench PRIVATE Qt6::Gui Qt6::Quick Qt6::Qml tessera_shell)
+    set_target_properties(tessera-renderlate-bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
+
+if(TESSERA_BUILD_TESTS)
     # Several 6 s settle + 2 s count rounds (tests/tst_idleframes.cpp).
     set_tests_properties(shell.tst_idleframes PROPERTIES TIMEOUT 240)
 

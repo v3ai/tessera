@@ -186,6 +186,7 @@ void LiveSettings::refresh()
         upd(m_blurQuality, q == QLatin1String("full") ? q : QStringLiteral("efficient"), &LiveSettings::blurQualityChanged);
     }
     upd(m_perfOverlay, s->value(QStringLiteral("developer.perfOverlay"), false).toBool(), &LiveSettings::perfOverlayChanged);
+    upd(m_renderLate, s->value(QStringLiteral("developer.renderLate"), false).toBool(), &LiveSettings::renderLateChanged);
     upd(m_showTouches, s->value(QStringLiteral("developer.showTouches"), false).toBool(), &LiveSettings::showTouchesChanged);
     upd(m_increaseContrast, s->value(QStringLiteral("accessibility.increaseContrast"), false).toBool(),
         &LiveSettings::increaseContrastChanged);
