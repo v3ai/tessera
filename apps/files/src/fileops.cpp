@@ -71,6 +71,7 @@ QString kindOf(const QString &path, bool isDir)
     if (kAudioExt.contains(ext)) return QStringLiteral("audio");
     if (kVideoExt.contains(ext)) return QStringLiteral("video");
     if (kArchiveExt.contains(ext)) return QStringLiteral("archive");
+    if (ext == QLatin1String("appimage")) return QStringLiteral("app");    // installable (tools/appimage)
     return QStringLiteral("other");
 }
 
@@ -92,6 +93,7 @@ QString colorForKind(const QString &kind)
     if (kind == QLatin1String("audio")) return QStringLiteral("pink");
     if (kind == QLatin1String("video")) return QStringLiteral("purple");
     if (kind == QLatin1String("archive")) return QStringLiteral("orange");
+    if (kind == QLatin1String("app")) return QStringLiteral("indigo");
     return QStringLiteral("teal");
 }
 
@@ -99,7 +101,8 @@ QString kindLabel(const QString &kind)
 {
     static const QHash<QString, QString> names = {
         {"folder", "Folder"}, {"image", "Image"}, {"text", "Text document"}, {"pdf", "PDF document"},
-        {"audio", "Audio"}, {"video", "Video"}, {"archive", "Archive"}, {"other", "Document"}};
+        {"audio", "Audio"}, {"video", "Video"}, {"archive", "Archive"}, {"app", "App"},
+        {"other", "Document"}};
     return names.value(kind, QStringLiteral("Document"));
 }
 

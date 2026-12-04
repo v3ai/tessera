@@ -10,7 +10,7 @@ tessera_module(shell
     URI Tessera.Shell
     DEPENDS Tessera.Core Tessera.Wallpaper Tessera.HomeScreen Tessera.AppSwitcher Tessera.Search
             Tessera.LockScreen Tessera.Notifications Tessera.StatusBar Tessera.ControlCenter
-            Tessera.Osd Tessera.Power Tessera.Setup Tessera.Keyboard Tessera.Services Tessera.Android
+            Tessera.Osd Tessera.Power Tessera.Setup Tessera.Keyboard Tessera.Services
             QtWayland.Compositor QtWayland.Compositor.XdgShell
     LIBS Qt6::DBus Qt6::WaylandCompositor PkgConfig::WAYLAND_SERVER PkgConfig::WAYLAND_CLIENT_SHELL
     QT DBus WaylandCompositor
@@ -203,37 +203,7 @@ if(TESSERA_BUILD_TESTS)
                          --expect-log "client: configure 360x740"
                          --forbid-log "client: configure 1024x768"
                          "${CMAKE_BINARY_DIR}/test-shots/nested-desktop-min-size.png")
-        # Android (0.3.7: "Android apps keep crashing"): every Android window belongs to one
-        # client, Waydroid's display service, which runs under the session user's uid. It must
-        # never be signalled: not when its last window is gone (the reaper) ...
-        add_test(NAME shell.nested_android_reap
-                 COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
-                         --client "${_shellclient} --linger --app-id waydroid.org.example.maps"
-                         --expect-log "linger: window closed, still running"
-                         --expect-log "shows Android windows"
-                         --expect-log "no window left; it is a shared or container client"
-                         --forbid-log "sending SIGTERM"
-                         --forbid-log "sending SIGKILL"
-                         "${CMAKE_BINARY_DIR}/test-shots/nested-android-reap.png")
-        set(_env_shell.nested_android_reap
-            "TESSERA_EVAL=0:SettingsStore.setValue('display.autoLock', 0)|2000:AppWindowModel.close(1)"
-            "TESSERA_REAP_GRACE_MS=800")
-        # ... and not when a window of it does not go away on close (the full-screen
-        # "Waydroid" window): only the window is dropped.
-        add_test(NAME shell.nested_android_close
-                 COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
-                         --client "${_shellclient} --ignore-close --app-id Waydroid"
-                         --expect-log "client: close ignored"
-                         --expect-log "shows Android windows"
-                         --expect-log "ignored close; pid [0-9]+ is shared, dropping the window only"
-                         --forbid-log "sending SIGTERM"
-                         --forbid-log "sending SIGKILL"
-                         "${CMAKE_BINARY_DIR}/test-shots/nested-android-close.png")
-        set(_env_shell.nested_android_close
-            "TESSERA_EVAL=0:SettingsStore.setValue('display.autoLock', 0)|100:AppWindowModel.killTimeoutMs = 800|2000:AppWindowModel.close(1)"
-            "TESSERA_REAP_GRACE_MS=800")
         set(_shellclient_tests shell.nested_clipboard shell.nested_hidden_frames shell.nested_reap
-                               shell.nested_android_reap shell.nested_android_close
                                shell.nested_desktop_min_size)
         foreach(_t IN LISTS _shellclient_tests)
             set_tests_properties(${_t} PROPERTIES

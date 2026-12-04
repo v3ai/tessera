@@ -4,7 +4,7 @@ import Tessera.Kit
 // Quick look (4.8): images (pinch, double tap, swipe to the neighbours in the folder's sort order,
 // drag down to dismiss, tap to hide the chrome on black), text, PDF pages (QtPdf or pdftoppm);
 // anything else shows a card with an "Open With…" button (OpenWithSheet: the installed apps for the
-// file type, or xdg-open); Android packages also get "Install Android App" (AndroidApps).
+// file type, or xdg-open); AppImages also get "Install App" (AppImageApps).
 // Opened from a thumbnail (`originRect`, stack coordinates) the image zooms out of it and back.
 Page {
     id: page
@@ -134,22 +134,24 @@ Page {
         openWithSheet.show(page.path)
     }
 
-    // ---- Android packages: "Install Android App" through the shell's Android service
-    readonly property bool isApk: AndroidApps.isApk(path)
+    // ---- AppImages: "Install App" through tessera-appimage (the app then shows on the Home Screen)
+    readonly property bool isAppImage: AppImageApps.isAppImage(path)
+    readonly property var appImageInfo: isAppImage ? AppImageApps.info(path) : ({})
+    readonly property bool appImageRuns: appImageInfo.compatible === true
     property string installResult: ""        // "" | "installed" | "failed" (for this page's file)
     property string installMessage: ""
-    function installApk() {
+    function installApp() {
         installResult = ""
         installMessage = ""
-        if (!AndroidApps.install(page.path)) {
-            toast.show(AndroidApps.statusText !== "" ? AndroidApps.statusText : "Another app is being installed")
+        if (!AppImageApps.install(page.path)) {
+            toast.show(AppImageApps.statusText !== "" ? AppImageApps.statusText : "Another app is being installed")
             return
         }
         KitHaptics.selection()
     }
     Connections {
-        target: AndroidApps
-        function onInstallFinished(p, ok, message) {
+        target: AppImageApps
+        function onInstallFinished(p, ok, message, appName) {
             if (p !== page.path)
                 return
             page.installResult = ok ? "installed" : "failed"
@@ -383,7 +385,7 @@ Page {
                 height: 120
                 kind: page.kind
                 iconName: page.meta.kind !== undefined ? (page.kind === "folder" ? "folder" : "copy") : "copy"
-                colorName: page.kind === "pdf" ? "red" : (page.kind === "audio" ? "pink" : (page.kind === "video" ? "purple" : "teal"))
+                colorName: page.kind === "pdf" ? "red" : (page.kind === "audio" ? "pink" : (page.kind === "video" ? "purple" : (page.kind === "app" ? "indigo" : "teal")))
             }
             KitText {
                 width: parent.width
@@ -396,7 +398,7 @@ Page {
             KitText {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: (page.isApk ? "Android app" : (page.meta.kindLabel !== undefined ? page.meta.kindLabel : "")) + (page.meta.sizeText !== undefined ? " · " + page.meta.sizeText : "")
+                text: (page.isAppImage ? "App (AppImage)" : (page.meta.kindLabel !== undefined ? page.meta.kindLabel : "")) + (page.meta.sizeText !== undefined ? " · " + page.meta.sizeText : "")
                 color: KitTheme.secondaryLabel
             }
             KitText {
@@ -408,35 +410,36 @@ Page {
                 font: KitTheme.footnote
                 wrapMode: Text.WordWrap
             }
-            // Android package: install it (progress while the service works, then the result).
+            // AppImage: install it (progress while it unpacks, then the result).
             Column {
-                objectName: "apkBox"
-                visible: page.isApk
+                objectName: "appImageBox"
+                visible: page.isAppImage
                 width: parent.width
                 spacing: KitTheme.spacing.m
                 KitButton {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    objectName: "installApkButton"
-                    text: page.installResult === "installed" ? "Installed" : "Install Android App"
-                    visible: !AndroidApps.installing
-                    enabled: AndroidApps.canInstall && page.installResult !== "installed"
-                    onClicked: page.installApk()
+                    objectName: "installAppButton"
+                    text: page.installResult === "installed" ? "Installed" : "Install App"
+                    visible: !AppImageApps.installing
+                    enabled: AppImageApps.canInstall && page.appImageRuns && page.installResult !== "installed"
+                    onClicked: page.installApp()
                 }
                 Row {
                     objectName: "installProgress"
                     anchors.horizontalCenter: parent.horizontalCenter
-                    visible: AndroidApps.installing
+                    visible: AppImageApps.installing
                     spacing: KitTheme.spacing.s
                     ProgressRing { size: 22; indeterminate: true; anchors.verticalCenter: parent.verticalCenter }
                     KitText { text: "Installing…"; color: KitTheme.secondaryLabel; anchors.verticalCenter: parent.verticalCenter }
                 }
                 KitText {
-                    objectName: "androidStatus"
+                    objectName: "installStatus"
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     visible: text !== ""
                     text: page.installResult !== "" ? page.installMessage
-                                                    : (AndroidApps.canInstall ? "" : AndroidApps.statusText)
+                                                    : (!AppImageApps.available ? AppImageApps.statusText
+                                                       : (page.appImageRuns || !page.isAppImage ? "" : (page.appImageInfo.message || "")))
                     color: page.installResult === "failed" ? KitTheme.red : KitTheme.secondaryLabel
                     font: KitTheme.footnote
                     wrapMode: Text.WordWrap
@@ -480,7 +483,7 @@ Page {
         anchors.fill: parent
         z: 20
         onLaunched: (appName) => toast.show(appName !== "" ? "Opening in " + appName : "Opening in another app")
-        onInstallRequested: page.installApk()
+        onInstallRequested: page.installApp()
     }
     ContextMenu {
         id: previewMenu

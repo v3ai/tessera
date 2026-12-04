@@ -13,6 +13,7 @@ Sheet {
     signal openUrl(string url, bool inNewTab)
     signal openPrivate(string url)
     signal info(string text)
+    signal installRequested(string name, string path)
     signal clearWebsiteData()
 
     detents: ["large"]
@@ -89,6 +90,7 @@ Sheet {
                     onOpenUrl: (u, n) => { sheet.dismiss(); sheet.openUrl(u, n) }
                     onOpenPrivate: (u) => { sheet.dismiss(); sheet.openPrivate(u) }
                     onInfo: (t) => sheet.info(t)
+                    onInstallRequested: (n, p) => sheet.installRequested(n, p)
                     onShowDownloads: sheet.section = 3
                     onClearWebsiteData: sheet.clearWebsiteData()
                 }

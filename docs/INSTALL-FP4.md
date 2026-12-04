@@ -130,7 +130,7 @@ From the build host (aarch64 packages are in `$(pmbootstrap config work)/package
 ```sh
 packaging/pmos/build-local.sh                  # commit first; builds tessera + UI package
 pmbootstrap sideload --host 172.16.42.1 --user user tessera postmarketos-ui-tessera \
-    tessera-face tessera-android
+    tessera-face tessera-appimage
 ssh user@172.16.42.1 'sudo systemctl restart tinydm'     # restarts the session
 ```
 
@@ -183,28 +183,28 @@ sudo apk del postmarketos-ui-tessera tessera-app-browser
 
 (The system services the meta package pulled in stay installed.)
 
-## 4b. Android apps (Waydroid)
+## 4b. Apps from AppImages
 
-Android apps work on the first boot: the image contains the Android system (LineageOS
-without Google apps, package `tessera-android-images`) and F-Droid, and Waydroid is
-initialised from it while the phone boots, without a download. F-Droid is on the home
-screen; the first time it is opened Android starts (a splash shows the progress) and
-F-Droid is installed into it. Android runs only while one of its apps is open.
+Vera runs AppImages as ordinary apps. They must be built for aarch64 (arm64); an x86_64
+AppImage is refused with "built for x86-64 PCs". Download one on the phone (Browser offers
+**Install** when an AppImage download finishes) or copy it over, then tap it in Files and tap
+**Install App**. It appears on the Home Screen and in the App Library with its own icon and name.
 
-Settings > Android Apps turns Android apps off, adds Google Play (a download of about
-1 GB, never part of the image) and sets the system up again. By hand over SSH:
+To delete it, remove it from the Home Screen ("Delete App") or use Settings > Downloaded Apps.
+On the phone the apps run in a Debian-based runtime (`tessera-appimage-runtime`)
+through bubblewrap; both come with `tessera-appimage`.
+
+By hand over SSH:
 
 ```sh
-journalctl -u tessera-android-init                          # the first-boot setup
-sudo /usr/libexec/tessera/tessera-android-setup vanilla    # again, offline
-sudo /usr/libexec/tessera/tessera-android-setup gapps      # with Google apps; needs network
-systemctl status waydroid-container                         # active (running)
-waydroid status
+tessera-appimage list                       # installed AppImages and their ids
+tessera-appimage info FILE.AppImage         # architecture, type 2?, runs here?
+tessera-appimage run --dry-run <id>         # the command that would start the app
+tessera-appimage remove <id>
+apk info -vv | grep appimage                # tessera-appimage, tessera-appimage-runtime
 ```
 
-Not needed? `sudo apk del tessera-android-images` frees 2.4 GB (Settings can download
-the system later); `sudo apk del tessera-android` removes Android support altogether
-(and the UI meta package with it, see 4a).
+Not needed? `sudo apk del tessera-appimage tessera-appimage-runtime` removes AppImage support.
 
 ## 4c. Face unlock models
 

@@ -115,7 +115,7 @@ consumer. Until then they are stored and shown but have no effect.
    ListView with selection ticks). A Kit `DatePicker`/`TimePicker` (inline, spring-snapped wheels) would serve Calendar,
    Clock and Reminders too.
 
-## Shell / services (2): face unlock, passcode, Android, Wi-Fi
+## Shell / services (2): face unlock, passcode, Wi-Fi
 
 26. **`org.tessera.Auth1` (biometrics ST-1/ST-2)**: the Face Unlock & Passcode page talks to Auth1 exactly as
     docs/specs/biometrics.md 3.3 describes it (`AuthClient`, `apps/settings/src/authclient.*`). Conventions the
@@ -136,12 +136,7 @@ consumer. Until then they are stored and shown but have no effect.
 28. **Forced-dark Kit palette**: the enrolment sheet is always dark (spec 8.3) and uses local colour tokens for its
     black background, white label, secondary label and unlit ring marks. A `KitTheme.dark`-scoped palette (or an
     `Elevation`-like attached `forceDark`) would let it use the Kit's tokens.
-29. **`org.tessera.Android1`**: Settings' Android Apps page uses the interface from the brief (properties `State`,
-    `Variant`; `Setup(s)`, `InstallApk(s) -> (b, s)`, `RemoveApp(s) -> (b, s)`, `StartSession`, `StopSession`,
-    `ListApps -> a(sss)` = (package, label, desktop id); signals `SetupProgress(i, s)`, `StateChanged(s)`,
-    `AppsChanged`, plus `org.freedesktop.DBus.Properties.PropertiesChanged` for `State`/`Variant`). States it knows:
-    `not-installed`, `installing`, `stopped`, `starting`, `running`, `unsupported`, `error`. The service must be on the
-    session bus with that name; without it the page says "Android apps unavailable".
+29. **`org.tessera.Android1`** (removed): Android (Waydroid) support was dropped in favour of AppImages (tools/appimage/README.md).
 30. **Wi-Fi secrets**: joins store the PSK in the profile (`psk-flags = 0`) because no secret agent runs in the
     session. A shell-side NetworkManager secret agent (keyring-backed) would let Settings stop storing it in plain
     profiles and handle enterprise (802.1X) networks, which Settings refuses today with a reason.

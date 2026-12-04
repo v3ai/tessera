@@ -1109,14 +1109,22 @@ Item {
         const it = store.item(key)
         if (!it) return
         removeKey = key
+        confirm.extraText = ""
         if (it.type === "widget") {
             confirm.title = it.widget === "stack" ? qsTr("Remove stack?") : qsTr("Remove widget?")
             confirm.message = ""
             confirm.confirmText = qsTr("Remove")
         } else if (it.type === "app") {
-            confirm.title = qsTr("Remove “%1”?").arg(AppModel.app(it.appId).name)
-            confirm.message = qsTr("It stays in the App Library.")
+            const app = AppModel.app(it.appId)
+            confirm.title = qsTr("Remove “%1”?").arg(app.name)
             confirm.confirmText = qsTr("Remove from Home Screen")
+            if (app.isAppImage) {
+                // Downloaded apps (AppImages) can leave the phone entirely.
+                confirm.message = qsTr("Delete the app and its files, or keep it in the App Library.")
+                confirm.extraText = qsTr("Delete App")
+            } else {
+                confirm.message = qsTr("It stays in the App Library.")
+            }
         } else {
             confirm.title = qsTr("Remove folder “%1”?").arg(it.name)
             confirm.message = qsTr("Its apps stay in the App Library.")
@@ -1140,6 +1148,13 @@ Item {
                 if (inFolder) root.refreshFolder()
             }
             Haptics.impact(Haptics.Light)
+        }
+        onExtraConfirmed: {
+            const it = root.removeKey !== "" ? store.item(root.removeKey) : null
+            root.removeKey = ""
+            // The entry leaves the home screen with the app (uninstalled apps are dropped).
+            if (it && it.type === "app" && AppModel.uninstall(it.appId))
+                Haptics.impact(Haptics.Medium)
         }
         onCanceled: root.removeKey = ""
     }

@@ -113,7 +113,7 @@ QHash<int, QByteArray> AppWindowModel::roleNames() const
         {ParentWindowIdRole, "parentWindowId"},
         {RootWindowIdRole, "rootWindowId"},
         {FullscreenRole, "fullscreen"},
-        {IsAndroidRole, "isAndroid"},
+        {IsAppImageRole, "isAppImage"},
         {EdgeToEdgeRole, "edgeToEdge"},
         {TopColorRole, "topColor"},
         {BarStyleRole, "barStyle"},
@@ -146,7 +146,7 @@ QVariant AppWindowModel::data(const QModelIndex &index, int role) const
     case ParentWindowIdRole: return w.parentId;
     case RootWindowIdRole: return rootOf(w.id);
     case FullscreenRole: return w.fullscreen;
-    case IsAndroidRole: return AppModel::instance()->isAndroid(w.appId.isEmpty() ? w.waylandAppId : w.appId);
+    case IsAppImageRole: return AppModel::instance()->isAppImage(w.appId.isEmpty() ? w.waylandAppId : w.appId);
     case EdgeToEdgeRole: return w.edgeToEdge && w.parentId < 0;
     case TopColorRole: return w.topColor;
     case BarStyleRole: return barStyleOf(w);
@@ -514,7 +514,7 @@ void AppWindowModel::addXdgToplevel(QObject *xdgSurfaceObj, QObject *toplevelObj
         if (!m_compositor)
             m_compositor = w.surface->compositor();
     }
-    protectAndroidClient(w.pid, w.waylandAppId);
+    protectContainerClient(w.pid);
     w.appId = AppModel::instance()->resolveAppId(w.pid, w.waylandAppId);
     hookAppModel();
     w.edgeToEdge = AppModel::instance()->isEdgeToEdge(w.appId);
@@ -534,7 +534,6 @@ void AppWindowModel::addXdgToplevel(QObject *xdgSurfaceObj, QObject *toplevelObj
             return;
         Window &win = m_windows[row];
         win.waylandAppId = toplevel->appId();
-        protectAndroidClient(win.pid, win.waylandAppId);
         win.appId = AppModel::instance()->resolveAppId(win.pid, win.waylandAppId);
         Q_EMIT dataChanged(index(row), index(row), {AppIdRole, WaylandAppIdRole, NameRole});
         if (id == m_activeId)
@@ -818,10 +817,8 @@ void AppWindowModel::close(int windowId)
             return;
         // A shared client (xwayland-satellite) or one with other windows: signalling it would take
         // those down too. Only this window leaves the model.
-        // Android's display service: also when this is its only window, and also when the window
-        // only now turned out to be one of its.
-        if (const int r = rowOf(windowId); r >= 0)
-            protectAndroidClient(client->processId(), m_windows.at(r).waylandAppId);
+        // A container's client: also when this is its only window.
+        protectContainerClient(client->processId());
         bool others = m_sharedPids.contains(client->processId());
         for (const Window &o : std::as_const(m_windows))
             others = others || (o.id != windowId && o.surface && o.surface->client() == client);
@@ -867,23 +864,13 @@ bool AppWindowModel::processInContainer(qint64 pid)
     return nestedPidNamespace(f.readAll());
 }
 
-bool AppWindowModel::isAndroidWindowAppId(const QString &waylandAppId)
+// A process in a container may serve every window inside it: remember its pid as shared as soon
+// as it shows a window (see close() in the header).
+void AppWindowModel::protectContainerClient(qint64 pid)
 {
-    return waylandAppId.startsWith(QLatin1String("waydroid."), Qt::CaseInsensitive)
-        || waylandAppId.compare(QLatin1String("Waydroid"), Qt::CaseInsensitive) == 0;
-}
-
-// Waydroid's display service must never be signalled (see close() in the header): remember its
-// pid as shared as soon as one of its windows shows what it is.
-void AppWindowModel::protectAndroidClient(qint64 pid, const QString &waylandAppId)
-{
-    if (pid <= 0 || m_sharedPids.contains(pid))
+    if (pid <= 0 || m_sharedPids.contains(pid) || !processInContainer(pid))
         return;
-    const bool android = isAndroidWindowAppId(waylandAppId);
-    if (!android && !processInContainer(pid))
-        return;
-    qInfo("tessera: pid %lld %s: its windows are closed, the process is never signalled", pid,
-          android ? "shows Android windows" : "runs in a container");
+    qInfo("tessera: pid %lld runs in a container: its windows are closed, the process is never signalled", pid);
     m_sharedPids.insert(pid);
 }
 

@@ -9,10 +9,19 @@ Item {
     property string message: ""
     property string confirmText: qsTr("Remove")
     property string cancelText: qsTr("Cancel")
+    // A second destructive choice above the confirm button (e.g. "Delete App"); "" = none.
+    property string extraText: ""
     readonly property real shown: prog.value
 
     signal confirmed()
+    signal extraConfirmed()
     signal canceled()
+    function _choose(id) {
+        open = false
+        if (id === "confirm") confirmed()
+        else if (id === "extra") extraConfirmed()
+        else canceled()
+    }
 
     visible: prog.value > 0.002 || open
     enabled: open
@@ -75,10 +84,10 @@ Item {
             }
             Item { width: 1; height: Theme.spacing.m }
             Repeater {
-                model: [
+                model: (root.extraText !== "" ? [{ id: "extra", label: root.extraText, color: Theme.red }] : []).concat([
                     { id: "confirm", label: root.confirmText, color: Theme.red },
                     { id: "cancel", label: root.cancelText, color: Theme.accent }
-                ]
+                ])
                 Item {
                     id: btn
                     required property var modelData
@@ -87,11 +96,7 @@ Item {
                     height: 44
                     Accessible.role: Accessible.Button
                     Accessible.name: btn.modelData.label
-                    Accessible.onPressAction: {
-                        root.open = false
-                        if (btn.modelData.id === "confirm") root.confirmed()
-                        else root.canceled()
-                    }
+                    Accessible.onPressAction: root._choose(btn.modelData.id)
                     Rectangle {
                         anchors.fill: parent
                         radius: Theme.radius.medium
@@ -107,11 +112,7 @@ Item {
                     }
                     TapHandler {
                         id: tap
-                        onTapped: {
-                            root.open = false
-                            if (btn.modelData.id === "confirm") root.confirmed()
-                            else root.canceled()
-                        }
+                        onTapped: root._choose(btn.modelData.id)
                     }
                 }
             }

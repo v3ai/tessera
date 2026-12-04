@@ -763,6 +763,29 @@ TestCase {
         tryVerify(() => find(r, "toastText").text.indexOf("Downloaded") === 0, 1000)
     }
 
+    // A downloaded AppImage offers to become an app; one built for PCs is explained instead.
+    function test_downloadedAppImageOffersInstall() {
+        const r = make()
+        r._downloaded("Tune.AppImage", "/nonexistent/Downloads/Tune.AppImage", 1000, true)
+        const alert = find(r, "installAlert")
+        tryVerify(() => alert.presented, 2000)
+        compare(alert.title, "Install “Tune”?")
+        compare(alert.actions.length, 2)
+        alert.triggered(1)
+        tryCompare(AppImageApps, "installing", true, 1000)
+        tryCompare(AppImageApps, "installing", false, 5000)
+        tryVerify(() => find(r, "toastText").text === "Tune is on your Home Screen.", 2000)
+        alert.dismiss()
+        tryVerify(() => !alert.presented, 2000)
+
+        r._downloaded("Maps-x86_64.AppImage", "/nonexistent/Downloads/Maps-x86_64.AppImage", 1000, true)
+        tryVerify(() => alert.presented, 2000)
+        compare(alert.title, "This App Can’t Run on This Phone")
+        verify(alert.message.indexOf("built for x86-64 PCs") >= 0, alert.message)
+        compare(alert.actions.length, 1)
+        alert.dismiss()
+    }
+
     function test_privateDownloadsStayOutOfTheLibrary() {
         const r = make()
         const n = r.store.downloads.length

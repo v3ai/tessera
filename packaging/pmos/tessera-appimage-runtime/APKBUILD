@@ -1,0 +1,49 @@
+# The glibc system AppImages run in on Vera (postmarketOS is musl, AppImages are glibc
+# programs): a small Debian trixie arm64 tree made by packaging/appimage-runtime/build-runtime.sh,
+# unpacked to /usr/lib/tessera/appimage-runtime. tessera-appimage (tessera-appimage subpackage)
+# mounts it at / for each app with bubblewrap; nothing in it runs on its own or on the phone
+# directly. tools/appimage/README.md has the details.
+#
+# Everything inside is Debian's build, redistributed unmodified apart from the placeholders the
+# build script adds; each package's licence is kept in usr/share/doc/<package>/copyright.
+#
+# To update: build the tarball (see build-runtime.sh), name it
+# tessera-appimage-runtime-<yyyymmdd>-aarch64.tar.zst, set pkgver to that date, reset pkgrel and
+# either upload it as the asset of the release appimage-runtime-<yyyymmdd> or let
+# build-local.sh put it in pmbootstrap's distfiles cache (TESSERA_APPIMAGE_RUNTIME_TARBALL=...),
+# then `pmbootstrap checksum tessera-appimage-runtime`.
+maintainer="Tessera developers <tessera@example.invalid>"
+pkgname=tessera-appimage-runtime
+pkgver=20261203
+pkgrel=0
+pkgdesc="Debian-based glibc runtime for running AppImages on Vera"
+url="https://github.com/v3ai/tessera"
+arch="aarch64"
+license="custom:Debian"
+# Data only, from another distribution: no tests, no stripping, no musl dependency scan.
+options="!check !strip !tracedeps !fhs"
+_tarball="$pkgname-$pkgver-$CARCH.tar.zst"
+source="$_tarball::$url/releases/download/appimage-runtime-$pkgver/$_tarball"
+builddir="$srcdir"
+
+# A root file system: unpacked in package() (abuild's unpack would choke on its /dev nodes).
+unpack() {
+	:
+}
+
+package() {
+	local rt="$pkgdir"/usr/lib/tessera/appimage-runtime
+	mkdir -p "$rt"
+	tar -C "$rt" --numeric-owner --exclude='./dev/*' -xf "$srcdir/$_tarball"
+	mkdir -p "$rt"/dev
+	# Nothing in here may gain privileges when run from the phone itself.
+	find "$rt" -type f -perm /6000 -exec chmod ug-s {} +
+	install -Dm644 "$rt"/etc/tessera-appimage-runtime \
+		"$pkgdir"/usr/share/licenses/$pkgname/README
+	echo "Licences: /usr/lib/tessera/appimage-runtime/usr/share/doc/*/copyright" \
+		>> "$pkgdir"/usr/share/licenses/$pkgname/README
+}
+
+sha512sums="
+SKIP  tessera-appimage-runtime-20261203-aarch64.tar.zst
+"

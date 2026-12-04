@@ -40,6 +40,9 @@ struct DesktopEntry {
     // engine). The shell starts `Exec --background` at idle after boot (AppModel
     // startBackgroundApps) and does not end the process when its last window closes.
     bool prewarm = false;
+    // X-Tessera-AppImage=<id>: an AppImage installed by tessera-appimage (tools/appimage); the id
+    // names its folder there. Such apps can be deleted from the phone (AppModel::uninstall).
+    QString appImage;
     QStringList categories;
     QStringList keywords;
     QStringList mimeTypes;

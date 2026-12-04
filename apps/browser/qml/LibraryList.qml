@@ -18,6 +18,7 @@ Item {
     signal openPrivate(string url)
     signal info(string text)
     signal showDownloads()
+    signal installRequested(string name, string path)      // a downloaded AppImage was tapped
     signal clearWebsiteData()
 
     // Local tokens (spec 5.8, est.).
@@ -96,7 +97,10 @@ Item {
             return
         }
         if (kind === "downloads") {
-            info("Saved in Downloads")
+            if (AppImageApps.isAppImage(m.path))
+                installRequested(m.title, m.path)
+            else
+                info("Saved in Downloads")
             return
         }
         if (kind === "reading")

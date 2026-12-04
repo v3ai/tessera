@@ -1,40 +1,15 @@
 # Packaging requests
 
 What the packaging group (packaging/, shell/session/) needs from the shell, core,
-services, settings and the Android work. Interfaces packaging provides are listed at
+services, settings and the app work. Interfaces packaging provides are listed at
 the end; they are the contract the other groups code against.
 
-## Android in the image: tessera-android-images, first-boot init (done)
-
-- New aport `packaging/pmos/tessera-android-images` (aarch64): Waydroid's VANILLA system + MAINLINE vendor images in
-  `/usr/share/waydroid-extra/images`, the F-Droid APK in `/usr/share/tessera/android/store`, `SOURCES` (origins,
-  licences, source links) in `/usr/share/licenses`. Pinned by URL + sha512 (+ the upstream SHA-256 in `prepare()`).
-  Recommended by `postmarketos-ui-tessera` (`_pmb_recommends`); built by `build-local.sh` without `--force`.
-- `tessera-android`: `tessera-android-init.service` / `/etc/init.d/tessera-android-init` run
-  `tessera-android-setup firstboot` before the container service (enabled by preset and post-install).
-- Helper: `vanilla` is offline when the packaged images exist (and deletes earlier downloads), `gapps` downloads next
-  to them through `tessera-waydroid-init --download`, `firstboot` initialises once and never uses the network. The
-  packaged store APK is used in place when it matches the pinned SHA-256.
-- Tests: `packaging.android_setup` (bundled / gapps beside bundled / back to vanilla / firstboot / the units),
-  `packaging.android_download` (`--download`).
-- Details, sizes, licences: `packaging/pmos/README.md`, "Android apps".
-
-## Android setup: download wrapper and the bundled store (done)
-- Status: done (packaging/android, APKBUILD `android()`; ctest `packaging.android_setup`, `packaging.android_download`)
-- `tessera-android` installs `/usr/libexec/tessera/tessera-waydroid-init` next to the setup helper (python3, loads
-  waydroid's package from `/usr/lib/waydroid` and replaces its image download: 60 s stall timeout, resume, six
-  attempts, flushed progress; falls back to plain unbuffered `waydroid` when that package is not there). New
-  depends: `python3` (waydroid needs it anyway), `curl` (the store download).
-- The helper's new lines: `stage=download image=<system|vendor> total=<bytes>`, `retry=<n>/<max> <reason>`,
-  `stage=store`, `store=ready <path>` / `store=failed <reason>`; `error=4 <why>` now carries the reason (no network,
-  damaged download, no space). A second run ends a first one that is still going (`/run/tessera-android-setup.pid`).
-- F-Droid (GPL-3.0-or-later) is downloaded from f-droid.org by the helper, pinned by version code and SHA-256 in the
-  helper (`store_version`, `store_sha256`), to `/var/lib/tessera/android/store/F-Droid.apk`; the shell installs it with
-  `waydroid app install`. It is not in the package and not redistributed by Tessera. To update the pin: new version
-  code and `sha256sum` of `https://f-droid.org/repo/org.fdroid.fdroid_<code>.apk`.
+## Android in the image: tessera-android-images, first-boot init, download wrapper (removed)
+Removed: Android (Waydroid) support was dropped in favour of AppImages (tools/appimage/README.md;
+packaging: `packaging/pmos/README.md`, "AppImages").
 
 ## Install the session files from shell/CMakeLists.txt and register their tests
-- Status: done (shell/CMakeLists.txt installs them, plus `tessera-x11.conf` for tmpfiles.d; ctest `shell.session_env`, `packaging.android_setup`; the APKBUILD no longer installs them by hand)
+- Status: done (shell/CMakeLists.txt installs them, plus `tessera-x11.conf` for tmpfiles.d; ctest `shell.session_env`; the APKBUILD no longer installs them by hand)
 - Need: in `shell/CMakeLists.txt`:
   ```cmake
   install(FILES session/tessera-session.target session/tessera-xwayland.service
@@ -46,22 +21,14 @@ the end; they are the contract the other groups code against.
                    "${CMAKE_CURRENT_SOURCE_DIR}/session")
   set_tests_properties(shell.session_env PROPERTIES LABELS shell)
   ```
-  and, wherever packaging tests should live (root CMakeLists or a `packaging/CMakeLists.txt`):
-  ```cmake
-  add_test(NAME packaging.android_setup
-           COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/android/tests/android_setup_test.sh"
-                   "${CMAKE_SOURCE_DIR}/packaging/android/tessera-android-setup")
-  set_tests_properties(packaging.android_setup PROPERTIES LABELS packaging)
-  ```
   The `tessera` APKBUILD already has `python3` in `checkdepends` for `shell.session_env`
   (the test makes real Unix sockets with it; without python3 it prints SKIP and passes).
 - Why: a desktop `cmake --install` should give the same session as the package; the two
-  scripts are behavioural tests (fake tessera/systemctl/waydroid) and pass on the host
+  scripts are behavioural tests (fake tessera/systemctl) and pass on the host
   (dash, `busybox sh`, bash).
 - Workaround meanwhile: `packaging/pmos/tessera/APKBUILD` `package()` installs the four
   session files from the source tree; the tests are run by hand
-  (`sh shell/session/tests/session_env_test.sh shell/session`,
-  `sh packaging/android/tests/android_setup_test.sh packaging/android/tessera-android-setup`).
+  (`sh shell/session/tests/session_env_test.sh shell/session`).
   Once CMake installs them, drop the four `install` lines from `package()`.
 
 ## Do not hand the compositor's eglfs environment to apps (core AppModel, shell main)
@@ -85,7 +52,7 @@ the end; they are the contract the other groups code against.
 - Need: `AppModel::childEnvironment()` currently removes `DISPLAY`. When the file
   `$XDG_RUNTIME_DIR/tessera-xwayland-display` exists, set `DISPLAY` to its first line
   (e.g. `:0`); otherwise keep removing it.
-- Why: X11-only apps (and Waydroid-adjacent tools) need the X display that
+- Why: X11-only apps need the X display that
   `tessera-xwayland.service` starts.
 - Proposed API: read the file at launch time (it appears a moment after the session starts
   and disappears when the X server stops). The same value is in the systemd --user and
@@ -128,7 +95,7 @@ the end; they are the contract the other groups code against.
 
 ## Register the session boost test (root CMakeLists)
 - Status: done (integrate/round3): ctest `packaging.session_boost`.
-- Need: next to `packaging.android_setup` in the root `CMakeLists.txt`:
+- Need: next to the other `packaging.*` tests in the root `CMakeLists.txt`:
   ```cmake
   add_test(NAME packaging.session_boost
            COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/session_boost_test.sh"
@@ -190,16 +157,7 @@ the end; they are the contract the other groups code against.
 - **Portals**: `/usr/share/xdg-desktop-portal/tessera-portals.conf`, gtk backend for file
   chooser, app chooser, settings, print, notification; Inhibit, Screenshot, ScreenCast,
   RemoteDesktop, InputCapture, GlobalShortcuts, Background, Wallpaper are "none".
-- **Android setup** (android group): `pkexec /usr/libexec/tessera/tessera-android-setup
-  vanilla|gapps`, polkit action `org.tessera.android.setup`, allowed without a password for
-  the active local session user. Runs `waydroid init -s VANILLA|GAPPS` (`-f` when Waydroid
-  was initialised before, after stopping the container), then enables and (re)starts
-  `waydroid-container`. Stdout: `tessera-android-setup: stage=init variant=<v> source=<bundled|download>`, `stage=skip <reason>` (argument `firstboot`: nothing to do),
-  `stage=container`, `stage=done`, with waydroid's own output (download progress lines such
-  as `[Downloading] 120.54 MB/1007.42 MB`, `\r`-separated) in between. Stderr on failure:
-  `tessera-android-setup: error=<code> <message>`. Exit: 0 done, 1 usage, 2 not root,
-  3 waydroid missing, 4 `waydroid init` failed, 5 container service failed. The user
-  session (`waydroid session start`, app launch) is not part of the helper.
+- **Android setup** (removed with Android support; see tools/appimage/README.md).
 - **Passcode**: `/etc/pam.d/tessera` (`auth required pam_unix.so nodelay`),
   `/etc/pam.d/tessera-passwd` (`password required pam_unix.so sha512 shadow minlen=4`),
   `/usr/libexec/tessera/tessera-chauthtok` mode 4755 root.

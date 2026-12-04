@@ -26,12 +26,9 @@ class QFileSystemWatcher;
 // (and their subdirectories; for a missing one, its nearest existing parent) are watched, so
 // installs and removals show up live (500 ms debounce; no model reset when nothing changed).
 //
-// Android apps (Waydroid): waydroid writes ~/.local/share/applications/waydroid.<package>.desktop
-// with Exec=waydroid app launch <package>. Those entries get isAndroid = true and androidPackage;
-// a missing Icon= falls back to ~/.local/share/waydroid/data/icons/<package>.png. Their windows
-// are mapped back by app_id (resolveAppId): an app_id of "waydroid.<package>", "<package>", or
-// either followed by "." / "/" / ":" and more (activity names, task suffixes), maps to the entry
-// with the longest matching package.
+// AppImages: tessera-appimage (tools/appimage) installs one as an ordinary desktop entry in
+// $XDG_DATA_HOME/applications with X-Tessera-AppImage=<id>; those get isAppImage and appImageId,
+// and uninstall(appId) deletes them through `tessera-appimage remove <id>`.
 //
 // Launch audit + shutdown safeguard: every process started here is logged at info level
 // (category tessera.launch: desktop id, pid, argv). A command that would power off, reboot,
@@ -40,8 +37,7 @@ class QFileSystemWatcher;
 // power module's slider powers off, through logind.
 //
 // Single instance: launch() of an app that already has a window activates that window. Windows
-// match by resolved desktop id, Wayland app_id == desktop id or StartupWMClass (case-insensitive),
-// or the Android prefix rule above. A launch whose process is still starting (alive, no window
+// match by resolved desktop id, Wayland app_id == desktop id or StartupWMClass (case-insensitive). A launch whose process is still starting (alive, no window
 // yet, younger than pendingLaunchMs) is not started a second time either.
 //
 // Roles: appId, name, genericName, comment, icon (theme name or path),
@@ -49,7 +45,7 @@ class QFileSystemWatcher;
 //        desktopFile, terminal, color (mock tint), glyph (mock symbolic icon),
 //        addedAt, lastLaunched, launchCount,
 //        actions ([{id, name, icon}] from the .desktop file's [Desktop Action x] groups),
-//        isAndroid, androidPackage, dynamicIcon ("date" for the Calendar: AppIcon draws today's date)
+//        isAppImage, appImageId, dynamicIcon ("date" for the Calendar: AppIcon draws today's date)
 class AppModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -78,8 +74,8 @@ public:
         LastLaunchedRole, // qint64 ms since epoch of the last launch(), 0 = never
         LaunchCountRole,  // launches through launch() (all surfaces), persisted in SettingsStore "usage"
         ActionsRole,      // QVariantList of {id, name, icon}; mock apps have 1-3
-        IsAndroidRole,    // bool: a Waydroid (Android) app
-        AndroidPackageRole, // "com.example.app" for Android apps, else ""
+        IsAppImageRole,   // bool: an installed AppImage (can be deleted)
+        AppImageIdRole,   // its tessera-appimage id, else ""
         DynamicIconRole,  // "date" (Calendar: weekday + day drawn live) or ""
     };
     Q_ENUM(Roles)
@@ -89,7 +85,6 @@ public:
         QString color;
         QString glyph;
         qint64 addedAt = 0;
-        QString androidPackage; // non-empty = Android (Waydroid) app
         QString dynamicIcon;
     };
 
@@ -124,12 +119,12 @@ public:
     Q_INVOKABLE bool launchCommand(const QString &commandLine);
     // Root window (windowId) of a running instance of appId, -1 if none (see "Single instance").
     Q_INVOKABLE int windowFor(const QString &appId) const;
-    Q_INVOKABLE bool isAndroid(const QString &appId) const;
+    Q_INVOKABLE bool isAppImage(const QString &appId) const;
+    // Delete an installed AppImage (its windows are closed first): runs `tessera-appimage remove
+    // <id>` ($TESSERA_APPIMAGE_TOOL overrides the program). False when appId is not an AppImage.
+    // The entry leaves the model through the directory watch; uninstalled(appId, ok, message).
+    Q_INVOKABLE bool uninstall(const QString &appId);
     Q_INVOKABLE void reload();
-    // Show `icon` (icon name, file or resource path) for the Android app `package` instead of the
-    // icon Waydroid exported for it; "" removes the override. Used by Tessera.Android for the
-    // bundled app store, whose launcher entry carries Tessera's own artwork.
-    void setAndroidIconOverride(const QString &package, const QString &icon);
     // Usage data shared by home screen, app library and search.
     Q_INVOKABLE int launchCount(const QString &appId) const;
     Q_INVOKABLE qint64 lastLaunched(const QString &appId) const;
@@ -176,9 +171,6 @@ public:
     // The launch message for AppPrewarmer when `argv` starts appId's own executable and the app
     // can be hosted (X-Tessera-Module, no window yet); an empty object otherwise.
     QJsonObject hostMessage(const QString &appId, const QStringList &argv) const;
-    // Android package of a Waydroid desktop entry ("" when it is not one): Exec=waydroid app launch <pkg>,
-    // or a desktop id "waydroid.<pkg>".
-    static QString androidPackageOf(const DesktopEntry &e);
     // Tests: replace the process start (argv -> pid, -1 = failure); nullptr restores QProcess.
     using ProcessStarter = std::function<qint64(const QStringList &argv)>;
     void setProcessStarter(ProcessStarter starter) { m_starter = std::move(starter); }
@@ -200,6 +192,8 @@ Q_SIGNALS:
     void launched(const QString &appId);
     void actionLaunched(const QString &appId, const QString &actionId);
     void launchCountChanged(const QString &appId);
+    // uninstall() finished (message: the tool's error line when !ok).
+    void uninstalled(const QString &appId, bool ok, const QString &message);
     void launchFailed(const QString &appId, const QString &reason);
     // A launch was refused by the shutdown safeguard (reason e.g. "systemctl poweroff").
     void launchRefused(const QString &appId, const QStringList &argv, const QString &reason);
@@ -217,7 +211,6 @@ private:
     void watchDirectories(const QStringList &dirs);
     bool sameApps(const QList<App> &a, const QList<App> &b) const;
     QList<App> scanDesktopFiles();
-    QHash<QString, QString> m_androidIcons; // package -> icon override
     // A started process of appId that has no window yet (see pendingLaunchMs).
     bool launchPending(const QString &appId);
 

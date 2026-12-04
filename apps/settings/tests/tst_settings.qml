@@ -75,7 +75,6 @@ TestCase {
         PrefsStore.setShellValue("airplaneMode", false)
         BluetoothService.enabled = true
         MobileService.setRadioEnabled(true)
-        AndroidService.mockReset("not-installed")
         AuthClient.mockReset({})
         PrefsStore.setValue("lock.requirePasscodeAfter", 0)
     }
@@ -411,6 +410,25 @@ TestCase {
         verify(known)
         known.trigger("forget")
         tryCompare(WifiService.knownNetworks, "length", 0)
+    }
+
+    // Downloaded Apps: the installed AppImages with version and size; swiping one deletes it.
+    function test_downloadedAppsListsAndDeletes() {
+        AppImageService.mockReset()
+        start()
+        compare(findChild(root(), "row-appimages").value, "2")
+        const p = open("appimages")
+        compare(p.objectName, "appImagesPage")
+        const music = findChild(p, "appimage-io.example.Music")
+        verify(music)
+        verify(findChild(p, "appimage-org.example.Sketch"))
+        music.trigger("delete")
+        compare(AppImageService.busyId, "io.example.Music")
+        tryCompare(AppImageService, "count", 1, 3000)
+        compare(AppImageService.busyId, "")
+        verify(!findChild(p, "appimage-io.example.Music"))
+        compare(findChild(root(), "row-appimages").value, "1")
+        AppImageService.mockReset()
     }
 
     function test_wifiSectionsAndAskToJoin() {

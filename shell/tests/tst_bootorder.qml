@@ -20,7 +20,7 @@ Item {
         when: windowShown
 
         property var loadOrder: []
-        readonly property var alwaysAtBoot: ["wallpaper", "appwindows", "android", "appswitcher", "statusbar", "touches"]
+        readonly property var alwaysAtBoot: ["wallpaper", "appwindows", "appswitcher", "statusbar", "touches"]
         readonly property var deferrable: ["homescreen", "search", "lockscreen", "notificationcenter", "call", "banners",
             "controlcenter", "osd", "power", "setup", "keyboard"]
 
