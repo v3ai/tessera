@@ -115,7 +115,7 @@ ScrollPhysics { id: sp; viewportSize: list.height; maximum: list.contentHeight -
   never see a cancel. Velocities come from `VelocityTracker` (100 ms window, 80 ms rest rule,
   8000 pt/s cap, 20 pt/s floor).
 - `EdgeSwipeArea.lateZone` (bottom edge, default 0 = off): extra depth above the strip where a press
-  may still become the swipe, but only if it moves >= `Theme.edge.lateMinDistance` (10 pt) up within
+  may still become the swipe, but only if it moves >= `Theme.edge.lateMinDistance` (30 pt) up within
   `lateWindowMs` (60 ms of event time) with sideways <= `lateSideRatio` (0.6) of that. Taps, slow and
   sideways drags are rejected for the rest of the press and stay with the items underneath (they saw
   the press all along, nothing is held back). `distance` still counts from touch-down.
