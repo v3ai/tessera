@@ -20,7 +20,7 @@ Item {
     implicitWidth: size
     implicitHeight: size
 
-    function _build(n) {
+    function _build(n: var): void {
         if (n === "" || Glyphs.strokes(n).length === 0)
             return
         for (var i = 0; i < built.count; ++i)
@@ -28,7 +28,7 @@ Item {
                 return
         built.append({ glyph: n })
     }
-    function _buildAll() {
+    function _buildAll(): void {
         for (var i = 0; i < preload.length; ++i)
             _build(preload[i])
         _build(name)

@@ -29,7 +29,7 @@ Item {
     width: Math.max(keyRect.x + keyRect.width, headRect.x + headRect.width) - Math.min(keyRect.x, headRect.x) + 2 * _pad
     height: keyRect.y + keyRect.height - headRect.y + 2 * _pad
 
-    function _f(v) { return Math.round(v * 100) / 100 }
+    function _f(v: var): var { return Math.round(v * 100) / 100 }
     readonly property string pathData: {
         var ox = root.x, oy = root.y
         var kL = keyRect.x - ox, kR = keyRect.x + keyRect.width - ox, kT = keyRect.y - oy, kB = keyRect.y + keyRect.height - oy

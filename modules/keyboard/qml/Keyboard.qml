@@ -104,7 +104,7 @@ Item {
         }
     }
 
-    function _resetForField() {
+    function _resetForField(): void {
         engine.reset()
         if (!panel.active && previewLayer !== "letters")
             engine.layer = previewLayer
@@ -117,7 +117,7 @@ Item {
     }
 
     // ---- traits of the focused field
-    function _query(q) {
+    function _query(q: var): var {
         return engine.focusQuery(q)
     }
     readonly property int _hints: panel.active ? InputContext.inputMethodHints : previewHints
@@ -200,7 +200,7 @@ Item {
     // the way: this keyboard does its own prediction. Left attached it turns the word under
     // the caret into a preedit whenever the caret moves (trackpad arrow keys), and the next
     // key then re-commits that text into the client over and over.
-    function _detachInputMethod() {
+    function _detachInputMethod(): void {
         if (typeof InputContext === "undefined" || !InputContext.inputEngine)
             return
         if (InputContext.inputEngine.inputMethod)
@@ -214,8 +214,8 @@ Item {
     }
 
     // ---- output routing
-    function _hasTarget() { return target !== null }
-    function _commit(text) {
+    function _hasTarget(): bool { return target !== null }
+    function _commit(text: var): void {
         if (target) {
             if (target.selectionStart !== target.selectionEnd)
                 target.remove(target.selectionStart, target.selectionEnd)
@@ -241,9 +241,9 @@ Item {
         }
         InputContext.commit(text)
     }
-    function _qtKeys() { return !engine.qtInputMethodEvents && engine.focusProtocol() === "qt" }
+    function _qtKeys(): bool { return !engine.qtInputMethodEvents && engine.focusProtocol() === "qt" }
     // Qt key of a one-character text (Qt.Key_A ... are the upper-case Latin-1 codes).
-    function _keyForText(text) {
+    function _keyForText(text: var): var {
         if (text.length === 1) {
             var c = text.toUpperCase().charCodeAt(0)
             if (c >= 0x20 && c <= 0x7e)
@@ -251,7 +251,7 @@ Item {
         }
         return Qt.Key_unknown
     }
-    function _deleteBackward(count, presses) {
+    function _deleteBackward(count: var, presses: var): void {
         if (target) {
             var s = target.selectionStart, e = target.selectionEnd
             if (s !== e) {
@@ -278,7 +278,7 @@ Item {
                 InputContext.sendKeyClick(Qt.Key_Backspace, "", 0)
         }
     }
-    function _key(key, modifiers) {
+    function _key(key: var, modifiers: var): void {
         if (target) {
             _targetKey(key, modifiers)
             return
@@ -291,7 +291,7 @@ Item {
         var text = key === Qt.Key_Return && engine.focusProtocol() !== "v3" ? "\r" : ""
         InputContext.sendKeyClick(key, text, modifiers)
     }
-    function _targetKey(key, modifiers) {
+    function _targetKey(key: var, modifiers: var): void {
         var t = target
         var multi = t.lineCount !== undefined && (t.inputMethodHints & Qt.ImhMultiLine || t.wrapMode !== undefined && t.textFormat !== undefined)
         var extend = modifiers & Qt.ShiftModifier
@@ -405,7 +405,7 @@ Item {
     }
 
     // ---- sounds (original clicks, assets/sounds) and haptics
-    function _playSound(kind) {
+    function _playSound(kind: var): void {
         if (!clicksEnabled)
             return
         lastSound = kind
@@ -490,6 +490,8 @@ Item {
         y: root._warmDraw ? root.height + Theme.spacing.xxl
                           : root.height - height + (height + Theme.spacing.xxl) * slide.value
         opacity: root._warmDraw ? 1 : root._fade
+        // Warm-up draws at rest (below the screen) so the blur's pipelines get built.
+        settled: root._warmDraw || (!slide.running && !heightSpring.running)
         visible: root._warmDraw || (slide.value < 0.999 && opacity > 0.001)
     }
 

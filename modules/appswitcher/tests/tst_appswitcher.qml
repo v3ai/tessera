@@ -18,6 +18,16 @@ Item {
             Keys.onPressed: pressed++
         }
     }
+    // Something under the bottom zone that a tap must still reach (stand-in for the dock).
+    MouseArea {
+        id: dockProbe
+        objectName: "dockProbe"
+        y: 760; width: parent.width; height: parent.height - 760
+        property int clicks: 0
+        onClicked: clicks++
+        property int cancels: 0
+        onCanceled: cancels++
+    }
     AppSwitcher { id: switcher; anchors.fill: parent }
 
     // Stand-in for the home screen: one icon at a known place.
@@ -207,6 +217,95 @@ Item {
             compare(AppWindowModel.activeWindowId, -1)
             verify(!ShellState.appVisible)
             compare(AppWindowModel.count, 1) // still running
+        }
+
+        // ---- late start (thumb sliding up from the bezel is first seen above the strip)
+        function test_lateStartFastUpGoesHome() {
+            launchAndSettle(notes)
+            verify(ShellState.appVisible)
+            swipe(196, 806, 196, 640, 10, 5, true)   // press 45 pt above the bottom
+            compare(AppWindowModel.activeWindowId, -1)
+            verify(!ShellState.appVisible)
+        }
+        function test_lateStartTapReachesUnderneath() {
+            launchAndSettle(notes)
+            dockProbe.clicks = 0
+            mousePress(root, 196, 806)
+            mouseRelease(root, 196, 806)
+            compare(dockProbe.clicks, 1)
+            verify(ShellState.appVisible)
+            compare(switcher.mode, "idle")
+        }
+        function test_lateStartSlowUpStaysWithApp() {
+            launchAndSettle(notes)
+            mousePress(root, 196, 806)
+            for (var i = 1; i <= 20; ++i)
+                mouseMove(root, 196, 806 - i * 5, 40)   // event time advances 40 ms per move
+            mouseRelease(root, 196, 706)
+            verify(ShellState.appVisible)
+            compare(switcher.mode, "idle")
+        }
+        function test_lateStartHorizontalIsNotHome() {
+            launchAndSettle(notes)
+            var g = findChild(switcher, "homeGesture")
+            dockProbe.cancels = 0
+            mousePress(root, 196, 806)
+            for (var i = 1; i <= 6; ++i) {
+                mouseMove(root, 196 + i * 20, 806 - i, 5)
+                verify(!g.active)
+            }
+            mouseRelease(root, 316, 800, Qt.LeftButton, Qt.NoModifier, 5)
+            verify(ShellState.appVisible)
+            compare(dockProbe.cancels, 0, "the item underneath kept the touch")
+        }
+        // First report already far sideways (fast swipe): must not steal the grab either.
+        function test_lateStartFastSidewaysKeepsTouch() {
+            launchAndSettle(notes)
+            dockProbe.cancels = 0
+            mousePress(root, 196, 806)
+            mouseMove(root, 214, 806, 5)
+            mouseMove(root, 260, 806, 5)
+            mouseRelease(root, 260, 806, Qt.LeftButton, Qt.NoModifier, 5)
+            compare(dockProbe.cancels, 0)
+            verify(ShellState.appVisible)
+        }
+        // A typical scroll flick (18 pt in 60 ms) from the band is the content's, not home.
+        function test_lateStartScrollFlickStaysWithApp() {
+            launchAndSettle(notes)
+            dockProbe.cancels = 0
+            mousePress(root, 196, 806)
+            for (var i = 1; i <= 6; ++i) mouseMove(root, 196, 806 - i * 3, 10)
+            for (i = 1; i <= 6; ++i) mouseMove(root, 196, 788 - i * 12, 10)
+            mouseRelease(root, 196, 716, Qt.LeftButton, Qt.NoModifier, 10)
+            compare(dockProbe.cancels, 0)
+            verify(ShellState.appVisible)
+            compare(switcher.mode, "idle")
+        }
+        // A fast bezel swipe (>= 30 pt in 60 ms) from the band goes home.
+        function test_lateStartBezelSwipeGoesHome() {
+            launchAndSettle(notes)
+            mousePress(root, 196, 806)
+            for (var i = 1; i <= 10; ++i) mouseMove(root, 196, 806 - i * 12, 10)
+            mouseRelease(root, 196, 686, Qt.LeftButton, Qt.NoModifier, 10)
+            compare(AppWindowModel.activeWindowId, -1)
+            verify(!ShellState.appVisible)
+        }
+        function test_lateStartAbovePastZoneIgnored() {
+            launchAndSettle(notes)
+            swipe(196, 780, 196, 600, 10, 5, true)   // 71 pt above: outside the late zone
+            verify(ShellState.appVisible)
+        }
+        function test_lateStartOffWithKeyboard() {
+            launchAndSettle(notes)
+            ShellState.keyboardVisible = true
+            swipe(196, 806, 196, 640, 10, 5, true)
+            verify(ShellState.appVisible, "keyboard bottom row: no home swipe from above the strip")
+            ShellState.keyboardVisible = false
+        }
+        function test_strip30StillWorksWithKeyboardOff() {
+            launchAndSettle(notes)
+            swipe(196, 828, 196, 700, 10, 5, true)   // inside the old strip
+            verify(!ShellState.appVisible)
         }
 
         // ---- app launch zoom

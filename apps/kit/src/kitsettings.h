@@ -61,6 +61,8 @@ class KitSettings : public QObject
     Q_PROPERTY(qreal textScale READ textScale NOTIFY textChanged)
     Q_PROPERTY(bool boldText READ boldText NOTIFY textChanged)
     Q_PROPERTY(bool reduceTransparency READ reduceTransparency NOTIFY accessibilityChanged)
+    // display.blurQuality: "efficient" (default) or "full"; anything else counts as efficient.
+    Q_PROPERTY(QString blurQuality READ blurQuality NOTIFY blurQualityChanged)
     Q_PROPERTY(bool increaseContrast READ increaseContrast NOTIFY accessibilityChanged)
     Q_PROPERTY(bool buttonShapes READ buttonShapes NOTIFY accessibilityChanged)
     Q_PROPERTY(bool onOffLabels READ onOffLabels NOTIFY accessibilityChanged)
@@ -68,7 +70,7 @@ class KitSettings : public QObject
     // Settings > Display > Accent (appearance.accent): blue, purple, pink, red, orange, yellow, green, gray.
     Q_PROPERTY(QString accent READ accent NOTIFY accentChanged)
     Q_PROPERTY(bool hapticsEnabled READ hapticsEnabled NOTIFY hapticsEnabledChanged)
-    // Settings > Keyboard > Keyboard Haptics (`keyboard.haptics`, default off): key ticks of keypads.
+    // Settings > Keyboard > Keyboard Haptics (`keyboard.haptics`, default on): key ticks of keypads.
     Q_PROPERTY(bool keyboardHaptics READ keyboardHaptics NOTIFY hapticsEnabledChanged)
     Q_PROPERTY(bool mock READ mock CONSTANT)
     // The app's first frame is on screen (and 100 ms have passed). The moment to build what the
@@ -107,6 +109,7 @@ public:
     qreal textScale() const;
     bool boldText() const { return m_bold; }
     bool reduceTransparency() const { return m_reduceTransparency; }
+    QString blurQuality() const { return m_blurQuality; }
     bool increaseContrast() const { return m_increaseContrast; }
     bool buttonShapes() const { return m_buttonShapes; }
     bool onOffLabels() const { return m_onOffLabels; }
@@ -165,6 +168,7 @@ Q_SIGNALS:
     void instantAnimationsChanged();
     void textChanged();
     void accessibilityChanged();
+    void blurQualityChanged();
     void hapticsEnabledChanged();
     void accentChanged();
     void safeAreaChanged();
@@ -187,13 +191,14 @@ private:
     bool m_largerText = false;
     bool m_bold = false;
     bool m_reduceTransparency = false;
+    QString m_blurQuality = QStringLiteral("efficient");
     bool m_increaseContrast = false;
     bool m_buttonShapes = false;
     bool m_onOffLabels = false;
     bool m_dwc = false;
     QString m_accent = QStringLiteral("blue");
     bool m_haptics = true;
-    bool m_keyboardHaptics = false;
+    bool m_keyboardHaptics = true;
     bool m_fileDark = false;
     bool m_reduceMotion = false;
     bool m_instant = false;

@@ -47,13 +47,13 @@ QtObject {
     readonly property color timeSensitiveTag: Theme.orange
 
     // A theme text style with another weight (the ramp only has one weight per style).
-    function weighted(f, weight) {
+    function weighted(f: var, weight: var): var {
         return Qt.font({ family: f.family, pixelSize: f.pixelSize, weight: weight, letterSpacing: f.letterSpacing })
     }
 
     // Timestamp of a card, relative to the shell clock: "now", "5m ago", "2h ago" (same day),
     // the time for earlier today, "Yesterday", the weekday within a week, then "3 Jun".
-    function relativeTime(time) {
+    function relativeTime(time: var): var {
         if (!time)
             return ""
         var now = Clock.now
@@ -80,13 +80,13 @@ QtObject {
     }
 
     // End of the current day on the store clock (for "Mute for today"), ms since the epoch.
-    function endOfToday() {
+    function endOfToday(): var {
         var now = new Date(NotificationStore.nowMs())
         return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime()
     }
 
     // Settings > Notifications > <app> > Allow off (asked for from the Options menu).
-    function turnOff(appKey) {
+    function turnOff(appKey: var): void {
         if (!appKey)
             return
         // app ids contain dots: path-list form, one segment each
@@ -98,7 +98,7 @@ QtObject {
     // While locked nothing opens yet: the app is parked in ShellState.pendingLaunchAppId,
     // the notification in NotificationStore.requestUnlock(), and the lock screen asks for
     // the passcode (if any), unlocks, launches the app and then runs the tap.
-    function open(notification, origin) {
+    function open(notification: var, origin: var): var {
         if (!notification || !notification.id)
             return false
         if (origin)
@@ -120,7 +120,7 @@ QtObject {
 
     // Open Settings at the notification settings. Locked: the lock screen unlocks first
     // (passcode if any) and NotificationStore.runPending() opens the link.
-    function openSettings(notification) {
+    function openSettings(notification: var): var {
         if (ShellState.locked) {
             if (notification && notification.id)
                 NotificationStore.requestUnlock(notification.id, "tessera:settings")

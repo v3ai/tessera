@@ -392,6 +392,32 @@ private Q_SLOTS:
         QVERIFY(!s.increaseContrast());
     }
 
+    void blurQualityDefaultsToEfficient()
+    {
+        QFile f(m_dir.path() + QStringLiteral("/tessera/settings.json"));
+        QFile::remove(f.fileName());
+        writeConf(false);
+        KitSettings s;
+        QCOMPARE(s.blurQuality(), QStringLiteral("efficient"));
+        QSignalSpy spy(&s, &KitSettings::blurQualityChanged);
+        s.setOverride(QStringLiteral("display.blurQuality"), QStringLiteral("full"));
+        QCOMPARE(s.blurQuality(), QStringLiteral("full"));
+        QCOMPARE(spy.count(), 1);
+        s.setOverride(QStringLiteral("display.blurQuality"), QStringLiteral("nonsense"));
+        QCOMPARE(s.blurQuality(), QStringLiteral("efficient"));
+        s.clearOverrides();
+
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("display"),
+                                           QJsonObject{{QStringLiteral("blurQuality"), QStringLiteral("full")}}}}).toJson());
+        f.close();
+        s.reload();
+        QCOMPARE(s.blurQuality(), QStringLiteral("full"));
+        QFile::remove(f.fileName());
+        s.reload();
+        QCOMPARE(s.blurQuality(), QStringLiteral("efficient"));
+    }
+
     void environmentSettingsForScreenshots()
     {
         writeConf(false);

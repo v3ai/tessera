@@ -20,7 +20,7 @@ See ARCHITECTURE.md ("Core") for the full type list. Quick reference:
   -> use `Material { kind: "regular" }`
 - `Theme.radius.*` (+ `radius.icon(size)`), `Theme.spacing.{xxs,xs,s,m,l,xl,xxl,xxxl}`,
   `Theme.margin`, `Theme.iconSize.{app,dock,appLibrary,small,medium,large,tileGlyph,...}`,
-  `Theme.grid`, `Theme.edge.{bottom,top,side,dragThreshold}`
+  `Theme.grid`, `Theme.edge.{bottom,top,side,dragThreshold,lateZone,lateMinDistance,lateWindowMs,lateSideRatio}`
 - `Motion.{smooth,standard,snappy,bouncy,gentle,interactive,appLaunch,appClose}`
   spring presets, plus `push page bounceBack momentum fade keyboard ccExpand ccPress
   sliderRelease press thumb lens popIn popOut`; durations `Motion.{instant,fast,normal,slow,verySlow}`;
@@ -49,6 +49,18 @@ See ARCHITECTURE.md ("Core") for the full type list. Quick reference:
 - Materials: each kind has an opaque `solid` (Reduce Transparency), `darkStyle`, an IC tint boost and
   border; `Material.vibrant` (`Theme.vibrantFor(darkStyle)`) is the label/fill set for content on it.
   `Material.continuous` (radius >= 12) uses continuous corners.
+- Blur Quality (`LiveSettings.blurQuality`, settings key `display.blurQuality`, `"efficient"` default or
+  `"full"`; Settings > Display & Brightness > Blur Quality). Tokens: `Theme.blurEfficient`,
+  `Theme.blurTexScale` (0.5 / 1 px per point), `Theme.blurProxyScale`, `Theme.blurSnapshot`, `Theme.blurTexSize(w, h)`. Efficient
+  captures at half a pixel per point and runs the blur passes at that resolution too: the MultiEffect sits on a
+  proxy item `blurProxyScale` (1 / dpr: 0.36 on the phone; 0.5 texel per point left a readable ghost of text) times the
+  size with `blurMax` through `Theme.blurProxyMax()` (scaled by the same factor times a 4/3 gain fitted against full), so the radius stays `Theme.blurMax` = 64 pt (a lower blurMax visibly weakens the blur). It treats the underlay as a
+  snapshot: `Material.snapshot` / `MaterialBackdrop.snapshot` capture it again (`grabSerial`) whenever the veil
+  shows, its source or rect changes and on `Backdrops.invalidateUnderlay()` (windows, home page, dark/light switch and
+  wallpaper change call it themselves; call it when something else changes behind a veil). No timer: an open veil over
+  a static screen renders no frames; live content behind it (video) is as old as the last invalidation. Full is the old live 1 px/pt
+  behaviour. Reduce Transparency still wins (opaque, no blur). Shell blurs outside Material (home stage,
+  widget page, wallpaper copies) read the same tokens.
 - Material blur sharing (GL only; the software renderer draws the fallback tint):
   - `Material.shared` (read-only): over `Backdrops.wallpaper`, and over any source that offers
     `backdropSource` and `backdropDim` (the lock screen's wallpaper), all Materials with the same blur
@@ -105,6 +117,11 @@ ScrollPhysics { id: sp; viewportSize: list.height; maximum: list.contentHeight -
   `axisCone` (1.2): a drag whose first 6 pt leave the cone is left to the items underneath, which
   never see a cancel. Velocities come from `VelocityTracker` (100 ms window, 80 ms rest rule,
   8000 pt/s cap, 20 pt/s floor).
+- `EdgeSwipeArea.lateZone` (bottom edge, default 0 = off): extra depth above the strip where a press
+  may still become the swipe, but only if it moves >= `Theme.edge.lateMinDistance` (30 pt) up within
+  `lateWindowMs` (60 ms of event time) with sideways <= `lateSideRatio` (0.6) of that. Taps, slow and
+  sideways drags are rejected for the rest of the press and stay with the items underneath (they saw
+  the press all along, nothing is held back). `distance` still counts from touch-down.
 - Gesture arbitration: besides the edge areas, homescreen may hold `ShellState.activeGesture =
   "homedrag"` while an icon is lifted; all exclusive edge areas stay passive meanwhile.
 - `SpringValue`: `animateTo(t)` without a velocity uses the tracked finger velocity (0 after a rest),

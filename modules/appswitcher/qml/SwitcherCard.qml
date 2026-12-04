@@ -56,7 +56,7 @@ Item {
         id: riseTimer
         onTriggered: riseValue.animateTo(0)
     }
-    function riseIn(offset, delayMs) {
+    function riseIn(offset: var, delayMs: var): void {
         riseValue.snapTo(offset)
         riseTimer.interval = Math.max(1, delayMs)
         riseTimer.restart()
@@ -229,7 +229,7 @@ Item {
     readonly property bool offTop: cy + cardH * s / 2 < -8
     onOffTopChanged: if (offTop && closing) sw.cardGone(card)
 
-    function refresh() {
+    function refresh(): void {
         const w = AppWindowModel.window(windowId)
         if (w.windowId === undefined)
             return

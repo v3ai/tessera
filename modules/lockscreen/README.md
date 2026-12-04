@@ -94,7 +94,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   then the page and wallpaper fade (`padUnlock`, which drives `lockProgress`) while home zooms in. Cancel and a 10 s idle
   timeout (`padIdleTimeout`) slide the cover back down (`Motion.push`); a downward drag on the pad pulls it in from the top
   1:1. Reduce Motion: finger moves stay 1:1, finger-less moves crossfade in place, no keypad drift. The pad fills the
-  screen: title at 118, dots at 154, message at 178, 78 pt keys (24 / 16 pt gaps) from 250, bottom row centred at 790 with
+  screen: title at 118, dots at 154, message at 178, 78 pt keys (24 / 16 pt gaps) from 328 (one key lower than the reference 250, for thumbs), bottom row centred at 790 with
   `passcodeEmergency` (hidden until an emergency dialer exists) and `passcodeCancel` (Cancel / Delete). Wrong code: error
   haptic, dots shake on a spring, entry clears. 5 failures lock the pad for 30 s, then 1 min, 5 min, 15 min, 60 min; the
   title reads "Phone Unavailable" and the keypad (`passcodeKeypad`) dims to 40 % meanwhile.

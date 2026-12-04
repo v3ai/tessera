@@ -10,10 +10,10 @@ import Tessera.Core
 import "Library.js" as Lib
 
 QtObject {
-    function categoryOf(categories) { return Lib.categoryOf(categories) }
-    function title(id) { return Lib.categoryTitle(id) }
+    function categoryOf(categories: var): var { return Lib.categoryOf(categories) }
+    function title(id: var): var { return Lib.categoryTitle(id) }
     // Default name of a folder made from two apps (freedesktop categories of each).
-    function folderName(categoriesA, categoriesB) {
+    function folderName(categoriesA: var, categoriesB: var): var {
         const a = Lib.categoryOf(categoriesA), b = Lib.categoryOf(categoriesB)
         if (a === b && a !== Lib.otherCategory())
             return title(a)

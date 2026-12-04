@@ -37,7 +37,7 @@ Item {
     // it (it shows the call it finds on the modem). The first installed id wins; without any,
     // the pill brings the shell's own in-call screen back.
     property var callApps: ["org.tessera.Phone", "org.tessera.mock.phone"]
-    function returnToCall() {
+    function returnToCall(): void {
         if (!Telephony.callScreenParked)
             return
         for (let i = 0; i < callApps.length; ++i)
@@ -48,7 +48,7 @@ Item {
 
     readonly property bool inCall: Telephony.callState === "active" || Telephony.callState === "dialing"
                                    || Telephony.callState === "held"
-    function durationText(seconds) {
+    function durationText(seconds: var): var {
         const m = Math.floor(seconds / 60), s = seconds % 60
         return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s
     }
@@ -101,7 +101,7 @@ Item {
     readonly property real edgeInset: 20
     readonly property real rightGap: 7
     // Rounded display corners: at height y the screen starts this far in from its side.
-    function cornerInset(y) {
+    function cornerInset(y: var): var {
         const r = Theme.displayCornerRadius
         if (r <= 0 || y >= r)
             return 0
@@ -120,7 +120,7 @@ Item {
     // Overflow (spec 3.2): drop the technology label, then move the privacy dot to
     // the left ear, then draw Wi-Fi with two arcs. Battery and cellular never drop.
     readonly property real rightAvailable: (width - rightZoneX) - earPadding - Math.max(earPadding, sideInset - 8)
-    function _rightWidth(withTech, withPrivacy, wifiArcs) {
+    function _rightWidth(withTech: var, withPrivacy: var, wifiArcs: var): var {
         const items = []
         if (withPrivacy && privacyActive) items.push(6)
         if (Network.airplaneMode) items.push(14)

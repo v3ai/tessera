@@ -35,7 +35,7 @@ Item {
     signal cancelled()
 
     // Jump back to the start (sheet re-opened); not animated.
-    function reset() {
+    function reset(): void {
         _committed = false
         _armed = false
         spring.snapTo(0)
@@ -45,7 +45,7 @@ Item {
     implicitWidth: 320
     opacity: enabled ? 1 : 0.4
 
-    function _follow() {
+    function _follow(): void {
         if (!drag.active)
             return
         const dx = drag.centroid.scenePosition.x - drag.centroid.scenePressPosition.x
@@ -167,7 +167,7 @@ Item {
                 return
             }
             const vx = centroid.velocity.x
-            const flick = Motion.project(spring.value, vx) >= root.travel * 1.1 && root.progress > 0.35
+            const flick = Motion.project(spring.value, vx, 0.998) >= root.travel * 1.1 && root.progress > 0.35
             if (root.progress >= root.threshold || flick) {
                 root._committed = true
                 spring.animateTo(root.travel, vx)

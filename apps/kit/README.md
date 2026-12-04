@@ -83,7 +83,7 @@ screens/            Kit screenshots: foundations (text sizes, contrast, elevatio
 | `KitDragFilter` | C++ drag arbiter for sheets: decides once per gesture (`wants(dx, dy, x, y)`) whether to steal from child Flickables; `translation`, `velocity()`, `onStarted`, `onFinished(v)`. |
 | `KitTheme`, `KitMotion` | tokens and spring presets (singletons). |
 | `KitSpring`, `KitSpringBehavior` | gesture springs (`snapTo` while dragging, `animateTo(target, velocity?)` on release; without a velocity it uses `releaseVelocity()`, which is 0 when the finger rested > 80 ms) and a `Behavior`-style spring. |
-| `KitSettings`, `KitHaptics` | `dark`, `reduceMotion`, `darkOverride`, `reduceMotionOverride` (-1 / 0 / 1, same as the `reduceMotion` override), `instantAnimations`, `timeoutScale` (tests: TESSERA_TEST_TIMEOUT_SCALE, at least 1), `startupDone` (true 100 ms after the app's first frame is on screen: gate everything the first screen does not show on it, e.g. `Loader { active: visible || KitSettings.startupDone }`), `textStep`, `largerText`, `boldText`, `reduceTransparency`, `increaseContrast`, `buttonShapes`, `onOffLabels`, `differentiateWithoutColor`, `accent` (appearance.accent), `setOverride(key, value)`, `clearOverrides()`; `selection(source?)` (35 ms rate limit per source and after any haptic), `impact(style)`, `notification(type)`. |
+| `KitSettings`, `KitHaptics` | `dark`, `reduceMotion`, `darkOverride`, `reduceMotionOverride` (-1 / 0 / 1, same as the `reduceMotion` override), `instantAnimations`, `timeoutScale` (tests: TESSERA_TEST_TIMEOUT_SCALE, at least 1), `startupDone` (true 100 ms after the app's first frame is on screen: gate everything the first screen does not show on it, e.g. `Loader { active: visible || KitSettings.startupDone }`), `textStep`, `largerText`, `boldText`, `reduceTransparency`, `blurQuality` (display.blurQuality, `"efficient"` default or `"full"`), `increaseContrast`, `buttonShapes`, `onOffLabels`, `differentiateWithoutColor`, `accent` (appearance.accent), `setOverride(key, value)`, `clearOverrides()`; `selection(source?)` (35 ms rate limit per source and after any haptic), `impact(style)`, `notification(type)`. |
 | `Elevation` | attached: `Elevation.elevated` (set by `Overlay`); `KitTheme.bg(name, Elevation.elevated)` picks the lifted dark backgrounds. |
 
 The gallery (`apps/kitgallery`) shows every one of them; its screenshots are in
@@ -140,6 +140,29 @@ place and alerts/menus do not scale. Tests that want no animation at all set
   `gray` ... `gray6`, all with dark and Increase Contrast variants. `accentForeground` /
   `foregroundOn(color)` for text on tinted fills. `dim.modal` behind alerts and sheets.
 * Reduce transparency: `Backdrop` and bars draw opaque `chromeFill`.
+* Blur quality (`display.blurQuality`, read by `KitSettings.blurQuality`, exposed as `KitTheme.blurQuality` /
+  `blurEfficient`): `KitMaterial` and `Backdrop` blur a `ShaderEffectSource` capture of `source`. Both
+  qualities capture live (a live layer only re-renders when its source changes, so an open alert / popover /
+  menu costs 0 frames/s while nothing moves behind it; there are no refresh timers).
+  `"full"` captures at device resolution, `blurMax: 48` (the original behaviour).
+  `"efficient"` (default) captures at `KitTheme.blurTextureScale` (0.5) texels per point (`textureSize`)
+  and runs the blur passes on a small proxy item: the capture, the rounded mask and the `MultiEffect`
+  live on an item `blurScale = KitTheme.blurProxyScale(Screen.devicePixelRatio)` (`min(1, 1/dpr)`: 0.36 on
+  the phone, 0.5 at dpr 2) times the panel's size, drawn with `scale: 1 / blurScale`, because MultiEffect
+  sizes its blur levels from the item size, so this (not just the capture) makes the passes cheap: the first
+  level has 1 texel per point (7x fewer texels than full on the phone). `blurMax = KitTheme.blurProxyMax(k)`
+  (`64 k`; 48 without a proxy) was swept against full on `screens/scenes/Blur.qml` and the context menu: the
+  result matches full (RMSE 0.004-0.013 at dpr 1, 2, 2.75; `screens/blur-{full,efficient}-{scene,menu,alert}.png`).
+  Going below 1 texel per point makes MultiEffect leave a ghosted, readable copy of text behind the blur
+  whatever blurMax is, so that is the floor. The mask layer is rendered at device resolution (a tiny mask
+  gave jagged corners). Reduce Transparency wins over both (solid colour, no capture). The effective values
+  are readable on the items (`efficient`, `captureLive`, `captureTextureSize`, `blurScale`, `blurMax`,
+  `captureItem`, `proxyItem`). `KitMaterial._area` (the panel rectangle in source coordinates) must use its
+  dependencies in the expression: with a bare `void syncKey;` it went stale and an Alert's blur sampled outside
+  the window (no blur behind alerts). `KitLoupe` (magnifier) and the `ContextMenu` source preview are live
+  copies, not blurs, and stay live. `KitButton` glass has no `source`, so it never captures.
+  `screens/scenes/Blur.qml` (moving content behind) and `BlurIdle.qml` (nothing moves: frames/s must be 0) are
+  the measurement scenes.
 * Shape: `KitTheme.radius.*` (`groupedCard`, `alert`, `menu`, `button`, `iconTile`, `capsule(h)`,
   `concentric(outer, inset, fallback)`), `hairline` (one device pixel), `safeTop` / `safeBottom` (the window's safe-area insets: 0 / 34 in a plain window, the
   shell's under Tessera, e.g. 41 / 32 units on the FP4; bottom 0 while the keyboard is up).

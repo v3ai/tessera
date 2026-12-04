@@ -70,7 +70,7 @@ Item {
     readonly property color stripColor: window !== null && window.topColor !== undefined && window.topColor.valid
                                         ? window.topColor : Theme.background
 
-    function takeFocus() {
+    function takeFocus(): void {
         if (!isMock && focusable)
             surfaceItem.takeFocus()
     }
@@ -85,7 +85,7 @@ Item {
     // old content (it reads as a blurred area) around the keyboard. So every request is repeated
     // after the next frames (`edgeSettle`). `edgeFillRefreshes` counts the requests (tests).
     property int edgeFillRefreshes: 0
-    function refreshEdgeFill() {
+    function refreshEdgeFill(): void {
         ++edgeFillRefreshes
         edgeFill.scheduleUpdate()
         edgeSettle.restart()

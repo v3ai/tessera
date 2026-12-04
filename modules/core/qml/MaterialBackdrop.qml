@@ -25,7 +25,25 @@ Item {
     // refresh()), not whenever it changes. For a veil that fades in over a scene which only
     // changes because of that fade.
     property bool live: true
-    function refresh() { capture.scheduleUpdate() }
+    function refresh(): void { _grab() }
+    // Blur Quality "efficient": the underlay is a snapshot, grabbed when this becomes ready, its
+    // source or size changes, and on Backdrops.invalidateUnderlay() (windows, page, appearance,
+    // wallpaper). There is no timer: a static screen behind an open veil renders nothing.
+    // `live: false` grabs the same way, for any source. grabSerial counts the grabs asked for.
+    readonly property bool snapshot: Theme.blurSnapshot && source === Backdrops.underlay
+    readonly property bool grabsOnce: snapshot || !live
+    property int grabSerial: 0
+    function _grab(): void { ++grabSerial; capture.scheduleUpdate() }
+    function _grabIfReady(): void { if (ready && ((Theme.blurSnapshot && source === Backdrops.underlay) || !live)) _grab() }
+    onReadyChanged: _grabIfReady()
+    onSourceChanged: _grabIfReady()
+    onWidthChanged: _grabIfReady()
+    onHeightChanged: _grabIfReady()
+    Connections {
+        target: Backdrops
+        enabled: root.ready && root.snapshot
+        function onUnderlayInvalidated() { root._grab() }
+    }
     // The two blur amounts this backdrop serves (Theme.materials[kind].blur).
     property real blur: 1.0
     property real secondBlur: Theme.materials.ultraThin.blur
@@ -34,7 +52,7 @@ Item {
                                              && GraphicsInfo.api !== GraphicsInfo.Unknown
                                              && source !== null
     readonly property bool ready: active && effectsAvailable
-    // Texture providers with the blurred source (1 px per point; it is blurred anyway).
+    // Texture providers with the blurred source (Theme.blurTexScale px per point; it is blurred anyway).
     readonly property Item texture: blurred
     readonly property Item secondTexture: secondBlurred
     // Visible Materials using the second blur (each counts itself in and out).
@@ -47,7 +65,7 @@ Item {
     // Counted in Backdrops.underlayUsers while it captures the underlay.
     readonly property bool _usesUnderlay: ready && source === Backdrops.underlay
     property bool _underlayCounted: false
-    function _countUnderlay(on) {
+    function _countUnderlay(on: var): void {
         if (on === _underlayCounted)
             return
         _underlayCounted = on
@@ -61,25 +79,29 @@ Item {
         id: capture
         visible: false
         sourceItem: !root.ready ? null : (root.source.backdropSource ? root.source.backdropSource : root.source)
-        live: root.live
+        live: root.live && !root.snapshot
         hideSource: false
         width: root.width
         height: root.height
-        textureSize: Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
+        textureSize: Theme.blurTexSize(width, height)
         smooth: true
+        onSourceItemChanged: if (sourceItem && !live) scheduleUpdate()
+        onTextureSizeChanged: if (sourceItem && !live) scheduleUpdate()
     }
 
     MultiEffect {
         id: blurred
         objectName: "sharedBackdropBlur"
         visible: false
-        width: root.width
-        height: root.height
+        // The blur runs on a proxy of Theme.blurProxyScale times the size (see Material); the
+        // result is a texture that is sampled by coordinates, so it needs no scaling back up.
+        width: root.width * Theme.blurProxyScale
+        height: root.height * Theme.blurProxyScale
         source: capture
         autoPaddingEnabled: false
         blurEnabled: true
         blur: root.blur
-        blurMax: Theme.blurMax
+        blurMax: Theme.blurProxyMax(Theme.blurMax)
         layer.enabled: root.ready
         layer.smooth: true
         layer.textureSize: capture.textureSize
@@ -87,13 +109,13 @@ Item {
     MultiEffect {
         id: secondBlurred
         visible: false
-        width: root.width
-        height: root.height
+        width: root.width * Theme.blurProxyScale
+        height: root.height * Theme.blurProxyScale
         source: capture
         autoPaddingEnabled: false
         blurEnabled: true
         blur: root.secondBlur
-        blurMax: Theme.blurMax
+        blurMax: Theme.blurProxyMax(Theme.blurMax)
         layer.enabled: root.ready && root.secondUsers > 0
         layer.smooth: true
         layer.textureSize: capture.textureSize

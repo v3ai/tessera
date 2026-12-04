@@ -25,6 +25,7 @@
 //    100  keyboard            Tessera.Keyboard       Keyboard (above setup: setup needs text entry)
 //    105  nightshift (plain overlay, not a slot) warm tint while Display.nightShift
 //    110  touches             Tessera.Core           TouchVisualizer (dev)
+//    115  perf                Tessera.Osd            PerfOverlay (developer.perfOverlay; loaded only while on)
 import QtQuick
 import Tessera.Core
 import Tessera.Wallpaper
@@ -95,14 +96,14 @@ Item {
             || (_pending !== null && _pending.status === Component.Error)
 
         sourceComponent: null
-        function loadNow() {
+        function loadNow(): void {
             const c = Qt.createComponent(url)
             if (c.status === Component.Error)
                 console.error("ShellSlot", name, c.errorString())
             sourceComponent = c
         }
         // Compiles the file off the GUI thread; the item is created (incubated) once released.
-        function prepare() {
+        function prepare(): void {
             if (sourceComponent !== null || _pending !== null)
                 return
             asynchronous = true
@@ -110,7 +111,7 @@ Item {
             _pending.statusChanged.connect(_apply)
             _apply()
         }
-        function _apply() {
+        function _apply(): void {
             if (_pending === null)
                 return
             if (_pending.status === Component.Error) {
@@ -126,7 +127,7 @@ Item {
     readonly property var lazySlots: [homeSlot, searchSlot, lockSlot, ncSlot, callSlot, bannersSlot, ccSlot,
                                       osdSlot, powerSlot, setupSlot, keyboardSlot]
 
-    function _startDeferredSlots() {
+    function _startDeferredSlots(): void {
         if (_bootStarted)
             return
         const queue = []
@@ -142,7 +143,7 @@ Item {
         _bootNext()
     }
     property bool _bootBusy: false
-    function _bootNext() {
+    function _bootNext(): void {
         if (!_bootStarted || _bootBusy)
             return
         _bootBusy = true
@@ -303,7 +304,7 @@ Item {
         && homeSlot.item.pagePosition < -0.001
     // Runs on every app launch and close: the tree walk is C++ (ItemSearch), the home
     // screen has ~2500 items (1.7 ms per walk in JavaScript on the desktop).
-    function holdHiddenClocks() {
+    function holdHiddenClocks(): void {
         const home = homeSlot.item
         if (!home)
             return
@@ -362,7 +363,7 @@ Item {
         onPressed: if (shell.appearanceMayFlip) { appearanceSnap.scheduleUpdate(); shell.snapshotAt = presses.pressCount }
     }
     property int snapshotAt: -1
-    function crossFadeAppearance() {
+    function crossFadeAppearance(): bool {
         // The snapshot is rendered in the first frame after the press; a flip before
         // that frame (press and release in one event batch) has no old frame to show.
         if (snapshotAt !== presses.pressCount || presses.sinceLastPress > appearanceSnapshotMaxAge
@@ -408,7 +409,7 @@ Item {
             objectName: "appearanceFadeAnim"
             readonly property real maxStepMs: 1000 / 30
             property real progressMs: 0
-            function begin() {
+            function begin(): void {
                 progressMs = 0
                 appearanceSnap.opacity = 1
                 restart()
@@ -426,6 +427,7 @@ Item {
     }
 
     ShellSlot { name: "touches"; z: 110; sourceComponent: Component { TouchVisualizer {} } }
+    ShellSlot { name: "perf"; z: 115; active: LiveSettings.perfOverlay; sourceComponent: Component { PerfOverlay {} } }
 
     // ------------------------------------------------ status bar backdrop (3.4)
     // Mean luminance of everything drawn under the status bar band, composited
@@ -444,7 +446,7 @@ Item {
     readonly property real barLightAbove: 0.62
     readonly property real barDarkBelow: 0.48
     property bool sampledLight: false
-    function updateBarLight() {
+    function updateBarLight(): void {
         const l = barSampler.luminance
         if (l > barLightAbove)
             sampledLight = true
@@ -488,7 +490,7 @@ Item {
     // ------------------------------------------------ status bar tap (3.8)
     // "Scroll to top" for the topmost shell surface with a list: Notification
     // Center, then search results. Apps get nothing (no Wayland protocol for it).
-    function scrollTarget() {
+    function scrollTarget(): var {
         if (ShellState.ccOpen)
             return null
         if (ShellState.ncOpen)
@@ -497,7 +499,7 @@ Item {
             return findList(searchSlot.item, "searchResults")
         return null
     }
-    function findList(item, name) {
+    function findList(item: var, name: var): var {
         if (!item)
             return null
         if (item.objectName === name && item.contentY !== undefined)
@@ -511,12 +513,12 @@ Item {
         return null
     }
     // First visual descendant of `item` (or item itself) with that objectName.
-    function findNamed(item, name) {
+    function findNamed(item: var, name: var): var {
         return item ? ItemSearch.findFirst(item, name) : null
     }
     property var scrollingList: null
     // Returns the list it scrolls (null when nothing on top offers it).
-    function scrollToTop() {
+    function scrollToTop(): var {
         const list = scrollTarget()
         if (!list)
             return null
@@ -556,7 +558,7 @@ Item {
     // Clients on screen holding a Wayland idle inhibitor (video players) keep the phone awake:
     // mirror AppWindowModel.idleInhibitors into PowerController's counted inhibit.
     property int appIdleInhibits: 0
-    function syncIdleInhibits() {
+    function syncIdleInhibits(): void {
         const n = AppWindowModel.idleInhibitors
         while (appIdleInhibits < n) { PowerController.inhibitIdle(); appIdleInhibits++ }
         while (appIdleInhibits > n) { PowerController.uninhibitIdle(); appIdleInhibits-- }

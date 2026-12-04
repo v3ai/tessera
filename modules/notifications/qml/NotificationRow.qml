@@ -65,8 +65,8 @@ Item {
     Accessible.onDecreaseAction: root.reveal()     // "Options" / "Clear" revealed
     Accessible.onIncreaseAction: root.expandRequested()   // "Show more" (long look)
 
-    function close() { slide.animateTo(0) }
-    function reveal() {
+    function close(): void { slide.animateTo(0) }
+    function reveal(): void {
         slide.animateTo(-revealWidth)
         Haptics.selection()
     }
@@ -146,14 +146,14 @@ Item {
         color: Theme.onWallpaper
     }
 
-    function clearNow() {
+    function clearNow(): void {
         clearing = true
         _fullSwipe = false
         slide.animateTo(-root.width - Theme.spacing.xxl, Math.min(slide.velocity, 0))
         clearTimer.restart()
     }
     // Clear after `ms` (a group clear lets its cards leave one after the other).
-    function clearLater(ms) {
+    function clearLater(ms: var): void {
         if (ms <= 0) {
             clearNow()
             return
@@ -240,7 +240,7 @@ Item {
                 }
                 // The finger velocity goes to the spring (zero if it rested before lifting).
                 var v = Date.now() - lastMove > 80 ? 0 : slide.velocity
-                var projected = Motion.project(root.offset, v)
+                var projected = Motion.project(root.offset, v, 0.998)
                 if (root.offset > 0) {
                     slide.animateTo(0, v)
                     root._fullSwipe = false
@@ -267,7 +267,7 @@ Item {
                 lastMove = Date.now()
                 var x = startOffset + translation.x
                 // Rubber band when pulled right of rest (the "Open" side).
-                slide.snapTo(x > 0 ? Motion.rubberBand(x, root.width * 0.5) : x)
+                slide.snapTo(x > 0 ? Motion.rubberBand(x, root.width * 0.5, 0.55) : x)
                 root._fullSwipe = x < root._fullThreshold
             }
         }

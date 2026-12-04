@@ -27,6 +27,30 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
     `suppressed` (readonly), `appearValue` / `appearing` (readonly, the slide-in spring)
   - child objectNames `osdHud` (pill), `osdCapsule`, `osdTrack`, `osdFill`, `osdIcon`, `osdSilentBadge`, `osdPillTouch`, `osdToast`, `osdToastText`
 
+- **PerfOverlay** (developer aid, `objectName: "perfOverlay"`; pill `perfOverlayPill`, text `perfOverlayText`)
+  - A translucent pill centred under the status bar (never over the clock) with the last second of frame statistics:
+    `63 fps  ·  15.8 / 20.0 ms  ·  drop 0  ·  GPU 41% 650 MHz` (fps, frame-time median / worst, dropped frames =
+    intervals over 1.5 x vsync, GPU load and clock; "n/a" where the kernel offers none, "idle" instead of the
+    numbers while nothing renders). Takes no touches (`enabled: false`, no handlers). `stats` is its `PerfStats`.
+  - Loaded by `shell/Main.qml` as slot `perf` (z 115, above the touch visualizer) only while
+    `LiveSettings.perfOverlay` (`developer.perfOverlay`, Settings > Developer > Performance Overlay) is on.
+  - `PerfStats` (C++, `QML_ELEMENT`): time-stamps `frameSwapped` of its window on the render thread; every
+    500 ms, and only while frames keep arriving, it publishes fps / medianMs / worstMs / dropped / gpuLoad /
+    gpuMHz. Intervals over 500 ms are idle gaps, not stalls (left out of median / worst / dropped). It never
+    requests a frame: at rest its timer is stopped (no wake-ups), and the one frame its own text update costs
+    is recognised and not counted, so showing the numbers cannot start a repaint loop (guard: `tst_perfstats`
+    `noRepaintLoop`: 0 frames in 2 s idle, <= 6 republishes in ~3 s of animation, 0 frames after it ends).
+  - `GpuProbe` (C++): clock from devfreq `cur_freq` (`/sys/class/devfreq/*gpu*`, `/sys/class/drm/card*/device/devfreq/*`)
+    or kgsl `clock_mhz`; load from kgsl `gpu_busy_percentage`, a devfreq `gpu_load` / `load` file, else (mainline
+    freedreno, which has none) the shell's own busy time: `drm-engine-gpu` (any `drm-engine-*`) of its msm DRM fds in `/proc/self/fdinfo`
+    between two reads over the wall time between them. The load is therefore the shell process's GPU share.
+  - Log: one line per second while busy (and one `idle` line per still period) to `~/.local/state/tessera/perf.log`
+    (`$XDG_STATE_HOME`, `$TESSERA_PERF_LOG` overrides; none under `TESSERA_EPHEMERAL`, i.e. tests and mock runs),
+    rotated at 64 KB to `perf.log.1`; the last 10 s are its last 10 lines. Share it from Files.
+  - Tests: `tst_perfstats` (C++: stats math on fed timestamps, GPU probe on fake sysfs trees, no repaint loop,
+    log), `tst_perfoverlay` (QML: position, text, taps go through); `shell.tst_shell` checks the setting loads and unloads the slot.
+  - Screen: `screens/perf-overlay.png` (home screen, xvfb).
+
 ## Performance
 
 The pill and the toast are Materials whose `backdrop` is one core `MaterialBackdrop` of the underlay,

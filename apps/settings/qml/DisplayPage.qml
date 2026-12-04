@@ -15,6 +15,8 @@ Page {
     readonly property int textSize: PrefsStore.value("display.textSize", TextSteps.defaultStep, PrefsStore.revision)
     readonly property int autoLock: PrefsStore.value("display.autoLock", 30, PrefsStore.revision)
 
+    readonly property string blurQuality: PrefsStore.value("display.blurQuality", "efficient", PrefsStore.revision)
+
     function setMode(m) {
         PrefsStore.setShellValue("appearanceMode", m)
         if (m !== "auto")
@@ -60,6 +62,18 @@ Page {
                 showSwitch: true
                 checked: page.mode === "auto"
                 onToggled: (on) => page.setMode(on ? "auto" : (KitTheme.dark ? "dark" : "light"))
+            }
+        }
+
+        ListSection {
+            header: "Effects"
+            footer: "Efficient is smoother on phones. Full looks slightly richer."
+            ListRow {
+                objectName: "blurQualityRow"
+                title: "Blur Quality"
+                value: page.blurQuality === "full" ? "Full" : "Efficient"
+                chevron: true
+                onClicked: page.stack.push(Qt.resolvedUrl("BlurQualityPage.qml"))
             }
         }
 

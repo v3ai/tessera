@@ -30,15 +30,15 @@ Item {
     // (docs/core-requests/applibrary.md).
     readonly property string historyKey: "applibrary.launches"
     property var history: _loadHistory()
-    function _loadHistory() {
+    function _loadHistory(): var {
         try { return JSON.parse(SettingsStore.value(historyKey, "{}")) || ({}) } catch (e) { return ({}) }
     }
-    function recordLaunch(appId) {
+    function recordLaunch(appId: var): void {
         history = Lib.recordLaunch(history, appId, Clock.now.getTime())
         SettingsStore.setValue(historyKey, JSON.stringify(history), true)
         Qt.callLater(_rebuild)
     }
-    function clearHistory() {
+    function clearHistory(): void {
         const had = Object.keys(history).length > 0
         history = ({})
         SettingsStore.remove(historyKey)
@@ -69,7 +69,7 @@ Item {
     property var _sorted: []
     property string _folderId: ""
 
-    function openFolder(cardId, fromItem) {
+    function openFolder(cardId: var, fromItem: var): void {
         const card = _cards.find(c => c.id === cardId)
         if (!card)
             return
@@ -82,20 +82,20 @@ Item {
         folder.opened = true
         Haptics.impact(0)
     }
-    function closeFolder() { folder.opened = false }
+    function closeFolder(): void { folder.opened = false }
 
-    function beginSearch() {
+    function beginSearch(): void {
         searching = true
         searchField.forceActiveFocus()
     }
-    function endSearch() {
+    function endSearch(): void {
         searchField.text = ""
         searchField.focus = false
         searching = false
     }
 
     // Launch with the origin contract: icon rect + id before AppModel.launch().
-    function launch(appId, iconItem) {
+    function launch(appId: var, iconItem: var): var {
         if (ShellState.launchingAppId === appId) return   // already launching: ignore repeated taps
         ShellState.launchOrigin = iconItem ? iconItem.mapToItem(null, 0, 0, iconItem.width, iconItem.height)
                                            : Qt.rect(0, 0, 0, 0)
@@ -117,12 +117,12 @@ Item {
     property Item _menuIcon: null
     // True when the app has a place on the Home Screen (a page, a folder or the dock). Without a
     // home screen nothing can be added, so the action is hidden as well.
-    function isOnHome(appId) {
+    function isOnHome(appId: var): var {
         const home = Registry.object("homescreen")
         if (!home || !home.layoutModel) return true
         return home.layoutModel.find("app:" + appId) !== null
     }
-    function showMenu(appId, iconItem) {
+    function showMenu(appId: var, iconItem: var): void {
         const rows = [{ id: "open", label: qsTr("Open"), icon: "go-next-symbolic" }]
         if (!isOnHome(appId))
             rows.push({ id: "addToHome", label: qsTr("Add to Home Screen"), icon: "list-add-symbolic" })
@@ -134,8 +134,8 @@ Item {
         Haptics.impact(Haptics.Medium)
         menu.open = true
     }
-    function closeMenu() { menu.open = false }
-    function addToHome(appId) {
+    function closeMenu(): void { menu.open = false }
+    function addToHome(appId: var): var {
         const home = Registry.object("homescreen")
         if (!home || !home.layoutModel) return false
         const ok = home.addApp(appId, Math.max(0, home.layoutModel.pageCount - 1))
@@ -146,7 +146,7 @@ Item {
     readonly property bool draggingOut: _dragOut
     property bool _dragOut: false
     property bool _resetAfterDrag: false
-    function beginDragOut(appId, scenePoint) {
+    function beginDragOut(appId: var, scenePoint: var): var {
         menu.open = false
         const home = Registry.object("homescreen")
         if (!home || typeof home.beginExternalDrag !== "function") return false
@@ -157,11 +157,11 @@ Item {
         }
         return _dragOut
     }
-    function moveDragOut(scenePoint) {
+    function moveDragOut(scenePoint: var): void {
         const home = Registry.object("homescreen")
         if (_dragOut && home) home.moveExternalDrag(scenePoint)
     }
-    function endDragOut() {
+    function endDragOut(): void {
         if (!_dragOut) return
         _dragOut = false
         const home = Registry.object("homescreen")
@@ -169,7 +169,7 @@ Item {
         if (_resetAfterDrag) { _resetAfterDrag = false; closeFolder(); endSearch() }
     }
 
-    function _menuAction(actionId) {
+    function _menuAction(actionId: var): void {
         const appId = menu.appId
         const icon = _menuIcon
         menu.open = false
@@ -177,7 +177,7 @@ Item {
         else if (actionId === "addToHome") addToHome(appId)
     }
 
-    function _rebuild() {
+    function _rebuild(): void {
         const apps = []
         for (let i = 0; i < AppModel.count; ++i)
             apps.push(AppModel.get(i))
@@ -186,7 +186,7 @@ Item {
         _cards = Lib.buildCards(apps, recents, history, Clock.now.getTime())
         _updateRows()
     }
-    function _updateRows() {
+    function _updateRows(): void {
         let rows = _sorted
         const q = searchField.text.trim()
         if (q.length > 0) {
@@ -340,7 +340,7 @@ Item {
         height: searchBarHeight
 
         readonly property real p: Motion.clamp(searchSpring.value, 0, 1)
-        function mixColor(a, b, t) { return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t) }
+        function mixColor(a: var, b: var, t: var): var { return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t) }
         readonly property color textColor: mixColor(Theme.onWallpaper, Theme.label, p)
         readonly property color hintColor: mixColor(Theme.onWallpaperSecondary, Theme.secondaryLabel, p)
 

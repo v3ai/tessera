@@ -1,6 +1,6 @@
 // PasscodePad - title, dots and a round translucent keypad laid out on the
 // whole screen (spec lockscreen.md 4.3, biometrics.md 4.3): title at 118, dots at 154,
-// message at 178, the 3 x 4 keypad from 250 and the bottom row (Emergency / Cancel-Delete)
+// message at 178, the 3 x 4 keypad from 328 and the bottom row (Emergency / Cancel-Delete)
 // centred at 790. Give it the full lock layer size.
 //
 // It only collects digits; the owner verifies `completed(code)` and answers with
@@ -55,7 +55,7 @@ Item {
     readonly property real titleTop: Math.round(118 * layoutScale)
     readonly property real dotsTop: Math.round(154 * layoutScale)
     readonly property real messageTop: Math.round(178 * layoutScale)
-    readonly property real keypadTop: Math.round(250 * layoutScale)
+    readonly property real keypadTop: Math.round(328 * layoutScale)   // one key lower than the reference 250: easier to reach with a thumb
     readonly property real bottomRowCenter: height - Math.round(61 * layoutScale)
     readonly property int dotCount: variableLength ? Math.max(entered.length, 4) : digits
     // Long custom codes: the pitch (and the dot) shrinks so the row stays inside the screen.
@@ -64,14 +64,14 @@ Item {
     readonly property real bottomInset: 40
     readonly property real hitMin: 44
 
-    // Key ticks follow the Settings > Keyboard > Haptics switch (`keyboard.haptics`, default off).
+    // Key ticks follow the Settings > Keyboard > Haptics switch (`keyboard.haptics`, default on).
     // The older `sound.keyboardHaptics` is read only when `keyboard.haptics` was never set.
     readonly property bool keyHaptics: {
         if (SettingsStore.revision < 0) return false
-        if (SettingsStore.contains("keyboard.haptics")) return SettingsStore.value("keyboard.haptics", false) === true
-        return SettingsStore.value("sound.keyboardHaptics", false) === true
+        if (SettingsStore.contains("keyboard.haptics")) return SettingsStore.value("keyboard.haptics", true) === true
+        return SettingsStore.value("sound.keyboardHaptics", true) === true
     }
-    function _tick() { if (keyHaptics) Haptics.selection() }
+    function _tick(): void { if (keyHaptics) Haptics.selection() }
 
     signal completed(string code)
     signal cancelled()
@@ -91,7 +91,7 @@ Item {
     implicitWidth: Theme.screenWidth
     implicitHeight: Theme.screenHeight
 
-    function press(digit) {
+    function press(digit: var): void {
         if (!accepting || keyboardMode || entered.length >= (variableLength ? maxDigits : digits))
             return
         _tick()
@@ -104,7 +104,7 @@ Item {
     }
     // The code handed to the owner last (cleared with the entry); the owner may learn its length.
     property string lastSubmitted: ""
-    function _submit() {
+    function _submit(): void {
         if (!_submitting)
             return
         lastSubmitted = keyboardMode ? field.text : entered
@@ -113,7 +113,7 @@ Item {
         if (!busy && !_rejecting)
             _submitting = false
     }
-    function submit() {
+    function submit(): void {
         if (!accepting || !variableLength)
             return
         const code = keyboardMode ? field.text : entered
@@ -123,13 +123,13 @@ Item {
         _submitting = true
         Qt.callLater(root._submit)
     }
-    function backspace() {
+    function backspace(): void {
         if (entered.length === 0 || !accepting)
             return
         _tick()
         entered = entered.slice(0, -1)
     }
-    function clear() {
+    function clear(): void {
         _clearTimer.stop()
         entered = ""
         lastSubmitted = ""
@@ -138,13 +138,13 @@ Item {
         _rejecting = false
     }
     // Back to the keypad and closed sheet (the pad went away).
-    function resetMode() {
+    function resetMode(): void {
         clear()
         keyboardMode = false
         optionsSheet.hide()
     }
     // Wrong code: error haptic, dots shake, all dots empty together 380 ms after the shake starts.
-    function reject() {
+    function reject(): void {
         _submitting = false
         _rejecting = true
         Haptics.notification(Haptics.Error)
@@ -159,12 +159,12 @@ Item {
         _clearTimer.restart()
     }
     // Correct code: success haptic, the dots stay filled while the layer leaves.
-    function accept() {
+    function accept(): void {
         _submitting = false
         Haptics.notification(Haptics.Success)
     }
     Timer { id: _nudge; interval: 90; onTriggered: root._nudgeStep() }
-    function _nudgeStep() {
+    function _nudgeStep(): void {
         if (_shake.value > 0) {
             _shake.snapTo(-6)
             _nudge.restart()
@@ -211,7 +211,7 @@ Item {
         if (!variableLength)
             keyboardMode = false
     }
-    function _relayoutNow() {
+    function _relayoutNow(): void {
         _relayout = true
         _relayoutTimer.restart()
     }
@@ -536,9 +536,9 @@ Item {
         anchors.fill: parent
         property bool shown: false
         visible: sheetIn.value > 0.002
-        function show() { shown = true; sheetIn.animateTo(1) }
-        function hide() { shown = false; sheetIn.animateTo(0) }
-        function choose(kind, length) {
+        function show(): void { shown = true; sheetIn.animateTo(1) }
+        function hide(): void { shown = false; sheetIn.animateTo(0) }
+        function choose(kind: var, length: var): void {
             hide()
             Haptics.selection()
             root.clear()

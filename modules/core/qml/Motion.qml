@@ -51,11 +51,11 @@ QtObject {
     readonly property var popOut:    ({ response: 0.28, dampingFraction: 1.00 })  // the same collapsing back
 
     // The preset as used under reduce motion: same response, no overshoot (zeta >= 1).
-    function reducedPreset(p) {
+    function reducedPreset(p: var): var {
         return { response: p.response, dampingFraction: Math.max(1.0, p.dampingFraction) }
     }
     // `p` now: reducedPreset(p) while reduce motion is on, else p.
-    function effective(p) { return reduced ? reducedPreset(p) : p }
+    function effective(p: var): var { return reduced ? reducedPreset(p) : p }
     // Deceleration rates per ms (motion spec 2.5): normal scrolling, fast (pagers, pickers).
     readonly property real decelerationNormal: 0.998
     readonly property real decelerationFast: 0.99
@@ -75,21 +75,21 @@ QtObject {
 
     // ---------------------------------------------------------------- gesture helpers
     // Flick decision: project where a release at `velocity` (px/s) would come to rest.
-    function project(position, velocity, deceleration) {
-        var d = deceleration === undefined ? 0.998 : deceleration
+    function project(position: real, velocity: real, deceleration: real): real {
+        var d = isNaN(deceleration) ? 0.998 : deceleration
         return position + (velocity / 1000.0) * d / (1 - d)
     }
     // Rubber-band an overscroll distance (diminishing returns past the limit).
-    function rubberBand(offset, dimension, constant) {
-        var c = constant === undefined ? 0.55 : constant
+    function rubberBand(offset: real, dimension: real, constant: real): real {
+        var c = isNaN(constant) ? 0.55 : constant
         var sign = offset < 0 ? -1 : 1
         var x = Math.abs(offset)
         return sign * (1.0 - (1.0 / ((x * c / dimension) + 1.0))) * dimension
     }
-    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
-    function mix(a, b, t) { return a + (b - a) * t }
+    function clamp(v: real, lo: real, hi: real): real { return Math.max(lo, Math.min(hi, v)) }
+    function mix(a: real, b: real, t: real): real { return a + (b - a) * t }
     // Maps v from [inLo, inHi] to [outLo, outHi], clamped.
-    function map(v, inLo, inHi, outLo, outHi) {
+    function map(v: real, inLo: real, inHi: real, outLo: real, outHi: real): real {
         var t = clamp((v - inLo) / (inHi - inLo), 0, 1)
         return outLo + (outHi - outLo) * t
     }
@@ -97,7 +97,7 @@ QtObject {
     // Qt SpringAnimation parameters equivalent to a {response, dampingFraction}
     // preset. SpringAnimation integrates in fixed 16 ms steps with
     // v += spring*dx - damping*v, so K = spring/0.016 and C = damping/0.016.
-    function qtSpring(preset) {
+    function qtSpring(preset: var): var {
         var omega = 2 * Math.PI / preset.response
         return { spring: omega * omega * 0.016, damping: 2 * preset.dampingFraction * omega * 0.016 }
     }

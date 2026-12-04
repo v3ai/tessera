@@ -12,6 +12,8 @@ QtObject {
 
     // ---- panel
     readonly property color panelTint: dark ? Qt.rgba(0x17 / 255, 0x17 / 255, 0x17 / 255, 0.86) : Qt.rgba(0xE3 / 255, 0xE5 / 255, 0xE9 / 255, 0.86)
+    // Drawn instead of the blur while the panel moves: the tint, a little denser.
+    readonly property color panelFlatTint: dark ? Qt.rgba(0x17 / 255, 0x17 / 255, 0x17 / 255, 0.94) : Qt.rgba(0xE3 / 255, 0xE5 / 255, 0xE9 / 255, 0.94)
     readonly property color panelFallback: dark ? "#171717" : "#E3E5E9"
     readonly property real panelRadius: 26
     // Without the predictive bar the first key row starts 6 pt below the panel's top edge

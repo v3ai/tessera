@@ -5,13 +5,13 @@ import Tessera.Core
 
 QtObject {
     // A shell font with a custom size/weight (Theme only ships the fixed ramp).
-    function font(size, weight, spacing) {
+    function font(size: real, weight: int, spacing: real): font {
         return Qt.font({ family: size >= 28 ? Theme.displayFontFamily : Theme.fontFamily,
-                         pixelSize: Math.max(1, size), weight: weight === undefined ? Font.Normal : weight,
-                         letterSpacing: spacing === undefined ? 0 : spacing })
+                         pixelSize: Math.max(1, size), weight: weight,
+                         letterSpacing: spacing })
     }
     // Calendar colour names -> theme colours.
-    function named(name) {
+    function named(name: var): var {
         switch (name) {
         case "red": return Theme.red
         case "orange": return Theme.orange
@@ -25,7 +25,7 @@ QtObject {
         }
     }
     // 1h 05m / 42m
-    function duration(seconds) {
+    function duration(seconds: var): var {
         var m = Math.round(seconds / 60)
         if (m < 60) return m + "m"
         var h = Math.floor(m / 60)

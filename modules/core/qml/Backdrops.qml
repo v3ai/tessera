@@ -27,6 +27,46 @@ QtObject {
     // that are covered (the home wallpaper under the lock screen).
     property int underlayUsers: 0
 
+    // Blur Quality "efficient" blurs a snapshot of the underlay, taken when a veil opens and then
+    // (there is no timer). Call this when the underlay changed in a way that shows
+    // through a veil (an app closed, the page changed) to re-capture now.
+    signal underlayInvalidated()
+    function invalidateUnderlay(): void { underlayInvalidated() }
+
+    // The underlay changes in ways a veil shows: a window opens, closes or comes to the front,
+    // the Home Screen page changes. Re-capture once the transition has settled
+    // (Theme.blurSettleMs after the last change), so an open Control Center or app switcher
+    // does not show the old screen until the next periodic snapshot.
+    property Timer _settle: Timer {
+        interval: Theme.blurSettleMs
+        onTriggered: backdrops.invalidateUnderlay()
+    }
+    // Appearance and wallpaper changes crossfade for a while (springs), so wait longer.
+    property Timer _settleSlow: Timer {
+        interval: Math.max(Theme.blurSettleMs, 900)
+        onTriggered: backdrops.invalidateUnderlay()
+    }
+    function _underlayChanged(): void { if (Theme.blurSnapshot && underlayUsers > 0) _settle.restart() }
+    function _appearanceChanged(): void { if (Theme.blurSnapshot && underlayUsers > 0) _settleSlow.restart() }
+    property Connections _windows: Connections {
+        target: AppWindowModel
+        function onCountChanged() { backdrops._underlayChanged() }
+        function onActiveChanged() { backdrops._underlayChanged() }
+    }
+    property Connections _shell: Connections {
+        target: ShellState
+        function onHomePageChanged() { backdrops._underlayChanged() }
+        function onAppVisibleChanged() { backdrops._underlayChanged() }
+        function onDarkModeChanged() { backdrops._appearanceChanged() }
+    }
+    // The wallpaper art / palette (a Wallpaper item; other sources lack these signals).
+    property Connections _wallpaperArt: Connections {
+        target: backdrops.wallpaper
+        ignoreUnknownSignals: true
+        function onWallpaperIdChanged() { backdrops._appearanceChanged() }
+        function onEntryChanged() { backdrops._appearanceChanged() }
+    }
+
     // Number of shared blurs alive (tests, diagnostics).
     readonly property int sharedBlurCount: _count
     property int _count: 0
@@ -39,7 +79,7 @@ QtObject {
     // the blur should see, without the transforms (zoom, tilt) and animated blur the source
     // itself carries (the wallpaper does). The blur then captures that item instead, so those
     // animations never re-run it. All blurs of one source share one capture of it.
-    function acquireBlur(source, blur, saturation, blurMax) {
+    function acquireBlur(source: var, blur: var, saturation: var, blurMax: var): var {
         if (!source || !source.parent)
             return null
         for (let i = 0; i < _blurs.length; ++i) {
@@ -64,7 +104,7 @@ QtObject {
         _count = _blurs.length
         return item.output
     }
-    function releaseBlur(output) {
+    function releaseBlur(output: var): void {
         for (let i = 0; i < _blurs.length; ++i) {
             const e = _blurs[i]
             if (e.item.output !== output)
@@ -78,7 +118,7 @@ QtObject {
             return
         }
     }
-    function _forget(item) {
+    function _forget(item: var): void {
         for (let i = 0; i < _blurs.length; ++i) {
             if (_blurs[i].item === item) {
                 _blurs.splice(i, 1)
@@ -90,7 +130,7 @@ QtObject {
 
     // One capture per source, shared by its blurs.
     property var _caps: []
-    function _acquireCapture(source) {
+    function _acquireCapture(source: var): var {
         for (let i = 0; i < _caps.length; ++i) {
             if (_caps[i].source === source) {
                 ++_caps[i].users
@@ -103,7 +143,7 @@ QtObject {
         _caps.push({ source: source, item: item, users: 1 })
         return item
     }
-    function _releaseCapture(source) {
+    function _releaseCapture(source: var): void {
         for (let i = 0; i < _caps.length; ++i) {
             if (_caps[i].source !== source)
                 continue
@@ -128,8 +168,8 @@ QtObject {
             sourceItem: _what
             hideSource: false
             live: true
-            // Blurred anyway: 1 px per logical point, as each Material captured before.
-            textureSize: Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
+            // Blurred anyway: Theme.blurTexScale pixels per logical point (1 for Full).
+            textureSize: Theme.blurTexSize(width, height)
             smooth: true
         }
     }
@@ -142,7 +182,7 @@ QtObject {
             property Item capture: null
             property real blurAmount: 0
             property real saturationAmount: 0
-            property real blurMaximum: 64
+            property real blurMaximum: Theme.blurMax
             readonly property Item output: fx
             visible: false
             width: source ? source.width : 0
@@ -150,14 +190,17 @@ QtObject {
 
             MultiEffect {
                 id: fx
-                anchors.fill: parent
+                // Blurred on a proxy of Theme.blurProxyScale times the size (see Material); the
+                // layer texture is sampled by coordinates.
+                width: parent.width * Theme.blurProxyScale
+                height: parent.height * Theme.blurProxyScale
                 source: shared.capture
                 autoPaddingEnabled: false
                 blurEnabled: true
                 blur: shared.blurAmount
-                blurMax: shared.blurMaximum
+                blurMax: Theme.blurProxyMax(shared.blurMaximum)
                 saturation: shared.saturationAmount
-                // A texture Materials sample directly (1 px per point, like the capture).
+                // A texture Materials sample directly (same size as the capture).
                 layer.enabled: true
                 layer.smooth: true
                 layer.textureSize: shared.capture ? shared.capture.textureSize : Qt.size(1, 1)

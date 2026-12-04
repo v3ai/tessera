@@ -629,15 +629,9 @@ void KeyboardEngine::buildLayout()
             addKey(keys, QStringLiteral("space"), kSpace, QStringLiteral(" "), QString(), midX, y4, sw, kKeyHeight, 3);
             addChar(QStringLiteral("at"), QStringLiteral("@"), midX + sw + kGap, 42);
             addChar(QStringLiteral("dot"), QStringLiteral("."), midX + sw + kGap + 42 + kGap, 42);
-        } else if (m_type == QLatin1String("url")) {
-            // A space bar too: address fields double as search boxes (the browser's), and a
-            // keyboard without one reads as broken. "/" and "." sit where the email layout has
-            // "@" and ".".
-            const qreal sw = midW - 2 * (42 + kGap);
-            addKey(keys, QStringLiteral("space"), kSpace, QStringLiteral(" "), QString(), midX, y4, sw, kKeyHeight, 3);
-            addChar(QStringLiteral("slash"), QStringLiteral("/"), midX + sw + kGap, 42);
-            addChar(QStringLiteral("dot"), QStringLiteral("."), midX + sw + kGap + 42 + kGap, 42);
-        } else if (m_type == QLatin1String("webSearch")) {
+        } else if (m_type == QLatin1String("url") || m_type == QLatin1String("webSearch")) {
+            // Address fields double as search boxes (the browser's): a wide space bar and ".",
+            // like the web search layout. "/" is on the 123 layer.
             const qreal sw = midW - (42 + kGap);
             addKey(keys, QStringLiteral("space"), kSpace, QStringLiteral(" "), QString(), midX, y4, sw, kKeyHeight, 3);
             addChar(QStringLiteral("dot"), QStringLiteral("."), midX + sw + kGap, 42);

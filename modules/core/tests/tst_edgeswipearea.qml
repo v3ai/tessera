@@ -48,6 +48,26 @@ Item {
         }
     }
 
+    // Stand-in for an app / list under the late band: must keep a rejected press.
+    MouseArea {
+        id: under
+        anchors.fill: parent
+        enabled: false   // only the late-start tests turn it on
+        property int cancels: 0
+        property bool gotRelease: false
+        onCanceled: cancels++
+        onReleased: gotRelease = true
+    }
+    EdgeSwipeArea {
+        id: late
+        name: "t-late"
+        edge: EdgeSwipeArea.BottomEdge
+        lateZone: 24
+        travel: 300
+        enabled: false
+    }
+    SignalSpy { id: lateStartedSpy; target: late; signalName: "started" }
+
     SignalSpy { id: startedSpy; target: bottom; signalName: "started" }
     SignalSpy { id: releasedSpy; target: bottom; signalName: "released" }
     SignalSpy { id: trReleasedSpy; target: topRight; signalName: "released" }
@@ -66,6 +86,8 @@ Item {
 
         function cleanup() {
             deep.enabled = false
+            late.enabled = false
+            under.enabled = false
             ShellState.activeGesture = ""
         }
 
@@ -74,6 +96,144 @@ Item {
             startedSpy.clear()
             releasedSpy.clear()
             trReleasedSpy.clear()
+        }
+
+        function test_lateStartGeometry() {
+            compare(late.height, Theme.edge.bottom + 24)
+            compare(late.y, root.height - Theme.edge.bottom - 24)
+        }
+        function test_lateStartFastUpClaimsAndFollows() {
+            late.enabled = true
+            lateStartedSpy.clear()
+            var y0 = root.height - 45
+            mousePress(root, 100, y0)
+            for (var i = 1; i <= 8; ++i) { mouseMove(root, 100, y0 - i * 8); wait(5) }
+            verify(late.active)
+            // Counts from touch-down: the whole stroke is followed 1:1.
+            fuzzyCompare(late.distance, 64, 1)
+            mouseRelease(root, 100, y0 - 64)
+            verify(!late.active)
+        }
+        function test_lateStartSlowUpRejected() {
+            late.enabled = true
+            var y0 = root.height - 45
+            mousePress(root, 100, y0)
+            for (var i = 1; i <= 10; ++i) { mouseMove(root, 100, y0 - i * 3, 40) }
+            verify(!late.active)
+            mouseRelease(root, 100, y0 - 30)
+        }
+        function test_lateStartSidewaysRejected() {
+            late.enabled = true
+            var y0 = root.height - 45
+            mousePress(root, 100, y0)
+            for (var i = 1; i <= 6; ++i) { mouseMove(root, 100 + i * 20, y0 - i * 3); wait(5) }
+            verify(!late.active)
+            mouseRelease(root, 220, y0 - 18)
+        }
+        function resetUnder() { under.cancels = 0; under.gotRelease = false; under.enabled = true }
+        // Fast sideways swipe in the band: the first report is already 14+ pt sideways. The
+        // gesture must not start AND must not steal the touch from the item underneath.
+        function test_lateStartFastSidewaysKeepsTouchUnderneath() {
+            late.enabled = true
+            resetUnder(); lateStartedSpy.clear()
+            var y0 = root.height - 45
+            mousePress(root, 100, y0)
+            mouseMove(root, 114, y0, 5)
+            mouseMove(root, 140, y0, 5)
+            mouseMove(root, 180, y0, 5)
+            mouseRelease(root, 180, y0, Qt.LeftButton, Qt.NoModifier, 5)
+            compare(lateStartedSpy.count, 0)
+            compare(under.cancels, 0, "the item underneath was cancelled")
+            verify(under.gotRelease, "the item underneath got its release")
+        }
+        // Finger rests 80 ms, then 12+ pt up in one report: too slow for a bezel swipe, and the
+        // jump past the threshold must not take the grab before the check rejects it.
+        function test_lateStartRestThenUpKeepsTouchUnderneath() {
+            late.enabled = true
+            resetUnder(); lateStartedSpy.clear()
+            var y0 = root.height - 45
+            mousePress(root, 100, y0)
+            mouseMove(root, 100, y0 - 12, 80)
+            mouseMove(root, 100, y0 - 60, 5)
+            mouseRelease(root, 100, y0 - 60, Qt.LeftButton, Qt.NoModifier, 5)
+            compare(lateStartedSpy.count, 0)
+            compare(under.cancels, 0)
+            verify(under.gotRelease)
+        }
+        // A typical scroll flick starting in the band (18 pt in 60 ms = 300 pt/s) stays with the content.
+        function test_lateStartScrollFlickStaysWithContent() {
+            late.enabled = true
+            resetUnder(); lateStartedSpy.clear()
+            var y0 = root.height - 45
+            mousePress(root, 100, y0)
+            for (var i = 1; i <= 6; ++i) mouseMove(root, 100, y0 - i * 3, 10)
+            for (i = 1; i <= 6; ++i) mouseMove(root, 100, y0 - 18 - i * 12, 10)
+            mouseRelease(root, 100, y0 - 90, Qt.LeftButton, Qt.NoModifier, 10)
+            compare(lateStartedSpy.count, 0)
+            compare(under.cancels, 0)
+            verify(under.gotRelease)
+        }
+        // A fast bezel swipe (36 pt in 40 ms) starts the gesture and is followed from touch-down.
+        function test_lateStartFastBezelSwipeStarts() {
+            late.enabled = true
+            lateStartedSpy.clear()
+            var y0 = root.height - 45
+            mousePress(root, 100, y0)
+            // 36 pt reached at 30 ms proves the stroke; the claim follows with the next report.
+            for (var i = 1; i <= 5; ++i) mouseMove(root, 100, y0 - i * 9, 10)
+            verify(late.active)
+            for (i = 6; i <= 8; ++i) mouseMove(root, 100, y0 - i * 9, 10)
+            fuzzyCompare(late.distance, 72, 1)
+            mouseRelease(root, 100, y0 - 72, Qt.LeftButton, Qt.NoModifier, 10)
+        }
+        // Real touch arrives once per frame (16 ms at 60 Hz, 33 ms on a slow frame): a stroke that
+        // reaches 30 pt inside the window is claimed on the NEXT report, which may already be past
+        // the window. It must still start; and no stroke may cancel the app's touch without
+        // starting the gesture.
+        function test_lateStartAtFrameRate_data() {
+            return [
+                { tag: "625 pt/s, 16 ms reports", step: 10, ms: 16, n: 10, starts: true },
+                { tag: "900 pt/s, 16 ms reports", step: 15, ms: 16, n: 8, starts: true },
+                { tag: "1000 pt/s, 30 ms reports", step: 30, ms: 30, n: 5, starts: true },
+                { tag: "1500 pt/s, 33 ms (slow frame)", step: 50, ms: 33, n: 5, starts: true },
+                { tag: "750 pt/s, 8 ms reports", step: 6, ms: 8, n: 20, starts: true },
+                { tag: "600 pt/s, 20 ms reports", step: 12, ms: 20, n: 8, starts: false },
+                { tag: "500 pt/s, 16 ms reports", step: 8, ms: 16, n: 10, starts: false }
+            ]
+        }
+        function test_lateStartAtFrameRate(d) {
+            late.enabled = true
+            resetUnder(); lateStartedSpy.clear()
+            var y0 = root.height - 45
+            mousePress(root, 100, y0)
+            for (var i = 1; i <= d.n; ++i) mouseMove(root, 100, y0 - i * d.step, d.ms)
+            mouseRelease(root, 100, y0 - d.n * d.step, Qt.LeftButton, Qt.NoModifier, d.ms)
+            verify(lateStartedSpy.count === 1 || under.cancels === 0, "touch taken without a gesture")
+            if (d.starts) {
+                compare(lateStartedSpy.count, 1)
+            } else {
+                compare(lateStartedSpy.count, 0)
+                compare(under.cancels, 0)
+                verify(under.gotRelease)
+            }
+        }
+        function test_lateStartTapIsNotAGesture() {
+            late.enabled = true
+            lateStartedSpy.clear()
+            mousePress(root, 100, root.height - 45)
+            mouseRelease(root, 100, root.height - 45)
+            compare(lateStartedSpy.count, 0)
+        }
+        function test_lateStartStripPressKeepsOldBehaviour() {
+            late.enabled = true
+            var y0 = root.height - 10
+            mousePress(root, 100, y0)
+            for (var i = 1; i <= 4; ++i) { mouseMove(root, 100, y0 - i * 4); wait(40) }
+            verify(late.active, "slow drag from inside the strip still claims at 6 pt")
+            mouseRelease(root, 100, y0 - 16)
+        }
+        function test_lateStartOffByDefault() {
+            compare(bottom.height, Theme.edge.bottom)
         }
 
         function test_geometry() {

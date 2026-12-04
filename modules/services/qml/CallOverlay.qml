@@ -43,7 +43,7 @@ Item {
         onTriggered: root.endedHold = false
     }
     property string _prevState: ""
-    function _onState() {
+    function _onState(): void {
         const st = Telephony.callState
         const wasLive = _prevState !== "" && _prevState !== "idle" && _prevState !== "ringing"
         if (st === "idle" && wasLive && !Telephony.callScreenParked) {

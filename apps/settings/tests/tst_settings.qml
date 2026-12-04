@@ -412,6 +412,33 @@ TestCase {
         tryCompare(WifiService.knownNetworks, "length", 0)
     }
 
+    // Developer > Performance Overlay writes developer.perfOverlay; the search finds it.
+    function test_developerPerformanceOverlay() {
+        start()
+        verify(findChild(root(), "row-developer"))
+        const p = open("developer")
+        compare(p.objectName, "developerPage")
+        compare(PrefsStore.value("developer.perfOverlay", false), false)
+        tapSwitch(p, "perfOverlayRow")
+        compare(PrefsStore.value("developer.perfOverlay"), true)
+        tapSwitch(p, "perfOverlayRow")
+        compare(PrefsStore.value("developer.perfOverlay"), false)
+        PrefsStore.setValue("developer.perfOverlay", false)
+        nav.pop()
+        tryCompare(nav, "depth", 1, 3000)
+        // Search finds the setting and points at its row.
+        mouseClick(findChild(nav, "searchField"))
+        tryCompare(root(), "searchView", true)
+        for (const c of "overlay")
+            keyClick(c)
+        tryCompare(root(), "query", "overlay")
+        const hit = root().results.find(r => r.title === "Performance Overlay")
+        verify(hit)
+        compare(hit.panel, "developer")
+        compare(hit.row, "perfOverlayRow")
+        root().endSearch()
+    }
+
     // Downloaded Apps: the installed AppImages with version and size; swiping one deletes it.
     function test_downloadedAppsListsAndDeletes() {
         AppImageService.mockReset()
@@ -633,8 +660,9 @@ TestCase {
         const p = open("sound")
         findChild(p, "volumeRow").moved(0.35)
         tryVerify(() => Math.abs(AudioService.volume - 0.35) < 0.001)
+        compare(sw(p, "keyboardClicks").checked, false)     // click sounds are off by default
         tapSwitch(p, "keyboardClicks")
-        compare(PrefsStore.value("sound.keyboardClicks"), false)
+        compare(PrefsStore.value("sound.keyboardClicks"), true)
         tapSwitch(p, "hapticsToggle")
         compare(PrefsStore.value("sound.haptics"), false)
         tapSwitch(p, "hapticsToggle")
@@ -772,6 +800,27 @@ TestCase {
         tryCompare(nav, "depth", 2, 3000)
         compare(findChild(findChild(p, "autoLockRow"), "rowValue").text, "Never")
         PrefsStore.setValue("display.autoLock", 30)
+    }
+
+    function test_displayBlurQualityPicker() {
+        start()
+        const p = open("display")
+        compare(findChild(findChild(p, "blurQualityRow"), "rowValue").text, "Efficient")
+        findChild(p, "blurQualityRow").clicked()
+        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const a = nav.currentPage
+        compare(findChild(a, "blur-efficient").checkmark, true)
+        compare(findChild(a, "blur-full").checkmark, false)
+        mouseClick(findChild(a, "blur-full"))
+        compare(PrefsStore.value("display.blurQuality"), "full")
+        compare(findChild(a, "blur-full").checkmark, true)
+        mouseClick(findChild(a, "blur-efficient"))
+        compare(PrefsStore.value("display.blurQuality"), "efficient")
+        nav.pop()
+        tryCompare(nav, "depth", 2, 3000)
+        compare(findChild(findChild(p, "blurQualityRow"), "rowValue").text, "Efficient")
+        PrefsStore.setValue("display.blurQuality", "efficient")
     }
 
     // ------------------------------------------------------------------ Wallpaper
@@ -971,14 +1020,15 @@ TestCase {
         compare(sw(k, "kb-autoCorrection").checked, true)
         tapSwitch(k, "kb-autoCorrection")
         compare(PrefsStore.value("keyboard.autoCorrection"), false)
+        compare(sw(k, "kb-haptics").checked, true)          // on by default
         tapSwitch(k, "kb-haptics")
-        compare(PrefsStore.value("keyboard.haptics"), true)
+        compare(PrefsStore.value("keyboard.haptics"), false)
         nav.pop()
         tryCompare(nav, "depth", 2, 3000)
         const s = open("sound")
-        compare(sw(s, "keyboardHaptics").checked, true)     // the same key
+        compare(sw(s, "keyboardHaptics").checked, false)    // the same key
         tapSwitch(s, "keyboardHaptics")
-        compare(PrefsStore.value("keyboard.haptics"), false)
+        compare(PrefsStore.value("keyboard.haptics"), true)
         PrefsStore.remove("keyboard")
     }
 

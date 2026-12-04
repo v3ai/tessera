@@ -107,6 +107,34 @@ Item {
 
         // ------------------------------------------------------------------ K2 view + layouts
 
+        // The blur is not drawn while the panel slides (it smeared what moves behind it): the
+        // glass mix is 0 during the whole slide, in both directions, and 1 once it rests.
+        function test_glassStillWhileSliding() {
+            compare(view.settled, true)
+            compare(view.glassMix, 1)
+            keyboard.previewVisible = false
+            tryVerify(function() { return !view.settled }, 1000 * Session.timeoutScale, "hiding slide started")
+            compare(view.glassMix, 0)
+            var flat = findChild(view, "keyboardFlatGlass")
+            verify(flat)
+            compare(flat.visible, view.blurred)
+            // the flat tint is never faded (it sits under the Material, which fades in)
+            compare(flat.opacity, 1)
+            tryVerify(function() { return !view.visible }, 3000 * Session.timeoutScale, "slid off")
+            keyboard.previewVisible = true
+            tryVerify(function() { return view.visible && !view.settled }, 1000 * Session.timeoutScale, "show slide started")
+            compare(view.glassMix, 0)
+            tryVerify(function() { return view.settled }, 3000 * Session.timeoutScale, "slide ended")
+            // while the glass fades in the flat tint stays fully opaque under it
+            for (var n = 0; n < 300 && view.glassMix < 0.999; ++n) {
+                if (flat.visible)
+                    compare(flat.opacity, 1)
+                wait(16)
+            }
+            tryCompare(view, "glassMix", 1, 2000 * Session.timeoutScale)
+            compare(flat.visible, false)
+        }
+
         function test_hiddenUntilNeeded() {
             keyboard.previewVisible = false
             tryCompare(keyboard, "presented", false, 3000 * Session.timeoutScale)
@@ -120,18 +148,22 @@ Item {
         }
 
         // Settings writes sound.keyboardClicks into settings.json; the keyboard follows without a restart.
+        // Click sounds are off by default.
         function test_settingsAppKeyboardClicksApplyLive() {
             verify(ExternalSettings.begin())
-            compare(keyboard.clicksEnabled, true)
-            ExternalSettings.writeJson("sound.keyboardClicks", false)
-            tryCompare(keyboard, "clicksEnabled", false, 3000 * Session.timeoutScale)
+            compare(keyboard.clicksEnabled, false)
             var before = keyboard.soundCount
             type("a")
-            compare(keyboard.soundCount, before, "no click while clicks are off")
+            compare(keyboard.soundCount, before, "no click by default")
             ExternalSettings.writeJson("sound.keyboardClicks", true)
             tryCompare(keyboard, "clicksEnabled", true, 3000 * Session.timeoutScale)
             type("b")
             compare(keyboard.lastSound, "letter")
+            ExternalSettings.writeJson("sound.keyboardClicks", false)
+            tryCompare(keyboard, "clicksEnabled", false, 3000 * Session.timeoutScale)
+            before = keyboard.soundCount
+            type("c")
+            compare(keyboard.soundCount, before, "no click while clicks are off")
             ExternalSettings.end()
         }
 
@@ -381,18 +413,21 @@ Item {
             compare(cap.color.toString(), "#ffffff")
         }
 
+        // Key haptics are on by default; Settings can turn them off.
         function test_hapticsFollowSetting() {
             verify(ExternalSettings.begin())
+            tryCompare(keyboard, "hapticsEnabled", true, 3000 * Session.timeoutScale)
             var n = Haptics.eventCount
             type("a")
-            compare(Haptics.eventCount, n, "keyboard haptics default off")
-            ExternalSettings.writeJson("keyboard.haptics", true)
-            tryCompare(keyboard, "hapticsEnabled", true, 3000 * Session.timeoutScale)
-            type("b")
-            verify(Haptics.eventCount > n)
+            verify(Haptics.eventCount > n, "keyboard haptics default on")
             compare(Haptics.lastEvent, "selection")
-            ExternalSettings.end()
+            ExternalSettings.writeJson("keyboard.haptics", false)
             tryCompare(keyboard, "hapticsEnabled", false, 3000 * Session.timeoutScale)
+            n = Haptics.eventCount
+            type("b")
+            compare(Haptics.eventCount, n)
+            ExternalSettings.end()
+            tryCompare(keyboard, "hapticsEnabled", true, 3000 * Session.timeoutScale)
         }
 
         // ------------------------------------------------------------------ K4 shift, auto-cap, delete, space
@@ -554,7 +589,7 @@ Item {
                 { tag: "decimal pad", hints: Qt.ImhFormattedNumbersOnly, type: "decimalPad", has: ["1", "0", "decimal", "delete"], not: ["space"] },
                 { tag: "phone pad", hints: Qt.ImhDialableCharactersOnly, type: "phonePad", has: ["1", "0", "phoneSymbols", "delete"], not: ["space"] },
                 { tag: "email", hints: Qt.ImhEmailCharactersOnly, type: "email", has: ["space", "at", "dot", "q"], not: [] },
-                { tag: "url", hints: Qt.ImhUrlCharactersOnly, type: "url", has: ["space", "dot", "slash", "q"], not: ["at", "dotcom"] },
+                { tag: "url", hints: Qt.ImhUrlCharactersOnly, type: "url", has: ["space", "dot", "q"], not: ["at", "dotcom", "slash"] },
                 { tag: "default", hints: Qt.ImhNone, type: "default", has: ["space", "q"], not: ["at", "dotcom"] }
             ]
         }
@@ -575,9 +610,10 @@ Item {
         }
 
         function test_urlKeysGeometry() {
+            // Address fields: 123, a wide space bar, ".", return (no "/": it is on the 123 layer).
             show(Qt.ImhUrlCharactersOnly)
-            fuzzyCompare(engine.keyRect("space").width, 95, 0.05)
-            fuzzyCompare(engine.keyRect("slash").width, 42, 0.05)
+            fuzzyCompare(engine.keyRect("space").width, 143, 0.05)
+            compare(engine.keyIndex("slash"), -1)
             fuzzyCompare(engine.keyRect("dot").width, 42, 0.05)
             show(Qt.ImhEmailCharactersOnly)
             fuzzyCompare(engine.keyRect("space").width, 95, 0.05)

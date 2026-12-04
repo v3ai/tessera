@@ -45,7 +45,7 @@ Item {
     readonly property bool onScreen: isDock || dragging || lifted || (page >= home.pageLo && page <= home.pageHi)
 
     // Scene x of the item (grid items live in the moving page layer).
-    function sceneX() { return isDock ? x : x - home.pagerOffset }
+    function sceneX(): var { return isDock ? x : x - home.pagerOffset }
     // Target in page-layer coordinates (grid) or absolute (dock).
     readonly property real targetX: !slot ? 0 : (isDock ? home.dockSlotX(slot.col, slot.dockCount)
                                                          : slot.page * home.width + home.gridX0 + slot.col * home.cellW)
@@ -80,13 +80,13 @@ Item {
     SpringValue { id: sx; preset: Motion.snappy }
     SpringValue { id: sy; preset: Motion.snappy }
 
-    function _go(sv, v) {
+    function _go(sv: var, v: var): void {
         if (!_placed || ShellState.reduceMotion || !item.visible) sv.snapTo(v)
         else sv.animateTo(v)
     }
     onTargetXChanged: if (!dragging) _go(sx, targetX)
     onTargetYChanged: if (!dragging) _go(sy, targetY)
-    function _reparent() {
+    function _reparent(): void {
         if (lifted) parent = isDock ? home.liftDockLayer : home.liftLayer
         else parent = isDock ? home.dockLayer : home.pageLayer
     }
@@ -136,7 +136,7 @@ Item {
     readonly property bool jigRunning: jiggling && onScreen && visible
     property bool _jigHeld: false
     onJigRunningChanged: _syncJig()
-    function _syncJig() {
+    function _syncJig(): void {
         if (jigRunning === _jigHeld) return
         _jigHeld = jigRunning
         if (jigRunning) JiggleClock.hold(); else JiggleClock.release()

@@ -414,5 +414,15 @@ Page {
                 onClicked: page.open("appimages")
             }
         }
+        ListSection {
+            visible: !page.searchView
+            SRow {
+                objectName: "row-developer"
+                glyph: "developer"; tint: KitTheme.gray
+                title: "Developer"
+                chevron: true
+                onClicked: page.open("developer")
+            }
+        }
     }
 }

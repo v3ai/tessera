@@ -25,7 +25,7 @@ Item {
     }
     property int _jumpSection: -1
 
-    function scrollToSection(id) {
+    function scrollToSection(id: var): void {
         var i = emojiData ? emojiData.sectionIndex(id) : -1
         if (i < 0)
             return
@@ -125,7 +125,7 @@ Item {
         }
     }
 
-    function pick(e) {
+    function pick(e: var): void {
         engine.commitEmoji(e)
         if (emojiData)
             emojiData.use(e)
@@ -149,7 +149,7 @@ Item {
         z: 5
         property var variants: []
         property int current: 0
-        function open(cellItem, list) {
+        function open(cellItem: var, list: var): void {
             variants = list
             var p = cellItem.mapToItem(page, cellItem.width / 2, 0)
             width = list.length * page.cellWidth
@@ -160,15 +160,15 @@ Item {
             visible = true
             page.engine.haptic("selection")
         }
-        function track(pt) {
+        function track(pt: var): void {
             var i = Math.max(0, Math.min(variants.length - 1, Math.floor((pt.x - x) / page.cellWidth)))
             if (i !== current) {
                 current = i
                 page.engine.haptic("selection")
             }
         }
-        function chosen() { return variants.length ? variants[current] : "" }
-        function close() { visible = false; variants = [] }
+        function chosen(): var { return variants.length ? variants[current] : "" }
+        function close(): void { visible = false; variants = [] }
 
         Rectangle {
             anchors.fill: parent

@@ -39,7 +39,7 @@ Item {
     SpringValue { id: spring; preset: Motion.smooth }
     SpringValue { id: dragSpring; preset: Motion.smooth }
     readonly property real _dragFrac: Motion.clamp(dragSpring.value / dragFadeDistance, 0, 1)
-    function _closeFromDrag(velocity) {
+    function _closeFromDrag(velocity: var): void {
         // Continue the finger's motion: the folder leaves downwards while shrinking.
         opened = false
         dragSpring.animateTo(0, velocity)

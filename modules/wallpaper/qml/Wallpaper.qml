@@ -83,7 +83,11 @@ Item {
     readonly property bool _blurOn: effectsAvailable && blur > 0.2 && !solid
     // 0 sharp .. 1 fully blurred (the blur radius is fixed at overlayBlur; larger values clamp).
     readonly property real _blurFrac: _blurOn ? Math.min(1, blur / overlayBlur) : 0
-    function _texSize(w, h, k) {
+    // Texture scale of the blurred copies, relative to physical pixels: half resolution (Full), or
+    // 0.5 pixel per logical point (Blur Quality "efficient"; at 2.75x that is 0.18 of the physical
+    // pixels). The blur strength (blurMax) does not depend on the texture size.
+    readonly property real _blurK: Theme.blurEfficient ? 0.5 / _dpr : 0.5
+    function _texSize(w: var, h: var, k: var): var {
         return Qt.size(Math.max(1, Math.ceil(w * _dpr * k)), Math.max(1, Math.ceil(h * _dpr * k)))
     }
     readonly property real autoZoom: 1 + Math.max(_appZoom, _lockZoom)
@@ -108,7 +112,7 @@ Item {
     // 0 = light palette, 1 = dark; springs so a mode switch is a crossfade.
     property real _mode: dark ? 1 : 0
     Behavior on _mode { SpringBehavior { preset: Motion.smooth } }
-    function _mix(i, e) {
+    function _mix(i: var, e: var): var {
         e = e || entry
         var a = e.light[i], b = e.dark[i], t = Math.max(0, Math.min(1, _mode))
         return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1)
@@ -123,7 +127,7 @@ Item {
     Component.onCompleted: { _lastEntry = entry; _ready = true; _syncParallax() }
     Component.onDestruction: _syncParallax(true)
     property bool _holding: false
-    function _syncParallax(destroying) {
+    function _syncParallax(destroying: var): void {
         var want = parallaxWanted && !destroying
         if (want === _holding)
             return
@@ -137,11 +141,27 @@ Item {
     // lock, reduceMotion) so the art glides back instead of snapping.
     property real _tiltGain: parallaxWanted ? 1 : 0
     Behavior on _tiltGain { SpringBehavior { preset: Motion.smooth } }
-    // Whole physical pixels only: a sub-pixel step moves nothing visible but still repaints.
+    // The tilt target is a whole physical pixel, so a phone at rest shows the art on the pixel grid.
+    // Parallax publishes in ~1 px steps at most every 50 ms; the art does not jump between them but
+    // follows through a spring that runs on the animation driver only while it is moving (no frames
+    // at rest, and sensor noise below Parallax's dead band never retargets it). Moving the art is a
+    // transform of its cached layer: the shader, the blurred copy and the shared Material blurs
+    // (which capture the art at rest) are not re-rendered by tilt.
     readonly property real _dpr: Math.max(1, Screen.devicePixelRatio)
-    function _snap(v) { return Math.round(v * range * _dpr) / (range * _dpr) }
-    readonly property real tiltX: _snap(-Parallax.x * _tiltGain)
-    readonly property real tiltY: _snap(-Parallax.y * _tiltGain)
+    function _snap(v: var): real { return Math.round(v * range * _dpr) / (range * _dpr) }
+    readonly property real tiltTargetX: _snap(-Parallax.x * _tiltGain)
+    readonly property real tiltTargetY: _snap(-Parallax.y * _tiltGain)
+    // Local tokens: a short critically damped follow (core has no preset this quick and non-bouncy).
+    readonly property var _tiltPreset: ({ response: 0.2, dampingFraction: 1.0 })
+    readonly property real _tiltEpsilon: 0.002    // tilt units (1 = range points): about 0.1 physical pixel
+    readonly property real tiltX: _tiltSpringX.value
+    readonly property real tiltY: _tiltSpringY.value
+    // True while the art is gliding between pixel targets (tests and measurements).
+    readonly property bool tiltMoving: _tiltSpringX.running || _tiltSpringY.running
+    onTiltTargetXChanged: _tiltSpringX.animateTo(tiltTargetX)
+    onTiltTargetYChanged: _tiltSpringY.animateTo(tiltTargetY)
+    SpringValue { id: _tiltSpringX; preset: root._tiltPreset; epsilon: root._tiltEpsilon }
+    SpringValue { id: _tiltSpringY; preset: root._tiltPreset; epsilon: root._tiltEpsilon }
 
     clip: true
 
@@ -205,16 +225,16 @@ Item {
             sourceItem: art
             visible: false
             live: true
-            textureSize: root._texSize(art.width, art.height, 0.5)
+            textureSize: root._texSize(art.width, art.height, root._blurK)
             smooth: true
         }
         autoPaddingEnabled: false
         blurEnabled: true
-        blurMax: root.maxBlur * 0.5     // pixels of the half-resolution texture
+        blurMax: root.maxBlur * 0.5     // strength does not depend on the texture size
         blur: root.overlayBlur / root.maxBlur
         layer.enabled: visible
         layer.smooth: true
-        layer.textureSize: root._texSize(art.width, art.height, 0.5)
+        layer.textureSize: root._texSize(art.width, art.height, root._blurK)
     }
     }
 
@@ -236,7 +256,7 @@ Item {
             sourceItem: art
             sourceRect: Qt.rect(root.range, root.range, root.width, root.height)
             live: true
-            textureSize: root._texSize(root.width, root.height, 0.5)
+            textureSize: root._texSize(root.width, root.height, root._blurK)
             smooth: true
         }
     }

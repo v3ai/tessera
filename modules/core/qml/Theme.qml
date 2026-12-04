@@ -30,17 +30,19 @@ QtObject {
     // One physical pixel in points (separators, material rims) [2.1]; FP4: 1 / 2.75.
     readonly property real hairline: 1 / Math.max(1, Screen.devicePixelRatio)
     // Snap a coordinate to the physical pixel grid (hairline positions).
-    function pixelAlign(v) {
+    function pixelAlign(v: real): real {
         var dpr = Math.max(1, Screen.devicePixelRatio)
         return Math.round(v * dpr) / dpr
     }
     // Regions UI must keep interactive content out of [2.3]. Bottom: the home indicator plus its air.
-    readonly property QtObject safeArea: QtObject {
-        readonly property real top: theme.statusBarHeight
+    component TSafeArea: QtObject {
+        required property real _statusBarHeight
+        readonly property real top: _statusBarHeight
         readonly property real bottom: 34
         readonly property real left: 0
         readonly property real right: 0
     }
+    readonly property TSafeArea safeArea: TSafeArea { _statusBarHeight: theme.statusBarHeight }
     // Where app windows are placed (below the status bar, above the home indicator zone).
     readonly property rect appArea: Qt.rect(0, statusBarHeight, screenWidth, screenHeight - statusBarHeight)
 
@@ -138,19 +140,21 @@ QtObject {
     readonly property font title3Regular: _style("title3", false)
     // Line pitch (baseline to baseline) of each style at the current step [3.5]:
     // Text { lineHeightMode: Text.FixedHeight; lineHeight: Theme.leading.body }
-    readonly property QtObject leading: QtObject {
-        readonly property real largeTitle: LiveSettings.leadingFor("largeTitle", theme.textStep)
-        readonly property real title1: LiveSettings.leadingFor("title1", theme.textStep)
-        readonly property real title2: LiveSettings.leadingFor("title2", theme.textStep)
-        readonly property real title3: LiveSettings.leadingFor("title3", theme.textStep)
-        readonly property real headline: LiveSettings.leadingFor("headline", theme.textStep)
-        readonly property real body: LiveSettings.leadingFor("body", theme.textStep)
-        readonly property real callout: LiveSettings.leadingFor("callout", theme.textStep)
-        readonly property real subheadline: LiveSettings.leadingFor("subheadline", theme.textStep)
-        readonly property real footnote: LiveSettings.leadingFor("footnote", theme.textStep)
-        readonly property real caption1: LiveSettings.leadingFor("caption1", theme.textStep)
-        readonly property real caption2: LiveSettings.leadingFor("caption2", theme.textStep)
+    component TLeading: QtObject {
+        required property int _textStep
+        readonly property real largeTitle: LiveSettings.leadingFor("largeTitle", _textStep)
+        readonly property real title1: LiveSettings.leadingFor("title1", _textStep)
+        readonly property real title2: LiveSettings.leadingFor("title2", _textStep)
+        readonly property real title3: LiveSettings.leadingFor("title3", _textStep)
+        readonly property real headline: LiveSettings.leadingFor("headline", _textStep)
+        readonly property real body: LiveSettings.leadingFor("body", _textStep)
+        readonly property real callout: LiveSettings.leadingFor("callout", _textStep)
+        readonly property real subheadline: LiveSettings.leadingFor("subheadline", _textStep)
+        readonly property real footnote: LiveSettings.leadingFor("footnote", _textStep)
+        readonly property real caption1: LiveSettings.leadingFor("caption1", _textStep)
+        readonly property real caption2: LiveSettings.leadingFor("caption2", _textStep)
     }
+    readonly property TLeading leading: TLeading { _textStep: theme.textStep }
     // Fixed shell styles [3.6]: do not follow the text size, do follow Bold Text.
     function _fixedFont(size, w, family, spacing, extra) {
         var f = { family: family || fontFamily, pixelSize: size, weight: weight(w),
@@ -159,7 +163,16 @@ QtObject {
             for (var k in extra) f[k] = extra[k]
         return Qt.font(f)
     }
-    readonly property QtObject fixed: QtObject {
+    component TFixedLeading: QtObject {
+        readonly property real statusBar: 21
+        readonly property real statusBarSmall: 16
+        readonly property real iconLabel: 14
+        readonly property real badge: 16
+        readonly property real tabBarLabel: 12
+        readonly property real lockDate: 25
+        readonly property real keyboardKey: 28
+    }
+    component TFixed: QtObject {
         readonly property font statusBar: theme._fixedFont(16, Font.DemiBold)
         readonly property font statusBarSmall: theme._fixedFont(12, Font.DemiBold)
         readonly property font iconLabel: theme._fixedFont(12, Font.Normal)
@@ -170,16 +183,9 @@ QtObject {
         readonly property font lockDate: theme._fixedFont(20, Font.DemiBold)
         readonly property font keyboardKey: theme._fixedFont(22, Font.Normal, undefined, 0)
         readonly property font keyboardFunctionKey: theme._fixedFont(16, Font.Normal, undefined, 0)
-        readonly property QtObject leading: QtObject {
-            readonly property real statusBar: 21
-            readonly property real statusBarSmall: 16
-            readonly property real iconLabel: 14
-            readonly property real badge: 16
-            readonly property real tabBarLabel: 12
-            readonly property real lockDate: 25
-            readonly property real keyboardKey: 28
-        }
+        readonly property TFixedLeading leading: TFixedLeading {}
     }
+    readonly property TFixed fixed: TFixed {}
     // Shell chrome (legacy names, now the fixed styles).
     readonly property font iconLabel: fixed.iconLabel
     readonly property font statusBar: fixed.statusBar
@@ -238,11 +244,12 @@ QtObject {
     readonly property color onWallpaper: "#FFFFFF"
     readonly property color onWallpaperSecondary: Qt.rgba(1, 1, 1, 0.72)
     // Legibility shadow for text on the wallpaper (lock clock, icon labels).
-    readonly property QtObject wallpaperTextShadow: QtObject {
+    component TWallpaperTextShadow: QtObject {
         readonly property color color: Qt.rgba(0, 0, 0, 0.30)
         readonly property real blur: 8
         readonly property real offsetY: 0
     }
+    readonly property TWallpaperTextShadow wallpaperTextShadow: TWallpaperTextShadow {}
 
     // System palette [4.7]
     readonly property color red: _pick(_rgb(255, 56, 60), _rgb(255, 66, 69), _rgb(233, 21, 45), _rgb(255, 97, 101))
@@ -275,7 +282,7 @@ QtObject {
     // so an initializer here is dropped (the colour stayed the invalid default, #000000): the
     // binding is installed in Component.onCompleted instead.
     property color onAccent
-    function _onAccentColor() { return accentName === "yellow" && !dark ? "#000000" : "#FFFFFF" }
+    function _onAccentColor(): string { return accentName === "yellow" && !dark ? "#000000" : "#FFFFFF" }
     Component.onCompleted: onAccent = Qt.binding(_onAccentColor)
 
     // Control Center / toggles
@@ -294,13 +301,15 @@ QtObject {
         readonly property color iconPressed: Qt.rgba(0, 0, 0, 0.30)
     }
     // Elevation shadows [6.4] {offsetY, blur, color}; dark adds a hairline rim (shadow.rim) instead.
-    readonly property QtObject shadow: QtObject {
-        readonly property var card: ({ offsetY: 1, blur: 4, color: Qt.rgba(0, 0, 0, theme.dark ? 0.45 : 0.06) })
-        readonly property var raised: ({ offsetY: 4, blur: 16, color: Qt.rgba(0, 0, 0, theme.dark ? 0.45 : 0.12) })
-        readonly property var menu: ({ offsetY: 8, blur: 32, color: Qt.rgba(0, 0, 0, theme.dark ? 0.45 : 0.18) })
-        readonly property var lifted: ({ offsetY: 16, blur: 40, color: Qt.rgba(0, 0, 0, theme.dark ? 0.45 : 0.25) })
-        readonly property color rim: theme.dark ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+    component TShadow: QtObject {
+        required property bool _dark
+        readonly property var card: ({ offsetY: 1, blur: 4, color: Qt.rgba(0, 0, 0, _dark ? 0.45 : 0.06) })
+        readonly property var raised: ({ offsetY: 4, blur: 16, color: Qt.rgba(0, 0, 0, _dark ? 0.45 : 0.12) })
+        readonly property var menu: ({ offsetY: 8, blur: 32, color: Qt.rgba(0, 0, 0, _dark ? 0.45 : 0.18) })
+        readonly property var lifted: ({ offsetY: 16, blur: 40, color: Qt.rgba(0, 0, 0, _dark ? 0.45 : 0.25) })
+        readonly property color rim: _dark ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
     }
+    readonly property TShadow shadow: TShadow { _dark: theme.dark }
 
     // ---------------------------------------------------------------- materials [5.2]
     // Used by Material { kind: "regular" }. tint is mixed over the blurred backdrop; fallback is the
@@ -318,9 +327,32 @@ QtObject {
         "overlay":   { blur: 1.00, saturation: 0.40, tint: _tint(Qt.rgba(0.04, 0.04, 0.06, 0.38)), fallback: Qt.rgba(0.06, 0.06, 0.08, 0.78), solid: _rgb(16, 16, 20), darkStyle: true },
         "dock":      { blur: 1.00, saturation: 0.40, tint: _tint(dark ? Qt.rgba(0.20, 0.20, 0.22, 0.38) : Qt.rgba(1, 1, 1, 0.26)), fallback: dark ? Qt.rgba(0.20, 0.20, 0.22, 0.75) : Qt.rgba(1, 1, 1, 0.55), solid: dark ? _rgb(44, 44, 46) : _rgb(229, 229, 234), darkStyle: dark }
     })
+    // Blur range in points (Theme.glass and the materials are tuned against it).
     readonly property real blurMax: 64
+    // Blur Quality (Settings > Display & Brightness, LiveSettings.blurQuality). "efficient" (default)
+    // captures and blurs at half a pixel per point and snapshots the underlay (re-captured when a
+    // veil shows and when the screen behind it changes, never on a timer); "full" is one pixel per
+    // point and live captures. The blur radius in points is blurMax either way: efficient runs the
+    // MultiEffect on a proxy item blurProxyScale times the size with blurMax scaled by the same
+    // factor (the passes' resolution follows the item's size in points, not the capture's texture).
+    readonly property bool blurEfficient: LiveSettings.blurQuality !== "full"
+    readonly property real blurTexScale: blurEfficient ? 0.5 : 1.0
+    // Proxy scale k of the blur passes: the first blur level is blurLevelTexelsPerPoint (1) texel
+    // per point (k = 0.36 on the phone at 2.75x, 0.5 at 2x, 1 at 1x). Lower (0.5 per point, k =
+    // 0.18 on the phone) leaves a ghosted, readable copy of text behind the veil (seen at 2.75x
+    // over the notes app; Kit measured the same, see KitTheme), so 1 per point is the floor.
+    readonly property real blurLevelTexelsPerPoint: 1
+    readonly property real blurProxyScale: blurEfficient ? Math.min(1, blurLevelTexelsPerPoint / Math.max(1, Screen.devicePixelRatio)) : 1
+    // blurMax for a proxy: same radius in points and the same look as full's m. The levels of a
+    // smaller proxy spread less per step, hence the gain (fitted against full at 2x and 2.75x).
+    readonly property real blurProxyGain: 4 / 3
+    function blurProxyMax(m: real): real { return blurProxyScale >= 1 ? m : m * blurProxyScale * blurProxyGain }
+    readonly property bool blurSnapshot: blurEfficient
+    readonly property int blurSettleMs: 350     // re-capture this long after the underlay last changed
+    // Texture size for capturing an item of w x h points that is blurred anyway.
+    function blurTexSize(w: real, h: real): size { return Qt.size(Math.max(1, Math.ceil(w * blurTexScale)), Math.max(1, Math.ceil(h * blurTexScale))) }
     // Increase Contrast border of materials (one hairline inside the shape).
-    function materialBorder(darkStyle) { return darkStyle ? Qt.rgba(1, 1, 1, 0.25) : Qt.rgba(0, 0, 0, 0.20) }
+    function materialBorder(darkStyle: bool): color { return darkStyle ? Qt.rgba(1, 1, 1, 0.25) : Qt.rgba(0, 0, 0, 0.20) }
 
     // Vibrancy [5.3]: labels, fills and separators drawn on a material. Pick the set by the material's
     // appearance: `Theme.vibrantFor(material.darkStyle)`; Theme.vibrant follows the current appearance.
@@ -343,7 +375,7 @@ QtObject {
     function vibrantFor(darkStyle) { return darkStyle ? vibrantDark : vibrantLight }
 
     // ---------------------------------------------------------------- Glass [5.4]
-    readonly property QtObject glass: QtObject {
+    component TGlass: QtObject {
         readonly property real blur: 6                       // backdrop blur, pt
         readonly property real clearBlur: 2
         readonly property real saturation: 0.2
@@ -377,9 +409,11 @@ QtObject {
         readonly property color clearShadow: Qt.rgba(0, 0, 0, 0.12)
         readonly property real tintedAlpha: 0.85
     }
+    readonly property TGlass glass: TGlass {}
 
     // ---------------------------------------------------------------- shape [6]
-    readonly property QtObject radius: QtObject {
+    component TRadius: QtObject {
+        required property real _displayCornerRadius
         readonly property real small: 8
         readonly property real medium: 12
         readonly property real large: 20
@@ -391,16 +425,17 @@ QtObject {
         readonly property real alert: 30
         readonly property real menu: 22         // context menus, action sheet groups
         // Sheets: concentric with the display; 28 floating (8 pt inset), the display radius at the large detent.
-        readonly property real sheet: concentric(theme.displayCornerRadius > 0 ? theme.displayCornerRadius : 36, 8, 28)
-        readonly property real sheetLarge: theme.displayCornerRadius > 0 ? theme.displayCornerRadius : 36
-        readonly property real dock: concentric(theme.displayCornerRadius > 0 ? theme.displayCornerRadius : 36, 8, 26)
+        readonly property real sheet: concentric(_displayCornerRadius > 0 ? _displayCornerRadius : 36, 8, 28)
+        readonly property real sheetLarge: _displayCornerRadius > 0 ? _displayCornerRadius : 36
+        readonly property real dock: concentric(_displayCornerRadius > 0 ? _displayCornerRadius : 36, 8, 26)
         readonly property real folder: 32
-        readonly property real card: theme.displayCornerRadius > 0 ? theme.displayCornerRadius : 32   // switcher cards
-        function icon(size) { return size * 0.225 }
-        function capsule(h) { return h / 2 }
+        readonly property real card: _displayCornerRadius > 0 ? _displayCornerRadius : 32   // switcher cards
+        function icon(size: real): real { return size * 0.225 }
+        function capsule(h: real): real { return h / 2 }
         // Nested shapes share a centre: inner = outer - inset, never below `fallback` [6.2].
-        function concentric(outerRadius, inset, fallback) { return Math.max(fallback === undefined ? 0 : fallback, outerRadius - inset) }
+        function concentric(outerRadius: real, inset: real, fallback: real): real { return Math.max(isNaN(fallback) ? 0 : fallback, outerRadius - inset) }
     }
+    readonly property TRadius radius: TRadius { _displayCornerRadius: theme.displayCornerRadius }
 
     // ---------------------------------------------------------------- spacing
     readonly property QtObject spacing: QtObject {
@@ -415,7 +450,7 @@ QtObject {
     }
 
     // ---------------------------------------------------------------- icons
-    readonly property QtObject iconSize: QtObject {
+    component TIconSize: QtObject {
         readonly property real app: 60          // home screen grid
         readonly property real dock: 60
         readonly property real folderMini: 14
@@ -428,54 +463,64 @@ QtObject {
         readonly property real search: 48
         readonly property real switcherHeader: 32
     }
+    readonly property TIconSize iconSize: TIconSize {}
     // Home screen reference grid (homescreen spec 2.2): 4 x 6 cells of 60 pt icons.
-    readonly property QtObject grid: QtObject {
+    component TGrid: QtObject {
+        required property real _displayCornerRadius
+        required property TIconSize _iconSize
+        required property TRadius _radius
+        required property real _screenHeight
+        required property real _screenWidth
+        required property QtObject _spacing
         readonly property int columns: 4
         readonly property int rows: 6
         readonly property int dockSlots: 4
         readonly property real columnPitch: 90
         readonly property real rowPitch: 98
-        readonly property real firstColumnX: (theme.screenWidth - 3 * columnPitch - theme.iconSize.app) / 2   // 31.5 at 393 wide
+        readonly property real firstColumnX: (_screenWidth - 3 * columnPitch - _iconSize.app) / 2   // 31.5 at 393 wide
         readonly property real widgetOverhang: 4
         readonly property real labelGap: 5                       // icon bottom to label top
         readonly property real labelMaxWidth: columnPitch - 10
         // Home screen geometry.
-        readonly property real cellGap: theme.spacing.l                                 // gap between widgets (WidgetFrame)
+        readonly property real cellGap: _spacing.l                                 // gap between widgets (WidgetFrame)
         readonly property real top: 72                                                  // first icon top
         readonly property real rowHeight: rowPitch
         readonly property real dockHeight: 92                                            // dock platter
         readonly property real dockInset: 12                                             // platter distance to the screen edges
-        readonly property real dockY: theme.screenHeight - dockInset - dockHeight          // 747 on the FP4
-        readonly property real dockWidth: theme.screenWidth - 2 * dockInset
-        readonly property real dockRadius: theme.radius.concentric(theme.displayCornerRadius, dockInset, 26)
+        readonly property real dockY: _screenHeight - dockInset - dockHeight          // 747 on the FP4
+        readonly property real dockWidth: _screenWidth - 2 * dockInset
+        readonly property real dockRadius: _radius.concentric(_displayCornerRadius, dockInset, 26)
         readonly property real pageControlY: 700
         readonly property real editBarY: 50
         readonly property real cellWidth: columnPitch
         // Drag-to-flip zone at each screen edge (45 % of a column).
         readonly property real edgeZone: cellWidth * 0.45
-        function columnX(col) { return firstColumnX + col * columnPitch }
-        function rowY(row) { return top + row * rowPitch }
+        function columnX(col: real): real { return firstColumnX + col * columnPitch }
+        function rowY(row: real): real { return top + row * rowPitch }
         // Widget rect for (col, row) spanning (w, h) cells.
-        function widgetRect(col, row, w, h) {
+        function widgetRect(col: real, row: real, w: real, h: real): rect {
             return Qt.rect(columnX(col) - widgetOverhang, rowY(row),
-                           (w - 1) * columnPitch + theme.iconSize.app + 2 * widgetOverhang,
-                           (h - 1) * rowPitch + theme.iconSize.app)
+                           (w - 1) * columnPitch + _iconSize.app + 2 * widgetOverhang,
+                           (h - 1) * rowPitch + _iconSize.app)
         }
         // "small" 158 x 158, "medium" 338 x 158, "large" 338 x 354.
-        function widgetSize(size) {
+        function widgetSize(size: var): var {
             var c = size === "small" ? [2, 2] : size === "large" ? [4, 4] : [4, 2]
             var r = widgetRect(0, 0, c[0], c[1])
             return Qt.size(r.width, r.height)
         }
     }
-    readonly property QtObject folder: QtObject {
+    readonly property TGrid grid: TGrid { _displayCornerRadius: theme.displayCornerRadius; _iconSize: theme.iconSize; _radius: theme.radius; _screenHeight: theme.screenHeight; _screenWidth: theme.screenWidth; _spacing: theme.spacing }
+    component TFolder: QtObject {
+        required property TIconSize _iconSize
+        required property QtObject _spacing
         readonly property int columns: 3
-        readonly property real cellWidth: theme.iconSize.app + theme.spacing.xxxl - theme.spacing.xxs
-        readonly property real cellHeight: theme.iconSize.app + theme.spacing.xxxl + theme.spacing.s
-        readonly property real padding: theme.spacing.xl
-        readonly property real paddingX: theme.spacing.xl
-        readonly property real paddingTop: theme.spacing.xl
-        readonly property real paddingBottom: theme.spacing.m
+        readonly property real cellWidth: _iconSize.app + _spacing.xxxl - _spacing.xxs
+        readonly property real cellHeight: _iconSize.app + _spacing.xxxl + _spacing.s
+        readonly property real padding: _spacing.xl
+        readonly property real paddingX: _spacing.xl
+        readonly property real paddingTop: _spacing.xl
+        readonly property real paddingBottom: _spacing.m
         // Open folder panel (homescreen spec 7.3).
         readonly property real panel: 312
         readonly property real columnPitch: 92
@@ -483,18 +528,21 @@ QtObject {
         readonly property real radius: 38
         readonly property int appsPerPage: 9
     }
+    readonly property TFolder folder: TFolder { _iconSize: theme.iconSize; _spacing: theme.spacing }
     // Unread-count bubble on app icons.
-    readonly property QtObject badge: QtObject {
+    component TBadge: QtObject {
+        required property color _red
         readonly property real height: 22
         readonly property real padding: 6
         readonly property real borderWidth: 1.5
         readonly property real fontSize: 13
-        readonly property color fill: theme.red
+        readonly property color fill: _red
         readonly property color border: Qt.rgba(0, 0, 0, 0.12)
         readonly property color text: "white"
     }
+    readonly property TBadge badge: TBadge { _red: theme.red }
     // Translucent cards and pills on the dark veil (notification cards, lock screen).
-    readonly property QtObject veil: QtObject {
+    component TVeil: QtObject {
         readonly property color card: Qt.rgba(1, 1, 1, 0.16)
         readonly property color cardEdge: Qt.rgba(1, 1, 1, 0.12)
         readonly property color cardPeek: Qt.rgba(1, 1, 1, 0.11)
@@ -506,44 +554,59 @@ QtObject {
         readonly property real thumbnail: 44
         readonly property real pillHeight: 30
     }
+    readonly property TVeil veil: TVeil {}
     // Phone call UI.
-    readonly property QtObject call: QtObject {
+    component TCall: QtObject {
         readonly property real buttonSize: 72
         readonly property real avatarSize: 120
         readonly property real avatarGlyph: 56
         readonly property real pillHeight: 56
         readonly property real sliderHeight: 72
     }
+    readonly property TCall call: TCall {}
     // Control Center grid (overlays spec 4.3): 68 pt unit, 16 pt gaps.
-    readonly property QtObject cc: QtObject {
+    component TCc: QtObject {
+        required property bool _dark
+        required property color _fill
         readonly property real unit: 68
         readonly property real gap: 16
         readonly property real moduleRadius: 34
         readonly property real buttonRadius: 30
-        readonly property color controlFill: theme.fill
-        readonly property color thumbShadow: Qt.rgba(0, 0, 0, theme.dark ? 0.40 : 0.15)
+        readonly property color controlFill: _fill
+        readonly property color thumbShadow: Qt.rgba(0, 0, 0, _dark ? 0.40 : 0.15)
     }
+    readonly property TCc cc: TCc { _dark: theme.dark; _fill: theme.fill }
     // Controls shared with the Kit (kit-controls spec 2.1).
     readonly property color controlFill: dark ? Qt.rgba(120 / 255, 120 / 255, 128 / 255, 0.32) : Qt.rgba(120 / 255, 120 / 255, 128 / 255, 0.16)
     readonly property color thumbShadow: Qt.rgba(0, 0, 0, dark ? 0.40 : 0.15)
     // On-screen keyboard (keyboard spec 2.3).
-    readonly property QtObject keyboard: QtObject {
-        readonly property color background: theme.dark ? Qt.rgba(43 / 255, 43 / 255, 43 / 255, 1) : Qt.rgba(209 / 255, 211 / 255, 217 / 255, 1)
-        readonly property color key: theme.dark ? "#404040" : "#FFFFFF"
-        readonly property color keyPressed: theme.dark ? "#6A6A6A" : "#C9CCD2"
-        readonly property color functionKey: theme.dark ? "#2C2C2C" : "#ABB0BA"
-        readonly property color keyLabel: theme.dark ? "#FFFFFF" : "#000000"
+    component TKeyboard: QtObject {
+        required property bool _dark
+        readonly property color background: _dark ? Qt.rgba(43 / 255, 43 / 255, 43 / 255, 1) : Qt.rgba(209 / 255, 211 / 255, 217 / 255, 1)
+        readonly property color key: _dark ? "#404040" : "#FFFFFF"
+        readonly property color keyPressed: _dark ? "#6A6A6A" : "#C9CCD2"
+        readonly property color functionKey: _dark ? "#2C2C2C" : "#ABB0BA"
+        readonly property color keyLabel: _dark ? "#FFFFFF" : "#000000"
         readonly property real keyHeight: 42
         readonly property real keyRadius: 7
     }
+    readonly property TKeyboard keyboard: TKeyboard { _dark: theme.dark }
     // Night shift: a warm wash over everything (Display.nightShift).
     readonly property color nightShiftTint: Qt.rgba(1.0, 0.62, 0.2, 0.14)
 
     // ---------------------------------------------------------------- gestures
-    readonly property QtObject edge: QtObject {
+    component TEdge: QtObject {
+        required property real _statusBarHeight
         readonly property real bottom: 30       // home indicator zone height (gesture spec 2.1: covers the FP4 bezel start)
-        readonly property real top: theme.statusBarHeight
+        readonly property real top: _statusBarHeight
         readonly property real side: 16
         readonly property real dragThreshold: 6
+        // Late start above the bottom strip (EdgeSwipeArea.lateZone): extra depth, and the quick
+        // upward start a press there needs (distance within window, sideways share of it).
+        readonly property real lateZone: 24
+        readonly property real lateMinDistance: 30     // pt within lateWindowMs = 500 pt/s: a bezel swipe, not a scroll flick
+        readonly property real lateWindowMs: 60
+        readonly property real lateSideRatio: 0.6
     }
+    readonly property TEdge edge: TEdge { _statusBarHeight: theme.statusBarHeight }
 }

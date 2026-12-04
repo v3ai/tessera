@@ -16,7 +16,7 @@ Item {
     // file URL is percent-decoded first (players escape spaces and non-ASCII), the
     // provider gets a plain path. Remote art (http/https) is fetched by Qt
     // asynchronously; any other scheme is dropped.
-    function artSource(url) {
+    function artSource(url: var): var {
         if (!url)
             return ""
         if (url.indexOf("file://") === 0) {

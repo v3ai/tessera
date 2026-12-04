@@ -24,7 +24,7 @@ Item {
     implicitWidth: 22
     implicitHeight: 22
 
-    function shake() {
+    function shake(): void {
         if (ShellState.reduceMotion) {
             shakeX.snapTo(4)
             nudge.restart()
@@ -34,7 +34,7 @@ Item {
         }
     }
     Timer { id: nudge; interval: 90; onTriggered: root._nudgeStep() }
-    function _nudgeStep() {
+    function _nudgeStep(): void {
         if (shakeX.value > 0) {
             shakeX.snapTo(-4)
             nudge.restart()

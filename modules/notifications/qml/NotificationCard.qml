@@ -81,7 +81,7 @@ Item {
         target: NotificationStore
         function onPreviewsChanged() { root._syncHidden() }
     }
-    function _syncHidden() {
+    function _syncHidden(): void {
         const hidden = NotificationStore.previewsHidden
         if (hidden === _hidden)
             return

@@ -112,6 +112,22 @@ shot tabs-drag $T "$(drag 85 750 225 750 500 false),{\"wait\":250}"
 shot toolbar Toolbar '{"wait":200}'
 shot toolbar-dark Toolbar '{"wait":200}' --dark
 
+# Blur quality: the same scene (backdrop + material panel over moving stripes) at both qualities (GL).
+for q in full efficient; do
+    want "blur-$q-scene" || continue
+    TESSERA_KIT_SETTINGS="{\"display\":{\"blurQuality\":\"$q\"}}" TESSERA_APP_SHOT_QML="$HERE/scenes/Blur.qml" \
+        "$SHOT" kitgallery "$HERE/blur-$q-scene.png" --gl --script '[{"wait":1200}]' 2>&1 | grep -v propagateSizeHints || true
+done
+# ... and a context menu / alert over text in the gallery (text behind must be as unreadable in efficient as in full).
+for q in full efficient; do
+    for what in menu alert; do
+        want "blur-$q-$what" || continue
+        if [ "$what" = menu ]; then act='{"longpress":[120,300],"ms":700}'; else act='{"tap":[200,250]}'; fi
+        TESSERA_KIT_SETTINGS="{\"display\":{\"blurQuality\":\"$q\"}}" "$SHOT" kitgallery "$HERE/blur-$q-$what.png" --gl \
+            --script "[$(go presentation),$act,{\"wait\":1200}]" 2>&1 | grep -v propagateSizeHints || true
+    done
+done
+
 # ---------------------------------------------------------------- components without a gallery page
 SHOTS='pickers|context-menu-preview|menu|slider-ticks|progress|buttons'
 funcs=()

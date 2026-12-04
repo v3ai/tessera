@@ -1136,4 +1136,94 @@ TestCase {
         compare(find(m, "menuItem1"), null)
         m.dismiss()
     }
+
+    // ------------------------------------------------------------------ blur quality
+    Component {
+        id: materialComp
+        Item {
+            width: 393
+            height: 807
+            readonly property real dpr: Screen.devicePixelRatio
+            property alias src: src
+            property alias mat: mat
+            property alias backdrop: backdrop
+            Rectangle { id: src; anchors.fill: parent; color: "white" }
+            KitMaterial { id: mat; x: 20; y: 100; width: 300; height: 200; source: src }
+            Backdrop { id: backdrop; anchors.fill: parent; source: src }
+        }
+    }
+
+    // display.blurQuality: efficient (the default) captures at 0.5 texel per point (live: a live layer
+    // only re-renders when its source changes, so an open alert costs no frames while nothing moves)
+    // and runs the blur passes on a proxy item scaled by blurScale, with a blurMax scaled to keep
+    // full's radius in points.
+    function test_blurQualityEfficientIsTheDefault() {
+        compare(KitSettings.blurQuality, "efficient")
+        compare(KitTheme.blurQuality, "efficient")
+        const h = createTemporaryObject(materialComp, tc)
+        for (const m of [h.mat, h.backdrop]) {
+            verify(m.efficient)
+            verify(m.captureLive)               // not the old 250 ms re-capture timer: 0 frames/s when idle
+            verify(m.blurScale > 0 && m.blurScale <= 1)
+            compare(m.blurScale, KitTheme.blurProxyScale(h.dpr))
+            compare(m.blurMax, KitTheme.blurProxyMax(m.blurScale))
+            verify(m.blurMax <= KitTheme.blurMaxFull)
+            verify(m.captureTextureSize.width <= Math.ceil(m.width * 0.5))
+            verify(m.captureTextureSize.height <= Math.ceil(m.height * 0.5))
+            verify(m.captureTextureSize.width > 0)
+        }
+        compare(h.mat.captureTextureSize, Qt.size(150, 100))
+    }
+
+    // The proxy scale follows the device pixel ratio: the first blur level is 1 texel per point
+    // (0.36 on the phone, 0.5 at dpr 2, no proxy at dpr 1) and blurMax keeps full's radius in points.
+    function test_blurProxyScaleFollowsDpr() {
+        compare(KitTheme.blurProxyScale(1), 1)
+        compare(KitTheme.blurProxyScale(0.75), 1)
+        fuzzyCompare(KitTheme.blurProxyScale(2), 0.5, 1e-9)
+        fuzzyCompare(KitTheme.blurProxyScale(2.75), 1 / 2.75, 1e-9)
+        for (const dpr of [1, 1.5, 2, 2.75, 3]) {
+            const k = KitTheme.blurProxyScale(dpr)
+            // texels per point of the first blur level
+            verify(k * dpr <= 1 + 1e-9)
+            // radius in points, as the blur measures it (blurMax is in proxy points), stays near full's 48
+            const radius = KitTheme.blurProxyMax(k) / k
+            verify(radius >= 48 * 0.9 && radius <= 64 + 1e-9, "radius " + radius + " at dpr " + dpr)
+        }
+        compare(KitTheme.blurProxyMax(1), KitTheme.blurMaxFull)
+    }
+
+    // "full" keeps device resolution (textureSize 0 = source size), live capture, blurMax 48, no proxy.
+    function test_blurQualityFullKeepsTheOldValues() {
+        KitSettings.setOverride("display.blurQuality", "full")
+        compare(KitTheme.blurQuality, "full")
+        const h = createTemporaryObject(materialComp, tc)
+        for (const m of [h.mat, h.backdrop]) {
+            verify(!m.efficient)
+            verify(m.captureLive)
+            compare(m.blurScale, 1)
+            compare(m.blurMax, 48)
+            compare(m.captureTextureSize, Qt.size(0, 0))
+        }
+        // back to efficient at runtime; unknown values count as efficient
+        KitSettings.setOverride("display.blurQuality", "bogus")
+        verify(h.mat.efficient)
+        compare(h.mat.blurScale, KitTheme.blurProxyScale(h.dpr))
+    }
+
+    // Reduce Transparency still wins over both qualities: the solid colour, no blur.
+    function test_blurQualityReduceTransparencyStillSolid() {
+        const h = createTemporaryObject(materialComp, tc)
+        for (const q of ["efficient", "full"]) {
+            KitSettings.setOverride("display.blurQuality", q)
+            KitSettings.setOverride("accessibility.reduceTransparency", true)
+            verify(!h.mat.effects)
+            verify(!h.backdrop.effects)
+            compare(h.mat.captureItem, null)
+            const tint = find(h.backdrop, "backdropTint")
+            compare(tint.color.a, 1)
+            verify(Qt.colorEqual(tint.color, KitTheme.bg("secondary", true)))
+            KitSettings.setOverride("accessibility.reduceTransparency", false)
+        }
+    }
 }

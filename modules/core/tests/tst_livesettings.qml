@@ -160,6 +160,59 @@ TestCase {
         tryCompare(LiveSettings, "reduceTransparency", false, within)
     }
 
+    // Blur Quality: efficient by default, "full" and "efficient" accepted, anything else is efficient.
+    // The Theme blur tokens and Material's snapshot mode follow it.
+    function test_blur_quality() {
+        const m = createTemporaryQmlObject(
+            "import QtQuick; import Tessera.Core; Material { width: 80; height: 40 }", tc)
+        const plain = createTemporaryQmlObject("import QtQuick; Item { width: 10; height: 10 }", tc)
+        compare(LiveSettings.blurQuality, "efficient")
+        verify(Theme.blurEfficient)
+        compare(Theme.blurTexScale, 0.5)
+        compare(Theme.blurTexSize(393, 851), Qt.size(197, 426))
+        // the blur passes run on a proxy: 1 texel per point at the screen's pixel ratio (no proxy at
+        // 1x); blurMax for it keeps full's look (scaled radius times the fitted gain)
+        const dpr = Math.max(1, Screen.devicePixelRatio)
+        compare(Theme.blurProxyScale, Math.min(1, 1 / dpr), 1e-9)
+        if (dpr > 1)
+            compare(Theme.blurProxyMax(64), 64 / dpr * Theme.blurProxyGain, 1e-9)
+        else
+            compare(Theme.blurProxyMax(64), 64)
+        verify(Theme.blurProxyGain > 1)
+        verify(Theme.blurSnapshot)
+        const under = Backdrops.underlay
+        Backdrops.underlay = plain
+        m.source = plain
+        verify(m.snapshot)                      // the underlay is a snapshot in efficient mode...
+        m.source = tc
+        verify(!m.snapshot)                     // ...other sources stay live
+        m.source = plain
+        ExternalSettings.writeJson("display.blurQuality", "full")
+        tryCompare(LiveSettings, "blurQuality", "full", within)
+        compare(Theme.blurTexScale, 1)
+        compare(Theme.blurMax, 64)
+        compare(Theme.blurProxyScale, 1)
+        compare(Theme.blurTexSize(393, 851), Qt.size(393, 851))
+        verify(!Theme.blurSnapshot)
+        verify(!m.snapshot)                     // Full keeps today's live capture
+        ExternalSettings.writeJson("display.blurQuality", "bogus")
+        tryCompare(LiveSettings, "blurQuality", "efficient", within)
+        ExternalSettings.writeJson("display.blurQuality", "full")
+        tryCompare(LiveSettings, "blurQuality", "full", within)
+        ExternalSettings.writeJson("display.blurQuality", "efficient")
+        tryCompare(LiveSettings, "blurQuality", "efficient", within)
+        Backdrops.underlay = under
+    }
+
+    // developer.perfOverlay: off by default, live.
+    function test_perf_overlay() {
+        compare(LiveSettings.perfOverlay, false)
+        ExternalSettings.writeJson("developer.perfOverlay", true)
+        tryCompare(LiveSettings, "perfOverlay", true, within)
+        ExternalSettings.writeJson("developer.perfOverlay", false)
+        tryCompare(LiveSettings, "perfOverlay", false, within)
+    }
+
     function test_use24h() {
         ExternalSettings.writeJson("datetime.use24h", false)
         tryCompare(Clock, "use24h", false, within)
@@ -183,10 +236,11 @@ TestCase {
     }
 
     function test_sound_keys() {
-        ExternalSettings.writeJson("sound.keyboardClicks", false)
+        compare(LiveSettings.keyboardClicks, false)      // click sounds are opt-in
+        ExternalSettings.writeJson("sound.keyboardClicks", true)
         ExternalSettings.writeJson("sound.lockSound", false)
         ExternalSettings.writeJson("sound.ringtone", "ripple")
-        tryCompare(LiveSettings, "keyboardClicks", false, within)
+        tryCompare(LiveSettings, "keyboardClicks", true, within)
         tryCompare(LiveSettings, "lockSound", false, within)
         tryCompare(LiveSettings, "ringtone", "ripple", within)
     }
@@ -272,5 +326,95 @@ TestCase {
         // Settings > Home Screen > Reset Launch History
         ExternalSettings.removeJson("usage")
         tryVerify(() => AppModel.launchCount("org.tessera.test") === 0, within)
+    }
+
+    // Efficient blur snapshots the underlay: a change behind an open veil (here the Home Screen
+    // page) re-captures it once, Theme.blurSettleMs after the last change; nothing while no
+    // veil uses the underlay.
+    SignalSpy { id: invalidatedSpy; target: Backdrops; signalName: "underlayInvalidated" }
+    function test_underlaySnapshotRefreshesAfterChanges() {
+        verify(Theme.blurSnapshot)
+        const users = Backdrops.underlayUsers
+        try {
+            Backdrops.underlayUsers = 1
+            invalidatedSpy.clear()
+            ShellState.homePage = 1
+            ShellState.homePage = 2        // a burst of changes: one refresh
+            compare(invalidatedSpy.count, 0)
+            tryCompare(invalidatedSpy, "count", 1, Theme.blurSettleMs + 1000)
+            wait(Theme.blurSettleMs + 100)
+            compare(invalidatedSpy.count, 1)
+
+            Backdrops.underlayUsers = 0
+            invalidatedSpy.clear()
+            ShellState.homePage = 0
+            wait(Theme.blurSettleMs + 200)
+            compare(invalidatedSpy.count, 0)
+        } finally {
+            Backdrops.underlayUsers = users
+        }
+    }
+
+    // A snapshot (or live: false) capture is only drawn again when asked: a veil that shows again, gets
+    // another source, or hears of a change behind it grabs again (`grabSerial`), so it never shows
+    // the picture from the last time it was open. Hidden veils ask for nothing.
+    function test_veilGrabsAgainWhenItShows() {
+        const plain = createTemporaryQmlObject("import QtQuick; Item { width: 100; height: 100 }", tc)
+        const other = createTemporaryQmlObject("import QtQuick; Item { width: 100; height: 100 }", tc)
+        const wasVisible = tc.visible
+        tc.visible = true       // Material.visible follows the ancestors
+        const under = Backdrops.underlay
+        Backdrops.underlay = plain
+        try {
+            const m = createTemporaryQmlObject(
+                "import QtQuick; import Tessera.Core; Material { width: 80; height: 40; visible: false }", tc)
+            m.source = plain
+            verify(m.snapshot)
+            verify(m.grabsOnce)
+            const n0 = m.grabSerial
+            Backdrops.invalidateUnderlay()
+            compare(m.grabSerial, n0, "nothing while hidden")
+            m.visible = true
+            compare(m.grabSerial, n0 + 1, "shows: grab")
+            m.visible = false
+            m.visible = true
+            compare(m.grabSerial, n0 + 2, "shows again: grab again")
+            Backdrops.invalidateUnderlay()
+            compare(m.grabSerial, n0 + 3, "change behind the veil: grab")
+            m.source = other
+            verify(!m.snapshot)
+            verify(!m.grabsOnce, "a live source needs no grabs")
+            compare(m.grabSerial, n0 + 3)
+            m.live = false
+            verify(m.grabsOnce)
+            m.visible = false
+            m.visible = true
+            compare(m.grabSerial, n0 + 4, "live: false grabs when it shows")
+            m.source = plain
+            compare(m.grabSerial, n0 + 5, "a new source is grabbed")
+            m.refresh()
+            compare(m.grabSerial, n0 + 6)
+            m.destroy()
+        } finally {
+            Backdrops.underlay = under
+            tc.visible = wasVisible
+        }
+    }
+
+    // A veil that stays open also shows what an appearance change did to the screen behind it:
+    // the dark/light switch asks the underlay to be captured again once the crossfade is over.
+    function test_appearanceChangeInvalidatesTheUnderlay() {
+        const users = Backdrops.underlayUsers
+        const dark = ShellState.darkMode
+        try {
+            Backdrops.underlayUsers = 1
+            invalidatedSpy.clear()
+            ShellState.darkMode = !dark
+            compare(invalidatedSpy.count, 0, "not before the crossfade")
+            tryCompare(invalidatedSpy, "count", 1, 3000)
+        } finally {
+            Backdrops.underlayUsers = users
+            ShellState.darkMode = dark
+        }
     }
 }

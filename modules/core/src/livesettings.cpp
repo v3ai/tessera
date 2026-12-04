@@ -163,7 +163,7 @@ void LiveSettings::refresh()
 
     const bool hapticsBefore = m_haptics;
     upd(m_haptics, s->value(QStringLiteral("sound.haptics"), true).toBool(), &LiveSettings::hapticsEnabledChanged);
-    upd(m_keyboardClicks, s->value(QStringLiteral("sound.keyboardClicks"), true).toBool(), &LiveSettings::keyboardClicksChanged);
+    upd(m_keyboardClicks, s->value(QStringLiteral("sound.keyboardClicks"), false).toBool(), &LiveSettings::keyboardClicksChanged);
     upd(m_lockSound, s->value(QStringLiteral("sound.lockSound"), true).toBool(), &LiveSettings::lockSoundChanged);
     upd(m_ringtone, s->value(QStringLiteral("sound.ringtone"), QStringLiteral("pulse")).toString(), &LiveSettings::ringtoneChanged);
     upd(m_autoLock, qMax(0, s->value(QStringLiteral("display.autoLock"), 30).toInt()), &LiveSettings::autoLockSecondsChanged);
@@ -181,6 +181,11 @@ void LiveSettings::refresh()
     upd(m_bold, s->value(QStringLiteral("accessibility.boldText"), false).toBool(), &LiveSettings::boldTextChanged);
     upd(m_reduceTransparency, s->value(QStringLiteral("accessibility.reduceTransparency"), false).toBool(),
         &LiveSettings::reduceTransparencyChanged);
+    {
+        const QString q = s->value(QStringLiteral("display.blurQuality"), QStringLiteral("efficient")).toString();
+        upd(m_blurQuality, q == QLatin1String("full") ? q : QStringLiteral("efficient"), &LiveSettings::blurQualityChanged);
+    }
+    upd(m_perfOverlay, s->value(QStringLiteral("developer.perfOverlay"), false).toBool(), &LiveSettings::perfOverlayChanged);
     upd(m_increaseContrast, s->value(QStringLiteral("accessibility.increaseContrast"), false).toBool(),
         &LiveSettings::increaseContrastChanged);
     bool a11yFlag = false, kbFlag = false, lockFlag = false, iconFlag = false;

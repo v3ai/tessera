@@ -52,7 +52,7 @@ Item {
     }
 
     // Close every swiped-open row except `keep`.
-    function closeRows(keep) {
+    function closeRows(keep: var): void {
         for (var i = 0; i < rows.count; ++i) {
             var r = rows.itemAt(i)
             if (r && r !== keep && !r.clearing)
@@ -61,7 +61,7 @@ Item {
     }
 
     // Second tap on the armed capsule: the cards slide out right to left, 30 ms apart.
-    function clearAll() {
+    function clearAll(): void {
         clearArmed = false
         var n = 0
         for (var i = 0; i < rows.count; ++i) {
@@ -82,7 +82,7 @@ Item {
     ListModel { id: rowIds }
     property var _byId: ({})
 
-    function syncRows() {
+    function syncRows(): void {
         var list = items
         var map = {}
         var ids = []
@@ -123,7 +123,7 @@ Item {
         relayout()
     }
     // The swipe-out finished: report it to the store (this may destroy the row delegate).
-    function clearRow(nid, wholeGroup) {
+    function clearRow(nid: var, wholeGroup: var): void {
         // wholeGroup: the ids that were stacked when the swipe started (newer ones are kept)
         var ids = wholeGroup || [nid]
         NotificationStore.clearIds(ids)
@@ -132,7 +132,7 @@ Item {
     onItemsChanged: syncRows()
     Component.onCompleted: syncRows()
 
-    function relayout() {
+    function relayout(): void {
         var y = headerHeight
         for (var i = 0; i < rows.count; ++i) {
             var r = rows.itemAt(i)
@@ -297,7 +297,7 @@ Item {
             // A row that is sliding out keeps its last text after the store dropped it.
             Connections {
                 target: root
-                function on_ByIdChanged() {
+                function on_ByIdChanged(): void {
                     var n = root._byId[row.nid]
                     if (n !== undefined)
                         row.notification = n

@@ -401,6 +401,13 @@ void KitSettings::apply()
         Q_EMIT accessibilityChanged();
     }
 
+    const QString bq = value(QStringLiteral("display.blurQuality"), QStringLiteral("efficient")).toString() == QLatin1String("full")
+        ? QStringLiteral("full") : QStringLiteral("efficient");
+    if (bq != m_blurQuality) {
+        m_blurQuality = bq;
+        Q_EMIT blurQualityChanged();
+    }
+
     const QString accent = value(QStringLiteral("appearance.accent"), QStringLiteral("blue")).toString();
     if (accent != m_accent) {
         m_accent = accent;
@@ -415,7 +422,7 @@ void KitSettings::apply()
 
     const bool haptics = value(QStringLiteral("sound.haptics"), true).toBool();
     g_haptics.store(haptics);
-    const bool keyHaptics = value(QStringLiteral("keyboard.haptics"), false).toBool();
+    const bool keyHaptics = value(QStringLiteral("keyboard.haptics"), true).toBool();
     if (haptics != m_haptics || keyHaptics != m_keyboardHaptics) {
         m_haptics = haptics;
         m_keyboardHaptics = keyHaptics;

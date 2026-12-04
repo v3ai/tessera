@@ -131,7 +131,7 @@ Item {
         onTriggered: root.syncFocus()
     }
 
-    function surfaceHasFocus() {
+    function surfaceHasFocus(): bool {
         const w = root.Window.window
         for (let it = w ? w.activeFocusItem : null; it; it = it.parent)
             if (it === root)
@@ -139,7 +139,7 @@ Item {
         return false
     }
 
-    function syncFocus() {
+    function syncFocus(): void {
         if (appInputAllowed) {
             for (let i = 0; i < windows.count; ++i) {
                 const v = windows.itemAt(i)
