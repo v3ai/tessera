@@ -486,6 +486,48 @@ Item {
             return bar
         }
 
+        // GPU readbacks wait for rest: nothing is grabbed while a finger is down, whatever asks.
+        function test_noReadbackWhileTouchIsActive() {
+            unlockNow()
+            var sampler = sampleNow()
+            tryVerify(function () { return ReadbackGate.idle() }, 5000)
+            ReadbackGate.reset()
+            const grabs = sampler.grabCount
+            const done = sampler.sampleCount
+            mousePress(root, 196, 400)
+            sampler.request()
+            sampler.sample()
+            for (var i = 0; i < 15; ++i) {
+                mouseMove(root, 196, 400 - i * 4)
+                wait(30)
+                sampler.request()
+            }
+            compare(sampler.grabCount, grabs, "no grab during the gesture")
+            compare(ReadbackGate.readbackCount, 0)
+            verify(sampler.busy, "the sample is waiting, not lost")
+            mouseRelease(root, 196, 340)
+            tryVerify(function () { return sampler.sampleCount > done }, 5000)
+            verify(sampler.grabCount > grabs, "sampled once the shell was at rest")
+            verify(ReadbackGate.readbackCount > 0)
+            compare(ReadbackGate.violations, 0)
+        }
+
+        // A combination of states seen before needs no new readback.
+        function test_barSamplerRemembersStates() {
+            unlockNow()
+            var sampler = sampleNow()
+            const key0 = sampler.stateKey
+            ShellState.ncOpen = true
+            tryVerify(function () { return sampler.stateKey !== key0 && !sampler.busy }, 5000)
+            tryVerify(function () { return ReadbackGate.idle() && !sampler.busy }, 5000)
+            const grabs = sampler.grabCount
+            ShellState.ncOpen = false
+            tryCompare(sampler, "stateKey", key0)
+            wait(150)
+            compare(sampler.grabCount, grabs, "the first state is remembered")
+            compare(sampler.busy, false)
+        }
+
         function test_statusBarTurnsDarkOverLightWallpaper() {
             unlockNow()
             var wall = findChild(shell, "slot.wallpaper").item

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "backdropsampler.h"
 
+#include "readbackgate.h"
+
 #include <QImage>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -11,10 +13,10 @@ BackdropSampler::BackdropSampler(QObject *parent)
 {
     m_soon.setSingleShot(true);
     m_soon.setInterval(40);
-    connect(&m_soon, &QTimer::timeout, this, &BackdropSampler::sample);
+    connect(&m_soon, &QTimer::timeout, this, [this] { queue(false); });
     m_settle.setSingleShot(true);
     m_settle.setInterval(700);
-    connect(&m_settle, &QTimer::timeout, this, &BackdropSampler::sample);
+    connect(&m_settle, &QTimer::timeout, this, [this] { queue(false); });
 }
 
 QVariantList BackdropSampler::sources() const
@@ -35,6 +37,11 @@ void BackdropSampler::setSources(const QVariantList &sources)
     if (next == m_sources)
         return;
     m_sources = next;
+    for (const QPointer<QQuickItem> &item : std::as_const(m_sources)) {
+        if (item)
+            ReadbackGate::instance()->watch(item->window());
+    }
+    m_known.clear();
     Q_EMIT sourcesChanged();
     request();
 }
@@ -44,6 +51,7 @@ void BackdropSampler::setRegion(const QRectF &r)
     if (r == m_region)
         return;
     m_region = r;
+    m_known.clear();
     Q_EMIT regionChanged();
     request();
 }
@@ -65,16 +73,66 @@ void BackdropSampler::setSettleDelay(int ms)
     Q_EMIT settleDelayChanged();
 }
 
+void BackdropSampler::setStateKey(const QString &key)
+{
+    if (key == m_stateKey)
+        return;
+    m_stateKey = key;
+    Q_EMIT stateKeyChanged();
+}
+
+void BackdropSampler::invalidate()
+{
+    m_known.clear();
+}
+
 void BackdropSampler::request()
 {
+    for (const QPointer<QQuickItem> &item : std::as_const(m_sources)) {
+        if (item)
+            ReadbackGate::instance()->watch(item->window());
+    }
+    // Seen this combination of states before: what sits under the bar is the same.
+    const auto it = m_stateKey.isEmpty() ? m_known.end() : m_known.find(m_stateKey);
+    if (it != m_known.end()) {
+        m_soon.stop();
+        m_settle.stop();
+        setLuminance(it.value());
+        return;
+    }
     m_soon.start();
     m_settle.start();
 }
 
 void BackdropSampler::sample()
 {
+    queue(true);
+}
+
+void BackdropSampler::queue(bool explicitly)
+{
+    // Timers (request) and direct calls alike: the readback waits for rest.
+    m_explicit = m_explicit || explicitly;
+    if (m_waiting)
+        return;
+    m_waiting = true;
+    Q_EMIT busyChanged();
+    QPointer<BackdropSampler> self(this);
+    ReadbackGate::instance()->runWhenIdle(QStringLiteral("backdropsampler:") + QString::number(quintptr(this)), [self] {
+        if (self)
+            self->grab();
+    });
+}
+
+void BackdropSampler::grab()
+{
+    m_waiting = false;
+    if (m_explicit)
+        m_known.clear();
+    m_explicit = false;
+    m_grabKey = m_stateKey;
     const quint64 gen = ++m_generation;
-    const bool wasBusy = busy();
+    const bool wasBusy = true; // busyChanged was emitted when the request was queued
     m_grabs.clear();
     m_pending = 0;
 
@@ -89,9 +147,11 @@ void BackdropSampler::sample()
             continue;
         const int w = m_sampleWidth;
         const int h = qMax(4, qRound(w * item->height() / item->width()));
+        ReadbackGate::instance()->noteReadback();
         auto result = item->grabToImage(QSize(w, h));
         if (!result)
             continue;
+        ++m_grabCount;
         const qreal sx = w / item->width(), sy = h / item->height();
         Pending p;
         p.result = result;
@@ -124,7 +184,10 @@ void BackdropSampler::finish(quint64 generation)
         rects << p.rect;
     }
     m_grabs.clear();
-    setLuminance(compositeLuminance(layers, rects));
+    const qreal l = compositeLuminance(layers, rects);
+    setLuminance(l);
+    if (!m_grabKey.isEmpty() && m_grabKey == m_stateKey)
+        m_known.insert(m_grabKey, qBound<qreal>(0, l, 1));
     ++m_count;
     Q_EMIT busyChanged();
     Q_EMIT sampled();

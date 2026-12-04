@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "launchsnapshots.h"
 
+#include "readbackgate.h"
 #include "session.h"
 
 #include <QCoreApplication>
@@ -114,16 +115,28 @@ bool LaunchSnapshots::capture(QQuickItem *item, const QString &appId, bool dark)
 {
     if (!m_enabled || !item || !item->window() || appId.isEmpty() || item->width() < 1 || item->height() < 1)
         return false;
-    // Half the device resolution: a quarter of the pixels to grab, write and decode, and it
-    // is on screen for a fraction of a second, mostly while it is still zooming.
-    const qreal dpr = item->window()->effectiveDevicePixelRatio();
-    const QSize size = (item->size() * dpr / 2).toSize().expandedTo(QSize(1, 1));
-    const QSharedPointer<QQuickItemGrabResult> grab = item->grabToImage(size);
-    if (!grab)
-        return false;
-    connect(grab.data(), &QQuickItemGrabResult::ready, this, [this, grab, appId, dark] {
-        if (!grab->image().isNull())
-            store(appId, dark, grab->image());
+    // The picture is taken when the shell is at rest (no finger down, nothing animating): the
+    // readback stalls the render thread, and an app that was just sent home is still being
+    // zoomed away. An item that is gone by then is not worth a picture, the next cold start takes it again.
+    ReadbackGate *gate = ReadbackGate::instance();
+    gate->watch(item->window());
+    QPointer<QQuickItem> guard(item);
+    gate->runWhenIdle(QStringLiteral("launchsnapshot:") + keyOf(appId, dark), [this, guard, appId, dark] {
+        QQuickItem *it = guard;
+        if (!m_enabled || !it || !it->window() || it->width() < 1 || it->height() < 1)
+            return;
+        // Half the device resolution: a quarter of the pixels to grab, write and decode, and it
+        // is on screen for a fraction of a second, mostly while it is still zooming.
+        const qreal dpr = it->window()->effectiveDevicePixelRatio();
+        const QSize size = (it->size() * dpr / 2).toSize().expandedTo(QSize(1, 1));
+        ReadbackGate::instance()->noteReadback();
+        const QSharedPointer<QQuickItemGrabResult> grab = it->grabToImage(size);
+        if (!grab)
+            return;
+        connect(grab.data(), &QQuickItemGrabResult::ready, this, [this, grab, appId, dark] {
+            if (!grab->image().isNull())
+                store(appId, dark, grab->image());
+        });
     });
     return true;
 }
