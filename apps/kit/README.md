@@ -141,17 +141,28 @@ place and alerts/menus do not scale. Tests that want no animation at all set
   `foregroundOn(color)` for text on tinted fills. `dim.modal` behind alerts and sheets.
 * Reduce transparency: `Backdrop` and bars draw opaque `chromeFill`.
 * Blur quality (`display.blurQuality`, read by `KitSettings.blurQuality`, exposed as `KitTheme.blurQuality` /
-  `blurEfficient`): `KitMaterial` and `Backdrop` blur a `ShaderEffectSource` capture of `source`.
-  `"full"` captures at device resolution, `live: true`, `blurMax: 48` (the original behaviour).
-  `"efficient"` (default) captures at `KitTheme.blurTextureScale` (0.5) texels per point
-  (`textureSize`), `blurMax: KitTheme.blurMaxEfficient` (32) and is not live: it captures once when the
-  panel appears, again 90 ms after the panel moved/resized (springs settle) or the backdrop resized, and
-  every `refreshInterval` ms (default 250, 0 = never) in case the content behind animates. The rounded
-  mask layer shares the capture's size. Reduce Transparency wins over both (solid colour, no capture).
-  The effective values are readable on the items (`efficient`, `captureLive`, `captureTextureSize`,
-  `blurMax`, `captureItem`). `KitLoupe` (magnifier) and the `ContextMenu` source preview are
-  live copies, not blurs, and stay live. `KitButton` glass has no `source`, so it never captures.
-  `screens/scenes/Blur.qml` is the measurement scene (`blur-full-*.png` / `blur-efficient-*.png`).
+  `blurEfficient`): `KitMaterial` and `Backdrop` blur a `ShaderEffectSource` capture of `source`. Both
+  qualities capture live (a live layer only re-renders when its source changes, so an open alert / popover /
+  menu costs 0 frames/s while nothing moves behind it; there are no refresh timers).
+  `"full"` captures at device resolution, `blurMax: 48` (the original behaviour).
+  `"efficient"` (default) captures at `KitTheme.blurTextureScale` (0.5) texels per point (`textureSize`)
+  and runs the blur passes on a small proxy item: the capture, the rounded mask and the `MultiEffect`
+  live on an item `blurScale = KitTheme.blurProxyScale(Screen.devicePixelRatio)` (`min(1, 1/dpr)`: 0.36 on
+  the phone, 0.5 at dpr 2) times the panel's size, drawn with `scale: 1 / blurScale`, because MultiEffect
+  sizes its blur levels from the item size, so this (not just the capture) makes the passes cheap: the first
+  level has 1 texel per point (7x fewer texels than full on the phone). `blurMax = KitTheme.blurProxyMax(k)`
+  (`64 k`; 48 without a proxy) was swept against full on `screens/scenes/Blur.qml` and the context menu: the
+  result matches full (RMSE 0.004-0.013 at dpr 1, 2, 2.75; `screens/blur-{full,efficient}-{scene,menu,alert}.png`).
+  Going below 1 texel per point makes MultiEffect leave a ghosted, readable copy of text behind the blur
+  whatever blurMax is, so that is the floor. The mask layer is rendered at device resolution (a tiny mask
+  gave jagged corners). Reduce Transparency wins over both (solid colour, no capture). The effective values
+  are readable on the items (`efficient`, `captureLive`, `captureTextureSize`, `blurScale`, `blurMax`,
+  `captureItem`, `proxyItem`). `KitMaterial._area` (the panel rectangle in source coordinates) must use its
+  dependencies in the expression: with a bare `void syncKey;` it went stale and an Alert's blur sampled outside
+  the window (no blur behind alerts). `KitLoupe` (magnifier) and the `ContextMenu` source preview are live
+  copies, not blurs, and stay live. `KitButton` glass has no `source`, so it never captures.
+  `screens/scenes/Blur.qml` (moving content behind) and `BlurIdle.qml` (nothing moves: frames/s must be 0) are
+  the measurement scenes.
 * Shape: `KitTheme.radius.*` (`groupedCard`, `alert`, `menu`, `button`, `iconTile`, `capsule(h)`,
   `concentric(outer, inset, fallback)`), `hairline` (one device pixel), `safeTop` / `safeBottom` (the window's safe-area insets: 0 / 34 in a plain window, the
   shell's under Tessera, e.g. 41 / 32 units on the FP4; bottom 0 while the keyboard is up).
