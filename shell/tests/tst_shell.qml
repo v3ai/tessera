@@ -630,6 +630,79 @@ Item {
             return bar
         }
 
+        // GPU readbacks wait for rest: nothing is grabbed while a finger is down, whatever asks.
+        function test_noReadbackWhileTouchIsActive() {
+            unlockNow()
+            var sampler = sampleNow()
+            tryVerify(function () { return ReadbackGate.idle() }, 5000)
+            ReadbackGate.reset()
+            const grabs = sampler.grabCount
+            const done = sampler.sampleCount
+            mousePress(root, 196, 400)
+            sampler.request()
+            sampler.sample()
+            for (var i = 0; i < 15; ++i) {
+                mouseMove(root, 196, 400 - i * 4)
+                wait(30)
+                sampler.request()
+            }
+            compare(sampler.grabCount, grabs, "no grab during the gesture")
+            compare(ReadbackGate.readbackCount, 0)
+            verify(sampler.busy, "the sample is waiting, not lost")
+            mouseRelease(root, 196, 340)
+            tryVerify(function () { return sampler.sampleCount > done }, 5000)
+            verify(sampler.grabCount > grabs, "sampled once the shell was at rest")
+            verify(ReadbackGate.readbackCount > 0)
+            compare(ReadbackGate.violations, 0)
+        }
+
+        // A combination of states seen before needs no new readback.
+        function test_barSamplerRemembersStates() {
+            unlockNow()
+            var sampler = sampleNow()
+            const key0 = sampler.stateKey
+            ShellState.ncOpen = true
+            tryVerify(function () { return sampler.stateKey !== key0 && !sampler.busy }, 5000)
+            tryVerify(function () { return ReadbackGate.idle() && !sampler.busy }, 5000)
+            const grabs = sampler.grabCount
+            ShellState.ncOpen = false
+            tryCompare(sampler, "stateKey", key0)
+            wait(150)
+            compare(sampler.grabCount, grabs, "the first state is remembered")
+            compare(sampler.busy, false)
+        }
+
+        // Everything that changes what sits under the bar is part of the remembered-state key (folder and
+        // edit mode too, but the home screen resets them when it has no folder, so they are not driven here).
+        function test_barSamplerKeyCoversWhatIsUnderTheBar() {
+            unlockNow()
+            var sampler = findChild(shell, "barSampler")
+            var seen = {}
+            function distinct(what) {
+                verify(!seen[sampler.stateKey], what + ": key unchanged " + sampler.stateKey)
+                seen[sampler.stateKey] = true
+            }
+            seen[sampler.stateKey] = true
+            // The home page index leads the key (the home screen owns the writes to it).
+            verify(sampler.stateKey.indexOf(String(ShellState.homePage) + ":") === 0, sampler.stateKey)
+            ShellState.appLibraryOpen = true; distinct("App Library"); ShellState.appLibraryOpen = false
+            ShellState.searchOpen = true; distinct("search"); ShellState.searchOpen = false
+            ShellState.ncOpen = true; distinct("Notification Center"); ShellState.ncOpen = false
+            ShellState.ccOpen = true; distinct("Control Center"); ShellState.ccOpen = false
+            ShellState.locked = true; distinct("lock screen")
+            ShellState.locked = false
+            const dark = ShellState.darkMode
+            ShellState.darkMode = !dark; distinct("dark mode"); ShellState.darkMode = dark
+            ShellState.reset()
+            seen = {}; seen[sampler.stateKey] = true
+            const a = AppWindowModel.addMockWindow("org.example.one")
+            AppWindowModel.activate(a)
+            distinct("app in front")
+            const b = AppWindowModel.addMockWindow("org.example.two")
+            AppWindowModel.activate(b)
+            distinct("another app in front")
+        }
+
         function test_statusBarTurnsDarkOverLightWallpaper() {
             unlockNow()
             var wall = findChild(shell, "slot.wallpaper").item

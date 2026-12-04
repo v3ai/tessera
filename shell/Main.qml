@@ -452,6 +452,18 @@ Item {
         sources: [underlay, searchSlot.item, switcherSlot.item, lockSlot.item, ncSlot.item,
                   callSlot.visible ? callSlot.item : null]
         settleDelay: Motion.verySlow + Motion.normal
+        // What is under the bar for this combination of states; a state seen before is not
+        // read back from the GPU again (see BackdropSampler.stateKey). Wallpaper and
+        // appearance changes forget the memory (below).
+        // Components: lock, app in front (and which window), Notification/Control Center,
+        // Search, switcher, folder, App Library, edit mode, home page index (-1 Today with its
+        // widgets), appearance, screen on, call. Memory is also short-lived (memoryMs) and
+        // wallpaper/appearance changes invalidate it.
+        stateKey: String(ShellState.homePage) + ":" + (ShellState.appVisible ? AppWindowModel.activeWindowId : -1) + ":"
+                  + [ShellState.locked, ShellState.appVisible, ShellState.ncOpen, ShellState.ccOpen,
+                   ShellState.searchOpen, ShellState.switcherOpen, ShellState.folderOpen,
+                   ShellState.appLibraryOpen, ShellState.editMode, ShellState.darkMode, ShellState.screenOn,
+                   ShellState.callActive].map(b => b ? "1" : "0").join("")
     }
     // Dark content above 0.62, light again below 0.48 (spec 3.4): a wallpaper
     // whose top sits near the threshold never flickers between the two.
@@ -487,16 +499,23 @@ Item {
         function onNcOpenChanged() { barSampler.request() }
         function onSearchOpenChanged() { barSampler.request() }
         function onSwitcherOpenChanged() { barSampler.request() }
-        function onDarkModeChanged() { barSampler.request() }
+        function onDarkModeChanged() { barSampler.invalidate(); barSampler.request() }
         function onFolderOpenChanged() { barSampler.request() }
         function onAppLibraryOpenChanged() { barSampler.request() }
         function onScreenOnChanged() { if (ShellState.screenOn) barSampler.request() }
         function onCallActiveChanged() { barSampler.request() }
+        function onHomePageChanged() { barSampler.request() }
+        function onEditModeChanged() { barSampler.request() }
+        function onCcOpenChanged() { barSampler.request() }
+    }
+    Connections {
+        target: AppWindowModel
+        function onActiveChanged() { barSampler.request() }
     }
     Connections {
         target: WallpaperStore
-        function onHomeIdChanged() { barSampler.request() }
-        function onLockIdChanged() { barSampler.request() }
+        function onHomeIdChanged() { barSampler.invalidate(); barSampler.request() }
+        function onLockIdChanged() { barSampler.invalidate(); barSampler.request() }
     }
 
     // ------------------------------------------------ status bar tap (3.8)
