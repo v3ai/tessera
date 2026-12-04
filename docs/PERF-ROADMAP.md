@@ -69,3 +69,12 @@ decision.
 | P8 | Snapshot an app when it leaves the screen, not only after a cold start, so a frozen or killed app shows its last state. | Warm return looks instant after a kill. | later |
 | P9 | Real-time priority for the compositor's render thread (and input), like Android's SCHED_FIFO input and the reference OS's real-time render threads. | Fewer missed frames under background load. | later (measure first) |
 | P10 | Measure on the phone: touch report rate, `drm_info` planes, per-action frame times, launch times (`docs/device-testing/`). | Ground truth for the order of P3-P9. | waiting for a device report |
+| P11 | **Keep the shell's GUI thread nearly idle during gestures and launches**: no Loader/instantiation, binding storms or JS work while a finger is down or a launch animates; defer to idle. P2's stall log points at the offenders. | Highest-ranked lever in the research: finger-following can only be smooth if this thread keeps up. | after P2 |
+| P12 | **Launch choreography**: size the window before its first draw, make the opening curve front-loaded (the reference OS's latest curve reaches about 90 % of the screen when the old one was halfway), let a launch be grabbed mid-flight, cross-fade on the first frame. | Perceived launch speed. | later |
+| P13 | **Fewer GPU passes and less bandwidth**: lower-resolution blur levels, freeze the backdrop during gestures, mark opaque app windows opaque. | GPU-bound frames on the Adreno 619 (about 17 GB/s memory bandwidth). | later |
+| P14 | **Warm the shader/pipeline cache** once after install or a Mesa upgrade, so the first use of each effect doesn't stutter. | First-use hitches. | later |
+| P15 | **Residency**: check that zram really uses zstd (some postmarketOS kernels silently fell back), consider the cgroup v2 freezer, freeze sooner than 30 s, kill in order of importance, preload frequent apps. | More resumes, fewer cold starts. | later |
+
+Notes from the research:
+- **The flat 20 % floor never moves the shell onto the two fast cores.** By the device tree's capacities (A55 1024 vs A77 1894) it only raises little-core clocks, so P1's launch level should be high enough to qualify for the big cores. This is arithmetic, not a measurement.
+- **P6 goes through a core-request.** Run post-release and launch springs on the render thread with a spring-shaped Animator curve or a custom node; finger-following itself stays on the GUI thread, as it does on the reference OS.
