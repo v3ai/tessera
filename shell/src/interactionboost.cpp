@@ -20,8 +20,16 @@ InteractionBoost::InteractionBoost(const QString &socketPath, QObject *parent)
 {
     m_renew.setInterval(kDefaultRenewMs);
     connect(&m_renew, &QTimer::timeout, this, [this] {
-        if (m_touching)
+        if (!m_touching)
+            return;
+        if (m_touchStart.hasExpired(m_maxTouchMs)) { // a TouchEnd that never came
+            touchEnded();
+            return;
+        }
+        if (m_moved) { // renew only a finger that is still doing something
+            m_moved = false;
             send("touch\n");
+        }
     });
 }
 
@@ -59,6 +67,16 @@ void InteractionBoost::connectShell(ShellState *state, AppModel *apps)
                 launchStarted();
         });
     }
+    if (state) { // nobody is touching a dark or locked screen
+        connect(state, &ShellState::screenOnChanged, this, [this, state] {
+            if (!state->property("screenOn").toBool())
+                touchEnded();
+        });
+        connect(state, &ShellState::lockedChanged, this, [this, state] {
+            if (state->property("locked").toBool())
+                touchEnded();
+        });
+    }
     if (apps)
         connect(apps, &AppModel::launched, this, [this] { launchStarted(); });
 }
@@ -68,6 +86,13 @@ bool InteractionBoost::eventFilter(QObject *watched, QEvent *event)
     switch (event->type()) {
     case QEvent::TouchBegin:
         touchBegan();
+        break;
+    case QEvent::TouchUpdate:
+        m_moved = true;
+        break;
+    case QEvent::MouseMove:
+        if (m_touching && static_cast<QMouseEvent *>(event)->source() == Qt::MouseEventNotSynthesized)
+            m_moved = true;
         break;
     case QEvent::TouchEnd:
     case QEvent::TouchCancel: // all points are gone in both
@@ -90,7 +115,10 @@ bool InteractionBoost::eventFilter(QObject *watched, QEvent *event)
 
 void InteractionBoost::touchBegan()
 {
+    if (!m_touching)
+        m_touchStart.start();
     m_touching = true;
+    m_moved = false;
     send("touch\n");
     m_renew.start();
 }
@@ -136,6 +164,12 @@ void InteractionBoost::disconnectNow()
     if (m_fd >= 0)
         ::close(m_fd);
     m_fd = -1;
+    m_pending.clear(); // the rest of a message must never start a new connection
+}
+
+qint64 InteractionBoost::writeBytes(const char *data, qint64 len)
+{
+    return ::send(m_fd, data, static_cast<size_t>(len), MSG_NOSIGNAL | MSG_DONTWAIT);
 }
 
 bool InteractionBoost::ensureConnected()
@@ -165,18 +199,46 @@ bool InteractionBoost::ensureConnected()
     return true;
 }
 
+// Finish what an earlier partial write left. False: still not through (or the link broke).
+bool InteractionBoost::flushPending()
+{
+    while (!m_pending.isEmpty()) {
+        const qint64 w = writeBytes(m_pending.constData(), m_pending.size());
+        if (w > 0) {
+            m_pending.remove(0, static_cast<int>(w));
+            continue;
+        }
+        if (w < 0 && errno != EAGAIN && errno != EINTR)
+            disconnectNow();
+        return false;
+    }
+    return true;
+}
+
 bool InteractionBoost::send(const char *line)
 {
-    const size_t n = std::strlen(line);
+    const qint64 n = static_cast<qint64>(std::strlen(line));
     for (int attempt = 0; attempt < 2; ++attempt) {
         if (!ensureConnected())
             return false;
-        const ssize_t w = ::send(m_fd, line, n, MSG_NOSIGNAL | MSG_DONTWAIT);
-        if (w == static_cast<ssize_t>(n)) {
+        // A message that was only partly written is finished first; never a fragment in between.
+        if (!flushPending()) {
+            if (m_fd >= 0)
+                return false; // still blocked: this hint is dropped
+            m_tried = false; // the link broke while finishing: reconnect once
+            continue;
+        }
+        const qint64 w = writeBytes(line, n);
+        if (w == n) {
             ++m_sent;
             return true;
         }
-        if (w >= 0 || errno == EAGAIN || errno == EINTR)
+        if (w > 0) { // partial: keep the rest, it goes out before anything else
+            m_pending = QByteArray(line + w, static_cast<int>(n - w));
+            ++m_sent;
+            return true;
+        }
+        if (w == 0 || errno == EAGAIN || errno == EINTR)
             return false; // would block: a dropped hint
         // The helper went away (restarted, or its idle exit): reconnect once and resend.
         disconnectNow();
