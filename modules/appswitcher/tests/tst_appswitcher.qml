@@ -665,6 +665,31 @@ Item {
             ShellState.switcherOpen = false
             tryCompare(switcher, "mode", "idle", 3000)
         }
+        // Pause on the home screen, then keep pushing up: the switcher stays fully shown.
+        function test_homePausePushOnKeepsSwitcherShown() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            ShellState.goHome()
+            tryCompare(switcher, "mode", "idle", 3000)
+            swipe(196, 845, 196, 620, 10, 12, false)
+            tryVerify(function () { return ShellState.switcherOpen }, 2000)
+            compare(switcher.mode, "switcher")
+            wait(holdMs)
+            for (var i = 1; i <= 10; ++i) {
+                mouseMove(root, 196, 620 - i * 10)
+                wait(12)
+            }
+            wait(holdMs)
+            compare(switcher.mode, "switcher")
+            mouseRelease(root, 196, 520)
+            wait(100)
+            compare(switcher.mode, "switcher")
+            verify(ShellState.switcherOpen)
+            tryVerify(function () { return switcher.cardsAlpha > 0.99 }, 2000)
+            compare(switcher.cardsShown, true)
+            ShellState.switcherOpen = false
+            tryCompare(switcher, "mode", "idle", 3000)
+        }
         function test_homeSwipeRightBringsNewestApp() {
             launchAndSettle(notes)
             launchAndSettle(browser)

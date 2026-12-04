@@ -1225,9 +1225,9 @@ Item {
     function gestureMoved(): void {
         if (gKind !== "app" && gKind !== "home")
             return
+        if (gKind === "home" && mode === "switcher")
+            return                      // the pause opened the switcher: the sheet is done with this touch
         sheetGesture.move(gesture.distance, gesture.lateral, gesture.sampleTime, gesture.velocity)
-        if (gKind === "home" && paused)
-            return                      // the switcher opened
         ShellState.switcherProgress = sheetGesture.progress
         veil.snapTo(sheetGesture.veil)
         if (paused) {
@@ -1269,6 +1269,8 @@ Item {
     }
     // Pushed on past the pause: the card follows the finger again from where it is drawn.
     function disarmPause(): void {
+        if (mode === "switcher")
+            return                      // opened from the home screen: nothing to hand back
         paused = false
         animate(aCards, 0)
         sheetGesture.rebase(sCx.value, sCy.value, sS.value, sR.value)
