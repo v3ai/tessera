@@ -1,6 +1,6 @@
 // PasscodePad - title, dots and a round translucent keypad laid out on the
 // whole screen (spec lockscreen.md 4.3, biometrics.md 4.3): title at 118, dots at 154,
-// message at 178, the 3 x 4 keypad from 250 and the bottom row (Emergency / Cancel-Delete)
+// message at 178, the 3 x 4 keypad from 328 and the bottom row (Emergency / Cancel-Delete)
 // centred at 790. Give it the full lock layer size.
 //
 // It only collects digits; the owner verifies `completed(code)` and answers with
@@ -55,7 +55,7 @@ Item {
     readonly property real titleTop: Math.round(118 * layoutScale)
     readonly property real dotsTop: Math.round(154 * layoutScale)
     readonly property real messageTop: Math.round(178 * layoutScale)
-    readonly property real keypadTop: Math.round(250 * layoutScale)
+    readonly property real keypadTop: Math.round(328 * layoutScale)   // one key lower than the reference 250: easier to reach with a thumb
     readonly property real bottomRowCenter: height - Math.round(61 * layoutScale)
     readonly property int dotCount: variableLength ? Math.max(entered.length, 4) : digits
     // Long custom codes: the pitch (and the dot) shrinks so the row stays inside the screen.

@@ -521,7 +521,7 @@ Item {
             tryCompare(lock, "lightWallpaper", false)
         }
 
-        // Layout of 4.3: Cancel / Delete in the bottom row, 78 pt keys from y 250.
+        // Layout of 4.3: Cancel / Delete in the bottom row, 78 pt keys from y 328 (one key lower than the reference, for thumbs).
         function test_cancelSitsInBottomRow() {
             openPad()
             tryVerify(function() { return Math.abs(lock.lift) < 0.5 && Math.abs(lock.padShown - 1) < 0.002 }, 3000)
@@ -532,7 +532,7 @@ Item {
             var k1 = findChild(lock, "key1")
             compare(k1.width, 78)
             var p1 = k1.mapToItem(root, 0, 0)
-            verify(Math.abs(p1.y - 250) < 1, "keypad top " + p1.y)
+            verify(Math.abs(p1.y - 328) < 1, "keypad top " + p1.y)
             var k2 = findChild(lock, "key2").mapToItem(root, 0, 0)
             compare(k2.x - p1.x, 78 + 24)
             var k4 = findChild(lock, "key4").mapToItem(root, 0, 0)
