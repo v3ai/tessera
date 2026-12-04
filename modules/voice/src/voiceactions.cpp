@@ -9,7 +9,13 @@
 #include <QQmlEngine>
 #include <QRegularExpression>
 #include <QStandardPaths>
-#include <QProcess>
+#include <QAudioDevice>
+#include <QAudioFormat>
+#include <QAudioSink>
+#include <QMediaDevices>
+#include <QDBusUnixFileDescriptor>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <cmath>
 #include <algorithm>
 
@@ -21,6 +27,7 @@
 namespace {
 
 constexpr qreal kContactThreshold = 0.78;
+constexpr qint64 kInhibitHorizonMs = 12LL * 3600 * 1000; // hold the phone awake for an alarm this close
 
 QString lastIdPart(const QString &id)
 {
@@ -65,21 +72,49 @@ VoiceActions::VoiceActions(QObject *parent)
     : QObject(parent)
 {
     m_timer.setSingleShot(true);
-    connect(&m_timer, &QTimer::timeout, this, [this] {
-        const qint64 now = QDateTime::currentMSecsSinceEpoch();
-        QList<Entry> due;
-        for (const Entry &e : std::as_const(m_entries))
-            if (e.endMs <= now + 20)
-                due << e;
-        m_entries.erase(std::remove_if(m_entries.begin(), m_entries.end(),
-                                       [&](const Entry &e) { return e.endMs <= now + 20; }),
-                        m_entries.end());
-        persist();
-        reschedule();
-        for (const Entry &e : std::as_const(due))
-            ring(e);
-    });
+    connect(&m_timer, &QTimer::timeout, this, &VoiceActions::fireDue);
+    m_retry.setSingleShot(true);
+    m_retry.setInterval(1000);
+    connect(&m_retry, &QTimer::timeout, this, &VoiceActions::playLoop);
+    // Resume from suspend: the monotonic QTimer stood still, the wall clock did not.
+    if (!Session::instance()->mock() && QDBusConnection::systemBus().isConnected())
+        QDBusConnection::systemBus().connect(QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1"),
+                                             QStringLiteral("org.freedesktop.login1.Manager"), QStringLiteral("PrepareForSleep"),
+                                             this, SLOT(onPrepareForSleep(bool)));
     restore();
+}
+
+void VoiceActions::fireDue()
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    QList<Entry> due;
+    for (const Entry &e : std::as_const(m_entries))
+        if (e.endMs <= now + 20)
+            due << e;
+    m_entries.erase(std::remove_if(m_entries.begin(), m_entries.end(), [&](const Entry &e) { return e.endMs <= now + 20; }),
+                    m_entries.end());
+    persist();
+    reschedule();
+    for (const Entry &e : std::as_const(due))
+        ring(e);
+}
+
+void VoiceActions::onPrepareForSleep(bool starting)
+{
+    if (!starting)
+        resumed();
+}
+
+void VoiceActions::resumed()
+{
+    // Anything that came due while the phone slept rings now; the rest is re-armed from the wall clock.
+    fireDue();
+}
+
+void VoiceActions::shiftEntriesForTesting(qint64 ms)
+{
+    for (Entry &e : m_entries)
+        e.endMs -= ms;
 }
 
 VoiceActions *VoiceActions::instance()
@@ -417,8 +452,39 @@ void VoiceActions::ring(const Entry &e)
     Q_EMIT fired(e.kind, e.label, e.seconds);
 }
 
+void VoiceActions::updateSleepInhibitor()
+{
+    // While something is due within the horizon, hold a logind "block" sleep inhibitor: a suspended phone
+    // cannot ring (the RTC wake alarm needs root, see docs/core-requests/voice.md).
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    bool want = false;
+    for (const Entry &e : std::as_const(m_entries))
+        if (e.endMs - now <= kInhibitHorizonMs)
+            want = true;
+    if (want == m_inhibiting)
+        return;
+    m_inhibiting = want;
+    if (Session::instance()->mock() || !QDBusConnection::systemBus().isConnected())
+        return;
+    if (!want) {
+        m_sleepFd = QDBusUnixFileDescriptor(); // closing the descriptor releases the lock
+        return;
+    }
+    QDBusMessage msg = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1"),
+                                                      QStringLiteral("org.freedesktop.login1.Manager"), QStringLiteral("Inhibit"));
+    msg << QStringLiteral("sleep") << QStringLiteral("Vera") << QStringLiteral("A timer or alarm is due soon") << QStringLiteral("block");
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(msg), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *watcher) {
+        QDBusPendingReply<QDBusUnixFileDescriptor> r = *watcher;
+        if (!r.isError() && m_inhibiting)
+            m_sleepFd = r.value();
+        watcher->deleteLater();
+    });
+}
+
 void VoiceActions::reschedule()
 {
+    updateSleepInhibitor();
     m_timer.stop();
     if (m_entries.isEmpty())
         return;
@@ -505,23 +571,20 @@ QVariantList VoiceActions::takeMissed()
 // ---------------------------------------------------------------------------- ringing and notifications
 
 namespace {
-QString ringFile()
+// A two-tone beep, three times, then a pause: original, 16-bit mono PCM at 16 kHz.
+constexpr int kRingRate = 16000;
+QByteArray ringPcm()
 {
-    const QString path = QDir::tempPath() + QStringLiteral("/tessera-vera-ring-%1.wav").arg(qgetenv("USER").isEmpty() ? QStringLiteral("u") : QString::fromLocal8Bit(qgetenv("USER")));
-    if (QFileInfo::exists(path))
-        return path;
-    // A two-tone beep, three times, then a pause: original, 16-bit mono.
-    constexpr int rate = 16000;
     QByteArray pcm;
     auto tone = [&](double hz, int ms) {
-        const int n = rate * ms / 1000;
+        const int n = kRingRate * ms / 1000;
         for (int i = 0; i < n; ++i) {
             const double env = std::min({1.0, i / 200.0, (n - i) / 200.0});
-            const qint16 v = qint16(std::sin(2 * M_PI * hz * i / rate) * 9000 * env);
+            const qint16 v = qint16(std::sin(2 * M_PI * hz * i / kRingRate) * 9000 * env);
             pcm.append(reinterpret_cast<const char *>(&v), 2);
         }
     };
-    auto pause = [&](int ms) { pcm.append(QByteArray(rate * ms / 1000 * 2, '\0')); };
+    auto pause = [&](int ms) { pcm.append(QByteArray(kRingRate * ms / 1000 * 2, '\0')); };
     for (int i = 0; i < 3; ++i) {
         tone(880, 140);
         pause(60);
@@ -529,26 +592,7 @@ QString ringFile()
         pause(160);
     }
     pause(700);
-    QByteArray wav;
-    auto le32 = [&](quint32 v) { wav.append(reinterpret_cast<const char *>(&v), 4); };
-    auto le16 = [&](quint16 v) { wav.append(reinterpret_cast<const char *>(&v), 2); };
-    wav.append("RIFF");
-    le32(36 + quint32(pcm.size()));
-    wav.append("WAVEfmt ");
-    le32(16);
-    le16(1);
-    le16(1);
-    le32(rate);
-    le32(rate * 2);
-    le16(2);
-    le16(16);
-    wav.append("data");
-    le32(quint32(pcm.size()));
-    wav.append(pcm);
-    QFile f(path);
-    if (f.open(QIODevice::WriteOnly))
-        f.write(wav);
-    return path;
+    return pcm;
 }
 } // namespace
 
@@ -559,25 +603,53 @@ void VoiceActions::startRinging()
     m_ringing = true;
     ++m_ringStarts;
     Q_EMIT ringingChanged();
-    playOnce();
+    playLoop();
 }
 
-void VoiceActions::playOnce()
+// Plays the tone in this process (no external player needed). If there is no audio output or it fails,
+// the haptics and the screen carry on and a new try is made once a second, never in a tight loop.
+void VoiceActions::playLoop()
 {
-    if (!m_ringing || Session::instance()->mock())
+    if (!m_ringing)
         return;
-    QString player;
-    for (const char *name : {"pw-play", "paplay", "aplay"}) {
-        player = QStandardPaths::findExecutable(QString::fromLatin1(name));
-        if (!player.isEmpty())
-            break;
+    ++m_playAttempts;
+    bool ok = !m_failPlayback;
+    if (Session::instance()->mock()) {
+        m_playing = ok;
+    } else if (ok) {
+        const QAudioDevice dev = QMediaDevices::defaultAudioOutput();
+        QAudioFormat fmt;
+        fmt.setSampleRate(kRingRate);
+        fmt.setChannelCount(1);
+        fmt.setSampleFormat(QAudioFormat::Int16);
+        if (dev.isNull() || !dev.isFormatSupported(fmt)) {
+            ok = false;
+        } else {
+            if (!m_sink) {
+                m_pcm.setData(ringPcm());
+                m_sink = new QAudioSink(dev, fmt, this);
+                connect(m_sink, &QAudioSink::stateChanged, this, [this](QAudio::State st) {
+                    if (!m_ringing)
+                        return;
+                    if (st == QAudio::IdleState) { // end of the tone: again
+                        m_sink->stop();
+                        playLoop();
+                    } else if (st == QAudio::StoppedState && m_sink->error() != QAudio::NoError) {
+                        m_playing = false;
+                        m_retry.start(); // throttled: one new try per second
+                    }
+                });
+            }
+            m_pcm.open(QIODevice::ReadOnly);
+            m_pcm.seek(0);
+            m_sink->start(&m_pcm);
+            m_playing = m_sink->error() == QAudio::NoError;
+            ok = m_playing;
+        }
     }
-    if (player.isEmpty()) // silent: haptics and the screen still alert
-        return;
-    if (m_player.state() == QProcess::NotRunning) {
-        disconnect(&m_player, nullptr, this, nullptr);
-        connect(&m_player, &QProcess::finished, this, [this] { playOnce(); });
-        m_player.start(player, {ringFile()});
+    if (!ok) {
+        m_playing = false;
+        m_retry.start();
     }
 }
 
@@ -586,9 +658,15 @@ void VoiceActions::stopRinging()
     if (!m_ringing)
         return;
     m_ringing = false;
-    disconnect(&m_player, nullptr, this, nullptr);
-    if (m_player.state() != QProcess::NotRunning)
-        m_player.kill();
+    m_playing = false;
+    m_retry.stop();
+    if (m_sink) {
+        m_sink->disconnect(this);
+        m_sink->stop();
+        m_sink->deleteLater();
+        m_sink = nullptr;
+        m_pcm.close();
+    }
     Q_EMIT ringingChanged();
 }
 

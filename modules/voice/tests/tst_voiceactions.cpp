@@ -219,6 +219,65 @@ private Q_SLOTS:
         QVERIFY(names.contains(QStringLiteral("Phone")) && names.contains(QStringLiteral("Photos")));
         QVERIFY(!VoiceActions::instance()->resolveApp(QStringLiteral("camera")).value(QStringLiteral("ambiguous")).toBool());
     }
+
+    // ---- review fixes: resume from suspend, the in-process ring tone, the sleep inhibitor
+    void resumeAfterALongGapRingsImmediately()
+    {
+        VoiceActions *a = VoiceActions::instance();
+        QSignalSpy fired(a, &VoiceActions::fired);
+        a->addTimer(3600, QStringLiteral("alarm"), QString());
+        a->addTimer(7200 * 10, QStringLiteral("timer"), QString());
+        QCOMPARE(fired.count(), 0);
+        // the phone slept for 2 h: the monotonic timer stood still, the wall clock did not
+        a->shiftEntriesForTesting(2 * 3600 * 1000);
+        QCOMPARE(fired.count(), 0);
+        a->resumed();
+        QCOMPARE(fired.count(), 1);
+        QCOMPARE(fired.first().at(0).toString(), QStringLiteral("alarm"));
+        QCOMPARE(a->timerCount(), 1); // the far one is re-armed
+        a->cancelAll();
+    }
+
+    void sleepInhibitorWhileSomethingIsDueSoon()
+    {
+        VoiceActions *a = VoiceActions::instance();
+        QVERIFY(!a->sleepInhibited());
+        a->addTimer(3600, QStringLiteral("alarm"), QString());
+        QVERIFY(a->sleepInhibited());
+        a->cancelAll();
+        QVERIFY(!a->sleepInhibited());
+        a->addTimer(20 * 3600, QStringLiteral("alarm"), QString()); // too far away to hold the phone awake
+        QVERIFY(!a->sleepInhibited());
+        a->cancelAll();
+    }
+
+    void ringToneStartsAndStopsThePlayer()
+    {
+        VoiceActions *a = VoiceActions::instance();
+        QVERIFY(!a->playerRunning());
+        a->startRinging();
+        QVERIFY(a->playerRunning());
+        a->stopRinging();
+        QVERIFY(!a->playerRunning());
+    }
+
+    void failingAudioIsRetriedAtMostOncePerSecond()
+    {
+        VoiceActions *a = VoiceActions::instance();
+        a->setPlaybackFailsForTesting(true);
+        const int before = a->playAttempts();
+        a->startRinging();
+        QVERIFY(!a->playerRunning());
+        QTest::qWait(2500);
+        const int tries = a->playAttempts() - before;
+        QVERIFY2(tries >= 2 && tries <= 4, qPrintable(QString::number(tries))); // 1 + one per second, no tight loop
+        a->setPlaybackFailsForTesting(false);
+        QTest::qWait(1200); // the next retry succeeds
+        QVERIFY(a->playerRunning());
+        a->stopRinging();
+        QVERIFY(!a->playerRunning());
+        QVERIFY(!QFileInfo::exists(QDir::tempPath() + QStringLiteral("/tessera-vera-ring-u.wav"))); // no predictable temp file
+    }
 };
 
 QTEST_MAIN(TestVoiceActions)

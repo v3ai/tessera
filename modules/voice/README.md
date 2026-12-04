@@ -79,12 +79,16 @@ card closes, on a new request, when the screen turns off, or after 30 s; it resu
 a tap on Unlock, and then calls and texts are confirmed first, never done directly.
 
 Timers and alarms are Vera's own (the Clock app has no outside entry point; docs/core-requests/voice.md). An alarm
-always rings with a looped tone (pw-play, paplay or aplay) and vibration, whatever `voice.speakReplies` says; a
+always rings with a looped generated tone played in-process (Qt Multimedia `QAudioSink`, no external player; if the audio output fails the haptics and the screen carry on and it retries once a second) and vibration, whatever `voice.speakReplies` says; a
 timer follows the ringer (silent mode: screen and vibration). The overlay is the alarm screen (Snooze 9 min /
 Stop), keeps the screen awake, rings until stopped or for 5 min and then leaves a "Missed alarm" notification.
 A call defers the ring until it ends. After a restart, entries that came due ring at once with "missed" wording
-(up to 2 h late) or become a notification. Limitation: they run in the shell process and do not wake a suspended
-phone; the card says so.
+(up to 2 h late) or become a notification. Cancelling alarms or timers by voice needs an unlocked phone (stopping one that is ringing is always possible).
+Suspend: while anything is due within 12 h Vera holds a logind `sleep` *block* inhibitor, so the phone does not
+suspend and the alarm rings on time (battery cost: the phone stays awake until then; the card says so). Without
+it (further away, or the inhibitor refused) the monotonic timer would stand still in suspend, so on screen on and on
+logind `PrepareForSleep(false)` she re-reads the wall clock and rings what is due. A real wake from suspend needs
+the RTC wake alarm (`/sys/class/rtc/rtc0/wakealarm`), which is root-only: see docs/core-requests/voice.md.
 
 Replies are text on the card and spoken (`VoiceEngine.speak`) according to `voice.speakReplies`: "always",
 "silent" (default: not while `Audio.silentMode`) or "never".
