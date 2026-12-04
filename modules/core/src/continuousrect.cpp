@@ -468,10 +468,18 @@ QSGNode *ContinuousRect::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *
         mesh.tri(solidIds[i], fringeIds[j], solidIds[j]);
     }
     if (ring && !inner.isEmpty()) {
-        const QVector<int> innerIds = mesh.addAll(inner, edge);
-        mesh.band(solid, solidIds, inner, innerIds);
+        // The inner boundary is antialiased like the outer one: the edge colour runs up to half a
+        // device pixel before the true boundary (never above the outer solid line, for hairlines)
+        // and ramps to the fill (to transparent without one) half a pixel after it.
+        const qreal edgeDepth = qMax(qMin(half, bw), bw - half);
+        const Poly innerEdge = offset(inner, bw - edgeDepth);
+        const QVector<int> innerEdgeIds = mesh.addAll(innerEdge, edge);
+        mesh.band(solid, solidIds, innerEdge, innerEdgeIds);
+        const Poly innerFringe = offset(inner, -half);
+        const QVector<int> innerFringeIds = mesh.addAll(innerFringe, fill);
+        mesh.band(innerEdge, innerEdgeIds, innerFringe, innerFringeIds);
         if (fill.a > 0)
-            mesh.fan(mesh.addAll(inner, fill), centre, fill);
+            mesh.fan(innerFringeIds, centre, fill);
     } else {
         mesh.fan(solidIds, centre, edge);
     }
