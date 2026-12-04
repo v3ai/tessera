@@ -10,7 +10,7 @@ tessera_module(shell
     URI Tessera.Shell
     DEPENDS Tessera.Core Tessera.Wallpaper Tessera.HomeScreen Tessera.AppSwitcher Tessera.Search
             Tessera.LockScreen Tessera.Notifications Tessera.StatusBar Tessera.ControlCenter
-            Tessera.Osd Tessera.Power Tessera.Setup Tessera.Keyboard Tessera.Services
+            Tessera.Osd Tessera.Power Tessera.Setup Tessera.Keyboard Tessera.Services Tessera.Voice
             QtWayland.Compositor QtWayland.Compositor.XdgShell
     LIBS Qt6::DBus Qt6::WaylandCompositor PkgConfig::WAYLAND_SERVER PkgConfig::WAYLAND_CLIENT_SHELL
     QT DBus WaylandCompositor
