@@ -197,8 +197,10 @@ Item {
                 { tag: "1000 pt/s, 30 ms reports", step: 30, ms: 30, n: 5, starts: true },
                 { tag: "1500 pt/s, 33 ms (slow frame)", step: 50, ms: 33, n: 5, starts: true },
                 { tag: "750 pt/s, 8 ms reports", step: 6, ms: 8, n: 20, starts: true },
-                { tag: "600 pt/s, 20 ms reports", step: 12, ms: 20, n: 8, starts: false },
-                { tag: "500 pt/s, 16 ms reports", step: 8, ms: 16, n: 10, starts: false }
+                { tag: "600 pt/s, 20 ms reports (light graze rule: 12 pt at >= 400 pt/s)", step: 12, ms: 20, n: 8, starts: true },
+                { tag: "500 pt/s, 16 ms reports", step: 8, ms: 16, n: 10, starts: true },
+                { tag: "300 pt/s, 16 ms reports (scroll flick speed)", step: 5, ms: 16, n: 12, starts: false },
+                { tag: "350 pt/s, 12 ms reports", step: 4, ms: 12, n: 16, starts: false }
             ]
         }
         function test_lateStartAtFrameRate(d) {

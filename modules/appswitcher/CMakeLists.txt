@@ -44,7 +44,9 @@ if(TESSERA_BUILD_TESTS)
         "slow-short-drag|notes"
         "late-start|notes"
         "side-flick|browser,notes"
-        "diagonal-quick|browser,notes")
+        "diagonal-quick|browser,notes"
+        "graze-home|notes"
+        "angled-home|browser,notes")
     # Label "timing": the outcome depends on wall-clock time between the scripted events, so
     # only a host that delivers them in real time can run them (`ctest -LE timing` elsewhere,
     # e.g. under QEMU in the pmOS package check):
@@ -55,7 +57,7 @@ if(TESSERA_BUILD_TESTS)
     set(_realtime_gestures flick-home medium-flick home-flick arc-right close-card hard-stop
                            relaunch tap-stop quick-grab
                            lift-rollback lift-gap short-flick steady-swipe slow-short-drag late-start
-                           side-flick diagonal-quick)
+                           side-flick diagonal-quick graze-home angled-home)
     foreach(_g IN LISTS _gestures)
         string(REPLACE "|" ";" _parts "${_g}")
         list(GET _parts 0 _gname)

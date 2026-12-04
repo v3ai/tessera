@@ -606,7 +606,16 @@ QtObject {
         readonly property real lateZone: 24
         readonly property real lateMinDistance: 30     // pt within lateWindowMs = 500 pt/s: a bezel swipe, not a scroll flick
         readonly property real lateWindowMs: 60
-        readonly property real lateSideRatio: 0.6
+        readonly property real lateSideRatio: 1.0     // 45 degrees off vertical: a thumb swipes at an angle
+        // A light graze (the finger leaves the glass after a short stroke): from the late zone,
+        // lateFastDistance pt up at lateFastSpeed pt/s (measured from the press) is already a bezel swipe.
+        // Above a scroll flick's start (300 pt/s), so scrolling near the bottom stays with the app.
+        readonly property real lateFastDistance: 12
+        readonly property real lateFastSpeed: 400
+        // One 60 Hz touch report: the shortest time a stroke is assumed to have taken, and the longest
+        // total contact for which distance / time since the press stands in for a missing velocity slope.
+        readonly property real reportMs: 16
+        readonly property real grazeMaxMs: 100
     }
     readonly property TEdge edge: TEdge { _statusBarHeight: theme.statusBarHeight }
 }

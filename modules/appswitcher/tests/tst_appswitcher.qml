@@ -1295,12 +1295,12 @@ Item {
             trace(line(196, root.height - 28, 0, -60, 4), 15, 0)
             expectHome("start 28 pt above the bottom")
         }
-        // Up-and-sideways along the bottom at 40 degrees is still a quick switch.
+        // Up-and-sideways along the bottom at about 20 degrees (under 30 above horizontal) is still a quick switch.
         function test_diagonalQuickSwitch() {
             launchAndSettle(notes)
             launchAndSettle(browser)
             var notesId = idOf(notes)
-            trace(line(100, 845, 60, -50, 8), 15, 0)
+            trace(line(100, 845, 90, -33, 8), 15, 0)
             tryCompare(switcher, "mode", "idle", 3000)
             compare(AppWindowModel.activeWindowId, notesId, "neighbour app")
             verify(ShellState.appVisible)
@@ -1336,6 +1336,142 @@ Item {
             mouseMove(root, 196, 842, 100)
             mouseRelease(root, 196, 842)
             tryCompare(switcher, "mode", "idle", 3000)
+        }
+
+        // ---- grazes: a light, short upward flick from the bottom strip (or from the
+        // bezel below the glass, first reported at y 849-851) goes home; slow short
+        // drags and taps do not. pts are [x, y]; ms the gap before each move;
+        // lift the gap before the release (reported at the last point).
+        function test_graze_data() {
+            return [
+                { tag: "12pt in 30ms, 2 moves", pts: [[196, 846], [196, 840], [196, 834]], ms: [15, 15], lift: 8 },
+                { tag: "12pt in 30ms, 1 move", pts: [[196, 846], [196, 834]], ms: [30], lift: 8 },
+                { tag: "18pt in 50ms", pts: [[196, 845], [196, 836], [196, 827]], ms: [25, 25], lift: 8 },
+                { tag: "three reports at 16ms", pts: [[196, 846], [196, 838], [196, 832], [196, 826]], ms: [16, 16, 16], lift: 10 },
+                { tag: "lift at once", pts: [[196, 846], [196, 838], [196, 828]], ms: [16, 16], lift: 0 },
+                { tag: "bezel y850, 18pt coalesced first move", pts: [[196, 850], [196, 832]], ms: [16], lift: 8 },
+                { tag: "bezel y850, 14pt in 16ms", pts: [[196, 850], [196, 836]], ms: [16], lift: 0 },
+                { tag: "bezel y849, 20pt in 33ms", pts: [[196, 849], [196, 839], [196, 829]], ms: [16, 17], lift: 8 },
+                { tag: "slightly sideways", pts: [[196, 846], [200, 838], [204, 830]], ms: [16, 16], lift: 8 },
+                { tag: "late zone 45pt up, 12pt in 25ms", pts: [[196, 806], [196, 794]], ms: [25], lift: 8 },
+                { tag: "late zone 53pt up, 3 reports", pts: [[196, 798], [196, 790], [196, 782], [196, 774]], ms: [10, 10, 10], lift: 8 },
+            ]
+        }
+        function test_graze(data) {
+            launchAndSettle(notes)
+            trace(data.pts, data.ms, data.lift)
+            expectHome(data.tag)
+        }
+        // On the home screen a graze is "home again" (the same flick as before).
+        function test_grazeOnHomeScreenIsHomeAgain() {
+            launchAndSettle(notes)
+            ShellState.goHome()
+            tryCompare(switcher, "mode", "idle", 3000)
+            homeAgain.clear()
+            trace([[196, 849], [196, 837]], [16], 8)
+            tryCompare(homeAgain, "count", 1, 2000)
+        }
+        SignalSpy { id: homeAgain; target: ShellState; signalName: "homePressedWhileHome" }
+        // ... and it dismisses what the bottom swipe dismisses (the app library here).
+        function test_grazeDismissesOverlay() {
+            launchAndSettle(notes)
+            ShellState.goHome()
+            tryCompare(switcher, "mode", "idle", 3000)
+            ShellState.appLibraryOpen = true
+            trace([[196, 849], [196, 835]], [16], 8)
+            tryCompare(ShellState, "appLibraryOpen", false, 2000)
+        }
+        function test_slowShort_data() {
+            return [
+                { tag: "15pt over 300ms", pts: line(196, 846, 0, -15, 6), ms: 50, lift: 8 },
+                { tag: "12pt over 240ms, lift late", pts: line(196, 846, 0, -12, 4), ms: 60, lift: 40 },
+                { tag: "18pt over 400ms", pts: line(196, 846, 0, -18, 6), ms: 66, lift: 8 },
+                { tag: "bezel slow 15pt", pts: line(196, 850, 0, -15, 5), ms: 60, lift: 8 },
+                { tag: "late zone slow", pts: line(196, 806, 0, -15, 5), ms: 60, lift: 8 },
+                { tag: "short fast, rests 120ms, lifts", pts: [[196, 846], [196, 836]], ms: [16], lift: 120 },
+                { tag: "fast then rest", pts: [[196, 846], [196, 836], [196, 834], [196, 834]], ms: [16, 30, 120], lift: 0 },
+            ]
+        }
+        function test_slowShort(data) {
+            launchAndSettle(notes)
+            trace(data.pts, data.ms, data.lift)
+            expectBack(idOf(notes), data.tag)
+        }
+        // Taps and a jittery tap in the strip or the late zone are not grazes.
+        function test_tapsAreNotGrazes_data() {
+            return [
+                { tag: "strip tap", y: 846, jitter: 0 },
+                { tag: "strip tap, 4pt jitter", y: 840, jitter: 4 },
+                { tag: "bezel tap", y: 850, jitter: 0 },
+                { tag: "late zone tap, jitter", y: 806, jitter: 3 },
+            ]
+        }
+        function test_tapsAreNotGrazes(data) {
+            launchAndSettle(notes)
+            dockProbe.clicks = 0
+            mousePress(root, 196, data.y)
+            if (data.jitter > 0)
+                mouseMove(root, 196, data.y - data.jitter, 16)
+            mouseRelease(root, 196, data.y - data.jitter, Qt.LeftButton, Qt.NoModifier, 16)
+            verify(ShellState.appVisible)
+            compare(switcher.mode, "idle")
+            if (data.jitter === 0)
+                compare(dockProbe.clicks, 1)
+        }
+        // A slow longer drag that holds still still opens the switcher.
+        function test_slowDragHoldOpensSwitcher() {
+            launchAndSettle(notes)
+            trace(line(196, 846, 0, -240, 12), 33, 400)
+            tryCompare(ShellState, "switcherOpen", true, 3000)
+        }
+        // Quick switch along the bottom stays.
+        function test_grazeKeepsQuickSwitch() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            var notesId = idOf(notes)
+            trace(line(120, 848, 90, -4, 6), 16, 0)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.activeWindowId, notesId, "neighbour app")
+        }
+
+        // ---- angled swipes: a thumb rarely goes straight up. Up to 45 degrees off vertical is
+        // home (graze or long, either side, with a neighbour app present); only a stroke under
+        // 30 degrees above horizontal is a quick switch.
+        function angled(x0, y0, len, deg, steps) {
+            var r = deg * Math.PI / 180
+            return line(x0, y0, len * Math.sin(r), -len * Math.cos(r), steps)
+        }
+        function test_angledHome_data() {
+            var rows = []
+            for (var deg of [15, 30, 45])
+                for (var side of [1, -1]) {
+                    var d = deg * side
+                    rows.push({ tag: "graze " + d + " deg", from: 849, len: 28, deg: d, steps: 2, ms: 16 })
+                    rows.push({ tag: "long " + d + " deg", from: 848, len: 300, deg: d, steps: 16, ms: 14 })
+                    rows.push({ tag: "late zone " + d + " deg", from: 806, len: 140, deg: d, steps: 8, ms: 8 })
+                }
+            return rows
+        }
+        function test_angledHome(data) {
+            launchAndSettle(notes)
+            launchAndSettle(browser)       // a neighbour exists: arc/quick must not take it
+            trace(angled(196, data.from, data.len, data.deg, data.steps), data.ms, 0)
+            expectHome(data.tag)
+        }
+        function test_lowAngleQuickSwitch_data() {
+            return [
+                { tag: "5 deg above horizontal", dx: 90, dy: -8 },
+                { tag: "15 deg", dx: 90, dy: -24 },
+                { tag: "25 deg", dx: 90, dy: -42 },
+            ]
+        }
+        function test_lowAngleQuickSwitch(data) {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            var notesId = idOf(notes)
+            trace(line(110, 848, data.dx, data.dy, 6), 16, 0)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.activeWindowId, notesId, "neighbour app")
         }
 
         // A key press must not reach an app surface (stood in for by a focus

@@ -1,10 +1,11 @@
-// TouchVisualizer — draws the active touch/mouse point (TESSERA_SHOW_TOUCHES=1
-// or tessera-shot --show-touches). Passive: never steals input.
+// TouchVisualizer — draws the active touch/mouse point: Settings > Developer > Show Touches
+// (developer.showTouches), TESSERA_SHOW_TOUCHES=1 or tessera-shot --show-touches. Passive: never
+// steals input.
 import QtQuick
 
 Item {
     id: root
-    visible: Session.showTouches
+    visible: Session.showTouches || LiveSettings.showTouches
 
     PointHandler {
         id: point

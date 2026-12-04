@@ -119,9 +119,13 @@ ScrollPhysics { id: sp; viewportSize: list.height; maximum: list.contentHeight -
   8000 pt/s cap, 20 pt/s floor).
 - `EdgeSwipeArea.lateZone` (bottom edge, default 0 = off): extra depth above the strip where a press
   may still become the swipe, but only if it moves >= `Theme.edge.lateMinDistance` (30 pt) up within
-  `lateWindowMs` (60 ms of event time) with sideways <= `lateSideRatio` (0.6) of that. Taps, slow and
+  `lateWindowMs` (60 ms of event time) with sideways <= `lateSideRatio` (1.0, 45 degrees off vertical) of that. Taps, slow and
   sideways drags are rejected for the rest of the press and stay with the items underneath (they saw
   the press all along, nothing is held back). `distance` still counts from touch-down.
+  A light graze also qualifies: `lateFastDistance` (12 pt) up at `lateFastSpeed` (400 pt/s) from the press
+  (a scroll flick starts near 300 pt/s). The velocity series starts at the press, so a stroke claimed after
+  one or two reports still has a slope; with none at all (<= `grazeMaxMs` of contact) the release velocity
+  is distance / time since the press (at least `reportMs`, one touch report).
 - Gesture arbitration: besides the edge areas, homescreen may hold `ShellState.activeGesture =
   "homedrag"` while an icon is lifted; all exclusive edge areas stay passive meanwhile.
 - `SpringValue`: `animateTo(t)` without a velocity uses the tracked finger velocity (0 after a rest),
