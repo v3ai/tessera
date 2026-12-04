@@ -20,6 +20,9 @@ tessera_add_app(
     LIBS ${_settings_libs}
 )
 
+# The release the About page shows: project(tessera VERSION) in the root CMakeLists.txt.
+target_compile_definitions(tessera_app_settings PUBLIC TESSERA_VERSION="${PROJECT_VERSION}")
+
 if(KF6NetworkManagerQt_FOUND)
     target_compile_definitions(tessera_app_settings PUBLIC SETTINGS_HAVE_NETWORKMANAGERQT)
 endif()

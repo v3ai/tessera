@@ -31,6 +31,13 @@ pmb="${PMBOOTSTRAP:-pmbootstrap}"
 aports="$($pmb config aports)"
 ver="$(sed -n 's/^pkgver=//p' "$here/tessera/APKBUILD")"
 tmp="$aports/temp"
+# The release number must agree with project(tessera VERSION) in the root CMakeLists.txt.
+cmver="$(sed -n 's/^project(tessera VERSION \([0-9][0-9.]*\).*/\1/p' "$root/CMakeLists.txt")"
+uiver="$(sed -n 's/^pkgver=//p' "$here/postmarketos-ui-tessera/APKBUILD")"
+if [ "$cmver" != "$ver" ] || [ "$uiver" != "$ver" ]; then
+    echo "version mismatch: CMake $cmver, tessera APKBUILD $ver, postmarketos-ui-tessera APKBUILD $uiver" >&2
+    exit 1
+fi
 
 mkdir -p "$tmp/tessera" "$tmp/postmarketos-ui-tessera"
 # tessera-appimage-runtime is staged with the rest (postmarketos-ui-tessera needs it through

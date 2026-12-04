@@ -20,6 +20,7 @@ class SystemInfo : public QObject
     // Display name of the product: the one place the Settings app takes it from (core: Session.productName).
     Q_PROPERTY(QString productName READ productName CONSTANT)
     Q_PROPERTY(QString model READ model CONSTANT)
+    Q_PROPERTY(QString veraVersion READ veraVersion CONSTANT)   // the shell release, e.g. "0.7.0"
     Q_PROPERTY(QString osName READ osName CONSTANT)
     Q_PROPERTY(QString osVersion READ osVersion CONSTANT)
     Q_PROPERTY(QString kernel READ kernel CONSTANT)
@@ -38,6 +39,14 @@ public:
     QString deviceName() const { return m_deviceName; }
     static QString productName() { return QStringLiteral("Vera"); }
     QString model() const { return m_model; }
+    QString veraVersion() const
+    {
+#ifdef TESSERA_VERSION
+        return QStringLiteral(TESSERA_VERSION);
+#else
+        return QString();
+#endif
+    }
     QString osName() const { return m_osName; }
     QString osVersion() const { return m_osVersion; }
     QString kernel() const { return m_kernel; }

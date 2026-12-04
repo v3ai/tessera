@@ -191,6 +191,29 @@ if(TESSERA_BUILD_TESTS)
         # window paused when it is activated.
         set(_env_shell.nested_hidden_frames
             "TESSERA_EVAL=0:SettingsStore.setValue('display.autoLock', 0)|2500:ShellState.goHome()|4500:AppWindowModel.activate(1)")
+        # A keep-alive client (the browser) hides its window and maps it again on the same
+        # wl_surface: the re-mapped surface must get frame callbacks (it was paused while hidden
+        # and the new window is not on screen yet; the screen is off here so it cannot be; issue #9).
+        add_test(NAME shell.nested_remap
+                 COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
+                         --client "${_shellclient} --remap"
+                         --expect-log "window 1 frames paused \\(hidden\\)"
+                         --expect-log "remap: hidden"
+                         --expect-log "remap: mapped 2"
+                         --expect-log "remap: frame after remap"
+                         "${CMAKE_BINARY_DIR}/test-shots/nested-remap.png")
+        set(_env_shell.nested_remap
+            "TESSERA_EVAL=0:SettingsStore.setValue('display.autoLock', 0)|2500:ShellState.goHome()|3200:ShellState.screenOn=false")
+        # Each global is advertised once (wp_viewporter was twice, issue #15) and xdg_wm_base
+        # is v2 (xwayland-satellite refuses v1, issue #10).
+        add_test(NAME shell.nested_globals
+                 COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
+                         --client "${_shellclient} --globals"
+                         --expect-log "globals: wp_viewporter v1"
+                         --expect-log "globals: xdg_wm_base v2"
+                         --expect-log "tessera: advertising xdg_wm_base v2"
+                         --forbid-log "globals: duplicate"
+                         "${CMAKE_BINARY_DIR}/test-shots/nested-globals.png")
         # W5: swiping an app away ends its process even if it closes its window and
         # stays running (and ignores SIGTERM).
         add_test(NAME shell.nested_reap
@@ -210,7 +233,7 @@ if(TESSERA_BUILD_TESTS)
                          --expect-log "client: configure 360x740"
                          --forbid-log "client: configure 1024x768"
                          "${CMAKE_BINARY_DIR}/test-shots/nested-desktop-min-size.png")
-        set(_shellclient_tests shell.nested_clipboard shell.nested_hidden_frames shell.nested_reap
+        set(_shellclient_tests shell.nested_clipboard shell.nested_hidden_frames shell.nested_remap shell.nested_globals shell.nested_reap
                                shell.nested_desktop_min_size)
         foreach(_t IN LISTS _shellclient_tests)
             set_tests_properties(${_t} PROPERTIES

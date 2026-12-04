@@ -23,8 +23,11 @@
 #include <QStandardPaths>
 #include <algorithm>
 #include <cerrno>
+#include <cstring>
 #include <csignal>
 #include <fcntl.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 Q_LOGGING_CATEGORY(lcLaunch, "tessera.launch", QtInfoMsg)
@@ -710,6 +713,38 @@ bool AppModel::startProcess(const QStringList &argv, const QString &appId)
     return startCommand(argv, appId) > 0;
 }
 
+// A stream to the systemd journal (what sd_journal_stream_fd() returns, without libsystemd):
+// everything written to it becomes one journal entry per line, with a timestamp and
+// SYSLOG_IDENTIFIER=<identifier>. -1 unless the shell's own output goes to the journal too
+// (JOURNAL_STREAM is set: the session script, or systemd, arranged it), so OpenRC sessions, tests
+// and nested runs keep the apps' output where the shell's is.
+// TESSERA_JOURNAL_STDOUT names another socket (tests).
+static int journalStreamFd(const QByteArray &identifier)
+{
+    const QByteArray path = qEnvironmentVariableIsSet("TESSERA_JOURNAL_STDOUT")
+        ? qgetenv("TESSERA_JOURNAL_STDOUT") : QByteArrayLiteral("/run/systemd/journal/stdout");
+    sockaddr_un addr{};
+    if (qEnvironmentVariableIsEmpty("JOURNAL_STREAM") || path.isEmpty() || path.size() >= int(sizeof addr.sun_path))
+        return -1;
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0)
+        return -1;
+    addr.sun_family = AF_UNIX;
+    ::memcpy(addr.sun_path, path.constData(), size_t(path.size()));
+    if (::connect(fd, reinterpret_cast<const sockaddr *>(&addr), sizeof addr) != 0) {
+        ::close(fd);
+        return -1;
+    }
+    // identifier, unit id, priority, level prefix, forward to syslog / kmsg / console
+    const QByteArray header = identifier + "\n\n6\n0\n0\n0\n0\n";
+    if (::write(fd, header.constData(), size_t(header.size())) != header.size()) {
+        ::close(fd);
+        return -1;
+    }
+    ::shutdown(fd, SHUT_RD);
+    return fd;
+}
+
 qint64 AppModel::startCommand(const QStringList &argv, const QString &appId)
 {
     const QString who = appId.isEmpty() ? QStringLiteral("(command)") : appId;
@@ -748,7 +783,14 @@ qint64 AppModel::startCommand(const QStringList &argv, const QString &appId)
         // Apps go before the compositor when the kernel OOM killer has to choose: killing
         // tessera ends the whole session. Raising one's own score needs no privilege and the
         // app keeps it. Async-signal-safe calls only (this runs between fork and exec).
-        p.setChildProcessModifier([] {
+        // stdout and stderr go to the journal under the program's name (timestamped, filterable
+        // with journalctl --user -t <name>) instead of whatever the session's log is.
+        const int journalFd = journalStreamFd(QFileInfo(argv.first()).fileName().toUtf8());
+        p.setChildProcessModifier([journalFd] {
+            if (journalFd >= 0) {
+                ::dup2(journalFd, STDOUT_FILENO);
+                ::dup2(journalFd, STDERR_FILENO);
+            }
             const int fd = ::open("/proc/self/oom_score_adj", O_WRONLY | O_CLOEXEC);
             if (fd >= 0) {
                 [[maybe_unused]] const ssize_t n = ::write(fd, "200", 3);
@@ -757,6 +799,8 @@ qint64 AppModel::startCommand(const QStringList &argv, const QString &appId)
         });
         if (!p.startDetached(&pid))
             pid = -1;
+        if (journalFd >= 0)
+            ::close(journalFd);
     }
     if (pid <= 0) {
         qCWarning(lcLaunch, "tessera: could not launch %s: %s", qPrintable(who), qPrintable(LaunchGuard::quoteArgv(argv)));
@@ -773,6 +817,7 @@ qint64 AppModel::startCommand(const QStringList &argv, const QString &appId)
         m_startedAt.clear();
     m_startedAt.insert(pid, m_clock.elapsed());
     if (!appId.isEmpty()) {
+        m_launchRequestedAt.insert(appId, m_clock.elapsed());
         m_pidToApp.insert(pid, appId);
         m_pending.insert(appId, {pid, QDateTime::currentMSecsSinceEpoch()});
     }
@@ -788,6 +833,17 @@ qint64 AppModel::msSinceStart(qint64 pid, bool take)
     const qint64 ms = m_clock.elapsed() - *it;
     if (take)
         m_startedAt.erase(it);
+    return ms;
+}
+
+qint64 AppModel::msSinceLaunchRequest(const QString &appId, bool take)
+{
+    const auto it = m_launchRequestedAt.constFind(appId);
+    if (it == m_launchRequestedAt.cend())
+        return -1;
+    const qint64 ms = m_clock.elapsed() - *it;
+    if (take)
+        m_launchRequestedAt.erase(it);
     return ms;
 }
 

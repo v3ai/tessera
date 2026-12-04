@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(tessera VERSION 0.1.0 LANGUAGES CXX
+project(tessera VERSION 0.7.0 LANGUAGES CXX
         DESCRIPTION "Touch-first mobile shell and Wayland compositor for postmarketOS")
 
 # ---------------------------------------------------------------------------
