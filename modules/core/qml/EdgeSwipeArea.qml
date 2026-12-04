@@ -42,6 +42,11 @@
 // the main axis (the one with more travel) restarts the series: the roll-off of
 // a lifting finger keeps its flick (gesture spec 2.4). `now()` and `sampleTime`
 // are on the same clock, for consumers that time the finger themselves.
+//
+// Position: `distance`, `lateral` and `position` follow the touch reports resampled to
+// Theme.edge.resampleOffsetMs before the frame (TouchResampler; interpolated, extrapolated at most
+// 8 ms), not the newest report, so an uneven report rate does not show as judder. The release point
+// is the raw last report. Theme.edge.resample = false restores the newest report.
 import QtQuick
 
 Item {
@@ -62,6 +67,8 @@ Item {
     property real rangeEnd: 1.0
     property bool axisLock: vertical ? thickness > Math.max(Theme.edge.top, Theme.edge.bottom) : thickness > Theme.edge.side
     property real axisCone: 1.2
+    // Follow the resampled finger position (see TouchResampler); false: the newest report.
+    property bool resample: Theme.edge.resample
     // Late start (bottom edge only): extra depth above the strip where a press that is NOT
     // inside `thickness` may still become the swipe, if its first movement is a clear, quick
     // upward stroke (>= Theme.edge.lateMinDistance, a real bezel-swipe speed, up within
@@ -115,6 +122,15 @@ Item {
         reversalThreshold: 4
         minSamples: 3
     }
+    // Finger-following position: the reports read at (frame time - Theme.edge.resampleOffsetMs),
+    // so the content moves evenly although the panel's reports do not line up with the frames.
+    // Velocity stays with `tracker` (raw reports). Theme.edge.resample = false: the newest report.
+    TouchResampler {
+        id: finger
+        enabled: root.resample
+        offsetMs: Theme.edge.resampleOffsetMs
+        maxExtrapolationMs: Theme.edge.resampleMaxExtrapolationMs
+    }
 
     readonly property real _edgeLength: parent ? (vertical ? parent.width : parent.height) : 0
     x: edge === EdgeSwipeArea.RightEdge ? (parent ? parent.width - thickness : 0)
@@ -133,15 +149,20 @@ Item {
         }
     }
 
-    function _update(): void {
+    function _update(first: bool): void {
         var c = handler.centroid
-        _sample(c.scenePosition.x, c.scenePosition.y)
+        // The claiming report is shown as it is (the card is under the finger when it starts).
+        _sample(c.scenePosition.x, c.scenePosition.y, first)
     }
 
-    function _sample(sx: real, sy: real): void {
+    // `raw`: the report as it is (the release point: the finger is where it lifted).
+    function _sample(sx: real, sy: real, raw: bool): void {
         if (!parent)
             return
         var p = parent.mapFromItem(null, sx, sy)
+        finger.addSample(p.x, p.y)
+        if (!raw)
+            p = finger.resampled()
         _position = p
         var a = _axes(p.x - _start.x, p.y - _start.y)
         _distance = a[0]
@@ -159,13 +180,24 @@ Item {
     // it), so the end of a flick between two frames still counts.
     function _releaseSample(): void {
         var sp = tracker.eventPointPosition(handler.centroid.id)
-        if (!parent || sp === undefined)
-            return
-        var p = parent.mapFromItem(null, sp.x, sp.y)
-        if (p.x === _position.x && p.y === _position.y)
-            return
-        _sample(sp.x, sp.y)
-        moved()
+        if (parent && sp !== undefined) {
+            var p = parent.mapFromItem(null, sp.x, sp.y)
+            if (p.x !== _position.x || p.y !== _position.y) {
+                _sample(sp.x, sp.y, true)
+                moved()
+                return
+            }
+        }
+        // No newer point: the finger lifts where its last report was, not where the resampled
+        // series had it a few ms before.
+        var l = finger.latest()
+        if (parent && finger.sampleCount > 0 && (l.x !== _position.x || l.y !== _position.y)) {
+            _position = l
+            var a = _axes(l.x - _start.x, l.y - _start.y)
+            _distance = a[0]
+            _lateral = a[1]
+            moved()
+        }
     }
 
     // Velocity at release: zero if the finger rested before lifting.
@@ -230,7 +262,8 @@ Item {
         if (exclusive)
             ShellState.activeGesture = name
         handler._live = true
-        _sample(scenePos.x, scenePos.y)
+        finger.reset()
+        _sample(scenePos.x, scenePos.y, true)
         started()
         handler._live = false
         if (exclusive && ShellState.activeGesture === name)
@@ -333,7 +366,10 @@ Item {
                 root._lateralVelocity = 0
                 if (root.exclusive)
                     ShellState.activeGesture = root.name
-                root._update()
+                // The position series starts at the press (the stroke before the claim counts).
+                finger.reset()
+                finger.addSample(root._start.x, root._start.y, root._pressTime)
+                root._update(true)
                 root.started()
             } else {
                 if (!_live)
@@ -352,7 +388,7 @@ Item {
         }
         onCentroidChanged: {
             if (active && _live) {
-                root._update()
+                root._update(false)
                 root.moved()
             }
         }
