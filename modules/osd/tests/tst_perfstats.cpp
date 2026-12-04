@@ -13,6 +13,8 @@
 
 #include "framestats.h"
 #include "gpuprobe.h"
+#include "hitch.h"
+#include "launch.h"
 #include "perfstats.h"
 
 namespace {
@@ -172,6 +174,285 @@ private Q_SLOTS:
         write(d + "12", info(1'250 * kMs));
         write(d + "13", info(1'250 * kMs));
         QCOMPARE(p.read(10'500 * kMs).loadPercent, 50);       // 250 ms busy of 500 ms
+    }
+
+
+    // ---------------------------------------------------------------- hitch math
+    // A frame after `prevNs` with phases gui / render / present (ms).
+    static FrameTiming frame(qint64 prevNs, double gui, double render, double present)
+    {
+        FrameTiming t;
+        t.prevSwapNs = prevNs;
+        t.syncBeginNs = prevNs + qint64(gui * 0.8 * kMs);
+        t.syncEndNs = prevNs + qint64(gui * kMs);
+        t.renderEndNs = t.syncEndNs + qint64(render * kMs);
+        t.swapNs = t.renderEndNs + qint64(present * kMs);
+        return t;
+    }
+
+    void hitchIsIntervalBeyondOneVsync()
+    {
+        const FrameVerdict ok = judgeFrame(frame(1000 * kMs, 3, 4, 9.6), kVsync);       // 16.6 ms
+        QVERIFY(ok.counted);
+        QCOMPARE(ok.lateMs, 0.0);
+        QCOMPARE(ok.cause, HitchCause::None);
+        const FrameVerdict jitter = judgeFrame(frame(1000 * kMs, 3, 4, 17), kVsync);    // 24 ms: under 1.5 vsync
+        QCOMPARE(jitter.lateMs, 0.0);
+        const FrameVerdict miss = judgeFrame(frame(1000 * kMs, 3, 4, 26.3), kVsync);    // 33.3 ms: one vsync late
+        QVERIFY(qAbs(miss.intervalMs - 33.3) < 0.01);
+        QVERIFY(qAbs(miss.lateMs - 16.67) < 0.05);
+        // The first frame after a still period has no interval and is no hitch.
+        FrameTiming first = frame(1000 * kMs, 3, 4, 9);
+        first.swapNs = first.prevSwapNs + 900 * kMs;
+        QVERIFY(!judgeFrame(first, kVsync).counted);
+        FrameTiming none;
+        none.swapNs = 5 * kMs;
+        QVERIFY(!judgeFrame(none, kVsync).counted);
+    }
+
+    void hitchUsesTheScreensVsync()
+    {
+        // 90 Hz: 11.1 ms. A 22 ms frame is one vsync late there, not late at 60 Hz.
+        const FrameTiming t = frame(1000 * kMs, 3, 4, 15);
+        QCOMPARE(judgeFrame(t, kVsync).lateMs, 0.0);
+        QVERIFY(qAbs(judgeFrame(t, 1000.0 / 90).lateMs - 10.9) < 0.1);
+    }
+
+    void causeIsTheLongestPhase()
+    {
+        QCOMPARE(judgeFrame(frame(1000 * kMs, 30, 3, 2), kVsync).cause, HitchCause::Gui);
+        QCOMPARE(judgeFrame(frame(1000 * kMs, 3, 30, 2), kVsync).cause, HitchCause::Render);
+        QCOMPARE(judgeFrame(frame(1000 * kMs, 3, 4, 30), kVsync).cause, HitchCause::Present);
+        // No usable stamps (a test feed, a render-only frame): late, cause unknown.
+        FrameTiming bare;
+        bare.prevSwapNs = 1000 * kMs;
+        bare.swapNs = 1040 * kMs;
+        const FrameVerdict v = judgeFrame(bare, kVsync);
+        QVERIFY(v.lateMs > 20);
+        QCOMPARE(v.cause, HitchCause::None);
+        // Stale stamps of an older frame (before the previous swap) are ignored, not misread.
+        FrameTiming stale = frame(1000 * kMs, 3, 4, 30);
+        stale.syncBeginNs = 900 * kMs;
+        stale.syncEndNs = 905 * kMs;
+        const FrameVerdict s = judgeFrame(stale, kVsync);
+        QCOMPARE(s.guiMs, 0.0);
+        QCOMPARE(s.cause, HitchCause::Present);
+    }
+
+    void windowSumsLateTimePerSecond()
+    {
+        HitchTracker tr(kVsync);
+        qint64 t = 1000 * kMs;
+        FrameTiming first;
+        first.swapNs = t;
+        tr.addFrame(first);
+        for (int i = 0; i < 59; ++i) {
+            const FrameTiming f = frame(t, 3, 4, i == 10 || i == 40 ? 26.3 : 9.6);   // two 16.7 ms hitches
+            tr.addFrame(f);
+            t = f.swapNs;
+        }
+        const HitchTracker::Window w = tr.window(t, 1'000'000'000);
+        QCOMPARE(w.late, 2);
+        QVERIFY2(w.hitch > 25 && w.hitch < 40, qPrintable(QString::number(w.hitch)));
+        QCOMPARE(w.render + w.gui, 0.0);
+        QVERIFY(qAbs(w.present - w.hitch) < 0.01);
+    }
+
+    void segmentsPerInteractionWithNames()
+    {
+        HitchTracker tr(kVsync);
+        qint64 t = 10'000 * kMs;
+        tr.note("switcher-open", t - 50 * kMs);                    // just before the first frame
+        FrameTiming first;
+        first.swapNs = t;
+        tr.addFrame(first);
+        for (int i = 0; i < 30; ++i) {
+            const FrameTiming f = frame(t, i == 5 ? 40 : 3, 4, 9.6);
+            tr.addFrame(f);
+            t = f.swapNs;
+            if (i == 3)
+                tr.note("cc-open", t);
+        }
+        QVERIFY(tr.segmentOpen());
+        QVERIFY(tr.takeFinished().isEmpty());
+        tr.closeIfIdle(t + 100 * kMs);
+        QVERIFY(tr.takeFinished().isEmpty());                       // not idle yet
+        tr.closeIfIdle(t + 600 * kMs);
+        const auto segs = tr.takeFinished();
+        QCOMPARE(segs.size(), 1);
+        QCOMPARE(segs[0].names, QStringLiteral("switcher-open+cc-open"));
+        QCOMPARE(segs[0].frames, 31);
+        QCOMPARE(segs[0].late, 1);
+        QCOMPARE(segs[0].gui, 1);
+        QVERIFY(segs[0].worstMs > 50);
+        QVERIFY(segs[0].hitchPerSec() > 20 && segs[0].hitchPerSec() < 80);
+        QVERIFY(segs[0].line().contains("name=switcher-open+cc-open"));
+        QVERIFY(segs[0].line().contains("hitch="));
+        // A second interaction after the gap is its own segment; an old name does not leak into it.
+        qint64 u = t + 3000 * kMs;
+        FrameTiming again;
+        again.swapNs = u;
+        tr.addFrame(again);
+        for (int i = 0; i < 10; ++i) {
+            const FrameTiming f = frame(u, 3, 4, 9.6);
+            tr.addFrame(f);
+            u = f.swapNs;
+        }
+        tr.closeIfIdle(u + 600 * kMs);
+        const auto second = tr.takeFinished();
+        QCOMPARE(second.size(), 1);
+        QVERIFY(second[0].names.isEmpty());
+        QCOMPARE(second[0].late, 0);
+    }
+
+    void tinySegmentsAreNotLogged()
+    {
+        HitchTracker tr(kVsync);
+        FrameTiming first;
+        first.swapNs = 1000 * kMs;
+        tr.addFrame(first);
+        tr.addFrame(frame(1000 * kMs, 3, 4, 9));
+        tr.closeIfIdle(5000 * kMs);
+        QVERIFY(tr.takeFinished().isEmpty());
+    }
+
+    void stallDetector()
+    {
+        HitchTracker tr(kVsync);
+        tr.note("home-page", 990 * kMs);
+        qint64 t = 1000 * kMs;
+        FrameTiming first;
+        first.swapNs = t;
+        tr.addFrame(first);
+        for (int i = 0; i < 10; ++i) {
+            const FrameTiming f = frame(t, 3, 4, 9.6);
+            tr.addFrame(f);
+            t = f.swapNs;
+        }
+        QVERIFY(tr.takeStalls().isEmpty());
+        // The GUI thread is busy for 80 ms before it synchronizes.
+        FrameTiming s = frame(t, 90, 4, 9);
+        s.syncBeginNs = t + 80 * kMs;
+        tr.addFrame(s);
+        const auto stalls = tr.takeStalls();
+        QCOMPARE(stalls.size(), 1);
+        QVERIFY(qAbs(stalls[0].ms - 80) < 0.01);
+        QCOMPARE(stalls[0].during, QStringLiteral("home-page"));
+        // Rate limited: another one right after is not reported again.
+        t = s.swapNs;
+        FrameTiming s2 = frame(t, 90, 4, 9);
+        s2.syncBeginNs = t + 80 * kMs;
+        tr.addFrame(s2);
+        QVERIFY(tr.takeStalls().isEmpty());
+        // A render thread delay is no GUI stall.
+        t = s2.swapNs;
+        for (int i = 0; i < 40; ++i) {                              // past the rate limit
+            const FrameTiming f = frame(t, 3, 4, 9.6);
+            tr.addFrame(f);
+            t = f.swapNs;
+        }
+        const FrameTiming slowRender = frame(t, 3, 70, 9);
+        tr.addFrame(slowRender);
+        QVERIFY(tr.takeStalls().isEmpty());
+        // The first frame after a still period (a tap after the last frame) is no stall either.
+        FrameTiming tap = frame(slowRender.swapNs + 1000 * kMs, 90, 4, 9);
+        tap.prevSwapNs = slowRender.swapNs;
+        tr.addFrame(tap);
+        QVERIFY(tr.takeStalls().isEmpty());
+    }
+
+    // ---------------------------------------------------------------- launch timeline
+    void launchTimeline()
+    {
+        LaunchTimeline l;
+        l.tap("notes", 1000 * kMs, false);
+        l.swapped(1017 * kMs);                                      // splash frame
+        l.swapped(1033 * kMs);
+        l.mapped("notes", 1300 * kMs);                              // first buffer
+        l.swapped(1317 * kMs);                                      // shown
+        l.commit("notes", 1400 * kMs);
+        l.tick(1500 * kMs);
+        QVERIFY(l.takeFinished().isEmpty());                        // not quiet for 500 ms yet
+        l.tick(1900 * kMs);
+        const auto done = l.takeFinished();
+        QCOMPARE(done.size(), 1);
+        QCOMPARE(done[0].splashMs, 17);
+        QCOMPARE(done[0].firstBufferMs, 300);
+        QCOMPARE(done[0].shownMs, 317);
+        QCOMPARE(done[0].settledMs, 400);
+        QCOMPARE(done[0].line(), QStringLiteral("launch app=notes splash=17 firstBuffer=300 shown=317 settled=400"));
+        QVERIFY(!l.active());
+    }
+
+    void launchTimeoutAndWarm()
+    {
+        LaunchTimeline l;
+        l.tap("ghost", 0, false);
+        l.swapped(20 * kMs);
+        l.tick(9000 * kMs);
+        QVERIFY(l.takeFinished().isEmpty());
+        l.tick(10'000 * kMs);
+        const auto done = l.takeFinished();
+        QCOMPARE(done.size(), 1);
+        QCOMPARE(done[0].line(), QStringLiteral("launch app=ghost splash=20 firstBuffer=n/a shown=n/a settled=n/a"));
+        l.tap("mail", 100 * kMs, true);                             // already running
+        l.swapped(117 * kMs);
+        l.tick(700 * kMs);
+        const auto warm = l.takeFinished();
+        QCOMPARE(warm.size(), 1);
+        QCOMPARE(warm[0].firstBufferMs, 0);
+        QCOMPARE(warm[0].shownMs, 17);
+        QVERIFY(warm[0].line().endsWith("warm=1"));
+    }
+
+    // ---------------------------------------------------------------- PerfStats: log and zero cost
+    void logCarriesHitchSegmentsAndLaunches()
+    {
+        QTemporaryDir state;
+        const QString path = state.path() + "/perf.log";
+        qputenv("TESSERA_PERF_LOG", path.toLocal8Bit());
+        {
+            PerfStats ps;
+            ps.setVsyncOverride(kVsync);
+            ps.setActive(true);
+            QTest::qWait(1000);                           // the clock starts at 0: make room before now
+            qint64 t = ps.nowNs() - 800 * kMs;            // the frames lie in the past of publish()
+            ps.noteInteraction("switcher-open");
+            ps.launchTapped("notes");
+            FrameTiming first;
+            first.swapNs = t;
+            ps.recordTiming(first);
+            for (int i = 0; i < 40; ++i) {
+                const FrameTiming f = frame(t, 3, 4, i == 20 ? 26.3 : 9.6);
+                ps.recordTiming(f);
+                t = f.swapNs;
+            }
+            ps.recordFrame(ps.nowNs() + 2 * kMs);         // the splash frame
+            ps.windowMapped("notes", nullptr);
+            ps.recordFrame(ps.nowNs() + 40 * kMs);        // the frame that shows the window
+            ps.publish();
+            QVERIFY(ps.hitchMs() > 0);
+            QVERIFY(ps.hitchPresentMs() > 0);
+            QTRY_VERIFY_WITH_TIMEOUT(ps.lastLaunch().startsWith("launch app=notes"), 3000);
+            QVERIFY(ps.lastLaunch().contains("splash="));
+        }
+        qunsetenv("TESSERA_PERF_LOG");
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray log = f.readAll();
+        QVERIFY2(log.contains(" hitch="), log.constData());
+        QVERIFY(log.contains("launch app=notes"));
+    }
+
+    void inactiveCostsNothing()
+    {
+        PerfStats ps;
+        ps.noteInteraction("x");
+        ps.launchTapped("notes");
+        ps.windowMapped("notes", nullptr);
+        QVERIFY(ps.lastLaunch().isEmpty());
+        QVERIFY(ps.hitchMs() == 0);
+        QVERIFY(!ps.active());
     }
 
     // ---------------------------------------------------------------- idle

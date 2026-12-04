@@ -29,8 +29,9 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 - **PerfOverlay** (developer aid, `objectName: "perfOverlay"`; pill `perfOverlayPill`, text `perfOverlayText`)
   - A translucent pill centred under the status bar (never over the clock) with the last second of frame statistics:
-    `63 fps  ·  15.8 / 20.0 ms  ·  drop 0  ·  GPU 41% 650 MHz` (fps, frame-time median / worst, dropped frames =
-    intervals over 1.5 x vsync, GPU load and clock; "n/a" where the kernel offers none, "idle" instead of the
+    `63 fps  ·  15.8 / 20.0 ms  ·  drop 0  ·  hitch 2.1 ms/s  ·  GPU 41% 650 MHz` (fps, frame-time median / worst,
+    dropped frames = intervals over 1.5 x vsync, hitch time (below), GPU load and clock; the text turns orange from
+    5 ms/s of hitch (or any drop) and red above 10 ms/s; "n/a" where the kernel offers none, "idle" instead of the
     numbers while nothing renders). Takes no touches (`enabled: false`, no handlers). `stats` is its `PerfStats`.
   - Loaded by `shell/Main.qml` as slot `perf` (z 115, above the touch visualizer) only while
     `LiveSettings.perfOverlay` (`developer.perfOverlay`, Settings > Developer > Performance Overlay) is on.
@@ -44,12 +45,42 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
     or kgsl `clock_mhz`; load from kgsl `gpu_busy_percentage`, a devfreq `gpu_load` / `load` file, else (mainline
     freedreno, which has none) the shell's own busy time: `drm-engine-gpu` (any `drm-engine-*`) of its msm DRM fds in `/proc/self/fdinfo`
     between two reads over the wall time between them. The load is therefore the shell process's GPU share.
-  - Log: one line per second while busy (and one `idle` line per still period) to `~/.local/state/tessera/perf.log`
-    (`$XDG_STATE_HOME`, `$TESSERA_PERF_LOG` overrides; none under `TESSERA_EPHEMERAL`, i.e. tests and mock runs),
-    rotated at 64 KB to `perf.log.1`; the last 10 s are its last 10 lines. Share it from Files.
-  - Tests: `tst_perfstats` (C++: stats math on fed timestamps, GPU probe on fake sysfs trees, no repaint loop,
-    log), `tst_perfoverlay` (QML: position, text, taps go through); `shell.tst_shell` checks the setting loads and unloads the slot.
-  - Screen: `screens/perf-overlay.png` (home screen, xvfb).
+  - Log: one `fps=... hitch=...` line per second while busy (and one `idle` line per still period) to
+    `~/.local/state/tessera/perf.log` (`$XDG_STATE_HOME`, `$TESSERA_PERF_LOG` overrides; none under
+    `TESSERA_EPHEMERAL`, i.e. tests and mock runs), rotated at 64 KB to `perf.log.1`. Share it from Files.
+    Besides the per-second lines, three kinds of event lines (all only while `developer.perfOverlay` is on; with
+    it off the overlay is not loaded: no signal connections, no timers):
+    - `hitch=<ms/s> hitch_gui= hitch_render= hitch_present=`: **hitch time**, the late time per second of interaction
+      (`hitch.h`). A frame is late when its interval from the previous swap (`frameSwapped`, screen refresh rate)
+      exceeds 1.5 vsync; lateness is the interval beyond one vsync. Reference scale: < 5 ms/s good, 5-10 noticeable,
+      > 10 act. Each late frame is attributed to its longest phase: `gui` = previous swap -> end of synchronize
+      (animations, polish, sync; GUI thread), `render` = synchronize end -> `afterRendering` (render thread CPU),
+      `present` = `afterRendering` -> swap done (waiting for GPU, buffer or vsync). The stamps come from
+      `beforeSynchronizing` / `afterSynchronizing` / `afterRendering` / `frameSwapped`, all emitted on the render
+      thread in the threaded loop (synchronize runs there while the GUI thread waits); they only store an atomic
+      timestamp. A frame without usable stamps counts toward hitch but has no cause.
+    - `interaction name=<a+b> dur=<ms> frames= hitch=<ms/s> worst=<ms> late= gui= render= present=`: one line per
+      interaction = frames flowing without a 500 ms gap (gesture or transition), written when it ends. `name` joins
+      the things the overlay saw start in it (`PerfOverlay.qml` watches ShellState: `switcher-open`, `cc-close`,
+      `home-page`, `app-open`, `gesture:<activeGesture>`, ...; `-` when unknown). Segments of under 3 frames are not
+      logged; the first frame after a still period has no interval and is not a hitch.
+    - `launch app=<id> splash= firstBuffer= shown= settled=` (ms since the launch request, `n/a` = never seen, `warm=1`
+      if a window of the app existed): `ShellState.launchSerial` is the tap; `splash` = first frame presented after
+      it; `firstBuffer` = the app window's surface got content (`QWaylandSurface::hasContent`; a mock or already
+      running window: at the tap); `shown` = first frame presented after that; `settled` = the app's last buffer commit
+      (`redraw`) before it was quiet for 500 ms (an app's own startupDone is not available). Written 500 ms after
+      the last commit, or 10 s after the tap. Windows are followed through `AppWindowModel.windowAdded`, no hook in
+      appswitcher or core.
+    - `stall <ms> [during=<names>]`: the GUI thread kept the next frame waiting more than 2 vsyncs (previous swap ->
+      start of synchronize) while frames were flowing (>= 3 frames in the interaction, previous interval <= 4 vsyncs);
+      at most one per 500 ms. Heuristic: input that arrives mid-animation after the GUI went quiet can look like a stall.
+      Gaps over 500 ms count as "idle", so a stall that long is not reported.
+  - Tests: `tst_perfstats` (C++: stats math on fed timestamps, hitch math / attribution / segments / stall /
+    launch timeline on synthetic stamps, GPU probe on fake sysfs trees, no repaint loop, log, inactive = no effect),
+    `tst_perfoverlay` (QML: position, text, taps go through, a mock-window launch leaves its `launch` line, a
+    gesture leaves a named `interaction` line); `shell.tst_shell` checks the setting loads and unloads the slot.
+  - Screens: `screens/perf-overlay.png` (home screen, xvfb), `screens/perf-overlay-hitch.png` (a GUI-thread stall every
+    120 ms: hitch in red).
 
 ## Performance
 
@@ -62,7 +93,7 @@ old pixels exactly. Software rendering / Reduce Transparency: the Materials blur
 
 ## ShellState
 
-Reads: Services: Audio (volume, muted, silentMode), Display (brightness)
+Reads: Services: Audio (volume, muted, silentMode), Display (brightness); the PerfOverlay (developer aid) observes ShellState overlay/app/gesture changes, `launchSerial` / `launchingAppId` and `AppWindowModel.windowAdded`
 
 Writes: - (ShellState: none; drags the pill write Audio.volume, Audio.muted (cleared when dragged above 0) and Display.brightness; brightness keys step Display.brightness)
 

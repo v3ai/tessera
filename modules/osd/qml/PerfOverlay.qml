@@ -5,7 +5,9 @@
 //
 // It never takes touches (no handlers, not even hover), and never asks for frames itself: PerfStats
 // samples only while the shell renders, twice a second, and shows "idle" when nothing animates. The
-// last ten seconds also go to ~/.local/state/tessera/perf.log (see PerfStats).
+// hitch time (late ms per second of interaction: < 5 good, 5-10 noticeable, > 10 act) is the "hitch" figure.
+// Developer aid only: while it is loaded, the Connections below name what the user is doing (switcher, home
+// page, ...) for the per-interaction log lines and time app launches. The last ten seconds also go to ~/.local/state/tessera/perf.log (see PerfStats).
 import QtQuick
 import Tessera.Core
 
@@ -27,14 +29,49 @@ Item {
         const gpu = (s.gpuLoad >= 0 ? s.gpuLoad + "%" : "n/a") + (s.gpuMHz >= 0 ? " " + s.gpuMHz + " MHz" : "")
         if (s.idle)
             return "idle  ·  GPU " + gpu
+        const hitch = s.hitchMs === undefined ? "" : "  ·  hitch " + s.hitchMs.toFixed(1) + " ms/s"
         return s.fps + " fps  ·  " + ms(s.medianMs) + " / " + ms(s.worstMs) + " ms  ·  drop " + s.dropped
-               + "  ·  GPU " + gpu
+               + hitch + "  ·  GPU " + gpu
     }
 
     PerfStats {
         id: stats
         window: root.Window.window
         active: root.measuring
+    }
+
+    // Names for the interaction lines: the overlay or transition that just started or ended.
+    Connections {
+        target: ShellState
+        enabled: root.measuring
+        function onSwitcherOpenChanged() { stats.noteInteraction(ShellState.switcherOpen ? "switcher-open" : "switcher-close") }
+        function onCcOpenChanged() { stats.noteInteraction(ShellState.ccOpen ? "cc-open" : "cc-close") }
+        function onNcOpenChanged() { stats.noteInteraction(ShellState.ncOpen ? "nc-open" : "nc-close") }
+        function onSearchOpenChanged() { stats.noteInteraction(ShellState.searchOpen ? "search-open" : "search-close") }
+        function onAppLibraryOpenChanged() { stats.noteInteraction(ShellState.appLibraryOpen ? "library-open" : "library-close") }
+        function onFolderOpenChanged() { stats.noteInteraction(ShellState.folderOpen ? "folder-open" : "folder-close") }
+        function onEditModeChanged() { stats.noteInteraction(ShellState.editMode ? "edit-on" : "edit-off") }
+        function onHomePageChanged() { stats.noteInteraction("home-page") }
+        function onAppVisibleChanged() { stats.noteInteraction(ShellState.appVisible ? "app-open" : "app-close") }
+        function onLockedChanged() { stats.noteInteraction(ShellState.locked ? "lock" : "unlock") }
+        function onKeyboardVisibleChanged() { stats.noteInteraction(ShellState.keyboardVisible ? "keyboard-show" : "keyboard-hide") }
+        function onActiveGestureChanged() { if (ShellState.activeGesture !== "") stats.noteInteraction("gesture:" + ShellState.activeGesture) }
+        // The tap of an app launch (icon, search result, notification): the start of its timeline.
+        function onLaunchSerialChanged() {
+            const id = ShellState.launchingAppId
+            stats.launchTapped(id, AppWindowModel.findByAppId(id) >= 0)
+        }
+    }
+
+    // First buffer of the launched app: the window of the launch appears.
+    Connections {
+        target: AppWindowModel
+        enabled: root.measuring
+        function onWindowAdded(windowId: int): void {
+            const w = AppWindowModel.window(windowId)
+            if (w.appId)
+                stats.windowMapped(w.appId, w.surface)
+        }
     }
 
     Rectangle {
@@ -54,7 +91,9 @@ Item {
             objectName: "perfOverlayText"
             anchors.centerIn: parent
             text: root.text
-            color: stats.dropped > 0 && !stats.idle ? Theme.orange : Qt.rgba(1, 1, 1, 1)
+            color: stats.idle ? Qt.rgba(1, 1, 1, 1)
+                 : stats.hitchMs > 10 ? Theme.red
+                 : stats.hitchMs >= 5 || stats.dropped > 0 ? Theme.orange : Qt.rgba(1, 1, 1, 1)
             readonly property var style: Theme.textStyle("caption2", { emphasized: true, capped: true }).font
             font.family: style.family
             font.pixelSize: style.pixelSize
