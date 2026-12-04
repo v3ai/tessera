@@ -104,6 +104,13 @@ public:
     Q_INVOKABLE static bool cameraHasCustomFocus(QCamera *camera);
     // One line in the app log ("tessera.camera" category), for the QML side of the camera paths.
     Q_INVOKABLE static void log(const QString &line);
+    // Starts the shareable log file (cameralog.h); call before probe(), never in mock mode.
+    // Returns the path with the home directory as "~", "" when no file is written.
+    Q_INVOKABLE static QString enableLogFile();
+    // A camera error in words for the screen: GStreamer's "Internal data stream error" and
+    // friends say nothing to a user. Unknown messages come back unchanged; the raw text stays in
+    // the detail line and in the log.
+    Q_INVOKABLE static QString friendlyError(const QString &raw, const QString &detail = QString());
 
     // Classification of one Qt Multimedia device: "libcamera", "pipewire", "v4l2" (usable) or
     // "raw" (a camera-subsystem / ISP node that must not be opened). `gstKind` / `gstDriver` come

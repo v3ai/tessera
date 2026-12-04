@@ -20,7 +20,7 @@ if(TESSERA_BUILD_TESTS)
     add_test(NAME app.camera.real_backend COMMAND tessera-app-camera)
     set_tests_properties(app.camera.real_backend PROPERTIES
         LABELS "app;app.camera"
-        ENVIRONMENT "${TESSERA_TEST_ENV};XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config;TESSERA_APP_SHOT=${CMAKE_BINARY_DIR}/test-shots/app-camera-real.png;TESSERA_CAMERA_REAL=1;TESSERA_APP_SHOT_SCRIPT=[{\"wait\":400},{\"expect\":{\"objectName\":\"cameraScreen\",\"property\":\"recording\",\"value\":false}}]"
+        ENVIRONMENT "${TESSERA_TEST_ENV};XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config;TESSERA_APP_SHOT=${CMAKE_BINARY_DIR}/test-shots/app-camera-real.png;TESSERA_CAMERA_REAL=1;TESSERA_CAMERA_LOG_FILE=0;TESSERA_APP_SHOT_SCRIPT=[{\"wait\":400},{\"expect\":{\"objectName\":\"cameraScreen\",\"property\":\"recording\",\"value\":false}}]"
         FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}"
         TIMEOUT 120)
 endif()

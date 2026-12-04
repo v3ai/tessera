@@ -78,6 +78,23 @@ struct MapInfo {
     void *reserved[4] = {};
 };
 
+// GstVideoMeta (libgstvideo, public layout since 1.0): the real plane offsets and strides of a
+// buffer. libcamera's frames can have padded lines; without this the picture shears and, for
+// YUV, the chroma lands on the wrong rows (green / pink bands).
+struct VideoMetaMirror {
+    unsigned metaFlags;
+    const void *metaInfo;
+    Buffer *buffer;
+    unsigned flags;
+    int format;
+    int id;
+    unsigned width;
+    unsigned height;
+    unsigned nPlanes;
+    std::size_t offset[4];
+    int stride[4];
+};
+
 enum State { StateNull = 1, StateReady = 2, StatePaused = 3, StatePlaying = 4 };
 enum StateChange { ChangeFailure = 0, ChangeSuccess = 1, ChangeAsync = 2, ChangeNoPreroll = 3 };
 enum MessageType : unsigned {
@@ -125,6 +142,8 @@ struct Api {
     Element *(*deviceCreateElement)(Device *, const char *);
     Caps *(*deviceGetCaps)(Device *);
     char *(*capsToString)(const Caps *);
+    // gstreamer-video (optional: null when libgstvideo is not there)
+    const VideoMetaMirror *(*bufferGetVideoMeta)(Buffer *);
     // gstreamer-app
     Sample *(*appSinkTryPullSample)(Element *, ClockTime);
     // glib / gobject

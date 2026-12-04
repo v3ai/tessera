@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "camerasources.h"
+#include "cameralog.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -79,6 +80,32 @@ int CameraSources::positionHint(const QString &description, const QString &locat
     if (d.contains(QLatin1String("back")) || d.contains(QLatin1String("rear")))
         return 1;
     return 0;
+}
+
+QString CameraSources::enableLogFile()
+{
+    cameralog::enable();
+    return cameralog::displayPath();
+}
+
+QString CameraSources::friendlyError(const QString &raw, const QString &detail)
+{
+    const QString t = (raw + QLatin1Char(' ') + detail).toLower();
+    const auto has = [&t](const char *s) { return t.contains(QLatin1String(s)); };
+    if (has("already in use") || has("resource busy") || has("busy"))
+        return QStringLiteral("The camera is in use by another app. Close it and try again.");
+    if (has("permission denied") || has("not allowed"))
+        return QStringLiteral("This app is not allowed to open the camera.");
+    if (has("internal data stream error") || has("not-negotiated") || has("not negotiated")
+        || has("streaming stopped") || has("internal data error")) {
+        return QStringLiteral("The camera started, but its picture could not be set up. "
+                              "The camera software on this phone may not support this camera fully yet.");
+    }
+    if (has("no picture from the camera"))
+        return QStringLiteral("The camera did not send a picture.");
+    if (has("no video encoder"))
+        return QStringLiteral("No video encoder is installed, so video cannot be recorded.");
+    return raw;
 }
 
 void CameraSources::probe()
