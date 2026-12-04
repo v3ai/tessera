@@ -128,6 +128,16 @@ Item {
         id: panelClip
         anchors.fill: parent
         clip: true
+        // The flat tint stays at full opacity under the Material while the glass fades in, so
+        // the sharp content behind never shows through the crossfade; only the Material fades.
+        Rectangle {
+            objectName: "keyboardFlatGlass"
+            visible: view.blurred && view.glassMix < 0.999
+            width: material.width
+            height: material.height
+            radius: material.radius
+            color: KbStyle.panelFlatTint
+        }
         Material {
             id: material
             objectName: "keyboardMaterial"
@@ -142,15 +152,6 @@ Item {
             // Hidden while moving: no capture, no blur (Material drops its source when hidden).
             visible: !view.blurred || view.glassMix > 0.001
             strength: view.blurred ? view.glassMix : 1
-        }
-        Rectangle {
-            objectName: "keyboardFlatGlass"
-            visible: view.blurred && view.glassMix < 0.999
-            width: material.width
-            height: material.height
-            radius: material.radius
-            color: KbStyle.panelFlatTint
-            opacity: 1 - view.glassMix
         }
     }
 

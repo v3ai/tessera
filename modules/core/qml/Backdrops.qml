@@ -28,7 +28,7 @@ QtObject {
     property int underlayUsers: 0
 
     // Blur Quality "efficient" blurs a snapshot of the underlay, taken when a veil opens and then
-    // every Theme.blurSnapshotInterval. Call this when the underlay changed in a way that shows
+    // (there is no timer). Call this when the underlay changed in a way that shows
     // through a veil (an app closed, the page changed) to re-capture now.
     signal underlayInvalidated()
     function invalidateUnderlay() { underlayInvalidated() }
@@ -41,7 +41,13 @@ QtObject {
         interval: Theme.blurSettleMs
         onTriggered: backdrops.invalidateUnderlay()
     }
+    // Appearance and wallpaper changes crossfade for a while (springs), so wait longer.
+    property Timer _settleSlow: Timer {
+        interval: Math.max(Theme.blurSettleMs, 900)
+        onTriggered: backdrops.invalidateUnderlay()
+    }
     function _underlayChanged() { if (Theme.blurSnapshot && underlayUsers > 0) _settle.restart() }
+    function _appearanceChanged() { if (Theme.blurSnapshot && underlayUsers > 0) _settleSlow.restart() }
     property Connections _windows: Connections {
         target: AppWindowModel
         function onCountChanged() { backdrops._underlayChanged() }
@@ -51,6 +57,14 @@ QtObject {
         target: ShellState
         function onHomePageChanged() { backdrops._underlayChanged() }
         function onAppVisibleChanged() { backdrops._underlayChanged() }
+        function onDarkModeChanged() { backdrops._appearanceChanged() }
+    }
+    // The wallpaper art / palette (a Wallpaper item; other sources lack these signals).
+    property Connections _wallpaperArt: Connections {
+        target: backdrops.wallpaper
+        ignoreUnknownSignals: true
+        function onWallpaperIdChanged() { backdrops._appearanceChanged() }
+        function onEntryChanged() { backdrops._appearanceChanged() }
     }
 
     // Number of shared blurs alive (tests, diagnostics).
@@ -176,12 +190,15 @@ QtObject {
 
             MultiEffect {
                 id: fx
-                anchors.fill: parent
+                // Blurred on a proxy of Theme.blurProxyScale times the size (see Material); the
+                // layer texture is sampled by coordinates.
+                width: parent.width * Theme.blurProxyScale
+                height: parent.height * Theme.blurProxyScale
                 source: shared.capture
                 autoPaddingEnabled: false
                 blurEnabled: true
                 blur: shared.blurAmount
-                blurMax: shared.blurMaximum
+                blurMax: shared.blurMaximum * Theme.blurProxyScale
                 saturation: shared.saturationAmount
                 // A texture Materials sample directly (same size as the capture).
                 layer.enabled: true

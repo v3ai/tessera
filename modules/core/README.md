@@ -51,11 +51,14 @@ See ARCHITECTURE.md ("Core") for the full type list. Quick reference:
   `Material.continuous` (radius >= 12) uses continuous corners.
 - Blur Quality (`LiveSettings.blurQuality`, settings key `display.blurQuality`, `"efficient"` default or
   `"full"`; Settings > Display & Brightness > Blur Quality). Tokens: `Theme.blurEfficient`,
-  `Theme.blurTexScale` (0.5 / 1 px per point), `Theme.blurSnapshot`, `Theme.blurSnapshotInterval` (2000 ms), `Theme.blurTexSize(w, h)`. Efficient
-  captures and blurs at half a pixel per point (blurMax stays 64: the blur strength is blurMax, a lower value visibly weakens it) and
-  treats the underlay as a snapshot: `Material.snapshot` / `MaterialBackdrop.snapshot` capture it when the
-  veil shows, every `blurSnapshotInterval` and on `Backdrops.invalidateUnderlay()` (call it when an app
-  closed or the page changed behind a veil) instead of on every change. Full is the old live 1 px/pt
+  `Theme.blurTexScale` (0.5 / 1 px per point), `Theme.blurProxyScale`, `Theme.blurSnapshot`, `Theme.blurTexSize(w, h)`. Efficient
+  captures at half a pixel per point and runs the blur passes at that resolution too: the MultiEffect sits on a
+  proxy item `blurProxyScale` (0.5 / dpr: 0.18 on the phone) times the size with `blurMax` scaled by the same factor,
+  so the radius stays `Theme.blurMax` = 64 pt (a lower blurMax visibly weakens the blur). It treats the underlay as a
+  snapshot: `Material.snapshot` / `MaterialBackdrop.snapshot` capture it again (`grabSerial`) whenever the veil
+  shows, its source or rect changes and on `Backdrops.invalidateUnderlay()` (windows, home page, dark/light switch and
+  wallpaper change call it themselves; call it when something else changes behind a veil). No timer: an open veil over
+  a static screen renders no frames; live content behind it (video) is as old as the last invalidation. Full is the old live 1 px/pt
   behaviour. Reduce Transparency still wins (opaque, no blur). Shell blurs outside Material (home stage,
   widget page, wallpaper copies) read the same tokens.
 - Material blur sharing (GL only; the software renderer draws the fallback tint):

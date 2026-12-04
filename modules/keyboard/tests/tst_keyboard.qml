@@ -118,11 +118,19 @@ Item {
             var flat = findChild(view, "keyboardFlatGlass")
             verify(flat)
             compare(flat.visible, view.blurred)
+            // the flat tint is never faded (it sits under the Material, which fades in)
+            compare(flat.opacity, 1)
             tryVerify(function() { return !view.visible }, 3000 * Session.timeoutScale, "slid off")
             keyboard.previewVisible = true
             tryVerify(function() { return view.visible && !view.settled }, 1000 * Session.timeoutScale, "show slide started")
             compare(view.glassMix, 0)
             tryVerify(function() { return view.settled }, 3000 * Session.timeoutScale, "slide ended")
+            // while the glass fades in the flat tint stays fully opaque under it
+            for (var n = 0; n < 300 && view.glassMix < 0.999; ++n) {
+                if (flat.visible)
+                    compare(flat.opacity, 1)
+                wait(16)
+            }
             tryCompare(view, "glassMix", 1, 2000 * Session.timeoutScale)
             compare(flat.visible, false)
         }

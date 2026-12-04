@@ -189,9 +189,10 @@ WidgetFrame {
                 opacity: 1 - 0.75 * Math.pow(Math.min(1, Math.abs(d)), 2)
                 scale: 1 - 0.05 * Math.min(1, Math.abs(d))
                 layer.enabled: Math.abs(d) > 0.01 && Math.abs(d) < 1
-                // Blur Quality: blurred at Theme.blurTexScale px per point.
+                // Blur Quality: blurred at Theme.blurTexScale px per point once the blur is strong
+                // enough to hide it (|d| > 0.45); the start of a scroll keeps the full resolution.
                 layer.smooth: true
-                layer.textureSize: Theme.blurEfficient ? Theme.blurTexSize(width, height) : Qt.size(0, 0)
+                layer.textureSize: Theme.blurEfficient && Math.abs(d) > 0.45 ? Theme.blurTexSize(width, height) : Qt.size(0, 0)
                 layer.effect: MultiEffect {
                     blurEnabled: true
                     blurMax: 24
