@@ -64,6 +64,26 @@ private Q_SLOTS:
         QCOMPARE(TimeZoneWatcher::zoneFromLink(QString()), QString());
     }
 
+    // main() gives the process a TZ entry before any thread exists (never touched when set).
+    void primeEnvironmentSetsTzOnlyWhenUnset()
+    {
+        QTemporaryDir dir;
+        const QString link = dir.filePath(QStringLiteral("localtime"));
+        QFile::link(QStringLiteral("/usr/share/zoneinfo/Europe/Berlin"), link);
+        const QByteArray old = qgetenv("TZ");
+        const bool wasSet = qEnvironmentVariableIsSet("TZ");
+        qunsetenv("TZ");
+        QVERIFY(TimeZoneWatcher::primeEnvironment(link));
+        QCOMPARE(qgetenv("TZ"), QByteArray(":Europe/Berlin"));
+        QVERIFY(!TimeZoneWatcher::primeEnvironment(link)); // already set
+        qunsetenv("TZ");
+        QVERIFY(!TimeZoneWatcher::primeEnvironment(dir.filePath(QStringLiteral("missing"))));
+        QVERIFY(!qEnvironmentVariableIsSet("TZ")); // unresolvable: left unset
+        if (wasSet)
+            qputenv("TZ", old);
+        tzset();
+    }
+
     // The process-wide offset and the JS engine's Date follow, same zone again does nothing.
     void applyChangesProcessAndEngine()
     {

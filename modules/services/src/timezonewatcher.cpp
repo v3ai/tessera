@@ -103,6 +103,18 @@ QString TimeZoneWatcher::zoneFromLink(const QString &path)
     return i < 0 ? QString() : target.mid(i + marker.size());
 }
 
+bool TimeZoneWatcher::primeEnvironment(const QString &localtimePath)
+{
+    if (qEnvironmentVariableIsSet("TZ"))
+        return false;
+    const QString zone = zoneFromLink(localtimePath);
+    if (zone.isEmpty())
+        return false;
+    qputenv("TZ", (QLatin1Char(':') + zone).toUtf8());
+    tzset();
+    return true;
+}
+
 void TimeZoneWatcher::recheckLink()
 {
     const QString z = zoneFromLink(m_localtime);

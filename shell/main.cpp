@@ -45,6 +45,7 @@
 #include "session.h"
 #include "shellstate.h"
 #include "startuptrace.h"
+#include "timezonewatcher.h"
 #include "xwaylandsatellite.h"
 
 #include <memory>
@@ -247,6 +248,8 @@ static void publishX11DisplayFile(const QString &display, QCoreApplication *app)
 int main(int argc, char *argv[])
 {
     StartupTrace::markMain();
+    // Single threaded still: a later zone change then replaces this TZ entry in place.
+    TimeZoneWatcher::primeEnvironment();
     // Environment that must exist before QGuiApplication.
     if (hasArg(argc, argv, "--mock"))
         qputenv("TESSERA_MOCK", "1");
