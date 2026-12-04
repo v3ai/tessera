@@ -61,6 +61,8 @@ class KitSettings : public QObject
     Q_PROPERTY(qreal textScale READ textScale NOTIFY textChanged)
     Q_PROPERTY(bool boldText READ boldText NOTIFY textChanged)
     Q_PROPERTY(bool reduceTransparency READ reduceTransparency NOTIFY accessibilityChanged)
+    // display.blurQuality: "efficient" (default) or "full"; anything else counts as efficient.
+    Q_PROPERTY(QString blurQuality READ blurQuality NOTIFY blurQualityChanged)
     Q_PROPERTY(bool increaseContrast READ increaseContrast NOTIFY accessibilityChanged)
     Q_PROPERTY(bool buttonShapes READ buttonShapes NOTIFY accessibilityChanged)
     Q_PROPERTY(bool onOffLabels READ onOffLabels NOTIFY accessibilityChanged)
@@ -107,6 +109,7 @@ public:
     qreal textScale() const;
     bool boldText() const { return m_bold; }
     bool reduceTransparency() const { return m_reduceTransparency; }
+    QString blurQuality() const { return m_blurQuality; }
     bool increaseContrast() const { return m_increaseContrast; }
     bool buttonShapes() const { return m_buttonShapes; }
     bool onOffLabels() const { return m_onOffLabels; }
@@ -165,6 +168,7 @@ Q_SIGNALS:
     void instantAnimationsChanged();
     void textChanged();
     void accessibilityChanged();
+    void blurQualityChanged();
     void hapticsEnabledChanged();
     void accentChanged();
     void safeAreaChanged();
@@ -187,6 +191,7 @@ private:
     bool m_largerText = false;
     bool m_bold = false;
     bool m_reduceTransparency = false;
+    QString m_blurQuality = QStringLiteral("efficient");
     bool m_increaseContrast = false;
     bool m_buttonShapes = false;
     bool m_onOffLabels = false;

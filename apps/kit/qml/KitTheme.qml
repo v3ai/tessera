@@ -18,6 +18,12 @@ QtObject {
     // Accessibility display options (settings.json, live).
     readonly property bool increaseContrast: KitSettings.increaseContrast
     readonly property bool reduceTransparency: KitSettings.reduceTransparency
+    // display.blurQuality: "efficient" (default) or "full". Efficient blur captures at
+    // blurTextureScale texels per point with blurMax <= blurMaxEfficient and caches the capture.
+    readonly property string blurQuality: KitSettings.blurQuality
+    readonly property bool blurEfficient: blurQuality !== "full"
+    readonly property real blurTextureScale: 0.5
+    readonly property int blurMaxEfficient: 32
     readonly property bool buttonShapes: KitSettings.buttonShapes
     readonly property bool onOffLabels: KitSettings.onOffLabels
     readonly property bool differentiateWithoutColor: KitSettings.differentiateWithoutColor
