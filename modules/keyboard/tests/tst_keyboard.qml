@@ -561,7 +561,7 @@ Item {
                 { tag: "decimal pad", hints: Qt.ImhFormattedNumbersOnly, type: "decimalPad", has: ["1", "0", "decimal", "delete"], not: ["space"] },
                 { tag: "phone pad", hints: Qt.ImhDialableCharactersOnly, type: "phonePad", has: ["1", "0", "phoneSymbols", "delete"], not: ["space"] },
                 { tag: "email", hints: Qt.ImhEmailCharactersOnly, type: "email", has: ["space", "at", "dot", "q"], not: [] },
-                { tag: "url", hints: Qt.ImhUrlCharactersOnly, type: "url", has: ["space", "dot", "slash", "q"], not: ["at", "dotcom"] },
+                { tag: "url", hints: Qt.ImhUrlCharactersOnly, type: "url", has: ["space", "dot", "q"], not: ["at", "dotcom", "slash"] },
                 { tag: "default", hints: Qt.ImhNone, type: "default", has: ["space", "q"], not: ["at", "dotcom"] }
             ]
         }
@@ -582,9 +582,10 @@ Item {
         }
 
         function test_urlKeysGeometry() {
+            // Address fields: 123, a wide space bar, ".", return (no "/": it is on the 123 layer).
             show(Qt.ImhUrlCharactersOnly)
-            fuzzyCompare(engine.keyRect("space").width, 95, 0.05)
-            fuzzyCompare(engine.keyRect("slash").width, 42, 0.05)
+            fuzzyCompare(engine.keyRect("space").width, 143, 0.05)
+            compare(engine.keyIndex("slash"), -1)
             fuzzyCompare(engine.keyRect("dot").width, 42, 0.05)
             show(Qt.ImhEmailCharactersOnly)
             fuzzyCompare(engine.keyRect("space").width, 95, 0.05)
