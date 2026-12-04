@@ -142,6 +142,9 @@ void EdgeColorSampler::sample()
             self->m_grabbing = false;
             self->setColor(edgeColor(grab->image(), rows));
         });
+    }, [self] {
+        if (self)
+            self->m_grabbing = false;   // dropped by the gate
     });
 }
 

@@ -726,7 +726,9 @@ static int journalStreamFd(const QByteArray &identifier)
     sockaddr_un addr{};
     if (qEnvironmentVariableIsEmpty("JOURNAL_STREAM") || path.isEmpty() || path.size() >= int(sizeof addr.sun_path))
         return -1;
-    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    // Non-blocking while connecting and writing the header: this runs on the GUI thread, and a
+    // journald that is stuck (or whose backlog is full) must cost the launch its log, not a freeze.
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (fd < 0)
         return -1;
     addr.sun_family = AF_UNIX;
@@ -742,6 +744,15 @@ static int journalStreamFd(const QByteArray &identifier)
         return -1;
     }
     ::shutdown(fd, SHUT_RD);
+    // The app writes to it as stdout/stderr: that must block (EAGAIN would lose output). A bigger
+    // send buffer rides out a journald that is busy for a moment (the cap is net.core.wmem_max).
+    const int flags = ::fcntl(fd, F_GETFL);
+    if (flags < 0 || ::fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) != 0) {
+        ::close(fd);
+        return -1;
+    }
+    const int sndbuf = 8 * 1024 * 1024;
+    ::setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof sndbuf);
     return fd;
 }
 

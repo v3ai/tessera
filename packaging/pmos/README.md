@@ -509,6 +509,7 @@ phone. Two more source packages, both pulled in by `postmarketos-ui-tessera`:
 through Qt Multimedia). `build-local.sh` stages and builds the two new packages too.
 Not verified here (no aarch64 chroot): a pmbootstrap build of `sherpa-onnx` against Alpine's
 onnxruntime 1.30 (sherpa-onnx 2.0.3 was built and tested on x86_64 against its own 1.28.2).
+
 ## Versions
 
 The release number lives in three places that must agree:

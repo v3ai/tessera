@@ -5,6 +5,8 @@
 // the strip, and only the release decides.
 #include <QSignalSpy>
 #include <QTest>
+
+#include <limits>
 #include <cmath>
 
 #include "sheetgesture.h"
@@ -108,6 +110,23 @@ class TestSheetGesture : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    // A NaN / infinite release velocity is a stationary lift: finite spring velocities, no flick.
+    void nonFiniteReleaseVelocityCountsAsZero()
+    {
+        SheetGesture g;
+        configure(g, false, false);
+        Finger f(g, W / 2, H - 10);
+        f.stroke(40, 0, 6, 120);
+        f.idle(300);
+        const qreal nan = std::numeric_limits<qreal>::quiet_NaN();
+        const qreal inf = std::numeric_limits<qreal>::infinity();
+        g.release(nan, inf, f.t);
+        QVERIFY(std::isfinite(g.property("velocityCy").toReal()));
+        QVERIFY(std::isfinite(g.property("velocityCx").toReal()));
+        QVERIFY(std::isfinite(g.property("velocityScale").toReal()));
+        QVERIFY(std::isfinite(g.property("velocityRadius").toReal()));
+    }
+
     // Any angle from anywhere on the strip: 1:1 under the finger from the first report, home on a flick.
     void anyAngleFollowsAndFlicksHome_data()
     {

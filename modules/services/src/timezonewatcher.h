@@ -44,6 +44,11 @@ public:
     void addEngine(QQmlEngine *engine);
     // Zone id ("Europe/Berlin") a localtime link points to; "" when it is not a link into zoneinfo.
     static QString zoneFromLink(const QString &path);
+    // Call from main() before any thread starts: gives the process a TZ=":<zone>" entry (from the
+    // localtime link) when it has none, so a later zone change only replaces an existing
+    // environment entry instead of growing environ under threads that call getenv (musl frees
+    // the old strings). False when TZ was set already or the link does not name a zone.
+    static bool primeEnvironment(const QString &localtimePath = QStringLiteral("/etc/localtime"));
 
     // Switch to `zone` (no-op when it is the current one). Also the test hook.
     Q_INVOKABLE bool apply(const QString &zone);

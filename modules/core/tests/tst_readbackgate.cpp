@@ -9,6 +9,7 @@
 #include <QSignalSpy>
 #include <QTest>
 
+#include "appwindowmodel.h"
 #include "launchsnapshots.h"
 #include "readbackgate.h"
 
@@ -158,6 +159,80 @@ private Q_SLOTS:
         QCOMPARE(g->pending(), 1);
         QTRY_COMPARE_WITH_TIMEOUT(b, 1, 5000);
         QCOMPARE(a, 0);
+    }
+
+    // Dropping a waiting entry runs its cancel handler, so a "waiting" flag cannot stay set.
+    void resetAndCancelRunTheCancelHandlers()
+    {
+        auto *g = ReadbackGate::instance();
+        int ran = 0, cancelled = 0;
+        g->noteActivity();
+        g->runWhenIdle(QStringLiteral("x"), [&] { ++ran; }, [&] { ++cancelled; });
+        g->runWhenIdle(QStringLiteral("y"), [&] { ++ran; }, [&] { ++cancelled; });
+        QCOMPARE(g->pending(), 2);
+        g->cancel(QStringLiteral("x"));
+        QCOMPARE(cancelled, 1);
+        g->reset();
+        QCOMPARE(cancelled, 2);
+        QCOMPARE(g->pending(), 0);
+        QTest::qWait(300);
+        QCOMPARE(ran, 0);
+    }
+
+    // One forced readback does not release every other waiting key 40 ms later: forced runs are
+    // at least maxWaitMs apart.
+    void forcedRunsAreSpacedByTheMaxWait()
+    {
+        auto *g = ReadbackGate::instance();
+        g->setMaxWaitMs(600);
+        QVERIFY(QMetaObject::invokeMethod(m_box, "loop"));
+        QTest::qWait(200);
+        QVERIFY(!g->idle());
+        QList<qint64> at;
+        QElapsedTimer t;
+        t.start();
+        g->runWhenIdle(QStringLiteral("p"), [&] { at << t.elapsed(); });
+        g->runWhenIdle(QStringLiteral("q"), [&] { at << t.elapsed(); });
+        QTRY_COMPARE_WITH_TIMEOUT(int(at.size()), 2, 5000);
+        QVERIFY2(at[1] - at[0] >= 550, qPrintable(QString::number(at[1] - at[0])));
+        QVERIFY(QMetaObject::invokeMethod(m_box, "stop"));
+        g->setMaxWaitMs(1500);
+    }
+
+    // A snapshot request whose window went away (or is not the active one any more) before the
+    // gate fired grabs nothing; the same request for the active window does.
+    void snapshotOfAWindowThatIsNotActiveAnyMoreGrabsNothing()
+    {
+        auto *s = LaunchSnapshots::instance();
+        auto *g = ReadbackGate::instance();
+        auto *windows = AppWindowModel::instance();
+        s->setEnabled(true);
+        s->clear();
+        windows->closeAll();
+        const QString app = QStringLiteral("org.tessera.mock.notes");
+        const int id = windows->addMockWindow(app);
+        QVERIFY(id >= 0);
+        QCOMPARE(windows->activeWindowId(), id);
+        g->noteActivity();
+        QTest::mousePress(m_win, Qt::LeftButton, {}, QPoint(10, 10)); // busy: the request waits
+        QVERIFY(s->capture(m_box, app, false, id));
+        QCOMPARE(g->pending(), 1);
+        windows->closeAll();                                          // the window goes away
+        QTest::mouseRelease(m_win, Qt::LeftButton, {}, QPoint(10, 10));
+        QTRY_COMPARE_WITH_TIMEOUT(g->pending(), 0, 5000);
+        QTest::qWait(200);
+        QCOMPARE(g->readbackCount(), 0);
+        QVERIFY(!s->has(app, false));
+
+        // Control: the window still active when the gate fires is grabbed.
+        const int id2 = windows->addMockWindow(app);
+        QTest::mousePress(m_win, Qt::LeftButton, {}, QPoint(10, 10));
+        QVERIFY(s->capture(m_box, app, false, id2));
+        QTest::mouseRelease(m_win, Qt::LeftButton, {}, QPoint(10, 10));
+        QTRY_VERIFY_WITH_TIMEOUT(s->has(app, false), 10000);
+        QCOMPARE(g->readbackCount(), 1);
+        windows->closeAll();
+        s->clear();
     }
 
     void snapshotIsTakenAfterTheGestureEnds()

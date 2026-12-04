@@ -8,9 +8,11 @@
 # Per non-test .qml / .js file under modules/, shell/ and apps/ this counts "JS units":
 #   - function declarations (`function name(`), anonymous functions (`function (`) and arrow
 #     functions with a block (`=> {`)
-#   - multi-statement signal handlers (`onSomething: {`)
+#   - multi-statement signal handlers (`onSomething: {`, attached ones such as
+#     `Component.onCompleted: {` / `Keys.onPressed: {`, and a `{` on the line after `onX:`)
 #   - Qt.callLater(...) and Qt.binding(...) calls
 #   - import of a .js library (`import "x.js"`), and +1 for every .js file itself
+#   Text after a trailing `// comment` is ignored.
 # The count of a file may only go down, and a file not in the baseline must have none.
 # Baseline: scripts/js-baseline.txt ("<count> <path>"). After removing JS, lower it:
 #     scripts/check-js.sh --update
@@ -24,9 +26,13 @@ count_file() {
     awk '
         /^[[:space:]]*\/\// { next }
         {
+            sub(/[[:space:]]\/\/.*$/, "")
+            # `onX:` alone on a line, the block opens on the next one
+            if (pending && $0 ~ /^[[:space:]]*\{/) n++
+            pending = ($0 ~ /(^|[[:space:]]|\.)on[A-Z][A-Za-z0-9_]*[[:space:]]*:[[:space:]]*$/)
             n += gsub(/function[[:space:]]*[A-Za-z_0-9]*[[:space:]]*\(/, "&")
             n += gsub(/=>[[:space:]]*\{/, "&")
-            n += gsub(/(^|[[:space:]])on[A-Z][A-Za-z0-9_]*[[:space:]]*:[[:space:]]*\{/, "&")
+            n += gsub(/(^|[[:space:]]|\.)on[A-Z][A-Za-z0-9_]*[[:space:]]*:[[:space:]]*\{/, "&")
             n += gsub(/Qt\.callLater[[:space:]]*\(/, "&")
             n += gsub(/Qt\.binding[[:space:]]*\(/, "&")
             n += gsub(/^[[:space:]]*import[[:space:]]+"[^"]*\.js"/, "&")

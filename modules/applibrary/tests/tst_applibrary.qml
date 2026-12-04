@@ -64,6 +64,18 @@ Item {
         function backHome() { AppWindowModel.closeAll(); ShellState.launchingAppId = "" }
         function waitSettled(prop, v) { tryVerify(() => Math.abs(library[prop] - v) < 0.01, 3000) }
 
+        // A launch from the library keeps appLibraryOpen true: nothing rebuilds behind the zoom.
+        function test_noRebuildWhileLaunching() {
+            ShellState.appLibraryOpen = true
+            tryVerify(() => !library._dirty, 2000)
+            ShellState.launchingAppId = "org.tessera.mock.notes"
+            library._schedule()
+            verify(library._dirty)
+            wait(700)                                          // > two timer ticks
+            verify(library._dirty, "no rebuild during the launch")
+            ShellState.launchingAppId = ""
+            tryVerify(() => !library._dirty, 2000)             // shown again: applies
+        }
         function test_contract() {
             verify(library.visible)
             verify(spy.valid)

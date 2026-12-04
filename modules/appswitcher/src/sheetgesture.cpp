@@ -140,7 +140,8 @@ void SheetGesture::rebase(qreal cardCx, qreal cardCy, qreal cardScale, qreal car
     m_l0 = m_l;
     m_origin = Pose { cardCx, cardCy, cardScale, cardRadius };
     // The card may have flown from its slot back toward the finger: hold it where it is, at the
-    // point the finger is over now (clamped into the card, like a grab mid-flight).
+    // point the finger is over now (not clamped into the card: the finger may be off it, and the
+    // card then keeps that offset instead of jumping under the finger).
     m_ax = fx - cardCx;
     m_ay = fy - cardCy;
     update();
@@ -310,6 +311,11 @@ int SheetGesture::release(qreal velocity, qreal lateralVelocity, double nowMs)
 {
     if (!m_active)
         return NoAction;
+    // A touch stack that reports NaN / inf (a zero time step) must not reach the springs.
+    if (!std::isfinite(velocity))
+        velocity = 0;
+    if (!std::isfinite(lateralVelocity))
+        lateralVelocity = 0;
     int dir = 0;
     m_action = decide(velocity, lateralVelocity, nowMs, &dir);
     m_actionDirection = dir;
