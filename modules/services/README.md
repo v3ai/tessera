@@ -89,7 +89,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 
 ## Face unlock engine: tessera-faced (SV-3)
 
-`modules/services/faced/`: `facecore.*` (matching, 2-of-3 rule, pose and coverage ring, guidance, blink detector, scan state machine, template file; no OpenCV) and `faceengine.*` (the `org.tessera.FaceEngine1` object) form the static library `tessera_facecore`, built and tested everywhere. The daemon adds `camera_libcamera.*` (libcamera front camera; the camera manager exists only while a scan or enrolment scan streams), `model_opencv.*` (YuNet + SFace through OpenCV objdetect, pinned to CPUs 6-7, 2 threads) and `main.cpp`; it is built only when `find_package(OpenCV 4.8 COMPONENTS core imgproc dnn objdetect)` and `pkg_check_modules(libcamera)` succeed (pmOS: `opencv-dev libcamera-dev`).
+`modules/services/faced/`: `facecore.*` (matching, 2-of-3 rule, pose and coverage ring, guidance, blink detector, scan state machine, template file; no OpenCV) and `faceengine.*` (the `org.tessera.FaceEngine1` object) form the static library `tessera_facecore`, built and tested everywhere. The daemon adds `camera_libcamera.*` (libcamera front camera; the libcamera CameraManager is created once per daemon life, on the first probe, because starting it enumerates and logs every sensor; the camera itself is open only while a scan or enrolment scan streams), `model_opencv.*` (YuNet + SFace through OpenCV objdetect, pinned to CPUs 6-7, 2 threads) and `main.cpp`; it is built only when `find_package(OpenCV 4.8 COMPONENTS core imgproc dnn objdetect)` and `pkg_check_modules(libcamera)` succeed (pmOS: `opencv-dev libcamera-dev`).
 
 - Install: `<libexecdir>/tessera/tessera-faced`, D-Bus activation file `<datadir>/dbus-1/services/org.tessera.FaceEngine1.service`, models in `<datadir>/tessera/face/` (or `TESSERA_FACE_MODELS`); `faced/fetch-models.sh [dir]` downloads and sha256-checks them for development
 - `tessera-faced --self-test`: camera id, model, rotation, location, stream format, the turn applied to frames, the exposure controls offered and how auto exposure settled, time to first frame, mean luma before / after lifting, frames with a face upright vs. turned upside down, detector and recogniser ms per frame; exit 3 "no front camera", 2 models missing, 4 camera would not start; writes no file
@@ -100,6 +100,14 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 - Only the owner of `org.tessera.Auth1` may call it (`org.tessera.FaceEngine1.Error.AccessDenied`); scan and enrolment signals are unicast to the caller, previews to `previewDest`. Idle exit after 300 s without models loaded
 - Extensions to spec 3.4: `EnrolBeginAlternate(s previewDest) -> u`, `AddAdaptive(u scanId) -> b`, GetInfo key `alternate`. The scan option spelled `noFaceTimeoutMs` in the spec is `noFaceLimitMs` here: the spelled-out name contains a trademark that `legal.names` rejects
 - Coverage ring (`ticks72`): byte i is 1 when mark i is lit; mark i covers head-turn angles [5i, 5i + 5) degrees, counter-clockwise from the user's right as seen on the mirrored preview (0 = turned right, 90 = up, 180 = left, 270 = down). Octant k = angles centred on 45k. `faceBox` is normalised (0..1) and mirrored like the preview. Guidance strings: `noFace`, `closer`, `farther`, `dark`, `level`, `oneFace`, `stall:<octant>`, `ok`, `scanComplete`, `inconsistent`
+
+## Time zone (issue 11)
+
+`TimeZoneWatcher` (C++ singleton; Registry "TimeZoneWatcher"; created by Telephony outside mock mode) follows the system zone while the shell runs: `org.freedesktop.timedate1` `PropertiesChanged(Timezone)`, and a watch on `/etc/localtime` as a fallback. On a change it sets `TZ=":<zone>"` and calls `tzset()` (shell-launched apps inherit it), calls `Date.timeZoneUpdated()` in every QML engine that has a window, and calls `Clock.refresh()`. Apps that were already running are not told; they need their own watch (follow-up). `tst_timezonewatcher` covers it.
+
+## Face unlock engine wake path (issue 14)
+
+Locking the phone (every screen-off) only talks to `tessera-faced` when face unlock is turned on (`FaceAuth::wakeAction`): any D-Bus call activates the daemon. Not enabled: nothing is sent. Enabled with no info yet: `GetInfo`; enrolled: `Prepare`. `tst_facewake` counts the calls on a fake engine.
 
 ## Network time (device bug P2)
 
