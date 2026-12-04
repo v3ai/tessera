@@ -133,7 +133,7 @@ bool ReadbackGate::eventFilter(QObject *watched, QEvent *event)
     return false;
 }
 
-void ReadbackGate::runWhenIdle(const QString &key, std::function<void()> fn)
+void ReadbackGate::runWhenIdle(const QString &key, std::function<void()> fn, std::function<void()> onCancel)
 {
     if (m_waiting.isEmpty() && idle()) {
         fn();
@@ -144,7 +144,7 @@ void ReadbackGate::runWhenIdle(const QString &key, std::function<void()> fn)
         m_order << key;
     // Re-queueing keeps the original time: the limit counts from the first request.
     const qint64 queuedAt = m_waiting.contains(key) ? m_waiting.value(key).queuedAt : nowMs();
-    m_waiting.insert(key, {std::move(fn), queuedAt});
+    m_waiting.insert(key, {std::move(fn), std::move(onCancel), queuedAt});
     if (!m_poll.isActive()) {
         m_lastPoll = nowMs();
         m_poll.start();
@@ -154,9 +154,14 @@ void ReadbackGate::runWhenIdle(const QString &key, std::function<void()> fn)
 
 void ReadbackGate::cancel(const QString &key)
 {
-    if (m_waiting.remove(key)) {
+    const auto it = m_waiting.find(key);
+    if (it != m_waiting.end()) {
+        const std::function<void()> cancelled = std::move(it->onCancel);
+        m_waiting.erase(it);
         m_order.removeAll(key);
         Q_EMIT pendingChanged();
+        if (cancelled)
+            cancelled();
     }
     if (m_waiting.isEmpty())
         m_poll.stop();
@@ -173,15 +178,19 @@ void ReadbackGate::poll()
         m_lastActivity = now;
     bool forced = false;
     if (!idle()) {
-        // Starvation: the oldest waiter has been held back long enough.
-        qint64 oldest = now;
-        for (const QString &k : std::as_const(m_order))
-            oldest = qMin(oldest, m_waiting.value(k).queuedAt);
-        const qint64 waited = now - oldest;
+        // Starvation: the next waiter (the oldest: keys keep their first request time) has been
+        // held back long enough on its own age, and the last forced run is a full limit ago, so
+        // one forced readback does not drag every other queued key out 40 ms apart.
+        if (m_order.isEmpty()) {
+            m_poll.stop();
+            return;
+        }
+        const qint64 waited = now - m_waiting.value(m_order.first()).queuedAt;
         const bool allowed = m_down > 0 ? waited >= m_hardCapMs : waited >= m_maxWaitMs;
-        if (!allowed)
+        if (!allowed || now - m_lastForcedAt < m_maxWaitMs)
             return;
         forced = true;
+        m_lastForcedAt = now;
     }
     // One readback per poll: the next waits until the frame the first one caused is quiet.
     if (m_order.isEmpty()) {
@@ -216,12 +225,17 @@ void ReadbackGate::noteReadback()
 
 void ReadbackGate::reset()
 {
-    m_waiting.clear();
+    const QHash<QString, Waiting> dropped = std::exchange(m_waiting, {});
     m_order.clear();
+    m_lastForcedAt = 0;
     m_poll.stop();
     m_count = 0;
     m_violations = 0;
     m_forced = 0;
     Q_EMIT readbackCountChanged();
     Q_EMIT pendingChanged();
+    for (const Waiting &w : dropped) {
+        if (w.onCancel)
+            w.onCancel();
+    }
 }

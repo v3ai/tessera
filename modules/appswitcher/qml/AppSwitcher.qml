@@ -697,7 +697,7 @@ Item {
             if (!c || !c.ready || root.mode !== "idle" || ShellState.locked || ShellState.switcherOpen
                     || AppWindowModel.activeWindowId !== windowId || AppWindowModel.window(windowId).appId !== appId)
                 return
-            LaunchSnapshots.capture(c.surfaceItem, appId, ShellState.darkMode)
+            LaunchSnapshots.capture(c.surfaceItem, appId, ShellState.darkMode, windowId)
         }
     }
     property int splashTimeoutMs: 5000

@@ -72,7 +72,9 @@ public:
     int pending() const { return int(m_waiting.size()); }
 
     // Run `fn` now when idle, else on the first idle poll. `key` dedupes (latest wins).
-    void runWhenIdle(const QString &key, std::function<void()> fn);
+    // `onCancel` runs instead of `fn` when the entry is dropped (cancel(key), reset()), so a
+    // caller that keeps a "waiting" flag can clear it.
+    void runWhenIdle(const QString &key, std::function<void()> fn, std::function<void()> onCancel = {});
     void cancel(const QString &key);
     // Call right before a readback is issued (counts it, flags it if not idle).
     void noteReadback();
@@ -97,12 +99,14 @@ private:
     QList<QPointer<QQuickWindow>> m_windows;
     struct Waiting {
         std::function<void()> fn;
+        std::function<void()> onCancel;
         qint64 queuedAt = 0;
     };
     QHash<QString, Waiting> m_waiting;
     QList<QString> m_order;
     QTimer m_poll;
     qint64 m_lastPoll = 0;
+    qint64 m_lastForcedAt = 0;               // forced runs are at least maxWaitMs apart
     int m_quietMs = 100;
     int m_maxWaitMs = 1500;
     int m_hardCapMs = 5000;

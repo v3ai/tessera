@@ -138,6 +138,11 @@ void BackdropSampler::queue(bool explicitly)
     ReadbackGate::instance()->runWhenIdle(QStringLiteral("backdropsampler:") + QString::number(quintptr(this)), [self] {
         if (self)
             self->grab();
+    }, [self] {
+        if (!self || !self->m_waiting)
+            return;
+        self->m_waiting = false;   // dropped by the gate: a later queue() asks again
+        Q_EMIT self->busyChanged();
     });
 }
 
@@ -203,8 +208,17 @@ void BackdropSampler::finish(quint64 generation)
     m_grabs.clear();
     const qreal l = compositeLuminance(layers, rects);
     setLuminance(l);
-    if (!m_grabKey.isEmpty() && m_grabKey == m_stateKey)
-        m_known.insert(m_grabKey, {qBound<qreal>(0, l, 1), QDateTime::currentMSecsSinceEpoch()});
+    if (!m_grabKey.isEmpty() && m_grabKey == m_stateKey) {
+        // Expired entries are only dropped when looked up: sweep them as new ones come in.
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        for (auto it = m_known.begin(); it != m_known.end();) {
+            if (now - it->at > m_memoryMs)
+                it = m_known.erase(it);
+            else
+                ++it;
+        }
+        m_known.insert(m_grabKey, {qBound<qreal>(0, l, 1), now});
+    }
     ++m_count;
     Q_EMIT busyChanged();
     Q_EMIT sampled();

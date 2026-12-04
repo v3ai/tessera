@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "launchsnapshots.h"
+#include "appwindowmodel.h"
+#include "shellstate.h"
 
 #include "readbackgate.h"
 #include "session.h"
@@ -111,7 +113,7 @@ QUrl LaunchSnapshots::source(const QString &appId, bool dark) const
     return url;
 }
 
-bool LaunchSnapshots::capture(QQuickItem *item, const QString &appId, bool dark)
+bool LaunchSnapshots::capture(QQuickItem *item, const QString &appId, bool dark, int windowId)
 {
     if (!m_enabled || !item || !item->window() || appId.isEmpty() || item->width() < 1 || item->height() < 1)
         return false;
@@ -121,10 +123,22 @@ bool LaunchSnapshots::capture(QQuickItem *item, const QString &appId, bool dark)
     ReadbackGate *gate = ReadbackGate::instance();
     gate->watch(item->window());
     QPointer<QQuickItem> guard(item);
-    gate->runWhenIdle(QStringLiteral("launchsnapshot:") + keyOf(appId, dark), [this, guard, appId, dark] {
+    gate->runWhenIdle(QStringLiteral("launchsnapshot:") + keyOf(appId, dark), [this, guard, appId, dark, windowId] {
         QQuickItem *it = guard;
         if (!m_enabled || !it || !it->window() || it->width() < 1 || it->height() < 1)
             return;
+        // The request was made some time ago (up to the gate's starvation limit): what is on
+        // screen now may be another app, the lock screen or the other appearance.
+        auto *shell = ShellState::instance();
+        if (shell->property("locked").toBool() || shell->property("switcherOpen").toBool()
+            || shell->property("darkMode").toBool() != dark)
+            return;
+        if (windowId >= 0) {
+            auto *windows = AppWindowModel::instance();
+            if (windows->activeWindowId() != windowId
+                || windows->window(windowId).value(QStringLiteral("appId")).toString() != appId)
+                return;
+        }
         // Half the device resolution: a quarter of the pixels to grab, write and decode, and it
         // is on screen for a fraction of a second, mostly while it is still zooming.
         const qreal dpr = it->window()->effectiveDevicePixelRatio();
