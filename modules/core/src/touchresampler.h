@@ -101,3 +101,32 @@ private:
     qreal m_ratio = 0.5;
     qreal m_minDelta = 2;
 };
+
+class QQmlEngine;
+class QJSEngine;
+
+// TouchTune: whether finger-following resampling is on by default (Theme.edge.resample).
+// Default: on, except in mock mode. TESSERA_TOUCH_RESAMPLE=1 / 0 forces it; tests set `force`
+// (-1: automatic, 0: off, 1: on) and put it back to -1.
+class TouchTune : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    Q_PROPERTY(int force READ force WRITE setForce NOTIFY changed)
+    Q_PROPERTY(bool resample READ resample NOTIFY changed)
+
+public:
+    static TouchTune *instance();
+    static TouchTune *create(QQmlEngine *, QJSEngine *);
+    int force() const { return m_force; }
+    void setForce(int f);
+    bool resample() const;
+
+Q_SIGNALS:
+    void changed();
+
+private:
+    TouchTune();
+    int m_force = -1;
+};

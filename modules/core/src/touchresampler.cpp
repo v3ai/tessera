@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "touchresampler.h"
 
+#include <QJSEngine>
 #include <QtMath>
+
+#include "session.h"
 
 namespace {
 constexpr double kKeepMs = 250;   // history kept: longer than any bracket we may need
@@ -121,4 +124,37 @@ QPointF TouchResampler::releaseVelocity(double timeMs) const
     if (stillFor > m_velocity.restMs())
         return {};
     return m_velocity.releaseVelocity(timeMs);
+}
+
+TouchTune::TouchTune()
+{
+    if (qEnvironmentVariableIsSet("TESSERA_TOUCH_RESAMPLE"))
+        m_force = qEnvironmentVariableIntValue("TESSERA_TOUCH_RESAMPLE") > 0 ? 1 : 0;
+}
+
+TouchTune *TouchTune::instance()
+{
+    static TouchTune *t = new TouchTune;
+    return t;
+}
+
+TouchTune *TouchTune::create(QQmlEngine *, QJSEngine *)
+{
+    auto *t = instance();
+    QJSEngine::setObjectOwnership(t, QJSEngine::CppOwnership);
+    return t;
+}
+
+void TouchTune::setForce(int f)
+{
+    f = qBound(-1, f, 1);
+    if (f == m_force)
+        return;
+    m_force = f;
+    Q_EMIT changed();
+}
+
+bool TouchTune::resample() const
+{
+    return m_force >= 0 ? m_force > 0 : !Session::instance()->mock();
 }

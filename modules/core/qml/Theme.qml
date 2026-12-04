@@ -619,9 +619,10 @@ QtObject {
         // Touch resampling (TouchResampler): finger-following positions are read from the touch
         // reports at (frame time - resampleOffsetMs); false = the newest report. Velocity is unaffected.
         // Off in mock mode (tests, tessera-shot, dev runs): synthetic strokes have no device report
-        // timing, and tests assert the exact position under the finger. EdgeSwipeArea.resample
-        // overrides it per area (the resampling tests turn it on).
-        readonly property bool resample: !Session.mock
+        // timing, and tests assert the exact position under the finger. TESSERA_TOUCH_RESAMPLE=1/0
+        // forces it; tests set TouchTune.force = 1 (and back to -1). EdgeSwipeArea.resample
+        // overrides it per area.
+        readonly property bool resample: TouchTune.resample
         readonly property real resampleOffsetMs: 5
         readonly property real resampleMaxExtrapolationMs: 8
     }

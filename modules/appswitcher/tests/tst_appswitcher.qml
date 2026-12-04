@@ -56,6 +56,7 @@ Item {
             switcher.showIndicator = true     // the pill's own rules (it is off in the shell)
         }
         function cleanup() {
+            TouchTune.force = -1
             switcher.showIndicator = false
             Registry.unregisterObject("homescreen")
             ShellState.reduceMotion = false
@@ -1487,6 +1488,83 @@ Item {
             launchAndSettle(browser)
             var notesId = idOf(notes)
             trace(line(110, 848, data.dx, data.dy, 6), 16, 0)
+            tryCompare(switcher, "mode", "idle", 3000)
+            compare(AppWindowModel.activeWindowId, notesId, "neighbour app")
+        }
+
+        // ---- resampling on (TouchTune.force): the main gestures with uneven report timing. The same
+        // end states as with resampling off; the home gesture's distance / lateral never go back, never
+        // run ahead of the finger and lag it by at most (segment speed x (5 ms + 4 ms of handler delay on a loaded host) + 1 pt).
+        function rsTrace(pts, stepMs, releaseMs) {
+            if (Session.timeoutScale > 1)
+                skip("needs real-time event delivery (finger velocity)")
+            TouchTune.force = 1
+            verify(Theme.edge.resample)
+            var area = findChild(switcher, "homeGesture")
+            verify(area, "home gesture")
+            var x0 = pts[0][0], y0 = pts[0][1]
+            var tot = [-(pts[pts.length - 1][1] - y0), pts[pts.length - 1][0] - x0]
+            var prevRaw = [0, 0], prevShown = [0, 0], tPrev = Date.now(), checked = 0, prevSpeed = [0, 0]
+            mousePress(root, x0, y0)
+            for (var i = 1; i < pts.length; ++i) {
+                var gap = (Array.isArray(stepMs) ? stepMs[i - 1] : stepMs) * (i % 2 ? 0.7 : 1.3)
+                mouseMove(root, pts[i][0], pts[i][1], gap)
+                var now = Date.now()
+                var raw = [-(pts[i][1] - y0), pts[i][0] - x0]
+                var shown = [area.distance, area.lateral]
+                if (area.active) {
+                    for (var a = 0; a < 2; ++a) {
+                        if (Math.abs(tot[a]) < 3)
+                            continue
+                        var sg = tot[a] > 0 ? 1 : -1
+                        // pt/ms; a late event (loaded host) stretches the segment: allow the faster of this and the last
+                        var speed = Math.max(prevSpeed[a], Math.abs(raw[a] - prevRaw[a]) / Math.max(1, now - tPrev))
+                        prevSpeed[a] = Math.abs(raw[a] - prevRaw[a]) / Math.max(1, now - tPrev)
+                        var lag = (raw[a] - shown[a]) * sg
+                        verify(lag >= -1, "ahead of the finger by " + (-lag) + " at move " + i + " axis " + a)
+                        verify(lag <= speed * (Theme.edge.resampleOffsetMs + 4) + 1,
+                               "lag " + lag + " > speed " + speed + " x 9 ms + 1 at move " + i + " axis " + a)
+                        if (checked > 0)
+                            verify((shown[a] - prevShown[a]) * sg >= -0.01, "moved back at move " + i + " axis " + a)
+                    }
+                    prevShown = shown
+                    ++checked
+                }
+                prevRaw = raw
+                tPrev = now
+            }
+            verify(checked > 0, "the gesture was never followed")
+            if (releaseMs === false)
+                return
+            if (releaseMs > 0)
+                wait(releaseMs)
+            mouseRelease(root, pts[pts.length - 1][0], pts[pts.length - 1][1])
+        }
+        function test_resampledGrazeGoesHome() {
+            launchAndSettle(notes)
+            rsTrace([[196, 846], [196, 838], [196, 828]], [16, 16], 8)
+            expectHome("graze")
+        }
+        function test_resampledAngledLongGoesHome() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            rsTrace(angled(196, 848, 300, 30, 16), 14, 0)
+            expectHome("30 deg long")
+        }
+        function test_resampledStopHoldOpensSwitcher() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            rsTrace(line(196, 845, 0, -200, 12), 16, false)
+            wait(150)
+            verify(switcher.paused)
+            mouseRelease(root, 196, 645)
+            tryCompare(switcher, "mode", "switcher")
+        }
+        function test_resampledSideFlickSwitchesToPrevious() {
+            launchAndSettle(notes)
+            launchAndSettle(browser)
+            var notesId = idOf(notes)
+            rsTrace(line(150, 845, 50, 0, 10), 16, 0)
             tryCompare(switcher, "mode", "idle", 3000)
             compare(AppWindowModel.activeWindowId, notesId, "neighbour app")
         }

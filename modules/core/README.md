@@ -133,7 +133,7 @@ ScrollPhysics { id: sp; viewportSize: list.height; maximum: list.contentHeight -
   to items at frame start). Velocity stays the shared VelocityTracker least squares on the RAW
   reports (so the 0.6.1 graze/angle thresholds are unchanged), plus: a still finger that keeps
   repeating its position for `restMs` is at rest. `EdgeSwipeArea` follows the resampled position
-  (`resample`, default `Theme.edge.resample`, off in mock mode so tests keep exact positions; offset and extrapolation bound in `Theme.edge.*`); the
+  (`resample`, default `Theme.edge.resample`, off in mock mode so tests keep exact positions; `TESSERA_TOUCH_RESAMPLE=1/0` or the `TouchTune.force` singleton (tests: 1, then -1) override it, and the appswitcher, notifications, controlcenter and lockscreen suites run their main gestures that way (`test_resampled*`); offset and extrapolation bound in `Theme.edge.*`); the
   release point is always the last raw report. Users: EdgeSwipeArea (home / app switcher,
   notification and control centre pulls, lock screen unlock). Pagers with their own DragHandler
   (home pages, folder) still follow `translation` unresampled.
