@@ -1,13 +1,28 @@
 # Vera
 
-A FOSS, iOS-inspired mobile shell for postmarketOS: a single Qt 6 process that
-is both the Wayland compositor and the phone UI. First target: Fairphone 4.
+**A free, open-source alternative to iOS.** Vera is a complete phone OS, with a
+polished home screen, lock screen, Control Center, notifications, keyboard and
+its own apps, that you can install on phones supported by postmarketOS. First
+target: Fairphone 4.
+
+Under the hood, a single Qt 6 process is both the Wayland compositor and the phone
+UI. Desktop Linux apps run as regular apps through AppImages.
 
 <p align="center">
   <img src="docs/screens/hero.png" width="100%"
        alt="Vera's Lock Screen, Home Screen, Control Center, Settings and Weather">
 </p>
 <p align="center"><sub>Lock Screen · Home Screen · Control Center · Settings · Weather, rendered by Vera at the Fairphone 4's resolution</sub></p>
+
+## See it in action
+
+<p align="center">
+  <a href="https://www.youtube.com/shorts/BeeHGuHVou8">
+    <img src="https://img.youtube.com/vi/BeeHGuHVou8/hqdefault.jpg" width="320"
+         alt="Video: Vera in action">
+  </a>
+</p>
+<p align="center"><sub><a href="https://www.youtube.com/shorts/BeeHGuHVou8">Watch Vera in action (YouTube)</a></sub></p>
 
 Grab a flashable image from [Releases](../../releases).
 
