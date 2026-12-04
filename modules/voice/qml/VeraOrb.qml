@@ -13,7 +13,7 @@ Item {
     property string phase: "idle"
     property real level: 0               // 0..1 microphone level
     readonly property bool animated: !ShellState.reduceMotion && phase !== "idle"
-    readonly property real coreSize: 52
+    readonly property real coreSize: 60
     // Spring-driven state, exposed for tests and screenshots.
     readonly property real swell: swellSpring.value
     readonly property real size: sizeSpring.value
