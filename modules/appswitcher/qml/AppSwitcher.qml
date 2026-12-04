@@ -1102,12 +1102,17 @@ Item {
     // and pt/s. Values marked (est.) in the spec are to be tuned on the phone.
     readonly property QtObject tune: QtObject {
         readonly property real classifyDistance: 10   // direction decided after this much travel
-        readonly property real quickCone: 1.0         // quick switch: |l| >= cone x up (45 degrees)
+        readonly property real quickCone: 1.73        // quick switch: |l| >= 1.73 x up (under 30 degrees above horizontal; steeper is home)
         readonly property real quickMaxUp: 50         // ... and less than this far up
         readonly property real quickMinLateral: 5     // a move straight down is no quick switch
         readonly property real homeMinVelocity: 100   // home: moving up at least this fast,
         readonly property real homeMinProjection: 120 // ... coming to rest at least this far up,
         readonly property real homeMinDistance: 24    // ... after at least this much travel
+        // A light graze (the fingertip touches the strip or the bezel and flicks up, 8-24 pt of
+        // contact): at least this fast it goes home from this far up, whatever the projection rule
+        // says. A slower short drag (a tap that drifted, a hesitation) still resumes the app.
+        readonly property real grazeMinVelocity: 250
+        readonly property real grazeMinDistance: 8
         readonly property real backVelocity: -250     // moving down this fast: back into the app
         readonly property real switcherMaxSpeed: 100  // still finger (not armed): switcher ...
         readonly property real switcherMinDistance: 110 // ... from this far up
@@ -1118,7 +1123,7 @@ Item {
         readonly property real quickMinOffset: 16     // ... and moved this far
         readonly property real quickMinVelocity: 300  // ... or flicked this fast
         readonly property real arcMinVelocity: 300    // arc switch: sideways at least this fast,
-        readonly property real arcVelocityRatio: 0.7  // ... and at least 0.7 x the upward speed,
+        readonly property real arcVelocityRatio: 1.2  // ... and at least 1.2 x the upward speed (a 45 degree stroke is home),
         readonly property real arcCommitFraction: 0.4 // ... projected past 0.4 W
         readonly property real homeAgainProjection: 80 // home screen: flick projected this far up
         readonly property real lateTrack: 0.8         // card follows at this rate once shrunk to 0.62
@@ -1302,6 +1307,11 @@ Item {
     property var gOrigin2: null
     property real pauseLat: 0
 
+    // A light graze: a quick, mostly upward flick that lifted after a few points of travel.
+    function isGraze(dd: real, lat: real, v: real): bool {
+        return dd >= tune.grazeMinDistance && v >= tune.grazeMinVelocity && Math.abs(lat) <= dd
+    }
+
     // Classification at tune.classifyDistance: sideways along the bottom (at
     // least 45 degrees off vertical, low) is a quick switch, the rest is "up".
     function isSideways(dd: real, lat: real): bool {
@@ -1360,7 +1370,14 @@ Item {
             return
         }
         if (kind === "undecided") {
-            resume(id, undefined)
+            // Claimed (6 pt) but released before the direction was decided: a light graze when it
+            // was a quick upward flick, else a tap that drifted.
+            if (isGraze(gesture.distance, gesture.lateral, v)) {
+                dropStack()
+                zoomHome(id, true, undefined)
+            } else {
+                resume(id, undefined)
+            }
             return
         }
         if (kind === "quick") {
@@ -1416,8 +1433,8 @@ Item {
         if (v <= tune.backVelocity) {
             if (!keepStack) dropStack()
             resume(id, vel)
-        } else if (v >= tune.homeMinVelocity && Motion.project(dd, v, 0.998) >= tune.homeMinProjection
-                   && dd >= tune.homeMinDistance) {
+        } else if ((v >= tune.homeMinVelocity && Motion.project(dd, v, 0.998) >= tune.homeMinProjection
+                    && dd >= tune.homeMinDistance) || isGraze(dd, gesture.lateral - base.lat, v)) {
             dropStack()
             zoomHome(id, true, vel)
         } else if (Math.abs(v) < tune.switcherMaxSpeed && dd >= tune.switcherMinDistance) {
@@ -1527,8 +1544,9 @@ Item {
         }
         if (mode === "switcher")
             return                      // armed: the switcher stays open
-        if (kind === "hhome" && v >= tune.homeMinVelocity
-                && Motion.project(gesture.distance, v, 0.998) >= tune.homeAgainProjection) {
+        if ((kind === "hhome" && v >= tune.homeMinVelocity
+                && Motion.project(gesture.distance, v, 0.998) >= tune.homeAgainProjection)
+                || ((kind === "hundecided" || kind === "hhome") && isGraze(gesture.distance, gesture.lateral, v))) {
             // Home pressed while home: close a folder / the app library / edit
             // mode, else back to the first page (ShellState.goHome does that).
             finishIdle()
@@ -1730,6 +1748,9 @@ Item {
     // 60 pt and comes back on any touch there. Fades with the card while a
     // gesture runs and is hidden in the switcher and on the home screen.
     property bool appFullscreen: ShellState.appFullscreen   // overridable (tests, previews)
+    // Vera does not draw the bar (it clutters apps); the bottom strip still takes the gesture and
+    // touches there still warm the cards. The pill and its rules below stay for showIndicator.
+    property bool showIndicator: false
     property int indicatorHideMs: 3000
     property bool _indicatorRevealed: true
     onAppFullscreenChanged: revealIndicator()
@@ -1789,8 +1810,8 @@ Item {
         }
         property real fsOpacity: !root.appFullscreen || root._indicatorRevealed ? 1 : 0
         Behavior on fsOpacity { NumberAnimation { duration: Math.round(300 * Motion.timeScale) } }
-        visible: !ShellState.locked && ShellState.appVisible && root.mode !== "switcher" && !root.paused
-                 && opacity > 0.01
+        visible: root.showIndicator && !ShellState.locked && ShellState.appVisible && root.mode !== "switcher"
+                 && !root.paused && opacity > 0.01
         width: 134
         height: 5
         radius: 2.5

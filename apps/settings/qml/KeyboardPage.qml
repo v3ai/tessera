@@ -52,7 +52,7 @@ Page {
                 objectName: "kb-haptics"
                 title: "Keyboard Haptics"
                 showSwitch: true
-                checked: PrefsStore.value("keyboard.haptics", true, PrefsStore.revision)
+                checked: PrefsStore.value("keyboard.haptics", false, PrefsStore.revision)
                 onToggled: (on) => PrefsStore.setValue("keyboard.haptics", on)
             }
         }

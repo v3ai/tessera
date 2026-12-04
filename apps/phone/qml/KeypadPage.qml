@@ -18,7 +18,7 @@ Item {
     // The number stays on screen until the call screen covers it.
     property bool clearWhenCovered: false
 
-    // Digit and delete ticks follow Settings > Keyboard > Keyboard Haptics (default on).
+    // Digit and delete ticks follow Settings > Keyboard > Keyboard Haptics (default off).
     function _keyTick() {
         if (KitSettings.keyboardHaptics)
             KitHaptics.selection()

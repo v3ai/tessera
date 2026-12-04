@@ -7,6 +7,7 @@
 #include <QTest>
 #include <QTransform>
 
+#include "cameralog.h"
 #include "camerasources.h"
 #include "gstruntime.h"
 #include "pipelinecamera.h"
@@ -348,6 +349,58 @@ private Q_SLOTS:
         QCOMPARE(out.size(), QSize(20, 40));
         QCOMPARE(QColor(out.pixel(10, 1)).red(), 255);      // the left band is now on top
         QCOMPARE(QColor(out.pixel(10, 38)).red(), 0);
+    }
+
+    // GStreamer's wording means nothing to a user: the screen says what to do instead.
+    void friendlyError_data()
+    {
+        QTest::addColumn<QString>("raw");
+        QTest::addColumn<QString>("detail");
+        QTest::addColumn<QString>("contains");
+        QTest::newRow("internal") << "Internal data stream error." << "gst-stream-error-quark 1; reason not-negotiated (-4)"
+                                  << "could not be set up";
+        QTest::newRow("not negotiated") << "The camera cannot stream 1920x1080" << "" << "The camera cannot stream";
+        QTest::newRow("busy") << "Camera 'x' is already in use." << "" << "in use by another app";
+        QTest::newRow("permission") << "Could not open: Permission denied" << "" << "not allowed";
+        QTest::newRow("silent") << "No picture from the camera within 6 s" << "" << "did not send a picture";
+        QTest::newRow("unknown") << "Something odd" << "" << "Something odd";
+    }
+    void friendlyError()
+    {
+        QFETCH(QString, raw);
+        QFETCH(QString, detail);
+        QFETCH(QString, contains);
+        const QString text = CameraSources::friendlyError(raw, detail);
+        QVERIFY2(text.contains(contains), qPrintable(text));
+        QVERIFY(!text.contains(QLatin1String("Internal data")));
+    }
+
+    // The shareable log: "tessera.camera" lines land in the file, other categories do not, and
+    // TESSERA_CAMERA_LOG_FILE=0 means no file at all.
+    void logFile()
+    {
+        qputenv("TESSERA_CAMERA_LOG_FILE", "0");
+        QCOMPARE(cameralog::defaultPath(), QString());
+        qunsetenv("TESSERA_CAMERA_LOG_FILE");
+        QVERIFY(cameralog::path().isEmpty());     // nothing is written before enable()
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("state/camera.log"));
+        QVERIFY(cameralog::enable(file));
+        QCOMPARE(cameralog::path(), file);
+        qCInfo(lcCamera, "attempt full 3996x2256: libcamerasrc ! test-line");
+        qCInfo(lcCamera, "bus error from vsrc: Internal data stream error. [gst-stream-error-quark 1]");
+        QLoggingCategory other("some.other.category", QtInfoMsg);
+        qCInfo(other, "not for the camera log");
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(f.readAll());
+        QVERIFY(text.contains(QLatin1String("test-line")));
+        QVERIFY(text.contains(QLatin1String("info tessera.camera: bus error")));
+        QVERIFY(!text.contains(QLatin1String("not for the camera log")));
+        QVERIFY(qEnvironmentVariable("LIBCAMERA_LOG_FILE").endsWith(QLatin1String("state/camera-libcamera.log")));
+        qunsetenv("LIBCAMERA_LOG_FILE");
+        qunsetenv("GST_DEBUG_FILE");
     }
 };
 

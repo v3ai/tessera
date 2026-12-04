@@ -158,3 +158,12 @@ clip layer and stay visible at opacity 0.001, so the offscreen textures exist be
 moved and the first gesture frames only move them. The hero keeps a full-size texture while it is
 larger than 0.45 so the zoom does not re-allocate it at every scale bucket. No effect on the software
 renderer.
+
+## Bottom swipe tuning (grazes and angles)
+
+- Graze: a quick upward flick that lifts after >= `tune.grazeMinDistance` (8 pt) at >= `tune.grazeMinVelocity`
+  (250 pt/s) goes home (or "home again" on the home screen), even undecided (< 10 pt) or short of
+  `homeMinDistance`. Slower short drags and taps resume the app.
+- Angle: only a stroke under 30 degrees above horizontal is a quick switch (`tune.quickCone` 1.73 = |lateral| >= 1.73 x up);
+  everything steeper is home (the late zone accepts 45 degrees off vertical, `Theme.edge.lateSideRatio` 1.0).
+  An arc switch needs sideways velocity >= 1.2 x the upward one (`tune.arcVelocityRatio`), so a 45 degree thumb swipe is home.

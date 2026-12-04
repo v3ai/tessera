@@ -9,7 +9,7 @@ of what was just captured. Original work; built on Tessera.Kit.
   pipeline on libcamera (then PipeWire) for phone cameras, Qt Multimedia for a plain webcam, each the
   other's fallback. Raw camera-subsystem V4L2 nodes are never opened. While a camera starts (or waits
   for a busy one) a spinner shows; when nothing works the screen says "Camera unavailable" with the
-  GStreamer / libcamera / Qt message, its debug detail and a **Retry** button (`cameraRetry`); with no
+  message in plain words (`CameraSources.friendlyError`; the raw GStreamer / libcamera / Qt text and its debug detail stay in a small line below, and the log file path is shown), and a **Retry** button (`cameraRetry`); with no
   camera at all it says "No camera available". The shutter is disabled meanwhile.
 * Modes carousel `VIDEO  PHOTO` (Photo is the launch mode; Video sits to its left): swipe the
   viewfinder (or the labels) horizontally, or tap a label. Labels are content-sized and fade at the
@@ -122,6 +122,8 @@ attempt after 0.5, 1, 2 and 4 s; a stream that dies after it ran is restarted tw
 `failed` and `errorString` / `errorDetail` / `attemptLog` say why. Going out of front and back, or
 Retry, starts over. The attempt that worked is reused after a recording and after a suspend.
 
+**Frames**: the buffer's own `GstVideoMeta` strides / offsets are used when present (padded libcamera lines would otherwise shear the picture and put YUV chroma on the wrong rows), and the caps' `colorimetry` sets the Qt colour matrix (BT.601 / 709 / 2020).
+
 **Logs**: category `tessera.camera` (info, on by default) has every GStreamer device with its caps,
 the backend decision, each attempt's full pipeline description, every bus error with domain, code
 and debug string, and what was retried. `TESSERA_CAMERA_PIPELINE=test-unnegotiated` (and
@@ -149,6 +151,62 @@ software is not installed ..." (no GStreamer or no `libcamerasrc`), or, when the
 nodes are there but libcamera lists no camera, "The camera hardware is there, but the system cannot
 drive it yet: libcamera finds no supported sensor. This needs camera support in the device’s
 kernel."
+
+## Diagnosing on the phone
+
+When the picture is wrong (green, dark, sheared) or the screen says "Camera unavailable", the app
+writes what it did to `~/.local/state/tessera/camera.log` (`tessera.camera` lines: devices, every
+pipeline, every bus error with its debug string), plus `camera-libcamera.log` (libcamera at INFO:
+the tuning file it picked, sensor helper warnings, the software ISP / IPA lines) and
+`camera-gst.log` (GStreamer warnings) beside it. Nothing is written in mock mode or tests;
+`TESSERA_CAMERA_LOG_FILE=0` turns it off, `=<path>` moves it. Open the Camera app once (let it fail
+or show the green picture), close it, then paste the output of this into the Bash app. Close the
+Camera app first: a second client gets "already in use".
+
+```sh
+# 1. versions and packages
+apk info -v | grep -E '^(libcamera|linux-postmarketos|gst-plugins-base|gstreamer|pipewire|qt6-qtmultimedia|tessera-app-camera)-[0-9]'
+apk info -e libcamera libcamera-ipa libcamera-gstreamer libcamera-tools pipewire-spa-libcamera
+ls /usr/lib/libcamera/ipa /usr/lib/libcamera 2>&1 | head -20
+ls /usr/share/libcamera/ipa/simple /etc/libcamera/ipa/simple 2>&1
+# 2. what libcamera sees, and its own log of the software ISP / tuning file
+cam -l
+LIBCAMERA_LOG_LEVELS='*:INFO' cam -c1 --capture=5 --file=/tmp/f-#.bin 2>&1 | grep -i -E 'tuning|helper|ipa|softwareisp|debayer|gpu|egl|format|error|warn' | head -40
+ls -l /tmp/f-*.bin | head -3
+# 3. GStreamer: element present, and a frame through the same path the app uses
+gst-inspect-1.0 libcamerasrc | head -8
+GST_DEBUG=2 gst-launch-1.0 -e libcamerasrc num-buffers=10 ! videoconvert ! jpegenc ! multifilesink location=/tmp/g-%d.jpg 2>&1 | tail -25
+GST_DEBUG=2 gst-launch-1.0 libcamerasrc num-buffers=10 ! videoconvert ! fakesink 2>&1 | tail -15
+# 4. what the app logged
+tail -n 80 ~/.local/state/tessera/camera.log
+tail -n 60 ~/.local/state/tessera/camera-libcamera.log
+tail -n 30 ~/.local/state/tessera/camera-gst.log
+journalctl --user -b --no-pager | grep -i -E 'camera|libcamera' | tail -50
+# 5. the kernel side and device access
+dmesg 2>/dev/null | grep -i -E 'camss|imx5|cci' | tail -20
+ls -l /dev/media* /dev/video* /dev/udmabuf /dev/dri/renderD* 2>&1; id
+# or all of it at once, with frames to look at:
+sh /usr/share/tessera/camera/fp4-camera-check.sh
+```
+
+What the answers tell:
+
+* `cam -l` empty or the `ipa` directory missing: libcamera or its IPA module is not installed or
+  does not load; the picture then has no white balance or black level (green, dark).
+* In `camera-libcamera.log`: `Configuration file 'imx582.yaml' not found ... falling back to
+  'uncalibrated.yaml'` and a missing camera sensor helper mean the software ISP runs with a guessed
+  black level / gain model and no colour matrix: expect a green or flat picture (the likely cause,
+  see "Fairphone 4"). `Using tuning file` with a sensor name means a tuning file was found.
+* A `cam` frame that is fine but the `gst-launch` JPEG green: the problem is between libcamerasrc
+  and the app (format, stride). Both green: it is libcamera's software ISP (tuning). Open
+  `/tmp/g-*.jpg` to see.
+* `Internal data stream error` / `not-negotiated` in `camera.log`: which attempt (size, format)
+  libcamerasrc refused, and libcamera's reason in `camera-libcamera.log`.
+
+Experiments worth one line each (set in the Bash app, then start `tessera-app-camera` there):
+`LIBCAMERA_SIMPLE_TUNING_FILE=/path/x.yaml` (libcamera reads `LIBCAMERA_<IPA name>_TUNING_FILE`,
+then `/etc/libcamera/ipa/simple/<sensor>.yaml`, then `/usr/share/libcamera/ipa/simple/`, then
+`uncalibrated.yaml`) and `LIBCAMERA_LOG_LEVELS='*:DEBUG'`.
 
 ## Fairphone 4: the camera stack (checked December 2026)
 
@@ -179,6 +237,23 @@ missing. It is missing in *mainline*; the device kernel is the FP4 mainlining tr
   CPU otherwise. There is no sensor helper, static properties entry or tuning file for imx582 /
   imx576: libcamera warns, uses `uncalibrated.yaml` (auto black level, AWB, AGC; no colour
   matrix) and steps the gain as a plain code. Usable, untuned.
+* **Green picture (reported on 0.6.0, not yet confirmed on the device).** The most likely cause
+  is that untuned software ISP: libcamera has no `CameraSensorHelper` for imx582 / imx576 (the list
+  in `src/ipa/libipa/camera_sensor_helper.cpp` has imx214 ... imx708 but neither), so the black
+  level and gain model are guessed, and `uncalibrated.yaml` has no colour matrix; libcamera's
+  own developers see "a heavy green tint" with it on other sensors (OV2740,
+  https://patchwork.libcamera.org/api/patches/26239/comments/; background in the FOSDEM 2026 talk
+  "Raw to Real and Green to Great", https://fosdem.org/2026/schedule/event/libcamera-tuning). Fixing
+  it needs a tuning file (black level, CCM) for imx582 / imx576 and sensor helpers upstream or in
+  pmaports; this app cannot make that up without the device (a guessed matrix would only move the
+  cast). Other causes the app side could have are handled: frame strides from `GstVideoMeta`,
+  the colour matrix from the caps. A missing IPA module gives the same symptom, which is what the
+  diagnostics above separate. Tuning-file lookup, from libcamera's `ipa_proxy.cpp`:
+  `LIBCAMERA_SIMPLE_TUNING_FILE`, then `/etc/libcamera/ipa/simple/<sensor>.yaml`, then
+  `/usr/share/libcamera/ipa/simple/`, then `uncalibrated.yaml`.
+* **"Internal data stream error"** is GStreamer's wording for a failed source element (here
+  libcamerasrc not negotiating or the camera stopping); the screen now says what happened in plain
+  words and the log has the element, domain, code and debug string.
 * Evidence from the phone so far: face enrolment showed the front camera's picture (dark and
   turned, fixed in `tessera-faced` since), and this app got as far as libcamera's stream errors
   in 0.2.1. So sensors, CAMSS and the software ISP do run on the shipped kernel. What has not

@@ -12,6 +12,7 @@
 #include <QSaveFile>
 #include <QThread>
 #include <QThreadPool>
+#include <algorithm>
 #include <QVideoFrameFormat>
 #include <memory>
 
@@ -186,6 +187,34 @@ Layout layoutFor(QVideoFrameFormat::PixelFormat f, int w, int h)
     return l;
 }
 
+// The buffer's own plane offsets and strides when it carries a GstVideoMeta (libcamera frames can
+// have padded lines; the default layout would shear the picture). Keeps `l` when there is none.
+void applyVideoMeta(Layout &l, const Buffer *constBuffer)
+{
+    const Api *a = api();
+    Buffer *buffer = const_cast<Buffer *>(constBuffer);
+    const VideoMetaMirror *m = a && a->bufferGetVideoMeta && buffer ? a->bufferGetVideoMeta(buffer) : nullptr;
+    if (!m || int(m->nPlanes) != l.planes)
+        return;
+    Layout n = l;
+    for (int i = 0; i < l.planes; ++i) {
+        if (m->stride[i] < l.stride[i] && i == 0)
+            return;                                   // narrower than the picture: not believable
+        if (m->stride[i] <= 0)
+            return;
+        const int rows = l.stride[i] > 0 ? l.size[i] / l.stride[i] : 0;
+        n.stride[i] = m->stride[i];
+        n.offset[i] = int(m->offset[i]);
+        n.size[i] = n.stride[i] * rows;
+    }
+    n.total = 0;
+    for (int i = 0; i < n.planes; ++i)
+        n.total = std::max(n.total, n.offset[i] + n.size[i]);
+    if (n.stride[0] != l.stride[0] || n.offset[1] != l.offset[1])
+        qCInfo(lcCamera, "frame layout from the buffer: stride %d (default %d)", n.stride[0], l.stride[0]);
+    l = n;
+}
+
 // A frame that maps the GStreamer buffer in place (no copy); holds the sample until it is gone.
 class SampleBuffer : public QAbstractVideoBuffer
 {
@@ -258,8 +287,24 @@ QVideoFrame frameFromSample(Sample *sample)
         a->miniObjectUnref(sample);
         return QVideoFrame();
     }
-    const QVideoFrameFormat format(QSize(w, h), pf);
-    return QVideoFrame(std::make_unique<SampleBuffer>(sample, format, layoutFor(pf, w, h)));
+    QVideoFrameFormat format(QSize(w, h), pf);
+    // The colour matrix the converter used (videoconvert picks BT.709 for HD, BT.601 for SD):
+    // Qt would otherwise guess, and a wrong matrix tints the picture.
+    if (const char *cm = s ? a->structureGetString(s, "colorimetry") : nullptr) {
+        const QByteArray c(cm);
+        // Named ("bt709") or numeric "range:matrix:transfer:primaries" (matrix 3 = BT.709, 4 = BT.601, 6 = BT.2020).
+        const QList<QByteArray> parts = c.split(':');
+        const int matrix = parts.size() == 4 ? parts.at(1).toInt() : 0;
+        if (c.startsWith("bt709") || matrix == 3)
+            format.setColorSpace(QVideoFrameFormat::ColorSpace_BT709);
+        else if (c.startsWith("bt601") || c.startsWith("smpte170m") || matrix == 4)
+            format.setColorSpace(QVideoFrameFormat::ColorSpace_BT601);
+        else if (c.startsWith("bt2020") || matrix == 6)
+            format.setColorSpace(QVideoFrameFormat::ColorSpace_BT2020);
+    }
+    Layout layout = layoutFor(pf, w, h);
+    applyVideoMeta(layout, a->sampleGetBuffer(sample));
+    return QVideoFrame(std::make_unique<SampleBuffer>(sample, format, layout));
 }
 
 } // namespace

@@ -439,6 +439,29 @@ TestCase {
         root().endSearch()
     }
 
+    // Developer > Show Touches writes developer.showTouches; the search finds it.
+    function test_developerShowTouches() {
+        start()
+        const p = open("developer")
+        compare(PrefsStore.value("developer.showTouches", false), false)
+        tapSwitch(p, "showTouchesRow")
+        compare(PrefsStore.value("developer.showTouches"), true)
+        tapSwitch(p, "showTouchesRow")
+        compare(PrefsStore.value("developer.showTouches"), false)
+        PrefsStore.setValue("developer.showTouches", false)
+        nav.pop()
+        tryCompare(nav, "depth", 1, 3000)
+        mouseClick(findChild(nav, "searchField"))
+        tryCompare(root(), "searchView", true)
+        for (const c of "touches")
+            keyClick(c)
+        tryCompare(root(), "query", "touches")
+        const hit = root().results.find(r => r.title === "Show Touches")
+        verify(hit)
+        compare(hit.row, "showTouchesRow")
+        root().endSearch()
+    }
+
     // Downloaded Apps: the installed AppImages with version and size; swiping one deletes it.
     function test_downloadedAppsListsAndDeletes() {
         AppImageService.mockReset()
@@ -1020,15 +1043,15 @@ TestCase {
         compare(sw(k, "kb-autoCorrection").checked, true)
         tapSwitch(k, "kb-autoCorrection")
         compare(PrefsStore.value("keyboard.autoCorrection"), false)
-        compare(sw(k, "kb-haptics").checked, true)          // on by default
+        compare(sw(k, "kb-haptics").checked, false)         // off by default
         tapSwitch(k, "kb-haptics")
-        compare(PrefsStore.value("keyboard.haptics"), false)
+        compare(PrefsStore.value("keyboard.haptics"), true)
         nav.pop()
         tryCompare(nav, "depth", 2, 3000)
         const s = open("sound")
-        compare(sw(s, "keyboardHaptics").checked, false)    // the same key
+        compare(sw(s, "keyboardHaptics").checked, true)     // the same key
         tapSwitch(s, "keyboardHaptics")
-        compare(PrefsStore.value("keyboard.haptics"), true)
+        compare(PrefsStore.value("keyboard.haptics"), false)
         PrefsStore.remove("keyboard")
     }
 

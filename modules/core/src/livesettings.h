@@ -47,6 +47,8 @@ class LiveSettings : public QObject
     Q_PROPERTY(QString blurQuality READ blurQuality NOTIFY blurQualityChanged)
     // developer.perfOverlay: the on-screen frame-time / GPU pill (Tessera.Osd PerfOverlay), default off.
     Q_PROPERTY(bool perfOverlay READ perfOverlay NOTIFY perfOverlayChanged)
+    // developer.showTouches: draw a ring under every touch (TouchVisualizer), default off. TESSERA_SHOW_TOUCHES still works.
+    Q_PROPERTY(bool showTouches READ showTouches NOTIFY showTouchesChanged)
     // accessibility.* display options (foundations spec 9)
     Q_PROPERTY(bool increaseContrast READ increaseContrast NOTIFY increaseContrastChanged)
     Q_PROPERTY(bool buttonShapes READ buttonShapes NOTIFY accessibilityOptionsChanged)
@@ -109,6 +111,7 @@ public:
     bool reduceTransparency() const { return m_reduceTransparency; }
     QString blurQuality() const { return m_blurQuality; }
     bool perfOverlay() const { return m_perfOverlay; }
+    bool showTouches() const { return m_showTouches; }
     bool increaseContrast() const { return m_increaseContrast; }
     bool buttonShapes() const { return m_buttonShapes; }
     bool onOffLabels() const { return m_onOffLabels; }
@@ -171,6 +174,7 @@ Q_SIGNALS:
     void reduceTransparencyChanged();
     void blurQualityChanged();
     void perfOverlayChanged();
+    void showTouchesChanged();
     void increaseContrastChanged();
     void accessibilityOptionsChanged();
     void accentChanged();
@@ -197,6 +201,7 @@ private:
     bool m_reduceTransparency = false;
     QString m_blurQuality = QStringLiteral("efficient");
     bool m_perfOverlay = false;
+    bool m_showTouches = false;
     bool m_increaseContrast = false;
     bool m_buttonShapes = false;
     bool m_onOffLabels = false;

@@ -204,6 +204,15 @@ TestCase {
         Backdrops.underlay = under
     }
 
+    // developer.showTouches: off by default, live.
+    function test_show_touches() {
+        compare(LiveSettings.showTouches, false)
+        ExternalSettings.writeJson("developer.showTouches", true)
+        tryCompare(LiveSettings, "showTouches", true, within)
+        ExternalSettings.writeJson("developer.showTouches", false)
+        tryCompare(LiveSettings, "showTouches", false, within)
+    }
+
     // developer.perfOverlay: off by default, live.
     function test_perf_overlay() {
         compare(LiveSettings.perfOverlay, false)
