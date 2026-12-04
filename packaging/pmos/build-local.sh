@@ -15,7 +15,7 @@
 # AppImage runtime (tessera-appimage-runtime, what tessera-appimage depends on): set
 # TESSERA_APPIMAGE_RUNTIME_TARBALL=/path/to/runtime.tar.zst (made by
 # packaging/appimage-runtime/build-runtime.sh --arch arm64) to stage and build it from that file
-# instead of downloading the release asset named in its APKBUILD.
+# instead of downloading the release asset named in its APKBUILD (it is always built).
 #
 # Results land in $(pmbootstrap config work)/packages/ and are used by
 # `pmbootstrap install` automatically. Never run two pmbootstrap commands at once.
@@ -33,16 +33,23 @@ ver="$(sed -n 's/^pkgver=//p' "$here/tessera/APKBUILD")"
 tmp="$aports/temp"
 
 mkdir -p "$tmp/tessera" "$tmp/postmarketos-ui-tessera"
-pkgs="tessera postmarketos-ui-tessera"
+# tessera-appimage-runtime is staged with the rest (postmarketos-ui-tessera needs it through
+# tessera-appimage); abuild downloads its tarball from the release named in its APKBUILD.
+rtver="$(sed -n 's/^pkgver=//p' "$here/tessera-appimage-runtime/APKBUILD")"
+mkdir -p "$tmp/tessera-appimage-runtime"
+cp -L "$here"/tessera-appimage-runtime/* "$tmp/tessera-appimage-runtime/"
+pkgs="tessera-appimage-runtime tessera postmarketos-ui-tessera"
 if [ -n "${TESSERA_APPIMAGE_RUNTIME_TARBALL:-}" ]; then
-    rtver="$(sed -n 's/^pkgver=//p' "$here/tessera-appimage-runtime/APKBUILD")"
-    mkdir -p "$tmp/tessera-appimage-runtime"
-    cp -L "$here"/tessera-appimage-runtime/* "$tmp/tessera-appimage-runtime/"
-    # abuild takes a source from the distfiles cache when a file of that name is there.
+    # abuild takes a source from the distfiles cache when a file of that name is there. The
+    # cache belongs to pmbootstrap's build user (uid 12345), hence sudo when cp is refused.
     cache="$($pmb config work)/cache_distfiles"
-    cp "$TESSERA_APPIMAGE_RUNTIME_TARBALL" "$cache/tessera-appimage-runtime-$rtver-aarch64.tar.zst"
-    pkgs="tessera-appimage-runtime $pkgs"
-    echo "staged the AppImage runtime from $TESSERA_APPIMAGE_RUNTIME_TARBALL"
+    dest="$cache/tessera-appimage-runtime-$rtver-aarch64.tar.zst"
+    if cp "$TESSERA_APPIMAGE_RUNTIME_TARBALL" "$dest" 2>/dev/null ||
+       sudo install -m644 -o 12345 -g 12345 "$TESSERA_APPIMAGE_RUNTIME_TARBALL" "$dest"; then
+        echo "staged the AppImage runtime from $TESSERA_APPIMAGE_RUNTIME_TARBALL"
+    else
+        echo "could not stage $TESSERA_APPIMAGE_RUNTIME_TARBALL: abuild downloads it instead"
+    fi
 fi
 git -C "$root" archive --format=tar.gz --prefix="tessera-$ver/" \
     -o "$tmp/tessera/tessera-$ver.tar.gz" "$rev"
