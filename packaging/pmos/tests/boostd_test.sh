@@ -15,7 +15,15 @@ check() { # name, expected, actual
 }
 ${CC:-cc} -std=gnu11 -O2 -Wall -Wextra -Werror -o "$tmp/boostd" "$src" || { echo "FAIL: build"; exit 1; }
 
-pyexe="$(readlink -f "$(command -v python3)")" me="$(id -u)"
+me="$(id -u)"
+# The exe the daemon will see for a python client: read it the way the daemon does, from another
+# process (under QEMU user-mode emulation, as in the aarch64 package build, that is the emulator).
+python3 -I -c 'import time; time.sleep(30)' &
+probe=$!
+n=0
+while [ ! -e "/proc/$probe/exe" ] && [ $n -lt 40 ]; do sleep 0.05; n=$((n + 1)); done
+pyexe="$(readlink "/proc/$probe/exe")"
+kill "$probe" 2>/dev/null; wait "$probe" 2>/dev/null
 cg="$tmp/cg" dev="$tmp/dev" sock="$tmp/boost.sock" state="$tmp/state"
 tree() {
     rm -rf "$cg" "$dev" "$state"
