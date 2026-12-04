@@ -62,7 +62,7 @@ build() {
 	SHERPA_ONNXRUNTIME_INCLUDE_DIR=/usr/include/onnxruntime \
 	SHERPA_ONNXRUNTIME_LIB_DIR=/usr/lib \
 	cmake -G Ninja -B build \
-		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_BUILD_TYPE=MinSizeRel \
 		-DCMAKE_INSTALL_PREFIX=/usr \
 		-DCMAKE_INSTALL_LIBDIR=lib \
 		-DBUILD_SHARED_LIBS=ON \
