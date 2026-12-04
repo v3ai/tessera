@@ -160,7 +160,7 @@ Item {
             ShellState.keyboardVisible = true
             verify(slotZ("appswitcher") > slotZ("keyboard"))
             var indicator = findChild(findChild(shell, "slot.appswitcher").item, "homeIndicator")
-            verify(indicator.visible)
+            verify(!indicator.visible)                     // the bar is not drawn; its strip still works
             // Keys above the edge strip still get their taps ...
             mouseClick(root, 196, 700)
             compare(keys.clicks, 1)

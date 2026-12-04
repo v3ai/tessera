@@ -1730,6 +1730,9 @@ Item {
     // 60 pt and comes back on any touch there. Fades with the card while a
     // gesture runs and is hidden in the switcher and on the home screen.
     property bool appFullscreen: ShellState.appFullscreen   // overridable (tests, previews)
+    // Vera does not draw the bar (it clutters apps); the bottom strip still takes the gesture and
+    // touches there still warm the cards. The pill and its rules below stay for showIndicator.
+    property bool showIndicator: false
     property int indicatorHideMs: 3000
     property bool _indicatorRevealed: true
     onAppFullscreenChanged: revealIndicator()
@@ -1789,8 +1792,8 @@ Item {
         }
         property real fsOpacity: !root.appFullscreen || root._indicatorRevealed ? 1 : 0
         Behavior on fsOpacity { NumberAnimation { duration: Math.round(300 * Motion.timeScale) } }
-        visible: !ShellState.locked && ShellState.appVisible && root.mode !== "switcher" && !root.paused
-                 && opacity > 0.01
+        visible: root.showIndicator && !ShellState.locked && ShellState.appVisible && root.mode !== "switcher"
+                 && !root.paused && opacity > 0.01
         width: 134
         height: 5
         radius: 2.5

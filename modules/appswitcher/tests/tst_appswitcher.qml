@@ -53,8 +53,10 @@ Item {
             AppWindowModel.closeAll()
             tryCompare(switcher, "mode", "idle")
             Registry.unregisterObject("homescreen")
+            switcher.showIndicator = true     // the pill's own rules (it is off in the shell)
         }
         function cleanup() {
+            switcher.showIndicator = false
             Registry.unregisterObject("homescreen")
             ShellState.reduceMotion = false
             ShellState.reset()
@@ -175,6 +177,21 @@ Item {
                 compare(c[i].cardW, Theme.screenWidth)
                 compare(c[i].cardH, Theme.screenHeight)
             }
+        }
+
+        // The bar is not drawn by default, but the bottom strip still takes the home swipe.
+        function test_noIndicatorByDefaultButSwipeGoesHome() {
+            switcher.showIndicator = false
+            var pill = findChild(switcher, "homeIndicator")
+            AppModel.launch(notes)
+            tryCompare(ShellState, "appVisible", true)
+            verify(!pill.visible)
+            var y0 = switcher.height - 6
+            mousePress(switcher, 196, y0)
+            for (var i = 1; i <= 12; ++i) mouseMove(switcher, 196, y0 - i * 25, 16)
+            mouseRelease(switcher, 196, y0 - 300, Qt.LeftButton, Qt.NoModifier, 16)
+            tryCompare(ShellState, "appVisible", false)
+            verify(!pill.visible)
         }
 
         function test_homeIndicatorOnlyWithApp() {
