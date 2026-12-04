@@ -20,7 +20,7 @@ See ARCHITECTURE.md ("Core") for the full type list. Quick reference:
   -> use `Material { kind: "regular" }`
 - `Theme.radius.*` (+ `radius.icon(size)`), `Theme.spacing.{xxs,xs,s,m,l,xl,xxl,xxxl}`,
   `Theme.margin`, `Theme.iconSize.{app,dock,appLibrary,small,medium,large,tileGlyph,...}`,
-  `Theme.grid`, `Theme.edge.{bottom,top,side,dragThreshold}`
+  `Theme.grid`, `Theme.edge.{bottom,top,side,dragThreshold,lateZone,lateMinDistance,lateWindowMs,lateSideRatio}`
 - `Motion.{smooth,standard,snappy,bouncy,gentle,interactive,appLaunch,appClose}`
   spring presets, plus `push page bounceBack momentum fade keyboard ccExpand ccPress
   sliderRelease press thumb lens popIn popOut`; durations `Motion.{instant,fast,normal,slow,verySlow}`;
@@ -105,6 +105,11 @@ ScrollPhysics { id: sp; viewportSize: list.height; maximum: list.contentHeight -
   `axisCone` (1.2): a drag whose first 6 pt leave the cone is left to the items underneath, which
   never see a cancel. Velocities come from `VelocityTracker` (100 ms window, 80 ms rest rule,
   8000 pt/s cap, 20 pt/s floor).
+- `EdgeSwipeArea.lateZone` (bottom edge, default 0 = off): extra depth above the strip where a press
+  may still become the swipe, but only if it moves >= `Theme.edge.lateMinDistance` (10 pt) up within
+  `lateWindowMs` (60 ms of event time) with sideways <= `lateSideRatio` (0.6) of that. Taps, slow and
+  sideways drags are rejected for the rest of the press and stay with the items underneath (they saw
+  the press all along, nothing is held back). `distance` still counts from touch-down.
 - Gesture arbitration: besides the edge areas, homescreen may hold `ShellState.activeGesture =
   "homedrag"` while an icon is lifted; all exclusive edge areas stay passive meanwhile.
 - `SpringValue`: `animateTo(t)` without a velocity uses the tracked finger velocity (0 after a rest),

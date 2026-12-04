@@ -29,6 +29,9 @@
 // default for areas deeper than the system edge strips (e.g. a full-height
 // unlock area); thin strips keep sideways freedom (home quick switch).
 //
+// Late start (`lateZone`): see the property. Travel counts from touch-down as always, so the
+// finger is followed 1:1 including the stroke made before the claim.
+//
 // Velocity follows VelocityTracker: 100 ms window (up to 150 ms while fewer than
 // 3 samples), 0 if the finger rested 80 ms before lifting, capped at 8000 pt/s.
 // Samples carry the pointer event's own time (not the frame that delivers it),
@@ -56,6 +59,13 @@ Item {
     property real rangeEnd: 1.0
     property bool axisLock: vertical ? thickness > Math.max(Theme.edge.top, Theme.edge.bottom) : thickness > Theme.edge.side
     property real axisCone: 1.2
+    // Late start (bottom edge only): extra depth above the strip where a press that is NOT
+    // inside `thickness` may still become the swipe, if its first movement is a clear, quick
+    // upward stroke (>= Theme.edge.lateMinDistance up within Theme.edge.lateWindowMs, sideways
+    // <= Theme.edge.lateSideRatio of it). Anything else (taps, slow or sideways drags) is rejected
+    // and stays with the items underneath, which saw the press all along. A thumb sliding up from
+    // the bezel is often first reported above the strip. 0 = off.
+    property real lateZone: 0
     // Distance in px that maps to progress 1.0.
     property real travel: (vertical ? (parent ? parent.height : 800) : (parent ? parent.width : 400)) * 0.4
 
@@ -87,6 +97,10 @@ Item {
     property bool _canceled: false
     // The current press failed the axis lock: stay out of it until the finger lifts.
     property bool _rejected: false
+    // The current press began in the late zone (above the strip): it needs a quick upward start.
+    property bool _latePress: false
+    property real _pressTime: 0
+    readonly property real _lateDepth: edge === EdgeSwipeArea.BottomEdge ? Math.max(0, lateZone) : 0
 
     VelocityTracker {
         id: tracker
@@ -98,10 +112,10 @@ Item {
     readonly property real _edgeLength: parent ? (vertical ? parent.width : parent.height) : 0
     x: edge === EdgeSwipeArea.RightEdge ? (parent ? parent.width - thickness : 0)
        : (vertical ? _edgeLength * rangeStart : 0)
-    y: edge === EdgeSwipeArea.BottomEdge ? (parent ? parent.height - thickness : 0)
+    y: edge === EdgeSwipeArea.BottomEdge ? (parent ? parent.height - thickness - _lateDepth : 0)
        : (vertical ? 0 : _edgeLength * rangeStart)
     width: vertical ? _edgeLength * (rangeEnd - rangeStart) : thickness
-    height: vertical ? thickness : _edgeLength * (rangeEnd - rangeStart)
+    height: vertical ? thickness + _lateDepth : _edgeLength * (rangeEnd - rangeStart)
 
     function _axes(dx, dy) {
         switch (edge) {
@@ -161,14 +175,40 @@ Item {
         return Math.abs(a[0]) > axisCone * Math.abs(a[1])
     }
 
+    // Late-start check for a press above the strip (`pt` is a handler point). `claiming`: the
+    // drag is about to be taken, so the stroke must already be a clear upward one.
+    function _lateOk(pt, claiming) {
+        var l = _axes(pt.scenePosition.x - pt.scenePressPosition.x, pt.scenePosition.y - pt.scenePressPosition.y)
+        var side = Math.abs(l[1])
+        if (tracker.eventTimestamp() - _pressTime > Theme.edge.lateWindowMs)
+            return false
+        if (Math.max(Math.abs(l[0]), side) >= Theme.edge.dragThreshold || claiming)
+            return l[0] > 0 && side <= Theme.edge.lateSideRatio * l[0]
+        return true
+    }
+
     // Axis lock: watches the press (passively) and rejects it as soon as its first threshold of
     // movement leaves the cone, before the DragHandler would claim it. Re-armed on every press/release.
     PointHandler {
         id: pressWatch
-        enabled: root.enabled && root.axisLock
-        onActiveChanged: root._rejected = false
+        enabled: root.enabled && (root.axisLock || root._lateDepth > 0)
+        onActiveChanged: {
+            root._rejected = false
+            root._latePress = false
+            if (active && root._lateDepth > 0 && root.parent) {
+                root._pressTime = tracker.eventTimestamp()
+                var p = root.parent.mapFromItem(null, point.scenePressPosition.x, point.scenePressPosition.y)
+                root._latePress = root.parent.height - p.y > root.thickness
+            }
+        }
         onPointChanged: {
             if (!active || handler.active || root._rejected)
+                return
+            if (root._latePress && !root._lateOk(point, false)) {
+                root._rejected = true
+                return
+            }
+            if (!root.axisLock)
                 return
             var a = root._axes(point.scenePosition.x - point.scenePressPosition.x,
                                point.scenePosition.y - point.scenePressPosition.y)
@@ -181,7 +221,7 @@ Item {
     DragHandler {
         id: handler
         target: null
-        dragThreshold: Theme.edge.dragThreshold
+        dragThreshold: root._latePress ? Theme.edge.lateMinDistance : Theme.edge.dragThreshold
         grabPermissions: PointerHandler.CanTakeOverFromAnything
         // With the axis lock, only movement along the gesture axis counts towards the threshold.
         xAxis.enabled: !(root.axisLock && root.vertical)
@@ -192,6 +232,10 @@ Item {
 
         onActiveChanged: {
             if (active) {
+                if (root._latePress && !root._lateOk(centroid, true)) {
+                    root._rejected = true
+                    return
+                }
                 if (root.axisLock && !root._inCone()) {
                     // Diagonal or sideways: let the handlers underneath have this drag.
                     root._rejected = true

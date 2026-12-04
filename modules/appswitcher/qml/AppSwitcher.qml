@@ -1698,6 +1698,9 @@ Item {
         objectName: "homeGesture"
         name: "home"
         edge: EdgeSwipeArea.BottomEdge
+        // Thumb-friendly: a quick upward start 30-54 pt above the bottom also counts (not over the
+        // keyboard, whose bottom row lives there).
+        lateZone: ShellState.keyboardVisible ? 0 : Theme.edge.lateZone
         z: 10
         // Apps and the home screen alike (spec 5.7); overlays that own the
         // bottom edge (CC, NC, search, power sheet) keep it while open.
