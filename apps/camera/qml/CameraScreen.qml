@@ -397,6 +397,8 @@ Item {
     }
     // Tests: start on this backend instead of probing ("mock", "test", ...); set at creation.
     property string backendOverride: ""
+    // Where the shareable camera log is written ("" = not written: mock mode, tests).
+    property string logFile: ""
     function _startViewfinder() {
         if (backendOverride !== "") {
             _loadViewfinder(backendOverride)
@@ -407,6 +409,7 @@ Item {
             return
         }
         // Only now does anything look at the real cameras (never in mock mode).
+        logFile = sources.enableLogFile()
         sources.probe()
         _loadViewfinder(sources.backend)
         // No camera yet: the PipeWire node / libcamera device may come up a moment after login.
@@ -861,7 +864,7 @@ Item {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                text: root.cameraError !== "" ? root.cameraError
+                text: root.cameraError !== "" ? root.sources.friendlyError(root.cameraError, root.vf ? root.vf.errorDetail : "")
                       : root.loadFailed ? "The camera service could not be started."
                       : root.sources.diagnosis !== "" ? root.sources.diagnosis
                       : "Check that a camera is connected and that this app may use it."
@@ -874,9 +877,22 @@ Item {
                 visible: root.cameraError !== "" && text !== ""
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WrapAnywhere
-                maximumLineCount: 4
+                maximumLineCount: 6
                 elide: Text.ElideRight
-                text: root.vf && root.vf.errorDetail ? root.vf.errorDetail : ""
+                // The raw message first (what to report), then where it came from.
+                text: root.cameraError === "" ? ""
+                      : root.vf && root.vf.errorDetail ? root.cameraError + " (" + root.vf.errorDetail + ")"
+                      : root.cameraError
+                font: KitTheme.caption2
+                color: Qt.rgba(1, 1, 1, 0.4)
+            }
+            Text {
+                objectName: "cameraErrorLog"
+                width: parent.width
+                visible: root.cameraError !== "" && root.logFile !== ""
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WrapAnywhere
+                text: "Details are saved in " + root.logFile
                 font: KitTheme.caption2
                 color: Qt.rgba(1, 1, 1, 0.4)
             }

@@ -76,6 +76,9 @@ Api *load()
     ok &= resolve(gst, "gst_device_get_caps", a.deviceGetCaps);
     ok &= resolve(gst, "gst_caps_to_string", a.capsToString);
     ok &= resolve(app, "gst_app_sink_try_pull_sample", a.appSinkTryPullSample);
+    static QLibrary video(QStringLiteral("gstvideo-1.0"), 0);
+    if (video.load())
+        resolve(video, "gst_buffer_get_video_meta", a.bufferGetVideoMeta);
     ok &= resolve(glib, "g_free", a.gFree);
     ok &= resolve(glib, "g_error_free", a.gErrorFree);
     ok &= resolve(glib, "g_list_free", a.gListFree);

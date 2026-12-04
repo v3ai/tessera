@@ -364,7 +364,13 @@ TestCase {
         compare(s.cameraReady, false)
         verify(findChild(s, "noCamera").visible)
         compare(findChild(s, "noCameraTitle").text, "Camera unavailable")
-        compare(findChild(s, "cameraErrorText").text, cam.errorString)
+        // In words for the user; GStreamer's own message and where it came from stay below it.
+        compare(findChild(s, "cameraErrorText").text, s.sources.friendlyError(cam.errorString, cam.errorDetail))
+        verify(findChild(s, "cameraErrorText").text.indexOf("Internal data") < 0, findChild(s, "cameraErrorText").text)
+        verify(findChild(s, "cameraErrorDetail").text.indexOf(cam.errorString) === 0)
+        // Tests never write the shareable log file.
+        compare(s.logFile, "")
+        verify(!findChild(s, "cameraErrorLog").visible)
         verify(findChild(s, "cameraErrorDetail").text.indexOf("not-negotiated") >= 0)
         const retry = findChild(s, "cameraRetry")
         verify(retry.visible)
