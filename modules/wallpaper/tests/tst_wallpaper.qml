@@ -14,6 +14,7 @@ Item {
 
     Component { id: thumb; WallpaperThumbnail { width: 96; height: 208 } }
     SignalSpy { id: tiltSpy; target: Parallax; signalName: "changed" }
+    SignalSpy { id: idleSpy; target: Parallax; signalName: "idleChanged" }
 
     TestCase {
         name: "Wallpaper"
@@ -246,6 +247,25 @@ Item {
             compare(Parallax.y, 0)
             verify(!home.tiltMoving, "tremor starts no animation")
             verify(Parallax.idle, "sensor drops to the idle rate")
+        }
+        // The same tremor sampled at the idle rate (4 Hz, 250 ms): aliased, but still inside the dead
+        // band, so the sensor stays at the idle rate and nothing is published (no idle/active flapping).
+        function test_parallaxIdleRateTremorStaysIdle() {
+            Parallax.simulate(true)
+            Parallax.feed(0, 0, 33)
+            for (var w = 0; w < 100; ++w)
+                Parallax.feed(0.15 * Math.sin(w), 0, 33)
+            verify(Parallax.idle)
+            tiltSpy.clear()
+            idleSpy.clear()
+            for (var i = 0; i < 160; ++i) {          // ~40 s at 4 Hz
+                var ph = i * 250 / 1000 * 2 * Math.PI * 9
+                Parallax.feed(0.17 * Math.sin(ph), 0.17 * Math.cos(ph * 0.8), 250)
+            }
+            compare(tiltSpy.count, 0)
+            compare(idleSpy.count, 0, "idle/active did not flap")
+            verify(Parallax.idle)
+            verify(!home.tiltMoving)
         }
         // A deliberate tilt on top of the same tremor still moves the art smoothly, and wakes the sensor.
         function test_parallaxTiltThroughTremor() {
