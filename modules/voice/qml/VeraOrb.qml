@@ -13,14 +13,14 @@ Item {
     property string phase: "idle"
     property real level: 0               // 0..1 microphone level
     readonly property bool animated: !ShellState.reduceMotion && phase !== "idle"
-    readonly property real coreSize: 60
+    readonly property real coreSize: VeraTokens.orbCore
     // Spring-driven state, exposed for tests and screenshots.
     readonly property real swell: swellSpring.value
     readonly property real size: sizeSpring.value
     readonly property real drift: driftTime
 
-    implicitWidth: 120
-    implicitHeight: 120
+    implicitWidth: VeraTokens.orbSize
+    implicitHeight: VeraTokens.orbSize
 
     // Lobe colours: the accent first, then neighbours of it.
     readonly property color colorA: phase === "error" ? Theme.red : Theme.accent

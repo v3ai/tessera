@@ -17,12 +17,9 @@ Item {
     // Smoothed 0..1 presence (spring), drives every fade and slide.
     readonly property real presence: Motion.clamp(presenceSpring.value, 0, 1)
 
-    // Local tokens (core has none for this layer).
-    readonly property color scrimColor: Qt.rgba(0, 0, 0, 0.38)
-    readonly property real sideMargin: Theme.margin
-    readonly property real orbBottom: Theme.homeIndicatorHeight + 8   // gap under the orb, above the screen edge
-    readonly property real edgeStrip: 24                              // bottom strip left to the home gesture
-    readonly property real buttonHeight: Theme.minTouchTarget
+    // Sizes, times and colours: VeraTokens.
+    readonly property real sideMargin: VeraTokens.sideMargin
+    readonly property real edgeStrip: VeraTokens.edgeStrip
 
     visible: presence > 0.001
     anchors.fill: parent
@@ -46,7 +43,7 @@ Item {
     Rectangle {
         objectName: "veraScrim"
         anchors.fill: parent
-        color: root.scrimColor
+        color: VeraTokens.scrim
         opacity: root.presence
     }
     Item {
@@ -58,7 +55,7 @@ Item {
             target: null
             xAxis.enabled: false
             onTranslationChanged: {
-                if (active && translation.y > 56)
+                if (active && translation.y > VeraTokens.swipeDismiss)
                     vera.close(false)
             }
         }
@@ -72,15 +69,15 @@ Item {
 
     // ---------------------------------------------------------------- transcript and card
     readonly property bool hasOffer: vera.offer !== null && vera.offer !== undefined
-    readonly property bool showCard: vera.phase === "reply" || vera.phase === "error"
-    readonly property real slide: ShellState.reduceMotion ? 0 : (1 - root.presence) * 36
+    readonly property bool showCard: vera.phase === "reply" || vera.phase === "error" || (vera.phase === "listening" && vera.reply.length > 0)
+    readonly property real slide: ShellState.reduceMotion ? 0 : (1 - root.presence) * VeraTokens.slideDistance
 
     Column {
         id: stack
         objectName: "veraStack"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: orbItem.top
-        anchors.bottomMargin: -12
+        anchors.bottomMargin: VeraTokens.cardOverlap
         width: parent.width - 2 * root.sideMargin
         spacing: Theme.spacing.m
         opacity: root.presence
@@ -102,6 +99,17 @@ Item {
             text: vera.phase === "listening" && vera.transcript.length === 0 ? qsTr("Listening…")
                 : vera.transcript.length > 0 ? (root.showCard ? "“" + vera.transcript + "”" : vera.transcript) : ""
             visible: text.length > 0
+        }
+
+        // how to reach the power menu while Vera is up
+        ShellText {
+            objectName: "veraHint"
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            textStyle: "footnote"
+            color: Theme.onWallpaperSecondary
+            text: qsTr("Hold power and volume up to power off")
+            visible: vera.source === "button" && (vera.phase === "listening" || vera.phase === "error")
         }
 
         // the answer
@@ -152,50 +160,70 @@ Item {
                     spacing: Theme.spacing.s
                     visible: root.hasOffer || vera.action.length > 0
                     VeraButton {
-                        id: offerButton
                         objectName: "veraOffer"
                         visible: root.hasOffer
                         text: vera.offer ? vera.offer.label : ""
                         onClicked: vera.run({ intent: "search", query: vera.offer.query })
                     }
+                    // Yes / No (confirm), Snooze / Stop (alarm), Stop (timer), Unlock, Settings
                     VeraButton {
-                        id: actionButton
-                        objectName: vera.action === "unlock" ? "veraUnlock" : vera.action === "dismiss" ? "veraDismiss" : "veraSettings"
-                        visible: vera.action.length > 0
-                        text: vera.action === "unlock" ? qsTr("Unlock") : vera.action === "dismiss" ? qsTr("Dismiss") : qsTr("Settings")
-                        prominent: vera.action !== "settings"
-                        onClicked: {
-                            if (vera.action === "unlock")
-                                vera.unlockTapped()
-                            else if (vera.action === "dismiss")
-                                vera.close(false)
-                            else
-                                root.openSettings()
-                        }
+                        objectName: "veraYes"
+                        visible: vera.action === "confirm"
+                        prominent: true
+                        text: qsTr("Yes")
+                        onClicked: vera.confirmTapped()
+                    }
+                    VeraButton {
+                        objectName: "veraNo"
+                        visible: vera.action === "confirm"
+                        text: qsTr("No")
+                        onClicked: vera.declineTapped()
+                    }
+                    VeraButton {
+                        objectName: "veraSnooze"
+                        visible: vera.action === "ring"
+                        text: qsTr("Snooze")
+                        onClicked: vera.snoozeTapped()
+                    }
+                    VeraButton {
+                        objectName: "veraDismiss"
+                        visible: vera.action === "ring" || vera.action === "dismiss"
+                        prominent: true
+                        text: vera.action === "ring" ? qsTr("Stop") : qsTr("Dismiss")
+                        onClicked: vera.close(false)
+                    }
+                    VeraButton {
+                        objectName: "veraUnlock"
+                        visible: vera.action === "unlock"
+                        prominent: true
+                        text: qsTr("Unlock")
+                        onClicked: vera.unlockTapped()
+                    }
+                    VeraButton {
+                        objectName: "veraSettings"
+                        visible: vera.action === "settings"
+                        text: qsTr("Settings")
+                        onClicked: root.openSettings()
                     }
                 }
             }
         }
     }
 
+    // Settings opens through the controller, so a locked phone asks to unlock first.
     function openSettings(): void {
-        const id = VoiceActions.appFor(["settings"], "x-scheme-handler/tessera-settings")
-        vera.close(false)
-        if (id.length > 0) {
-            ShellState.beginLaunch(id, Qt.rect(Theme.screenWidth / 2 - 30, Theme.screenHeight - 150, 60, 60))
-            AppModel.launchWithUrl(id, "tessera-settings:vera")
-        }
+        vera.run({ intent: "settings" })
     }
 
     // ---------------------------------------------------------------- the orb (also the mic button)
     Item {
         id: orbItem
         objectName: "veraMic"
-        width: 120
-        height: 120
+        width: VeraTokens.orbSize
+        height: VeraTokens.orbSize
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: root.orbBottom
+        anchors.bottomMargin: VeraTokens.orbBottomGap
         opacity: root.presence
 
         VeraOrb {
@@ -206,7 +234,7 @@ Item {
         MouseArea {
             objectName: "veraMicTap"
             anchors.centerIn: parent
-            width: Math.max(parent.width * 0.7, Theme.minTouchTarget)
+            width: VeraTokens.micTarget
             height: width
             enabled: root.shown
             onClicked: vera.micTapped()

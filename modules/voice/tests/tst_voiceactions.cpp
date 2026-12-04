@@ -6,6 +6,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include "settingsstore.h"
 #include "voiceactions.h"
 
 class TestVoiceActions : public QObject
@@ -141,6 +142,82 @@ private Q_SLOTS:
         a->fireNow(t.value(QStringLiteral("id")).toString());
         QCOMPARE(fired.count(), 1);
         QCOMPARE(a->timerCount(), 0);
+    }
+
+    // ---- review item 4: voice.timers survives a restart; overdue entries are never dropped silently
+    void timersPersistAndRestore()
+    {
+        VoiceActions *a = VoiceActions::instance();
+        a->addTimer(600, QStringLiteral("timer"), QString());
+        a->addTimer(7200, QStringLiteral("alarm"), QString());
+        const QVariantList saved = SettingsStore::instance()->value(QStringLiteral("voice.timers")).toList();
+        QCOMPARE(saved.size(), 2);
+        a->reload(); // as after a restart: the in-memory list is gone, the saved one is read
+        QCOMPARE(a->timerCount(), 2);
+        QVERIFY(a->secondsLeft(QStringLiteral("timer")) > 590);
+        QVERIFY(a->secondsLeft(QStringLiteral("alarm")) > 7190);
+        QVERIFY(a->takeMissed().isEmpty());
+        QCOMPARE(a->cancelAll(), 2);
+        QCOMPARE(SettingsStore::instance()->value(QStringLiteral("voice.timers")).toList().size(), 0);
+    }
+
+    void overdueEntriesRingOrBecomeANotification()
+    {
+        VoiceActions *a = VoiceActions::instance();
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        auto entry = [&](const QString &id, const QString &kind, qint64 lateMs, int seconds) {
+            QVariantMap m;
+            m.insert(QStringLiteral("id"), id);
+            m.insert(QStringLiteral("kind"), kind);
+            m.insert(QStringLiteral("label"), QString());
+            m.insert(QStringLiteral("endMs"), now - lateMs);
+            m.insert(QStringLiteral("seconds"), seconds);
+            return m;
+        };
+        SettingsStore::instance()->setValue(
+            QStringLiteral("voice.timers"),
+            QVariantList{entry(QStringLiteral("a"), QStringLiteral("alarm"), 5 * 60 * 1000, 0),     // 5 min late: rings
+                         entry(QStringLiteral("b"), QStringLiteral("timer"), 90 * 60 * 1000, 300),  // 90 min late: rings
+                         entry(QStringLiteral("c"), QStringLiteral("alarm"), 3 * 3600 * 1000, 0),   // 3 h late: notification
+                         entry(QStringLiteral("d"), QStringLiteral("alarm"), -3600 * 1000, 0)});    // still ahead: kept
+        const int notified = a->notificationCount();
+        a->reload();
+        QCOMPARE(a->timerCount(), 1);
+        QCOMPARE(SettingsStore::instance()->value(QStringLiteral("voice.timers")).toList().size(), 1);
+        const QVariantList missed = a->takeMissed();
+        QCOMPARE(missed.size(), 2);
+        QCOMPARE(missed.at(0).toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("alarm"));
+        QVERIFY(missed.at(0).toMap().value(QStringLiteral("lateSec")).toInt() >= 300);
+        QCOMPARE(missed.at(1).toMap().value(QStringLiteral("seconds")).toInt(), 300);
+        QCOMPARE(a->notificationCount(), notified + 1);
+        QVERIFY(a->lastNotification().startsWith(QStringLiteral("Missed alarm")));
+        QVERIFY(a->takeMissed().isEmpty()); // each entry is reported once
+        a->cancelAll();
+    }
+
+    void ringingFlag()
+    {
+        VoiceActions *a = VoiceActions::instance();
+        QSignalSpy spy(a, &VoiceActions::ringingChanged);
+        const int starts = a->ringStarts();
+        a->startRinging();
+        a->startRinging(); // idempotent
+        QVERIFY(a->ringing());
+        QCOMPARE(a->ringStarts(), starts + 1);
+        a->stopRinging();
+        QVERIFY(!a->ringing());
+        QCOMPARE(spy.count(), 2);
+    }
+
+    void ambiguousAppListsTheOptions()
+    {
+        const QVariantMap m = VoiceActions::instance()->resolveApp(QStringLiteral("pho"));
+        QVERIFY(m.value(QStringLiteral("ambiguous")).toBool());
+        QStringList names;
+        for (const QVariant &o : m.value(QStringLiteral("options")).toList())
+            names << o.toMap().value(QStringLiteral("name")).toString();
+        QVERIFY(names.contains(QStringLiteral("Phone")) && names.contains(QStringLiteral("Photos")));
+        QVERIFY(!VoiceActions::instance()->resolveApp(QStringLiteral("camera")).value(QStringLiteral("ambiguous")).toBool());
     }
 };
 

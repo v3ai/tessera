@@ -2,11 +2,15 @@
 // with follow-up questions. VoiceOverlay owns one and draws its state.
 //
 //   phase  "idle" | "listening" | "thinking" | "reply" | "error"
-//   reply / replyOk / note / offer: the card; followUp: the question Vera is waiting for.
+//   reply / replyOk / note / offer / action: the card; followUp: the question Vera is waiting for.
+//   action "" | "settings" | "unlock" | "confirm" (Yes / No) | "dismiss" (timer ring) | "ring" (alarm: Snooze / Stop)
 //
-// Locked phone: harmless requests (time, timers, toggles, volume, media, help) run; private ones
-// (apps, calls, texts, camera, web) are parked, the card asks to unlock and Vera carries on by herself
-// once the phone is unlocked.
+// Locked phone: harmless requests (time, timers, toggles, volume, media controls, help) run; private ones
+// (apps, calls, texts, camera, web, settings) are parked and the card asks to unlock. The parked request
+// survives only a tap on Unlock followed by an unlock within VeraTokens.unlockResumeMs; closing the card,
+// a new request, the screen turning off or the timeout all forget it. After such an unlock calls and texts
+// are never done directly: Vera asks "Call Mom?" / reads the message back and waits for yes or a tap.
+// Calls to a contact that was matched loosely, and every text, are confirmed the same way.
 import QtQuick
 import Tessera.Core
 import Tessera.Services
@@ -23,51 +27,65 @@ Item {
     property string note: ""
     // {label, query}: a button on the reply card (search the web for `query`).
     property var offer: null
-    // {label, kind: "settings" | "unlock"}: another button.
     property string action: ""
     property string errorText: ""
-    // The question Vera waits for: {kind: "contact"|"message"|"duration"|"time"|"choice"|"confirm", intent, ...}
+    // The question Vera waits for: {kind: "contact"|"message"|"duration"|"time"|"choice"|"confirm"|"yesno"|"any", intent, ...}
     property var followUp: null
-    property var _parked: null            // intent to run once unlocked
     property string source: ""
+    // Parked private request, and whether Unlock was tapped for it.
+    property var _parked: null
+    property bool _parkTapped: false
+    property var _current: null           // the request being run (for the launch guard)
+    property bool _partial: false         // a later part of the sentence was not understood
+    property var _collect: null           // while a compound request runs: the replies so far
+    property string _heard: ""
+    // Ringing timer or alarm shown now, and rings waiting for a call to end.
+    property string _ringKind: ""
+    property int _ringSeconds: 0
+    property var _deferred: []
     // The overlay is up.
     readonly property bool active: ShellState.voiceOpen
 
     // Whether holding the power button should start Vera (the power menu then moves to power + volume up).
-    // Not while the speech engine is missing: the long press must keep reaching the power menu.
+    // Not while the speech engine is missing, and not while Vera is already up: then the long press goes
+    // to the power menu, so power off stays reachable from every state of the overlay.
     readonly property bool handlesPowerButton: LiveSettings.voicePressPower && VoiceEngine.available && allowedNow
+                                               && !ShellState.voiceOpen
     // Vera may run now: the screen is on, no call, and not locked unless "Allow Vera When Locked".
     readonly property bool allowedNow: ShellState.screenOn && ShellState.setupComplete && !ShellState.callActive
                                        && (!ShellState.locked || LiveSettings.voiceWhenLocked)
 
-    // Local timing tokens (core has none for dwell times).
-    readonly property int thinkMs: Math.round(220 * Motion.timeScale)
-    readonly property int dwellMs: 6000
-    readonly property int followDwellMs: 12000
+    // Times that tests shorten (defaults: VeraTokens).
+    property int watchdogMs: VeraTokens.listenWatchdogMs
+    property int unlockResumeMs: VeraTokens.unlockResumeMs
+    property int ringCapMs: VeraTokens.ringCapMs
 
     signal opened()
     signal closed()
+
+    Component.onCompleted: Qt.callLater(_ringMissedEntries)
 
     // ---------------------------------------------------------------- open / close
     function open(src: string): void {
         if (!allowedNow && !ShellState.voiceOpen)
             return
         _resetState()
+        _forgetParked()
         source = src
         errorText = ""
-        _parkedExpiry.stop()
         Haptics.impact(Haptics.Medium)
         ShellState.voiceOpen = true
         opened()
         if (!VoiceEngine.available) {
-            _fail(VoiceEngine.errorString.length > 0 ? VoiceEngine.errorString : qsTr("Speech recognition is not available."))
+            _fail(VoiceEngine.errorString.length > 0 ? VoiceEngine.errorString : qsTr("Speech recognition is not available."), true)
             return
         }
         listen(src)
     }
 
     function listen(src: string): void {
-        _resetReply()
+        if (!followUp)               // a pending question stays on the card while she listens for the answer
+            _resetReply()
         closeTimer.stop()
         transcript = ""
         errorText = ""
@@ -85,28 +103,44 @@ Item {
             return
         } else {
             if (!VoiceEngine.available) {
-                _fail(VoiceEngine.errorString)
+                _fail(VoiceEngine.errorString, true)
                 return
             }
+            if (_ringKind !== "")
+                return
             listen("tap")
         }
     }
 
     function close(keepSpeech: bool): void {
+        _closeImpl(keepSpeech, false)
+    }
+    function _closeImpl(keepSpeech: bool, keepParked: bool): void {
         closeTimer.stop()
         thinkTimer.stop()
-        alertHaptics.stop()
+        _stopRing()
         if (VoiceEngine.state === "listening" || (!keepSpeech && VoiceEngine.state === "speaking"))
             VoiceEngine.cancel()
         phase = "idle"
         followUp = null
         transcript = ""
+        _collect = null
+        _partial = false
         _resetReply()
+        if (!keepParked)
+            _forgetParked()
         if (ShellState.voiceOpen)
             ShellState.voiceOpen = false
         closed()
+        if (_deferred.length > 0 && !ShellState.callActive)
+            Qt.callLater(_ringNextDeferred)
     }
 
+    function _forgetParked(): void {
+        _parked = null
+        _parkTapped = false
+        parkedExpiry.stop()
+    }
     function _resetReply(): void {
         reply = ""
         note = ""
@@ -117,16 +151,18 @@ Item {
     function _resetState(): void {
         thinkTimer.stop()
         closeTimer.stop()
-        alertHaptics.stop()
+        _stopRing()
         followUp = null
+        _collect = null
+        _partial = false
         _resetReply()
         transcript = ""
     }
 
-    function _fail(message: string): void {
+    function _fail(message: string, withSettings: bool): void {
         errorText = message
         phase = "error"
-        action = "settings"
+        action = withSettings ? "settings" : ""
         Haptics.notification(Haptics.Error)
     }
 
@@ -147,7 +183,7 @@ Item {
             const t = String(text).trim()
             root.transcript = t
             if (t.length === 0) {
-                root.say(qsTr("I didn't catch that. Tap the microphone to try again."), { ok: false, speak: false, keepFollowUp: false })
+                root.say(qsTr("I didn't catch that. Tap the microphone to try again."), { ok: false, speak: false })
                 return
             }
             root.phase = "thinking"
@@ -160,25 +196,35 @@ Item {
         }
         function onErrorOccurred(message) {
             if (ShellState.voiceOpen || root.phase === "listening")
-                root._fail(message)
+                root._fail(message, true)
         }
     }
-    property string _heard: ""
     Timer {
         id: thinkTimer
-        interval: root.thinkMs
+        interval: VeraTokens.thinkMs
         onTriggered: root.handle(root._heard)
     }
     Timer {
         id: closeTimer
         onTriggered: root.close(false)
     }
+    // No final result this long after listening began (engine stuck, microphone gone): stop and say so.
+    Timer {
+        id: watchdog
+        interval: root.watchdogMs
+        running: root.phase === "listening"
+        onTriggered: {
+            VoiceEngine.cancel()
+            root._fail(qsTr("I didn't get an answer from the microphone. Tap it to try again."), false)
+        }
+    }
 
     function _afterReply(): void {
         if (followUp) {
             listen("tap")
         } else {
-            closeTimer.interval = reply.length > 90 ? root.dwellMs * 1.6 : root.dwellMs
+            const base = action === "unlock" || action === "confirm" ? VeraTokens.dwellMs * 2 : VeraTokens.dwellMs
+            closeTimer.interval = Math.round(reply.length > 90 ? base * 1.6 : base)
             closeTimer.restart()
         }
     }
@@ -195,10 +241,31 @@ Item {
     }
 
     // Shows (and maybe speaks) a reply. opts: ok, speak (default: per setting), spoken (text to say),
-    // note, offer, action, followUp, close (leave the overlay now: an app opens), relisten.
+    // note, offer, action, followUp, close (leave the overlay now: an app opens).
     function say(text: string, opts: var): void {
         const o = opts || {}
+        if (_collect !== null) {
+            if (o.followUp || o.action || o.offer) {
+                // a question ends the batch: the card shows what was done so far plus the question
+                text = _collect.texts.concat([text]).join(" ")
+                _collect = null
+            } else {
+                _collect.texts.push(text)
+                _collect.spoken.push(o.spoken || text)
+                if (o.ok === false)
+                    _collect.ok = false
+                if (o.close)
+                    _collect.close = true
+                if (o.note && _collect.note.length === 0)
+                    _collect.note = o.note
+                return
+            }
+        }
         thinkTimer.stop()
+        if (_partial && o.ok !== false && !o.followUp) {
+            text += " " + qsTr("I only did the first part.")
+            _partial = false
+        }
         reply = text
         lastReply = text
         replyOk = o.ok !== false
@@ -215,14 +282,13 @@ Item {
             close(true)
             return
         }
-        if (action === "unlock")
-            return
         if (!speakIt)
             _afterReply()
     }
 
     // ---------------------------------------------------------------- understanding
     function handle(text: string): void {
+        _forgetParked()               // a new request: whatever was parked before is gone
         const fu = followUp
         followUp = null
         const parsed = VoiceIntents.parse(text)
@@ -234,7 +300,32 @@ Item {
             if (_answerFollowUp(fu, parsed, text))
                 return
         }
-        run(parsed)
+        const parts = VoiceIntents.parseCompound(text)
+        _partial = parts.length === 1 && !!parts[0].partial
+        if (parts.length > 1)
+            _runParts(parts)
+        else
+            run(parts[0])
+    }
+
+    // Several requests in one sentence: run them in order, one combined answer.
+    function _runParts(parts: var): void {
+        _collect = { texts: [], spoken: [], ok: true, close: false, note: "" }
+        for (const p of parts) {
+            run(p)
+            if (_collect === null)
+                return                // a question or unlock card took over
+        }
+        const c = _collect
+        _collect = null
+        say(c.texts.join(" "), { ok: c.ok, close: c.close, note: c.note, spoken: c.spoken.join(" ") })
+    }
+
+    function _isYes(t: string): bool {
+        return /^(yes|yeah|yep|yup|sure|ok|okay|please|do it|go ahead|yes please|sure thing|send it|confirm|call|call them|correct|right|that's right)$/.test(VoiceIntents.normalize(t))
+    }
+    function _isNo(t: string): bool {
+        return /^(no|nope|nah|no thanks|don't|do not|stop|wrong|negative)$/.test(VoiceIntents.normalize(t))
     }
 
     // True when the utterance answered the pending question.
@@ -243,24 +334,40 @@ Item {
         if (fu.kind === "any")
             return false
         if (fu.kind === "confirm") {
-            const yes = /^(yes|yeah|yep|sure|ok|okay|please|do it|go ahead|search|search it|search the web|yes please|sure thing)$/.test(VoiceIntents.normalize(text))
-            if (yes && fu.offer) {
+            if (_isYes(text) && fu.offer) {
                 run({ intent: "search", query: fu.offer.query })
                 return true
             }
             if (real)
                 return false
-            if (/^(no|nope|no thanks|nah|never mind)$/.test(VoiceIntents.normalize(text))) {
+            if (_isNo(text) || /^(no thanks|nah|never mind)$/.test(VoiceIntents.normalize(text))) {
                 close(false)
                 return true
             }
             return false
         }
+        if (fu.kind === "yesno") {
+            if (_isYes(text)) {
+                run(Object.assign({}, fu.intent, { confirmed: true, forceConfirm: false }))
+                return true
+            }
+            if (_isNo(text)) {
+                say(qsTr("OK, cancelled."), { speak: false })
+                return true
+            }
+            if (real)
+                return false
+            if (fu.retried) {
+                close(false)
+                return true
+            }
+            say(qsTr("Say yes to go ahead, or no to cancel."), { ok: false, action: "confirm", followUp: Object.assign({}, fu, { retried: true }) })
+            return true
+        }
         if (fu.kind === "choice") {
             const ans = _pickChoice(fu.options, text)
             if (ans >= 0) {
-                const merged = Object.assign({}, fu.intent, { chosen: fu.options[ans] })
-                run(merged)
+                run(Object.assign({}, fu.intent, { chosen: fu.options[ans], confirmed: true }))
                 return true
             }
             if (real)
@@ -294,8 +401,24 @@ Item {
         return m.index
     }
 
+    // Yes / No on the card.
+    function confirmTapped(): void {
+        const fu = followUp
+        if (!fu || fu.kind !== "yesno")
+            return
+        followUp = null
+        VoiceEngine.cancel()
+        run(Object.assign({}, fu.intent, { confirmed: true, forceConfirm: false }))
+    }
+    function declineTapped(): void {
+        close(false)
+    }
+    function _confirm(it: var, question: string, spoken: string): void {
+        say(question, { action: "confirm", spoken: spoken, followUp: { kind: "yesno", intent: it } })
+    }
+
     // ---------------------------------------------------------------- doing
-    readonly property var privateIntents: ["open", "call", "text", "camera", "search", "weather"]
+    readonly property var privateIntents: ["open", "call", "text", "camera", "search", "weather", "settings"]
 
     function _needsUnlock(it: var): bool {
         if (!ShellState.locked)
@@ -307,11 +430,38 @@ Item {
         return privateIntents.indexOf(it.intent) >= 0
     }
 
+    // Parks the request and asks to unlock. Only a tap on Unlock, then an unlock soon after, resumes it.
+    function _requireUnlock(it: var): void {
+        _parked = it
+        _parkTapped = false
+        parkedExpiry.interval = VeraTokens.dwellMs * 4
+        parkedExpiry.restart()
+        say(qsTr("Unlock your phone first, then I'll do that."), { ok: false, action: "unlock", spoken: qsTr("Unlock your phone first.") })
+    }
+    // Every app launch goes through here: nothing opens behind a lock screen.
+    function _guardLaunch(): bool {
+        if (!ShellState.locked)
+            return false
+        _requireUnlock(_current)
+        return true
+    }
+
+    function unlockTapped(): void {
+        if (!_parked)
+            return
+        const keep = _parked
+        _closeImpl(false, true)
+        _parked = keep
+        _parkTapped = true
+        parkedExpiry.interval = root.unlockResumeMs
+        parkedExpiry.restart()
+    }
+    Timer { id: parkedExpiry; onTriggered: root._forgetParked() }
+
     function run(it: var): void {
+        _current = it
         if (_needsUnlock(it)) {
-            _parked = it
-            _parkedExpiry.restart()
-            say(qsTr("Unlock your phone first, then I'll do that."), { ok: false, action: "unlock", spoken: qsTr("Unlock your phone first.") })
+            _requireUnlock(it)
             return
         }
         switch (it.intent) {
@@ -321,6 +471,7 @@ Item {
                            note: qsTr("Try: “Turn on the flashlight”, “Call Mom”, “Set a timer for 10 minutes”.") }); break
         case "chat": _chat(it); break
         case "open": _open(it); break
+        case "settings": _openSettings(); break
         case "call": _call(it); break
         case "text": _text(it); break
         case "timer": _timer(it); break
@@ -366,25 +517,50 @@ Item {
         return Qt.formatTime(d, Clock.use24h ? "H:mm" : "h:mm AP")
     }
 
+    function _launchOrigin(): rect {
+        return Qt.rect(Theme.screenWidth / 2 - Theme.iconSize.app / 2, Theme.screenHeight - 150, Theme.iconSize.app, Theme.iconSize.app)
+    }
     function _launch(appId: string, name: string, text: string, opts: var): void {
-        ShellState.beginLaunch(appId, Qt.rect(Theme.screenWidth / 2 - 30, Theme.screenHeight - 150, 60, 60))
+        if (_guardLaunch())
+            return
+        ShellState.beginLaunch(appId, _launchOrigin())
         AppModel.launch(appId)
         say(text, Object.assign({ close: true }, opts || {}))
     }
 
     function _open(it: var): void {
-        const m = VoiceActions.resolveApp(it.app)
-        if (!m.appId) {
-            _unknownApp(it.app)
-            return
+        let m = it.chosen
+        if (!m) {
+            m = VoiceActions.resolveApp(it.app)
+            if (!m.appId) {
+                say(qsTr("I couldn't find an app called “%1”.").arg(it.app), { ok: false, offer: { label: qsTr("Search the web"), query: it.app } })
+                return
+            }
+            if (m.ambiguous) {
+                say(qsTr("Which one: %1?").arg(m.options.map(o => o.name).join(qsTr(" or "))), {
+                    followUp: { kind: "choice", intent: { intent: "open", app: it.app }, options: m.options }
+                })
+                return
+            }
         }
         _launch(m.appId, m.name, qsTr("Opening %1.").arg(m.name))
     }
-    function _unknownApp(name: string): void {
-        say(qsTr("I couldn't find an app called “%1”.").arg(name), { ok: false, offer: { label: qsTr("Search the web"), query: name } })
+
+    function _openSettings(): void {
+        const id = VoiceActions.appFor(["settings"], "x-scheme-handler/tessera-settings")
+        if (id.length === 0) {
+            say(qsTr("There is no Settings app on this phone."), { ok: false })
+            return
+        }
+        if (_guardLaunch())
+            return
+        ShellState.beginLaunch(id, _launchOrigin())
+        AppModel.launchWithUrl(id, "tessera-settings:vera")
+        say(qsTr("Opening Settings."), { close: true })
     }
 
     // ---- people
+    // `it.chosen` (picked by the user) wins; several close matches ask which one.
     function _choose(it: var, matches: var): var {
         if (it.chosen)
             return it.chosen
@@ -403,9 +579,17 @@ Item {
         return a
     }
 
+    readonly property real exactScore: 0.94     // a contact matched less well than this is confirmed before calling
+
     function _call(it: var): void {
         if (it.missing === "contact") {
             say(qsTr("Who should I call?"), { followUp: { kind: "contact", intent: { intent: "call" } } })
+            return
+        }
+        // Emergency numbers need no SIM, no confirmation, and work locked.
+        if (it.number && VoiceActions.isEmergencyNumber(it.number)) {
+            Telephony.dial(it.number)
+            say(qsTr("Calling %1.").arg(it.number), { close: true })
             return
         }
         if (!Telephony.available || !Telephony.simPresent) {
@@ -413,6 +597,10 @@ Item {
             return
         }
         if (it.number) {
+            if (it.forceConfirm && !it.confirmed) {
+                _confirm(it, qsTr("Call %1?").arg(it.number), qsTr("Call %1?").arg(it.number))
+                return
+            }
             Telephony.dial(it.number)
             say(qsTr("Calling %1.").arg(it.number), { close: true })
             return
@@ -429,6 +617,10 @@ Item {
             say(qsTr("%1 has no phone number.").arg(pick.name), { ok: false })
             return
         }
+        if (!it.confirmed && (it.forceConfirm || pick.score < exactScore)) {
+            _confirm(Object.assign({}, it, { chosen: pick }), qsTr("Call %1?").arg(pick.name), qsTr("Call %1?").arg(pick.name))
+            return
+        }
         Telephony.dial(pick.number)
         say(qsTr("Calling %1.").arg(pick.name), { close: true })
     }
@@ -441,7 +633,7 @@ Item {
         let who = it.contact || ""
         let msg = it.message || ""
         let matches = who.length > 0 ? VoiceActions.findContacts(who) : []
-        if (it.rest || (matches.length === 0 && msg.length > 0)) {
+        if (!it.chosen && (it.rest || (matches.length === 0 && msg.length > 0))) {
             const s = VoiceActions.splitRecipient(it.rest || (who + " " + msg))
             who = s.contact
             msg = s.message
@@ -468,6 +660,12 @@ Item {
             say(qsTr("I can't send texts right now: there is no mobile service."), { ok: false })
             return
         }
+        // Always read the message back: speech recognition makes mistakes and a text cannot be unsent.
+        if (!it.confirmed) {
+            _confirm({ intent: "text", chosen: pick, contact: pick.name, message: msg },
+                     qsTr("Text %1: “%2” Send it?").arg(pick.name).arg(msg), qsTr("Text %1: %2. Send it?").arg(pick.name).arg(msg))
+            return
+        }
         Telephony.sendSms(pick.number, msg)
         say(qsTr("Sent to %1: “%2”").arg(pick.name).arg(msg), { spoken: qsTr("Message sent to %1.").arg(pick.name) })
     }
@@ -481,7 +679,9 @@ Item {
         if (s > 0 && h === 0) parts.push(s === 1 ? qsTr("1 second") : qsTr("%1 seconds").arg(s))
         return parts.join(" ")
     }
-    readonly property string keptNote: qsTr("Kept by Vera: it will not appear in the Clock app.")
+    // Vera keeps these herself (the Clock app has no outside entry point) and the shell timers do not
+    // wake a suspended phone.
+    readonly property string keptNote: qsTr("Kept by Vera, not in the Clock app. It rings only while the phone is awake.")
 
     function _timer(it: var): void {
         if (it.missing === "duration" || !it.seconds) {
@@ -522,41 +722,88 @@ Item {
         say(qsTr("Alarm set for %1.").arg(_timeText(at)), { note: keptNote })
     }
 
-    // Timers and alarms ring through the overlay.
+    // ---- ringing: the overlay is the alarm screen. Alarms always make sound; timers follow the ringer
+    // (silent mode: haptics and screen only). It rings until stopped, at most VeraTokens.ringCapMs, then a
+    // "missed" notification is left. A call defers it until the call ends.
     Connections {
         target: VoiceActions
         function onFired(kind, label, seconds) {
-            root.ring(kind, seconds)
+            root.ring(kind, seconds, false)
         }
     }
-    function ring(kind: string, seconds: int): void {
+    function _ringMissedEntries(): void {
+        const missed = VoiceActions.takeMissed()
+        for (let i = 0; i < missed.length; ++i) {
+            if (i === 0 && !ShellState.callActive)
+                ring(missed[i].kind, missed[i].seconds, true)
+            else
+                _deferred = _deferred.concat([{ kind: missed[i].kind, seconds: missed[i].seconds, missed: true }])
+        }
+    }
+    function _ringNextDeferred(): void {
+        if (_deferred.length === 0 || ShellState.callActive || ShellState.voiceOpen)
+            return
+        const d = _deferred[0]
+        _deferred = _deferred.slice(1)
+        ring(d.kind, d.seconds, !!d.missed)
+    }
+    function ring(kind: string, seconds: int, missed: bool): void {
         if (!ShellState.screenOn)
             ShellState.requestWake("timer")
         Haptics.notification(Haptics.Warning)
-        if (ShellState.callActive)
+        if (ShellState.callActive || (ShellState.voiceOpen && _ringKind !== "")) {
+            _deferred = _deferred.concat([{ kind: kind, seconds: seconds, missed: missed }])
             return
+        }
         _resetState()
         VoiceEngine.cancel()
         errorText = ""
+        _ringKind = kind
+        _ringSeconds = seconds
         ShellState.voiceOpen = true
-        const text = kind === "alarm" ? qsTr("Your alarm is ringing. It's %1.").arg(_timeText(Clock.now))
-                                      : qsTr("Your %1 timer is done.").arg(_durationText(seconds))
+        let text
+        if (kind === "alarm")
+            text = missed ? qsTr("You missed an alarm.") : qsTr("Your alarm is ringing. It's %1.").arg(_timeText(Clock.now))
+        else
+            text = missed ? qsTr("Your %1 timer finished while the phone was off.").arg(_durationText(seconds))
+                          : qsTr("Your %1 timer is done.").arg(_durationText(seconds))
         reply = text
+        lastReply = text
         replyOk = true
-        action = "dismiss"
+        action = kind === "alarm" ? "ring" : "dismiss"
         phase = "reply"
-        if (_shouldSpeak())
+        const loud = kind === "alarm" || !Audio.silentMode
+        if (loud)
+            VoiceActions.startRinging()
+        if (kind !== "alarm" && _shouldSpeak())
             VoiceEngine.speak(text)
-        alertHaptics.restart()
-        alertStop.restart()
+        ringHaptics.restart()
+        ringCap.interval = root.ringCapMs
+        ringCap.restart()
+    }
+    function _stopRing(): void {
+        ringHaptics.stop()
+        ringCap.stop()
+        VoiceActions.stopRinging()
+        _ringKind = ""
+    }
+    function snoozeTapped(): void {
+        VoiceActions.addTimer(VeraTokens.snoozeSeconds, "alarm", "")
+        close(false)
     }
     Timer {
-        id: alertHaptics
-        interval: 1400
+        id: ringHaptics
+        interval: VeraTokens.ringHapticMs
         repeat: true
         onTriggered: Haptics.notification(Haptics.Warning)
     }
-    Timer { id: alertStop; interval: 30000; onTriggered: if (root.action === "dismiss") root.close(false) }
+    Timer {
+        id: ringCap
+        onTriggered: {
+            VoiceActions.notify(root._ringKind === "alarm" ? qsTr("Missed alarm") : qsTr("Missed timer"), root.reply)
+            root.close(false)
+        }
+    }
 
     // ---- settings
     readonly property var toggleNames: ({
@@ -622,14 +869,20 @@ Item {
 
     function _level(it: var): void {
         const pct = (v) => Math.round(v * 100)
+        const clamp01 = (v) => Math.max(0, Math.min(1, v))
         if (it.target === "volume") {
             if (!Audio.available) {
                 say(qsTr("I can't change the volume on this phone."), { ok: false })
                 return
             }
             switch (it.mode) {
-            case "up": Audio.muted = false; Audio.volumeUp(); break
-            case "down": Audio.volumeDown(); break
+            case "up":
+                Audio.muted = false
+                if (it.by) Audio.volume = clamp01(Audio.volume + it.by / 100); else Audio.volumeUp()
+                break
+            case "down":
+                if (it.by) Audio.volume = clamp01(Audio.volume - it.by / 100); else Audio.volumeDown()
+                break
             case "set": Audio.muted = false; Audio.volume = it.value / 100; break
             case "mute": Audio.muted = true; say(qsTr("Muted.")); return
             case "unmute": Audio.muted = false; say(qsTr("Volume is at %1%.").arg(pct(Audio.volume))); return
@@ -640,7 +893,7 @@ Item {
                 say(qsTr("I can't change the brightness on this phone."), { ok: false })
                 return
             }
-            const step = 0.2
+            const step = it.by ? it.by / 100 : 0.2
             switch (it.mode) {
             case "up": Display.brightness = Math.min(1, Display.brightness + step); break
             case "down": Display.brightness = Math.max(0.03, Display.brightness - step); break
@@ -709,31 +962,23 @@ Item {
             say(qsTr("There is no browser on this phone."), { ok: false })
             return
         }
+        if (_guardLaunch())
+            return
         const q = String(it.query || "")
-        ShellState.beginLaunch(id, Qt.rect(Theme.screenWidth / 2 - 30, Theme.screenHeight - 150, 60, 60))
+        ShellState.beginLaunch(id, _launchOrigin())
         AppModel.launchWithUrl(id, "https://duckduckgo.com/?q=" + encodeURIComponent(q))
         say(qsTr("Searching the web for “%1”.").arg(q), { close: true, spoken: qsTr("Searching the web.") })
     }
 
-    // ---------------------------------------------------------------- unlock hand-over
-    // "Unlock": leave the lock screen to the user; carry on with the parked request afterwards.
-    function unlockTapped(): void {
-        if (!_parked)
-            return
-        const keep = _parked
-        close(false)
-        _parked = keep
-        _parkedExpiry.restart()
-    }
-    Timer { id: _parkedExpiry; interval: 90000; onTriggered: root._parked = null }
+    // ---------------------------------------------------------------- unlock hand-over and the world around
     Connections {
         target: ShellState
         function onLockedChanged() {
-            if (ShellState.locked || !root._parked || !ShellState.screenOn)
+            // Resume only a request whose Unlock button was tapped, and only soon after (parkedExpiry).
+            if (ShellState.locked || !root._parked || !root._parkTapped || !ShellState.screenOn)
                 return
-            const it = root._parked
-            root._parked = null
-            _parkedExpiry.stop()
+            const it = Object.assign({}, root._parked, { forceConfirm: true, confirmed: false })
+            root._forgetParked()
             root._resetState()
             ShellState.voiceOpen = true
             root.phase = "thinking"
@@ -744,24 +989,26 @@ Item {
                 root.close(false)
         }
         function onScreenOnChanged() {
-            if (!ShellState.screenOn && ShellState.voiceOpen)
-                root.close(false)
+            if (!ShellState.screenOn) {
+                root._forgetParked()
+                if (ShellState.voiceOpen)
+                    root.close(false)
+            }
         }
         function onCallActiveChanged() {
-            if (ShellState.callActive && ShellState.voiceOpen)
-                root.close(false)
+            if (ShellState.callActive) {
+                if (root._ringKind !== "")
+                    root._deferred = root._deferred.concat([{ kind: root._ringKind, seconds: root._ringSeconds, missed: false }])
+                if (ShellState.voiceOpen)
+                    root.close(false)
+            } else {
+                Qt.callLater(root._ringNextDeferred)
+            }
         }
         // Another overlay takes over the screen.
         function onCcOpenChanged() { if (ShellState.ccOpen && ShellState.voiceOpen) root.close(false) }
         function onNcOpenChanged() { if (ShellState.ncOpen && ShellState.voiceOpen) root.close(false) }
         function onPowerMenuOpenChanged() { if (ShellState.powerMenuOpen && ShellState.voiceOpen) root.close(false) }
         function onSwitcherOpenChanged() { if (ShellState.switcherOpen && ShellState.voiceOpen) root.close(false) }
-    }
-    Connections {
-        target: HardwareKeys
-        function onPowerLongPress() {
-            if (root.handlesPowerButton && !ShellState.powerMenuOpen)
-                root.open("button")
-        }
     }
 }

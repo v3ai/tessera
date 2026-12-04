@@ -1,11 +1,16 @@
 #include "voiceactions.h"
 
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QQmlEngine>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QProcess>
+#include <cmath>
 #include <algorithm>
 
 #include "appmodel.h"
@@ -130,7 +135,21 @@ QVariantMap VoiceActions::resolveApp(const QString &spoken0) const
     r.insert(QStringLiteral("appId"), a.value(QStringLiteral("appId")));
     r.insert(QStringLiteral("name"), a.value(QStringLiteral("name")));
     r.insert(QStringLiteral("score"), hits.first().score);
-    r.insert(QStringLiteral("ambiguous"), hits.size() > 1 && hits.at(1).score >= hits.first().score - 0.02 && hits.first().score < 1.0);
+    QVariantList options;
+    for (const Hit &h : std::as_const(hits)) {
+        if (h.score < hits.first().score - 0.02)
+            break;
+        const QVariantMap o = apps->get(h.row);
+        if (std::any_of(options.cbegin(), options.cend(), [&](const QVariant &x) { return x.toMap().value(QStringLiteral("name")) == o.value(QStringLiteral("name")); }))
+            continue;
+        QVariantMap opt;
+        opt.insert(QStringLiteral("appId"), o.value(QStringLiteral("appId")));
+        opt.insert(QStringLiteral("name"), o.value(QStringLiteral("name")));
+        options << opt;
+    }
+    // several apps by about the same name, and not an exact one
+    r.insert(QStringLiteral("ambiguous"), options.size() > 1 && hits.first().score < 1.0);
+    r.insert(QStringLiteral("options"), options);
     return r;
 }
 
@@ -425,10 +444,22 @@ void VoiceActions::persist()
     SettingsStore::instance()->setValue(QStringLiteral("voice.timers"), l, true);
 }
 
+void VoiceActions::reload()
+{
+    m_timer.stop();
+    m_entries.clear();
+    m_missed.clear();
+    m_tooOld.clear();
+    restore();
+    Q_EMIT timersChanged();
+}
+
 void VoiceActions::restore()
 {
+    constexpr qint64 kRingLateMs = 2LL * 3600 * 1000;
     const QVariantList l = SettingsStore::instance()->value(QStringLiteral("voice.timers")).toList();
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    bool dropped = false;
     for (const QVariant &v : l) {
         const QVariantMap m = v.toMap();
         Entry e;
@@ -437,9 +468,138 @@ void VoiceActions::restore()
         e.label = m.value(QStringLiteral("label")).toString();
         e.endMs = m.value(QStringLiteral("endMs")).toLongLong();
         e.seconds = m.value(QStringLiteral("seconds")).toInt();
-        if (e.id.isEmpty() || e.endMs < now - 60 * 1000) // rang while the phone was off: too late to matter
+        if (e.id.isEmpty())
             continue;
-        m_entries << e;
+        if (e.endMs > now) {
+            m_entries << e;
+            continue;
+        }
+        // Came due while the shell was not running: never dropped silently.
+        dropped = true;
+        QVariantMap miss;
+        miss.insert(QStringLiteral("kind"), e.kind);
+        miss.insert(QStringLiteral("seconds"), e.seconds);
+        miss.insert(QStringLiteral("endMs"), e.endMs);
+        miss.insert(QStringLiteral("lateSec"), int((now - e.endMs) / 1000));
+        (now - e.endMs <= kRingLateMs ? m_missed : m_tooOld) << miss;
     }
+    if (dropped)
+        persist();
     reschedule();
+}
+
+QVariantList VoiceActions::takeMissed()
+{
+    for (const QVariant &v : std::as_const(m_tooOld)) {
+        const QVariantMap m = v.toMap();
+        const QString at = QDateTime::fromMSecsSinceEpoch(m.value(QStringLiteral("endMs")).toLongLong()).toString(QStringLiteral("h:mm"));
+        notify(m.value(QStringLiteral("kind")).toString() == QLatin1String("alarm") ? tr("Missed alarm") : tr("Missed timer"),
+               tr("It was due at %1, while the phone was off.").arg(at));
+    }
+    m_tooOld.clear();
+    const QVariantList out = m_missed;
+    m_missed.clear();
+    return out;
+}
+
+// ---------------------------------------------------------------------------- ringing and notifications
+
+namespace {
+QString ringFile()
+{
+    const QString path = QDir::tempPath() + QStringLiteral("/tessera-vera-ring-%1.wav").arg(qgetenv("USER").isEmpty() ? QStringLiteral("u") : QString::fromLocal8Bit(qgetenv("USER")));
+    if (QFileInfo::exists(path))
+        return path;
+    // A two-tone beep, three times, then a pause: original, 16-bit mono.
+    constexpr int rate = 16000;
+    QByteArray pcm;
+    auto tone = [&](double hz, int ms) {
+        const int n = rate * ms / 1000;
+        for (int i = 0; i < n; ++i) {
+            const double env = std::min({1.0, i / 200.0, (n - i) / 200.0});
+            const qint16 v = qint16(std::sin(2 * M_PI * hz * i / rate) * 9000 * env);
+            pcm.append(reinterpret_cast<const char *>(&v), 2);
+        }
+    };
+    auto pause = [&](int ms) { pcm.append(QByteArray(rate * ms / 1000 * 2, '\0')); };
+    for (int i = 0; i < 3; ++i) {
+        tone(880, 140);
+        pause(60);
+        tone(1175, 140);
+        pause(160);
+    }
+    pause(700);
+    QByteArray wav;
+    auto le32 = [&](quint32 v) { wav.append(reinterpret_cast<const char *>(&v), 4); };
+    auto le16 = [&](quint16 v) { wav.append(reinterpret_cast<const char *>(&v), 2); };
+    wav.append("RIFF");
+    le32(36 + quint32(pcm.size()));
+    wav.append("WAVEfmt ");
+    le32(16);
+    le16(1);
+    le16(1);
+    le32(rate);
+    le32(rate * 2);
+    le16(2);
+    le16(16);
+    wav.append("data");
+    le32(quint32(pcm.size()));
+    wav.append(pcm);
+    QFile f(path);
+    if (f.open(QIODevice::WriteOnly))
+        f.write(wav);
+    return path;
+}
+} // namespace
+
+void VoiceActions::startRinging()
+{
+    if (m_ringing)
+        return;
+    m_ringing = true;
+    ++m_ringStarts;
+    Q_EMIT ringingChanged();
+    playOnce();
+}
+
+void VoiceActions::playOnce()
+{
+    if (!m_ringing || Session::instance()->mock())
+        return;
+    QString player;
+    for (const char *name : {"pw-play", "paplay", "aplay"}) {
+        player = QStandardPaths::findExecutable(QString::fromLatin1(name));
+        if (!player.isEmpty())
+            break;
+    }
+    if (player.isEmpty()) // silent: haptics and the screen still alert
+        return;
+    if (m_player.state() == QProcess::NotRunning) {
+        disconnect(&m_player, nullptr, this, nullptr);
+        connect(&m_player, &QProcess::finished, this, [this] { playOnce(); });
+        m_player.start(player, {ringFile()});
+    }
+}
+
+void VoiceActions::stopRinging()
+{
+    if (!m_ringing)
+        return;
+    m_ringing = false;
+    disconnect(&m_player, nullptr, this, nullptr);
+    if (m_player.state() != QProcess::NotRunning)
+        m_player.kill();
+    Q_EMIT ringingChanged();
+}
+
+void VoiceActions::notify(const QString &summary, const QString &body)
+{
+    m_lastNotification = summary + QLatin1Char('|') + body;
+    ++m_notifications;
+    if (Session::instance()->mock())
+        return;
+    QDBusMessage msg = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
+                                                      QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
+    msg << QStringLiteral("Vera") << uint(0) << QStringLiteral("alarm-symbolic") << summary << body << QStringList() << QVariantMap() << int(0);
+    QDBusConnection::sessionBus().asyncCall(msg);
 }

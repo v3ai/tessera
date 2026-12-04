@@ -105,7 +105,7 @@ private Q_SLOTS:
         // alarms
         row("set an alarm for 7 am", "alarm", "hour=7;minute=0;ambiguous=false");
         row("set an alarm for 7:30 am", "alarm", "hour=7;minute=30");
-        row("set an alarm for seven thirty", "alarm", "hour=7;minute=30;ambiguous=true");
+        row("set an alarm for seven thirty", "alarm", "hour=7;minute=30;ambiguous=false;ampm=am");
         row("wake me up at 6 in the morning", "alarm", "hour=6;ambiguous=false");
         row("set an alarm for 6 45 pm", "alarm", "hour=18;minute=45");
         row("alarm for 5 pm", "alarm", "hour=17");
@@ -119,6 +119,29 @@ private Q_SLOTS:
         row("set an a larm for 9 o'clock", "alarm", "hour=9");
         row("cancel my alarm", "alarm.cancel");
         row("delete the alarm", "alarm.cancel");
+
+        // review fixes: clause scoping, steps, minutes past / to, "oh", halves, morning alarms
+        row("turn off bluetooth and turn on wifi", "toggle", "target=bluetooth;on=false");
+        row("turn on wifi and turn off bluetooth", "toggle", "target=wifi;on=true");
+        row("turn on the flashlight and turn off wifi", "toggle", "target=flashlight;on=true");
+        row("set a timer for 20 minutes to turn off the oven", "timer", "seconds=1200");
+        row("set a timer for ten minutes to stop the laundry", "timer", "seconds=600");
+        row("turn off the timer", "timer.cancel");
+        row("please stop the alarm", "alarm.cancel");
+        row("turn the volume up by 20 percent", "level", "target=volume;mode=up;by=20");
+        row("increase the brightness by 10", "level", "target=brightness;mode=up;by=10");
+        row("lower the volume by 30 percent", "level", "target=volume;mode=down;by=30");
+        row("set an alarm for twenty past six", "alarm", "hour=6;minute=20");
+        row("set an alarm for ten to seven", "alarm", "hour=6;minute=50");
+        row("set an alarm for seven oh five", "alarm", "hour=7;minute=5");
+        row("set an alarm for five past eight pm", "alarm", "hour=20;minute=5");
+        row("set a timer for a minute and a half", "timer", "seconds=90");
+        row("set a timer for a quarter of an hour", "timer", "seconds=900");
+        row("set a timer for two hours and a half", "timer", "seconds=9000");
+        row("wake me up at 7", "alarm", "hour=7;minute=0;ampm=am;ambiguous=false");
+        row("wake me up at 7 tonight", "alarm", "hour=19");
+        row("set an alarm for 7 in the evening", "alarm", "hour=19");
+        row("set an alarm for 9", "alarm", "hour=9;ampm=am");
 
         // toggles
         row("turn on the flashlight", "toggle", "target=flashlight;on=true");
@@ -272,6 +295,41 @@ private Q_SLOTS:
         }
     }
 
+    // ------------------------------------------------------------------ compound requests
+    void compound()
+    {
+        VoiceIntents *v = VoiceIntents::instance();
+        auto names = [&](const QString &t) {
+            QStringList n;
+            for (const QVariant &p : v->parseCompound(t))
+                n << p.toMap().value(QStringLiteral("intent")).toString();
+            return n.join(QLatin1Char(','));
+        };
+        QCOMPARE(names(QStringLiteral("turn off bluetooth and turn on wifi")), QStringLiteral("toggle,toggle"));
+        const QVariantList two = v->parseCompound(QStringLiteral("turn off bluetooth and then turn on wifi"));
+        QCOMPARE(two.at(0).toMap().value(QStringLiteral("target")).toString(), QStringLiteral("bluetooth"));
+        QCOMPARE(two.at(0).toMap().value(QStringLiteral("on")).toBool(), false);
+        QCOMPARE(two.at(1).toMap().value(QStringLiteral("target")).toString(), QStringLiteral("wifi"));
+        QCOMPARE(two.at(1).toMap().value(QStringLiteral("on")).toBool(), true);
+        QCOMPARE(names(QStringLiteral("set a timer for 5 minutes, and then turn up the volume")), QStringLiteral("timer,level"));
+        QCOMPARE(names(QStringLiteral("open the camera then turn on the flashlight and set a timer for 3 minutes")), QStringLiteral("open,toggle,timer"));
+        // at most three parts
+        QCOMPARE(v->parseCompound(QStringLiteral("turn on wifi and turn on bluetooth and turn on dnd and turn on dark mode")).size(), 3);
+        // durations and message bodies are not split
+        QCOMPARE(names(QStringLiteral("set a timer for an hour and a half")), QStringLiteral("timer"));
+        QCOMPARE(v->parseCompound(QStringLiteral("set a timer for an hour and a half")).first().toMap().value(QStringLiteral("seconds")).toInt(), 5400);
+        QCOMPARE(names(QStringLiteral("set a timer for 5 minutes and 30 seconds")), QStringLiteral("timer"));
+        QVERIFY(!v->parseCompound(QStringLiteral("set a timer for 5 minutes and 30 seconds")).first().toMap().value(QStringLiteral("partial")).toBool());
+        QCOMPARE(names(QStringLiteral("text mom saying I'll be late and call you tomorrow")), QStringLiteral("text"));
+        QCOMPARE(v->parseCompound(QStringLiteral("text mom saying a and b")).size(), 1);
+        QCOMPARE(names(QStringLiteral("search the web for salt and pepper")), QStringLiteral("search"));
+        // a part we do not understand: only the first is done, and the caller is told
+        const QVariantList part = v->parseCompound(QStringLiteral("turn on the flashlight and sing me a song"));
+        QCOMPARE(part.size(), 1);
+        QVERIFY(part.first().toMap().value(QStringLiteral("partial")).toBool());
+        QVERIFY(!v->parseCompound(QStringLiteral("turn on the flashlight")).first().toMap().value(QStringLiteral("partial")).toBool());
+    }
+
     // ------------------------------------------------------------------ follow-up answers
     void answers()
     {
@@ -287,6 +345,7 @@ private Q_SLOTS:
         QCOMPARE(t.value(QStringLiteral("hour")).toInt(), 19);
         QCOMPARE(t.value(QStringLiteral("minute")).toInt(), 15);
         QCOMPARE(v->parseAnswer(QStringLiteral("time"), QStringLiteral("6")).value(QStringLiteral("hour")).toInt(), 6);
+        QVERIFY(!v->parseAnswer(QStringLiteral("time"), QStringLiteral("6")).value(QStringLiteral("ambiguous")).toBool());
         QCOMPARE(v->parseAnswer(QStringLiteral("message"), QStringLiteral("say I am running late")).value(QStringLiteral("message")).toString(),
                  QStringLiteral("I am running late"));
     }

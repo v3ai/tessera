@@ -224,13 +224,20 @@ int VoiceIntents::parseDuration(const QString &s, bool bareMinutes)
 {
     double total = 0;
     QString rest = s;
-    const RE &hourAndHalf = RX("\\b(?:an?|1) hours? and (?:a )?half\\b");
+    // "an hour and a half", "a minute and a half", "2 hours and a half"
+    {
+        const RE &nAndHalf = RX("\\b(\\d+(?:\\.\\d+)?|an?)\\s*(hours?|hrs?|hr|minutes?|mins?|min)\\s+and (?:a )?half\\b");
+        auto it0 = nAndHalf.globalMatch(rest);
+        while (it0.hasNext()) {
+            const auto m = it0.next();
+            const double n = m.captured(1).isEmpty() || m.captured(1).at(0).isLetter() ? 1.0 : m.captured(1).toDouble();
+            total += (n + 0.5) * (m.captured(2).at(0).toLower() == QLatin1Char('h') ? 3600 : 60);
+        }
+        rest.replace(nAndHalf, Q(" "));
+    }
     const RE &half = RX("\\bhalf (?:an |a )?hour\\b");
     const RE &quarter = RX("\\b(?:a |an )?quarter(?: of an| of a)? hour\\b");
-    if (has(rest, hourAndHalf)) {
-        total += 5400;
-        rest.replace(hourAndHalf, Q(" "));
-    } else if (has(rest, half)) {
+    if (has(rest, half)) {
         total += 1800;
         rest.replace(half, Q(" "));
     }
@@ -260,7 +267,7 @@ int VoiceIntents::parseDuration(const QString &s, bool bareMinutes)
     return int(total + 0.5);
 }
 
-QVariantMap VoiceIntents::parseTime(const QString &s)
+QVariantMap VoiceIntents::parseTime(const QString &s, bool preferMorning)
 {
     auto done = [](int hour, int minute, const QString &ampm, bool ambiguous) {
         QVariantMap out;
@@ -291,9 +298,24 @@ QVariantMap VoiceIntents::parseTime(const QString &s)
             return done(h == 12 ? 12 : h + 12, m, mer, false);
         if (mer == QLatin1String("am"))
             return done(h == 12 ? 0 : h, m, mer, false);
+        if (preferMorning && h >= 1 && h <= 11) // an alarm for "7" is the morning one
+            return done(h, m, Q("am"), false);
         return done(h, m, QString(), true); // 1..12 with no am/pm: the next such time
     };
-    auto m = RX("\\bhalf past (\\d{1,2})\\b").match(s);
+    auto m = RX("\\b(\\d{1,2}) past (\\d{1,2})\\b").match(s);
+    if (m.hasMatch() && m.captured(1).toInt() < 60)
+        return apply(m.captured(2).toInt(), m.captured(1).toInt());
+    m = RX("\\b(\\d{1,2}) (?:to|till|of) (\\d{1,2})\\b").match(s);
+    if (m.hasMatch() && m.captured(1).toInt() > 0 && m.captured(1).toInt() < 60) {
+        int h = m.captured(2).toInt() - 1;
+        if (h <= 0)
+            h += 12;
+        return apply(h, 60 - m.captured(1).toInt());
+    }
+    m = RX("\\b(\\d{1,2}) 0 (\\d)\\b").match(s); // "seven oh five"
+    if (m.hasMatch())
+        return apply(m.captured(1).toInt(), m.captured(2).toInt());
+    m = RX("\\bhalf past (\\d{1,2})\\b").match(s);
     if (m.hasMatch())
         return apply(m.captured(1).toInt(), 30);
     m = RX("\\bquarter past (\\d{1,2})\\b").match(s);
@@ -362,7 +384,9 @@ QVariantMap VoiceIntents::parse(const QString &text) const
     // ---- timers and alarms
     const bool timerWord = has(s, RX("\\b(?:timer|countdown|count down|stopwatch)\\b"));
     const bool alarmWord = has(s, RX("\\b(?:alarms?|wake me(?: up)?|wake up call)\\b"));
-    const bool cancelWord = has(s, RX("\\b(?:cancel|stop|delete|remove|clear|turn off|dismiss|disable|kill|end|reset)\\b"));
+    // Only a request that opens with the cancel word cancels ("set a timer to turn off the oven" does not).
+    const bool cancelWord = has(s, RX("^(?:cancel|stop|delete|remove|clear|turn off|switch off|dismiss|disable|kill|end|reset|get rid of)\\b"))
+        || has(s, RX("\\b(?:timers?|alarms?)\\s+(?:off|cancel(?:l?ed)?)$"));
     if (timerWord && cancelWord)
         return with(Q("timer.cancel"));
     if (alarmWord && cancelWord)
@@ -385,7 +409,7 @@ QVariantMap VoiceIntents::parse(const QString &text) const
             r.insert(Q("seconds"), parseDuration(s));
             return r;
         }
-        const QVariantMap t = parseTime(s);
+        const QVariantMap t = parseTime(s, true);
         if (t.isEmpty())
             r.insert(Q("missing"), Q("time"));
         for (auto it = t.cbegin(); it != t.cend(); ++it)
@@ -484,6 +508,11 @@ QVariantMap VoiceIntents::parse(const QString &text) const
                 r.insert(Q("mode"), Q("unmute"));
             } else if (!num.hasMatch() && has(s, RX("\\bmute\\b|\\bturn (?:the )?(?:volume|sound) off\\b|\\bturn off (?:the )?(?:volume|sound)\\b"))) {
                 r.insert(Q("mode"), Q("mute"));
+            } else if (const auto by = RX("\\bby (\\d{1,3})\\b").match(s); by.hasMatch()) {
+                // "turn it up by 20 percent": a step, not the level
+                const bool down = has(s, RX("\\b(?:down|decrease|lower|reduce|less|quieter|dimmer|dim|softer|drop)\\b"));
+                r.insert(Q("mode"), down ? Q("down") : Q("up"));
+                r.insert(Q("by"), qBound(0, by.captured(1).toInt(), 100));
             } else if (num.hasMatch()) {
                 r.insert(Q("mode"), Q("set"));
                 r.insert(Q("value"), qBound(0, num.captured(1).toInt(), 100));
@@ -526,35 +555,46 @@ QVariantMap VoiceIntents::parse(const QString &text) const
             {"silent", "\\bsilentmode\\b|\\bsilent\\b"},
             {"nightshift", "\\bnightshift\\b"},
         };
+        // Words that say on / off belong to their own clause: "turn off bluetooth and turn on wifi".
+        QString c = s;
         QString target;
-        for (const Target &t : targets) {
-            if (has(s, re(QString::fromLatin1(t.pattern)))) {
-                target = QString::fromLatin1(t.id);
+        qsizetype targetAt = -1;
+        const QStringList clauses = s.split(RX("\\s+(?:and then|then|and)\\s+"));
+        for (const QString &cl : clauses) {
+            for (const Target &t : targets) {
+                const auto m = re(QString::fromLatin1(t.pattern)).match(cl);
+                if (m.hasMatch() && (targetAt < 0 || m.capturedStart() < targetAt)) {
+                    target = QString::fromLatin1(t.id);
+                    targetAt = m.capturedStart();
+                }
+            }
+            if (!target.isEmpty()) {
+                c = cl;
                 break;
             }
         }
-        const bool command = has(s, RX("\\b(?:turn|switch|set|put|enable|disable|toggle|flip|activate|deactivate|start|stop|kill|open|launch|use|connect|disconnect|shut|close|change|swap|invert|go)\\b|\\b(?:on|off)\\b"));
+        const bool command = has(c, RX("\\b(?:turn|switch|set|put|enable|disable|toggle|flip|activate|deactivate|start|stop|kill|open|launch|use|connect|disconnect|shut|close|change|swap|invert|go)\\b|\\b(?:on|off)\\b"));
         if (!target.isEmpty()) {
-            const bool statusQ = has(s, RX("^(?:is|are|check|what'?s|what is|tell me|status of|am i)\\b")) && !has(s, RX("\\b(?:turn|switch|set|put|enable|disable)\\b"));
+            const bool statusQ = has(c, RX("^(?:is|are|check|what'?s|what is|tell me|status of|am i)\\b")) && !has(c, RX("\\b(?:turn|switch|set|put|enable|disable)\\b"));
             if (statusQ) {
                 with(Q("toggle.status"));
                 r.insert(Q("target"), target);
                 return r;
             } else if (command || target == QLatin1String("flashlight")) {
-                const bool settingsLink = has(s, RX("\\b(?:settings|preferences)\\b")) && !has(s, RX("\\b(?:turn|switch|enable|disable)\\b"));
+                const bool settingsLink = has(c, RX("\\b(?:settings|preferences)\\b")) && !has(c, RX("\\b(?:turn|switch|enable|disable)\\b"));
                 if (!settingsLink) {
                     bool on = true, known = true;
-                    if (has(s, RX("\\b(?:off|disable|disabled|deactivate|stop|kill|shut|close|disconnect)\\b")))
+                    if (has(c, RX("\\b(?:off|disable|disabled|deactivate|stop|kill|shut|close|disconnect)\\b")))
                         on = false;
-                    else if (has(s, RX("\\b(?:on|enable|enabled|activate|start|open|launch|use|connect|switch to|change to)\\b")))
+                    else if (has(c, RX("\\b(?:on|enable|enabled|activate|start|open|launch|use|connect|switch to|change to)\\b")))
                         on = true;
                     else
                         known = false; // toggle / flip / bare "flashlight"
-                    if (!known && !has(s, RX("\\b(?:toggle|flip|switch|swap|invert)\\b")) && target != QLatin1String("flashlight"))
+                    if (!known && !has(c, RX("\\b(?:toggle|flip|switch|swap|invert)\\b")) && target != QLatin1String("flashlight"))
                         known = true; // "put wifi" etc: treat as on
                     if (target == QLatin1String("darkmode")) {
-                        const bool lightWord = has(s, RX("\\blightmode\\b"));
-                        if (has(s, RX("\\b(?:switch|change) to\\b")))
+                        const bool lightWord = has(c, RX("\\blightmode\\b"));
+                        if (has(c, RX("\\b(?:switch|change) to\\b")))
                             on = !lightWord;
                         else if (lightWord)
                             on = !on;
@@ -627,6 +667,51 @@ QVariantMap VoiceIntents::parse(const QString &text) const
     return r;
 }
 
+namespace {
+bool knownIntent(const QVariantMap &m)
+{
+    const QString i = m.value(QStringLiteral("intent")).toString();
+    return i != QLatin1String("unknown") && i != QLatin1String("cancel") && i != QLatin1String("chat");
+}
+} // namespace
+
+QVariantList VoiceIntents::parseCompound(const QString &text) const
+{
+    const QVariantMap full = parse(text);
+    const QString fi = full.value(Q("intent")).toString();
+    // A message or a search consumes the rest of the sentence: "text X saying a and b".
+    if (!knownIntent(full) || fi == QLatin1String("text") || fi == QLatin1String("search"))
+        return {full};
+    const QString sp = spoken(text);
+    const RE &sep = RX("(?:\\s*,)?\\s+(?:and then|then|and)\\s+");
+    auto it = sep.globalMatch(sp);
+    bool leftoverUnknown = false;
+    while (it.hasNext()) {
+        const auto m = it.next();
+        const QString left = sp.left(m.capturedStart()), right = sp.mid(m.capturedEnd());
+        // "an hour and a half", "2 and a half minutes" are one duration
+        if (has(right, RX("^(?:a )?half\\b")))
+            continue;
+        const QVariantMap l = parse(left);
+        const QVariantMap r = parse(right);
+        if (knownIntent(l) && knownIntent(r)) {
+            QVariantList out{l};
+            // the rest (at most 3 parts in all)
+            const QVariantList rest = parseCompound(right);
+            for (const QVariant &v : rest)
+                if (out.size() < 3)
+                    out << v;
+            return out;
+        }
+        if (knownIntent(l) && !knownIntent(r) && !has(normalizeImpl(right), RX("^\\d|^(?:half|quarter|a)\\b")))
+            leftoverUnknown = true;
+    }
+    QVariantMap first = full;
+    if (leftoverUnknown)
+        first.insert(Q("partial"), true);
+    return {first};
+}
+
 QVariantMap VoiceIntents::parseAnswer(const QString &kind, const QString &text) const
 {
     QVariantMap r;
@@ -659,7 +744,7 @@ QVariantMap VoiceIntents::parseAnswer(const QString &kind, const QString &text) 
             r.insert(Q("seconds"), secs);
         }
     } else if (kind == QLatin1String("time")) {
-        const QVariantMap t = parseTime(s);
+        const QVariantMap t = parseTime(s, true);
         if (!t.isEmpty()) {
             r = t;
             r.insert(Q("ok"), true);

@@ -9,6 +9,7 @@
 
 #include <QDateTime>
 #include <QObject>
+#include <QProcess>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
@@ -23,6 +24,7 @@ class VoiceActions : public QObject
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(int timerCount READ timerCount NOTIFY timersChanged)
+    Q_PROPERTY(bool ringing READ ringing NOTIFY ringingChanged)
 
 public:
     explicit VoiceActions(QObject *parent = nullptr);
@@ -58,12 +60,31 @@ public:
     Q_INVOKABLE QVariantList timers() const;
     // Seconds left on the soonest timer of `kind`, -1 when none.
     Q_INVOKABLE int secondsLeft(const QString &kind = QStringLiteral("timer")) const;
+    // Entries that came due while the shell was not running: [{kind, seconds, lateSec}] to ring now with
+    // "missed" wording (at most 2 h late); older ones are announced as a notification here. Call once at
+    // start; each entry is reported once.
+    Q_INVOKABLE QVariantList takeMissed();
+    // Tests: forget the in-memory entries and read "voice.timers" again, as after a restart.
+    Q_INVOKABLE void reload();
+
+    // ---- ringing: a looped two-tone beep through pw-play, paplay or aplay (no player: silent), until stopped
+    bool ringing() const { return m_ringing; }
+    Q_INVOKABLE void startRinging();
+    Q_INVOKABLE void stopRinging();
+    Q_INVOKABLE int ringStarts() const { return m_ringStarts; }
+
+    // ---- a notification through org.freedesktop.Notifications (the shell's own server); in mock mode only recorded
+    Q_INVOKABLE void notify(const QString &summary, const QString &body);
+    Q_INVOKABLE QString lastNotification() const { return m_lastNotification; }
+    Q_INVOKABLE int notificationCount() const { return m_notifications; }
+
     // Tests: ring an entry now.
     Q_INVOKABLE void fireNow(const QString &id);
     Q_INVOKABLE void clearTimers();
 
 Q_SIGNALS:
     void timersChanged();
+    void ringingChanged();
     void fired(const QString &kind, const QString &label, int seconds);
 
 private:
@@ -87,6 +108,14 @@ private:
     mutable QString m_contactsLoadedFrom;
     QString m_contactsDirOverride;
     QList<Entry> m_entries;
+    QVariantList m_missed;      // [{kind, seconds, lateSec}]
+    QVariantList m_tooOld;      // [{kind, endMs}] announced by notification
+    bool m_ringing = false;
+    int m_ringStarts = 0;
+    QProcess m_player;
+    QString m_lastNotification;
+    int m_notifications = 0;
+    void playOnce();
     QTimer m_timer;
     int m_nextId = 1;
 };

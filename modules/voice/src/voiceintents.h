@@ -43,8 +43,12 @@ public:
     // {index, score}; index -1 when nothing reaches `threshold`.
     Q_INVOKABLE QVariantMap bestMatch(const QString &query, const QStringList &candidates, qreal threshold = 0.78) const;
 
+    // "turn off bluetooth and then turn on wifi": the intents in order (at most 3) when every part is a
+    // known request; otherwise one entry, with `partial` set when a later part was not understood.
+    Q_INVOKABLE QVariantList parseCompound(const QString &text) const;
+
     // Seconds of "5 minutes", "an hour and a half", "half an hour"; 0 when there is no duration.
     static int parseDuration(const QString &normalized, bool bareMinutes = false);
     // {hour 0-23 (1-12 when `ambiguous`), minute, ampm, ambiguous}; empty map when no time.
-    static QVariantMap parseTime(const QString &normalized);
+    static QVariantMap parseTime(const QString &normalized, bool preferMorning = false);
 };
