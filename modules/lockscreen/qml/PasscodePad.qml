@@ -64,12 +64,12 @@ Item {
     readonly property real bottomInset: 40
     readonly property real hitMin: 44
 
-    // Key ticks follow the Settings > Keyboard > Haptics switch (`keyboard.haptics`, default on).
+    // Key ticks follow the Settings > Keyboard > Haptics switch (`keyboard.haptics`, default off).
     // The older `sound.keyboardHaptics` is read only when `keyboard.haptics` was never set.
     readonly property bool keyHaptics: {
         if (SettingsStore.revision < 0) return false
-        if (SettingsStore.contains("keyboard.haptics")) return SettingsStore.value("keyboard.haptics", true) === true
-        return SettingsStore.value("sound.keyboardHaptics", true) === true
+        if (SettingsStore.contains("keyboard.haptics")) return SettingsStore.value("keyboard.haptics", false) === true
+        return SettingsStore.value("sound.keyboardHaptics", false) === true
     }
     function _tick(): void { if (keyHaptics) Haptics.selection() }
 

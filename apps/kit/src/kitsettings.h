@@ -70,7 +70,7 @@ class KitSettings : public QObject
     // Settings > Display > Accent (appearance.accent): blue, purple, pink, red, orange, yellow, green, gray.
     Q_PROPERTY(QString accent READ accent NOTIFY accentChanged)
     Q_PROPERTY(bool hapticsEnabled READ hapticsEnabled NOTIFY hapticsEnabledChanged)
-    // Settings > Keyboard > Keyboard Haptics (`keyboard.haptics`, default on): key ticks of keypads.
+    // Settings > Keyboard > Keyboard Haptics (`keyboard.haptics`, default off): key ticks of keypads.
     Q_PROPERTY(bool keyboardHaptics READ keyboardHaptics NOTIFY hapticsEnabledChanged)
     Q_PROPERTY(bool mock READ mock CONSTANT)
     // The app's first frame is on screen (and 100 ms have passed). The moment to build what the
@@ -198,7 +198,7 @@ private:
     bool m_dwc = false;
     QString m_accent = QStringLiteral("blue");
     bool m_haptics = true;
-    bool m_keyboardHaptics = true;
+    bool m_keyboardHaptics = false;
     bool m_fileDark = false;
     bool m_reduceMotion = false;
     bool m_instant = false;

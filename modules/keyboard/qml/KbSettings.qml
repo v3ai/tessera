@@ -19,8 +19,8 @@ QtObject {
     readonly property bool smartPunctuation: _b("keyboard.smartPunctuation", true, _rev)
     readonly property bool characterPreview: _b("keyboard.characterPreview", true, _rev)
     readonly property bool periodShortcut: _b("keyboard.periodShortcut", true, _rev)
-    // Key haptics are on by default; key click sounds are off (LiveSettings.keyboardClicks).
-    readonly property bool haptics: _b("keyboard.haptics", true, _rev)
+    // Key haptics and key click sounds (LiveSettings.keyboardClicks) are both off by default.
+    readonly property bool haptics: _b("keyboard.haptics", false, _rev)
     readonly property bool clicks: LiveSettings.keyboardClicks
     readonly property var languages: {
         var r = _rev

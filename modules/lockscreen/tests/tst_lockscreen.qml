@@ -367,13 +367,13 @@ Item {
             compare(ShellState.lockProgress, 0)
         }
 
-        // One quiet success haptic (biometrics 4.4 / 7.5) after a key tick per digit (on by default).
+        // One quiet success haptic (biometrics 4.4 / 7.5), no key ticks by default.
         function test_correctCodeUnlocks() {
             openPad()
             const ticks = Haptics.eventCount
             typeCode("123456")
             tryVerify(function() { return !ShellState.locked })
-            compare(Haptics.eventCount, ticks + 6 + 1)
+            compare(Haptics.eventCount, ticks + 1)
             compare(Haptics.lastEvent, "notification-success")
             compare(LockAuth.failedAttempts, 0)
         }
@@ -478,32 +478,32 @@ Item {
             compare(pad.entered, "12")
         }
 
-        // Key ticks follow keyboard.haptics (what Settings writes), on by default.
+        // Key ticks follow keyboard.haptics (what Settings writes), off by default.
         function test_padHapticsFollowKeyboardHaptics() {
             openPad()
             var pad = findChild(lock, "passcodePad")
-            compare(pad.keyHaptics, true)
+            compare(pad.keyHaptics, false)
             var n = Haptics.eventCount
             tapKey(1)
-            verify(Haptics.eventCount > n, "default: a tick")
-            SettingsStore.setValue("keyboard.haptics", false)
-            compare(pad.keyHaptics, false)
+            compare(Haptics.eventCount, n)               // default: no tick
+            SettingsStore.setValue("keyboard.haptics", true)
+            compare(pad.keyHaptics, true)
             n = Haptics.eventCount
             tapKey(2)
-            compare(Haptics.eventCount, n)
-            SettingsStore.setValue("keyboard.haptics", true)
+            verify(Haptics.eventCount > n, "tick after enabling keyboard.haptics")
+            SettingsStore.setValue("keyboard.haptics", false)
             n = Haptics.eventCount
             tapKey(3)
-            verify(Haptics.eventCount > n, "tick after enabling keyboard.haptics")
+            compare(Haptics.eventCount, n)
         }
         // The old key counts only while keyboard.haptics was never set.
         function test_padHapticsLegacyKeyFallback() {
             openPad()
             var pad = findChild(lock, "passcodePad")
-            SettingsStore.setValue("sound.keyboardHaptics", false)
-            compare(pad.keyHaptics, false)
-            SettingsStore.setValue("keyboard.haptics", true)     // explicit choice wins
+            SettingsStore.setValue("sound.keyboardHaptics", true)
             compare(pad.keyHaptics, true)
+            SettingsStore.setValue("keyboard.haptics", false)    // explicit choice wins
+            compare(pad.keyHaptics, false)
         }
 
         // White or pastel wallpapers: clock, date and hints switch to dark ink, the dark scrims go.

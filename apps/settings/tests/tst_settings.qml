@@ -1020,15 +1020,15 @@ TestCase {
         compare(sw(k, "kb-autoCorrection").checked, true)
         tapSwitch(k, "kb-autoCorrection")
         compare(PrefsStore.value("keyboard.autoCorrection"), false)
-        compare(sw(k, "kb-haptics").checked, true)          // on by default
+        compare(sw(k, "kb-haptics").checked, false)         // off by default
         tapSwitch(k, "kb-haptics")
-        compare(PrefsStore.value("keyboard.haptics"), false)
+        compare(PrefsStore.value("keyboard.haptics"), true)
         nav.pop()
         tryCompare(nav, "depth", 2, 3000)
         const s = open("sound")
-        compare(sw(s, "keyboardHaptics").checked, false)    // the same key
+        compare(sw(s, "keyboardHaptics").checked, true)     // the same key
         tapSwitch(s, "keyboardHaptics")
-        compare(PrefsStore.value("keyboard.haptics"), true)
+        compare(PrefsStore.value("keyboard.haptics"), false)
         PrefsStore.remove("keyboard")
     }
 

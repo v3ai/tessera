@@ -422,7 +422,7 @@ void KitSettings::apply()
 
     const bool haptics = value(QStringLiteral("sound.haptics"), true).toBool();
     g_haptics.store(haptics);
-    const bool keyHaptics = value(QStringLiteral("keyboard.haptics"), true).toBool();
+    const bool keyHaptics = value(QStringLiteral("keyboard.haptics"), false).toBool();
     if (haptics != m_haptics || keyHaptics != m_keyboardHaptics) {
         m_haptics = haptics;
         m_keyboardHaptics = keyHaptics;

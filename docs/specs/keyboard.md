@@ -925,8 +925,8 @@ field losing focus, Escape key.
 Sounds: three short original clicks (generated, < 30 ms, 48 kHz WAV) in
 `modules/keyboard/assets/sounds/`, played with low-latency `SoundEffect`
 (QtMultimedia) on touch-**down**. Respect the system silent state if one
-exists in services. Defaults (Vera 0.6.0): clicks **off**, keyboard haptics
-**on** (silent typing with a light tick is what most people expect from a phone).
+exists in services. Defaults (Vera 0.6.1): clicks **off** and keyboard haptics
+**off** (keyboard, Phone keypad, passcode pads); both are one switch away in Settings.
 
 ### 2.22 Accessibility
 

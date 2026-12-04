@@ -413,21 +413,20 @@ Item {
             compare(cap.color.toString(), "#ffffff")
         }
 
-        // Key haptics are on by default; Settings can turn them off.
+        // Key haptics are off by default; Settings can turn them on.
         function test_hapticsFollowSetting() {
             verify(ExternalSettings.begin())
-            tryCompare(keyboard, "hapticsEnabled", true, 3000 * Session.timeoutScale)
+            tryCompare(keyboard, "hapticsEnabled", false, 3000 * Session.timeoutScale)
             var n = Haptics.eventCount
             type("a")
-            verify(Haptics.eventCount > n, "keyboard haptics default on")
-            compare(Haptics.lastEvent, "selection")
-            ExternalSettings.writeJson("keyboard.haptics", false)
-            tryCompare(keyboard, "hapticsEnabled", false, 3000 * Session.timeoutScale)
-            n = Haptics.eventCount
-            type("b")
-            compare(Haptics.eventCount, n)
-            ExternalSettings.end()
+            compare(Haptics.eventCount, n, "keyboard haptics default off")
+            ExternalSettings.writeJson("keyboard.haptics", true)
             tryCompare(keyboard, "hapticsEnabled", true, 3000 * Session.timeoutScale)
+            type("b")
+            verify(Haptics.eventCount > n)
+            compare(Haptics.lastEvent, "selection")
+            ExternalSettings.end()
+            tryCompare(keyboard, "hapticsEnabled", false, 3000 * Session.timeoutScale)
         }
 
         // ------------------------------------------------------------------ K4 shift, auto-cap, delete, space
