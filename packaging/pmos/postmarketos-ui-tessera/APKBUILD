@@ -13,7 +13,8 @@ license="GPL-3.0-or-later"
 # tessera-face (face unlock) is a dependency so it works out of the box. So are sherpa-onnx and
 # tessera-voice-models (~100 MB: speech recognition, the "Hey Vera" wake phrase and the voice of the
 # Vera assistant, all on the phone); remove them with the assistant's feature turned off. xdg-desktop-portal-gtk is the portal backend Tessera selects
-# (tessera-portals.conf); xwayland-satellite + xwayland run X11 apps.
+# (tessera-portals.conf); xwayland-satellite + xwayland run X11 apps (wayland-utils: wayland-info,
+# which tessera-xwayland uses to check the shell offers xdg_wm_base v2 before starting them).
 # tessera-app-bash is the terminal: one "Bash" launcher (bash in foot) instead
 # of foot's three.
 depends="
@@ -62,6 +63,7 @@ depends="
 	tessera-voice-wake
 	tinydm
 	upower
+	wayland-utils
 	wireplumber
 	xdg-desktop-portal
 	xdg-desktop-portal-gtk
