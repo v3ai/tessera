@@ -26,7 +26,6 @@
 #include <QtWaylandCompositor/QWaylandCompositor>
 #include <QtWaylandCompositor/QWaylandSeat>
 #include <QtWaylandCompositor/QWaylandSurface>
-#include <QtWaylandCompositor/QWaylandViewporter>
 
 #include "appmodel.h"
 #include "appprewarmer.h"
@@ -403,9 +402,8 @@ int main(int argc, char *argv[])
         }, Qt::DirectConnection);
     }
     if (compositor) {
-        auto *viewporter = new QWaylandViewporter(compositor);
-        if (compositor->isCreated())
-            viewporter->initialize();
+        // wp_viewporter: QWaylandQuickCompositor creates and initialises its own (a second one
+        // here advertised the global twice, issue #15).
 
         // wl_seat v5 and wl_data_device_manager v3: the clipboard for clients that
         // need them (TESSERA_PROTOCOL_VERSIONS=0 keeps Qt's versions).
@@ -413,6 +411,10 @@ int main(int argc, char *argv[])
             auto *versions = new ProtocolVersions(compositor, &app);
             versions->setTarget("wl_seat", 5);
             versions->setTarget("wl_data_device_manager", 3);
+            // xdg_wm_base v2 (what xwayland-satellite needs): over v1 it only adds the
+            // tiled_* toplevel states, which are enum values, not requests or events.
+            // Qt registers v1; v3 and up add requests Qt does not implement (shell core-request).
+            versions->setTarget("xdg_wm_base", 2);
             versions->install();
             auto *frames = new PointerFrames(compositor, &app);
             frames->watch(outputWindow);

@@ -147,3 +147,25 @@ broken there. The shell side is done and works around each one as described.
   360x740), but some GTK3/X11 apps draw at their minimum anyway; today they are clipped
   at the right and bottom.
 - Workaround meanwhile: none; most apps honour the maximized size.
+
+## xdg_wm_base above v2 (Qt patch; issue #10)
+- Status: v2 done in the shell (`ProtocolVersions`, `xdg_wm_base` target 2); v3 and up need Qt
+- Need: `QWaylandXdgShell` registers the global with `init(compositor->display(), 1)`
+  (qwaylandxdgshell.cpp, `QWaylandXdgShell::initialize()`), with no property to change it.
+  Qt 6.12's generated bindings already carry the v6 interface tables, but the Qt classes
+  implement only the v1 behaviour. The shell raises the advertised version to 2 by writing the
+  global's version field (as it does for `wl_seat`); that is safe because v2 only adds the
+  `tiled_*` values of `xdg_toplevel.state`, which no request or event needs to be added for.
+  Per version, what a Qt patch would have to implement to go further:
+  - v3: `xdg_positioner.set_reactive`, `set_parent_size`, `set_parent_configure`;
+    `xdg_popup.reposition` and the `repositioned` event (the generated defaults only log that
+    they are unimplemented, a client waiting for `repositioned` would wait forever).
+  - v4: `xdg_toplevel.configure_bounds` (optional to send; clients cope without it).
+  - v5: `xdg_toplevel.wm_capabilities` (send before the first configure; without it clients
+    assume nothing is supported or everything, depending on the toolkit).
+  - v6: `xdg_toplevel.state.suspended`, which `FrameThrottle` could send instead of (or next
+    to) withholding frame callbacks, giving clients an explicit "not visible".
+  Proposed API: `QWaylandXdgShell { property int version; }` (default 1, clamp to what Qt
+  implements), plus the pieces above. xwayland-satellite 0.8 binds `2..=6`, so v2 starts it.
+- Workaround meanwhile: v2 via `ProtocolVersions`; `tessera-xwayland` stands down (exit 0, one log
+  line) when `wayland-info` shows `xdg_wm_base` v1.
