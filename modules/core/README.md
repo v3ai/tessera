@@ -84,6 +84,17 @@ See ARCHITECTURE.md ("Core") for the full type list. Quick reference:
     call (`Material.usesBackdrop`), no offscreen pass while it moves. For panels full of glass that move
     together (Notification Center, banners, App Library, OSD). Without a ready backdrop (Reduce
     Transparency, software renderer, other blur) the Material blurs on its own.
+  - Tracking is in C++ (`GeometryTracker`, below): a Material computes its capture rect / sampling
+    area only when it or an ancestor moves, never per frame; there is no `afterAnimating` JS.
+- `ContinuousRect` draws on the GPU: the outline is flattened into a triangle mesh (solid core + a one
+  device pixel antialiasing fringe, premultiplied vertex colours, Qt's vertex colour material), with
+  border ring and `superellipse` support; no texture, no CPU rasterisation, resizing rebuilds a few
+  hundred vertices. The software renderer (tests) draws the same outline with a QPainter render node.
+- `GeometryTracker { item; source; active; pad; snap }` -> `rect` (capture rect of `source` behind
+  `item`, padded and clamped), `offset`, `area` (item bounds / source size). It listens to geometry,
+  scale, rotation, transform origin, transform objects and parent of `item` and the ancestors between
+  `item` and `source`, and recomputes once per frame (`afterAnimating`) only after a change; `update()`
+  recomputes now. Idle cost is zero; inactive trackers listen to nothing.
 - Shape: `Theme.radius.{concentric(outer, inset, min), capsule(h), groupedCard, alert, menu, sheet,
   banner, dock}`, `Theme.hairline` (one physical pixel), `Theme.pixelAlign(v)`, `safeArea.bottom` 34,
   layout `insetMargin cellPadding readableWidth minTouchTarget`.
@@ -210,6 +221,7 @@ docs/CORE-CHANGELOG.md). Each has a static `instance()` for C++ modules.
 
 `ctest --test-dir build -L core`: tst_core (Theme, Motion presets, Material fallback,
 ShellSlot, icons, ContinuousRect, pressed icons, ScrollPhysics driver, Clock, Haptics),
+tst_geometrytracker (follows ancestors, transforms, reparenting, clamping, snap; idle emits nothing),
 tst_foundations (text table, styles, weights, tracking, colours, IC, elevation, RT, shapes, grid),
 tst_contrast (WCAG ratios of labels on every background), tst_edgeswipearea (geometry, swipes,
 ranges, arbitration, axis lock, rest rule, touch), tst_touchresampler (synthetic 60-133 Hz streams: even steps, velocity, rest, bounds), tst_springvalue (physics, rest rule, reduce

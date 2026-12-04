@@ -101,14 +101,23 @@ Item {
     property Item _sharedBlur: null
     property var _sharedKey: null
     readonly property real _pad: shared ? 0 : 24
-    property rect _rect: Qt.rect(0, 0, width, height)
 
     opacity: strength
 
     // Capture rect in source coordinates: our bounds padded by _pad (so the blur
     // has real pixels to pull in), clamped to the source so edges never fade to
-    // transparent. _off is where that rect starts relative to us.
-    property point _off: Qt.point(-_pad, -_pad)
+    // transparent. _off is where that rect starts relative to us. Tracked in C++: it is computed
+    // again only when we or an ancestor between us and the source move, never per frame.
+    readonly property rect _rect: tracker.rect
+    readonly property point _off: tracker.offset
+    GeometryTracker {
+        id: tracker
+        item: root
+        source: root.source
+        active: root._ownBlur && !root.shared && root.visible
+        pad: root._pad
+        snap: root.snap
+    }
 
     // Counted in Backdrops.underlayUsers while this Material itself captures the underlay.
     readonly property bool _usesUnderlay: _ownBlur && !shared && visible && source !== null && source === Backdrops.underlay
@@ -157,22 +166,6 @@ Item {
         }
     }
 
-    function updateRect(): var {
-        if (!source || !_ownBlur || shared)
-            return      // the shared path samples; it captures nothing (see sharedPatch)
-        var p = root.mapToItem(source, 0, 0)
-        if (snap > 0)
-            p = Qt.point(Math.round(p.x / snap) * snap, Math.round(p.y / snap) * snap)
-        var x0 = Math.max(0, p.x - _pad), y0 = Math.max(0, p.y - _pad)
-        var x1 = Math.min(source.width, p.x + width + _pad), y1 = Math.min(source.height, p.y + height + _pad)
-        var r = Qt.rect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0))
-        if (r.x !== _rect.x || r.y !== _rect.y || r.width !== _rect.width || r.height !== _rect.height)
-            _rect = r
-        var o = Qt.point(x0 - p.x, y0 - p.y)
-        if (o.x !== _off.x || o.y !== _off.y)
-            _off = o
-    }
-
     // The capture/mask/blur machinery exists only while this Material blurs on its own (or cuts
     // its rect out of the shared blur) and has been visible: a Material that samples a
     // MaterialBackdrop, is hidden, or draws the flat fallback owns none of it. Once built it
@@ -189,13 +182,13 @@ Item {
     on_OwnBlurChanged: _built = _ownBlur && visible
     on_BuiltChanged: _syncShared()
     onVisibleChanged: {
-        if (visible && _ownBlur) { _built = true; updateRect() }
+        if (visible && _ownBlur) _built = true
         _grabIfShown()
     }
     Loader {
         id: blurLoader
         active: root._ownBlur && root._built && !root.shared
-        onLoaded: root.updateRect()
+        onLoaded: tracker.update()
         sourceComponent: Item {
             id: machinery
             Component.onCompleted: capture.scheduleUpdate()
@@ -288,27 +281,14 @@ Item {
         sourceComponent: Item {
             id: patch
 
-            // Where this item lies in the backdrop (0..1), refreshed every animation frame while
-            // visible, like the capture rect above.
-            property rect area: Qt.rect(0, 0, 1, 1)
-            function updateArea(): void {
-                const s = root.usesBackdrop ? root.backdrop.source : root.source
-                if (!s || s.width <= 0 || s.height <= 0)
-                    return
-                const p0 = patch.mapToItem(s, 0, 0)
-                const p1 = patch.mapToItem(s, patch.width, patch.height)
-                const r = Qt.rect(p0.x / s.width, p0.y / s.height, (p1.x - p0.x) / s.width, (p1.y - p0.y) / s.height)
-                if (r.x !== area.x || r.y !== area.y || r.width !== area.width || r.height !== area.height)
-                    area = r
+            // Where this item lies in the backdrop (0..1), tracked in C++ while visible.
+            readonly property rect area: areaTracker.area
+            GeometryTracker {
+                id: areaTracker
+                item: patch
+                source: root.usesBackdrop ? root.backdrop.source : root.source
+                active: patch.visible
             }
-            Connections {
-                target: patch.Window.window
-                enabled: patch.visible
-                function onAfterAnimating() { patch.updateArea() }
-            }
-            onWidthChanged: updateArea()
-            onHeightChanged: updateArea()
-            Component.onCompleted: updateArea()
 
             // Visible users of the second blur keep that texture alive.
             readonly property bool usesSecond: root.usesBackdrop && root._second && visible
@@ -380,24 +360,16 @@ Item {
         border.color: Theme.materialBorder(root.darkStyle)
     }
 
-    Connections {
-        target: root.Window.window
-        enabled: root._ownBlur && !root.shared && root.visible
-        function onAfterAnimating() { root.updateRect() }
-    }
-    onWidthChanged: updateRect()
-    onHeightChanged: updateRect()
-    onSourceChanged: { _syncShared(); updateRect(); _grabIfShown() }
-    onSharedChanged: { _syncShared(); updateRect() }
-    onEffectsAvailableChanged: { _syncShared(); updateRect() }
-    onUsesBackdropChanged: updateRect()
+    onSourceChanged: { _syncShared(); _grabIfShown() }
+    onSharedChanged: _syncShared()
+    onEffectsAvailableChanged: _syncShared()
     Connections {
         target: Theme
         function onBlurSnapshotChanged() { root._grabIfShown() }
     }
     onBlurChanged: _syncShared()
     onSaturationChanged: _syncShared()
-    Component.onCompleted: { _completed = true; if (visible && _ownBlur) _built = true; _syncShared(); updateRect(); _countUnderlay(_usesUnderlay) }
+    Component.onCompleted: { _completed = true; if (visible && _ownBlur) _built = true; _syncShared(); _countUnderlay(_usesUnderlay) }
     Component.onDestruction: { _countUnderlay(false); _releaseShared() }
 
     property bool _completed: false

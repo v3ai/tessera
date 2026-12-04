@@ -4,7 +4,7 @@
 #include <QColor>
 #include <QObject>
 #include <QPainterPath>
-#include <QQuickPaintedItem>
+#include <QQuickItem>
 #include <QtQml/qqmlregistration.h>
 
 // Border group of ContinuousRect (`border.width`, `border.color`, like Rectangle).
@@ -46,10 +46,13 @@ private:
 // `superellipse: true` draws the app-icon tile shape instead (|x|^5 + |y|^5 = 1 over the whole
 // item, the same curve as the `appicon` image provider), e.g. for overlays masked to an icon.
 //
-// Rendering: QPainter (antialiased) into a texture, so it looks the same on the software and GL
-// renderers. Use it for containers with radius >= 12 pt; small controls and capsules may keep
-// Rectangle. Avoid it on items that resize every frame (it repaints on every size change).
-class ContinuousRect : public QQuickPaintedItem
+// Rendering: the outline is flattened once per change into a triangle mesh (solid core plus a
+// one device pixel antialiasing fringe, premultiplied vertex colours) drawn by Qt's built-in
+// vertex colour material: no texture, no CPU rasterisation, no upload, and resizing only
+// rebuilds a few hundred vertices. The software renderer (tests) draws the same outline with a
+// QPainter render node. Use it for containers with radius >= 12 pt; small controls and capsules
+// may keep Rectangle.
+class ContinuousRect : public QQuickItem
 {
     Q_OBJECT
     QML_ELEMENT
@@ -98,13 +101,12 @@ public:
     static QPainterPath path(const QRectF &rect, const qreal radii[4], qreal smoothing);
     static QPainterPath path(const QRectF &rect, qreal radius, qreal smoothing = 0.6);
     // The app-icon superellipse inscribed in `rect`.
-    static QPainterPath superellipsePath(const QRectF &rect);
+    static QPainterPath superellipsePath(const QRectF &rect, int steps = 256);
     // Is the item-local point inside the shape? (hit tests, tests)
     bool contains(const QPointF &point) const override;
 
-    void paint(QPainter *painter) override;
-
 protected:
+    void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override;
     QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data) override;
 
 Q_SIGNALS:
@@ -114,7 +116,8 @@ Q_SIGNALS:
 
 private:
     void setCorner(int i, qreal r);
-    QPainterPath currentPath(qreal inset = 0) const;
+    QPainterPath currentPath(qreal inset = 0, int steps = 256) const;
+    void touch();
 
     qreal m_radius = 0;
     qreal m_corner[4] = {-1, -1, -1, -1};
@@ -122,4 +125,7 @@ private:
     bool m_superellipse = false;
     QColor m_color = Qt::transparent;
     ContinuousRectBorder *m_border;
+    bool m_dirty = true;
+    QSizeF m_builtSize;
+    qreal m_builtDpr = 0;
 };
