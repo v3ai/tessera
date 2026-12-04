@@ -170,9 +170,15 @@ TestCase {
         verify(Theme.blurEfficient)
         compare(Theme.blurTexScale, 0.5)
         compare(Theme.blurTexSize(393, 851), Qt.size(197, 426))
-        // the blur passes run on a proxy: 0.5 px per point at the screen's pixel ratio
-        compare(Theme.blurProxyScale, Math.max(0.15, 0.5 / Math.max(1, Screen.devicePixelRatio)), 1e-9)
-        verify(Theme.blurProxyScale < 1)
+        // the blur passes run on a proxy: 1 texel per point at the screen's pixel ratio (no proxy at
+        // 1x); blurMax for it keeps full's look (scaled radius times the fitted gain)
+        const dpr = Math.max(1, Screen.devicePixelRatio)
+        compare(Theme.blurProxyScale, Math.min(1, 1 / dpr), 1e-9)
+        if (dpr > 1)
+            compare(Theme.blurProxyMax(64), 64 / dpr * Theme.blurProxyGain, 1e-9)
+        else
+            compare(Theme.blurProxyMax(64), 64)
+        verify(Theme.blurProxyGain > 1)
         verify(Theme.blurSnapshot)
         const under = Backdrops.underlay
         Backdrops.underlay = plain

@@ -328,9 +328,16 @@ QtObject {
     // factor (the passes' resolution follows the item's size in points, not the capture's texture).
     readonly property bool blurEfficient: LiveSettings.blurQuality !== "full"
     readonly property real blurTexScale: blurEfficient ? 0.5 : 1.0
-    // Proxy scale k of the blur passes: the first blur level is blurTexScale px per point (0.18 on
-    // the phone at 2.75x, 0.25 at 2x, 0.5 at 1x), never below 0.15 and never above 1.
-    readonly property real blurProxyScale: blurEfficient ? Math.max(0.15, Math.min(1, blurTexScale / Math.max(1, Screen.devicePixelRatio))) : 1
+    // Proxy scale k of the blur passes: the first blur level is blurLevelTexelsPerPoint (1) texel
+    // per point (k = 0.36 on the phone at 2.75x, 0.5 at 2x, 1 at 1x). Lower (0.5 per point, k =
+    // 0.18 on the phone) leaves a ghosted, readable copy of text behind the veil (seen at 2.75x
+    // over the notes app; Kit measured the same, see KitTheme), so 1 per point is the floor.
+    readonly property real blurLevelTexelsPerPoint: 1
+    readonly property real blurProxyScale: blurEfficient ? Math.min(1, blurLevelTexelsPerPoint / Math.max(1, Screen.devicePixelRatio)) : 1
+    // blurMax for a proxy: same radius in points and the same look as full's m. The levels of a
+    // smaller proxy spread less per step, hence the gain (fitted against full at 2x and 2.75x).
+    readonly property real blurProxyGain: 4 / 3
+    function blurProxyMax(m) { return blurProxyScale >= 1 ? m : m * blurProxyScale * blurProxyGain }
     readonly property bool blurSnapshot: blurEfficient
     readonly property int blurSettleMs: 350     // re-capture this long after the underlay last changed
     // Texture size for capturing an item of w x h points that is blurred anyway.

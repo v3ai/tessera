@@ -198,7 +198,7 @@ QtObject {
                 autoPaddingEnabled: false
                 blurEnabled: true
                 blur: shared.blurAmount
-                blurMax: shared.blurMaximum * Theme.blurProxyScale
+                blurMax: Theme.blurProxyMax(shared.blurMaximum)
                 saturation: shared.saturationAmount
                 // A texture Materials sample directly (same size as the capture).
                 layer.enabled: true

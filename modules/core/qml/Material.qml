@@ -11,9 +11,9 @@
 //  * Items that live inside the underlay (dock, folders, widgets) must use
 //    `source: Backdrops.wallpaper` (capturing your own ancestor is recursive).
 //  * Blur Quality (LiveSettings.blurQuality, Theme.blur* tokens): "efficient" (default) captures at
-//    0.5 px per point and runs the blur passes themselves at that resolution too (the MultiEffect
-//    sits on a proxy item Theme.blurProxyScale times the size, drawn scaled up, with blurMax scaled
-//    down by the same factor, so the radius in points is Theme.blurMax = 64 either way). It blurs a
+//    0.5 px per point and runs the blur passes themselves at 1 texel per point (the MultiEffect
+//    sits on a proxy item Theme.blurProxyScale times the size, drawn scaled up, with blurMax from
+//    Theme.blurProxyMax(), so the radius in points is Theme.blurMax = 64 either way). It blurs a
 //    snapshot of the underlay, grabbed again whenever the veil shows, its source or rect changes and
 //    on Backdrops.invalidateUnderlay() (windows, page, appearance, wallpaper), with no timer: an open
 //    veil over a static screen renders no frames. "full" captures at 1 px per point, live.
@@ -263,7 +263,7 @@ Item {
                 autoPaddingEnabled: false
                 blurEnabled: true
                 blur: root.blur
-                blurMax: Theme.blurMax * Theme.blurProxyScale
+                blurMax: Theme.blurProxyMax(Theme.blurMax)
                 saturation: root.saturation
                 maskEnabled: true
                 maskSource: mask

@@ -53,8 +53,8 @@ See ARCHITECTURE.md ("Core") for the full type list. Quick reference:
   `"full"`; Settings > Display & Brightness > Blur Quality). Tokens: `Theme.blurEfficient`,
   `Theme.blurTexScale` (0.5 / 1 px per point), `Theme.blurProxyScale`, `Theme.blurSnapshot`, `Theme.blurTexSize(w, h)`. Efficient
   captures at half a pixel per point and runs the blur passes at that resolution too: the MultiEffect sits on a
-  proxy item `blurProxyScale` (0.5 / dpr: 0.18 on the phone) times the size with `blurMax` scaled by the same factor,
-  so the radius stays `Theme.blurMax` = 64 pt (a lower blurMax visibly weakens the blur). It treats the underlay as a
+  proxy item `blurProxyScale` (1 / dpr: 0.36 on the phone; 0.5 texel per point left a readable ghost of text) times the
+  size with `blurMax` through `Theme.blurProxyMax()` (scaled by the same factor times a 4/3 gain fitted against full), so the radius stays `Theme.blurMax` = 64 pt (a lower blurMax visibly weakens the blur). It treats the underlay as a
   snapshot: `Material.snapshot` / `MaterialBackdrop.snapshot` capture it again (`grabSerial`) whenever the veil
   shows, its source or rect changes and on `Backdrops.invalidateUnderlay()` (windows, home page, dark/light switch and
   wallpaper change call it themselves; call it when something else changes behind a veil). No timer: an open veil over

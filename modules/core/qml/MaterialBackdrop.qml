@@ -101,7 +101,7 @@ Item {
         autoPaddingEnabled: false
         blurEnabled: true
         blur: root.blur
-        blurMax: Theme.blurMax * Theme.blurProxyScale
+        blurMax: Theme.blurProxyMax(Theme.blurMax)
         layer.enabled: root.ready
         layer.smooth: true
         layer.textureSize: capture.textureSize
@@ -115,7 +115,7 @@ Item {
         autoPaddingEnabled: false
         blurEnabled: true
         blur: root.secondBlur
-        blurMax: Theme.blurMax * Theme.blurProxyScale
+        blurMax: Theme.blurProxyMax(Theme.blurMax)
         layer.enabled: root.ready && root.secondUsers > 0
         layer.smooth: true
         layer.textureSize: capture.textureSize
