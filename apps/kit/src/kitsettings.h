@@ -12,7 +12,7 @@
 // $XDG_CONFIG_HOME/tessera/shell.conf (INI); apps read `darkMode` and
 // `reduceMotion` from there and follow changes live. The shared settings.json
 // (written by the Settings app) supplies `display.textSize`, the `accessibility.*`
-// display options and `sound.haptics`, also followed live.
+// display options, `sound.haptics` and `keyboard.haptics`, also followed live.
 //
 // Overrides, strongest first:
 //   darkOverride property (tests, gallery toggle)   -1 follow / 0 light / 1 dark
@@ -68,6 +68,8 @@ class KitSettings : public QObject
     // Settings > Display > Accent (appearance.accent): blue, purple, pink, red, orange, yellow, green, gray.
     Q_PROPERTY(QString accent READ accent NOTIFY accentChanged)
     Q_PROPERTY(bool hapticsEnabled READ hapticsEnabled NOTIFY hapticsEnabledChanged)
+    // Settings > Keyboard > Keyboard Haptics (`keyboard.haptics`, default off): key ticks of keypads.
+    Q_PROPERTY(bool keyboardHaptics READ keyboardHaptics NOTIFY hapticsEnabledChanged)
     Q_PROPERTY(bool mock READ mock CONSTANT)
     // {top, right, bottom, left} in window units (see above).
     Q_PROPERTY(QVariantMap safeArea READ safeArea NOTIFY safeAreaChanged)
@@ -102,6 +104,7 @@ public:
     bool differentiateWithoutColor() const { return m_dwc; }
     QString accent() const { return m_accent; }
     bool hapticsEnabled() const { return m_haptics; }
+    bool keyboardHaptics() const { return m_keyboardHaptics; }
     // sound.haptics as last read by any KitSettings of this process (true until one was created).
     static bool systemHaptics();
     // instantAnimations of any KitSettings of this process (KitSpring reads it without an engine).
@@ -175,6 +178,7 @@ private:
     bool m_dwc = false;
     QString m_accent = QStringLiteral("blue");
     bool m_haptics = true;
+    bool m_keyboardHaptics = false;
     bool m_fileDark = false;
     bool m_reduceMotion = false;
     bool m_instant = false;
