@@ -60,7 +60,9 @@ fi
 # wayland-utils; without it the check is skipped) and stand down, exiting 0 so systemd
 # does not restart us.
 if command -v "$info" >/dev/null 2>&1; then
-    wm="$("$info" 2>/dev/null | sed -n "s/.*interface: *'xdg_wm_base', *version: *\([0-9][0-9]*\).*/\1/p" | head -n 1)"
+    # timeout: a compositor that is up but not answering must not hang the service start
+    if command -v timeout >/dev/null 2>&1; then guard="timeout 5"; else guard=""; fi
+    wm="$($guard "$info" 2>/dev/null | sed -n "s/.*interface: *'xdg_wm_base', *version: *\([0-9][0-9]*\).*/\1/p" | head -n 1)"
     if [ -n "$wm" ] && [ "$wm" -lt 2 ]; then
         echo "tessera-xwayland: the compositor offers xdg_wm_base v$wm, xwayland-satellite needs v2 or newer; X11 apps are unavailable" >&2
         exit 0

@@ -260,6 +260,8 @@ cat > "$bin/systemd-cat" <<'EOF'
 #!/bin/sh
 echo "$*" >> "$FAKE_LOG/systemd-cat.args"
 [ "$1" = -t ] && shift 2
+# A journal that cannot be reached: systemd-cat fails before it runs anything.
+[ -n "${FAKE_CAT_FAIL:-}" ] && exit 1
 exec "$@"
 EOF
 chmod +x "$bin/systemd-cat"
@@ -270,6 +272,15 @@ env -i PATH="$bin:/usr/bin:/bin" HOME="$tmp" XDG_RUNTIME_DIR="$run" DBUS_SESSION
 spid=$!
 check "journal: session re-run under systemd-cat" wait_for "$log/systemd-cat.args" "^-t tessera-session .*tessera-session"
 check "journal: tessera started inside" wait_for "$log/tessera.args" "^--socket$"
+touch "$run/quit"
+wait "$spid"
+# A socket that exists but systemd-cat cannot use: the session starts without the wrapper.
+reset
+env -i PATH="$bin:/usr/bin:/bin" HOME="$tmp" XDG_RUNTIME_DIR="$run" DBUS_SESSION_BUS_ADDRESS=x FAKE_LOG="$log" \
+    QT_QPA_PLATFORM=wayland TESSERA_JOURNAL_STDOUT="$tmp/journal-sock" FAKE_NO_SOCKET=1 FAKE_CAT_FAIL=1 \
+    "$dir/tessera-session" > "$log/out" 2>&1 &
+spid=$!
+check "journal: unreachable, session still starts" wait_for "$log/tessera.args" "^--socket$"
 touch "$run/quit"
 wait "$spid"
 reset
