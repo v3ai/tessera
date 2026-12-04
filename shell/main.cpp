@@ -46,6 +46,7 @@
 #include "shellstate.h"
 #include "startuptrace.h"
 #include "timezonewatcher.h"
+#include "unixsignals.h"
 #include "xwaylandsatellite.h"
 
 #include <memory>
@@ -288,6 +289,8 @@ int main(int argc, char *argv[])
     }
 
     QGuiApplication app(argc, argv);
+    // systemd stops the session with SIGTERM: leave the event loop so aboutToQuit flushes the settings.
+    UnixSignals::quitOnTermination();
     // Not on eglfs: there the scale (QT_SCALE_FACTOR) was already derived from the DRM panel above.
     if (Session::instance()->autoDevice() && !qpa.startsWith("eglfs"))
         Session::instance()->loadAutoDevice(); // now the primary QScreen is known
