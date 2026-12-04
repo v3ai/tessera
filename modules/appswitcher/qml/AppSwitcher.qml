@@ -114,9 +114,15 @@ Item {
     // Visible fraction: grows with scale away from the icon so the app "emerges".
     property real iconS0: 0.1
     readonly property real heroAlpha: sA.value * Motion.clamp((sS.value - iconS0) / 0.17, 0, 1)
-    readonly property real neighborCx: sCx.value - quickDir * (restW + cardGap)
-    readonly property real neighborS: Math.min(1, 1.9 - sS.value)
+    // The neighbour app beside the hero (quick switch, and while the sheet is dragged sideways): it
+    // trades places with the hero between 1 and 0.9 (quick switch); below 0.9 it shrinks with the
+    // hero (the same size again from 0.62 down) and the step between them with it.
+    readonly property real neighborS: sS.value >= 0.9 ? 1.9 - sS.value
+                                                      : Math.max(sS.value, 0.62 + (sS.value - 0.62) * 0.38 / 0.28)
+    readonly property real neighborCx: sCx.value - quickDir * (restW + cardGap) * (sS.value >= 0.9 ? 1 : neighborS)
     readonly property real neighborR: sR.value
+    // While dragging it shows as the sheet moves sideways (not on a straight push up).
+    readonly property real neighborAlpha: mode === "drag" ? Motion.clamp(Math.abs(sheetGesture.offset) / 40, 0, 1) : 1
     readonly property real cardsAlpha: aCards.value
     // Icon shown over the card while it is close to icon size.
     property string heroIconId: ""
@@ -339,6 +345,7 @@ Item {
         quickDir = 0
         settleAction = ""
         gKind = ""
+        sheetGesture.end()
         heroIconSize = 0
         veil.snapTo(0)
         aCards.snapTo(0)
@@ -1092,81 +1099,27 @@ Item {
     }
 
     // ------------------------------------------------------------ the gesture
-    property string gKind: ""            // "" | undecided | home | quick | exit
-    property real gStartDy: 0
-    property var gOrigin: ({ cx: 0, cy: 0, s: 1, r: 0 })
-    property real quickBase: 0
-    property real pauseD: 0
+    // The bottom edge is a sheet of paper under the finger (docs/specs/gestures-home-bar.md 7):
+    // SheetGesture (C++) places the card under the finger in x and y from the first report, runs the
+    // pause detector and decides at release; this file only draws its pose and carries out the
+    // decision. gKind: "" | app (a card under the finger) | home (on the home screen) | exit (the
+    // switcher was open).
+    property string gKind: ""
+    // The home screen reacts like a home press: no switcher or app peek while these are open.
+    readonly property bool homeBlocked: ShellState.folderOpen || ShellState.appLibraryOpen || ShellState.editMode
+    // The newest app waiting off the left edge of the home screen (it comes in with a swipe right).
+    readonly property var homePeek: ({ cx: restW / 2 - (restW + cardGap), cy: restH / 2, s: 0.9, r: cardRadius })
+    // Gesture tokens (pt, pt/s, ms; spec 7.4): sheet.homeMinVelocity, sheet.sideCone, ...
+    readonly property alias sheet: sheetGesture
 
-    // Gesture thresholds (docs/specs/gestures-home-bar.md section 2), in points
-    // and pt/s. Values marked (est.) in the spec are to be tuned on the phone.
-    readonly property QtObject tune: QtObject {
-        readonly property real classifyDistance: 10   // direction decided after this much travel
-        readonly property real quickCone: 1.73        // quick switch: |l| >= 1.73 x up (under 30 degrees above horizontal; steeper is home)
-        readonly property real quickMaxUp: 50         // ... and less than this far up
-        readonly property real quickMinLateral: 5     // a move straight down is no quick switch
-        readonly property real homeMinVelocity: 100   // home: moving up at least this fast,
-        readonly property real homeMinProjection: 120 // ... coming to rest at least this far up,
-        readonly property real homeMinDistance: 24    // ... after at least this much travel
-        // A light graze (the fingertip touches the strip or the bezel and flicks up, 8-24 pt of
-        // contact): at least this fast it goes home from this far up, whatever the projection rule
-        // says. A slower short drag (a tap that drifted, a hesitation) still resumes the app.
-        readonly property real grazeMinVelocity: 250
-        readonly property real grazeMinDistance: 8
-        readonly property real backVelocity: -250     // moving down this fast: back into the app
-        readonly property real switcherMaxSpeed: 100  // still finger (not armed): switcher ...
-        readonly property real switcherMinDistance: 110 // ... from this far up
-        readonly property real liftGuardMs: 80        // release this soon after arming ...
-        readonly property real liftGuardSpeed: 600    // ... after this speed: a flick, not a pause
-        readonly property real armedHomeVelocity: 900 // armed: a flick this fast still goes home
-        readonly property real quickCommitFraction: 0.4 // quick switch: projected past 0.4 card steps
-        readonly property real quickMinOffset: 16     // ... and moved this far
-        readonly property real quickMinVelocity: 300  // ... or flicked this fast
-        readonly property real arcMinVelocity: 300    // arc switch: sideways at least this fast,
-        readonly property real arcVelocityRatio: 1.2  // ... and at least 1.2 x the upward speed (a 45 degree stroke is home),
-        readonly property real arcCommitFraction: 0.4 // ... projected past 0.4 W
-        readonly property real homeAgainProjection: 80 // home screen: flick projected this far up
-        readonly property real lateTrack: 0.8         // card follows at this rate once shrunk to 0.62
-    }
-
-    // Origin of the hero pose: the card pose and the finger position at the
-    // moment the pose was last anchored (press or end of a pause).
-    function originAt(finger: var): var {
-        const o = heroNow()
-        const rest = heroId >= 0 ? restOf(heroId) : { w: width, h: height }
-        o.fx = finger.x
-        o.fy = finger.y
-        o.hw = rest.w / 2
-        o.hh = rest.h / 2
-        return o
-    }
-
-    // Hero pose for a finger that moved `dd` up and `lat` sideways from the
-    // gesture origin. The point of the card the finger grabbed (clamped into
-    // the card) stays under the finger 1:1 until the card has shrunk to 0.62,
-    // then follows at tune.lateTrack (gesture spec 2.2).
-    function sOf(dd: real): real {
-        const t = Motion.clamp(dd / 320, 0, 1)
-        if (dd <= 320)
-            return 1 - 0.38 * (1 - (1 - t) * (1 - t))
-        return 0.62 - 0.27 * Motion.clamp((dd - 320) / 300, 0, 1)
-    }
-    function trackedTravel(dd: real): real {
-        const d1 = 320          // sOf(d1) === 0.62
-        return dd <= d1 ? dd : d1 + tune.lateTrack * (dd - d1)
-    }
-    function poseAt(dd: var, lat: var): var {
-        const o = gOrigin
-        const k = sOf(dd) / sOf(0)
-        const hw = (o.hw || 0) * o.s
-        const hh = (o.hh || 0) * o.s
-        const ax = Motion.clamp((o.fx === undefined ? o.cx : o.fx) - o.cx, -hw, hw)
-        const ay = Motion.clamp((o.fy === undefined ? o.cy : o.fy) - o.cy, -hh, hh)
-        return { cx: o.cx + ax + lat - ax * k, cy: o.cy + ay - trackedTravel(dd) - ay * k, s: o.s * k,
-                 r: Motion.mix(o.r, Theme.radius.card, Motion.clamp(dd / 110, 0, 1)) }
-    }
-    function veilAt(dd: real): real {
-        return 0.55 * Motion.clamp((dd - 20) / 180, 0, 1) * (1 - Motion.clamp((dd - 330) / 200, 0, 1))
+    SheetGesture {
+        id: sheetGesture
+        objectName: "sheetGesture"
+        switchStep: root.restW + root.cardGap
+        cornerRadius: Theme.radius.card
+        pauseEnabled: root.gKind !== "home" || !root.homeBlocked
+        onPauseArmed: root.armPause()
+        onPauseDisarmed: root.disarmPause()
     }
 
     // dir > 0 (finger right): the next older app of the frozen stack; dir < 0: the newer one.
@@ -1205,9 +1158,8 @@ Item {
             gKind = ""
             return
         }
-        // On the home screen (no app in front): the gesture has no card to
-        // carry; it can open the switcher, bring the newest app in from the
-        // left, or act as "home" again (spec 5.7).
+        // On the home screen (no app in front): the newest app waits off the left
+        // edge; up opens the switcher on a pause or is "home" again (spec 5.7).
         if (mode === "idle" && AppWindowModel.activeWindowId < 0) {
             homeStart()
             return
@@ -1221,232 +1173,154 @@ Item {
             gKind = ""
             return
         }
-        resetPause()
         stopHero()
         aCards.snapTo(aCards.value)
         veil.snapTo(veil.value)
         settleAction = ""
+        const rest = restOf(id)
         if (mode === "idle") {
             ensureStack()
             begin(id)
-            const rest = restOf(id)
             snapHero({ cx: rest.cx, cy: rest.cy, s: 1, r: 0 })
             // iconS0 stays 0.1: fully visible for any drag pose
-            gOrigin = originAt(gesture.startPosition)
         } else {
             // Grab mid-flight: continue from wherever the card is now.
-            gOrigin = originAt(gesture.startPosition)
             iconS0 = 0.1
             heroIconSize = 0
         }
         quickCommit = false
-        quickBase = wasQuickSettling ? sCx.value - restOf(id).cx : 0
         mode = "drag"
         paused = false
-        gKind = "undecided"
-        gStartDy = 0
-        // The claim already moved the finger 6 pt or more: the card follows now.
+        gKind = "app"
+        sheetGesture.homeScreen = false
+        sheetGesture.canSwitchLeft = neighborFor(-1) >= 0
+        sheetGesture.canSwitchRight = neighborFor(1) >= 0
+        sheetGesture.begin(gesture.startPosition.x, gesture.startPosition.y, sCx.value, sCy.value, sS.value, sR.value,
+                           rest.w / 2, rest.h / 2, wasQuickSettling ? sCx.value - rest.cx : 0)
+        // The claim already moved the finger 6 pt or more: the card is there now.
+        gestureMoved()
+    }
+
+    function homeStart(): void {
+        dropStack()
+        heroId = -1
+        mode = "homedrag"
+        paused = false
+        gKind = "home"
+        veil.snapTo(0)
+        aCards.snapTo(0)
+        const id = cardModel.count > 0 && !homeBlocked ? cardModel.get(0).windowId : -1
+        if (id >= 0) {
+            begin(id)
+            snapHero(homePeek)
+        }
+        sheetGesture.homeScreen = true
+        sheetGesture.canSwitchLeft = false
+        sheetGesture.canSwitchRight = id >= 0
+        sheetGesture.begin(gesture.startPosition.x, gesture.startPosition.y, homePeek.cx, homePeek.cy, homePeek.s, homePeek.r,
+                           restW / 2, restH / 2, 0)
         gestureMoved()
     }
 
     function gestureMoved(): void {
-        if (gKind === "") return
-        if (gKind.charAt(0) === "h" && gKind !== "home") {
-            homeMoved()
+        if (gKind !== "app" && gKind !== "home")
             return
-        }
-        const dd = gesture.distance
-        const lat = gesture.lateral
-        if (gKind === "exit")
-            return
-        if (gKind === "undecided") {
-            if (Math.hypot(dd, lat) < tune.classifyDistance) {
-                // Claimed but not classified yet: the card already follows
-                // the upward part, so nothing jumps at classification.
-                snapHero(poseAt(Math.max(0, dd), 0))
-                return
-            }
-            const canQuick = AppWindowModel.activeWindowId >= 0 && heroId >= 0
-            if (canQuick && isSideways(dd, lat)) {
-                gKind = "quick"
-                mode = "quick"
-                veil.snapTo(veil.value)
-                animate(veil, 1)
-                heroIconSize = 0
-            } else {
-                // The frozen stack stays until release: an arc may still
-                // switch to the neighbour (5.5 row 4).
-                gKind = "home"
-            }
-        }
-        if (gKind === "quick") {
-            moveQuick(quickBase + lat)
-            return
-        }
-        // home
-        const d = Math.max(0, dd)
+        sheetGesture.move(gesture.distance, gesture.lateral, gesture.sampleTime, gesture.velocity)
+        if (gKind === "home" && paused)
+            return                      // the switcher opened
+        ShellState.switcherProgress = sheetGesture.progress
+        veil.snapTo(sheetGesture.veil)
         if (paused) {
-            if (d > pauseD + 90) {
-                paused = false
-                animate(aCards, 0)
-                gOrigin = originAt(gesture.position)
-                gOrigin2 = { dd: d, lat: lat }
-            } else {
-                addPauseSample(dd)
-                trackPaused(d, lat)
-                return
-            }
+            // Armed: the card hovers around its switcher slot and grows back toward
+            // the app as the finger comes down (springs, so it trails a little).
+            aCards.snapTo(sheetGesture.cardsReveal)
+            sCx.animateTo(sheetGesture.cx, sCx.velocity)
+            sCy.animateTo(sheetGesture.cy, sCy.velocity)
+            sS.animateTo(sheetGesture.scale, sS.velocity)
+            sR.animateTo(sheetGesture.radius, sR.velocity)
+            return
         }
-        const base = gOrigin2 ? gOrigin2 : { dd: 0, lat: 0 }
-        const p = poseAt(Math.max(0, d - base.dd), lat - base.lat)
-        snapHero(p)
-        veil.snapTo(veilAt(d))
-        ShellState.switcherProgress = Motion.clamp(d / 160, 0, 1)
-        addPauseSample(dd)
-    }
-    property var gOrigin2: null
-    property real pauseLat: 0
-
-    // A light graze: a quick, mostly upward flick that lifted after a few points of travel.
-    function isGraze(dd: real, lat: real, v: real): bool {
-        return dd >= tune.grazeMinDistance && v >= tune.grazeMinVelocity && Math.abs(lat) <= dd
+        if (gKind === "app") {
+            quickDir = sheetGesture.direction
+            quickNeighborId = neighborFor(quickDir)
+        }
+        if (heroId >= 0)
+            snapHero({ cx: sheetGesture.cx, cy: sheetGesture.cy, s: sheetGesture.scale, r: sheetGesture.radius })
     }
 
-    // Classification at tune.classifyDistance: sideways along the bottom (at
-    // least 45 degrees off vertical, low) is a quick switch, the rest is "up".
-    function isSideways(dd: real, lat: real): bool {
-        return Math.abs(lat) >= tune.quickCone * Math.max(dd, 0) && dd < tune.quickMaxUp
-               && Math.abs(lat) >= tune.quickMinLateral
-    }
-
-    // After the pause the card keeps following the finger: it hovers around its
-    // switcher slot, and drags back toward full size as the finger returns down.
-    function trackPaused(d: real, lat: real): void {
+    // The pause armed: the switcher (cards come in, the card flies to its slot; on the home
+    // screen the cards rise).
+    function armPause(): void {
+        paused = true
+        Haptics.impact(Haptics.Light)
+        if (gKind === "home") {
+            openNow()
+            return
+        }
+        quickNeighborId = -1
+        quickDir = 0
+        scroll.snapTo(initialFocus(true) * step)
         const slot = slotOfHero()
-        const up = d - pauseD
-        const k = Motion.clamp(-up / 140, 0, 1)
-        const cy = slot.cy - (up > 0 ? Motion.rubberBand(up, 260, 0.55) : up * 0.9)
-        sCx.animateTo(slot.cx + (lat - pauseLat) * 0.95, sCx.velocity)
-        sCy.animateTo(cy, sCy.velocity)
-        sS.animateTo(slot.s * (1 + 0.4 * k), sS.velocity)
-        sR.animateTo(slot.r * (1 - 0.5 * k), sR.velocity)
-        veil.snapTo(1 - k)
-        aCards.snapTo(1 - k)
-        ShellState.switcherProgress = 1 - k
+        sheetGesture.setSlot(slot.cx, slot.cy, slot.s, slot.r)
+        flyHero(slot, Motion.snappy, { cx: sCx.velocity, cy: sCy.velocity, s: sS.velocity })
+        animate(veil, 1)
+        animate(aCards, 1)
+        ShellState.switcherProgress = 1
     }
-
-    function moveQuick(off: real): void {
-        const dir = off > 0 ? 1 : off < 0 ? -1 : quickDir
-        const nb = neighborFor(dir)
-        quickDir = dir
-        quickNeighborId = nb
-        const W = restW + cardGap
-        const o = nb >= 0 ? off : Motion.rubberBand(off, restW, 0.45)
-        const rest = restOf(heroId)
-        const u = Motion.clamp(Math.abs(o) / W, 0, 1)
-        snapHero({ cx: rest.cx + o, cy: rest.cy, s: 1 - 0.1 * u, r: Theme.radius.card * Motion.clamp(Math.abs(o) / 12, 0, 1) })
+    // Pushed on past the pause: the card follows the finger again from where it is drawn.
+    function disarmPause(): void {
+        paused = false
+        animate(aCards, 0)
+        sheetGesture.rebase(sCx.value, sCy.value, sS.value, sR.value)
     }
 
     function gestureReleased(v: var): void {
-        const arming = { t: armT, sampleT: armSampleT, speed: armSpeed }
-        resetPause()
         const kind = gKind
         gKind = ""
-        const base = gOrigin2 || { dd: 0, lat: 0 }
-        gOrigin2 = null
         ShellState.switcherProgress = 0
-        const id = heroId
         if (kind === "exit") {
             if (gesture.distance > 60 || v > 500)
                 zoomHome(frontCardId(), true)
             return
         }
-        if (kind.charAt(0) === "h" && kind !== "home") {
-            homeReleased(kind, v)
+        if (kind === "") {
+            if (mode === "drag")
+                finishIdle()
             return
         }
-        if (kind === "" || id < 0) {
-            if (mode === "drag") finishIdle()
+        const wasPaused = paused
+        const act = sheetGesture.release(v, gesture.lateralVelocity, gesture.now())
+        // Both axes go to the springs; armed, the springs that track the slot keep their own.
+        const vel = wasPaused ? { cx: sCx.velocity, cy: sCy.velocity, s: sS.velocity }
+                              : { cx: sheetGesture.velocityCx, cy: sheetGesture.velocityCy, s: sheetGesture.velocityScale,
+                                  r: sheetGesture.velocityRadius }
+        if (kind === "home") {
+            homeReleased(act, vel)
             return
         }
-        if (kind === "undecided") {
-            // Claimed (6 pt) but released before the direction was decided: a light graze when it
-            // was a quick upward flick, else a tap that drifted.
-            if (isGraze(gesture.distance, gesture.lateral, v)) {
-                dropStack()
-                zoomHome(id, true, undefined)
-            } else {
-                resume(id, undefined)
-            }
+        const id = heroId
+        if (id < 0) {
+            if (mode === "drag")
+                finishIdle()
             return
         }
-        if (kind === "quick") {
-            releaseQuick(id)
-            return
-        }
-        // home gesture
-        const dd = Math.max(0, gesture.distance)
-        if (paused) {
-            const pv = { cx: sCx.velocity, cy: sCy.velocity, s: sS.velocity }
-            const now = gesture.now()
-            dropStack()
-            // Lift guard: the touch reports stopped just before the lift, the
-            // finger did not. A release right after arming from a fast swipe
-            // is the flick it was.
-            // Both clocks: a probe that ran late under load does not widen it.
-            if (now - arming.t <= tune.liftGuardMs && now - arming.sampleT <= tune.liftGuardMs + 50
-                    && arming.speed >= tune.liftGuardSpeed && dd >= pauseD - 10) {
-                zoomHome(id, true, pv)
-                return
-            }
-            // A hard stop arms within ~50 ms, before the edge area's velocity
-            // decays: judge the release by the finger's own recent speed.
-            v = fingerSpeed(now)
-            if (dd < pauseD - 60 || v < tune.backVelocity)
-                resume(id, pv)               // dragged back down: land in the app
-            else if (v > tune.armedHomeVelocity)
-                zoomHome(id, true, pv)
-            else
-                toSwitcher(pv)
-            return
-        }
-        // Arc: up, then a sideways fling toward an existing neighbour.
-        const l = gesture.lateral - base.lat
-        const vl = gesture.lateralVelocity
-        const arcDir = l > 0 ? 1 : -1
-        const arcNb = l !== 0 ? neighborFor(arcDir) : -1
-        if (arcNb >= 0 && Math.abs(vl) > tune.arcMinVelocity && Math.abs(vl) > tune.arcVelocityRatio * Math.abs(v)
-                && Math.sign(l) === Math.sign(vl) && Math.abs(Motion.project(l, vl, 0.998)) > tune.arcCommitFraction * width) {
-            arcSwitch(id, arcNb, arcDir, vl)
-            return
-        }
-        const eps = 1
-        const p0 = poseAt(dd - base.dd, gesture.lateral - base.lat)
-        const p1 = poseAt(dd - base.dd + eps, gesture.lateral - base.lat)
-        const vel = { cx: gesture.lateralVelocity, cy: (p1.cy - p0.cy) * v, s: (p1.s - p0.s) * v, r: 0 }
-        // Decide by momentum: a finger still moving up whose projected end
-        // point is far enough goes home, one moving down goes back, only a
-        // nearly still finger (without having paused yet) opens the switcher.
-        // Back into the app keeps a recent quick-switch order; home and the
-        // switcher drop it.
-        const keepStack = stackTimer.running
-        if (v <= tune.backVelocity) {
-            if (!keepStack) dropStack()
-            resume(id, vel)
-        } else if ((v >= tune.homeMinVelocity && Motion.project(dd, v, 0.998) >= tune.homeMinProjection
-                    && dd >= tune.homeMinDistance) || isGraze(dd, gesture.lateral - base.lat, v)) {
+        if (act === SheetGesture.Switch) {
+            switchTo(id, neighborFor(sheetGesture.actionDirection), sheetGesture.actionDirection, vel)
+        } else if (act === SheetGesture.Home) {
             dropStack()
             zoomHome(id, true, vel)
-        } else if (Math.abs(v) < tune.switcherMaxSpeed && dd >= tune.switcherMinDistance) {
+        } else if (act === SheetGesture.Switcher) {
             toSwitcher(vel)
         } else {
-            if (!keepStack) dropStack()
+            // Back into the app keeps a recent quick-switch order (not after a pause).
+            if (wasPaused || !stackTimer.running)
+                dropStack()
             resume(id, vel)
         }
     }
-    // Arc switch (5.5 row 4): the card leaves sideways like a committed quick
-    // switch and the neighbour lands in its place.
-    function arcSwitch(id: var, nb: var, dir: var, vl: var): void {
+    // Quick switch (along the bottom, or an arc): the card leaves sideways and the
+    // neighbour lands in its place.
+    function switchTo(id: var, nb: var, dir: var, vel: var): void {
         const rest = restOf(id)
         mode = "quick"
         quickDir = dir
@@ -1456,138 +1330,51 @@ Item {
         animate(aCards, 0)
         animate(veil, 1)
         Haptics.selection()
-        flyHero({ cx: rest.cx + dir * (restW + cardGap), cy: rest.cy, s: 0.9, r: cardRadius }, Motion.snappy,
-                { cx: vl })
+        flyHero({ cx: rest.cx + dir * (restW + cardGap), cy: rest.cy, s: 0.9, r: Theme.radius.card }, Motion.snappy, vel)
         settleAction = "quick"
         Qt.callLater(checkSettled)
     }
 
-    // ------------------------------------------------ gestures on the home screen
-    // gKind: hundecided | hhome (up: pause opens the switcher, a flick is "home
-    // again") | hquick (right: the newest app slides in from the left) | hnone
-    function homeStart(): void {
-        resetPause()
-        dropStack()
-        heroId = -1
-        mode = "homedrag"
-        paused = false
-        gKind = "hundecided"
-        veil.snapTo(0)
-        aCards.snapTo(0)
-    }
-    function homeBlocked(): var {
-        return ShellState.folderOpen || ShellState.appLibraryOpen || ShellState.editMode
-    }
-    function homeMoved(): void {
-        const dd = gesture.distance
-        const lat = gesture.lateral
-        if (gKind === "hundecided") {
-            if (Math.hypot(dd, lat) < tune.classifyDistance)
-                return
-            if (isSideways(dd, lat)) {
-                const id = cardModel.count > 0 && !homeBlocked() ? cardModel.get(0).windowId : -1
-                if (lat > 0 && id >= 0) {
-                    gKind = "hquick"
-                    begin(id)
-                    const rest = restOf(id)
-                    snapHero({ cx: rest.cx - (restW + cardGap), cy: rest.cy, s: 0.9, r: cardRadius })
-                } else {
-                    gKind = "hnone"
-                }
-            } else if (dd > 0) {
-                gKind = "hhome"
-            } else {
-                gKind = "hnone"
-            }
-        }
-        if (gKind === "hquick") {
-            const id = heroId
-            const rest = restOf(id)
-            const W = restW + cardGap
-            const off = lat >= 0 ? lat : -Motion.rubberBand(-lat, restW, 0.45)
-            const u = Motion.clamp(off / W, 0, 1)
-            snapHero({ cx: rest.cx - W + off, cy: rest.cy, s: 0.9 + 0.1 * u,
-                       r: cardRadius * Motion.clamp((W - off) / 12, 0, 1) })
-            veil.snapTo(0.5 * u)
-        } else if (gKind === "hhome" && !paused) {
-            const d = Math.max(0, dd)
-            veil.snapTo(veilAt(d))
-            ShellState.switcherProgress = Motion.clamp(d / 160, 0, 1)
-            if (!homeBlocked())
-                addPauseSample(dd)
-        }
-    }
-    function homeReleased(kind: var, v: var): var {
-        ShellState.switcherProgress = 0
-        if (kind === "hquick") {
-            const id = heroId
-            const rest = restOf(id)
-            const W = restW + cardGap
-            const off = sCx.value - (rest.cx - W)
-            const vl = gesture.lateralVelocity
-            const proj = Motion.project(off, vl, 0.998)
-            const commit = proj > tune.quickCommitFraction * W
-                           && (off > tune.quickMinOffset || vl > tune.quickMinVelocity)
-            if (commit) {
-                Haptics.selection()
-                flyHero({ cx: rest.cx, cy: rest.cy, s: 1, r: 0 }, Motion.snappy, { cx: vl })
-                animate(veil, 0)
-                settleAction = "hquick"
-            } else {
-                flyHero({ cx: rest.cx - W, cy: rest.cy, s: 0.9, r: cardRadius }, Motion.snappy, { cx: vl })
-                animate(veil, 0)
-                mode = "closing"
-                settleAction = "idle"
-            }
+    // Home screen: right brings the newest app in, a flick up is "home" again
+    // (ShellState.goHome: closes a folder / the app library / edit mode, else page 1),
+    // a pause opened the switcher already; anything else settles back.
+    function homeReleased(act: var, vel: var): void {
+        if (mode === "switcher")
+            return
+        if (act === SheetGesture.Switch && heroId >= 0) {
+            Haptics.selection()
+            flyHero({ cx: restW / 2, cy: restH / 2, s: 1, r: 0 }, Motion.snappy, vel)
+            animate(veil, 0)
+            settleAction = "hquick"
             Qt.callLater(checkSettled)
             return
         }
-        if (mode === "switcher")
-            return                      // armed: the switcher stays open
-        if ((kind === "hhome" && v >= tune.homeMinVelocity
-                && Motion.project(gesture.distance, v, 0.998) >= tune.homeAgainProjection)
-                || ((kind === "hundecided" || kind === "hhome") && isGraze(gesture.distance, gesture.lateral, v))) {
-            // Home pressed while home: close a folder / the app library / edit
-            // mode, else back to the first page (ShellState.goHome does that).
+        if (act === SheetGesture.Home) {
             finishIdle()
             _selfWrite = true
             ShellState.goHome()
             _selfWrite = false
             return
         }
+        if (heroId >= 0)
+            flyHero(homePeek, Motion.snappy, vel)
         animate(veil, 0)
         mode = "closing"
         settleAction = "idle"
         Qt.callLater(checkSettled)
     }
-    // The home-screen pause armed: open the switcher with the cards rising.
-    function openFromHome(): void {
-        Haptics.impact(Haptics.Light)
-        openNow()
+    function gestureCanceled(): void {
+        sheetGesture.end()
+        const id = heroId
+        gKind = ""
+        if (mode === "homedrag") {
+            finishIdle()
+            return
+        }
+        if (id >= 0 && mode !== "switcher")
+            resume(id, undefined)
     }
 
-    function releaseQuick(id: var): void {
-        const rest = restOf(id)
-        const off = sCx.value - rest.cx
-        const vlat = gesture.lateralVelocity
-        const W = restW + cardGap
-        const nb = quickNeighborId
-        const proj = Motion.project(off, vlat, 0.998)
-        const dir = quickDir
-        const commit = nb >= 0 && dir !== 0 && Math.sign(proj) === dir && off * dir > 0
-                       && Math.abs(proj) > W * tune.quickCommitFraction
-                       && (Math.abs(off) > tune.quickMinOffset || Math.abs(vlat) > tune.quickMinVelocity)
-        quickCommit = commit
-        if (commit) {
-            Haptics.selection()
-            flyHero({ cx: rest.cx + dir * W, cy: rest.cy, s: 0.9, r: Theme.radius.card }, Motion.snappy,
-                    { cx: vlat })
-        } else {
-            flyHero({ cx: rest.cx, cy: rest.cy, s: 1, r: 0 }, Motion.snappy, { cx: vlat })
-        }
-        settleAction = "quick"
-        Qt.callLater(checkSettled)
-    }
     function finishQuick(): void {
         const nb = quickNeighborId
         if (quickCommit && nb >= 0) {
@@ -1602,99 +1389,14 @@ Item {
         finishIdle()
     }
 
-    // ---- pause detection (spec 5.4): the switcher arms when the finger stops.
-    // After >= 70 pt, either a hard stop (speed falls from >= 400 to < 60 pt/s
-    // within 60 ms: arm at once) or a gentle one (< 60 pt/s for 100 ms).
-    property var pauseSamples: []
-    property real lastFastT: 0
-    property real slowSinceT: 0
-    property real lastSpeed: 0
-    // When the pause armed and when the last touch sample before it came (event
-    // clock), and the finger's speed just before the stop (lift guard).
-    property real armT: -1e9
-    property real armSampleT: -1e9
-    property real armSpeed: 0
-    readonly property real pauseMinDistance: 70
-    function resetPause(): void {
-        pauseSamples = []
-        lastFastT = 0
-        slowSinceT = 0
-        lastSpeed = 0
-        armT = -1e9
-        armSampleT = -1e9
-        armSpeed = 0
-    }
-    // Times are the edge area's event clock (the touch reports' own times),
-    // not the moment QML handles them.
-    function addPauseSample(d: real): void {
-        const now = gesture.sampleTime
-        const s2 = pauseSamples.filter(x => now - x.t < 250)
-        s2.push({ t: now, d: d, l: gesture.lateral })
-        pauseSamples = s2
-    }
-    // Finger velocity (pt/s, x = sideways, y = up) over the last 50 ms, the
-    // latest sample held until now (a resting finger reads 0).
-    function fingerVelocity(now: var): var {
-        const n = pauseSamples.length
-        if (n === 0)
-            return Qt.point(0, 0)
-        const last = pauseSamples[n - 1]
-        let ref = pauseSamples[0]
-        for (let i = n - 1; i >= 0; --i) {
-            if (now - pauseSamples[i].t >= 50) { ref = pauseSamples[i]; break }
-        }
-        const dt = Math.max(0.016, (now - ref.t) / 1000)
-        return Qt.point((last.l - ref.l) / dt, (last.d - ref.d) / dt)
-    }
-    function fingerSpeed(now: real): real { return fingerVelocity(now).y }
-    function probePause(): void {
-        if (paused || pauseSamples.length === 0)
-            return
-        const now = gesture.now()
-        const fv = fingerVelocity(now)
-        const v = Math.hypot(fv.x, fv.y)
-        lastSpeed = v
-        if (v >= 400)
-            lastFastT = now
-        const d = pauseSamples[pauseSamples.length - 1].d
-        if (d < pauseMinDistance || v >= 60) {
-            slowSinceT = 0
-            return
-        }
-        if (slowSinceT === 0)
-            slowSinceT = now
-        if ((lastFastT > 0 && now - lastFastT <= 60) || now - slowSinceT >= 100)
-            arm()
-    }
-    function arm(): void {
-        if (gKind === "hhome") {
-            paused = true
-            openFromHome()
-            return
-        }
-        if (gKind !== "home" || paused)
-            return
-        const dd = gesture.distance
-        armT = gesture.now()
-        armSampleT = gesture.sampleTime
-        armSpeed = Math.max(0, gesture.velocity)    // the swipe before the stop
-        paused = true
-        pauseD = dd
-        pauseLat = gesture.lateral
-        Haptics.impact(Haptics.Light)
-        scroll.snapTo(initialFocus(true) * step)
-        setHeroPreset(Motion.snappy)
-        flyHero(slotOfHero(), Motion.snappy, { cx: sCx.velocity, cy: sCy.velocity, s: sS.velocity })
-        animate(veil, 1)
-        animate(aCards, 1)
-        ShellState.switcherProgress = 1
-    }
+    // The pause detector runs every frame while the finger is down (a stopped
+    // finger sends no reports), on the edge area's event clock.
     Timer {
         id: pauseProbe
         interval: 16
         repeat: true
-        running: (root.gKind === "home" || root.gKind === "hhome") && !root.paused
-        onTriggered: root.probePause()
+        running: sheetGesture.probing
+        onTriggered: sheetGesture.tick(gesture.now())
     }
 
     // Passive: sees the touch down before the gesture claims it (warm-up only).
@@ -1716,7 +1418,7 @@ Item {
         objectName: "homeGesture"
         name: "home"
         edge: EdgeSwipeArea.BottomEdge
-        // Thumb-friendly: a quick upward start 30-54 pt above the bottom also counts (not over the
+        // Thumb-friendly: a quick stroke starting 30-54 pt above the bottom also counts (not over the
         // keyboard, whose bottom row lives there).
         lateZone: ShellState.keyboardVisible ? 0 : Theme.edge.lateZone
         z: 10
@@ -1728,18 +1430,7 @@ Item {
         onStarted: root.gestureStarted()
         onMoved: root.gestureMoved()
         onReleased: (velocity) => root.gestureReleased(velocity)
-        onCanceled: {
-            root.resetPause()
-            const id = root.heroId
-            const kind = root.gKind
-            root.gKind = ""
-            if (root.mode === "homedrag" || (kind === "hquick" && root.mode !== "switcher")) {
-                root.finishIdle()
-                return
-            }
-            if (id >= 0 && root.mode !== "switcher")
-                root.resume(id, undefined)
-        }
+        onCanceled: root.gestureCanceled()
     }
 
     // ----------------------------------------------------------- home indicator
@@ -1800,14 +1491,9 @@ Item {
         }
         Component.onCompleted: darkPill = behindLuminance > 0.62
         readonly property bool lightContent: !darkPill
-        // Fades with the card during a gesture: 1 - min(1, d / 40).
-        readonly property real gestureFade: {
-            if (root.gKind === "home" || root.gKind === "undecided")
-                return 1 - Math.min(1, Math.max(0, gesture.distance) / 40)
-            if (root.gKind === "quick")
-                return 1 - Math.min(1, Math.abs(gesture.lateral) / 40)
-            return 1
-        }
+        // Fades with the card during a gesture: 1 - min(1, travel / 40), up or sideways.
+        readonly property real gestureFade: root.gKind === "app"
+                                            ? 1 - Math.min(1, Math.max(0, gesture.distance, Math.abs(gesture.lateral)) / 40) : 1
         property real fsOpacity: !root.appFullscreen || root._indicatorRevealed ? 1 : 0
         Behavior on fsOpacity { NumberAnimation { duration: Math.round(300 * Motion.timeScale) } }
         visible: root.showIndicator && !ShellState.locked && ShellState.appVisible && root.mode !== "switcher"

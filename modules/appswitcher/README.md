@@ -40,12 +40,19 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 ## Acceptance criteria
 
-- Late start: the home gesture also takes a fast upward stroke (>= `Theme.edge.lateMinDistance`, 30 pt, within `lateWindowMs`, 60 ms of touch-down: a bezel swipe, not a scroll flick) that begins up to
+- Sheet model (`docs/specs/gestures-home-bar.md` section 7): any drag that starts in the bottom 30 pt strip, edge to
+  edge, in any direction, is the gesture; the card follows the finger 1:1 in x and y from the first report (the
+  grabbed point stays under the finger at every scale), nothing is decided before the finger lifts, and the release
+  (position + 2D velocity, `SheetGesture`) picks home / switcher / quick switch / back
+- Late start: the home gesture also takes a fast stroke (>= `Theme.edge.lateMinDistance`, 30 pt up at
+  `Theme.edge.lateMinSpeed`, 500 pt/s, i.e. within `lateWindowMs`, 60 ms of touch-down: a bezel swipe, not a scroll
+  flick; up to 70 degrees off vertical, `Theme.edge.lateSideRatio` 2.75) that begins up to
   `Theme.edge.bottom + Theme.edge.lateZone` (54 pt) above the bottom (thumbs sliding up from the bezel are
-  first reported there); slower, sideways or tap presses go to the app and never lose their touch (no cancel). Off while the keyboard is visible.
+  first reported there); slower, flatter or tap presses go to the app and never lose their touch (no cancel). Off while the keyboard is visible.
 - Swipe up from bottom edge in an app goes home and keeps the window alive (test exists)
 - Swipe up and pause -> card switcher; flick cards up to close; tap card to activate
-- Horizontal swipe on home indicator switches to previous/next app
+- Swipe along the bottom (a release flatter than 63 degrees off vertical, low, or a sideways fling higher up) switches to
+  the previous/next app; without an app on that side the card goes back
 - App launch zooms from ShellState.launchOrigin; going home zooms back to `Registry.object("homescreen").iconRect(appId)`, falling back to a centred shrink when that rect is empty (app launched from search, a notification or the switcher, or icon on another page)
 - Home indicator: 100 % in normal apps (no idle dimming); in full-screen apps shown on entry, hidden after 3 s
   without touches in the bottom 60 pt, back on any touch there; fades with the card during a gesture; hidden in the
@@ -53,14 +60,16 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Bottom-edge gestures work on the home screen too (unlocked, setup done, no CC/NC/search/power sheet): swipe up and
   pause opens the switcher (cards rise from below, newest in focus; "No recent apps" without apps), a quick flick up
   calls `ShellState.goHome()` (closes a folder / app library / edit mode, else page 1), a swipe right brings the newest
-  app in from the left
+  app in from the left with the finger; left and down follow (the waiting app, the veil) and settle back
 - Switcher layout per spec 6.1: newest card rightmost and on top, focus at 0.567 W, asymmetric spacing (+0.76 / -0.26 /
   -0.10 card widths), same y, older cards slightly smaller and dimmed, 26 pt corners, shadows, labels above the top-left
   (fading for piled cards). Opened from an app the previous app is in focus and the current one peeks in at the right.
 - Pause detection by deceleration (hard stop arms at once, < 60 pt/s for 100 ms arms gently); an up-then-sideways fling
   (arc) switches to the neighbour app
 - Screens: `switcher.png`, `switcher-dark.png`, `switcher-from-home.png`, `app-open.png`, `app-open-other-client.png`,
-  `home-gesture-mid.png`, `home-gesture-mid-dark.png`, `home-paused.png`, `quick-switch-mid.png`
+  `home-gesture-mid.png`, `home-gesture-mid-dark.png`, `home-paused.png`, `quick-switch-mid.png`,
+  `sheet-diagonal.png` (mid-drag of a diagonal swipe from the left corner: the corner of the card stays under the
+  finger, the previous app comes in beside it)
 - Cards and the launch/close zoom scale the full-screen frame (`SwitcherCard.cardW/cardH` = screen size)
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L appswitcher` passes with no QML warnings
 - Existing tests in `modules/appswitcher/tests/` keep passing (extend them, do not delete assertions without a core-request)
@@ -68,7 +77,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 ## iOS behaviors
 
-- [x] Window follows finger (scale + translate + corner radius) during the home gesture; sideways 1:1
+- [x] Window follows finger (scale + translate + corner radius) during the home gesture; the grabbed point 1:1 in x and y
 - [x] Pause detection by deceleration (hard stop / gentle stop, haptic) -> switcher cards with spring layout
 - [x] Velocity decides on release: moving up -> home, moving down -> back into the app, a nearly still
   finger (or the 150 ms pause) -> switcher; after the pause the card keeps following the finger and can be
@@ -83,7 +92,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - [x] Indicator always shown in apps, auto-hides only in full screen, light/dark follows the content
 - [x] Home screen: swipe up and hold opens the switcher, swipe right brings the newest app, flick = home again
 - [x] Arc switch (up then sideways fling)
-- [x] Quick app switching along the bottom edge (rubber band without a neighbour)
+- [x] Quick app switching along the bottom edge (the neighbour comes in beside the card while it is dragged)
 - [x] Flick a card up to close, tap a card to zoom it open, tap the background / swipe up to go home
 - [x] Launch zoom from the icon rect, close zoom into the icon (centred fade when no icon rect)
 - [x] Every spring interruptible: grab the card/row mid-flight and it continues from where it is
@@ -112,19 +121,26 @@ scaled/translated, so clients never relayout) whenever anything but `idle` happe
   rounded card; screenshots differ only in single pixels on the corner arcs.
 - Launch/close from outside (`AppWindowModel.activeChanged`, `ShellState.goHome()`, `switcherOpen = true`)
   go through the same card, so every route into or out of an app animates.
-- Home bar travel follows `docs/specs/gestures-home-bar.md`; every threshold lives in `tune` (points,
-  pt/s). The card follows from the claim (6 pt), the direction is decided at 10 pt (sideways if
-  `|l| >= d` and `d < 50`), and the point the finger grabbed stays under it 1:1 until the card is at
-  0.62. Release, not armed: back if `v <= -250`; home if `v >= 100`, `project(d, v) >= 120` and
-  `d >= 24`; switcher if `|v| < 100` and `d >= 110`; else back. Arc switch: `|vl| > 300`,
-  `> 0.7 |v|`, projected past 0.4 W. Quick switch: projected past 0.4 card steps and moved 16 pt or
-  flicked at 300 pt/s. Lift guard: released within 80 ms of arming (130 ms of the last touch report)
-  after >= 600 pt/s is a flick home. The pause detector and the release velocity run on the edge
-  area's event clock (touch report times, release point included, 4 pt reversal hysteresis).
+- Home bar travel follows `docs/specs/gestures-home-bar.md` section 7 (the sheet model). The gesture
+  state machine and maths are C++: `SheetGesture` (`src/sheetgesture.*`) takes the edge area's samples
+  and gives the card pose (`cx`, `cy`, `scale`, `radius`, `veil`), runs the pause detector
+  (`pauseArmed` / `pauseDisarmed`) and decides at release (`release()` -> Back / Home / Switcher /
+  Switch with `actionDirection`, spring velocities in both axes). Every threshold is a token on it
+  (`AppSwitcher.sheet.<name>`, points, pt/s, ms). Release, not armed: quick switch if a neighbour is on
+  that side, the projected offset passes 0.4 card steps (after 16 pt or at 300 pt/s) and the stroke ends
+  mostly sideways (`|vl| >= 2 |v|`, slow: `|l| >= 2 d`) while low (`d < 50`) or as a sideways fling;
+  back if `v <= -250`; home if `v >= 100`, `project(d, v) >= 120` and `d >= 24` (or a graze); switcher
+  if `|v| < 100` and `d >= 110`; else back. Lift guard: released within 80 ms of arming (130 ms of the
+  last touch report) after >= 600 pt/s is a flick home. The pause detector and the release velocity
+  run on the edge area's event clock (touch report times, release point included, 4 pt reversal
+  hysteresis).
 - `ShellState` writes: `switcherOpen` (settled), `switcherProgress` (0..1 while dragging, 0 on release).
 
 ## Tests
 
+- `tests/tst_sheetgesture.cpp`: `SheetGesture` with synthetic strokes (event times, VelocityTracker,
+  the probe every 16 ms): 10-80 degrees from 2 %, 50 % and 98 % of the width follow 1:1 and flick
+  home, pauses, lift guard, curves (sideways then up, up then sideways), arcs, home-screen strokes.
 - `tests/tst_appswitcher.qml`: behavior tests (drags with timing, flick vs pause vs cancel, switcher
   scroll/close/tap, quick switch, interrupt mid-flight, launch origin, reduceMotion, lock).
 - `tests/gestures/*.json`: scripted end-to-end gestures with `expect` steps through the whole shell
@@ -132,7 +148,8 @@ scaled/translated, so clients never relayout) whenever anything but `idle` happe
   decided by release velocity or a pause shorter than 100 ms carry the ctest label `timing`
   (flick-home, medium-flick, home-flick, arc-right, close-card, hard-stop, relaunch, tap-stop,
   quick-grab, and the home bar travel set: lift-rollback, lift-gap, short-flick, steady-swipe,
-  slow-short-drag, late-start, side-flick, diagonal-quick): they need real-time event delivery and
+  slow-short-drag, late-start, side-flick, diagonal-quick, and the sheet set: diagonal-left-corner,
+  diagonal-right-corner, curve-up, curve-side): they need real-time event delivery and
   are left out (`-LE timing`) under emulation.
 
 ## Commands
@@ -146,6 +163,7 @@ build/bin/tessera-shot --windows notes --out modules/appswitcher/screens/app-ope
 build/bin/tessera-shot --windows maps --out modules/appswitcher/screens/app-open-other-client.png
 build/bin/tessera-shot --windows notes --script '[{"drag":{"from":[196,848],"to":[196,782],"ms":200,"release":false}},{"wait":300}]' --out modules/appswitcher/screens/home-gesture-mid.png
 build/bin/tessera-shot --windows notes --script '[{"drag":{"from":[196,848],"to":[196,600],"ms":300,"release":false}},{"wait":700}]' --out modules/appswitcher/screens/home-paused.png
+build/bin/tessera-shot --windows browser,notes --show-touches --script '[{"wait":600},{"press":[20,847]},{"move":[150,620],"ms":250,"steps":12},{"shot":"modules/appswitcher/screens/sheet-diagonal.png"},{"move":[160,600],"ms":30,"steps":2}]' --out /tmp/x.png
 build/bin/tessera-shot --windows browser,notes --script modules/appswitcher/tests/gestures/pause-switcher.json --out /tmp/x.png
 build/bin/tessera-shot --out /tmp/shell.png            # whole shell with your module in place
 ```
@@ -161,9 +179,9 @@ renderer.
 
 ## Bottom swipe tuning (grazes and angles)
 
-- Graze: a quick upward flick that lifts after >= `tune.grazeMinDistance` (8 pt) at >= `tune.grazeMinVelocity`
-  (250 pt/s) goes home (or "home again" on the home screen), even undecided (< 10 pt) or short of
+- Graze: a quick upward flick that lifts after >= `sheet.grazeMinDistance` (8 pt) at >= `sheet.grazeMinVelocity`
+  (250 pt/s), inside the side cone, goes home (or "home again" on the home screen), even short of
   `homeMinDistance`. Slower short drags and taps resume the app.
-- Angle: only a stroke under 30 degrees above horizontal is a quick switch (`tune.quickCone` 1.73 = |lateral| >= 1.73 x up);
-  everything steeper is home (the late zone accepts 45 degrees off vertical, `Theme.edge.lateSideRatio` 1.0).
-  An arc switch needs sideways velocity >= 1.2 x the upward one (`tune.arcVelocityRatio`), so a 45 degree thumb swipe is home.
+- Angle: the card follows at any angle; only a release flatter than `sheet.sideCone` (2.0 = 63 degrees off vertical)
+  toward an existing neighbour can be a quick switch; 10-60 degree flicks from either corner go home with apps on both
+  sides (the late zone accepts 70 degrees off vertical, `Theme.edge.lateSideRatio` 2.75).
