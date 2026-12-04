@@ -31,7 +31,7 @@ QtObject {
     // (there is no timer). Call this when the underlay changed in a way that shows
     // through a veil (an app closed, the page changed) to re-capture now.
     signal underlayInvalidated()
-    function invalidateUnderlay() { underlayInvalidated() }
+    function invalidateUnderlay(): void { underlayInvalidated() }
 
     // The underlay changes in ways a veil shows: a window opens, closes or comes to the front,
     // the Home Screen page changes. Re-capture once the transition has settled
@@ -46,8 +46,8 @@ QtObject {
         interval: Math.max(Theme.blurSettleMs, 900)
         onTriggered: backdrops.invalidateUnderlay()
     }
-    function _underlayChanged() { if (Theme.blurSnapshot && underlayUsers > 0) _settle.restart() }
-    function _appearanceChanged() { if (Theme.blurSnapshot && underlayUsers > 0) _settleSlow.restart() }
+    function _underlayChanged(): void { if (Theme.blurSnapshot && underlayUsers > 0) _settle.restart() }
+    function _appearanceChanged(): void { if (Theme.blurSnapshot && underlayUsers > 0) _settleSlow.restart() }
     property Connections _windows: Connections {
         target: AppWindowModel
         function onCountChanged() { backdrops._underlayChanged() }
@@ -79,7 +79,7 @@ QtObject {
     // the blur should see, without the transforms (zoom, tilt) and animated blur the source
     // itself carries (the wallpaper does). The blur then captures that item instead, so those
     // animations never re-run it. All blurs of one source share one capture of it.
-    function acquireBlur(source, blur, saturation, blurMax) {
+    function acquireBlur(source: var, blur: var, saturation: var, blurMax: var): var {
         if (!source || !source.parent)
             return null
         for (let i = 0; i < _blurs.length; ++i) {
@@ -104,7 +104,7 @@ QtObject {
         _count = _blurs.length
         return item.output
     }
-    function releaseBlur(output) {
+    function releaseBlur(output: var): void {
         for (let i = 0; i < _blurs.length; ++i) {
             const e = _blurs[i]
             if (e.item.output !== output)
@@ -118,7 +118,7 @@ QtObject {
             return
         }
     }
-    function _forget(item) {
+    function _forget(item: var): void {
         for (let i = 0; i < _blurs.length; ++i) {
             if (_blurs[i].item === item) {
                 _blurs.splice(i, 1)
@@ -130,7 +130,7 @@ QtObject {
 
     // One capture per source, shared by its blurs.
     property var _caps: []
-    function _acquireCapture(source) {
+    function _acquireCapture(source: var): var {
         for (let i = 0; i < _caps.length; ++i) {
             if (_caps[i].source === source) {
                 ++_caps[i].users
@@ -143,7 +143,7 @@ QtObject {
         _caps.push({ source: source, item: item, users: 1 })
         return item
     }
-    function _releaseCapture(source) {
+    function _releaseCapture(source: var): void {
         for (let i = 0; i < _caps.length; ++i) {
             if (_caps[i].source !== source)
                 continue
