@@ -163,7 +163,7 @@ void LiveSettings::refresh()
 
     const bool hapticsBefore = m_haptics;
     upd(m_haptics, s->value(QStringLiteral("sound.haptics"), true).toBool(), &LiveSettings::hapticsEnabledChanged);
-    upd(m_keyboardClicks, s->value(QStringLiteral("sound.keyboardClicks"), true).toBool(), &LiveSettings::keyboardClicksChanged);
+    upd(m_keyboardClicks, s->value(QStringLiteral("sound.keyboardClicks"), false).toBool(), &LiveSettings::keyboardClicksChanged);
     upd(m_lockSound, s->value(QStringLiteral("sound.lockSound"), true).toBool(), &LiveSettings::lockSoundChanged);
     upd(m_ringtone, s->value(QStringLiteral("sound.ringtone"), QStringLiteral("pulse")).toString(), &LiveSettings::ringtoneChanged);
     upd(m_autoLock, qMax(0, s->value(QStringLiteral("display.autoLock"), 30).toInt()), &LiveSettings::autoLockSecondsChanged);

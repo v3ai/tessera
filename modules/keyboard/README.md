@@ -96,7 +96,7 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 - **Keyboard**
   - child objectName: `inputPanel` (hidden QtVirtualKeyboard `InputPanel`, never drawn)
   - `clicksEnabled` (bool, read-only): `sound.keyboardClicks`, live
-  - `hapticsEnabled` (bool, read-only): `keyboard.haptics`, live (default off)
+  - `hapticsEnabled` (bool, read-only): `keyboard.haptics`, live (default on)
   - `previewVisible` (bool), `previewHints` (int, Qt input method hints), `previewEnterKey`
     (int, `Qt.EnterKey*`), `previewLayer` ("letters" | "numbers" | "symbols" | "emoji"),
     `previewReturnAutoEnable` (bool): tool / test hooks that show the keyboard as if such a

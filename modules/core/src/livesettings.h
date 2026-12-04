@@ -179,7 +179,7 @@ private:
     explicit LiveSettings(QObject *parent = nullptr);
 
     bool m_haptics = true;
-    bool m_keyboardClicks = true;
+    bool m_keyboardClicks = false;   // click sounds are opt-in
     bool m_lockSound = true;
     QString m_ringtone = QStringLiteral("pulse");
     int m_autoLock = 30;

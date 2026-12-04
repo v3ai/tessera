@@ -45,14 +45,14 @@ Page {
                 objectName: "kb-clicks"
                 title: "Keyboard Clicks"
                 showSwitch: true
-                checked: PrefsStore.value("sound.keyboardClicks", true, PrefsStore.revision)
+                checked: PrefsStore.value("sound.keyboardClicks", false, PrefsStore.revision)
                 onToggled: (on) => PrefsStore.setValue("sound.keyboardClicks", on)
             }
             ListRow {
                 objectName: "kb-haptics"
                 title: "Keyboard Haptics"
                 showSwitch: true
-                checked: PrefsStore.value("keyboard.haptics", false, PrefsStore.revision)
+                checked: PrefsStore.value("keyboard.haptics", true, PrefsStore.revision)
                 onToggled: (on) => PrefsStore.setValue("keyboard.haptics", on)
             }
         }

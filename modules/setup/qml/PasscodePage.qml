@@ -83,9 +83,9 @@ SetupPage {
     // also press the key or button below it).
     interactive: !options.visible && phase !== "saving"
 
-    // Key ticks follow Settings > Keyboard > Keyboard Haptics (`keyboard.haptics`, default off),
+    // Key ticks follow Settings > Keyboard > Keyboard Haptics (`keyboard.haptics`, default on),
     // like the lock screen's passcode pad and the on-screen keyboard.
-    readonly property bool keyHaptics: SettingsStore.revision >= 0 && SettingsStore.value("keyboard.haptics", false) === true
+    readonly property bool keyHaptics: SettingsStore.revision >= 0 && SettingsStore.value("keyboard.haptics", true) === true
     function _keyTick() { if (keyHaptics) Haptics.selection() }
 
     function press(digit) {

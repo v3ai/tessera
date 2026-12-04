@@ -183,10 +183,11 @@ TestCase {
     }
 
     function test_sound_keys() {
-        ExternalSettings.writeJson("sound.keyboardClicks", false)
+        compare(LiveSettings.keyboardClicks, false)      // click sounds are opt-in
+        ExternalSettings.writeJson("sound.keyboardClicks", true)
         ExternalSettings.writeJson("sound.lockSound", false)
         ExternalSettings.writeJson("sound.ringtone", "ripple")
-        tryCompare(LiveSettings, "keyboardClicks", false, within)
+        tryCompare(LiveSettings, "keyboardClicks", true, within)
         tryCompare(LiveSettings, "lockSound", false, within)
         tryCompare(LiveSettings, "ringtone", "ripple", within)
     }

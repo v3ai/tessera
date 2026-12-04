@@ -220,10 +220,11 @@ PhoneTestCase {
         key(r, "7")
         compare(r.engine.lastTone, "7")
         compare(r.engine.dtmf, "")                    // the keypad tab never sends DTMF
-        compare(KitHaptics.eventCount, 0)             // Keyboard Haptics is off by default
-        KitSettings.setOverride("keyboard.haptics", true)
+        compare(KitHaptics.lastEvent, "selection")    // Keyboard Haptics is on by default
+        KitSettings.setOverride("keyboard.haptics", false)
+        const n = KitHaptics.eventCount
         key(r, "8")
-        compare(KitHaptics.lastEvent, "selection")
+        compare(KitHaptics.eventCount, n)
         KitSettings.setOverride("keyboard.haptics", null)
     }
 

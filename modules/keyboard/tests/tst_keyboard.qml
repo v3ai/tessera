@@ -120,18 +120,22 @@ Item {
         }
 
         // Settings writes sound.keyboardClicks into settings.json; the keyboard follows without a restart.
+        // Click sounds are off by default.
         function test_settingsAppKeyboardClicksApplyLive() {
             verify(ExternalSettings.begin())
-            compare(keyboard.clicksEnabled, true)
-            ExternalSettings.writeJson("sound.keyboardClicks", false)
-            tryCompare(keyboard, "clicksEnabled", false, 3000 * Session.timeoutScale)
+            compare(keyboard.clicksEnabled, false)
             var before = keyboard.soundCount
             type("a")
-            compare(keyboard.soundCount, before, "no click while clicks are off")
+            compare(keyboard.soundCount, before, "no click by default")
             ExternalSettings.writeJson("sound.keyboardClicks", true)
             tryCompare(keyboard, "clicksEnabled", true, 3000 * Session.timeoutScale)
             type("b")
             compare(keyboard.lastSound, "letter")
+            ExternalSettings.writeJson("sound.keyboardClicks", false)
+            tryCompare(keyboard, "clicksEnabled", false, 3000 * Session.timeoutScale)
+            before = keyboard.soundCount
+            type("c")
+            compare(keyboard.soundCount, before, "no click while clicks are off")
             ExternalSettings.end()
         }
 
@@ -381,18 +385,21 @@ Item {
             compare(cap.color.toString(), "#ffffff")
         }
 
+        // Key haptics are on by default; Settings can turn them off.
         function test_hapticsFollowSetting() {
             verify(ExternalSettings.begin())
+            tryCompare(keyboard, "hapticsEnabled", true, 3000 * Session.timeoutScale)
             var n = Haptics.eventCount
             type("a")
-            compare(Haptics.eventCount, n, "keyboard haptics default off")
-            ExternalSettings.writeJson("keyboard.haptics", true)
-            tryCompare(keyboard, "hapticsEnabled", true, 3000 * Session.timeoutScale)
-            type("b")
-            verify(Haptics.eventCount > n)
+            verify(Haptics.eventCount > n, "keyboard haptics default on")
             compare(Haptics.lastEvent, "selection")
-            ExternalSettings.end()
+            ExternalSettings.writeJson("keyboard.haptics", false)
             tryCompare(keyboard, "hapticsEnabled", false, 3000 * Session.timeoutScale)
+            n = Haptics.eventCount
+            type("b")
+            compare(Haptics.eventCount, n)
+            ExternalSettings.end()
+            tryCompare(keyboard, "hapticsEnabled", true, 3000 * Session.timeoutScale)
         }
 
         // ------------------------------------------------------------------ K4 shift, auto-cap, delete, space
