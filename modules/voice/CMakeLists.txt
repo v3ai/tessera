@@ -3,4 +3,6 @@
 tessera_module(voice
     URI Tessera.Voice
     DEPENDS Tessera.Core Tessera.Services
+    QT Multimedia
+    LIBS Qt6::Multimedia
 )
