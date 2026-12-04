@@ -31,6 +31,13 @@ void FrameThrottle::track(QWaylandSurface *surface)
     Entry e;
     e.surface = surface;
     m_surfaces.insert(surface, e);
+    // A keep-alive client unmaps (null buffer) and maps again on the same wl_surface: that is
+    // a first map again, and its first frame needs callbacks.
+    connect(surface, &QWaylandSurface::hasContentChanged, this, [this, surface] {
+        const auto it = m_surfaces.find(surface);
+        if (it != m_surfaces.end() && !surface->hasContent())
+            it->seen = false;
+    });
     connect(surface, &QWaylandSurface::surfaceDestroyed, this, [this, surface] { untrack(surface); });
     connect(surface, &QObject::destroyed, this, [this, surface] { untrack(surface); });
 }
@@ -114,13 +121,20 @@ void FrameThrottle::update()
             for (QWaylandView *v : views)
                 hasItemView = hasItemView || (v != e.placeholder && qobject_cast<QQuickItem *>(v->renderObject()));
         }
+        // The window went away and a new one maps on the same surface (keep-alive client
+        // re-showing its window): like a first map, not paused until it is on screen again.
+        if (e.hadItemView && !hasItemView)
+            e.seen = false;
+        e.hadItemView = hasItemView;
+        if (!surface->hasContent())
+            e.seen = false; // unmapped or no first frame yet: needs callbacks to draw one
         // A surface nobody draws yet (just created, not in the model) is left to Qt,
         // and so is one that was never on screen: the shell keeps a launching app
         // hidden until it has drawn at the configured size, and the client needs
         // frame callbacks to get there (pausing it would deadlock the launch).
         if (shown)
             e.seen = true;
-        const bool throttle = hasItemView && !shown && e.seen;
+        const bool throttle = hasItemView && !shown && e.seen && surface->hasContent();
         if (throttle) {
             if (!e.placeholder) {
                 e.placeholder = new QWaylandView(nullptr, nullptr);
