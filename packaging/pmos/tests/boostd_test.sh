@@ -49,6 +49,16 @@ stop() { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; pid=""; }
 now() { echo "$(cat "$cg/system.slice/tinydm.service/cpu.uclamp.min") $(cat "$cg/system.slice/cpu.uclamp.min") $(cat "$dev/3d00000.gpu/min_freq")"; }
 cl() { python3 -I "$here/boostd_client.py" "$sock" "$cg" "$dev" "$1"; }
 last() { awk '{print $NF}'; }
+# hold VERB SECONDS: a client that stays connected (pid in $hpid), returned once the daemon has
+# had time to see its verb (a python start takes seconds under emulation, so no fixed sleep).
+hold() {
+    rm -f "$tmp/ready"
+    python3 -I "$here/boostd_hold.py" "$sock" "$1" "$2" "$tmp/ready" &
+    hpid=$!
+    n=0
+    while [ ! -e "$tmp/ready" ] && [ $n -lt 200 ]; do sleep 0.1; n=$((n + 1)); done
+    sleep 0.3
+}
 REST="20.00 0.00 253000000"
 
 # touch: level while held, a short tail after release, then the originals
@@ -94,17 +104,15 @@ stop
 
 # SIGTERM restores; after SIGKILL the boost stays until --restore or the next start
 tree; start
-python3 -I "$here/boostd_hold.py" "$sock" launch 5 &
-cpid=$!
-sleep 0.3
+hold launch 5
+cpid=$hpid
 check "boosted while the client lives" "60 60 565000000" "$(now)"
 kill -TERM "$pid"; wait "$pid" 2>/dev/null; pid=""
 check "SIGTERM restores" "$REST" "$(now)"
 kill "$cpid" 2>/dev/null
 tree; start
-python3 -I "$here/boostd_hold.py" "$sock" launch 5 &
-cpid=$!
-sleep 0.3
+hold launch 5
+cpid=$hpid
 kill -KILL "$pid"; wait "$pid" 2>/dev/null; pid=""
 check "SIGKILL leaves the boost, state file saved" "60 60 565000000 yes" "$(now) $([ -e "$state" ] && echo yes || echo no)"
 env TESSERA_BOOST_CONF=/nonexistent TESSERA_BOOST_CGROUP_FS="$cg" TESSERA_BOOST_DEVFREQ_DIR="$dev" \
@@ -112,9 +120,8 @@ env TESSERA_BOOST_CONF=/nonexistent TESSERA_BOOST_CGROUP_FS="$cg" TESSERA_BOOST_
 check "--restore after a crash" "$REST" "$(now)"
 kill "$cpid" 2>/dev/null
 tree; start
-python3 -I "$here/boostd_hold.py" "$sock" launch 5 &
-cpid=$!
-sleep 0.3
+hold launch 5
+cpid=$hpid
 kill -KILL "$pid"; wait "$pid" 2>/dev/null; pid=""
 kill "$cpid" 2>/dev/null
 start
@@ -142,11 +149,10 @@ tree; start TESSERA_BOOST_SHELL_EXE="$pyexe (deleted)x"
 check "a different exe string is refused" "$REST" "$(cl 'send touch;sleep 150;print' 2>/dev/null)"
 stop
 tree; start
-python3 -I "$here/boostd_hold.py" "$sock" release 3 &
-h1=$!
-python3 -I "$here/boostd_hold.py" "$sock" release 3 &
-h2=$!
-sleep 0.3
+hold release 20
+h1=$hpid
+hold release 20
+h2=$hpid
 check "a third connection cannot boost while two are open" "$REST" "$(cl 'send touch;sleep 150;print' 2>/dev/null)"
 kill "$h1" "$h2" 2>/dev/null; wait "$h1" "$h2" 2>/dev/null
 sleep 0.2
