@@ -1873,6 +1873,34 @@ Item {
             compare(r.overflow.length, 0)
         }
 
+        // A short screen has fewer rows per page: pages spill earlier, widgets still fit (>= 4 rows),
+        // and a layout saved on a taller screen is re-flowed without losing an item.
+        function test_fewerRowsPerPage() {
+            const rows0 = L.ROWS
+            try {
+                L.setRows(4)
+                compare(L.ROWS, 4)
+                const items = []
+                for (let i = 0; i < 20; ++i) items.push(L.appItem("a" + i))
+                const r = L.pack(items)
+                compare(r.slots.length, 16)
+                compare(r.overflow.length, 4)
+                const big = L.pack([{ id: "w", type: "widget", widget: "X", size: "large" }])
+                compare(big.overflow.length, 0)                 // 4x4 still fits
+                const l = { version: 1, nextId: 1, hidden: [], dock: [], pages: [items.slice(0, 20)] }
+                const n = L.normalize(l)
+                compare(n.pages.length, 2)
+                compare(n.pages[0].length, 16)
+                compare(n.pages[1].length, 4)
+                L.setRows(2)                                     // never below the large widget's height
+                compare(L.ROWS, 4)
+                L.setRows(9)
+                compare(L.ROWS, 6)
+            } finally {
+                L.setRows(rows0)
+            }
+        }
+
         function test_reconcileAddsNewDropsRemoved() {
             let l = L.defaultLayout(apps(6))
             l = L.createFolder(l, "app:a0", "app:a1", "F")

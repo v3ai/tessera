@@ -39,7 +39,14 @@ QtObject {
     }
     function installedIds() { return installed().map(a => a.appId) }
 
+    // Rows per page on this screen (Theme.grid.rows). The packer is shared, so it is set before any
+    // layout is read; a layout saved on a taller screen is re-flowed by reconcile (normalize).
+    readonly property int rows: Theme.grid.rows
+    onRowsChanged: { L.setRows(rows); if (_ready) reconcile() }
+    property bool _ready: false
+
     function load() {
+        L.setRows(rows)
         let stored = null
         if (persist) {
             const text = _file.load()
@@ -137,6 +144,6 @@ QtObject {
         function onCountChanged() { root.reconcile() }
         function onModelReset() { root.reconcile() }
     }
-    Component.onCompleted: load()
+    Component.onCompleted: { load(); _ready = true }
     Component.onDestruction: flush()
 }

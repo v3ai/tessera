@@ -9,12 +9,16 @@
 //   { id: "app:<appId>",  type: "app",    appId }
 //   { id: "folder:<n>",   type: "folder", name, apps: [appId, ...] }          // up to FOLDER_MAX (9 per folder page)
 //   { id: "widget:<n>",   type: "widget", widget: "clock", size: "small"|"medium"|"large" }
-// Items flow first-fit into the 4 x 6 grid of their page (widgets span 2x2, 4x2, 4x4);
+// Items flow first-fit into the 4 x ROWS (6 by default, fewer on short screens) grid of their page (widgets span 2x2, 4x2, 4x4);
 // what does not fit spills to the next page. Every mutator returns a NEW layout.
 .pragma library
 
 var COLS = 4
-var ROWS = 6
+var ROWS = 6                   // rows per page: the screen decides (setRows), 6 on the reference
+
+// Rows of the page grid (4..6): Theme.grid.rows, set by HomeLayoutModel before a layout is packed.
+// Never below 4, the height of a large widget, or it could not be placed on any page.
+function setRows(n) { ROWS = Math.max(4, Math.min(6, Math.floor(n) || 6)) }
 var DOCK_MAX = 4
 var FOLDER_PAGE = 9            // apps per folder page (3 x 3)
 var FOLDER_PAGES = 15
