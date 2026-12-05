@@ -3,8 +3,8 @@
 #
 # Qt >= 6.8 is required (docs/HOST-DEPS.md). ubuntu-24.04 runners ship Qt 6.4, so the job
 # runs in an ubuntu:26.04 container (Qt 6.10, what the project is developed with).
-# NOTE: not run yet from this repository; if the container image or a package name is off,
-# fix the apt line below (the list is HOST-DEPS.md "Required").
+# The apt list mirrors the Ubuntu 26.04 dev box (docs/HOST-DEPS.md "Required"); keep the two
+# in step when a module gains a Qt component or QML import.
 name: ci
 
 on:
@@ -33,11 +33,16 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates git cmake ninja-build g++ ccache pkg-config \
-            qt6-base-dev qt6-declarative-dev qt6-wayland-dev qt6-wayland qt6-svg-dev \
+            qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools \
+            qt6-wayland-dev qt6-wayland qt6-svg-dev \
+            qt6-shadertools-dev qt6-multimedia-dev qt6-sensors-dev \
             qt6-virtualkeyboard-dev qml6-module-qtquick-virtualkeyboard \
-            qml6-module-qtquick-effects qml6-module-qtquick-shapes \
-            qml6-module-qtquick-controls qml6-module-qttest \
-            qml6-module-qtwayland-compositor \
+            qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-layouts \
+            qml6-module-qtquick-templates qml6-module-qtquick-effects qml6-module-qtquick-shapes \
+            qml6-module-qtquick-controls qml6-module-qttest qml6-module-qtcore \
+            qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript \
+            qml6-module-qtmultimedia qml6-module-qtsensors qml6-module-qtwayland-compositor \
+            libqt6sql6-sqlite libpam0g-dev libwayland-dev libxkbcommon-dev wayland-protocols python3 \
             fonts-inter adwaita-icon-theme libgl1-mesa-dri xvfb xauth
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
