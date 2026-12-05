@@ -167,6 +167,11 @@ public:
     Q_INVOKABLE QStringList apply(const QVariantMap &values);
     // Restore all defaults (tests).
     Q_INVOKABLE void reset();
+    // Device defaults for persisted preferences (DeviceCapabilities: the performance tier, e.g.
+    // reduceMotion on "minimal"). Applied to every such key shell.conf does not have, now and after
+    // each load; never written to the file, so a choice the user makes always wins.
+    void setTierDefaults(const QVariantMap &defaults);
+    QVariantMap tierDefaults() const { return m_tierDefaults; }
 
 Q_SIGNALS:
     void lockedChanged();
@@ -219,6 +224,7 @@ Q_SIGNALS:
 private:
     explicit ShellState(QObject *parent = nullptr);
     void loadPersisted();
+    void applyTierDefaults();
     void persistKey(const QByteArray &name);
     void rewatchConfig();
     void onConfigFileChanged();
@@ -252,6 +258,7 @@ private:
     int m_lastNight = -1;
     bool m_loading = false;
     bool m_reloading = false;
+    QVariantMap m_tierDefaults;
     QTimer *m_appearanceTimer = nullptr;
     QString m_foregroundAppId;
     bool m_appVisible = false;

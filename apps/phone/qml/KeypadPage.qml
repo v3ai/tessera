@@ -133,7 +133,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
             visible: page.contactName === "" && page.offline
-            text: "No cellular service"
+            text: KitDevice.hasModem ? "No cellular service" : "Calls are not available on this phone"
             font: KitTheme.footnote
             color: KitTheme.red
         }

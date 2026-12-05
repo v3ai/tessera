@@ -294,9 +294,10 @@ function(tessera_add_app)
             get_filename_component(tname "${t}" NAME_WE)
             add_test(NAME "app.${ARG_NAME}.${tname}"
                      COMMAND tessera-qmltest -input "${t}" -import "${TESSERA_QML_DIR}")
+            tessera_qml_test_env(_test_env "${t}")
             set_tests_properties("app.${ARG_NAME}.${tname}" PROPERTIES
                 LABELS "app;app.${ARG_NAME};qml"
-                ENVIRONMENT "${TESSERA_TEST_ENV};XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config"
+                ENVIRONMENT "${_test_env};XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config"
                 FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}"
                 # A hang guard, not a speed budget (browser, music, settings: 85-95 s idle).
                 TIMEOUT 300)

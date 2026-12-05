@@ -1,0 +1,118 @@
+# Generated from packaging/devices/devices.yaml by scripts/devices-issue-template.py; do not edit by hand.
+name: Device report
+description: How Vera works on your phone (tester feedback, a bug that only happens on one phone)
+title: "[device] "
+labels: ["device-report"]
+body:
+  - type: dropdown
+    id: device
+    attributes:
+      label: Device
+      description: Settings > General > About > Device shows the profile id. Pick the phone you ran Vera on.
+      options:
+        - "Alcatel Idol 3 (alcatel-idol3)"
+        - "BQ Aquaris E4.5 (bq-krillin)"
+        - "BQ Aquaris E5 (bq-vegetahd)"
+        - "BQ Aquaris X5 (bq-paella)"
+        - "Cosmo Communicator (cosmo-communicator)"
+        - "F(x)tec Pro1 (fxtec-pro1)"
+        - "F(x)tec Pro1 X (fxtec-pro1x)"
+        - "Fairphone (Gen. 6) (fairphone-fp6)"
+        - "Fairphone 2 (fairphone-fp2)"
+        - "Fairphone 4 (fairphone-fp4)"
+        - "Fairphone 5 (fairphone-fp5)"
+        - "FuriLabs FLX1 (furilabs-flx1)"
+        - "FuriLabs FLX1s (furilabs-flx1s)"
+        - "Gemini PDA (planet-gemini-pda)"
+        - "Google Pixel 3a (google-sargo)"
+        - "Google Pixel 3a XL (google-bonito)"
+        - "Jolla C2 Community Phone (jolla-c2)"
+        - "Jolla Phone (2013) (jolla-phone-2013)"
+        - "Jolla Phone (2026) (jolla-phone-2026)"
+        - "LG G7 ThinQ (lg-judyln)"
+        - "LG Nexus 5 (lg-hammerhead)"
+        - "Liberux NEXX (liberux-nexx)"
+        - "Liberux NEXX Community (liberux-nexx-community)"
+        - "Meizu MX4 (meizu-arale)"
+        - "Meizu PRO 5 (meizu-turbo)"
+        - "Motorola Moto G4 Play (motorola-harpia)"
+        - "Motorola Moto G5 Plus (motorola-potter)"
+        - "Motorola Moto G5S Plus (motorola-sanders)"
+        - "OnePlus 6 (oneplus-enchilada)"
+        - "OnePlus 6T (oneplus-fajita)"
+        - "OnePlus Nord N10 5G (oneplus-billie)"
+        - "OnePlus Nord N100 (oneplus-billie2)"
+        - "PINE64 PinePhone (pine64-pinephone)"
+        - "PINE64 PinePhone Pro (pine64-pinephonepro)"
+        - "Planet Astro Slide 5G (planet-astro-slide-5g)"
+        - "Purism Librem 5 (purism-librem5)"
+        - "Purism Librem 5 USA (purism-librem5-usa)"
+        - "Samsung Galaxy A3 (2015) (samsung-a3)"
+        - "Samsung Galaxy A5 (2015) (samsung-a5)"
+        - "Samsung Galaxy Grand Max (samsung-grandmax)"
+        - "Samsung Galaxy J5 (2015) (samsung-j5)"
+        - "Samsung Galaxy S5 (samsung-klte)"
+        - "SHIFTPHONE SHIFT6mq (shift-axolotl)"
+        - "Sony Xperia 10 (sony-i4113)"
+        - "Sony Xperia 10 II (sony-i4213)"
+        - "Sony Xperia 10 III (sony-xperia10iii)"
+        - "Sony Xperia 10 IV (sony-xperia10iv)"
+        - "Sony Xperia 10 V (sony-xperia10v)"
+        - "Sony Xperia X (sony-suzu)"
+        - "Sony Xperia XA2 (sony-pioneer)"
+        - "Void Phone VX1 (void-phone-vx1)"
+        - "Volla Phone (volla-phone)"
+        - "Volla Phone 22 (volla-phone-22)"
+        - "Volla Phone Plinius (volla-phone-plinius)"
+        - "Volla Phone Quintus (volla-phone-quintus)"
+        - "Volla Phone X (volla-phone-x)"
+        - "Volla Phone X23 (volla-phone-x23)"
+        - "Wileyfox Swift (wileyfox-crackling)"
+        - "Xiaomi Mi A1 (xiaomi-tissot)"
+        - "Xiaomi Mi Mix 2S (xiaomi-polaris)"
+        - "Xiaomi Poco F1 (xiaomi-beryllium)"
+        - "Xiaomi Poco X3 (xiaomi-karna)"
+        - "Xiaomi Poco X3 NFC (xiaomi-surya)"
+        - "Xiaomi Redmi 2 (xiaomi-wt88047)"
+        - "Xiaomi Redmi 5 Plus (xiaomi-vince)"
+        - "Xiaomi Redmi 9 (xiaomi-lancelot)"
+        - "Xiaomi Redmi 9 Prime (xiaomi-galahad)"
+        - "Xiaomi Redmi Note 4 (xiaomi-mido)"
+        - "Xiaomi Redmi Note 9 (xiaomi-merlin)"
+        - "Xiaomi Redmi Note 9 Pro (xiaomi-miatoll-joyeuse)"
+        - "Xiaomi Redmi Note 9S (xiaomi-miatoll-curtana)"
+        - "Zinwa Q25 (zinwa-q25)"
+        - "Other / not in this list"
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Device report
+      description: In Settings > General > About > Device tap "Copy Device Report" and paste it here.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Overall
+      options:
+        - "Does not boot"
+        - "Boots, but not usable"
+        - "Usable, with problems"
+        - "Works well"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What works, what does not (touch, Wi-Fi, calls, camera, sensors, ...), and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Optional. A log from journalctl over SSH helps.

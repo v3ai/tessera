@@ -85,9 +85,36 @@ public:
     void setCompositor(bool on);
     void setSocketName(const QString &name);
     void setDisabledSlots(const QStringList &slotNames);
-    // Loads assets/devices/<name>.json. "auto" (also "generic-phone") and any unknown name derive the
-    // profile from the panel instead (loadAutoDevice); there is no silent fallback to FP4 geometry.
+    // Loads assets/devices/<name>.json (or /etc/tessera/devices/<name>.json, or a .json path). Fields the
+    // profile omits are filled in from the auto-derived values (mergeProfile). "auto" (also
+    // "generic-phone") and any unknown name derive the whole profile from the panel (loadAutoDevice).
     bool loadDevice(const QString &name);
+    // Where the current profile name came from: "env" (TESSERA_DEVICE / --device), "file"
+    // (/etc/tessera/device), "deviceinfo" (pmOS codename), "compatible" (device-tree match) or
+    // "default" (nothing named one: the reference profile; a device session derives "auto" instead).
+    QString profileSource() const { return m_profileSource; }
+
+    // ---- profile resolution (docs/DEVICE.md "Profile selection"); `root` prefixes every system path (tests)
+    // deviceinfo_codename from the text of a pmOS deviceinfo file ("" when absent).
+    static QString codenameFromDeviceinfo(const QString &text);
+    // The NUL-separated list in /proc/device-tree/compatible, most specific first.
+    static QStringList parseCompatible(const QByteArray &data);
+    // The first profile whose "compatible" list contains one of `compatible` (checked in order, so the
+    // most specific board string wins over the SoC). profiles: name -> its compatible list.
+    static QString profileForCompatible(const QStringList &compatible, const QMap<QString, QStringList> &profiles);
+    // All profiles: bundled ones, then <root>/etc/tessera/devices/*.json (same name: the local one wins).
+    // name -> file path.
+    static QMap<QString, QString> profileFiles(const QString &root = QString());
+    // The parsed profile file (empty map when unreadable).
+    static QVariantMap readProfile(const QString &path);
+    // The profile this system asks for, "" when none: <root>/etc/tessera/device, then the deviceinfo
+    // codename (only when a profile of that name exists), then the device-tree compatible match.
+    // *source (optional) gets "file", "deviceinfo" or "compatible".
+    static QString systemDeviceName(const QString &root = QString(), QString *source = nullptr);
+    // A (possibly partial) profile completed with the auto-derived values: the profile wins for every
+    // key it has; without physicalWidth/Height the given panel pixels are used; a profile "scale"
+    // recomputes logicalWidth/Height and outputScale unless the profile has those too.
+    static QVariantMap mergeProfile(const QVariantMap &profile, int pxWidth, int pxHeight, double dpi);
     // Derives the profile from the primary QScreen when there is one, else from the DRM panel in
     // /sys/class/drm (usable before QGuiApplication exists), else assumes a 1080x2340 phone.
     void loadAutoDevice();
@@ -100,6 +127,9 @@ public:
     // The internal/connected DRM panel: pixel size and DPI (dpi 0 when the EDID has no size).
     struct Panel { int width = 0; int height = 0; double dpi = 0; };
     static Panel probeDrmPanel(const QString &drmDir = QStringLiteral("/sys/class/drm"));
+    // Panel pixels and DPI: the primary QScreen when there is one, else the DRM panel, else 1080x2340
+    // (dpi 0). *source describes which.
+    static Panel probePanel(QString *source = nullptr);
 
     Q_INVOKABLE bool slotEnabled(const QString &name) const { return !m_disabledSlots.contains(name); }
     // A free socket name in $XDG_RUNTIME_DIR of the form "<prefix>-N" (stale
@@ -124,6 +154,7 @@ private:
     QString m_socketName;
     QString m_deviceName;
     bool m_auto = false;
+    QString m_profileSource = QStringLiteral("default");
     QVariantMap m_device;
     QStringList m_disabledSlots;
     bool m_showTouches = false;

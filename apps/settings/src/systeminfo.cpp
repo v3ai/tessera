@@ -2,6 +2,7 @@
 #include "systeminfo.h"
 
 #include "common.h"
+#include "kitdevice.h"
 
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -9,7 +10,9 @@
 #include <QDBusPendingReply>
 #include <QDBusPendingCall>
 #include <QDBusVariant>
+#include <QClipboard>
 #include <QDir>
+#include <QGuiApplication>
 #include <QRegularExpression>
 #include <QFile>
 #include <QHostInfo>
@@ -26,6 +29,17 @@ QString readLine(const QString &path)
     return QString::fromUtf8(f.readAll()).trimmed();
 }
 } // namespace
+
+QString SystemInfo::modelName(const QString &profileName, const QString &dtModel, const QString &dmiName, const QString &fallback)
+{
+    for (QString s : {profileName, dtModel, dmiName}) {
+        s.remove(QChar(0));
+        s = s.trimmed();
+        if (!s.isEmpty())
+            return s;
+    }
+    return fallback;
+}
 
 QMap<QString, QString> SystemInfo::parseOsRelease(const QString &text)
 {
@@ -71,7 +85,8 @@ SystemInfo::SystemInfo(QObject *parent)
 {
     if (settingsapp::mockMode()) {
         m_deviceName = QStringLiteral("Vera Phone");
-        m_model = QStringLiteral("Fairphone 4");
+        // The shell's device profile name when it started us, else the reference profile's.
+        m_model = modelName(qEnvironmentVariable("TESSERA_DEVICE_MODEL"), QString(), QString(), QStringLiteral("Reference Phone"));
         m_osName = QStringLiteral("postmarketOS");
         m_osVersion = QStringLiteral("v25.06");
         m_kernel = QStringLiteral("6.14.0-postmarketos");
@@ -107,12 +122,8 @@ SystemInfo::SystemInfo(QObject *parent)
             }
         });
     }
-    m_model = readLine(QStringLiteral("/sys/firmware/devicetree/base/model"));
-    m_model.remove(QChar(0));
-    if (m_model.isEmpty())
-        m_model = readLine(QStringLiteral("/sys/class/dmi/id/product_name"));
-    if (m_model.isEmpty())
-        m_model = QSysInfo::machineHostName();
+    m_model = modelName(qEnvironmentVariable("TESSERA_DEVICE_MODEL"), readLine(QStringLiteral("/sys/firmware/devicetree/base/model")),
+                        readLine(QStringLiteral("/sys/class/dmi/id/product_name")), QSysInfo::machineHostName());
     QFile f(QStringLiteral("/etc/os-release"));
     QMap<QString, QString> osr;
     if (f.open(QIODevice::ReadOnly))
@@ -218,3 +229,23 @@ void SystemInfo::powerOff()
     QDBusConnection::systemBus().asyncCall(m);
 }
 
+
+QString SystemInfo::deviceReport() const
+{
+    QStringList lines;
+    lines << QStringLiteral("%1 %2").arg(productName(), veraVersion().isEmpty() ? QStringLiteral("(version unknown)") : veraVersion());
+    lines << QStringLiteral("Model: ") + m_model;
+    lines << QStringLiteral("Software: ") + (m_osName + QLatin1Char(' ') + m_osVersion).trimmed();
+    lines << QStringLiteral("Kernel: ") + m_kernel;
+    lines << KitDevice::instance()->report();
+    return lines.join(QLatin1Char('\n'));
+}
+
+bool SystemInfo::copyDeviceReport() const
+{
+    QClipboard *c = QGuiApplication::clipboard();
+    if (!c)
+        return false;
+    c->setText(deviceReport());
+    return true;
+}

@@ -53,8 +53,19 @@ Session::Session(QObject *parent)
     m_fakeTime = qEnvironmentVariable("TESSERA_FAKE_TIME");
     m_timeoutScale = qMax(1, qEnvironmentVariableIntValue("TESSERA_TEST_TIMEOUT_SCALE"));
     m_instantAnimations = envFlag("TESSERA_INSTANT_ANIMATIONS");
+    // Profile: TESSERA_DEVICE, else what the system names (not in mock mode: tests and screenshots must
+    // not depend on the machine they run on), else the reference profile (the design canvas). A device
+    // session with nothing named derives "auto" instead (shell main.cpp, profileSource() == "default").
     const QString dev = qEnvironmentVariable("TESSERA_DEVICE");
-    loadDevice(dev.isEmpty() ? QStringLiteral("fairphone-fp4") : dev);
+    if (!dev.isEmpty()) {
+        loadDevice(dev);
+        m_profileSource = QStringLiteral("env");
+    } else {
+        QString source;
+        const QString sys = m_mock ? QString() : systemDeviceName(QString(), &source);
+        loadDevice(sys.isEmpty() ? QStringLiteral("reference") : sys);
+        m_profileSource = sys.isEmpty() ? QStringLiteral("default") : source;
+    }
     m_locale = QLocale().bcp47Name();
     if (QCoreApplication::instance())
         QTimer::singleShot(0, this, &Session::warnAboutInputMethod);
@@ -196,6 +207,141 @@ void Session::setFakeTime(const QString &t)
     Q_EMIT fakeTimeChanged();
 }
 
+static QString readText(const QString &path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+QString Session::codenameFromDeviceinfo(const QString &text)
+{
+    // Shell syntax: deviceinfo_codename="vendor-board" (quotes optional).
+    static const QLatin1String key("deviceinfo_codename=");
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    for (const QString &raw : lines) {
+        const QString line = raw.trimmed();
+        if (!line.startsWith(key))
+            continue;
+        QString v = line.mid(key.size()).trimmed();
+        if (v.size() >= 2 && (v.front() == QLatin1Char('"') || v.front() == QLatin1Char('\'')) && v.back() == v.front())
+            v = v.mid(1, v.size() - 2);
+        return v.trimmed();
+    }
+    return QString();
+}
+
+QStringList Session::parseCompatible(const QByteArray &data)
+{
+    QStringList out;
+    const QList<QByteArray> parts = data.split('\0');
+    for (const QByteArray &p : parts) {
+        const QString s = QString::fromUtf8(p).trimmed();
+        if (!s.isEmpty())
+            out << s;
+    }
+    return out;
+}
+
+QString Session::profileForCompatible(const QStringList &compatible, const QMap<QString, QStringList> &profiles)
+{
+    // A string listed by more than one profile (e.g. the SoC of a generic image shared by many
+    // phones) cannot tell them apart: it never selects, so an unknown board gets "auto" rather
+    // than another phone's panel geometry.
+    for (const QString &c : compatible) {
+        QString hit;
+        int hits = 0;
+        for (auto it = profiles.cbegin(); it != profiles.cend(); ++it) {
+            if (it.value().contains(c, Qt::CaseInsensitive)) {
+                hit = it.key();
+                ++hits;
+            }
+        }
+        if (hits == 1)
+            return hit;
+    }
+    return QString();
+}
+
+QMap<QString, QString> Session::profileFiles(const QString &root)
+{
+    QMap<QString, QString> out;
+    for (const QString &dir : {QStringLiteral(":/qt/qml/Tessera/Core/assets/devices"), root + QStringLiteral("/etc/tessera/devices")}) {
+        const QFileInfoList files = QDir(dir).entryInfoList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);
+        for (const QFileInfo &fi : files)
+            out.insert(fi.completeBaseName(), fi.filePath());
+    }
+    return out;
+}
+
+QVariantMap Session::readProfile(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    return QJsonDocument::fromJson(f.readAll()).object().toVariantMap();
+}
+
+QString Session::systemDeviceName(const QString &root, QString *source)
+{
+    const auto give = [source](const QString &name, const char *how) {
+        if (source)
+            *source = QLatin1String(how);
+        return name;
+    };
+    // An administrator's choice: one word in /etc/tessera/device.
+    const QString chosen = readText(root + QStringLiteral("/etc/tessera/device")).trimmed();
+    if (!chosen.isEmpty())
+        return give(chosen, "file");
+    const QMap<QString, QString> files = profileFiles(root);
+    // postmarketOS names device packages (and our profiles) by codename.
+    for (const QString &info : {QStringLiteral("/usr/share/deviceinfo/deviceinfo"), QStringLiteral("/etc/deviceinfo")}) {
+        const QString codename = codenameFromDeviceinfo(readText(root + info));
+        if (!codename.isEmpty() && files.contains(codename))
+            return give(codename, "deviceinfo");
+    }
+    // Generic SoC images (one image for many phones) have no per-phone codename: the board's
+    // device-tree compatible strings pick the profile.
+    QByteArray dt;
+    for (const QString &path : {QStringLiteral("/proc/device-tree/compatible"), QStringLiteral("/sys/firmware/devicetree/base/compatible")}) {
+        QFile f(root + path);
+        if (f.open(QIODevice::ReadOnly)) {
+            dt = f.readAll();
+            break;
+        }
+    }
+    const QStringList compatible = parseCompatible(dt);
+    if (compatible.isEmpty())
+        return QString();
+    QMap<QString, QStringList> lists;
+    for (auto it = files.cbegin(); it != files.cend(); ++it) {
+        const QStringList c = readProfile(it.value()).value(QStringLiteral("compatible")).toStringList();
+        if (!c.isEmpty())
+            lists.insert(it.key(), c);
+    }
+    const QString match = profileForCompatible(compatible, lists);
+    return match.isEmpty() ? QString() : give(match, "compatible");
+}
+
+QVariantMap Session::mergeProfile(const QVariantMap &profile, int pxWidth, int pxHeight, double dpi)
+{
+    const int w = profile.contains(QStringLiteral("physicalWidth")) ? profile.value(QStringLiteral("physicalWidth")).toInt() : pxWidth;
+    const int h = profile.contains(QStringLiteral("physicalHeight")) ? profile.value(QStringLiteral("physicalHeight")).toInt() : pxHeight;
+    QVariantMap m = deriveAutoProfile(w, h, profile.value(QStringLiteral("dpi"), dpi).toDouble());
+    const double scale = profile.value(QStringLiteral("scale")).toDouble();
+    if (scale > 0) {
+        m[QStringLiteral("scale")] = scale;
+        m[QStringLiteral("scaleSource")] = QStringLiteral("profile");
+        m[QStringLiteral("logicalWidth")] = qRound(m.value(QStringLiteral("physicalWidth")).toInt() / scale);
+        m[QStringLiteral("logicalHeight")] = qRound(m.value(QStringLiteral("physicalHeight")).toInt() / scale);
+        m[QStringLiteral("outputScale")] = int(qCeil(scale - 1e-3));
+    }
+    for (auto it = profile.cbegin(); it != profile.cend(); ++it)
+        m.insert(it.key(), it.value());
+    if (!profile.contains(QStringLiteral("displayName")))
+        m[QStringLiteral("displayName")] = m.value(QStringLiteral("name"));
+    return m;
+}
+
 bool Session::loadDevice(const QString &name)
 {
     // Lookup: explicit .json path, /etc/tessera/devices/<name>.json (local
@@ -216,12 +362,19 @@ bool Session::loadDevice(const QString &name)
         loadAutoDevice();
         return true;
     }
-    const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
-    m_device = obj.toVariantMap();
-    m_deviceName = obj.value(QStringLiteral("name")).toString();
+    QVariantMap profile = QJsonDocument::fromJson(f.readAll()).object().toVariantMap();
+    if (!profile.contains(QStringLiteral("name")))
+        profile[QStringLiteral("name")] = QFileInfo(path).completeBaseName();
+    // A partial profile (no panel size) takes the probed panel; a complete one never probes.
+    Panel panel;
+    QString src = QStringLiteral("profile");
+    if (!profile.contains(QStringLiteral("physicalWidth")) || !profile.contains(QStringLiteral("physicalHeight")))
+        panel = probePanel(&src);
+    m_device = mergeProfile(profile, panel.width, panel.height, panel.dpi);
+    m_deviceName = m_device.value(QStringLiteral("name")).toString();
     m_auto = false;
-    qInfo("tessera: device profile %s: scale %g -> %dx%d pt, output scale %d", qPrintable(m_deviceName),
-          m_device.value(QStringLiteral("scale")).toDouble(), m_device.value(QStringLiteral("logicalWidth")).toInt(),
+    qInfo("tessera: device profile %s (panel from %s): scale %g -> %dx%d pt, output scale %d", qPrintable(m_deviceName),
+          qPrintable(src), m_device.value(QStringLiteral("scale")).toDouble(), m_device.value(QStringLiteral("logicalWidth")).toInt(),
           m_device.value(QStringLiteral("logicalHeight")).toInt(), m_device.value(QStringLiteral("outputScale")).toInt());
     Q_EMIT deviceChanged();
     return true;
@@ -326,36 +479,39 @@ Session::Panel Session::probeDrmPanel(const QString &drmDir)
     return best;
 }
 
-void Session::loadAutoDevice()
+Session::Panel Session::probePanel(QString *source)
 {
-    int w = 0, h = 0;
-    double dpi = 0;
+    Panel p;
     QString src;
     if (const QScreen *scr = qGuiApp ? QGuiApplication::primaryScreen() : nullptr) {
         const double dpr = scr->devicePixelRatio();
-        w = qRound(scr->size().width() * dpr);
-        h = qRound(scr->size().height() * dpr);
-        dpi = scr->physicalDotsPerInch();
+        p.width = qRound(scr->size().width() * dpr);
+        p.height = qRound(scr->size().height() * dpr);
+        p.dpi = scr->physicalDotsPerInch();
         src = QStringLiteral("screen %1").arg(scr->name());
     }
-    if (w <= 0) {
-        const Panel p = probeDrmPanel();
-        w = p.width;
-        h = p.height;
-        dpi = p.dpi;
+    if (p.width <= 0) {
+        p = probeDrmPanel();
         src = QStringLiteral("drm panel");
     }
-    if (w <= 0) {
-        w = 1080;
-        h = 2340;
-        dpi = 0;
+    if (p.width <= 0) {
+        p = Panel{1080, 2340, 0};
         src = QStringLiteral("no screen information, assuming 1080x2340");
     }
-    m_device = deriveAutoProfile(w, h, dpi);
+    if (source)
+        *source = src;
+    return p;
+}
+
+void Session::loadAutoDevice()
+{
+    QString src;
+    const Panel p = probePanel(&src);
+    m_device = deriveAutoProfile(p.width, p.height, p.dpi);
     m_deviceName = QStringLiteral("auto");
     m_auto = true;
     qInfo("tessera: device profile auto (%s): %dx%d px at %.0f dpi -> scale %g (%s) -> %dx%d pt, output scale %d",
-          qPrintable(src), w, h, dpi, m_device.value(QStringLiteral("scale")).toDouble(),
+          qPrintable(src), p.width, p.height, p.dpi, m_device.value(QStringLiteral("scale")).toDouble(),
           qPrintable(m_device.value(QStringLiteral("scaleSource")).toString()), m_device.value(QStringLiteral("logicalWidth")).toInt(),
           m_device.value(QStringLiteral("logicalHeight")).toInt(), m_device.value(QStringLiteral("outputScale")).toInt());
     Q_EMIT deviceChanged();

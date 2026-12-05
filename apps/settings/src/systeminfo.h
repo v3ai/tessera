@@ -67,11 +67,20 @@ public:
     Q_INVOKABLE bool setDeviceName(const QString &name);
     // "Vera Phone 2" -> "tessera-phone-2" (lower case, [a-z0-9-], at most 63 characters).
     static QString hostnameFor(const QString &name);
+    // Plain text for a bug report or tester feedback: product, version, model, OS, kernel and the
+    // device facts of Tessera.Kit's KitDevice (profile, tier and why, GPU, RAM, big cores, hardware).
+    // Never contains the serial number, IMEI or the phone's name.
+    Q_INVOKABLE QString deviceReport() const;
+    // Puts deviceReport() on the clipboard; true when there was a clipboard to put it on.
+    Q_INVOKABLE bool copyDeviceReport() const;
     // Shut Down: logind PowerOff (interactive). Mock: only records the request.
     Q_INVOKABLE void powerOff();
     bool powerOffRequested() const { return m_powerOff; }
 
     // KEY=value lines of /etc/os-release (quotes removed).
+    // The model About shows: the device profile's name (TESSERA_DEVICE_MODEL, set by the shell), else
+    // the device-tree model, else the DMI product name, else `fallback`. NULs and blanks are ignored.
+    static QString modelName(const QString &profileName, const QString &dtModel, const QString &dmiName, const QString &fallback);
     static QMap<QString, QString> parseOsRelease(const QString &text);
     // First power_supply of type Battery under `root`: capacity, charging, present.
     static void readBattery(const QString &root, bool *present, int *level, bool *charging);

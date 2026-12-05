@@ -62,20 +62,25 @@ private Q_SLOTS:
         QTest::addColumn<bool>("enabled");
         QTest::addColumn<bool>("haveInfo");
         QTest::addColumn<bool>("enrolled");
+        QTest::addColumn<bool>("prewarm");
         QTest::addColumn<int>("action");
-        QTest::newRow("off") << false << false << false << int(FaceAuth::EngineNothing);
-        QTest::newRow("off, enrolled") << false << true << true << int(FaceAuth::EngineNothing);
-        QTest::newRow("on, unknown") << true << false << false << int(FaceAuth::EngineGetInfo);
-        QTest::newRow("on, not enrolled") << true << true << false << int(FaceAuth::EngineNothing);
-        QTest::newRow("on, enrolled") << true << true << true << int(FaceAuth::EnginePrepare);
+        QTest::newRow("off") << false << false << false << true << int(FaceAuth::EngineNothing);
+        QTest::newRow("off, enrolled") << false << true << true << true << int(FaceAuth::EngineNothing);
+        QTest::newRow("on, unknown") << true << false << false << true << int(FaceAuth::EngineGetInfo);
+        QTest::newRow("on, not enrolled") << true << true << false << true << int(FaceAuth::EngineNothing);
+        QTest::newRow("on, enrolled") << true << true << true << true << int(FaceAuth::EnginePrepare);
+        // face.prewarm off (lite/minimal tier default): nothing at lock, the first scan starts the engine
+        QTest::newRow("on, enrolled, no prewarm") << true << true << true << false << int(FaceAuth::EngineNothing);
+        QTest::newRow("on, unknown, no prewarm") << true << false << false << false << int(FaceAuth::EngineGetInfo);
     }
     void wakeAction()
     {
         QFETCH(bool, enabled);
         QFETCH(bool, haveInfo);
         QFETCH(bool, enrolled);
+        QFETCH(bool, prewarm);
         QFETCH(int, action);
-        QCOMPARE(int(FaceAuth::wakeAction(enabled, haveInfo, enrolled)), action);
+        QCOMPARE(int(FaceAuth::wakeAction(enabled, haveInfo, enrolled, prewarm)), action);
     }
 
     void notEnabledNeverTouchesTheEngine()

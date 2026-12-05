@@ -44,7 +44,10 @@ if(TESSERA_BUILD_TESTS)
     add_test(NAME legal.shellstate_writes COMMAND "${CMAKE_SOURCE_DIR}/scripts/check-shellstate-writes.sh")
     # JS-free QML: no file may gain imperative JavaScript (AGENTS.md, issue #21).
     add_test(NAME legal.js_ratchet COMMAND "${CMAKE_SOURCE_DIR}/scripts/check-js.sh")
-    set_tests_properties(legal.names legal.shellstate_writes legal.js_ratchet PROPERTIES LABELS "legal")
+    # One codebase for every phone: no phone/SoC/GPU names or panel numbers in logic (docs/DEVICE.md).
+    add_test(NAME legal.device_literals COMMAND "${CMAKE_SOURCE_DIR}/scripts/check-device-literals.sh")
+    set_tests_properties(legal.names legal.shellstate_writes legal.js_ratchet legal.device_literals
+                         PROPERTIES LABELS "legal")
     add_test(NAME packaging.session_boost
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/session_boost_test.sh"
                      "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-session-boost")
@@ -59,6 +62,16 @@ if(TESSERA_BUILD_TESTS)
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/time_sync_test.sh"
                      "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-time-sync")
     set_tests_properties(packaging.time_sync PROPERTIES LABELS "packaging" TIMEOUT 60)
+    # Device census and profiles: schema, invariants, generated profiles in sync with devices.yaml.
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_FOUND)
+        add_test(NAME devices.census COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/devices-check.py")
+        add_test(NAME devices.profiles COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/packaging/devices/tests/profiles_test.py")
+        add_test(NAME devices.profiles_in_sync COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/devices-profiles.py" --check)
+        # The tester issue form's device dropdown is generated from devices.yaml.
+        add_test(NAME devices.issue_template_in_sync COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/devices-issue-template.py" --check)
+        set_tests_properties(devices.census devices.profiles devices.profiles_in_sync devices.issue_template_in_sync PROPERTIES LABELS "devices" TIMEOUT 60)
+    endif()
 endif()
 
 include(cmake/Tessera.cmake)

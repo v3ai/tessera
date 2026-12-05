@@ -1,0 +1,18 @@
+{
+    "name": "lg-judyln",
+    "displayName": "LG G7 ThinQ",
+    "tier": "full",
+    "physicalWidth": 1440,
+    "physicalHeight": 3120,
+    "scale": 3.5,
+    "logicalWidth": 411,
+    "logicalHeight": 891,
+    "outputScale": 4,
+    "cutout": { "shape": "notch", "x": 144, "y": 0, "width": 123, "height": 30 },
+    "statusBarHeight": 44,
+    "volumeKeysSide": "left",
+    "volumeKeysCenterY": 246,
+    "homeIndicatorHeight": 21,
+    "notes": "Generated from packaging/devices/devices.yaml by scripts/devices-profiles.py. Estimated, verify on hardware: scale 3.5 from 563 dpi (dpi/160); notch cutout position and size; volume key position; corner radius unknown (omitted).",
+    "generated": ["name", "displayName", "tier", "physicalWidth", "physicalHeight", "scale", "logicalWidth", "logicalHeight", "outputScale", "cutout", "statusBarHeight", "volumeKeysSide", "volumeKeysCenterY", "homeIndicatorHeight", "notes"]
+}

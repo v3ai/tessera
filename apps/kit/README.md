@@ -12,6 +12,7 @@ Owner: kit team. App agents only use it (APPS-AGENTS.md); requests go to `docs/c
 ```
 src/kitspring.*     KitSpring      damped spring with finger-velocity hand-off (C++)
 src/kitsettings.*   KitSettings    dark, reduce motion, text size table, accessibility display options, live (C++ singleton)
+src/kitdevice.*     KitDevice      tier, hasCamera/hasModem/hasHaptics/..., model: what the shell found (TESSERA_TIER, TESSERA_CAPS)
 src/kithaptics.*    KitHaptics     feedbackd over D-Bus, rate limited, no-op + recorded in mock (C++ singleton)
 src/kitelevation.*  Elevation      attached `Elevation.elevated`, inherited by every item below (sheets, alerts, menus)
 src/kitgesture.*    KitGesture     attached claimsHorizontal + claimsAt() for the content back swipe (C++)

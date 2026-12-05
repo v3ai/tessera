@@ -60,8 +60,27 @@ Item {
     onInCallChanged: callSpring.animateTo(inCall ? 1 : 0)
     Component.onCompleted: callSpring.snapTo(inCall ? 1 : 0)
     readonly property bool hasCutout: Theme.cutout.width > 0
-    readonly property real leftZoneWidth: hasCutout ? Theme.cutout.x : width / 2
-    readonly property real rightZoneX: hasCutout ? Theme.cutout.x + Theme.cutout.width : width / 2
+    // Centred cutouts (notch, waterdrop, a punch-hole in the middle) split the bar into a left and
+    // a right ear. A cutout near a side edge (an off-centre punch-hole) leaves one ear too narrow
+    // for the clock: then that side's content moves to the open side of the hole and the other
+    // ear takes the rest, so nothing is ever drawn under the cutout.
+    readonly property real minEarWidth: 76
+    readonly property real cutoutRight: Theme.cutout.x + Theme.cutout.width
+    readonly property bool cutoutAtLeft: hasCutout && Theme.cutout.x < minEarWidth && cutoutRight < width / 2
+    readonly property bool cutoutAtRight: hasCutout && !cutoutAtLeft && width - cutoutRight < minEarWidth && Theme.cutout.x > width / 2
+    // Left ear: clock side. Right ear: indicators.
+    readonly property real leftZoneX: cutoutAtLeft ? cutoutRight : 0
+    readonly property real leftZoneWidth: !hasCutout ? width / 2
+        : cutoutAtLeft ? (width - cutoutRight) * 0.4
+        : cutoutAtRight ? Theme.cutout.x * 0.4
+        : Theme.cutout.x
+    readonly property real rightZoneX: !hasCutout ? width / 2
+        : cutoutAtLeft ? cutoutRight + leftZoneWidth
+        : cutoutAtRight ? leftZoneWidth
+        : cutoutRight
+    readonly property real rightZoneWidth: cutoutAtRight ? Theme.cutout.x - leftZoneWidth : width - rightZoneX
+    // Margin of the right ear's content from the end of its zone (the screen edge, or the hole).
+    readonly property real rightZoneMargin: cutoutAtRight ? earPadding : Math.max(earPadding, sideInset - 8)
     readonly property bool privacyActive: cameraActive || microphoneActive
     // Mirrors of the telephony state (bindings; tests and previews may override them).
     property bool telephonyAvailable: Telephony.available
@@ -119,7 +138,7 @@ Item {
                                              && Network.cellularEnabled && technology.length > 0
     // Overflow (spec 3.2): drop the technology label, then move the privacy dot to
     // the left ear, then draw Wi-Fi with two arcs. Battery and cellular never drop.
-    readonly property real rightAvailable: (width - rightZoneX) - earPadding - Math.max(earPadding, sideInset - 8)
+    readonly property real rightAvailable: rightZoneWidth - earPadding - rightZoneMargin
     function _rightWidth(withTech: var, withPrivacy: var, wifiArcs: var): var {
         const items = []
         if (withPrivacy && privacyActive) items.push(6)
@@ -174,7 +193,7 @@ Item {
         Item {
             id: leftZone
             objectName: "leftZone"
-            x: 0
+            x: root.leftZoneX
             width: root.leftZoneWidth
             height: parent.height
 
@@ -184,7 +203,8 @@ Item {
                 id: leftGroup
                 objectName: "leftGroup"
                 y: root.contentCentreY - height / 2
-                x: root.hasCutout ? Math.max(root.sideInset, (leftZone.width - width) / 2) : Math.max(28, root.sideInset)
+                x: root.cutoutAtLeft ? root.earPadding
+                   : root.hasCutout ? Math.max(root.sideInset, (leftZone.width - width) / 2) : Math.max(28, root.sideInset)
                 spacing: 4
 
                 Item {
@@ -287,7 +307,7 @@ Item {
             id: rightZone
             objectName: "rightZone"
             x: root.rightZoneX
-            width: root.width - root.rightZoneX
+            width: root.rightZoneWidth
             height: parent.height
 
             Row {
@@ -295,7 +315,7 @@ Item {
                 objectName: "rightRow"
                 y: root.contentCentreY - height / 2
                 // Centred in the ear, never closer than the edge inset.
-                x: Math.max(4, Math.min((rightZone.width - width) / 2, rightZone.width - width - root.sideInset))
+                x: Math.max(4, Math.min((rightZone.width - width) / 2, rightZone.width - width - (root.cutoutAtRight ? root.earPadding : root.sideInset)))
                 spacing: root.rightGap
 
                 // Privacy dot: green camera wins over orange microphone.

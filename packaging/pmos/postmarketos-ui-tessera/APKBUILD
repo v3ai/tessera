@@ -2,7 +2,7 @@
 maintainer="Tessera developers <tessera@example.invalid>"
 pkgname=postmarketos-ui-tessera
 pkgver=0.7.0
-pkgrel=0
+pkgrel=1
 pkgdesc="(Wayland) Vera, a touch-first phone shell (experimental)"
 url="https://example.invalid/tessera" # placeholder until the project is published
 arch="noarch"
@@ -10,9 +10,11 @@ license="GPL-3.0-or-later"
 # tinydm (as in the sway/weston/cage UIs) starts tessera-session on tty1 as the
 # default user through PAM, which gives it a logind session on the active VT
 # (DRM master, input access). A greeter is not needed on a single-user phone.
-# tessera-face (face unlock) is a dependency so it works out of the box. So are sherpa-onnx and
-# tessera-voice-models (~100 MB: speech recognition, the "Hey Vera" wake phrase and the voice of the
-# Vera assistant, all on the phone); remove them with the assistant's feature turned off. xdg-desktop-portal-gtk is the portal backend Tessera selects
+# tessera-face (face unlock), sherpa-onnx and tessera-voice-models (~100 MB: speech recognition,
+# the "Hey Vera" wake phrase and the voice of the Vera assistant, all on the phone) are
+# _pmb_recommends, not depends: images get them by default, `pmbootstrap install --no-recommends`
+# (the lite tier for phones under 2 GB RAM, packaging/pmos/build-images.sh) leaves them out, and
+# the shell reports the feature as not installed. xdg-desktop-portal-gtk is the portal backend Tessera selects
 # (tessera-portals.conf); xwayland-satellite + xwayland run X11 apps (wayland-utils: wayland-info,
 # which tessera-xwayland uses to check the shell offers xdg_wm_base v2 before starting them).
 # tessera-app-bash is the terminal: one "Bash" launcher (bash in foot) instead
@@ -39,7 +41,6 @@ depends="
 	postmarketos-base-ui-networkmanager
 	postmarketos-base-ui-qt-wayland
 	postmarketos-base-ui-udev
-	sherpa-onnx
 	tessera
 	tessera-app-bash
 	tessera-app-browser
@@ -58,9 +59,6 @@ depends="
 	tessera-app-settings
 	tessera-app-weather
 	tessera-appimage
-	tessera-face
-	tessera-voice-models
-	tessera-voice-wake
 	tinydm
 	upower
 	wayland-utils
@@ -74,6 +72,10 @@ depends="
 # launchers are hidden in favour of Bash.
 _pmb_recommends="
 	gnome-text-editor
+	sherpa-onnx
+	tessera-face
+	tessera-voice-models
+	tessera-voice-wake
 	"
 # video: backlight/flashlight, input: evdev fallback, feedbackd: haptics.
 _pmb_groups="
@@ -81,6 +83,9 @@ _pmb_groups="
 	input
 	video
 	"
+# The Vera apk repository (published by packaging/pmos/publish-repo.sh to GitHub Pages; apk
+# appends /<arch>/APKINDEX.tar.gz). Single place for the URL.
+_repo_url="https://v3ai.github.io/tessera/apk"
 subpackages="$pkgname-openrc $pkgname-systemd:_systemd"
 install="$pkgname.post-install $pkgname.post-upgrade"
 # Boot splash (Plymouth theme "tessera", original artwork from
@@ -109,6 +114,7 @@ source="
 	30-tessera-splash.conf
 	50-tessera-plymouth-quit.conf
 	60-tessera-quiet.sysctl
+	vera-release.rsa.pub
 	tessera.plymouth
 	tessera.script
 	splash-base.png
@@ -151,6 +157,15 @@ package() {
 		"$pkgdir"/usr/lib/sysctl.d/60-tessera-quiet.conf
 	mkdir -p "$pkgdir"/usr/share/mkinitfs-triggers
 	touch "$pkgdir"/usr/share/mkinitfs-triggers/tessera-splash
+
+	# Updates without reflashing: the signed Vera apk repository (packaging/pmos/README.md,
+	# "Vera apk repository"). The URL is the only thing to change when it moves; apk reads
+	# /etc/apk/repositories.d/*.list next to /etc/apk/repositories, so no file owned by
+	# alpine-baselayout/postmarketos-base is edited. Packages in it are signed with the key.
+	install -Dm644 "$srcdir"/vera-release.rsa.pub \
+		"$pkgdir"/etc/apk/keys/vera-release.rsa.pub
+	mkdir -p "$pkgdir"/etc/apk/repositories.d
+	echo "$_repo_url" > "$pkgdir"/etc/apk/repositories.d/vera.list
 }
 
 openrc() {
@@ -168,8 +183,9 @@ openrc() {
 	mkdir -p "$subpkgdir"
 }
 
-# systemd images: keep the clock synced over the network (the FP4 RTC is not
-# usable, the first device run booted at the last saved time, 7 days behind).
+# systemd images: keep the clock synced over the network (phones without a usable
+# battery-backed RTC, e.g. the FP4 whose first device run booted 7 days behind, start at the
+# last saved time; harmless where the RTC works).
 _systemd() {
 	install_if="$pkgname=$pkgver-r$pkgrel systemd"
 	install="$subpkgname.post-install $subpkgname.post-upgrade"
@@ -205,6 +221,7 @@ _systemd() {
 }
 
 sha512sums="
+SKIP
 SKIP
 SKIP
 SKIP
