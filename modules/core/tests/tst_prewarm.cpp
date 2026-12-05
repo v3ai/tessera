@@ -55,9 +55,13 @@ private Q_SLOTS:
         QVERIFY(m_tmp.isValid());
         // The stand-in host: remember who we are, wait for one line, record it, stay around
         // for a moment like an app would. End of input without a line: just go.
-        const QByteArray host = "#!/bin/sh\necho $$ > '" + out("pid").toLocal8Bit() + "'\n"
-                                "echo \"$TESSERA_SAFE_AREA|$PREWARM_TEST\" > '" + out("env").toLocal8Bit() + "'\n"
-                                "if read line; then echo \"$line\" > '" + out("message").toLocal8Bit() + "'; sleep 1; fi\n";
+        // Each file is written next to its name and renamed into place: the tests wait for a
+        // file to exist and read it at once, and `echo > file` creates it before it writes
+        // (CI read an empty launch message now and then).
+        const QByteArray pid = out("pid").toLocal8Bit(), env = out("env").toLocal8Bit(), msg = out("message").toLocal8Bit();
+        const QByteArray host = "#!/bin/sh\necho $$ > '" + pid + ".new' && mv '" + pid + ".new' '" + pid + "'\n"
+                                "echo \"$TESSERA_SAFE_AREA|$PREWARM_TEST\" > '" + env + ".new' && mv '" + env + ".new' '" + env + "'\n"
+                                "if read line; then echo \"$line\" > '" + msg + ".new' && mv '" + msg + ".new' '" + msg + "'; sleep 1; fi\n";
         QVERIFY(write(out("tessera-apphost"), host, true));
         QVERIFY(write(out("bin/tessera-app-notes"), "#!/bin/sh\n", true));
         const QByteArray notes = "[Desktop Entry]\nType=Application\nName=Notes\nExec=" + out("bin/tessera-app-notes").toLocal8Bit()
