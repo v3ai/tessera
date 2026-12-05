@@ -78,6 +78,9 @@ if(TESSERA_BUILD_TESTS)
         # The tester issue form's device dropdown is generated from devices.yaml.
         add_test(NAME devices.issue_template_in_sync COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/devices-issue-template.py" --check)
         set_tests_properties(devices.census devices.profiles devices.profiles_in_sync devices.issue_template_in_sync PROPERTIES LABELS "devices" TIMEOUT 60)
+        # The website (site/, GitHub Pages): data, web installer plans, the files it copies.
+        add_test(NAME site.build COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/site-build.py" --check)
+        set_tests_properties(site.build PROPERTIES LABELS "site" TIMEOUT 60)
     endif()
 endif()
 
@@ -102,3 +105,6 @@ add_subdirectory(shell)
 add_subdirectory(tools/qmltest)
 add_subdirectory(tools/shot)
 add_subdirectory(apps)
+if(TESSERA_BUILD_TESTS)
+    add_subdirectory(site/tests)
+endif()

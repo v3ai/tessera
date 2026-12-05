@@ -1,0 +1,37 @@
+{
+  "_comment": [
+    "How the web installer (site/flash.html) flashes a release image, per pmbootstrap device.",
+    "Data, not code: scripts/site-build.py checks it and copies it to the site as data/flash.json.",
+    "A device not listed here is shown with a link to its manual instructions instead.",
+    "files: role -> asset name; {version} and {device} are filled in from the release.",
+    "steps, run in order over fastboot (each one is a fastboot command):",
+    "  {\"run\": \"set_active:a\"}            a raw fastboot command",
+    "  {\"erase\": \"dtbo_a\"}                fastboot erase",
+    "  {\"flash\": \"boot_a\", \"file\": \"boot\"} fastboot flash, with the file of that role",
+    "  {\"reboot\": \"\"}                     fastboot reboot (\"bootloader\" for fastboot reboot bootloader)",
+    "product: values of `fastboot getvar product` this plan is for. Another value makes the",
+    "installer stop and ask before it changes anything."
+  ],
+  "devices": {
+    "fairphone-fp4": {
+      "method": "fastboot",
+      "product": ["FP4"],
+      "guide": "docs/INSTALL-FP4.md",
+      "unlock": "Unlock the bootloader first (Fairphone's own steps, with the code they send you). Unlocking erases the phone.",
+      "fastboot_mode": "Turn the phone off. Hold Volume Down and plug in the USB cable; keep holding until the fastboot screen shows.",
+      "files": {
+        "boot": "vera-{version}-{device}-boot.img.zst",
+        "rootfs": "vera-{version}-{device}.img.zst"
+      },
+      "steps": [
+        {"run": "set_active:a", "label": "Boot from slot A"},
+        {"erase": "dtbo_a", "label": "Erase the Android device tree overlay (mainline does not boot with it)"},
+        {"flash": "boot_a", "file": "boot", "label": "Write the kernel"},
+        {"flash": "userdata", "file": "rootfs", "label": "Write the system"},
+        {"reboot": "", "label": "Restart into Vera"}
+      ],
+      "first_boot": "The first start takes about a minute. If the phone comes back to the fastboot screen, run the installer again.",
+      "password": "147147"
+    }
+  }
+}

@@ -15,7 +15,7 @@ if ! grep --version 2>/dev/null | grep -q GNU; then
     exit 2
 fi
 rc=0
-grep -rnE "$PATTERN" modules shell tools packaging scripts cmake CMakeLists.txt \
+grep -rnE "$PATTERN" modules shell tools packaging scripts cmake site CMakeLists.txt \
     --exclude='*.md' --exclude='check-names.sh' --exclude-dir=screens || rc=$?
 case "$rc" in
     0) echo "legal.names: forbidden name found (see AGENTS.md, Legal)" >&2; exit 1 ;;

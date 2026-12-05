@@ -11,8 +11,15 @@ git tag vX.Y.Z && git push origin vX.Y.Z
                    on the native arm64 runner (ctest runs natively, no QEMU), signed with VERA_APK_KEY
        images      one job per device: pmbootstrap install + export -> vera-X.Y.Z-<device>.img.zst
        release     attaches every image + SHA256SUMS to the GitHub release
-       repo        signs the apk index and deploys it to GitHub Pages
+       repo        signs the apk index and deploys it to GitHub Pages, together with the
+                   website (site/, scripts/site-build.py)
+
+  -> .github/workflows/pages.yml (push to main touching site/, devices, screens, branding)
+       site        rebuilds the website and deploys it with a copy of the live apk/ repository
 ```
+
+A Pages deploy replaces the whole site, so the website and the apk repository always go up
+together; both jobs share the `pages` concurrency group, so one deploy never undoes another.
 
 ## One-time setup
 
@@ -23,7 +30,8 @@ git tag vX.Y.Z && git push origin vX.Y.Z
    `packaging/pmos/postmarketos-ui-tessera/vera-release.rsa.pub`; the UI package installs it to
    `/etc/apk/keys/`. Losing or rotating the key means every phone needs the new public key
    (ship it in a package signed with the old key first).
-2. **GitHub Pages.** Settings > Pages > Source: **GitHub Actions**. The repository is served at
+2. **GitHub Pages.** Settings > Pages > Source: **GitHub Actions**. The website is served at
+   `https://<owner>.github.io/<repo>/` (docs/WEB-INSTALLER.md), the repository at
    `https://<owner>.github.io/<repo>/apk` (set once as `_repo_url` in
    `packaging/pmos/postmarketos-ui-tessera/APKBUILD`; change it there if the repo moves).
 3. Free arm64 runners (`ubuntu-24.04-arm`) are free for public repositories; a private

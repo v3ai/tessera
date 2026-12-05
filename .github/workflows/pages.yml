@@ -1,0 +1,52 @@
+# The project website on GitHub Pages (https://v3ai.github.io/tessera/): landing page,
+# phone list and the web installer, built from site/ by scripts/site-build.py.
+#
+# A Pages deploy replaces the whole site, and the signed apk repository phones update from
+# lives in it too (apk/, published by images.yml on a release). So this workflow copies the
+# live apk/ into the new site, and both workflows share the "pages" concurrency group:
+# one deploy at a time, each starting from the other's result.
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - site/**
+      - scripts/site-build.py
+      - scripts/devices-matrix.py
+      - packaging/devices/**
+      - packaging/branding/**
+      - docs/screens/**
+      - docs/INSTALL-FP4.md
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          python3 scripts/site-build.py --check
+          python3 scripts/site-build.py --out _site \
+            --mirror-apk "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/apk"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
