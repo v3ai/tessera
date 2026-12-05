@@ -103,8 +103,8 @@ Item {
                 visible: DeviceCapabilities.hasAmbientLight   // no light sensor, no automatic brightness
                 icon: "display-brightness-symbolic"
                 label: qsTr("Auto")
-                on: false
-                enabled: false   // no ambient light backend yet
+                on: Display.autoBrightness
+                onToggled: Display.autoBrightness = !Display.autoBrightness
             }
         }
 

@@ -47,6 +47,10 @@ Item {
             verify(findChild(cc, "rotationTile"))
             compare(findChild(cc, "rotationTile").visible, false)
             verify(findChild(cc, "dndTile").visible, "the other tiles stay")
+            // no hole: the ringer centres over the two columns the DND capsule spans
+            var rg = findChild(cc, "ringerTile")
+            var dn = findChild(cc, "dndTile")
+            fuzzyCompare(rg.x + rg.width / 2, dn.x + dn.width / 2, 0.01)
         }
 
         function test_noAutoBrightnessWithoutALightSensor() {

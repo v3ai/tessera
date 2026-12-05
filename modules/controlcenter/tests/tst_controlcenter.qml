@@ -405,7 +405,16 @@ Item {
             mouseClick(root, tp.x, tp.y)
             compare(ShellState.darkMode, !dark)
             ShellState.darkMode = dark
-            verify(!findChild(ex, "autoBrightnessToggle").enabled)
+            // the Auto toggle drives Display.autoBrightness
+            var at = findChild(ex, "autoBrightnessToggle")
+            verify(at.visible && at.enabled)
+            var auto = Display.autoBrightness
+            var ap = center(at)
+            mouseClick(root, ap.x, ap.y)
+            compare(Display.autoBrightness, !auto)
+            compare(at.on, !auto)
+            mouseClick(root, ap.x, ap.y)
+            compare(Display.autoBrightness, auto)
             // dragging the tall slider sets the brightness
             Display.brightness = 0.5
             var c = center(tall)

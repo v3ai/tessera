@@ -75,6 +75,12 @@ Fixed:
    Centred punch-holes (`fairphone-fp5`), notches (`oneplus-enchilada`, `lg-judyln`) and the waterdrop were
    already clear and are unchanged.
 
+Control Center (branch `controlcenter/rotation-gap-auto-brightness`):
+
+- without a rotation sensor the ringer centres over the Do Not Disturb columns instead of leaving a
+  hole, and missing app controls (timer, calculator, camera) close up. The auto-brightness toggle now drives
+  `Display.autoBrightness` and stays hidden without an ambient light sensor.
+
 Tests: `shell.profile_sd-540x960` (360x640 @1.5) and `shell.profile_punchhole-left-720x1600` were added;
 every profile smoke test now asserts that home icons and labels miss the search pill and dock and that the
 status bar groups miss the cutout rect (home and lock screen).
