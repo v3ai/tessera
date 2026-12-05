@@ -42,6 +42,17 @@ Item {
             compare(hint.opacity, 1)
             compare(hint.y + hint.height, flick.y + flick.height)
         }
+        // Capacity, not overflow: the 851 pt reference area shows three full rows, so
+        // no hint even though the fourth row is cut off.
+        function test_noHintWhenThreeRowsFit() {
+            var hint = find(library, "scrollHint")
+            var flick = find(library, "cardsFlick")
+            library.height = 851
+            tryVerify(function () { return flick.height > 700 })
+            verify(flick.contentHeight > flick.height, "still overflows")
+            compare(hint.opacity, 0)
+            verify(!hint.visible)
+        }
         function test_hintGoesAtTheEnd() {
             var hint = find(library, "scrollHint")
             var flick = find(library, "cardsFlick")
