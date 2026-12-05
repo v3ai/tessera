@@ -2,7 +2,7 @@
 maintainer="Tessera developers <tessera@example.invalid>"
 pkgname=postmarketos-ui-tessera
 pkgver=0.7.0
-pkgrel=0
+pkgrel=1
 pkgdesc="(Wayland) Vera, a touch-first phone shell (experimental)"
 url="https://example.invalid/tessera" # placeholder until the project is published
 arch="noarch"
@@ -111,13 +111,6 @@ source="
 	60-tessera-quiet.sysctl
 	tessera.plymouth
 	tessera.script
-	splash-base.png
-	splash-full.png
-	splash-glow.png
-	splash-seg-0.png
-	splash-seg-1.png
-	splash-seg-2.png
-	splash-seg-3.png
 	splash-wordmark.png
 	"
 options="!check pmb:drm pmb:default-systemd pmb:support-openrc pmb:support-systemd" # meta package
@@ -141,7 +134,7 @@ package() {
 	install -Dm644 "$srcdir"/tessera.plymouth "$theme"/tessera.plymouth
 	install -Dm644 "$srcdir"/tessera.script "$theme"/tessera.script
 	local img
-	for img in base full glow seg-0 seg-1 seg-2 seg-3 wordmark; do
+	for img in wordmark; do
 		install -Dm644 "$srcdir"/splash-$img.png "$theme"/$img.png
 	done
 	install -Dm644 "$srcdir"/30-tessera-splash.conf \

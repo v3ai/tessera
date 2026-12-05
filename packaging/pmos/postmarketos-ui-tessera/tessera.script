@@ -1,11 +1,8 @@
 # Vera boot splash (Plymouth script theme). Original work.
 #
-# The mark is a "V" drawn from same-size layers (seg-0..3.png: the four
-# quarters of the stroke in path order, down the left arm and up the right one;
-# base.png: a faint glass copy of the whole V) so each quarter can fade on its
-# own. The wordmark sits under it. The quarters fade in one after another, then
-# the single full V (full.png) takes over, and a soft highlight (glow.png) keeps travelling down the left arm and up the
-# right one, while the system boots.
+# Just the "Vera" wordmark (wordmark.png, white on black), centred on the
+# screen. It fades in once and then stays still while the system boots: no
+# animation after the fade, so nothing redraws on framebuffer-only stages.
 #
 # Messages come from the postmarketOS initramfs (`plymouth display-message`,
 # `plymouth update --status=warning|error`): "Loading", "Starting", fsck and
@@ -27,178 +24,51 @@ global.win_w = Window.GetWidth();
 global.win_h = Window.GetHeight();
 global.short_side = Math.Min(win_w, win_h);
 
-# The mark canvas is 128 units; the V spans x 14..114 and y 20..108.
-global.mark_size = Math.Int(short_side * 0.36);
-global.mark_pad = mark_size * 20 / 128;
-
-global.word_h = Math.Int(mark_size * 0.19);
+# The same size the wordmark had under the old V (0.36 x 0.19 of the short side,
+# about 74 px high on the FP4), now alone and centred.
+global.word_h = Math.Int(short_side * 0.068);
 word_src = Image("wordmark.png");
 word_image = word_src.Scale(Math.Int(word_src.GetWidth() * word_h / word_src.GetHeight()), word_h);
 
-# Visual height of the unit: the V, gap, wordmark.
-gap = mark_size * 0.14;
-unit_h = (mark_size - 2 * mark_pad) + gap + word_h;
-unit_top = win_y + win_h * 0.46 - unit_h / 2;
-
-global.mark_x = win_x + win_w / 2 - mark_size / 2;
-global.mark_y = unit_top - mark_pad;
+global.word_sprite = Sprite(word_image);
+word_sprite.SetPosition(win_x + win_w / 2 - word_image.GetWidth() / 2,
+                        win_y + win_h / 2 - word_image.GetHeight() / 2, 1);
+word_sprite.SetOpacity(0);
+global.word_opacity = 0;
 
 global.font_px = Math.Int(Math.Max(16, short_side / 26));
 global.message_font = "Sans " + font_px;
-
-#----------------------------------------
-# Sprites
-#----------------------------------------
-
-base_sprite = Sprite(Image("base.png").Scale(mark_size, mark_size));
-base_sprite.SetPosition(mark_x, mark_y, 1);
-base_sprite.SetOpacity(0);
-
-# The whole coloured V as ONE image: what stays on screen once the build-in is
-# done. (Stacked quarter layers show faint seams where their antialiased cut
-# edges meet when they are scaled and blended, so they are only used while
-# building in and as highlight overlays on top of this layer.)
-full_sprite = Sprite(Image("full.png").Scale(mark_size, mark_size));
-full_sprite.SetPosition(mark_x, mark_y, 2);
-full_sprite.SetOpacity(0);
-global.full_opacity = 0;
-
-seg_file[0] = "seg-0.png";
-seg_file[1] = "seg-1.png";
-seg_file[2] = "seg-2.png";
-seg_file[3] = "seg-3.png";
-global.seg_count = 4;
-
-for (i = 0; i < seg_count; i = i + 1)
-{
-    global.seg_sprite[i] = Sprite(Image(seg_file[i]).Scale(mark_size, mark_size));
-    seg_sprite[i].SetPosition(mark_x, mark_y, 3 + i);
-    seg_sprite[i].SetOpacity(0);
-    global.seg_opacity[i] = -1;
-}
-
-# Highlight: a soft 64-unit disc (glow.png) centred on the stroke.
-global.glow_size = Math.Int(mark_size * 0.34);
-glow_sprite = Sprite(Image("glow.png").Scale(glow_size, glow_size));
-glow_sprite.SetOpacity(0);
-glow_sprite.SetPosition(0, 0, 20);
-
-word_sprite = Sprite(word_image);
-word_sprite.SetPosition(win_x + win_w / 2 - word_image.GetWidth() / 2,
-                        unit_top + (mark_size - 2 * mark_pad) + gap, 1);
-word_sprite.SetOpacity(0);
 
 global.message_sprite = Sprite();
 global.prompt_sprite = Sprite();
 global.entry_sprite = Sprite();
 
 #----------------------------------------
-# Animation
+# Fade in
 #----------------------------------------
 
 global.t = 0;              # seconds since the theme started
-global.intro_len = 0.9;    # quarters fade in, 0.1 s apart
-global.travel_len = 1.5;   # the highlight runs the whole V (left arm, then right arm)
-global.wave_period = 2.8;  # one run, then rest
-global.fade_len = 0.3;    # hand-over from the quarters to the single full layer
-global.idle = 0.85;        # stroke opacity once built (the glow adds the highlight)
-global.status = "normal";  # normal | warning | error
+global.fade_len = 0.6;     # the wordmark fades in, then stays
 
-fun clamp01(v)
+fun set_word(opacity)
 {
-    return Math.Max(0, Math.Min(1, v));
-}
-
-fun set_seg(i, opacity)
-{
-    # Only touch sprites whose opacity changed: redraws are not free on
+    # Only touch the sprite when its opacity changed: redraws are not free on
     # framebuffer-only devices.
-    if (Math.Abs(seg_opacity[i] - opacity) > 0.004)
+    if (Math.Abs(word_opacity - opacity) > 0.004)
     {
-        seg_sprite[i].SetOpacity(opacity);
-        global.seg_opacity[i] = opacity;
-    }
-}
-
-# Highlight at position u (0..1 along the V): ease in and out along the run.
-fun place_glow(u, opacity)
-{
-    # Mark units: x runs 24..104; y goes 30 -> 98 on the left arm, back up on the right.
-    px = 24 + 80 * u;
-    py = 30 + 68 * (1 - Math.Abs(2 * u - 1));
-    glow_sprite.SetPosition(mark_x + mark_size * px / 128 - glow_size / 2,
-                            mark_y + mark_size * py / 128 - glow_size / 2, 20);
-    glow_sprite.SetOpacity(opacity);
-}
-
-fun set_full(opacity)
-{
-    if (Math.Abs(full_opacity - opacity) > 0.004)
-    {
-        full_sprite.SetOpacity(opacity);
-        global.full_opacity = opacity;
+        word_sprite.SetOpacity(opacity);
+        global.word_opacity = opacity;
     }
 }
 
 fun refresh_callback()
 {
+    if (t >= fade_len)
+        return;
     global.t = t + 0.02;
-
-    if (status == "error")
-    {
-        for (i = 0; i < seg_count; i = i + 1)
-            set_seg(i, 0);
-        set_full(0.28);
-        base_sprite.SetOpacity(1);
-        word_sprite.SetOpacity(1);
-        glow_sprite.SetOpacity(0);
-        return;
-    }
-
-    if (t < intro_len)
-    {
-        for (i = 0; i < seg_count; i = i + 1)
-        {
-            # ease-out: 1 - (1 - x)^2
-            x = clamp01((t - i * 0.1) / 0.45);
-            set_seg(i, idle * (1 - (1 - x) * (1 - x)));
-        }
-        fade = clamp01(t / 0.6);
-        base_sprite.SetOpacity(fade);
-        word_sprite.SetOpacity(fade);
-        return;
-    }
-
-    base_sprite.SetOpacity(1);
-    word_sprite.SetOpacity(1);
-
-    if (t < intro_len + fade_len)
-    {
-        # Cross-fade quarters -> single full layer (same colours, same opacity).
-        c = clamp01((t - intro_len) / fade_len);
-        set_full(idle * c);
-        for (i = 0; i < seg_count; i = i + 1)
-            set_seg(i, idle * (1 - c));
-        return;
-    }
-    set_full(idle);
-    for (i = 0; i < seg_count; i = i + 1)
-        set_seg(i, 0);
-
-    # From here on the stroke is the one full layer; only the soft glow moves.
-    # (Per-quarter overlays would put a hard brightness step at each cut.)
-    w = t - intro_len - fade_len;
-    w = w - Math.Int(w / wave_period) * wave_period;
-    u = w / travel_len;
-    if (u < 1)
-    {
-        # Smoothstep envelope so the highlight never pops in or out.
-        env = Math.Min(clamp01(u / 0.12), clamp01((1 - u) / 0.12));
-        place_glow(u, env * env * (3 - 2 * env));
-    }
-    else
-        glow_sprite.SetOpacity(0);
-
+    x = Math.Min(1, t / fade_len);
+    # ease-out: 1 - (1 - x)^2
+    set_word(1 - (1 - x) * (1 - x));
 }
 
 Plymouth.SetRefreshFunction(refresh_callback);
@@ -215,6 +85,8 @@ fun text_image(text, kind)
         return Image.Text(text, 1, 0.8, 0.2, 1, message_font, "center");
     return Image.Text(text, 0.62, 0.62, 0.66, 1, message_font, "center");
 }
+
+global.status = "normal";  # normal | warning | error
 
 fun place_centered(sprite, image, top)
 {
@@ -243,10 +115,6 @@ fun update_status_callback(new_status)
         global.status = new_status;
     else
         global.status = "normal";
-    # Force every segment to be redrawn when the state changes.
-    for (i = 0; i < seg_count; i = i + 1)
-        global.seg_opacity[i] = -1;
-    global.full_opacity = -1;
 }
 
 Plymouth.SetUpdateStatusFunction(update_status_callback);
@@ -292,16 +160,11 @@ Plymouth.SetDisplayQuestionFunction(display_question_callback);
 Plymouth.SetDisplayNormalFunction(display_normal_callback);
 
 #----------------------------------------
-# Quit: leave the full logo on screen for the hand-over to the shell
+# Quit: leave the wordmark on screen for the hand-over to the shell
 #----------------------------------------
 
 fun quit_callback()
 {
-    for (i = 0; i < seg_count; i = i + 1)
-        seg_sprite[i].SetOpacity(0);
-    full_sprite.SetOpacity(1);
-    glow_sprite.SetOpacity(0);
-    base_sprite.SetOpacity(1);
     word_sprite.SetOpacity(1);
 }
 
