@@ -19,6 +19,7 @@ Ubuntu 26.04; minimum Qt 6.8). Nothing is vendored or downloaded at build time.
 | `libpam0g-dev` | passcode via PAM (optional: without it the passcode reports "unavailable") |
 | `dbus` | `dbus-daemon` for the D-Bus seam tests (they skip without it) |
 | `locales` (en_US.UTF-8) | Qt warns under the C locale; the date picker tests expect en_US order |
+| `libkf6modemmanagerqt-dev`, `libkf6networkmanagerqt-dev`, `libkf6bluezqt-dev` | optional: real modem, network and Bluetooth backends (without them those features report unavailable; `seam.calls` is only built with ModemManagerQt) |
 | `python3` | device census / profile checks (ctest `devices.*`) |
 | `qt6-virtualkeyboard-dev`, `qml6-module-qtquick-virtualkeyboard` | on-screen keyboard |
 | `qml6-module-qtquick`, `-qtquick-window`, `-qtquick-layouts`, `-qtquick-templates`, `-qtquick-effects`, `-qtquick-shapes`, `-qtquick-controls`, `-qttest`, `-qtcore`, `-qtqml`, `-qtqml-models`, `-qtqml-workerscript`, `-qtwayland-compositor` (all `qml6-module-*`) | QML runtime modules used by the shell and tests |
