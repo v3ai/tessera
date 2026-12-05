@@ -7,22 +7,22 @@
    "name": "FuriLabs FLX1",
    "vendor": "FuriLabs",
    "family": "D",
-   "soc": "MediaTek Helio G99 (MT6789)",
+   "soc": "MediaTek Dimensity 900 (MT6877)",
    "arch": "aarch64",
-   "gpu": "Mali-G57 MC2",
+   "gpu": "Mali-G68 MC4",
    "gpu_driver": "panfrost",
    "ram_mb": 6144,
    "panel": {
     "width_px": 1080,
-    "height_px": 2400,
-    "diagonal_in": 6.67
+    "height_px": null,
+    "diagonal_in": 6.59
    },
    "cutout": {
     "shape": "punchhole",
     "position": "top-center"
    },
    "corner_radius_estimate": null,
-   "volume_keys_side": "right",
+   "volume_keys_side": null,
    "has_modem": true,
    "cameras_mainline": "no",
    "pmos": {
@@ -38,12 +38,15 @@
      "furios"
     ]
    },
-   "tier_guess": "lite",
+   "tier_guess": "full",
    "status": "planned",
-   "confidence": "low",
-   "notes": "SoC/panel from memory of launch coverage, not re-verified this run. FuriOS = Debian on Halium; Android-vendor kernel. FuriOS is Debian-based on Halium/libhybris (press: Register, Liliputing); Android base/kernel not confirmed from a FuriLabs primary source. A community guide says the Gigaset GX6 is hardware-identical (secondhand).",
+   "confidence": "medium",
+   "notes": "Verified 2026-12-05 on the FuriLabs product page: Dimensity 900, Mali-G68 MC4, 6 GB LPDDR4X, 128 GB UFS 2.1, 6.59in FHD+ IPS 60/120 Hz (pixel count not published, so height_px is null; FHD+ means 1080 wide). The earlier entry (Helio G99, Mali-G57) was wrong; tier raised to full like the FLX1s. A community guide says it is a rebadged Gigaset GX6 (secondhand); Notebookcheck measures the GX6 at 6.6in 2412x1080, power key on the right; Gigaset shows a punch-hole on the GX6 Pro. The punch-hole cutout here comes from that and is unverified for the FLX1; volume-key side unknown (was a guess). FuriOS = Debian on Halium; Android-vendor kernel.",
    "sources": [
-    "https://furilabs.com/"
+    "https://furilabs.com/",
+    "https://furilabs.com/shop/flx1/",
+    "https://www.notebookcheck.net/Gigaset-GX6-smartphone-review-Stable-fast-and-with-replaceable-battery.673880.0.html",
+    "https://www.gigaset.com/pro/hq_en/gigaset-gx6-pro"
    ]
   },
   {
@@ -85,10 +88,11 @@
    "tier_guess": "full",
    "status": "planned",
    "confidence": "medium",
-   "notes": "Specs from Liliputing/ItsFOSS coverage (6.7in 1600x720 90 Hz, 8 GB, 128 GB UFS, kill switches). Cutout shape/position and corner radius unverified. 720 px wide panel: logical scale will differ from 1080p devices.",
+   "notes": "Specs from Liliputing/ItsFOSS coverage (6.7in 1600x720 90 Hz, 8 GB, 128 GB UFS, kill switches). Cutout shape/position and corner radius unverified. 720 px wide panel: logical scale will differ from 1080p devices. Vendor page (2026-12-05) confirms Dimensity 900, Mali-G68 MC4, 8 GB, 6.7in 1600x720 90 Hz, 170x76x8 mm; it does not describe the cutout.",
    "sources": [
     "https://liliputing.com/flx1s-is-a-new-linux-phone-thats-mostly-a-downgrade-from-the-flx1/",
-    "https://itsfoss.com/news/furi-labs-flx1s/"
+    "https://itsfoss.com/news/furi-labs-flx1s/",
+    "https://furilabs.com/shop/flx1s/"
    ]
   },
   {
@@ -129,11 +133,12 @@
    },
    "tier_guess": "full",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Press (Notebookcheck, ItsFOSS, Dec 2025) reports it is a rebadged FuriLabs FLX1s for enterprise/MDM orders (100+ units); hardware assumed identical to FLX1s, not independently confirmed. Panel size not found in sources; copied from FLX1s.",
+   "confidence": "medium",
+   "notes": "ItsFOSS (Dec 2025) states it is a rebadged FuriLabs FLX1s with the same specifications: Dimensity 900, Mali-G68 MC4, 8 GB, 6.7in 1600x720 90 Hz. Sold for enterprise/MDM orders (100+ units). Cutout and volume side copied from the FLX1s entry and unverified there too.",
    "sources": [
     "https://itsfoss.com/news/void-phone-vx1/",
-    "https://liliputing.com/void-phone-vx1-is-linux-phone-with-enterprise-management-features/"
+    "https://liliputing.com/void-phone-vx1-is-linux-phone-with-enterprise-management-features/",
+    "https://furilabs.com/shop/flx1s/"
    ]
   },
   {
@@ -172,11 +177,12 @@
    },
    "tier_guess": "full",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Announced via Indiegogo (June 2025, 32 GB / 512 GB, 6.34in OLED, kill switches). CNX-Software noted the early stage; I could not verify shipping hardware. Cutout, buttons and corners unknown.",
+   "confidence": "medium",
+   "notes": "Vendor page (liberux.net, 2026-12-05): RK3588S, Mali-G610 MP4, 32 GB LPDDR4X in the top configuration, 6.34in OLED FullHD+ 2400x1080, three kill switches, removable 5300 mAh battery. The same page mentions a 16 GB entry-level LTE configuration (that is the separate liberux-nexx-community entry). FAQ: not yet available for purchase, so nothing has shipped. Cutout, buttons and corners not published.",
    "sources": [
     "https://www.cnx-software.com/2025/06/03/liberux-nexx-linux-smartphone-rockchip-rk3588s-32gb-ram-6-34-inch-oled/",
-    "https://itsfoss.com/news/liberux-nexx-community/"
+    "https://itsfoss.com/news/liberux-nexx-community/",
+    "https://liberux.net/"
    ]
   },
   {
@@ -216,9 +222,10 @@
    "tier_guess": "full",
    "status": "planned",
    "confidence": "low",
-   "notes": "Cheaper variant: 8 GB RAM / 128 GB, LTE (per ItsFOSS). SoC and panel assumed identical to NEXX; unverified.",
+   "notes": "Cheaper variant: 8 GB RAM / 128 GB, LTE (per ItsFOSS). SoC and panel assumed identical to NEXX; unverified. The vendor page (2026-12-05) names a 16 GB / 128 GB eMMC LTE entry-level configuration (EUR 890) and one vendor post mentions 8 GB; ItsFOSS says 8 GB base / 16 GB mid. Kept at 8 GB (smallest claimed) and low until the configurations are final.",
    "sources": [
-    "https://itsfoss.com/news/liberux-nexx-community/"
+    "https://itsfoss.com/news/liberux-nexx-community/",
+    "https://liberux.net/"
    ]
   },
   {
@@ -259,8 +266,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Exists (commerce.jolla.com, Sep 2026 batches, Sailfish OS 5). Early batches 12 GB, Sep/Sep-II 2026 batches 8 GB (12 GB upgrade). GSMArena marks 1080x2260 as speculative. GPU not found in sources (Dimensity 7100 is a 6 nm mid-range SoC). Tier assumes a Mali-G6xx class GPU and 8 GB. Runs Sailfish OS 5 (RPM, glibc, own compositor); no Debian/Halium distro found, so Vera would need a Sailfish packaging track. Halium/hybris base version not verified.",
+   "confidence": "medium",
+   "notes": "Exists (commerce.jolla.com, Sep 2026 batches, Sailfish OS 5). Early batches 12 GB, Sep/Sep-II 2026 batches 8 GB (12 GB upgrade). GSMArena marks 1080x2260 as speculative. GPU not found in sources (Dimensity 7100 is a 6 nm mid-range SoC). Tier assumes a Mali-G6xx class GPU and 8 GB. Runs Sailfish OS 5 (RPM, glibc, own compositor); no Debian/Halium distro found, so Vera would need a Sailfish packaging track. Halium/hybris base version not verified. Vendor page re-read 2026-12-05: Dimensity 7100, 8 GB (12 GB option), \"6.36in ~390ppi FullHD AMOLED, 20:9\". The pixel count is not published: 1080x2260 gives 394 ppi (matches ~390) but is not 20:9, 1080x2400 would be 414 ppi; keep 1080x2260 as an estimate. Cutout and volume side not published.",
    "sources": [
     "https://commerce.jolla.com/products/jolla-phone-sep-ii-2026",
     "https://www.gsmarena.com/new_jolla_phone_features_price_sale_date-news-70598.php"
@@ -275,11 +282,11 @@
    "arch": "aarch64",
    "gpu": "Mali-G57 MP1",
    "gpu_driver": "panfrost",
-   "ram_mb": 4096,
+   "ram_mb": 8192,
    "panel": {
-    "width_px": null,
-    "height_px": null,
-    "diagonal_in": null
+    "width_px": 720,
+    "height_px": 1600,
+    "diagonal_in": 6.6
    },
    "cutout": {
     "shape": null,
@@ -302,11 +309,13 @@
    },
    "tier_guess": "lite",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Panel size/resolution not set in deviceinfo; RAM from memory. Mainline Unisoc support is young. GPU assumed from the T606 (Mali-G57 MP1).",
+   "confidence": "medium",
+   "notes": "Jolla spec page (2026-12-05): 8 GB RAM, 128 GB, 6.6in 1600x720, CPU 2x A75 + 6x A55 (= Unisoc T606), 179x78x8.5 mm. GSMArena lists the diagonal as 6.52in. The earlier 4 GB was wrong. deviceinfo sets no screen size. Cutout and volume side not published. GPU from the T606 (Mali-G57 MP1). Mainline Unisoc support is young.",
    "sources": [
     "pmaports device/*/device-jolla-c2/deviceinfo (checkout 2026-12-02)",
-    "https://jolla.com/"
+    "https://jolla.com/",
+    "https://commerce.jolla.com/pages/c2-specifications",
+    "https://fo.gsmarena.com/jolla_c2-14369.php"
    ]
   },
   {
@@ -364,24 +373,29 @@
    "gpu_driver": "panfrost",
    "ram_mb": 4096,
    "panel": {
-    "width_px": null,
-    "height_px": null,
-    "diagonal_in": null
+    "width_px": 1080,
+    "height_px": 2340,
+    "diagonal_in": 6.3
    },
    "cutout": {
-    "shape": null,
-    "position": null
+    "shape": "waterdrop",
+    "position": "top-center"
    },
    "corner_radius_estimate": null,
    "volume_keys_side": null,
    "has_modem": true,
    "cameras_mainline": "unknown",
    "pmos": {
-    "package": null,
-    "category": "none",
+    "package": "device-gigaset-gs290",
+    "category": "testing",
     "image": null,
-    "dt_compatible": [],
-    "notes": "pmaports has linux-postmarketos-mediatek-mt6763 (SoC kernel) but no Volla Phone device package"
+    "dt_compatible": [
+     "gigaset,gs290",
+     "volla,yggdrasil",
+     "mediatek,mt6763v",
+     "mediatek,mt6763"
+    ],
+    "notes": "pmaports testing/device-gigaset-gs290 (dtb mediatek/mt6763v-gigaset-gs290, kernel linux-postmarketos-mediatek-mt6763 @ e9af4b4e). Its dts says \"Volla Phone (yggdrasil) is fully compatible with this board\" and lists volla,yggdrasil. No image: the dts only has a bootloader simple-framebuffer (1080x2340), UART and USB; no touchscreen, GPU or storage nodes, so the shell cannot be used yet. Stays family D (Halium is the usable route)."
    },
    "halium": {
     "available": true,
@@ -393,11 +407,15 @@
    },
    "tier_guess": "lite",
    "status": "planned",
-   "confidence": "low",
-   "notes": "SoC/RAM from memory (Gigaset GS290 derived). Panel not verified. Halium: UBports lists codename yggdrasil as Halium 9 (Android 9, kernel 4.4.146), focal OTA-12; Droidian lists the refresh yggdrasilx (and Gigaset GS290 on the pmOS wiki table), plain yggdrasil on Droidian not verified (2026-12 research, docs/research/halium-track.md).",
+   "confidence": "medium",
+   "notes": "Same board as the Gigaset GS290 (mainline dts comment). GS290 retail listings: 6.3in IPS 2340x1080, 4 GB, MediaTek MT6763 (Helio P23), Mali-G71 MP2, V-notch (waterdrop). The dts framebuffer confirms 1080x2340. Halium: UBports lists codename yggdrasil as Halium 9 (Android 9, kernel 4.4.146), focal OTA-12; Droidian lists the refresh yggdrasilx (and Gigaset GS290 on the pmOS wiki table), plain yggdrasil on Droidian not verified (2026-12 research, docs/research/halium-track.md).",
    "sources": [
     "https://devices.ubuntu-touch.io/device/yggdrasil/",
-    "https://devices.ubuntu-touch.io/device/yggdrasil/release/focal"
+    "https://devices.ubuntu-touch.io/device/yggdrasil/release/focal",
+    "https://codeberg.org/JustSoup321/linux-mediatek-mt6763/src/commit/e9af4b4e53e9aaed49da45b8b6cc0a39d5bac91c/arch/arm64/boot/dts/mediatek/mt6763v-gigaset-gs290.dts",
+    "pmaports ea0a1f0c (checkout 2026-12-02) device/testing/device-gigaset-gs290/deviceinfo",
+    "https://www.alza.sk/gigaset-gs290-biela-d6298921.htm",
+    "https://www.digitec.ch/en/s1/product/gigaset-gs290-64-gb-titanium-grey-630-dual-sim-4g-smartphones-12431786"
    ]
   },
   {
@@ -457,9 +475,9 @@
    "gpu_driver": "panfrost",
    "ram_mb": 4096,
    "panel": {
-    "width_px": null,
-    "height_px": null,
-    "diagonal_in": null
+    "width_px": 720,
+    "height_px": 1560,
+    "diagonal_in": 6.1
    },
    "cutout": {
     "shape": null,
@@ -486,10 +504,12 @@
    },
    "tier_guess": "lite",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Believed to share hardware with Volla Phone (2020 refresh); not verified. Halium: Droidian 101 lists Volla Phone X (yggdrasilx) as a supported device (Droidian release notes, Sep 2025); Halium base not verified.",
+   "confidence": "medium",
+   "notes": "Geizhals: Helio P23 (MT6763V), 4 GB, 6.1in IPS 1560x720, display with a cutout (shape not given, so cutout null). So it does NOT share the Volla Phone panel (1080x2340); the earlier \"same hardware\" assumption was wrong. GPU Mali-G71 MP2 (Notebookcheck). Halium: Droidian 101 lists Volla Phone X (yggdrasilx) as a supported device (Droidian release notes, Sep 2025); Halium base not verified.",
    "sources": [
-    "https://github.com/droidian-images/droidian/releases"
+    "https://github.com/droidian-images/droidian/releases",
+    "https://geizhals.at/volla-phone-x-v93700.html",
+    "https://www.notebookcheck.net/Volla-Phone-X.601623.0.html"
    ]
   },
   {
@@ -625,11 +645,13 @@
    },
    "tier_guess": "full",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Recent (2026) device; specs only from catalogue sites (GSMChoice, Inside Digital). GPU not looked up.",
+   "confidence": "medium",
+   "notes": "Launch coverage (Notebookcheck, Liliputing): Dimensity 7300, 6.67in 2400x1080 120 Hz OLED, 8 GB / 128 GB base (Plinius Plus: 12 GB / 256 GB, pogo pins), modular battery. Cutout and volume side not described. GPU not looked up (Dimensity 7300: Mali-G615 MC2 per MediaTek, not verified here).",
    "sources": [
     "https://www.gsmchoice.com/en/catalogue/volla/plinius/",
-    "https://www.inside-digital.de/handys/volla-phone-plinius"
+    "https://www.inside-digital.de/handys/volla-phone-plinius",
+    "https://www.notebookcheck.net/Made-in-Germany-Volla-Phone-Plinius-launches-for-EUR598-with-modular-battery.1287149.0.html",
+    "https://liliputing.com/volla-phone-plinius-is-a-rugged-phone-that-ships-with-ubuntu-touch-or-google-free-android-and-mid-range-specs/"
    ]
   },
   {
@@ -670,9 +692,12 @@
    },
    "tier_guess": "full",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Landscape slider with keyboard; specs from memory, unverified. Landscape-first layout is a UI question.",
-   "sources": []
+   "confidence": "medium",
+   "notes": "Reviews (TechRadar, IT Pro): Dimensity 800 (MT6873), 8 GB LPDDR4X, 128 GB, AMOLED 1080x2340; diagonal quoted as 6.39in (FHD+), 6.4in (IT Pro) and 6.53in (2020 announcement); 6.39 kept. The Dimensity 1000 of the campaign was dropped. Cutout not described. Landscape slider with keyboard: landscape-first layout is a UI question.",
+   "sources": [
+    "https://www.techradar.com/reviews/planet-computers-astro-slide-5g",
+    "https://www.itpro.com/mobile/mobile-phones/367223/astro-slide-5g-review-yin-and-yang"
+   ]
   },
   {
    "id": "planet-gemini-pda",
@@ -732,7 +757,7 @@
    "panel": {
     "width_px": 1080,
     "height_px": 2160,
-    "diagonal_in": 6.0
+    "diagonal_in": 5.99
    },
    "cutout": {
     "shape": null,
@@ -758,9 +783,12 @@
    },
    "tier_guess": "lite",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Inner display 6.0in; outer cover display not modeled. Specs from memory.",
-   "sources": []
+   "confidence": "medium",
+   "notes": "Spec databases (UL Benchmarks, GSMChoice): Helio P70, 6 GB, 128 GB, inner display 5.99in 2160x1080 (panel type quoted as IPS or AMOLED), outer cover display 1.91in 570x240 (not modeled). Cutout and buttons not described.",
+   "sources": [
+    "https://benchmarks.ul.com/hardware/phone/Planet+Computers+Cosmo+Communicator+review",
+    "https://www.gsmchoice.com/en/compare/planet-cosmocommunicator/"
+   ]
   },
   {
    "id": "fxtec-pro1",
@@ -801,10 +829,12 @@
    },
    "tier_guess": "full",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Landscape slider. Brief placed it in no family; no current pmOS package, so D. Previously supported in pmOS (verify on wiki). Halium: Droidian officially supports qx1000 (Pro1) and qx1050 (Pro1-X) (Droidian snapshot 27 notes, libinput fix in 101). UBports page: 69%, xenial only, not in the current release.",
+   "confidence": "medium",
+   "notes": "Landscape slider. Brief placed it in no family; no current pmOS package, so D. Previously supported in pmOS (verify on wiki). Halium: Droidian officially supports qx1000 (Pro1) and qx1050 (Pro1-X) (Droidian snapshot 27 notes, libinput fix in 101). UBports page: 69%, xenial only, not in the current release. Re-verified 2026-12-05: LineageOS device data gives MSM8998, 6 GB, 5.99in AMOLED 1080x2160. Volume side right is unverified.",
    "sources": [
-    "https://devices.ubuntu-touch.io/device/pro1"
+    "https://devices.ubuntu-touch.io/device/pro1",
+    "https://github.com/LineageOS/lineage_wiki/blob/main/_data/devices/pro1.yml",
+    "https://www.xda-developers.com/fxtec-pro1-slider-phone-physical-keyboard/"
    ]
   },
   {
@@ -1082,7 +1112,7 @@
     "shape": "notch",
     "position": "top-center"
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 8,
    "volume_keys_side": "right",
    "has_modem": true,
    "cameras_mainline": "partial",
@@ -1103,9 +1133,10 @@
    "tier_guess": "full",
    "status": "planned",
    "confidence": "high",
-   "notes": "6/8 GB variants; notch dimensions unmeasured.",
+   "notes": "6/8 GB variants; notch dimensions unmeasured. Corner radius 8 pt is an estimate from the LineageOS rounded_corner_radius overlay (8 dp (21 px at 420 dpi; may understate the glass)) at scale 2.75. The profile cutout is hand-tuned (\"cutout\" removed from its generated list) from the LineageOS config_mainBuiltInDisplayCutout notch path from x -183 to 183, 80 px deep: 133x29 pt at x 130. Android draws this as a bounding region, so it may be a little larger than the visible cutout.",
    "sources": [
-    "pmaports device/*/device-oneplus-enchilada/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-oneplus-enchilada/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/LineageOS/android_device_oneplus_enchilada/blob/HEAD/overlay/FrameworksResTarget/res/values/config.xml"
    ]
   },
   {
@@ -1127,7 +1158,7 @@
     "shape": "waterdrop",
     "position": "top-center"
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 8,
    "volume_keys_side": "right",
    "has_modem": true,
    "cameras_mainline": "partial",
@@ -1148,9 +1179,10 @@
    "tier_guess": "full",
    "status": "planned",
    "confidence": "high",
-   "notes": "6/8 GB variants.",
+   "notes": "6/8 GB variants. Corner radius 8 pt is an estimate from the LineageOS rounded_corner_radius overlay (8 dp (21 px at 420 dpi; may understate the glass)) at scale 2.75. The profile cutout is hand-tuned (\"cutout\" removed from its generated list) from the LineageOS config_mainBuiltInDisplayCutout rect approximation M -85,0 V 79 H 85 V 0 Z: 62x29 pt at x 166. Android draws this as a bounding region, so it may be a little larger than the visible cutout.",
    "sources": [
-    "pmaports device/*/device-oneplus-fajita/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-oneplus-fajita/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/LineageOS/android_device_oneplus_fajita/blob/HEAD/overlay/FrameworksResTarget/res/values/config.xml"
    ]
   },
   {
@@ -1189,9 +1221,12 @@
    },
    "tier_guess": "full",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Brief put this in A but pmaports has no N10 package (only N100 'billie2'). Reassigned to D. Halium availability not checked.",
-   "sources": []
+   "confidence": "medium",
+   "notes": "Brief put this in A but pmaports has no N10 package (only N100 \"billie2\"), so D. Wikipedia and LineageOS: Snapdragon 690 (SM6350), Adreno 619L, 6 GB, 6.49in IPS 1080x2400 90 Hz, front camera in the top-left corner, codename billie. Halium availability not checked.",
+   "sources": [
+    "https://en.wikipedia.org/wiki/OnePlus_Nord_N10_5G",
+    "https://github.com/LineageOS/lineage_wiki/blob/main/_data/devices/billie.yml"
+   ]
   },
   {
    "id": "oneplus-billie2",
@@ -1254,7 +1289,7 @@
     "shape": "notch",
     "position": "top-center"
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 38,
    "volume_keys_side": "right",
    "has_modem": true,
    "cameras_mainline": "partial",
@@ -1275,9 +1310,10 @@
    "tier_guess": "full",
    "status": "planned",
    "confidence": "high",
-   "notes": "6/8 GB variants.",
+   "notes": "6/8 GB variants. Corner radius 38 pt is an estimate from the LineageOS rounded_corner_radius overlay (104 px top) at scale 2.75. The profile cutout is hand-tuned (\"cutout\" removed from its generated list) from the LineageOS config_mainBuiltInDisplayCutout M -270,0 L -270,86 L 270,86 L 270,0 Z: 196x31 pt at x 98. Android draws this as a bounding region, so it may be a little larger than the visible cutout.",
    "sources": [
-    "pmaports device/*/device-xiaomi-beryllium/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-xiaomi-beryllium/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/LineageOS/android_device_xiaomi_beryllium/blob/HEAD/overlay/frameworks/base/core/res/res/values/config.xml"
    ]
   },
   {
@@ -1296,8 +1332,8 @@
     "diagonal_in": 6.0
    },
    "cutout": {
-    "shape": "waterdrop",
-    "position": "top-center"
+    "shape": "none",
+    "position": null
    },
    "corner_radius_estimate": null,
    "volume_keys_side": "right",
@@ -1320,9 +1356,11 @@
    "tier_guess": "full",
    "status": "planned",
    "confidence": "high",
-   "notes": "Cutout shape from memory.",
+   "notes": "Cutout set to none (was waterdrop from memory): the mainline panel driver drives \"visionox,rm69299-shift\" (the compatible in sdm845-shift-axolotl.dts) at the full 1080x2160 18:9 mode, and the LineageOS overlay for axolotl configures no display cutout. Confirm on hardware. LineageOS lists 8 GB; 6 GB kept as the smallest variant (unverified).",
    "sources": [
-    "pmaports device/*/device-shift-axolotl/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-shift-axolotl/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/panel/panel-visionox-rm69299.c",
+    "https://github.com/LineageOS/android_device_shift_axolotl/blob/HEAD/overlay/frameworks/base/core/res/res/values/config.xml"
    ]
   },
   {
@@ -1459,9 +1497,10 @@
    "tier_guess": "full",
    "status": "planned",
    "confidence": "high",
-   "notes": "",
+   "notes": "The profile cutout is hand-tuned (\"cutout\" removed from its generated list) from the LineageOS config_mainBuiltInDisplayCutout circle centre (612, 59.5) radius 43.5 px: 29x29 pt at x 190, y 5 (scale 3). Android draws this as a bounding region, so it may be a little larger than the visible cutout.",
    "sources": [
-    "pmaports device/*/device-fairphone-fp5/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-fairphone-fp5/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/LineageOS/android_device_fairphone_FP5/blob/HEAD/overlay/FrameworksResTarget/res/values/config.xml"
    ]
   },
   {
@@ -1471,7 +1510,7 @@
    "family": "A",
    "soc": "Qualcomm SM7635 (Snapdragon 7s Gen 3, milos)",
    "arch": "aarch64",
-   "gpu": null,
+   "gpu": "Adreno 810",
    "gpu_driver": "freedreno",
    "ram_mb": 8192,
    "panel": {
@@ -1501,9 +1540,10 @@
    "tier_guess": "full",
    "status": "planned",
    "confidence": "medium",
-   "notes": "GPU model not verified; RAM and diagonal from memory.",
+   "notes": "Wikipedia: Snapdragon 7s Gen 3, Adreno 810, 8 GB (6+ variant 12 GB, Snapdragon 7s Gen 4), 6.31in OLED FHD+ 120 Hz 20:9. Mainline GPU status unverified.",
    "sources": [
-    "pmaports device/*/device-fairphone-fp6/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-fairphone-fp6/deviceinfo (checkout 2026-12-02)",
+    "https://en.wikipedia.org/wiki/Fairphone_(Gen._6)"
    ]
   },
   {
@@ -1525,7 +1565,7 @@
     "shape": "none",
     "position": null
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 14,
    "volume_keys_side": "right",
    "has_modem": true,
    "cameras_mainline": "partial",
@@ -1546,9 +1586,10 @@
    "tier_guess": "full",
    "status": "planned",
    "confidence": "high",
-   "notes": "",
+   "notes": "Corner radius 14 pt is an estimate from the LineageOS rounded_corner_radius overlay (39 px) at scale 2.75.",
    "sources": [
-    "pmaports device/*/device-google-sargo/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-google-sargo/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/LineageOS/android_device_google_bonito/blob/HEAD/sargo/overlay/frameworks/base/core/res/res/values/config.xml"
    ]
   },
   {
@@ -1570,7 +1611,7 @@
     "shape": "none",
     "position": null
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 14,
    "volume_keys_side": "right",
    "has_modem": true,
    "cameras_mainline": "partial",
@@ -1591,9 +1632,10 @@
    "tier_guess": "full",
    "status": "planned",
    "confidence": "medium",
-   "notes": "pmaports lists 1080x2160 for bonito (hardware is 1080x2160).",
+   "notes": "pmaports lists 1080x2160 for bonito (hardware is 1080x2160). Corner radius 14 pt is an estimate from the LineageOS rounded_corner_radius overlay (39 px) at scale 2.75.",
    "sources": [
-    "pmaports device/*/device-google-bonito/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-google-bonito/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/LineageOS/android_device_google_bonito/blob/HEAD/bonito/overlay/frameworks/base/core/res/res/values/config.xml"
    ]
   },
   {
@@ -1738,7 +1780,7 @@
    "arch": "aarch64",
    "gpu": "Adreno 618",
    "gpu_driver": "freedreno",
-   "ram_mb": 4096,
+   "ram_mb": 6144,
    "panel": {
     "width_px": 1080,
     "height_px": 2400,
@@ -1748,7 +1790,7 @@
     "shape": "punchhole",
     "position": "top-center"
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 34,
    "volume_keys_side": "right",
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -1760,7 +1802,7 @@
      "xiaomi,joyeuse",
      "qcom,sm7125"
     ],
-    "notes": "Single package covers Note 9 Pro / Note 9S (and miatoll family); brief expected qcom-sm7125 generic, pmaports has a dedicated package on top of the qcom-sm7125 SoC package"
+    "notes": "Single package covers Note 9 Pro / Note 9S (and miatoll family); brief expected qcom-sm7125 generic, pmaports has a dedicated package on top of the qcom-sm7125 SoC package Re-checked 2026-12-05 in sm7125-mainline/linux sm7125-6.14.7-r2 (linux-postmarketos-qcom-sm7125): sm7125-xiaomi-joyeuse-huaxing/-tianma.dts root compatible \"xiaomi,miatoll\", \"xiaomi,joyeuse\", \"qcom,sm7125\". \"xiaomi,miatoll\" is shared by both profiles and deliberately not listed; the runtime matches \"xiaomi,joyeuse\" next. The deviceinfo codename xiaomi-miatoll has no profile of its own, so the compatible is what selects."
    },
    "halium": {
     "available": true,
@@ -1771,9 +1813,13 @@
    "tier_guess": "full",
    "status": "planned",
    "confidence": "medium",
-   "notes": "India/Global variants (joyeuse/curtana).",
+   "notes": "India/Global variants (joyeuse/curtana). Wikipedia (Redmi Note 9): the global Note 9 Pro (joyeuse) has 6 GB only (was 4 GB). Corner radius 34 pt is an estimate from the LineageOS rounded_corner_radius overlay (93 px) at scale 2.75. The profile cutout is hand-tuned (\"cutout\" removed from its generated list) from the LineageOS config_mainBuiltInDisplayCutout M 0,0 H -36 V 102 H 36 V 0 H 0 Z (72x102 px box): 26x26 pt at x 184, y 11. Android draws this as a bounding region, so it may be a little larger than the visible cutout.",
    "sources": [
-    "pmaports device/*/device-xiaomi-miatoll/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-xiaomi-miatoll/deviceinfo (checkout 2026-12-02)",
+    "https://en.wikipedia.org/wiki/Redmi_Note_9",
+    "https://github.com/LineageOS/android_device_xiaomi_sm6250-common/blob/HEAD/overlay/SM6250Frameworks/res/values/dimens.xml",
+    "https://github.com/sm7125-mainline/linux/blob/sm7125-6.14.7-r2/arch/arm64/boot/dts/qcom/sm7125-xiaomi-joyeuse.dtsi",
+    "https://github.com/LineageOS/android_device_xiaomi_sm6250-common/blob/HEAD/overlay/SM6250Frameworks/res/values/config.xml"
    ]
   },
   {
@@ -1795,7 +1841,7 @@
     "shape": "punchhole",
     "position": "top-center"
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 34,
    "volume_keys_side": "right",
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -1807,7 +1853,7 @@
      "xiaomi,curtana",
      "qcom,sm7125"
     ],
-    "notes": "Same package as Note 9 Pro"
+    "notes": "Same package as Note 9 Pro Re-checked 2026-12-05 in sm7125-mainline/linux sm7125-6.14.7-r2 (linux-postmarketos-qcom-sm7125): sm7125-xiaomi-curtana-huaxing/-tianma.dts root compatible \"xiaomi,miatoll\", \"xiaomi,curtana\", \"qcom,sm7125\". \"xiaomi,miatoll\" is shared by both profiles and deliberately not listed; the runtime matches \"xiaomi,curtana\" next. The deviceinfo codename xiaomi-miatoll has no profile of its own, so the compatible is what selects."
    },
    "halium": {
     "available": true,
@@ -1818,9 +1864,13 @@
    "tier_guess": "full",
    "status": "planned",
    "confidence": "medium",
-   "notes": "",
+   "notes": "Wikipedia (Redmi Note 9): Note 9S / Note 9 Pro India 4/6 GB. Corner radius 34 pt is an estimate from the LineageOS rounded_corner_radius overlay (93 px) at scale 2.75. The profile cutout is hand-tuned (\"cutout\" removed from its generated list) from the LineageOS config_mainBuiltInDisplayCutout M 0,0 H -36 V 102 H 36 V 0 H 0 Z (72x102 px box): 26x26 pt at x 184, y 11. Android draws this as a bounding region, so it may be a little larger than the visible cutout.",
    "sources": [
-    "pmaports device/*/device-xiaomi-miatoll/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-xiaomi-miatoll/deviceinfo (checkout 2026-12-02)",
+    "https://en.wikipedia.org/wiki/Redmi_Note_9",
+    "https://github.com/LineageOS/android_device_xiaomi_sm6250-common/blob/HEAD/overlay/SM6250Frameworks/res/values/dimens.xml",
+    "https://github.com/sm7125-mainline/linux/blob/sm7125-6.14.7-r2/arch/arm64/boot/dts/qcom/sm7125-xiaomi-curtana.dtsi",
+    "https://github.com/LineageOS/android_device_xiaomi_sm6250-common/blob/HEAD/overlay/SM6250Frameworks/res/values/config.xml"
    ]
   },
   {
@@ -1842,7 +1892,7 @@
     "shape": "none",
     "position": null
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 0,
    "volume_keys_side": null,
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -1854,7 +1904,7 @@
      "samsung,a3u-eur",
      "qcom,msm8916"
     ],
-    "notes": "Generic SoC image; dts qcom/msm8916-samsung-a3u-eur.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-samsung-a3 (not buildable)."
+    "notes": "Generic SoC image; dts qcom/msm8916-samsung-a3u-eur.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-samsung-a3 (not buildable). Re-checked 2026-12-05: root compatible \"samsung,a3u-eur\", \"qcom,msm8916\"; extlinux flavour (packaging/pmos/images/qcom-msm8916.env) dtb glob \"qcom/msm8*16-* qcom/msm8*39-*\" includes qcom/msm8916-samsung-a3u-eur.dtb, which the Makefile builds."
    },
    "halium": {
     "available": false,
@@ -1863,9 +1913,10 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "medium",
-   "notes": "Dedicated archived package; B via generic SoC image is the proposed route.",
+   "notes": "Dedicated archived package; B via generic SoC image is the proposed route. Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
-    "pmaports device/*/device-samsung-a3/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-samsung-a3/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/msm8916-mainline/linux/blob/v6.12.1-msm8916/arch/arm64/boot/dts/qcom/msm8916-samsung-a3u-eur.dts"
    ]
   },
   {
@@ -1887,7 +1938,7 @@
     "shape": "none",
     "position": null
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 0,
    "volume_keys_side": null,
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -1899,7 +1950,7 @@
      "samsung,a5u-eur",
      "qcom,msm8916"
     ],
-    "notes": "Generic SoC image; dts qcom/msm8916-samsung-a5u-eur.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-samsung-a5 (not buildable)."
+    "notes": "Generic SoC image; dts qcom/msm8916-samsung-a5u-eur.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-samsung-a5 (not buildable). Re-checked 2026-12-05: root compatible \"samsung,a5u-eur\", \"qcom,msm8916\"; extlinux flavour (packaging/pmos/images/qcom-msm8916.env) dtb glob \"qcom/msm8*16-* qcom/msm8*39-*\" includes qcom/msm8916-samsung-a5u-eur.dtb, which the Makefile builds."
    },
    "halium": {
     "available": false,
@@ -1908,9 +1959,10 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "medium",
-   "notes": "",
+   "notes": "Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
-    "pmaports device/*/device-samsung-a5/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-samsung-a5/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/msm8916-mainline/linux/blob/v6.12.1-msm8916/arch/arm64/boot/dts/qcom/msm8916-samsung-a5u-eur.dts"
    ]
   },
   {
@@ -1932,7 +1984,7 @@
     "shape": "none",
     "position": null
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 0,
    "volume_keys_side": null,
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -1944,7 +1996,7 @@
      "samsung,j5",
      "qcom,msm8916"
     ],
-    "notes": "Generic SoC image; dts qcom/msm8916-samsung-j5.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-samsung-j5 (not buildable)."
+    "notes": "Generic SoC image; dts qcom/msm8916-samsung-j5.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-samsung-j5 (not buildable). Re-checked 2026-12-05: root compatible \"samsung,j5\", \"qcom,msm8916\"; extlinux flavour (packaging/pmos/images/qcom-msm8916.env) dtb glob \"qcom/msm8*16-* qcom/msm8*39-*\" includes qcom/msm8916-samsung-j5.dtb, which the Makefile builds."
    },
    "halium": {
     "available": false,
@@ -1953,9 +2005,10 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "medium",
-   "notes": "Newer J5 2016 (j5x) is a separate testing package.",
+   "notes": "Newer J5 2016 (j5x) is a separate testing package. Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
-    "pmaports device/*/device-samsung-j5/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-samsung-j5/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/msm8916-mainline/linux/blob/v6.12.1-msm8916/arch/arm64/boot/dts/qcom/msm8916-samsung-j5.dts"
    ]
   },
   {
@@ -1977,7 +2030,7 @@
     "shape": "none",
     "position": null
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 0,
    "volume_keys_side": null,
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -1989,7 +2042,7 @@
      "samsung,grandmax",
      "qcom,msm8916"
     ],
-    "notes": "Generic SoC image; dts qcom/msm8916-samsung-grandmax.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-samsung-grandmax (not buildable). The archived port was armv7 userspace; the generic image is aarch64, so the bootloader (lk2nd) must boot a 64-bit kernel: verify."
+    "notes": "Generic SoC image; dts qcom/msm8916-samsung-grandmax.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-samsung-grandmax (not buildable). The archived port was armv7 userspace; the generic image is aarch64, so the bootloader (lk2nd) must boot a 64-bit kernel: verify. See notes: ARM32-only firmware on some variants. Re-checked 2026-12-05: root compatible \"samsung,grandmax\", \"qcom,msm8916\"; extlinux flavour (packaging/pmos/images/qcom-msm8916.env) dtb glob \"qcom/msm8*16-* qcom/msm8*39-*\" includes qcom/msm8916-samsung-grandmax.dtb, which the Makefile builds."
    },
    "halium": {
     "available": false,
@@ -1998,9 +2051,10 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "low",
-   "notes": "pmaports build is 32-bit armv7 userspace on a 64-bit SoC.",
+   "notes": "pmaports build is 32-bit armv7 userspace on a 64-bit SoC. The mainline dts itself warns: \"The original firmware from Samsung can only boot ARM32 kernels on some variants ... There seems to be no way to boot ARM64 kernels on 32-bit devices\". The generic qcom-msm8916 device package is aarch64 only, so the image is expected NOT to boot on those variants; only a tester can tell which ones. Kept low. Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
-    "pmaports device/*/device-samsung-grandmax/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-samsung-grandmax/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/msm8916-mainline/linux/blob/v6.12.1-msm8916/arch/arm64/boot/dts/qcom/msm8916-samsung-grandmax.dts"
    ]
   },
   {
@@ -2022,7 +2076,7 @@
     "shape": "none",
     "position": null
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 0,
    "volume_keys_side": null,
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -2034,7 +2088,7 @@
      "longcheer,l8150",
      "qcom,msm8916"
     ],
-    "notes": "Generic SoC image; dts qcom/msm8916-longcheer-l8150.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-wileyfox-crackling (not buildable)."
+    "notes": "Generic SoC image; dts qcom/msm8916-longcheer-l8150.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-wileyfox-crackling (not buildable). Re-checked 2026-12-05: root compatible \"longcheer,l8150\", \"qcom,msm8916\"; extlinux flavour (packaging/pmos/images/qcom-msm8916.env) dtb glob \"qcom/msm8*16-* qcom/msm8*39-*\" includes qcom/msm8916-longcheer-l8150.dtb, which the Makefile builds."
    },
    "halium": {
     "available": false,
@@ -2043,9 +2097,10 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "medium",
-   "notes": "",
+   "notes": "Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
-    "pmaports device/*/device-wileyfox-crackling/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-wileyfox-crackling/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/msm8916-mainline/linux/blob/v6.12.1-msm8916/arch/arm64/boot/dts/qcom/msm8916-longcheer-l8150.dts"
    ]
   },
   {
@@ -2067,7 +2122,7 @@
     "shape": "none",
     "position": null
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 0,
    "volume_keys_side": null,
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -2079,7 +2134,7 @@
      "longcheer,l8910",
      "qcom,msm8916"
     ],
-    "notes": "Generic SoC image; dts qcom/msm8916-longcheer-l8910.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-bq-paella (not buildable)."
+    "notes": "Generic SoC image; dts qcom/msm8916-longcheer-l8910.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-bq-paella (not buildable). Re-checked 2026-12-05: root compatible \"longcheer,l8910\", \"qcom,msm8916\"; extlinux flavour (packaging/pmos/images/qcom-msm8916.env) dtb glob \"qcom/msm8*16-* qcom/msm8*39-*\" includes qcom/msm8916-longcheer-l8910.dtb, which the Makefile builds."
    },
    "halium": {
     "available": false,
@@ -2088,9 +2143,10 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "medium",
-   "notes": "",
+   "notes": "Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
-    "pmaports device/*/device-bq-paella/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-bq-paella/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/msm8916-mainline/linux/blob/v6.12.1-msm8916/arch/arm64/boot/dts/qcom/msm8916-longcheer-l8910.dts"
    ]
   },
   {
@@ -2112,7 +2168,7 @@
     "shape": "none",
     "position": null
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 0,
    "volume_keys_side": null,
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -2124,7 +2180,7 @@
      "wingtech,wt88047",
      "qcom,msm8916"
     ],
-    "notes": "Generic SoC image; dts qcom/msm8916-wingtech-wt88047.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-xiaomi-wt88047 (not buildable)."
+    "notes": "Generic SoC image; dts qcom/msm8916-wingtech-wt88047.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-xiaomi-wt88047 (not buildable). Re-checked 2026-12-05: root compatible \"wingtech,wt88047\", \"qcom,msm8916\"; extlinux flavour (packaging/pmos/images/qcom-msm8916.env) dtb glob \"qcom/msm8*16-* qcom/msm8*39-*\" includes qcom/msm8916-wingtech-wt88047.dtb, which the Makefile builds."
    },
    "halium": {
     "available": false,
@@ -2133,9 +2189,10 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "medium",
-   "notes": "1 GB; weakest of the B set.",
+   "notes": "1 GB; weakest of the B set. Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
-    "pmaports device/*/device-xiaomi-wt88047/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-xiaomi-wt88047/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/msm8916-mainline/linux/blob/v6.12.1-msm8916/arch/arm64/boot/dts/qcom/msm8916-wingtech-wt88047.dts"
    ]
   },
   {
@@ -2147,7 +2204,7 @@
    "arch": "aarch64",
    "gpu": "Adreno 306",
    "gpu_driver": "freedreno",
-   "ram_mb": 2048,
+   "ram_mb": 1024,
    "panel": {
     "width_px": 720,
     "height_px": 1280,
@@ -2157,7 +2214,7 @@
     "shape": "none",
     "position": null
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 0,
    "volume_keys_side": null,
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -2169,7 +2226,7 @@
      "motorola,harpia",
      "qcom,msm8916"
     ],
-    "notes": "Generic SoC image; dts qcom/msm8916-motorola-harpia.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-motorola-harpia (not buildable)."
+    "notes": "Generic SoC image; dts qcom/msm8916-motorola-harpia.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-motorola-harpia (not buildable). Re-checked 2026-12-05: root compatible \"motorola,harpia\", \"qcom,msm8916\"; extlinux flavour (packaging/pmos/images/qcom-msm8916.env) dtb glob \"qcom/msm8*16-* qcom/msm8*39-*\" includes qcom/msm8916-motorola-harpia.dtb, which the Makefile builds."
    },
    "halium": {
     "available": false,
@@ -2178,9 +2235,11 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "medium",
-   "notes": "",
+   "notes": "LineageOS device data: 1/2 GB, so 1 GB smallest (was 2 GB). Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
-    "pmaports device/*/device-motorola-harpia/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-motorola-harpia/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/LineageOS/lineage_wiki/blob/main/_data/devices/harpia.yml",
+    "https://github.com/msm8916-mainline/linux/blob/v6.12.1-msm8916/arch/arm64/boot/dts/qcom/msm8916-motorola-harpia.dts"
    ]
   },
   {
@@ -2202,7 +2261,7 @@
     "shape": "none",
     "position": null
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 0,
    "volume_keys_side": null,
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -2214,7 +2273,7 @@
      "alcatel,idol3",
      "qcom,msm8939"
     ],
-    "notes": "Generic SoC image; dts qcom/msm8939-alcatel-idol3.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-alcatel-idol3 (not buildable)."
+    "notes": "Generic SoC image; dts qcom/msm8939-alcatel-idol3.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-alcatel-idol3 (not buildable). Re-checked 2026-12-05: root compatible \"alcatel,idol3\", \"qcom,msm8939\"; extlinux flavour (packaging/pmos/images/qcom-msm8916.env) dtb glob \"qcom/msm8*16-* qcom/msm8*39-*\" includes qcom/msm8939-alcatel-idol3.dtb, which the Makefile builds."
    },
    "halium": {
     "available": false,
@@ -2223,9 +2282,10 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "medium",
-   "notes": "Brief listed Idol 3 under msm8916; the 5.5in model is MSM8939 (covered by qcom-msm8916 dtb glob *39-*).",
+   "notes": "Brief listed Idol 3 under msm8916; the 5.5in model is MSM8939 (covered by qcom-msm8916 dtb glob *39-*). Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
-    "pmaports device/*/device-alcatel-idol3/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-alcatel-idol3/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/msm8916-mainline/linux/blob/v6.12.1-msm8916/arch/arm64/boot/dts/qcom/msm8939-alcatel-idol3.dts"
    ]
   },
   {
@@ -2247,7 +2307,7 @@
     "shape": "none",
     "position": null
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 0,
    "volume_keys_side": null,
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -2259,7 +2319,7 @@
      "xiaomi,tissot",
      "qcom,msm8953"
     ],
-    "notes": "Generic SoC image; dts qcom/msm8953-xiaomi-tissot.dts verified in msm8953-mainline/linux v7.1.3-r0 (pmaports linux-postmarketos-qcom-msm8953). Previously mapped to the archived per-phone package device-xiaomi-tissot (not buildable)."
+    "notes": "Generic SoC image; dts qcom/msm8953-xiaomi-tissot.dts verified in msm8953-mainline/linux v7.1.3-r0 (pmaports linux-postmarketos-qcom-msm8953). Previously mapped to the archived per-phone package device-xiaomi-tissot (not buildable). Re-checked 2026-12-05: root compatible \"xiaomi,tissot\", \"qcom,msm8953\"; dtb glob \"qcom/msm8953-*\" includes qcom/msm8953-xiaomi-tissot.dtb, which the Makefile builds."
    },
    "halium": {
     "available": false,
@@ -2268,9 +2328,10 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "high",
-   "notes": "4 GB; GPU firmware for tissot shipped in firmware-qcom-msm8953.",
+   "notes": "4 GB; GPU firmware for tissot shipped in firmware-qcom-msm8953. Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
-    "pmaports device/*/device-xiaomi-tissot/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-xiaomi-tissot/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/msm8953-mainline/linux/blob/v7.1.3-r0/arch/arm64/boot/dts/qcom/msm8953-xiaomi-tissot.dts"
    ]
   },
   {
@@ -2304,7 +2365,7 @@
      "xiaomi,vince",
      "qcom,msm8953"
     ],
-    "notes": "Generic SoC image; dts qcom/msm8953-xiaomi-vince.dts verified in msm8953-mainline/linux v7.1.3-r0 (pmaports linux-postmarketos-qcom-msm8953). Previously mapped to the archived per-phone package device-xiaomi-vince (not buildable)."
+    "notes": "Generic SoC image; dts qcom/msm8953-xiaomi-vince.dts verified in msm8953-mainline/linux v7.1.3-r0 (pmaports linux-postmarketos-qcom-msm8953). Previously mapped to the archived per-phone package device-xiaomi-vince (not buildable). Re-checked 2026-12-05: root compatible \"xiaomi,vince\", \"qcom,msm8953\"; dtb glob \"qcom/msm8953-*\" includes qcom/msm8953-xiaomi-vince.dtb, which the Makefile builds."
    },
    "halium": {
     "available": false,
@@ -2315,7 +2376,8 @@
    "confidence": "high",
    "notes": "3/4 GB.",
    "sources": [
-    "pmaports device/*/device-xiaomi-vince/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-xiaomi-vince/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/msm8953-mainline/linux/blob/v7.1.3-r0/arch/arm64/boot/dts/qcom/msm8953-xiaomi-vince.dts"
    ]
   },
   {
@@ -2327,7 +2389,7 @@
    "arch": "aarch64",
    "gpu": "Adreno 506",
    "gpu_driver": "freedreno",
-   "ram_mb": 3072,
+   "ram_mb": 2048,
    "panel": {
     "width_px": 1080,
     "height_px": 1920,
@@ -2337,7 +2399,7 @@
     "shape": "none",
     "position": null
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 0,
    "volume_keys_side": null,
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -2349,7 +2411,7 @@
      "xiaomi,mido",
      "qcom,msm8953"
     ],
-    "notes": "Generic SoC image; dts qcom/msm8953-xiaomi-mido.dts verified in msm8953-mainline/linux v7.1.3-r0 (pmaports linux-postmarketos-qcom-msm8953). Previously mapped to the archived per-phone package device-xiaomi-mido (not buildable)."
+    "notes": "Generic SoC image; dts qcom/msm8953-xiaomi-mido.dts verified in msm8953-mainline/linux v7.1.3-r0 (pmaports linux-postmarketos-qcom-msm8953). Previously mapped to the archived per-phone package device-xiaomi-mido (not buildable). Re-checked 2026-12-05: root compatible \"xiaomi,mido\", \"qcom,msm8953\"; dtb glob \"qcom/msm8953-*\" includes qcom/msm8953-xiaomi-mido.dtb, which the Makefile builds."
    },
    "halium": {
     "available": false,
@@ -2358,9 +2420,11 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "medium",
-   "notes": "Snapdragon variant only (mido = Redmi Note 4/4X); MediaTek Redmi Note 4 (nikel) is a different device and not covered.",
+   "notes": "Snapdragon variant only (mido = Redmi Note 4/4X); MediaTek Redmi Note 4 (nikel) is a different device and not covered. LineageOS device data: 2/3/4 GB, so 2 GB smallest (was 3 GB). Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
-    "pmaports device/*/device-xiaomi-mido/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-xiaomi-mido/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/LineageOS/lineage_wiki/blob/main/_data/devices/mido.yml",
+    "https://github.com/msm8953-mainline/linux/blob/v7.1.3-r0/arch/arm64/boot/dts/qcom/msm8953-xiaomi-mido.dts"
    ]
   },
   {
@@ -2382,7 +2446,7 @@
     "shape": "none",
     "position": null
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 0,
    "volume_keys_side": null,
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -2394,7 +2458,7 @@
      "motorola,potter",
      "qcom,msm8953"
     ],
-    "notes": "Generic SoC image; dts qcom/msm8953-motorola-potter.dts verified in msm8953-mainline/linux v7.1.3-r0 (pmaports linux-postmarketos-qcom-msm8953)."
+    "notes": "Generic SoC image; dts qcom/msm8953-motorola-potter.dts verified in msm8953-mainline/linux v7.1.3-r0 (pmaports linux-postmarketos-qcom-msm8953). Re-checked 2026-12-05: root compatible \"motorola,potter\", \"qcom,msm8953\"; dtb glob \"qcom/msm8953-*\" includes qcom/msm8953-motorola-potter.dtb, which the Makefile builds."
    },
    "halium": {
     "available": false,
@@ -2403,9 +2467,10 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "medium",
-   "notes": "Moto G5 Plus. msm8953-motorola-potter.dts verified in the msm8953 kernel, so it builds from the generic image; hardware support beyond display/touch unverified.",
+   "notes": "Moto G5 Plus. msm8953-motorola-potter.dts verified in the msm8953 kernel, so it builds from the generic image; hardware support beyond display/touch unverified. Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
-    "https://github.com/msm8953-mainline/linux (v7.1.3-r0, arch/arm64/boot/dts/qcom/msm8953-motorola-potter.dts)"
+    "https://github.com/msm8953-mainline/linux (v7.1.3-r0, arch/arm64/boot/dts/qcom/msm8953-motorola-potter.dts)",
+    "https://github.com/msm8953-mainline/linux/blob/v7.1.3-r0/arch/arm64/boot/dts/qcom/msm8953-motorola-potter.dts"
    ]
   },
   {
@@ -2427,7 +2492,7 @@
     "shape": "none",
     "position": null
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 0,
    "volume_keys_side": null,
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -2445,8 +2510,12 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "low",
-   "notes": "Mainline support unverified; may reduce to family D. No image: no mainline dts.",
-   "sources": []
+   "notes": "Moto G5S Plus. Specs verified (GSMArena via search, Notebookcheck review unit): Snapdragon 625, 5.5in 1080x1920 IPS, 3/32 GB and 4/64 GB, so 3 GB smallest. No sanders dts in msm8953-mainline/linux v7.1.3-r0 (Makefile lists potter but not sanders) and no pmaports package, so no image. Must stay low while family B has no package (devices-check rule); it would fit family D better. Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
+   "sources": [
+    "https://www.notebookcheck.net/Motorola-Moto-G5s-Plus-Smartphone-Review.308276.0.html",
+    "https://m.gsmarena.com/motorola_moto_g5s_plus-8699.php",
+    "https://github.com/msm8953-mainline/linux/blob/v7.1.3-r0/arch/arm64/boot/dts/qcom/Makefile"
+   ]
   },
   {
    "id": "xiaomi-surya",
@@ -2467,7 +2536,7 @@
     "shape": "punchhole",
     "position": "top-center"
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 33,
    "volume_keys_side": "right",
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -2479,7 +2548,7 @@
      "xiaomi,surya",
      "qcom,sm7150"
     ],
-    "notes": "Generic SoC image; dts qcom/sm7150-xiaomi-surya-huaxing and -tianma (two panel variants).dts verified in sm7150-mainline/linux v7.1_rc3 (pmaports linux-postmarketos-qcom-sm7150)."
+    "notes": "Generic SoC image; dts qcom/sm7150-xiaomi-surya-huaxing and -tianma (two panel variants).dts verified in sm7150-mainline/linux v7.1_rc3 (pmaports linux-postmarketos-qcom-sm7150). Re-checked 2026-12-05: root compatible \"xiaomi,surya-huaxing\" / \"xiaomi,surya-tianma\", \"xiaomi,surya\", \"qcom,sm7150\" (the profile lists the shared \"xiaomi,surya\"); no dtb glob: linux-postmarketos-qcom-sm7150 installs every qcom/sm7150*.dtb, which includes qcom/sm7150-xiaomi-surya-huaxing and -tianma."
    },
    "halium": {
     "available": true,
@@ -2490,9 +2559,12 @@
    "tier_guess": "full",
    "status": "planned",
    "confidence": "medium",
-   "notes": "Generic package has no dtb/resolution of its own, so panel values are Poco X3 NFC spec-sheet values.",
+   "notes": "Generic package has no dtb/resolution of its own, so panel values are Poco X3 NFC spec-sheet values. Corner radius 33 pt is an estimate from the LineageOS rounded_corner_radius overlay (91 px top / 89 px bottom) at scale 2.75. The profile cutout is hand-tuned (\"cutout\" removed from its generated list) from the LineageOS config_mainBuiltInDisplayCutout M 0,0 H -36 V 91 H 36 V 0 H 0 Z (72x91 px box): 26x26 pt at x 184, y 7. Android draws this as a bounding region, so it may be a little larger than the visible cutout.",
    "sources": [
-    "pmaports device/*/device-qcom-sm7150/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-qcom-sm7150/deviceinfo (checkout 2026-12-02)",
+    "https://github.com/LineageOS/android_device_xiaomi_surya/blob/HEAD/overlay/J20CFrameworks/res/values/dimens.xml",
+    "https://github.com/sm7150-mainline/linux/blob/v7.1_rc3/arch/arm64/boot/dts/qcom/sm7150-xiaomi-surya-huaxing.dts",
+    "https://github.com/LineageOS/android_device_xiaomi_surya/blob/HEAD/overlay/J20CFrameworks/res/values/config.xml"
    ]
   },
   {
@@ -2514,7 +2586,7 @@
     "shape": "punchhole",
     "position": "top-center"
    },
-   "corner_radius_estimate": null,
+   "corner_radius_estimate": 33,
    "volume_keys_side": "right",
    "has_modem": true,
    "cameras_mainline": "unknown",
@@ -2523,7 +2595,7 @@
     "category": "community",
     "image": null,
     "dt_compatible": [],
-    "notes": "No karna dts in sm7150-mainline/linux v7.1_rc3 (only surya-huaxing, surya-tianma, sweet, ...), so no image until a dts exists upstream; the device-qcom-sm7150 package is the intended base."
+    "notes": "No karna dts in sm7150-mainline/linux v7.1_rc3 (only surya-huaxing, surya-tianma, sweet, ...), so no image until a dts exists upstream; the device-qcom-sm7150 package is the intended base. Expected to work with the qcom-sm7150 image as a surya (see notes)."
    },
    "halium": {
     "available": null,
@@ -2531,9 +2603,14 @@
    },
    "tier_guess": "full",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Assumed near-identical to Poco X3 NFC. No image: no mainline dts.",
-   "sources": []
+   "confidence": "medium",
+   "notes": "Poco X3 (India). LineageOS ships one surya build for it: its device data lists \"POCO X3 India (karna)\" as a surya variant and model M2007J20CI next to M2007J20CG, with one screen (6.67in 2400x1080 IPS) and 6/8 GB. So the qcom-sm7150 image should boot it with the surya dtbs; the running dts then reports xiaomi,surya, which selects the xiaomi-surya profile (same panel). That is why image stays null here: there is no karna-only compatible string, and a string listed by two profiles never selects. Not tested. Corner radius 33 pt is an estimate from the LineageOS rounded_corner_radius overlay (91 px top / 89 px bottom (surya build, karna variant)) at scale 2.75. The profile cutout is hand-tuned (\"cutout\" removed from its generated list) from the LineageOS config_mainBuiltInDisplayCutout M 0,0 H -36 V 91 H 36 V 0 H 0 Z (surya build): 26x26 pt at x 184, y 7. Android draws this as a bounding region, so it may be a little larger than the visible cutout.",
+   "sources": [
+    "https://github.com/LineageOS/lineage_wiki/blob/main/_data/devices/surya.yml",
+    "https://github.com/sm7150-mainline/linux/blob/v7.1_rc3/arch/arm64/boot/dts/qcom/Makefile",
+    "https://github.com/LineageOS/android_device_xiaomi_surya/blob/HEAD/overlay/J20CFrameworks/res/values/dimens.xml",
+    "https://github.com/LineageOS/android_device_xiaomi_surya/blob/HEAD/overlay/J20CFrameworks/res/values/config.xml"
+   ]
   },
   {
    "id": "xiaomi-polaris",
@@ -2584,15 +2661,15 @@
    "name": "Xiaomi Redmi 9",
    "vendor": "Xiaomi",
    "family": "C",
-   "soc": "MediaTek Helio G80 (MT6768)",
+   "soc": "MediaTek Helio G80 (MT6769)",
    "arch": "aarch64",
    "gpu": "Mali-G52 MC2",
    "gpu_driver": "panfrost",
-   "ram_mb": 4096,
+   "ram_mb": 3072,
    "panel": {
-    "width_px": null,
-    "height_px": null,
-    "diagonal_in": null
+    "width_px": 1080,
+    "height_px": 2340,
+    "diagonal_in": 6.53
    },
    "cutout": {
     "shape": "waterdrop",
@@ -2618,26 +2695,27 @@
    },
    "tier_guess": "lite",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Panel not in deviceinfo; 6.53in 1080x2340 from memory is not stored. RAM 3/4 GB.",
+   "confidence": "medium",
+   "notes": "Wikipedia (Redmi 9): Helio G80, Mali-G52 MC2, 3/4/6 GB, 6.53in 1080x2340; codename lancelot covers Redmi 9 and Redmi 9 Prime (Wikipedia). pmaports dtb names it mt6769t. Waterdrop cutout not cited.",
    "sources": [
-    "pmaports device/*/device-xiaomi-lancelot/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-xiaomi-lancelot/deviceinfo (checkout 2026-12-02)",
+    "https://en.wikipedia.org/wiki/Redmi_9"
    ]
   },
   {
    "id": "xiaomi-galahad",
-   "name": "Xiaomi Redmi 9 Prime",
+   "name": "Xiaomi Redmi 9 (NFC)",
    "vendor": "Xiaomi",
    "family": "C",
-   "soc": "MediaTek Helio G80 (MT6768)",
+   "soc": "MediaTek Helio G80 (MT6769)",
    "arch": "aarch64",
    "gpu": "Mali-G52 MC2",
    "gpu_driver": "panfrost",
-   "ram_mb": 4096,
+   "ram_mb": 3072,
    "panel": {
-    "width_px": null,
-    "height_px": null,
-    "diagonal_in": null
+    "width_px": 1080,
+    "height_px": 2340,
+    "diagonal_in": 6.53
    },
    "cutout": {
     "shape": null,
@@ -2660,9 +2738,11 @@
    },
    "tier_guess": "lite",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Same SoC family as Redmi 9 (lancelot) / Note 9 (merlin); mapping to codename galahad is from memory.",
-   "sources": []
+   "confidence": "medium",
+   "notes": "Wikipedia (Redmi 9) confirms galahad = Redmi 9 (NFC); the article gives one panel (6.53in 1080x2340) and 3/4/6 GB for the Redmi 9 range without separating the NFC model, so 3 GB is the range minimum. The entry was named Redmi 9 Prime, but Redmi 9 Prime is lancelot (xiaomi-lancelot entry); renamed. No pmaports package (not even archived); family C only by its lancelot sibling.",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Redmi_9"
+   ]
   },
   {
    "id": "xiaomi-merlin",
@@ -2675,9 +2755,9 @@
    "gpu_driver": "panfrost",
    "ram_mb": 3072,
    "panel": {
-    "width_px": null,
-    "height_px": null,
-    "diagonal_in": null
+    "width_px": 1080,
+    "height_px": 2340,
+    "diagonal_in": 6.53
    },
    "cutout": {
     "shape": "punchhole",
@@ -2704,9 +2784,10 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "medium",
-   "notes": "3/4 GB; panel not in deviceinfo.",
+   "notes": "3/4 GB; panel not in deviceinfo. Wikipedia (Redmi Note 9): 6.53in 2340x1080 (body text; the infobox says 1536x2400, taken as a typo), Helio G85, 3/4 GB, hole punch in the left corner.",
    "sources": [
-    "pmaports device/*/device-xiaomi-merlin/deviceinfo (checkout 2026-12-02)"
+    "pmaports device/*/device-xiaomi-merlin/deviceinfo (checkout 2026-12-02)",
+    "https://en.wikipedia.org/wiki/Redmi_Note_9"
    ]
   },
   {
@@ -3142,9 +3223,11 @@
    },
    "tier_guess": "full",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Spec details from memory.",
-   "sources": []
+   "confidence": "medium",
+   "notes": "Wikipedia: Snapdragon 695 (SM6375), Adreno 619, 6 GB (8 GB in HK/JP/TW), 6.1in OLED 2520x1080 21:9. No cutout (top bezel) is not stated by the source; kept. Volume side not stated.",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Sony_Xperia_10_V"
+   ]
   },
   {
    "id": "meizu-arale",
@@ -3308,9 +3391,11 @@
    },
    "tier_guess": "unsupported",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Developer-only landscape slider; N9 hardware. Specs from memory.",
-   "sources": []
+   "confidence": "medium",
+   "notes": "Wikipedia: TI OMAP3630 (1 GHz Cortex-A8), 1 GB on final developer units (512 MB on some prototypes), 4.0in TFT 854x480, slide-out QWERTY keyboard; developer-only.",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Nokia_N950"
+   ]
   },
   {
    "id": "openmoko-neo1973",

@@ -8,11 +8,12 @@
     "logicalWidth": 393,
     "logicalHeight": 829,
     "outputScale": 3,
-    "cutout": { "shape": "notch", "x": 138, "y": 0, "width": 118, "height": 30 },
+    "cornerRadius": 8,
+    "cutout": { "shape": "notch", "x": 130, "y": 0, "width": 133, "height": 29 },
     "statusBarHeight": 44,
     "volumeKeysSide": "right",
     "volumeKeysCenterY": 229,
     "homeIndicatorHeight": 21,
-    "notes": "Generated from packaging/devices/devices.yaml by scripts/devices-profiles.py. Estimated, verify on hardware: scale 2.75 from panel width (no usable dpi: width/393); notch cutout position and size; volume key position; corner radius unknown (omitted).",
-    "generated": ["name", "displayName", "tier", "physicalWidth", "physicalHeight", "scale", "logicalWidth", "logicalHeight", "outputScale", "cutout", "statusBarHeight", "volumeKeysSide", "volumeKeysCenterY", "homeIndicatorHeight", "notes"]
+    "notes": "Generated from packaging/devices/devices.yaml by scripts/devices-profiles.py. Estimated, verify on hardware: scale 2.75 from panel width (no usable dpi: width/393); notch cutout position and size; volume key position; corner radius.",
+    "generated": ["name", "displayName", "tier", "physicalWidth", "physicalHeight", "scale", "logicalWidth", "logicalHeight", "outputScale", "cornerRadius", "statusBarHeight", "volumeKeysSide", "volumeKeysCenterY", "homeIndicatorHeight", "notes"]
 }

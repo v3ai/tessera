@@ -8,11 +8,11 @@
     "logicalWidth": 408,
     "logicalHeight": 900,
     "outputScale": 3,
-    "cutout": { "shape": "punchhole", "x": 195, "y": 8, "width": 18, "height": 18 },
+    "cutout": { "shape": "punchhole", "x": 190, "y": 5, "width": 29, "height": 29 },
     "statusBarHeight": 44,
     "volumeKeysSide": "right",
     "volumeKeysCenterY": 248,
     "homeIndicatorHeight": 21,
     "notes": "Generated from packaging/devices/devices.yaml by scripts/devices-profiles.py. Estimated, verify on hardware: scale 3 from panel width (no usable dpi: width/393); punchhole cutout position and size; volume key position; corner radius unknown (omitted).",
-    "generated": ["name", "displayName", "tier", "physicalWidth", "physicalHeight", "scale", "logicalWidth", "logicalHeight", "outputScale", "cutout", "statusBarHeight", "volumeKeysSide", "volumeKeysCenterY", "homeIndicatorHeight", "notes"]
+    "generated": ["name", "displayName", "tier", "physicalWidth", "physicalHeight", "scale", "logicalWidth", "logicalHeight", "outputScale", "statusBarHeight", "volumeKeysSide", "volumeKeysCenterY", "homeIndicatorHeight", "notes"]
 }
