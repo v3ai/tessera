@@ -9,6 +9,8 @@ import devices_lib  # noqa: E402
 
 FAMILIES = set("ABCDEF")
 TIERS = {"full", "lite", "minimal", "unsupported"}
+# Device status levels (docs/PORTING.md "Device status and testers").
+STATUSES = {"planned", "builds", "boots", "usable", "supported", "unsupported"}
 CONF = {"high", "medium", "low"}
 CAMS = {"yes", "partial", "no", "unknown"}
 CATS = {"main", "community", "testing", "archived", "none"}
@@ -119,8 +121,8 @@ def check(doc):
             bad("tier_guess invalid")
         if d["family"] == "F" and d["tier_guess"] != "unsupported":
             bad("family F must be tier unsupported")
-        if d["status"] != "planned":
-            bad("status must be planned")
+        if d["status"] not in STATUSES:
+            bad("status must be one of %s" % ", ".join(sorted(STATUSES)))
         if d["confidence"] not in CONF:
             bad("confidence invalid")
         if not isinstance(d["notes"], str):

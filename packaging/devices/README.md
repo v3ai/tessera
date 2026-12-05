@@ -42,7 +42,7 @@ in `notes` and set `confidence`.
 | pmos | `{package, category: main/community/testing/archived/none, image, dt_compatible, notes}`; package is null iff category is none. `package` is the pmaports device package the image is built from; `image` is the pmbootstrap device name to install (`pmbootstrap init` device / `-d`), or null when no image can be built (no package, archived, or no mainline dts). Family A: `image` is the package name without `device-`. Family B: `package` is the generic SoC package (`device-qcom-msm8916`, ...), `image` is its codename (`qcom-msm8916`), never an archived per-phone package. `dt_compatible` lists the device-tree `compatible` strings of the phone's mainline dts (most specific first); the runtime picks the profile from them on generic SoC images. Empty when unknown. For B it is mandatory whenever `image` is set and is verified against the dts in the SoC kernel tree (version in `notes`) |
 | halium | `{available: bool/null, distros: [...]}`; distros only when available is true |
 | tier_guess | full (modern GPU and 4 GB or more), lite (weak GPU or 1-3 GB), minimal (software rendering), unsupported |
-| status | `planned` for now |
+| status | `planned` → `builds` (image produced) → `boots` → `usable` (tester checklist passed on the latest release) → `supported` (a named tester re-checks every release); `unsupported` keeps a phone out of the image matrix (docs/PORTING.md) |
 | confidence | high, medium, low (low requires notes) |
 | notes, sources | free text; list of URLs or file references |
 
