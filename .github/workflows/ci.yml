@@ -34,7 +34,7 @@ jobs:
           apt-get install -y --no-install-recommends \
             ca-certificates git cmake ninja-build g++ ccache pkg-config \
             qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools \
-            qt6-wayland-dev qt6-wayland-dev-tools qt6-wayland qt6-svg-dev \
+            qt6-wayland-dev qt6-wayland qt6-svg-dev \
             qt6-shadertools-dev qt6-multimedia-dev qt6-sensors-dev \
             qt6-virtualkeyboard-dev qml6-module-qtquick-virtualkeyboard \
             qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-layouts \
