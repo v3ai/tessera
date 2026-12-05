@@ -5,6 +5,7 @@
 #include <QImage>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QThreadPool>
 #include <QTest>
 #include <QVideoFrame>
 #include <QVideoSink>
@@ -416,6 +417,11 @@ private Q_SLOTS:
         QVERIFY(cam.setElementProperty(QStringLiteral("vsrc"), QStringLiteral("foreground-color"), QString::fromLatin1(kNeutral)));
         QVERIFY(waitFor([&] { return !cam.coverVisible(); }));
         QVERIFY(cam.phases().join('\n').contains(QLatin1String("phase cover-released")));
+        // Stopping a settled camera saves its snapshot on the thread pool. Let that finish before
+        // `dir` is removed: a QSaveFile appearing mid-removal makes QTemporaryDir warn ("Unable
+        // to remove ...") and the warning fails the test (seen on the arm64 package build).
+        cam.setActive(false);
+        QThreadPool::globalInstance()->waitForDone(10000);
     }
 
     void cover_giveUpAfterTheTimeoutWhenThePictureKeepsChanging()
