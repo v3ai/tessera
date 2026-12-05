@@ -100,6 +100,7 @@ Item {
             }
             RoundToggle {
                 objectName: "autoBrightnessToggle"
+                visible: DeviceCapabilities.hasAmbientLight   // no light sensor, no automatic brightness
                 icon: "display-brightness-symbolic"
                 label: qsTr("Auto")
                 on: false

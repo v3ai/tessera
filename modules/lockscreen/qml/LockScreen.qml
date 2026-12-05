@@ -1011,6 +1011,7 @@ Item {
             glyph: "flashlight"
             active: Flashlight.on
             label: qsTr("Flashlight")
+            visible: Flashlight.available // no torch LED, no button (like the camera button)
             stateText: Flashlight.on ? qsTr("on") : qsTr("off")
             x: 46
             y: layer.height - 50 - 52
