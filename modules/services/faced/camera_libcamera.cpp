@@ -136,7 +136,9 @@ void LibcameraSource::probe()
             const auto loc = cam->properties().get(properties::Location);
             if (loc && *loc == properties::LocationBack)
                 continue;
-            const auto px = cam->properties().get(properties::PixelArraySize);
+            // libcamera 0.8 describes the array as a Rectangle (PixelArrayArea); there is no
+            // PixelArraySize any more.
+            const auto px = cam->properties().get(properties::PixelArrayArea);
             const quint64 area = px ? quint64(px->width) * px->height : 0;
             if (area > 0 && (best == 0 || area < best)) {
                 best = area;
