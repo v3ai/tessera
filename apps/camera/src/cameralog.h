@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QString>
+#include <QtGlobal>
 
 // A log file the user can send along when the camera does not work: every "tessera.camera" line
 // (devices, pipelines, bus errors) goes to ~/.local/state/tessera/camera.log as well as to the
@@ -22,5 +23,11 @@ bool enable(const QString &path = QString());
 QString path();
 // Same, with the home directory written as "~", for the screen.
 QString displayPath();
+
+// Milliseconds since this process started (from /proc, else since the first call).
+qint64 sinceStartMs();
+// Logs one "phase <name> +<ms> ms since start[ <detail>]" line in the "tessera.camera" category and
+// returns it. The phase lines in camera.log say where the time to the first picture goes.
+QString phase(const QString &name, const QString &detail = QString());
 
 } // namespace cameralog

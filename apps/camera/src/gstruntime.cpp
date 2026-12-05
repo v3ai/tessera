@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gstruntime.h"
+#include "cameralog.h"
+#include <QElapsedTimer>
 
 #include <QLibrary>
 #include <QLoggingCategory>
@@ -79,6 +81,13 @@ Api *load()
     static QLibrary video(QStringLiteral("gstvideo-1.0"), 0);
     if (video.load())
         resolve(video, "gst_buffer_get_video_meta", a.bufferGetVideoMeta);
+    // Optional: only the 3A seeding of the camera controls needs them.
+    resolve(gst, "gst_util_set_object_arg", a.utilSetObjectArg);
+    resolve(gobject, "g_object_class_find_property", a.objectClassFindProperty);
+    resolve(gobject, "g_value_init", a.gValueInit);
+    resolve(gobject, "g_value_unset", a.gValueUnset);
+    resolve(gobject, "g_object_get_property", a.gObjectGetProperty);
+    resolve(gst, "gst_value_serialize", a.gstValueSerialize);
     ok &= resolve(glib, "g_free", a.gFree);
     ok &= resolve(glib, "g_error_free", a.gErrorFree);
     ok &= resolve(glib, "g_list_free", a.gListFree);
@@ -116,6 +125,54 @@ bool hasElement(const char *factory)
     if (!f)
         return false;
     a->objectUnref(f);
+    return true;
+}
+
+namespace {
+// GParamSpec's public head (stable): the type instance, the name, the flags, then the value type.
+struct ParamSpecMirror {
+    void *gClass;
+    const char *name;
+    unsigned flags;
+    GType valueType;
+    GType ownerType;
+};
+} // namespace
+
+static void *findProperty(const Api *a, void *element, const char *name)
+{
+    if (!a || !element || !a->objectClassFindProperty)
+        return nullptr;
+    void *klass = *static_cast<void **>(element);     // GTypeInstance.g_class
+    return klass ? a->objectClassFindProperty(klass, name) : nullptr;
+}
+
+QString propertyText(void *element, const char *name, bool *exists)
+{
+    const Api *a = api();
+    if (exists)
+        *exists = false;
+    void *spec = findProperty(a, element, name);
+    if (!spec || !a->gValueInit || !a->gObjectGetProperty || !a->gstValueSerialize || !a->gValueUnset)
+        return QString();
+    if (exists)
+        *exists = true;
+    alignas(8) unsigned char value[24] = {};              // a zeroed GValue
+    a->gValueInit(value, static_cast<ParamSpecMirror *>(spec)->valueType);
+    a->gObjectGetProperty(element, name, value);
+    char *text = a->gstValueSerialize(value);
+    const QString s = QString::fromUtf8(text ? text : "");
+    a->gFree(text);
+    a->gValueUnset(value);
+    return s;
+}
+
+bool setPropertyText(void *element, const char *name, const QString &value)
+{
+    const Api *a = api();
+    if (!findProperty(a, element, name) || !a->utilSetObjectArg)
+        return false;
+    a->utilSetObjectArg(element, name, value.toUtf8().constData());
     return true;
 }
 
@@ -243,6 +300,9 @@ const QList<DeviceInfo> &videoDevices(bool refresh)
     if (!monitor)
         return list;
     a->deviceMonitorAddFilter(monitor, "Video/Source", nullptr);
+    QElapsedTimer probeClock;
+    probeClock.start();
+    cameralog::phase(QStringLiteral("gst-devices-begin"));
     GListMirror *devices = a->deviceMonitorGetDevices(monitor);
     for (GListMirror *l = devices; l; l = l->next) {
         auto *dev = static_cast<Device *>(l->data);
@@ -306,6 +366,9 @@ const QList<DeviceInfo> &videoDevices(bool refresh)
     }
     a->gListFree(devices);
     a->objectUnref(monitor);
+    cameralog::phase(QStringLiteral("gst-devices-done"),
+                     QStringLiteral("(%1 device(s), %2 ms for the device monitor, which opens every camera)")
+                         .arg(list.size()).arg(probeClock.elapsed()));
     return list;
 }
 
