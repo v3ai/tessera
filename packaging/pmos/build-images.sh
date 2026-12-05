@@ -189,6 +189,13 @@ build_device() {
     mkdir -p "$wd"
     sudo cp -al "$seed/packages" "$wd/packages"
     sudo cp -a "$seed/config_abuild" "$wd/config_abuild"
+    # The seed's packages are signed with the key in config_abuild. The chroots' /etc/apk/keys is
+    # work/config_apk_keys, and a fresh work dir only has the Alpine and postmarketOS keys there,
+    # so install would reject our apks as UNTRUSTED: trust the signing key's public half.
+    sudo mkdir -p "$wd/config_apk_keys"
+    for pub in "$seed"/config_abuild/*.pub; do
+        [ -e "$pub" ] && sudo cp "$pub" "$wd/config_apk_keys/"
+    done
     # `version` marks the work dir layout; without it pmbootstrap wants to migrate (and refuses).
     [ ! -e "$seed/version" ] || sudo cp -a "$seed/version" "$wd/version"
     for c in cache_apk_aarch64 cache_apk_x86_64 apk.static; do
