@@ -365,7 +365,7 @@
 6 modules/lockscreen/qml/LockGlyph.qml
 10 modules/lockscreen/qml/LockMediaPlatter.qml
 3 modules/lockscreen/qml/LockQuickButton.qml
-59 modules/lockscreen/qml/LockScreen.qml
+58 modules/lockscreen/qml/LockScreen.qml
 23 modules/lockscreen/qml/PasscodePad.qml
 12 modules/notifications/qml/LockScreenNotifications.qml
 6 modules/notifications/qml/NotificationActions.qml
