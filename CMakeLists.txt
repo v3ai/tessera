@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(tessera VERSION 0.7.0 LANGUAGES CXX
+project(tessera VERSION 0.7.1 LANGUAGES CXX
         DESCRIPTION "Touch-first mobile shell and Wayland compositor for postmarketOS")
 
 # ---------------------------------------------------------------------------
@@ -62,6 +62,13 @@ if(TESSERA_BUILD_TESTS)
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/time_sync_test.sh"
                      "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-time-sync")
     set_tests_properties(packaging.time_sync PROPERTIES LABELS "packaging" TIMEOUT 60)
+    # libcamera software ISP tuning files, sensor helper patches and APKBUILD (phone camera sensors).
+    add_test(NAME packaging.libcamera_tuning
+             COMMAND sh -c "command -v python3 >/dev/null || exit 77; exec python3 -I \"$0\" \"$1\""
+                     "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/libcamera_tuning_test.py"
+                     "${CMAKE_SOURCE_DIR}/packaging/pmos/libcamera")
+    set_tests_properties(packaging.libcamera_tuning PROPERTIES LABELS "packaging;app.camera" TIMEOUT 60
+                         SKIP_RETURN_CODE 77)
     # Device census and profiles: schema, invariants, generated profiles in sync with devices.yaml.
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_FOUND)

@@ -1,0 +1,60 @@
+From 615288312259b9bfa0ee1b6eef3ec3757c125733 Mon Sep 17 00:00:00 2001
+From: v3ai <example@example.com>
+Date: Sat, 5 Dec 2026 00:27:41 -0600
+Subject: [PATCH 4/4] ipa: libipa: camera_sensor_helper: Add IMX576 and IMX582
+
+Add camera sensor helpers for the Sony IMX576 and IMX582, used on the
+Fairphone 4 with the simple pipeline handler and the software ISP.
+
+Both drivers program the analogue gain in ANALOG_GAIN_CODE_GLOBAL
+(0x0204) with the code limited to [0, 978], the range of the Sony
+mapping gain = 1024 / (1024 - code) that ends at x22.26 (same as the
+IMX477 and the imx412 driver they derive from). The black level is the
+usual Sony pedestal of 64 at 10 bits; the drivers leave it at its
+default.
+
+Without a helper the software ISP IPA falls back to the MSV AGC, which
+treats the gain code as a linear gain and steps it by at most 10% per
+frame, and to a black level estimated from the histogram, so the
+picture starts dark and takes many frames to settle.
+---
+ src/ipa/libipa/camera_sensor_helper.cpp | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/src/ipa/libipa/camera_sensor_helper.cpp b/src/ipa/libipa/camera_sensor_helper.cpp
+index 359040e..d6bc222 100644
+--- a/src/ipa/libipa/camera_sensor_helper.cpp
++++ b/src/ipa/libipa/camera_sensor_helper.cpp
+@@ -666,6 +666,29 @@ public:
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("imx477", CameraSensorHelperImx477)
+ 
++class CameraSensorHelperImx576 : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperImx576()
++	{
++		/* Sony pedestal of 64 at 10bits, not changed by the driver. */
++		blackLevel_ = 4096;
++		/*
++		 * ANALOG_GAIN_CODE_GLOBAL (0x0204) uses the usual Sony mapping
++		 * gain = 1024 / (1024 - code); the driver limits the code to
++		 * [0, 978], i.e. x1 to x22.26.
++		 */
++		gain_ = AnalogueGainLinear{ 0, 1024, -1, 1024 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("imx576", CameraSensorHelperImx576)
++
++/* Same pedestal and analogue gain mapping as the IMX576. */
++class CameraSensorHelperImx582 : public CameraSensorHelperImx576
++{
++};
++REGISTER_CAMERA_SENSOR_HELPER("imx582", CameraSensorHelperImx582)
++
+ class CameraSensorHelperImx662 : public CameraSensorHelper
+ {
+ public:
+-- 
+2.53.0
+

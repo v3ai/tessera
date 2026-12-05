@@ -146,6 +146,13 @@ struct Api {
     const VideoMetaMirror *(*bufferGetVideoMeta)(Buffer *);
     // gstreamer-app
     Sample *(*appSinkTryPullSample)(Element *, ClockTime);
+    // GObject properties of an element (the libcamerasrc controls): set from text, read as text
+    void (*utilSetObjectArg)(void *, const char *, const char *);
+    void *(*objectClassFindProperty)(void *, const char *);
+    void (*gValueInit)(void *, GType);
+    void (*gValueUnset)(void *);
+    void (*gObjectGetProperty)(void *, const char *, void *);
+    char *(*gstValueSerialize)(const void *);
     // glib / gobject
     void (*gFree)(void *);
     void (*gErrorFree)(GErrorMirror *);
@@ -159,6 +166,11 @@ struct Api {
 const Api *api();
 // True when an element factory of that name is installed.
 bool hasElement(const char *factory);
+// A property of an element as text ("" when the element has no such property or it cannot be
+// read), e.g. "5000", "1.5" or "< 1.2, 1.8 >" for a GstValueArray. Any thread.
+QString propertyText(void *element, const char *name, bool *exists = nullptr);
+// Sets a property from text (numbers, enum nicks, "< a, b >" arrays); false when it does not exist.
+bool setPropertyText(void *element, const char *name, const QString &value);
 // Message text of a GError (freed).
 QString takeError(GErrorMirror *error);
 // A GError taken apart (freed): domain ("gst-resource-error-quark", ...), code and message.

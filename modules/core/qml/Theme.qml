@@ -629,6 +629,17 @@ QtObject {
         readonly property real lateMinSpeed: 500       // pt/s upward: a bezel swipe, not a scroll flick
         readonly property real lateWindowMs: lateMinDistance * 1000 / lateMinSpeed   // 60 ms
         readonly property real lateSideRatio: 2.75     // 70 degrees off vertical: a thumb swipes at any angle
+        // Release rules shared by the bottom-edge sheets (home gesture: SheetGesture; lock screen:
+        // UnlockRule; gestures-home-bar.md 7.3 and 7.5). A graze: a light flick from the bezel of at
+        // least grazeMinDistance at grazeMinVelocity, no flatter than sideCone (|lateral| <= sideCone x
+        // up), goes up. A release flatter than sideCone is "mostly sideways" (2.0: 63 degrees off
+        // vertical). Going up needs at least flickMinTravel; moving down faster than backVelocity
+        // (pt/s, up positive) always goes back.
+        readonly property real grazeMinDistance: 8
+        readonly property real grazeMinVelocity: 250
+        readonly property real sideCone: 2.0
+        readonly property real flickMinTravel: 24
+        readonly property real backVelocity: -250
         // A light graze (the finger leaves the glass after a short stroke): from the late zone,
         // lateFastDistance pt up at lateFastSpeed pt/s (measured from the press) is already a bezel swipe.
         // Above a scroll flick's start (300 pt/s), so scrolling near the bottom stays with the app.

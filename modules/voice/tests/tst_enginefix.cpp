@@ -28,8 +28,9 @@ public:
         , m_attempts(attempts)
     {
     }
-    bool open(QString *error) override
+    bool open(const AudioInput &input, QString *error) override
     {
+        lastInput = input;
         m_attempts->append(QDateTime::currentMSecsSinceEpoch());
         if (m_failures > 0) {
             --m_failures;
@@ -48,12 +49,40 @@ public:
     bool isOpen() const override { return m_open; }
     void lose() { Q_EMIT failed(QStringLiteral("lost")); }
     int closes = 0;
+    AudioInput lastInput;
 
 private:
     int m_failures;
     QList<qint64> *m_attempts;
     bool m_open = false;
 };
+
+// Simulated inputs: no audio system needed.
+class FakeProvider : public AudioDeviceProvider
+{
+public:
+    QList<AudioInput> list;
+    AudioInput def;
+    QString problem;
+    QList<AudioInput> inputs() const override { return list; }
+    AudioInput defaultInput() const override { return def; }
+    QString systemProblem() const override { return problem; }
+    void set(const QList<AudioInput> &l, const AudioInput &d)
+    {
+        list = l;
+        def = d;
+        Q_EMIT changed();
+    }
+};
+
+AudioInput input(const char *id, const QString &description, bool isDefault = false)
+{
+    AudioInput in;
+    in.id = id;
+    in.description = description;
+    in.isDefault = isDefault;
+    return in;
+}
 } // namespace
 
 class TstEngineFix : public QObject
@@ -196,6 +225,124 @@ private slots:
         // No longer wanted: released at once.
         w.setWakeActive(false);
         QVERIFY(!fake->isOpen());
+    }
+
+    // Nothing listed: a precise error naming the cause; the moment an input appears the microphone
+    // opens, long before the retry delay (60 s here).
+    void inputAppearsOpensAtOnce()
+    {
+        QList<qint64> attempts;
+        FakeCapture *fake = nullptr;
+        EngineWorker w;
+        w.setNullAudio(true);
+        w.setSkipModels(true);
+        w.setRetryDelays({60000});
+        w.setCaptureFactory([&] {
+            auto f = std::make_unique<FakeCapture>(0, &attempts);
+            fake = f.get();
+            return std::unique_ptr<AudioCapture>(std::move(f));
+        });
+        VoiceEngine e;
+        e.attachWorkerForTest(&w);
+        FakeProvider p;
+        p.problem = QStringLiteral("The audio system is not reachable: no PipeWire or PulseAudio socket in /x.");
+        QSignalSpy notice(&w, &EngineWorker::notice);
+        auto expectWarnings = [] {
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("^no audio input:")));
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("audio system")));
+        };
+        expectWarnings();
+        e.setDeviceProvider(&p);
+        w.init(QStringLiteral("/nonexistent"));
+        w.setWakeActive(true);
+        QCOMPARE(attempts.size(), 0); // nothing to open
+        QCOMPARE(notice.count(), 1);
+        QVERIFY(e.errorString().contains(QLatin1String("not reachable")));
+
+        // The server is there but lists no input: a different message.
+        p.problem.clear();
+        expectWarnings();
+        p.set({}, {});
+        QVERIFY(e.errorString().contains(QLatin1String("no input device is listed")));
+        QCOMPARE(attempts.size(), 0);
+
+        // The microphone appears (hotplug, WirePlumber finished): opened now, error cleared.
+        p.set({input("alsa_input.mic", QStringLiteral("Built-in Microphone"), true)}, input("alsa_input.mic", QStringLiteral("Built-in Microphone"), true));
+        QCOMPARE(attempts.size(), 1);
+        QVERIFY(fake && fake->isOpen());
+        QCOMPARE(fake->lastInput.id, QByteArray("alsa_input.mic"));
+        QVERIFY2(e.errorString().isEmpty(), qPrintable(e.errorString()));
+    }
+
+    // No default input but inputs exist: a microphone-like non-monitor input, else the first
+    // non-monitor, else whatever is there.
+    void noDefaultUsesFirstSuitableInput()
+    {
+        const AudioInput monitor = input("alsa_output.speaker.monitor", QStringLiteral("Monitor of Speaker"));
+        const AudioInput other = input("alsa_input.hw1", QStringLiteral("USB Audio"));
+        const AudioInput mic = input("alsa_input.hw2", QStringLiteral("Headset Microphone"));
+        auto id = [](const InputChoice &c) { return c.input.id; };
+        QCOMPARE(id(AudioDevices::chooseInput({monitor, other, mic}, {}, {})), QByteArray("alsa_input.hw2"));
+        QCOMPARE(id(AudioDevices::chooseInput({monitor, other}, {}, {})), QByteArray("alsa_input.hw1"));
+        QCOMPARE(id(AudioDevices::chooseInput({monitor}, {}, {})), QByteArray("alsa_output.speaker.monitor"));
+        // A default that is a monitor loses against a real microphone.
+        QCOMPARE(id(AudioDevices::chooseInput({monitor, mic}, monitor, {})), QByteArray("alsa_input.hw2"));
+        QVERIFY(!AudioDevices::chooseInput({}, {}, {}).problem.isEmpty());
+
+        QList<qint64> attempts;
+        FakeCapture *fake = nullptr;
+        EngineWorker w;
+        w.setNullAudio(true);
+        w.setSkipModels(true);
+        w.setCaptureFactory([&] {
+            auto f = std::make_unique<FakeCapture>(0, &attempts);
+            fake = f.get();
+            return std::unique_ptr<AudioCapture>(std::move(f));
+        });
+        VoiceEngine e;
+        e.attachWorkerForTest(&w);
+        FakeProvider p;
+        p.list = {monitor, other, mic};
+        e.setDeviceProvider(&p);
+        w.init(QStringLiteral("/nonexistent"));
+        w.setWakeActive(true);
+        QVERIFY(fake && fake->isOpen());
+        QCOMPARE(fake->lastInput.id, QByteArray("alsa_input.hw2"));
+    }
+
+    // The default input changes while the microphone is open: the new one is opened at once.
+    void defaultChangeWhileListening()
+    {
+        QList<qint64> attempts;
+        FakeCapture *fake = nullptr;
+        EngineWorker w;
+        w.setNullAudio(true);
+        w.setSkipModels(true);
+        w.setCaptureFactory([&] {
+            auto f = std::make_unique<FakeCapture>(0, &attempts);
+            fake = f.get();
+            return std::unique_ptr<AudioCapture>(std::move(f));
+        });
+        VoiceEngine e;
+        e.attachWorkerForTest(&w);
+        FakeProvider p;
+        const AudioInput a = input("a", QStringLiteral("Built-in Microphone"), true);
+        const AudioInput b = input("b", QStringLiteral("Headset Microphone"));
+        p.set({a, b}, a);
+        e.setDeviceProvider(&p);
+        w.init(QStringLiteral("/nonexistent"));
+        w.setWakeActive(true);
+        QVERIFY(fake->isOpen());
+        QCOMPARE(fake->lastInput.id, QByteArray("a"));
+        p.set({a, b}, b);
+        QCOMPARE(fake->closes, 1);
+        QVERIFY(fake->isOpen());
+        QCOMPARE(fake->lastInput.id, QByteArray("b"));
+        QCOMPARE(attempts.size(), 2);
+        // Unrelated change notifications (same default) do not reopen it.
+        p.set({a, b}, b);
+        QCOMPARE(fake->closes, 1);
+        QCOMPARE(attempts.size(), 2);
     }
 
 private:

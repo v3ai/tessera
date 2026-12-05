@@ -397,4 +397,51 @@ TestCase {
         wait(200)
         compare(cam.streaming, false)
     }
+
+    // The cover over the live preview (PipelineViewfinder): shown while the picture is dark and
+    // green, fading out once it settled.
+    Component {
+        id: viewfinderComp
+        Item {
+            width: 393
+            height: 807
+            property alias vf: finder
+            QtObject {
+                id: fakeScreen
+                property bool running: true
+                property bool front: false
+                property real zoom: 1
+                property string mode: "photo"
+                property CameraSources sources: CameraSources { }
+            }
+            PipelineViewfinder {
+                id: finder
+                anchors.fill: parent
+                ctl: fakeScreen
+                source: "test-3a"
+            }
+        }
+    }
+
+    function test_coverFadesOutAfterSettling() {
+        if (!PipelineCameraProbe.available("test-3a"))
+            skip("GStreamer with videotestsrc is not installed")
+        const host = createTemporaryObject(viewfinderComp, tc)
+        tryVerify(() => host.vf.camera.streaming, 10000 * KitSettings.timeoutScale)
+        const cam = host.vf.camera
+        const cover = findChild(host.vf, "pipelineCover")
+        verify(cover)
+        // Dark green: covered (the cover is opaque), not settled.
+        verify(cam.coverVisible)
+        verify(cover.visible)
+        wait(300)
+        verify(cam.coverVisible)
+        compare(cover.opacity, 1)
+        // Neutral: the cover is released and fades out (a spring), then it is not drawn at all.
+        verify(cam.setElementProperty("vsrc", "foreground-color", "4286611584"))
+        tryVerify(() => !cam.coverVisible, 5000 * KitSettings.timeoutScale)
+        tryVerify(() => cover.opacity < 1, 2000 * KitSettings.timeoutScale)
+        tryVerify(() => !cover.visible, 5000 * KitSettings.timeoutScale)
+        verify(cam.settled)
+    }
 }

@@ -108,7 +108,13 @@ test pattern, `screens/camera-error.png` the error screen.
 1. `full`: when the device can give a frame larger than `maxSize` (up to 13.5 MP), that frame
    whole: `caps(WxH) ! tee ! (queue ! appsink "still") + (queue ! videoscale ! caps(preview))`.
    The preview has the same shape within `maxSize`; photos come from the `still` sink
-   (`fullSizeStills`). Left out with `TESSERA_CAMERA_FULL=0`,
+   (`fullSizeStills`). Left out with `TESSERA_CAMERA_FULL=0`. How the preview is scaled is the
+   *preview path* (`PipelineCamera.previewPath`, `TESSERA_CAMERA_PREVIEW`): `cpu-fast` (default;
+   `videoscale method=nearest-neighbour`), `cpu` (bilinear) or `gpu` (no scaler: the whole frame
+   goes to the video sink and the scene graph scales it; a recording is always encoded from the
+   scaled branch). libcamera 0.8's software ISP cannot give a smaller picture that is not a crop
+   (both debayers read a centred window of the sensor frame, `outputSize` only limits it), so
+   scaling cannot move into libcamerasrc; see "Start-up" below for the measurements,
 2. the fixed sizes the GStreamer device lists (within `maxSize`, the three largest),
 3. `fit`: `width/height=[16,maxSize]`, the source picks,
 4. 1280x720 and 640x480,
@@ -116,7 +122,8 @@ test pattern, `screens/camera-error.png` the error screen.
    `maxSize` (the preview is capped at 1920 px, `TESSERA_CAMERA_MAX_SIZE`).
 
 An attempt fails when it cannot be linked or started, posts a bus error before its first frame, or
-gives no frame in 6 s (`firstFrameTimeout`). A *busy* camera (`GST_RESOURCE_ERROR_BUSY`, "already in
+gives no frame in 6 s (`firstFrameTimeout`; the attempt that worked last time gets 4x its previous
+first-frame time, 2.5 s at least, and one more try with the whole 6 s before it counts as failed). A *busy* camera (`GST_RESOURCE_ERROR_BUSY`, "already in
 use", EBUSY: face unlock, a PipeWire node, an app that has not let go) is tried again on the same
 attempt after 0.5, 1, 2 and 4 s; a stream that dies after it ran is restarted twice. Then `state` is
 `failed` and `errorString` / `errorDetail` / `attemptLog` say why. Going out of front and back, or
@@ -168,7 +175,7 @@ Camera app first: a second client gets "already in use".
 apk info -v | grep -E '^(libcamera|linux-postmarketos|gst-plugins-base|gstreamer|pipewire|qt6-qtmultimedia|tessera-app-camera)-[0-9]'
 apk info -e libcamera libcamera-ipa libcamera-gstreamer libcamera-tools pipewire-spa-libcamera
 ls /usr/lib/libcamera/ipa /usr/lib/libcamera 2>&1 | head -20
-ls /usr/share/libcamera/ipa/simple /etc/libcamera/ipa/simple 2>&1
+ls /usr/share/libcamera/ipa/softisp /etc/libcamera/ipa/softisp 2>&1
 # 2. what libcamera sees, and its own log of the software ISP / tuning file
 cam -l
 LIBCAMERA_LOG_LEVELS='*:INFO' cam -c1 --capture=5 --file=/tmp/f-#.bin 2>&1 | grep -i -E 'tuning|helper|ipa|softwareisp|debayer|gpu|egl|format|error|warn' | head -40
@@ -204,9 +211,81 @@ What the answers tell:
   libcamerasrc refused, and libcamera's reason in `camera-libcamera.log`.
 
 Experiments worth one line each (set in the Bash app, then start `tessera-app-camera` there):
-`LIBCAMERA_SIMPLE_TUNING_FILE=/path/x.yaml` (libcamera reads `LIBCAMERA_<IPA name>_TUNING_FILE`,
-then `/etc/libcamera/ipa/simple/<sensor>.yaml`, then `/usr/share/libcamera/ipa/simple/`, then
+`LIBCAMERA_SOFTISP_TUNING_FILE=/path/x.yaml` (libcamera reads `LIBCAMERA_<IPA name>_TUNING_FILE`,
+then `/etc/libcamera/ipa/softisp/<sensor>.yaml`, then `/usr/share/libcamera/ipa/softisp/`, then
 `uncalibrated.yaml`) and `LIBCAMERA_LOG_LEVELS='*:DEBUG'`.
+
+### Measuring: fp4-camera-bench.sh
+
+`/usr/share/tessera/camera/fp4-camera-bench.sh` (source: `tools/`) measures how fast the camera
+starts and how good the first frames are. Close the Camera app, aim the back camera at an evenly
+lit grey or white sheet, and run it over ssh (about 3 minutes; it only writes its own directory):
+
+```sh
+ssh user@172.16.42.1 'GREYCARD=1 sh /usr/share/tessera/camera/fp4-camera-bench.sh'
+scp -r user@172.16.42.1:tessera-camera-bench/<the directory it printed> .
+```
+
+Per camera (`cam -l` index) it reports, in `report.md` (summary table first) with every raw file
+beside it (`results.txt` has all numbers as `key=value`):
+
+* time to first frame, three ways: `cam` on libcamera (with the camera enumeration time),
+  `gst-launch libcamerasrc ! fakesink`, and the app itself (it starts `tessera-app-camera` for
+  `APP_SECS`, 15 by default, and reads the new lines of `camera.log`: the phase lines newer builds
+  print are copied to `app-phases.txt`; older builds just have no phase lines);
+* frame rate at the full size (the size the app tries first), at the full size scaled down the way
+  the app does, and at a small size (1280x720, or 960x720 on the front camera), with CPU use of the
+  process and of the whole machine while streaming;
+* GPU or CPU software ISP, from libcamera's debug log (`camN-isp-lines.txt` has the evidence);
+* convergence: the first 60 frames after start become tiny RGB files, per frame mean brightness and
+  G/R, G/B, and the frame and the milliseconds from which both stay within 5 % of where they
+  settle (`stable_frame`, `stable_ms_from_first`);
+* which tuning file and sensor helper libcamera used or failed to find, and how often the AWB
+  `colourGains` tuning parameter failed to parse.
+
+Knobs: `CAMS="1 2"`, `DUR=8` (seconds per frame rate run), `CONV_FRAMES=60`, `SKIP_APP=1`,
+`GREYCARD=1` (judges G/R and G/B). Targets ("good"): first frame under 1.5 s, at least 24 fps,
+stable within 10 frames, G/R and G/B between 0.8 and 1.25 on a grey card after AWB. On the phone it
+needs only busybox, `cam` and `gst-launch-1.0` (python3 is not used); the frame rate needs
+`fpsdisplaysink` (gst-plugins-bad), otherwise it falls back to `cam`'s own frame rate.
+
+### Calibrating: fp4-camera-calibrate.sh and analyze_raw.py
+
+The software ISP's tuning file needs a black level and white balance gains per sensor. They come
+from raw Bayer frames of known scenes. On the phone:
+
+```sh
+ssh user@172.16.42.1 sh /usr/share/tessera/camera/fp4-camera-calibrate.sh --cameras "1 2 3"
+```
+
+For each camera it asks for three scenes (without a terminal it waits `--wait` seconds, 25, after
+each prompt instead of Enter; the person holding the phone does what the prompt says): lens covered
+(black level), a white or grey sheet filling the frame in daylight, and the same sheet under warm
+indoor light. It captures with `cam --stream role=raw` (the processed stream when the camera has no
+raw stream, noted in the manifest), skips the first 20 frames so exposure settles (`cam` cannot pin
+the exposure; what AGC settled on is recorded), keeps the last 3, and writes `manifest.ini`
+(camera, libcamera id, sensor, light, pixel format, size, stride, exposure, gain, colour gains)
+plus `<directory>.tar.gz` (about 100 MB for three cameras: raw frames are 11 MB). Options: `--lights
+dark,daylight`, `--keep N`, `--settle N`, `-y` (no waiting), `--out DIR`.
+
+Send it back (the person's computer, with the repository checked out):
+
+```sh
+scp user@172.16.42.1:tessera-camera-calibration/<stamp>.tar.gz . && tar xzf <stamp>.tar.gz
+python3 apps/camera/tools/analyze_raw.py <stamp> --json <stamp>/summary.json   # needs numpy
+```
+
+The tool prints the black level per Bayer channel (from the covered-lens frames; an upper
+estimate from the darkest pixels without them), per light the mean channel values after black
+subtraction, the white balance gains (R x, B x; G/R, G/B), clipping, lens shading, and the values
+for the tuning file (`blackLevel` on 16-bit and 8-bit scales, `colourGains`). To share the data:
+commit `summary.json` and the printout (small) on a `device-report/camera-<date>` branch
+(`git switch -c device-report/camera-<date>; git add device-report; git push origin HEAD`), or
+paste them into an issue; the raw archive is too large for an issue, so attach it to the branch
+as a split (`split -b 90m <stamp>.tar.gz <stamp>.tar.gz.part-`) or keep it and offer it on request.
+Supported raw formats: Bayer 8/10/12 bit, CSI-2 packed (`SRGGB10_CSI2P`) or unpacked; the tests
+(`tools/tests/`, ctest `app.camera.kit` and `app.camera.analyze_raw`) run it against synthetic
+frames with a known black level and gains, and the two scripts against fake `cam` / `gst-launch`.
 
 ## Fairphone 4: the camera stack (checked December 2026)
 
@@ -216,9 +295,10 @@ IMX576 (CSIPHY 3). They work as: sensor driver + CAMSS for SM6350/SM7225 + CCI i
 libcamera's `simple` pipeline handler with the software ISP on top, then `libcamerasrc` (this app),
 libcamera directly (`tessera-faced`) or PipeWire.
 
-**The postmarketOS packages the image is built from already carry all of it; Tessera ships no
-kernel and no libcamera of its own.** (An earlier version of this note said the kernel support was
-missing. It is missing in *mainline*; the device kernel is the FP4 mainlining tree itself.)
+**The kernel comes from postmarketOS as is; libcamera is pmaports' 0.8.0 rebuilt with two
+Tessera patches and two tuning files** (`packaging/pmos/libcamera/`, below). (An earlier version of
+this note said the kernel support was missing. It is missing in *mainline*; the device kernel is
+the FP4 mainlining tree itself.)
 
 * Kernel: `device-fairphone-fp4` depends on `linux-postmarketos-qcom-sm6350`, built from
   https://github.com/sm6350-mainline/linux (tag `v7.3.0-sm6350` for 7.3.0-r0), the tree of the
@@ -234,23 +314,35 @@ missing. It is missing in *mainline*; the device kernel is the FP4 mainlining tr
 * libcamera: pmaports carries `libcamera` 0.8.0 (`pkgver` 99990.8.0) with two software-ISP
   patches (output size limits in tuning files, quad-Bayer layouts). `qcom-camss` is in the simple
   pipeline handler's device list; the software ISP runs on the GPU (EGL) when it can and on the
-  CPU otherwise. There is no sensor helper, static properties entry or tuning file for imx582 /
-  imx576: libcamera warns, uses `uncalibrated.yaml` (auto black level, AWB, AGC; no colour
-  matrix) and steps the gain as a plain code. Usable, untuned.
-* **Green picture (reported on 0.6.0, not yet confirmed on the device).** The most likely cause
-  is that untuned software ISP: libcamera has no `CameraSensorHelper` for imx582 / imx576 (the list
-  in `src/ipa/libipa/camera_sensor_helper.cpp` has imx214 ... imx708 but neither), so the black
-  level and gain model are guessed, and `uncalibrated.yaml` has no colour matrix; libcamera's
-  own developers see "a heavy green tint" with it on other sensors (OV2740,
-  https://patchwork.libcamera.org/api/patches/26239/comments/; background in the FOSDEM 2026 talk
-  "Raw to Real and Green to Great", https://fosdem.org/2026/schedule/event/libcamera-tuning). Fixing
-  it needs a tuning file (black level, CCM) for imx582 / imx576 and sensor helpers upstream or in
-  pmaports; this app cannot make that up without the device (a guessed matrix would only move the
-  cast). Other causes the app side could have are handled: frame strides from `GstVideoMeta`,
-  the colour matrix from the caps. A missing IPA module gives the same symptom, which is what the
-  diagnostics above separate. Tuning-file lookup, from libcamera's `ipa_proxy.cpp`:
-  `LIBCAMERA_SIMPLE_TUNING_FILE`, then `/etc/libcamera/ipa/simple/<sensor>.yaml`, then
-  `/usr/share/libcamera/ipa/simple/`, then `uncalibrated.yaml`.
+  CPU otherwise (`EGL not available, falling back to CPU debayer` in the log). Its IPA module is
+  called **`softisp`** in 0.8 (it was `simple` up to 0.7). libcamera 0.8 has no sensor helper,
+  static properties entry or tuning file for imx582 / imx576, upstream or in pmaports; Tessera adds
+  them ("Tuning the software ISP" below).
+* **Dark, green start that slowly gets better (0.6.0 to 0.7.0).** Read against the libcamera 0.8
+  sources, the phone log explains it:
+  * `Failed to create camera sensor helper for imx582`: without a helper the IPA uses its fallback
+    AGC (`AgcMSV`), which treats the gain *code* as the gain and moves at most 10% per frame from
+    the driver's default exposure at minimum gain, and it guesses the black level from the darkest
+    2% of each histogram (shadows crushed and tinted when nothing in the scene is black). At a few
+    frames per second that is seconds of a dark picture creeping brighter.
+  * `Failed to parse 'colourGains' parameter` is only a warning: grey-world AWB does run. But with
+    no gain curve it starts at red = blue gain 1.0, the raw sensor colour, which is strongly green,
+    and closes 20% of the gap per frame. That is the green first second or more.
+  * `uncalibrated.yaml` has no colour matrix: colours stay flat (the Sony colour filters overlap)
+    even after AWB has settled.
+  * `No static properties available for 'imx582'`: libcamera then assumes a gain delay of 1 frame,
+    while these drivers apply exposure and gain together, 2 frames later; the AGC misreads its own
+    steps and can overshoot.
+  * `The sensor kernel driver needs to be fixed` / `Unable to get rectangle 0 on pad 0/0`: the
+    drivers have no crop-bounds selection, so libcamera uses the whole frame. Harmless here; a
+    kernel fix.
+
+  The app side was checked as well: frame strides come from `GstVideoMeta`, the colour matrix from
+  the caps. A missing IPA module gives the same green symptom, which "Diagnosing on the phone"
+  separates. Background: libcamera's developers see "a heavy green tint" with `uncalibrated.yaml`
+  on other sensors (OV2740, https://patchwork.libcamera.org/api/patches/26239/comments/), and the
+  FOSDEM 2026 talk "Raw to Real and Green to Great"
+  (https://fosdem.org/2026/schedule/event/libcamera-tuning) explains why raw colour is green.
 * **"Internal data stream error"** is GStreamer's wording for a failed source element (here
   libcamerasrc not negotiating or the camera stopping); the screen now says what happened in plain
   words and the log has the element, domain, code and debug string.
@@ -258,9 +350,10 @@ missing. It is missing in *mainline*; the device kernel is the FP4 mainlining tr
   turned, fixed in `tessera-faced` since), and this app got as far as libcamera's stream errors
   in 0.2.1. So sensors, CAMSS and the software ISP do run on the shipped kernel. What has not
   been seen on the phone yet is this app's viewfinder with the changes below.
-* What Tessera adds: the packages (`libcamera`, `-ipa`, `-gstreamer`, `-tools`,
-  `pipewire-spa-libcamera`, GStreamer plugins and tools), the user in `video`, and `/dev/udmabuf`
-  for the session user (`70-tessera.rules`; the software ISP allocates its buffers there).
+* What Tessera adds: its libcamera build (below), the packages (`libcamera`, `-ipa`, `-gstreamer`,
+  `-tools`, `pipewire-spa-libcamera`, GStreamer plugins and tools), the user in `video`, and
+  `/dev/udmabuf` for the session user (`70-tessera.rules`; the software ISP allocates its buffers
+  there).
 
 What follows from the software ISP for this app:
 
@@ -274,7 +367,7 @@ What follows from the software ISP for this app:
   two cameras on one side, the first by name: `.../i2c-bus@0/camera@1a` (main) before
   `.../i2c-bus@1/camera@1a` (ultra-wide). `TESSERA_CAMERA_BACK=i2c-bus@1` shows the ultra-wide;
   there is no lens switch in the UI yet.
-* No autofocus, flash, exposure control or hardware zoom; colours are untuned.
+* No autofocus, flash, exposure control or hardware zoom; colours are not calibrated yet (below).
 
 Sources: https://lwn.net/Articles/1043258/ (CAMSS SM6350 series) ,
 https://patchew.org/linux/20260213-sm6350-camss-v3-0-30a845b0b7cc@fairphone.com ,
@@ -284,6 +377,109 @@ https://fosdem.org/2026/events/attachments/ZNAAZX-mainline_kernel_for_fairphones
 the kernel config, device tree and driver sources named above were read from pmaports and the
 `v7.3.0-sm6350` tag, the modules and device tree from the built `linux-postmarketos-qcom-sm6350`
 package, libcamera from the v0.8.0 sources with the pmaports patches.
+
+### Tuning the software ISP (Tessera's libcamera build)
+
+`packaging/pmos/libcamera/` is pmaports' `temp/libcamera` package (99990.8.0, its two patches and
+ten phone tuning files) plus, marked `Tessera:` in the APKBUILD:
+
+* `0003-libcamera-camera_sensor_properties-Add-IMX576-and-IM.patch`: static properties for both
+  sensors: 0.8 µm pixels, no test patterns, sensor delays exposure 2 / gain 2 / blanking 3 frames
+  (the drivers write exposure, gain and frame length in one grouped hold, as the IMX477 / IMX519 do).
+* `0004-ipa-libipa-camera_sensor_helper-Add-IMX576-and-IMX58.patch`: camera sensor helpers:
+  analogue gain = 1024 / (1024 - code) (the drivers' code range 0..978 is exactly that curve's
+  x1..x22.26), black level 64 at 10 bits. With a helper the IPA uses libipa's mean-luminance AGC,
+  which computes the exposure it needs and converges in a few frames, instead of the 10%-per-frame
+  fallback. Both patches are written for upstream libcamera (they need the sender's
+  `Signed-off-by:`); an earlier upstream attempt for the IMX582 (patchwork series 6099, August 2026)
+  stalled in review and is not merged in 0.9.
+* `imx582.yaml`, `imx576.yaml`: tuning files, installed by `libcamera-ipa` to
+  `/usr/share/libcamera/ipa/softisp/`, where pmaports puts its phone tuning files. Inside the
+  libcamera package no other package can own the same path; a separate package would fail to
+  install the day pmaports ships an `imx582.yaml` of its own, and `/etc/libcamera/ipa/softisp/` is
+  kept for local overrides. `pkgrel` is pmaports' + 100 so this build wins in the local repo;
+  `build-local.sh` builds it (only when that version is not built yet: bump `pkgrel` after a
+  change) and warns when pmaports' libcamera version moves on. The aarch64 build was checked
+  (`pmbootstrap build --arch aarch64 libcamera`: the IPA and `libcamera.so` contain both helpers and
+  properties entries, `libcamera-ipa` the two files). ctest `packaging.libcamera_tuning` parses both
+  files with the rules libcamera 0.8 applies and checks the patches and checksums.
+
+Lookup order for tuning files in libcamera 0.8 (`ipa_proxy.cpp`), first hit wins:
+`LIBCAMERA_SOFTISP_TUNING_FILE=<file>`, `$LIBCAMERA_IPA_CONFIG_PATH/softisp/<sensor>.yaml`,
+`/etc/libcamera/ipa/softisp/<sensor>.yaml`, `/usr/share/libcamera/ipa/softisp/<sensor>.yaml`, then
+the same for `uncalibrated.yaml`. (`LIBCAMERA_SIMPLE_TUNING_FILE` and `.../ipa/simple/` are the
+names from libcamera 0.7 and earlier and do nothing on 0.8.)
+
+What is in the tuning files, and how sure each value is:
+
+| Value | Setting | Source | Confidence |
+|---|---|---|---|
+| Black level | `blackLevel: 4096` (64 at 10 bits; the soft ISP uses 16 at 8 bits) | Sony pedestal; the drivers leave it at the default; same as the upstream attempt | high; measure (A below) |
+| Gain model | helper, 1024 / (1024 - code) | drivers' 0..978 range = Sony curve to x22.26, same as IMX477 | high for the shape; measure (B) |
+| AWB | grey world (unchanged), `colourGains` at 2800 / 4000 / 5000 / 6500 K | mean of four *measured* Sony modules in libcamera's Raspberry Pi tuning files (imx708, imx708_wide, imx519, imx378), **not these sensors** | start values only (about 15%): they set the first frames (libcamera starts at 5000 K: red 2.12, blue 1.69 instead of 1.0, 1.0) and manual colour temperatures; grey world takes over from the first statistics |
+| CCM | 2850 K and 5800 K, diagonal about 1.25-1.4 | half way between identity and the mean of the same four measured matrices; rows sum to 1, so greys stay grey | **guessed, deliberately mild**: more saturation than none, small hue errors possible; replace with a measured one (D). Free on the GPU path; on the CPU fallback a CCM picks a slower debayer loop |
+| AGC | mean-luminance, `relativeLuminanceTarget: 0.16` (libipa's default) | libcamera default, written out to be tunable | fine; it starts from the driver's default exposure (0x648 lines) at x1 |
+| Lens shading | none | | not needed for colour first (E) |
+
+Still guessed or broken elsewhere: the drivers' line/frame timing (`hblank`, `vblank`, pixel rate are
+marked FIXME in both drivers, and the frame length the driver writes overrides the mode table's),
+so libcamera's exposure *times* and frame-duration limits are off by a constant factor (the AGC loop
+still converges; only reported times are wrong); the 0.8 AGC does not stretch the frame for long
+exposures, so low light is limited to about one frame time and up to x22 gain. Main and ultra-wide
+share `imx582.yaml` (libcamera picks the file by sensor model only).
+
+**Check on the phone** (Camera app closed). Package and files:
+
+```sh
+apk info -v | grep -E '^libcamera(-ipa)?-[0-9]'      # libcamera-99990.8.0-r101, libcamera-ipa-99990.8.0-r101
+ls /usr/share/libcamera/ipa/softisp/imx576.yaml /usr/share/libcamera/ipa/softisp/imx582.yaml
+LIBCAMERA_LOG_LEVELS='*:INFO' cam -c1 --capture=40 --metadata 2>&1 \
+  | grep -E 'tuning file|sensor helper|static properties|colourGains|offsets|ColourGains|AnalogueGain|ExposureTime|SensorBlackLevels' | head -60
+```
+
+Expected: `INFO IPAProxy ipa_proxy.cpp:184 Using tuning file /usr/share/libcamera/ipa/softisp/imx582.yaml`
+(and `imx576.yaml` for the front camera, `cam -c<n>` per `cam -l`); **no** `Failed to create camera
+sensor helper`, `No static properties available`, `Failed to parse 'colourGains'` or `'offsets'`
+lines; per frame `SensorBlackLevels = [ 4096, 4096, 4096, 4096 ]`; `ColourGains` starting near
+`[ 2.12, 1.69 ]` (not `[ 1.0, 1.0 ]`) and then following the scene; `AnalogueGain` / `ExposureTime`
+settling within about 10 frames instead of creeping for dozens, and the app's viewfinder starting
+neither green nor dark. Before this build the same
+command printed the `Failed to create camera sensor helper` / `falling back to 'uncalibrated.yaml'` /
+`colourGains` lines from the bug report.
+
+**Calibration plan** (agent C's kit; details and file formats in the kit). All with `cam` and the
+Camera app closed, per camera; raw frames with `--stream role=raw --file=/tmp/x-#.raw` (note the
+format and stride `cam` prints, e.g. `SRGGB10_CSI2P`), manual settings with `--script s.yaml`
+(`frames: [ { 0: { AeEnable: false, ExposureTime: 10000, AnalogueGain: 1.0 } } ]`), `--metadata`
+for what the IPA did:
+
+* **A. Black level**: lens fully covered (tape and a dark box), 10 ms, gain 1 and gain 8, 10 raw
+  frames each. Expect 64 ± 1 DN per Bayer channel; otherwise `blackLevel` = mean × 64.
+* **B. Gain curve**: an evenly lit grey target, fixed exposure, `AnalogueGain` 1, 2, 4, 8, 16:
+  (mean - 64) must scale with the gain within 5%.
+* **C. White points** (`colourGains`): an 18% grey card (not paper: optical brighteners) filling the
+  middle third under shade/overcast (about 6500 K), direct sun (5000-5500 K), a neutral LED or
+  fluorescent (about 4000 K) and a warm bulb (2700-3000 K), with the colour temperature written
+  down (a cheap CCT meter or the bulb's rating). From the black-subtracted centre: gains =
+  (G/R, G/B) per temperature.
+* **D. Colour matrix**: a 24-patch colour chart filling about a third of the frame, evenly lit,
+  light source out of frame, at least about 2800 K and 6500 K (better also 4000 K), raw frames
+  not clipping. Converted to DNG on the laptop as `<name>_<ct>k_<lux>l.dng` (this `cam` has no DNG
+  writer) and fed to libcamera's `utils/tuning` (libtuning's CCM module; its `ccms` output is the
+  format the soft ISP reads). Main and ultra-wide separately: if they differ much, the ultra-wide
+  needs its own file through `LIBCAMERA_SOFTISP_TUNING_FILE` until libcamera can tell them apart.
+* **E. Lens shading** (later): a flat white diffuser over the lens at two colour temperatures,
+  for the soft ISP's `Lsc`.
+
+Measured values replace the guessed ones in `packaging/pmos/libcamera/*.yaml` (then bump `pkgrel`
+and regenerate the APKBUILD's `sha512sums`; ctest `packaging.libcamera_tuning` checks both).
+Sources for this part: libcamera v0.8.0 (`src/ipa/softisp/`, `src/ipa/libipa/{agc,agc_msv,agc_mean_luminance,awb,awb_grey,ccm,camera_sensor_helper}.cpp`,
+`src/libcamera/ipa_proxy.cpp`, `src/libcamera/sensor/camera_sensor_properties.cpp`,
+`src/ipa/rpi/vc4/data/*.json`); the drivers `drivers/media/i2c/imx582.c` / `imx576.c` at
+https://github.com/sm6350-mainline/linux/tree/v7.3.0-sm6350; the earlier upstream attempt
+https://patchwork.libcamera.org/patch/27539/ , /27540/ , /27541/ ; the IMX576 driver review
+(datasheet not public) https://lkml.rescloud.iu.edu/2606.2/08695.html ; no published IMX582 /
+IMX576 colour data was found.
 
 ### Camera check (on the phone)
 
@@ -376,6 +572,15 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
   reported once and starts over on retry / re-activation, candidates fall through to the next
   source, a busy camera is waited for on the same attempt, and the screen shows the error, its
   detail and a working Retry.
+* `app.camera.tst_camerastartup` (C++): the settle detector on synthetic sequences (dark to normal,
+  green to neutral, never while dark or flickering) and on real frames; arranging attempts and the
+  adaptive timeout; failures counted per camera and forgiven; a ladder that skips the rungs that
+  failed in two earlier starts; the `phase` lines in order with five `fps` ticks; the seed saved
+  when the picture settles and set on the next start, held and released (`test-3a`); the snapshot
+  cover shown from the start, kept while the picture is dark, saved and reloaded, released on
+  settling and by the timeout; the three preview paths (the `gpu` one streams 4000-style whole frames,
+  stills work, recordings use the scaled head). `tst_pipeline` also checks the fade of the cover in
+  `PipelineViewfinder`.
 * `app.camera.tst_camerasources` (C++): raw-node classification (camss, ISP sizes, libcamera ids),
   front / back hints, the main back camera and the front one out of the FP4's three, the largest
   frame in device caps (size ranges), the `full` rung and its preview size, forced `none`, rotation override, libcamera rotation as a counter-clockwise
@@ -407,6 +612,51 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
 * Captures are not geotagged; Qt cannot write EXIF, so rewritten photos lose their tags (core request 9).
 
 ## Capture pipeline and lifecycle
+
+### Start-up (where the time goes, what is remembered)
+
+Every start writes `phase ...` lines to `camera.log` (`~/.local/state/tessera/camera.log`), each
+with the milliseconds since the process started and, per attempt, since the attempt began:
+`app-start` (the app asks for the camera), `probe-begin` / `gst-devices-begin` / `gst-devices-done`
+(the GStreamer device monitor, which opens every camera; its own milliseconds) / `probe-done`,
+`ladder`, then per attempt `attempt-begin`, `attempt-linked`, `attempt-playing` (the source is
+started), `first-buffer` (first sample pulled), `first-frame` (delivered to the video sink),
+`first-presented` (first scene graph frame after it; approximate), `stable` (brightness and colour
+stopped changing), `cover-released`, `seed-applied` / `seed-released` / `seed-saved`, `fps` once a
+second for 5 s and `fps-5s` (frames per second and process CPU ms per pulled frame, all threads, so
+the software ISP is included). `PipelineCamera.phases` holds the same lines. A failed rung logs
+`attempt-failed` with how long it took.
+
+Remembered per camera (`memoryKey` "back" / "front", group `state/` in `camera.conf`; test sources
+only when `memoryFile` is set):
+
+* **Attempts.** A rung that failed (not busy) in a start in which a later rung then worked is noted;
+  after two such starts it moves to the end of the ladder, until it works again or 14 days pass.
+  One failure is not enough, so a slow first start cannot demote the `full` rung for good. The
+  attempt that worked and its first-frame time are kept for the adaptive timeout above.
+* **3A seed.** When the picture has settled (and when the stream stops) the source's exposure time,
+  analogue gain and colour gains are read (libcamerasrc exposes the libcamera controls and the
+  latest frame's metadata as properties: `exposure-time`, `analogue-gain`, `colour-gains`) and saved
+  per camera. The next start sets them before the pipeline plays, with `exposure-time-mode`,
+  `analogue-gain-mode` manual and `awb-enable` off, holds them for `seedFrames` (4) frames and then
+  switches the automatic controls back on, so libcamera's AGC continues from the exposure and gain
+  of the frame it measures instead of from the sensor default (which is why the picture started
+  dark) and AWB's smoothed gains have already moved to the scene.
+* **Snapshot cover.** On stop (settled only) a 480 px JPEG of the last frame is saved in
+  `~/.cache/tessera/camera/snapshot-<camera>.jpg`. From the moment the camera is switched on until
+  the picture settles (`framesettle.h`: three consecutive frames within 6 % brightness and 5 %
+  r/g, b/g of each other after at least four, and not dark; or `settleTimeout` 800 ms after the
+  first frame, whichever comes first) `coverVisible` is true: the viewfinder draws black with the
+  snapshot at 55 % over the live preview, in the same transform, and fades it out with a spring.
+  The shutter is never blocked by the cover.
+
+Where it was measured on the host (4000x2256 BGRx test sensor at 30 fps, `test-sensor-large`,
+`TESSERA_CAMERA_BENCH=1 build/tests/tessera_app_camera_tst_camerastartup bench_previewPaths`;
+process CPU per frame, the pattern generator alone is about 7 ms of it):
+`cpu` 17.7 ms, `cpu-fast` 11.7 ms, `gpu` 7.8 ms. The `gpu` figure leaves out the texture upload
+(36 MB per frame) that a real scene graph adds, and it holds more camera buffers at once (the sink,
+the pending frame, the still sink), which can starve libcamera's small pool; compare the
+`fps-5s` line of each on the phone before making it the default.
 
 * File names are reserved when handed out (`MediaStore::newPhotoPath`), so captures started in the
   same second never collide. A failed capture gives its name back.

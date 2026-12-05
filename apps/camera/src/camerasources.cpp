@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "camerasources.h"
+
+#include <QElapsedTimer>
 #include "cameralog.h"
 
 #include <QDir>
@@ -85,6 +87,9 @@ int CameraSources::positionHint(const QString &description, const QString &locat
 QString CameraSources::enableLogFile()
 {
     cameralog::enable();
+    // The log's own clock starts with the process: this line is "how long until the app asked
+    // for the camera" (the QML engine, the window and the first paint come before it).
+    cameralog::phase(QStringLiteral("app-start"), QStringLiteral("(camera app is up, about to probe)"));
     return cameralog::displayPath();
 }
 
@@ -175,6 +180,9 @@ CameraSources::Facts CameraSources::systemFacts(int rawNodes)
 
 void CameraSources::probeWith(bool refresh)
 {
+    QElapsedTimer probeClock;
+    probeClock.start();
+    cameralog::phase(refresh ? QStringLiteral("reprobe-begin") : QStringLiteral("probe-begin"));
     m_diagnosis.clear();
     int rawNodes = 0;
     m_qt.clear();
@@ -309,6 +317,8 @@ void CameraSources::probeWith(bool refresh)
     for (const QString &line : std::as_const(m_report))
         qCInfo(lcCamera, "sources: %s", qPrintable(line));
     m_probed = true;
+    cameralog::phase(refresh ? QStringLiteral("reprobe-done") : QStringLiteral("probe-done"),
+                     QStringLiteral("(%1 ms, backend %2)").arg(probeClock.elapsed()).arg(m_backend));
     emit changed();
 }
 

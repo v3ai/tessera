@@ -1118,6 +1118,12 @@ Item {
         switchStep: root.restW + root.cardGap
         cornerRadius: Theme.radius.card
         pauseEnabled: root.gKind !== "home" || !root.homeBlocked
+        // The release thresholds the lock screen shares (Theme.edge, gestures-home-bar.md 7.5).
+        grazeMinDistance: Theme.edge.grazeMinDistance
+        grazeMinVelocity: Theme.edge.grazeMinVelocity
+        sideCone: Theme.edge.sideCone
+        homeMinDistance: Theme.edge.flickMinTravel
+        backVelocity: Theme.edge.backVelocity
         onPauseArmed: root.armPause()
         onPauseDisarmed: root.disarmPause()
     }

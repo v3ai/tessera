@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QElapsedTimer>
+#include <QImage>
 #include <QMutex>
 #include <QObject>
 #include <QPointer>
@@ -14,7 +15,11 @@
 #include <QStringList>
 #include <QtQml/qqmlregistration.h>
 #include <atomic>
+#include <memory>
 #include <thread>
+
+#include "cameramemory.h"
+#include "framesettle.h"
 
 namespace gstrt { struct Element; struct Bus; struct Sample; struct Message; }
 
@@ -43,6 +48,13 @@ namespace gstrt { struct Element; struct Bus; struct Sample; struct Message; }
 // retry() (or going inactive and active again) starts over. Every pipeline and every bus error is
 // logged in the "tessera.camera" category.
 //
+// Start-up (README "Capture pipeline and lifecycle"): every phase of a start is timed and logged
+// ("phase ..." lines, `phases`), the attempts that keep failing are remembered per camera
+// (`memoryKey`) so a known-broken rung is not waited out again, and the last settled exposure /
+// gain / colour gains are kept as a seed for the next start. Until the picture has settled
+// (framesettle.h) `coverVisible` is true: the QML draws the last session's snapshot, dimmed, over
+// the live preview and fades it out.
+//
 // Photos are the latest frame, saved as JPEG on a worker thread. Recording rebuilds the pipeline
 // with the attempt that streamed and an encoder branch (the first that works of v4l2h264enc, x264enc,
 // openh264enc -> MP4, then vp8enc -> WebM) and the default microphone; when the microphone fails it
@@ -56,7 +68,10 @@ class PipelineCamera : public QObject
     // Test sources that misbehave on purpose: "test-large" (only streams 2592x1944, like a sensor
     // that cannot give a small size), "test-unnegotiated" (buffers without caps: every attempt ends
     // in "not-negotiated"), "test-busy" ("busy" for its first two starts, then a test pattern),
-    // "test-sensor" (any size up to 2592x1944, like a sensor behind the software ISP).
+    // "test-sensor" (any size up to 2592x1944, like a sensor behind the software ISP),
+    // "test-sensor-large" (the same up to 4000x2256, the host benchmark of the preview paths),
+    // "test-3a" (a very dark green picture whose exposure controls are videotestsrc properties,
+    // for the seed and settle tests).
     Q_PROPERTY(QString source READ source WRITE setSource NOTIFY sourceChanged)
     // Sources to try in order, each { source, device } (device "" = the first of that kind);
     // overrides source / device when not empty.
@@ -95,6 +110,31 @@ class PipelineCamera : public QObject
     Q_PROPERTY(QStringList attemptLog READ attemptLog NOTIFY diagnosticsChanged)
     // How long an attempt may take to deliver its first frame (ms).
     Q_PROPERTY(int firstFrameTimeout READ firstFrameTimeout WRITE setFirstFrameTimeout NOTIFY diagnosticsChanged)
+    // Names this camera in the settings file ("back" / "front"); "" = nothing is remembered.
+    // Real sources use the user settings file and cache folder; test sources only when memoryFile /
+    // snapshotDir are set.
+    Q_PROPERTY(QString memoryKey READ memoryKey WRITE setMemoryKey NOTIFY memoryChanged)
+    Q_PROPERTY(QString memoryFile READ memoryFile WRITE setMemoryFile NOTIFY memoryChanged)
+    Q_PROPERTY(QString snapshotDir READ snapshotDir WRITE setSnapshotDir NOTIFY memoryChanged)
+    // A second sink for the snapshot cover (a VideoOutput under the live one, same transform).
+    Q_PROPERTY(QVideoSink *coverSink READ coverSink WRITE setCoverSink NOTIFY coverChanged)
+    // True from the start until the picture settled (or `settleTimeout` ms after its first frame).
+    Q_PROPERTY(bool coverVisible READ coverVisible NOTIFY coverChanged)
+    Q_PROPERTY(bool hasSnapshot READ hasSnapshot NOTIFY coverChanged)
+    // The brightness and colour of consecutive frames stopped changing.
+    Q_PROPERTY(bool settled READ settled NOTIFY coverChanged)
+    Q_PROPERTY(int settleTimeout READ settleTimeout WRITE setSettleTimeout NOTIFY coverChanged)
+    // Frames the remembered exposure / gain / colour gains are held (manual) before the automatic
+    // controls take over from them.
+    Q_PROPERTY(int seedFrames READ seedFrames WRITE setSeedFrames NOTIFY memoryChanged)
+    // "none" (no seed saved or no controls), "applied" (held), "released" (auto took over).
+    Q_PROPERTY(QString seedState READ seedState NOTIFY memoryChanged)
+    // How a "full" frame becomes the preview: "cpu-fast" (default: videoscale, nearest neighbour),
+    // "cpu" (videoscale, bilinear) or "gpu" (the whole frame goes to the video sink, the scene
+    // graph scales it). TESSERA_CAMERA_PREVIEW sets the default.
+    Q_PROPERTY(QString previewPath READ previewPath WRITE setPreviewPath NOTIFY previewPathChanged)
+    // Timing lines of this start ("phase ..."), in order.
+    Q_PROPERTY(QStringList phases READ phases NOTIFY diagnosticsChanged)
 
 public:
     explicit PipelineCamera(QObject *parent = nullptr);
@@ -130,6 +170,30 @@ public:
     QStringList attemptLog() const { return m_attemptLog; }
     int firstFrameTimeout() const { return m_firstFrameTimeout; }
     void setFirstFrameTimeout(int ms);
+    QString memoryKey() const { return m_memoryKey; }
+    void setMemoryKey(const QString &k);
+    QString memoryFile() const { return m_memoryFile; }
+    void setMemoryFile(const QString &f);
+    QString snapshotDir() const { return m_snapshotDir; }
+    void setSnapshotDir(const QString &d);
+    QVideoSink *coverSink() const { return m_coverSink; }
+    void setCoverSink(QVideoSink *sink);
+    bool coverVisible() const { return m_coverVisible; }
+    bool hasSnapshot() const { return m_hasSnapshot; }
+    bool settled() const { return m_stable; }
+    int settleTimeout() const { return m_settleTimeout; }
+    void setSettleTimeout(int ms);
+    int seedFrames() const { return m_seedFrames; }
+    void setSeedFrames(int n);
+    QString seedState() const { return m_seedState; }
+    QString previewPath() const { return m_previewPath; }
+    void setPreviewPath(const QString &p);
+    QStringList phases() const { return m_phases; }
+
+    // Tests and diagnostics: a property of a named element of the running pipeline as text ("" when
+    // there is none), and set it from text. The camera controls the seed uses are such properties.
+    Q_INVOKABLE QString elementProperty(const QString &element, const QString &property) const;
+    Q_INVOKABLE bool setElementProperty(const QString &element, const QString &property, const QString &value);
 
     // Starts over (all attempts, fresh device list) after a failure.
     Q_INVOKABLE void retry();
@@ -150,10 +214,21 @@ public:
         QString device;
         QString head;           // pipeline text between the source and the preview tail
         QString label;          // "full 3996x2256", "1280x720", "fit", "any"
+        QString recordHead = {};  // the head for recordings when it differs ("full" on the gpu path)
+        // The same rung across launches: source, device and label.
+        QString id() const { return source + QLatin1Char('|') + device + QLatin1Char('|') + label; }
     };
     // The attempts for these candidates ({ source, device, sizes, largest }) in order (see the
     // class comment).
-    static QList<Attempt> ladder(const QVariantList &candidates, int maxSize);
+    // `previewPath` as the property of that name ("" = the default).
+    static QList<Attempt> ladder(const QVariantList &candidates, int maxSize, const QString &previewPath = QString());
+    // `list` with the attempts whose ids are in `failed` (CameraMemory::failedAttempts) moved to
+    // the end, order otherwise kept: a rung that is known to burn its whole first-frame timeout is
+    // only tried again when everything else failed.
+    static QList<Attempt> arrange(const QList<Attempt> &list, const QStringList &failed);
+    // The time an attempt that has worked before gets for its first frame: a multiple of how long
+    // it took last time, within [min(2500, limit), limit] ms.
+    static int adaptiveTimeout(int lastFirstFrameMs, int limit);
     // The preview size for a `full` frame: within maxSize, same shape, even numbers.
     static QSize previewSize(const QSize &full, int maxSize);
     // The largest frame worth asking for whole (pixels): above it the software ISP is too slow
@@ -182,6 +257,9 @@ signals:
     // Every attempt failed (state "failed"); `message` is the last error.
     void streamFailed(const QString &message);
     void diagnosticsChanged();
+    void memoryChanged();
+    void coverChanged();
+    void previewPathChanged();
 
 private:
     struct BusError {
@@ -200,7 +278,7 @@ private:
     void giveUp();
     void setState(const QString &s);
     void setDetail(const BusError &e);
-    QList<Attempt> buildAttempts() const;
+    QList<Attempt> buildAttempts();
     QVariantList effectiveCandidates() const;
     void pollBus();
     BusError takeBusError(gstrt::Message *msg);
@@ -212,7 +290,20 @@ private:
     void setStreaming(bool on);
     void setError(const QString &e);
     void pullLoop(int generation);
-    void deliver(const QVideoFrame &frame, int generation);
+    void deliver(const QVideoFrame &frame, int generation, const framesettle::FrameStats &stats);
+    // Start-up timing, remembered attempts, seeds, cover (pipelinecamera.cpp "Start-up").
+    void phase(const QString &name, const QString &detail = QString());
+    CameraMemory *memory();
+    QString memoryId() const;
+    QString snapshotFile() const;
+    void armCover();
+    void setCover(bool visible);
+    void markSettled(const QString &why);
+    void applySeed();
+    void releaseSeed();
+    bool readSeed(CameraMemory::Seed *out) const;
+    void finishSession(bool withSnapshot = true);
+    void fpsTick();
     QString recordBranch(QString *ext) const;
 
     QString m_source;
@@ -249,6 +340,39 @@ private:
     QStringList m_attemptLog;
     int m_firstFrameTimeout = 6000;
     QTimer m_firstFrameTimer;
+    QString m_memoryKey;
+    QString m_memoryFile;
+    QString m_snapshotDir;
+    std::unique_ptr<CameraMemory> m_memory;
+    QPointer<QVideoSink> m_coverSink;
+    bool m_needsCover = false;          // armed: the next start shows the cover
+    bool m_coverVisible = false;
+    bool m_hasSnapshot = false;
+    bool m_settled = false;             // the cover was released
+    bool m_stable = false;              // the detector saw a settled picture
+    int m_settleTimeout = 800;
+    QTimer m_settleTimer;
+    framesettle::Detector m_detector;
+    int m_seedFrames = 4;
+    QString m_seedState = QStringLiteral("none");
+    int m_seedCountdown = 0;
+    gstrt::Element *m_ctl = nullptr;    // the element that has the camera controls
+    QString m_previewPath;
+    QStringList m_phases;
+    QElapsedTimer m_attemptClock;       // since the attempt began
+    QStringList m_runFailed;            // ids that failed (not busy) since the start over
+    QString m_goodId;                   // remembered attempt and its first frame time (ms)
+    int m_goodMs = 0;
+    bool m_shortTimeout = false;        // the running attempt got the adaptive timeout
+    bool m_fullTimeout = false;         // ... and used it up: next time the whole timeout
+    std::atomic<int> m_pulled { 0 };
+    std::atomic<qint64> m_firstBufferMs { -1 };
+    int m_deliveredInAttempt = 0;
+    qint64 m_cpuAtFirstFrame = 0;
+    QTimer m_fpsTimer;
+    int m_fpsTicks = 0;
+    int m_pulledAtTick = 0;
+    int m_deliveredAtTick = 0;
     QTimer m_retryTimer;
     std::atomic<int> m_generation { 0 };
 

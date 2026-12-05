@@ -1,0 +1,59 @@
+From a5b475ad4714c0add4579b38a65cd818ec3998ce Mon Sep 17 00:00:00 2001
+From: v3ai <example@example.com>
+Date: Sat, 5 Dec 2026 00:27:41 -0600
+Subject: [PATCH 3/4] libcamera: camera_sensor_properties: Add IMX576 and
+ IMX582
+
+Add the Sony IMX576 (front camera) and IMX582 (main and ultra-wide
+cameras) of the Fairphone 4 to the sensor properties database.
+
+Both sensors have 0.8um pixels. Their drivers (sm6350-mainline tree,
+derived from the imx412 driver) write exposure, analogue gain and frame
+length inside one grouped parameter hold (0x0104), as the other Sony
+CCS-style sensors do, so use the delays of the IMX477 and IMX519:
+exposure and gain take effect two frames later, blanking three.
+
+Without an entry, libcamera warns "No static properties available",
+falls back to an exposure delay of 2 and a gain delay of 1 frames: the
+AGC then attributes each gain change to the frame before it takes
+effect, which can make it overshoot and oscillate.
+
+The drivers do not expose a test pattern control.
+---
+ .../sensor/camera_sensor_properties.cpp       | 20 +++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/src/libcamera/sensor/camera_sensor_properties.cpp b/src/libcamera/sensor/camera_sensor_properties.cpp
+index 20cfd0b..8005cf5 100644
+--- a/src/libcamera/sensor/camera_sensor_properties.cpp
++++ b/src/libcamera/sensor/camera_sensor_properties.cpp
+@@ -340,6 +340,26 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
+ 				.hblankDelay = 3
+ 			},
+ 		} },
++		{ "imx576", {
++			.unitCellSize = { 800, 800 },
++			.testPatternModes = {},
++			.sensorDelays = {
++				.exposureDelay = 2,
++				.gainDelay = 2,
++				.vblankDelay = 3,
++				.hblankDelay = 3
++			},
++		} },
++		{ "imx582", {
++			.unitCellSize = { 800, 800 },
++			.testPatternModes = {},
++			.sensorDelays = {
++				.exposureDelay = 2,
++				.gainDelay = 2,
++				.vblankDelay = 3,
++				.hblankDelay = 3
++			},
++		} },
+ 		{ "imx662", {
+ 			.unitCellSize = { 2900, 2900 },
+ 			.testPatternModes = {},
+-- 
+2.53.0
+
