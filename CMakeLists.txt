@@ -59,6 +59,14 @@ if(TESSERA_BUILD_TESTS)
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/time_sync_test.sh"
                      "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-time-sync")
     set_tests_properties(packaging.time_sync PROPERTIES LABELS "packaging" TIMEOUT 60)
+    # Device census and profiles: schema, invariants, generated profiles in sync with devices.yaml.
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_FOUND)
+        add_test(NAME devices.census COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/devices-check.py")
+        add_test(NAME devices.profiles COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/packaging/devices/tests/profiles_test.py")
+        add_test(NAME devices.profiles_in_sync COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/devices-profiles.py" --check)
+        set_tests_properties(devices.census devices.profiles devices.profiles_in_sync PROPERTIES LABELS "devices" TIMEOUT 60)
+    endif()
 endif()
 
 include(cmake/Tessera.cmake)

@@ -1,0 +1,17 @@
+{
+    "name": "purism-librem5",
+    "displayName": "Purism Librem 5",
+    "tier": "lite",
+    "physicalWidth": 720,
+    "physicalHeight": 1440,
+    "scale": 1.75,
+    "logicalWidth": 411,
+    "logicalHeight": 823,
+    "outputScale": 2,
+    "cornerRadius": 0,
+    "cutout": { "shape": "none", "x": 0, "y": 0, "width": 0, "height": 0 },
+    "statusBarHeight": 44,
+    "homeIndicatorHeight": 21,
+    "notes": "Generated from packaging/devices/devices.yaml by scripts/devices-profiles.py. Estimated, verify on hardware: scale 1.75 from 282 dpi (dpi/160); corner radius.",
+    "generated": ["name", "displayName", "tier", "physicalWidth", "physicalHeight", "scale", "logicalWidth", "logicalHeight", "outputScale", "cornerRadius", "cutout", "statusBarHeight", "homeIndicatorHeight", "notes"]
+}
