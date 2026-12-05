@@ -151,7 +151,7 @@ if(TESSERA_BUILD_TESTS)
 
     # The whole shell at synthetic device profiles (tests/profiles/*.json): no QML warnings, nothing
     # laid out off-screen. "minimal" runs the small screen at the minimal tier (no blur, reduced motion).
-    foreach(_p hd-720x1440 fwvga-480x854 tall-1080x2340 fwvga-480x854:minimal)
+    foreach(_p hd-720x1440 fwvga-480x854 sd-540x960 punchhole-left-720x1600 tall-1080x2340 fwvga-480x854:minimal)
         string(REPLACE ":" ";" _parts "${_p}")
         list(GET _parts 0 _profile)
         set(_name "${_profile}")

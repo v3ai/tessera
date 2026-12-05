@@ -1,0 +1,8 @@
+{
+    "name": "sd-540x960",
+    "displayName": "Synthetic 540x960 phone",
+    "physicalWidth": 540,
+    "physicalHeight": 960,
+    "scale": 1.5,
+    "notes": "Smoke-test profile (shell.profile_*): 360 x 640 pt, the classic small Android screen (short: the home grid drops to four rows)."
+}
