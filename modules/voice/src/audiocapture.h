@@ -7,13 +7,14 @@
 #include <memory>
 #include <vector>
 
+#include "audiodevices.h"
 #include "audioutil.h"
 
 class QAudioSource;
 class QIODevice;
 
 // Microphone capture as 16 kHz mono float blocks (Qt Multimedia QAudioSource: PipeWire through
-// the GStreamer/PulseAudio backend). Opens the default input, asks for 16 kHz mono 16 bit and
+// the GStreamer/PulseAudio backend). Opens the input the engine chose (see audiodevices.h), asks for 16 kHz mono 16 bit and
 // converts (downmix, resample) when the device only offers something else. Lives in the engine's
 // worker thread; the device is released as soon as close() is called, so nothing records while
 // no wake detector or listen needs it.
@@ -30,7 +31,7 @@ public:
     // `block` is called from readyRead (about every 40 ms).
     void setBlockHandler(BlockFn fn) { m_block = std::move(fn); }
     // Virtual so tests can swap in a fake that fails.
-    virtual bool open(QString *error);
+    virtual bool open(const AudioInput &input, QString *error);
     virtual void close();
     virtual bool isOpen() const { return m_source != nullptr; }
     QAudioFormat format() const { return m_format; }

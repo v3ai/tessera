@@ -137,6 +137,21 @@ sherpa-onnx, hence `packaging/pmos/sherpa-onnx`.
   (`audioutil.*`: downmix, windowed-sinc resampler, 40 ms blocks). It is open only while the wake
   detector runs (`wakeWordActive`) or a listen is on, and closed at once otherwise, and while
   speaking.
+- Microphone discovery (`audiodevices.*`): `VoiceEngine` lists inputs in the GUI thread
+  (`QMediaDevices`: `audioInputs()`, `defaultAudioInput()`, `audioInputsChanged`; the worker
+  thread's list can stay empty) and hands the chosen input to the worker as a value. Choice: the
+  default input unless it is a `*.monitor`; else the first non-monitor input whose id or
+  description looks like a microphone; else the first non-monitor; else the first. A change
+  (hotplug, new default) reopens the microphone at once, without waiting for the 1/2/5/30 s
+  backoff. Errors are separate: "The audio system is not reachable" (no PipeWire/PulseAudio socket
+  in `XDG_RUNTIME_DIR`; when `/run/user/<uid>` has one, `PULSE_SERVER` is pointed there), "no input
+  device is listed", "The microphone "X" could not be opened (why)". Debug with
+  `journalctl -b | grep tessera.voice.audio`: environment, every input (id, description,
+  isDefault, preferred format), the chosen one. Info level is on by default for that category.
+  Qt's audio backend: `QT_AUDIO_BACKEND=pipewire` selects the native PipeWire backend (Qt 6.10+,
+  falls back to the default with a warning if unavailable); the default goes through the
+  PulseAudio API (pipewire-pulse). `QT_MEDIA_BACKEND=ffmpeg|gstreamer` picks the media plugin.
+  Try the other one by setting the variable in `/etc/tessera/session.conf` when no input is listed.
 - Wake phrase: runs only while `wakeWordActive`, 1 thread, nice +5. On a hit the engine knows where
   the phrase ended in a 10 s ring of recent audio (`AudioRing`), so `startListening("wake")`
   recognises "hey vera, open the camera" said in one breath; leftover "vera" words at the start are

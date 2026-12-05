@@ -5,9 +5,8 @@
 #include <QAudioSource>
 #include <QIODevice>
 #include <QLoggingCategory>
-#include <QMediaDevices>
 
-Q_LOGGING_CATEGORY(lcVoiceAudio, "tessera.voice.audio", QtWarningMsg)
+Q_LOGGING_CATEGORY(lcVoiceAudio, "tessera.voice.audio", QtInfoMsg)
 
 AudioCapture::AudioCapture(QObject *parent)
     : QObject(parent)
@@ -19,14 +18,14 @@ AudioCapture::~AudioCapture()
     close();
 }
 
-bool AudioCapture::open(QString *error)
+bool AudioCapture::open(const AudioInput &input, QString *error)
 {
     if (m_source)
         return true;
-    const QAudioDevice dev = QMediaDevices::defaultAudioInput();
+    const QAudioDevice dev = input.device;
     if (dev.isNull()) {
         if (error)
-            *error = tr("No microphone was found.");
+            *error = tr("No microphone device is available.");
         return false;
     }
     QAudioFormat fmt;
@@ -37,7 +36,7 @@ bool AudioCapture::open(QString *error)
         fmt = dev.preferredFormat();
     if (fmt.sampleFormat() == QAudioFormat::Unknown) {
         if (error)
-            *error = tr("The microphone has no usable audio format.");
+            *error = tr("The microphone \"%1\" offers no usable audio format.").arg(dev.description());
         return false;
     }
     auto source = std::make_unique<QAudioSource>(dev, fmt);
@@ -46,8 +45,16 @@ bool AudioCapture::open(QString *error)
     source->setBufferSize(fmt.bytesForDuration(80'000));
     QIODevice *io = source->start();
     if (!io || source->error() != QAudio::NoError) {
-        if (error)
-            *error = tr("The microphone could not be opened.");
+        const QAudio::Error e = source->error();
+        qCWarning(lcVoiceAudio) << "cannot open" << dev.id() << "error" << e;
+        if (error) {
+            const QString why = e == QAudio::OpenError   ? tr("the device refused to open")
+                : e == QAudio::IOError                  ? tr("input/output error")
+                : e == QAudio::UnderrunError            ? tr("underrun")
+                : e == QAudio::FatalError               ? tr("the audio system failed")
+                                                        : tr("no data");
+            *error = tr("The microphone \"%1\" could not be opened (%2).").arg(dev.description(), why);
+        }
         return false;
     }
     m_format = fmt;

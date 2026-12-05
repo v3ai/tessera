@@ -21,6 +21,7 @@ class QQmlEngine;
 class QJSEngine;
 class QThread;
 class EngineWorker;
+class AudioDeviceProvider;
 
 class VoiceEngine : public QObject
 {
@@ -112,9 +113,13 @@ private:
 public:
     // Tests only: drive the engine with this worker (no thread: its signals are delivered directly).
     void attachWorkerForTest(EngineWorker *worker);
+    // Replace the device provider (tests: simulated inputs; it must live in this thread). Pushes
+    // the current choice to the worker.
+    void setDeviceProvider(AudioDeviceProvider *provider);
 
 private:
     void connectWorker();
+    void pushInputDevice();
     void syncWorkerWake();
     void fail(const QString &message);
     void shutdownWorker();
@@ -141,5 +146,7 @@ private:
     QThread *m_thread = nullptr;
     bool m_wakeSupported = true; // the models offer a wake phrase detector
     bool m_lastWakeSync = false;
+    AudioDeviceProvider *m_devices = nullptr;
+    bool m_micError = false; // m_error is a microphone notice (cleared when the microphone opens)
     int m_nextRequest = 0, m_listenId = 0, m_speakId = 0; // stale results of cancelled requests are dropped
 };

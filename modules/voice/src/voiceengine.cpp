@@ -5,10 +5,12 @@
 #include <QQmlEngine>
 #include <QThread>
 
+#include "audiodevices.h"
 #include "engineworker.h"
 #include "session.h"
 
 Q_DECLARE_LOGGING_CATEGORY(lcVoice)
+Q_DECLARE_LOGGING_CATEGORY(lcVoiceAudio)
 
 namespace {
 constexpr int kMockWordMs = 60;      // one word of a mock utterance
@@ -55,6 +57,7 @@ void VoiceEngine::startRealEngine(const QString &modelsRoot)
     m_worker->moveToThread(m_thread);
     connect(m_thread, &QThread::finished, m_worker, &QObject::deleteLater);
     connectWorker();
+    setDeviceProvider(new QtAudioDeviceProvider(this)); // GUI thread: discovery happens here
     connect(qApp, &QCoreApplication::aboutToQuit, this, &VoiceEngine::shutdownWorker);
     m_thread->start();
     QMetaObject::invokeMethod(m_worker, [w = m_worker, modelsRoot] { w->init(modelsRoot); }, Qt::QueuedConnection);
@@ -68,8 +71,41 @@ void VoiceEngine::attachWorkerForTest(EngineWorker *worker)
     connectWorker();
 }
 
+void VoiceEngine::setDeviceProvider(AudioDeviceProvider *provider)
+{
+    if (m_devices && m_devices != provider)
+        m_devices->disconnect(this);
+    m_devices = provider;
+    qCInfo(lcVoiceAudio).noquote() << "audio environment:" << AudioDevices::environmentSummary();
+    connect(provider, &AudioDeviceProvider::changed, this, &VoiceEngine::pushInputDevice);
+    pushInputDevice();
+}
+
+// Choose the input in the GUI thread and hand it to the worker (a value: queued across threads).
+// The worker reopens the microphone at once when this changed something.
+void VoiceEngine::pushInputDevice()
+{
+    if (!m_devices || !m_worker)
+        return;
+    const QList<AudioInput> inputs = m_devices->inputs();
+    const AudioInput def = m_devices->defaultInput();
+    const InputChoice choice = AudioDevices::chooseInput(
+        inputs, def, inputs.isEmpty() && def.isNull() ? m_devices->systemProblem() : QString());
+    AudioDevices::logInputs(inputs, def, choice);
+    QMetaObject::invokeMethod(
+        m_worker, [w = m_worker, in = choice.input, problem = choice.problem] { w->setInputDevice(in, problem); },
+        Qt::AutoConnection);
+}
+
 void VoiceEngine::connectWorker()
 {
+    connect(m_worker, &EngineWorker::microphoneOpened, this, [this] {
+        if (m_micError) {
+            m_micError = false;
+            m_error.clear();
+            Q_EMIT errorStringChanged();
+        }
+    });
     connect(m_worker, &EngineWorker::wakeDetected, this, [this] {
         if (wakeWordActive())
             Q_EMIT wakeWordDetected();
@@ -126,6 +162,7 @@ void VoiceEngine::connectWorker()
     });
     connect(m_worker, &EngineWorker::notice, this, [this](const QString &msg) {
         qCWarning(lcVoice) << msg;
+        m_micError = true;
         if (m_error != msg) {
             m_error = msg;
             Q_EMIT errorStringChanged();
