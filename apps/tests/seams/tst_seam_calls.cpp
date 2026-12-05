@@ -65,9 +65,12 @@ private Q_SLOTS:
     void cleanupTestCase()
     {
         delete m_phone;
-        m_mm.write("quit\n");
-        m_mm.waitForFinished(3000);
-        m_mm.kill();
+        // initTestCase skips without dbus-daemon: then the fake ModemManager never started.
+        if (m_mm.state() == QProcess::Running) {
+            m_mm.write("quit\n");
+            m_mm.waitForFinished(3000);
+            m_mm.kill();
+        }
         m_daemon.terminate();
         m_daemon.waitForFinished(3000);
     }

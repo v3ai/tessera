@@ -24,9 +24,14 @@ jobs:
     timeout-minutes: 60
     container:
       image: ubuntu:26.04
+      # An init process reaps orphaned children, as on a real system; without it the app-host
+      # prewarm tests see killed spare processes linger as zombies.
+      options: --init
     env:
       DEBIAN_FRONTEND: noninteractive
       TESSERA_WERROR: "ON"
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
     steps:
       - name: Install build dependencies
         run: |
@@ -34,7 +39,7 @@ jobs:
           apt-get install -y --no-install-recommends \
             ca-certificates git cmake ninja-build g++ ccache pkg-config \
             qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools \
-            qt6-wayland-dev qt6-wayland qt6-svg-dev \
+            qt6-wayland-dev qt6-wayland qt6-svg-dev qt6-svg-plugins qt6-qpa-plugins \
             qt6-shadertools-dev qt6-multimedia-dev qt6-sensors-dev \
             qt6-virtualkeyboard-dev qml6-module-qtquick-virtualkeyboard \
             qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-layouts \
@@ -42,8 +47,13 @@ jobs:
             qml6-module-qtquick-controls qml6-module-qttest qml6-module-qtcore \
             qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript \
             qml6-module-qtmultimedia qml6-module-qtsensors qml6-module-qtwayland-compositor \
+            libkf6modemmanagerqt-dev libkf6networkmanagerqt-dev libkf6bluezqt-dev \
             libqt6sql6-sqlite libpam0g-dev libwayland-dev libxkbcommon-dev wayland-protocols python3 \
-            fonts-inter adwaita-icon-theme libgl1-mesa-dri xvfb xauth
+            fonts-inter adwaita-icon-theme libgl1-mesa-dri xvfb xauth dbus locales
+          # Qt warns under the C locale and the strict tests fail on any warning; the date
+          # picker tests expect the en_US order the project is developed with.
+          sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
+          locale-gen
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
@@ -52,5 +62,10 @@ jobs:
           restore-keys: ccache-
       - name: Build
         run: scripts/build.sh
+      # Tests run as an ordinary user, as on a developer machine and the phone: the setuid
+      # password helper (tessera-chauthtok) refuses root callers by design.
       - name: Test
-        run: scripts/test.sh
+        run: |
+          useradd -m ci
+          chown -R ci: "$GITHUB_WORKSPACE"
+          runuser -u ci -- env HOME=/home/ci scripts/test.sh
