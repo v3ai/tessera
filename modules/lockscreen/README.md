@@ -70,10 +70,15 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   drag on the empty wallpaper between the clock and the content (`lock-history`) reveals the notification history instead and
   never unlocks; a downward one hides it again (or rubber-bands the layer); a tap there shows "Swipe up to unlock" above the
   bouncing home indicator for 2.5 s. A drag that starts on a notification belongs to the list (row
-  swipes, scrolling); a mostly sideways drag never lifts the layer (axis lock, |lateral| > 1.2 |distance|). Pulling down
-  rubber-bands. On release (both paths, docs/specs/lock-swipe-to-passcode.md 2.4) the drag commits when the finger is not
-  moving down faster than 250 pt/s, has moved at least 24 pt and `Motion.project(distance, velocity)` reaches 0.2 x height
-  (170 pt); a commit unlocks (spring inherits the finger velocity), anything else springs back.
+  swipes, scrolling). The bottom zone is a sheet (docs/specs/gestures-home-bar.md 7.5): a drag that starts there in any
+  direction is claimed (no axis lock; a press on the flashlight / camera button that does not move stays with the button),
+  the layer / cover follows its upward component 1:1 from the first frame (never sideways) and only the release decides.
+  Pulling down rubber-bands. On release (both paths, `UnlockRule`, C++) the drag commits when the finger is not moving down
+  faster than `Theme.edge.backVelocity` (250 pt/s), the cover is at least `Theme.edge.flickMinTravel` (24 pt) up and
+  the projected position reaches 0.2 x height (170 pt) (docs/specs/lock-swipe-to-passcode.md 2.4), or on a graze, the
+  home gesture's rule: at least `Theme.edge.grazeMinDistance` (8 pt) up at `Theme.edge.grazeMinVelocity` (250 pt/s), no
+  flatter than `Theme.edge.sideCone` (2.0). A commit unlocks (spring inherits the finger velocity), anything else springs
+  back (also a stroke that ends sideways and low). The thresholds are shared with the home gesture through `Theme.edge`.
 - Unlock and continue: tapping a notification (or an action that needs authentication) on the lock screen parks the app in
   `ShellState.pendingLaunchAppId` and the notification in `NotificationStore.requestUnlock(id, key)`; the lock screen hears
   `NotificationStore.unlockRequested`, asks for the passcode (if any), unlocks, launches the app with the launch zoom, then calls
@@ -126,7 +131,7 @@ verifying and the keypad dims to 40 % only if the check takes over 150 ms. Delay
 **Face unlock (spec 7).** With face on, a padlock sits above the date; a wake scans once (power sends the intent on the key
 press), a match opens the padlock, shows "Swipe up to open", reveals "When Unlocked" notification previews
 (`ShellState.lockAuthenticated`, which NotificationStore follows) and lets the swipe unlock without the pad; "Open on Match" unlocks at once. Swiping up
-opens the pad and rescans once; a match while the pad is open unlocks from the pad. The face key (left of 0) retries. Failed
+opens the pad and rescans once (any claimed stroke, sideways starts included); a match while the pad is open unlocks from the pad. The face key (left of 0) retries. Failed
 automatic scans are silent (padlock shake only); scans the user started also buzz. The pad shows why the passcode is needed
 (`requireReason`).
 

@@ -869,11 +869,27 @@ Item {
             expectRest("down flick")
         }
 
-        // A tiny jiggle never commits, however fast.
+        // A tiny jiggle (below Theme.edge.grazeMinDistance) never commits, however fast; neither
+        // does a short slow drag (below the commit travel, no graze speed). A fast 20 pt flick from
+        // the bezel is a graze now (the home gesture's rule): test_grazeFromBottomOpensPad.
         function test_twitchNeverCommits() {
             LockAuth.passcodeSet = true
-            trace(line(196, 845, 0, -20, 2), 8, 0)
-            expectRest("20 pt twitch")
+            trace(line(196, 845, 0, -7, 1), 8, 0)
+            expectRest("7 pt twitch")
+            trace(line(196, 845, 0, -20, 4), 40, 150)
+            expectRest("20 pt, slow")
+        }
+
+        // A light fast graze from the very bottom: the cover goes (gestures-home-bar.md 7.5).
+        function test_grazeFromBottomOpensPad() {
+            LockAuth.passcodeSet = true
+            trace(line(196, 848, 0, -16, 2), 8, 0)
+            verify(lock.padOpen, "a 16 pt graze at ~1000 pt/s opens the passcode page")
+            waitLanded()
+            lock._resetState()
+            LockAuth.passcodeSet = false
+            trace(line(196, 848, 6, -16, 2), 8, 0)
+            tryVerify(function() { return !ShellState.locked }, 3000, "and unlocks without a passcode")
         }
 
         function test_cancelSlidesCoverDown() {
@@ -1460,14 +1476,128 @@ Item {
             row.close()
         }
 
-        // A sideways drag on empty wallpaper does not lift the layer either (axis lock).
-        function test_horizontalDragInUnlockZoneDoesNothing() {
+        // ---- the unlock zone is a sheet (gestures-home-bar.md 7.5): any stroke that starts there is
+        // claimed, the cover follows its upward component 1:1 (only vertically), the release decides.
+
+        // A sideways drag in the zone is claimed too: the layer follows its small upward part and
+        // settles back on release (was: axis lock, nothing moved).
+        function test_sidewaysDragInUnlockZoneFollowsAndSettles() {
             mousePress(root, 120, 820)
             for (let i = 1; i <= 10; ++i) { mouseMove(root, 120 + i * 15, 820 - i); wait(5) }
-            compare(lock.lift, 0)
-            mouseRelease(root, 270, 810)
-            wait(100)
+            verify(findChild(lock, "unlockGesture").active, "claimed")
+            fuzzyCompare(lock.lift, 10, 1.5)
+            mouseRelease(root, 270, 810, Qt.LeftButton, Qt.NoModifier, 100)
+            tryCompare(lock, "lift", 0, 3000)
             verify(ShellState.locked)
+        }
+
+        // One stroke from (x0, y0), `len` pt long, `deg` off vertical towards `side` (+1 right, -1
+        // left), ~1800 pt/s. Checks the cover (or layer) under the finger mid-way, then the outcome.
+        function angleStroke(x0, y0, deg, side, len, pad) {
+            if (Session.timeoutScale > 1)
+                skip("needs real-time event delivery (finger velocity)")
+            const a = deg * Math.PI / 180, steps = 8
+            const dx = side * len * Math.sin(a), dy = -len * Math.cos(a)
+            const tag = (pad ? "pad " : "open ") + deg + " deg from " + x0
+            mousePress(root, x0, y0)
+            for (let i = 1; i <= steps; ++i) {
+                mouseMove(root, x0 + dx * i / steps, y0 + dy * i / steps, 12)
+                if (i === steps / 2) {
+                    const up = -dy / 2
+                    fuzzyCompare(pad ? lock.coverLift : lock.lift, up, 2, tag + ": follows the finger")
+                    compare(pad ? lock.lift : lock.coverLift, 0, tag)
+                }
+            }
+            mouseRelease(root, x0 + dx, y0 + dy)
+            if (pad) {
+                verify(lock.padOpen, tag + ": opens the passcode page")
+                waitLanded()
+            } else {
+                tryVerify(function() { return !ShellState.locked }, 3000, tag + ": unlocks")
+            }
+            lock._resetState()
+            ShellState.locked = true
+        }
+        // 10 to 80 degrees off vertical, from both corners (starting on the flashlight and camera
+        // buttons) and the middle of the strip: every flick unlocks (or opens the passcode page).
+        function test_anyAngleFromAnywhereInTheZone() {
+            const fl = center(findChild(lock, "flashlightButton"))
+            const cam = center(findChild(lock, "cameraButton"))
+            const starts = [[fl.x, fl.y, 1], [cam.x, cam.y, -1], [196, 840, 1]]
+            for (const pad of [false, true]) {
+                LockAuth.passcodeSet = pad
+                for (const st of starts)
+                    for (const deg of [10, 30, 45, 60, 80])
+                        angleStroke(st[0], st[1], deg, st[2], 180, pad)
+            }
+            verify(!Flashlight.on, "the flashlight was never switched")
+            compare(AppWindowModel.count, 0, "the camera never opened")
+        }
+
+        // Sideways first, then up: the release counts, not the start (the face attempt starts too).
+        function test_sidewaysThenUpUnlocks() {
+            faceOn(2000)
+            LockFace.mockResult = "nomatch"
+            const before = LockFace.scanCount
+            mousePress(root, 120, 840)
+            for (let i = 1; i <= 6; ++i) { mouseMove(root, 120 + i * 20, 840 - i * 0.5, 10) }
+            compare(LockFace.scanCount, before + 1, "a sideways start starts the face attempt")
+            fuzzyCompare(lock.coverLift, 3, 1.5)
+            for (let i = 1; i <= 8; ++i) { mouseMove(root, 240, 837 - i * 30, 10) }
+            fuzzyCompare(lock.coverLift, 243, 2)
+            mouseRelease(root, 240, 597)
+            verify(lock.padOpen, "opens the passcode page")
+            LockFace.cancel()
+            waitLanded()
+            lock._resetState()
+            LockAuth.passcodeSet = false
+            LockFace.resetForTesting()
+            ShellState.locked = true
+            mousePress(root, 300, 840)
+            for (let i = 1; i <= 6; ++i) { mouseMove(root, 300 - i * 25, 840, 10) }
+            for (let i = 1; i <= 8; ++i) { mouseMove(root, 150, 840 - i * 30, 10) }
+            mouseRelease(root, 150, 600)
+            tryVerify(function() { return !ShellState.locked }, 3000, "unlocks")
+        }
+
+        // Up a little, then sideways along the bottom: low and not moving up when it lifts.
+        function test_upThenSidewaysLowSettles() {
+            for (const pad of [false, true]) {
+                LockAuth.passcodeSet = pad
+                mousePress(root, 100, 845)
+                for (let i = 1; i <= 4; ++i) { mouseMove(root, 100, 845 - i * 10, 10) }
+                for (let i = 1; i <= 8; ++i) { mouseMove(root, 100 + i * 25, 805, 10) }
+                fuzzyCompare(pad ? lock.coverLift : lock.lift, 40, 2, "follows while sideways")
+                mouseRelease(root, 300, 805)
+                verify(!lock.padOpen)
+                tryVerify(function() { return Math.abs(lock.coverLift) < 0.5 && Math.abs(lock.lift) < 0.5 }, 3000)
+                verify(ShellState.locked, "pad " + pad)
+            }
+        }
+
+        // A drag on the notification list scrolls it, never the cover (the zone starts below it).
+        function test_listScrollIsNotTheUnlock() {
+            NotificationStore.clear()
+            for (let i = 0; i < 10; ++i)
+                NotificationStore.post({ appName: "App " + i, appId: "org.tessera.mock.app" + i,
+                                         summary: "Note " + i, body: "Body " + i, iconName: "mail-unread" })
+            const list = findChild(lock, "lockNotifications")
+            tryVerify(function() { return list.interactive }, 3000, "the list scrolls")
+            const y0 = lock.listBottom - 20
+            const top = list.contentY
+            mousePress(root, 196, y0)
+            for (let i = 1; i <= 10; ++i) { mouseMove(root, 196 - i * 6, y0 - i * 15, 20) }
+            mouseRelease(root, 136, y0 - 150, Qt.LeftButton, Qt.NoModifier, 100)
+            verify(list.contentY !== top, "the list moved: " + list.contentY)
+            compare(lock.lift, 0)
+            compare(lock.coverLift, 0)
+            compare(ShellState.lockProgress, 0)
+            verify(!findChild(lock, "unlockGesture").active)
+            verify(ShellState.locked)
+            tryVerify(function() { return !list.moving })
+            list.positionViewAtBeginning()
+            NotificationStore.clear()
+            tryCompare(list, "count", 0)
         }
 
         // ------------------------------------------------------ charging ---

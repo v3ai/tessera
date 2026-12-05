@@ -356,15 +356,20 @@ is no app on that side, and back when it does not rise 24 pt).
 ### 7.4 Tokens to tune on the phone
 
 All in `SheetGesture` (Q_PROPERTYs with these defaults, readable and writable
-from QML as `AppSwitcher.sheet.<name>`) and in `Theme.edge`:
+from QML as `AppSwitcher.sheet.<name>`) and in `Theme.edge`. The five release
+thresholds the lock screen shares (7.5) live in `Theme.edge` and are bound into
+`SheetGesture` by `AppSwitcher.qml`: `Theme.edge.sideCone`,
+`grazeMinDistance`, `grazeMinVelocity`, `flickMinTravel` (-> `homeMinDistance`)
+and `backVelocity`. Tune those in Theme so both gestures move together.
 
 | Token | Default | Raise it to ... / lower it to ... |
 |---|---|---|
-| `sideCone` | 2.0 (63 degrees off vertical) | more angled flicks go home / more of them switch apps |
+| `Theme.edge.sideCone` | 2.0 (63 degrees off vertical) | more angled flicks go home (and graze-unlock) / more of them switch apps |
 | `quickMaxUp` | 50 pt | slow sideways drags higher up still switch / need to stay lower |
 | `quickCommitFraction`, `quickMinOffset`, `quickMinVelocity` | 0.4, 16, 300 | quick switch needs more / less sideways travel or speed |
-| `homeMinVelocity`, `homeMinProjection`, `homeMinDistance` | 100, 120, 24 | home needs a stronger / lighter flick |
-| `grazeMinVelocity`, `grazeMinDistance` | 250, 8 | fewer / more light bezel flicks go home |
+| `homeMinVelocity`, `homeMinProjection`, `Theme.edge.flickMinTravel` | 100, 120, 24 | home needs a stronger / lighter flick (flickMinTravel: also the lock screen's minimum commit travel) |
+| `Theme.edge.grazeMinVelocity`, `Theme.edge.grazeMinDistance` | 250, 8 | fewer / more light bezel flicks go home and unlock |
+| `Theme.edge.backVelocity` | -250 pt/s | how fast a finger must move down at release to go back (home gesture) / to cancel (lock screen) |
 | `switcherMaxSpeed`, `switcherMinDistance` | 100, 110 | the switcher on release without a pause |
 | `pauseMinDistance`, `pauseStillSpeed`, `pauseGentleMs`, `pauseHardStopMs`, `pauseFastSpeed` | 70, 60, 100, 60, 400 | pause detection |
 | `liftGuardMs`, `liftGuardSpeed`, `armedHomeVelocity` | 80, 600, 900 | flicks that stop just before the lift |
@@ -372,3 +377,26 @@ from QML as `AppSwitcher.sheet.<name>`) and in `Theme.edge`:
 | `Theme.edge.lateMinSpeed` | 500 pt/s | late zone: fewer scrolls taken / fewer slow bezel swipes caught |
 | `Theme.edge.lateSideRatio` | 2.75 (70 degrees) | late zone angle |
 | `Theme.edge.bottom` | 30 pt | strip height |
+
+### 7.5 Lock screen: the unlock swipe is a sheet too
+
+The unlock zone of the lock screen (`unlockGesture`: the bottom 128 pt, i.e.
+the 80 pt unlock strip plus the empty wallpaper below the notification list,
+quick buttons and home indicator included) follows the same model.
+Implementation: `UnlockRule` (C++, `modules/lockscreen/src/unlockrule.*`,
+unit tests `tst_unlockrule.cpp`); `LockScreen.qml` feeds it the release.
+
+| Item | Rule |
+|---|---|
+| Capture | a press anywhere in the zone that moves 6 pt in **any** direction is the unlock swipe (`axisLock: false`: before, the 128 pt zone turned the axis lock on, which never claimed strokes more than ~40 degrees off vertical). A press on the flashlight / camera button that does not move stays a tap / press-and-hold on the button; one that moves is the swipe |
+| Follow | the cover (passcode path) or wallpaper and cover ("allowed in" path) follow the stroke's **upward** component 1:1 from the first frame, at any angle; the cover never moves sideways. Below the rest it rubber-bands, as before. No early sideways freeze |
+| Release | unlock (or open the passcode page) when `commits(position, v)`: `v > Theme.edge.backVelocity` (-250), `position >= Theme.edge.flickMinTravel` (24) and `project(position, v) >= 0.2 x height` (170 pt) (lock-swipe-to-passcode.md 2.4); **or** a graze: `d >= Theme.edge.grazeMinDistance` (8), `v >= Theme.edge.grazeMinVelocity` (250), `abs(l) <= Theme.edge.sideCone x d`. Otherwise the cover settles back. `position` is the cover position (a caught flight's start plus `d`), `d`/`l` the stroke since the press |
+| Passcode page | the same rule for a drag that catches the flying cover: a release that does not commit while the page was opening closes it (`closePad`) |
+| Face | any claimed stroke starts the once-per-opening face attempt, sideways starts included |
+| Boundaries | the notification list (scrolling, row swipes) ends where the zone starts and keeps its own drags; the middle zone between the clock and the list (`historyGesture`) is unchanged: up reveals the history, down hides it, a mostly sideways release (`axisCone` 1.2) does neither |
+
+Consequences: a 10-80 degree flick from either corner or the middle unlocks; a
+stroke that starts sideways and curves up unlocks; one that rises a little and
+then runs sideways along the bottom (not moving up at the release, short of a
+fifth of the screen) settles back; a light 8+ pt flick off the bezel unlocks;
+a 7 pt twitch never does.

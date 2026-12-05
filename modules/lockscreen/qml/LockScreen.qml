@@ -61,9 +61,9 @@ Item {
 
     // ---- passcode path tuning (lock-swipe-to-passcode.md 2.3 / 2.4, est., tune on the FP4)
     // Release: commit when the finger is not moving down faster than this (pt/s)...
-    readonly property real commitMinVelocity: -250
+    readonly property real commitMinVelocity: Theme.edge.backVelocity
     // ...has moved at least this far (pt)...
-    readonly property real commitMinTravel: 24
+    readonly property real commitMinTravel: Theme.edge.flickMinTravel
     // ...and the projected travel reaches this fraction of the height (0.2 x 851 = 170 pt).
     readonly property real commitFraction: 0.2
     // The keys take input from this fraction of the cover travel on.
@@ -372,7 +372,6 @@ Item {
         _padExit = false
         _closing = false
         _dragActive = false
-        _sideways = false
         _xfading = false
         padIdle.stop()
         xfade.snapTo(0)
@@ -1138,17 +1137,19 @@ Item {
     }
 
     // ---------------------------------------------------------- gesture ---
-    // Upward drags unlock from the bottom zone (quick controls, home indicator: an EdgeSwipeArea,
-    // so it takes part in the shell's gesture arbitration) and from empty wallpaper above the
-    // content list. A drag that starts on the list belongs to the list (row swipes, scrolling),
-    // and a mostly horizontal drag never lifts anything (axis lock).
+    // The bottom zone (quick controls, home indicator, the wallpaper below the content list: an
+    // EdgeSwipeArea, so it takes part in the shell's gesture arbitration) is a sheet
+    // (gestures-home-bar.md 7.5): a drag that starts there in any direction, at any angle, is the
+    // unlock swipe; the cover follows its upward component 1:1 from the first frame (it only moves
+    // vertically) and only the release decides (UnlockRule: the commit rule or a graze). A drag
+    // that starts on the list belongs to the list (row swipes, scrolling); the empty middle
+    // reveals the history.
     //
     // Which path a drag takes is decided when it starts and holds for the whole drag
     // (lock-swipe 2.8): the passcode path pushes the cover (`coverLift`), the "allowed in" path
     // lifts wallpaper and cover together (`lift`). Travel counts from touch-down, so the point
     // touched stays under the finger.
     property real _base: 0
-    property bool _sideways: false
     property bool _dragActive: false
     property bool _padPath: false
     // The unlock needs the passcode page (sampled at drag start with the path).
@@ -1156,7 +1157,6 @@ Item {
     function _dragStarted(distance: var, lateral: var, history: var): var {
         _checkGrace()
         _dragActive = true
-        _sideways = Math.abs(lateral) > 1.2 * Math.abs(distance)
         _needsPad = padOpen || needsPasscode
         // A cover that is up or on its way (a commit flight, a return) is caught where it is.
         _padPath = _needsPad || Math.abs(coverLift) > 0.5 || _xfading
@@ -1167,16 +1167,15 @@ Item {
             _base = coverSpring.value
             if (!padOpen && Math.abs(_base) < 0.5)
                 _padRescanned = false
-            // The face attempt starts with the swipe, so the page may already know the answer.
-            if (!history && !_sideways)
+            // The face attempt starts with the swipe (any direction), so the page may already know
+            // the answer.
+            if (!history)
                 _rescanOnce()
         } else {
             _base = layerLift.value
         }
     }
     function _dragMoved(distance: var): void {
-        if (_sideways)
-            return
         const raw = _base + distance
         // Pulling up is 1:1; pulling below the resting place rubber-bands.
         const v = raw >= 0 ? raw : -Motion.rubberBand(-raw, root.height * 0.2, 0.55)
@@ -1185,17 +1184,24 @@ Item {
         else
             layerLift.snapTo(v)
     }
-    // Release (both paths, 2.4): momentum, not position. A finger clearly moving down cancels, a
-    // twitch never commits, otherwise the projected travel must reach a fifth of the screen.
-    function _commits(position: var, velocity: var): bool {
-        return velocity > commitMinVelocity && position >= commitMinTravel
-               && Motion.project(position, velocity, 0.998) >= height * commitFraction
+    // Release (both paths, 2.4, gestures-home-bar.md 7.5): momentum, not position, and not the
+    // direction the stroke started in. A finger clearly moving down cancels, a twitch never
+    // commits, otherwise the projected travel must reach a fifth of the screen; a light fast graze
+    // from the bezel commits too (the home gesture's rule). A stroke that ends sideways and low
+    // settles back.
+    UnlockRule {
+        id: unlockRule
+        height: root.height
+        commitMinVelocity: root.commitMinVelocity
+        commitMinTravel: root.commitMinTravel
+        commitFraction: root.commitFraction
+        grazeMinDistance: Theme.edge.grazeMinDistance
+        grazeMinVelocity: Theme.edge.grazeMinVelocity
+        sideCone: Theme.edge.sideCone
     }
-    function _dragReleased(distance: var, velocity: var): void {
-        const sideways = _sideways
-        const commit = !sideways && _commits(_base + distance, velocity)
+    function _dragReleased(distance: var, lateral: var, velocity: var): void {
+        const commit = unlockRule.releases(_base + distance, distance, lateral, velocity)
         const padPath = _padPath
-        _sideways = false
         _dragActive = false
         if (!padPath) {
             if (commit) {
@@ -1216,9 +1222,7 @@ Item {
             _commitPad(velocity)
             return
         }
-        if (padOpen && sideways)
-            _flyCover(height, Motion.snappy)   // a sideways touch only paused the flight
-        else if (padOpen)
+        if (padOpen)
             closePad(velocity)        // a flight caught and let go low: back to the lock screen
         else
             _flyCover(0, Motion.snappy, velocity)
@@ -1235,7 +1239,6 @@ Item {
         }
     }
     function _dragCanceled(): void {
-        _sideways = false
         _dragActive = false
         layerLift.animateTo(0)
         if (padOpen)
@@ -1261,11 +1264,13 @@ Item {
         Accessible.onPressAction: root.requestUnlock(0)
         edge: EdgeSwipeArea.BottomEdge
         thickness: Math.max(root.unlockZone, root.height - root.listBottom)
+        // Any direction (the zone is deeper than the 30 pt strip, which would turn the axis lock on).
+        axisLock: false
         travel: root.travel
         enabled: root._gestureEnabled
         onStarted: root._dragStarted(distance, lateral)
         onMoved: root._dragMoved(distance)
-        onReleased: (velocity) => root._dragReleased(distance, velocity)
+        onReleased: (velocity) => root._dragReleased(distance, lateral, velocity)
         onCanceled: root._dragCanceled()
     }
     // Empty wallpaper between the clock and the top of the content list: an upward drag reveals the
@@ -1300,7 +1305,7 @@ Item {
                     root._dragMoved(distance)
             }
             onReleased: (velocity) => {
-                const sideways = root._sideways
+                const sideways = Math.abs(lateral) > middleSwipe.axisCone * Math.abs(distance)
                 root._dragCanceled()
                 if (sideways)
                     return
