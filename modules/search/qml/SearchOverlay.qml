@@ -311,6 +311,10 @@ Item {
             y: header.y + header.height + Theme.spacing.s
             width: parent.width
             height: parent.height - y - Math.max(kb.value, Theme.safeArea.bottom)
+            // Room above the keyboard once it has risen (not the animated value, so the idle state
+            // does not change shape mid-spring): a short screen shows one row of suggestions.
+            readonly property real settledHeight: parent.height - y - Math.max(ShellState.keyboardHeight, Theme.safeArea.bottom)
+            readonly property bool shortRoom: settledHeight < 320
             contentWidth: width
             contentHeight: column.height + Theme.spacing.xl
             interactive: contentHeight > height
@@ -329,7 +333,7 @@ Item {
                     id: idle
                     objectName: "idleState"
                     readonly property bool present: field.text.trim().length === 0
-                    readonly property var suggestionModel: { SearchEngine.recents; return SearchEngine.suggestions(8) }
+                    readonly property var suggestionModel: { SearchEngine.recents; return SearchEngine.suggestions(flick.shortRoom ? 4 : 8) }
                     width: parent.width
                     height: (idleColumn.height + Theme.spacing.l) * idleAppear.value
                     visible: idleAppear.value > 0.001

@@ -300,6 +300,7 @@ Item {
             compare(Theme.iconSize.dock, 60)
             compare(Theme.grid.columnPitch, 90)
             compare(Theme.grid.rowPitch, 98)
+            compare(Theme.grid.rows, 6)            // the reference keeps its 6 x 4 grid
             compare(Theme.grid.top, 72)
             compare(Theme.grid.firstColumnX, 31.5)
             compare(Theme.grid.widgetOverhang, 4)

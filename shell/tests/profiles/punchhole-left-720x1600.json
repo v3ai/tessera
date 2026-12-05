@@ -1,0 +1,10 @@
+{
+    "name": "punchhole-left-720x1600",
+    "displayName": "Synthetic punch-hole phone",
+    "physicalWidth": 720,
+    "physicalHeight": 1600,
+    "scale": 1.75,
+    "cutout": { "shape": "punchhole", "x": 33, "y": 8, "width": 18, "height": 18 },
+    "statusBarHeight": 44,
+    "notes": "Smoke-test profile (shell.profile_*): 411 x 914 pt with a punch-hole near the top-left corner, where the status bar clock normally sits."
+}

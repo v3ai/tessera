@@ -34,7 +34,7 @@ declare -A STATE=(
 )
 KBSCRIPT='[{"js":"Registry.object(\"slot.keyboard\").previewVisible = true"},{"wait":700}]'
 
-args=(--scale "$SCALE")
+args=(--scale "$SCALE" --show-cutout)
 [ -n "${BACKEND:-}" ] && args+=(--backend "$BACKEND")
 
 mkdir -p "$OUT"

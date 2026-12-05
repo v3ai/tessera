@@ -32,11 +32,20 @@ Item {
 
     height: CCStyle.statusRowHeight
 
+    // A punch-hole near a side edge sits in the band of this row: that side starts after the hole
+    // (centred cutouts, notches and waterdrops, leave both ears roomy and change nothing).
+    readonly property rect cutout: Theme.cutout
+    readonly property bool cutoutLeft: cutout.width > 0 && cutout.x < 76 && cutout.x + cutout.width < Theme.screenWidth / 2
+    readonly property bool cutoutRight: cutout.width > 0 && !cutoutLeft && Theme.screenWidth - cutout.x - cutout.width < 76
+                                        && cutout.x > Theme.screenWidth / 2
+    readonly property real leftInset: cutoutLeft ? Math.max(CCStyle.statusRowInset, cutout.x + cutout.width + 12) : CCStyle.statusRowInset
+    readonly property real rightInset: cutoutRight ? Math.max(CCStyle.statusRowInset, Theme.screenWidth - cutout.x + 12) : CCStyle.statusRowInset
+
     // ------------------------------------------------------------ left ear
     Row {
         id: leftRow
         objectName: "ccStatusLeft"
-        x: CCStyle.statusRowInset
+        x: root.leftInset
         anchors.verticalCenter: parent.verticalCenter
         spacing: CCStyle.statusRowGap
 
@@ -130,7 +139,7 @@ Item {
         id: rightRow
         objectName: "ccStatusRight"
         anchors.right: parent.right
-        anchors.rightMargin: CCStyle.statusRowInset
+        anchors.rightMargin: root.rightInset
         anchors.verticalCenter: parent.verticalCenter
         spacing: CCStyle.statusRowGap
 

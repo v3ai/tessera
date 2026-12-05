@@ -82,10 +82,13 @@ Item {
     readonly property real notificationsTop: pile.visible ? pile.y : (notifications.visible ? notifications.y : listBottom)
 
     // ---- layout grid (spec lockscreen.md 3.1, FP4 points)
-    readonly property real dateTop: 76
-    readonly property real clockTop: 98
+    // On a screen shorter than 760 pt (the reference is 851) the date/clock block rides up to 20 pt
+    // higher, so the notifications and the media card get the room back.
+    readonly property real blockShift: Math.round(Motion.clamp((760 - height) / 6, 0, 20))
+    readonly property real dateTop: 76 - blockShift
+    readonly property real clockTop: 98 - blockShift
     // The clock block ends here; the content may grow up to `freeTop` (24 pt below it).
-    readonly property real clockBottom: 190
+    readonly property real clockBottom: 190 - blockShift
     readonly property real freeTop: clockBottom + 24
     // 108 pt clock (Theme.lockClock is 96 pt: local token, see docs/core-requests/lockscreen.md).
     readonly property font clockFont: Qt.font({ family: Theme.lockClock.family, pixelSize: 108,
