@@ -14,11 +14,6 @@
 .pragma library
 
 var COLS = 4
-var ROWS = 6                   // rows per page: the screen decides (setRows), 6 on the reference
-
-// Rows of the page grid (4..6): Theme.grid.rows, set by HomeLayoutModel before a layout is packed.
-// Never below 4, the height of a large widget, or it could not be placed on any page.
-function setRows(n) { ROWS = Math.max(4, Math.min(6, Math.floor(n) || 6)) }
 var DOCK_MAX = 4
 var FOLDER_PAGE = 9            // apps per folder page (3 x 3)
 var FOLDER_PAGES = 15
@@ -38,9 +33,12 @@ function spanOf(item) {
 }
 
 // First-fit packing. Returns { slots: [{item, col, row, w, h}], overflow: [item] }.
-// rows: grid height in cells (default ROWS; the Today page packs without a limit).
+// rows: grid height in cells (default pack.rows; the Today page packs without a limit).
+// pack.rows is the page grid height of this screen (4..6, 6 on the reference): HomeLayoutModel
+// sets it from Theme.grid.rows before any layout is packed. Never below 4, the height of a
+// large widget, or that widget could not be placed on any page.
 function pack(items, rows) {
-    var nRows = rows === undefined ? ROWS : rows
+    var nRows = rows === undefined ? pack.rows : rows
     var used = []
     for (var r = 0; r < nRows; ++r) used.push([false, false, false, false])
     var slots = [], overflow = []
@@ -64,6 +62,8 @@ function pack(items, rows) {
     }
     return { slots: slots, overflow: overflow }
 }
+
+pack.rows = 6
 
 // Spill overflow to following pages, drop empty pages (keepEmpty: page index to keep), >= 1 page.
 function normalize(l, keepEmpty) {

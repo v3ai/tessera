@@ -1876,10 +1876,10 @@ Item {
         // A short screen has fewer rows per page: pages spill earlier, widgets still fit (>= 4 rows),
         // and a layout saved on a taller screen is re-flowed without losing an item.
         function test_fewerRowsPerPage() {
-            const rows0 = L.ROWS
+            const rows0 = L.pack.rows
             try {
-                L.setRows(4)
-                compare(L.ROWS, 4)
+                L.pack.rows = 4
+                compare(L.pack.rows, 4)
                 const items = []
                 for (let i = 0; i < 20; ++i) items.push(L.appItem("a" + i))
                 const r = L.pack(items)
@@ -1892,12 +1892,8 @@ Item {
                 compare(n.pages.length, 2)
                 compare(n.pages[0].length, 16)
                 compare(n.pages[1].length, 4)
-                L.setRows(2)                                     // never below the large widget's height
-                compare(L.ROWS, 4)
-                L.setRows(9)
-                compare(L.ROWS, 6)
             } finally {
-                L.setRows(rows0)
+                L.pack.rows = rows0
             }
         }
 
