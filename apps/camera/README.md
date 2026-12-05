@@ -288,9 +288,10 @@ IMX576 (CSIPHY 3). They work as: sensor driver + CAMSS for SM6350/SM7225 + CCI i
 libcamera's `simple` pipeline handler with the software ISP on top, then `libcamerasrc` (this app),
 libcamera directly (`tessera-faced`) or PipeWire.
 
-**The postmarketOS packages the image is built from already carry all of it; Tessera ships no
-kernel and no libcamera of its own.** (An earlier version of this note said the kernel support was
-missing. It is missing in *mainline*; the device kernel is the FP4 mainlining tree itself.)
+**The kernel comes from postmarketOS as is; libcamera is pmaports' 0.8.0 rebuilt with two
+Tessera patches and two tuning files** (`packaging/pmos/libcamera/`, below). (An earlier version of
+this note said the kernel support was missing. It is missing in *mainline*; the device kernel is
+the FP4 mainlining tree itself.)
 
 * Kernel: `device-fairphone-fp4` depends on `linux-postmarketos-qcom-sm6350`, built from
   https://github.com/sm6350-mainline/linux (tag `v7.3.0-sm6350` for 7.3.0-r0), the tree of the
@@ -306,23 +307,35 @@ missing. It is missing in *mainline*; the device kernel is the FP4 mainlining tr
 * libcamera: pmaports carries `libcamera` 0.8.0 (`pkgver` 99990.8.0) with two software-ISP
   patches (output size limits in tuning files, quad-Bayer layouts). `qcom-camss` is in the simple
   pipeline handler's device list; the software ISP runs on the GPU (EGL) when it can and on the
-  CPU otherwise. There is no sensor helper, static properties entry or tuning file for imx582 /
-  imx576: libcamera warns, uses `uncalibrated.yaml` (auto black level, AWB, AGC; no colour
-  matrix) and steps the gain as a plain code. Usable, untuned.
-* **Green picture (reported on 0.6.0, not yet confirmed on the device).** The most likely cause
-  is that untuned software ISP: libcamera has no `CameraSensorHelper` for imx582 / imx576 (the list
-  in `src/ipa/libipa/camera_sensor_helper.cpp` has imx214 ... imx708 but neither), so the black
-  level and gain model are guessed, and `uncalibrated.yaml` has no colour matrix; libcamera's
-  own developers see "a heavy green tint" with it on other sensors (OV2740,
-  https://patchwork.libcamera.org/api/patches/26239/comments/; background in the FOSDEM 2026 talk
-  "Raw to Real and Green to Great", https://fosdem.org/2026/schedule/event/libcamera-tuning). Fixing
-  it needs a tuning file (black level, CCM) for imx582 / imx576 and sensor helpers upstream or in
-  pmaports; this app cannot make that up without the device (a guessed matrix would only move the
-  cast). Other causes the app side could have are handled: frame strides from `GstVideoMeta`,
-  the colour matrix from the caps. A missing IPA module gives the same symptom, which is what the
-  diagnostics above separate. Tuning-file lookup, from libcamera's `ipa_proxy.cpp`:
-  `LIBCAMERA_SIMPLE_TUNING_FILE`, then `/etc/libcamera/ipa/simple/<sensor>.yaml`, then
-  `/usr/share/libcamera/ipa/simple/`, then `uncalibrated.yaml`.
+  CPU otherwise (`EGL not available, falling back to CPU debayer` in the log). Its IPA module is
+  called **`softisp`** in 0.8 (it was `simple` up to 0.7). libcamera 0.8 has no sensor helper,
+  static properties entry or tuning file for imx582 / imx576, upstream or in pmaports; Tessera adds
+  them ("Tuning the software ISP" below).
+* **Dark, green start that slowly gets better (0.6.0 to 0.7.0).** Read against the libcamera 0.8
+  sources, the phone log explains it:
+  * `Failed to create camera sensor helper for imx582`: without a helper the IPA uses its fallback
+    AGC (`AgcMSV`), which treats the gain *code* as the gain and moves at most 10% per frame from
+    the driver's default exposure at minimum gain, and it guesses the black level from the darkest
+    2% of each histogram (shadows crushed and tinted when nothing in the scene is black). At a few
+    frames per second that is seconds of a dark picture creeping brighter.
+  * `Failed to parse 'colourGains' parameter` is only a warning: grey-world AWB does run. But with
+    no gain curve it starts at red = blue gain 1.0, the raw sensor colour, which is strongly green,
+    and closes 20% of the gap per frame. That is the green first second or more.
+  * `uncalibrated.yaml` has no colour matrix: colours stay flat (the Sony colour filters overlap)
+    even after AWB has settled.
+  * `No static properties available for 'imx582'`: libcamera then assumes a gain delay of 1 frame,
+    while these drivers apply exposure and gain together, 2 frames later; the AGC misreads its own
+    steps and can overshoot.
+  * `The sensor kernel driver needs to be fixed` / `Unable to get rectangle 0 on pad 0/0`: the
+    drivers have no crop-bounds selection, so libcamera uses the whole frame. Harmless here; a
+    kernel fix.
+
+  The app side was checked as well: frame strides come from `GstVideoMeta`, the colour matrix from
+  the caps. A missing IPA module gives the same green symptom, which "Diagnosing on the phone"
+  separates. Background: libcamera's developers see "a heavy green tint" with `uncalibrated.yaml`
+  on other sensors (OV2740, https://patchwork.libcamera.org/api/patches/26239/comments/), and the
+  FOSDEM 2026 talk "Raw to Real and Green to Great"
+  (https://fosdem.org/2026/schedule/event/libcamera-tuning) explains why raw colour is green.
 * **"Internal data stream error"** is GStreamer's wording for a failed source element (here
   libcamerasrc not negotiating or the camera stopping); the screen now says what happened in plain
   words and the log has the element, domain, code and debug string.
@@ -330,9 +343,10 @@ missing. It is missing in *mainline*; the device kernel is the FP4 mainlining tr
   turned, fixed in `tessera-faced` since), and this app got as far as libcamera's stream errors
   in 0.2.1. So sensors, CAMSS and the software ISP do run on the shipped kernel. What has not
   been seen on the phone yet is this app's viewfinder with the changes below.
-* What Tessera adds: the packages (`libcamera`, `-ipa`, `-gstreamer`, `-tools`,
-  `pipewire-spa-libcamera`, GStreamer plugins and tools), the user in `video`, and `/dev/udmabuf`
-  for the session user (`70-tessera.rules`; the software ISP allocates its buffers there).
+* What Tessera adds: its libcamera build (below), the packages (`libcamera`, `-ipa`, `-gstreamer`,
+  `-tools`, `pipewire-spa-libcamera`, GStreamer plugins and tools), the user in `video`, and
+  `/dev/udmabuf` for the session user (`70-tessera.rules`; the software ISP allocates its buffers
+  there).
 
 What follows from the software ISP for this app:
 
@@ -346,7 +360,7 @@ What follows from the software ISP for this app:
   two cameras on one side, the first by name: `.../i2c-bus@0/camera@1a` (main) before
   `.../i2c-bus@1/camera@1a` (ultra-wide). `TESSERA_CAMERA_BACK=i2c-bus@1` shows the ultra-wide;
   there is no lens switch in the UI yet.
-* No autofocus, flash, exposure control or hardware zoom; colours are untuned.
+* No autofocus, flash, exposure control or hardware zoom; colours are not calibrated yet (below).
 
 Sources: https://lwn.net/Articles/1043258/ (CAMSS SM6350 series) ,
 https://patchew.org/linux/20260213-sm6350-camss-v3-0-30a845b0b7cc@fairphone.com ,
@@ -356,6 +370,109 @@ https://fosdem.org/2026/events/attachments/ZNAAZX-mainline_kernel_for_fairphones
 the kernel config, device tree and driver sources named above were read from pmaports and the
 `v7.3.0-sm6350` tag, the modules and device tree from the built `linux-postmarketos-qcom-sm6350`
 package, libcamera from the v0.8.0 sources with the pmaports patches.
+
+### Tuning the software ISP (Tessera's libcamera build)
+
+`packaging/pmos/libcamera/` is pmaports' `temp/libcamera` package (99990.8.0, its two patches and
+ten phone tuning files) plus, marked `Tessera:` in the APKBUILD:
+
+* `0003-libcamera-camera_sensor_properties-Add-IMX576-and-IM.patch`: static properties for both
+  sensors: 0.8 µm pixels, no test patterns, sensor delays exposure 2 / gain 2 / blanking 3 frames
+  (the drivers write exposure, gain and frame length in one grouped hold, as the IMX477 / IMX519 do).
+* `0004-ipa-libipa-camera_sensor_helper-Add-IMX576-and-IMX58.patch`: camera sensor helpers:
+  analogue gain = 1024 / (1024 - code) (the drivers' code range 0..978 is exactly that curve's
+  x1..x22.26), black level 64 at 10 bits. With a helper the IPA uses libipa's mean-luminance AGC,
+  which computes the exposure it needs and converges in a few frames, instead of the 10%-per-frame
+  fallback. Both patches are written for upstream libcamera (they need the sender's
+  `Signed-off-by:`); an earlier upstream attempt for the IMX582 (patchwork series 6099, August 2026)
+  stalled in review and is not merged in 0.9.
+* `imx582.yaml`, `imx576.yaml`: tuning files, installed by `libcamera-ipa` to
+  `/usr/share/libcamera/ipa/softisp/`, where pmaports puts its phone tuning files. Inside the
+  libcamera package no other package can own the same path; a separate package would fail to
+  install the day pmaports ships an `imx582.yaml` of its own, and `/etc/libcamera/ipa/softisp/` is
+  kept for local overrides. `pkgrel` is pmaports' + 100 so this build wins in the local repo;
+  `build-local.sh` builds it (only when that version is not built yet: bump `pkgrel` after a
+  change) and warns when pmaports' libcamera version moves on. The aarch64 build was checked
+  (`pmbootstrap build --arch aarch64 libcamera`: the IPA and `libcamera.so` contain both helpers and
+  properties entries, `libcamera-ipa` the two files). ctest `packaging.libcamera_tuning` parses both
+  files with the rules libcamera 0.8 applies and checks the patches and checksums.
+
+Lookup order for tuning files in libcamera 0.8 (`ipa_proxy.cpp`), first hit wins:
+`LIBCAMERA_SOFTISP_TUNING_FILE=<file>`, `$LIBCAMERA_IPA_CONFIG_PATH/softisp/<sensor>.yaml`,
+`/etc/libcamera/ipa/softisp/<sensor>.yaml`, `/usr/share/libcamera/ipa/softisp/<sensor>.yaml`, then
+the same for `uncalibrated.yaml`. (`LIBCAMERA_SIMPLE_TUNING_FILE` and `.../ipa/simple/` are the
+names from libcamera 0.7 and earlier and do nothing on 0.8.)
+
+What is in the tuning files, and how sure each value is:
+
+| Value | Setting | Source | Confidence |
+|---|---|---|---|
+| Black level | `blackLevel: 4096` (64 at 10 bits; the soft ISP uses 16 at 8 bits) | Sony pedestal; the drivers leave it at the default; same as the upstream attempt | high; measure (A below) |
+| Gain model | helper, 1024 / (1024 - code) | drivers' 0..978 range = Sony curve to x22.26, same as IMX477 | high for the shape; measure (B) |
+| AWB | grey world (unchanged), `colourGains` at 2800 / 4000 / 5000 / 6500 K | mean of four *measured* Sony modules in libcamera's Raspberry Pi tuning files (imx708, imx708_wide, imx519, imx378), **not these sensors** | start values only (about 15%): they set the first frames (libcamera starts at 5000 K: red 2.12, blue 1.69 instead of 1.0, 1.0) and manual colour temperatures; grey world takes over from the first statistics |
+| CCM | 2850 K and 5800 K, diagonal about 1.25-1.4 | half way between identity and the mean of the same four measured matrices; rows sum to 1, so greys stay grey | **guessed, deliberately mild**: more saturation than none, small hue errors possible; replace with a measured one (D). Free on the GPU path; on the CPU fallback a CCM picks a slower debayer loop |
+| AGC | mean-luminance, `relativeLuminanceTarget: 0.16` (libipa's default) | libcamera default, written out to be tunable | fine; it starts from the driver's default exposure (0x648 lines) at x1 |
+| Lens shading | none | | not needed for colour first (E) |
+
+Still guessed or broken elsewhere: the drivers' line/frame timing (`hblank`, `vblank`, pixel rate are
+marked FIXME in both drivers, and the frame length the driver writes overrides the mode table's),
+so libcamera's exposure *times* and frame-duration limits are off by a constant factor (the AGC loop
+still converges; only reported times are wrong); the 0.8 AGC does not stretch the frame for long
+exposures, so low light is limited to about one frame time and up to x22 gain. Main and ultra-wide
+share `imx582.yaml` (libcamera picks the file by sensor model only).
+
+**Check on the phone** (Camera app closed). Package and files:
+
+```sh
+apk info -v | grep -E '^libcamera(-ipa)?-[0-9]'      # libcamera-99990.8.0-r101, libcamera-ipa-99990.8.0-r101
+ls /usr/share/libcamera/ipa/softisp/imx576.yaml /usr/share/libcamera/ipa/softisp/imx582.yaml
+LIBCAMERA_LOG_LEVELS='*:INFO' cam -c1 --capture=40 --metadata 2>&1 \
+  | grep -E 'tuning file|sensor helper|static properties|colourGains|offsets|ColourGains|AnalogueGain|ExposureTime|SensorBlackLevels' | head -60
+```
+
+Expected: `INFO IPAProxy ipa_proxy.cpp:184 Using tuning file /usr/share/libcamera/ipa/softisp/imx582.yaml`
+(and `imx576.yaml` for the front camera, `cam -c<n>` per `cam -l`); **no** `Failed to create camera
+sensor helper`, `No static properties available`, `Failed to parse 'colourGains'` or `'offsets'`
+lines; per frame `SensorBlackLevels = [ 4096, 4096, 4096, 4096 ]`; `ColourGains` starting near
+`[ 2.12, 1.69 ]` (not `[ 1.0, 1.0 ]`) and then following the scene; `AnalogueGain` / `ExposureTime`
+settling within about 10 frames instead of creeping for dozens, and the app's viewfinder starting
+neither green nor dark. Before this build the same
+command printed the `Failed to create camera sensor helper` / `falling back to 'uncalibrated.yaml'` /
+`colourGains` lines from the bug report.
+
+**Calibration plan** (agent C's kit; details and file formats in the kit). All with `cam` and the
+Camera app closed, per camera; raw frames with `--stream role=raw --file=/tmp/x-#.raw` (note the
+format and stride `cam` prints, e.g. `SRGGB10_CSI2P`), manual settings with `--script s.yaml`
+(`frames: [ { 0: { AeEnable: false, ExposureTime: 10000, AnalogueGain: 1.0 } } ]`), `--metadata`
+for what the IPA did:
+
+* **A. Black level**: lens fully covered (tape and a dark box), 10 ms, gain 1 and gain 8, 10 raw
+  frames each. Expect 64 ± 1 DN per Bayer channel; otherwise `blackLevel` = mean × 64.
+* **B. Gain curve**: an evenly lit grey target, fixed exposure, `AnalogueGain` 1, 2, 4, 8, 16:
+  (mean - 64) must scale with the gain within 5%.
+* **C. White points** (`colourGains`): an 18% grey card (not paper: optical brighteners) filling the
+  middle third under shade/overcast (about 6500 K), direct sun (5000-5500 K), a neutral LED or
+  fluorescent (about 4000 K) and a warm bulb (2700-3000 K), with the colour temperature written
+  down (a cheap CCT meter or the bulb's rating). From the black-subtracted centre: gains =
+  (G/R, G/B) per temperature.
+* **D. Colour matrix**: a 24-patch colour chart filling about a third of the frame, evenly lit,
+  light source out of frame, at least about 2800 K and 6500 K (better also 4000 K), raw frames
+  not clipping. Converted to DNG on the laptop as `<name>_<ct>k_<lux>l.dng` (this `cam` has no DNG
+  writer) and fed to libcamera's `utils/tuning` (libtuning's CCM module; its `ccms` output is the
+  format the soft ISP reads). Main and ultra-wide separately: if they differ much, the ultra-wide
+  needs its own file through `LIBCAMERA_SOFTISP_TUNING_FILE` until libcamera can tell them apart.
+* **E. Lens shading** (later): a flat white diffuser over the lens at two colour temperatures,
+  for the soft ISP's `Lsc`.
+
+Measured values replace the guessed ones in `packaging/pmos/libcamera/*.yaml` (then bump `pkgrel`
+and regenerate the APKBUILD's `sha512sums`; ctest `packaging.libcamera_tuning` checks both).
+Sources for this part: libcamera v0.8.0 (`src/ipa/softisp/`, `src/ipa/libipa/{agc,agc_msv,agc_mean_luminance,awb,awb_grey,ccm,camera_sensor_helper}.cpp`,
+`src/libcamera/ipa_proxy.cpp`, `src/libcamera/sensor/camera_sensor_properties.cpp`,
+`src/ipa/rpi/vc4/data/*.json`); the drivers `drivers/media/i2c/imx582.c` / `imx576.c` at
+https://github.com/sm6350-mainline/linux/tree/v7.3.0-sm6350; the earlier upstream attempt
+https://patchwork.libcamera.org/patch/27539/ , /27540/ , /27541/ ; the IMX576 driver review
+(datasheet not public) https://lkml.rescloud.iu.edu/2606.2/08695.html ; no published IMX582 /
+IMX576 colour data was found.
 
 ### Camera check (on the phone)
 

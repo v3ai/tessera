@@ -451,17 +451,31 @@ To undo a change: `systemctl edit tinydm` (empty `ExecStartPost=` / `CPUWeight=`
 `/etc/systemd/journald.conf.d/50-tessera.conf`; files in `/etc` replace same-named ones in
 `/usr/lib`.
 
-## Camera (Fairphone 4): no kernel or libcamera package of our own
+## Camera (Fairphone 4): the stock kernel, our libcamera build
 
 The FP4 cameras need CAMSS for SM6350, the CCI controller, the IMX582 / IMX576 sensor drivers and
 their device tree nodes, none of which is complete in mainline Linux. All of it is in
 `linux-postmarketos-qcom-sm6350` (pmaports `device/community`, built from
 github.com/sm6350-mainline/linux, tag `v7.3.0-sm6350` for 7.3.0-r0), which `device-fairphone-fp4`
-depends on, and pmaports' `temp/libcamera` (0.8.0 with software-ISP patches) has the userspace
-side. So the image gets the camera stack from the stock device package; a kernel of our own would
-be a copy of that tree to keep in step by hand, with `deviceinfo_flash_kernel_on_update` flashing
-whichever of the two apk prefers. Details and sources: apps/camera/README.md ("Fairphone 4: the
-camera stack").
+depends on. So the image gets the kernel side from the stock device package; a kernel of our own
+would be a copy of that tree to keep in step by hand, with `deviceinfo_flash_kernel_on_update`
+flashing whichever of the two apk prefers.
+
+libcamera is pmaports' `temp/libcamera` (0.8.0 with software-ISP patches) rebuilt from
+`libcamera/`: the same APKBUILD, patches and tuning files plus camera sensor helpers and static
+properties for the IMX576 / IMX582 (`0003`, `0004`, written for upstream) and software ISP tuning
+files `imx576.yaml` / `imx582.yaml` (installed by `libcamera-ipa` to
+`/usr/share/libcamera/ipa/softisp/`). Without them the picture starts dark and green and takes
+seconds to settle. `pkgrel` is pmaports' + 100, so the local build wins; when pmaports updates
+libcamera, copy its APKBUILD again and re-add the lines marked `Tessera:` (`build-local.sh` warns
+when the versions differ). `build-local.sh` puts it in place of pmaports' `temp/libcamera` in the
+aports checkout (`git -C "$(pmbootstrap config aports)" checkout -- temp/libcamera` restores
+theirs) and builds it before `tessera`, only when that version is not built yet: bump `pkgrel`
+after changing a patch or tuning file (or `TESSERA_LIBCAMERA_FORCE=1`). Its `sha512sums` are
+committed; ctest `packaging.libcamera_tuning` checks them, the patches and the tuning files.
+Cross-compiled with crossdirect it builds in a few minutes. Details, the values and how sure each
+one is, the phone check and the calibration plan: apps/camera/README.md ("Fairphone 4: the camera
+stack", "Tuning the software ISP").
 
 What guards it:
 
@@ -536,9 +550,10 @@ packaging/pmos/build-local.sh my-branch
 packaging/pmos/build-local.sh --no-build   # only stage + checksum
 ```
 
-The script creates `tessera-<pkgver>.tar.gz`, stages both APKBUILDs in
-`$(pmbootstrap config aports)/temp/`, runs `pmbootstrap checksum` and
-`pmbootstrap build --arch aarch64 --force`. `check()` runs the ctest suite
+The script creates `tessera-<pkgver>.tar.gz`, stages the APKBUILDs in
+`$(pmbootstrap config aports)/temp/` (and our `libcamera` over pmaports' one, see "Camera"),
+runs `pmbootstrap checksum`, builds `libcamera` when needed and then
+`pmbootstrap build --arch aarch64 --force` for the Tessera packages. `check()` runs the ctest suite
 under QEMU user-mode emulation (`TESSERA_TEST_TIMEOUT_SCALE=4`, `-LE timing`,
 `LANG=en_US.UTF-8`; see "Tests on aarch64"). The build is native-under-QEMU (`options="!pmb:crossdirect"`)
 because the cross gcc cannot load `liblto_plugin.so`; expect ~10-15 minutes.
