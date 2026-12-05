@@ -68,12 +68,22 @@ Page {
         ListSection {
             header: "Effects"
             footer: "Efficient is smoother on phones. Full looks slightly richer."
+                    + (KitDevice.hasAccelerometer ? " Parallax moves the wallpaper a little as you tilt the phone; it uses the motion sensor."
+                                                  : " This phone has no motion sensor, so the wallpaper cannot follow its tilt.")
             ListRow {
                 objectName: "blurQualityRow"
                 title: "Blur Quality"
                 value: page.blurQuality === "full" ? "Full" : "Efficient"
                 chevron: true
                 onClicked: page.stack.push(Qt.resolvedUrl("BlurQualityPage.qml"))
+            }
+            ListRow {
+                objectName: "parallaxRow"
+                title: "Wallpaper Parallax"
+                showSwitch: true
+                enabled: KitDevice.hasAccelerometer
+                checked: KitDevice.hasAccelerometer && PrefsStore.value("display.parallax", true, PrefsStore.revision)
+                onToggled: (on) => PrefsStore.setValue("display.parallax", on)
             }
         }
 

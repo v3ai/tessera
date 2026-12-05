@@ -1059,6 +1059,77 @@ TestCase {
         compare(PrefsStore.shellBool("lowPowerMode"), false)
     }
 
+    // Keep Apps Ready: the tier's default shows until the user chooses; the choice then wins.
+    function test_batteryKeepAppsReadyFollowsTierDefault() {
+        KitDevice.tier = "minimal"
+        PrefsStore.remove("apps.prewarm")
+        start()
+        const p = open("battery")
+        verify(findChild(p, "appsPrewarm"))
+        compare(sw(p, "appsPrewarm").checked, false, "minimal tier: off by default")
+        tapSwitch(p, "appsPrewarm")
+        compare(PrefsStore.value("apps.prewarm"), true)
+        compare(sw(p, "appsPrewarm").checked, true)
+        tapSwitch(p, "appsPrewarm")
+        compare(PrefsStore.value("apps.prewarm"), false)
+        PrefsStore.remove("apps.prewarm")
+        KitDevice.tier = "full"
+        start()
+        const q = open("battery")
+        compare(sw(q, "appsPrewarm").checked, true, "full tier: on by default")
+    }
+
+    function test_displayParallaxSwitchFollowsTierDefault() {
+        KitDevice.tier = "lite"
+        PrefsStore.remove("display.parallax")
+        start()
+        const p = open("display")
+        compare(findChild(p, "parallaxRow").enabled, true)
+        compare(sw(p, "parallaxRow").checked, false, "lite tier: off by default")
+        tapSwitch(p, "parallaxRow")
+        compare(PrefsStore.value("display.parallax"), true)
+        tapSwitch(p, "parallaxRow")
+        compare(PrefsStore.value("display.parallax"), false)
+        PrefsStore.remove("display.parallax")
+        KitDevice.tier = "full"
+    }
+
+    // About > Device: the facts of the phone and a plain-text report for bug reports.
+    function test_aboutDevicePageAndCopiedReport() {
+        KitDevice.setInfo({ profile: "vendor-board", profileSource: "compatible", tierReason: "gpu mid, 3000 MiB",
+                            gpu: "Mali-G52", gpuClass: "mid", ramMb: 3000, cpus: 8, bigCores: "6-7" })
+        start()
+        const g = open("general")
+        mouseClick(findChild(g, "row-about"))
+        tryCompare(nav, "depth", 3, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const a = nav.currentPage
+        mouseClick(findChild(a, "deviceRow"))
+        tryCompare(nav, "depth", 4, 3000)
+        tryCompare(nav, "progress", 1, 3000)
+        const d = nav.currentPage
+        compare(d.objectName, "devicePage")
+        compare(findChild(findChild(d, "profileRow"), "rowValue").text, "vendor-board (compatible)")
+        verify(findChild(d, "tierWhyRow").text.indexOf("Tier full: probe: gpu mid, 3000 MiB.") === 0, findChild(d, "tierWhyRow").text)
+        compare(findChild(findChild(d, "gpuRow"), "rowValue").text, "Mali-G52")
+        compare(findChild(findChild(d, "ramRow"), "rowValue").text, "3000 MiB")
+        compare(findChild(findChild(d, "bigCoresRow"), "rowValue").text, "6-7")
+        compare(findChild(findChild(d, "cap-camera"), "rowValue").text, "Present")
+        KitClipboard.text = ""
+        findChild(d, "copyReport").clicked()   // below the fold on a 807 pt screen
+        const report = KitClipboard.text
+        verify(report.indexOf("Vera ") === 0, report)
+        verify(report.indexOf("Profile: vendor-board (compatible)") >= 0, report)
+        verify(report.indexOf("Tier: full (probe: gpu mid, 3000 MiB)") >= 0, report)
+        verify(report.indexOf("GPU: Mali-G52 (class mid)") >= 0, report)
+        verify(report.indexOf("RAM: 3000 MiB") >= 0, report)
+        verify(report.indexOf("Big cores: 6-7") >= 0, report)
+        verify(report.indexOf("Missing: none") >= 0, report)
+        verify(report.indexOf("TS0000000042") < 0, "no serial number")
+        compare(findChild(findChild(d, "copyReport"), "buttonLabel").text, "Copied")
+        KitDevice.setInfo({})
+    }
+
     // ------------------------------------------------------------------ General
 
     function test_generalAboutValues() {

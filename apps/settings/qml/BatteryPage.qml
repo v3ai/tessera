@@ -69,6 +69,17 @@ Page {
         }
 
         ListSection {
+            footer: "Keeps a blank app process waiting so apps open faster. It uses some memory and a little battery; turn it off on a phone that runs low on memory."
+            ListRow {
+                objectName: "appsPrewarm"
+                title: "Keep Apps Ready"
+                showSwitch: true
+                checked: PrefsStore.value("apps.prewarm", true, PrefsStore.revision)
+                onToggled: (on) => { PrefsStore.setValue("apps.prewarm", on); KitHaptics.selection() }
+            }
+        }
+
+        ListSection {
             header: "Last 24 hours"
             footer: "Per-app battery usage will appear here once the system reports it."
             Item {
