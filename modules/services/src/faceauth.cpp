@@ -5,6 +5,7 @@
 #include "authstate.h"
 #include "dbussignal.h"
 #include "display.h"
+#include "livesettings.h"
 #include "passcodeauth.h"
 #include "registry.h"
 #include "session.h"
@@ -585,13 +586,13 @@ void FaceAuth::mockScan()
     }
 }
 
-FaceAuth::EngineAction FaceAuth::wakeAction(bool enabled, bool haveInfo, bool enrolled)
+FaceAuth::EngineAction FaceAuth::wakeAction(bool enabled, bool haveInfo, bool enrolled, bool prewarm)
 {
     if (!enabled)
         return EngineNothing;
     if (!haveInfo)
         return EngineGetInfo;
-    return enrolled ? EnginePrepare : EngineNothing;
+    return enrolled && prewarm ? EnginePrepare : EngineNothing;
 }
 
 void FaceAuth::onLockedChanged()
@@ -605,7 +606,7 @@ void FaceAuth::onLockedChanged()
         // Enabled and the cached info says enrolled: Prepare (its Prepared signal refreshes the info).
         // Enabled with no info yet: ask once.
         if (m_backend == QLatin1String("engine")) {
-            switch (wakeAction(enabled(), !m_info.isEmpty(), enrolled())) {
+            switch (wakeAction(enabled(), !m_info.isEmpty(), enrolled(), LiveSettings::instance()->facePrewarm())) {
             case EngineNothing: break;
             case EngineGetInfo: refreshInfo(); break;
             case EnginePrepare: callEngine(QStringLiteral("Prepare")); break;

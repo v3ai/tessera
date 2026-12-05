@@ -150,6 +150,8 @@ public:
     const App *find(const QString &appId) const;
     // Environment for child processes.
     static QStringList childEnvironment();
+    // TESSERA_TIER, TESSERA_CAPS and TESSERA_DEVICE_MODEL for apps (part of childEnvironment()).
+    static QStringList deviceEnvironment();
     // childEnvironment() plus, for an edge-to-edge app (isEdgeToEdge), TESSERA_SAFE_AREA="t,r,b,l":
     // the safe-area insets of a full-screen window in the client's own units (surface units,
     // AppWindowModel.safeAreaInsets). startCommand() starts an app with this.

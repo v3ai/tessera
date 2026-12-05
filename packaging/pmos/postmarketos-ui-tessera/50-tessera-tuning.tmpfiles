@@ -3,8 +3,9 @@
 # See packaging/pmos/README.md, "Device tuning".
 #
 # Transparent huge pages only for memory that asks for them (madvise), as on
-# most distributions. The FP4 kernel is built with "always": every large
+# most distributions. Some kernels (the FP4's) are built with "always": every large
 # anonymous mapping of the shell and of each app is backed by 2 MB pages,
 # which are zeroed in one go on the first touch (a stall on the A55 cores
 # while an app starts) and inflate every process' resident memory.
+# ("-": a kernel without THP has no such file; that is not an error.)
 w- /sys/kernel/mm/transparent_hugepage/enabled - - - - madvise

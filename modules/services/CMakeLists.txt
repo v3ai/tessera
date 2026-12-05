@@ -148,9 +148,11 @@ if(OpenCV_FOUND AND TESSERA_LIBCAMERA_FOUND)
     add_executable(tessera-faced
         faced/main.cpp
         faced/camera_libcamera.cpp faced/camera_libcamera.h
-        faced/model_opencv.cpp faced/model_opencv.h)
+        faced/model_opencv.cpp faced/model_opencv.h
+        # big-core pinning: the cpufreq cluster probe of core (Qt Core only; faced does not link core)
+        "${CMAKE_SOURCE_DIR}/modules/core/src/cputopology.cpp")
     target_link_libraries(tessera-faced PRIVATE tessera_facecore ${OpenCV_LIBS} PkgConfig::TESSERA_LIBCAMERA)
-    target_include_directories(tessera-faced PRIVATE ${OpenCV_INCLUDE_DIRS})
+    target_include_directories(tessera-faced PRIVATE ${OpenCV_INCLUDE_DIRS} "${CMAKE_SOURCE_DIR}/modules/core/src")
     # libcamera's headers use `signals` as an identifier.
     target_compile_definitions(tessera-faced PRIVATE QT_NO_KEYWORDS
         TESSERA_FACE_MODELS_DIR="${CMAKE_INSTALL_FULL_DATADIR}/tessera/face")

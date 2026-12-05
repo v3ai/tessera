@@ -3,6 +3,7 @@
 
 #include "appprewarmer.h"
 #include "appwindowmodel.h"
+#include "devicecapabilities.h"
 #include "imageprovider.h"
 #include "launchguard.h"
 #include "launchsnapshots.h"
@@ -17,6 +18,8 @@
 #include <QFile>
 #include <QJSEngine>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLoggingCategory>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -662,7 +665,39 @@ QStringList AppModel::childEnvironment()
     env.insert(QStringLiteral("TESSERA_SHELL_CALL_UI"), QStringLiteral("1"));
     if (!env.contains(QStringLiteral("XDG_CURRENT_DESKTOP")))
         env.insert(QStringLiteral("XDG_CURRENT_DESKTOP"), QStringLiteral("Tessera"));
+    for (const QString &line : deviceEnvironment()) {
+        const int eq = line.indexOf(QLatin1Char('='));
+        env.insert(line.left(eq), line.mid(eq + 1));
+    }
     return env.toStringList();
+}
+
+QStringList AppModel::deviceEnvironment()
+{
+    // What Tessera.Kit reads (KitDevice, tier defaults): the performance tier, the hardware flags and
+    // the profile's product name (not for the derived "auto" profile, whose name is no product).
+    DeviceCapabilities *caps = DeviceCapabilities::instance();
+    QStringList out{QStringLiteral("TESSERA_TIER=") + caps->tier(), QStringLiteral("TESSERA_CAPS=") + caps->capsString()};
+    Session *session = Session::instance();
+    if (!session->autoDevice()) {
+        const QString model = session->device().value(QStringLiteral("displayName")).toString();
+        if (!model.isEmpty())
+            out << QStringLiteral("TESSERA_DEVICE_MODEL=") + model;
+    }
+    // Facts for Settings > About > Device (a bug report names them): profile, why this tier, GPU, RAM, cores.
+    QJsonObject info{{QStringLiteral("profile"), session->deviceName()},
+                     {QStringLiteral("profileSource"), session->profileSource()},
+                     {QStringLiteral("tierReason"), caps->tierReason()},
+                     {QStringLiteral("gpu"), caps->gpuRenderer()},
+                     {QStringLiteral("gpuClass"), caps->gpuClass()},
+                     {QStringLiteral("ramMb"), caps->memoryMb()},
+                     {QStringLiteral("cpus"), caps->cpuCount()}};
+    QStringList big;
+    for (const QVariant &c : caps->bigCoresVariant())
+        big << QString::number(c.toInt());
+    info.insert(QStringLiteral("bigCores"), big.join(QLatin1Char(',')));
+    out << QStringLiteral("TESSERA_DEVICE_INFO=") + QString::fromUtf8(QJsonDocument(info).toJson(QJsonDocument::Compact));
+    return out;
 }
 
 QStringList AppModel::environmentFor(const QString &appId) const

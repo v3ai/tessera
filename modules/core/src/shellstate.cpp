@@ -151,6 +151,35 @@ void ShellState::loadPersisted()
         if (v.isValid())
             setProperty(name, v);
     }
+    applyTierDefaults();
+}
+
+void ShellState::setTierDefaults(const QVariantMap &defaults)
+{
+    QVariantMap mine;
+    for (const char *name : kPersisted)
+        if (defaults.contains(QLatin1String(name)))
+            mine.insert(QLatin1String(name), defaults.value(QLatin1String(name)));
+    if (mine == m_tierDefaults)
+        return;
+    m_tierDefaults = mine;
+    applyTierDefaults();
+}
+
+void ShellState::applyTierDefaults()
+{
+    // A default is a value nobody chose: it is never persisted (m_loading), and a key in the file wins.
+    const bool wasLoading = m_loading;
+    m_loading = true;
+    for (auto it = m_tierDefaults.cbegin(); it != m_tierDefaults.cend(); ++it) {
+        if (m_settings && m_settings->contains(it.key()))
+            continue;
+        QVariant v = it.value();
+        const QVariant cur = property(it.key().toLatin1().constData());
+        if (v.convert(cur.metaType()) && v != cur)
+            setProperty(it.key().toLatin1().constData(), v);
+    }
+    m_loading = wasLoading;
 }
 
 // Writes only the property that changed: rewriting all of them from memory would revert what another
@@ -374,4 +403,5 @@ void ShellState::reset()
     setProperty("orientation", 0);
     setProperty("activeGesture", QString());
     m_settings = settings;
+    applyTierDefaults();
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "display.h"
+#include "devicecapabilities.h"
 
 #include "hardwarekeys.h"
 #include "propwatcher.h"
@@ -75,7 +76,7 @@ bool DisplayService::callLive() const
 
 bool DisplayService::simulateProximity(bool near)
 {
-    if (m_backend != u"mock")
+    if (m_backend != u"mock" || !DeviceCapabilities::instance()->hasProximity())
         return false;
     const bool changed = !m_proxSensor || near != m_proxNear;
     m_proxSensor = true;
@@ -100,7 +101,9 @@ void DisplayService::updateProximity()
 {
     const bool live = callLive();
     if (m_sensor && m_sensor->available()) {
-        const bool has = m_sensor->value(QStringLiteral("HasProximity")).toBool();
+        // The profile or the probe may say there is none even when the proxy lists one.
+        const bool has = m_sensor->value(QStringLiteral("HasProximity")).toBool()
+                         && DeviceCapabilities::instance()->hasProximity();
         if (has != m_proxSensor) {
             m_proxSensor = has;
             Q_EMIT proximityChanged();
@@ -275,6 +278,9 @@ void DisplayService::setAutoBrightness(bool a)
 {
     if (a == m_autoBrightness)
         return;
+    // No ambient light sensor on this phone: brightness stays manual, whoever asks.
+    if (a && !DeviceCapabilities::instance()->hasAmbientLight())
+        return;
     m_autoBrightness = a;
     m_manual = false;
     m_sensorTarget = -1;
@@ -301,7 +307,8 @@ void DisplayService::updateClaim()
 
 void DisplayService::sensorChanged()
 {
-    const bool has = m_sensor->available() && m_sensor->value(QStringLiteral("HasAmbientLight")).toBool();
+    const bool has = m_sensor->available() && m_sensor->value(QStringLiteral("HasAmbientLight")).toBool()
+                     && DeviceCapabilities::instance()->hasAmbientLight();
     if (has != m_lightSensor) {
         m_lightSensor = has;
         Q_EMIT lightSensorChanged();

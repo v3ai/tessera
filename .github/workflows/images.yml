@@ -1,0 +1,256 @@
+# Vera images for every supported device, plus the signed apk repository for updates.
+#
+#   tag v*            build packages, one image per device, attach them to the release,
+#                     publish the apk repository (GitHub Pages)
+#   workflow_dispatch build packages and images (input: device list); optionally publish
+#
+# Runs on GitHub's free native arm64 runner: the aarch64 apks and their ctest run natively
+# (no QEMU). Not on every push: a run is about an hour of build plus the images.
+# One-time setup: docs/RELEASING.md (secret VERA_APK_KEY, Pages source = GitHub Actions).
+name: images
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      devices:
+        description: >-
+          Space separated pmbootstrap devices (fairphone-fp4 qcom-msm8916 ...).
+          Empty: every family A+B device of packaging/devices/devices.yaml.
+        default: ""
+        type: string
+      publish_repo:
+        description: Also publish the apk repository to GitHub Pages
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PMBOOTSTRAP_VERSION: "3.11.0"
+
+jobs:
+  matrix:
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        env:
+          DEVICES: ${{ inputs.devices }}
+        run: |
+          set -eu
+          sudo apt-get install -y --no-install-recommends python3-yaml >/dev/null
+          if [ -n "$DEVICES" ]; then
+            m="$(python3 -c 'import json,sys; print(json.dumps({"include":[{"device":d,"tier":""} for d in sys.argv[1:]]}))' $DEVICES)"
+          else
+            m="$(scripts/devices-matrix.py --matrix)"
+          fi
+          echo "matrix=$m" >> "$GITHUB_OUTPUT"
+          echo "$m"
+
+  packages:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Free disk space
+        run: |
+          # the standard runner disk is small; chroots, ccache and images need several GB
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
+          df -h / | tail -1
+
+      - name: Install pmbootstrap and pmaports
+        # pmbootstrap is not on PyPI: the release tarball from gitlab.postmarketos.org, run in
+        # place (what the postmarketOS docs describe for installing from git).
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends git openssl python3 python3-yaml zstd
+          packaging/pmos/setup-pmbootstrap.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Restore pmbootstrap caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/var/pmbootstrap/cache_ccache_aarch64
+            ~/.local/var/pmbootstrap/cache_distfiles
+            ~/.local/var/pmbootstrap/cache_apk_aarch64
+          key: pmb-${{ env.PMBOOTSTRAP_VERSION }}-${{ hashFiles('packaging/pmos/**/APKBUILD') }}
+          restore-keys: pmb-${{ env.PMBOOTSTRAP_VERSION }}-
+
+      - name: Sign with the Vera release key
+        env:
+          VERA_APK_KEY: ${{ secrets.VERA_APK_KEY }}
+        run: |
+          # With the secret (tags, publishing) every apk is signed with the release key, so
+          # phones accept them from the apk repository. Without it (images only)
+          # pmbootstrap makes a throwaway key itself.
+          [ -n "$VERA_APK_KEY" ] || { echo "no VERA_APK_KEY: throwaway signing key"; exit 0; }
+          d="$HOME/.local/var/pmbootstrap/config_abuild"
+          sudo mkdir -p "$d"
+          printf '%s\n' "$VERA_APK_KEY" | sudo tee "$d/vera-release.rsa" >/dev/null
+          sudo cp packaging/pmos/postmarketos-ui-tessera/vera-release.rsa.pub "$d/vera-release.rsa.pub"
+          echo 'PACKAGER_PRIVKEY="/home/pmos/.abuild/vera-release.rsa"' | sudo tee "$d/abuild.conf" >/dev/null
+          sudo chown -R 12345:12345 "$d"
+          sudo chmod 600 "$d/vera-release.rsa"
+          echo "signing with the Vera release key"
+
+      - name: Build packages (native aarch64, runs check() = ctest)
+        run: packaging/pmos/build-local.sh
+
+      - name: Bundle packages and signing key for the image jobs
+        run: |
+          set -eu
+          work="$HOME/.local/var/pmbootstrap"
+          sudo tar -C "$work" -cf - packages config_abuild version | zstd -3 -T0 -o "$RUNNER_TEMP/seed.tar.zst"
+          ls -l "$RUNNER_TEMP/seed.tar.zst"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seed
+          path: ${{ runner.temp }}/seed.tar.zst
+          retention-days: 7
+          compression-level: 0
+
+  images:
+    needs: [matrix, packages]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      # each job has its own runner and disk; this only bounds the number of concurrent runners
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          # the standard runner disk is small; chroots, ccache and images need several GB
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
+          df -h / | tail -1
+
+      - name: Install pmbootstrap and pmaports
+        # pmbootstrap is not on PyPI: the release tarball from gitlab.postmarketos.org, run in
+        # place (what the postmarketOS docs describe for installing from git).
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends git openssl python3 python3-yaml zstd
+          packaging/pmos/setup-pmbootstrap.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: seed
+          path: ${{ runner.temp }}
+
+      - name: Prepare the seed (packages + key) and stage the UI package
+        run: |
+          set -eu
+          mkdir -p "$HOME/seed"
+          zstd -d -c "$RUNNER_TEMP/seed.tar.zst" | sudo tar -C "$HOME/seed" -xf -
+          # install resolves the UI meta package from the staged APKBUILDs in pmaports/temp
+          packaging/pmos/build-local.sh --no-build
+
+      - name: Build the image
+        env:
+          TIER: ${{ matrix.tier }}
+          DEVICE: ${{ matrix.device }}
+        run: |
+          set -eu
+          # file names: vera-<version>-<device>; the tag's version on a release, else pkgver
+          args=""
+          case "$GITHUB_REF" in refs/tags/v*) args="--version ${GITHUB_REF_NAME#v}" ;; esac
+          [ -z "$TIER" ] || args="$args --tier $TIER"
+          # shellcheck disable=SC2086
+          packaging/pmos/build-images.sh --skip-build --seed "$HOME/seed" -j 1 $args -o "$PWD/out" "$DEVICE"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.device }}
+          path: |
+            out/${{ matrix.device }}/vera-*
+            out/${{ matrix.device }}/SHA256SUMS
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Keep the build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-${{ matrix.device }}
+          path: out/${{ matrix.device }}/build.log
+          if-no-files-found: ignore
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: images
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          path: assets
+          merge-multiple: true
+      - name: Join checksums and attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cd assets
+          # per-device SHA256SUMS overwrote each other in the merge: recompute over the set
+          rm -f SHA256SUMS
+          sha256sum vera-* > SHA256SUMS
+          cat SHA256SUMS
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Vera ${GITHUB_REF_NAME#v}" --notes "Images for each supported device (flash instructions: docs/INSTALL-FP4.md and docs/RELEASING.md). Phones already running Vera update with apk upgrade."
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber vera-* SHA256SUMS
+
+  repo:
+    # The signed apk repository on GitHub Pages: phones get new versions with `apk upgrade`.
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_repo
+    needs: packages
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: seed
+          path: ${{ runner.temp }}
+      - name: Sign the index
+        env:
+          VERA_APK_KEY: ${{ secrets.VERA_APK_KEY }}
+        run: |
+          set -eu
+          [ -n "$VERA_APK_KEY" ] || { echo "secret VERA_APK_KEY is not set (docs/RELEASING.md)"; exit 1; }
+          mkdir -p "$HOME/seed"
+          zstd -d -c "$RUNNER_TEMP/seed.tar.zst" | sudo tar -C "$HOME/seed" -xf -
+          sudo chown -R "$USER" "$HOME/seed"
+          # the pages site root is /<repo>/: the repository lives in its apk/ directory
+          packaging/pmos/publish-repo.sh --packages "$HOME/seed/packages" --out site/apk
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

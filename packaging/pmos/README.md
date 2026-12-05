@@ -500,7 +500,8 @@ release image when the kernel or libcamera version changed. On the phone,
 
 Vera's assistant (modules/voice; its README "Engine" has the choices, licences and
 measurements) does speech recognition, the "Hey Vera" wake phrase and the spoken replies on the
-phone. Two more source packages, both pulled in by `postmarketos-ui-tessera`:
+phone. Two more source packages, both recommended (`_pmb_recommends`) by `postmarketos-ui-tessera`: images
+have them, `pmbootstrap install --no-recommends` (the lite tier) leaves them out:
 
 - `sherpa-onnx/` - sherpa-onnx 2.0.3 (k2-fsa, Apache-2.0), only the C API shared library,
   built against Alpine's `onnxruntime` (community, 1.30) instead of the prebuilt one its cmake
@@ -514,7 +515,7 @@ phone. Two more source packages, both pulled in by `postmarketos-ui-tessera`:
   Hugging Face commits / GitHub release assets (sha512), plus `kws-keywords.txt` (the wake
   phrase as sentencepiece tokens) and `LICENSE-models.txt` (sources and licences). The wake
   phrase model is the subpackage `tessera-voice-wake` (Apache-2.0; its training data is licensed
-  for research only, see LICENSE-models.txt): `postmarketos-ui-tessera` depends on it for now; an
+  for research only, see LICENSE-models.txt): `postmarketos-ui-tessera` recommends it; an
   image can leave it out, then the engine reports `wakeWordAvailable` false and the assistant
   starts from the power button only. It depends on
   `espeak-ng` (Alpine community), which phonemizes the text for the voice.
@@ -574,6 +575,28 @@ pmbootstrap export                    # symlinks to boot.img / rootfs in /tmp/po
 
 `pmbootstrap install` finds the locally built packages; `postmarketos-ui-tessera`
 carries `pmb:default-systemd`. See `docs/INSTALL-FP4.md` for flashing.
+
+## Images for many devices, and updates
+
+Packages are device independent (aarch64 + noarch); only the pmbootstrap install and export
+differ per device. `build-images.sh` builds the packages once (`build-local.sh`), then for each
+device runs install + export in its own pmbootstrap config and work dir, hard-linking the shared
+packages in (`cp -al`), and writes `out/<device>/vera-<ver>-<device>.img.zst` + `SHA256SUMS`.
+Per-device quirks are data in `images/<device>.env` (`images/default.env` documents every key).
+The lite tier (phones under 2 GB RAM) is `pmbootstrap install --no-recommends`: the face unlock
+and voice packages are `_pmb_recommends` of `postmarketos-ui-tessera`, so they are in every
+image by default and left out by that flag (chosen over a separate "lite" UI package or
+hand-edited world files: one UI package, one flag, and an installed phone can still
+`apk add tessera-face sherpa-onnx tessera-voice-models tessera-voice-wake`). The shell reports
+the voice assistant as not installed without them.
+
+`publish-repo.sh` turns the built apks into a signed apk repository (index signed with the
+`VERA_APK_KEY` key) for GitHub Pages; the UI package installs
+`/etc/apk/repositories.d/vera.list` (URL = `_repo_url` in its APKBUILD) and
+`/etc/apk/keys/vera-release.rsa.pub`, so `apk upgrade` pulls new Vera versions. Pipeline and
+one-time setup: `docs/RELEASING.md`. The device-specific bits of the UI package were checked
+for other phones: the splash `logo.nologo`, the THP tmpfiles line, the devfreq `*.gpu` rule and
+the timesyncd fallback servers are no-ops where the kernel lacks the feature.
 
 ## Tests on aarch64
 

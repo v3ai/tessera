@@ -185,6 +185,22 @@ Page {
             mode: "footer"
             text: page.faceRows && AuthClient.faceEnrolled ? "Unlock as soon as your face is recognized, without swiping up." : ""
         }
+        ListSection {
+            visible: page.faceRows && AuthClient.faceEnrolled
+            ListRow {
+                objectName: "facePrewarm"
+                title: "Keep Face Unlock Ready"
+                showSwitch: true
+                checked: PrefsStore.value("face.prewarm", true, PrefsStore.revision)
+                onToggled: (on) => PrefsStore.setValue("face.prewarm", on)
+            }
+        }
+        Hint {
+            visible: page.faceRows && AuthClient.faceEnrolled
+            mode: "footer"
+            text: page.faceRows && AuthClient.faceEnrolled
+                  ? "Prepares the camera and face recognition when the phone locks, so it recognizes you sooner. Uses more battery and memory; off, the first scan is a little slower." : ""
+        }
         Hint {
             objectName: "faceNeedsPasscode"
             visible: AuthClient.faceAvailable && !AuthClient.passcodeEnabled
@@ -255,7 +271,10 @@ Page {
         Hint {
             visible: !AuthClient.faceAvailable && page.auth1
             mode: "plain"
-            text: !AuthClient.faceAvailable && page.auth1 ? "Face unlock needs the tessera-face package and a working front camera." : ""
+            text: !AuthClient.faceAvailable && page.auth1
+                  ? (KitDevice.hasCamera ? "Face unlock needs the tessera-face package and a working front camera."
+                                         : "Face unlock is not available on this phone: it has no camera.")
+                  : ""
         }
     }
 

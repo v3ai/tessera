@@ -1,0 +1,3 @@
+1 apps/camera/src/camerasources.cpp
+1 modules/core/qml/Theme.qml
+2 modules/core/src/session.cpp

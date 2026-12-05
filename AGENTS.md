@@ -5,8 +5,8 @@ everyone conflict-free. Read ARCHITECTURE.md first, then your module's README.
 
 ## Workflow
 
-1. Work in your own git worktree branched from `trunk` (the one your
-   orchestrator created, or `git worktree add <dir> -b <module>/<topic> trunk`).
+1. Work in your own git worktree branched from `main` (the one your
+   orchestrator created, or `git worktree add <dir> -b <module>/<topic> main`).
    Branch names: `<module>/<topic>`, e.g. `homescreen/paging`. Each worktree
    has its own `build/`; never share build directories between worktrees.
 2. Touch only:
@@ -26,10 +26,17 @@ everyone conflict-free. Read ARCHITECTURE.md first, then your module's README.
 4. Screenshots of your work go in `modules/<module>/screens/` (PNG, made with
    `build/bin/tessera-shot`, scale 2). Look at them before committing; they are
    how reviewers see your work. Name them as listed in your README.
-5. Rebase on `trunk` before handing in; resolve nothing outside your module.
+5. Rebase on `main` before handing in; resolve nothing outside your module.
 6. Stage files by path (`git add modules/<module>`), never `git add -A` /
    `git commit -a`: tools write PNGs and logs elsewhere in the tree (e.g.
    `docs/screens/*.png` is tracked and owned by the architect).
+
+## Many phones, one tree
+
+Vera runs on many phones (docs/PORTING.md). Never write code for one phone: no device, SoC or
+panel names or numbers in logic (`scripts/check-device-literals.sh` enforces this). Ask the device
+profile (`Session.device`), the capability probe or the tier instead, and give every feature that
+needs hardware a "not available on this phone" path.
 
 ## Module dependencies
 
@@ -167,7 +174,7 @@ build/bin/tessera-shot --help                                    # everything el
 - Time-dependent UI: use `Clock` (frozen in tests), never `new Date()` directly
   for displayed time.
 - **"X is not a type" / "undefined reference to vtable for X" after adding a
-  C++ class or rebasing** onto a trunk where another module gained one: the
+  C++ class or rebasing** onto a main where another module gained one: the
   build heals itself on the next `scripts/build.sh` (cmake/Tessera.cmake
   re-runs moc when a module's file list changes). If it ever does not:
   `touch modules/<m>/CMakeLists.txt` or `rm -rf build`.

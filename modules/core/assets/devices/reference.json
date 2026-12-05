@@ -1,0 +1,17 @@
+{
+    "name": "reference",
+    "displayName": "Reference Phone",
+    "physicalWidth": 1080,
+    "physicalHeight": 2340,
+    "scale": 2.75,
+    "logicalWidth": 393,
+    "logicalHeight": 851,
+    "outputScale": 3,
+    "cornerRadius": 36,
+    "cutout": { "shape": "waterdrop", "x": 172, "y": 0, "width": 49, "height": 26 },
+    "statusBarHeight": 44,
+    "volumeKeysSide": "right",
+    "volumeKeysCenterY": 235,
+    "homeIndicatorHeight": 21,
+    "notes": "The design canvas (393 x 851 pt at 2.75x) for mock runs, tests and screenshots when nothing names a profile. Not a real phone: no compatible list, never picked on a device. Keep it stable: tests and reference screenshots depend on these numbers."
+}

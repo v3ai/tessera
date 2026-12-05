@@ -1137,6 +1137,15 @@ Item {
         }
 
         // ---------------------------------------------- quick buttons ---
+        function test_flashlightButtonHidesWithoutATorch() {
+            var b = findChild(lock, "flashlightButton")
+            verify(b.visible)
+            Flashlight.available = false
+            verify(!b.visible)
+            verify(findChild(lock, "cameraButton").visible, "the camera button is independent")
+            Flashlight.available = true
+            verify(b.visible)
+        }
         function test_flashlightNeedsHold() {
             var b = findChild(lock, "flashlightButton")
             var p = center(b)

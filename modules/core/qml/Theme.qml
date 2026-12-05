@@ -473,10 +473,28 @@ QtObject {
         required property real _screenWidth
         required property QtObject _spacing
         readonly property int columns: 4
-        readonly property int rows: 6
+        // Rows per page: 6 on the reference. A screen too short to hold six rows between the first
+        // row and the search pill drops to five, then four (the large widget spans four rows, so
+        // never fewer); on those the row pitch shrinks first, down to minRowPitch, before a row goes.
+        readonly property int maxRows: 6
+        readonly property int minRows: 4
+        readonly property real minRowPitch: 84
+        readonly property real maxRowPitch: 98
+        // Icon top to the bottom of its label, and the room kept between a label and the pill.
+        readonly property real cellExtent: _iconSize.app + labelGap + 14
+        readonly property real gridBottom: pageControlY - 6
+        readonly property int rows: {
+            for (let n = maxRows; n > minRows; --n)
+                if ((gridBottom - top - cellExtent) / (n - 1) >= minRowPitch)
+                    return n
+            return minRows
+        }
         readonly property int dockSlots: 4
-        readonly property real columnPitch: 90
-        readonly property real rowPitch: 98
+        // 90 pt on the reference width; narrower screens (below ~362 pt) pull the columns together so
+        // the outer icons keep a 16 pt margin instead of leaving the screen.
+        readonly property real columnPitch: Math.min(90, (_screenWidth - _iconSize.app - 2 * _spacing.l) / (columns - 1))
+        readonly property real rowPitch: Math.max(_iconSize.app + labelGap + 14,
+                                                  Math.min(maxRowPitch, (gridBottom - top - cellExtent) / (rows - 1)))
         readonly property real firstColumnX: (_screenWidth - 3 * columnPitch - _iconSize.app) / 2   // 31.5 at 393 wide
         readonly property real widgetOverhang: 4
         readonly property real labelGap: 5                       // icon bottom to label top
@@ -490,7 +508,7 @@ QtObject {
         readonly property real dockY: _screenHeight - dockInset - dockHeight          // 747 on the FP4
         readonly property real dockWidth: _screenWidth - 2 * dockInset
         readonly property real dockRadius: _radius.concentric(_displayCornerRadius, dockInset, 26)
-        readonly property real pageControlY: 700
+        readonly property real pageControlY: Math.min(700, dockY - 47)               // 700 on the reference height
         readonly property real editBarY: 50
         readonly property real cellWidth: columnPitch
         // Drag-to-flip zone at each screen edge (45 % of a column).

@@ -42,7 +42,9 @@ private Q_SLOTS:
         Session *s = Session::instance();
         QVERIFY(s->mock());
         QVERIFY(s->ephemeral());
-        QCOMPARE(s->deviceName(), QStringLiteral("fairphone-fp4"));
+        // Mock runs never probe the host: the reference canvas, whatever machine runs the tests.
+        QCOMPARE(s->deviceName(), QStringLiteral("reference"));
+        QCOMPARE(s->profileSource(), QStringLiteral("default"));
         QCOMPARE(s->device().value(QStringLiteral("logicalWidth")).toInt(), 393);
         QCOMPARE(s->device().value(QStringLiteral("scale")).toDouble(), 2.75);
         QVERIFY(s->loadDevice(QStringLiteral("generic-phone")));

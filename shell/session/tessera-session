@@ -75,16 +75,9 @@ if [ -d "$xdg_override/applications" ]; then
     esac
 fi
 
-# Device profile: /etc/tessera/device (one word, e.g. fairphone-fp4), else the
-# postmarketOS deviceinfo codename (profiles are named after pmOS codenames).
-if [ -z "${TESSERA_DEVICE:-}" ] && [ -r /etc/tessera/device ]; then
-    TESSERA_DEVICE="$(cat /etc/tessera/device)"
-elif [ -z "${TESSERA_DEVICE:-}" ] && [ -r /usr/share/deviceinfo/deviceinfo ]; then
-    TESSERA_DEVICE="$(. /usr/share/deviceinfo/deviceinfo; echo "${deviceinfo_codename:-}")"
-fi
-# A codename without a profile makes tessera derive one from the panel ("auto"), as does no name at all.
-: "${TESSERA_DEVICE:=auto}"
-export TESSERA_DEVICE
+# Device profile: TESSERA_DEVICE when set (session.conf), else tessera picks it itself:
+# /etc/tessera/device, the pmOS deviceinfo codename, the device-tree compatible
+# strings, else "auto" from the panel (docs/DEVICE.md "Profile selection").
 
 # Platform settings for tessera itself (passed through env(1) below).
 # QT_QPA_PLATFORM=wayland* is the client-side value the postmarketOS profile

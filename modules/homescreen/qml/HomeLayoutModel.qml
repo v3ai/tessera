@@ -39,6 +39,10 @@ QtObject {
     }
     function installedIds() { return installed().map(a => a.appId) }
 
+    // Rows per page on this screen (Theme.grid.rows). The packer is shared, so it is set before any
+    // layout is read; a layout saved on a taller screen is re-flowed by reconcile (normalize).
+    readonly property int rows: { L.pack.rows = Math.max(4, Math.min(6, Theme.grid.rows)); return L.pack.rows }
+
     function load() {
         let stored = null
         if (persist) {

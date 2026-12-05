@@ -345,6 +345,7 @@ Item {
                     x: root.cellX(0); y: root.rowY(2)
                     width: root._u; height: width
                     circle: true
+                    visible: DeviceCapabilities.hasAccelerometer // no sensor, nothing to lock
                     icon: ShellState.rotationLocked ? "rotation-locked-symbolic" : "rotation-allowed-symbolic"
                     active: ShellState.rotationLocked
                     activeGlyph: Theme.red
@@ -465,6 +466,9 @@ Item {
                     active: Flashlight.on
                     activeGlyph: CCStyle.blackGlyph
                     dimmed: !Flashlight.available
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Flashlight")
+                    Accessible.description: Flashlight.available ? "" : qsTr("Not available on this phone")
                     onClicked: Flashlight.on = !Flashlight.on
                 }
                 CCTile {
