@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "rotation.h"
+#include "devicecapabilities.h"
 
 #include "propwatcher.h"
 #include "registry.h"
@@ -35,6 +36,8 @@ Rotation::Rotation(QObject *parent)
     Registry::instance()->registerObject(QStringLiteral("Rotation"), this);
     if (!Session::instance()->mock())
         startReal();
+    else
+        m_available = DeviceCapabilities::instance()->hasAccelerometer(); // TESSERA_FAKE_CAPS=accelerometer=0
 }
 
 int Rotation::degreesFor(const QString &o)
@@ -73,7 +76,8 @@ void Rotation::startReal()
 
 void Rotation::sync()
 {
-    const bool has = m_sensor->available() && m_sensor->value(QStringLiteral("HasAccelerometer")).toBool();
+    const bool has = m_sensor->available() && m_sensor->value(QStringLiteral("HasAccelerometer")).toBool()
+                     && DeviceCapabilities::instance()->hasAccelerometer();
     const QString backend = has ? QStringLiteral("sensorproxy") : QStringLiteral("none");
     if (backend != m_backend) {
         m_backend = backend;
