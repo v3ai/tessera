@@ -11,8 +11,14 @@ Ubuntu 26.04; minimum Qt 6.8). Nothing is vendored or downloaded at build time.
 | `qt6-base-dev`, `qt6-declarative-dev` | Core, Gui, Qml, Quick, QuickTest, DBus |
 | `qt6-wayland-dev`, `qt6-wayland` | QtWaylandCompositor, wayland QPA for nested runs |
 | `qt6-svg-dev` | SVG icons |
+| `qt6-shadertools-dev` | ShaderTools (blur / material shaders) |
+| `qt6-multimedia-dev`, `qml6-module-qtmultimedia` | camera, music, sounds |
+| `qt6-sensors-dev`, `qml6-module-qtsensors` | rotation, parallax, light / proximity |
+| `libqt6sql6-sqlite` | Qt SQL driver (messages, contacts) |
+| `libwayland-dev`, `libxkbcommon-dev`, `wayland-protocols` | wayland-client / wayland-server for the compositor and keyboard client |
+| `python3` | device census / profile checks (ctest `devices.*`) |
 | `qt6-virtualkeyboard-dev`, `qml6-module-qtquick-virtualkeyboard` | on-screen keyboard |
-| `qml6-module-qtquick-effects`, `qml6-module-qtquick-shapes`, `qml6-module-qtquick-controls`, `qml6-module-qttest`, `qml6-module-qtwayland-compositor` | QML runtime modules used by the shell and tests |
+| `qml6-module-qtquick`, `-qtquick-window`, `-qtquick-layouts`, `-qtquick-templates`, `-qtquick-effects`, `-qtquick-shapes`, `-qtquick-controls`, `-qttest`, `-qtcore`, `-qtqml`, `-qtqml-models`, `-qtqml-workerscript`, `-qtwayland-compositor` (all `qml6-module-*`) | QML runtime modules used by the shell and tests |
 
 ## Required for the full experience / tests
 
