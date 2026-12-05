@@ -79,5 +79,10 @@ Tests: `shell.profile_sd-540x960` (360x640 @1.5) and `shell.profile_punchhole-le
 every profile smoke test now asserts that home icons and labels miss the search pill and dock and that the
 status bar groups miss the cutout rect (home and lock screen).
 
-Still open: 7 (blur blockiness at 1.75 and 3, needs a real GPU), 8 (Settings is a mock window in the matrix),
-and a scroll hint on the App Library for short screens.
+Still open: 7 (blur blockiness at 1.75 and 3, needs a real GPU), 8 (Settings is a mock window in the matrix).
+
+Done later (branch `applibrary/short-screen-scroll-hint`):
+
+- 3/4 App Library scroll hint: a bottom shade (`scrollHint`) shows while cards are cut off by the bottom edge and
+  fades out as the end of the list comes in; absent when everything fits. See
+  `modules/applibrary/screens/applibrary-short.png`.

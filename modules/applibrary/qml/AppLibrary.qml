@@ -331,6 +331,7 @@ Item {
             rowSpacing: root.cardRowGap
             readonly property real cardWidth: (cardsFlick.width - 2 * root.cardInset - columnSpacing) / 2
             Repeater {
+                id: cardRepeater
                 objectName: "cardRepeater"
                 model: cardModel
                 delegate: CategoryCard {
@@ -350,6 +351,30 @@ Item {
                     onFolderRequested: (cid, item) => root.openFolder(cid, item)
                 }
             }
+        }
+    }
+
+    // Scroll hint: while cards are cut off by the bottom edge, a soft shade says the
+    // view scrolls. Its strength follows the hidden height (full from one fade-height
+    // up), so it is absent when everything fits and fades out as the end comes in.
+    readonly property real scrollHintHeight: 2 * Theme.spacing.xxxl
+    readonly property real hiddenBelow: cardsFlick.contentY + cardsFlick.height - (grid.y + grid.height)
+    // Only where the visible card area holds fewer than three full rows (card, label and
+    // the gaps between): there the cut-off row is the main thing on screen. Taller areas
+    // already show enough rows to read as a scrolling list.
+    readonly property real cardRowHeight: cardRepeater.count > 0 && cardRepeater.itemAt(0) ? cardRepeater.itemAt(0).height : 0
+    readonly property bool shortArea: cardRowHeight > 0
+        && cardsFlick.height - grid.y < 3 * cardRowHeight + 2 * cardRowGap
+    readonly property real scrollHintAmount: shortArea ? Motion.clamp(-hiddenBelow / scrollHintHeight, 0, 1) : 0
+    Rectangle {
+        objectName: "scrollHint"
+        anchors { left: cardsFlick.left; right: cardsFlick.right; bottom: cardsFlick.bottom }
+        height: root.scrollHintHeight
+        opacity: root.scrollHintAmount * cardsFlick.opacity
+        visible: opacity > 0.01
+        gradient: Gradient {
+            GradientStop { position: 0; color: "transparent" }
+            GradientStop { position: 1; color: Qt.rgba(0, 0, 0, Theme.dark ? 0.35 : 0.22) }
         }
     }
 

@@ -78,7 +78,8 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 
 - Categories from AppModel `categories` role (freedesktop main categories) mapped to a small set of folders
 - Search field filters via AppModel.search(); list view grouped A-Z with section index
-- Screens: `applibrary.png`, `applibrary-search.png` (+ `-dark`, `applibrary-folder[-dark].png`, `applibrary-scrub.png`, `applibrary-menu[-dark].png`)
+- Scroll hint: `scrollHint` (bottom shade over the cards, strength = hidden height / `scrollHintHeight`; absent when everything fits or at the end of the list). Screen: `applibrary-short.png` (360x640 profile `samsung-a3`).
+- Screens: `applibrary-short.png`, `applibrary.png`, `applibrary-search.png` (+ `-dark`, `applibrary-folder[-dark].png`, `applibrary-scrub.png`, `applibrary-menu[-dark].png`)
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L applibrary` passes with no QML warnings
 - Existing tests in `modules/applibrary/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/applibrary/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -98,6 +99,7 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 scripts/build.sh && ctest --test-dir build -L applibrary --output-on-failure
 C="build/bin/tessera-shot --component Tessera.AppLibrary/AppLibrary"
 $C --out modules/applibrary/screens/applibrary.png
+$C --device samsung-a3 --out modules/applibrary/screens/applibrary-short.png   # 360x640: scroll hint
 $C --script '[{"tap":[196,70]},{"wait":900}]' --out modules/applibrary/screens/applibrary-search.png   # tap the search field
 $C --script '[{"drag":{"from":[196,760],"to":[196,460],"ms":1200}},{"wait":1200},{"tap":[321,725]},{"wait":1000}]' --out modules/applibrary/screens/applibrary-folder.png   # scroll, Utilities cluster
 H="Registry.object('homescreen')"   # menu with "Add to Home Screen": remove Messages from home, page to the library, hold it
