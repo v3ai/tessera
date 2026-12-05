@@ -168,7 +168,7 @@ Camera app first: a second client gets "already in use".
 apk info -v | grep -E '^(libcamera|linux-postmarketos|gst-plugins-base|gstreamer|pipewire|qt6-qtmultimedia|tessera-app-camera)-[0-9]'
 apk info -e libcamera libcamera-ipa libcamera-gstreamer libcamera-tools pipewire-spa-libcamera
 ls /usr/lib/libcamera/ipa /usr/lib/libcamera 2>&1 | head -20
-ls /usr/share/libcamera/ipa/simple /etc/libcamera/ipa/simple 2>&1
+ls /usr/share/libcamera/ipa/softisp /etc/libcamera/ipa/softisp 2>&1
 # 2. what libcamera sees, and its own log of the software ISP / tuning file
 cam -l
 LIBCAMERA_LOG_LEVELS='*:INFO' cam -c1 --capture=5 --file=/tmp/f-#.bin 2>&1 | grep -i -E 'tuning|helper|ipa|softwareisp|debayer|gpu|egl|format|error|warn' | head -40
@@ -204,8 +204,8 @@ What the answers tell:
   libcamerasrc refused, and libcamera's reason in `camera-libcamera.log`.
 
 Experiments worth one line each (set in the Bash app, then start `tessera-app-camera` there):
-`LIBCAMERA_SIMPLE_TUNING_FILE=/path/x.yaml` (libcamera reads `LIBCAMERA_<IPA name>_TUNING_FILE`,
-then `/etc/libcamera/ipa/simple/<sensor>.yaml`, then `/usr/share/libcamera/ipa/simple/`, then
+`LIBCAMERA_SOFTISP_TUNING_FILE=/path/x.yaml` (libcamera reads `LIBCAMERA_<IPA name>_TUNING_FILE`,
+then `/etc/libcamera/ipa/softisp/<sensor>.yaml`, then `/usr/share/libcamera/ipa/softisp/`, then
 `uncalibrated.yaml`) and `LIBCAMERA_LOG_LEVELS='*:DEBUG'`.
 
 ### Measuring: fp4-camera-bench.sh

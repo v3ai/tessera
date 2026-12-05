@@ -67,7 +67,7 @@ def cam(argv):
     logf = os.environ.get("LIBCAMERA_LOG_FILE")
     if logf:
         with open(logf, "w") as f:
-            f.write("[0:00:00.100] [1] DEBUG IPAModule ipa_module.cpp:1 Using tuning file /usr/share/libcamera/ipa/simple/uncalibrated.yaml\n"
+            f.write("[0:00:00.100] [1] DEBUG IPAModule ipa_module.cpp:1 Using tuning file /usr/share/libcamera/ipa/softisp/uncalibrated.yaml\n"
                     "[0:00:00.101] [1] WARN IPAProxy ipa_manager.cpp:2 Configuration file 'imx582.yaml' not found for IPA module 'softisp', falling back to 'uncalibrated.yaml'\n"
                     "[0:00:00.102] [1] ERROR CameraSensorHelper camera_sensor_helper.cpp:3 Failed to create camera sensor helper for imx582\n"
                     "[0:00:00.103] [1] ERROR Awb awb_grey.cpp:49 Failed to parse 'colourGains' parameter from tuning file\n"

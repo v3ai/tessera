@@ -123,7 +123,7 @@ fi
 
 # ---- camera (quick: no capture)
 if have cam; then run camera.txt cam -l; fi
-run camera.txt ls /usr/lib/libcamera/ipa /usr/share/libcamera/ipa/simple /etc/libcamera/ipa/simple
+run camera.txt ls /usr/lib/libcamera/ipa /usr/share/libcamera/ipa/softisp /etc/libcamera/ipa/softisp
 if have gst-inspect-1.0; then gst-inspect-1.0 libcamerasrc 2>&1 | head -12 >> camera.txt; fi
 
 cd /tmp || exit 1
