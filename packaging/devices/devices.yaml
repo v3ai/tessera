@@ -41,7 +41,7 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "low",
-   "notes": "SoC/panel from memory of launch coverage, not re-verified this run. FuriOS = Debian on Halium; Android-vendor kernel.",
+   "notes": "SoC/panel from memory of launch coverage, not re-verified this run. FuriOS = Debian on Halium; Android-vendor kernel. FuriOS is Debian-based on Halium/libhybris (press: Register, Liliputing); Android base/kernel not confirmed from a FuriLabs primary source. A community guide says the Gigaset GX6 is hardware-identical (secondhand).",
    "sources": [
     "https://furilabs.com/"
    ]
@@ -260,7 +260,7 @@
    "tier_guess": "full",
    "status": "planned",
    "confidence": "low",
-   "notes": "Exists (commerce.jolla.com, Sep 2026 batches, Sailfish OS 5). Early batches 12 GB, Sep/Sep-II 2026 batches 8 GB (12 GB upgrade). GSMArena marks 1080x2260 as speculative. GPU not found in sources (Dimensity 7100 is a 6 nm mid-range SoC). Tier assumes a Mali-G6xx class GPU and 8 GB.",
+   "notes": "Exists (commerce.jolla.com, Sep 2026 batches, Sailfish OS 5). Early batches 12 GB, Sep/Sep-II 2026 batches 8 GB (12 GB upgrade). GSMArena marks 1080x2260 as speculative. GPU not found in sources (Dimensity 7100 is a 6 nm mid-range SoC). Tier assumes a Mali-G6xx class GPU and 8 GB. Runs Sailfish OS 5 (RPM, glibc, own compositor); no Debian/Halium distro found, so Vera would need a Sailfish packaging track. Halium/hybris base version not verified.",
    "sources": [
     "https://commerce.jolla.com/products/jolla-phone-sep-ii-2026",
     "https://www.gsmarena.com/new_jolla_phone_features_price_sale_date-news-70598.php"
@@ -394,9 +394,10 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "low",
-   "notes": "SoC/RAM from memory (Gigaset GS290 derived). Panel not verified.",
+   "notes": "SoC/RAM from memory (Gigaset GS290 derived). Panel not verified. Halium: UBports lists codename yggdrasil as Halium 9 (Android 9, kernel 4.4.146), focal OTA-12; Droidian lists the refresh yggdrasilx (and Gigaset GS290 on the pmOS wiki table), plain yggdrasil on Droidian not verified (2026-12 research, docs/research/halium-track.md).",
    "sources": [
-    "https://devices.ubuntu-touch.io/device/yggdrasil/"
+    "https://devices.ubuntu-touch.io/device/yggdrasil/",
+    "https://devices.ubuntu-touch.io/device/yggdrasil/release/focal"
    ]
   },
   {
@@ -486,8 +487,10 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "low",
-   "notes": "Believed to share hardware with Volla Phone (2020 refresh); not verified.",
-   "sources": []
+   "notes": "Believed to share hardware with Volla Phone (2020 refresh); not verified. Halium: Droidian 101 lists Volla Phone X (yggdrasilx) as a supported device (Droidian release notes, Sep 2025); Halium base not verified.",
+   "sources": [
+    "https://github.com/droidian-images/droidian/releases"
+   ]
   },
   {
    "id": "volla-phone-x23",
@@ -529,10 +532,11 @@
    },
    "tier_guess": "lite",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Specs from memory; panel unverified.",
+   "confidence": "medium",
+   "notes": "Specs from memory; panel unverified. Halium: UBports lists vidofnir as Halium 12 (Android 12), focal OTA-12; Droidian 101 added vidofnir (Sep 2025). See docs/research/halium-track.md.",
    "sources": [
-    "https://devices.ubuntu-touch.io/device/vidofnir/"
+    "https://devices.ubuntu-touch.io/device/vidofnir/",
+    "https://devices.ubuntu-touch.io/device/vidofnir/release/focal"
    ]
   },
   {
@@ -569,16 +573,18 @@
     "available": true,
     "distros": [
      "volla-os",
-     "ubports"
+     "ubports",
+     "droidian"
     ]
    },
    "tier_guess": "full",
    "status": "planned",
    "confidence": "medium",
-   "notes": "8/256 GB, 6.78in AMOLED per UL Benchmarks and teltarif. UT codename algiz.",
+   "notes": "8/256 GB, 6.78in AMOLED per UL Benchmarks and teltarif. UT codename algiz. Halium: Droidian 101 added algiz (Sep 2025); UBports device page shows 93% port progress, focal only, not in the current release (2026-12 fetch; its 24.04 status is contradictory across sources).",
    "sources": [
     "https://benchmarks.ul.com/hardware/phone/Volla+Phone+Quintus+review",
-    "https://devices.ubuntu-touch.io/device/algiz/release/focal"
+    "https://devices.ubuntu-touch.io/device/algiz/release/focal",
+    "https://devices.ubuntu-touch.io/device/algiz"
    ]
   },
   {
@@ -796,8 +802,10 @@
    "tier_guess": "full",
    "status": "planned",
    "confidence": "low",
-   "notes": "Landscape slider. Brief placed it in no family; no current pmOS package, so D. Previously supported in pmOS (verify on wiki).",
-   "sources": []
+   "notes": "Landscape slider. Brief placed it in no family; no current pmOS package, so D. Previously supported in pmOS (verify on wiki). Halium: Droidian officially supports qx1000 (Pro1) and qx1050 (Pro1-X) (Droidian snapshot 27 notes, libinput fix in 101). UBports page: 69%, xenial only, not in the current release.",
+   "sources": [
+    "https://devices.ubuntu-touch.io/device/pro1"
+   ]
   },
   {
    "id": "fxtec-pro1x",
@@ -2918,9 +2926,10 @@
    "tier_guess": "minimal",
    "status": "planned",
    "confidence": "medium",
-   "notes": "Ubuntu Edition (krillin), legacy Halium 5.1; 32-bit 1 GB.",
+   "notes": "Ubuntu Edition (krillin), legacy Halium 5.1; 32-bit 1 GB. UBports page: 91.9%, xenial (16.04) only, not supported by the current Ubuntu Touch release (2026-12 fetch); 32-bit, no Droidian.",
    "sources": [
-    "https://devices.ubuntu-touch.io/device/krillin/"
+    "https://devices.ubuntu-touch.io/device/krillin/",
+    "https://devices.ubuntu-touch.io/device/krillin"
    ]
   },
   {
