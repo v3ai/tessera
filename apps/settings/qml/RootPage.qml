@@ -314,6 +314,8 @@ Page {
             }
             SRow {
                 objectName: "row-mobile"
+                // Phones without a modem (KitDevice, from the shell's probe) have nothing to set up here.
+                visible: MobileService.available || KitDevice.hasModem
                 glyph: "mobile"; tint: KitTheme.green
                 title: "Mobile Data"
                 value: !MobileService.available ? "" : (!MobileService.simPresent ? "No SIM" : (MobileService.dataEnabled && MobileService.radioEnabled ? MobileService.operatorName : "Off"))

@@ -52,6 +52,7 @@ Page {
             }
             ListRow {
                 objectName: "keyboardHaptics"
+                visible: KitDevice.hasHaptics
                 title: "Keyboard Haptics"
                 showSwitch: true
                 checked: PrefsStore.value("keyboard.haptics", false, PrefsStore.revision)
@@ -68,9 +69,12 @@ Page {
 
         ListSection {
             header: "Haptics"
-            footer: "Short vibrations that answer taps, toggles and gestures."
+            // No vibration motor: the section explains instead of offering a switch that does nothing.
+            footer: KitDevice.hasHaptics ? "Short vibrations that answer taps, toggles and gestures."
+                                         : "This phone has no vibration motor."
             ListRow {
                 objectName: "hapticsToggle"
+                visible: KitDevice.hasHaptics
                 title: "System Haptics"
                 showSwitch: true
                 checked: PrefsStore.value("sound.haptics", true, PrefsStore.revision)

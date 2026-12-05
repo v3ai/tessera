@@ -854,7 +854,8 @@ Item {
                 objectName: "noCameraTitle"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: root.cameraError !== "" ? "Camera unavailable" : "No camera available"
+                text: root.cameraError !== "" ? "Camera unavailable"
+                      : KitDevice.hasCamera ? "No camera available" : "Not available on this phone"
                 font: KitTheme.title3
                 color: "white"
             }
@@ -867,6 +868,7 @@ Item {
                 text: root.cameraError !== "" ? root.sources.friendlyError(root.cameraError, root.vf ? root.vf.errorDetail : "")
                       : root.loadFailed ? "The camera service could not be started."
                       : root.sources.diagnosis !== "" ? root.sources.diagnosis
+                      : !KitDevice.hasCamera ? "This phone has no camera Vera can use."
                       : "Check that a camera is connected and that this app may use it."
                 font: KitTheme.subheadline
                 color: Qt.rgba(1, 1, 1, 0.6)
