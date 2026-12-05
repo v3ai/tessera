@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "prefsstore.h"
 
+#include "kitdevice.h"
+
 #include "common.h"
 
 #include <QDir>
@@ -135,8 +137,11 @@ bool PrefsStore::writeFile(const QJsonObject &root)
     return ok;
 }
 
-QVariant PrefsStore::value(const QString &key, const QVariant &fallback, const QVariant &) const
+QVariant PrefsStore::value(const QString &key, const QVariant &givenFallback, const QVariant &) const
 {
+    // A key nobody stored shows what the shell uses: the performance tier's default when it has one.
+    const QVariant tierDefault = KitDevice::tierDefault(key);
+    const QVariant fallback = tierDefault.isValid() ? tierDefault : givenFallback;
     const QStringList path = key.split(QLatin1Char('.'));
     QJsonValue v = readFile();
     for (const QString &seg : path) {
@@ -210,8 +215,10 @@ bool PrefsStore::removeTopLevel(const QString &key)
     return writeFile(root);
 }
 
-QVariant PrefsStore::shellValue(const QString &key, const QVariant &fallback, const QVariant &) const
+QVariant PrefsStore::shellValue(const QString &key, const QVariant &givenFallback, const QVariant &) const
 {
+    const QVariant tierDefault = KitDevice::tierDefault(key);
+    const QVariant fallback = tierDefault.isValid() ? tierDefault : givenFallback;
     if (m_memoryOnly)
         return m_memShell.value(key, fallback);
     QSettings s(shellConfPath(), QSettings::IniFormat);
@@ -220,7 +227,7 @@ QVariant PrefsStore::shellValue(const QString &key, const QVariant &fallback, co
 
 bool PrefsStore::shellBool(const QString &key, bool fallback, const QVariant &) const
 {
-    const QVariant v = shellValue(key);
+    const QVariant v = shellValue(key); // the tier default when the file has no value
     if (!v.isValid())
         return fallback;
     if (v.typeId() == QMetaType::Bool)
