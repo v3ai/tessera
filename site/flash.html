@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Vera from your browser</title>
+<meta name="description" content="Install Vera on your phone from Chrome or Edge over USB: no tools to install.">
+<link rel="icon" href="img/vera-logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Vera home"><img src="img/vera-logo-text.svg" alt="Vera"></a>
+    <nav class="nav">
+      <a class="optional" href="./#features">Features</a>
+      <a class="optional" href="./#phones">Phones</a>
+      <a href="flash.html" aria-current="page">Install</a>
+      <a href="https://github.com/v3ai/tessera">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="installer">
+  <div class="wrap">
+    <h1>Install Vera</h1>
+    <p class="section-lede">This page installs Vera on your phone over USB, using the browser's USB
+      support. Everything happens on your computer: the files never leave it.</p>
+
+    <div class="note bad" id="no-usb" hidden>This browser can't talk to USB devices. Open this page in
+      Chrome, Edge or another Chromium-based browser on a computer, or install
+      <a href="./#install">from the command line</a>.</div>
+
+    <div class="steps">
+      <div class="step current" id="step-phone">
+        <div class="step-head"><span class="step-n">1</span><h2>Choose your phone</h2></div>
+        <p><select id="phone" aria-label="Phone"><option value="">Loading…</option></select></p>
+        <p id="phone-other" hidden>The web installer knows how to install Vera on the phones in this
+          list. For other phones, see <a href="./#phones">the phone list</a> and the release notes for
+          the command-line steps.</p>
+      </div>
+
+      <div class="step locked" id="step-ready">
+        <div class="step-head"><span class="step-n">2</span><h2>Before you start</h2></div>
+        <ul>
+          <li id="unlock-text"></li>
+          <li>Installing erases everything on the phone: apps, photos, messages. Back up what you want to keep.</li>
+          <li>Charge the phone to at least half and use a good USB cable, plugged straight into the computer.</li>
+          <li id="guide-line">Full guide: <a id="guide-link" href="#">install guide</a>.</li>
+        </ul>
+        <label class="check"><input type="checkbox" id="ok-unlocked"> The phone's bootloader is unlocked.</label>
+        <label class="check"><input type="checkbox" id="ok-erase"> I understand that everything on the phone will be erased.</label>
+      </div>
+
+      <div class="step locked" id="step-files">
+        <div class="step-head"><span class="step-n">3</span><h2>Get the files</h2></div>
+        <p id="files-intro">Looking up the newest release…</p>
+        <div class="files" id="file-list"></div>
+        <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose the downloaded files">
+          <strong>Drop the downloaded files here</strong> or click to choose them.
+          <input type="file" id="file-input" multiple accept=".zst" hidden>
+        </div>
+        <p class="note info" id="files-why">Your browser downloads the files from GitHub; this page can't
+          fetch them itself. They are checked against the release before anything is written.</p>
+      </div>
+
+      <div class="step locked" id="step-connect">
+        <div class="step-head"><span class="step-n">4</span><h2>Connect the phone</h2></div>
+        <ol>
+          <li id="fastboot-text"></li>
+          <li>Plug it into this computer and press <strong>Connect</strong>. Choose the phone in the list the browser shows.</li>
+        </ol>
+        <p><button class="button primary" id="connect">Connect</button></p>
+        <div id="connect-help" class="note info" hidden>
+          Not in the list? On Linux the browser needs permission for the phone, the same udev rule
+          fastboot needs (package <code>android-udev-rules</code>, or your distribution's
+          <code>android-tools</code>). On Windows install the Google USB driver. Close other programs
+          that use the phone (<code>fastboot</code>, <code>adb</code>), then try again.
+        </div>
+        <dl class="device-facts" id="facts" hidden></dl>
+        <div id="device-notes"></div>
+      </div>
+
+      <div class="step locked" id="step-install">
+        <div class="step-head"><span class="step-n">5</span><h2>Install</h2></div>
+        <p id="install-intro">The installer will run these steps:</p>
+        <ul class="plan" id="plan"></ul>
+        <label class="check"><input type="checkbox" id="ok-go"> <span id="ok-go-text">Erase this phone and install Vera.</span></label>
+        <p><button class="button danger" id="install">Install</button></p>
+        <div id="install-status"></div>
+        <progress id="install-progress" max="1" value="0" hidden></progress>
+      </div>
+
+      <div class="step locked" id="step-done">
+        <div class="step-head"><span class="step-n">6</span><h2>Done</h2></div>
+        <p id="done-text">The phone restarts into Vera.</p>
+        <p id="password-text" hidden></p>
+      </div>
+    </div>
+
+    <details class="log" id="log-box">
+      <summary>Installer log</summary>
+      <pre id="log"></pre>
+    </details>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Uses <a href="https://github.com/v3ai/tessera/tree/main/site/vendor">fastboot.js and fzstd</a> (MIT). Vera is free software under the GPL-3.0-or-later.</span>
+    <span><a href="https://github.com/v3ai/tessera/issues">Report a problem</a></span>
+  </div>
+</footer>
+<script type="module" src="js/flash.js"></script>
+</body>
+</html>

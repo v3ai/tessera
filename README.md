@@ -24,7 +24,9 @@ UI. Desktop Linux apps run as regular apps through AppImages.
 </p>
 <p align="center"><sub><a href="https://www.youtube.com/shorts/BeeHGuHVou8">Watch Vera in action (YouTube)</a></sub></p>
 
-Grab a flashable image from [Releases](../../releases).
+Grab a flashable image from [Releases](../../releases), or install it from the browser
+with the [web installer](https://v3ai.github.io/tessera/flash.html) (Fairphone 4, Chrome or
+Edge on a computer; see [docs/WEB-INSTALLER.md](docs/WEB-INSTALLER.md)).
 
 ## Quick start
 

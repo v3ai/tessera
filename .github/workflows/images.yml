@@ -1,7 +1,7 @@
 # Vera images for every supported device, plus the signed apk repository for updates.
 #
 #   tag v*            build packages, one image per device, attach them to the release,
-#                     publish the apk repository (GitHub Pages)
+#                     publish the apk repository (GitHub Pages, with the website: pages.yml)
 #   workflow_dispatch build packages and images (input: device list); optionally publish
 #
 # Runs on GitHub's free native arm64 runner: the aarch64 apks and their ctest run natively
@@ -245,9 +245,14 @@ jobs:
 
   repo:
     # The signed apk repository on GitHub Pages: phones get new versions with `apk upgrade`.
+    # A Pages deploy replaces the whole site, so this deploys the website (site/) with it;
+    # pages.yml does the reverse. Same concurrency group: one deploy at a time.
     if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_repo
     needs: packages
     runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       contents: read
       pages: write
@@ -270,10 +275,12 @@ jobs:
           mkdir -p "$HOME/seed"
           zstd -d -c "$RUNNER_TEMP/seed.tar.zst" | sudo tar -C "$HOME/seed" -xf -
           sudo chown -R "$USER" "$HOME/seed"
-          # the pages site root is /<repo>/: the repository lives in its apk/ directory
-          packaging/pmos/publish-repo.sh --packages "$HOME/seed/packages" --out site/apk
+          packaging/pmos/publish-repo.sh --packages "$HOME/seed/packages" --out "$RUNNER_TEMP/apk"
+      - name: Build the site
+        # the pages site root is /<repo>/: the repository lives in its apk/ directory
+        run: python3 scripts/site-build.py --out _site --apk "$RUNNER_TEMP/apk"
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: _site
       - id: deploy
         uses: actions/deploy-pages@v4
