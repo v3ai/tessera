@@ -36,6 +36,9 @@ together; both jobs share the `pages` concurrency group, so one deploy never und
    `https://<owner>.github.io/<repo>/` (docs/WEB-INSTALLER.md), the repository at
    `https://<owner>.github.io/<repo>/apk` (set once as `_repo_url` in
    `packaging/pmos/postmarketos-ui-tessera/APKBUILD`; change it there if the repo moves).
+   Settings > Environments > github-pages > Deployment branches and tags: allow `main` **and
+   tags matching `v*`**. GitHub's default is main only, which rejects the release's repo job
+   ("Tag vX.Y.Z is not allowed to deploy to github-pages").
 3. Free arm64 runners (`ubuntu-24.04-arm`) are free for public repositories; a private
    repository pays per minute.
 
