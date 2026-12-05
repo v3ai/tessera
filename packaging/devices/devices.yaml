@@ -1,0 +1,3261 @@
+# Vera device census. JSON-compatible YAML (valid JSON and valid YAML 1.2). See README.md.
+{
+ "schema_version": 1,
+ "devices": [
+  {
+   "id": "furilabs-flx1",
+   "name": "FuriPhone FLX1",
+   "vendor": "FuriLabs",
+   "family": "D",
+   "soc": "MediaTek Helio G99 (MT6789)",
+   "arch": "aarch64",
+   "gpu": "Mali-G57 MC2",
+   "gpu_driver": "panfrost",
+   "ram_mb": 6144,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2400,
+    "diagonal_in": 6.67
+   },
+   "cutout": {
+    "shape": "punchhole",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "no",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "pmOS wiki lists a generic MT6789 port only (untested)"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "furios"
+    ]
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "SoC/panel from memory of launch coverage, not re-verified this run. FuriOS = Debian on Halium; Android-vendor kernel.",
+   "sources": [
+    "https://furilabs.com/"
+   ]
+  },
+  {
+   "id": "furilabs-flx1s",
+   "name": "FuriPhone FLX1s",
+   "vendor": "FuriLabs",
+   "family": "D",
+   "soc": "MediaTek Dimensity 900 (MT6877)",
+   "arch": "aarch64",
+   "gpu": "Mali-G68 MC4",
+   "gpu_driver": "panfrost",
+   "ram_mb": 8192,
+   "panel": {
+    "width_px": 720,
+    "height_px": 1600,
+    "diagonal_in": 6.7
+   },
+   "cutout": {
+    "shape": "punchhole",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "no",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": null
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "furios"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Specs from Liliputing/ItsFOSS coverage (6.7in 1600x720 90 Hz, 8 GB, 128 GB UFS, kill switches). Cutout shape/position and corner radius unverified. 720 px wide panel: logical scale will differ from 1080p devices.",
+   "sources": [
+    "https://liliputing.com/flx1s-is-a-new-linux-phone-thats-mostly-a-downgrade-from-the-flx1/",
+    "https://itsfoss.com/news/furi-labs-flx1s/"
+   ]
+  },
+  {
+   "id": "void-phone-vx1",
+   "name": "Void Phone VX1",
+   "vendor": "Void Phone",
+   "family": "D",
+   "soc": "MediaTek Dimensity 900 (MT6877)",
+   "arch": "aarch64",
+   "gpu": "Mali-G68 MC4",
+   "gpu_driver": "panfrost",
+   "ram_mb": 8192,
+   "panel": {
+    "width_px": 720,
+    "height_px": 1600,
+    "diagonal_in": 6.7
+   },
+   "cutout": {
+    "shape": "punchhole",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "no",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": null
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "furios"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Press (Notebookcheck, ItsFOSS, Dec 2025) reports it is a rebadged FuriLabs FLX1s for enterprise/MDM orders (100+ units); hardware assumed identical to FLX1s, not independently confirmed. Panel size not found in sources; copied from FLX1s.",
+   "sources": [
+    "https://itsfoss.com/news/void-phone-vx1/",
+    "https://liliputing.com/void-phone-vx1-is-linux-phone-with-enterprise-management-features/"
+   ]
+  },
+  {
+   "id": "liberux-nexx",
+   "name": "Liberux NEXX",
+   "vendor": "Liberux",
+   "family": "E",
+   "soc": "Rockchip RK3588S",
+   "arch": "aarch64",
+   "gpu": "Mali-G610 MP4",
+   "gpu_driver": "panthor/panfrost",
+   "ram_mb": 32768,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2400,
+    "diagonal_in": 6.34
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "Not in pmOS; targets mainline Linux (Debian-style) with own image"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Announced via Indiegogo (June 2025, 32 GB / 512 GB, 6.34in OLED, kill switches). CNX-Software noted the early stage; I could not verify shipping hardware. Cutout, buttons and corners unknown.",
+   "sources": [
+    "https://www.cnx-software.com/2025/06/03/liberux-nexx-linux-smartphone-rockchip-rk3588s-32gb-ram-6-34-inch-oled/",
+    "https://itsfoss.com/news/liberux-nexx-community/"
+   ]
+  },
+  {
+   "id": "liberux-nexx-community",
+   "name": "Liberux NEXX Community",
+   "vendor": "Liberux",
+   "family": "E",
+   "soc": "Rockchip RK3588S",
+   "arch": "aarch64",
+   "gpu": "Mali-G610 MP4",
+   "gpu_driver": "panthor/panfrost",
+   "ram_mb": 8192,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2400,
+    "diagonal_in": 6.34
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": null
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Cheaper variant: 8 GB RAM / 128 GB, LTE (per ItsFOSS). SoC and panel assumed identical to NEXX; unverified.",
+   "sources": [
+    "https://itsfoss.com/news/liberux-nexx-community/"
+   ]
+  },
+  {
+   "id": "jolla-phone-2026",
+   "name": "Jolla Phone (2026)",
+   "vendor": "Jolla",
+   "family": "D",
+   "soc": "MediaTek Dimensity 7100",
+   "arch": "aarch64",
+   "gpu": null,
+   "gpu_driver": null,
+   "ram_mb": 8192,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2260,
+    "diagonal_in": 6.36
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": null
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "sailfish"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Exists (commerce.jolla.com, Sep 2026 batches, Sailfish OS 5). Early batches 12 GB, Sep/Sep-II 2026 batches 8 GB (12 GB upgrade). GSMArena marks 1080x2260 as speculative. GPU not found in sources (Dimensity 7100 is a 6 nm mid-range SoC). Tier assumes a Mali-G6xx class GPU and 8 GB.",
+   "sources": [
+    "https://commerce.jolla.com/products/jolla-phone-sep-ii-2026",
+    "https://www.gsmarena.com/new_jolla_phone_features_price_sale_date-news-70598.php"
+   ]
+  },
+  {
+   "id": "jolla-c2",
+   "name": "Jolla C2 Community Phone",
+   "vendor": "Jolla (Reeder)",
+   "family": "A",
+   "soc": "Unisoc UMS9230 (T606)",
+   "arch": "aarch64",
+   "gpu": "Mali-G57 MP1",
+   "gpu_driver": "panfrost",
+   "ram_mb": 4096,
+   "panel": {
+    "width_px": null,
+    "height_px": null,
+    "diagonal_in": null
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-jolla-c2",
+    "category": "testing",
+    "notes": "pmaports dtb sprd/ums9230-reeder-s19mps (Reeder S19 Max Pro S base)"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Panel size/resolution not set in deviceinfo; RAM from memory. Mainline Unisoc support is young. GPU assumed from the T606 (Mali-G57 MP1).",
+   "sources": [
+    "pmaports device/*/device-jolla-c2/deviceinfo (checkout 2026-12-02)",
+    "https://jolla.com/"
+   ]
+  },
+  {
+   "id": "jolla-phone-2013",
+   "name": "Jolla Phone (2013)",
+   "vendor": "Jolla",
+   "family": "C",
+   "soc": "Qualcomm MSM8930 (Snapdragon S4 Plus)",
+   "arch": "armv7",
+   "gpu": "Adreno 305",
+   "gpu_driver": "freedreno",
+   "ram_mb": 1024,
+   "panel": {
+    "width_px": 540,
+    "height_px": 960,
+    "diagonal_in": 4.5
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "no",
+   "pmos": {
+    "package": "device-jolla-sbj",
+    "category": "archived",
+    "notes": "Downstream-only in pmaports"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "sailfish"
+    ]
+   },
+   "tier_guess": "minimal",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Original Sailfish device (codename sbj). 32-bit, 1 GB, qHD: treat as minimal at best.",
+   "sources": [
+    "pmaports device/*/device-jolla-sbj/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "volla-phone",
+   "name": "Volla Phone",
+   "vendor": "Volla",
+   "family": "D",
+   "soc": "MediaTek Helio P23 (MT6763)",
+   "arch": "aarch64",
+   "gpu": "Mali-G71 MP2",
+   "gpu_driver": "panfrost",
+   "ram_mb": 4096,
+   "panel": {
+    "width_px": null,
+    "height_px": null,
+    "diagonal_in": null
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "pmaports has linux-postmarketos-mediatek-mt6763 (SoC kernel) but no Volla Phone device package"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "volla-os",
+     "ubports",
+     "droidian"
+    ]
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "SoC/RAM from memory (Gigaset GS290 derived). Panel not verified.",
+   "sources": [
+    "https://devices.ubuntu-touch.io/device/yggdrasil/"
+   ]
+  },
+  {
+   "id": "volla-phone-22",
+   "name": "Volla Phone 22",
+   "vendor": "Volla",
+   "family": "C",
+   "soc": "MediaTek Helio G85 (MT6769Z)",
+   "arch": "aarch64",
+   "gpu": "Mali-G52 MC2",
+   "gpu_driver": "panfrost",
+   "ram_mb": 4096,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2340,
+    "diagonal_in": 6.3
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-volla-mimameid",
+    "category": "archived",
+    "notes": "dtb mediatek/mt6769z-volla-mimameid; downstream variant also present"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "volla-os",
+     "ubports",
+     "droidian"
+    ]
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Resolution from pmaports deviceinfo; diagonal from memory.",
+   "sources": [
+    "pmaports device/*/device-volla-mimameid/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "volla-phone-x",
+   "name": "Volla Phone X",
+   "vendor": "Volla",
+   "family": "D",
+   "soc": "MediaTek Helio P23 (MT6763)",
+   "arch": "aarch64",
+   "gpu": "Mali-G71 MP2",
+   "gpu_driver": "panfrost",
+   "ram_mb": 4096,
+   "panel": {
+    "width_px": null,
+    "height_px": null,
+    "diagonal_in": null
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": null
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "volla-os",
+     "ubports",
+     "droidian"
+    ]
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Believed to share hardware with Volla Phone (2020 refresh); not verified.",
+   "sources": []
+  },
+  {
+   "id": "volla-phone-x23",
+   "name": "Volla Phone X23",
+   "vendor": "Volla",
+   "family": "D",
+   "soc": "MediaTek Helio G99 (MT6789)",
+   "arch": "aarch64",
+   "gpu": "Mali-G57 MC2",
+   "gpu_driver": "panfrost",
+   "ram_mb": 8192,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2400,
+    "diagonal_in": 6.6
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": null
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "volla-os",
+     "ubports",
+     "droidian"
+    ]
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Specs from memory; panel unverified.",
+   "sources": [
+    "https://devices.ubuntu-touch.io/device/vidofnir/"
+   ]
+  },
+  {
+   "id": "volla-phone-quintus",
+   "name": "Volla Phone Quintus",
+   "vendor": "Volla",
+   "family": "D",
+   "soc": "MediaTek Dimensity 7050",
+   "arch": "aarch64",
+   "gpu": "Mali-G68 MC4",
+   "gpu_driver": "panfrost",
+   "ram_mb": 8192,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2400,
+    "diagonal_in": 6.78
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": null
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "volla-os",
+     "ubports"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "8/256 GB, 6.78in AMOLED per UL Benchmarks and teltarif. UT codename algiz.",
+   "sources": [
+    "https://benchmarks.ul.com/hardware/phone/Volla+Phone+Quintus+review",
+    "https://devices.ubuntu-touch.io/device/algiz/release/focal"
+   ]
+  },
+  {
+   "id": "volla-phone-plinius",
+   "name": "Volla Phone Plinius",
+   "vendor": "Volla",
+   "family": "D",
+   "soc": "MediaTek Dimensity 7300 (MT6878)",
+   "arch": "aarch64",
+   "gpu": null,
+   "gpu_driver": null,
+   "ram_mb": 8192,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2400,
+    "diagonal_in": 6.67
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "pmaports has linux-postmarketos-mediatek-mt6878 (SoC kernel), no device package"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "volla-os"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Recent (2026) device; specs only from catalogue sites (GSMChoice, Inside Digital). GPU not looked up.",
+   "sources": [
+    "https://www.gsmchoice.com/en/catalogue/volla/plinius/",
+    "https://www.inside-digital.de/handys/volla-phone-plinius"
+   ]
+  },
+  {
+   "id": "planet-astro-slide-5g",
+   "name": "Planet Astro Slide 5G",
+   "vendor": "Planet Computers",
+   "family": "D",
+   "soc": "MediaTek Dimensity 800 (MT6873)",
+   "arch": "aarch64",
+   "gpu": "Mali-G57 MC4",
+   "gpu_driver": "panfrost",
+   "ram_mb": 8192,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2340,
+    "diagonal_in": 6.39
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": null
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Landscape slider with keyboard; specs from memory, unverified. Landscape-first layout is a UI question.",
+   "sources": []
+  },
+  {
+   "id": "planet-gemini-pda",
+   "name": "Gemini PDA",
+   "vendor": "Planet Computers",
+   "family": "C",
+   "soc": "MediaTek Helio X27 (MT6797X)",
+   "arch": "aarch64",
+   "gpu": "Mali-T880 MP4",
+   "gpu_driver": "panfrost",
+   "ram_mb": 4096,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2160,
+    "diagonal_in": 5.99
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-planet-geminipda",
+    "category": "archived",
+    "notes": "Downstream kernel only"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports",
+     "droidian"
+    ]
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Clamshell with keyboard; resolution from pmaports, rest from memory. 4G variants: 4 GB RAM.",
+   "sources": [
+    "pmaports device/*/device-planet-geminipda/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "cosmo-communicator",
+   "name": "Cosmo Communicator",
+   "vendor": "Planet Computers",
+   "family": "D",
+   "soc": "MediaTek Helio P70 (MT6771)",
+   "arch": "aarch64",
+   "gpu": "Mali-G72 MP3",
+   "gpu_driver": "panfrost",
+   "ram_mb": 6144,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2160,
+    "diagonal_in": 6.0
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "pmaports has linux-postmarketos-mediatek-mt6771 (SoC kernel), no device package"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports",
+     "droidian"
+    ]
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Inner display 6.0in; outer cover display not modeled. Specs from memory.",
+   "sources": []
+  },
+  {
+   "id": "fxtec-pro1",
+   "name": "F(x)tec Pro1",
+   "vendor": "F(x)tec",
+   "family": "D",
+   "soc": "Qualcomm MSM8998 (Snapdragon 835)",
+   "arch": "aarch64",
+   "gpu": "Adreno 540",
+   "gpu_driver": "freedreno",
+   "ram_mb": 6144,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2160,
+    "diagonal_in": 5.99
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "no",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "No fxtec-pro1 device in pmaports now; linux-postmarketos-qcom-msm8998 exists"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports",
+     "droidian"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Landscape slider. Brief placed it in no family; no current pmOS package, so D. Previously supported in pmOS (verify on wiki).",
+   "sources": []
+  },
+  {
+   "id": "fxtec-pro1x",
+   "name": "F(x)tec Pro1 X",
+   "vendor": "F(x)tec",
+   "family": "C",
+   "soc": "Qualcomm SM6115 (Snapdragon 662/QX1050)",
+   "arch": "aarch64",
+   "gpu": "Adreno 610",
+   "gpu_driver": "freedreno",
+   "ram_mb": 6144,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2160,
+    "diagonal_in": 5.99
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-fxtec-qx1050",
+    "category": "archived",
+    "notes": "dtb qcom/sm6115-fxtec-pro1x"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Landscape slider; pmaports reports 1080x2160.",
+   "sources": [
+    "pmaports device/*/device-fxtec-qx1050/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "zinwa-q25",
+   "name": "Zinwa Q25",
+   "vendor": "Zinwa",
+   "family": "D",
+   "soc": "MediaTek Helio G99 (MT6789)",
+   "arch": "aarch64",
+   "gpu": "Mali-G57 MC2",
+   "gpu_driver": "panfrost",
+   "ram_mb": 12288,
+   "panel": {
+    "width_px": 720,
+    "height_px": 720,
+    "diagonal_in": 3.5
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "no",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "pmOS wiki has a page (generic MT6789, untested); no device package in pmaports"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "unsupported",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Android BlackBerry-Classic style device with square 720x720 3.5in panel and hardware keyboard; ships Android, LineageOS supported. Square screen needs dedicated layout work, so unsupported until the shell handles non-portrait/square panels. Specs from LineageOS wiki and press.",
+   "sources": [
+    "https://wiki.postmarketos.org/wiki/Zinwa_Q25_(zinwa-q25)",
+    "https://wiki.lineageos.org/devices/Q25/"
+   ]
+  },
+  {
+   "id": "pine64-pinephone",
+   "name": "PINE64 PinePhone",
+   "vendor": "PINE64",
+   "family": "A",
+   "soc": "Allwinner A64",
+   "arch": "aarch64",
+   "gpu": "Mali-400 MP2",
+   "gpu_driver": "lima",
+   "ram_mb": 2048,
+   "panel": {
+    "width_px": 720,
+    "height_px": 1440,
+    "diagonal_in": 5.95
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": 0,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "partial",
+   "pmos": {
+    "package": "device-pine64-pinephone",
+    "category": "testing",
+    "notes": "dtb allwinner/sun50i-a64-pinephone-1.1/1.2; Braveheart/1.0 too; 3 GB Convergence edition exists"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "2 GB base (3 GB convergence). GLES2 only. Volume key side not verified (null).",
+   "sources": [
+    "pmaports device/*/device-pine64-pinephone/deviceinfo (checkout 2026-12-02)",
+    "https://wiki.postmarketos.org/wiki/PINE64_PinePhone_(pine64-pinephone)"
+   ]
+  },
+  {
+   "id": "pine64-pinephonepro",
+   "name": "PINE64 PinePhone Pro",
+   "vendor": "PINE64",
+   "family": "A",
+   "soc": "Rockchip RK3399S",
+   "arch": "aarch64",
+   "gpu": "Mali-T860 MP4",
+   "gpu_driver": "panfrost",
+   "ram_mb": 4096,
+   "panel": {
+    "width_px": 720,
+    "height_px": 1440,
+    "diagonal_in": 6.0
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": 0,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "partial",
+   "pmos": {
+    "package": "device-pine64-pinephonepro",
+    "category": "community",
+    "notes": "dtb rockchip/rk3399-pinephone-pro"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "Midgard GPU and 720p; tier set lite by judgement though RAM is 4 GB.",
+   "sources": [
+    "pmaports device/*/device-pine64-pinephonepro/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "purism-librem5",
+   "name": "Purism Librem 5",
+   "vendor": "Purism",
+   "family": "A",
+   "soc": "NXP i.MX8M Quad",
+   "arch": "aarch64",
+   "gpu": "Vivante GC7000L",
+   "gpu_driver": "etnaviv",
+   "ram_mb": 3072,
+   "panel": {
+    "width_px": 720,
+    "height_px": 1440,
+    "diagonal_in": 5.7
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": 0,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "partial",
+   "pmos": {
+    "package": "device-purism-librem5",
+    "category": "community",
+    "notes": "dtbs imx8mq-librem5-r2/r3/r4"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "Hardware kill switches; 3 GB RAM; PureOS native.",
+   "sources": [
+    "pmaports device/*/device-purism-librem5/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "purism-librem5-usa",
+   "name": "Purism Librem 5 USA",
+   "vendor": "Purism",
+   "family": "A",
+   "soc": "NXP i.MX8M Quad",
+   "arch": "aarch64",
+   "gpu": "Vivante GC7000L",
+   "gpu_driver": "etnaviv",
+   "ram_mb": 3072,
+   "panel": {
+    "width_px": 720,
+    "height_px": 1440,
+    "diagonal_in": 5.7
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": 0,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "partial",
+   "pmos": {
+    "package": "device-purism-librem5",
+    "category": "community",
+    "notes": "Same board family (r4); same package as Librem 5"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "US-assembled variant; assumed identical to Librem 5 for software.",
+   "sources": [
+    "pmaports device/*/device-purism-librem5/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "oneplus-enchilada",
+   "name": "OnePlus 6",
+   "vendor": "OnePlus",
+   "family": "A",
+   "soc": "Qualcomm SDM845",
+   "arch": "aarch64",
+   "gpu": "Adreno 630",
+   "gpu_driver": "freedreno",
+   "ram_mb": 6144,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2280,
+    "diagonal_in": 6.28
+   },
+   "cutout": {
+    "shape": "notch",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "partial",
+   "pmos": {
+    "package": "device-oneplus-enchilada",
+    "category": "community",
+    "notes": "dtb qcom/sdm845-oneplus-enchilada"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports",
+     "droidian"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "6/8 GB variants; notch dimensions unmeasured.",
+   "sources": [
+    "pmaports device/*/device-oneplus-enchilada/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "oneplus-fajita",
+   "name": "OnePlus 6T",
+   "vendor": "OnePlus",
+   "family": "A",
+   "soc": "Qualcomm SDM845",
+   "arch": "aarch64",
+   "gpu": "Adreno 630",
+   "gpu_driver": "freedreno",
+   "ram_mb": 6144,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2340,
+    "diagonal_in": 6.41
+   },
+   "cutout": {
+    "shape": "waterdrop",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "partial",
+   "pmos": {
+    "package": "device-oneplus-fajita",
+    "category": "community",
+    "notes": "dtb qcom/sdm845-oneplus-fajita"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports",
+     "droidian"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "6/8 GB variants.",
+   "sources": [
+    "pmaports device/*/device-oneplus-fajita/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "oneplus-billie",
+   "name": "OnePlus Nord N10 5G",
+   "vendor": "OnePlus",
+   "family": "D",
+   "soc": "Qualcomm SM6350 (Snapdragon 690)",
+   "arch": "aarch64",
+   "gpu": "Adreno 619L",
+   "gpu_driver": "freedreno",
+   "ram_mb": 6144,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2400,
+    "diagonal_in": 6.49
+   },
+   "cutout": {
+    "shape": "punchhole",
+    "position": "top-left"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "No billie device package in pmaports; linux-postmarketos-qcom-sm6350 SoC kernel exists"
+   },
+   "halium": {
+    "available": null,
+    "distros": []
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Brief put this in A but pmaports has no N10 package (only N100 'billie2'). Reassigned to D. Halium availability not checked.",
+   "sources": []
+  },
+  {
+   "id": "oneplus-billie2",
+   "name": "OnePlus Nord N100",
+   "vendor": "OnePlus",
+   "family": "A",
+   "soc": "Qualcomm SM4250 (Snapdragon 460)",
+   "arch": "aarch64",
+   "gpu": "Adreno 610",
+   "gpu_driver": "freedreno",
+   "ram_mb": 4096,
+   "panel": {
+    "width_px": 720,
+    "height_px": 1600,
+    "diagonal_in": 6.52
+   },
+   "cutout": {
+    "shape": "punchhole",
+    "position": "top-left"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-oneplus-billie2",
+    "category": "testing",
+    "notes": "dtb sm4250-oneplus-billie2; downstream variant archived"
+   },
+   "halium": {
+    "available": null,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Not in brief's family lists; own pmOS package, so A.",
+   "sources": [
+    "pmaports device/*/device-oneplus-billie2/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "xiaomi-beryllium",
+   "name": "Xiaomi Poco F1",
+   "vendor": "Xiaomi",
+   "family": "A",
+   "soc": "Qualcomm SDM845",
+   "arch": "aarch64",
+   "gpu": "Adreno 630",
+   "gpu_driver": "freedreno",
+   "ram_mb": 6144,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2246,
+    "diagonal_in": 6.18
+   },
+   "cutout": {
+    "shape": "notch",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "partial",
+   "pmos": {
+    "package": "device-xiaomi-beryllium",
+    "category": "community",
+    "notes": "Tianma and EBBG panel variants"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports",
+     "droidian"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "6/8 GB variants.",
+   "sources": [
+    "pmaports device/*/device-xiaomi-beryllium/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "shift-axolotl",
+   "name": "SHIFTPHONE SHIFT6mq",
+   "vendor": "SHIFT",
+   "family": "A",
+   "soc": "Qualcomm SDM845",
+   "arch": "aarch64",
+   "gpu": "Adreno 630",
+   "gpu_driver": "freedreno",
+   "ram_mb": 6144,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2160,
+    "diagonal_in": 6.0
+   },
+   "cutout": {
+    "shape": "waterdrop",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "partial",
+   "pmos": {
+    "package": "device-shift-axolotl",
+    "category": "community",
+    "notes": "dtb qcom/sdm845-shift-axolotl"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports",
+     "droidian"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "Cutout shape from memory.",
+   "sources": [
+    "pmaports device/*/device-shift-axolotl/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "fairphone-fp2",
+   "name": "Fairphone 2",
+   "vendor": "Fairphone",
+   "family": "A",
+   "soc": "Qualcomm MSM8974PRO",
+   "arch": "armv7",
+   "gpu": "Adreno 330",
+   "gpu_driver": "freedreno",
+   "ram_mb": 2048,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 1920,
+    "diagonal_in": 5.0
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": 0,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-fairphone-fp2",
+    "category": "testing",
+    "notes": "dtb qcom-msm8974pro-fairphone-fp2; downstream variant archived"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports",
+     "sailfish"
+    ]
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "32-bit armv7, 2 GB.",
+   "sources": [
+    "pmaports device/*/device-fairphone-fp2/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "fairphone-fp4",
+   "name": "Fairphone 4",
+   "vendor": "Fairphone",
+   "family": "A",
+   "soc": "Qualcomm SM7225 (Snapdragon 750G)",
+   "arch": "aarch64",
+   "gpu": "Adreno 619",
+   "gpu_driver": "freedreno",
+   "ram_mb": 6144,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2340,
+    "diagonal_in": 6.3
+   },
+   "cutout": {
+    "shape": "waterdrop",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": 36,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "partial",
+   "pmos": {
+    "package": "device-fairphone-fp4",
+    "category": "community",
+    "notes": "dtb qcom/sm7225-fairphone-fp4"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports",
+     "droidian",
+     "sailfish"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "Profile already in modules/core/assets/devices/fairphone-fp4.json; 6/8 GB.",
+   "sources": [
+    "pmaports device/*/device-fairphone-fp4/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "fairphone-fp5",
+   "name": "Fairphone 5",
+   "vendor": "Fairphone",
+   "family": "A",
+   "soc": "Qualcomm QCM6490",
+   "arch": "aarch64",
+   "gpu": "Adreno 643",
+   "gpu_driver": "freedreno",
+   "ram_mb": 8192,
+   "panel": {
+    "width_px": 1224,
+    "height_px": 2700,
+    "diagonal_in": 6.46
+   },
+   "cutout": {
+    "shape": "punchhole",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "partial",
+   "pmos": {
+    "package": "device-fairphone-fp5",
+    "category": "testing",
+    "notes": "dtb qcom/qcm6490-fairphone-fp5"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports",
+     "droidian",
+     "sailfish"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "",
+   "sources": [
+    "pmaports device/*/device-fairphone-fp5/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "fairphone-fp6",
+   "name": "Fairphone (Gen. 6)",
+   "vendor": "Fairphone",
+   "family": "A",
+   "soc": "Qualcomm SM7635 (Snapdragon 7s Gen 3, milos)",
+   "arch": "aarch64",
+   "gpu": null,
+   "gpu_driver": "freedreno",
+   "ram_mb": 8192,
+   "panel": {
+    "width_px": 1116,
+    "height_px": 2484,
+    "diagonal_in": 6.31
+   },
+   "cutout": {
+    "shape": "punchhole",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-fairphone-fp6",
+    "category": "testing",
+    "notes": "dtb qcom/milos-fairphone-fp6; very new, mainline GPU status unverified"
+   },
+   "halium": {
+    "available": null,
+    "distros": []
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "GPU model not verified; RAM and diagonal from memory.",
+   "sources": [
+    "pmaports device/*/device-fairphone-fp6/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "google-sargo",
+   "name": "Google Pixel 3a",
+   "vendor": "Google",
+   "family": "A",
+   "soc": "Qualcomm SDM670",
+   "arch": "aarch64",
+   "gpu": "Adreno 615",
+   "gpu_driver": "freedreno",
+   "ram_mb": 4096,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2220,
+    "diagonal_in": 5.6
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "partial",
+   "pmos": {
+    "package": "device-google-sargo",
+    "category": "community",
+    "notes": "dtb qcom/sdm670-google-sargo"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports",
+     "droidian"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "",
+   "sources": [
+    "pmaports device/*/device-google-sargo/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "google-bonito",
+   "name": "Google Pixel 3a XL",
+   "vendor": "Google",
+   "family": "A",
+   "soc": "Qualcomm SDM670",
+   "arch": "aarch64",
+   "gpu": "Adreno 615",
+   "gpu_driver": "freedreno",
+   "ram_mb": 4096,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2160,
+    "diagonal_in": 6.0
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "partial",
+   "pmos": {
+    "package": "device-google-bonito",
+    "category": "community",
+    "notes": "deviceinfo has no dtb entry; same SoC kernel as sargo"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports",
+     "droidian"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "pmaports lists 1080x2160 for bonito (hardware is 1080x2160).",
+   "sources": [
+    "pmaports device/*/device-google-bonito/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "lg-hammerhead",
+   "name": "LG Nexus 5",
+   "vendor": "LG",
+   "family": "A",
+   "soc": "Qualcomm MSM8974",
+   "arch": "armv7",
+   "gpu": "Adreno 330",
+   "gpu_driver": "freedreno",
+   "ram_mb": 2048,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 1920,
+    "diagonal_in": 4.95
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": 0,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-lg-hammerhead",
+    "category": "testing",
+    "notes": "dtb qcom-msm8974-lge-nexus5-hammerhead"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports"
+    ]
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "32-bit armv7, 2 GB.",
+   "sources": [
+    "pmaports device/*/device-lg-hammerhead/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "lg-judyln",
+   "name": "LG G7 ThinQ",
+   "vendor": "LG",
+   "family": "A",
+   "soc": "Qualcomm SDM845",
+   "arch": "aarch64",
+   "gpu": "Adreno 630",
+   "gpu_driver": "freedreno",
+   "ram_mb": 4096,
+   "panel": {
+    "width_px": 1440,
+    "height_px": 3120,
+    "diagonal_in": 6.1
+   },
+   "cutout": {
+    "shape": "notch",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "left",
+   "has_modem": true,
+   "cameras_mainline": "partial",
+   "pmos": {
+    "package": "device-lg-judyln",
+    "category": "testing",
+    "notes": "dtb qcom/sdm845-lg-judyln; 4/6 GB; has dedicated Google Assistant key on the left"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Volume side from hardware memory (left keys + assistant key).",
+   "sources": [
+    "pmaports device/*/device-lg-judyln/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "sony-pioneer",
+   "name": "Sony Xperia XA2",
+   "vendor": "Sony",
+   "family": "A",
+   "soc": "Qualcomm SDM630",
+   "arch": "aarch64",
+   "gpu": "Adreno 508",
+   "gpu_driver": "freedreno",
+   "ram_mb": 3072,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 1920,
+    "diagonal_in": 5.2
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": 0,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-sony-pioneer",
+    "category": "testing",
+    "notes": "dtb qcom/sdm630-sony-xperia-nile-pioneer"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "sailfish",
+     "ubports"
+    ]
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "3 GB.",
+   "sources": [
+    "pmaports device/*/device-sony-pioneer/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "xiaomi-miatoll-joyeuse",
+   "name": "Xiaomi Redmi Note 9 Pro",
+   "vendor": "Xiaomi",
+   "family": "A",
+   "soc": "Qualcomm SM7125 (Snapdragon 720G)",
+   "arch": "aarch64",
+   "gpu": "Adreno 618",
+   "gpu_driver": "freedreno",
+   "ram_mb": 4096,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2400,
+    "diagonal_in": 6.67
+   },
+   "cutout": {
+    "shape": "punchhole",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-xiaomi-miatoll",
+    "category": "testing",
+    "notes": "Single package covers Note 9 Pro / Note 9S (and miatoll family); brief expected qcom-sm7125 generic, pmaports has a dedicated package on top of the qcom-sm7125 SoC package"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "India/Global variants (joyeuse/curtana).",
+   "sources": [
+    "pmaports device/*/device-xiaomi-miatoll/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "xiaomi-miatoll-curtana",
+   "name": "Xiaomi Redmi Note 9S",
+   "vendor": "Xiaomi",
+   "family": "A",
+   "soc": "Qualcomm SM7125 (Snapdragon 720G)",
+   "arch": "aarch64",
+   "gpu": "Adreno 618",
+   "gpu_driver": "freedreno",
+   "ram_mb": 4096,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2400,
+    "diagonal_in": 6.67
+   },
+   "cutout": {
+    "shape": "punchhole",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-xiaomi-miatoll",
+    "category": "testing",
+    "notes": "Same package as Note 9 Pro"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "",
+   "sources": [
+    "pmaports device/*/device-xiaomi-miatoll/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "samsung-a3",
+   "name": "Samsung Galaxy A3 (2015)",
+   "vendor": "Samsung",
+   "family": "B",
+   "soc": "Qualcomm MSM8916",
+   "arch": "aarch64",
+   "gpu": "Adreno 306",
+   "gpu_driver": "freedreno",
+   "ram_mb": 1536,
+   "panel": {
+    "width_px": 540,
+    "height_px": 960,
+    "diagonal_in": 4.5
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-samsung-a3",
+    "category": "archived",
+    "notes": "dtb qcom/msm8916-samsung-a3u-eur; generic base qcom-msm8916 (testing)"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Dedicated archived package; B via generic SoC image is the proposed route.",
+   "sources": [
+    "pmaports device/*/device-samsung-a3/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "samsung-a5",
+   "name": "Samsung Galaxy A5 (2015)",
+   "vendor": "Samsung",
+   "family": "B",
+   "soc": "Qualcomm MSM8916",
+   "arch": "aarch64",
+   "gpu": "Adreno 306",
+   "gpu_driver": "freedreno",
+   "ram_mb": 2048,
+   "panel": {
+    "width_px": 720,
+    "height_px": 1280,
+    "diagonal_in": 5.0
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-samsung-a5",
+    "category": "archived",
+    "notes": "dtb qcom/msm8916-samsung-a5u-eur; generic base qcom-msm8916"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "",
+   "sources": [
+    "pmaports device/*/device-samsung-a5/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "samsung-j5",
+   "name": "Samsung Galaxy J5 (2015)",
+   "vendor": "Samsung",
+   "family": "B",
+   "soc": "Qualcomm MSM8916",
+   "arch": "aarch64",
+   "gpu": "Adreno 306",
+   "gpu_driver": "freedreno",
+   "ram_mb": 1536,
+   "panel": {
+    "width_px": 720,
+    "height_px": 1280,
+    "diagonal_in": 5.0
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-samsung-j5",
+    "category": "archived",
+    "notes": "dtb qcom/msm8916-samsung-j5; generic base qcom-msm8916"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Newer J5 2016 (j5x) is a separate testing package.",
+   "sources": [
+    "pmaports device/*/device-samsung-j5/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "samsung-grandmax",
+   "name": "Samsung Galaxy Grand Max",
+   "vendor": "Samsung",
+   "family": "B",
+   "soc": "Qualcomm MSM8916",
+   "arch": "armv7",
+   "gpu": "Adreno 306",
+   "gpu_driver": "freedreno",
+   "ram_mb": 1536,
+   "panel": {
+    "width_px": 720,
+    "height_px": 1280,
+    "diagonal_in": 5.25
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-samsung-grandmax",
+    "category": "archived",
+    "notes": "dtb qcom-msm8916-samsung-grandmax (32-bit)"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "pmaports build is 32-bit armv7 userspace on a 64-bit SoC.",
+   "sources": [
+    "pmaports device/*/device-samsung-grandmax/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "wileyfox-crackling",
+   "name": "Wileyfox Swift",
+   "vendor": "Wileyfox",
+   "family": "B",
+   "soc": "Qualcomm MSM8916",
+   "arch": "aarch64",
+   "gpu": "Adreno 306",
+   "gpu_driver": "freedreno",
+   "ram_mb": 2048,
+   "panel": {
+    "width_px": 720,
+    "height_px": 1280,
+    "diagonal_in": 5.0
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-wileyfox-crackling",
+    "category": "archived",
+    "notes": "dtb qcom/msm8916-longcheer-l8150; generic base qcom-msm8916"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "",
+   "sources": [
+    "pmaports device/*/device-wileyfox-crackling/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "bq-paella",
+   "name": "BQ Aquaris X5",
+   "vendor": "BQ",
+   "family": "B",
+   "soc": "Qualcomm MSM8916",
+   "arch": "aarch64",
+   "gpu": "Adreno 306",
+   "gpu_driver": "freedreno",
+   "ram_mb": 2048,
+   "panel": {
+    "width_px": 720,
+    "height_px": 1280,
+    "diagonal_in": 5.0
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-bq-paella",
+    "category": "archived",
+    "notes": "dtb qcom/msm8916-longcheer-l8910; generic base qcom-msm8916"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "",
+   "sources": [
+    "pmaports device/*/device-bq-paella/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "xiaomi-wt88047",
+   "name": "Xiaomi Redmi 2",
+   "vendor": "Xiaomi",
+   "family": "B",
+   "soc": "Qualcomm MSM8916",
+   "arch": "aarch64",
+   "gpu": "Adreno 306",
+   "gpu_driver": "freedreno",
+   "ram_mb": 1024,
+   "panel": {
+    "width_px": 720,
+    "height_px": 1280,
+    "diagonal_in": 4.7
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-xiaomi-wt88047",
+    "category": "archived",
+    "notes": "dtb qcom/msm8916-wingtech-wt88047; generic base qcom-msm8916"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "1 GB; weakest of the B set.",
+   "sources": [
+    "pmaports device/*/device-xiaomi-wt88047/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "motorola-harpia",
+   "name": "Motorola Moto G4 Play",
+   "vendor": "Motorola",
+   "family": "B",
+   "soc": "Qualcomm MSM8916",
+   "arch": "aarch64",
+   "gpu": "Adreno 306",
+   "gpu_driver": "freedreno",
+   "ram_mb": 2048,
+   "panel": {
+    "width_px": 720,
+    "height_px": 1280,
+    "diagonal_in": 5.0
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-motorola-harpia",
+    "category": "archived",
+    "notes": "dtb qcom/msm8916-motorola-harpia; generic base qcom-msm8916"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "",
+   "sources": [
+    "pmaports device/*/device-motorola-harpia/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "alcatel-idol3",
+   "name": "Alcatel Idol 3",
+   "vendor": "Alcatel",
+   "family": "B",
+   "soc": "Qualcomm MSM8939 (Snapdragon 615)",
+   "arch": "aarch64",
+   "gpu": "Adreno 405",
+   "gpu_driver": "freedreno",
+   "ram_mb": 2048,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 1920,
+    "diagonal_in": 5.5
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-alcatel-idol3",
+    "category": "archived",
+    "notes": "dtb qcom/msm8939-alcatel-idol3; 4.7in variant is idol347 (msm8916, 720x1280)"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Brief listed Idol 3 under msm8916; the 5.5in model is MSM8939 (covered by qcom-msm8916 dtb glob *39-*).",
+   "sources": [
+    "pmaports device/*/device-alcatel-idol3/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "xiaomi-tissot",
+   "name": "Xiaomi Mi A1",
+   "vendor": "Xiaomi",
+   "family": "B",
+   "soc": "Qualcomm MSM8953 (Snapdragon 625)",
+   "arch": "aarch64",
+   "gpu": "Adreno 506",
+   "gpu_driver": "freedreno",
+   "ram_mb": 4096,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 1920,
+    "diagonal_in": 5.5
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-xiaomi-tissot",
+    "category": "archived",
+    "notes": "dtb qcom/msm8953-xiaomi-tissot; generic base qcom-msm8953 (community)"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "4 GB; GPU firmware for tissot shipped in firmware-qcom-msm8953.",
+   "sources": [
+    "pmaports device/*/device-xiaomi-tissot/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "xiaomi-vince",
+   "name": "Xiaomi Redmi 5 Plus",
+   "vendor": "Xiaomi",
+   "family": "B",
+   "soc": "Qualcomm MSM8953 (Snapdragon 625)",
+   "arch": "aarch64",
+   "gpu": "Adreno 506",
+   "gpu_driver": "freedreno",
+   "ram_mb": 3072,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2160,
+    "diagonal_in": 5.99
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-xiaomi-vince",
+    "category": "archived",
+    "notes": "dtb qcom/msm8953-xiaomi-vince; generic base qcom-msm8953"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "3/4 GB.",
+   "sources": [
+    "pmaports device/*/device-xiaomi-vince/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "xiaomi-mido",
+   "name": "Xiaomi Redmi Note 4",
+   "vendor": "Xiaomi",
+   "family": "B",
+   "soc": "Qualcomm MSM8953 (Snapdragon 625)",
+   "arch": "aarch64",
+   "gpu": "Adreno 506",
+   "gpu_driver": "freedreno",
+   "ram_mb": 3072,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 1920,
+    "diagonal_in": 5.5
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-xiaomi-mido",
+    "category": "archived",
+    "notes": "dtb qcom/msm8953-xiaomi-mido; generic base qcom-msm8953"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Snapdragon variant only (mido = Redmi Note 4/4X); MediaTek Redmi Note 4 (nikel) is a different device and not covered.",
+   "sources": [
+    "pmaports device/*/device-xiaomi-mido/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "motorola-potter",
+   "name": "Motorola Moto G5 Plus",
+   "vendor": "Motorola",
+   "family": "B",
+   "soc": "Qualcomm MSM8953 (Snapdragon 625)",
+   "arch": "aarch64",
+   "gpu": "Adreno 506",
+   "gpu_driver": "freedreno",
+   "ram_mb": 3072,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 1920,
+    "diagonal_in": 5.2
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "No device package; firmware-qcom-msm8953 carries potter GPU/wlan firmware, so a generic qcom-msm8953 dtb may exist (unverified)"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Verify mainline dtb in linux-postmarketos-qcom-msm8953 before building.",
+   "sources": []
+  },
+  {
+   "id": "motorola-sanders",
+   "name": "Motorola Moto G5S Plus",
+   "vendor": "Motorola",
+   "family": "B",
+   "soc": "Qualcomm MSM8953 (Snapdragon 625)",
+   "arch": "aarch64",
+   "gpu": "Adreno 506",
+   "gpu_driver": "freedreno",
+   "ram_mb": 3072,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 1920,
+    "diagonal_in": 5.5
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "No device package or firmware found in pmaports"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Mainline support unverified; may reduce to family D.",
+   "sources": []
+  },
+  {
+   "id": "xiaomi-surya",
+   "name": "Xiaomi Poco X3 NFC",
+   "vendor": "Xiaomi",
+   "family": "B",
+   "soc": "Qualcomm SM7150 (Snapdragon 732G)",
+   "arch": "aarch64",
+   "gpu": "Adreno 618",
+   "gpu_driver": "freedreno",
+   "ram_mb": 6144,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2400,
+    "diagonal_in": 6.67
+   },
+   "cutout": {
+    "shape": "punchhole",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-qcom-sm7150",
+    "category": "community",
+    "notes": "generic SoC image; firmware-xiaomi-surya in pmaports community"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Generic package has no dtb/resolution of its own, so panel values are Poco X3 NFC spec-sheet values.",
+   "sources": [
+    "pmaports device/*/device-qcom-sm7150/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "xiaomi-karna",
+   "name": "Xiaomi Poco X3",
+   "vendor": "Xiaomi",
+   "family": "B",
+   "soc": "Qualcomm SM7150 (Snapdragon 732G)",
+   "arch": "aarch64",
+   "gpu": "Adreno 618",
+   "gpu_driver": "freedreno",
+   "ram_mb": 6144,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2400,
+    "diagonal_in": 6.67
+   },
+   "cutout": {
+    "shape": "punchhole",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": "right",
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-qcom-sm7150",
+    "category": "community",
+    "notes": "India variant (karna) of the same board family as surya; whether a karna dtb exists is unverified"
+   },
+   "halium": {
+    "available": null,
+    "distros": []
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Assumed near-identical to Poco X3 NFC.",
+   "sources": []
+  },
+  {
+   "id": "xiaomi-polaris",
+   "name": "Xiaomi Mi Mix 2S",
+   "vendor": "Xiaomi",
+   "family": "C",
+   "soc": "Qualcomm SDM845",
+   "arch": "aarch64",
+   "gpu": "Adreno 630",
+   "gpu_driver": "freedreno",
+   "ram_mb": 6144,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2160,
+    "diagonal_in": 5.99
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-xiaomi-polaris",
+    "category": "archived",
+    "notes": "dtb qcom/sdm845-xiaomi-polaris"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "Bezel-less, no cutout.",
+   "sources": [
+    "pmaports device/*/device-xiaomi-polaris/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "xiaomi-lancelot",
+   "name": "Xiaomi Redmi 9",
+   "vendor": "Xiaomi",
+   "family": "C",
+   "soc": "MediaTek Helio G80 (MT6768)",
+   "arch": "aarch64",
+   "gpu": "Mali-G52 MC2",
+   "gpu_driver": "panfrost",
+   "ram_mb": 4096,
+   "panel": {
+    "width_px": null,
+    "height_px": null,
+    "diagonal_in": null
+   },
+   "cutout": {
+    "shape": "waterdrop",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-xiaomi-lancelot",
+    "category": "archived",
+    "notes": "dtb mediatek/mt6769t-xiaomi-lancelot-tianma-ti"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports",
+     "droidian"
+    ]
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Panel not in deviceinfo; 6.53in 1080x2340 from memory is not stored. RAM 3/4 GB.",
+   "sources": [
+    "pmaports device/*/device-xiaomi-lancelot/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "xiaomi-galahad",
+   "name": "Xiaomi Redmi 9 Prime",
+   "vendor": "Xiaomi",
+   "family": "C",
+   "soc": "MediaTek Helio G80 (MT6768)",
+   "arch": "aarch64",
+   "gpu": "Mali-G52 MC2",
+   "gpu_driver": "panfrost",
+   "ram_mb": 4096,
+   "panel": {
+    "width_px": null,
+    "height_px": null,
+    "diagonal_in": null
+   },
+   "cutout": {
+    "shape": null,
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "No pmaports package found (not even a lancelot sibling)"
+   },
+   "halium": {
+    "available": null,
+    "distros": []
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Same SoC family as Redmi 9 (lancelot) / Note 9 (merlin); mapping to codename galahad is from memory.",
+   "sources": []
+  },
+  {
+   "id": "xiaomi-merlin",
+   "name": "Xiaomi Redmi Note 9",
+   "vendor": "Xiaomi",
+   "family": "C",
+   "soc": "MediaTek Helio G85 (MT6768)",
+   "arch": "aarch64",
+   "gpu": "Mali-G52 MC2",
+   "gpu_driver": "panfrost",
+   "ram_mb": 3072,
+   "panel": {
+    "width_px": null,
+    "height_px": null,
+    "diagonal_in": null
+   },
+   "cutout": {
+    "shape": "punchhole",
+    "position": "top-left"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-xiaomi-merlin",
+    "category": "archived",
+    "notes": "dtb mediatek/mt6768"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports",
+     "droidian"
+    ]
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "3/4 GB; panel not in deviceinfo.",
+   "sources": [
+    "pmaports device/*/device-xiaomi-merlin/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "samsung-klte",
+   "name": "Samsung Galaxy S5",
+   "vendor": "Samsung",
+   "family": "C",
+   "soc": "Qualcomm MSM8974AC",
+   "arch": "armv7",
+   "gpu": "Adreno 330",
+   "gpu_driver": "freedreno",
+   "ram_mb": 2048,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 1920,
+    "diagonal_in": 5.1
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-samsung-klte",
+    "category": "archived",
+    "notes": "downstream and mainline-ish variants"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports",
+     "sailfish"
+    ]
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "32-bit, 2 GB.",
+   "sources": [
+    "pmaports device/*/device-samsung-klte/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "bq-vegetahd",
+   "name": "BQ Aquaris E5",
+   "vendor": "BQ",
+   "family": "C",
+   "soc": "MediaTek MT6582",
+   "arch": "armv7",
+   "gpu": "Mali-400 MP2",
+   "gpu_driver": "lima",
+   "ram_mb": 1024,
+   "panel": {
+    "width_px": 720,
+    "height_px": 1280,
+    "diagonal_in": 5.0
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-bq-vegetahd",
+    "category": "archived",
+    "notes": "Downstream only"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports"
+    ]
+   },
+   "tier_guess": "minimal",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Ubuntu Edition model (HD, 1 GB); 32-bit.",
+   "sources": [
+    "pmaports device/*/device-bq-vegetahd/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "sony-suzu",
+   "name": "Sony Xperia X",
+   "vendor": "Sony",
+   "family": "C",
+   "soc": "Qualcomm MSM8956 (Snapdragon 650)",
+   "arch": "aarch64",
+   "gpu": "Adreno 510",
+   "gpu_driver": "freedreno",
+   "ram_mb": 3072,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 1920,
+    "diagonal_in": 5.0
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-sony-suzu",
+    "category": "archived",
+    "notes": "Downstream; generic qcom-msm8956 (testing) exists and may cover it"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "sailfish",
+     "ubports"
+    ]
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "3 GB.",
+   "sources": [
+    "pmaports device/*/device-sony-suzu/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "meizu-turbo",
+   "name": "Meizu PRO 5",
+   "vendor": "Meizu",
+   "family": "C",
+   "soc": "Samsung Exynos 7420",
+   "arch": "aarch64",
+   "gpu": "Mali-T760 MP8",
+   "gpu_driver": "panfrost",
+   "ram_mb": 3072,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 1920,
+    "diagonal_in": 5.7
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": "device-meizu-turbo",
+    "category": "archived",
+    "notes": "Downstream"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports"
+    ]
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "3/4 GB.",
+   "sources": [
+    "pmaports device/*/device-meizu-turbo/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "bq-krillin",
+   "name": "BQ Aquaris E4.5",
+   "vendor": "BQ",
+   "family": "D",
+   "soc": "MediaTek MT6582",
+   "arch": "armv7",
+   "gpu": "Mali-400 MP2",
+   "gpu_driver": "lima",
+   "ram_mb": 1024,
+   "panel": {
+    "width_px": 540,
+    "height_px": 960,
+    "diagonal_in": 4.5
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "No pmaports package"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports"
+    ]
+   },
+   "tier_guess": "minimal",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Ubuntu Edition (krillin), legacy Halium 5.1; 32-bit 1 GB.",
+   "sources": [
+    "https://devices.ubuntu-touch.io/device/krillin/"
+   ]
+  },
+  {
+   "id": "sony-i4113",
+   "name": "Sony Xperia 10",
+   "vendor": "Sony",
+   "family": "D",
+   "soc": "Qualcomm SDM630",
+   "arch": "aarch64",
+   "gpu": "Adreno 508",
+   "gpu_driver": "freedreno",
+   "ram_mb": 3072,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2520,
+    "diagonal_in": 6.0
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "No pmaports package"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "sailfish",
+     "ubports"
+    ]
+   },
+   "tier_guess": "lite",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "21:9 panel; 3/4 GB. xperia-nile family (same as XA2 package pioneer); a new device package would be small.",
+   "sources": []
+  },
+  {
+   "id": "sony-i4213",
+   "name": "Sony Xperia 10 II",
+   "vendor": "Sony",
+   "family": "D",
+   "soc": "Qualcomm SM6125 (Snapdragon 665)",
+   "arch": "aarch64",
+   "gpu": "Adreno 610",
+   "gpu_driver": "freedreno",
+   "ram_mb": 4096,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2520,
+    "diagonal_in": 6.0
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "No pmaports package"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "sailfish",
+     "ubports"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "SM6125 has mainline kernel/ pmOS devices (Redmi Note 8 etc.).",
+   "sources": []
+  },
+  {
+   "id": "sony-xperia10iii",
+   "name": "Sony Xperia 10 III",
+   "vendor": "Sony",
+   "family": "D",
+   "soc": "Qualcomm SM6350 (Snapdragon 690)",
+   "arch": "aarch64",
+   "gpu": "Adreno 619L",
+   "gpu_driver": "freedreno",
+   "ram_mb": 6144,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2520,
+    "diagonal_in": 6.0
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "No pmaports package"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "sailfish",
+     "ubports"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "pmaports has a SM6350 SoC kernel.",
+   "sources": []
+  },
+  {
+   "id": "sony-xperia10iv",
+   "name": "Sony Xperia 10 IV",
+   "vendor": "Sony",
+   "family": "D",
+   "soc": "Qualcomm SM6375 (Snapdragon 695)",
+   "arch": "aarch64",
+   "gpu": "Adreno 619",
+   "gpu_driver": "freedreno",
+   "ram_mb": 6144,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2520,
+    "diagonal_in": 6.0
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "No pmaports package"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "sailfish",
+     "ubports"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "",
+   "sources": []
+  },
+  {
+   "id": "sony-xperia10v",
+   "name": "Sony Xperia 10 V",
+   "vendor": "Sony",
+   "family": "D",
+   "soc": "Qualcomm SM6375 (Snapdragon 695)",
+   "arch": "aarch64",
+   "gpu": "Adreno 619",
+   "gpu_driver": "freedreno",
+   "ram_mb": 6144,
+   "panel": {
+    "width_px": 1080,
+    "height_px": 2520,
+    "diagonal_in": 6.1
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "No pmaports package"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "sailfish"
+    ]
+   },
+   "tier_guess": "full",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Spec details from memory.",
+   "sources": []
+  },
+  {
+   "id": "meizu-arale",
+   "name": "Meizu MX4",
+   "vendor": "Meizu",
+   "family": "D",
+   "soc": "MediaTek MT6595",
+   "arch": "aarch64",
+   "gpu": "PowerVR G6200",
+   "gpu_driver": "powervr-none",
+   "ram_mb": 2048,
+   "panel": {
+    "width_px": 1152,
+    "height_px": 1920,
+    "diagonal_in": 5.36
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "unknown",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "No pmaports package"
+   },
+   "halium": {
+    "available": true,
+    "distros": [
+     "ubports"
+    ]
+   },
+   "tier_guess": "minimal",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Ubuntu Touch codename arale; only closed PowerVR driver => software rendering. Probably runs 32-bit userspace.",
+   "sources": []
+  },
+  {
+   "id": "nokia-n900",
+   "name": "Nokia N900",
+   "vendor": "Nokia",
+   "family": "F",
+   "soc": "TI OMAP3430",
+   "arch": "armv7",
+   "gpu": "PowerVR SGX530",
+   "gpu_driver": "powervr-none",
+   "ram_mb": 256,
+   "panel": {
+    "width_px": 800,
+    "height_px": 480,
+    "diagonal_in": 3.5
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "no",
+   "pmos": {
+    "package": "device-nokia-n900",
+    "category": "community",
+    "notes": "Mainline kernel works; landscape resistive screen"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "unsupported",
+   "status": "planned",
+   "confidence": "high",
+   "notes": "256 MB RAM, landscape, resistive touch: not feasible.",
+   "sources": [
+    "pmaports device/*/device-nokia-n900/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "nokia-n9",
+   "name": "Nokia N9",
+   "vendor": "Nokia",
+   "family": "F",
+   "soc": "TI OMAP3630",
+   "arch": "armhf",
+   "gpu": "PowerVR SGX530",
+   "gpu_driver": "powervr-none",
+   "ram_mb": 1024,
+   "panel": {
+    "width_px": 480,
+    "height_px": 854,
+    "diagonal_in": 3.9
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "no",
+   "pmos": {
+    "package": "device-nokia-n9",
+    "category": "archived",
+    "notes": "Downstream"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "unsupported",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "Not feasible (SGX closed driver, 1 GB, armv7).",
+   "sources": [
+    "pmaports device/*/device-nokia-n9/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "nokia-n950",
+   "name": "Nokia N950",
+   "vendor": "Nokia",
+   "family": "F",
+   "soc": "TI OMAP3630",
+   "arch": "armv7",
+   "gpu": "PowerVR SGX530",
+   "gpu_driver": "powervr-none",
+   "ram_mb": 1024,
+   "panel": {
+    "width_px": 854,
+    "height_px": 480,
+    "diagonal_in": 4.0
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "no",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "No pmaports package"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "unsupported",
+   "status": "planned",
+   "confidence": "low",
+   "notes": "Developer-only landscape slider; N9 hardware. Specs from memory.",
+   "sources": []
+  },
+  {
+   "id": "openmoko-neo1973",
+   "name": "Openmoko Neo 1973",
+   "vendor": "Openmoko",
+   "family": "F",
+   "soc": "Samsung S3C2410 (ARM920T)",
+   "arch": "armv4t",
+   "gpu": "none",
+   "gpu_driver": "none",
+   "ram_mb": 128,
+   "panel": {
+    "width_px": 480,
+    "height_px": 640,
+    "diagonal_in": 2.8
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "no",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "No pmaports package"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "unsupported",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "ARMv4T, 128 MB, no GPU: not feasible.",
+   "sources": []
+  },
+  {
+   "id": "openmoko-freerunner",
+   "name": "Openmoko Neo FreeRunner",
+   "vendor": "Openmoko",
+   "family": "F",
+   "soc": "Samsung S3C2442 (ARM920T)",
+   "arch": "armv4t",
+   "gpu": "SMedia 3362 (2D)",
+   "gpu_driver": "none",
+   "ram_mb": 128,
+   "panel": {
+    "width_px": 480,
+    "height_px": 640,
+    "diagonal_in": 2.9
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "no",
+   "pmos": {
+    "package": null,
+    "category": "none",
+    "notes": "No pmaports package"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "unsupported",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "ARMv4T, 128 MB: not feasible.",
+   "sources": []
+  },
+  {
+   "id": "apple-iphone-x",
+   "name": "Apple iPhone X",
+   "vendor": "Apple",
+   "family": "F",
+   "soc": "Apple A11 Bionic (T8015)",
+   "arch": "aarch64",
+   "gpu": "Apple G10-class",
+   "gpu_driver": "none",
+   "ram_mb": 3072,
+   "panel": {
+    "width_px": 1125,
+    "height_px": 2436,
+    "diagonal_in": 5.8
+   },
+   "cutout": {
+    "shape": "notch",
+    "position": "top-center"
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "no",
+   "pmos": {
+    "package": "device-apple-d22",
+    "category": "archived",
+    "notes": "Experimental, no GPU/modem"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "unsupported",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "No open GPU driver, no modem path. pmaports lists 1125x2346 (typo?) vs spec 1125x2436. Notch top-center.",
+   "sources": [
+    "pmaports device/*/device-apple-d22/deviceinfo (checkout 2026-12-02)"
+   ]
+  },
+  {
+   "id": "apple-iphone7",
+   "name": "Apple iPhone 7",
+   "vendor": "Apple",
+   "family": "F",
+   "soc": "Apple A10 Fusion (T8010)",
+   "arch": "aarch64",
+   "gpu": "PowerVR GT7600 Plus (Apple custom)",
+   "gpu_driver": "powervr-none",
+   "ram_mb": 2048,
+   "panel": {
+    "width_px": 750,
+    "height_px": 1334,
+    "diagonal_in": 4.7
+   },
+   "cutout": {
+    "shape": "none",
+    "position": null
+   },
+   "corner_radius_estimate": null,
+   "volume_keys_side": null,
+   "has_modem": true,
+   "cameras_mainline": "no",
+   "pmos": {
+    "package": "device-apple-iphone7",
+    "category": "archived",
+    "notes": "Experimental, no GPU/modem"
+   },
+   "halium": {
+    "available": false,
+    "distros": []
+   },
+   "tier_guess": "unsupported",
+   "status": "planned",
+   "confidence": "medium",
+   "notes": "No open GPU driver; home-button layout.",
+   "sources": [
+    "pmaports device/*/device-apple-iphone7/deviceinfo (checkout 2026-12-02)"
+   ]
+  }
+ ]
+}
