@@ -106,12 +106,32 @@ What the shell and the apps do when a capability is absent:
 | camera | lock screen hides its camera button; Camera app says "Not available on this phone"; Settings > Face Unlock explains that the phone has no camera |
 | modem | Settings hides Mobile Data (unless ModemManager has one after all); Phone keypad says "Calls are not available on this phone" |
 | haptics | Settings > Sounds & Haptics hides the haptics switches and says the phone has no vibration motor |
-| accelerometer | no wallpaper parallax |
+| accelerometer | no wallpaper parallax (Settings > Display shows the switch off and disabled); Control Center hides the rotation lock; `Rotation` is unavailable and the shell stays portrait without waiting for sensor data |
+| ambient light sensor | Control Center hides the auto-brightness toggle; `Display.autoBrightness` cannot be turned on, brightness stays manual |
+| proximity sensor | `Display` never claims or simulates one: the panel is not blanked at the ear during calls (the phone app does not use the sensor itself) |
+| flashlight LED (`Flashlight.available` false) | lock screen hides its flashlight button; the Control Center tile is dimmed and says "Not available on this phone" to assistive technology |
 | GPU (software rendering) | tier `minimal` (no blur, no translucency, reduced motion) and a warning in the log |
 
-Not handled yet: auto-brightness without an ambient light sensor (the display service falls back to manual
-silently), proximity during calls, the flashlight without an LED (`Flashlight.available` exists, the lock
-screen button does not use it), rotation without an accelerometer.
+The three sensor rows follow `DeviceCapabilities` (probe, profile `capabilities`, `TESSERA_FAKE_CAPS`) as well as what
+iio-sensor-proxy reports, so a profile can switch a misreporting sensor off.
+
+Tests of absent hardware: a QML test file whose first lines contain `// TESSERA_FAKE_CAPS: accelerometer=0,camera=0`
+runs under that environment (`cmake/Tessera.cmake`); see `modules/services/tests/tst_nohardware.qml`.
+
+### Reporting a phone
+
+Settings > General > About > Device shows the profile id (and which rule selected it), the tier and why, GPU, RAM, big
+cores and which sensors were found; "Copy Device Report" puts the same facts, the Vera version, OS and kernel on the
+clipboard as plain text (no serial number or IMEI). The shell passes the facts to apps as `TESSERA_DEVICE_INFO` (JSON);
+`KitDevice.report()` formats them. The GitHub issue form `.github/ISSUE_TEMPLATE/device-report.yml` asks for that report;
+its device dropdown is generated from `devices.yaml` by `scripts/devices-issue-template.py` (ctest
+`devices.issue_template_in_sync`).
+
+### Tier switches in Settings
+
+The tier-driven keys have switches that show the tier's default until the user chooses: `display.parallax`
+(Display & Brightness > Wallpaper Parallax), `apps.prewarm` (Battery > Keep Apps Ready), `face.prewarm` (Face & Passcode >
+Keep Face Unlock Ready).
 
 ## Performance tiers
 
