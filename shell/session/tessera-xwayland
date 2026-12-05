@@ -10,12 +10,14 @@
 # All three are removed again when xwayland-satellite exits.
 #
 # Test hooks (never needed on a device): TESSERA_XWAYLAND_SATELLITE (command),
+# TESSERA_WAYLAND_INFO (wayland-info command),
 # TESSERA_X11_DIR (socket dir, /tmp/.X11-unix), TESSERA_X11_LOCK_DIR (/tmp).
 set -u
 
 sat="${TESSERA_XWAYLAND_SATELLITE:-xwayland-satellite}"
 xdir="${TESSERA_X11_DIR:-/tmp/.X11-unix}"
 lockdir="${TESSERA_X11_LOCK_DIR:-/tmp}"
+info="${TESSERA_WAYLAND_INFO:-wayland-info}"
 runtime="${XDG_RUNTIME_DIR:-}"
 state="${runtime:+$runtime/tessera-xwayland-display}"
 
@@ -51,6 +53,20 @@ if [ -n "$state" ] && [ -f "$state" ]; then
             fi
             ;;
     esac
+fi
+
+# xwayland-satellite binds xdg_wm_base version 2 or newer and panics (a core dump per
+# start) on a compositor that offers v1. Ask the compositor (wayland-info, package
+# wayland-utils; without it the check is skipped) and stand down, exiting 0 so systemd
+# does not restart us.
+if command -v "$info" >/dev/null 2>&1; then
+    # timeout: a compositor that is up but not answering must not hang the service start
+    if command -v timeout >/dev/null 2>&1; then guard="timeout 5"; else guard=""; fi
+    wm="$($guard "$info" 2>/dev/null | sed -n "s/.*interface: *'xdg_wm_base', *version: *\([0-9][0-9]*\).*/\1/p" | head -n 1)"
+    if [ -n "$wm" ] && [ "$wm" -lt 2 ]; then
+        echo "tessera-xwayland: the compositor offers xdg_wm_base v$wm, xwayland-satellite needs v2 or newer; X11 apps are unavailable" >&2
+        exit 0
+    fi
 fi
 
 n=0

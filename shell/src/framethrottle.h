@@ -32,7 +32,8 @@ class QWaylandView;
 // intersecting the window, and the shell not blanked. A hidden surface's primary
 // view becomes a private placeholder view with no output, so it gets nothing; when
 // a view is shown again it is made primary and callbacks resume with the next frame.
-// Only surfaces that have been on screen once are paused: a launching app stays
+// Only surfaces that have been on screen once since they were (re)mapped, and have content,
+// are paused (a keep-alive client that unmaps and maps again on the same wl_surface starts over): a launching app stays
 // hidden until it draws at its configured size and needs callbacks for that.
 // wl_surface.enter/leave are untouched (Qt sends them per output view).
 class FrameThrottle : public QObject
@@ -68,7 +69,8 @@ private:
         QPointer<QWaylandSurface> surface;
         QWaylandView *placeholder = nullptr; // owned
         bool throttled = false;
-        bool seen = false; // has been on screen at least once
+        bool seen = false; // has been on screen since it was last (re)mapped
+        bool hadItemView = false; // a window item drew this surface at the last update
     };
     QHash<QWaylandSurface *, Entry> m_surfaces;
 };

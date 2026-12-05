@@ -10,7 +10,7 @@ exist only to wire modules together and never form public API for modules
 
 | What | Where | Spec |
 |---|---|---|
-| Status bar content colour follows what is behind it: `BackdropSampler` composites every slot under the bar band (underlay, search, switcher, lock screen, NC, call) and binds `StatusBar.backdropLuminance`; `lightBackdrop` uses hysteresis (dark above 0.62, light below 0.48). Resampled on state changes (lock, app, NC, search, switcher, folder, App Library, appearance, wallpaper, screen on), once at once and once after transitions settle; nothing per frame. | `src/backdropsampler.*`, `Main.qml` | overlays 3.4 |
+| Status bar content colour follows what is behind it: `BackdropSampler` composites every slot under the bar band (underlay, search, switcher, lock screen, NC, call) and binds `StatusBar.backdropLuminance`; `lightBackdrop` uses hysteresis (dark above 0.62, light below 0.48). Resampled on state changes (lock, app, NC, search, switcher, folder, App Library, appearance, wallpaper, screen on), soon after and once more after transitions settle; nothing per frame. The grab is a GPU readback, so it goes through `ReadbackGate` (core): never while a finger is down or a frame was drawn/animated in the last 100 ms; against starvation (video, game, long scroll) a readback waiting 1.5 s runs anyway, but with a finger down only after a 5 s hard cap (`forcedCount` counts these) (a late gate poll counts as busy, so a long frame mid-animation is not taken for rest). Results are remembered per `stateKey` (the shell-state combination under the bar); a state seen before (within `memoryMs`, 20 s, since widgets and clocks change on their own) is applied without a readback; the key holds home page, app in front (window id), lock, NC, CC, search, switcher, folder, App Library, edit mode, dark mode, screen on and call; wallpaper/appearance changes forget the memory. `LaunchSnapshots.capture` and `EdgeColorSampler`'s GPU grab use the same gate (`TESSERA_READBACK_GATE=0` turns it off to compare). Tests: `test_noReadbackWhileTouchIsActive`, `test_barSamplerRemembersStates`, core `tst_readbackgate`. | `src/backdropsampler.*`, `Main.qml` | overlays 3.4 |
 | Texts while Messages is closed: `SmsNotifier` posts one notification per conversation on `Telephony.messageReceived` when no `org.tessera.Messages` window exists (title = vCard name or the number, body = text, appId Messages, category `im.received`; `hintsFor(id)` gives the D-Bus-style hints incl. `x-tessera-conversation`). Tap -> `AppModel.launchWithUrl(Messages, "--conversation=<key>")`. Never deletes modem SMS. Not handled yet: per-conversation mute (the shell cannot see Messages' settings). The argument reaches the app once Messages declares `MIME_TYPES` (Exec `%u`) and the Kit runner forwards it to a running instance (apps-comm R-2, M-2). | `src/smsnotifier.*`, `Main.qml` | apps-comm 5.6 |
 | Home indicator over the keyboard: while `keyboardVisible` (unlocked, setup done, no NC/CC/power menu) the `appswitcher` slot moves from z 30 to 101, above the keyboard (100). Idle it only draws the indicator and the 24 pt bottom-edge strip, so keys keep their taps and a swipe from the bottom edge still goes home. | `Main.qml` | keyboard 4 (K7) |
 | Light/dark cross-fade: `PressWatcher` sees every press in the output window (client surfaces too) without taking it; while a switch is likely (Control Center open, Settings app in front, setup running) each press refreshes a `live: false` ShaderEffectSource snapshot of the whole shell (clipped to nothing while idle). When `darkMode` flips within 1.5 s of that press, the snapshot fades out over the new look (300 ms ease-out, 150 ms under Reduce Motion), advanced per drawn frame by at most 33 ms, so a slow first frame in the new look cannot use up the fade (`test_appearanceFadeOutlastsASlowFrame`). One snapshot serves one switch; other switches (schedule, scripts) are instant. | `src/presswatcher.*`, `Main.qml` | foundations 4.10 (F-18) |
@@ -33,6 +33,151 @@ exist only to wire modules together and never form public API for modules
 | Boot order: in the compositor (`Main.deferSlots`, on when `Session.compositor`) Main creates only what the first frame shows: wallpaper, home indicator, app windows, status bar, and the lock screen (booted locked), home screen (unlocked) or setup assistant (not set up). The other slots are `LazySlot`s: once the first frame is swapped their QML files are compiled on Qt's loader thread and created asynchronously, one after the other in `Main.bootOrder` (home screen first, so an early unlock finds it, then the keyboard, since the setup assistant or the first app may focus a field within a second, then lock screen, power, Control Center, Notification Center, banners, call, OSD, search, setup; `Main.bootDelays` / `TESSERA_TEST_SLOT_DELAY=keyboard:3000` hold a slot back to reproduce a slow boot); `Main.bootComplete` / `bootSlotsLoaded()` mark the end. Asynchronous creation runs in 8 ms slices between events through the shell's own `IncubationController` (Qt's window controller rendered a frame per slice: 106 instead of 54 frames during boot). `StartupTrace` logs "tessera: startup: shell created at X ms, first frame at Y ms" and "... all slots ready at Z ms" (ms since exec). Tests and tessera-shot keep `deferSlots` off (every slot exists when Main is created). | `Main.qml`, `src/incubationcontroller.*`, `src/startuptrace.*`, `main.cpp` | startup |
 | Test hooks: `--eval MS:JS` (repeatable) or `TESSERA_EVAL="MS:JS\|MS:JS"` runs JavaScript with `Tessera.Core` imported MS ms after start ("tessera: eval done: ...", MS times `TESSERA_TEST_TIMEOUT_SCALE`; the script's object stays alive, so objects it creates keep their bindings, e.g. the keyboard's `kb-probe.qml`); `TESSERA_REAP_GRACE_MS` shortens the reaper's grace. | `main.cpp` | tests |
 
+## Render late (experiment P3, `developer.renderLate`, default off)
+
+Goal: start each frame just before the vblank instead of right after the previous one, so touch
+input that arrives during the interval is still in the frame (KWin and Mutter do this).
+Code: `src/renderlate.*` (`FrameScheduler` = pure predictor, `RenderLate` = window hook),
+wired in `main.cpp`. Tests: `tests/tst_renderlate.cpp` (ctest `shell.tst_renderlate`). Bench:
+`tests/renderlate_bench.cpp` + `tests/renderlate-bench.sh`.
+
+### How Qt's threaded loop works (and where the hook goes)
+
+From `qtdeclarative/src/quick/scenegraph/qsgthreadedrenderloop.cpp` (Qt 6.12; read through a web
+fetch, so function names are exact but the line numbers below are approximate, +-20):
+
+- `maybeUpdate()` (~1125) / `postUpdateRequest()` (~800) end in `QWindow::requestUpdate()`. On
+  eglfs that is delivered as `QEvent::UpdateRequest` to the `QQuickWindow` after a 5 ms GUI
+  thread timer (`QT_QPA_UPDATE_IDLE_TIME`), and `QQuickWindow::event()` hands it to
+  `handleUpdateRequest()` (~1100) -> `polishAndSync()` (~1265-1430). (That the event reaches
+  the window's `event()` where a filter sees it is confirmed by the bench, not by reading Qt.)
+- `polishAndSync()` on the GUI thread: flush frame-synchronous input events, `polishItems()`,
+  emit `afterAnimating`, post the sync event to the render thread and block on its wait
+  condition until the render thread has synchronised the scene graph; then advance the
+  animations (the `QAnimationDriver` ticks here) and, if animations are running, post the next
+  update request. Input arriving while the GUI thread waits is only seen by the next frame.
+- Render thread, `QSGRenderThread::syncAndRender()` (~462-660): `beforeFrameBegin`, sync
+  (GUI thread released after it), render, `afterRendering`, `rhi->endFrame()` (the swap; it blocks
+  on the buffer queue, which with swap interval 1 on eglfs_kms ties it to the page flips),
+  `frameSwapped`. The render thread only sleeps when no frame is pending
+  (`processEventsAndWaitForMore()`, ~680); it has no explicit vsync wait of its own.
+- Consequence: with continuous animation the next update request is posted right after the sync
+  of the previous frame, i.e. while the previous frame is still rendering or waiting in its swap.
+  Polish (and with it the input sampling) happens then, and the GUI thread blocks until the
+  render thread comes out of the swap. Input sampled at polish time reaches the screen about
+  two vblanks later on a double-buffered output.
+- Hooks considered: `beforeFrameBegin` / a sleep on the render thread (too late: input is already
+  sampled at polish, and the GUI thread is blocked, not reading input); a custom `QSGRenderLoop`
+  (private API; `QSG_RENDER_LOOP` only picks built-in ones); `QQuickRenderControl` (our own loop,
+  rewrites the compositor's rendering). What works with public API: an event filter on the
+  `QQuickWindow` that holds back the `UpdateRequest` and re-sends it later. Input, timers and
+  Wayland clients keep being served meanwhile; the frame then runs polish, sync and render in
+  one go and ends just before the vblank.
+- Animation clock: the animation driver is wall-clock, and `SpringValue` steps by the measured dt
+  (`SpringTicker`, capped at 64 ms). A frame that starts later is sampled later and presented at
+  the vblank, so steady-state motion is unchanged. The switch between immediate and late frames
+  (after a miss, and at the calibration frames) shifts the sample time by up to about a frame, a
+  small judder; calibration frames are therefore rare (every 180 frames).
+- Not possible from outside Qt: knowing when the vblanks are. Qt exposes no flip timestamp
+  (`frameSwapped` is when `eglSwapBuffers` returned). See the last section.
+
+### What it does
+
+`FrameScheduler` (times in ns, injected clock, unit tested with synthetic timings):
+
+- Cost of a frame = GUI polish (filter pass-through to `afterAnimating`) + render thread time
+  (`beforeFrameBegin` to `afterRendering`); the wait for the previous swap is not counted. The
+  prediction is the 95th percentile of the last 32 frames, plus a margin (default 3 ms,
+  `TESSERA_RENDER_LATE=<ms>`). CPU timings only: the GPU part of a frame is not seen (Qt has no
+  GL ES timer query); the margin and the miss fallback cover it.
+- Vblank estimate: a phase learned from "calibration" frames. Every 180 delayed frames, 4 frames
+  start at once; the later ones block in the swap, and their swap time sits on a vblank (the swap
+  time of a late frame does not: the buffer is free and the swap returns when the render ends).
+  The period is refined from calibrations far apart (a refresh rate 0.1 % off drifts 1 ms/s).
+- Plan for an update request: target = first vblank at or after `now + cost + margin` and after
+  the vblank of the frame in flight; hold the request until `target - cost - margin` (up to two intervals: the request comes while the previous frame is still in flight and the new frame is shown one vblank after that one). No delay
+  when `cost + margin` exceeds 90 % of a frame, before 8 frames of history, while the phase is
+  unknown, or after more than 0.5 s idle (the first frame after idle starts at once; a single
+  touch after idle gains nothing anyway).
+- Miss (swap returned more than 1 ms after the target, or a skipped vblank in continuous
+  rendering): the next 60 frames start at once (like Mutter and KWin falling back), and the
+  margin grows by 1 ms (at most +4 ms), decaying by 20 us per clean late frame.
+- Off: the event filter is not installed and the render-thread slots only test a flag; the
+  default build behaves as before (`tst_renderlate::hookIsInertWhileOff`).
+
+### Measured (host, simulated 60 Hz display)
+
+The host has no vsync (Xvfb + llvmpipe) and no KMS, so real page flips cannot be measured here.
+`tessera-renderlate-bench` runs the real Qt Quick threaded render loop with `RenderLate` and
+simulates the display in the render thread (a `frameSwapped` handler sleeping until the vblank
+the frame appears on; photon time = that vblank; two swap models, below). Mouse events are posted
+with a steady-clock timestamp; latency = vblank of the frame whose sync saw the event minus the
+injection time. Scenarios: `drag` = 123 Hz event stream during continuous rendering (age of the
+newest event in each frame), `tap` = presses at random phase during continuous rendering,
+`idle tap` = presses with nothing animating. Load: light = 1 ms sync + 3 ms render, heavy = 2 + 7
+ms plus a 9 ms spike every 90 frames. The host was shared and busy (load average 18-40 on 32
+cores, real-time scheduling not allowed), so wake-up jitter above the margin shows up as misses.
+One 10 s run each: indicative, not precise.
+
+Swap models: `blocking` = `eglSwapBuffers` returns at the vblank the frame is shown on (two
+frames between sampling and photon in the baseline); `queued` = it returns when the render ends,
+but not before the previous flip completed (legacy KMS with one flip queued; three frames in the
+baseline). Which one the phone's eglfs_kms behaves like is not known until it is measured on the
+device (roadmap P10).
+
+| swap model, load | scenario | off: mean / p50 ms | on (3 ms): mean / p50 ms | missed vblanks off -> on |
+|---|---|---|---|---|
+| blocking, light | drag | 31.3 / 31.3 | 19.0 / 14.4 | 0 -> 3 of 497 |
+| blocking, light | tap | 35.6 / 36.0 | 18.5 / 17.9 | 0 -> 1 of 498 |
+| blocking, light | idle tap | 18.0 / 18.2 | 20.4 / 19.4 | - |
+| blocking, heavy | drag | 30.7 / 30.3 | 27.0 / 28.7 | 6 -> 6 of ~480 (the spikes) |
+| blocking, heavy | tap | 35.0 / 34.7 | 31.1 / 31.9 | 6 -> 6 |
+| queued, light | drag | 48.0 / 48.0 | 34.5 / 30.2 | 0 -> 0 |
+| queued, light | tap | 51.7 / 51.9 | 35.5 / 34.5 | 0 -> 0 |
+| queued, heavy | drag | 46.9 / 46.9 | 45.6 / 46.2 | 0 -> 0 |
+| queued, heavy | tap | 50.6 / 50.0 | 47.3 / 47.8 | 0 -> 0 |
+| queued, either | idle tap | 18-22 | 18-22 | no change |
+
+An earlier run with margins 2 and 4 ms: blocking, light drag 31.3 -> 15.9 (2 ms) / 16.0 (4 ms),
+tap 35.4 -> 20.3 / 23.1; queued, light drag 47.2 -> 41.2 / 39.5.
+
+Reading it:
+
+- Light shell (4-5 ms of work per frame): 12-17 ms less latency while rendering continuously (the
+  roadmap guessed 8-10); about one interval minus cost minus margin. The p50 improves more than
+  the mean because the frames after a calibration or a fallback start at once.
+- Heavy shell (9+ ms with spikes): the 95th percentile of the cost often exceeds what fits, so
+  only part of the frames is delayed, the gain shrinks to 1-4 ms, and misses are not reduced
+  (spikes are unpredictable; the scheduler only limits the damage by falling back). Apart from
+  host-jitter misses (0.2-0.6 % of the frames in the light runs) delaying did not make frames miss
+  that would not have missed anyway.
+- Idle taps (one event, nothing animating): no gain, as expected; the frame already starts at once
+  and is shown at the next vblank. Render late helps streams (drag, fling, scroll) and
+  animations under input, not a single tap after idle.
+- Phone caveat: the predictor sees CPU time only. The Adreno's part of a frame is not in the
+  number; if the swap blocks until the previous flip, GPU overruns show up as misses and trigger
+  the fallback, but a GPU-heavy screen (blur) may then fall back most of the time.
+
+### Try it
+
+On the host (nested): `TESSERA_RENDER_LATE=3 scripts/run-dev.sh`. `QT_LOGGING_RULES="tessera.renderlate.debug=true"`
+prints every plan and every miss with its reason. On the phone: `TESSERA_RENDER_LATE=3` in the
+session environment, or `"developer.renderLate": true` in `~/.config/tessera/settings.json`
+(live, default margin); compare dropped frames in the performance overlay / `perf.log` and how a
+drag trails the finger, with and without. Margins 2-5 ms are worth trying; a miss every few
+seconds in the debug log means the GPU part is not covered and render late does not suit that
+screen yet. The bench: `shell/tests/renderlate-bench.sh build 10` (needs Xvfb).
+
+### What a Qt patch or a DRM source would give
+
+- The vblank phase without calibration frames: the flip event time. eglfs_kms knows it per flip
+  (`QEglFSKmsGbmScreen` page flip handler); Qt does not expose it. Without patching Qt: a
+  non-master `drmCrtcGetSequence()` on the card returns the last vblank time (not tried; no KMS on
+  the host).
+- GPU time per frame (a fence-based or Vulkan timestamp measure; Qt's GL ES path has none).
+- Moving the wait into the loop (`QSGThreadedRenderLoop` could delay `postUpdateRequest()` itself)
+  and making `requestUpdate()` follow the vblank instead of a 5 ms timer.
+
 ## Tests and screenshots
 
 - `tests/tst_shell.qml` (slots, wake, idle inhibit, calls, status bar backdrop, app style and tap, SMS notifications)
@@ -44,6 +189,7 @@ exist only to wire modules together and never form public API for modules
 - `tests/tst_shellparts.cpp` (pure C++ helpers: luminance compositing, phone numbers, vCards, launcher URI checks and MIME candidates)
 - `tests/tst_alerts.cpp` (alert occurrences incl. weekdays, refusals and limits, delivery as notifications and tap to open, repeats, persistence and missed alerts after a restart)
 - `tests/tst_launcher_dbus.cpp` (`org.tessera.Launcher`, `org.tessera.Alerts` and `org.tessera.Shell1` (safe area, status bar style by pid, `SafeAreaChanged`) round trips on a private dbus-daemon; skipped without `dbus-daemon`)
+- `tests/tst_renderlate.cpp` (render late: percentile predictor, vblank phase from calibration frames for blocking and queued swaps incl. a 0.08 % drifting refresh rate, fallback after a miss and recovery, no delay when a frame does not fit or after idle, the window hook holds exactly one update request and is inert while off)
 - `tests/tst_idleframes.cpp` (frames rendered by an idle Home Screen, Lock Screen and app: must be 0 over 2 s; clock ticks at most one frame each)
 - `tests/tst_compositorparts.cpp` (client buffer choice, wl_global version raise on a real wl_display, process reaper incl. reused pids and exemptions, X11 display claim and on-demand spawn with a fake satellite, on-screen test of the frame throttle)
 - nested compositor ctests (`shell.nested_*`, see CMakeLists.txt); `tests/shellclient.c` (`tessera-shellclient`) is a raw client binding wl_seat v5 / wl_data_device_manager v3 for `nested_clipboard` (focus + copy/paste between two clients), `nested_hidden_frames` (no frame callbacks while hidden, activated state), `nested_reap` (swipe-away of a client that closes its window but keeps running and ignores SIGTERM) and `nested_desktop_min_size`

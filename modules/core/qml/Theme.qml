@@ -602,11 +602,15 @@ QtObject {
         readonly property real side: 16
         readonly property real dragThreshold: 6
         // Late start above the bottom strip (EdgeSwipeArea.lateZone): extra depth, and the quick
-        // upward start a press there needs (distance within window, sideways share of it).
+        // upward start a press there needs (lateMinDistance up at lateMinSpeed or faster, sideways
+        // at most lateSideRatio of it). Trade-off (gestures-home-bar.md 7.1): the speed gate keeps a
+        // list scroll that starts near the bottom of an app with the app; a slower bezel swipe that
+        // the panel first reports above the strip stays with the app too.
         readonly property real lateZone: 24
-        readonly property real lateMinDistance: 30     // pt within lateWindowMs = 500 pt/s: a bezel swipe, not a scroll flick
-        readonly property real lateWindowMs: 60
-        readonly property real lateSideRatio: 1.0     // 45 degrees off vertical: a thumb swipes at an angle
+        readonly property real lateMinDistance: 30
+        readonly property real lateMinSpeed: 500       // pt/s upward: a bezel swipe, not a scroll flick
+        readonly property real lateWindowMs: lateMinDistance * 1000 / lateMinSpeed   // 60 ms
+        readonly property real lateSideRatio: 2.75     // 70 degrees off vertical: a thumb swipes at any angle
         // A light graze (the finger leaves the glass after a short stroke): from the late zone,
         // lateFastDistance pt up at lateFastSpeed pt/s (measured from the press) is already a bezel swipe.
         // Above a scroll flick's start (300 pt/s), so scrolling near the bottom stays with the app.
@@ -616,6 +620,15 @@ QtObject {
         // total contact for which distance / time since the press stands in for a missing velocity slope.
         readonly property real reportMs: 16
         readonly property real grazeMaxMs: 100
+        // Touch resampling (TouchResampler): finger-following positions are read from the touch
+        // reports at (frame time - resampleOffsetMs); false = the newest report. Velocity is unaffected.
+        // Off in mock mode (tests, tessera-shot, dev runs): synthetic strokes have no device report
+        // timing, and tests assert the exact position under the finger. TESSERA_TOUCH_RESAMPLE=1/0
+        // forces it; tests set TouchTune.force = 1 (and back to -1). EdgeSwipeArea.resample
+        // overrides it per area.
+        readonly property bool resample: TouchTune.resample
+        readonly property real resampleOffsetMs: 5
+        readonly property real resampleMaxExtrapolationMs: 8
     }
     readonly property TEdge edge: TEdge { _statusBarHeight: theme.statusBarHeight }
 }

@@ -26,6 +26,20 @@ if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-run-session >/dev/n
     exec dbus-run-session -- "$0" "$@"
 fi
 
+# The shell's log and every app's stderr go to the systemd journal (timestamped, rotated,
+# journalctl --user -t tessera-session) instead of tinydm's ~/.local/state/tinydm.log:
+# run this script again with stdout and stderr connected to the journal. Skipped when they
+# already are (JOURNAL_STREAM is set), without systemd-cat or a reachable journal (probed with
+# `systemd-cat true`: a socket that exists but refuses us would kill the session), or with
+# TESSERA_SESSION_JOURNAL=0 (TESSERA_JOURNAL_STDOUT: another journal socket, tests).
+if [ "${TESSERA_SESSION_JOURNAL:-1}" != 0 ] && [ -z "${JOURNAL_STREAM:-}" ] &&
+    [ -S "${TESSERA_JOURNAL_STDOUT:-/run/systemd/journal/stdout}" ] && command -v systemd-cat >/dev/null 2>&1 &&
+    systemd-cat -t tessera-session true >/dev/null 2>&1; then
+    JOURNAL_STREAM=0:0
+    export JOURNAL_STREAM
+    exec systemd-cat -t tessera-session "$0" "$@"
+fi
+
 if [ -r /etc/tessera/session.conf ]; then
     set -a
     . /etc/tessera/session.conf

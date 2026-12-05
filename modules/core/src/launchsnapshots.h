@@ -45,7 +45,10 @@ public:
     Q_INVOKABLE QUrl source(const QString &appId, bool dark) const;
     Q_INVOKABLE bool has(const QString &appId, bool dark) const;
     // False when nothing was grabbed (disabled, no item, no window, empty app id).
-    Q_INVOKABLE bool capture(QQuickItem *item, const QString &appId, bool dark);
+    // The picture is taken later, when the shell is at rest, and only if
+    // the shell is not locked / in the switcher, `dark` still matches the appearance and, with
+    // `windowId` >= 0, that window is still the active one and still belongs to `appId`.
+    Q_INVOKABLE bool capture(QQuickItem *item, const QString &appId, bool dark, int windowId = -1);
     // Store an image directly (tests; capture() ends here).
     void store(const QString &appId, bool dark, const QImage &image);
     Q_INVOKABLE void remove(const QString &appId);

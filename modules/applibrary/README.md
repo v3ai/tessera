@@ -22,6 +22,15 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - read-only `cards`, `sortedApps`, `openFolderId`, `query`, `searchProgress`, `folderProgress`; `searching` (bool)
   - `scrollLocked` (bool, set by the home pager while it holds a sideways swipe out of the library): the cards
     (`cardsFlick`, vertical only) and the list stop scrolling and drop a drag they began
+  - `cardSetChanged()` signal: the cards, a title or the apps of a category card changed (not a reorder, not Suggestions /
+    Recently Added changing apps): the home screen then draws the library once more ahead of time (`libraryWarmed`)
+  - Launches never rebuild the library: the cards are a C++ `LibraryCardModel` (`cardModel`, src/) that `setCards()` diffs by
+    card id (moves, inserts, `dataChanged`, no reset), `CategoryCard` tiles are index-bound (tile i shows `apps[i]`), so
+    delegates and tiles keep their identity. A launch only records history in memory; the cards are updated when the
+    library is about to be shown (`ShellState.appLibraryOpen`) or the shell is idle (no launch animation, no app in front,
+    no gesture, cards not scrolling; at most 10 s), and the alphabetical list only when the installed apps change.
+    `applibrary.launches` is written `historyWriteDelay` (5 s) after the last launch, when the screen turns off, on
+    `flushHistory()` or when the library is destroyed
   - `keepReady` (bool, default false; the home screen sets it): the glass stays built while the library is hidden,
     so showing it costs nothing (see below)
   - functions `launch(appId, iconItem)` (writes `ShellState.launchOrigin`/`launchingAppId`, emits `launchRequested`, calls `AppModel.launch`), `openFolder(cardId, fromItem)`, `closeFolder()`, `beginSearch()`, `endSearch()`

@@ -585,16 +585,31 @@ void FaceAuth::mockScan()
     }
 }
 
+FaceAuth::EngineAction FaceAuth::wakeAction(bool enabled, bool haveInfo, bool enrolled)
+{
+    if (!enabled)
+        return EngineNothing;
+    if (!haveInfo)
+        return EngineGetInfo;
+    return enrolled ? EnginePrepare : EngineNothing;
+}
+
 void FaceAuth::onLockedChanged()
 {
     if (locked()) {
         m_notedSinceLock = false;
         m_releaseTimer.stop();
         m_policyTimer.start();
+        // Every call here may D-Bus-start tessera-faced (and libcamera enumerates all sensors), on
+        // every lock = every screen-off. Not enabled: nothing to prepare, leave the engine alone.
+        // Enabled and the cached info says enrolled: Prepare (its Prepared signal refreshes the info).
+        // Enabled with no info yet: ask once.
         if (m_backend == QLatin1String("engine")) {
-            refreshInfo();
-            if (enabled() && enrolled())
-                callEngine(QStringLiteral("Prepare"));
+            switch (wakeAction(enabled(), !m_info.isEmpty(), enrolled())) {
+            case EngineNothing: break;
+            case EngineGetInfo: refreshInfo(); break;
+            case EnginePrepare: callEngine(QStringLiteral("Prepare")); break;
+            }
         }
     } else {
         // Unlocked. The lock screen normally says how (noteUnlock); otherwise infer it.

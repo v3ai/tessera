@@ -89,7 +89,7 @@ reset() {
 }
 session() { # extra env assignments...
     exec env -i PATH="$bin:/usr/bin:/bin" HOME="$tmp" XDG_RUNTIME_DIR="$run" DBUS_SESSION_BUS_ADDRESS=x \
-        FAKE_LOG="$log" QT_QPA_PLATFORM=wayland "$@" $SH "$dir/tessera-session"
+        FAKE_LOG="$log" QT_QPA_PLATFORM=wayland TESSERA_SESSION_JOURNAL=0 "$@" $SH "$dir/tessera-session"
 }
 wait_for() { # file pattern: up to 10 s
     i=0
@@ -154,7 +154,7 @@ fi
 # 4. Explicit --socket wins and is not passed twice.
 reset
 env -i PATH="$bin:/usr/bin:/bin" HOME="$tmp" XDG_RUNTIME_DIR="$run" DBUS_SESSION_BUS_ADDRESS=x \
-    FAKE_LOG="$log" $SH "$dir/tessera-session" --socket mine-7 > "$log/out" 2>&1 &
+    FAKE_LOG="$log" TESSERA_SESSION_JOURNAL=0 $SH "$dir/tessera-session" --socket mine-7 > "$log/out" 2>&1 &
 spid=$!
 check "explicit socket imported" wait_for "$log/imported" "WAYLAND_DISPLAY=mine-7"
 check "--socket given once" sh -c "grep -cx -- '--socket' '$log/tessera.args' | grep -qx 1"
@@ -225,6 +225,74 @@ rm -f "$run/tessera-xwayland-display" "$tmp/locks/.X0-lock"
 # 8. tessera-xwayland without WAYLAND_DISPLAY refuses.
 env -i PATH="$bin:/usr/bin:/bin" XDG_RUNTIME_DIR="$run" FAKE_LOG="$log" $SH "$dir/tessera-xwayland" > /dev/null 2>&1
 check "xwayland needs WAYLAND_DISPLAY" [ $? -eq 1 ]
+
+# 8b. tessera-xwayland stands down (exit 0, no satellite) when the compositor offers
+#     xdg_wm_base v1, and runs the satellite for v2 and newer (or without wayland-info).
+cat > "$bin/wayland-info" <<'EOF'
+#!/bin/sh
+echo "interface: 'wl_compositor',                      version:  5, name:  1"
+echo "interface: 'xdg_wm_base',                        version:  ${FAKE_WM_VERSION:-1}, name: 28"
+EOF
+chmod +x "$bin/wayland-info"
+reset
+rm -f "$log/satellite.args"
+env -i PATH="$bin:/usr/bin:/bin" XDG_RUNTIME_DIR="$run" WAYLAND_DISPLAY=wayland-0 FAKE_LOG="$log" FAKE_WM_VERSION=1 \
+    TESSERA_X11_DIR="$tmp/x11" TESSERA_X11_LOCK_DIR="$tmp/locks" \
+    $SH "$dir/tessera-xwayland" > "$log/xout" 2>&1
+check "xwayland stands down on xdg_wm_base v1 (exit 0)" [ $? -eq 0 ]
+check "no satellite on v1" [ ! -e "$log/satellite.args" ]
+check "v1 logged" hasre "$log/xout" "xdg_wm_base v1"
+reset
+env -i PATH="$bin:/usr/bin:/bin" XDG_RUNTIME_DIR="$run" WAYLAND_DISPLAY=wayland-0 FAKE_LOG="$log" FAKE_WM_VERSION=2 \
+    TESSERA_X11_DIR="$tmp/x11" TESSERA_X11_LOCK_DIR="$tmp/locks" \
+    $SH "$dir/tessera-xwayland" > "$log/xout" 2>&1 &
+xpid=$!
+check "xwayland runs the satellite on v2" wait_for "$log/satellite.args" "^:0$"
+touch "$log/satellite.quit"
+wait "$xpid"
+rm -f "$bin/wayland-info"
+
+# 9b. Logs go to the journal: with a journal socket and systemd-cat the session runs again
+#     under "systemd-cat -t tessera-session"; JOURNAL_STREAM set (already there) or
+#     TESSERA_SESSION_JOURNAL=0 leaves it alone.
+python3 -I -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$tmp/journal-sock"
+cat > "$bin/systemd-cat" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$FAKE_LOG/systemd-cat.args"
+[ "$1" = -t ] && shift 2
+# A journal that cannot be reached: systemd-cat fails before it runs anything.
+[ -n "${FAKE_CAT_FAIL:-}" ] && exit 1
+exec "$@"
+EOF
+chmod +x "$bin/systemd-cat"
+reset
+env -i PATH="$bin:/usr/bin:/bin" HOME="$tmp" XDG_RUNTIME_DIR="$run" DBUS_SESSION_BUS_ADDRESS=x FAKE_LOG="$log" \
+    QT_QPA_PLATFORM=wayland TESSERA_JOURNAL_STDOUT="$tmp/journal-sock" FAKE_NO_SOCKET=1 \
+    "$dir/tessera-session" > "$log/out" 2>&1 &
+spid=$!
+check "journal: session re-run under systemd-cat" wait_for "$log/systemd-cat.args" "^-t tessera-session .*tessera-session"
+check "journal: tessera started inside" wait_for "$log/tessera.args" "^--socket$"
+touch "$run/quit"
+wait "$spid"
+# A socket that exists but systemd-cat cannot use: the session starts without the wrapper.
+reset
+env -i PATH="$bin:/usr/bin:/bin" HOME="$tmp" XDG_RUNTIME_DIR="$run" DBUS_SESSION_BUS_ADDRESS=x FAKE_LOG="$log" \
+    QT_QPA_PLATFORM=wayland TESSERA_JOURNAL_STDOUT="$tmp/journal-sock" FAKE_NO_SOCKET=1 FAKE_CAT_FAIL=1 \
+    "$dir/tessera-session" > "$log/out" 2>&1 &
+spid=$!
+check "journal: unreachable, session still starts" wait_for "$log/tessera.args" "^--socket$"
+touch "$run/quit"
+wait "$spid"
+reset
+env -i PATH="$bin:/usr/bin:/bin" HOME="$tmp" XDG_RUNTIME_DIR="$run" DBUS_SESSION_BUS_ADDRESS=x FAKE_LOG="$log" \
+    QT_QPA_PLATFORM=wayland TESSERA_JOURNAL_STDOUT="$tmp/journal-sock" JOURNAL_STREAM=8:1234 \
+    "$dir/tessera-session" > "$log/out" 2>&1 &
+spid=$!
+check "journal: already on the journal, no systemd-cat" wait_for "$log/tessera.args" "^--socket$"
+check "journal: no wrapper" [ ! -e "$log/systemd-cat.args" ]
+touch "$run/quit"
+wait "$spid"
+rm -f "$bin/systemd-cat"
 
 # 10. Desktop entry overrides (Bash hides foot's launchers): the override data
 #     dir goes first in tessera's XDG_DATA_DIRS, once, and only when it exists.

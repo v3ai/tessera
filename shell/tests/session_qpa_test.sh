@@ -11,7 +11,7 @@ chmod +x "$tmp/tessera"
 fail=0
 run() { # name expected [env assignments...]
     name="$1"; want="$2"; shift 2
-    got="$(env -i PATH="$tmp:/usr/bin:/bin" HOME="$tmp" XDG_RUNTIME_DIR="$tmp" DBUS_SESSION_BUS_ADDRESS=x "$@" sh "$session" 2>&1)"
+    got="$(env -i PATH="$tmp:/usr/bin:/bin" HOME="$tmp" XDG_RUNTIME_DIR="$tmp" DBUS_SESSION_BUS_ADDRESS=x TESSERA_SESSION_JOURNAL=0 "$@" sh "$session" 2>&1)"
     if [ "$got" != "QPA=$want" ]; then
         echo "FAIL $name: got '$got', want 'QPA=$want'"
         fail=1

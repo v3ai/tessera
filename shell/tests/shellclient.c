@@ -14,6 +14,13 @@
 //   tessera-shellclient --animate      draws a new frame on every frame callback
 //       and prints "animator: frames N" every 500 ms (N = callbacks in that span),
 //       "animator: frames stalled" when none arrived (window hidden).
+//   tessera-shellclient --remap       a keep-alive client: animates like --animate; once its
+//       frames stall (window hidden) it unmaps (destroys xdg_toplevel/xdg_surface, attaches no
+//       buffer) and maps again on the SAME wl_surface, keeping the frame callback it had pending
+//       ("remap: hidden", "remap: mapped 2", "remap: frame after remap" when that callback
+//       arrives: the shell must not keep the re-mapped surface paused).
+//   tessera-shellclient --globals     prints every registry global once ("globals: NAME vN") and
+//       "globals: duplicate NAME" for a name advertised twice, then runs like a plain client.
 //   tessera-shellclient --min-size WxH  a desktop app that asks for a minimum size
 //       larger than the screen; prints "client: configure WxH" for every
 //       non-empty configure (the shell must still give it the app area).
@@ -73,6 +80,7 @@ struct conn {
     /* animate */
     int animate;
     int frames;
+    int remapped, wait_frame, got_frame; /* --remap */
     struct wl_callback *frame_cb;
     uint32_t color;
 };
@@ -81,6 +89,10 @@ static int g_linger;
 static int g_ignore_close;
 static int g_min_w, g_min_h;
 static int g_failed;
+static int g_remap;
+static int g_globals;
+static char g_seen[64][64];
+static int g_nseen;
 
 static void say(struct conn *c, const char *fmt, const char *arg)
 {
@@ -94,6 +106,21 @@ static void say(struct conn *c, const char *fmt, const char *arg)
 static void draw(struct conn *c)
 {
     const int w = c->width > 0 ? c->width : 360, h = c->height > 0 ? c->height : 640;
+    /* --remap: until the pending frame callback arrives the re-mapped window only has a stale,
+     * wrong-sized buffer (a real client renders its first frame at the new size from a callback),
+     * so the shell cannot show it yet. */
+    if (c->wait_frame) {
+        const int sw = 100, sh = 100, sstride = sw * 4, ssize = sstride * sh;
+        int sfd = memfd_create("shellclient-stale", MFD_CLOEXEC);
+        if (sfd < 0 || ftruncate(sfd, ssize) < 0) { g_failed = 1; return; }
+        struct wl_shm_pool *sp = wl_shm_create_pool(c->shm, sfd, ssize);
+        struct wl_buffer *sb = wl_shm_pool_create_buffer(sp, 0, sw, sh, sstride, WL_SHM_FORMAT_XRGB8888);
+        wl_shm_pool_destroy(sp);
+        close(sfd);
+        wl_surface_attach(c->surf, sb, 0, 0);
+        wl_surface_damage(c->surf, 0, 0, sw, sh);
+        return;
+    }
     const int stride = w * 4, size = stride * h;
     int fd = memfd_create("shellclient", MFD_CLOEXEC);
     if (fd < 0 || ftruncate(fd, size) < 0) { g_failed = 1; return; }
@@ -126,6 +153,12 @@ static void frame_done(void *d, struct wl_callback *cb, uint32_t t)
     wl_callback_destroy(cb);
     c->frame_cb = NULL;
     c->frames++;
+    if (c->wait_frame) {
+        c->wait_frame = 0;
+        c->got_frame = 1;
+        printf("remap: frame after remap\n");
+        fflush(stdout);
+    }
     c->color = 0xff000000u | ((c->color + 0x050301u) & 0xffffffu);
     draw(c);
     request_frame(c);
@@ -262,6 +295,15 @@ static const struct wl_seat_listener seat_l = {seat_caps, seat_name};
 static void global(void *d, struct wl_registry *r, uint32_t n, const char *i, uint32_t v)
 {
     struct conn *c = d;
+    if (g_globals) {
+        for (int k = 0; k < g_nseen; ++k)
+            if (!strcmp(g_seen[k], i))
+                printf("globals: duplicate %s\n", i);
+        if (g_nseen < 64)
+            snprintf(g_seen[g_nseen++], sizeof g_seen[0], "%s", i);
+        printf("globals: %s v%u\n", i, v);
+        fflush(stdout);
+    }
     if (!strcmp(i, "wl_compositor")) c->comp = wl_registry_bind(r, n, &wl_compositor_interface, 1);
     else if (!strcmp(i, "wl_shm")) c->shm = wl_registry_bind(r, n, &wl_shm_interface, 1);
     else if (!strcmp(i, "xdg_wm_base")) c->wm = wl_registry_bind(r, n, &xdg_wm_base_interface, 1);
@@ -294,6 +336,13 @@ static void xs_configure(void *d, struct xdg_surface *x, uint32_t s)
     struct conn *c = d;
     xdg_surface_ack_configure(x, s);
     c->configured = 1;
+    if (g_remap && !c->closed && c->remapped && !c->wait_frame && !c->got_frame) {
+        /* The frame callback requested before the hide is still pending; it is only
+         * delivered if the shell does not hold the surface paused. */
+        printf("remap: mapped 2\n");
+        fflush(stdout);
+        c->wait_frame = 1;
+    }
     if (!c->closed) {
         draw(c);
         if (c->animate && !c->frame_cb)
@@ -329,6 +378,32 @@ static void destroy_window(struct conn *c)
     if (c->tl) { xdg_toplevel_destroy(c->tl); c->tl = NULL; }
     if (c->xs) { xdg_surface_destroy(c->xs); c->xs = NULL; }
     if (c->surf) { wl_surface_destroy(c->surf); c->surf = NULL; }
+    wl_display_flush(c->dpy);
+}
+/* Unmap and map again on the same wl_surface; a pending frame callback stays. */
+static void remap_hide(struct conn *c)
+{
+    if (c->tl) { xdg_toplevel_destroy(c->tl); c->tl = NULL; }
+    if (c->xs) { xdg_surface_destroy(c->xs); c->xs = NULL; }
+    wl_surface_attach(c->surf, NULL, 0, 0);
+    wl_surface_commit(c->surf);
+    c->configured = 0;
+    wl_display_flush(c->dpy);
+    printf("remap: hidden\n");
+    fflush(stdout);
+}
+static void tl_close(void *d, struct xdg_toplevel *t);
+static const struct xdg_toplevel_listener tl_l;
+static void remap_show(struct conn *c, const char *app_id)
+{
+    c->remapped = 1;
+    c->xs = xdg_wm_base_get_xdg_surface(c->wm, c->surf);
+    xdg_surface_add_listener(c->xs, &xs_l, c);
+    c->tl = xdg_surface_get_toplevel(c->xs);
+    xdg_toplevel_add_listener(c->tl, &tl_l, c);
+    xdg_toplevel_set_app_id(c->tl, app_id);
+    xdg_toplevel_set_title(c->tl, c->tag);
+    wl_surface_commit(c->surf);
     wl_display_flush(c->dpy);
 }
 static void tl_close(void *d, struct xdg_toplevel *t)
@@ -453,6 +528,8 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--pair") && i + 1 < argc) pair = argv[++i];
         else if (!strcmp(argv[i], "--animate")) animate = 1;
+        else if (!strcmp(argv[i], "--remap")) { g_remap = 1; animate = 1; }
+        else if (!strcmp(argv[i], "--globals")) g_globals = 1;
         else if (!strcmp(argv[i], "--linger")) g_linger = 1;
         else if (!strcmp(argv[i], "--ignore-term")) ignore_term = 1;
         else if (!strcmp(argv[i], "--ignore-close")) g_ignore_close = 1;
@@ -493,14 +570,14 @@ int main(int argc, char **argv)
         while (pump(cs, 2, 1000) >= 0) {}
         return 0;
     }
-    const char *tag = animate ? "animator" : (g_linger ? "linger" : "client");
+    const char *tag = g_remap ? "remap" : animate ? "animator" : (g_linger ? "linger" : "client");
     if (!app_id)
         app_id = animate ? "org.tessera.ShellClient.Animator" : "org.tessera.ShellClient";
     if (conn_open(&a, tag, app_id, 0xff20a060) != 0)
         return 2;
     a.animate = animate;
     long long next = now_ms() + 500;
-    int last = 0;
+    int last = 0, stalls = 0, hidden = 0;
     for (;;) {
         if (pump(cs, 1, 100) < 0)
             return g_linger ? 0 : 2;
@@ -511,6 +588,14 @@ int main(int argc, char **argv)
             if (n > 0) printf("animator: frames %d\n", n);
             else printf("animator: frames stalled\n");
             fflush(stdout);
+            stalls = n > 0 ? 0 : stalls + 1;
+        }
+        if (g_remap && !hidden && stalls >= 2) {
+            /* hide and show in one go: the shell sees the old window go and the new one
+             * come between two of its frames */
+            remap_hide(&a);
+            remap_show(&a, app_id);
+            hidden = 1;
         }
     }
 }

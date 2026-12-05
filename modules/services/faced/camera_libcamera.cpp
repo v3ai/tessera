@@ -87,15 +87,32 @@ LibcameraSource::LibcameraSource(const CameraSettings &s, QObject *parent)
 LibcameraSource::~LibcameraSource()
 {
     stop();
+    if (m_manager) {
+        m_manager->stop();
+        m_manager.reset();
+    }
+}
+
+// One CameraManager for the daemon's life: starting it enumerates every sensor (and logs the
+// driver warnings of each), so it is done once, not on every probe and every scan.
+bool LibcameraSource::ensureManager()
+{
+    if (m_manager)
+        return true;
+    auto cm = std::make_unique<CameraManager>();
+    if (cm->start() != 0)
+        return false;
+    m_manager = std::move(cm);
+    return true;
 }
 
 void LibcameraSource::probe()
 {
-    auto cm = std::make_unique<CameraManager>();
-    if (cm->start() != 0) {
+    if (!ensureManager()) {
         qWarning("faced: libcamera camera manager did not start");
         return;
     }
+    CameraManager *cm = m_manager.get();
     std::shared_ptr<Camera> chosen;
     for (const std::shared_ptr<Camera> &cam : cm->cameras()) {
         const QString id = QString::fromStdString(cam->id());
@@ -134,7 +151,6 @@ void LibcameraSource::probe()
                                                  : FramePrep::fromRotation(m_sensorRotation);
     }
     chosen.reset();
-    cm->stop();
 }
 
 QVariantMap LibcameraSource::info() const
@@ -162,11 +178,8 @@ FrameSource::OpenResult LibcameraSource::start()
         return Opened;
     if (m_cameraId.isEmpty())
         return NoCamera;
-    m_manager = std::make_unique<CameraManager>();
-    if (m_manager->start() != 0) {
-        m_manager.reset();
+    if (!ensureManager())
         return Failed;
-    }
     m_camera = m_manager->get(m_cameraId.toStdString());
     if (!m_camera) {
         stop();
@@ -326,10 +339,7 @@ void LibcameraSource::stop()
         m_camera->release();
         m_camera.reset();
     }
-    if (m_manager) {
-        m_manager->stop();
-        m_manager.reset();
-    }
+    // m_manager stays: see ensureManager().
 }
 
 QImage LibcameraSource::toImage(const FrameBuffer *buffer) const

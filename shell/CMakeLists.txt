@@ -10,7 +10,7 @@ tessera_module(shell
     URI Tessera.Shell
     DEPENDS Tessera.Core Tessera.Wallpaper Tessera.HomeScreen Tessera.AppSwitcher Tessera.Search
             Tessera.LockScreen Tessera.Notifications Tessera.StatusBar Tessera.ControlCenter
-            Tessera.Osd Tessera.Power Tessera.Setup Tessera.Keyboard Tessera.Services
+            Tessera.Osd Tessera.Power Tessera.Setup Tessera.Keyboard Tessera.Services Tessera.Voice
             QtWayland.Compositor QtWayland.Compositor.XdgShell
     LIBS Qt6::DBus Qt6::WaylandCompositor PkgConfig::WAYLAND_SERVER PkgConfig::WAYLAND_CLIENT_SHELL
     QT DBus WaylandCompositor
@@ -23,6 +23,22 @@ target_link_libraries(tessera PRIVATE Qt6::Gui Qt6::Quick Qt6::Qml Qt6::DBus Qt6
 # All QML modules must be built before the binary is usable.
 add_dependencies(tessera tessera_shell)
 install(TARGETS tessera RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+# Interaction and launch boost helper (root, socket-activated by tessera-boost.socket from the
+# -systemd subpackage; docs: packaging/pmos/README.md). A C file in this arch-specific package
+# (a noarch subpackage may not carry an ELF); abuild's CFLAGS/LDFLAGS apply, plus PIE, stack
+# protector, fortify and full relro like tessera-chauthtok.
+enable_language(C)
+add_executable(tessera-boostd ${CMAKE_SOURCE_DIR}/packaging/pmos/tessera-boostd/tessera-boostd.c)
+set_target_properties(tessera-boostd PROPERTIES
+    C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS ON
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+    POSITION_INDEPENDENT_CODE ON
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+target_compile_options(tessera-boostd PRIVATE -fstack-protector-strong
+    $<$<NOT:$<CONFIG:Debug>>:-D_FORTIFY_SOURCE=2>)
+target_link_options(tessera-boostd PRIVATE LINKER:-z,relro LINKER:-z,now)
+install(TARGETS tessera-boostd RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/tessera")
 install(PROGRAMS session/tessera-session DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES session/tessera.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/wayland-sessions)
 # Session integration (packaging request): systemd --user target, X11 support, portals.
@@ -123,6 +139,13 @@ if(TESSERA_BUILD_TESTS)
 endif()
 
 if(TESSERA_BUILD_TESTS)
+    # Render-late latency bench (tests/renderlate_bench.cpp, scripts/renderlate-bench.sh). Not a ctest.
+    add_executable(tessera-renderlate-bench tests/renderlate_bench.cpp)
+    target_link_libraries(tessera-renderlate-bench PRIVATE Qt6::Gui Qt6::Quick Qt6::Qml tessera_shell)
+    set_target_properties(tessera-renderlate-bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
+
+if(TESSERA_BUILD_TESTS)
     # Several 6 s settle + 2 s count rounds (tests/tst_idleframes.cpp).
     set_tests_properties(shell.tst_idleframes PROPERTIES TIMEOUT 240)
 
@@ -184,6 +207,29 @@ if(TESSERA_BUILD_TESTS)
         # window paused when it is activated.
         set(_env_shell.nested_hidden_frames
             "TESSERA_EVAL=0:SettingsStore.setValue('display.autoLock', 0)|2500:ShellState.goHome()|4500:AppWindowModel.activate(1)")
+        # A keep-alive client (the browser) hides its window and maps it again on the same
+        # wl_surface: the re-mapped surface must get frame callbacks (it was paused while hidden
+        # and the new window is not on screen yet; the screen is off here so it cannot be; issue #9).
+        add_test(NAME shell.nested_remap
+                 COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
+                         --client "${_shellclient} --remap"
+                         --expect-log "window 1 frames paused \\(hidden\\)"
+                         --expect-log "remap: hidden"
+                         --expect-log "remap: mapped 2"
+                         --expect-log "remap: frame after remap"
+                         "${CMAKE_BINARY_DIR}/test-shots/nested-remap.png")
+        set(_env_shell.nested_remap
+            "TESSERA_EVAL=0:SettingsStore.setValue('display.autoLock', 0)|2500:ShellState.goHome()|3200:ShellState.screenOn=false")
+        # Each global is advertised once (wp_viewporter was twice, issue #15) and xdg_wm_base
+        # is v2 (xwayland-satellite refuses v1, issue #10).
+        add_test(NAME shell.nested_globals
+                 COMMAND "${CMAKE_SOURCE_DIR}/scripts/run-nested.sh" --mode offscreen
+                         --client "${_shellclient} --globals"
+                         --expect-log "globals: wp_viewporter v1"
+                         --expect-log "globals: xdg_wm_base v2"
+                         --expect-log "tessera: advertising xdg_wm_base v2"
+                         --forbid-log "globals: duplicate"
+                         "${CMAKE_BINARY_DIR}/test-shots/nested-globals.png")
         # W5: swiping an app away ends its process even if it closes its window and
         # stays running (and ignores SIGTERM).
         add_test(NAME shell.nested_reap
@@ -203,7 +249,7 @@ if(TESSERA_BUILD_TESTS)
                          --expect-log "client: configure 360x740"
                          --forbid-log "client: configure 1024x768"
                          "${CMAKE_BINARY_DIR}/test-shots/nested-desktop-min-size.png")
-        set(_shellclient_tests shell.nested_clipboard shell.nested_hidden_frames shell.nested_reap
+        set(_shellclient_tests shell.nested_clipboard shell.nested_hidden_frames shell.nested_remap shell.nested_globals shell.nested_reap
                                shell.nested_desktop_min_size)
         foreach(_t IN LISTS _shellclient_tests)
             set_tests_properties(${_t} PROPERTIES

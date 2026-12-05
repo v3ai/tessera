@@ -1,0 +1,92 @@
+# The speech models of Vera's voice assistant (modules/voice, README "Engine"), installed to
+# /usr/share/tessera/voice/<model>/ (TESSERA_VOICE_MODELS overrides the directory):
+#
+#   asr-zipformer-en  streaming speech recognition: icefall streaming zipformer, LibriSpeech
+#                     (Apache-2.0), int8 encoder/joiner; 73 MB
+#   kws-zipformer-en  open-vocabulary wake phrase spotter "hey vera" (3.3M-parameter streaming
+#                     zipformer, trained on GigaSpeech; Apache-2.0 as published, see LICENSE-models); 6 MB
+#   tts-piper-en      the voice: piper "ljspeech medium" VITS (LJ Speech, public domain), int8; 19 MB
+#
+# Sources are pinned (Hugging Face commit / GitHub release asset, sha512 below). Nothing is
+# converted or retrained here; the keyword list (kws-keywords.txt) is ours.
+maintainer="Tessera developers <tessera@example.invalid>"
+pkgname=tessera-voice-models
+pkgver=1
+pkgrel=1
+pkgdesc="Speech models for the Vera voice assistant (recognition, wake phrase, voice)"
+url="https://github.com/k2-fsa/sherpa-onnx"
+arch="noarch"
+license="Apache-2.0 AND MIT AND custom:public-domain"
+# Data: nothing to scan, strip or test.
+options="!check !strip !tracedeps"
+depends="espeak-ng"
+# The wake phrase model is a subpackage (tessera-voice-wake) so it can be left out.
+subpackages="tessera-voice-wake:wake"
+_asr=https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26/resolve/672fbf1b30579d6585301139bb363f42a0ad4a24
+_rel=https://github.com/k2-fsa/sherpa-onnx/releases/download
+source="
+	asr-encoder.int8.onnx::$_asr/encoder-epoch-99-avg-1-chunk-16-left-64.int8.onnx
+	asr-decoder.onnx::$_asr/decoder-epoch-99-avg-1-chunk-16-left-64.onnx
+	asr-joiner.int8.onnx::$_asr/joiner-epoch-99-avg-1-chunk-16-left-64.int8.onnx
+	asr-tokens.txt::$_asr/tokens.txt
+	sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2::$_rel/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2
+	vits-piper-en_US-ljspeech-medium-int8.tar.bz2::$_rel/tts-models/vits-piper-en_US-ljspeech-medium-int8.tar.bz2
+	kws-keywords.txt
+	LICENSE-models.txt
+	"
+builddir="$srcdir"
+
+# abuild would unpack the tarballs next to each other; do it by hand into one place.
+unpack() {
+	:
+}
+
+build() {
+	mkdir -p "$srcdir"/x
+	tar -C "$srcdir"/x -xjf "$srcdir"/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2 \
+		--wildcards '*/encoder-*.int8.onnx' '*/joiner-*.int8.onnx' '*/decoder-*chunk-16-left-64.onnx' \
+		'*/tokens.txt' '*/README.md'
+	tar -C "$srcdir"/x -xjf "$srcdir"/vits-piper-en_US-ljspeech-medium-int8.tar.bz2 \
+		--wildcards '*/en_US-ljspeech-medium.onnx' '*/tokens.txt' '*/MODEL_CARD'
+}
+
+package() {
+	local d="$pkgdir"/usr/share/tessera/voice
+	install -Dm644 "$srcdir"/asr-encoder.int8.onnx "$d"/asr-zipformer-en/encoder-epoch-99-avg-1-chunk-16-left-64.int8.onnx
+	install -Dm644 "$srcdir"/asr-decoder.onnx "$d"/asr-zipformer-en/decoder-epoch-99-avg-1-chunk-16-left-64.onnx
+	install -Dm644 "$srcdir"/asr-joiner.int8.onnx "$d"/asr-zipformer-en/joiner-epoch-99-avg-1-chunk-16-left-64.int8.onnx
+	install -Dm644 "$srcdir"/asr-tokens.txt "$d"/asr-zipformer-en/tokens.txt
+
+	local k=$(echo "$srcdir"/x/sherpa-onnx-kws-*)
+	for f in "$k"/encoder-*.int8.onnx "$k"/joiner-*.int8.onnx "$k"/decoder-*.onnx "$k"/tokens.txt "$k"/README.md; do
+		install -Dm644 "$f" "$d"/kws-zipformer-en/"${f##*/}"
+	done
+	install -Dm644 "$srcdir"/kws-keywords.txt "$d"/kws-zipformer-en/keywords.txt
+
+	local t=$(echo "$srcdir"/x/vits-piper-*)
+	install -Dm644 "$t"/en_US-ljspeech-medium.onnx "$d"/tts-piper-en/en_US-ljspeech-medium.onnx
+	install -Dm644 "$t"/tokens.txt "$d"/tts-piper-en/tokens.txt
+	install -Dm644 "$t"/MODEL_CARD "$d"/tts-piper-en/MODEL_CARD
+
+	install -Dm644 "$srcdir"/LICENSE-models.txt "$d"/LICENSE-models.txt
+	install -Dm644 "$srcdir"/LICENSE-models.txt "$pkgdir"/usr/share/licenses/$pkgname/LICENSE-models.txt
+}
+
+wake() {
+	pkgdesc="The \"Hey Vera\" wake phrase model for the Vera assistant (optional)"
+	license="Apache-2.0"
+	depends=""
+	amove usr/share/tessera/voice/kws-zipformer-en
+	install -Dm644 "$srcdir"/LICENSE-models.txt "$subpkgdir"/usr/share/licenses/$subpkgname/LICENSE-models.txt
+}
+
+sha512sums="
+26390a4fe412784ab4af2a63ada6b8b0017dffb937f14cfe5b5c6ee88e85a61682631295d43aaef780bc5141058858e6a937585e7e08c919f43c4ee039df4589  asr-encoder.int8.onnx
+29d4ce8ca094cae8c1105c71a44679156740accb515e2a5ee17d3e6fa9ddfc75908d686d6bf940e51d06faba8b48ddf94f77a8e7aaf7cc3729ba95b2a9e07f63  asr-decoder.onnx
+4ae7ad93d47b18f76fab60d334a7b330ebd05c73e511285f7a70a103cc264beaf13b85538b94c7f8034f7257dce40b814daea2ef193f9ba427652ed049e3595e  asr-joiner.int8.onnx
+83da721e0f251499ea6209a443db78ba7a64b09d1614ed700f2807ad311deeffb8b22e780f6c719b41a334847dbdf00d8ee9d828824b0af6c51ee383e24aef04  asr-tokens.txt
+0de8196e553d682766a4254d5acf2083a5049790e80e3eb3fcada4fc8cf7f21eb1a0e87891ed7cbdfec85b8d7ff509341fe6f660820eedd170b18d9e163196ac  sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2
+7990790516c963ab4b4f9dc1dec167e0a41b0c873cb4ba0616a71ffa249d16dfe381ef6e8cb64aa7eab59ec56d8149d5c76ff19b0f5e9a81729d96368dadfdb6  vits-piper-en_US-ljspeech-medium-int8.tar.bz2
+48de49396e8e3188222df5540a9bf18f55490b2426e5a7a6e557f5121fdeb8ad7c90b8fba17a818d072b52a117c107399c4f2e0182c7fe658544b2cdba481c09  kws-keywords.txt
+cb7ce7903aefe2cc1f9539132244e5106173176d9fbaa209fb9a1aa646deff7187d85de7b57689892c8e38e495b7bb0ccf9b3e43d605164c4931e3c778e6c31d  LICENSE-models.txt
+"

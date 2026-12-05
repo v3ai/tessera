@@ -34,9 +34,16 @@ HardwareKeys::HardwareKeys(QObject *parent)
             || QGuiApplication::platformName() == QLatin1String("xcb");
     m_longTimer.setSingleShot(true);
     connect(&m_longTimer, &QTimer::timeout, this, [this] {
-        if (m_powerHeld) {
+        if (m_powerHeld && !m_comboActive) {
             m_longFired = true;
             Q_EMIT powerLongPress();
+        }
+    });
+    m_comboTimer.setSingleShot(true);
+    connect(&m_comboTimer, &QTimer::timeout, this, [this] {
+        if (m_powerHeld && m_volUpHeld) {
+            m_longFired = true;
+            Q_EMIT powerVolumeUpLongPress();
         }
     });
 }
@@ -137,20 +144,47 @@ void HardwareKeys::handle(const QString &key, bool pressed, bool autoRepeat)
         if (pressed) {
             m_powerHeld = true;
             m_longFired = false;
-            m_longTimer.start(m_longPressMs);
+            m_comboActive = m_volUpHeld;
+            if (m_comboActive)
+                m_comboTimer.start(m_longPressMs);
+            else
+                m_longTimer.start(m_longPressMs);
             Q_EMIT powerHeldChanged();
             Q_EMIT powerPressed();
         } else if (m_powerHeld) {
             m_powerHeld = false;
             m_longTimer.stop();
+            m_comboTimer.stop();
             Q_EMIT powerHeldChanged();
             Q_EMIT powerReleased();
-            if (!m_longFired)
+            const bool combo = m_comboActive;
+            m_comboActive = false;
+            if (!m_longFired && !combo)
                 Q_EMIT powerShortPress();
         }
     } else if (key == QLatin1String("volumeUp")) {
-        if (pressed)
-            Q_EMIT volumeUp();
+        if (!pressed) {
+            if (autoRepeat)
+                return; // X11 sends release + press pairs while a key repeats: the key is still down
+            m_volUpHeld = false;
+            m_comboTimer.stop();
+            return;
+        }
+        if (autoRepeat) {
+            if (!m_comboActive)
+                Q_EMIT volumeUp();
+            return;
+        }
+        m_volUpHeld = true;
+        if (m_powerHeld) {
+            // Power + volume up: the power menu combo. Cancels a pending power long press.
+            m_comboActive = true;
+            m_longTimer.stop();
+            // Also after the plain long press fired (Vera is up): adding volume up still reaches the menu.
+            m_comboTimer.start(m_longPressMs);
+            return;
+        }
+        Q_EMIT volumeUp();
     } else if (key == QLatin1String("volumeDown")) {
         if (pressed)
             Q_EMIT volumeDown();

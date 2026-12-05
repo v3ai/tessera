@@ -31,6 +31,13 @@ pmb="${PMBOOTSTRAP:-pmbootstrap}"
 aports="$($pmb config aports)"
 ver="$(sed -n 's/^pkgver=//p' "$here/tessera/APKBUILD")"
 tmp="$aports/temp"
+# The release number must agree with project(tessera VERSION) in the root CMakeLists.txt.
+cmver="$(sed -n 's/^project(tessera VERSION \([0-9][0-9.]*\).*/\1/p' "$root/CMakeLists.txt")"
+uiver="$(sed -n 's/^pkgver=//p' "$here/postmarketos-ui-tessera/APKBUILD")"
+if [ "$cmver" != "$ver" ] || [ "$uiver" != "$ver" ]; then
+    echo "version mismatch: CMake $cmver, tessera APKBUILD $ver, postmarketos-ui-tessera APKBUILD $uiver" >&2
+    exit 1
+fi
 
 mkdir -p "$tmp/tessera" "$tmp/postmarketos-ui-tessera"
 # tessera-appimage-runtime is staged with the rest (postmarketos-ui-tessera needs it through
@@ -38,7 +45,11 @@ mkdir -p "$tmp/tessera" "$tmp/postmarketos-ui-tessera"
 rtver="$(sed -n 's/^pkgver=//p' "$here/tessera-appimage-runtime/APKBUILD")"
 mkdir -p "$tmp/tessera-appimage-runtime"
 cp -L "$here"/tessera-appimage-runtime/* "$tmp/tessera-appimage-runtime/"
-pkgs="tessera-appimage-runtime tessera postmarketos-ui-tessera"
+# The voice assistant's speech engine (sherpa-onnx) and models; postmarketos-ui-tessera depends on them.
+mkdir -p "$tmp/sherpa-onnx" "$tmp/tessera-voice-models"
+cp -L "$here"/sherpa-onnx/* "$tmp/sherpa-onnx/"
+cp -L "$here"/tessera-voice-models/* "$tmp/tessera-voice-models/"
+pkgs="tessera-appimage-runtime sherpa-onnx tessera-voice-models tessera postmarketos-ui-tessera"
 if [ -n "${TESSERA_APPIMAGE_RUNTIME_TARBALL:-}" ]; then
     # abuild takes a source from the distfiles cache when a file of that name is there. The
     # cache belongs to pmbootstrap's build user (uid 12345), hence sudo when cp is refused.
@@ -67,5 +78,5 @@ $pmb -y build --arch aarch64 --force $pkgs
 # Report what was produced: tessera, its subpackages (tessera-*) and the UI package.
 work="$($pmb config work)"
 echo "apks built (bytes, path):"
-find "$work/packages" -path '*/aarch64/*' \( -name 'tessera-*.apk' -o -name 'postmarketos-ui-tessera-*.apk' \) \
+find "$work/packages" -path '*/aarch64/*' \( -name 'tessera-*.apk' -o -name 'postmarketos-ui-tessera-*.apk' -o -name 'sherpa-onnx-*.apk' \) \
     -newer "$tmp/tessera/tessera-$ver.tar.gz" -exec ls -l {} + | awk '{printf "%10d  %s\n", $5, $NF}' | sort -k2

@@ -28,7 +28,7 @@ qint64 leadingInt(const QString &s)
 }
 
 // Directories that are the GPU's devfreq device.
-QStringList gpuDevfreqDirs(const QString &root)
+QStringList lookupGpuDevfreqDirs(const QString &root)
 {
     QStringList out;
     const QDir classDir(root + QStringLiteral("/sys/class/devfreq"));
@@ -46,12 +46,46 @@ QStringList gpuDevfreqDirs(const QString &root)
 
 } // namespace
 
+const QStringList &GpuProbe::devfreqDirs() const
+{
+    // The files do not come and go while the shell runs; a missing GPU is looked for a few more times only.
+    if (m_devfreq.isEmpty() && m_devfreqTries < 5) {
+        ++m_devfreqTries;
+        m_devfreq = lookupGpuDevfreqDirs(m_root);
+    }
+    return m_devfreq;
+}
+
+// fdinfo files of the DRM fds (/dev/dri/*) of this process. The fd table is listed on every call (one
+// directory read) but only resolved with readlink when its size changed. A tree without an fd directory
+// (tests, odd kernels) falls back to every fdinfo file.
+const QStringList &GpuProbe::drmFdinfoPaths() const
+{
+    const QDir fdDir(m_root + QStringLiteral("/proc/self/fd"));
+    const QStringList fds = fdDir.entryList(QDir::AllEntries | QDir::System | QDir::NoDotAndDotDot);
+    const QString infoDir = m_root + QStringLiteral("/proc/self/fdinfo/");
+    if (!fds.isEmpty() && fds.size() == m_fdCount)
+        return m_drmFdinfo;
+    m_drmFdinfo.clear();
+    if (fds.isEmpty()) {
+        m_fdCount = -1;                     // no fd table to key the cache on: list again next time
+        for (const QString &n : QDir(infoDir).entryList(QDir::Files))
+            m_drmFdinfo << infoDir + n;
+        return m_drmFdinfo;
+    }
+    m_fdCount = fds.size();
+    for (const QString &n : fds)
+        if (QFile::symLinkTarget(fdDir.filePath(n)).startsWith(QLatin1String("/dev/dri/")))
+            m_drmFdinfo << infoDir + n;
+    return m_drmFdinfo;
+}
+
 int GpuProbe::clockMHz() const
 {
     const qint64 kgsl = leadingInt(slurp(m_root + QStringLiteral("/sys/class/kgsl/kgsl-3d0/clock_mhz")));
     if (kgsl > 0)
         return int(kgsl);
-    for (const QString &d : gpuDevfreqDirs(m_root)) {
+    for (const QString &d : devfreqDirs()) {
         const qint64 hz = leadingInt(slurp(d + QStringLiteral("/cur_freq")));
         if (hz > 0)
             return int(hz / 1000000);
@@ -64,7 +98,7 @@ int GpuProbe::sysfsLoad() const
     qint64 v = leadingInt(slurp(m_root + QStringLiteral("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage")));
     if (v >= 0)
         return int(qBound<qint64>(0, v, qint64(100)));
-    for (const QString &d : gpuDevfreqDirs(m_root))
+    for (const QString &d : devfreqDirs())
         for (const char *f : {"/gpu_load", "/load"}) {
             v = leadingInt(slurp(d + QLatin1String(f)));
             if (v >= 0)
@@ -80,9 +114,8 @@ qint64 GpuProbe::fdinfoBusyNs(bool *found) const
     *found = false;
     qint64 total = 0;
     QSet<QString> clients;
-    const QDir dir(m_root + QStringLiteral("/proc/self/fdinfo"));
-    for (const QString &fd : dir.entryList(QDir::Files)) {
-        const QString text = slurp(dir.filePath(fd));
+    for (const QString &path : drmFdinfoPaths()) {
+        const QString text = slurp(path);
         if (!text.contains(QLatin1String("drm-driver:\tmsm")))
             continue;
         QString client;

@@ -1,8 +1,8 @@
 # Reference: https://postmarketos.org/uipkg
 maintainer="Tessera developers <tessera@example.invalid>"
 pkgname=postmarketos-ui-tessera
-pkgver=0.1.0
-pkgrel=8
+pkgver=0.7.0
+pkgrel=0
 pkgdesc="(Wayland) Vera, a touch-first phone shell (experimental)"
 url="https://example.invalid/tessera" # placeholder until the project is published
 arch="noarch"
@@ -10,8 +10,11 @@ license="GPL-3.0-or-later"
 # tinydm (as in the sway/weston/cage UIs) starts tessera-session on tty1 as the
 # default user through PAM, which gives it a logind session on the active VT
 # (DRM master, input access). A greeter is not needed on a single-user phone.
-# tessera-face (face unlock) is a dependency so it works out of the box. xdg-desktop-portal-gtk is the portal backend Tessera selects
-# (tessera-portals.conf); xwayland-satellite + xwayland run X11 apps.
+# tessera-face (face unlock) is a dependency so it works out of the box. So are sherpa-onnx and
+# tessera-voice-models (~100 MB: speech recognition, the "Hey Vera" wake phrase and the voice of the
+# Vera assistant, all on the phone); remove them with the assistant's feature turned off. xdg-desktop-portal-gtk is the portal backend Tessera selects
+# (tessera-portals.conf); xwayland-satellite + xwayland run X11 apps (wayland-utils: wayland-info,
+# which tessera-xwayland uses to check the shell offers xdg_wm_base v2 before starting them).
 # tessera-app-bash is the terminal: one "Bash" launcher (bash in foot) instead
 # of foot's three.
 depends="
@@ -36,6 +39,7 @@ depends="
 	postmarketos-base-ui-networkmanager
 	postmarketos-base-ui-qt-wayland
 	postmarketos-base-ui-udev
+	sherpa-onnx
 	tessera
 	tessera-app-bash
 	tessera-app-browser
@@ -55,8 +59,11 @@ depends="
 	tessera-app-weather
 	tessera-appimage
 	tessera-face
+	tessera-voice-models
+	tessera-voice-wake
 	tinydm
 	upower
+	wayland-utils
 	wireplumber
 	xdg-desktop-portal
 	xdg-desktop-portal-gtk
@@ -93,6 +100,9 @@ source="
 	50-tessera-journald.conf
 	50-tessera-tuning.tmpfiles
 	tessera-session-boost
+	tessera-boost.socket
+	tessera-boost.service
+	boost.conf
 	50-tessera-time.rules
 	50-tessera-timesyncd.conf
 	tessera-time-sync
@@ -179,6 +189,14 @@ _systemd() {
 		"$subpkgdir"/usr/lib/systemd/system/tinydm.service.d/50-tessera.conf
 	install -Dm755 "$srcdir"/tessera-session-boost \
 		"$subpkgdir"/usr/libexec/tessera/tessera-session-boost
+	# Interaction and launch boost: socket for the session user, service, config.
+	# (the helper itself, /usr/libexec/tessera/tessera-boostd, is an ELF: it is built and
+	# installed by the arch-specific "tessera" package; this noarch subpackage only has files)
+	install -Dm644 "$srcdir"/tessera-boost.socket \
+		"$subpkgdir"/usr/lib/systemd/system/tessera-boost.socket
+	install -Dm644 "$srcdir"/tessera-boost.service \
+		"$subpkgdir"/usr/lib/systemd/system/tessera-boost.service
+	install -Dm644 "$srcdir"/boost.conf "$subpkgdir"/etc/tessera/boost.conf
 	install -Dm644 "$srcdir"/50-tessera-journald.conf \
 		"$subpkgdir"/usr/lib/systemd/journald.conf.d/50-tessera.conf
 	# The boot splash stays until the session draws: no text console in between.

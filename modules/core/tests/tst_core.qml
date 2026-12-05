@@ -578,6 +578,26 @@ Item {
             compare(Clock.time, "10:30")
         }
 
+        // The system time zone changed: refresh() re-reads the time and reformats at once, frozen or not.
+        function test_clockRefreshAfterTimeZoneChange() {
+            const fake = Session.fakeTime
+            const rev = Clock.tzRevision
+            Clock.refresh()
+            compare(Clock.tzRevision, rev + 1)
+            compare(Clock.time, "10:30")               // frozen: the fake local time stays
+            Session.fakeTime = ""
+            try {
+                Clock.now = new Date(2001, 0, 1, 12, 0)
+                Clock.refresh()
+                verify(Clock.now.getFullYear() > 2001, "re-read the current time")
+                const t = Qt.formatTime(Clock.now, Clock.use24h ? "H:mm" : "h:mm")
+                compare(Clock.time, t)
+            } finally {
+                Session.fakeTime = fake
+            }
+            compare(Clock.time, "10:30")
+        }
+
         // The 1 s tick stops while the screen is off (each tick renders a frame of the
         // dark panel) and `now` is brought up to date as soon as it is back on.
         function test_clockSleepsWithTheScreen() {

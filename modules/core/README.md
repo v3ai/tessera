@@ -84,6 +84,17 @@ See ARCHITECTURE.md ("Core") for the full type list. Quick reference:
     call (`Material.usesBackdrop`), no offscreen pass while it moves. For panels full of glass that move
     together (Notification Center, banners, App Library, OSD). Without a ready backdrop (Reduce
     Transparency, software renderer, other blur) the Material blurs on its own.
+  - Tracking is in C++ (`GeometryTracker`, below): a Material computes its capture rect / sampling
+    area only when it or an ancestor moves, never per frame; there is no `afterAnimating` JS.
+- `ContinuousRect` draws on the GPU: the outline is flattened into a triangle mesh (solid core + a one
+  device pixel antialiasing fringe, premultiplied vertex colours, Qt's vertex colour material), with
+  border ring and `superellipse` support; no texture, no CPU rasterisation, resizing rebuilds a few
+  hundred vertices. The software renderer (tests) draws the same outline with a QPainter render node.
+- `GeometryTracker { item; source; active; pad; snap }` -> `rect` (capture rect of `source` behind
+  `item`, padded and clamped), `offset`, `area` (item bounds / source size). It listens to geometry,
+  scale, rotation, transform origin, transform objects and parent of `item` and the ancestors between
+  `item` and `source`, and recomputes once per frame (`afterAnimating`) only after a change; `update()`
+  recomputes now. Idle cost is zero; inactive trackers listen to nothing.
 - Shape: `Theme.radius.{concentric(outer, inset, min), capsule(h), groupedCard, alert, menu, sheet,
   banner, dock}`, `Theme.hairline` (one physical pixel), `Theme.pixelAlign(v)`, `safeArea.bottom` 34,
   layout `insetMargin cellPadding readableWidth minTouchTarget`.
@@ -126,6 +137,21 @@ ScrollPhysics { id: sp; viewportSize: list.height; maximum: list.contentHeight -
   (a scroll flick starts near 300 pt/s). The velocity series starts at the press, so a stroke claimed after
   one or two reports still has a slope; with none at all (<= `grazeMaxMs` of contact) the release velocity
   is distance / time since the press (at least `reportMs`, one touch report).
+- `TouchResampler` (src/touchresampler.*): finger-following positions read from the touch reports
+  at (frame time - 5 ms): interpolated between the two reports around that time, extrapolated at most
+  8 ms and half the gap of the last two reports; reports closer than 2 ms are taken as they are.
+  Frame time is the pointer event clock (`VelocityTracker.EventClock.now()`: Qt Quick delivers touch
+  to items at frame start). Velocity stays the shared VelocityTracker least squares on the RAW
+  reports (so the 0.6.1 graze/angle thresholds are unchanged), plus: a still finger that keeps
+  repeating its position for `restMs` is at rest. `EdgeSwipeArea` follows the resampled position
+  (`resample`, default `Theme.edge.resample`, off in mock mode so tests keep exact positions; `TESSERA_TOUCH_RESAMPLE=1/0` or the `TouchTune.force` singleton (tests: 1, then -1) override it, and the appswitcher, notifications, controlcenter and lockscreen suites run their main gestures that way (`test_resampled*`); offset and extrapolation bound in `Theme.edge.*`); the
+  release point is always the last raw report. Users: EdgeSwipeArea (home / app switcher,
+  notification and control centre pulls, lock screen unlock). Pagers with their own DragHandler
+  (home pages, folder) still follow `translation` unresampled.
+  Measured (tst_touchresampler, 1200 pt/s finger, 60 Hz frames, step-to-step stddev of the shown
+  position, newest report -> resampled): 60 Hz +-1.5 ms jitter 1.46 -> 0.00 pt; 90 Hz 6.89 -> 0.11;
+  120 Hz 0.99 -> 0.00; 133 Hz 3.69 -> 0.00; with 8-10 % dropped reports 60 Hz 6.51 -> 2.86,
+  120 Hz 3.19 -> 0.94, 133 Hz 5.31 -> 1.58. Cost: the finger is shown ~5 ms (speed x 5 ms) behind.
 - Gesture arbitration: besides the edge areas, homescreen may hold `ShellState.activeGesture =
   "homedrag"` while an icon is lifted; all exclusive edge areas stay passive meanwhile.
 - `SpringValue`: `animateTo(t)` without a velocity uses the tracked finger velocity (0 after a rest),
@@ -195,9 +221,10 @@ docs/CORE-CHANGELOG.md). Each has a static `instance()` for C++ modules.
 
 `ctest --test-dir build -L core`: tst_core (Theme, Motion presets, Material fallback,
 ShellSlot, icons, ContinuousRect, pressed icons, ScrollPhysics driver, Clock, Haptics),
+tst_geometrytracker (follows ancestors, transforms, reparenting, clamping, snap; idle emits nothing),
 tst_foundations (text table, styles, weights, tracking, colours, IC, elevation, RT, shapes, grid),
 tst_contrast (WCAG ratios of labels on every background), tst_edgeswipearea (geometry, swipes,
-ranges, arbitration, axis lock, rest rule, touch), tst_springvalue (physics, rest rule, reduce
+ranges, arbitration, axis lock, rest rule, touch), tst_touchresampler (synthetic 60-133 Hz streams: even steps, velocity, rest, bounds), tst_springvalue (physics, rest rule, reduce
 motion, instant switch, VelocityTracker), tst_scrollphysics (coast, curve, rubber band, edge
 bounce, catch), tst_shapes (continuous corner geometry), tst_launch (launch guard table, refused launches, audit
 log, still-starting rule, AppImage entries (roles, window mapping, `uninstall` with a fake tool), XDG_CURRENT_DESKTOP, live directory

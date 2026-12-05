@@ -222,6 +222,24 @@ TestCase {
         tryCompare(LiveSettings, "perfOverlay", false, within)
     }
 
+    // voice.*: Vera options, defaults and live updates.
+    function test_voice_options() {
+        compare(LiveSettings.voiceWakeWord, true)
+        compare(LiveSettings.voicePressPower, true)
+        compare(LiveSettings.voiceWhenLocked, true)
+        compare(LiveSettings.voiceSpeakReplies, "silent")
+        ExternalSettings.writeJson("voice.pressPower", false)
+        tryCompare(LiveSettings, "voicePressPower", false, within)
+        ExternalSettings.writeJson("voice.wakeWord", false)
+        tryCompare(LiveSettings, "voiceWakeWord", false, within)
+        ExternalSettings.writeJson("voice.speakReplies", "never")
+        tryCompare(LiveSettings, "voiceSpeakReplies", "never", within)
+        ExternalSettings.writeJson("voice.speakReplies", "bogus")
+        tryCompare(LiveSettings, "voiceSpeakReplies", "silent", within)
+        ExternalSettings.writeJson("voice.whenLocked", false)
+        tryCompare(LiveSettings, "voiceWhenLocked", false, within)
+    }
+
     function test_use24h() {
         ExternalSettings.writeJson("datetime.use24h", false)
         tryCompare(Clock, "use24h", false, within)

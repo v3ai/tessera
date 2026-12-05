@@ -3,7 +3,11 @@
 
 #include <QPainter>
 #include <QQuickWindow>
+#include <QSGGeometryNode>
 #include <QSGNode>
+#include <QSGRendererInterface>
+#include <QSGRenderNode>
+#include <QSGVertexColorMaterial>
 #include <QtMath>
 
 #include <cmath>
@@ -26,17 +30,20 @@ void ContinuousRectBorder::setColor(const QColor &c)
 }
 
 ContinuousRect::ContinuousRect(QQuickItem *parent)
-    : QQuickPaintedItem(parent)
+    : QQuickItem(parent)
     , m_border(new ContinuousRectBorder(this))
 {
-    setAntialiasing(true);
-    setOpaquePainting(false);
+    setFlag(ItemHasContents, true);
     connect(m_border, &ContinuousRectBorder::changed, this, [this] {
         Q_EMIT strokeChanged();
-        update();
+        touch();
     });
-    connect(this, &QQuickItem::widthChanged, this, [this] { update(); });
-    connect(this, &QQuickItem::heightChanged, this, [this] { update(); });
+}
+
+void ContinuousRect::touch()
+{
+    m_dirty = true;
+    update();
 }
 
 void ContinuousRect::setRadius(qreal r)
@@ -46,7 +53,7 @@ void ContinuousRect::setRadius(qreal r)
         return;
     m_radius = r;
     Q_EMIT shapeChanged();
-    update();
+    touch();
 }
 
 void ContinuousRect::setCorner(int i, qreal r)
@@ -55,7 +62,7 @@ void ContinuousRect::setCorner(int i, qreal r)
         return;
     m_corner[i] = r;
     Q_EMIT shapeChanged();
-    update();
+    touch();
 }
 
 void ContinuousRect::setSmoothing(qreal s)
@@ -65,7 +72,7 @@ void ContinuousRect::setSmoothing(qreal s)
         return;
     m_smoothing = s;
     Q_EMIT shapeChanged();
-    update();
+    touch();
 }
 
 void ContinuousRect::setSuperellipse(bool on)
@@ -74,7 +81,7 @@ void ContinuousRect::setSuperellipse(bool on)
         return;
     m_superellipse = on;
     Q_EMIT shapeChanged();
-    update();
+    touch();
 }
 
 void ContinuousRect::setColor(const QColor &c)
@@ -83,7 +90,7 @@ void ContinuousRect::setColor(const QColor &c)
         return;
     m_color = c;
     Q_EMIT colorChanged();
-    update();
+    touch();
 }
 
 // One corner, traversed clockwise (screen coordinates): `c` is the corner point, `u` the unit
@@ -162,12 +169,11 @@ QPainterPath ContinuousRect::path(const QRectF &rect, qreal radius, qreal smooth
     return path(rect, radii, smoothing);
 }
 
-QPainterPath ContinuousRect::superellipsePath(const QRectF &rect)
+QPainterPath ContinuousRect::superellipsePath(const QRectF &rect, int steps)
 {
     // |x|^n + |y|^n = 1 (n = 5), the app-icon tile (imageprovider.cpp tilePath).
     QPainterPath out;
     const qreal n = 5.0;
-    const int steps = 256;
     const qreal rx = rect.width() / 2.0, ry = rect.height() / 2.0;
     const QPointF ctr = rect.center();
     for (int i = 0; i <= steps; ++i) {
@@ -184,11 +190,11 @@ QPainterPath ContinuousRect::superellipsePath(const QRectF &rect)
     return out;
 }
 
-QPainterPath ContinuousRect::currentPath(qreal inset) const
+QPainterPath ContinuousRect::currentPath(qreal inset, int steps) const
 {
     const QRectF r = QRectF(0, 0, width(), height()).adjusted(inset, inset, -inset, -inset);
     if (m_superellipse)
-        return superellipsePath(r);
+        return superellipsePath(r, steps);
     qreal radii[4];
     for (int i = 0; i < 4; ++i)
         radii[i] = qMax<qreal>(0, (m_corner[i] >= 0 ? m_corner[i] : m_radius) - inset);
@@ -200,32 +206,283 @@ bool ContinuousRect::contains(const QPointF &point) const
     return currentPath().contains(point);
 }
 
-// Below one pixel the painted item's backing store is empty and QPainter warns on every frame
-// (e.g. a Material growing from zero width): draw nothing until there is something to draw.
-QSGNode *ContinuousRect::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data)
+namespace {
+
+using Poly = QVector<QPointF>;
+
+// The outline as a polygon in item units, flattened for `dpr` device pixels per unit, with
+// clockwise (on screen) orientation and without repeated points.
+Poly flatten(const QPainterPath &path, qreal dpr)
 {
-    const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
-    if (width() * dpr < 1.0 || height() * dpr < 1.0) {
-        delete oldNode;
-        return nullptr;
+    const QList<QPolygonF> subs = path.toSubpathPolygons(QTransform::fromScale(dpr, dpr));
+    Poly out;
+    if (subs.isEmpty())
+        return out;
+    const QPolygonF &src = subs.first();
+    out.reserve(src.size());
+    for (const QPointF &p : src) {
+        const QPointF q = p / dpr;
+        if (out.isEmpty() || qAbs(q.x() - out.last().x()) + qAbs(q.y() - out.last().y()) > 0.05 / dpr)
+            out.append(q);
     }
-    return QQuickPaintedItem::updatePaintNode(oldNode, data);
+    while (out.size() > 1 && qAbs(out.first().x() - out.last().x()) + qAbs(out.first().y() - out.last().y()) <= 0.05 / dpr)
+        out.removeLast();
+    qreal area = 0;
+    for (int i = 0; i < out.size(); ++i) {
+        const QPointF &a = out[i], &b = out[(i + 1) % out.size()];
+        area += a.x() * b.y() - b.x() * a.y();
+    }
+    if (area < 0)
+        std::reverse(out.begin(), out.end());
+    return out;
 }
 
-void ContinuousRect::paint(QPainter *painter)
+// The polygon moved outwards by `d` (inwards when negative), mitred.
+Poly offset(const Poly &poly, qreal d)
 {
-    if (width() <= 0 || height() <= 0)
-        return;
-    painter->setRenderHint(QPainter::Antialiasing, true);
-    painter->setPen(Qt::NoPen);
-    const QPainterPath outer = currentPath();
-    const qreal bw = qMin(m_border->width(), qMin(width(), height()) / 2.0);
-    if (bw > 0 && m_border->color().alpha() > 0) {
-        const QPainterPath inner = currentPath(bw);
-        painter->fillPath(outer.subtracted(inner), m_border->color());
-        if (m_color.alpha() > 0)
-            painter->fillPath(inner, m_color);
-    } else if (m_color.alpha() > 0) {
-        painter->fillPath(outer, m_color);
+    const int n = poly.size();
+    Poly out(n);
+    for (int i = 0; i < n; ++i) {
+        const QPointF a = poly[(i + n - 1) % n], b = poly[i], c = poly[(i + 1) % n];
+        QPointF e1 = b - a, e2 = c - b;
+        const qreal l1 = std::hypot(e1.x(), e1.y()), l2 = std::hypot(e2.x(), e2.y());
+        e1 = l1 > 0 ? e1 / l1 : QPointF(1, 0);
+        e2 = l2 > 0 ? e2 / l2 : e1;
+        const QPointF n1(e1.y(), -e1.x()), n2(e2.y(), -e2.x());
+        const qreal denom = qMax<qreal>(0.3, 1.0 + n1.x() * n2.x() + n1.y() * n2.y());
+        out[i] = b + (n1 + n2) * (d / denom);
     }
+    return out;
+}
+
+struct Rgba
+{
+    uchar r = 0, g = 0, b = 0, a = 0;
+    static Rgba premultiplied(const QColor &c)
+    {
+        const qreal a = c.alphaF();
+        return {uchar(qRound(c.redF() * a * 255)), uchar(qRound(c.greenF() * a * 255)),
+                uchar(qRound(c.blueF() * a * 255)), uchar(qRound(a * 255))};
+    }
+};
+
+// Triangle mesh builder: vertices with premultiplied colours, 16 bit indices.
+struct Mesh
+{
+    QVector<QSGGeometry::ColoredPoint2D> v;
+    QVector<quint16> idx;
+
+    int add(const QPointF &p, Rgba c)
+    {
+        QSGGeometry::ColoredPoint2D pt;
+        pt.set(float(p.x()), float(p.y()), c.r, c.g, c.b, c.a);
+        v.append(pt);
+        return v.size() - 1;
+    }
+    void tri(int a, int b, int c) { idx << quint16(a) << quint16(b) << quint16(c); }
+    QVector<int> addAll(const Poly &p, Rgba c)
+    {
+        QVector<int> ids;
+        ids.reserve(p.size());
+        for (const QPointF &pt : p)
+            ids << add(pt, c);
+        return ids;
+    }
+    void fan(const QVector<int> &ring, const QPointF &centre, Rgba c)
+    {
+        const int ctr = add(centre, c);
+        for (int i = 0; i < ring.size(); ++i)
+            tri(ctr, ring[i], ring[(i + 1) % ring.size()]);
+    }
+    // Two rings with matching start and winding: the band between them.
+    void band(const Poly &pa, const QVector<int> &a, const Poly &pb, const QVector<int> &b)
+    {
+        const auto cumulative = [](const Poly &p) {
+            QVector<qreal> t(p.size() + 1, 0);
+            for (int i = 0; i < p.size(); ++i) {
+                const QPointF d = p[(i + 1) % p.size()] - p[i];
+                t[i + 1] = t[i] + std::hypot(d.x(), d.y());
+            }
+            const qreal total = t.last();
+            for (qreal &x : t)
+                x = total > 0 ? x / total : 1;
+            return t;
+        };
+        const QVector<qreal> ta = cumulative(pa), tb = cumulative(pb);
+        const int na = a.size(), nb = b.size();
+        int i = 0, j = 0;
+        while (i < na || j < nb) {
+            const qreal nextA = i < na ? ta[i + 1] : 2, nextB = j < nb ? tb[j + 1] : 2;
+            if (nextA <= nextB) {
+                tri(a[i % na], a[(i + 1) % na], b[j % nb]);
+                ++i;
+            } else {
+                tri(b[j % nb], b[(j + 1) % nb], a[i % na]);
+                ++j;
+            }
+        }
+    }
+};
+
+// The GL path: one geometry node with the vertex colour material.
+class ShapeNode : public QSGGeometryNode
+{
+public:
+    ShapeNode()
+        : m_geometry(QSGGeometry::defaultAttributes_ColoredPoint2D(), 0, 0, QSGGeometry::UnsignedShortType)
+    {
+        m_geometry.setDrawingMode(QSGGeometry::DrawTriangles);
+        m_material.setFlag(QSGMaterial::Blending, true);
+        setGeometry(&m_geometry);
+        setMaterial(&m_material);
+    }
+    void set(const Mesh &m)
+    {
+        m_geometry.allocate(m.v.size(), m.idx.size());
+        memcpy(m_geometry.vertexData(), m.v.constData(), m.v.size() * sizeof(QSGGeometry::ColoredPoint2D));
+        memcpy(m_geometry.indexData(), m.idx.constData(), m.idx.size() * sizeof(quint16));
+        m_geometry.markVertexDataDirty();
+        m_geometry.markIndexDataDirty();
+        markDirty(DirtyGeometry);
+    }
+
+private:
+    QSGGeometry m_geometry;
+    QSGVertexColorMaterial m_material;
+};
+
+// The software renderer has no custom materials: it draws the exact outline with its QPainter.
+class PainterNode : public QSGRenderNode
+{
+public:
+    QQuickWindow *window = nullptr;
+    QPainterPath outer, inner;
+    QColor fill, border;
+    bool ring = false;
+    QRectF bounds;
+
+    StateFlags changedStates() const override { return {}; }
+    RenderingFlags flags() const override { return BoundedRectRendering; }
+    QRectF rect() const override { return bounds; }
+    void render(const RenderState *state) override
+    {
+        auto *painter = static_cast<QPainter *>(
+            window->rendererInterface()->getResource(window, QSGRendererInterface::PainterResource));
+        if (!painter)
+            return;
+        painter->save();
+        if (state->clipRegion() && !state->clipRegion()->isEmpty())
+            painter->setClipRegion(*state->clipRegion(), Qt::IntersectClip);  // device coordinates
+        painter->setTransform(matrix()->toTransform());
+        painter->setOpacity(inheritedOpacity());
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setPen(Qt::NoPen);
+        if (ring) {
+            painter->fillPath(outer.subtracted(inner), border);
+            if (fill.alpha() > 0)
+                painter->fillPath(inner, fill);
+        } else if (fill.alpha() > 0) {
+            painter->fillPath(outer, fill);
+        }
+        painter->restore();
+    }
+};
+
+}  // namespace
+
+void ContinuousRect::geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry)
+{
+    QQuickItem::geometryChange(newGeometry, oldGeometry);
+    if (newGeometry.size() != oldGeometry.size())
+        touch();
+}
+
+// Below one pixel there is nothing to draw (e.g. a Material growing from zero width).
+QSGNode *ContinuousRect::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
+{
+    QQuickWindow *win = window();
+    const qreal dpr = win ? win->effectiveDevicePixelRatio() : 1.0;
+    const qreal bw = qMin(m_border->width(), qMin(width(), height()) / 2.0);
+    const bool ring = bw > 0 && m_border->color().alpha() > 0;
+    if (!win || width() * dpr < 1.0 || height() * dpr < 1.0 || (m_color.alpha() == 0 && !ring)) {
+        delete oldNode;
+        m_dirty = true;
+        return nullptr;
+    }
+    const bool software = win->rendererInterface()->graphicsApi() == QSGRendererInterface::Software;
+    if (oldNode && !m_dirty && qFuzzyCompare(m_builtDpr, dpr) && m_builtSize == QSizeF(width(), height())
+        && (dynamic_cast<PainterNode *>(oldNode) != nullptr) == software)
+        return oldNode;
+    m_dirty = false;
+    m_builtDpr = dpr;
+    m_builtSize = QSizeF(width(), height());
+
+    if (software) {
+        auto *node = dynamic_cast<PainterNode *>(oldNode);
+        if (!node) {
+            delete oldNode;
+            node = new PainterNode;
+        }
+        node->window = win;
+        node->bounds = QRectF(0, 0, width(), height());
+        node->outer = currentPath();
+        node->ring = ring;
+        node->inner = ring ? currentPath(bw) : QPainterPath();
+        node->fill = m_color;
+        node->border = m_border->color();
+        node->markDirty(QSGNode::DirtyMaterial);
+        return node;
+    }
+
+    auto *node = dynamic_cast<ShapeNode *>(oldNode);
+    if (!node) {
+        delete oldNode;
+        node = new ShapeNode;
+    }
+
+    // Coverage ramps from 1 half a device pixel inside the outline to 0 half a pixel outside.
+    const qreal half = 0.5 / dpr;
+    const Poly outline = flatten(currentPath(0, 96), dpr);
+    if (outline.size() < 3) {
+        delete node;
+        return nullptr;
+    }
+    const QPointF centre = QRectF(0, 0, width(), height()).center();
+    Mesh mesh;
+    const Rgba clear;
+    const Rgba fill = Rgba::premultiplied(m_color);
+    const Rgba edge = ring ? Rgba::premultiplied(m_border->color()) : fill;
+
+    Poly inner;
+    if (ring) {
+        inner = flatten(currentPath(bw, 96), dpr);
+        if (inner.size() < 3)
+            inner.clear();
+    }
+    const Poly solid = offset(outline, -(ring ? qMin(half, bw) : half));
+    const QVector<int> solidIds = mesh.addAll(solid, edge);
+    const QVector<int> fringeIds = mesh.addAll(offset(outline, half), clear);
+    for (int i = 0; i < solid.size(); ++i) {
+        const int j = (i + 1) % solid.size();
+        mesh.tri(solidIds[i], fringeIds[i], fringeIds[j]);
+        mesh.tri(solidIds[i], fringeIds[j], solidIds[j]);
+    }
+    if (ring && !inner.isEmpty()) {
+        // The inner boundary is antialiased like the outer one: the edge colour runs up to half a
+        // device pixel before the true boundary (never above the outer solid line, for hairlines)
+        // and ramps to the fill (to transparent without one) half a pixel after it.
+        const qreal edgeDepth = qMax(qMin(half, bw), bw - half);
+        const Poly innerEdge = offset(inner, bw - edgeDepth);
+        const QVector<int> innerEdgeIds = mesh.addAll(innerEdge, edge);
+        mesh.band(solid, solidIds, innerEdge, innerEdgeIds);
+        const Poly innerFringe = offset(inner, -half);
+        const QVector<int> innerFringeIds = mesh.addAll(innerFringe, fill);
+        mesh.band(innerEdge, innerEdgeIds, innerFringe, innerFringeIds);
+        if (fill.a > 0)
+            mesh.fan(innerFringeIds, centre, fill);
+    } else {
+        mesh.fan(solidIds, centre, edge);
+    }
+    node->set(mesh);
+    return node;
 }

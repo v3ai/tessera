@@ -6,6 +6,7 @@
 #include "livesettings.h"
 #include "registry.h"
 #include "session.h"
+#include "settingsstore.h"
 #include "shellstate.h"
 #include "telephony.h"
 
@@ -447,12 +448,14 @@ void PowerController::logindAction(const char *method)
 
 void PowerController::powerOff()
 {
+    SettingsStore::instance()->flush(); // the system goes down: deferred writes must not wait
     Q_EMIT powerOffRequested();
     logindAction("PowerOff");
 }
 
 void PowerController::reboot()
 {
+    SettingsStore::instance()->flush();
     Q_EMIT rebootRequested();
     logindAction("Reboot");
 }

@@ -1,0 +1,18 @@
+# Installed as /usr/lib/systemd/system/tessera-boost.socket by postmarketos-ui-tessera-systemd.
+# The shell (interaction and launch boost, shell/src/interactionboost.*) connects here; only the
+# default user (uid 10000, the one tinydm logs in) may. For another uid: `systemctl edit
+# tessera-boost.socket` with `[Socket]`, an empty `SocketUser=`, then `SocketUser=<name>`.
+# The owner can chmod its own socket; that does not matter: the daemon checks every connection's
+# uid and /proc/<pid>/exe (boost.conf: UID, SHELL_EXE), so the mode is only a first filter.
+# See packaging/pmos/README.md, "Interaction and launch boost".
+[Unit]
+Description=Tessera interaction and launch boost socket
+
+[Socket]
+ListenStream=/run/tessera-boost.sock
+SocketUser=10000
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

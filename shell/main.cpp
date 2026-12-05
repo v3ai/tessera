@@ -26,9 +26,9 @@
 #include <QtWaylandCompositor/QWaylandCompositor>
 #include <QtWaylandCompositor/QWaylandSeat>
 #include <QtWaylandCompositor/QWaylandSurface>
-#include <QtWaylandCompositor/QWaylandViewporter>
 
 #include "appmodel.h"
+#include "livesettings.h"
 #include "appprewarmer.h"
 #include "appsuspender.h"
 #include "appwindowmodel.h"
@@ -36,13 +36,17 @@
 #include "framethrottle.h"
 #include "hardwarekeys.h"
 #include "incubationcontroller.h"
+#include "interactionboost.h"
 #include "processreaper.h"
 #include "protocolversions.h"
+#include "renderlate.h"
 #include "serverdecoration.h"
 #include "textinputprimer.h"
 #include "session.h"
 #include "shellstate.h"
 #include "startuptrace.h"
+#include "timezonewatcher.h"
+#include "unixsignals.h"
 #include "xwaylandsatellite.h"
 
 #include <memory>
@@ -245,6 +249,8 @@ static void publishX11DisplayFile(const QString &display, QCoreApplication *app)
 int main(int argc, char *argv[])
 {
     StartupTrace::markMain();
+    // Single threaded still: a later zone change then replaces this TZ entry in place.
+    TimeZoneWatcher::primeEnvironment();
     // Environment that must exist before QGuiApplication.
     if (hasArg(argc, argv, "--mock"))
         qputenv("TESSERA_MOCK", "1");
@@ -283,6 +289,8 @@ int main(int argc, char *argv[])
     }
 
     QGuiApplication app(argc, argv);
+    // systemd stops the session with SIGTERM: leave the event loop so aboutToQuit flushes the settings.
+    UnixSignals::quitOnTermination();
     // Not on eglfs: there the scale (QT_SCALE_FACTOR) was already derived from the DRM panel above.
     if (Session::instance()->autoDevice() && !qpa.startsWith("eglfs"))
         Session::instance()->loadAutoDevice(); // now the primary QScreen is known
@@ -378,6 +386,19 @@ int main(int argc, char *argv[])
         qInfo("tessera: holding slots back: %s", qPrintable(entries.join(QLatin1Char(','))));
     }
     (new StartupTrace(&app))->shellCreated(outputWindow, shellRoot);
+    // Render late (developer.renderLate or TESSERA_RENDER_LATE=<margin ms>, default off):
+    // start frames just before the vblank (src/renderlate.h).
+    if (outputWindow) {
+        auto *renderLate = new RenderLate(outputWindow, &app);
+        bool envOn = false;
+        const double margin = RenderLate::marginFromEnvironment(qgetenv("TESSERA_RENDER_LATE"), &envOn);
+        if (margin > 0)
+            renderLate->setMarginMs(margin);
+        LiveSettings *live = LiveSettings::instance();
+        auto apply = [renderLate, live, envOn] { renderLate->setEnabled(envOn || live->renderLate()); };
+        QObject::connect(live, &LiveSettings::renderLateChanged, renderLate, apply);
+        apply();
+    }
     // Which GPU draws the shell, on the log once. A phone that fell back to a CPU rasteriser
     // (llvmpipe: the driver failed to load, or the environment asks for it) renders every frame
     // of the shell and of each app several times slower; nothing else looks wrong, so say it.
@@ -403,9 +424,8 @@ int main(int argc, char *argv[])
         }, Qt::DirectConnection);
     }
     if (compositor) {
-        auto *viewporter = new QWaylandViewporter(compositor);
-        if (compositor->isCreated())
-            viewporter->initialize();
+        // wp_viewporter: QWaylandQuickCompositor creates and initialises its own (a second one
+        // here advertised the global twice, issue #15).
 
         // wl_seat v5 and wl_data_device_manager v3: the clipboard for clients that
         // need them (TESSERA_PROTOCOL_VERSIONS=0 keeps Qt's versions).
@@ -413,6 +433,10 @@ int main(int argc, char *argv[])
             auto *versions = new ProtocolVersions(compositor, &app);
             versions->setTarget("wl_seat", 5);
             versions->setTarget("wl_data_device_manager", 3);
+            // xdg_wm_base v2 (what xwayland-satellite needs): over v1 it only adds the
+            // tiled_* toplevel states, which are enum values, not requests or events.
+            // Qt registers v1; v3 and up add requests Qt does not implement (shell core-request).
+            versions->setTarget("xdg_wm_base", 2);
             versions->install();
             auto *frames = new PointerFrames(compositor, &app);
             frames->watch(outputWindow);
@@ -469,6 +493,15 @@ int main(int argc, char *argv[])
     if (const int grace = qEnvironmentVariableIntValue("TESSERA_REAP_GRACE_MS"); grace > 0)
         reaper->setGraceMs(grace); // tests
 
+    // CPU/GPU clock floors for the first frames of a touch and of an app launch: tells the boost
+    // helper (tessera-boostd, systemd images only) when a finger is down / a launch starts. No
+    // helper socket = nothing happens (src/interactionboost.h). TESSERA_BOOST_SOCKET=off disables.
+    if (compositor && !session->mock() && outputWindow) {
+        auto *boost = new InteractionBoost(InteractionBoost::defaultSocketPath(), &app);
+        boost->setObjectName(QStringLiteral("interactionBoost"));
+        boost->install(outputWindow);
+        boost->connectShell(ShellState::instance(), AppModel::instance());
+    }
     // Apps out of sight: opted-in ones are frozen after a while and continued when shown; under
     // memory pressure the least recently used one is closed (src/appsuspender.h).
     if (compositor && !session->mock()) {

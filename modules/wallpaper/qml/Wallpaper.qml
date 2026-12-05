@@ -121,7 +121,7 @@ Item {
     // --- parallax -------------------------------------------------------------
     // The art is oversized by `range` on each side so tilting never shows edges.
     readonly property real range: Theme.spacing.m
-    readonly property bool parallaxWanted: parallax && !ShellState.reduceMotion && visible
+    readonly property bool parallaxWanted: parallax && !ShellState.reduceMotion && ShellState.screenOn && visible
                                            && (variant === "lock" ? ShellState.locked : !ShellState.appVisible && !ShellState.locked)
     onParallaxWantedChanged: _syncParallax()
     Component.onCompleted: { _lastEntry = entry; _ready = true; _syncParallax() }

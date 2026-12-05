@@ -1,0 +1,44 @@
+# Installed as /usr/lib/systemd/system/tessera-boost.service by postmarketos-ui-tessera-systemd;
+# started by tessera-boost.socket on the shell's first connection. Runs as root (it writes
+# cgroup and devfreq files) with as little else as possible. Levels and limits:
+# /etc/tessera/boost.conf (packaging/pmos/README.md).
+[Unit]
+Description=Tessera interaction and launch boost
+Requires=tessera-boost.socket
+After=tessera-boost.socket
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/tessera/tessera-boostd
+# Puts the CPU and GPU floors back after a crash (SIGKILL, OOM): the daemon keeps what it
+# changed in /run/tessera-boost/state while a boost is applied.
+ExecStopPost=-/usr/libexec/tessera/tessera-boostd --restore
+Restart=on-failure
+RestartSec=1
+# /run/tessera-boost/ for the state file; kept across a restart so the next start can recover.
+RuntimeDirectory=tessera-boost
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+UMask=0077
+
+# The whole file system is read-only for it except what it writes: the cgroup tree and the
+# devfreq nodes (/sys/class/devfreq/* are symlinks into /sys/devices).
+ProtectSystem=strict
+ReadWritePaths=/sys/fs/cgroup /sys/devices
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+ProtectKernelModules=yes
+ProtectClock=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# Writing root-owned 0644 files needs no capability. CAP_SYS_PTRACE only lets it read
+# /proc/<pid>/exe of the connecting shell (a process of another user) to verify who connects.
+CapabilityBoundingSet=CAP_SYS_PTRACE

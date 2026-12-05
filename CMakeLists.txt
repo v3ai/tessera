@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(tessera VERSION 0.1.0 LANGUAGES CXX
+project(tessera VERSION 0.7.0 LANGUAGES CXX
         DESCRIPTION "Touch-first mobile shell and Wayland compositor for postmarketOS")
 
 # ---------------------------------------------------------------------------
@@ -42,11 +42,19 @@ if(TESSERA_BUILD_TESTS)
     add_test(NAME legal.names COMMAND "${CMAKE_SOURCE_DIR}/scripts/check-names.sh")
     # Modules write only the ShellState properties their README "Writes:" line lists.
     add_test(NAME legal.shellstate_writes COMMAND "${CMAKE_SOURCE_DIR}/scripts/check-shellstate-writes.sh")
-    set_tests_properties(legal.names legal.shellstate_writes PROPERTIES LABELS "legal")
+    # JS-free QML: no file may gain imperative JavaScript (AGENTS.md, issue #21).
+    add_test(NAME legal.js_ratchet COMMAND "${CMAKE_SOURCE_DIR}/scripts/check-js.sh")
+    set_tests_properties(legal.names legal.shellstate_writes legal.js_ratchet PROPERTIES LABELS "legal")
     add_test(NAME packaging.session_boost
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/session_boost_test.sh"
                      "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-session-boost")
     set_tests_properties(packaging.session_boost PROPERTIES LABELS "packaging" TIMEOUT 60)
+    # tessera-boostd (interaction and launch boost helper) against a fake cgroup/devfreq tree.
+    add_test(NAME packaging.boostd
+             COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/boostd_test.sh"
+                     "${CMAKE_SOURCE_DIR}/packaging/pmos/tessera-boostd/tessera-boostd.c")
+    # "timing": wall-clock windows of 100-300 ms; not run under QEMU (it passed there once, see the commit message).
+    set_tests_properties(packaging.boostd PROPERTIES LABELS "packaging;timing" TIMEOUT 120 SKIP_RETURN_CODE 77)
     add_test(NAME packaging.time_sync
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/time_sync_test.sh"
                      "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-time-sync")

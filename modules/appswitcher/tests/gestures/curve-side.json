@@ -1,0 +1,10 @@
+[
+  {"wait": 700},
+  {"press": [100, 847]},
+  {"move": [100, 807], "ms": 64, "steps": 4},
+  {"move": [260, 803], "ms": 128, "steps": 8},
+  {"release": [260, 803]},
+  {"wait": 900},
+  {"expect": {"foregroundAppId": "org.tessera.mock.browser", "appVisible": true, "switcherOpen": false}},
+  {"expectWindows": 2}
+]

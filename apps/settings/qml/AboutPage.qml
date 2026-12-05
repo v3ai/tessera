@@ -43,6 +43,7 @@ Page {
                 onClicked: page.stack.push(Qt.resolvedUrl("RenamePage.qml"))
             }
             ListRow { objectName: "modelRow"; title: "Model"; value: SystemInfo.model; selectable: false }
+            ListRow { objectName: "veraVersionRow"; title: "Vera version"; value: SystemInfo.veraVersion; visible: SystemInfo.veraVersion !== ""; selectable: false }
             ListRow { objectName: "osRow"; title: "Software"; value: SystemInfo.osName + " " + SystemInfo.osVersion; selectable: false }
             ListRow { objectName: "kernelRow"; title: "Kernel"; value: SystemInfo.kernel; selectable: false }
             ListRow { objectName: "serialRow"; title: "Serial Number"; value: SystemInfo.serial; visible: SystemInfo.serial !== ""; selectable: false }

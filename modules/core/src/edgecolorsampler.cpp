@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "edgecolorsampler.h"
 
+#include "readbackgate.h"
+
 #include <QQuickItemGrabResult>
+#include <QQuickWindow>
 #include <QtWaylandCompositor/QWaylandBufferRef>
 #include <QtWaylandCompositor/QWaylandQuickItem>
 #include <QtWaylandCompositor/QWaylandSurface>
@@ -110,20 +113,38 @@ void EdgeColorSampler::sample()
             return;
     }
     // GPU buffers: render the item into a small image (the scene graph does the readback).
+    // That is a stall of the render thread, so it waits until nothing is moving or touched.
     if (!m_item->window() || !m_item->isVisible() || m_item->width() < 1 || m_item->height() < 1)
         return;
-    const QSize target(32, qMax(1, qRound(32 * m_item->height() / m_item->width())));
-    const QSharedPointer<QQuickItemGrabResult> grab = m_item->grabToImage(target);
-    if (!grab)
-        return;
+    ReadbackGate *gate = ReadbackGate::instance();
+    gate->watch(m_item->window());
     m_grabbing = true;
-    const int rows = qMax(1, qRound(m_band * target.height() / m_item->height()));
     QPointer<EdgeColorSampler> self(this);
-    connect(grab.data(), &QQuickItemGrabResult::ready, this, [self, grab, rows] {
+    gate->runWhenIdle(QStringLiteral("edgecolor:") + QString::number(quintptr(this)), [self] {
         if (!self)
             return;
-        self->m_grabbing = false;
-        self->setColor(edgeColor(grab->image(), rows));
+        QQuickItem *item = self->m_item;
+        if (!item || !item->window() || !item->isVisible() || item->width() < 1 || item->height() < 1) {
+            self->m_grabbing = false;
+            return;
+        }
+        const QSize target(32, qMax(1, qRound(32 * item->height() / item->width())));
+        ReadbackGate::instance()->noteReadback();
+        const QSharedPointer<QQuickItemGrabResult> grab = item->grabToImage(target);
+        if (!grab) {
+            self->m_grabbing = false;
+            return;
+        }
+        const int rows = qMax(1, qRound(self->m_band * target.height() / item->height()));
+        connect(grab.data(), &QQuickItemGrabResult::ready, self.data(), [self, grab, rows] {
+            if (!self)
+                return;
+            self->m_grabbing = false;
+            self->setColor(edgeColor(grab->image(), rows));
+        });
+    }, [self] {
+        if (self)
+            self->m_grabbing = false;   // dropped by the gate
     });
 }
 

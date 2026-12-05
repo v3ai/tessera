@@ -157,6 +157,11 @@ public:
     QVariantMap engineInfo() const { return m_info; }
     void refreshInfo();
 
+    // What to ask the engine when the phone locks (it starts the daemon): nothing unless the user
+    // turned face unlock on; GetInfo while nothing is known yet; Prepare when enrolled.
+    enum EngineAction { EngineNothing, EngineGetInfo, EnginePrepare };
+    static EngineAction wakeAction(bool enabled, bool haveInfo, bool enrolled);
+
     // Enrolment (AuthService). The callback gets the session id (0 = refused, error says why:
     // "unavailable" | "busy" | "notEnrolled" | "engine").
     void enrolBegin(const QString &previewDest, bool alternate,

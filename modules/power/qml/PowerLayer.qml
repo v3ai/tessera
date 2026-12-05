@@ -48,7 +48,38 @@ Item {
         function onPowerLongPress() {
             if (!ShellState.screenOn)
                 return
+            // voice.pressPower: holding power starts Vera (Tessera.Voice, registered as "Vera") and the
+            // power menu moves to power + volume up. Without Vera (setting off, no speech engine, no
+            // voice slot) the long press opens the power menu as it always did.
+            // (handlesPowerButton is false while Vera is already up: a second long press is the power menu.)
+            const vera = Registry.object("Vera")
+            if (vera && vera.handlesPowerButton) {
+                vera.open("button")
+                return
+            }
             ShellState.powerMenuOpen = true   // the sheet gives the Medium impact as it appears
+        }
+        // Power + volume up held together: the power menu, whatever voice.pressPower says.
+        function onPowerVolumeUpLongPress() {
+            if (!ShellState.screenOn)
+                return
+            ShellState.powerMenuOpen = true
+        }
+    }
+
+    // Vera's overlay (listening, answering, ringing an alarm) keeps the screen awake: the locked 10 s idle
+    // timeout must not blank it. One counted inhibit while ShellState.voiceOpen.
+    property bool _voiceInhibit: false
+    Connections {
+        target: ShellState
+        function onVoiceOpenChanged() {
+            if (ShellState.voiceOpen && !root._voiceInhibit) {
+                root._voiceInhibit = true
+                PowerController.inhibitIdle()
+            } else if (!ShellState.voiceOpen && root._voiceInhibit) {
+                root._voiceInhibit = false
+                PowerController.uninhibitIdle()
+            }
         }
     }
 

@@ -3,6 +3,7 @@ import QtTest
 import Tessera.Core
 import Tessera.Services
 import Tessera.Power
+import Tessera.Voice
 import Tessera.Notifications
 import Tessera.Shell
 
@@ -30,7 +31,7 @@ Item {
         when: windowShown
 
         readonly property var expectedOrder: ["wallpaper", "homescreen", "appwindows", "search", "appswitcher",
-            "lockscreen", "notificationcenter", "call", "statusbar", "banners", "controlcenter", "osd", "power",
+            "lockscreen", "voice", "notificationcenter", "call", "statusbar", "banners", "controlcenter", "osd", "power",
             "setup", "keyboard", "touches"]
 
         function init() {
@@ -105,6 +106,149 @@ Item {
             verify(clip.clip)
             ShellState.locked = false
             verify(!clip.clip)
+        }
+
+        // Vera: slot "voice" sits above apps and the lock screen, below the call UI and the power menu.
+        // Holding power starts her, power + volume up opens the power menu; voice.pressPower off puts
+        // the old long press back; "Hey Vera" follows the setting, the screen, setup and calls.
+        function test_voiceSlotAndTriggers() {
+            const slot = findChild(shell, "slot.voice")
+            verify(slot)
+            verify(slot.item !== null)
+            verify(slot.z > slotZ("lockscreen") && slot.z > slotZ("appwindows"))
+            verify(slot.z < slotZ("call") && slot.z < slotZ("power"))
+            const vera = findChild(shell, "voiceOverlay")
+            verify(vera)
+            verify(ExternalSettings.begin())
+            ShellState.setupComplete = true
+            HardwareKeys.longPressMs = 60
+            // hold power: Vera, not the power menu
+            HardwareKeys.simulate("power", true)
+            tryCompare(ShellState, "voiceOpen", true, 3000 * Session.timeoutScale)
+            verify(!ShellState.powerMenuOpen)
+            compare(VoiceEngine.state, "listening")
+            HardwareKeys.simulate("power", false)
+            vera.controller.close(false)
+            tryCompare(ShellState, "voiceOpen", false, 3000 * Session.timeoutScale)
+            // power + volume up: the power menu
+            HardwareKeys.simulate("power", true)
+            HardwareKeys.simulate("volumeUp", true)
+            tryCompare(ShellState, "powerMenuOpen", true, 3000 * Session.timeoutScale)
+            verify(!ShellState.voiceOpen)
+            HardwareKeys.simulate("volumeUp", false)
+            HardwareKeys.simulate("power", false)
+            ShellState.powerMenuOpen = false
+            // voice.pressPower off: the long press opens the power menu again
+            ExternalSettings.writeJson("voice.pressPower", false)
+            tryCompare(LiveSettings, "voicePressPower", false, 3000 * Session.timeoutScale)
+            HardwareKeys.simulate("power", true)
+            tryCompare(ShellState, "powerMenuOpen", true, 3000 * Session.timeoutScale)
+            verify(!ShellState.voiceOpen)
+            HardwareKeys.simulate("power", false)
+            ShellState.powerMenuOpen = false
+            ExternalSettings.writeJson("voice.pressPower", true)
+            tryCompare(LiveSettings, "voicePressPower", true, 3000 * Session.timeoutScale)
+            HardwareKeys.longPressMs = 600
+            ExternalSettings.end()
+        }
+
+        // Power off must stay reachable: a second long press while Vera is up, a call, a locked phone with
+        // "Allow Vera When Locked" off, and a missing speech engine all give the long press to the power menu.
+        function holdPower() {
+            HardwareKeys.simulate("power", true)
+            wait(250)                                    // longPressMs is 60 here
+            HardwareKeys.simulate("power", false)
+        }
+        function test_longPressWhileVeraIsUpOpensThePowerMenu() {
+            verify(ExternalSettings.begin())
+            ShellState.setupComplete = true
+            HardwareKeys.longPressMs = 60
+            holdPower()
+            verify(ShellState.voiceOpen)
+            verify(!ShellState.powerMenuOpen)
+            holdPower()                                  // again, with the overlay up
+            tryCompare(ShellState, "powerMenuOpen", true, 3000 * Session.timeoutScale)
+            tryCompare(ShellState, "voiceOpen", false, 3000 * Session.timeoutScale)
+            ShellState.powerMenuOpen = false
+            // and while she shows an error card
+            findChild(shell, "voiceOverlay").controller.open("button")
+            findChild(shell, "voiceOverlay").controller._fail("Speech recognition is not installed.", true)
+            holdPower()
+            tryCompare(ShellState, "powerMenuOpen", true, 3000 * Session.timeoutScale)
+            ShellState.powerMenuOpen = false
+            HardwareKeys.longPressMs = 600
+            ExternalSettings.end()
+        }
+        function test_longPressOpensThePowerMenuWhenVeraCannotRun() {
+            verify(ExternalSettings.begin())
+            ShellState.setupComplete = true
+            HardwareKeys.longPressMs = 60
+            ShellState.callActive = true
+            holdPower()
+            tryCompare(ShellState, "powerMenuOpen", true, 3000 * Session.timeoutScale)
+            verify(!ShellState.voiceOpen)
+            ShellState.powerMenuOpen = false
+            ShellState.callActive = false
+            ExternalSettings.writeJson("voice.whenLocked", false)
+            tryCompare(LiveSettings, "voiceWhenLocked", false, 3000 * Session.timeoutScale)
+            ShellState.locked = true
+            holdPower()
+            tryCompare(ShellState, "powerMenuOpen", true, 3000 * Session.timeoutScale)
+            verify(!ShellState.voiceOpen)
+            ShellState.powerMenuOpen = false
+            ExternalSettings.writeJson("voice.whenLocked", true)
+            HardwareKeys.longPressMs = 600
+            ExternalSettings.end()
+        }
+        function test_longPressOpensThePowerMenuWhenTheEngineIsUnavailable() {
+            if (typeof VoiceEngine.mockSetAvailable !== "function")
+                skip("needs VoiceEngine.mockSetAvailable")
+            verify(ExternalSettings.begin())
+            ShellState.setupComplete = true
+            HardwareKeys.longPressMs = 60
+            VoiceEngine.mockSetAvailable(false, "Speech recognition is not installed.")
+            holdPower()
+            tryCompare(ShellState, "powerMenuOpen", true, 3000 * Session.timeoutScale)
+            verify(!ShellState.voiceOpen)
+            ShellState.powerMenuOpen = false
+            VoiceEngine.mockSetAvailable(true, "")
+            HardwareKeys.longPressMs = 600
+            ExternalSettings.end()
+        }
+
+        function test_wakeWordFollowsSettingScreenSetupAndCalls() {
+            verify(ExternalSettings.begin())
+            const within = 3000 * Session.timeoutScale
+            ShellState.setupComplete = true
+            ShellState.locked = false
+            tryCompare(VoiceEngine, "wakeWordEnabled", true, within)
+            ShellState.screenOn = false
+            tryCompare(VoiceEngine, "wakeWordEnabled", false, within)
+            ShellState.screenOn = true
+            tryCompare(VoiceEngine, "wakeWordEnabled", true, within)
+            ShellState.callActive = true
+            tryCompare(VoiceEngine, "wakeWordEnabled", false, within)
+            ShellState.callActive = false
+            ShellState.setupComplete = false
+            tryCompare(VoiceEngine, "wakeWordEnabled", false, within)
+            ShellState.setupComplete = true
+            ExternalSettings.writeJson("voice.wakeWord", false)
+            tryCompare(VoiceEngine, "wakeWordEnabled", false, within)
+            ExternalSettings.writeJson("voice.wakeWord", true)
+            tryCompare(VoiceEngine, "wakeWordEnabled", true, within)
+            // locked: only with "Allow Vera When Locked"
+            ShellState.locked = true
+            tryCompare(VoiceEngine, "wakeWordEnabled", true, within)
+            ExternalSettings.writeJson("voice.whenLocked", false)
+            tryCompare(VoiceEngine, "wakeWordEnabled", false, within)
+            ExternalSettings.end()
+            // "Hey Vera" through the whole shell
+            ShellState.reset()
+            ShellState.setupComplete = true
+            tryCompare(VoiceEngine, "wakeWordEnabled", true, within)
+            VoiceEngine.mockWakeWord()
+            tryCompare(ShellState, "voiceOpen", true, within)
+            findChild(shell, "voiceOverlay").controller.close(false)
         }
 
         // developer.perfOverlay loads the performance overlay (slot "perf") above everything, and
@@ -484,6 +628,79 @@ Item {
             var bar = findChild(shell, "slot.statusbar").item
             verify(bar, "status bar missing")
             return bar
+        }
+
+        // GPU readbacks wait for rest: nothing is grabbed while a finger is down, whatever asks.
+        function test_noReadbackWhileTouchIsActive() {
+            unlockNow()
+            var sampler = sampleNow()
+            tryVerify(function () { return ReadbackGate.idle() }, 5000)
+            ReadbackGate.reset()
+            const grabs = sampler.grabCount
+            const done = sampler.sampleCount
+            mousePress(root, 196, 400)
+            sampler.request()
+            sampler.sample()
+            for (var i = 0; i < 15; ++i) {
+                mouseMove(root, 196, 400 - i * 4)
+                wait(30)
+                sampler.request()
+            }
+            compare(sampler.grabCount, grabs, "no grab during the gesture")
+            compare(ReadbackGate.readbackCount, 0)
+            verify(sampler.busy, "the sample is waiting, not lost")
+            mouseRelease(root, 196, 340)
+            tryVerify(function () { return sampler.sampleCount > done }, 5000)
+            verify(sampler.grabCount > grabs, "sampled once the shell was at rest")
+            verify(ReadbackGate.readbackCount > 0)
+            compare(ReadbackGate.violations, 0)
+        }
+
+        // A combination of states seen before needs no new readback.
+        function test_barSamplerRemembersStates() {
+            unlockNow()
+            var sampler = sampleNow()
+            const key0 = sampler.stateKey
+            ShellState.ncOpen = true
+            tryVerify(function () { return sampler.stateKey !== key0 && !sampler.busy }, 5000)
+            tryVerify(function () { return ReadbackGate.idle() && !sampler.busy }, 5000)
+            const grabs = sampler.grabCount
+            ShellState.ncOpen = false
+            tryCompare(sampler, "stateKey", key0)
+            wait(150)
+            compare(sampler.grabCount, grabs, "the first state is remembered")
+            compare(sampler.busy, false)
+        }
+
+        // Everything that changes what sits under the bar is part of the remembered-state key (folder and
+        // edit mode too, but the home screen resets them when it has no folder, so they are not driven here).
+        function test_barSamplerKeyCoversWhatIsUnderTheBar() {
+            unlockNow()
+            var sampler = findChild(shell, "barSampler")
+            var seen = {}
+            function distinct(what) {
+                verify(!seen[sampler.stateKey], what + ": key unchanged " + sampler.stateKey)
+                seen[sampler.stateKey] = true
+            }
+            seen[sampler.stateKey] = true
+            // The home page index leads the key (the home screen owns the writes to it).
+            verify(sampler.stateKey.indexOf(String(ShellState.homePage) + ":") === 0, sampler.stateKey)
+            ShellState.appLibraryOpen = true; distinct("App Library"); ShellState.appLibraryOpen = false
+            ShellState.searchOpen = true; distinct("search"); ShellState.searchOpen = false
+            ShellState.ncOpen = true; distinct("Notification Center"); ShellState.ncOpen = false
+            ShellState.ccOpen = true; distinct("Control Center"); ShellState.ccOpen = false
+            ShellState.locked = true; distinct("lock screen")
+            ShellState.locked = false
+            const dark = ShellState.darkMode
+            ShellState.darkMode = !dark; distinct("dark mode"); ShellState.darkMode = dark
+            ShellState.reset()
+            seen = {}; seen[sampler.stateKey] = true
+            const a = AppWindowModel.addMockWindow("org.example.one")
+            AppWindowModel.activate(a)
+            distinct("app in front")
+            const b = AppWindowModel.addMockWindow("org.example.two")
+            AppWindowModel.activate(b)
+            distinct("another app in front")
         }
 
         function test_statusBarTurnsDarkOverLightWallpaper() {

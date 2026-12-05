@@ -73,6 +73,7 @@ private:
     QString m_controls;       // the exposure controls the camera offers, for the log
     QSize m_size;
     int m_stride = 0;
+    bool ensureManager();
     std::unique_ptr<libcamera::CameraManager> m_manager;
     std::shared_ptr<libcamera::Camera> m_camera;
     std::unique_ptr<libcamera::FrameBufferAllocator> m_allocator;

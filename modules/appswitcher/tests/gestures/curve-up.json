@@ -1,0 +1,10 @@
+[
+  {"wait": 700},
+  {"press": [60, 847]},
+  {"move": [150, 846], "ms": 100, "steps": 6},
+  {"move": [180, 640], "ms": 100, "steps": 6},
+  {"release": [180, 640]},
+  {"wait": 900},
+  {"expect": {"appVisible": false, "switcherOpen": false}},
+  {"expectWindows": 2}
+]

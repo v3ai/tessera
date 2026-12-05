@@ -16,9 +16,20 @@ QtObject {
     // Settings > Date & Time > 24-Hour Time (LiveSettings.use24hOverride) wins once the user has chosen.
     readonly property bool use24h: LiveSettings.use24hOverride >= 0 ? LiveSettings.use24hOverride === 1
         : Session.locale.length >= 0 && Qt.locale().timeFormat(Locale.ShortFormat).toUpperCase().indexOf("AP") < 0
-    readonly property string time: Qt.formatTime(now, use24h ? "H:mm" : "h:mm")
-    readonly property string longDate: Qt.formatDate(now, "dddd d MMMM")
-    readonly property string shortDate: Qt.formatDate(now, "ddd d MMM")
+    // Bumped by refresh() when the system time zone changed: the formatted strings depend on it
+    // (Qt.formatTime converts to local time) although `now` may be the same instant.
+    property int tzRevision: 0
+    readonly property string time: tzRevision >= 0 ? Qt.formatTime(now, use24h ? "H:mm" : "h:mm") : ""
+    readonly property string longDate: tzRevision >= 0 ? Qt.formatDate(now, "dddd d MMMM") : ""
+    readonly property string shortDate: tzRevision >= 0 ? Qt.formatDate(now, "ddd d MMM") : ""
+
+    // The system time zone changed (services' TimeZoneWatcher has already called
+    // Date.timeZoneUpdated() and tzset()): re-read the time and reformat everything at once.
+    // A frozen clock re-parses its fake time, which is a local time without a zone suffix.
+    function refresh(): void {
+        now = frozen ? new Date(Session.fakeTime) : new Date()
+        tzRevision++
+    }
 
     property Timer _timer: Timer {
         interval: 1000

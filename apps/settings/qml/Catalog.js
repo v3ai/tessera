@@ -16,6 +16,7 @@ var panels = [
     { id: "notifications", title: "Notifications",        page: "NotificationsPage.qml", glyph: "bell",          tint: "red",    keywords: "alerts banners sounds allow apps previews" },
     { id: "sound",         title: "Sounds & Haptics",     page: "SoundPage.qml",         glyph: "sound",         tint: "pink",   keywords: "volume ringtone ringer keyboard clicks vibration haptics" },
     { id: "focus",         title: "Focus",                page: "FocusPage.qml",         glyph: "moon",          tint: "indigo", keywords: "dnd do not disturb quiet silence schedule calls" },
+    { id: "vera",          title: "Vera",                 page: "VeraPage.qml",          glyph: "vera",          tint: "indigo", keywords: "voice assistant hey vera speak talk microphone listen wake word say ask power button hold" },
     { id: "passcode",      title: "Passcode",             page: "PasscodePage.qml",      glyph: "lock",          tint: "green",  keywords: "security pin code lock privacy unlock face" },
     { id: "appimages",     title: "Downloaded Apps",      page: "AppImagesPage.qml",     glyph: "package",       tint: "green",  keywords: "appimage install delete uninstall apps programs" },
     { id: "developer",     title: "Developer",            page: "DeveloperPage.qml",     glyph: "developer",     tint: "gray",   keywords: "debug performance overlay fps frame time gpu load clock dropped frames profiling" }
@@ -34,11 +35,12 @@ var general = [
 
 // Pages one level below another panel: `under` is pushed first.
 var nested = [
+    { id: "voicereplies", title: "Voice Replies", page: "VoiceRepliesPage.qml", under: "vera", glyph: "vera", tint: "indigo", keywords: "vera speak spoken reply answers silent always never aloud" },
     { id: "displaytext", title: "Display & Text Size", page: "DisplayTextPage.qml", under: "accessibility", glyph: "textsize", tint: "blue", keywords: "bold larger text button shapes on off labels contrast transparency colour" }
 ]
 
 // Deep-link aliases: tessera-settings:privacy, ...
-var aliases = { privacy: "passcode", faceunlock: "passcode", face: "passcode", sounds: "sound", dnd: "focus", "do-not-disturb": "focus", cellular: "mobile",
+var aliases = { voice: "vera", assistant: "vera", "hey-vera": "vera", privacy: "passcode", faceunlock: "passcode", face: "passcode", sounds: "sound", dnd: "focus", "do-not-disturb": "focus", cellular: "mobile",
                 brightness: "display", appearance: "display", "software-update": "update", language: "language" }
 
 var searchOnly = [
@@ -48,6 +50,9 @@ var searchOnly = [
     { title: "Blur Quality",      parent: "Display & Brightness", panel: "display",       row: "blurQualityRow",    glyph: "display",       tint: "blue",   keywords: "blur efficient full smooth performance glass material" },
     { title: "Show Touches",         parent: "Developer",         panel: "developer",     row: "showTouchesRow",    glyph: "developer",     tint: "gray",   keywords: "touch points finger ring pointer debug display taps gesture bezel" },
     { title: "Performance Overlay", parent: "Developer",         panel: "developer",     row: "perfOverlayRow",    glyph: "developer",     tint: "gray",   keywords: "fps frame time gpu load jank stutter dropped frames debug" },
+    { title: "Listen for \u201cHey Vera\u201d", parent: "Vera",     panel: "vera",          row: "wakeWordRow",       glyph: "vera",          tint: "indigo", keywords: "wake word phrase voice assistant microphone" },
+    { title: "Press and Hold Power for Vera", parent: "Vera",    panel: "vera",          row: "pressPowerRow",     glyph: "vera",          tint: "indigo", keywords: "side button power key voice assistant power menu" },
+    { title: "Allow Vera When Locked", parent: "Vera",           panel: "vera",          row: "whenLockedRow",     glyph: "vera",          tint: "indigo", keywords: "lock screen voice assistant" },
     { title: "Auto-Lock",         parent: "Display & Brightness", panel: "display",       row: "autoLockRow",       glyph: "display",       tint: "blue",   keywords: "screen timeout sleep" },
     { title: "Dark Mode",         parent: "Display & Brightness", panel: "display",       row: "darkCard",          glyph: "display",       tint: "blue",   keywords: "appearance night theme" },
     { title: "Bold Text",         parent: "Display & Text Size",  panel: "displaytext",   row: "boldText",          glyph: "textsize",      tint: "blue",   keywords: "font weight heavier" },

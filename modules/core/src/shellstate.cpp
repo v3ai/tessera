@@ -262,6 +262,7 @@ void ShellState::dismissOverlays()
     setProperty("ccOpen", false);
     setProperty("ncOpen", false);
     setProperty("searchOpen", false);
+    setProperty("voiceOpen", false);
     setProperty("switcherOpen", false);
     setProperty("folderOpen", false);
     setProperty("appLibraryOpen", false);
@@ -270,7 +271,7 @@ void ShellState::dismissOverlays()
 
 void ShellState::goHome()
 {
-    const bool dismissed = m_appVisible || m_ccOpen || m_ncOpen || m_searchOpen || m_switcherOpen || m_folderOpen
+    const bool dismissed = m_appVisible || m_ccOpen || m_ncOpen || m_searchOpen || m_voiceOpen || m_switcherOpen || m_folderOpen
         || m_appLibraryOpen || m_powerMenuOpen || m_editMode;
     dismissOverlays();
     setProperty("editMode", false);
@@ -346,6 +347,7 @@ void ShellState::reset()
     setProperty("switcherOpen", false);
     setProperty("switcherProgress", 0.0);
     setProperty("searchOpen", false);
+    setProperty("voiceOpen", false);
     setProperty("searchProgress", 0.0);
     setProperty("editMode", false);
     setProperty("homePage", 0);

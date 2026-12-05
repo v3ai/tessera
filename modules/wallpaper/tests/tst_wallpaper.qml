@@ -14,6 +14,7 @@ Item {
 
     Component { id: thumb; WallpaperThumbnail { width: 96; height: 208 } }
     SignalSpy { id: tiltSpy; target: Parallax; signalName: "changed" }
+    SignalSpy { id: idleSpy; target: Parallax; signalName: "idleChanged" }
 
     TestCase {
         name: "Wallpaper"
@@ -230,6 +231,70 @@ Item {
             settleTilt(1.0, 0, 6)
             verify(tiltSpy.count > 0)
             verify(Parallax.x > 0.05, "x " + Parallax.x)
+        }
+        // Hand tremor: 8-10 Hz, about a degree of tilt, on a phone held in a hand. The dead band and
+        // the low-pass swallow it: nothing published, no spring started, no frame requested.
+        function test_parallaxIgnoresHandTremor() {
+            Parallax.simulate(true)
+            Parallax.feed(0, 0, 33)
+            tiltSpy.clear()
+            for (var i = 0; i < 400; ++i) {          // ~13 s at 30 Hz
+                var ph = i * 33 / 1000 * 2 * Math.PI * 9
+                Parallax.feed(0.17 * Math.sin(ph), 0.17 * Math.cos(ph * 0.8), 33)
+            }
+            compare(tiltSpy.count, 0)
+            compare(Parallax.x, 0)
+            compare(Parallax.y, 0)
+            verify(!home.tiltMoving, "tremor starts no animation")
+            verify(Parallax.idle, "sensor drops to the idle rate")
+        }
+        // The same tremor sampled at the idle rate (4 Hz, 250 ms): aliased, but still inside the dead
+        // band, so the sensor stays at the idle rate and nothing is published (no idle/active flapping).
+        function test_parallaxIdleRateTremorStaysIdle() {
+            Parallax.simulate(true)
+            Parallax.feed(0, 0, 33)
+            for (var w = 0; w < 100; ++w)
+                Parallax.feed(0.15 * Math.sin(w), 0, 33)
+            verify(Parallax.idle)
+            tiltSpy.clear()
+            idleSpy.clear()
+            for (var i = 0; i < 160; ++i) {          // ~40 s at 4 Hz
+                var ph = i * 250 / 1000 * 2 * Math.PI * 9
+                Parallax.feed(0.17 * Math.sin(ph), 0.17 * Math.cos(ph * 0.8), 250)
+            }
+            compare(tiltSpy.count, 0)
+            compare(idleSpy.count, 0, "idle/active did not flap")
+            verify(Parallax.idle)
+            verify(!home.tiltMoving)
+        }
+        // A deliberate tilt on top of the same tremor still moves the art smoothly, and wakes the sensor.
+        function test_parallaxTiltThroughTremor() {
+            Parallax.simulate(true)
+            Parallax.feed(0, 0, 33)
+            for (var i = 0; i < 100; ++i)
+                Parallax.feed(0.15 * Math.sin(i), 0, 33)
+            verify(Parallax.idle)
+            var count0 = tiltSpy.count
+            var xs = []
+            for (var j = 0; j < 40; ++j) {
+                Parallax.feed(2.5 + 0.15 * Math.sin(j), 0, 33)
+                xs.push(Parallax.x)
+            }
+            verify(!Parallax.idle, "a tilt wakes the sensor")
+            verify(tiltSpy.count - count0 > 3, "published steps: " + (tiltSpy.count - count0))
+            verify(Parallax.x > 0.4, "x " + Parallax.x)
+            for (var k = 1; k < 12; ++k)   // later the rest pose adapts and eases it back
+                verify(xs[k] >= xs[k - 1] - 0.04, "follows the tilt without jumping back " + xs.join(","))
+            tryVerify(() => !home.tiltMoving, 3000)
+            verify(home.children[0].x < -home.range)
+        }
+        function test_parallaxPausedWhileScreenOff() {
+            Parallax.simulate(true)
+            verify(Parallax.enabled)
+            ShellState.screenOn = false
+            tryVerify(() => !Parallax.enabled, 1000)
+            ShellState.screenOn = true
+            tryVerify(() => Parallax.enabled, 1000)
         }
         function test_parallaxRestPoseAdapts() {
             Parallax.simulate(true)

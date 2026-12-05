@@ -47,6 +47,15 @@ class LiveSettings : public QObject
     Q_PROPERTY(QString blurQuality READ blurQuality NOTIFY blurQualityChanged)
     // developer.perfOverlay: the on-screen frame-time / GPU pill (Tessera.Osd PerfOverlay), default off.
     Q_PROPERTY(bool perfOverlay READ perfOverlay NOTIFY perfOverlayChanged)
+    // voice.*: Vera, the voice assistant (Tessera.Voice). wakeWord (default on), pressPower (default on:
+    // holding the power button starts Vera, the power menu moves to power + volume up), speakReplies
+    // ("always" | "silent" = not in silent mode | "never", default "silent"), whenLocked (default on).
+    Q_PROPERTY(bool voiceWakeWord READ voiceWakeWord NOTIFY voiceOptionsChanged)
+    Q_PROPERTY(bool voicePressPower READ voicePressPower NOTIFY voiceOptionsChanged)
+    Q_PROPERTY(QString voiceSpeakReplies READ voiceSpeakReplies NOTIFY voiceOptionsChanged)
+    Q_PROPERTY(bool voiceWhenLocked READ voiceWhenLocked NOTIFY voiceOptionsChanged)
+    // developer.renderLate: start each frame just before the next vblank (shell/src/renderlate.h), default off.
+    Q_PROPERTY(bool renderLate READ renderLate NOTIFY renderLateChanged)
     // developer.showTouches: draw a ring under every touch (TouchVisualizer), default off. TESSERA_SHOW_TOUCHES still works.
     Q_PROPERTY(bool showTouches READ showTouches NOTIFY showTouchesChanged)
     // accessibility.* display options (foundations spec 9)
@@ -111,7 +120,12 @@ public:
     bool reduceTransparency() const { return m_reduceTransparency; }
     QString blurQuality() const { return m_blurQuality; }
     bool perfOverlay() const { return m_perfOverlay; }
+    bool renderLate() const { return m_renderLate; }
     bool showTouches() const { return m_showTouches; }
+    bool voiceWakeWord() const { return m_voiceWakeWord; }
+    bool voicePressPower() const { return m_voicePressPower; }
+    QString voiceSpeakReplies() const { return m_voiceSpeak; }
+    bool voiceWhenLocked() const { return m_voiceWhenLocked; }
     bool increaseContrast() const { return m_increaseContrast; }
     bool buttonShapes() const { return m_buttonShapes; }
     bool onOffLabels() const { return m_onOffLabels; }
@@ -174,7 +188,9 @@ Q_SIGNALS:
     void reduceTransparencyChanged();
     void blurQualityChanged();
     void perfOverlayChanged();
+    void renderLateChanged();
     void showTouchesChanged();
+    void voiceOptionsChanged();
     void increaseContrastChanged();
     void accessibilityOptionsChanged();
     void accentChanged();
@@ -201,7 +217,12 @@ private:
     bool m_reduceTransparency = false;
     QString m_blurQuality = QStringLiteral("efficient");
     bool m_perfOverlay = false;
+    bool m_renderLate = false;
     bool m_showTouches = false;
+    bool m_voiceWakeWord = true;
+    bool m_voicePressPower = true;
+    QString m_voiceSpeak = QStringLiteral("silent");
+    bool m_voiceWhenLocked = true;
     bool m_increaseContrast = false;
     bool m_buttonShapes = false;
     bool m_onOffLabels = false;

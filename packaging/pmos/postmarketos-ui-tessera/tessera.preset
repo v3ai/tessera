@@ -5,3 +5,4 @@ enable systemd-timesyncd.service
 # Presets are read in file order, so this wins over 90-base.preset's enable.
 disable avahi-daemon.service
 disable avahi-daemon.socket
+enable tessera-boost.socket

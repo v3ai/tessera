@@ -14,6 +14,8 @@
 //                                                    home indicator and bottom-edge swipe stay on top
 
 //     40  lockscreen          Tessera.LockScreen     LockScreen
+//     45  voice               Tessera.Voice          VoiceOverlay (Vera: above apps and the lock screen, below the
+//                                                    call UI, banners, Control Center and the power menu)
 //     50  notificationcenter  Tessera.Notifications  NotificationCenter
 //     55  call                Tessera.Services       CallOverlay (above the lock screen and every panel, below the status bar)
 //     60  statusbar           Tessera.StatusBar      StatusBar
@@ -41,6 +43,7 @@ import Tessera.Power
 import Tessera.Setup
 import Tessera.Keyboard
 import Tessera.Services
+import Tessera.Voice
 
 Item {
     id: shell
@@ -65,7 +68,7 @@ Item {
     // the first app or the setup assistant may focus a text field within a second of boot.
     property bool deferSlots: Session.compositor
     readonly property bool bootComplete: !deferSlots || (_bootStarted && _bootQueue.length === 0)
-    readonly property var bootOrder: [homeSlot, keyboardSlot, lockSlot, powerSlot, ccSlot, ncSlot, bannersSlot,
+    readonly property var bootOrder: [homeSlot, keyboardSlot, lockSlot, powerSlot, voiceSlot, ccSlot, ncSlot, bannersSlot,
                                       callSlot, osdSlot, searchSlot, setupSlot]
     // Test knob: slot name -> ms to hold that slot back once it is its turn (the slots behind it
     // wait too), as on a slow boot. tessera sets it from TESSERA_TEST_SLOT_DELAY
@@ -124,7 +127,7 @@ Item {
         onReleasedChanged: _apply()
     }
     // Document order: the order in which Main creates them when nothing is deferred.
-    readonly property var lazySlots: [homeSlot, searchSlot, lockSlot, ncSlot, callSlot, bannersSlot, ccSlot,
+    readonly property var lazySlots: [homeSlot, searchSlot, lockSlot, voiceSlot, ncSlot, callSlot, bannersSlot, ccSlot,
                                       osdSlot, powerSlot, setupSlot, keyboardSlot]
 
     function _startDeferredSlots(): void {
@@ -240,6 +243,15 @@ Item {
     }
     LazySlot { id: lockSlot; name: "lockscreen"; z: 40; uri: "Tessera.LockScreen"; typeName: "LockScreen"
                bootCritical: ShellState.locked || ShellState.ncShown > 0 }
+    // Vera listens from boot (the power button and "Hey Vera" start her), so she loads early.
+    LazySlot { id: voiceSlot; name: "voice"; z: 45; uri: "Tessera.Voice"; typeName: "VoiceOverlay" }
+    // "Hey Vera": only while the screen is on, setup is done, no call, and (locked) voice.whenLocked.
+    Binding {
+        target: VoiceEngine
+        property: "wakeWordEnabled"
+        value: LiveSettings.voiceWakeWord && ShellState.screenOn && ShellState.setupComplete && !ShellState.callActive
+               && (!ShellState.locked || LiveSettings.voiceWhenLocked)
+    }
     LazySlot { id: ncSlot; name: "notificationcenter"; z: 50; uri: "Tessera.Notifications"; typeName: "NotificationCenter" }
     // While power shows its compact banner for an unlocked incoming call, the full-screen call view stays hidden.
     readonly property bool callBannerUp: {
@@ -440,6 +452,18 @@ Item {
         sources: [underlay, searchSlot.item, switcherSlot.item, lockSlot.item, ncSlot.item,
                   callSlot.visible ? callSlot.item : null]
         settleDelay: Motion.verySlow + Motion.normal
+        // What is under the bar for this combination of states; a state seen before is not
+        // read back from the GPU again (see BackdropSampler.stateKey). Wallpaper and
+        // appearance changes forget the memory (below).
+        // Components: lock, app in front (and which window), Notification/Control Center,
+        // Search, switcher, folder, App Library, edit mode, home page index (-1 Today with its
+        // widgets), appearance, screen on, call. Memory is also short-lived (memoryMs) and
+        // wallpaper/appearance changes invalidate it.
+        stateKey: String(ShellState.homePage) + ":" + (ShellState.appVisible ? AppWindowModel.activeWindowId : -1) + ":"
+                  + [ShellState.locked, ShellState.appVisible, ShellState.ncOpen, ShellState.ccOpen,
+                   ShellState.searchOpen, ShellState.switcherOpen, ShellState.folderOpen,
+                   ShellState.appLibraryOpen, ShellState.editMode, ShellState.darkMode, ShellState.screenOn,
+                   ShellState.callActive].map(b => b ? "1" : "0").join("")
     }
     // Dark content above 0.62, light again below 0.48 (spec 3.4): a wallpaper
     // whose top sits near the threshold never flickers between the two.
@@ -475,16 +499,23 @@ Item {
         function onNcOpenChanged() { barSampler.request() }
         function onSearchOpenChanged() { barSampler.request() }
         function onSwitcherOpenChanged() { barSampler.request() }
-        function onDarkModeChanged() { barSampler.request() }
+        function onDarkModeChanged() { barSampler.invalidate(); barSampler.request() }
         function onFolderOpenChanged() { barSampler.request() }
         function onAppLibraryOpenChanged() { barSampler.request() }
         function onScreenOnChanged() { if (ShellState.screenOn) barSampler.request() }
         function onCallActiveChanged() { barSampler.request() }
+        function onHomePageChanged() { barSampler.request() }
+        function onEditModeChanged() { barSampler.request() }
+        function onCcOpenChanged() { barSampler.request() }
+    }
+    Connections {
+        target: AppWindowModel
+        function onActiveChanged() { barSampler.request() }
     }
     Connections {
         target: WallpaperStore
-        function onHomeIdChanged() { barSampler.request() }
-        function onLockIdChanged() { barSampler.request() }
+        function onHomeIdChanged() { barSampler.invalidate(); barSampler.request() }
+        function onLockIdChanged() { barSampler.invalidate(); barSampler.request() }
     }
 
     // ------------------------------------------------ status bar tap (3.8)

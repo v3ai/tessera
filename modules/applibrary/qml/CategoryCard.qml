@@ -28,8 +28,13 @@ Item {
     readonly property real miniSize: (bigSize - miniGap) / 2
     // Up to four apps fill all four slots (no cluster); more get three slots plus the cluster.
     readonly property bool hasCluster: apps.length > 4
-    readonly property var big: hasCluster ? apps.slice(0, 3) : apps.slice(0, 4)
-    readonly property var rest: hasCluster ? apps.slice(3, 7) : []
+    // Slot counts, not sliced arrays: the tiles are index-bound (tile i shows apps[i]), so a new
+    // order changes their appId in place and the tiles keep their identity (no re-creation).
+    readonly property int bigCount: Math.min(apps.length, hasCluster ? 3 : 4)
+    // The apps in each slot group (informative; the tiles below do not bind to these arrays).
+    readonly property var big: apps.slice(0, bigCount)
+    readonly property var rest: apps.slice(3, 3 + restCount)
+    readonly property int restCount: hasCluster ? Math.min(apps.length - 3, 4) : 0
     readonly property alias miniItem: mini
 
     implicitHeight: width + labelHeight
@@ -51,11 +56,10 @@ Item {
             radius: Theme.radius.widget
         }
         Repeater {
-            model: root.big
+            model: root.bigCount
             delegate: AppTile {
-                required property var modelData
                 required property int index
-                appId: modelData.appId
+                appId: root.apps[index] ? root.apps[index].appId : ""
                 size: root.bigSize
                 width: root.bigSize
                 x: root.pad + (index % 2) * (root.bigSize + root.gap)
@@ -76,14 +80,13 @@ Item {
             y: root.pad + root.bigSize + root.gap
             width: root.bigSize
             height: root.bigSize
-            visible: root.rest.length > 0
+            visible: root.restCount > 0
 
             Repeater {
-                model: root.rest
+                model: root.restCount
                 delegate: AppTile {
-                    required property var modelData
                     required property int index
-                    appId: modelData.appId
+                    appId: root.apps[index + 3] ? root.apps[index + 3].appId : ""
                     size: root.miniSize
                     width: root.miniSize
                     x: (index % 2) * (root.miniSize + root.miniGap)
@@ -107,7 +110,7 @@ Item {
             y: mini.y - root.miniSlop
             width: mini.width + 2 * root.miniSlop
             height: mini.height + 2 * root.miniSlop
-            enabled: !root.launchOnly && root.rest.length > 0
+            enabled: !root.launchOnly && root.restCount > 0
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More %1 apps").arg(root.title)
             Accessible.ignored: !enabled
