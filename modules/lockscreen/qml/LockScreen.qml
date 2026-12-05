@@ -893,7 +893,15 @@ Item {
             backdropSource: lockWallpaper
             readonly property real avail: root.listBottom - root.freeTop - (mediaCard.visible ? mediaCard.height + Theme.spacing.m : 0)
             model: root.historyShown ? NotificationStore.lockModel : NotificationStore.recentModel
-            height: root.historyShown ? avail : Math.min(contentHeight, avail)
+            // The height follows the content after the event that changed it (delayed): laying out a
+            // new height makes the ListView re-estimate contentHeight, which a direct binding would
+            // feed straight back into the height (a binding loop when a scrolled list is cleared).
+            Binding {
+                target: notifications
+                property: "height"
+                value: root.historyShown ? notifications.avail : Math.min(notifications.contentHeight, notifications.avail)
+                delayed: true
+            }
             y: root.listBottom - height
             visible: count > 0 && root.effectiveMode === "list"
             interactive: root.historyShown || contentHeight > avail

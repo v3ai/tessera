@@ -1408,7 +1408,16 @@ Item {
                 }
                 return false
             }, 3000)
+            listSettled(list)
             return row
+        }
+        // The list height follows its content one event later (a delayed Binding): wait for it
+        // before touching the list, as no finger could within the same event.
+        function listSettled(list) {
+            tryVerify(function() {
+                const want = lock.historyShown ? list.avail : Math.min(list.contentHeight, list.avail)
+                return Math.abs(list.height - want) < 0.5
+            }, 3000, "the list height follows its content")
         }
 
         function test_tapNotificationUnlocksAndLaunches() {
@@ -1599,6 +1608,7 @@ Item {
         }
 
         // A drag on the notification list scrolls it, never the cover (the zone starts below it).
+        // Clearing the list while it is scrolled (or still coasting) must not loop its height.
         function test_listScrollIsNotTheUnlock() {
             NotificationStore.clear()
             for (let i = 0; i < 10; ++i)
@@ -1606,6 +1616,7 @@ Item {
                                          summary: "Note " + i, body: "Body " + i, iconName: "mail-unread" })
             const list = findChild(lock, "lockNotifications")
             tryVerify(function() { return list.interactive }, 3000, "the list scrolls")
+            listSettled(list)
             const y0 = lock.listBottom - 20
             const top = list.contentY
             mousePress(root, 196, y0)
@@ -1617,8 +1628,6 @@ Item {
             compare(ShellState.lockProgress, 0)
             verify(!findChild(lock, "unlockGesture").active)
             verify(ShellState.locked)
-            tryVerify(function() { return !list.moving })
-            list.positionViewAtBeginning()
             NotificationStore.clear()
             tryCompare(list, "count", 0)
         }
