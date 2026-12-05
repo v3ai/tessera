@@ -11,7 +11,7 @@ smallest RAM among its phones is below 2048 MB, else "full".
 
 The schema is read leniently so the census file can evolve. Top level: a list, or a
 mapping with a "devices" key holding a list or an id-keyed mapping. Per entry:
-  id, family (A..F), status, pmos.package (or pmos_package / pmos), ram_mb (or ram_gb,
+  id, family (A..F), status, pmos.image (pmbootstrap device; null = no image), pmos.package (or pmos_package / pmos), ram_mb (or ram_gb,
   specs.ram_mb, specs.ram_gb), tier (explicit override).
 Entries without a pmOS package fall back to the id.
 
@@ -25,8 +25,14 @@ import sys
 
 try:
     import yaml
-except ImportError:
-    sys.exit("devices-matrix.py needs PyYAML (python3-yaml)")
+except ImportError:  # devices.yaml is JSON-compatible YAML (packaging/devices/README.md)
+    yaml = None
+
+
+def load(f):
+    if yaml:
+        return yaml.safe_load(f)
+    return json.loads("".join(l for l in f if not l.lstrip().startswith("#")))
 
 
 def entries(doc):
@@ -52,6 +58,11 @@ def dig(e, *path):
 
 
 def pmos_device(e):
+    # pmos.image is the pmbootstrap device to install (generic SoC image for family B);
+    # present but null means "no image can be built yet".
+    if isinstance(e.get("pmos"), dict) and "image" in e["pmos"]:
+        img = e["pmos"]["image"]
+        return str(img) if img else None
     pkg = dig(e, "pmos", "package") or e.get("pmos_package")
     if not pkg and isinstance(e.get("pmos"), str):
         pkg = e["pmos"]
@@ -83,7 +94,7 @@ def main():
     a = ap.parse_args()
     try:
         with open(a.file) as f:
-            doc = yaml.safe_load(f)
+            doc = load(f)
     except OSError as err:
         print(f"devices-matrix: {err}", file=sys.stderr)
         return 2

@@ -66,8 +66,8 @@ Families:
 | BQ Aquaris E4.5 | D | minimal | none | none | - | planned | medium |
 | Cosmo Communicator | D | lite | none | none | - | planned | low |
 | F(x)tec Pro1 | D | full | none | none | - | planned | low |
-| FuriPhone FLX1 | D | lite | none | none | - | planned | low |
-| FuriPhone FLX1s | D | full | none | none | - | planned | medium |
+| FuriLabs FLX1 | D | lite | none | none | - | planned | low |
+| FuriLabs FLX1s | D | full | none | none | - | planned | medium |
 | Jolla Phone (2026) | D | full | none | none | - | planned | low |
 | Meizu MX4 | D | minimal | none | none | - | planned | medium |
 | OnePlus Nord N10 5G | D | full | none | none | - | planned | low |
@@ -86,10 +86,19 @@ Families:
 | Zinwa Q25 | D | unsupported | none | none | - | planned | medium |
 | Liberux NEXX | E | full | none | none | - | planned | low |
 | Liberux NEXX Community | E | full | none | none | - | planned | low |
-| Apple iPhone 7 | F | unsupported | `device-apple-iphone7` (archived) | none | - | planned | medium |
-| Apple iPhone X | F | unsupported | `device-apple-d22` (archived) | none | - | planned | medium |
 | Nokia N9 | F | unsupported | `device-nokia-n9` (archived) | none | - | planned | medium |
 | Nokia N900 | F | unsupported | `device-nokia-n900` (community) | none | - | planned | high |
 | Nokia N950 | F | unsupported | none | none | - | planned | low |
 | Openmoko Neo 1973 | F | unsupported | none | none | - | planned | medium |
 | Openmoko Neo FreeRunner | F | unsupported | none | none | - | planned | medium |
+
+## Not tracked
+
+These phones were on the porting list but are not entries in `devices.yaml`: they are not feasible
+(family F) and will never get a profile or an image, and the project's name rule (AGENTS.md, Legal;
+`legal.names`) keeps their maker's product names out of code and data files. Documented here only.
+
+| Phone | Why not |
+|---|---|
+| Apple iPhone X (A11) | No usable Linux port: checkm8 boots only a framebuffer demo; no display, touch, GPU, modem or power-management drivers. |
+| Apple iPhone 7 (A10) | pmOS `device-apple-iphone7` is archived; the generic `device-apple-idevice` (testing) boots to a simple framebuffer via pongoOS/checkm8 with no GPU (PowerVR, no Mesa driver), modem or reliable touch. Demo at best. |

@@ -4,7 +4,7 @@
  "devices": [
   {
    "id": "furilabs-flx1",
-   "name": "FuriPhone FLX1",
+   "name": "FuriLabs FLX1",
    "vendor": "FuriLabs",
    "family": "D",
    "soc": "MediaTek Helio G99 (MT6789)",
@@ -48,7 +48,7 @@
   },
   {
    "id": "furilabs-flx1s",
-   "name": "FuriPhone FLX1s",
+   "name": "FuriLabs FLX1s",
    "vendor": "FuriLabs",
    "family": "D",
    "soc": "MediaTek Dimensity 900 (MT6877)",
@@ -3376,90 +3376,6 @@
    "confidence": "medium",
    "notes": "ARMv4T, 128 MB: not feasible.",
    "sources": []
-  },
-  {
-   "id": "apple-iphone-x",
-   "name": "Apple iPhone X",
-   "vendor": "Apple",
-   "family": "F",
-   "soc": "Apple A11 Bionic (T8015)",
-   "arch": "aarch64",
-   "gpu": "Apple G10-class",
-   "gpu_driver": "none",
-   "ram_mb": 3072,
-   "panel": {
-    "width_px": 1125,
-    "height_px": 2436,
-    "diagonal_in": 5.8
-   },
-   "cutout": {
-    "shape": "notch",
-    "position": "top-center"
-   },
-   "corner_radius_estimate": null,
-   "volume_keys_side": null,
-   "has_modem": true,
-   "cameras_mainline": "no",
-   "pmos": {
-    "package": "device-apple-d22",
-    "category": "archived",
-    "image": null,
-    "dt_compatible": [],
-    "notes": "Experimental, no GPU/modem"
-   },
-   "halium": {
-    "available": false,
-    "distros": []
-   },
-   "tier_guess": "unsupported",
-   "status": "planned",
-   "confidence": "medium",
-   "notes": "No open GPU driver, no modem path. pmaports lists 1125x2346 (typo?) vs spec 1125x2436. Notch top-center.",
-   "sources": [
-    "pmaports device/*/device-apple-d22/deviceinfo (checkout 2026-12-02)"
-   ]
-  },
-  {
-   "id": "apple-iphone7",
-   "name": "Apple iPhone 7",
-   "vendor": "Apple",
-   "family": "F",
-   "soc": "Apple A10 Fusion (T8010)",
-   "arch": "aarch64",
-   "gpu": "PowerVR GT7600 Plus (Apple custom)",
-   "gpu_driver": "powervr-none",
-   "ram_mb": 2048,
-   "panel": {
-    "width_px": 750,
-    "height_px": 1334,
-    "diagonal_in": 4.7
-   },
-   "cutout": {
-    "shape": "none",
-    "position": null
-   },
-   "corner_radius_estimate": null,
-   "volume_keys_side": null,
-   "has_modem": true,
-   "cameras_mainline": "no",
-   "pmos": {
-    "package": "device-apple-iphone7",
-    "category": "archived",
-    "image": null,
-    "dt_compatible": [],
-    "notes": "Experimental, no GPU/modem"
-   },
-   "halium": {
-    "available": false,
-    "distros": []
-   },
-   "tier_guess": "unsupported",
-   "status": "planned",
-   "confidence": "medium",
-   "notes": "No open GPU driver; home-button layout.",
-   "sources": [
-    "pmaports device/*/device-apple-iphone7/deviceinfo (checkout 2026-12-02)"
-   ]
   }
  ]
 }

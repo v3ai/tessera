@@ -32,6 +32,10 @@ def main():
         prof = "`%s`" % d["id"] if os.path.exists(os.path.join(PROFILES, d["id"] + ".json")) else "-"
         out.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
             cell(d["name"]), d["family"], d["tier_guess"], pk, img, prof, d["status"], d["confidence"]))
+    extra = os.path.join(devices_lib.ROOT, "packaging", "devices", "NOT-TRACKED.md")
+    if os.path.exists(extra):
+        with open(extra, encoding="utf-8") as f:
+            out += ["", f.read().rstrip()]
     with open(OUT, "w", encoding="utf-8") as f:
         f.write("\n".join(out) + "\n")
     print("wrote", OUT)
