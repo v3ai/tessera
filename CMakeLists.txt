@@ -44,7 +44,10 @@ if(TESSERA_BUILD_TESTS)
     add_test(NAME legal.shellstate_writes COMMAND "${CMAKE_SOURCE_DIR}/scripts/check-shellstate-writes.sh")
     # JS-free QML: no file may gain imperative JavaScript (AGENTS.md, issue #21).
     add_test(NAME legal.js_ratchet COMMAND "${CMAKE_SOURCE_DIR}/scripts/check-js.sh")
-    set_tests_properties(legal.names legal.shellstate_writes legal.js_ratchet PROPERTIES LABELS "legal")
+    # One codebase for every phone: no phone/SoC/GPU names or panel numbers in logic (docs/DEVICE.md).
+    add_test(NAME legal.device_literals COMMAND "${CMAKE_SOURCE_DIR}/scripts/check-device-literals.sh")
+    set_tests_properties(legal.names legal.shellstate_writes legal.js_ratchet legal.device_literals
+                         PROPERTIES LABELS "legal")
     add_test(NAME packaging.session_boost
              COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/session_boost_test.sh"
                      "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-session-boost")
