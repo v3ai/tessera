@@ -57,6 +57,7 @@ Render the whole shell or a single module component to PNG without a display.
   --after-ms <n>      wait before capturing (default 400) so animations settle
   --script <json|file> simulated input steps (see below); runs after --after-ms
   --show-touches      draw touch points
+  --show-cutout       draw the device profile's camera cutout (notch, waterdrop, punch-hole) in black
   --device <name>     device profile (reference = default, a profile name, auto, or .json)
   --backend <b>       auto (default) | xvfb | software | native
                         auto:     xvfb if Xvfb is installed, else software
@@ -102,6 +103,7 @@ struct Options {
     QString backend = QStringLiteral("auto");
     bool implicit = false;
     bool showTouches = false;
+    bool showCutout = false;
     bool real = false;
     bool strict = false;
     int afterMs = 400;
@@ -276,6 +278,7 @@ Options parseArgs(int argc, char **argv)
         else if (a == QLatin1String("--after-ms")) o.afterMs = next().toInt();
         else if (a == QLatin1String("--script")) o.script = next();
         else if (a == QLatin1String("--show-touches")) o.showTouches = true;
+        else if (a == QLatin1String("--show-cutout")) o.showCutout = true;
         else if (a == QLatin1String("--device")) o.device = next();
         else if (a == QLatin1String("--backend")) o.backend = next();
         else if (a == QLatin1String("--real")) o.real = true;
@@ -653,6 +656,7 @@ int main(int argc, char **argv)
     QObject *hostObj = hostComponent.createWithInitialProperties(
         {{QStringLiteral("width"), size.width()},
          {QStringLiteral("height"), size.height()},
+         {QStringLiteral("showCutout"), o.showCutout},
          {QStringLiteral("backdropMode"), shellMode ? QStringLiteral("shell") : o.backdrop}});
     auto *window = qobject_cast<QQuickWindow *>(hostObj);
     if (!window)
