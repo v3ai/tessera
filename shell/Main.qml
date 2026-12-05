@@ -268,7 +268,15 @@ Item {
             StatusBar {
                 // What is behind the bar (spec 3.4): dark content over a light strip, with hysteresis.
                 backdropLuminance: barSampler.luminance
-                lightBackdrop: shell.barLight
+                // Delayed: the bar's colour Behavior starts an animation, and Qt then brings every
+                // running animation up to date at once, so a switcher spring could tick inside
+                // barLight's own update and change switcher state barLight reads (a binding loop
+                // that dropped the update; seen under load in appswitcher.gesture_quick-stack).
+                // One event loop turn later the colour change animates all the same.
+                Binding on lightBackdrop {
+                    value: shell.barLight
+                    delayed: true
+                }
                 onTapped: shell.scrollToTop()
             }
         }

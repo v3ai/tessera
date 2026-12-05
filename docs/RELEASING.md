@@ -6,11 +6,13 @@ repository that phones already running Vera update from without reflashing.
 ```
 git tag vX.Y.Z && git push origin vX.Y.Z
   -> .github/workflows/images.yml
-       matrix      device list (packaging/devices/devices.yaml: family A+B, status != unsupported)
+       matrix      device list (packaging/devices/devices.yaml: family A+B, status != unsupported,
+                   aarch64: the packages are built for aarch64 only, armv7 phones wait)
        packages    pmbootstrap build of tessera, postmarketos-ui-tessera, sherpa-onnx, ...
                    on the native arm64 runner (ctest runs natively, no QEMU), signed with VERA_APK_KEY
        images      one job per device: pmbootstrap install + export -> vera-X.Y.Z-<device>.img.zst
-       release     attaches every image + SHA256SUMS to the GitHub release
+       release     attaches every image that built + SHA256SUMS to the GitHub release (a device
+                   whose image fails is left out and named in the run, it does not stop the release)
        repo        signs the apk index and deploys it to GitHub Pages, together with the
                    website (site/, scripts/site-build.py)
 
@@ -85,7 +87,7 @@ that before it signs the index.
 1. Add it to `packaging/devices/devices.yaml` with its family (A: own pmOS device package, B:
    generic SoC image such as `device-qcom-msm8916` - the pmbootstrap device is the package name
    without `device-`), `status`, and `ram_gb`/`ram_mb` if known (below 2 GB picks the lite tier).
-   `scripts/devices-matrix.py --list` shows what CI will build.
+   `scripts/devices-matrix.py --list --arch aarch64` shows what CI will build.
 2. Only if it needs something special, add `packaging/pmos/images/<device>.env` (see
    `default.env`): `TIER` (lite = no face unlock / voice stack, via `install --no-recommends`),
    `KERNEL` (kernel flavour), `PROVIDERS`, `ADD` (extra packages), `EXTRA_SPACE`,

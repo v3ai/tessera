@@ -2,6 +2,7 @@
 """Turn packaging/devices/devices.yaml into the list of images to build.
 
   scripts/devices-matrix.py [--file F] [--list | --json | --matrix] [--families AB] [--all-status]
+                            [--arch aarch64[,armv7...]]
 
 Selects the phones of the given families (default A and B, the ones with a postmarketOS
 device package) whose status is not "unsupported", maps each to the pmbootstrap device
@@ -14,6 +15,9 @@ mapping with a "devices" key holding a list or an id-keyed mapping. Per entry:
   id, family (A..F), status, pmos.image (pmbootstrap device; null = no image), pmos.package (or pmos_package / pmos), ram_mb (or ram_gb,
   specs.ram_mb, specs.ram_gb), tier (explicit override).
 Entries without a pmOS package fall back to the id.
+
+--arch keeps only phones of those CPU architectures (the "arch" field; entries without one
+are kept). The release workflow builds packages for aarch64 only, so it passes --arch aarch64.
 
 --list prints "<device> <tier>" lines, --json an array, --matrix the GitHub Actions
 matrix object {"include": [{"device": ..., "tier": ...}]}.
@@ -87,6 +91,7 @@ def main():
     ap.add_argument("--file", default="packaging/devices/devices.yaml")
     ap.add_argument("--families", default="AB")
     ap.add_argument("--all-status", action="store_true", help="also include status unsupported")
+    ap.add_argument("--arch", default="", help="comma-separated CPU architectures to keep (default: all)")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--list", action="store_true")
     g.add_argument("--json", action="store_true")
@@ -104,6 +109,9 @@ def main():
         if fam not in a.families.upper():
             continue
         if not a.all_status and str(e.get("status", "")).lower() == "unsupported":
+            continue
+        arches = {x.strip() for x in a.arch.split(",") if x.strip()}
+        if arches and e.get("arch") and str(e["arch"]) not in arches:
             continue
         dev = pmos_device(e)
         if not dev:
