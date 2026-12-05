@@ -1,0 +1,29 @@
+{
+    "full": {
+        "display.blurQuality": "efficient",
+        "accessibility.reduceTransparency": false,
+        "reduceMotion": false,
+        "display.parallax": true,
+        "apps.prewarm": true,
+        "face.prewarm": true,
+        "voice.wakeWord": true
+    },
+    "lite": {
+        "display.blurQuality": "efficient",
+        "accessibility.reduceTransparency": false,
+        "reduceMotion": false,
+        "display.parallax": false,
+        "apps.prewarm": true,
+        "face.prewarm": false,
+        "voice.wakeWord": false
+    },
+    "minimal": {
+        "display.blurQuality": "efficient",
+        "accessibility.reduceTransparency": true,
+        "reduceMotion": true,
+        "display.parallax": false,
+        "apps.prewarm": false,
+        "face.prewarm": false,
+        "voice.wakeWord": false
+    }
+}

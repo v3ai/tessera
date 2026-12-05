@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "livesettings.h"
 
+#include "devicecapabilities.h"
 #include "haptics.h"
 #include "session.h"
 #include "settingsstore.h"
@@ -85,6 +86,8 @@ LiveSettings *LiveSettings::create(QQmlEngine *, QJSEngine *)
 LiveSettings::LiveSettings(QObject *parent)
     : QObject(parent)
 {
+    // The performance tier's defaults are in the store before the first read.
+    DeviceCapabilities::instance();
     SettingsStore *store = SettingsStore::instance();
     connect(store, &SettingsStore::changed, this, [this] { refresh(); });
     // The store re-targets itself in tests (setPath): that is a change of every key.
@@ -186,6 +189,10 @@ void LiveSettings::refresh()
         upd(m_blurQuality, q == QLatin1String("full") ? q : QStringLiteral("efficient"), &LiveSettings::blurQualityChanged);
     }
     upd(m_perfOverlay, s->value(QStringLiteral("developer.perfOverlay"), false).toBool(), &LiveSettings::perfOverlayChanged);
+    // Defaults of these three come from the performance tier (SettingsStore::setDefaults).
+    upd(m_parallax, s->value(QStringLiteral("display.parallax"), true).toBool(), &LiveSettings::parallaxChanged);
+    upd(m_appPrewarm, s->value(QStringLiteral("apps.prewarm"), true).toBool(), &LiveSettings::appPrewarmChanged);
+    upd(m_facePrewarm, s->value(QStringLiteral("face.prewarm"), true).toBool(), &LiveSettings::facePrewarmChanged);
     upd(m_renderLate, s->value(QStringLiteral("developer.renderLate"), false).toBool(), &LiveSettings::renderLateChanged);
     upd(m_showTouches, s->value(QStringLiteral("developer.showTouches"), false).toBool(), &LiveSettings::showTouchesChanged);
     {

@@ -32,6 +32,7 @@
 #include "appprewarmer.h"
 #include "appsuspender.h"
 #include "appwindowmodel.h"
+#include "devicecapabilities.h"
 #include "clientbuffers.h"
 #include "framethrottle.h"
 #include "hardwarekeys.h"
@@ -120,6 +121,11 @@ static void exportActivationEnvironment(const QString &socket, const QString &x1
     };
     if (!x11Display.isEmpty())
         env.insert(QStringLiteral("DISPLAY"), x11Display);
+    // Tier and hardware for D-Bus-activated Kit apps, as AppModel::childEnvironment gives launched ones.
+    for (const QString &line : AppModel::deviceEnvironment()) {
+        const int eq = line.indexOf(QLatin1Char('='));
+        env.insert(line.left(eq), line.mid(eq + 1));
+    }
     qDBusRegisterMetaType<QMap<QString, QString>>();
     QDBusMessage update = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
@@ -317,6 +323,9 @@ int main(int argc, char *argv[])
 
     Session *session = Session::instance();
     session->restoreLocale();
+    // Capabilities and the performance tier before anything reads a setting: the tier's defaults
+    // go into SettingsStore / ShellState here.
+    DeviceCapabilities::instance();
     QString socket = parser.value(socketOpt);
     if (socket.isEmpty())
         socket = qEnvironmentVariable("TESSERA_SOCKET");
@@ -412,6 +421,7 @@ int main(int argc, char *argv[])
                 return s ? QByteArray(reinterpret_cast<const char *>(s)) : QByteArray("?");
             };
             const QByteArray renderer = text(GL_RENDERER);
+            DeviceCapabilities::instance()->setGpuRenderer(QString::fromUtf8(renderer)); // queued to the GUI thread
             const QByteArray loop = qEnvironmentVariableIsSet("QSG_RENDER_LOOP") ? qgetenv("QSG_RENDER_LOOP")
                                                                                  : QByteArray("default");
             qInfo("tessera: renderer: %s, %s, render loop %s, swap interval %d", renderer.constData(),
@@ -537,6 +547,8 @@ int main(int argc, char *argv[])
         if (!ok || delay < 0)
             delay = 8000;
         QTimer::singleShot(delay, AppModel::instance(), [] {
+            if (!LiveSettings::instance()->appPrewarm())
+                return; // apps.prewarm off (default on the lite/minimal tiers' small-memory phones)
             const int n = AppModel::instance()->startBackgroundApps();
             if (n > 0)
                 qInfo("tessera: started %d background app process(es)", n);
@@ -639,7 +651,11 @@ int main(int argc, char *argv[])
             prewarmer->setStartDelayMs(delay);
             prewarmer->setRespawnDelayMs(delay);
         }
-        prewarmer->setEnabled(true);
+        // apps.prewarm (a performance-tier default): the idle host costs memory small phones lack.
+        LiveSettings *live = LiveSettings::instance();
+        QObject::connect(live, &LiveSettings::appPrewarmChanged, prewarmer,
+                         [prewarmer, live] { prewarmer->setEnabled(live->appPrewarm()); });
+        prewarmer->setEnabled(live->appPrewarm());
     }
 
     // The eglfs/KMS variables and TESSERA_SESSION are for this process only: drop them once the
