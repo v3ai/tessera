@@ -1,7 +1,7 @@
 {
     "name": "samsung-j5",
     "displayName": "Samsung Galaxy J5 (2015)",
-    "compatible": ["samsung,j5", "qcom,msm8916"],
+    "compatible": ["samsung,j5"],
     "tier": "lite",
     "physicalWidth": 720,
     "physicalHeight": 1280,

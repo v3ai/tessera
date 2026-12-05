@@ -1,7 +1,7 @@
 {
     "name": "xiaomi-vince",
     "displayName": "Xiaomi Redmi 5 Plus",
-    "compatible": ["xiaomi,vince", "qcom,msm8953"],
+    "compatible": ["xiaomi,vince"],
     "tier": "lite",
     "physicalWidth": 1080,
     "physicalHeight": 2160,

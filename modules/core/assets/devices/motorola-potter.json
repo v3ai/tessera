@@ -1,7 +1,7 @@
 {
     "name": "motorola-potter",
     "displayName": "Motorola Moto G5 Plus",
-    "compatible": ["motorola,potter", "qcom,msm8953"],
+    "compatible": ["motorola,potter"],
     "tier": "lite",
     "physicalWidth": 1080,
     "physicalHeight": 1920,

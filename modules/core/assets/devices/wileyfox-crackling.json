@@ -1,7 +1,7 @@
 {
     "name": "wileyfox-crackling",
     "displayName": "Wileyfox Swift",
-    "compatible": ["longcheer,l8150", "qcom,msm8916"],
+    "compatible": ["longcheer,l8150"],
     "tier": "lite",
     "physicalWidth": 720,
     "physicalHeight": 1280,

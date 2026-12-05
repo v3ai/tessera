@@ -1,7 +1,7 @@
 {
     "name": "samsung-grandmax",
     "displayName": "Samsung Galaxy Grand Max",
-    "compatible": ["samsung,grandmax", "qcom,msm8916"],
+    "compatible": ["samsung,grandmax"],
     "tier": "lite",
     "physicalWidth": 720,
     "physicalHeight": 1280,

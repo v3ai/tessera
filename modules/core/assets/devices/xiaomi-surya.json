@@ -1,7 +1,7 @@
 {
     "name": "xiaomi-surya",
     "displayName": "Xiaomi Poco X3 NFC",
-    "compatible": ["xiaomi,surya", "qcom,sm7150"],
+    "compatible": ["xiaomi,surya"],
     "tier": "full",
     "physicalWidth": 1080,
     "physicalHeight": 2400,

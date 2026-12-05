@@ -1,7 +1,7 @@
 {
     "name": "xiaomi-mido",
     "displayName": "Xiaomi Redmi Note 4",
-    "compatible": ["xiaomi,mido", "qcom,msm8953"],
+    "compatible": ["xiaomi,mido"],
     "tier": "lite",
     "physicalWidth": 1080,
     "physicalHeight": 1920,

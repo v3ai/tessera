@@ -1,7 +1,7 @@
 {
     "name": "samsung-a3",
     "displayName": "Samsung Galaxy A3 (2015)",
-    "compatible": ["samsung,a3u-eur", "qcom,msm8916"],
+    "compatible": ["samsung,a3u-eur"],
     "tier": "lite",
     "physicalWidth": 540,
     "physicalHeight": 960,

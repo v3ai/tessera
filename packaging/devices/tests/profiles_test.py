@@ -16,12 +16,15 @@ import devices_lib  # noqa: E402
 PROFILES = os.path.join(ROOT, "modules", "core", "assets", "devices")
 TIERS = {"full", "lite", "minimal"}
 SIDES = {"left", "right", "both"}
+# Profiles that are not phones: "reference" holds the FP4 numbers for mock runs and tests.
+NON_DEVICE = {"reference"}
 
 
 def main():
     devs = {d["id"]: d for d in devices_lib.load()["devices"]}
     errs = []
     profiles = {}
+    seen_compat = {}
     for path in sorted(glob.glob(os.path.join(PROFILES, "*.json"))):
         fn = os.path.basename(path)[:-5]
         try:
@@ -37,7 +40,7 @@ def main():
 
         if p.get("name") != fn:
             bad("name %r != file name" % p.get("name"))
-        if fn not in devs:
+        if fn not in devs and fn not in NON_DEVICE:
             bad("id not in devices.yaml")
         if "tier" in p and p["tier"] not in TIERS:
             bad("tier %r" % p["tier"])
@@ -46,9 +49,15 @@ def main():
             bad("compatible must be a non-empty list of vendor,board strings")
         d = devs.get(fn)
         if d and "compatible" in p:
-            want = d["pmos"]["dt_compatible"]
+            want = devices_lib.board_compatibles(d["pmos"]["dt_compatible"])
             if want and p["compatible"] != want:
-                bad("compatible differs from devices.yaml pmos.dt_compatible")
+                bad("compatible differs from the board strings of devices.yaml pmos.dt_compatible")
+        for c in p.get("compatible", []):
+            if c.startswith(devices_lib.SOC_VENDORS):
+                bad("compatible %r names a SoC; list board strings only" % c)
+            owner = seen_compat.setdefault(c.lower(), fn)
+            if owner != fn:
+                bad("compatible %r is also listed by %s" % (c, owner))
         if "generated" in p and not set(p["generated"]) <= set(p):
             bad("generated lists fields that are absent")
         if "logicalWidth" in p:

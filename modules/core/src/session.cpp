@@ -244,10 +244,21 @@ QStringList Session::parseCompatible(const QByteArray &data)
 
 QString Session::profileForCompatible(const QStringList &compatible, const QMap<QString, QStringList> &profiles)
 {
-    for (const QString &c : compatible)
-        for (auto it = profiles.cbegin(); it != profiles.cend(); ++it)
-            if (it.value().contains(c, Qt::CaseInsensitive))
-                return it.key();
+    // A string listed by more than one profile (e.g. the SoC of a generic image shared by many
+    // phones) cannot tell them apart: it never selects, so an unknown board gets "auto" rather
+    // than another phone's panel geometry.
+    for (const QString &c : compatible) {
+        QString hit;
+        int hits = 0;
+        for (auto it = profiles.cbegin(); it != profiles.cend(); ++it) {
+            if (it.value().contains(c, Qt::CaseInsensitive)) {
+                hit = it.key();
+                ++hits;
+            }
+        }
+        if (hits == 1)
+            return hit;
+    }
     return QString();
 }
 

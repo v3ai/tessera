@@ -1,7 +1,7 @@
 {
     "name": "bq-paella",
     "displayName": "BQ Aquaris X5",
-    "compatible": ["longcheer,l8910", "qcom,msm8916"],
+    "compatible": ["longcheer,l8910"],
     "tier": "lite",
     "physicalWidth": 720,
     "physicalHeight": 1280,

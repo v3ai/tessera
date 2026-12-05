@@ -1,7 +1,7 @@
 {
     "name": "motorola-harpia",
     "displayName": "Motorola Moto G4 Play",
-    "compatible": ["motorola,harpia", "qcom,msm8916"],
+    "compatible": ["motorola,harpia"],
     "tier": "lite",
     "physicalWidth": 720,
     "physicalHeight": 1280,

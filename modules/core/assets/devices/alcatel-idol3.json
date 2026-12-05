@@ -1,7 +1,7 @@
 {
     "name": "alcatel-idol3",
     "displayName": "Alcatel Idol 3",
-    "compatible": ["alcatel,idol3", "qcom,msm8939"],
+    "compatible": ["alcatel,idol3"],
     "tier": "lite",
     "physicalWidth": 1080,
     "physicalHeight": 1920,

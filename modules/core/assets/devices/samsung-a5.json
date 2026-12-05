@@ -1,7 +1,7 @@
 {
     "name": "samsung-a5",
     "displayName": "Samsung Galaxy A5 (2015)",
-    "compatible": ["samsung,a5u-eur", "qcom,msm8916"],
+    "compatible": ["samsung,a5u-eur"],
     "tier": "lite",
     "physicalWidth": 720,
     "physicalHeight": 1280,

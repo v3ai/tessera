@@ -1748,7 +1748,10 @@
     "package": "device-xiaomi-miatoll",
     "category": "testing",
     "image": "xiaomi-miatoll",
-    "dt_compatible": [],
+    "dt_compatible": [
+     "xiaomi,joyeuse",
+     "qcom,sm7125"
+    ],
     "notes": "Single package covers Note 9 Pro / Note 9S (and miatoll family); brief expected qcom-sm7125 generic, pmaports has a dedicated package on top of the qcom-sm7125 SoC package"
    },
    "halium": {
@@ -1792,7 +1795,10 @@
     "package": "device-xiaomi-miatoll",
     "category": "testing",
     "image": "xiaomi-miatoll",
-    "dt_compatible": [],
+    "dt_compatible": [
+     "xiaomi,curtana",
+     "qcom,sm7125"
+    ],
     "notes": "Same package as Note 9 Pro"
    },
    "halium": {

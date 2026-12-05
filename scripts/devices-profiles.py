@@ -77,8 +77,11 @@ def cutout_for(shape, position, lw):
 def compute(d):
     """Fields computable from the census entry, plus the notes text."""
     f = {"name": d["id"], "displayName": d["name"], "tier": d["tier_guess"]}
-    if d["pmos"]["dt_compatible"]:
-        f["compatible"] = list(d["pmos"]["dt_compatible"])
+    # Board strings only: the SoC entry (qcom,msm8916, ...) is shared by every phone on a generic
+    # image and would make an unknown board look like this phone.
+    board = [c for c in d["pmos"]["dt_compatible"] or [] if not c.startswith(devices_lib.SOC_VENDORS)]
+    if board:
+        f["compatible"] = board
     est = []
     p = d["panel"]
     if p["width_px"] and p["height_px"]:

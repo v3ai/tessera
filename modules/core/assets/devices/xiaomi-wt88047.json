@@ -1,7 +1,7 @@
 {
     "name": "xiaomi-wt88047",
     "displayName": "Xiaomi Redmi 2",
-    "compatible": ["wingtech,wt88047", "qcom,msm8916"],
+    "compatible": ["wingtech,wt88047"],
     "tier": "lite",
     "physicalWidth": 720,
     "physicalHeight": 1280,

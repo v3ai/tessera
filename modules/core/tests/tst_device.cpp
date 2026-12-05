@@ -66,6 +66,16 @@ private Q_SLOTS:
                  QStringLiteral("generic-soc"));
         QCOMPARE(Session::profileForCompatible({QStringLiteral("other,board")}, profiles), QString());
         QCOMPARE(Session::profileForCompatible({}, profiles), QString());
+
+        // Two phones on one generic image both listing the SoC: an unknown board on that SoC
+        // must not pick either of them.
+        QMap<QString, QStringList> shared;
+        shared.insert(QStringLiteral("phone-b"), {QStringLiteral("vendor,phone-b"), QStringLiteral("qcom,msm8916")});
+        shared.insert(QStringLiteral("phone-c"), {QStringLiteral("vendor,phone-c"), QStringLiteral("qcom,msm8916")});
+        QCOMPARE(Session::profileForCompatible({QStringLiteral("other,board"), QStringLiteral("qcom,msm8916")}, shared),
+                 QString());
+        QCOMPARE(Session::profileForCompatible({QStringLiteral("vendor,phone-c"), QStringLiteral("qcom,msm8916")}, shared),
+                 QStringLiteral("phone-c"));
     }
 
     void systemDeviceNameOrder()

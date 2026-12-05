@@ -1,7 +1,7 @@
 {
     "name": "xiaomi-tissot",
     "displayName": "Xiaomi Mi A1",
-    "compatible": ["xiaomi,tissot", "qcom,msm8953"],
+    "compatible": ["xiaomi,tissot"],
     "tier": "lite",
     "physicalWidth": 1080,
     "physicalHeight": 1920,
