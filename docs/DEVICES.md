@@ -82,7 +82,7 @@ Families:
 | Volla Phone Plinius | D | full | none | none | - | planned | low |
 | Volla Phone Quintus | D | full | none | none | - | planned | medium |
 | Volla Phone X | D | lite | none | none | - | planned | low |
-| Volla Phone X23 | D | lite | none | none | - | planned | low |
+| Volla Phone X23 | D | lite | none | none | - | planned | medium |
 | Zinwa Q25 | D | unsupported | none | none | - | planned | medium |
 | Liberux NEXX | E | full | none | none | - | planned | low |
 | Liberux NEXX Community | E | full | none | none | - | planned | low |
