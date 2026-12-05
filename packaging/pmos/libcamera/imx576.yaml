@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: CC0-1.0
+#
+# Sony IMX576: Fairphone 4 front camera (2880x2156 binned mode, 10-bit
+# RGGB), libcamera 0.8 software ISP (IPA module "softisp").
+#
+# NOT CALIBRATED on the FP4. What each value is and where it comes from
+# (details and the plan to measure them: apps/camera/README.md, "Fairphone 4:
+# the camera stack"):
+#
+# - blackLevel: the Sony pedestal, 64 at 10 bits (64 << 6 = 4096 on libcamera's
+#   16-bit scale). The driver leaves it at its default. Confidence: high.
+# - Awb: grey world, as before. colourGains only sets the gains of the first
+#   frames (libcamera starts at 5000 K) and manual colour temperatures; grey
+#   world takes over from the first statistics. The numbers are the mean of
+#   four measured Sony phone-type modules in libcamera's Raspberry Pi tuning
+#   files (imx708, imx708_wide, imx519, imx378, src/ipa/rpi/vc4/data/), not of
+#   this sensor nor of the front module's IR filter. Confidence: start values
+#   only, +-15%.
+# - Ccm: a deliberately mild matrix: half way between identity and the mean of
+#   the same four measured Sony matrices, rows normalised to 1 so greys stay
+#   grey. It adds some of the saturation the raw Sony colour filters lack; it
+#   is not a calibration and must be replaced by a measured one. The zero
+#   offsets only keep libcamera from warning that they are missing.
+# - Agc: libipa's mean-luminance AGC (used when the IMX576 sensor helper is
+#   present, see 0004-*.patch) with its default target, written out so it can
+#   be tuned.
+%YAML 1.1
+---
+version: 1
+algorithms:
+  - BlackLevel:
+      blackLevel: 4096
+  - Awb:
+      algorithm: grey
+      colourGains:
+        - ct: 2800
+          gains: [ 1.38, 2.95 ]
+        - ct: 4000
+          gains: [ 1.81, 1.98 ]
+        - ct: 5000
+          gains: [ 2.12, 1.69 ]
+        - ct: 6500
+          gains: [ 2.42, 1.52 ]
+  - Ccm:
+      ccms:
+        - ct: 2850
+          ccm: [  1.263, -0.152, -0.111,
+                 -0.192,  1.336, -0.144,
+                  0.024, -0.434,  1.410 ]
+          offsets: [ 0, 0, 0 ]
+        - ct: 5800
+          ccm: [  1.287, -0.213, -0.074,
+                 -0.139,  1.310, -0.171,
+                 -0.022, -0.211,  1.233 ]
+          offsets: [ 0, 0, 0 ]
+  - Adjust:
+  - Agc:
+      relativeLuminanceTarget: 0.16
+...
