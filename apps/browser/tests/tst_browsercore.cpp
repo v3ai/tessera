@@ -614,6 +614,23 @@ private:
         int exit = -1;
         QByteArray out;
     };
+    // The stand-in engine: prints its arguments. Not /bin/echo: the launcher passes its own argv[0]
+    // on, and a BusyBox /bin/echo (Alpine, the pmOS package build) picks its applet by argv[0], so
+    // it answered "applet not found" with exit 127.
+    static QString fakeEngine()
+    {
+        static QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("engine"));
+        if (!QFileInfo::exists(path)) {
+            QFile f(path);
+            if (f.open(QIODevice::WriteOnly)) {
+                f.write("#!/bin/sh\nprintf '%s\\n' \"$*\"\n");
+                f.close();
+                f.setPermissions(f.permissions() | QFileDevice::ExeOwner);
+            }
+        }
+        return path;
+    }
     static Launch launch(const QString &socket, const QStringList &args, const QStringList &extraEnv = {})
     {
         QProcess p;
@@ -622,7 +639,7 @@ private:
         e.remove(QStringLiteral("TESSERA_APP_SHOT"));
         e.remove(QStringLiteral("TESSERA_BROWSER_KEEPALIVE"));
         e.insert(QStringLiteral("TESSERA_BROWSER_SOCKET"), socket);
-        e.insert(QStringLiteral("TESSERA_BROWSER_ENGINE"), QStringLiteral("/bin/echo"));
+        e.insert(QStringLiteral("TESSERA_BROWSER_ENGINE"), fakeEngine());
         for (const QString &kv : extraEnv)
             e.insert(kv.section(QLatin1Char('='), 0, 0), kv.section(QLatin1Char('='), 1));
         p.setProcessEnvironment(e);
@@ -698,7 +715,7 @@ private slots:
             e.remove(QStringLiteral("TESSERA_MOCK"));
             e.remove(QStringLiteral("TESSERA_APP_SHOT"));
             e.insert(QStringLiteral("TESSERA_BROWSER_SOCKET"), path);
-            e.insert(QStringLiteral("TESSERA_BROWSER_ENGINE"), QStringLiteral("/bin/echo"));
+            e.insert(QStringLiteral("TESSERA_BROWSER_ENGINE"), fakeEngine());
             p.setProcessEnvironment(e);
             p.setWorkingDirectory(dir.path());
             p.start(QStringLiteral(BROWSER_LAUNCHER), {"page.html"});

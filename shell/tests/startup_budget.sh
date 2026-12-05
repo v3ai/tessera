@@ -19,9 +19,11 @@ if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -w "${XDG_RUNTIME_DIR:-/nonexistent}" ];
     mkdir -p -m 700 "$XDG_RUNTIME_DIR"
     export XDG_RUNTIME_DIR
 fi
-LOG="$(mktemp)"
-SHOT="$(mktemp --suffix=.png)"
-trap 'rm -f -- "$LOG" "$SHOT"' EXIT
+# Plain mktemp only: BusyBox (the pmOS package build's check()) has no --suffix.
+TMPD="$(mktemp -d)"
+LOG="$TMPD/startup.log"
+SHOT="$TMPD/startup.png"
+trap 'rm -rf -- "$TMPD"' EXIT
 # Mock boots unlocked: the home screen is in the first frame, the lock screen is deferred
 # (tests/tst_bootorder.qml covers the locked boot).
 QT_QPA_PLATFORM=offscreen "$TESSERA" --mock --socket "tessera-startup-$$" \
