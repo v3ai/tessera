@@ -17,6 +17,14 @@
 # packaging/appimage-runtime/build-runtime.sh --arch arm64) to stage and build it from that file
 # instead of downloading the release asset named in its APKBUILD (it is always built).
 #
+# libcamera (libcamera/: pmaports' package plus the Fairphone 4 sensor helpers and tuning files,
+# apps/camera/README.md "Fairphone 4: the camera stack") replaces pmaports' temp/libcamera in the
+# pmbootstrap aports checkout (to restore theirs: git -C "$(pmbootstrap config aports)" checkout
+# -- temp/libcamera) and is built without --force, i.e. only when that version is not in the
+# local repo yet (~40 min under QEMU): bump its pkgrel after changing a patch or tuning file, or
+# set TESSERA_LIBCAMERA_FORCE=1. Its sha512sums are committed (ctest packaging.libcamera_tuning
+# checks them), so it is not part of the checksum step.
+#
 # Results land in $(pmbootstrap config work)/packages/ and are used by
 # `pmbootstrap install` automatically. Never run two pmbootstrap commands at once.
 set -eu
@@ -62,6 +70,21 @@ if [ -n "${TESSERA_APPIMAGE_RUNTIME_TARBALL:-}" ]; then
         echo "could not stage $TESSERA_APPIMAGE_RUNTIME_TARBALL: abuild downloads it instead"
     fi
 fi
+# libcamera: our copy replaces pmaports' (same pkgname; two APKBUILDs for one name are an error).
+lcver="$(sed -n 's/^_pkgver=//p' "$here/libcamera/APKBUILD")"
+lcrel="$(sed -n 's/^pkgrel=//p' "$here/libcamera/APKBUILD")"
+upapk="$(git -C "$aports" show HEAD:temp/libcamera/APKBUILD 2>/dev/null || true)"
+upver="$(printf '%s\n' "$upapk" | sed -n 's/^_pkgver=//p')"
+uprel="$(printf '%s\n' "$upapk" | sed -n 's/^pkgrel=//p')"
+if [ -z "$upver" ]; then
+    echo "note: pmaports has no temp/libcamera: compare packaging/pmos/libcamera with Alpine's" >&2
+elif [ "$upver" != "$lcver" ] || [ "$((uprel + 100))" -ne "$lcrel" ]; then
+    echo "WARNING: pmaports' libcamera is $upver-r$uprel, ours $lcver-r$lcrel (pmaports' pkgrel + 100" >&2
+    echo "         expected): update packaging/pmos/libcamera (see the top of its APKBUILD)" >&2
+fi
+rm -rf "$aports/temp/libcamera"
+mkdir -p "$aports/temp/libcamera"
+cp -L "$here"/libcamera/* "$aports/temp/libcamera/"
 git -C "$root" archive --format=tar.gz --prefix="tessera-$ver/" \
     -o "$tmp/tessera/tessera-$ver.tar.gz" "$rev"
 # Plain copies (-L: the post-upgrade entries are symlinks).
@@ -72,11 +95,18 @@ echo "staged $rev as tessera-$ver.tar.gz in $tmp"
 # shellcheck disable=SC2086
 $pmb -y checksum $pkgs
 [ "$build" -eq 1 ] || exit 0
+# libcamera first (tessera builds against libcamera-dev); not forced, see the top.
+lcforce=""
+if [ "${TESSERA_LIBCAMERA_FORCE:-0}" = 1 ]; then lcforce="--force"; fi
+# shellcheck disable=SC2086
+$pmb -y build --arch aarch64 $lcforce libcamera
 # shellcheck disable=SC2086
 $pmb -y build --arch aarch64 --force $pkgs
 
 # Report what was produced: tessera, its subpackages (tessera-*) and the UI package.
 work="$($pmb config work)"
+echo "libcamera-ipa in the local repo (want $lcver-r$lcrel):"
+find "$work/packages" -path '*/aarch64/*' -name 'libcamera-ipa-*.apk' -exec ls -l {} + | awk '{printf "%10d  %s\n", $5, $NF}'
 echo "apks built (bytes, path):"
 find "$work/packages" -path '*/aarch64/*' \( -name 'tessera-*.apk' -o -name 'postmarketos-ui-tessera-*.apk' -o -name 'sherpa-onnx-*.apk' \) \
     -newer "$tmp/tessera/tessera-$ver.tar.gz" -exec ls -l {} + | awk '{printf "%10d  %s\n", $5, $NF}' | sort -k2
