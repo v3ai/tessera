@@ -15,7 +15,12 @@ tessera_seam_test(photos NO_MOCK SOURCES tst_seam_photos.cpp LIBS tessera_app_ca
 tessera_seam_test(catalog NO_MOCK SOURCES tst_seam_catalog.cpp LIBS tessera_core)
 
 # Phone and the shell's Telephony on one fake ModemManager (the fake lives with the services tests).
-tessera_seam_helper(fakemm SOURCES fakemm.cpp LIBS tessera_services tessera_core)
-target_include_directories(tessera_seam_fakemm PRIVATE "${CMAKE_SOURCE_DIR}/modules/services/tests")
-tessera_seam_test(calls NO_MOCK SOURCES tst_seam_calls.cpp LIBS tessera_app_phone tessera_services tessera_core)
-add_dependencies(tessera_seam_calls tessera_seam_fakemm)
+# The Phone app only reaches ModemManager through ModemManagerQt (apps/phone/CMakeLists.txt); built
+# without it, the app reports "no telephony" and this seam has nothing to test.
+find_package(KF6ModemManagerQt QUIET)
+if(KF6ModemManagerQt_FOUND)
+    tessera_seam_helper(fakemm SOURCES fakemm.cpp LIBS tessera_services tessera_core)
+    target_include_directories(tessera_seam_fakemm PRIVATE "${CMAKE_SOURCE_DIR}/modules/services/tests")
+    tessera_seam_test(calls NO_MOCK SOURCES tst_seam_calls.cpp LIBS tessera_app_phone tessera_services tessera_core)
+    add_dependencies(tessera_seam_calls tessera_seam_fakemm)
+endif()

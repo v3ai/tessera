@@ -62,7 +62,7 @@ Standing guards that stop single-device assumptions from creeping back in:
 
 Writing code: express what you need as a capability or a profile field, not as a phone. "Does this
 phone have a front camera?" is `caps.frontCamera`; "the cutout is 26 pt high" is
-`Session.device.cutout`; "the GPU is slow" is `Session.tier`. If no field fits, add one to the
+`Session.device.cutout`; "the GPU is slow" is `DeviceCapabilities.tier` (apps: `KitDevice`). If no field fits, add one to the
 profile schema (docs/DEVICE.md) with an auto-derived default, so existing profiles keep working.
 
 Trying a change on other phones without owning them:
