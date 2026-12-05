@@ -1,0 +1,51 @@
+# Cheap check on pull requests: host (x86) build + tests, as scripts/build.sh and
+# scripts/test.sh do on a developer machine. No images, no packages (images.yml).
+#
+# Qt >= 6.8 is required (docs/HOST-DEPS.md). ubuntu-24.04 runners ship Qt 6.4, so the job
+# runs in an ubuntu:26.04 container (Qt 6.10, what the project is developed with).
+# NOTE: not run yet from this repository; if the container image or a package name is off,
+# fix the apt line below (the list is HOST-DEPS.md "Required").
+name: ci
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container:
+      image: ubuntu:26.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      TESSERA_WERROR: "ON"
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git cmake ninja-build g++ ccache pkg-config \
+            qt6-base-dev qt6-declarative-dev qt6-wayland-dev qt6-wayland qt6-svg-dev \
+            qt6-virtualkeyboard-dev qml6-module-qtquick-virtualkeyboard \
+            qml6-module-qtquick-effects qml6-module-qtquick-shapes \
+            qml6-module-qtquick-controls qml6-module-qttest \
+            qml6-module-qtwayland-compositor \
+            fonts-inter adwaita-icon-theme libgl1-mesa-dri xvfb xauth
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-${{ github.sha }}
+          restore-keys: ccache-
+      - name: Build
+        run: scripts/build.sh
+      - name: Test
+        run: scripts/test.sh
