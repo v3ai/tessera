@@ -1,6 +1,7 @@
 {
     "name": "fairphone-fp4",
     "displayName": "Fairphone 4",
+    "compatible": ["fairphone,fp4"],
     "physicalWidth": 1080,
     "physicalHeight": 2340,
     "scale": 2.75,
@@ -13,5 +14,6 @@
     "volumeKeysSide": "right",
     "volumeKeysCenterY": 235,
     "homeIndicatorHeight": 21,
-    "notes": "Corner radius and cutout are estimates from the 1080x2340 panel; verify on hardware (docs/DEVICE.md). volumeKeysCenterY (pt from the top, centre of the volume rocker) is an estimate too."
+    "tier": "full",
+    "notes": "Corner radius and cutout are estimates from the 1080x2340 panel; verify on hardware (docs/DEVICE.md). volumeKeysCenterY (pt from the top, centre of the volume rocker) is an estimate too. tier is pinned to full: the defaults every release so far was tuned and measured with (GitHub issue #20)."
 }

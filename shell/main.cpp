@@ -274,8 +274,8 @@ int main(int argc, char *argv[])
     const QByteArray deviceArg = argValue(argc, argv, "--device");
     if (!deviceArg.isEmpty())
         Session::instance()->loadDevice(QString::fromLocal8Bit(deviceArg));
-    else if (deviceSession && qEnvironmentVariableIsEmpty("TESSERA_DEVICE"))
-        Session::instance()->loadDevice(QStringLiteral("auto")); // no profile named: derive it from the panel
+    else if (deviceSession && Session::instance()->profileSource() == QLatin1String("default"))
+        Session::instance()->loadDevice(QStringLiteral("auto")); // nothing names a profile: derive it from the panel
     if (qpa.startsWith("eglfs")) {
         // Device: render the logical canvas at the panel's density.
         if (qEnvironmentVariableIsEmpty("QT_SCALE_FACTOR")) {
@@ -304,7 +304,7 @@ int main(int argc, char *argv[])
     parser.addVersionOption();
     QCommandLineOption mockOpt(QStringLiteral("mock"), QStringLiteral("Use mock services and apps (same as TESSERA_MOCK=1)."));
     QCommandLineOption socketOpt(QStringLiteral("socket"), QStringLiteral("Wayland socket name to serve."), QStringLiteral("name"));
-    QCommandLineOption deviceOpt(QStringLiteral("device"), QStringLiteral("Device profile (fairphone-fp4, auto, or a .json path; unknown names mean auto)."), QStringLiteral("name"));
+    QCommandLineOption deviceOpt(QStringLiteral("device"), QStringLiteral("Device profile (a profile name such as a pmOS codename, auto, or a .json path; unknown names mean auto)."), QStringLiteral("name"));
     QCommandLineOption execOpt(QStringLiteral("exec"), QStringLiteral("Launch a client command once the compositor is up (repeatable)."), QStringLiteral("cmd"));
     QCommandLineOption unlockedOpt(QStringLiteral("unlocked"), QStringLiteral("Start unlocked."));
     QCommandLineOption touchesOpt(QStringLiteral("show-touches"), QStringLiteral("Draw touch points."));
