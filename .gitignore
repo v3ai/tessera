@@ -2,3 +2,4 @@ build/
 build-*/
 .claude/worktrees/
 *.png.tmp
+__pycache__/
