@@ -353,6 +353,24 @@ Item {
         }
     }
 
+    // Scroll hint: while cards are cut off by the bottom edge, a soft shade says the
+    // view scrolls. Its strength follows the hidden height (full from one fade-height
+    // up), so it is absent when everything fits and fades out as the end comes in.
+    readonly property real scrollHintHeight: 2 * Theme.spacing.xxxl
+    readonly property real hiddenBelow: cardsFlick.contentY + cardsFlick.height - (grid.y + grid.height)
+    readonly property real scrollHintAmount: Motion.clamp(-hiddenBelow / scrollHintHeight, 0, 1)
+    Rectangle {
+        objectName: "scrollHint"
+        anchors { left: cardsFlick.left; right: cardsFlick.right; bottom: cardsFlick.bottom }
+        height: root.scrollHintHeight
+        opacity: root.scrollHintAmount * cardsFlick.opacity
+        visible: opacity > 0.01
+        gradient: Gradient {
+            GradientStop { position: 0; color: "transparent" }
+            GradientStop { position: 1; color: Qt.rgba(0, 0, 0, Theme.dark ? 0.35 : 0.22) }
+        }
+    }
+
     // ---------------------------------------------------------------- search layer
     Item {
         id: searchLayer
