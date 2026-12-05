@@ -26,7 +26,13 @@ bool UnlockRule::graze(qreal travel, qreal lateral, qreal velocity) const
            && std::abs(lateral) <= m_sideCone * travel;
 }
 
-bool UnlockRule::releases(qreal position, qreal travel, qreal lateral, qreal velocity) const
+bool UnlockRule::inGrazeStrip(qreal startY) const
 {
-    return std::isfinite(position) && (commits(position, velocity) || graze(travel, lateral, velocity));
+    return std::isfinite(startY) && m_height - startY <= m_grazeStrip;
+}
+
+bool UnlockRule::releases(qreal position, qreal travel, qreal lateral, qreal velocity, qreal startY) const
+{
+    return std::isfinite(position)
+           && (commits(position, velocity) || (inGrazeStrip(startY) && graze(travel, lateral, velocity)));
 }

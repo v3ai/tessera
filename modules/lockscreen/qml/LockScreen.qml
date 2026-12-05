@@ -1187,8 +1187,8 @@ Item {
     // Release (both paths, 2.4, gestures-home-bar.md 7.5): momentum, not position, and not the
     // direction the stroke started in. A finger clearly moving down cancels, a twitch never
     // commits, otherwise the projected travel must reach a fifth of the screen; a light fast graze
-    // from the bezel commits too (the home gesture's rule). A stroke that ends sideways and low
-    // settles back.
+    // from the bezel commits too (the home gesture's rule), but only when it was pressed in the
+    // bottom strip. A stroke that ends sideways and low settles back.
     UnlockRule {
         id: unlockRule
         height: root.height
@@ -1198,9 +1198,12 @@ Item {
         grazeMinDistance: Theme.edge.grazeMinDistance
         grazeMinVelocity: Theme.edge.grazeMinVelocity
         sideCone: Theme.edge.sideCone
+        // A graze counts only from the bottom strip (the home gesture's): higher up in the zone a
+        // light brush (pocket, handling) must make the full commit.
+        grazeStrip: Theme.edge.bottom
     }
-    function _dragReleased(distance: var, lateral: var, velocity: var): void {
-        const commit = unlockRule.releases(_base + distance, distance, lateral, velocity)
+    function _dragReleased(distance: var, lateral: var, velocity: var, startY: var): void {
+        const commit = unlockRule.releases(_base + distance, distance, lateral, velocity, startY)
         const padPath = _padPath
         _dragActive = false
         if (!padPath) {
@@ -1270,7 +1273,7 @@ Item {
         enabled: root._gestureEnabled
         onStarted: root._dragStarted(distance, lateral)
         onMoved: root._dragMoved(distance)
-        onReleased: (velocity) => root._dragReleased(distance, lateral, velocity)
+        onReleased: (velocity) => root._dragReleased(distance, lateral, velocity, startPosition.y)
         onCanceled: root._dragCanceled()
     }
     // Empty wallpaper between the clock and the top of the content list: an upward drag reveals the

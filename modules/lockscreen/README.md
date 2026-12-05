@@ -77,7 +77,8 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   faster than `Theme.edge.backVelocity` (250 pt/s), the cover is at least `Theme.edge.flickMinTravel` (24 pt) up and
   the projected position reaches 0.2 x height (170 pt) (docs/specs/lock-swipe-to-passcode.md 2.4), or on a graze, the
   home gesture's rule: at least `Theme.edge.grazeMinDistance` (8 pt) up at `Theme.edge.grazeMinVelocity` (250 pt/s), no
-  flatter than `Theme.edge.sideCone` (2.0). A commit unlocks (spring inherits the finger velocity), anything else springs
+  flatter than `Theme.edge.sideCone` (2.0), and only for a press in the bottom `Theme.edge.bottom` (30 pt) strip: higher
+  up in the zone a light brush never unlocks. A commit unlocks (spring inherits the finger velocity), anything else springs
   back (also a stroke that ends sideways and low). The thresholds are shared with the home gesture through `Theme.edge`.
 - Unlock and continue: tapping a notification (or an action that needs authentication) on the lock screen parks the app in
   `ShellState.pendingLaunchAppId` and the notification in `NotificationStore.requestUnlock(id, key)`; the lock screen hears

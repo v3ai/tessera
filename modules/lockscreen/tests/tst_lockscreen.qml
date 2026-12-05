@@ -880,7 +880,8 @@ Item {
             expectRest("20 pt, slow")
         }
 
-        // A light fast graze from the very bottom: the cover goes (gestures-home-bar.md 7.5).
+        // A light fast graze from the very bottom (inside the Theme.edge.bottom strip): the cover goes
+        // (gestures-home-bar.md 7.5).
         function test_grazeFromBottomOpensPad() {
             LockAuth.passcodeSet = true
             trace(line(196, 848, 0, -16, 2), 8, 0)
@@ -1492,7 +1493,8 @@ Item {
         }
 
         // One stroke from (x0, y0), `len` pt long, `deg` off vertical towards `side` (+1 right, -1
-        // left), ~1800 pt/s. Checks the cover (or layer) under the finger mid-way, then the outcome.
+        // left), ~2800 pt/s along the stroke (480 pt/s up at 80 degrees: the commit rule needs ~280 from
+        // above the graze strip). Checks the cover (or layer) under the finger mid-way, then the outcome.
         function angleStroke(x0, y0, deg, side, len, pad) {
             if (Session.timeoutScale > 1)
                 skip("needs real-time event delivery (finger velocity)")
@@ -1501,7 +1503,7 @@ Item {
             const tag = (pad ? "pad " : "open ") + deg + " deg from " + x0
             mousePress(root, x0, y0)
             for (let i = 1; i <= steps; ++i) {
-                mouseMove(root, x0 + dx * i / steps, y0 + dy * i / steps, 12)
+                mouseMove(root, x0 + dx * i / steps, y0 + dy * i / steps, 8)
                 if (i === steps / 2) {
                     const up = -dy / 2
                     fuzzyCompare(pad ? lock.coverLift : lock.lift, up, 2, tag + ": follows the finger")
@@ -1532,6 +1534,27 @@ Item {
             }
             verify(!Flashlight.on, "the flashlight was never switched")
             compare(AppWindowModel.count, 0, "the camera never opened")
+        }
+
+        // A graze counts only from the bottom strip (Theme.edge.bottom, the home gesture's): the same
+        // light flick 80 pt up in the zone settles back, with and without a passcode; a real flick
+        // from there (any angle) still commits by the commit rule.
+        function test_grazeAboveTheStripDoesNotUnlock() {
+            const y = root.height - 80
+            verify(y > lock.listBottom, "inside the unlock zone")
+            verify(root.height - y > Theme.edge.bottom, "above the strip")
+            for (const pad of [false, true]) {
+                LockAuth.passcodeSet = pad
+                trace(line(196, y, 0, -16, 2), 8, 0)
+                verify(!lock.padOpen, "pad " + pad + ": no page")
+                tryCompare(lock, "lift", 0, 3000)
+                expectRest("graze 80 pt up, pad " + pad)
+                trace(line(196, y, 6, -16, 2), 8, 0)
+                tryCompare(lock, "lift", 0, 3000)
+                expectRest("angled graze 80 pt up, pad " + pad)
+                angleStroke(196, y, 60, 1, 180, pad)
+                angleStroke(300, y, 30, -1, 180, pad)
+            }
         }
 
         // Sideways first, then up: the release counts, not the start (the face attempt starts too).

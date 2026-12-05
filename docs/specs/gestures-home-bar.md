@@ -390,7 +390,7 @@ unit tests `tst_unlockrule.cpp`); `LockScreen.qml` feeds it the release.
 |---|---|
 | Capture | a press anywhere in the zone that moves 6 pt in **any** direction is the unlock swipe (`axisLock: false`: before, the 128 pt zone turned the axis lock on, which never claimed strokes more than ~40 degrees off vertical). A press on the flashlight / camera button that does not move stays a tap / press-and-hold on the button; one that moves is the swipe |
 | Follow | the cover (passcode path) or wallpaper and cover ("allowed in" path) follow the stroke's **upward** component 1:1 from the first frame, at any angle; the cover never moves sideways. Below the rest it rubber-bands, as before. No early sideways freeze |
-| Release | unlock (or open the passcode page) when `commits(position, v)`: `v > Theme.edge.backVelocity` (-250), `position >= Theme.edge.flickMinTravel` (24) and `project(position, v) >= 0.2 x height` (170 pt) (lock-swipe-to-passcode.md 2.4); **or** a graze: `d >= Theme.edge.grazeMinDistance` (8), `v >= Theme.edge.grazeMinVelocity` (250), `abs(l) <= Theme.edge.sideCone x d`. Otherwise the cover settles back. `position` is the cover position (a caught flight's start plus `d`), `d`/`l` the stroke since the press |
+| Release | unlock (or open the passcode page) when `commits(position, v)`: `v > Theme.edge.backVelocity` (-250), `position >= Theme.edge.flickMinTravel` (24) and `project(position, v) >= 0.2 x height` (170 pt) (lock-swipe-to-passcode.md 2.4); **or**, only for a press in the bottom strip (within `Theme.edge.bottom`, 30 pt, of the bottom edge: the home gesture's whole sheet), a graze: `d >= Theme.edge.grazeMinDistance` (8), `v >= Theme.edge.grazeMinVelocity` (250), `abs(l) <= Theme.edge.sideCone x d`. Higher up in the 128 pt zone a light brush (pocket, handling) must not unlock: only the commit rule applies there, still at any angle. Otherwise the cover settles back. `position` is the cover position (a caught flight's start plus `d`), `d`/`l` the stroke since the press |
 | Passcode page | the same rule for a drag that catches the flying cover: a release that does not commit while the page was opening closes it (`closePad`) |
 | Face | any claimed stroke starts the once-per-opening face attempt, sideways starts included |
 | Boundaries | the notification list (scrolling, row swipes) ends where the zone starts and keeps its own drags; the middle zone between the clock and the list (`historyGesture`) is unchanged: up reveals the history, down hides it, a mostly sideways release (`axisCone` 1.2) does neither |
@@ -398,5 +398,6 @@ unit tests `tst_unlockrule.cpp`); `LockScreen.qml` feeds it the release.
 Consequences: a 10-80 degree flick from either corner or the middle unlocks; a
 stroke that starts sideways and curves up unlocks; one that rises a little and
 then runs sideways along the bottom (not moving up at the release, short of a
-fifth of the screen) settles back; a light 8+ pt flick off the bezel unlocks;
-a 7 pt twitch never does.
+fifth of the screen) settles back; a light 8+ pt flick off the bezel unlocks,
+the same flick 80 pt up does not (a real flick from there does); a 7 pt twitch
+never does.
