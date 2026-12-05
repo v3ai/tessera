@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QStringList>
 #include <QVariant>
+#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 class QQmlEngine;
@@ -50,7 +51,14 @@ public:
     void setPath(const QString &path);
     bool persistent() const { return !m_path.isEmpty(); }
 
+    // The stored value; without one the device default (setDefaults), else defaultValue.
     Q_INVOKABLE QVariant value(const QString &key, const QVariant &defaultValue = QVariant()) const;
+    // Device defaults (DeviceCapabilities: the performance tier's values from assets/tiers.json). They
+    // never write the file: a key the user set keeps its value. Keys without a '.' are ignored here.
+    void setDefaults(const QVariantMap &defaults);
+    QVariantMap defaults() const { return m_defaults; }
+    // The default a key has on this device when nobody stored it (fallback when there is none).
+    Q_INVOKABLE QVariant defaultValue(const QString &key, const QVariant &fallback = QVariant()) const;
     Q_INVOKABLE bool contains(const QString &key) const;
     // Returns false when the file could not be written (the in-memory value is still set).
     // deferred = persist after a short delay (2 s, flushed on exit) instead of right now: for
@@ -93,6 +101,7 @@ private:
 
     QString m_path;
     QJsonObject m_root;
+    QVariantMap m_defaults;
     QList<Pending> m_pending;
     QTimer *m_flushTimer = nullptr;
     QFileSystemWatcher *m_watcher = nullptr;

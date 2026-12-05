@@ -194,7 +194,34 @@ void SettingsStore::onExternalChange()
 
 QVariant SettingsStore::value(const QString &key, const QVariant &defaultValue) const
 {
-    return valueAt(split(key), defaultValue);
+    // A key nobody stored answers the device default (performance tier) before the caller's fallback.
+    const auto d = m_defaults.constFind(key);
+    return valueAt(split(key), d != m_defaults.constEnd() ? *d : defaultValue);
+}
+
+QVariant SettingsStore::defaultValue(const QString &key, const QVariant &fallback) const
+{
+    return m_defaults.value(key, fallback);
+}
+
+void SettingsStore::setDefaults(const QVariantMap &defaults)
+{
+    // Only settings.json keys (dotted); plain keys of a tier map belong to shell.conf (ShellState).
+    QVariantMap mine;
+    for (auto it = defaults.cbegin(); it != defaults.cend(); ++it)
+        if (it.key().contains(QLatin1Char('.')))
+            mine.insert(it.key(), it.value());
+    if (mine == m_defaults)
+        return;
+    QStringList touched = mine.keys();
+    for (auto it = m_defaults.cbegin(); it != m_defaults.cend(); ++it)
+        if (!touched.contains(it.key()))
+            touched << it.key();
+    m_defaults = mine;
+    bump();
+    for (const QString &key : std::as_const(touched))
+        if (!contains(key))
+            Q_EMIT changed(key);
 }
 
 QVariant SettingsStore::valueAt(const QStringList &path, const QVariant &defaultValue) const

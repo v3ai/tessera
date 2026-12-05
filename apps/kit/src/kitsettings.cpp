@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kitsettings.h"
 
+#include "kitdevice.h"
+
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
@@ -351,7 +353,9 @@ QVariant KitSettings::value(const QString &key, const QVariant &fallback) const
     it = m_fileValues.constFind(key);
     if (it != m_fileValues.constEnd())
         return *it;
-    return fallback;
+    // Nobody chose: the phone's performance tier may have a default (KitDevice, TESSERA_TIER).
+    const QVariant tierDefault = KitDevice::tierDefault(key);
+    return tierDefault.isValid() ? tierDefault : fallback;
 }
 
 void KitSettings::setOverride(const QString &key, const QVariant &v)
@@ -443,7 +447,9 @@ void KitSettings::reload()
         m_fileDark = s.value(QStringLiteral("darkMode"), false).toBool();
         if (beforeDark != dark())
             Q_EMIT darkChanged();
-        m_fileValues.insert(QStringLiteral("reduceMotion"), s.value(QStringLiteral("reduceMotion"), false).toBool());
+        // Absent: not chosen, the tier default applies (value()).
+        if (s.contains(QStringLiteral("reduceMotion")))
+            m_fileValues.insert(QStringLiteral("reduceMotion"), s.value(QStringLiteral("reduceMotion")).toBool());
     }
     apply();
 }

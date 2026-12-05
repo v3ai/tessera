@@ -149,6 +149,29 @@ if(TESSERA_BUILD_TESTS)
     # Several 6 s settle + 2 s count rounds (tests/tst_idleframes.cpp).
     set_tests_properties(shell.tst_idleframes PROPERTIES TIMEOUT 240)
 
+    # The whole shell at synthetic device profiles (tests/profiles/*.json): no QML warnings, nothing
+    # laid out off-screen. "minimal" runs the small screen at the minimal tier (no blur, reduced motion).
+    foreach(_p hd-720x1440 fwvga-480x854 tall-1080x2340 fwvga-480x854:minimal)
+        string(REPLACE ":" ";" _parts "${_p}")
+        list(GET _parts 0 _profile)
+        set(_name "${_profile}")
+        set(_env "${TESSERA_TEST_ENV}" "TESSERA_DEVICE=${CMAKE_CURRENT_SOURCE_DIR}/tests/profiles/${_profile}.json")
+        list(LENGTH _parts _n)
+        if(_n GREATER 1)
+            list(GET _parts 1 _tier)
+            set(_name "${_profile}-${_tier}")
+            list(APPEND _env "TESSERA_FAKE_CAPS=tier=${_tier}")
+        endif()
+        add_test(NAME shell.profile_${_name}
+                 COMMAND tessera-qmltest -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/profiles/tst_profilesmoke.qml"
+                         -import "${TESSERA_QML_DIR}")
+        set_tests_properties(shell.profile_${_name} PROPERTIES
+            LABELS "shell;qml;profiles"
+            ENVIRONMENT "${_env}"
+            FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}"
+            TIMEOUT 300)
+    endforeach()
+
     # tessera-shellclient (tests/shellclient.c): a raw-protocol client that binds
     # wl_seat v5 and wl_data_device_manager v3 and reports focus, clipboard, frame
     # callbacks and close handling. Built when wayland-scanner, libwayland-client

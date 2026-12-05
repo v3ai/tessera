@@ -214,8 +214,14 @@ ScrollPhysics { id: sp; viewportSize: list.height; maximum: list.contentHeight -
 ## C++ singletons
 
 `ShellState`, `Session`, `Registry`, `AppModel`, `AppWindowModel`, `Haptics`,
-`HardwareKeys`, `SettingsStore`, `Passcode`, `Badges`, `SettingsLinks` (see
+`HardwareKeys`, `SettingsStore`, `Passcode`, `Badges`, `SettingsLinks`, `DeviceCapabilities` (see
 docs/CORE-CHANGELOG.md). Each has a static `instance()` for C++ modules.
+
+`DeviceCapabilities` (docs/DEVICE.md): `tier` ("full" | "lite" | "minimal"), `tierReason`,
+`gpuRenderer`, `gpuDriver`, `gpuClass`, `softwareRendering`, `memoryMb`, `cpuCount`, `bigCores`,
+`hasCamera`, `hasModem`, `hasHaptics`, `hasAmbientLight`, `hasProximity`, `hasAccelerometer`,
+`hasCutout`, `probed`. Read-only for modules: hide or explain a feature whose hardware is missing,
+never test a device name. The tier only changes setting defaults (`SettingsStore::setDefaults`).
 
 ## Tests
 

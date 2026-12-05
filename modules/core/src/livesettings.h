@@ -45,6 +45,13 @@ class LiveSettings : public QObject
     Q_PROPERTY(bool reduceTransparency READ reduceTransparency NOTIFY reduceTransparencyChanged)
     // display.blurQuality: "efficient" (default: half-resolution blurs, snapshots of the underlay) or "full".
     Q_PROPERTY(QString blurQuality READ blurQuality NOTIFY blurQualityChanged)
+    // display.parallax: the wallpaper follows the tilt of the phone (Tessera.Wallpaper). Tier default.
+    Q_PROPERTY(bool parallax READ parallax NOTIFY parallaxChanged)
+    // apps.prewarm: keep an idle tessera-apphost and start X-Tessera-Prewarm apps at idle. Tier default.
+    Q_PROPERTY(bool appPrewarm READ appPrewarm NOTIFY appPrewarmChanged)
+    // face.prewarm: start the face engine (camera, models) when the phone locks, so a scan begins at
+    // once. Off: it starts with the first scan. Tier default.
+    Q_PROPERTY(bool facePrewarm READ facePrewarm NOTIFY facePrewarmChanged)
     // developer.perfOverlay: the on-screen frame-time / GPU pill (Tessera.Osd PerfOverlay), default off.
     Q_PROPERTY(bool perfOverlay READ perfOverlay NOTIFY perfOverlayChanged)
     // voice.*: Vera, the voice assistant (Tessera.Voice). wakeWord (default on), pressPower (default on:
@@ -120,6 +127,9 @@ public:
     bool reduceTransparency() const { return m_reduceTransparency; }
     QString blurQuality() const { return m_blurQuality; }
     bool perfOverlay() const { return m_perfOverlay; }
+    bool parallax() const { return m_parallax; }
+    bool appPrewarm() const { return m_appPrewarm; }
+    bool facePrewarm() const { return m_facePrewarm; }
     bool renderLate() const { return m_renderLate; }
     bool showTouches() const { return m_showTouches; }
     bool voiceWakeWord() const { return m_voiceWakeWord; }
@@ -188,6 +198,9 @@ Q_SIGNALS:
     void reduceTransparencyChanged();
     void blurQualityChanged();
     void perfOverlayChanged();
+    void parallaxChanged();
+    void appPrewarmChanged();
+    void facePrewarmChanged();
     void renderLateChanged();
     void showTouchesChanged();
     void voiceOptionsChanged();
@@ -217,6 +230,9 @@ private:
     bool m_reduceTransparency = false;
     QString m_blurQuality = QStringLiteral("efficient");
     bool m_perfOverlay = false;
+    bool m_parallax = true;
+    bool m_appPrewarm = true;
+    bool m_facePrewarm = true;
     bool m_renderLate = false;
     bool m_showTouches = false;
     bool m_voiceWakeWord = true;

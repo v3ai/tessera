@@ -111,7 +111,7 @@ Item {
     // Home grid (spec 2.2; local tokens until core has Theme.grid.columnPitch/rowPitch/top, see
     // docs/core-requests/homescreen.md): 60 pt icons, 90 pt columns, 98 pt rows, first row at 72.
     readonly property real iconSize: 60
-    readonly property real cellW: 90                                    // column pitch (slot width)
+    readonly property real cellW: Theme.grid.columnPitch                // column pitch (slot width): 90, less on narrow screens
     readonly property real rowH: 98                                     // row pitch
     // Left edge of column 0's slot; the icon is centred in it (icon left edge 31.5 on 393 pt).
     readonly property real gridX0: (width - (Theme.grid.columns - 1) * cellW - iconSize) / 2 - (cellW - iconSize) / 2

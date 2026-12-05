@@ -6,7 +6,9 @@ control center, notifications, keyboard, ...). Look and feel are inspired by
 the big commercial phone UIs; every pixel, icon, sound and line of code here is
 our own (see "Legal" in AGENTS.md).
 
-Target device: Fairphone 4 (1080x2340, 2.75x scale, 393x851 logical points).
+Target devices: Linux phones (postmarketOS and mainline). The design canvas is 393x851 logical points
+(the `reference` profile: 1080x2340 at 2.75x, the Fairphone 4's panel); other phones get their own profile
+or an auto-derived one, see "Devices" below.
 
 ## Layers
 
@@ -71,7 +73,7 @@ Platform plugins:
 
 | Where             | QPA                 | Notes |
 |-------------------|---------------------|-------|
-| Device (FP4)      | `eglfs` + `eglfs_kms`, libinput | `QT_SCALE_FACTOR` from the device profile (2.75), cursor hidden |
+| Device            | `eglfs` + `eglfs_kms`, libinput | `QT_SCALE_FACTOR` from the device profile (FP4: 2.75), cursor hidden |
 | Desktop dev       | `wayland` or `xcb`  | `scripts/run-dev.sh`, F1-F4 emulate hardware keys |
 | Headless proof    | `wayland` in `weston --backend=headless` or `offscreen` | `scripts/run-nested.sh` |
 | Tests             | `offscreen` (software Quick renderer) | `tessera-qmltest`, no compositor |
@@ -177,6 +179,7 @@ and test registration with the headless environment.
 | `SpringBehavior` | QML | `Behavior` animation with a spring preset |
 | `ShellState` | C++ singleton | the shared UI state bus (see below) |
 | `Session` | C++ singleton | mock/ephemeral flags, socket, device profile, disabled slots, fake time, config/data dirs |
+| `DeviceCapabilities` | C++ singleton | GPU class, RAM, big cores, camera/modem/haptics/sensors/cutout, performance tier (docs/DEVICE.md) |
 | `AppModel` | C++ singleton model | installed apps from .desktop files (XDG dirs, localized, filtered), icons, search, `launch(appId)`; 22 mock apps under TESSERA_MOCK |
 | `AppWindowModel` | C++ singleton model | client toplevels in MRU order, active window, `activate/minimize/close`, configures clients to `windowSize` |
 | `AppSurfaceView` | QML | draws one AppWindowModel row (real surface or mock placeholder) |
@@ -194,6 +197,26 @@ and test registration with the headless environment.
 
 Core is owned by the architect. Modules request changes in
 `docs/core-requests/<module>.md`; never edit core from a module branch.
+
+## Devices: profiles, capabilities, tiers
+
+One codebase, many phones; differences are data and probes, never device checks in code
+(docs/DEVICE.md has the details and the profile schema).
+
+- **Profile** (`Session.device`): screen geometry and physical facts (scale, cutout, corners, volume
+  keys). Chosen by `TESSERA_DEVICE`, `/etc/tessera/device`, the pmOS codename, or the device-tree
+  `compatible` strings; a profile may be partial (the rest is derived from the panel), and a phone without
+  one runs on the derived "auto" profile. Tests and mock runs use `reference`.
+- **Capabilities** (`DeviceCapabilities`): what the phone has, probed at startup (cheap sysfs/procfs reads
+  synchronously; camera and sensors on a worker thread; ModemManager over D-Bus) and overridable by the
+  profile and `TESSERA_FAKE_CAPS`. Features whose hardware is missing hide or explain themselves. Apps get
+  the result as `TESSERA_TIER` / `TESSERA_CAPS` (Kit: `KitDevice`).
+- **Tier** (`full | lite | minimal`, from GPU class and RAM, or the profile): sets the *defaults* of
+  existing settings (blur/transparency, reduce motion, parallax, app prewarming, face engine prewarm, wake
+  word) through `SettingsStore::setDefaults` / `ShellState::setTierDefaults`; a user's choice always wins.
+  Table: `modules/core/assets/tiers.json`.
+- **Guards**: ctest `legal.device_literals` (no phone/SoC/GPU names or panel numbers in logic) and
+  `shell.profile_*` (the shell at other screen sizes, nothing off-screen, no QML warnings).
 
 ## ShellState
 

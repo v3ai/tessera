@@ -1021,6 +1021,7 @@ Item {
             objectName: "cameraButton"
             glyph: "camera-photo-symbolic"
             label: qsTr("Camera")
+            visible: DeviceCapabilities.hasCamera // a phone without a camera sensor gets no button
             x: layer.width - 46 - width
             y: layer.height - 50 - 52
             onActivated: root.openCamera()

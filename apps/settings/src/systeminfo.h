@@ -72,6 +72,9 @@ public:
     bool powerOffRequested() const { return m_powerOff; }
 
     // KEY=value lines of /etc/os-release (quotes removed).
+    // The model About shows: the device profile's name (TESSERA_DEVICE_MODEL, set by the shell), else
+    // the device-tree model, else the DMI product name, else `fallback`. NULs and blanks are ignored.
+    static QString modelName(const QString &profileName, const QString &dtModel, const QString &dmiName, const QString &fallback);
     static QMap<QString, QString> parseOsRelease(const QString &text);
     // First power_supply of type Battery under `root`: capacity, charging, present.
     static void readBattery(const QString &root, bool *present, int *level, bool *charging);

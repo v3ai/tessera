@@ -9,6 +9,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include "kitdevice.h"
 #include "kithaptics.h"
 #include "kitsettings.h"
 #include "kitspring.h"
@@ -58,6 +59,42 @@ private Q_SLOTS:
         QVERIFY(!s.dark());
         QVERIFY(!s.reduceMotion());
         QVERIFY(darkSpy.count() >= 1);
+    }
+
+    // Apps follow the phone's performance tier (TESSERA_TIER from the shell) for keys nobody set;
+    // a value in the files wins.
+    void tierDefaultsForUnsetKeys()
+    {
+        KitDevice *dev = KitDevice::instance();
+        QCOMPARE(dev->tier(), QStringLiteral("full")); // no TESSERA_TIER in the test environment
+        QVERIFY(dev->hasCamera() && dev->hasModem() && dev->hasHaptics()); // unknown = present
+        QCOMPARE(KitDevice::tierDefault(QStringLiteral("reduceMotion")).toBool(), false);
+        {
+            QSettings conf(m_dir.path() + QStringLiteral("/tessera/shell.conf"), QSettings::IniFormat);
+            conf.clear(); // nobody chose reduce motion
+            conf.setValue(QStringLiteral("darkMode"), false);
+            conf.sync();
+        }
+        dev->setTier(QStringLiteral("minimal"));
+        {
+            KitSettings s;
+            QVERIFY(s.reduceMotion());       // tier default
+            QVERIFY(s.reduceTransparency()); // tier default
+            QCOMPARE(s.blurQuality(), QStringLiteral("efficient"));
+        }
+        writeConf(false, false); // the user turned reduce motion off
+        {
+            KitSettings s;
+            QVERIFY(!s.reduceMotion());
+        }
+        dev->setTier(QStringLiteral("full"));
+        KitSettings s;
+        QVERIFY(!s.reduceTransparency());
+        const QVariantMap caps = KitDevice::parseCaps(QStringLiteral("tier=lite,camera=0,modem=no,haptics=1"));
+        QCOMPARE(caps.value(QStringLiteral("camera")).toBool(), false);
+        QCOMPARE(caps.value(QStringLiteral("modem")).toBool(), false);
+        QCOMPARE(caps.value(QStringLiteral("haptics")).toBool(), true);
+        QCOMPARE(caps.value(QStringLiteral("tier")).toString(), QStringLiteral("lite"));
     }
 
     void watchesTheFileForLiveChanges()

@@ -255,7 +255,10 @@ Page {
         Hint {
             visible: !AuthClient.faceAvailable && page.auth1
             mode: "plain"
-            text: !AuthClient.faceAvailable && page.auth1 ? "Face unlock needs the tessera-face package and a working front camera." : ""
+            text: !AuthClient.faceAvailable && page.auth1
+                  ? (KitDevice.hasCamera ? "Face unlock needs the tessera-face package and a working front camera."
+                                         : "Face unlock is not available on this phone: it has no camera.")
+                  : ""
         }
     }
 

@@ -475,7 +475,9 @@ QtObject {
         readonly property int columns: 4
         readonly property int rows: 6
         readonly property int dockSlots: 4
-        readonly property real columnPitch: 90
+        // 90 pt on the reference width; narrower screens (below ~362 pt) pull the columns together so
+        // the outer icons keep a 16 pt margin instead of leaving the screen.
+        readonly property real columnPitch: Math.min(90, (_screenWidth - _iconSize.app - 2 * _spacing.l) / (columns - 1))
         readonly property real rowPitch: 98
         readonly property real firstColumnX: (_screenWidth - 3 * columnPitch - _iconSize.app) / 2   // 31.5 at 393 wide
         readonly property real widgetOverhang: 4
@@ -490,7 +492,7 @@ QtObject {
         readonly property real dockY: _screenHeight - dockInset - dockHeight          // 747 on the FP4
         readonly property real dockWidth: _screenWidth - 2 * dockInset
         readonly property real dockRadius: _radius.concentric(_displayCornerRadius, dockInset, 26)
-        readonly property real pageControlY: 700
+        readonly property real pageControlY: Math.min(700, dockY - 47)               // 700 on the reference height
         readonly property real editBarY: 50
         readonly property real cellWidth: columnPitch
         // Drag-to-flip zone at each screen edge (45 % of a column).
