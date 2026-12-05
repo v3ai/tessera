@@ -12,15 +12,7 @@ Page {
     property bool copied: false
     readonly property var capabilityKeys: ["camera", "modem", "haptics", "ambientLight", "proximity", "accelerometer"]
 
-    function copyReport() {
-        KitClipboard.text = SystemInfo.deviceReport()
-        copied = true
-        resetCopied.restart()
-        KitHaptics.selection()
-    }
-    function has(key) { return KitDevice.capabilities.indexOf(KitDevice.capabilityLabel(key)) >= 0 }
-
-    Timer { id: resetCopied; interval: 2500; onTriggered: page.copied = false }
+    Timer { running: page.copied; interval: 2500; onTriggered: page.copied = false }
 
     InsetGroupedList {
         anchors.fill: parent
@@ -55,7 +47,7 @@ Page {
                         const t = KitDevice.capabilityLabel(modelData)
                         return t.charAt(0).toUpperCase() + t.slice(1)
                     }
-                    value: page.has(modelData) ? "Present" : "Not found"
+                    value: KitDevice.hasCapability(modelData) ? "Present" : "Not found"
                     selectable: false
                 }
             }
@@ -66,7 +58,7 @@ Page {
             ButtonRow {
                 objectName: "copyReport"
                 text: page.copied ? "Copied" : "Copy Device Report"
-                onClicked: page.copyReport()
+                onClicked: page.copied = SystemInfo.copyDeviceReport()
             }
         }
     }

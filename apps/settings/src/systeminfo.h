@@ -71,6 +71,8 @@ public:
     // device facts of Tessera.Kit's KitDevice (profile, tier and why, GPU, RAM, big cores, hardware).
     // Never contains the serial number, IMEI or the phone's name.
     Q_INVOKABLE QString deviceReport() const;
+    // Puts deviceReport() on the clipboard; true when there was a clipboard to put it on.
+    Q_INVOKABLE bool copyDeviceReport() const;
     // Shut Down: logind PowerOff (interactive). Mock: only records the request.
     Q_INVOKABLE void powerOff();
     bool powerOffRequested() const { return m_powerOff; }

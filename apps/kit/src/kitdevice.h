@@ -63,6 +63,7 @@ public:
     QString gpuClass() const { return m_info.value(QStringLiteral("gpuClass")).toString(); }
     int ramMb() const { return m_info.value(QStringLiteral("ramMb")).toInt(); }
     QString bigCores() const { return m_info.value(QStringLiteral("bigCores")).toString(); }
+    Q_INVOKABLE bool hasCapability(const QString &key) const { return flag(key); }
     QStringList capabilities() const { return capabilityNames(true); }
     QStringList missingCapabilities() const { return capabilityNames(false); }
     // The facts above as plain text, for a bug report ("Profile: ...", one fact per line).

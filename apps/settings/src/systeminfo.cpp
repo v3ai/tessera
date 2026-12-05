@@ -10,7 +10,9 @@
 #include <QDBusPendingReply>
 #include <QDBusPendingCall>
 #include <QDBusVariant>
+#include <QClipboard>
 #include <QDir>
+#include <QGuiApplication>
 #include <QRegularExpression>
 #include <QFile>
 #include <QHostInfo>
@@ -237,4 +239,13 @@ QString SystemInfo::deviceReport() const
     lines << QStringLiteral("Kernel: ") + m_kernel;
     lines << KitDevice::instance()->report();
     return lines.join(QLatin1Char('\n'));
+}
+
+bool SystemInfo::copyDeviceReport() const
+{
+    QClipboard *c = QGuiApplication::clipboard();
+    if (!c)
+        return false;
+    c->setText(deviceReport());
+    return true;
 }

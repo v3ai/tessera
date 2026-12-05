@@ -75,7 +75,7 @@ Page {
                 title: "Keep Apps Ready"
                 showSwitch: true
                 checked: PrefsStore.value("apps.prewarm", true, PrefsStore.revision)
-                onToggled: (on) => { PrefsStore.setValue("apps.prewarm", on); KitHaptics.selection() }
+                onToggled: (on) => PrefsStore.setValue("apps.prewarm", on)
             }
         }
 
