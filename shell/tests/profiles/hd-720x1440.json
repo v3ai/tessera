@@ -1,0 +1,10 @@
+{
+    "name": "hd-720x1440",
+    "displayName": "Synthetic 720x1440 phone",
+    "physicalWidth": 720,
+    "physicalHeight": 1440,
+    "scale": 2,
+    "cornerRadius": 18,
+    "volumeKeysSide": "left",
+    "notes": "Smoke-test profile (shell.profile_*): 360 x 720 pt, a partial profile (logical size, output scale, status bar and cutout come from the merge)."
+}

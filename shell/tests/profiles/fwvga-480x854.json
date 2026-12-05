@@ -1,0 +1,8 @@
+{
+    "name": "fwvga-480x854",
+    "displayName": "Synthetic 480x854 phone",
+    "physicalWidth": 480,
+    "physicalHeight": 854,
+    "scale": 1.5,
+    "notes": "Smoke-test profile (shell.profile_*): 320 x 569 pt, the smallest screen Vera is laid out for."
+}

@@ -1,0 +1,11 @@
+{
+    "name": "tall-1080x2340",
+    "displayName": "Synthetic 1080x2340 phone",
+    "physicalWidth": 1080,
+    "physicalHeight": 2340,
+    "scale": 2.75,
+    "cornerRadius": 30,
+    "cutout": { "shape": "punchhole", "x": 24, "y": 10, "width": 20, "height": 20 },
+    "statusBarHeight": 40,
+    "notes": "Smoke-test profile (shell.profile_*): 393 x 851 pt with a corner punch hole and a lower status bar."
+}
