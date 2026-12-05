@@ -1,6 +1,7 @@
 {
     "name": "fairphone-fp4",
     "displayName": "Fairphone 4",
+    "compatible": ["fairphone,fp4"],
     "physicalWidth": 1080,
     "physicalHeight": 2340,
     "scale": 2.75,

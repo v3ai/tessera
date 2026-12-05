@@ -1,0 +1,17 @@
+{
+    "name": "wileyfox-crackling",
+    "displayName": "Wileyfox Swift",
+    "compatible": ["longcheer,l8150", "qcom,msm8916"],
+    "tier": "lite",
+    "physicalWidth": 720,
+    "physicalHeight": 1280,
+    "scale": 1.75,
+    "logicalWidth": 411,
+    "logicalHeight": 731,
+    "outputScale": 2,
+    "cutout": { "shape": "none", "x": 0, "y": 0, "width": 0, "height": 0 },
+    "statusBarHeight": 44,
+    "homeIndicatorHeight": 21,
+    "notes": "Generated from packaging/devices/devices.yaml by scripts/devices-profiles.py. Estimated, verify on hardware: scale 1.75 from 294 dpi (dpi/160); corner radius unknown (omitted).",
+    "generated": ["name", "displayName", "compatible", "tier", "physicalWidth", "physicalHeight", "scale", "logicalWidth", "logicalHeight", "outputScale", "cutout", "statusBarHeight", "homeIndicatorHeight", "notes"]
+}

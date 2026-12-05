@@ -1,0 +1,7 @@
+{
+    "name": "jolla-c2",
+    "displayName": "Jolla C2 Community Phone",
+    "tier": "lite",
+    "notes": "Generated from packaging/devices/devices.yaml by scripts/devices-profiles.py. Estimated, verify on hardware: panel unknown: geometry left to the auto-derived DRM/EDID profile; corner radius unknown (omitted).",
+    "generated": ["name", "displayName", "tier", "notes"]
+}

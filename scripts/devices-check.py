@@ -85,13 +85,30 @@ def check(doc):
         if d["cameras_mainline"] not in CAMS:
             bad("cameras_mainline must be yes|partial|no|unknown")
         pm = d["pmos"]
-        if not isinstance(pm, dict) or set(pm) != {"package", "category", "notes"}:
-            bad("pmos needs package,category,notes")
+        if not isinstance(pm, dict) or set(pm) != {"package", "category", "image", "dt_compatible", "notes"}:
+            bad("pmos needs package,category,image,dt_compatible,notes")
         else:
             if pm["category"] not in CATS:
                 bad("pmos.category invalid")
             if (pm["package"] is None) != (pm["category"] == "none"):
                 bad("pmos.package null iff category none")
+            img, comp = pm["image"], pm["dt_compatible"]
+            if img is not None and not (isinstance(img, str) and re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", img)):
+                bad("pmos.image must be a pmbootstrap device name or null")
+            if not isinstance(comp, list) or not all(isinstance(c, str) and "," in c for c in comp):
+                bad("pmos.dt_compatible must be a list of 'vendor,board' strings")
+            elif img is not None:
+                if pm["package"] is None:
+                    bad("pmos.image needs pmos.package")
+                elif d["family"] == "A" and img != pm["package"][len("device-"):]:
+                    bad("family A pmos.image must be the device package name without 'device-'")
+                if d["family"] == "B" and (not comp or img != pm["package"][len("device-"):]
+                                           or pm["category"] == "archived"):
+                    bad("family B image must be the generic SoC package (not archived) with dt_compatible")
+            if d["family"] == "B" and pm["category"] == "archived":
+                bad("family B must not point at an archived per-phone package")
+            if d["family"] == "A" and img is None and pm["package"]:
+                bad("family A with a package needs pmos.image")
         h = d["halium"]
         if not isinstance(h, dict) or set(h) != {"available", "distros"} \
                 or not isinstance(h["distros"], list) or h["available"] not in (True, False, None):

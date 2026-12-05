@@ -28,6 +28,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "pmOS wiki lists a generic MT6789 port only (untested)"
    },
    "halium": {
@@ -70,6 +72,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": null
    },
    "halium": {
@@ -113,6 +117,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": null
    },
    "halium": {
@@ -156,6 +162,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "Not in pmOS; targets mainline Linux (Debian-style) with own image"
    },
    "halium": {
@@ -197,6 +205,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": null
    },
    "halium": {
@@ -237,6 +247,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": null
    },
    "halium": {
@@ -280,6 +292,8 @@
    "pmos": {
     "package": "device-jolla-c2",
     "category": "testing",
+    "image": "jolla-c2",
+    "dt_compatible": [],
     "notes": "pmaports dtb sprd/ums9230-reeder-s19mps (Reeder S19 Max Pro S base)"
    },
    "halium": {
@@ -321,6 +335,8 @@
    "pmos": {
     "package": "device-jolla-sbj",
     "category": "archived",
+    "image": null,
+    "dt_compatible": [],
     "notes": "Downstream-only in pmaports"
    },
    "halium": {
@@ -363,6 +379,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "pmaports has linux-postmarketos-mediatek-mt6763 (SoC kernel) but no Volla Phone device package"
    },
    "halium": {
@@ -407,6 +425,8 @@
    "pmos": {
     "package": "device-volla-mimameid",
     "category": "archived",
+    "image": null,
+    "dt_compatible": [],
     "notes": "dtb mediatek/mt6769z-volla-mimameid; downstream variant also present"
    },
    "halium": {
@@ -451,6 +471,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": null
    },
    "halium": {
@@ -493,6 +515,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": null
    },
    "halium": {
@@ -537,6 +561,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": null
    },
    "halium": {
@@ -581,6 +607,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "pmaports has linux-postmarketos-mediatek-mt6878 (SoC kernel), no device package"
    },
    "halium": {
@@ -624,6 +652,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": null
    },
    "halium": {
@@ -664,6 +694,8 @@
    "pmos": {
     "package": "device-planet-geminipda",
     "category": "archived",
+    "image": null,
+    "dt_compatible": [],
     "notes": "Downstream kernel only"
    },
    "halium": {
@@ -707,6 +739,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "pmaports has linux-postmarketos-mediatek-mt6771 (SoC kernel), no device package"
    },
    "halium": {
@@ -748,6 +782,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "No fxtec-pro1 device in pmaports now; linux-postmarketos-qcom-msm8998 exists"
    },
    "halium": {
@@ -789,6 +825,8 @@
    "pmos": {
     "package": "device-fxtec-qx1050",
     "category": "archived",
+    "image": null,
+    "dt_compatible": [],
     "notes": "dtb qcom/sm6115-fxtec-pro1x"
    },
    "halium": {
@@ -831,6 +869,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "pmOS wiki has a page (generic MT6789, untested); no device package in pmaports"
    },
    "halium": {
@@ -872,6 +912,8 @@
    "pmos": {
     "package": "device-pine64-pinephone",
     "category": "testing",
+    "image": "pine64-pinephone",
+    "dt_compatible": [],
     "notes": "dtb allwinner/sun50i-a64-pinephone-1.1/1.2; Braveheart/1.0 too; 3 GB Convergence edition exists"
    },
    "halium": {
@@ -913,6 +955,8 @@
    "pmos": {
     "package": "device-pine64-pinephonepro",
     "category": "community",
+    "image": "pine64-pinephonepro",
+    "dt_compatible": [],
     "notes": "dtb rockchip/rk3399-pinephone-pro"
    },
    "halium": {
@@ -953,6 +997,8 @@
    "pmos": {
     "package": "device-purism-librem5",
     "category": "community",
+    "image": "purism-librem5",
+    "dt_compatible": [],
     "notes": "dtbs imx8mq-librem5-r2/r3/r4"
    },
    "halium": {
@@ -993,6 +1039,8 @@
    "pmos": {
     "package": "device-purism-librem5",
     "category": "community",
+    "image": "purism-librem5",
+    "dt_compatible": [],
     "notes": "Same board family (r4); same package as Librem 5"
    },
    "halium": {
@@ -1033,6 +1081,8 @@
    "pmos": {
     "package": "device-oneplus-enchilada",
     "category": "community",
+    "image": "oneplus-enchilada",
+    "dt_compatible": [],
     "notes": "dtb qcom/sdm845-oneplus-enchilada"
    },
    "halium": {
@@ -1076,6 +1126,8 @@
    "pmos": {
     "package": "device-oneplus-fajita",
     "category": "community",
+    "image": "oneplus-fajita",
+    "dt_compatible": [],
     "notes": "dtb qcom/sdm845-oneplus-fajita"
    },
    "halium": {
@@ -1119,6 +1171,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "No billie device package in pmaports; linux-postmarketos-qcom-sm6350 SoC kernel exists"
    },
    "halium": {
@@ -1157,6 +1211,8 @@
    "pmos": {
     "package": "device-oneplus-billie2",
     "category": "testing",
+    "image": "oneplus-billie2",
+    "dt_compatible": [],
     "notes": "dtb sm4250-oneplus-billie2; downstream variant archived"
    },
    "halium": {
@@ -1197,6 +1253,8 @@
    "pmos": {
     "package": "device-xiaomi-beryllium",
     "category": "community",
+    "image": "xiaomi-beryllium",
+    "dt_compatible": [],
     "notes": "Tianma and EBBG panel variants"
    },
    "halium": {
@@ -1240,6 +1298,8 @@
    "pmos": {
     "package": "device-shift-axolotl",
     "category": "community",
+    "image": "shift-axolotl",
+    "dt_compatible": [],
     "notes": "dtb qcom/sdm845-shift-axolotl"
    },
    "halium": {
@@ -1283,6 +1343,8 @@
    "pmos": {
     "package": "device-fairphone-fp2",
     "category": "testing",
+    "image": "fairphone-fp2",
+    "dt_compatible": [],
     "notes": "dtb qcom-msm8974pro-fairphone-fp2; downstream variant archived"
    },
    "halium": {
@@ -1326,6 +1388,10 @@
    "pmos": {
     "package": "device-fairphone-fp4",
     "category": "community",
+    "image": "fairphone-fp4",
+    "dt_compatible": [
+     "fairphone,fp4"
+    ],
     "notes": "dtb qcom/sm7225-fairphone-fp4"
    },
    "halium": {
@@ -1370,6 +1436,8 @@
    "pmos": {
     "package": "device-fairphone-fp5",
     "category": "testing",
+    "image": "fairphone-fp5",
+    "dt_compatible": [],
     "notes": "dtb qcom/qcm6490-fairphone-fp5"
    },
    "halium": {
@@ -1414,6 +1482,8 @@
    "pmos": {
     "package": "device-fairphone-fp6",
     "category": "testing",
+    "image": "fairphone-fp6",
+    "dt_compatible": [],
     "notes": "dtb qcom/milos-fairphone-fp6; very new, mainline GPU status unverified"
    },
    "halium": {
@@ -1454,6 +1524,8 @@
    "pmos": {
     "package": "device-google-sargo",
     "category": "community",
+    "image": "google-sargo",
+    "dt_compatible": [],
     "notes": "dtb qcom/sdm670-google-sargo"
    },
    "halium": {
@@ -1497,6 +1569,8 @@
    "pmos": {
     "package": "device-google-bonito",
     "category": "community",
+    "image": "google-bonito",
+    "dt_compatible": [],
     "notes": "deviceinfo has no dtb entry; same SoC kernel as sargo"
    },
    "halium": {
@@ -1540,6 +1614,8 @@
    "pmos": {
     "package": "device-lg-hammerhead",
     "category": "testing",
+    "image": "lg-hammerhead",
+    "dt_compatible": [],
     "notes": "dtb qcom-msm8974-lge-nexus5-hammerhead"
    },
    "halium": {
@@ -1582,6 +1658,8 @@
    "pmos": {
     "package": "device-lg-judyln",
     "category": "testing",
+    "image": "lg-judyln",
+    "dt_compatible": [],
     "notes": "dtb qcom/sdm845-lg-judyln; 4/6 GB; has dedicated Google Assistant key on the left"
    },
    "halium": {
@@ -1624,6 +1702,8 @@
    "pmos": {
     "package": "device-sony-pioneer",
     "category": "testing",
+    "image": "sony-pioneer",
+    "dt_compatible": [],
     "notes": "dtb qcom/sdm630-sony-xperia-nile-pioneer"
    },
    "halium": {
@@ -1667,6 +1747,8 @@
    "pmos": {
     "package": "device-xiaomi-miatoll",
     "category": "testing",
+    "image": "xiaomi-miatoll",
+    "dt_compatible": [],
     "notes": "Single package covers Note 9 Pro / Note 9S (and miatoll family); brief expected qcom-sm7125 generic, pmaports has a dedicated package on top of the qcom-sm7125 SoC package"
    },
    "halium": {
@@ -1709,6 +1791,8 @@
    "pmos": {
     "package": "device-xiaomi-miatoll",
     "category": "testing",
+    "image": "xiaomi-miatoll",
+    "dt_compatible": [],
     "notes": "Same package as Note 9 Pro"
    },
    "halium": {
@@ -1749,9 +1833,14 @@
    "has_modem": true,
    "cameras_mainline": "unknown",
    "pmos": {
-    "package": "device-samsung-a3",
-    "category": "archived",
-    "notes": "dtb qcom/msm8916-samsung-a3u-eur; generic base qcom-msm8916 (testing)"
+    "package": "device-qcom-msm8916",
+    "category": "testing",
+    "image": "qcom-msm8916",
+    "dt_compatible": [
+     "samsung,a3u-eur",
+     "qcom,msm8916"
+    ],
+    "notes": "Generic SoC image; dts qcom/msm8916-samsung-a3u-eur.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-samsung-a3 (not buildable)."
    },
    "halium": {
     "available": false,
@@ -1789,9 +1878,14 @@
    "has_modem": true,
    "cameras_mainline": "unknown",
    "pmos": {
-    "package": "device-samsung-a5",
-    "category": "archived",
-    "notes": "dtb qcom/msm8916-samsung-a5u-eur; generic base qcom-msm8916"
+    "package": "device-qcom-msm8916",
+    "category": "testing",
+    "image": "qcom-msm8916",
+    "dt_compatible": [
+     "samsung,a5u-eur",
+     "qcom,msm8916"
+    ],
+    "notes": "Generic SoC image; dts qcom/msm8916-samsung-a5u-eur.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-samsung-a5 (not buildable)."
    },
    "halium": {
     "available": false,
@@ -1829,9 +1923,14 @@
    "has_modem": true,
    "cameras_mainline": "unknown",
    "pmos": {
-    "package": "device-samsung-j5",
-    "category": "archived",
-    "notes": "dtb qcom/msm8916-samsung-j5; generic base qcom-msm8916"
+    "package": "device-qcom-msm8916",
+    "category": "testing",
+    "image": "qcom-msm8916",
+    "dt_compatible": [
+     "samsung,j5",
+     "qcom,msm8916"
+    ],
+    "notes": "Generic SoC image; dts qcom/msm8916-samsung-j5.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-samsung-j5 (not buildable)."
    },
    "halium": {
     "available": false,
@@ -1851,7 +1950,7 @@
    "vendor": "Samsung",
    "family": "B",
    "soc": "Qualcomm MSM8916",
-   "arch": "armv7",
+   "arch": "aarch64",
    "gpu": "Adreno 306",
    "gpu_driver": "freedreno",
    "ram_mb": 1536,
@@ -1869,9 +1968,14 @@
    "has_modem": true,
    "cameras_mainline": "unknown",
    "pmos": {
-    "package": "device-samsung-grandmax",
-    "category": "archived",
-    "notes": "dtb qcom-msm8916-samsung-grandmax (32-bit)"
+    "package": "device-qcom-msm8916",
+    "category": "testing",
+    "image": "qcom-msm8916",
+    "dt_compatible": [
+     "samsung,grandmax",
+     "qcom,msm8916"
+    ],
+    "notes": "Generic SoC image; dts qcom/msm8916-samsung-grandmax.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-samsung-grandmax (not buildable). The archived port was armv7 userspace; the generic image is aarch64, so the bootloader (lk2nd) must boot a 64-bit kernel: verify."
    },
    "halium": {
     "available": false,
@@ -1879,7 +1983,7 @@
    },
    "tier_guess": "lite",
    "status": "planned",
-   "confidence": "medium",
+   "confidence": "low",
    "notes": "pmaports build is 32-bit armv7 userspace on a 64-bit SoC.",
    "sources": [
     "pmaports device/*/device-samsung-grandmax/deviceinfo (checkout 2026-12-02)"
@@ -1909,9 +2013,14 @@
    "has_modem": true,
    "cameras_mainline": "unknown",
    "pmos": {
-    "package": "device-wileyfox-crackling",
-    "category": "archived",
-    "notes": "dtb qcom/msm8916-longcheer-l8150; generic base qcom-msm8916"
+    "package": "device-qcom-msm8916",
+    "category": "testing",
+    "image": "qcom-msm8916",
+    "dt_compatible": [
+     "longcheer,l8150",
+     "qcom,msm8916"
+    ],
+    "notes": "Generic SoC image; dts qcom/msm8916-longcheer-l8150.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-wileyfox-crackling (not buildable)."
    },
    "halium": {
     "available": false,
@@ -1949,9 +2058,14 @@
    "has_modem": true,
    "cameras_mainline": "unknown",
    "pmos": {
-    "package": "device-bq-paella",
-    "category": "archived",
-    "notes": "dtb qcom/msm8916-longcheer-l8910; generic base qcom-msm8916"
+    "package": "device-qcom-msm8916",
+    "category": "testing",
+    "image": "qcom-msm8916",
+    "dt_compatible": [
+     "longcheer,l8910",
+     "qcom,msm8916"
+    ],
+    "notes": "Generic SoC image; dts qcom/msm8916-longcheer-l8910.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-bq-paella (not buildable)."
    },
    "halium": {
     "available": false,
@@ -1989,9 +2103,14 @@
    "has_modem": true,
    "cameras_mainline": "unknown",
    "pmos": {
-    "package": "device-xiaomi-wt88047",
-    "category": "archived",
-    "notes": "dtb qcom/msm8916-wingtech-wt88047; generic base qcom-msm8916"
+    "package": "device-qcom-msm8916",
+    "category": "testing",
+    "image": "qcom-msm8916",
+    "dt_compatible": [
+     "wingtech,wt88047",
+     "qcom,msm8916"
+    ],
+    "notes": "Generic SoC image; dts qcom/msm8916-wingtech-wt88047.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-xiaomi-wt88047 (not buildable)."
    },
    "halium": {
     "available": false,
@@ -2029,9 +2148,14 @@
    "has_modem": true,
    "cameras_mainline": "unknown",
    "pmos": {
-    "package": "device-motorola-harpia",
-    "category": "archived",
-    "notes": "dtb qcom/msm8916-motorola-harpia; generic base qcom-msm8916"
+    "package": "device-qcom-msm8916",
+    "category": "testing",
+    "image": "qcom-msm8916",
+    "dt_compatible": [
+     "motorola,harpia",
+     "qcom,msm8916"
+    ],
+    "notes": "Generic SoC image; dts qcom/msm8916-motorola-harpia.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-motorola-harpia (not buildable)."
    },
    "halium": {
     "available": false,
@@ -2069,9 +2193,14 @@
    "has_modem": true,
    "cameras_mainline": "unknown",
    "pmos": {
-    "package": "device-alcatel-idol3",
-    "category": "archived",
-    "notes": "dtb qcom/msm8939-alcatel-idol3; 4.7in variant is idol347 (msm8916, 720x1280)"
+    "package": "device-qcom-msm8916",
+    "category": "testing",
+    "image": "qcom-msm8916",
+    "dt_compatible": [
+     "alcatel,idol3",
+     "qcom,msm8939"
+    ],
+    "notes": "Generic SoC image; dts qcom/msm8939-alcatel-idol3.dts verified in msm8916-mainline/linux v6.12.1-msm8916 (pmaports linux-postmarketos-qcom-msm8916). Previously mapped to the archived per-phone package device-alcatel-idol3 (not buildable)."
    },
    "halium": {
     "available": false,
@@ -2109,9 +2238,14 @@
    "has_modem": true,
    "cameras_mainline": "unknown",
    "pmos": {
-    "package": "device-xiaomi-tissot",
-    "category": "archived",
-    "notes": "dtb qcom/msm8953-xiaomi-tissot; generic base qcom-msm8953 (community)"
+    "package": "device-qcom-msm8953",
+    "category": "community",
+    "image": "qcom-msm8953",
+    "dt_compatible": [
+     "xiaomi,tissot",
+     "qcom,msm8953"
+    ],
+    "notes": "Generic SoC image; dts qcom/msm8953-xiaomi-tissot.dts verified in msm8953-mainline/linux v7.1.3-r0 (pmaports linux-postmarketos-qcom-msm8953). Previously mapped to the archived per-phone package device-xiaomi-tissot (not buildable)."
    },
    "halium": {
     "available": false,
@@ -2149,9 +2283,14 @@
    "has_modem": true,
    "cameras_mainline": "unknown",
    "pmos": {
-    "package": "device-xiaomi-vince",
-    "category": "archived",
-    "notes": "dtb qcom/msm8953-xiaomi-vince; generic base qcom-msm8953"
+    "package": "device-qcom-msm8953",
+    "category": "community",
+    "image": "qcom-msm8953",
+    "dt_compatible": [
+     "xiaomi,vince",
+     "qcom,msm8953"
+    ],
+    "notes": "Generic SoC image; dts qcom/msm8953-xiaomi-vince.dts verified in msm8953-mainline/linux v7.1.3-r0 (pmaports linux-postmarketos-qcom-msm8953). Previously mapped to the archived per-phone package device-xiaomi-vince (not buildable)."
    },
    "halium": {
     "available": false,
@@ -2189,9 +2328,14 @@
    "has_modem": true,
    "cameras_mainline": "unknown",
    "pmos": {
-    "package": "device-xiaomi-mido",
-    "category": "archived",
-    "notes": "dtb qcom/msm8953-xiaomi-mido; generic base qcom-msm8953"
+    "package": "device-qcom-msm8953",
+    "category": "community",
+    "image": "qcom-msm8953",
+    "dt_compatible": [
+     "xiaomi,mido",
+     "qcom,msm8953"
+    ],
+    "notes": "Generic SoC image; dts qcom/msm8953-xiaomi-mido.dts verified in msm8953-mainline/linux v7.1.3-r0 (pmaports linux-postmarketos-qcom-msm8953). Previously mapped to the archived per-phone package device-xiaomi-mido (not buildable)."
    },
    "halium": {
     "available": false,
@@ -2229,9 +2373,14 @@
    "has_modem": true,
    "cameras_mainline": "unknown",
    "pmos": {
-    "package": null,
-    "category": "none",
-    "notes": "No device package; firmware-qcom-msm8953 carries potter GPU/wlan firmware, so a generic qcom-msm8953 dtb may exist (unverified)"
+    "package": "device-qcom-msm8953",
+    "category": "community",
+    "image": "qcom-msm8953",
+    "dt_compatible": [
+     "motorola,potter",
+     "qcom,msm8953"
+    ],
+    "notes": "Generic SoC image; dts qcom/msm8953-motorola-potter.dts verified in msm8953-mainline/linux v7.1.3-r0 (pmaports linux-postmarketos-qcom-msm8953)."
    },
    "halium": {
     "available": false,
@@ -2239,9 +2388,11 @@
    },
    "tier_guess": "lite",
    "status": "planned",
-   "confidence": "low",
-   "notes": "Verify mainline dtb in linux-postmarketos-qcom-msm8953 before building.",
-   "sources": []
+   "confidence": "medium",
+   "notes": "Moto G5 Plus. msm8953-motorola-potter.dts verified in the msm8953 kernel, so it builds from the generic image; hardware support beyond display/touch unverified.",
+   "sources": [
+    "https://github.com/msm8953-mainline/linux (v7.1.3-r0, arch/arm64/boot/dts/qcom/msm8953-motorola-potter.dts)"
+   ]
   },
   {
    "id": "motorola-sanders",
@@ -2269,7 +2420,9 @@
    "pmos": {
     "package": null,
     "category": "none",
-    "notes": "No device package or firmware found in pmaports"
+    "image": null,
+    "dt_compatible": [],
+    "notes": "No sanders dts in msm8953-mainline/linux v7.1.3-r0 (the Moto G5 Plus potter has one), no device package; no image."
    },
    "halium": {
     "available": false,
@@ -2278,7 +2431,7 @@
    "tier_guess": "lite",
    "status": "planned",
    "confidence": "low",
-   "notes": "Mainline support unverified; may reduce to family D.",
+   "notes": "Mainline support unverified; may reduce to family D. No image: no mainline dts.",
    "sources": []
   },
   {
@@ -2307,7 +2460,12 @@
    "pmos": {
     "package": "device-qcom-sm7150",
     "category": "community",
-    "notes": "generic SoC image; firmware-xiaomi-surya in pmaports community"
+    "image": "qcom-sm7150",
+    "dt_compatible": [
+     "xiaomi,surya",
+     "qcom,sm7150"
+    ],
+    "notes": "Generic SoC image; dts qcom/sm7150-xiaomi-surya-huaxing and -tianma (two panel variants).dts verified in sm7150-mainline/linux v7.1_rc3 (pmaports linux-postmarketos-qcom-sm7150)."
    },
    "halium": {
     "available": true,
@@ -2349,7 +2507,9 @@
    "pmos": {
     "package": "device-qcom-sm7150",
     "category": "community",
-    "notes": "India variant (karna) of the same board family as surya; whether a karna dtb exists is unverified"
+    "image": null,
+    "dt_compatible": [],
+    "notes": "No karna dts in sm7150-mainline/linux v7.1_rc3 (only surya-huaxing, surya-tianma, sweet, ...), so no image until a dts exists upstream; the device-qcom-sm7150 package is the intended base."
    },
    "halium": {
     "available": null,
@@ -2358,7 +2518,7 @@
    "tier_guess": "full",
    "status": "planned",
    "confidence": "low",
-   "notes": "Assumed near-identical to Poco X3 NFC.",
+   "notes": "Assumed near-identical to Poco X3 NFC. No image: no mainline dts.",
    "sources": []
   },
   {
@@ -2387,6 +2547,8 @@
    "pmos": {
     "package": "device-xiaomi-polaris",
     "category": "archived",
+    "image": null,
+    "dt_compatible": [],
     "notes": "dtb qcom/sdm845-xiaomi-polaris"
    },
    "halium": {
@@ -2429,6 +2591,8 @@
    "pmos": {
     "package": "device-xiaomi-lancelot",
     "category": "archived",
+    "image": null,
+    "dt_compatible": [],
     "notes": "dtb mediatek/mt6769t-xiaomi-lancelot-tianma-ti"
    },
    "halium": {
@@ -2472,6 +2636,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "No pmaports package found (not even a lancelot sibling)"
    },
    "halium": {
@@ -2510,6 +2676,8 @@
    "pmos": {
     "package": "device-xiaomi-merlin",
     "category": "archived",
+    "image": null,
+    "dt_compatible": [],
     "notes": "dtb mediatek/mt6768"
    },
    "halium": {
@@ -2553,6 +2721,8 @@
    "pmos": {
     "package": "device-samsung-klte",
     "category": "archived",
+    "image": null,
+    "dt_compatible": [],
     "notes": "downstream and mainline-ish variants"
    },
    "halium": {
@@ -2596,6 +2766,8 @@
    "pmos": {
     "package": "device-bq-vegetahd",
     "category": "archived",
+    "image": null,
+    "dt_compatible": [],
     "notes": "Downstream only"
    },
    "halium": {
@@ -2638,6 +2810,8 @@
    "pmos": {
     "package": "device-sony-suzu",
     "category": "archived",
+    "image": null,
+    "dt_compatible": [],
     "notes": "Downstream; generic qcom-msm8956 (testing) exists and may cover it"
    },
    "halium": {
@@ -2681,6 +2855,8 @@
    "pmos": {
     "package": "device-meizu-turbo",
     "category": "archived",
+    "image": null,
+    "dt_compatible": [],
     "notes": "Downstream"
    },
    "halium": {
@@ -2723,6 +2899,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "No pmaports package"
    },
    "halium": {
@@ -2765,6 +2943,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "No pmaports package"
    },
    "halium": {
@@ -2806,6 +2986,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "No pmaports package"
    },
    "halium": {
@@ -2847,6 +3029,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "No pmaports package"
    },
    "halium": {
@@ -2888,6 +3072,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "No pmaports package"
    },
    "halium": {
@@ -2929,6 +3115,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "No pmaports package"
    },
    "halium": {
@@ -2969,6 +3157,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "No pmaports package"
    },
    "halium": {
@@ -3009,6 +3199,8 @@
    "pmos": {
     "package": "device-nokia-n900",
     "category": "community",
+    "image": null,
+    "dt_compatible": [],
     "notes": "Mainline kernel works; landscape resistive screen"
    },
    "halium": {
@@ -3049,6 +3241,8 @@
    "pmos": {
     "package": "device-nokia-n9",
     "category": "archived",
+    "image": null,
+    "dt_compatible": [],
     "notes": "Downstream"
    },
    "halium": {
@@ -3089,6 +3283,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "No pmaports package"
    },
    "halium": {
@@ -3127,6 +3323,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "No pmaports package"
    },
    "halium": {
@@ -3165,6 +3363,8 @@
    "pmos": {
     "package": null,
     "category": "none",
+    "image": null,
+    "dt_compatible": [],
     "notes": "No pmaports package"
    },
    "halium": {
@@ -3203,6 +3403,8 @@
    "pmos": {
     "package": "device-apple-d22",
     "category": "archived",
+    "image": null,
+    "dt_compatible": [],
     "notes": "Experimental, no GPU/modem"
    },
    "halium": {
@@ -3243,6 +3445,8 @@
    "pmos": {
     "package": "device-apple-iphone7",
     "category": "archived",
+    "image": null,
+    "dt_compatible": [],
     "notes": "Experimental, no GPU/modem"
    },
    "halium": {

@@ -1,0 +1,19 @@
+{
+    "name": "lg-hammerhead",
+    "displayName": "LG Nexus 5",
+    "tier": "lite",
+    "physicalWidth": 1080,
+    "physicalHeight": 1920,
+    "scale": 2.75,
+    "logicalWidth": 393,
+    "logicalHeight": 698,
+    "outputScale": 3,
+    "cornerRadius": 0,
+    "cutout": { "shape": "none", "x": 0, "y": 0, "width": 0, "height": 0 },
+    "statusBarHeight": 44,
+    "volumeKeysSide": "right",
+    "volumeKeysCenterY": 193,
+    "homeIndicatorHeight": 21,
+    "notes": "Generated from packaging/devices/devices.yaml by scripts/devices-profiles.py. Estimated, verify on hardware: scale 2.75 from 445 dpi (dpi/160); volume key position; corner radius.",
+    "generated": ["name", "displayName", "tier", "physicalWidth", "physicalHeight", "scale", "logicalWidth", "logicalHeight", "outputScale", "cornerRadius", "cutout", "statusBarHeight", "volumeKeysSide", "volumeKeysCenterY", "homeIndicatorHeight", "notes"]
+}
