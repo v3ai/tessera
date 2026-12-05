@@ -32,6 +32,17 @@ if [ ! -d "$aports/.git" ]; then
     git clone --depth=1 --branch "$branch" https://gitlab.postmarketos.org/postmarketOS/pmaports.git "$aports"
 fi
 
+# A work folder without a `version` file is taken for one from an old pmbootstrap that needs
+# migrating, which pmbootstrap refuses ("Your work folder version needs to be migrated (from
+# version  to 8)"). `pmbootstrap init` writes it; this script replaces init and has just created
+# the folder (cache_git above; CI also adds config_abuild and caches), so write it here, with the
+# layout version of the pmbootstrap that was installed.
+if [ ! -e "$work/version" ]; then
+    wv=$(sed -n 's/^work_version = \([0-9][0-9]*\).*/\1/p' "$src/pmb/config/__init__.py")
+    [ -n "$wv" ] || { echo "setup-pmbootstrap: cannot read work_version from $src/pmb/config/__init__.py" >&2; exit 1; }
+    echo "$wv" > "$work/version"
+fi
+
 mkdir -p "$HOME/.config"
 cat > "$HOME/.config/pmbootstrap_v3.cfg" <<EOF
 [pmbootstrap]

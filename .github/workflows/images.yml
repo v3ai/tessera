@@ -109,6 +109,23 @@ jobs:
       - name: Build packages (native aarch64, runs check() = ctest)
         run: packaging/pmos/build-local.sh
 
+      - name: Show the pmbootstrap log on failure
+        # pmbootstrap prints only "Couldn't build ...": the compiler or test output is in its
+        # log.txt, which goes away with the runner.
+        if: failure()
+        run: |
+          log="$HOME/.local/var/pmbootstrap/log.txt"
+          sudo cp "$log" "$RUNNER_TEMP/pmbootstrap-log.txt" 2>/dev/null && sudo chmod 644 "$RUNNER_TEMP/pmbootstrap-log.txt" || true
+          sudo tail -n 300 "$log" || true
+
+      - name: Keep the pmbootstrap log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-packages
+          path: ${{ runner.temp }}/pmbootstrap-log.txt
+          if-no-files-found: ignore
+
       - name: Bundle packages and signing key for the image jobs
         run: |
           set -eu

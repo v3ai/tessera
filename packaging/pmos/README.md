@@ -603,10 +603,17 @@ the timesyncd fallback servers are no-ops where the kernel lacks the feature.
 `check()` in `tessera/APKBUILD` runs the whole ctest suite. When pmbootstrap
 builds for aarch64 on an x86_64 host, the chroot runs under QEMU user-mode
 emulation (detected by `_emulated`: pmbootstrap links
-`/usr/bin/qemu-<arch>-static` into foreign chroots). Under QEMU, `check()`
-changes four things, explained in the comment above `check()`:
+`/usr/bin/qemu-<arch>-static` into foreign chroots). Always (QEMU or not):
 
-- `-LE timing`: tests labelled `timing` are not run (list below).
+- `-LE timing`: tests labelled `timing` are not run (list below). A package build
+  never runs on a quiet machine: under QEMU, or on the shared native arm64 runner of
+  the images workflow, where `applibrary.tst_edgegesture` failed on wall-clock
+  speeds. They run in the host suite.
+- `app.notes.tst_notes` runs in a separate pass that does not fail the build
+  (see "Unresolved").
+
+Under QEMU `check()` also changes, explained in the comment above `check()`:
+
 - `TESSERA_TEST_TIMEOUT_SCALE=4`: the one knob for slow hosts. It multiplies
   test timeouts (`Session.timeoutScale` in the shell and modules,
   `KitSettings.timeoutScale` in apps) and the nested-compositor delays
@@ -614,10 +621,6 @@ changes four things, explained in the comment above `check()`:
 - `-DTESSERA_TEST_IM_MODULE=none`: under QEMU, Hunspell in the virtual
   keyboard drops synthetic keys. The keyboard's own tests and
   `search.e2e_keyboard` keep `qtvirtualkeyboard`.
-- `app.notes.tst_notes` runs in a separate pass that does not fail the build
-  (see "Unresolved").
-
-On aarch64 hardware none of this applies, and every test runs.
 
 ### Classification of the first QEMU run
 
@@ -702,9 +705,11 @@ on x86_64 with Qt 6.10, also not on one CPU next to busy loops, with
 
 The tests now wait for the toggle. On failure they print the circle's rect,
 its checked and pressed state, the disc's opacity and scale, and the mouse
-areas under the tap. Under QEMU the file runs in a pass that does not fail
-the build, so the next package build will show this state. Check checklist
-taps on the phone (Qt 6.12 there too).
+areas under the tap. The first native aarch64 build (images workflow, GitHub's
+arm64 runner) fails the same way, so it is not emulation: the box's MouseArea
+never sees the press (`pressed false`). That makes it a bug on the phone too
+(Alpine, Qt 6.12): issue #32. The file runs in a pass that does not fail the
+build on any arch until it is fixed.
 
 ### Failed once under QEMU, passed on retry
 

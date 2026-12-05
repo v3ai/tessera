@@ -95,6 +95,17 @@ echo "staged $rev as tessera-$ver.tar.gz in $tmp"
 # shellcheck disable=SC2086
 $pmb -y checksum $pkgs
 [ "$build" -eq 1 ] || exit 0
+# The chroots' /etc/apk/keys is work/config_apk_keys. pmbootstrap copies the signing key's public
+# half there only when it generates the key itself; with a key it was given (CI signs with the
+# Vera release key, config_abuild/abuild.conf already present) abuild's index step then rejects
+# every apk it just built ("UNTRUSTED signature ... Failed to create index"). Trust every public
+# key in config_abuild, whichever made it.
+work="$($pmb config work)"
+for pub in "$work"/config_abuild/*.pub; do
+    [ -e "$pub" ] || continue
+    sudo mkdir -p "$work/config_apk_keys"
+    sudo cp "$pub" "$work/config_apk_keys/"
+done
 # libcamera first (tessera builds against libcamera-dev); not forced, see the top.
 lcforce=""
 if [ "${TESSERA_LIBCAMERA_FORCE:-0}" = 1 ]; then lcforce="--force"; fi
