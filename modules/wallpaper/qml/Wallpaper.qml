@@ -21,8 +21,9 @@ Item {
     property string wallpaperId: variant === "lock" ? WallpaperStore.lockId : WallpaperStore.homeId
     // Appearance; follows the system setting.
     property bool dark: ShellState.darkMode
-    // Tilt parallax (accelerometer, off under reduceMotion). Thumbnails turn it off.
-    property bool parallax: true
+    // Tilt parallax (accelerometer, off under reduceMotion). Thumbnails turn it off. Follows the
+    // display.parallax setting (a performance-tier default) and needs an accelerometer.
+    property bool parallax: LiveSettings.parallax && DeviceCapabilities.hasAccelerometer
     // 0..1 black veil. Home: max(folder/app library 0.35, search 0.3 * shown).
     property real dim: variant === "home" ? autoDim : 0
     // 1.0 = rest; >1 zooms. Home: +0.1 while an app is in front, and from +0.1

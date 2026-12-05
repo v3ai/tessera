@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "model_opencv.h"
 
+#include "cputopology.h"
+
 #include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QFile>
@@ -58,13 +60,16 @@ QList<float> patch(const cv::Mat &grey, const cv::Rect &r)
 
 void pinToBigCores()
 {
-    // FP4: CPUs 6-7 are the A77-class cores (policy6). Fall back silently elsewhere.
-    if (sysconf(_SC_NPROCESSORS_CONF) < 8)
+    // The faster clusters from cpufreq (core CpuTopology, the same probe as the shell's
+    // DeviceCapabilities). One cluster, or no cpufreq: leave scheduling to the kernel.
+    const QList<int> big = CpuTopology::bigCores(CpuTopology::probe());
+    if (big.isEmpty())
         return;
     cpu_set_t set;
     CPU_ZERO(&set);
-    CPU_SET(6, &set);
-    CPU_SET(7, &set);
+    for (int cpu : big)
+        if (cpu >= 0 && cpu < CPU_SETSIZE)
+            CPU_SET(cpu, &set);
     sched_setaffinity(0, sizeof(set), &set);
 }
 } // namespace

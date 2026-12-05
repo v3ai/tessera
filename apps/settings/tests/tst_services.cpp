@@ -459,12 +459,30 @@ private Q_SLOTS:
     {
         qputenv("TESSERA_MOCK", "1");
         SystemInfo s;
-        QCOMPARE(s.model(), QString("Fairphone 4"));
+        QCOMPARE(s.model(), QString("Reference Phone"));
         QCOMPARE(s.formatBytes(83500000000LL), QString("83.5 GB"));
         QCOMPARE(s.formatBytes(128000000000LL), QString("128 GB"));
         QCOMPARE(s.formatBytes(420000000), QString("420 MB"));
         QVERIFY(s.batteryPresent());
         QVERIFY(s.now().isValid());
+    }
+
+    // The model row: the shell's device profile, then the board's own name, never a fixed phone.
+    void modelNameFallbacks()
+    {
+        const QString host = QStringLiteral("host");
+        QCOMPARE(SystemInfo::modelName(QStringLiteral("Profile Phone"), QStringLiteral("DT Model"), QStringLiteral("DMI"), host),
+                 QStringLiteral("Profile Phone"));
+        QCOMPARE(SystemInfo::modelName(QString(), QStringLiteral("Vendor Board Rev 2") + QChar(0), QStringLiteral("DMI"), host),
+                 QStringLiteral("Vendor Board Rev 2"));
+        QCOMPARE(SystemInfo::modelName(QStringLiteral("  "), QString(QChar(0)), QStringLiteral("Laptop 13\n"), host),
+                 QStringLiteral("Laptop 13"));
+        QCOMPARE(SystemInfo::modelName(QString(), QString(), QString(), host), host);
+        qputenv("TESSERA_MOCK", "1");
+        qputenv("TESSERA_DEVICE_MODEL", "Profile Phone");
+        SystemInfo s;
+        QCOMPARE(s.model(), QStringLiteral("Profile Phone"));
+        qunsetenv("TESSERA_DEVICE_MODEL");
     }
 
     // ---- App catalog and per-app notification preferences

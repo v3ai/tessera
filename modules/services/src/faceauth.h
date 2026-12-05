@@ -160,7 +160,9 @@ public:
     // What to ask the engine when the phone locks (it starts the daemon): nothing unless the user
     // turned face unlock on; GetInfo while nothing is known yet; Prepare when enrolled.
     enum EngineAction { EngineNothing, EngineGetInfo, EnginePrepare };
-    static EngineAction wakeAction(bool enabled, bool haveInfo, bool enrolled);
+    // prewarm = face.prewarm (LiveSettings, a performance-tier default): off, the engine is not
+    // prepared at lock and starts with the first scan instead (less memory and CPU while locked).
+    static EngineAction wakeAction(bool enabled, bool haveInfo, bool enrolled, bool prewarm = true);
 
     // Enrolment (AuthService). The callback gets the session id (0 = refused, error says why:
     // "unavailable" | "busy" | "notEnrolled" | "engine").

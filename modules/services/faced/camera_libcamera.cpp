@@ -128,14 +128,19 @@ void LibcameraSource::probe()
         }
     }
     if (!chosen && m_settings.id.isEmpty()) {
-        // The FP4's legacy sensor driver may report no location: the front sensor is the imx576.
+        // No camera says it faces the user (some sensor drivers report no location, e.g. the FP4's):
+        // take the smallest pixel array among the cameras that do not face the back. Front sensors
+        // are the small ones on every phone we know; settings.id overrides a wrong guess.
+        quint64 best = 0;
         for (const std::shared_ptr<Camera> &cam : cm->cameras()) {
-            const auto model = cam->properties().get(properties::Model);
-            const QString id = QString::fromStdString(cam->id());
-            if ((model && QString::fromUtf8(model->data(), qsizetype(model->size())).contains(QLatin1String("imx576")))
-                || id.contains(QLatin1String("imx576"))) {
+            const auto loc = cam->properties().get(properties::Location);
+            if (loc && *loc == properties::LocationBack)
+                continue;
+            const auto px = cam->properties().get(properties::PixelArraySize);
+            const quint64 area = px ? quint64(px->width) * px->height : 0;
+            if (area > 0 && (best == 0 || area < best)) {
+                best = area;
                 chosen = cam;
-                break;
             }
         }
     }
