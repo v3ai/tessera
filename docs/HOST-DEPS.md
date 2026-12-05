@@ -10,7 +10,7 @@ Ubuntu 26.04; minimum Qt 6.8). Nothing is vendored or downloaded at build time.
 | `cmake`, `ninja-build`, `g++` (>= 13) | build |
 | `qt6-base-dev`, `qt6-declarative-dev` | Core, Gui, Qml, Quick, QuickTest, DBus |
 | `qt6-wayland-dev`, `qt6-wayland` | QtWaylandCompositor, wayland QPA for nested runs |
-| `qt6-svg-dev` | SVG icons |
+| `qt6-svg-dev`, `qt6-svg-plugins` | SVG icons (the plugin is the image format; without it every icon warns and tests fail) |
 | `qt6-shadertools-dev` | ShaderTools (blur / material shaders) |
 | `qt6-multimedia-dev`, `qml6-module-qtmultimedia` | camera, music, sounds |
 | `qt6-sensors-dev`, `qml6-module-qtsensors` | rotation, parallax, light / proximity |

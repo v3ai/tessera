@@ -34,7 +34,7 @@ jobs:
           apt-get install -y --no-install-recommends \
             ca-certificates git cmake ninja-build g++ ccache pkg-config \
             qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools \
-            qt6-wayland-dev qt6-wayland qt6-svg-dev \
+            qt6-wayland-dev qt6-wayland qt6-svg-dev qt6-svg-plugins qt6-qpa-plugins \
             qt6-shadertools-dev qt6-multimedia-dev qt6-sensors-dev \
             qt6-virtualkeyboard-dev qml6-module-qtquick-virtualkeyboard \
             qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-layouts \
@@ -52,5 +52,10 @@ jobs:
           restore-keys: ccache-
       - name: Build
         run: scripts/build.sh
+      # Tests run as an ordinary user, as on a developer machine and the phone: the setuid
+      # password helper (tessera-chauthtok) refuses root callers by design.
       - name: Test
-        run: scripts/test.sh
+        run: |
+          useradd -m ci
+          chown -R ci: "$GITHUB_WORKSPACE"
+          runuser -u ci -- env HOME=/home/ci scripts/test.sh
