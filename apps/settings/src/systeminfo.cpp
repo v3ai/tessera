@@ -2,6 +2,7 @@
 #include "systeminfo.h"
 
 #include "common.h"
+#include "kitdevice.h"
 
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -9,7 +10,9 @@
 #include <QDBusPendingReply>
 #include <QDBusPendingCall>
 #include <QDBusVariant>
+#include <QClipboard>
 #include <QDir>
+#include <QGuiApplication>
 #include <QRegularExpression>
 #include <QFile>
 #include <QHostInfo>
@@ -226,3 +229,23 @@ void SystemInfo::powerOff()
     QDBusConnection::systemBus().asyncCall(m);
 }
 
+
+QString SystemInfo::deviceReport() const
+{
+    QStringList lines;
+    lines << QStringLiteral("%1 %2").arg(productName(), veraVersion().isEmpty() ? QStringLiteral("(version unknown)") : veraVersion());
+    lines << QStringLiteral("Model: ") + m_model;
+    lines << QStringLiteral("Software: ") + (m_osName + QLatin1Char(' ') + m_osVersion).trimmed();
+    lines << QStringLiteral("Kernel: ") + m_kernel;
+    lines << KitDevice::instance()->report();
+    return lines.join(QLatin1Char('\n'));
+}
+
+bool SystemInfo::copyDeviceReport() const
+{
+    QClipboard *c = QGuiApplication::clipboard();
+    if (!c)
+        return false;
+    c->setText(deviceReport());
+    return true;
+}

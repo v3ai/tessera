@@ -68,7 +68,9 @@ if(TESSERA_BUILD_TESTS)
         add_test(NAME devices.census COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/devices-check.py")
         add_test(NAME devices.profiles COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/packaging/devices/tests/profiles_test.py")
         add_test(NAME devices.profiles_in_sync COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/devices-profiles.py" --check)
-        set_tests_properties(devices.census devices.profiles devices.profiles_in_sync PROPERTIES LABELS "devices" TIMEOUT 60)
+        # The tester issue form's device dropdown is generated from devices.yaml.
+        add_test(NAME devices.issue_template_in_sync COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/devices-issue-template.py" --check)
+        set_tests_properties(devices.census devices.profiles devices.profiles_in_sync devices.issue_template_in_sync PROPERTIES LABELS "devices" TIMEOUT 60)
     endif()
 endif()
 

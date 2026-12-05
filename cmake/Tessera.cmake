@@ -143,6 +143,19 @@ function(tessera_module name)
     endif()
 endfunction()
 
+# The environment of a QML test file: TESSERA_TEST_ENV, plus TESSERA_FAKE_CAPS from a line
+# "// TESSERA_FAKE_CAPS: camera=0,proximity=0" in the file, so a test can run as a phone without that
+# hardware (docs/DEVICE.md, "Missing hardware"). Result in the variable named by `out` (parent scope).
+function(tessera_qml_test_env out file)
+    set(env ${TESSERA_TEST_ENV})
+    file(STRINGS "${file}" caps_line REGEX "^// TESSERA_FAKE_CAPS: " LIMIT_COUNT 1)
+    if(caps_line)
+        string(REGEX REPLACE "^// TESSERA_FAKE_CAPS: *" "" caps "${caps_line}")
+        list(APPEND env "TESSERA_FAKE_CAPS=${caps}")
+    endif()
+    set(${out} "${env}" PARENT_SCOPE)
+endfunction()
+
 function(tessera_register_tests name target)
     set(src "${CMAKE_CURRENT_SOURCE_DIR}")
     file(GLOB qml_tests CONFIGURE_DEPENDS "${src}/tests/tst_*.qml")
@@ -150,11 +163,12 @@ function(tessera_register_tests name target)
         get_filename_component(tname "${t}" NAME_WE)
         add_test(NAME "${name}.${tname}"
                  COMMAND tessera-qmltest -input "${t}" -import "${TESSERA_QML_DIR}")
+        tessera_qml_test_env(_test_env "${t}")
         # The timeout is a hang guard, not a speed budget: the longest files (homescreen,
         # appswitcher, notifications) take 95-110 s on an idle host and more on a loaded one.
         set_tests_properties("${name}.${tname}" PROPERTIES
             LABELS "${name};qml"
-            ENVIRONMENT "${TESSERA_TEST_ENV}"
+            ENVIRONMENT "${_test_env}"
             FAIL_REGULAR_EXPRESSION "${TESSERA_TEST_FAIL_REGEX}"
             TIMEOUT 300)
     endforeach()

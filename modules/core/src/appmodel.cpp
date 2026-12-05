@@ -18,6 +18,8 @@
 #include <QFile>
 #include <QJSEngine>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLoggingCategory>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -682,6 +684,19 @@ QStringList AppModel::deviceEnvironment()
         if (!model.isEmpty())
             out << QStringLiteral("TESSERA_DEVICE_MODEL=") + model;
     }
+    // Facts for Settings > About > Device (a bug report names them): profile, why this tier, GPU, RAM, cores.
+    QJsonObject info{{QStringLiteral("profile"), session->deviceName()},
+                     {QStringLiteral("profileSource"), session->profileSource()},
+                     {QStringLiteral("tierReason"), caps->tierReason()},
+                     {QStringLiteral("gpu"), caps->gpuRenderer()},
+                     {QStringLiteral("gpuClass"), caps->gpuClass()},
+                     {QStringLiteral("ramMb"), caps->memoryMb()},
+                     {QStringLiteral("cpus"), caps->cpuCount()}};
+    QStringList big;
+    for (const QVariant &c : caps->bigCoresVariant())
+        big << QString::number(c.toInt());
+    info.insert(QStringLiteral("bigCores"), big.join(QLatin1Char(',')));
+    out << QStringLiteral("TESSERA_DEVICE_INFO=") + QString::fromUtf8(QJsonDocument(info).toJson(QJsonDocument::Compact));
     return out;
 }
 

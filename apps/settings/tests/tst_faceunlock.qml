@@ -498,6 +498,22 @@ TestCase {
         compare(AuthClient.enrolState, "idle")
     }
 
+    function test_faceKeepReadySwitchFollowsTierDefault() {
+        KitDevice.tier = "lite"
+        PrefsStore.remove("face.prewarm")
+        AuthClient.mockReset({ passcodeEnabled: true, faceEnrolled: true, faceEnabled: true })
+        start()
+        const p = openUnlocked()
+        verify(findChild(p, "facePrewarm").visible)
+        compare(sw(p, "facePrewarm").checked, false, "lite tier: off by default")
+        tapSwitch(p, "facePrewarm")
+        compare(PrefsStore.value("face.prewarm"), true)
+        tapSwitch(p, "facePrewarm")
+        compare(PrefsStore.value("face.prewarm"), false)
+        PrefsStore.remove("face.prewarm")
+        KitDevice.tier = "full"
+    }
+
     function test_faceResetAndRequireBlinkNeedsAToken() {
         AuthClient.mockReset({ passcodeEnabled: true, faceEnrolled: true, faceEnabled: true, requireBlink: true })
         start()

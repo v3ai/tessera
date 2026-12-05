@@ -67,6 +67,12 @@ public:
     Q_INVOKABLE bool setDeviceName(const QString &name);
     // "Vera Phone 2" -> "tessera-phone-2" (lower case, [a-z0-9-], at most 63 characters).
     static QString hostnameFor(const QString &name);
+    // Plain text for a bug report or tester feedback: product, version, model, OS, kernel and the
+    // device facts of Tessera.Kit's KitDevice (profile, tier and why, GPU, RAM, big cores, hardware).
+    // Never contains the serial number, IMEI or the phone's name.
+    Q_INVOKABLE QString deviceReport() const;
+    // Puts deviceReport() on the clipboard; true when there was a clipboard to put it on.
+    Q_INVOKABLE bool copyDeviceReport() const;
     // Shut Down: logind PowerOff (interactive). Mock: only records the request.
     Q_INVOKABLE void powerOff();
     bool powerOffRequested() const { return m_powerOff; }
