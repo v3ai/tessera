@@ -2,6 +2,14 @@
     "name": "jolla-c2",
     "displayName": "Jolla C2 Community Phone",
     "tier": "lite",
-    "notes": "Generated from packaging/devices/devices.yaml by scripts/devices-profiles.py. Estimated, verify on hardware: panel unknown: geometry left to the auto-derived DRM/EDID profile; corner radius unknown (omitted).",
-    "generated": ["name", "displayName", "tier", "notes"]
+    "physicalWidth": 720,
+    "physicalHeight": 1600,
+    "scale": 1.75,
+    "logicalWidth": 411,
+    "logicalHeight": 914,
+    "outputScale": 2,
+    "statusBarHeight": 44,
+    "homeIndicatorHeight": 21,
+    "notes": "Generated from packaging/devices/devices.yaml by scripts/devices-profiles.py. Estimated, verify on hardware: scale 1.75 from 266 dpi (dpi/160); corner radius unknown (omitted).",
+    "generated": ["name", "displayName", "tier", "physicalWidth", "physicalHeight", "scale", "logicalWidth", "logicalHeight", "outputScale", "statusBarHeight", "homeIndicatorHeight", "notes"]
 }
