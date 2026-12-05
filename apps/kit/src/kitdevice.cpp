@@ -36,6 +36,71 @@ KitDevice::KitDevice(QObject *parent)
     if (tier == QLatin1String("lite") || tier == QLatin1String("minimal"))
         m_tier = tier;
     m_model = qEnvironmentVariable("TESSERA_DEVICE_MODEL");
+    m_info = QJsonDocument::fromJson(qEnvironmentVariable("TESSERA_DEVICE_INFO").toUtf8()).object().toVariantMap();
+}
+
+void KitDevice::setInfo(const QVariantMap &info)
+{
+    m_info = info;
+    Q_EMIT changed();
+}
+
+QString KitDevice::profile() const
+{
+    const QString id = m_info.value(QStringLiteral("profile")).toString();
+    if (id.isEmpty())
+        return {};
+    const QString source = m_info.value(QStringLiteral("profileSource")).toString();
+    return source.isEmpty() ? id : id + QStringLiteral(" (") + source + QLatin1Char(')');
+}
+
+QString KitDevice::tierWhy() const
+{
+    const QString reason = m_info.value(QStringLiteral("tierReason")).toString();
+    if (reason == QLatin1String("env"))
+        return QStringLiteral("forced for testing (TESSERA_FAKE_CAPS)");
+    if (reason == QLatin1String("profile"))
+        return QStringLiteral("pinned by the device profile");
+    if (reason.isEmpty())
+        return QStringLiteral("not reported by the shell");
+    return QStringLiteral("probe: ") + reason;   // "gpu high, 5632 MiB"
+}
+
+QString KitDevice::capabilityLabel(const QString &key)
+{
+    static const QHash<QString, QString> names = {
+        {QStringLiteral("camera"), QStringLiteral("camera")},
+        {QStringLiteral("modem"), QStringLiteral("modem")},
+        {QStringLiteral("haptics"), QStringLiteral("vibration motor")},
+        {QStringLiteral("ambientLight"), QStringLiteral("ambient light sensor")},
+        {QStringLiteral("proximity"), QStringLiteral("proximity sensor")},
+        {QStringLiteral("accelerometer"), QStringLiteral("accelerometer")},
+        {QStringLiteral("cutout"), QStringLiteral("camera cutout")}};
+    return names.value(key, key);
+}
+
+QStringList KitDevice::capabilityNames(bool present) const
+{
+    QStringList out;
+    for (const QString &k : kPresenceKeys)
+        if (flag(k) == present)
+            out << capabilityLabel(k);
+    return out;
+}
+
+QString KitDevice::report() const
+{
+    const QString big = bigCores();
+    QStringList lines;
+    lines << QStringLiteral("Profile: ") + (profile().isEmpty() ? QStringLiteral("unknown") : profile());
+    lines << QStringLiteral("Tier: ") + m_tier + QStringLiteral(" (") + tierWhy() + QLatin1Char(')');
+    lines << QStringLiteral("GPU: ") + (gpu().isEmpty() ? QStringLiteral("unknown") : gpu())
+                 + (gpuClass().isEmpty() ? QString() : QStringLiteral(" (class ") + gpuClass() + QLatin1Char(')'));
+    lines << QStringLiteral("RAM: ") + (ramMb() > 0 ? QString::number(ramMb()) + QStringLiteral(" MiB") : QStringLiteral("unknown"));
+    lines << QStringLiteral("Big cores: ") + (big.isEmpty() ? QStringLiteral("none (one cluster or unknown)") : big);
+    lines << QStringLiteral("Has: ") + (capabilities().isEmpty() ? QStringLiteral("none") : capabilities().join(QStringLiteral(", ")));
+    lines << QStringLiteral("Missing: ") + (missingCapabilities().isEmpty() ? QStringLiteral("none") : missingCapabilities().join(QStringLiteral(", ")));
+    return lines.join(QLatin1Char('\n'));
 }
 
 void KitDevice::setTier(const QString &tier)
