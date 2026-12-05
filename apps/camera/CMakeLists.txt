@@ -12,7 +12,23 @@ tessera_add_app(
 )
 
 # Camera check for the phone (README "Camera check"): /usr/share/tessera/camera/fp4-camera-check.sh
-install(PROGRAMS tools/fp4-camera-check.sh DESTINATION "${CMAKE_INSTALL_DATADIR}/tessera/camera")
+# Plus the benchmark and the calibration capture (README "Diagnosing on the phone"); analyze_raw.py
+# runs on the computer, not the phone.
+install(PROGRAMS tools/fp4-camera-check.sh tools/fp4-camera-bench.sh tools/fp4-camera-calibrate.sh
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/tessera/camera")
+
+# The phone kit against fake cam / gst-launch binaries, and analyze_raw.py against synthetic Bayer frames.
+if(TESSERA_BUILD_TESTS)
+    add_test(NAME app.camera.kit
+             COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/kit_test.sh" "${CMAKE_CURRENT_SOURCE_DIR}/tools")
+    set_tests_properties(app.camera.kit PROPERTIES LABELS "app;app.camera" TIMEOUT 180)
+    find_program(TESSERA_PYTHON3 python3)
+    if(TESSERA_PYTHON3)
+        add_test(NAME app.camera.analyze_raw
+                 COMMAND "${TESSERA_PYTHON3}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/test_analyze_raw.py")
+        set_tests_properties(app.camera.analyze_raw PROPERTIES LABELS "app;app.camera" TIMEOUT 120 SKIP_RETURN_CODE 77)
+    endif()
+endif()
 
 # The real QtMultimedia backend must load and degrade to "No camera available" without warnings
 # (CI has no camera; a developer machine with one just shows its feed).
