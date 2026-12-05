@@ -20,14 +20,14 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
 - **ControlCenter**
   - `shown: real` (readonly 0..1)
   - `overshoot: real` (readonly, > 0 while rubber-banding past fully open), `expanded: bool` (connectivity module or a slider zoomed), `expandedSlider: string` ("", "brightness", "volume"), `animating: bool`
-  - child objectNames: `ccSliderExpanded` (platter), inside it `expandedSlider`, `expandedSliderTitle`, `brightnessToggles` (`appearanceToggle`, `nightLightToggle`, `autoBrightnessToggle`), `outputList`/`outputRow`; per slider `sliderTrack` (with `scaleY`), `sliderFill`, `sliderIcon`, `sliderSun`
+  - child objectNames: `ccSliderExpanded` (platter), inside it `expandedSlider`, `expandedSliderTitle`, `brightnessToggles` (`appearanceToggle`, `nightLightToggle`, `autoBrightnessToggle`, which drives `Display.autoBrightness` and is hidden without an ambient light sensor), `outputList`/`outputRow`; per slider `sliderTrack` (with `scaleY`), `sliderFill`, `sliderIcon`, `sliderSun`
   - child objectName: `ccGesture`
 
 ## ShellState
 
 Reads: ccOpen, ccProgress, locked, rotationLocked, doNotDisturb, darkMode; Services: Network, Bluetooth, Audio, Display, Media, Flashlight, Rotation
 
-Writes: ccOpen, ccProgress; rotationLocked, doNotDisturb, darkMode, lowPowerMode (toggle tiles); launchOrigin, launchingAppId right before AppModel.launch from an app tile (timer, calculator, camera); app tiles are hidden on the lock screen; Service properties (exactly these): Network.airplaneMode, wifiEnabled, cellularEnabled, hotspotEnabled; Bluetooth.enabled; Display.brightness, nightShift; Audio.volume, muted, silentMode; Flashlight.on; calls Media.playPause/next/previous, Network.connectToNetwork/scan, Bluetooth.connectDevice/disconnectDevice (expanded lists); never write `Wallpaper.dim`/`zoom` or `Backdrops.wallpaper.*`: write your own ShellState properties and the wallpaper reacts
+Writes: ccOpen, ccProgress; rotationLocked, doNotDisturb, darkMode, lowPowerMode (toggle tiles); launchOrigin, launchingAppId right before AppModel.launch from an app tile (timer, calculator, camera); app tiles are hidden on the lock screen; Service properties (exactly these): Network.airplaneMode, wifiEnabled, cellularEnabled, hotspotEnabled; Bluetooth.enabled; Display.brightness, nightShift, autoBrightness; Audio.volume, muted, silentMode; Flashlight.on; calls Media.playPause/next/previous, Network.connectToNetwork/scan, Bluetooth.connectDevice/disconnectDevice (expanded lists); never write `Wallpaper.dim`/`zoom` or `Backdrops.wallpaper.*`: write your own ShellState properties and the wallpaper reacts
 
 Rules: write only the properties listed here; anything else -> core-request. Progress values (`*Progress`) are 0..1 while a finger drags and are reset to 0 on release; the matching `*Open` bool is the settled state.
 
@@ -37,7 +37,7 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Interactive spring follows finger; release projects velocity
 - Tiles toggle the right Service/ShellState property; sliders change Display.brightness / Audio.volume
 - Works on lock screen
-- Screens: `cc.png`, `cc-dark.png`, `cc-locked.png`, `cc-pull-40.png`, `cc-pull-mid.png`, `cc-media-notplaying.png`
+- Screens: `cc-no-rotation.png` (`TESSERA_FAKE_CAPS=accelerometer=0`: the ringer centres over the DND columns), `cc-brightness-auto.png` (Auto on), `cc.png`, `cc-dark.png`, `cc-locked.png`, `cc-pull-40.png`, `cc-pull-mid.png`, `cc-media-notplaying.png`
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L controlcenter` passes with no QML warnings
 - Existing tests in `modules/controlcenter/tests/` keep passing (extend them, do not delete assertions without a core-request)
 - Screenshots committed to `modules/controlcenter/screens/` (light + dark where relevant), made with `tessera-shot` using the exact file names above (the Commands block below writes them)
@@ -117,6 +117,8 @@ Reference behaviors to reproduce in spirit (own art, own code, no Apple names or
 ## Commands
 
 ```sh
+TESSERA_FAKE_CAPS=accelerometer=0 build/bin/tessera-shot --component Tessera.ControlCenter/ControlCenter --state '{"ccOpen":true}' --out modules/controlcenter/screens/cc-no-rotation.png
+build/bin/tessera-shot --state '{"ccOpen":true}' --script '[{"wait":600},{"press":[242,330]},{"wait":900},{"release":[242,330]},{"wait":700},{"tap":[280,598]},{"wait":500}]' --out modules/controlcenter/screens/cc-brightness-auto.png
 scripts/build.sh && ctest --test-dir build -L controlcenter --output-on-failure
 build/bin/tessera-shot --state '{"ccOpen":true}' --out modules/controlcenter/screens/cc.png
 build/bin/tessera-shot --state '{"ccOpen":true,"rotationLocked":true,"doNotDisturb":true}' --set '{"Audio":{"silentMode":true}}' --dark --out modules/controlcenter/screens/cc-dark.png

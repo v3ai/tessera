@@ -359,7 +359,9 @@ Item {
                         Scale { origin.x: ringerTile.width / 2; xScale: root.rowScale(2); yScale: root.rowScale(2) },
                         Translate { y: root.rowShift(2) }
                     ]
-                    x: root.cellX(1); y: root.rowY(2)
+                    // Without a rotation lock the ringer centres over the two columns
+                    // (the Do Not Disturb capsule below) instead of leaving a hole.
+                    x: root.cellX(rotationTile.visible ? 1 : 0.5); y: root.rowY(2)
                     width: root._u; height: width
                     circle: true
                     icon: "bell"
@@ -450,7 +452,8 @@ Item {
                 }
 
                 // row 4: flashlight, timer, calculator, camera. App controls hide
-                // on the lock screen but keep their cell (no reflow).
+                // on the lock screen but keep their cell (no reflow). An app that is
+                // not installed has no cell: the ones after it close up.
                 CCTile {
                     id: flashlightTile
                     objectName: "flashlightTile"
@@ -479,7 +482,7 @@ Item {
                         Scale { origin.x: timerTile.width / 2; xScale: root.rowScale(4); yScale: root.rowScale(4) },
                         Translate { y: root.rowShift(4) }
                     ]
-                    x: root.cellX(1); y: root.rowY(4)
+                    x: root.cellX(root._timerSlot); y: root.rowY(4)
                     width: root._u; height: width
                     circle: true
                     momentary: true
@@ -495,7 +498,7 @@ Item {
                         Scale { origin.x: calculatorTile.width / 2; xScale: root.rowScale(4); yScale: root.rowScale(4) },
                         Translate { y: root.rowShift(4) }
                     ]
-                    x: root.cellX(2); y: root.rowY(4)
+                    x: root.cellX(root._calculatorSlot); y: root.rowY(4)
                     width: root._u; height: width
                     circle: true
                     momentary: true
@@ -511,7 +514,7 @@ Item {
                         Scale { origin.x: cameraTile.width / 2; xScale: root.rowScale(4); yScale: root.rowScale(4) },
                         Translate { y: root.rowShift(4) }
                     ]
-                    x: root.cellX(3); y: root.rowY(4)
+                    x: root.cellX(root._cameraSlot); y: root.rowY(4)
                     width: root._u; height: width
                     circle: true
                     momentary: true
@@ -640,6 +643,9 @@ Item {
         var r = AppModel.search(query, 1)
         return r.length > 0 ? r[0].appId : ""
     }
+    readonly property int _timerSlot: 1
+    readonly property int _calculatorSlot: _timerSlot + (_clockId !== "" ? 1 : 0)
+    readonly property int _cameraSlot: _calculatorSlot + (_calculatorId !== "" ? 1 : 0)
     readonly property string _clockId: { AppModel.count; return _resolve("clock", "clock") }
     readonly property string _calculatorId: { AppModel.count; return _resolve("calculator", "calculator") }
     readonly property string _cameraId: { AppModel.count; return _resolve("camera", "camera") }
