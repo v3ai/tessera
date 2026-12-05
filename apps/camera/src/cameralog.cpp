@@ -8,7 +8,12 @@
 #include <QFileInfo>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QElapsedTimer>
+#include <QLoggingCategory>
 #include <cstdio>
+#include <unistd.h>
+
+#include "gstruntime.h"
 
 namespace cameralog {
 
@@ -102,6 +107,33 @@ QString path()
 {
     QMutexLocker lock(&g_lock);
     return g_file.isOpen() ? g_path : QString();
+}
+
+qint64 sinceStartMs()
+{
+    static QElapsedTimer fallback = [] { QElapsedTimer t; t.start(); return t; }();
+    // /proc/self/stat field 22 is the start time in clock ticks since boot; /proc/uptime the
+    // seconds since boot now.
+    QFile stat(QStringLiteral("/proc/self/stat"));
+    QFile up(QStringLiteral("/proc/uptime"));
+    if (stat.open(QIODevice::ReadOnly) && up.open(QIODevice::ReadOnly)) {
+        const QByteArray line = stat.readAll();
+        const QList<QByteArray> f = line.mid(line.lastIndexOf(')') + 2).split(' ');   // from field 3
+        const double ticks = double(sysconf(_SC_CLK_TCK));
+        const double started = f.size() > 19 ? f.at(19).toDouble() / ticks : -1;
+        const double now = up.readAll().split(' ').value(0).toDouble();
+        if (started >= 0 && now >= started)
+            return qint64((now - started) * 1000);
+    }
+    return fallback.elapsed();
+}
+
+QString phase(const QString &name, const QString &detail)
+{
+    const QString line = QStringLiteral("phase %1 +%2 ms since start%3")
+                             .arg(name).arg(sinceStartMs()).arg(detail.isEmpty() ? QString() : QLatin1Char(' ') + detail);
+    qCInfo(lcCamera, "%s", qPrintable(line));
+    return line;
 }
 
 QString displayPath()

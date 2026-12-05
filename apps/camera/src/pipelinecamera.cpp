@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "pipelinecamera.h"
 #include "gstruntime.h"
+#include "cameralog.h"
 
 #include <QAbstractVideoBuffer>
 #include <QCoreApplication>
@@ -8,6 +9,11 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <ctime>
 #include <QLoggingCategory>
 #include <QSaveFile>
 #include <QThread>
@@ -87,6 +93,75 @@ QString defaultAudioSource()
     if (hasElement("autoaudiosrc"))
         return QStringLiteral("autoaudiosrc");
     return QString();
+}
+
+// The properties of the source element that hold the camera's exposure controls. libcamerasrc has
+// one per libcamera control (kebab case); "test-3a" maps the same seed onto videotestsrc ints so the
+// seeding can be tested without a camera.
+struct Controls {
+    const char *element = nullptr;      // name of the element that has them ("" = unsupported)
+    const char *exposure = nullptr;     // microseconds
+    const char *gain = nullptr;
+    const char *gains = nullptr;        // one array property: red, blue
+    const char *gainRed = nullptr;      // ... or one property each
+    const char *gainBlue = nullptr;
+    const char *exposureMode = nullptr; // manual while the seed is held, automatic after
+    const char *gainMode = nullptr;
+    const char *awbMode = nullptr;
+    const char *manual = "1";           // ExposureTimeModeManual / AnalogueGainModeManual
+    const char *automatic = "0";
+    const char *awbManual = "false";    // AwbEnable
+    const char *awbAutomatic = "true";
+    bool supported() const { return element && exposure && gain && (gains || (gainRed && gainBlue)); }
+};
+
+Controls controlsFor(const QString &source)
+{
+    Controls k;
+    if (source == QLatin1String("libcamera")) {
+        k.element = "vsrc";
+        k.exposure = "exposure-time";
+        k.gain = "analogue-gain";
+        k.gains = "colour-gains";
+        k.exposureMode = "exposure-time-mode";
+        k.gainMode = "analogue-gain-mode";
+        k.awbMode = "awb-enable";
+    } else if (source == QLatin1String("test-3a")) {
+        k.element = "vsrc";
+        k.exposure = "xoffset";
+        k.gain = "yoffset";
+        k.gainRed = "kt";
+        k.gainBlue = "kx";
+        k.exposureMode = "motion";
+        k.gainMode = "motion";
+        k.awbMode = "animation-mode";
+        k.manual = "2";
+        k.awbManual = "2";
+        k.awbAutomatic = "0";
+    }
+    return k;
+}
+
+QList<double> numbersIn(const QString &text)
+{
+    static const QRegularExpression re(QStringLiteral("[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?"));
+    QList<double> out;
+    for (auto it = re.globalMatch(text); it.hasNext();)
+        out << it.next().captured(0).toDouble();
+    return out;
+}
+
+qint64 processCpuMs()
+{
+    timespec ts {};
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
+    return qint64(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+}
+
+QString effectivePreviewPath(const QString &requested)
+{
+    QString p = requested.isEmpty() ? qEnvironmentVariable("TESSERA_CAMERA_PREVIEW").trimmed().toLower() : requested;
+    return p == QLatin1String("gpu") || p == QLatin1String("cpu") ? p : QStringLiteral("cpu-fast");
 }
 
 QString quoted(const QString &s)
@@ -309,6 +384,8 @@ QVideoFrame frameFromSample(Sample *sample)
 
 } // namespace
 
+static QImage frameToImage(QVideoFrame frame);
+
 PipelineCamera::PipelineCamera(QObject *parent)
     : QObject(parent)
 {
@@ -316,18 +393,36 @@ PipelineCamera::PipelineCamera(QObject *parent)
     const int env = qEnvironmentVariableIntValue("TESSERA_CAMERA_MAX_SIZE", &ok);
     if (ok && env >= 160)
         m_maxSize = env;
+    m_previewPath = effectivePreviewPath(QString());
     m_busTimer.setInterval(30);
     connect(&m_busTimer, &QTimer::timeout, this, &PipelineCamera::pollBus);
     m_firstFrameTimer.setSingleShot(true);
     connect(&m_firstFrameTimer, &QTimer::timeout, this, [this] {
         if (!m_pipeline || m_gotFrame || m_recording)
             return;
+        if (m_shortTimeout) {
+            // The attempt that worked last time did not answer within a multiple of how long it
+            // took then: one more go with the whole timeout before it counts as failed.
+            m_shortTimeout = false;
+            m_fullTimeout = true;
+            phase(QStringLiteral("first-frame-timeout"), QStringLiteral("(adaptive %1 ms passed, trying again with %2 ms)")
+                                                             .arg(adaptiveTimeout(m_goodMs, m_firstFrameTimeout))
+                                                             .arg(m_firstFrameTimeout));
+            stop();
+            setState(QStringLiteral("retrying"));
+            m_retryTimer.start(0);
+            return;
+        }
         BusError e;
         e.message = QStringLiteral("No picture from the camera within %1 s").arg(m_firstFrameTimeout / 1000.0);
         attemptFailed(e);
     });
     m_retryTimer.setSingleShot(true);
     connect(&m_retryTimer, &QTimer::timeout, this, &PipelineCamera::tryAttempt);
+    m_settleTimer.setSingleShot(true);
+    connect(&m_settleTimer, &QTimer::timeout, this, [this] { markSettled(QStringLiteral("timeout, picture still changing")); });
+    m_fpsTimer.setInterval(1000);
+    connect(&m_fpsTimer, &QTimer::timeout, this, &PipelineCamera::fpsTick);
 }
 
 PipelineCamera::~PipelineCamera()
@@ -388,6 +483,14 @@ void PipelineCamera::setActive(bool on)
         return;
     m_active = on;
     emit activeChanged();
+    if (on) {
+        m_needsCover = true;
+        armCover();
+    } else {
+        m_needsCover = false;
+        m_settleTimer.stop();
+        setCover(false);
+    }
     // Back in front after a failure: the camera may be free now, start over.
     if (on && m_state == QLatin1String("failed"))
         reset();
@@ -430,6 +533,72 @@ void PipelineCamera::setFirstFrameTimeout(int ms)
     emit diagnosticsChanged();
 }
 
+void PipelineCamera::setMemoryKey(const QString &k)
+{
+    if (k == m_memoryKey)
+        return;
+    m_memoryKey = k;
+    m_memory.reset();
+    emit memoryChanged();
+    armCover();
+}
+
+void PipelineCamera::setMemoryFile(const QString &f)
+{
+    if (f == m_memoryFile)
+        return;
+    m_memoryFile = f;
+    m_memory.reset();
+    emit memoryChanged();
+}
+
+void PipelineCamera::setSnapshotDir(const QString &d)
+{
+    if (d == m_snapshotDir)
+        return;
+    m_snapshotDir = d;
+    emit memoryChanged();
+    armCover();
+}
+
+void PipelineCamera::setCoverSink(QVideoSink *sink)
+{
+    if (sink == m_coverSink)
+        return;
+    m_coverSink = sink;
+    emit coverChanged();
+    armCover();
+}
+
+void PipelineCamera::setSettleTimeout(int ms)
+{
+    if (ms == m_settleTimeout || ms < 50)
+        return;
+    m_settleTimeout = ms;
+    emit coverChanged();
+}
+
+void PipelineCamera::setSeedFrames(int n)
+{
+    if (n == m_seedFrames || n < 1)
+        return;
+    m_seedFrames = n;
+    emit memoryChanged();
+}
+
+void PipelineCamera::setPreviewPath(const QString &p)
+{
+    const QString v = effectivePreviewPath(p);
+    if (v == m_previewPath)
+        return;
+    m_previewPath = v;
+    emit previewPathChanged();
+    if (!m_recording) {
+        reset();
+        sync();
+    }
+}
+
 static bool isTestSource(const QString &source)
 {
     return source == QLatin1String("test") || source.startsWith(QLatin1String("test-"));
@@ -441,7 +610,7 @@ bool PipelineCamera::sourceAvailable(const QString &source)
         return false;
     if (source == QLatin1String("test-unnegotiated"))
         return hasElement("fakesrc");
-    if (source == QLatin1String("test-sensor"))
+    if (source == QLatin1String("test-sensor") || source == QLatin1String("test-sensor-large"))
         return hasElement("videotestsrc") && hasElement("videoscale") && hasElement("tee") && hasElement("queue");
     if (isTestSource(source))
         return hasElement("videotestsrc") && hasElement("videoscale");
@@ -510,8 +679,9 @@ static QString sizeCaps(const QSize &s)
     return QStringLiteral("capsfilter caps=\"video/x-raw,width=(int)%1,height=(int)%2\"").arg(s.width()).arg(s.height());
 }
 
-QList<PipelineCamera::Attempt> PipelineCamera::ladder(const QVariantList &candidates, int maxSize)
+QList<PipelineCamera::Attempt> PipelineCamera::ladder(const QVariantList &candidates, int maxSize, const QString &previewPath)
 {
+    const QString path = effectivePreviewPath(previewPath);
     const QString limit = QStringLiteral("capsfilter caps=\"video/x-raw,width=(int)[16,%1],height=(int)[16,%1]\"").arg(maxSize);
     QList<Attempt> list;
     for (const QVariant &v : candidates) {
@@ -528,21 +698,32 @@ QList<PipelineCamera::Attempt> PipelineCamera::ladder(const QVariantList &candid
             && qMax(largest.width(), largest.height()) > maxSize) {
             const QSize p = previewSize(largest, maxSize);
             const QString small = QStringLiteral("max-size-buffers=1 max-size-bytes=0 max-size-time=0");
-            list << Attempt { source, device,
-                              QStringLiteral("capsfilter caps=\"video/x-raw,format=(string){%1},width=(int)%2,height=(int)%3\""
-                                             " ! tee name=ft"
-                                             " ft. ! queue name=sq leaky=downstream %6"
-                                             " ! appsink name=still max-buffers=1 drop=true sync=false async=false"
-                                             " ft. ! queue name=pq leaky=downstream %6"
-                                             " ! videoscale name=fscale add-borders=false"
-                                             " ! capsfilter caps=\"video/x-raw,width=(int)%4,height=(int)%5\"")
-                                  .arg(formatNames())
-                                  .arg(largest.width())
-                                  .arg(largest.height())
-                                  .arg(p.width())
-                                  .arg(p.height())
-                                  .arg(small),
-                              QStringLiteral("full %1x%2").arg(largest.width()).arg(largest.height()) };
+            const QString method = path == QLatin1String("cpu-fast") ? QStringLiteral(" method=nearest-neighbour") : QString();
+            // Full frame to the still sink; the preview is scaled by videoscale (on the CPU) or, with
+            // the "gpu" path, handed on whole and scaled by the scene graph.
+            const auto head = [&](bool scaled) {
+                return QStringLiteral("capsfilter caps=\"video/x-raw,format=(string){%1},width=(int)%2,height=(int)%3\""
+                                      " ! tee name=ft"
+                                      " ft. ! queue name=sq leaky=downstream %4"
+                                      " ! appsink name=still max-buffers=1 drop=true sync=false async=false"
+                                      " ft. ! queue name=pq leaky=downstream %4%5")
+                    .arg(formatNames())
+                    .arg(largest.width())
+                    .arg(largest.height())
+                    .arg(small)
+                    .arg(scaled ? QStringLiteral(" ! videoscale name=fscale add-borders=false%1"
+                                                 " ! capsfilter caps=\"video/x-raw,width=(int)%2,height=(int)%3\"")
+                                        .arg(method)
+                                        .arg(p.width())
+                                        .arg(p.height())
+                                : QString());
+            };
+            Attempt full { source, device, head(path != QLatin1String("gpu")),
+                           QStringLiteral("full %1x%2").arg(largest.width()).arg(largest.height()) };
+            // A recording is encoded from the preview branch: always the scaled one.
+            if (path == QLatin1String("gpu"))
+                full.recordHead = head(true);
+            list << full;
         }
         QList<QSize> sizes;
         // What the device lists (fixed sizes only), within maxSize, the three largest.
@@ -581,6 +762,22 @@ QSize PipelineCamera::previewSize(const QSize &full, int maxSize)
     return QSize(qMin(maxSize / 2 * 2, even(full.width() * k)), qMin(maxSize / 2 * 2, even(full.height() * k)));
 }
 
+QList<PipelineCamera::Attempt> PipelineCamera::arrange(const QList<Attempt> &list, const QStringList &failed)
+{
+    if (failed.isEmpty())
+        return list;
+    QList<Attempt> head, tail;
+    for (const Attempt &a : list)
+        (failed.contains(a.id()) ? tail : head).append(a);
+    return head + tail;
+}
+
+int PipelineCamera::adaptiveTimeout(int lastFirstFrameMs, int limit)
+{
+    const int lower = qMin(2500, limit);
+    return qBound(lower, lastFirstFrameMs * 4, limit);
+}
+
 bool PipelineCamera::isBusyError(const QString &domain, int code, const QString &message, const QString &debug)
 {
     // GST_RESOURCE_ERROR_BUSY; libcamerasrc: "Camera '...' is already in use."; V4L2 / media graph:
@@ -596,7 +793,7 @@ bool PipelineCamera::isBusyError(const QString &domain, int code, const QString 
     return false;
 }
 
-QList<PipelineCamera::Attempt> PipelineCamera::buildAttempts() const
+QList<PipelineCamera::Attempt> PipelineCamera::buildAttempts()
 {
     QVariantList candidates = effectiveCandidates();
     // The sizes each device lists, when the caller did not say.
@@ -605,6 +802,8 @@ QList<PipelineCamera::Attempt> PipelineCamera::buildAttempts() const
         const QString source = c.value(QStringLiteral("source")).toString();
         if (source == QLatin1String("test-sensor") && !c.contains(QStringLiteral("largest")))
             c.insert(QStringLiteral("largest"), QSize(2592, 1944));
+        if (source == QLatin1String("test-sensor-large") && !c.contains(QStringLiteral("largest")))
+            c.insert(QStringLiteral("largest"), QSize(4000, 2256));
         if (c.contains(QStringLiteral("sizes")) || isTestSource(source)) {
             v = c;
             continue;
@@ -623,7 +822,19 @@ QList<PipelineCamera::Attempt> PipelineCamera::buildAttempts() const
         }
         v = c;
     }
-    return ladder(candidates, m_maxSize);
+    QList<Attempt> list = ladder(candidates, m_maxSize, m_previewPath);
+    m_goodId.clear();
+    m_goodMs = 0;
+    if (CameraMemory *mem = memory()) {
+        const QStringList failed = mem->failedAttempts(m_memoryKey);
+        if (!failed.isEmpty()) {
+            qCInfo(lcCamera, "skipping to the end of the ladder (failed in earlier starts): %s", qPrintable(failed.join(QLatin1String(", "))));
+            list = arrange(list, failed);
+        }
+        m_goodId = mem->goodAttempt(m_memoryKey);
+        m_goodMs = mem->goodFirstFrameMs(m_memoryKey);
+    }
+    return list;
 }
 
 void PipelineCamera::setState(const QString &s)
@@ -674,6 +885,8 @@ void PipelineCamera::reset()
     m_restarts = 0;
     m_attemptLog.clear();
     m_errorDetail.clear();
+    m_runFailed.clear();
+    m_fullTimeout = false;
     setError(QString());
     setState(QStringLiteral("idle"));
     emit diagnosticsChanged();
@@ -716,13 +929,18 @@ void PipelineCamera::sync()
 
 void PipelineCamera::beginStreaming()
 {
+    m_phases.clear();
     m_attempts = buildAttempts();
     m_attemptIndex = 0;
     m_busyRetries = 0;
     m_restarts = 0;
     m_attemptLog.clear();
+    m_runFailed.clear();
     if (m_attempts.isEmpty())
         return;                                 // not available: nothing to try
+    phase(QStringLiteral("ladder"), QStringLiteral("(%1 attempt(s), max size %2, preview path %3%4)")
+                                         .arg(m_attempts.size()).arg(m_maxSize).arg(m_previewPath,
+                                             m_goodId.isEmpty() ? QString() : QStringLiteral(", worked last time: %1 in %2 ms").arg(m_goodId).arg(m_goodMs)));
     qCInfo(lcCamera, "starting the camera: %d attempt(s), max size %d", int(m_attempts.size()), m_maxSize);
     tryAttempt();
 }
@@ -739,7 +957,13 @@ void PipelineCamera::tryAttempt()
     setState(QStringLiteral("starting"));
     emit diagnosticsChanged();
     if (start(false)) {
-        m_firstFrameTimer.start(m_firstFrameTimeout);
+        int timeout = m_firstFrameTimeout;
+        m_shortTimeout = false;
+        if (!m_fullTimeout && m_goodMs > 0 && m_attempts.at(m_attemptIndex).id() == m_goodId) {
+            timeout = adaptiveTimeout(m_goodMs, m_firstFrameTimeout);
+            m_shortTimeout = timeout < m_firstFrameTimeout;
+        }
+        m_firstFrameTimer.start(timeout);
         return;
     }
     BusError e = m_startError;
@@ -761,9 +985,12 @@ void PipelineCamera::attemptFailed(const BusError &e)
                                                        m_errorDetail.isEmpty() ? QString() : QStringLiteral(" [%1]").arg(m_errorDetail));
     m_attemptLog << line;
     qCInfo(lcCamera, "attempt failed: %s", qPrintable(line));
+    phase(QStringLiteral("attempt-failed"), QStringLiteral("(+%1 ms in this attempt, busy %2)").arg(m_attemptClock.elapsed()).arg(e.busy() ? "yes" : "no"));
     m_gotFrame = false;
     if (!m_active)
         return;
+    if (!e.busy() && !hadFrames && m_attemptIndex >= 0 && m_attemptIndex < m_attempts.size())
+        m_runFailed << m_attempts.at(m_attemptIndex).id();
     int delay = 0;
     if (e.busy() && m_busyRetries < 4) {
         delay = 500 << m_busyRetries;           // 0.5, 1, 2, 4 s: face unlock (<= 6 s) / PipeWire let go
@@ -776,6 +1003,7 @@ void PipelineCamera::attemptFailed(const BusError &e)
     } else {
         ++m_attemptIndex;
         m_busyRetries = 0;
+        m_fullTimeout = false;
     }
     if (m_attemptIndex >= m_attempts.size()) {
         giveUp();
@@ -793,6 +1021,7 @@ void PipelineCamera::giveUp()
     if (m_error.isEmpty())
         setError(QStringLiteral("The camera could not be started"));
     setState(QStringLiteral("failed"));
+    setCover(false);
     qCInfo(lcCamera, "every attempt failed (%d); last error: %s [%s]", int(m_attemptLog.size()), qPrintable(m_error),
            qPrintable(m_errorDetail));
     emit streamFailed(m_error);
@@ -838,6 +1067,14 @@ Element *PipelineCamera::makeSource(const Attempt &at, QString *description)
                               " ! capsfilter caps=\"video/x-raw,width=%1,height=%2,framerate=30/1\"")
                    .arg(w)
                    .arg(w * 9 / 16);
+    } else if (at.source == QLatin1String("test-3a")) {
+        // A very dark green picture (it counts as not settled) whose "exposure / gain / colour gain" controls are videotestsrc
+        // properties (controlsFor): tests turn it neutral with setElementProperty.
+        const int w = qMin(1280, m_maxSize) / 16 * 16;
+        desc = QStringLiteral("videotestsrc name=vsrc is-live=true pattern=solid-color foreground-color=0xff051005"
+                              " ! capsfilter caps=\"video/x-raw,width=%1,height=%2,framerate=30/1\"")
+                   .arg(w)
+                   .arg(w * 9 / 16);
     } else if (at.source == QLatin1String("test-large")) {
         // Like a sensor that only streams its full size.
         desc = QStringLiteral("videotestsrc is-live=true pattern=smpte"
@@ -846,6 +1083,10 @@ Element *PipelineCamera::makeSource(const Attempt &at, QString *description)
         // Like a sensor behind the software ISP: any size up to the sensor's.
         desc = QStringLiteral("videotestsrc is-live=true pattern=smpte"
                               " ! capsfilter caps=\"video/x-raw,format=BGRx,width=[16,2592],height=[16,1944],framerate=10/1\"");
+    } else if (at.source == QLatin1String("test-sensor-large")) {
+        // The Fairphone 4 main sensor behind the software ISP: up to 4000x2256 (the host benchmark).
+        desc = QStringLiteral("videotestsrc is-live=true pattern=smpte"
+                              " ! capsfilter caps=\"video/x-raw,format=BGRx,width=[16,4000],height=[16,2256],framerate=30/1\"");
     } else if (at.source == QLatin1String("test-unnegotiated")) {
         // Buffers without caps: the first element that needs them stops with not-negotiated.
         desc = QStringLiteral("fakesrc is-live=true sizetype=fixed sizemax=4096 filltype=zero");
@@ -888,6 +1129,16 @@ bool PipelineCamera::start(bool record)
         return false;
     }
     const Attempt at = m_attempts.at(m_attemptIndex);
+    if (!record) {
+        m_attemptClock.start();
+        m_pulled = 0;
+        m_firstBufferMs = -1;
+        m_deliveredInAttempt = 0;
+        m_detector.reset();
+        m_stable = false;
+        m_fpsTimer.stop();
+        phase(QStringLiteral("attempt-begin"), attempt());
+    }
     setError(QString());
     m_errorFrom.clear();
     m_errorDetail.clear();
@@ -923,7 +1174,7 @@ bool PipelineCamera::start(bool record)
         return false;
     }
     const QString desc = record ? QStringLiteral("%1 ! tee name=t t. ! queue leaky=downstream max-size-buffers=2 ! %2%3")
-                                      .arg(at.head, preview, branch)
+                                      .arg(at.recordHead.isEmpty() ? at.head : at.recordHead, preview, branch)
                                 : QStringLiteral("%1 ! %2").arg(at.head, preview);
     m_description = QStringLiteral("%1 ! %2").arg(srcDesc, desc);
     emit diagnosticsChanged();
@@ -949,8 +1200,19 @@ bool PipelineCamera::start(bool record)
         m_startError.debug = QStringLiteral("link failed: %1 ! %2").arg(srcDesc, at.head);
         return false;
     }
+    if (!record)
+        phase(QStringLiteral("attempt-linked"), QStringLiteral("(+%1 ms in this attempt)").arg(m_attemptClock.elapsed()));
     m_sink = a->binGetByName(m_pipeline, "sink");
     m_still = a->binGetByName(m_pipeline, "still");     // only "full" attempts have one
+    m_ctl = nullptr;
+    m_seedCountdown = 0;
+    m_seedState = QStringLiteral("none");
+    if (!record) {
+        const Controls k = controlsFor(at.source);
+        if (k.supported())
+            m_ctl = a->binGetByName(m_pipeline, k.element);
+        applySeed();
+    }
     m_bus = a->elementGetBus(m_pipeline);
     m_run = true;
     m_framePending = false;
@@ -965,6 +1227,8 @@ bool PipelineCamera::start(bool record)
         m_errorFrom = from;
         return false;
     }
+    if (!record)
+        phase(QStringLiteral("attempt-playing"), QStringLiteral("(+%1 ms in this attempt: the source is started)").arg(m_attemptClock.elapsed()));
     return true;
 }
 
@@ -977,7 +1241,10 @@ void PipelineCamera::stop()
         setStreaming(false);
         return;
     }
+    if (!m_recording)
+        finishSession();                          // seed + snapshot, while the source still answers
     m_run = false;
+    m_fpsTimer.stop();
     a->elementSetState(m_pipeline, StateNull);    // releases the sensor; unblocks the appsink
     if (m_worker.joinable())
         m_worker.join();
@@ -986,6 +1253,10 @@ void PipelineCamera::stop()
     if (m_still)
         a->objectUnref(m_still);
     m_still = nullptr;
+    if (m_ctl)
+        a->objectUnref(m_ctl);
+    m_ctl = nullptr;
+    m_seedCountdown = 0;
     if (m_bus)
         a->objectUnref(m_bus);
     a->objectUnref(m_pipeline);
@@ -1013,17 +1284,29 @@ void PipelineCamera::pullLoop(int generation)
         const QVideoFrame frame = frameFromSample(sample);   // takes the sample
         if (!frame.isValid())
             continue;
+        if (++m_pulled == 1) {
+            const qint64 ms = m_attemptClock.elapsed();
+            m_firstBufferMs = ms;
+            QMetaObject::invokeMethod(this, [this, ms, generation] {
+                if (generation == m_generation)
+                    phase(QStringLiteral("first-buffer"), QStringLiteral("(+%1 ms in this attempt)")
+                                                              .arg(ms));
+            }, Qt::QueuedConnection);
+        }
         {
             QMutexLocker lock(&m_lastLock);
             m_last = frame;
         }
         // Keep one frame in flight to the GUI thread at most; drop the rest.
-        if (!m_framePending.exchange(true))
-            QMetaObject::invokeMethod(this, [this, frame, generation] { deliver(frame, generation); }, Qt::QueuedConnection);
+        if (!m_framePending.exchange(true)) {
+            const framesettle::FrameStats stats = framesettle::sample(frame);
+            QMetaObject::invokeMethod(this, [this, frame, generation, stats] { deliver(frame, generation, stats); },
+                                      Qt::QueuedConnection);
+        }
     }
 }
 
-void PipelineCamera::deliver(const QVideoFrame &frame, int generation)
+void PipelineCamera::deliver(const QVideoFrame &frame, int generation, const framesettle::FrameStats &stats)
 {
     m_framePending = false;
     if (!m_pipeline || generation != m_generation)
@@ -1035,6 +1318,7 @@ void PipelineCamera::deliver(const QVideoFrame &frame, int generation)
         emit frameSizeChanged();
     }
     ++m_frameCount;
+    ++m_deliveredInAttempt;
     emit frameCountChanged();
     if (!m_gotFrame) {
         m_gotFrame = true;
@@ -1042,7 +1326,51 @@ void PipelineCamera::deliver(const QVideoFrame &frame, int generation)
         m_busyRetries = 0;
         qCInfo(lcCamera, "streaming: %s, %dx%d %s", qPrintable(attempt()), frame.width(), frame.height(),
                qPrintable(QVideoFrameFormat::pixelFormatToString(frame.pixelFormat())));
+        const qint64 ms = m_attemptClock.elapsed();
+        phase(QStringLiteral("first-frame"), QStringLiteral("(+%1 ms in this attempt, delivered to the video sink, %2x%3 %4)")
+                                                 .arg(ms).arg(frame.width()).arg(frame.height())
+                                                 .arg(QVideoFrameFormat::pixelFormatToString(frame.pixelFormat())));
+        // The first scene-graph frame after this one shows it (an approximation: the swap may
+        // belong to an older frame).
+        QObject *o = m_videoSink ? m_videoSink->parent() : nullptr;
+        while (o && !qobject_cast<QQuickItem *>(o))
+            o = o->parent();
+        if (auto *item = qobject_cast<QQuickItem *>(o); item && item->window() && !m_recording) {
+            const int gen = generation;
+            connect(item->window(), &QQuickWindow::frameSwapped, this, [this, gen, ms] {
+                if (gen == m_generation)
+                    phase(QStringLiteral("first-presented"), QStringLiteral("(first scene graph frame after the first frame; +%1 ms in this attempt at delivery)").arg(ms));
+            }, Qt::SingleShotConnection);
+        }
+        if (!m_recording) {
+            m_fpsTicks = 0;
+            m_pulledAtTick = 0;
+            m_deliveredAtTick = 0;
+            m_cpuAtFirstFrame = processCpuMs();
+            m_fpsTimer.start();
+            if (m_coverVisible && !m_settled)
+                m_settleTimer.start(m_settleTimeout);
+            if (CameraMemory *mem = memory()) {
+                // It worked: remember it, and what failed on the way to it (only now do we know the
+                // camera was fine and those rungs were the problem).
+                for (const QString &id : std::as_const(m_runFailed))
+                    mem->noteFailed(m_memoryKey, id);
+                m_runFailed.clear();
+                mem->noteGood(m_memoryKey, m_attempts.at(m_attemptIndex).id(), int(ms));
+            }
+        }
     }
+    if (!m_recording && !m_stable && m_detector.feed(stats)) {
+        m_stable = true;
+        phase(QStringLiteral("stable"), QStringLiteral("(%1 delivered frames; luma %2, r/g %3, b/g %4)")
+                                            .arg(m_deliveredInAttempt).arg(stats.luma, 0, 'f', 3)
+                                            .arg(stats.r / qMax(stats.g, 0.002), 0, 'f', 2).arg(stats.b / qMax(stats.g, 0.002), 0, 'f', 2));
+        finishSession(false);                   // keep the seed even if the app is killed later
+        markSettled(QStringLiteral("steady"));
+        emit coverChanged();
+    }
+    if (m_seedCountdown > 0 && --m_seedCountdown == 0)
+        releaseSeed();
     if (!m_recording)
         setState(QStringLiteral("streaming"));
     setStreaming(true);
@@ -1365,6 +1693,280 @@ void PipelineCamera::finishRecording(bool ok, const QString &message)
         emit recordingSaved(file);
     else
         emit failed(message.isEmpty() ? QStringLiteral("The video could not be saved") : message);
+}
+
+// ---- Start-up: timing, seeds, snapshot cover -------------------------------------------------------
+
+void PipelineCamera::phase(const QString &name, const QString &detail)
+{
+    m_phases << cameralog::phase(name, detail);
+    emit diagnosticsChanged();
+}
+
+// The remembered state, or null when this camera is not remembered (no key; a test source without
+// an explicit file).
+CameraMemory *PipelineCamera::memory()
+{
+    if (m_memoryKey.isEmpty())
+        return nullptr;
+    if (!m_memory) {
+        bool real = false;
+        for (const QVariant &v : effectiveCandidates())
+            real |= !isTestSource(v.toMap().value(QStringLiteral("source")).toString());
+        if (m_memoryFile.isEmpty() && !real)
+            return nullptr;
+        m_memory = std::make_unique<CameraMemory>(m_memoryFile);
+    }
+    return m_memory.get();
+}
+
+QString PipelineCamera::memoryId() const
+{
+    if (m_attemptIndex < 0 || m_attemptIndex >= m_attempts.size())
+        return m_memoryKey;
+    const Attempt &at = m_attempts.at(m_attemptIndex);
+    return QStringLiteral("%1.%2.%3").arg(m_memoryKey, at.source, at.device);
+}
+
+QString PipelineCamera::snapshotFile() const
+{
+    if (m_memoryKey.isEmpty())
+        return QString();
+    QString dir = m_snapshotDir;
+    if (dir.isEmpty()) {
+        bool real = false;
+        for (const QVariant &v : m_candidates.isEmpty() && !m_source.isEmpty()
+                                     ? QVariantList { QVariantMap { { QStringLiteral("source"), m_source } } }
+                                     : m_candidates)
+            real |= !isTestSource(v.toMap().value(QStringLiteral("source")).toString());
+        if (!real)
+            return QString();
+        dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation);
+        if (dir.isEmpty())
+            dir = QDir::homePath() + QStringLiteral("/.cache");
+        dir += QStringLiteral("/tessera/camera");
+    }
+    return dir + QStringLiteral("/snapshot-") + m_memoryKey + QStringLiteral(".jpg");
+}
+
+void PipelineCamera::setCover(bool visible)
+{
+    if (visible == m_coverVisible)
+        return;
+    m_coverVisible = visible;
+    emit coverChanged();
+}
+
+// Shows the cover (the last session's snapshot of this camera, when there is one) from the moment
+// the camera is switched on until the picture settles.
+void PipelineCamera::armCover()
+{
+    if (m_needsCover && m_coverSink) {
+        m_needsCover = false;
+        m_settled = false;
+        m_stable = false;
+        setCover(true);
+        phase(QStringLiteral("cover"), QStringLiteral("(shown until the picture settles, at most %1 ms after its first frame)").arg(m_settleTimeout));
+    }
+    if (m_coverVisible && !m_hasSnapshot && m_coverSink) {
+        const QString file = snapshotFile();
+        QImage image;
+        if (!file.isEmpty() && image.load(file)) {
+            m_coverSink->setVideoFrame(QVideoFrame(image.convertToFormat(QImage::Format_RGBX8888)));
+            m_hasSnapshot = true;
+            emit coverChanged();
+            phase(QStringLiteral("cover-snapshot"), QStringLiteral("(%1x%2 from %3)").arg(image.width()).arg(image.height()).arg(file));
+        }
+    }
+}
+
+void PipelineCamera::markSettled(const QString &why)
+{
+    m_settleTimer.stop();
+    if (m_settled)
+        return;
+    m_settled = true;
+    phase(QStringLiteral("cover-released"), QStringLiteral("(%1)").arg(why));
+    setCover(false);
+    emit coverChanged();
+}
+
+// Held controls from the last session: manual at the remembered values for the first frames, then
+// the automatic controls take over from them (libcamera's AGC continues from the exposure and
+// gain of the frame it measures).
+void PipelineCamera::applySeed()
+{
+    CameraMemory *mem = memory();
+    if (!m_ctl || !mem || m_attemptIndex < 0 || m_attemptIndex >= m_attempts.size()) {
+        m_seedState = QStringLiteral("none");
+        emit memoryChanged();
+        return;
+    }
+    const Controls k = controlsFor(m_attempts.at(m_attemptIndex).source);
+    const CameraMemory::Seed s = mem->seed(memoryId());
+    if (!s.valid()) {
+        m_seedState = QStringLiteral("none");
+        qCInfo(lcCamera, "seed: none saved yet for %s", qPrintable(memoryId()));
+        emit memoryChanged();
+        return;
+    }
+    const auto set = [this](const char *name, const QString &value) {
+        if (!name)
+            return true;
+        const bool ok = gstrt::setPropertyText(m_ctl, name, value);
+        if (!ok)
+            qCInfo(lcCamera, "seed: the source has no property '%s'", name);
+        return ok;
+    };
+    bool ok = set(k.exposureMode, QString::fromLatin1(k.manual)) && set(k.gainMode, QString::fromLatin1(k.manual));
+    ok = ok && set(k.awbMode, QString::fromLatin1(k.awbManual));
+    ok = ok && set(k.exposure, QString::number(qint64(s.exposureUs + 0.5)));
+    ok = ok && set(k.gain, QString::number(s.gain, 'g', 6));
+    if (k.gains)
+        ok = ok && set(k.gains, QStringLiteral("< %1, %2 >").arg(s.redGain, 0, 'g', 6).arg(s.blueGain, 0, 'g', 6));
+    else
+        ok = ok && set(k.gainRed, QString::number(s.redGain, 'g', 6)) && set(k.gainBlue, QString::number(s.blueGain, 'g', 6));
+    if (!ok) {
+        m_seedState = QStringLiteral("none");
+        emit memoryChanged();
+        return;
+    }
+    m_seedState = QStringLiteral("applied");
+    m_seedCountdown = m_seedFrames;
+    phase(QStringLiteral("seed-applied"), QStringLiteral("(exposure %1 us, gain %2, colour gains %3 / %4; held %5 frames)")
+                                              .arg(s.exposureUs).arg(s.gain).arg(s.redGain).arg(s.blueGain).arg(m_seedFrames));
+    emit memoryChanged();
+}
+
+void PipelineCamera::releaseSeed()
+{
+    if (!m_ctl || m_attemptIndex < 0 || m_attemptIndex >= m_attempts.size() || m_seedState != QLatin1String("applied"))
+        return;
+    const Controls k = controlsFor(m_attempts.at(m_attemptIndex).source);
+    if (k.exposureMode)
+        gstrt::setPropertyText(m_ctl, k.exposureMode, QString::fromLatin1(k.automatic));
+    if (k.gainMode)
+        gstrt::setPropertyText(m_ctl, k.gainMode, QString::fromLatin1(k.automatic));
+    if (k.awbMode)
+        gstrt::setPropertyText(m_ctl, k.awbMode, QString::fromLatin1(k.awbAutomatic));
+    m_seedState = QStringLiteral("released");
+    CameraMemory::Seed now;
+    readSeed(&now);
+    phase(QStringLiteral("seed-released"), QStringLiteral("(automatic controls on after %1 frames; the source reports exposure %2 us, gain %3, colour gains %4 / %5)")
+                                               .arg(m_seedFrames).arg(now.exposureUs).arg(now.gain).arg(now.redGain).arg(now.blueGain));
+    emit memoryChanged();
+}
+
+// The exposure, gain and colour gains the source reports for the latest frame.
+bool PipelineCamera::readSeed(CameraMemory::Seed *out) const
+{
+    if (!m_ctl || m_attemptIndex < 0 || m_attemptIndex >= m_attempts.size())
+        return false;
+    const Controls k = controlsFor(m_attempts.at(m_attemptIndex).source);
+    bool has = false;
+    const auto number = [&](const char *name) {
+        const QList<double> n = numbersIn(gstrt::propertyText(m_ctl, name, &has));
+        return n.isEmpty() ? 0.0 : n.first();
+    };
+    CameraMemory::Seed s;
+    s.exposureUs = number(k.exposure);
+    s.gain = number(k.gain);
+    if (k.gains) {
+        const QList<double> g = numbersIn(gstrt::propertyText(m_ctl, k.gains, &has));
+        if (g.size() >= 2) {
+            s.redGain = g.at(0);
+            s.blueGain = g.at(1);
+        }
+    } else {
+        s.redGain = number(k.gainRed);
+        s.blueGain = number(k.gainBlue);
+    }
+    *out = s;
+    return s.valid();
+}
+
+// The picture settled (or the stream ends): keep what the next start should begin with, the
+// controls the automatic algorithms reached and a small snapshot of the last frame.
+void PipelineCamera::finishSession(bool withSnapshot)
+{
+    if (!m_pipeline || !m_gotFrame || !m_stable || m_recording)
+        return;
+    CameraMemory *mem = memory();
+    if (!mem)
+        return;
+    CameraMemory::Seed s;
+    // A seed that is still being held is not what the automatic controls reached.
+    if (m_seedState != QLatin1String("applied") && readSeed(&s) && !(s == mem->seed(memoryId()))) {
+        mem->saveSeed(memoryId(), s);
+        phase(QStringLiteral("seed-saved"), QStringLiteral("(exposure %1 us, gain %2, colour gains %3 / %4)")
+                                                .arg(s.exposureUs).arg(s.gain).arg(s.redGain).arg(s.blueGain));
+    }
+    const QString file = snapshotFile();
+    if (!withSnapshot || file.isEmpty())
+        return;
+    QVideoFrame frame;
+    {
+        QMutexLocker lock(&m_lastLock);
+        frame = m_last;
+    }
+    if (!frame.isValid())
+        return;
+    QThreadPool::globalInstance()->start([frame, file] {
+        QImage image = frameToImage(frame);
+        if (image.isNull())
+            return;
+        if (qMax(image.width(), image.height()) > 480)
+            image = image.scaled(480, 480, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        QDir().mkpath(QFileInfo(file).absolutePath());
+        QSaveFile f(file);
+        if (f.open(QIODevice::WriteOnly) && image.convertToFormat(QImage::Format_RGB888).save(&f, "JPEG", 82))
+            f.commit();
+    });
+}
+
+void PipelineCamera::fpsTick()
+{
+    ++m_fpsTicks;
+    const int pulled = m_pulled, delivered = m_deliveredInAttempt;
+    phase(QStringLiteral("fps"), QStringLiteral("(t=%1 s: pulled %2 (+%3), delivered %4 (+%5) frames)")
+                                     .arg(m_fpsTicks).arg(pulled).arg(pulled - m_pulledAtTick).arg(delivered)
+                                     .arg(delivered - m_deliveredAtTick));
+    m_pulledAtTick = pulled;
+    m_deliveredAtTick = delivered;
+    if (m_fpsTicks >= 5) {
+        m_fpsTimer.stop();
+        const qint64 cpu = processCpuMs() - m_cpuAtFirstFrame;
+        phase(QStringLiteral("fps-5s"), QStringLiteral("(first 5 s after the first frame: %1 pulled = %2 fps, %3 delivered = %4 fps; "
+                                                       "process CPU %5 ms per pulled frame, all threads, soft ISP included)")
+                                            .arg(pulled).arg(pulled / 5.0, 0, 'f', 1).arg(delivered).arg(delivered / 5.0, 0, 'f', 1)
+                                            .arg(pulled > 0 ? double(cpu) / pulled : 0.0, 0, 'f', 1));
+    }
+}
+
+QString PipelineCamera::elementProperty(const QString &element, const QString &property) const
+{
+    const Api *a = api();
+    if (!a || !m_pipeline)
+        return QString();
+    Element *e = a->binGetByName(m_pipeline, element.toUtf8().constData());
+    if (!e)
+        return QString();
+    const QString v = gstrt::propertyText(e, property.toUtf8().constData());
+    a->objectUnref(e);
+    return v;
+}
+
+bool PipelineCamera::setElementProperty(const QString &element, const QString &property, const QString &value)
+{
+    const Api *a = api();
+    if (!a || !m_pipeline)
+        return false;
+    Element *e = a->binGetByName(m_pipeline, element.toUtf8().constData());
+    if (!e)
+        return false;
+    const bool ok = gstrt::setPropertyText(e, property.toUtf8().constData(), value);
+    a->objectUnref(e);
+    return ok;
 }
 
 bool PipelineCameraProbe::hasElement(const QString &factory) const

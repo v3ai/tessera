@@ -399,13 +399,18 @@ Item {
     property string backendOverride: ""
     // Where the shareable camera log is written ("" = not written: mock mode, tests).
     property string logFile: ""
-    function _startViewfinder() {
+    function _startViewfinder(probeNow) {
         if (backendOverride !== "") {
             _loadViewfinder(backendOverride)
             return
         }
         if (store.useMockCamera) {
             _loadViewfinder("mock")
+            return
+        }
+        // The probe blocks (the device monitor opens every camera): let the screen paint first.
+        if (!probeNow) {
+            probeStart.start()
             return
         }
         // Only now does anything look at the real cameras (never in mock mode).
@@ -415,6 +420,12 @@ Item {
         // No camera yet: the PipeWire node / libcamera device may come up a moment after login.
         if (sources.backend === "none" && sources.cameraMayAppear())
             probeRetry.start()
+    }
+    Timer {
+        id: probeStart
+        objectName: "probeStart"
+        interval: 50
+        onTriggered: root._startViewfinder(true)
     }
     Timer {
         id: probeRetry
@@ -466,7 +477,7 @@ Item {
         }
     }
     readonly property string cameraError: vf && vf.errorText !== undefined ? vf.errorText : ""
-    readonly property bool cameraStarting: probeRetry.running || (!!vf && vf.starting === true)
+    readonly property bool cameraStarting: probeStart.running || probeRetry.running || (!!vf && vf.starting === true)
 
     clip: true
 

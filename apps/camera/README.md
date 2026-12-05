@@ -108,7 +108,13 @@ test pattern, `screens/camera-error.png` the error screen.
 1. `full`: when the device can give a frame larger than `maxSize` (up to 13.5 MP), that frame
    whole: `caps(WxH) ! tee ! (queue ! appsink "still") + (queue ! videoscale ! caps(preview))`.
    The preview has the same shape within `maxSize`; photos come from the `still` sink
-   (`fullSizeStills`). Left out with `TESSERA_CAMERA_FULL=0`,
+   (`fullSizeStills`). Left out with `TESSERA_CAMERA_FULL=0`. How the preview is scaled is the
+   *preview path* (`PipelineCamera.previewPath`, `TESSERA_CAMERA_PREVIEW`): `cpu-fast` (default;
+   `videoscale method=nearest-neighbour`), `cpu` (bilinear) or `gpu` (no scaler: the whole frame
+   goes to the video sink and the scene graph scales it; a recording is always encoded from the
+   scaled branch). libcamera 0.8's software ISP cannot give a smaller picture that is not a crop
+   (both debayers read a centred window of the sensor frame, `outputSize` only limits it), so
+   scaling cannot move into libcamerasrc; see "Start-up" below for the measurements,
 2. the fixed sizes the GStreamer device lists (within `maxSize`, the three largest),
 3. `fit`: `width/height=[16,maxSize]`, the source picks,
 4. 1280x720 and 640x480,
@@ -116,7 +122,8 @@ test pattern, `screens/camera-error.png` the error screen.
    `maxSize` (the preview is capped at 1920 px, `TESSERA_CAMERA_MAX_SIZE`).
 
 An attempt fails when it cannot be linked or started, posts a bus error before its first frame, or
-gives no frame in 6 s (`firstFrameTimeout`). A *busy* camera (`GST_RESOURCE_ERROR_BUSY`, "already in
+gives no frame in 6 s (`firstFrameTimeout`; the attempt that worked last time gets 4x its previous
+first-frame time, 2.5 s at least, and one more try with the whole 6 s before it counts as failed). A *busy* camera (`GST_RESOURCE_ERROR_BUSY`, "already in
 use", EBUSY: face unlock, a PipeWire node, an app that has not let go) is tried again on the same
 attempt after 0.5, 1, 2 and 4 s; a stream that dies after it ran is restarted twice. Then `state` is
 `failed` and `errorString` / `errorDetail` / `attemptLog` say why. Going out of front and back, or
@@ -376,6 +383,15 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
   reported once and starts over on retry / re-activation, candidates fall through to the next
   source, a busy camera is waited for on the same attempt, and the screen shows the error, its
   detail and a working Retry.
+* `app.camera.tst_camerastartup` (C++): the settle detector on synthetic sequences (dark to normal,
+  green to neutral, never while dark or flickering) and on real frames; arranging attempts and the
+  adaptive timeout; failures counted per camera and forgiven; a ladder that skips the rungs that
+  failed in two earlier starts; the `phase` lines in order with five `fps` ticks; the seed saved
+  when the picture settles and set on the next start, held and released (`test-3a`); the snapshot
+  cover shown from the start, kept while the picture is dark, saved and reloaded, released on
+  settling and by the timeout; the three preview paths (the `gpu` one streams 4000-style whole frames,
+  stills work, recordings use the scaled head). `tst_pipeline` also checks the fade of the cover in
+  `PipelineViewfinder`.
 * `app.camera.tst_camerasources` (C++): raw-node classification (camss, ISP sizes, libcamera ids),
   front / back hints, the main back camera and the front one out of the FP4's three, the largest
   frame in device caps (size ranges), the `full` rung and its preview size, forced `none`, rotation override, libcamera rotation as a counter-clockwise
@@ -407,6 +423,51 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
 * Captures are not geotagged; Qt cannot write EXIF, so rewritten photos lose their tags (core request 9).
 
 ## Capture pipeline and lifecycle
+
+### Start-up (where the time goes, what is remembered)
+
+Every start writes `phase ...` lines to `camera.log` (`~/.local/state/tessera/camera.log`), each
+with the milliseconds since the process started and, per attempt, since the attempt began:
+`app-start` (the app asks for the camera), `probe-begin` / `gst-devices-begin` / `gst-devices-done`
+(the GStreamer device monitor, which opens every camera; its own milliseconds) / `probe-done`,
+`ladder`, then per attempt `attempt-begin`, `attempt-linked`, `attempt-playing` (the source is
+started), `first-buffer` (first sample pulled), `first-frame` (delivered to the video sink),
+`first-presented` (first scene graph frame after it; approximate), `stable` (brightness and colour
+stopped changing), `cover-released`, `seed-applied` / `seed-released` / `seed-saved`, `fps` once a
+second for 5 s and `fps-5s` (frames per second and process CPU ms per pulled frame, all threads, so
+the software ISP is included). `PipelineCamera.phases` holds the same lines. A failed rung logs
+`attempt-failed` with how long it took.
+
+Remembered per camera (`memoryKey` "back" / "front", group `state/` in `camera.conf`; test sources
+only when `memoryFile` is set):
+
+* **Attempts.** A rung that failed (not busy) in a start in which a later rung then worked is noted;
+  after two such starts it moves to the end of the ladder, until it works again or 14 days pass.
+  One failure is not enough, so a slow first start cannot demote the `full` rung for good. The
+  attempt that worked and its first-frame time are kept for the adaptive timeout above.
+* **3A seed.** When the picture has settled (and when the stream stops) the source's exposure time,
+  analogue gain and colour gains are read (libcamerasrc exposes the libcamera controls and the
+  latest frame's metadata as properties: `exposure-time`, `analogue-gain`, `colour-gains`) and saved
+  per camera. The next start sets them before the pipeline plays, with `exposure-time-mode`,
+  `analogue-gain-mode` manual and `awb-enable` off, holds them for `seedFrames` (4) frames and then
+  switches the automatic controls back on, so libcamera's AGC continues from the exposure and gain
+  of the frame it measures instead of from the sensor default (which is why the picture started
+  dark) and AWB's smoothed gains have already moved to the scene.
+* **Snapshot cover.** On stop (settled only) a 480 px JPEG of the last frame is saved in
+  `~/.cache/tessera/camera/snapshot-<camera>.jpg`. From the moment the camera is switched on until
+  the picture settles (`framesettle.h`: three consecutive frames within 6 % brightness and 5 %
+  r/g, b/g of each other after at least four, and not dark; or `settleTimeout` 800 ms after the
+  first frame, whichever comes first) `coverVisible` is true: the viewfinder draws black with the
+  snapshot at 55 % over the live preview, in the same transform, and fades it out with a spring.
+  The shutter is never blocked by the cover.
+
+Where it was measured on the host (4000x2256 BGRx test sensor at 30 fps, `test-sensor-large`,
+`TESSERA_CAMERA_BENCH=1 build/tests/tessera_app_camera_tst_camerastartup bench_previewPaths`;
+process CPU per frame, the pattern generator alone is about 7 ms of it):
+`cpu` 17.7 ms, `cpu-fast` 11.7 ms, `gpu` 7.8 ms. The `gpu` figure leaves out the texture upload
+(36 MB per frame) that a real scene graph adds, and it holds more camera buffers at once (the sink,
+the pending frame, the still sink), which can starve libcamera's small pool; compare the
+`fps-5s` line of each on the phone before making it the default.
 
 * File names are reserved when handed out (`MediaStore::newPhotoPath`), so captures started in the
   same second never collide. A failed capture gives its name back.

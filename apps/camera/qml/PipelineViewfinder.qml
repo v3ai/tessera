@@ -82,6 +82,10 @@ Item {
                     : (root.sources.probed && root.sources.backend !== "none"
                        ? root.sources.pipelineCandidates(root.front)
                        : [{ source: root.source, device: "" }])
+        // What the next start remembers (attempts that failed, exposure and colour seed, the
+        // snapshot shown while the picture settles) is kept per camera.
+        memoryKey: root.front ? "front" : "back"
+        coverSink: coverOutput.videoSink
         active: root.ctl ? root.ctl.running && !root.released : false
         videoSink: output.videoSink
         onPhotoSaved: (path) => root.photoSaved(path)
@@ -103,6 +107,35 @@ Item {
         transform: Scale {
             origin.x: output.width / 2
             xScale: root.front ? -1 : 1
+        }
+    }
+
+    // Until the picture has settled the live preview (dark and tinted while the automatic exposure
+    // and white balance walk to the scene) is covered by the last session's snapshot of this camera,
+    // dimmed, and the cover fades out once it has settled.
+    QtObject {
+        id: coverFade
+        property real value: pipeline.coverVisible ? 1 : 0
+        Behavior on value { KitSpringBehavior { preset: KitMotion.smooth; epsilon: 0.0005 } }
+    }
+    Rectangle {
+        objectName: "pipelineCover"
+        anchors.fill: parent
+        color: "black"
+        visible: coverFade.value > 0.002
+        opacity: coverFade.value
+        VideoOutput {
+            id: coverOutput
+            objectName: "pipelineCoverImage"
+            anchors.fill: parent
+            fillMode: output.fillMode
+            orientation: output.orientation
+            scale: root.digitalZoom
+            opacity: pipeline.hasSnapshot ? 0.55 : 0
+            transform: Scale {
+                origin.x: coverOutput.width / 2
+                xScale: root.front ? -1 : 1
+            }
         }
     }
 }
