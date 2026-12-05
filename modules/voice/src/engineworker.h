@@ -13,6 +13,7 @@
 #include <thread>
 #include <vector>
 
+#include "audiodevices.h"
 #include "audioutil.h"
 #include "enginephonemizer.h"
 #include "engineendpoint.h"
@@ -68,6 +69,11 @@ public Q_SLOTS:
     void stopSpeaking();
     // 16 kHz mono float audio as if it came from the microphone.
     void injectAudio(const QVector<float> &samples);
+    // The input to record from, chosen by VoiceEngine in the GUI thread (QMediaDevices does not
+    // list devices reliably here). `problem` non-empty: there is none, and why. A different
+    // input closes an open microphone and reopens at once; so does a first usable one after a
+    // failure (no waiting for the retry delay).
+    void setInputDevice(const AudioInput &input, const QString &problem);
     void shutdown();
 
 Q_SIGNALS:
@@ -84,6 +90,8 @@ Q_SIGNALS:
     void notice(const QString &message);
     // Tests: the complete synthesised speech (null audio mode only).
     void speechSynthesized(const QVector<float> &samples, int sampleRate);
+    // The microphone opened (clears an earlier "no microphone" notice).
+    void microphoneOpened();
 
 private:
     enum class Mode { Idle, Listening, Speaking };
@@ -121,6 +129,9 @@ private:
 
     std::unique_ptr<AudioCapture> m_capture;
     CaptureFactory m_captureFactory;
+    AudioInput m_input;
+    QString m_inputProblem;
+    bool m_inputKnown = false;
     QTimer m_retryTimer;
     QList<int> m_retryDelays{1000, 2000, 5000, 30000};
     int m_retryStep = 0;

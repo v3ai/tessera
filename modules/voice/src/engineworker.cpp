@@ -408,6 +408,10 @@ void EngineWorker::updateCapture()
         // tries at once.
         if (m_retryTimer.isActive() && m_mode != Mode::Listening)
             return;
+        if (m_inputKnown && !m_inputProblem.isEmpty()) {
+            captureLost(m_inputProblem); // no device to open: the precise reason, retried on change
+            return;
+        }
         if (!m_capture) {
             m_capture = m_captureFactory ? m_captureFactory() : std::make_unique<AudioCapture>();
             m_capture->setBlockHandler([this](const float *s, int n) { onBlock(s, n); });
@@ -419,9 +423,10 @@ void EngineWorker::updateCapture()
             });
         }
         QString err;
-        if (m_capture->open(&err)) {
+        if (m_capture->open(m_input, &err)) {
             m_retryStep = 0;
             m_retryTimer.stop();
+            Q_EMIT microphoneOpened();
         } else {
             captureLost(err);
         }
@@ -430,6 +435,25 @@ void EngineWorker::updateCapture()
         m_ring.clear(); // nothing is kept of what the microphone heard
         resetKws();
     }
+}
+
+void EngineWorker::setInputDevice(const AudioInput &input, const QString &problem)
+{
+    const bool changed = !m_inputKnown || m_input.id != input.id || m_inputProblem != problem;
+    m_input = input;
+    m_inputProblem = problem;
+    m_inputKnown = true;
+    if (!changed || m_shutdown)
+        return;
+    // The default moved (headset plugged in) or the first input appeared: switch now.
+    if (m_capture && m_capture->isOpen()) {
+        m_capture->close();
+        m_ring.clear();
+        resetKws();
+    }
+    m_retryTimer.stop();
+    m_retryStep = 0;
+    updateCapture();
 }
 
 // The microphone could not be opened or was lost (PipeWire restarted, device unplugged): end a
