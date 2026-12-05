@@ -42,7 +42,7 @@ jobs:
             qml6-module-qtquick-controls qml6-module-qttest qml6-module-qtcore \
             qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript \
             qml6-module-qtmultimedia qml6-module-qtsensors qml6-module-qtwayland-compositor \
-            libqt6sql6-sqlite libwayland-dev libxkbcommon-dev wayland-protocols python3 \
+            libqt6sql6-sqlite libpam0g-dev libwayland-dev libxkbcommon-dev wayland-protocols python3 \
             fonts-inter adwaita-icon-theme libgl1-mesa-dri xvfb xauth
       - uses: actions/checkout@v4
       - uses: actions/cache@v4

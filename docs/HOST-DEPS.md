@@ -16,6 +16,7 @@ Ubuntu 26.04; minimum Qt 6.8). Nothing is vendored or downloaded at build time.
 | `qt6-sensors-dev`, `qml6-module-qtsensors` | rotation, parallax, light / proximity |
 | `libqt6sql6-sqlite` | Qt SQL driver (messages, contacts) |
 | `libwayland-dev`, `libxkbcommon-dev`, `wayland-protocols` | wayland-client / wayland-server for the compositor and keyboard client |
+| `libpam0g-dev` | passcode via PAM (optional: without it the passcode reports "unavailable") |
 | `python3` | device census / profile checks (ctest `devices.*`) |
 | `qt6-virtualkeyboard-dev`, `qml6-module-qtquick-virtualkeyboard` | on-screen keyboard |
 | `qml6-module-qtquick`, `-qtquick-window`, `-qtquick-layouts`, `-qtquick-templates`, `-qtquick-effects`, `-qtquick-shapes`, `-qtquick-controls`, `-qttest`, `-qtcore`, `-qtqml`, `-qtqml-models`, `-qtqml-workerscript`, `-qtwayland-compositor` (all `qml6-module-*`) | QML runtime modules used by the shell and tests |

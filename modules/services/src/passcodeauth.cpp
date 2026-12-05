@@ -34,11 +34,13 @@ const QString kFormatKey = QStringLiteral("passcodeFormat");
 const QString kEnabledKey = QStringLiteral("passcodeEnabled");
 constexpr int kHelperTimeoutMs = 20000;
 
+#ifdef TESSERA_HAVE_PAM
 bool pamServiceInstalled()
 {
     return QFile::exists(QStringLiteral("/etc/pam.d/%1").arg(QLatin1String(kService)))
         || QFile::exists(QStringLiteral("/usr/lib/pam.d/%1").arg(QLatin1String(kService)));
 }
+#endif
 
 QString lockscreenConf()
 {
