@@ -245,6 +245,24 @@ command block over SSH, and copy back `/tmp/f-*.bin`, `/tmp/g-*.jpg` and the
 - **Errors:** which error the app shows, if any.
 - **Speed:** frame rate of the preview, shutter-to-saved time, and the front camera.
 
+Then measure it (with the Camera app closed, the back camera aimed at an evenly lit white or grey
+sheet, the phone on the charger; about 3 minutes, writes only its own directory):
+
+```sh
+ssh user@172.16.42.1 'GREYCARD=1 sh /usr/share/tessera/camera/fp4-camera-bench.sh'
+scp -r user@172.16.42.1:tessera-camera-bench/<directory it printed> ./camera-bench
+```
+
+Read `camera-bench/report.md` (summary table first) and quote it in "Camera findings". Good is:
+- first frame under 1.5 s (`cam` and `gst-launch` columns; the app's phase lines in the App section);
+- preview at least 24 fps (the "fps app-like" column), software ISP on the GPU;
+- brightness and colour within 5 % of their final value within 10 frames ("frames to stable");
+- no green cast: G/R and G/B between 0.8 and 1.25 after AWB on the grey sheet (verdict `grey:PASS`).
+If the numbers are bad, say which layer the report points at (ISP on the CPU, tuning file missing,
+`colourGains` parse failure, low fps at the full size). For tuning data, run
+`fp4-camera-calibrate.sh` instead and send the archive back as described in
+`apps/camera/README.md` > "Calibrating".
+
 ### 4.7 Apps and system features (quick pass, note anything broken)
 - Phone call in and out (audio both ways, earpiece and speaker, proximity blanking).
 - SMS in and out.

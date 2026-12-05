@@ -208,6 +208,78 @@ Experiments worth one line each (set in the Bash app, then start `tessera-app-ca
 then `/etc/libcamera/ipa/simple/<sensor>.yaml`, then `/usr/share/libcamera/ipa/simple/`, then
 `uncalibrated.yaml`) and `LIBCAMERA_LOG_LEVELS='*:DEBUG'`.
 
+### Measuring: fp4-camera-bench.sh
+
+`/usr/share/tessera/camera/fp4-camera-bench.sh` (source: `tools/`) measures how fast the camera
+starts and how good the first frames are. Close the Camera app, aim the back camera at an evenly
+lit grey or white sheet, and run it over ssh (about 3 minutes; it only writes its own directory):
+
+```sh
+ssh user@172.16.42.1 'GREYCARD=1 sh /usr/share/tessera/camera/fp4-camera-bench.sh'
+scp -r user@172.16.42.1:tessera-camera-bench/<the directory it printed> .
+```
+
+Per camera (`cam -l` index) it reports, in `report.md` (summary table first) with every raw file
+beside it (`results.txt` has all numbers as `key=value`):
+
+* time to first frame, three ways: `cam` on libcamera (with the camera enumeration time),
+  `gst-launch libcamerasrc ! fakesink`, and the app itself (it starts `tessera-app-camera` for
+  `APP_SECS`, 15 by default, and reads the new lines of `camera.log`: the phase lines newer builds
+  print are copied to `app-phases.txt`; older builds just have no phase lines);
+* frame rate at the full size (the size the app tries first), at the full size scaled down the way
+  the app does, and at a small size (1280x720, or 960x720 on the front camera), with CPU use of the
+  process and of the whole machine while streaming;
+* GPU or CPU software ISP, from libcamera's debug log (`camN-isp-lines.txt` has the evidence);
+* convergence: the first 60 frames after start become tiny RGB files, per frame mean brightness and
+  G/R, G/B, and the frame and the milliseconds from which both stay within 5 % of where they
+  settle (`stable_frame`, `stable_ms_from_first`);
+* which tuning file and sensor helper libcamera used or failed to find, and how often the AWB
+  `colourGains` tuning parameter failed to parse.
+
+Knobs: `CAMS="1 2"`, `DUR=8` (seconds per frame rate run), `CONV_FRAMES=60`, `SKIP_APP=1`,
+`GREYCARD=1` (judges G/R and G/B). Targets ("good"): first frame under 1.5 s, at least 24 fps,
+stable within 10 frames, G/R and G/B between 0.8 and 1.25 on a grey card after AWB. On the phone it
+needs only busybox, `cam` and `gst-launch-1.0` (python3 is not used); the frame rate needs
+`fpsdisplaysink` (gst-plugins-bad), otherwise it falls back to `cam`'s own frame rate.
+
+### Calibrating: fp4-camera-calibrate.sh and analyze_raw.py
+
+The software ISP's tuning file needs a black level and white balance gains per sensor. They come
+from raw Bayer frames of known scenes. On the phone:
+
+```sh
+ssh user@172.16.42.1 sh /usr/share/tessera/camera/fp4-camera-calibrate.sh --cameras "1 2 3"
+```
+
+For each camera it asks for three scenes (without a terminal it waits `--wait` seconds, 25, after
+each prompt instead of Enter; the person holding the phone does what the prompt says): lens covered
+(black level), a white or grey sheet filling the frame in daylight, and the same sheet under warm
+indoor light. It captures with `cam --stream role=raw` (the processed stream when the camera has no
+raw stream, noted in the manifest), skips the first 20 frames so exposure settles (`cam` cannot pin
+the exposure; what AGC settled on is recorded), keeps the last 3, and writes `manifest.ini`
+(camera, libcamera id, sensor, light, pixel format, size, stride, exposure, gain, colour gains)
+plus `<directory>.tar.gz` (about 100 MB for three cameras: raw frames are 11 MB). Options: `--lights
+dark,daylight`, `--keep N`, `--settle N`, `-y` (no waiting), `--out DIR`.
+
+Send it back (the person's computer, with the repository checked out):
+
+```sh
+scp user@172.16.42.1:tessera-camera-calibration/<stamp>.tar.gz . && tar xzf <stamp>.tar.gz
+python3 apps/camera/tools/analyze_raw.py <stamp> --json <stamp>/summary.json   # needs numpy
+```
+
+The tool prints the black level per Bayer channel (from the covered-lens frames; an upper
+estimate from the darkest pixels without them), per light the mean channel values after black
+subtraction, the white balance gains (R x, B x; G/R, G/B), clipping, lens shading, and the values
+for the tuning file (`blackLevel` on 16-bit and 8-bit scales, `colourGains`). To share the data:
+commit `summary.json` and the printout (small) on a `device-report/camera-<date>` branch
+(`git switch -c device-report/camera-<date>; git add device-report; git push origin HEAD`), or
+paste them into an issue; the raw archive is too large for an issue, so attach it to the branch
+as a split (`split -b 90m <stamp>.tar.gz <stamp>.tar.gz.part-`) or keep it and offer it on request.
+Supported raw formats: Bayer 8/10/12 bit, CSI-2 packed (`SRGGB10_CSI2P`) or unpacked; the tests
+(`tools/tests/`, ctest `app.camera.kit` and `app.camera.analyze_raw`) run it against synthetic
+frames with a known black level and gains, and the two scripts against fake `cam` / `gst-launch`.
+
 ## Fairphone 4: the camera stack (checked December 2026)
 
 The FP4 has three cameras behind qcom-camss, none with a hardware ISP path in Linux: main Sony
