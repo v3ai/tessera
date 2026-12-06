@@ -6,7 +6,10 @@
 #
 # Messages come from the postmarketOS initramfs (`plymouth display-message`,
 # `plymouth update --status=warning|error`): "Loading", "Starting", fsck and
-# partition errors. Password / question prompts (systemd-ask-password) are
+# partition errors. Ordinary progress messages ("Loading", "Starting") are not
+# drawn: the boot screen shows only the wordmark. A message is shown once the
+# status is a warning or an error (fsck, a missing partition), so a boot that
+# stops still says why. Password / question prompts (systemd-ask-password) are
 # shown as text so an unlock request is never invisible.
 #
 # Plymouth calls the refresh function about 50 times a second.
@@ -87,6 +90,7 @@ fun text_image(text, kind)
 }
 
 global.status = "normal";  # normal | warning | error
+global.message_text = "";  # last message, drawn only while status is not normal
 
 fun place_centered(sprite, image, top)
 {
@@ -94,25 +98,43 @@ fun place_centered(sprite, image, top)
     sprite.SetPosition(win_x + win_w / 2 - image.GetWidth() / 2, top, 10000);
 }
 
+fun draw_message()
+{
+    if (status == "normal" || message_text == "")
+    {
+        global.message_sprite = Sprite();
+        return;
+    }
+    image = text_image(message_text, status);
+    place_centered(message_sprite, image, win_y + win_h * 0.80);
+}
+
 fun display_message_callback(text)
 {
-    image = text_image(text, status);
-    place_centered(message_sprite, image, win_y + win_h * 0.80);
+    global.message_text = text;
+    draw_message();
 }
 
 fun hide_message_callback(text)
 {
-    global.message_sprite = Sprite();
+    global.message_text = "";
     global.status = "normal";
+    draw_message();
 }
 
 Plymouth.SetDisplayMessageFunction(display_message_callback);
 Plymouth.SetHideMessageFunction(hide_message_callback);
 
+# The status may arrive before or after its message: a warning or an error also
+# draws the message already received. A later normal status (systemd reports
+# unit progress here too) leaves a drawn warning in place.
 fun update_status_callback(new_status)
 {
     if (new_status == "warning" || new_status == "error")
+    {
         global.status = new_status;
+        draw_message();
+    }
     else
         global.status = "normal";
 }
