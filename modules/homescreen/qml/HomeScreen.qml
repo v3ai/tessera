@@ -214,8 +214,9 @@ Item {
     }
 
     // ---------------------------------------------------------------- pager
-    // Crisper than Motion.smooth (0.5 s): the page snaps in about a third of a second, without overshoot.
-    readonly property var pagerSpring: ({ response: 0.36, dampingFraction: 1.0 })
+    // Stiffer than Motion.page (0.35 s, see docs/core-requests/homescreen.md): critically damped, so
+    // no overshoot, and the page is at rest about 0.3 s after the release (0.36 s took ~0.38 s).
+    readonly property var pagerSpring: ({ response: 0.30, dampingFraction: 1.0 })
     SpringValue { id: pos; preset: root.pagerSpring }
     // True while the pager is visibly travelling (not just in the spring's last sub-pixel tail).
     readonly property bool pagerMoving: pos.running && (Math.abs(pos.value - pos.target) > 0.01 || Math.abs(pos.velocity) > 0.05)
@@ -247,6 +248,7 @@ Item {
     // that catches the previous one mid-settle counts from the page that one was going to, so two
     // quick flicks go two pages (it used to count from the nearest page and land on the first one's).
     readonly property real flickVelocity: 250
+    readonly property real pagerSlop: 10          // pt the finger moves before a stroke pages
     readonly property real flickTravel: 10
     function releaseTarget(start: real, p: real, v: real, dx: real, dy: real, from: var): real {
         const base = from === undefined ? Math.round(start) : from
@@ -716,6 +718,9 @@ Item {
                 // vertical stroke stays with the library's scrolling, a sideways one pages (and
                 // whichever axis crosses its threshold first wins a diagonal one).
                 yAxis.enabled: !stage.libraryTouch
+                // Fixed rather than the platform's start-drag distance (10 pt on the host, but it
+                // depends on the screen's DPI and the platform theme on the phone).
+                dragThreshold: root.pagerSlop
                 // The finger from the press on, before and after the threshold. This handler sees
                 // every stroke on the stage; tapH does not see the ones that start on the App
                 // Library (its icons and lists accept the press), which is why the flick velocity
