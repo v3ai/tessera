@@ -58,18 +58,29 @@ Item {
             border.color: CCStyle.hairline
         }
 
-        // Fill: flat top, rounded bottom; the top corners round off as it nears full.
-        Rectangle {
+        // Fill: the track's own pill shape cut off by a flat top at the value. A clipping
+        // band (the value's height, from the bottom) shows the lower part of a full-size
+        // pill, so the fill follows the track's curve at every value: a low value is a
+        // sliver inside the round bottom, never a wider block poking out of it.
+        Item {
             id: fill
             objectName: "sliderFill"
+            // the drawn fill's shape (tests): radius and the full pill it is cut from
+            readonly property alias shapeRadius: fillShape.radius
+            readonly property alias shapeHeight: fillShape.height
             anchors.bottom: parent.bottom
             width: parent.width
-            height: root.value * root._h
-            color: Theme.tileOn
-            bottomLeftRadius: Math.min(root._r, height / 2)
-            bottomRightRadius: bottomLeftRadius
-            topLeftRadius: Math.max(0, Math.min(root._r, height - (root._h - root._r)))
-            topRightRadius: topLeftRadius
+            height: Motion.clamp(root.value, 0, 1) * root._h
+            clip: true
+            visible: height > 0
+            Rectangle {
+                id: fillShape
+                y: fill.height - height
+                width: fill.width
+                height: root.height
+                radius: root._r
+                color: Theme.tileOn
+            }
         }
 
         // Glyph 18 pt above the bottom; dark grey once the fill top passes its centre.
