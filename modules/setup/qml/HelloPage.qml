@@ -76,18 +76,6 @@ SetupPage {
             maxWidth: page.width - Theme.margin * 4
         },
 
-        Image {
-            objectName: "brandMark"
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: page.height * 0.30 + 52 + 40
-            width: 56
-            height: 56
-            sourceSize: Qt.size(width * 2, height * 2)
-            source: "qrc:/qt/qml/Tessera/Setup/assets/vera-mark.svg"
-            opacity: page.current ? 1 : 0
-            Behavior on opacity { SpringBehavior { preset: Motion.smooth } }
-        },
-
         ShellText {
             objectName: "brand"
             anchors.horizontalCenter: parent.horizontalCenter

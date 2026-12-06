@@ -113,7 +113,7 @@ Item {
             compare(setup.step, 0)
             compare(findChild(setup, "brand").text, Session.productName)
             compare(Session.productName, "Vera")
-            verify(findChild(setup, "brandMark") !== null)
+            verify(findChild(setup, "brandMark") === null, "no logo mark on the greeting, only the name")
             tapIn("page_hello", "getStarted")
             compare(setup.step, 1)
             tryCompare(setup, "position", 1)
@@ -261,6 +261,76 @@ Item {
             tryCompare(Network, "wifiSsid", "Neighbour 5G")
             verify(Network.wifiConnected)
             compare(wp.passwordField.text, "") // never kept around
+        }
+
+        // The whole flow as a finger does it: pick a secured network, tap into the password box
+        // (also near its edge, outside the text line), type with keys, tap around the card
+        // and next to it (the sheet stays, the typed text too), join with Return.
+        function test_wifiJoinSecuredNetworkByTouch() {
+            goTo(setup.stepWifi)
+            Network.forget("Neighbour 5G")
+            Network.wifiConnected = false
+            var wp = page("page_wifi")
+            verify(waitForPolish(root.Window.window, 2000 * Session.timeoutScale), "wifi list laid out")
+            tapIn("page_wifi", "ap_Neighbour 5G")
+            tryVerify(function() { return wp.sheetOpen && wp.sheetSettled })
+            var field = wp.passwordField
+            verify(field.activeFocus, "the password field takes focus when the sheet opens")
+
+            field.focus = false
+            var box = field.parent
+            var edge = box.mapToItem(root, box.width / 3, 3) // top edge of the rounded box
+            mouseClick(root, edge.x, edge.y)
+            verify(wp.sheetOpen, "a tap on the field box keeps the sheet open")
+            verify(field.activeFocus, "a tap on the field box focuses the field")
+
+            keyClick(Qt.Key_S)
+            keyClick(Qt.Key_E)
+            keyClick(Qt.Key_C)
+            keyClick(Qt.Key_R)
+            keyClick(Qt.Key_E)
+            keyClick(Qt.Key_T)
+            keyClick(Qt.Key_9)
+            keyClick(Qt.Key_9)
+            compare(field.text, "secret99")
+            verify(findChild(wp, "join").enabled)
+
+            var card = findChild(wp, "join").parent.parent.parent // Row > Column > card
+            var cardCorner = card.mapToItem(root, 6, card.height - 6)
+            mouseClick(root, cardCorner.x, cardCorner.y)
+            var below = card.mapToItem(root, card.width / 2, card.height + 40)
+            mouseClick(root, below.x, below.y)
+            wait(100)
+            verify(wp.sheetOpen, "taps on the card or the dimmer do not close the sheet")
+            compare(field.text, "secret99", "nor drop the typed password")
+
+            field.forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return !wp.sheetOpen })
+            tryCompare(Network, "wifiSsid", "Neighbour 5G")
+            verify(Network.wifiConnected)
+            compare(wp.errorText, "")
+            compare(field.text, "")
+            var primary = findChild(wp, "primary")
+            tryVerify(function() { return primary.visible && primary.enabled && primary.height > 0 && !findChild(wp, "passwordSheet").visible })
+            wait(50) // the button column lays out lazily once Continue appears
+            tapItem(primary) // Continue
+            compare(setup.step, setup.stepWifi + 1)
+        }
+
+        // An open network that cannot be joined says so on the page (there is no sheet).
+        function test_wifiOpenNetworkFailureIsShown() {
+            goTo(setup.stepWifi)
+            Network.wifiConnected = false
+            var wp = page("page_wifi")
+            var status = findChild(wp, "wifiStatus")
+            verify(!status.visible)
+            wp.select({ ssid: "Gone Away", secured: false, connected: false })
+            verify(!wp.sheetOpen)
+            tryVerify(function() { return wp.errorText.length > 0 })
+            verify(status.visible, "the error shows on the page")
+            compare(status.text, wp.errorText)
+            verify(!wp.joining)
         }
 
         function test_wifiOpenNetworkJoinsDirectly() {
