@@ -137,3 +137,11 @@ follow `Backdrops.wallpaper.lightArt` (the wallpaper's known luminance, no sampl
 `rgba(28, 28, 30, 0.92)` / `0.62`, shadow `rgba(255, 255, 255, 0.45)`.
 Meanwhile: `HomeInk` (module-local singleton) does this for icon labels, page dots, the search pill
 and folder labels; the lock screen has the same in `LockScreen.ink`. Both can go once core has the token.
+
+## Stiffer `Motion.page` preset for pagers
+- Status: open (homescreen uses a local `pagerSpring` meanwhile)
+- Need: `Motion.page` at `{ response: 0.30, dampingFraction: 1.0 }` (now 0.35).
+- Why: page swipes felt slow next to the reference phone. Measured in `tst_pagingspeed` (host, 393 pt wide), a
+  short quick flick is visibly at rest 315-325 ms after the release with 0.30, ~380 ms with 0.36; critically damped,
+  so still no overshoot. Other pagers (photo viewer) would feel the same as the Home Screen.
+- Workaround meanwhile: `HomeScreen.pagerSpring` is the local token with the new values.
