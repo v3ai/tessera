@@ -9,10 +9,13 @@ every app through AppModel.launch(), closes it again, and reads the shell's own 
 
   tessera: launch <id> pid <pid>[ (prewarmed host)]: ...
   tessera: window <n> of pid <pid>: toplevel after <ms> ms, first frame after <ms> ms
+  tessera: launch of pid <pid> took <ms> ms on the shell's GUI thread (debug, tessera.launch)
 
 Per app it prints the best and the median of N runs for "exec" (the app is exec'd from its
 .desktop Exec line) and "host" (the shell's prewarmed tessera-apphost becomes the app), and
-the ratio. The best of N is the number to compare: it is what a quiet machine does.
+the ratio. The best of N is the number to compare: it is what a quiet machine does. "shell" is
+the median time the launch call itself held the shell's GUI thread (environment, fork + exec or
+the hand-over to the host), exec / host.
 
   --cpus 0        pin the shell and the apps to these CPUs (taskset), e.g. one core
   --quota 25      run everything in a transient systemd scope with CPUQuota=25%: with --cpus 0
@@ -41,6 +44,7 @@ DEFAULT_APPS = ["messages", "phone", "contacts", "settings", "photos", "notes", 
                 "calculator", "files", "weather", "reminders", "calendar"]
 
 LAUNCH = re.compile(r"tessera: launch (\S+) pid (\d+)( \(prewarmed host\))?:")
+SPAWN = re.compile(r"tessera: launch of pid (\d+) took ([0-9.]+) ms")
 FRAME = re.compile(r"tessera: window \d+ of pid (\d+): toplevel after (\d+) ms, first frame after (\d+) ms")
 
 
@@ -78,7 +82,7 @@ def run_shell(apps, prewarm, args, scale):
         TESSERA_FAKE_TIME="2026-06-01T10:30:00", TESSERA_APPLICATIONS_DIRS=os.path.join(BUILD, "share", "applications"),
         TESSERA_QML_DIR=os.path.join(BUILD, "qml"), TESSERA_APP_SOFTWARE="1",
         TESSERA_APP_PREWARM="1" if prewarm else "0", TESSERA_APP_PREWARM_DELAY_MS=str(int(300 * scale)),
-        TESSERA_REAP_GRACE_MS="200", TESSERA_EVAL="|".join(evals), TESSERA_TEST_TIMEOUT_SCALE="1")
+        TESSERA_REAP_GRACE_MS="200", QT_LOGGING_RULES="tessera.launch.debug=true", TESSERA_EVAL="|".join(evals), TESSERA_TEST_TIMEOUT_SCALE="1")
     shot = os.path.join(runtime, "end.png")
     cmd = [os.path.join(BUILD, "bin", "tessera"), "--mock", "--unlocked", "--socket", "tessera-launch-%d" % os.getpid(),
            "--screenshot", shot, "--screenshot-delay", str(t + step), "--quit-after-screenshot"]
@@ -105,16 +109,21 @@ def run_shell(apps, prewarm, args, scale):
         sys.stderr.write(out)
     by_id = {v: k for k, v in ids.items()}
     pids = {}
+    spawn = {}
     result = {}
     for line in out.splitlines():
         m = LAUNCH.search(line)
         if m and m.group(1) in by_id:
             pids[m.group(2)] = (by_id[m.group(1)], bool(m.group(3)))
             continue
+        m = SPAWN.search(line)
+        if m:
+            spawn[m.group(1)] = float(m.group(2))
+            continue
         m = FRAME.search(line)
         if m and m.group(1) in pids:
             app, hosted = pids.pop(m.group(1))
-            result.setdefault(app, (int(m.group(2)), int(m.group(3)), hosted))
+            result.setdefault(app, (int(m.group(2)), int(m.group(3)), hosted, spawn.get(m.group(1))))
     return result
 
 
@@ -141,19 +150,24 @@ def main():
         scale *= max(1, round(100 / args.quota / 2))
     modes = {"0": [False], "1": [True], "both": [False, True]}[args.prewarm]
     samples = {a: {False: [], True: []} for a in apps}
+    spawns = {a: {False: [], True: []} for a in apps}
+
+    def add(results):
+        for app, (_top, frame, hosted, shell) in results.items():
+            samples[app][hosted].append(frame)
+            if shell is not None:
+                spawns[app][hosted].append(shell)
     # A check on an emulated host only shows that the path works: one round is enough.
     runs = 1 if args.check and scale > 1 else args.runs
     for _ in range(runs):
         for mode in modes:
-            for app, (_top, frame, hosted) in run_shell(apps, mode, args, scale).items():
-                samples[app][hosted].append(frame)
+            add(run_shell(apps, mode, args, scale))
     # A check must not fail because one launch came before the host was warm (loaded machine).
     for _ in range(2 if args.check and True in modes and scale == 1 else 0):
         missing = [a for a in apps if not samples[a][True]]
         if not missing:
             break
-        for app, (_top, frame, hosted) in run_shell(missing, True, args, scale * 2).items():
-            samples[app][hosted].append(frame)
+        add(run_shell(missing, True, args, scale * 2))
     rows = []
     for a in apps:
         row = {"app": a}
@@ -163,16 +177,19 @@ def main():
                 row[key + "BestMs"] = min(v)
                 row[key + "MedianMs"] = int(statistics.median(v))
                 row[key + "Runs"] = len(v)
+            if spawns[a][hosted]:
+                row[key + "ShellMs"] = round(statistics.median(spawns[a][hosted]), 2)
         if "execBestMs" in row and "hostBestMs" in row:
             row["ratio"] = round(row["hostBestMs"] / max(1, row["execBestMs"]), 2)
         rows.append(row)
     if args.json:
         print(json.dumps(rows, indent=1))
     else:
-        print("%-12s %14s %14s %7s" % ("app", "exec best/med", "host best/med", "ratio"))
+        print("%-12s %14s %14s %7s %15s" % ("app", "exec best/med", "host best/med", "ratio", "shell exec/host"))
         for r in rows:
             fmt = lambda k: "%5s /%5s" % (r.get(k + "BestMs", "-"), r.get(k + "MedianMs", "-"))
-            print("%-12s %14s %14s %7s" % (r["app"], fmt("exec"), fmt("host"), r.get("ratio", "-")))
+            shell = "%6s /%6s" % (r.get("execShellMs", "-"), r.get("hostShellMs", "-"))
+            print("%-12s %14s %14s %7s %15s" % (r["app"], fmt("exec"), fmt("host"), r.get("ratio", "-"), shell))
     if not args.check:
         return 0
     if scale > 1:

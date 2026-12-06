@@ -33,10 +33,10 @@ files 1366 -> 454, weather 1081 -> 479, reminders 1479 -> 507, calendar 4052 -> 
    frame times (`apps/tools/app-perf.sh <app>`) were never measured in this work.
 2. **Throttled bench** (`launch-bench.py --cpus 0 --quota 25`): the systemd-run scope got the
    bench's private XDG_RUNTIME_DIR; fixed in the script, not rerun.
-3. Still hidden at the first frame (`TESSERA_APP_PERF_TREE=1` lists them): Kit `ActionSheet`
-   (78 items each), `ContextMenu` (62-90), `Alert` (44) build their chrome at creation, not
-   at the first present: the largest remaining Kit-level win, every app has two to four.
-   Per app: clock (hidden analog faces in the city rows, 5 x 131), music (`NowPlayingCard`
+3. Still hidden at the first frame (`TESSERA_APP_PERF_TREE=1` lists them). Done since: Kit
+   `ActionSheet`, `ContextMenu` and `Alert` build their chrome at the first present, and the
+   clock's analog faces only exist while shown (`docs/APP-LAUNCH.md`). Left: Kit `Sheet` /
+   `Popover` chrome (30 / 28 items). Per app: music (`NowPlayingCard`
    359), calculator (`sciPanel` 142, history sheet 117), photos (album / share sheets),
    phone (`CallScreen` 151, kept on purpose), settings (search sections).
 4. AOT: 62-76 % of bindings compile; the token groups of `KitTheme` are typed `QtObject`

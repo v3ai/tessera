@@ -3,9 +3,11 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QLoggingCategory>
+#include <QProcess>
 #include <QSocketNotifier>
 
 #include <cerrno>
@@ -80,6 +82,34 @@ qint64 spawnDetached(const QByteArray &program, const QList<QByteArray> &args, c
     int status = 0;
     while (::waitpid(child, &status, 0) < 0 && errno == EINTR) { }
     return n == ssize_t(sizeof pid) && pid > 0 ? pid : -1;
+}
+
+// The same through QProcess with vfork semantics: the child borrows the shell's address space
+// until it execs instead of copying its page tables, which held the shell's GUI thread for
+// 10-15 ms per spawn on a desktop host (a respawn comes while the person uses the app just
+// launched). QProcess::startDetached leaves nobody's zombie behind, like the double fork above.
+// The modifier only makes system calls (vfork-safe). TESSERA_LAUNCH_VFORK=0 uses the fork above.
+qint64 spawnDetachedVfork(const QString &program, const QStringList &args, const QStringList &env, int sock)
+{
+    QProcess p;
+    p.setProgram(program);
+    p.setArguments(args);
+    p.setEnvironment(env);
+    p.setWorkingDirectory(QDir::homePath());
+    QProcess::UnixProcessParameters params;
+    params.flags = QProcess::UnixProcessFlag::UseVFork | QProcess::UnixProcessFlag::CreateNewSession;
+    p.setUnixProcessParameters(params);
+    p.setChildProcessModifier([sock] {
+        ::dup2(sock, STDIN_FILENO);
+        // Like every app: ahead of the compositor when the kernel has to kill something.
+        const int oom = ::open("/proc/self/oom_score_adj", O_WRONLY | O_CLOEXEC);
+        if (oom >= 0) {
+            [[maybe_unused]] const ssize_t n = ::write(oom, "200", 3);
+            ::close(oom);
+        }
+    });
+    qint64 pid = -1;
+    return p.startDetached(&pid) && pid > 0 ? pid : -1;
 }
 
 } // namespace
@@ -170,12 +200,21 @@ bool AppPrewarmer::spawnNow()
     int sv[2];
     if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) != 0)
         return false;
-    QList<QByteArray> envBytes;
-    for (const QString &e : env)
-        envBytes << e.toLocal8Bit();
-    const QByteArray programBytes = program.toLocal8Bit();
-    const qint64 pid = spawnDetached(programBytes, {programBytes, "--pad=" + QByteArray(kCmdlinePadding, '.')},
-                                     envBytes, QDir::homePath().toLocal8Bit(), sv[1]);
+    QElapsedTimer spawnClock;
+    spawnClock.start();
+    const QString pad = QStringLiteral("--pad=") + QString(kCmdlinePadding, QLatin1Char('.'));
+    static const bool useVfork = qEnvironmentVariable("TESSERA_LAUNCH_VFORK") != QLatin1String("0");
+    qint64 pid = -1;
+    if (useVfork) {
+        pid = spawnDetachedVfork(program, {pad}, env, sv[1]);
+    } else {
+        QList<QByteArray> envBytes;
+        for (const QString &e : env)
+            envBytes << e.toLocal8Bit();
+        const QByteArray programBytes = program.toLocal8Bit();
+        pid = spawnDetached(programBytes, {programBytes, pad.toLatin1()}, envBytes, QDir::homePath().toLocal8Bit(), sv[1]);
+    }
+    const double spawnMs = double(spawnClock.nsecsElapsed()) / 1e6;
     ::close(sv[1]);
     if (pid <= 0) {
         ::close(sv[0]);
@@ -198,6 +237,7 @@ bool AppPrewarmer::spawnNow()
             schedule(m_respawnDelayMs * (1 << m_failures));
     });
     qCInfo(lcLaunch, "tessera: app host pid %lld prewarming (%s)", pid, qPrintable(program));
+    qCDebug(lcLaunch, "tessera: starting app host pid %lld took %.2f ms on the shell's GUI thread", pid, spawnMs);
     Q_EMIT readyChanged();
     return true;
 }

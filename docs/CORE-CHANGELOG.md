@@ -4,6 +4,19 @@ Changes to `modules/core`, `shell/` and `cmake/` that modules may adopt. Each
 request's outcome is recorded in `docs/core-requests/<module>.md` under
 "Core status".
 
+## app launch: spawn without copying the shell (perf/app-launch)
+
+Details: `docs/APP-LAUNCH.md`.
+
+- `AppModel::startCommand()` and `AppPrewarmer` start processes with vfork semantics
+  (`QProcess::UnixProcessFlag::UseVFork`; the prewarmer also `CreateNewSession`) instead of a
+  fork of the compositor: the shell's GUI thread is held 0.3-0.9 ms per launch / host start
+  instead of 8-17 ms (desktop host). Same pid, session, stdin, oom_score_adj and journal
+  handling. `TESSERA_LAUNCH_VFORK=0` restores fork.
+- The launch latency on the log ("first frame after N ms") now counts from before the process
+  start, so it includes it. Debug lines on `tessera.launch` give each launch's and host start's
+  GUI-thread cost (`QT_LOGGING_RULES=tessera.launch.debug=true`).
+
 ## fast app launch (apps/fast-launch)
 
 Details: `apps/kit/runner/README.md` (the host), `modules/core/src/appprewarmer.h`,

@@ -93,6 +93,48 @@ TestCase {
     }
     Component { id: switchRowComp; ListRow { width: 361; title: "Airplane mode"; showSwitch: true } }
 
+    // Overlays an app declares on its first screen cost nothing until they are presented: the
+    // panels, rows and material are built at the first present and kept for the next one.
+    Component {
+        id: overlaysComp
+        Item {
+            width: 393; height: 807
+            property alias sheet: sheet
+            property alias menu: menu
+            property alias alert: alert
+            ActionSheet { id: sheet; anchors.fill: parent; title: "Delete?"; actions: [{ text: "Delete", destructive: true }] }
+            ContextMenu { id: menu; anchors.fill: parent; items: [{ text: "Copy" }, { text: "Delete", destructive: true }] }
+            Alert { id: alert; anchors.fill: parent; title: "Name"; textFields: [{ placeholder: "Name", text: "A" }]
+                    actions: [{ text: "Cancel", role: "cancel" }, { text: "Save", role: "primary" }] }
+        }
+    }
+    function test_overlaysAreBuiltOnFirstPresent() {
+        const host = createTemporaryObject(overlaysComp, tc)
+        for (const o of [host.sheet, host.menu, host.alert])
+            verify(countItems(o) <= 4, "items in an unpresented overlay: " + countItems(o))
+        compare(find(host, "cancel"), null)
+        compare(find(host, "contextMenuCard"), null)
+        compare(find(host, "alertCard"), null)
+        compare(host.alert.fieldText(0), "")
+
+        host.sheet.present()
+        verify(find(host.sheet, "action0"))
+        verify(find(host.sheet, "cancel"))
+        host.sheet.dismiss()
+        host.menu.popupAt(100, 100)
+        tryVerify(() => find(host.menu, "menuItem0") !== null, 2000)
+        host.menu.dismiss()
+        host.alert.present()
+        compare(host.alert.fieldText(0), "A")
+        verify(find(host.alert, "alertAction1"))
+        host.alert.dismiss()
+        tryVerify(() => !host.sheet.visible && !host.menu.visible && !host.alert.visible, 3000)
+        // Kept after dismissal: presenting again builds nothing.
+        verify(find(host.sheet, "cancel"))
+        verify(find(host.menu, "contextMenuCard"))
+        verify(find(host.alert, "alertCard"))
+    }
+
     function test_plainRowIsSmall() {
         const row = createTemporaryObject(plainRowComp, tc)
         // Title, value, chevron, separator, tap areas and the layout items: no switch, no icon

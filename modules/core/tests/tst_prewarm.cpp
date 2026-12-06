@@ -158,6 +158,15 @@ private Q_SLOTS:
         QVERIFY(pid.open(QIODevice::ReadOnly));
         QCOMPARE(pid.readAll().trimmed().toLongLong(), spare);
         QVERIFY(::getsid(pid_t(spare)) != ::getsid(0));
+        // Killed before the shell under memory pressure, and nobody's zombie: not our child.
+        QFile oom(QStringLiteral("/proc/%1/oom_score_adj").arg(spare));
+        QVERIFY(oom.open(QIODevice::ReadOnly));
+        QCOMPARE(oom.readAll().trimmed(), QByteArray("200"));
+        QFile stat(QStringLiteral("/proc/%1/stat").arg(spare));
+        QVERIFY(stat.open(QIODevice::ReadOnly));
+        const QList<QByteArray> fields = stat.readAll().split(')').last().trimmed().split(' ');
+        QVERIFY(fields.size() > 2);
+        QVERIFY(fields.at(1).toLongLong() != ::getpid());
         // The pid maps back to the app, like an exec'd one.
         QCOMPARE(AppModel::instance()->resolveAppId(spare, QString()), QStringLiteral("org.tessera.Notes"));
         AppModel::instance()->forgetPid(spare);
