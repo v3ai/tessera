@@ -202,10 +202,12 @@ build_device() {
         [ -e "$seed/$c" ] && [ ! -e "$wd/$c" ] && sudo cp -al "$seed/$c" "$wd/$c" || true
     done
 
+    # Each step only after the previous one succeeded: set -e does not apply on the left of
+    # `||`, and an export after a failed install publishes the empty image it left behind.
     {
-        echo "== $dev: tier=$TIER ($(date -u +%FT%TZ))"
-        "${pmb_dev[@]}" "${inst[@]}"
-        rm -rf "$o/export"; mkdir -p "$o/export"
+        echo "== $dev: tier=$TIER ($(date -u +%FT%TZ))" &&
+        "${pmb_dev[@]}" "${inst[@]}" &&
+        rm -rf "$o/export" && mkdir -p "$o/export" &&
         "${pmb_dev[@]}" export "$o/export"
     } > "$log" 2>&1 || {
         umount_work "$wd"
@@ -221,6 +223,12 @@ build_device() {
     local ex="$o/export" rootimg="" n
     for n in "$dev.img" "$dev-root.img"; do [ -e "$ex/$n" ] && { rootimg="$ex/$n"; break; }; done
     [ -n "$rootimg" ] || { echo "$dev: no rootfs image in $ex" >&2; ls "$ex" >&2; return 1; }
+    # A real image has a partition table or a sparse header in its first MiB; all zeros there
+    # means the install never wrote to it. Never ship that.
+    if [ "$(head -c 1048576 "$(readlink -f "$rootimg")" | tr -d '\000' | head -c 1 | wc -c)" -eq 0 ]; then
+        echo "$dev: FAILED, $rootimg is empty (all zeros at the start); see $log" >&2
+        return 1
+    fi
     rm -f "$o"/vera-"$ver"-"$dev"*.zst "$o"/vera-"$ver"-"$dev"*.zst.part-*
     compress() { # src dest
         zstd -q -19 -T0 -f -L "$1" -o "$2" 2>/dev/null || zstd -q -19 -T0 -f "$(readlink -f "$1")" -o "$2"
