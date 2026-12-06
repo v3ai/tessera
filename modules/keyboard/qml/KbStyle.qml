@@ -47,6 +47,11 @@ QtObject {
     readonly property real stripGlyphSize: 26
     readonly property real stripButtonCenterX: 42
     readonly property real stripButtonCenterY: 22
+    // Dictation (microphone button): filled accent circle while listening, dimmed when unavailable.
+    readonly property color micListeningFill: actionFill
+    readonly property color micListeningGlyph: actionLabel
+    readonly property real micUnavailableOpacity: 0.45
+    readonly property real dictationHintSize: 15
 
     // ---- pop-ups
     readonly property color popupShadow: dark ? Qt.rgba(0, 0, 0, 0.5) : Qt.rgba(0, 0, 0, 0.22)
