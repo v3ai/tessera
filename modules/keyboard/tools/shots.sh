@@ -60,6 +60,10 @@ show='{"previewVisible":true}'
 "$SHOT" --state '{"searchOpen":true}' \
     --script '[{"js":"Registry.object(\"slot.keyboard\").previewVisible = true"},{"wait":700},{"expect":{"keyboardVisible":true}}]' \
     --out "$OUT/keyboard-shell.png"
+# Whole shell (mock speech engine, Registry "VoiceEngine"): microphone tapped, listening.
+"$SHOT" --state '{"searchOpen":true}' \
+    --script '[{"js":"Registry.object(\"slot.keyboard\").previewVisible = true"},{"wait":700},{"tap":[351,810]},{"wait":400}]' \
+    --out "$OUT/keyboard-dictation-listening.png"
 "$SHOT" --state '{"searchOpen":true}' \
     --script '[{"js":"Registry.object(\"slot.keyboard\").previewVisible = true"},{"wait":700},{"state":{"ccOpen":true}},{"wait":700},{"expect":{"keyboardVisible":true}}]' \
     --out "$OUT/keyboard-under-cc.png"

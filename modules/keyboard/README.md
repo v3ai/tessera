@@ -278,7 +278,8 @@ Made by `modules/keyboard/tools/shots.sh` (tessera-shot, scale 2, `previewVisibl
 the input-context plugin ships; the shell shots use `Registry.object("slot.keyboard")`):
 
 `keyboard.png`, `keyboard-dark.png`, `keyboard-dictation.png` (microphone tapped without a speech
-engine: "Dictation is not available"), `keyboard-numbers.png`, `keyboard-symbols.png`,
+engine: "Dictation is not available"), `keyboard-dictation-listening.png` (whole shell, mock
+speech engine: listening), `keyboard-numbers.png`, `keyboard-symbols.png`,
 `keyboard-preview.png` (finger held on g), `keyboard-capslock.png`, `keyboard-numpad.png`,
 `keyboard-phonepad.png`, `keyboard-email.png`, `keyboard-url.png`, `keyboard-search.png`,
 `keyboard-predictive.png` ("teh" -> "the"), `keyboard-accents.png`, `keyboard-trackpad.png`,
