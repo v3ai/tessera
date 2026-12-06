@@ -13,6 +13,7 @@
 
 #include <future>
 
+#include "kbdictation.h"
 #include "wordpredictor.h"
 
 // KeyboardEngine - the brain of the Tessera on-screen keyboard (spec docs/specs/keyboard.md).
@@ -84,6 +85,11 @@ class KeyboardEngine : public QObject
     Q_PROPERTY(bool secure READ secure NOTIFY layoutChanged)
     Q_PROPERTY(bool emojiButtonVisible READ emojiButtonVisible NOTIFY layoutChanged)
     Q_PROPERTY(bool globeVisible READ globeVisible NOTIFY layoutChanged)
+    // The microphone button at the bottom right (dictation). Its touch area is exactly the
+    // drawn circle: micButtonRect (content coordinates), nothing around it.
+    Q_PROPERTY(bool micVisible READ micVisible NOTIFY layoutChanged)
+    Q_PROPERTY(QRectF micButtonRect READ micButtonRect NOTIFY layoutChanged)
+    Q_PROPERTY(KbDictation *dictation READ dictation CONSTANT)
     Q_PROPERTY(QString spaceLabel READ spaceLabel NOTIFY languageChanged)
 
     // ---- state (read only)
@@ -144,6 +150,9 @@ public:
     static constexpr qreal kKeyHeight = 42;
     static constexpr qreal kRowPitch = 54;
     static constexpr qreal kCancelAbove = 20;
+    // Strip buttons (KbStyle.stripButton*): diameter, centre from the side and from the strip top.
+    static constexpr qreal kStripButton = 40;
+    static constexpr qreal kStripButtonCenterY = 22;
     static constexpr qreal kFunctionSlop = 20;
     static constexpr int kGhostMs = 30;
     static constexpr qreal kGhostDistance = 4;
@@ -216,6 +225,9 @@ public:
     bool isPad() const;
     bool secure() const;
     bool emojiButtonVisible() const;
+    bool micVisible() const;
+    QRectF micButtonRect() const;
+    KbDictation *dictation() const { return m_dictation; }
     bool globeVisible() const;
     QString spaceLabel() const { return m_layout.value(QStringLiteral("spaceLabel")).toString(); }
 
@@ -271,6 +283,8 @@ public:
     Q_INVOKABLE void tapCandidate(int slot);
     Q_INVOKABLE void typeText(const QString &text);    // as if typed by keys (auto-cap, predictions)
     Q_INVOKABLE void commitEmoji(const QString &emoji);
+    // Dictated words: a separating space before them, capitalised when shift is on.
+    Q_INVOKABLE void commitDictation(const QString &text);
     Q_INVOKABLE void deletePressed();                   // delete once + start repeat
     Q_INVOKABLE void deleteReleased();
     Q_INVOKABLE void nextLanguage();
@@ -412,6 +426,7 @@ private:
     void updateCandidates();
     void setCandidates(const QStringList &c, int highlighted);
     void emitPressed();
+    bool micHit(qreal x, qreal y) const;
     void ensureDictionary();
     void saveLearned();
     void loadLayout();
@@ -514,6 +529,7 @@ private:
 
     // predictions
     WordPredictor m_predictor;
+    KbDictation *m_dictation = nullptr;
     bool m_dictionaryLoaded = false;
     // The word list loads on a worker thread as soon as language and dictionary settle
     // (the system dictionary is ~80k lines); the first lookup takes it, or waits for it.

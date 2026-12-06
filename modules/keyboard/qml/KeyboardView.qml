@@ -217,28 +217,48 @@ Item {
                     opacity: view.contentOpacity
                 }
             }
+            // Dictation. Drawn from the engine's micButtonRect, which is also its whole touch
+            // area (the engine hit-tests the circle): taps beside it do nothing.
             Item {
-                objectName: "hideButton"
-                visible: !view.engine.isPad
-                width: KbStyle.stripButton
-                height: KbStyle.stripButton
-                x: parent.width - KbStyle.stripButtonCenterX - width / 2
-                y: KbStyle.stripButtonCenterY - height / 2
+                id: micButton
+                objectName: "micButton"
+                readonly property string state: view.engine.dictation.state
+                visible: view.engine.micVisible
+                x: view.engine.micButtonRect.x
+                y: view.engine.micButtonRect.y - strip.y
+                width: view.engine.micButtonRect.width
+                height: view.engine.micButtonRect.height
                 Accessible.role: Accessible.Button
-                Accessible.name: "Hide keyboard"
+                Accessible.name: micButton.state === "listening" ? "Stop dictation" : "Dictate"
                 Rectangle {
+                    objectName: "micListening"
                     anchors.fill: parent
                     radius: width / 2
-                    color: KbStyle.keyFillPressed
-                    visible: view.engine.stripRightPressed
+                    color: micButton.state === "listening" ? KbStyle.micListeningFill
+                           : view.engine.stripRightPressed ? KbStyle.keyFillPressed : "transparent"
                 }
                 KbGlyph {
                     anchors.centerIn: parent
-                    name: "hide"
+                    name: "mic"
                     size: KbStyle.stripGlyphSize
-                    color: KbStyle.stripGlyph
-                    opacity: view.contentOpacity
+                    color: micButton.state === "listening" ? KbStyle.micListeningGlyph : KbStyle.stripGlyph
+                    opacity: view.contentOpacity * (micButton.state === "unavailable" ? KbStyle.micUnavailableOpacity : 1)
                 }
+            }
+            // Listening / words heard so far / why dictation cannot start.
+            Text {
+                objectName: "dictationHint"
+                visible: text.length > 0
+                text: view.engine.dictation.hint
+                anchors.verticalCenter: micButton.verticalCenter
+                x: KbStyle.stripButtonCenterX * 2
+                width: micButton.x - x - KbStyle.stripButtonCenterX / 2
+                horizontalAlignment: Text.AlignRight
+                elide: Text.ElideLeft
+                color: KbStyle.stripGlyph
+                font.family: Theme.fontFamily
+                font.pixelSize: KbStyle.dictationHintSize
+                opacity: view.contentOpacity
             }
         }
 

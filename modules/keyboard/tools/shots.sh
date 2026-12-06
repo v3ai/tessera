@@ -22,6 +22,8 @@ show='{"previewVisible":true}'
 
 "$SHOT" --component "$KB" --props "$show" --out "$OUT/keyboard.png"
 "$SHOT" --component "$KB" --props "$show" --dark --out "$OUT/keyboard-dark.png"
+# Microphone tapped with no speech engine (component, mock): the "not available" hint.
+"$SHOT" --component "$KB" --props "$show" --script '[{"tap":[351,810]},{"wait":300}]' --out "$OUT/keyboard-dictation.png"
 "$SHOT" --component "$KB" --props "$show" \
     --script "[{\"tap\":[48,$SPACE_ROW]},{\"wait\":200}]" --out "$OUT/keyboard-numbers.png"
 "$SHOT" --component "$KB" --props '{"previewVisible":true,"previewLayer":"symbols"}' --out "$OUT/keyboard-symbols.png"
@@ -58,6 +60,10 @@ show='{"previewVisible":true}'
 "$SHOT" --state '{"searchOpen":true}' \
     --script '[{"js":"Registry.object(\"slot.keyboard\").previewVisible = true"},{"wait":700},{"expect":{"keyboardVisible":true}}]' \
     --out "$OUT/keyboard-shell.png"
+# Whole shell (mock speech engine, Registry "VoiceEngine"): microphone tapped, listening.
+"$SHOT" --state '{"searchOpen":true}' \
+    --script '[{"js":"Registry.object(\"slot.keyboard\").previewVisible = true"},{"wait":700},{"tap":[351,810]},{"wait":400}]' \
+    --out "$OUT/keyboard-dictation-listening.png"
 "$SHOT" --state '{"searchOpen":true}' \
     --script '[{"js":"Registry.object(\"slot.keyboard\").previewVisible = true"},{"wait":700},{"state":{"ccOpen":true}},{"wait":700},{"expect":{"keyboardVisible":true}}]' \
     --out "$OUT/keyboard-under-cc.png"

@@ -110,6 +110,12 @@ KeyboardEngine::KeyboardEngine(QObject *parent)
     m_dictionaryTimer.setSingleShot(true);
     connect(&m_dictionaryTimer, &QTimer::timeout, this, &KeyboardEngine::startDictionaryJob);
     scheduleDictionary();
+    m_dictation = new KbDictation(this);
+    connect(m_dictation, &KbDictation::textReady, this, &KeyboardEngine::commitDictation);
+    connect(m_dictation, &KbDictation::feedback, this, [this](const QString &kind) {
+        if (kind == QLatin1String("error")) // the press itself already gave the selection tick
+            emit haptic(kind);
+    });
     loadLayout();
     buildLayout();
     updateAutoCap();
@@ -519,6 +525,26 @@ qreal KeyboardEngine::totalHeight() const
 bool KeyboardEngine::emojiButtonVisible() const
 {
     return m_emojiAllowed && !isPad() && !secure() && m_layer != kEmoji;
+}
+
+bool KeyboardEngine::micVisible() const
+{
+    return !isPad() && !secure();
+}
+
+QRectF KeyboardEngine::micButtonRect() const
+{
+    const qreal stripTop = keyAreaTop() + kKeyAreaHeight;
+    return QRectF(m_width - kStripButtonCenterX - kStripButton / 2, stripTop + kStripButtonCenterY - kStripButton / 2,
+                  kStripButton, kStripButton);
+}
+
+bool KeyboardEngine::micHit(qreal x, qreal y) const
+{
+    if (!micVisible() || y >= totalHeight() - m_homeIndicator)
+        return false;
+    const QPointF c = micButtonRect().center();
+    return QLineF(c, QPointF(x, y)).length() <= kStripButton / 2;
 }
 
 bool KeyboardEngine::globeVisible() const
@@ -951,7 +977,7 @@ void KeyboardEngine::touchDown(int id, qreal x, qreal y)
         const QString button = stripButtonAt(x, y);
         if (button == QLatin1String("left"))
             tc.kind = TouchKind::StripLeft;
-        else if (button == QLatin1String("right"))
+        else if (micHit(x, y))   // the microphone: its drawn circle only
             tc.kind = TouchKind::StripRight;
         m_touches.insert(id, tc);
         if (tc.kind != TouchKind::Dead) {
@@ -1172,8 +1198,9 @@ void KeyboardEngine::touchUp(int id, qreal x, qreal y)
         }
         break;
     case TouchKind::StripRight:
-        if (stripButtonAt(x, y) == QLatin1String("right"))
-            emit hideRequested();
+        // Only a touch that starts and ends on the microphone itself.
+        if (micHit(x, y))
+            m_dictation->toggle();
         break;
     case TouchKind::Key: {
         if (tc.key < 0 || tc.key >= m_keys.size())
@@ -1264,6 +1291,7 @@ void KeyboardEngine::cancelAll()
     if (trackpadActive())
         exitTrackpad();
     setPreview(-1);
+    m_dictation->cancel();
     emitPressed();
 }
 
@@ -1327,6 +1355,36 @@ void KeyboardEngine::commitEmoji(const QString &emoji)
     emit keySound(QStringLiteral("letter"));
     insertText(emoji);
     emit emojiUsed(emoji);
+}
+
+void KeyboardEngine::commitDictation(const QString &textIn)
+{
+    QString text = textIn.trimmed();
+    if (text.isEmpty())
+        return;
+    flushContext();
+    flushCandidates();
+    const QString b = before();
+    if (!b.isEmpty() && !b.back().isSpace() && text.front().isLetterOrNumber())
+        text.prepend(QLatin1Char(' '));
+    if (m_shift != ShiftOff) {
+        for (qsizetype i = 0; i < text.size(); ++i) {
+            if (text.at(i).isLetter()) {
+                text[i] = text.at(i).toUpper();
+                break;
+            }
+        }
+    }
+    m_correctionOriginal.clear();
+    m_correctionApplied.clear();
+    m_correctionBoundary.clear();
+    m_correctionReopened = false;
+    m_lastSpaceMs = -1000;
+    outCommit(text);
+    if (m_shift == ShiftOn && m_shiftHeldTouch < 0)
+        setShift(ShiftOff);
+    updateAutoCap();
+    updateCandidates();
 }
 
 void KeyboardEngine::insertText(const QString &textIn, bool fromSpace)

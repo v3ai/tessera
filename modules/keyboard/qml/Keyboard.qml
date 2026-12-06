@@ -179,6 +179,8 @@ Item {
                 return
             if (kind === "impact")
                 Haptics.impact(Haptics.Light)
+            else if (kind === "error")
+                Haptics.notification(Haptics.Error)
             else
                 Haptics.selection()
         }

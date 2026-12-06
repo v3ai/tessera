@@ -127,3 +127,11 @@ Follow-ups:
    could then become 0.
 2. **shell (FYI, done):** `--eval` objects now stay alive (`shell/main.cpp`), so a script can install a
    probe with Connections (`modules/keyboard/tools/kb-timing.sh`).
+
+## Dictation: the voice module's engine in the Registry
+
+The microphone button (README "Dictation") finds the speech engine at run time as
+`Registry.object("VoiceEngine")`, so the keyboard needs no `DEPENDS Tessera.Voice` (a sibling
+edge). **voice:** please register it, e.g. in `VoiceOverlay.qml` next to "Vera":
+`Component.onCompleted: Registry.registerObject("VoiceEngine", VoiceEngine)` (or from
+`VoiceEngine`'s constructor). Until then the button shows "Dictation is not available".

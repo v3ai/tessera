@@ -28,6 +28,24 @@ Item {
 
     Keyboard { id: keyboard; anchors.fill: parent }
 
+    // Stand-in for the voice module's VoiceEngine (same properties, methods and signals).
+    QtObject {
+        id: fakeVoice
+        property bool available: true
+        property string errorString: ""
+        property string state: "idle"
+        property string heard: "OPEN THE HARBOR MAP"
+        property int starts: 0
+        property int stops: 0
+        property int cancels: 0
+        signal partialResult(string text)
+        signal finalResult(string text)
+        signal errorOccurred(string message)
+        function startListening(source: string) { starts++; state = "listening" }
+        function stopListening() { stops++; state = "idle"; finalResult(heard) }
+        function cancel() { cancels++; state = "idle" }
+    }
+
     TestCase {
         id: tc
         name: "Keyboard"
@@ -48,6 +66,14 @@ Item {
 
         function init() {
             ShellState.reset()
+            engine.dictation.voice = null
+            engine.dictation.hintMs = 2500
+            fakeVoice.available = true
+            fakeVoice.errorString = ""
+            fakeVoice.state = "idle"
+            fakeVoice.starts = 0
+            fakeVoice.stops = 0
+            fakeVoice.cancels = 0
             field.text = ""
             field.acceptedCount = 0
             area.text = ""
@@ -333,7 +359,7 @@ Item {
             compare(keyItem("mode").Accessible.name, "Numbers")
             compare(keyItem("shift").Accessible.name, "Shift")
             verify(findChild(view, "emojiButton"))
-            verify(findChild(view, "hideButton"))
+            compare(findChild(view, "micButton").Accessible.name, "Dictate")
         }
 
         // ------------------------------------------------------------------ K3 touch model
@@ -602,7 +628,7 @@ Item {
             if (data.type.indexOf("Pad") > 0) {
                 compare(engine.totalHeight, 279)
                 verify(!findChild(view, "emojiButton").visible)
-                verify(!findChild(view, "hideButton").visible)
+                verify(!findChild(view, "micButton").visible)
                 fuzzyCompare(engine.keyRect("1").width, (393 - 34) / 3, 0.05)
                 compare(engine.keyRect("1").height, 46)
             }
@@ -765,6 +791,13 @@ Item {
             verify(engine.secure)
             compare(engine.totalHeight, 279)
             verify(!findChild(view, "emojiButton").visible)
+            verify(!findChild(view, "micButton").visible, "no dictation into a password")
+            engine.dictation.voice = fakeVoice
+            var mr = engine.micButtonRect
+            var mp = view.content.mapToItem(root, mr.x + mr.width / 2, mr.y + mr.height / 2)
+            mouseClick(root, mp.x, mp.y)
+            compare(fakeVoice.starts, 0)
+            compare(field.text, "")
             compare(engine.shiftState, "off")
             var p = keyPoint("q")
             mousePress(root, p.x, p.y)
@@ -846,14 +879,150 @@ Item {
             ShellState.reduceMotion = false
         }
 
-        function test_hideButton() {
-            var h = findChild(view, "hideButton")
-            var p = h.mapToItem(root, h.width / 2, h.height / 2)
+        // ------------------------------------------------------------------ dictation (mic button)
+
+        function micCenter() {
+            var m = findChild(view, "micButton")
+            verify(m && m.visible, "mic button shown")
+            return m.mapToItem(root, m.width / 2, m.height / 2)
+        }
+
+        // Taps on the same spot closer than the ghost-touch guard (30 ms) count once.
+        function tapAt(x, y) {
+            wait(50)
+            mouseClick(root, x, y)
+        }
+
+        function test_micButtonReplacesHide() {
+            verify(!findChild(view, "hideButton"), "no hide-keyboard button any more")
+            var m = findChild(view, "micButton")
+            var r = engine.micButtonRect
+            // Drawn exactly where the engine hit-tests it, at the bottom right.
+            var tl = m.mapToItem(view.content, 0, 0)
+            fuzzyCompare(tl.x, r.x, 0.01)
+            fuzzyCompare(tl.y, r.y, 0.01)
+            compare(m.width, r.width)
+            compare(m.height, r.height)
+            verify(r.x > root.width / 2)
+        }
+
+        function test_micTapTogglesDictation() {
+            engine.dictation.voice = fakeVoice
+            compare(engine.dictation.state, "idle")
+            var p = micCenter()
             mousePress(root, p.x, p.y)
             verify(engine.stripRightPressed)
+            compare(fakeVoice.starts, 0, "starts on lift, not on touch-down")
             mouseRelease(root, p.x, p.y)
-            verify(!keyboard.previewVisible)
+            compare(fakeVoice.starts, 1)
+            verify(engine.dictation.listening)
+            compare(engine.dictation.state, "listening")
+            compare(findChild(view, "micListening").color, KbStyle.micListeningFill)
+            compare(findChild(view, "dictationHint").text, "Listening")
+            verify(keyboard.presented, "the keyboard stays up")
+            fakeVoice.partialResult("OPEN THE")
+            compare(findChild(view, "dictationHint").text, "open the")
+            // Tap again: stop; the recognised words go into the field.
+            tapAt(p.x, p.y)
+            compare(fakeVoice.stops, 1)
+            verify(!engine.dictation.listening)
+            compare(field.text, "Open the harbor map")
+            compare(findChild(view, "dictationHint").visible, false)
+            // A second dictation is separated by a space.
+            tapAt(p.x, p.y)
+            fakeVoice.heard = "AND I WAIT"
+            tapAt(p.x, p.y)
+            compare(field.text, "Open the harbor map and I wait")
+            fakeVoice.heard = "OPEN THE HARBOR MAP"
+            compare(fakeVoice.starts, 2)
+        }
+
+        function test_micOnlyWhenTappedDirectly() {
+            engine.dictation.voice = fakeVoice
+            var c = micCenter()
+            var r = engine.micButtonRect.width / 2
+            // Just outside the circle: left, right, and the corners of its square.
+            var misses = [[-r - 2, 0], [r + 2, 0], [-r * 0.85, -r * 0.85], [r * 0.85, -r * 0.85],
+                          [-r * 0.85, r * 0.85], [r * 0.85, r * 0.85]]
+            for (var i = 0; i < misses.length; ++i) {
+                var x = c.x + misses[i][0], y = c.y + misses[i][1]
+                mousePress(root, x, y)
+                verify(!engine.stripRightPressed, "no press at " + misses[i])
+                mouseRelease(root, x, y)
+                wait(40)
+            }
+            compare(fakeVoice.starts, 0, "taps beside the button do nothing")
+            compare(field.text, "")
+            // Inside the edge of the circle still counts.
+            tapAt(c.x - r + 2, c.y)
+            compare(fakeVoice.starts, 1)
+            tapAt(c.x, c.y)
+            field.text = ""
+
+            // A drag that starts elsewhere on the strip and ends on the button: nothing.
+            var sy = c.y
+            mousePress(root, root.width / 2, sy)
+            for (var s = 1; s <= 5; ++s)
+                mouseMove(root, root.width / 2 + (c.x - root.width / 2) * s / 5, sy)
+            mouseRelease(root, c.x, c.y)
+            compare(fakeVoice.starts, 1, "a swipe onto the button does not start it")
+            // Pressed on the button but released off it (slid away): nothing either.
+            mousePress(root, c.x, c.y)
+            verify(engine.stripRightPressed)
+            for (s = 1; s <= 5; ++s)
+                mouseMove(root, c.x - 12 * s, c.y)
+            mouseRelease(root, c.x - 60, c.y)
+            compare(fakeVoice.starts, 1, "sliding off the button cancels the tap")
+            compare(field.text, "")
+        }
+
+        function test_micUnavailable() {
+            // No speech engine registered (mock shell without the voice module, tests).
+            compare(engine.dictation.state, "unavailable")
+            engine.dictation.hintMs = 150
+            var p = micCenter()
+            tapAt(p.x, p.y)
+            verify(!engine.dictation.listening)
+            compare(findChild(view, "dictationHint").text, "Dictation is not available")
+            verify(keyboard.presented)
+            compare(field.text, "")
+            tryCompare(findChild(view, "dictationHint"), "visible", false, 2000)
+            // An engine that is present but cannot listen says why.
+            fakeVoice.available = false
+            fakeVoice.errorString = "Speech models are not installed"
+            engine.dictation.voice = fakeVoice
+            compare(engine.dictation.state, "unavailable")
+            tapAt(p.x, p.y)
+            compare(fakeVoice.starts, 0)
+            compare(findChild(view, "dictationHint").text, "Speech models are not installed")
+            fakeVoice.available = true
+            compare(engine.dictation.state, "idle")
+        }
+
+        function test_micErrorAndCancel() {
+            engine.dictation.voice = fakeVoice
+            var p = micCenter()
+            tapAt(p.x, p.y)
+            verify(engine.dictation.listening)
+            fakeVoice.errorOccurred("The microphone could not be opened")
+            verify(!engine.dictation.listening)
+            compare(findChild(view, "dictationHint").text, "The microphone could not be opened")
+            // Someone else cancels the shared engine (the assistant opens): stop waiting.
+            fakeVoice.state = "idle"
+            tapAt(p.x, p.y)
+            verify(engine.dictation.listening)
+            fakeVoice.cancel()
+            tryVerify(function() { return !engine.dictation.listening })
+            compare(field.text, "")
+            // Hiding the keyboard while listening cancels the engine, nothing is typed.
+            tapAt(p.x, p.y)
+            verify(engine.dictation.listening)
+            var before = fakeVoice.cancels
+            keyboard.previewVisible = false
             tryCompare(keyboard, "presented", false, 3000 * Session.timeoutScale)
+            compare(fakeVoice.cancels, before + 1)
+            verify(!engine.dictation.listening)
+            compare(field.text, "")
         }
 
         // The strip buttons take touches on their circle plus a small margin, not the
@@ -878,10 +1047,11 @@ Item {
             compare(engine.stripButtonAt(inC.x + b.width / 2 + 14, inC.y), "")
             // Directly above the button is the mode key, not the emoji button.
             compare(engine.regionAt(c.x, engine.keyAreaTop + engine.keyAreaHeight - 1), "keys")
-            // The right button mirrors it.
-            var h = findChild(view, "hideButton")
-            var hEdge = h.mapToItem(root, 0, 0).x
-            verify(!tapAt(hEdge - 14))
+            // The microphone on the right takes only its own circle (test_micButtonReplacesHide).
+            var m = findChild(view, "micButton")
+            var mEdge = m.mapToItem(root, 0, 0).x
+            verify(!tapAt(mEdge - 14))
+            verify(!engine.dictation.listening)
             verify(keyboard.presented)
             // On the circle's edge (inside the margin) it still works.
             verify(tapAt(edge + 4))
