@@ -51,6 +51,7 @@ is the basic one while it is set, so frame numbers are comparable).
 
 ```sh
 build/bin/tessera-kit-bench apps/kit/perf/RowBench.qml --import build/qml
+build/bin/tessera-kit-bench apps/kit/perf/OverlayBench.qml --import build/qml   # declared, unpresented overlays
 ```
 
 Instantiates every component listed in the file's `benches` 300 times (best of 7 batches, GUI
