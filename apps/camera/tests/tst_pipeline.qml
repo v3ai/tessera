@@ -109,6 +109,16 @@ TestCase {
         compare(img.status, Image.Ready)
         compare(img.implicitWidth, 2592)
         compare(img.implicitHeight, 1944)
+        // Turned, zoomed and cropped before the one encode: the file is finished when photoSaved
+        // comes (2592x1944 turned to 1944x2592, half of each side at 2x, then the square).
+        const finished = store.newPhotoPath()
+        cam.capturePhoto(finished, 2, 1, 90)
+        tryCompare(spy, "count", 2, 10000 * KitSettings.timeoutScale)
+        compare(spy.signalArguments[1][0], finished)
+        img.source = store.fileUrl(finished)
+        compare(img.status, Image.Ready)
+        compare(img.implicitWidth, 972)
+        compare(img.implicitHeight, 972)
         // Released like any other attempt, and the same attempt comes back.
         cam.active = false
         compare(cam.streaming, false)
@@ -240,6 +250,20 @@ TestCase {
         // The shutter takes a photo from the pipeline.
         mouseClick(findChild(s, "shutter"))
         tryVerify(() => s.store.photos().length === 1, 5000 * KitSettings.timeoutScale)
+        // 1:1: the pipeline writes the square itself; the store has nothing left to do.
+        verify(s.vf.finishesCaptures)
+        const spy = createTemporaryQmlObject("import QtTest; SignalSpy { signalName: \"captureProcessed\" }", tc)
+        spy.target = s.store
+        s.setAspect("1:1")
+        wait(100)
+        mouseClick(findChild(s, "shutter"))
+        spy.wait(5000 * KitSettings.timeoutScale)
+        verify(spy.signalArguments[0][1])
+        const img = createTemporaryQmlObject("import QtQuick; Image { asynchronous: false; cache: false }", tc)
+        img.source = s.store.fileUrl(spy.signalArguments[0][0])
+        compare(img.status, Image.Ready)
+        verify(img.implicitWidth > 0)
+        compare(img.implicitWidth, img.implicitHeight)
     }
 
     // CA-1 on the real pipeline: suspended -> the pipeline (and the sensor) is gone; back -> frames.

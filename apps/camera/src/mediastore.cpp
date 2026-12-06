@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "mediastore.h"
+#include "photoprocessing.h"
 
 #include <QDateTime>
 #include <algorithm>
@@ -16,7 +17,6 @@
 #include <QSettings>
 #include <QThreadPool>
 #include <QTimer>
-#include <QTransform>
 #include <QCoreApplication>
 #include <QStandardPaths>
 
@@ -265,45 +265,23 @@ bool MediaStore::processImage(const QString &path, bool square, qreal zoom, qrea
     QImageReader reader(path);
     reader.setAutoTransform(true);
     const QByteArray fmt = reader.format();
-    rotation = ((rotation % 360) + 360) % 360 / 90 * 90;
+    rotation = PhotoProcessing::normalizedRotation(rotation);
     const bool rotated = reader.transformation() != QImageIOHandler::TransformationNone || rotation != 0;
-    const bool zoomed = zoom > 1.01;
     if (!reader.canRead())
         return false;
-    QImage img = reader.read();
+    if (!rotated && !square && zoom <= 1.01 && aspect <= 0)
+        return true;                       // a finished photo: not even decoded
+    const QImage img = reader.read();
     if (img.isNull())
         return false;
-    if (rotation != 0)
-        img = img.transformed(QTransform().rotate(rotation));
-    QRect r(QPoint(0, 0), img.size());
-    if (zoomed) {
-        const int w = qMax(1, qRound(r.width() / zoom)), h = qMax(1, qRound(r.height() / zoom));
-        r = QRect(r.x() + (r.width() - w) / 2, r.y() + (r.height() - h) / 2, w, h);
-    }
-    if (square)
-        aspect = 1.0;
-    if (aspect > 0 && !square) {
-        // Portrait frame shape h / w: trim whichever side is too long, centred.
-        const qreal hw = qreal(r.height()) / qMax(1, r.width());
-        if (hw < aspect - 0.01) {
-            const int w = qMax(1, qRound(r.height() / aspect));
-            r = QRect(r.x() + (r.width() - w) / 2, r.y(), w, r.height());
-        } else if (hw > aspect + 0.01) {
-            const int h = qMax(1, qRound(r.width() * aspect));
-            r = QRect(r.x(), r.y() + (r.height() - h) / 2, r.width(), h);
-        }
-    }
-    if (square && r.width() != r.height()) {
-        const int s = qMin(r.width(), r.height());
-        r = QRect(r.x() + (r.width() - s) / 2, r.y() + (r.height() - s) / 2, s, s);
-    }
-    if (r.size() == img.size() && !rotated)
-        return true;                       // nothing to do
-    const QImage out = r.size() == img.size() ? img : img.copy(r);
+    const QImage out = PhotoProcessing::process(img, zoom, aspect, rotation, square);
+    if (out.size() == img.size() && !rotated)
+        return true;                       // nothing to do: the file is not encoded a second time
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly))
         return false;
-    if (!out.save(&f, fmt.isEmpty() ? "JPEG" : fmt.constData(), 92))
+    const bool jpeg = fmt.isEmpty() || fmt == "jpeg" || fmt == "jpg";
+    if (!(jpeg ? PhotoProcessing::writeJpeg(out, &f) : out.save(&f, fmt.constData())))
         return false;
     return f.commit();
 }
