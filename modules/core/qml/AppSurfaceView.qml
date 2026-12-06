@@ -19,11 +19,15 @@
 // new size. So the app layer's view of a top-level window (interactive, no parent window)
 // draws past its bottom edge, down to the screen edge under the keyboard (`bottomOverhang`):
 // the client's last, still tall buffer until the short one arrives (the keyboard slides up
-// over app content, never over a black gap), and below a buffer that ends early, that
-// buffer's bottom row stretched down (the edge fill). The keyboard's rounded corners and its
-// translucent panel then show the app's own bottom colour instead of the black backdrop
-// behind the app layer. When the keyboard goes away, the edge fill covers the strip the
-// client has not drawn yet at its grown size for a moment (`edgeHold`).
+// over app content, never over a black gap), and below a buffer that ends early, one flat
+// colour taken from that buffer's bottom row (the edge fill: the most common colour among 32
+// texels across the row, so the app's background wins over text and icons crossing it). The
+// keyboard's rounded corners and its translucent panel then show the app's own bottom colour
+// instead of the black backdrop behind the app layer. When the keyboard goes away, the edge
+// fill covers the strip the client has not drawn yet at its grown size for a moment
+// (`edgeHold`). The fill used to be the bottom row itself stretched down: every glyph or
+// divider crossing that row became a line down the strip (smeared lines under the keyboard,
+// and in the strip the sliding panel uncovers before the client redraws).
 //
 // Frame (`frame: true`: app windows on screen, switcher cards, zooms): the view covers the
 // window's whole screen frame. Edge-to-edge (Kit) windows and fullscreen clients fill it; any
@@ -87,13 +91,13 @@ Item {
     property int edgeFillRefreshes: 0
     function refreshEdgeFill(): void {
         ++edgeFillRefreshes
-        edgeFill.scheduleUpdate()
+        edgeFill.row.scheduleUpdate()
         edgeSettle.restart()
     }
     Timer {
         id: edgeSettle
         interval: 48     // a few frames: the new buffer is on the GPU by then
-        onTriggered: edgeFill.scheduleUpdate()
+        onTriggered: edgeFill.row.scheduleUpdate()
     }
     Timer {
         id: edgeHold
@@ -141,9 +145,9 @@ Item {
             transform: Scale { xScale: root.fitScale; yScale: root.fitScale }
         }
 
-        // Edge fill: the buffer's bottom row, stretched over what the client's current buffer
-        // does not cover of the overhang (keyboard up) or of the view (just after it went away).
-        ShaderEffectSource {
+        // Edge fill (see the header): over what the client's current buffer does not cover of the
+        // overhang (keyboard up) or of the view (just after it went away).
+        EdgeFill {
             id: edgeFill
             objectName: "edgeFill"
             readonly property real bufferBottom: root.contentTop + surfaceItem.height * root.fitScale
@@ -153,25 +157,15 @@ Item {
             y: fillTop
             width: surfaceItem.width * root.fitScale
             height: clipper.height - fillTop
-            sourceItem: visible ? surfaceItem : null
-            sourceRect: Qt.rect(0, surfaceItem.height - 1, surfaceItem.width, 1)
-            textureSize: Qt.size(Math.max(1, Math.ceil(surfaceItem.width)), 1)
-            hideSource: false
-            // Not live: a live source re-renders the whole client surface into this one row
-            // on every frame it is dirty (every frame of a keyboard slide). It updates when
-            // the client commits a buffer, and when its inputs change.
-            live: false
-            smooth: false
-            onSourceItemChanged: root.refreshEdgeFill()
-            onSourceRectChanged: root.refreshEdgeFill()
-            onTextureSizeChanged: root.refreshEdgeFill()
+            source: surfaceItem
+            onInputsChanged: root.refreshEdgeFill()
             onVisibleChanged: if (visible) root.refreshEdgeFill()
         }
         Connections {
             target: root.isMock ? null : surfaceItem.surface
             function onRedraw() {
                 if (edgeFill.visible)
-                    edgeFill.scheduleUpdate()
+                    edgeFill.row.scheduleUpdate()
             }
         }
         // The buffer's size changes before its first new row can be sampled.

@@ -13,6 +13,7 @@ qt_add_shaders(tessera_core "core_shaders"
     PREFIX "/qt/qml/Tessera/Core"
     FILES
         shaders/materialpatch.frag
+        shaders/edgefill.frag
 )
 target_include_directories(tessera_coreplugin PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(tessera_coreplugin PRIVATE tessera_core)
@@ -36,4 +37,20 @@ if(TARGET tessera_core_tst_surfacetouch)
     target_compile_definitions(tessera_core_tst_surfacetouch PRIVATE
         TESSERA_TESTCLIENT="$<TARGET_FILE:tessera-testclient>")
     add_dependencies(tessera_core_tst_surfacetouch tessera-testclient)
+endif()
+# The app edge fill on the GL path (its colour is picked in a shader the software renderer does not
+# run): one flat colour, the background, below a row that text crosses. The scene warns on failure.
+if(TESSERA_BUILD_TESTS)
+    find_program(XVFB_EXE Xvfb)
+    if(XVFB_EXE)
+        add_test(NAME core.edgefill_gl
+                 COMMAND tessera-shot --backend xvfb --strict --backdrop none
+                         --component "${CMAKE_CURRENT_SOURCE_DIR}/tests/shots/EdgeFillCheck.qml"
+                         --script "[{\"wait\":1500}]"
+                         --out "${CMAKE_BINARY_DIR}/test-shots/edgefill-gl.png")
+        set(_edgefill_env "${TESSERA_TEST_ENV}")
+        list(FILTER _edgefill_env EXCLUDE REGEX "^QT_QPA_PLATFORM=")
+        set_tests_properties(core.edgefill_gl PROPERTIES
+            LABELS "core;shot;gl" ENVIRONMENT "${_edgefill_env}" TIMEOUT 90)
+    endif()
 endif()
