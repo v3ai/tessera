@@ -16,8 +16,8 @@ of what was just captured. Original work; built on Tessera.Kit.
   strip edges; a swipe moves one mode at most (projected release, a > 500 pt/s flick always tips).
   While the mode or aspect changes, the last frame stays up dimmed and cross-fades back to live.
 * Aspect (`aspectButton`, Photo only): 4:3 (y 60, 524 pt), 1:1 (centred, 393 pt), 16:9 (top
-  aligned, 699 pt, bottom chrome over a 60 % scrim). Photos are cropped to the frame shape after
-  saving. Video is always 9:16 (699 pt). `setMode("square")` still means Photo + 1:1.
+  aligned, 699 pt, bottom chrome over a 60 % scrim). Photos are cropped to the frame shape (on
+  the own pipeline before the JPEG encode, see "Photo quality"; other backends after saving). Video is always 9:16 (699 pt). `setMode("square")` still means Photo + 1:1.
 * Shutter with press spring, black "blink" over the frame on capture, haptics; red disc and rounded square while
   recording with a red timer pill; the carousel, thumbnail and flip button get out of the way.
   Photos fire on release of a press shorter than 350 ms.
@@ -378,6 +378,26 @@ the kernel config, device tree and driver sources named above were read from pma
 `v7.3.0-sm6350` tag, the modules and device tree from the built `linux-postmarketos-qcom-sm6350`
 package, libcamera from the v0.8.0 sources with the pmaports patches.
 
+### Photo quality: where it is lost (reviewed December 2026)
+
+From photon to file on the FP4 back camera, and what the app does at each step:
+
+| Step | Now | Quality effect | Who can change it |
+|---|---|---|---|
+| Sensor mode | IMX582 4000x2256 10-bit, 2x2 binned from the 8000x4512 quad-Bayer array; IMX576 2880x2156 binned | the one mode the drivers have; no full-resolution (remosaic) mode, so 9 MP / 6 MP is the ceiling | kernel driver (a remosaic mode would also need libcamera's quad-Bayer path and is 4x the pixels for the CPU / GPU debayer) |
+| ISP | libcamera `simple` pipeline + software ISP (GPU debayer, CPU fallback); no hardware ISP path for qcom-camss in Linux | bilinear-class demosaic, no denoise, no sharpening, no lens-shading correction in 0.8's soft ISP (`Lsc` needs measured tables) | libcamera upstream; tuning below |
+| 3A / colour | mean-luminance AGC, grey-world AWB, mild guessed CCM (table below) | colours plausible, not calibrated; no autofocus (no VCM driver), so focus is fixed | calibration kit ("Calibration plan" below), kernel VCM driver |
+| Still stream | `full` attempt: the whole debayered frame (3996x2256) goes to the `still` appsink; the preview is a scaled copy | photos have every pixel the ISP gives, not the 1920 px preview | done (0.2.x) |
+| Pixel format | 8-bit RGB (BGRx etc.) from the soft ISP; YUV only from webcams | no chroma loss on the FP4; 8 bit per channel is all the soft ISP outputs | libcamera |
+| Turn / zoom / crop | **before the encode**, in the capture worker (`PhotoProcessing::process`): exact 90-degree pixel moves and crops, no resampling | before: the photo was saved, decoded, turned / cropped and saved again, a second JPEG generation on **every** back-camera photo (the sensor is mounted at 270 degrees, so every photo is turned) | done |
+| JPEG | one encode at quality 95 (was 92), Qt / libjpeg, 4:4:4 chroma (Qt does not subsample at 90 and above), optimised Huffman tables | finer quantisation (tables at 10 % instead of 16 %); files larger | done |
+| EXIF | none (Qt writes no EXIF; orientation is in the pixels) | none for the picture | later |
+
+What changing the libcamera tuning could still give, and why it is not done blind: a measured CCM
+(more accurate, not just more saturated colours), measured AWB gains, lens shading tables (darker,
+tinted corners on the ultra-wide). All need the raw frames of the calibration plan below; values
+copied from other sensors would trade one guess for another.
+
 ### Tuning the software ISP (Tessera's libcamera build)
 
 `packaging/pmos/libcamera/` is pmaports' `temp/libcamera` package (99990.8.0, its two patches and
@@ -525,6 +545,7 @@ stopped (`suspended`, `unexposed`, `inactive`, `hidden`, `sleep`). Tests drive i
 ```
 src/mediastore.*        MediaStore (QML_ELEMENT): folders, unique file names, newest capture,
                         capture list, poster frames, delete, aspect crop, settings, duration format
+src/photoprocessing.*   PhotoProcessing: turn / zoom / frame-shape crop and the one JPEG encode
 qml/Main.qml            AppWindow + CameraScreen
 qml/CameraScreen.qml    all state and UI: frame, gestures, top bar, zoom pill, shutter row
 src/camerasources.*     CameraSources: probe, backend choice, raw-node filter, formats, rotation
@@ -549,6 +570,9 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
 * `app.camera.tst_mediastore` (C++): paths and uniqueness, newest capture tracking, square crop,
   per-process mock root (`mockRootIsPerProcess`), capture list / posters / remove, open-in-Photos
   recording, duration format.
+* `app.camera.tst_photoprocessing` (C++): crop rectangles (FP4 frame turned upright: keep, 4:3,
+  1:1, 2x zoom, landscape to 16:9), turning moves the corners clockwise without resampling, the
+  JPEG quality order (95 closer to the source than 92 than 75), one encode beats encode + re-encode.
 * `app.camera.tst_camera` (QML): exposure drag (+1 EV for 56 pt, clamp, reset on mode change),
   long-press lock (badge, survives a capture and the focus timeout, tap unlocks), hold to record (records at the photo framing, release saves, a
   short press is still a photo), slide to lock (keeps recording, still button, shutter stops),
@@ -565,7 +589,8 @@ screens/                screenshots, `screens/make-screens.sh` regenerates them
   gaps do not), focus loss only after being active, sleep and hidden, suspend while recording saves.
 * `app.camera.tst_pipeline` (QML, skipped without GStreamer `videotestsrc`): the own pipeline streams
   only while active, photo saved, a sensor-like source streams whole with a scaled preview and a
-  full-size photo (`test-sensor`), recording saved (with `audiotestsrc`), a broken microphone falls
+  full-size photo (`test-sensor`; turned, zoomed and squared before its encode: finished at
+  `photoSaved`), a 1:1 shutter photo on the screen comes out square, recording saved (with `audiotestsrc`), a broken microphone falls
   back to video-only with a notice, the whole screen on the pipeline, suspended releases it; the
   attempt ladder on fake sources: a source that only streams 2592x1944 ends on `any` scaled to
   640x480 (4:3 kept), a caps-less source fails every head with "not-negotiated" in the detail, is

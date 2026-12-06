@@ -197,8 +197,11 @@ public:
 
     // Starts over (all attempts, fresh device list) after a failure.
     Q_INVOKABLE void retry();
-    // Saves the latest frame as JPEG (photoSaved / photoFailed).
-    Q_INVOKABLE void capturePhoto(const QString &path);
+    // Saves the latest frame (the full-size one on a "full" attempt) as JPEG (photoSaved /
+    // photoFailed). It is turned upright by `rotation` (clockwise) and cropped to the digital
+    // `zoom` and the portrait frame shape `aspect` (h / w, 0 = keep) before its one and only
+    // encode, so the saved file needs no second JPEG pass (PhotoProcessing).
+    Q_INVOKABLE void capturePhoto(const QString &path, qreal zoom = 1, qreal aspect = 0, int rotation = 0);
     // `path` may get another extension when only a WebM encoder is installed; recordingSaved
     // reports where the file really is.
     Q_INVOKABLE void startRecording(const QString &path);
