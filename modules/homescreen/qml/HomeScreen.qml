@@ -243,16 +243,19 @@ Item {
     // a flick of at least `flickVelocity` pt/s that moved at least `flickTravel` pt its way goes one
     // page that way; anything slower goes where the projection rests, half a page either way. At most
     // one page from where the drag started. start/p in pages, v in pages/s, dx/dy the finger's travel.
+    // from (optional): the page the pager was on or settling to when the finger came down. A swipe
+    // that catches the previous one mid-settle counts from the page that one was going to, so two
+    // quick flicks go two pages (it used to count from the nearest page and land on the first one's).
     readonly property real flickVelocity: 250
     readonly property real flickTravel: 10
-    function releaseTarget(start: real, p: real, v: real, dx: real, dy: real): real {
-        const base = Math.round(start)
+    function releaseTarget(start: real, p: real, v: real, dx: real, dy: real, from: var): real {
+        const base = from === undefined ? Math.round(start) : from
         const movedPt = (p - start) * width                  // + = towards the next page
         const vPt = v * width
         const sideways = Math.abs(dx) * 2 >= Math.abs(dy)    // within ~63 deg of horizontal
         let t
         if (sideways && Math.abs(vPt) >= flickVelocity && movedPt * Math.sign(vPt) >= flickTravel)
-            t = vPt > 0 ? Math.floor(p + 1e-6) + 1 : Math.ceil(p - 1e-6) - 1
+            t = base + (vPt > 0 ? 1 : -1)
         else {
             const d = Motion.project(p, v, 0.998) - base
             t = base + Math.sign(d) * Math.round(Math.abs(d))   // no tie bias towards either side
@@ -637,6 +640,7 @@ Item {
             property string armedKey: ""
             property string dragMode: ""      // "", "pager", "search", "item", "scrub", "stack", "today"
             property real pageStart: 0
+            property int pageFrom: 0          // the page the pager was on or settling to at the drag's start
             property point pagerFinger: Qt.point(0, 0)   // finger travel of the pager drag (pt)
             property bool pastDetent: false
             property int scrubPage: -99
@@ -837,6 +841,7 @@ Item {
                 // arc often does, and nothing else on a page wants it (it used to be dropped).
                 dragMode = "pager"
                 pageStart = pos.value
+                pageFrom = caught || pos.running ? root.targetPage : Math.round(pos.value)
                 pagerFinger = Qt.point(dx, dy)
                 pos.stop()
                 // the library's lists drop whatever drag they began: the pager has the finger now
@@ -876,7 +881,7 @@ Item {
                 library.scrollLocked = false
                 if (mode === "pager") {
                     const v = -fingerV.releaseVelocity().x / root.width   // pages/s; 0 if it rested 80 ms
-                    root.settlePage(root.releaseTarget(pageStart, pos.value, v, pagerFinger.x, pagerFinger.y), false, v)
+                    root.settlePage(root.releaseTarget(pageStart, pos.value, v, pagerFinger.x, pagerFinger.y, pageFrom), false, v)
                 } else if (mode === "search") {
                     const v = releaseVelocity() / root.searchTravel     // progress/s
                     const p = ShellState.searchProgress
