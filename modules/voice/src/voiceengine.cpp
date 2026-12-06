@@ -7,6 +7,7 @@
 
 #include "audiodevices.h"
 #include "engineworker.h"
+#include "registry.h"
 #include "session.h"
 
 Q_DECLARE_LOGGING_CATEGORY(lcVoice)
@@ -20,6 +21,8 @@ constexpr int kMockSpeakWordMs = 20; // one spoken word in the mock
 VoiceEngine::VoiceEngine(QObject *parent)
     : QObject(parent)
 {
+    // Found at run time by modules that must not depend on voice (the keyboard's dictation).
+    Registry::instance()->registerObject(QStringLiteral("VoiceEngine"), this);
     m_mockTimer.setInterval(kMockWordMs);
     connect(&m_mockTimer, &QTimer::timeout, this, &VoiceEngine::mockStep);
     m_speakTimer.setSingleShot(true);

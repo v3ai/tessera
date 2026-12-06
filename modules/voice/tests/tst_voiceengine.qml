@@ -23,6 +23,12 @@ TestCase {
         VoiceEngine.wakeWordEnabled = false
     }
 
+    function test_registeredForOtherModules() {
+        // The keyboard's microphone finds the engine here (no import of Tessera.Voice).
+        compare(Registry.object("VoiceEngine"), VoiceEngine)
+        verify(Registry.has("VoiceEngine"))
+    }
+
     function test_mockBackendIsAvailable() {
         compare(VoiceEngine.backend, "mock")
         verify(VoiceEngine.available)
