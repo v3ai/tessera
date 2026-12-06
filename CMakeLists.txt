@@ -81,6 +81,9 @@ if(TESSERA_BUILD_TESTS)
         # publish-repo.sh refuses packages not signed by the Vera key: the checker itself.
         add_test(NAME packaging.apk_verify_sig COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/apk_verify_sig_test.py")
         set_tests_properties(packaging.apk_verify_sig PROPERTIES LABELS "packaging" TIMEOUT 60)
+        # The website (site/, GitHub Pages): data, web installer plans, the files it copies.
+        add_test(NAME site.build COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/site-build.py" --check)
+        set_tests_properties(site.build PROPERTIES LABELS "site" TIMEOUT 60)
     endif()
 endif()
 
@@ -105,3 +108,6 @@ add_subdirectory(shell)
 add_subdirectory(tools/qmltest)
 add_subdirectory(tools/shot)
 add_subdirectory(apps)
+if(TESSERA_BUILD_TESTS)
+    add_subdirectory(site/tests)
+endif()

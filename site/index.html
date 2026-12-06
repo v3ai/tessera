@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vera: a phone shell for mainline Linux</title>
+<meta name="description" content="Vera is a fast, gesture-driven phone interface for postmarketOS: home screen, lock screen, apps and an on-device voice assistant. Free software.">
+<meta property="og:title" content="Vera">
+<meta property="og:description" content="A fast, gesture-driven phone interface for mainline Linux phones.">
+<meta property="og:image" content="img/hero.png">
+<link rel="icon" href="img/vera-logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Vera home"><img src="img/vera-logo-text.svg" alt="Vera"></a>
+    <nav class="nav">
+      <a class="optional" href="#features">Features</a>
+      <a class="optional" href="#phones">Phones</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/v3ai/tessera">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <div class="wrap">
+      <h1>Your phone, <span class="grad">freed</span>.</h1>
+      <p class="lede">Vera is a fast, gesture-driven phone interface for mainline Linux. It runs on
+        postmarketOS, with a home screen, lock screen, everyday apps and a voice assistant that
+        listens only on the phone. No accounts, no tracking, all free software.</p>
+      <div class="buttons">
+        <a class="button primary" href="flash.html">Install in your browser</a>
+        <a class="button" href="https://github.com/v3ai/tessera/releases">Downloads</a>
+      </div>
+      <p class="release-line" id="release-line"></p>
+    </div>
+    <div class="hero-shot wrap">
+      <img src="img/hero.png" alt="Vera's lock screen, home screen, Control Center, Settings and Weather on five phones" width="2984" height="1150">
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>Made to feel instant</h2>
+      <p class="section-lede">Every screen follows your finger and springs back when you let go.
+        Vera is a Wayland compositor and phone shell built with Qt, tuned on real phones until
+        launches, swipes and scrolling keep up with the display.</p>
+      <div class="grid">
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></div>
+          <h3>One swipe to anywhere</h3>
+          <p>Swipe up to go home, hold for the app switcher, slide along the bottom to flip between apps. Gestures work at any angle.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></div>
+          <h3>Lock screen and notifications</h3>
+          <p>Clock, media controls and notifications at a glance; swipe up to unlock with your passcode or your face.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
+          <h3>A voice assistant that stays on the phone</h3>
+          <p>Hold the power button and ask. Speech recognition, answers and speech all run on the phone itself.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></div>
+          <h3>The apps you need</h3>
+          <p>Phone, messages, camera, photos, browser, notes, calendar, music, weather and more, plus AppImages and Linux apps.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg></div>
+          <h3>Updates without reflashing</h3>
+          <p>Every release is published to a signed package repository: <code>apk upgrade</code> brings a phone to the newest Vera.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="3"/><path d="M11 18h2"/></svg></div>
+          <h3>Fits each phone</h3>
+          <p>Screen size, cutout, corners and missing hardware are described per phone, so the same Vera adapts to small and large screens alike.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>A closer look</h2>
+      <p class="section-lede">Screenshots straight from the shell, on the reference phone profile.</p>
+      <div class="shots">
+        <figure><img src="img/shell-lock.png" alt="Lock screen" loading="lazy" width="786" height="1702"><figcaption>Lock screen</figcaption></figure>
+        <figure><img src="img/shell-home.png" alt="Home screen" loading="lazy" width="786" height="1702"><figcaption>Home screen</figcaption></figure>
+        <figure><img src="img/shell-controlcenter.png" alt="Control Center" loading="lazy" width="786" height="1702"><figcaption>Control Center</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="phones">
+    <div class="wrap">
+      <h2>Phones</h2>
+      <p class="section-lede">Vera is built for the phones postmarketOS supports. The Fairphone 4 is the
+        reference phone; phones marked <span class="pill image">image</span> get an image with every
+        release but most are still untested. Tried one?
+        <a href="https://github.com/v3ai/tessera/issues/new?template=device-report.yml">Send a device report</a>.</p>
+      <div class="phone-tools">
+        <input type="search" id="phone-filter" placeholder="Search phones, makers or chips" aria-label="Search phones">
+        <label><input type="checkbox" id="phone-images" checked> Only phones with an image</label>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Phone</th><th>Chip</th><th>Status</th><th>Image</th></tr></thead>
+          <tbody id="phone-rows"><tr><td colspan="4" class="dim">Loading…</td></tr></tbody>
+        </table>
+      </div>
+      <p class="count" id="phone-count"></p>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2>Install</h2>
+      <p class="section-lede">Installing replaces the phone's system and erases everything on it. The
+        bootloader has to be unlocked first, which the phone maker explains.</p>
+      <div class="two">
+        <div class="card">
+          <h3>In your browser</h3>
+          <p>Chrome, Edge or another Chromium browser on a computer talks to the phone over USB.
+            Download the image, drop it on the page, connect the phone and follow the steps.</p>
+          <a class="button primary" href="flash.html">Open the web installer</a>
+        </div>
+        <div class="card">
+          <h3>From the command line</h3>
+          <p>With <code>fastboot</code> from Android platform tools: the release notes list the
+            commands for each phone, and the install guide explains every step.</p>
+          <a class="button" href="https://github.com/v3ai/tessera/blob/main/docs/INSTALL-FP4.md">Install guide</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Vera is free software under the GPL-3.0-or-later. Not affiliated with any phone maker.</span>
+    <span><a href="https://github.com/v3ai/tessera">Source</a> · <a href="https://github.com/v3ai/tessera/releases">Releases</a> · <a href="apk/">Package repository</a></span>
+  </div>
+</footer>
+<script type="module" src="js/home.js"></script>
+</body>
+</html>
