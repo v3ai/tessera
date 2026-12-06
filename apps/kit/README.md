@@ -116,6 +116,12 @@ layer, so they cover the nav bar and tab bar) and fill it; the QObject parent is
 they are destroyed with their page. Outside an `AppWindow` (unit tests in a plain Item) they stay
 where declared. `hosted: false` opts out.
 
+`ActionSheet`, `Alert` and `ContextMenu` build their visual part (dim, panel, rows, material,
+preview) at the first `present()` / popup and keep it: until then each is a single item (about
+1.4 / 0.8 / 1.7 ms of creation saved per declared overlay on a desktop, several times that on the
+phone). Their rows and buttons are therefore not found by `objectName` before the first
+presentation; `Alert.fieldText(i)` returns "" until then.
+
 ## Light / dark, reduce motion
 
 `KitSettings` reads `$XDG_CONFIG_HOME/tessera/shell.conf` (`darkMode`, `reduceMotion`; the file the

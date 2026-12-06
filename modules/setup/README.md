@@ -21,7 +21,8 @@ Keep these names stable; other modules, `shell/Main.qml` and tests use them. Add
   - `step` (int, 0..6), `position` (real, animated page index), `store` (SetupStore),
     `next()`, `back()`, `goTo(n)`, `finish()`, `setAppearance("light"|"dark"|"auto")`
   - pages (objectName): `page_hello` (button `getStarted`), `page_language`, `page_wifi`
-    (sheet `passwordSheet`, field `passwordField`, buttons `join`/`cancel`, rows `ap_<ssid>`),
+    (sheet `passwordSheet`, field `passwordField`, buttons `join`/`cancel`, rows `ap_<ssid>`,
+    text `wifiStatus` for an open network's progress/error; the sheet closes only with Cancel),
     `page_passcode` (keys `key0`..`key9`, `keyDelete`, `oldField` / `oldFieldBox`, `useKeyboard`,
     `faceLater`, link `passcodeOptions`, sheet `passcodeOptionsSheet` with rows `passcodeOption4`,
     `passcodeOption6`, `passcodeOptionCustom`, `passcodeOptionsCancel`, text `passcodeOptionsMessage`;

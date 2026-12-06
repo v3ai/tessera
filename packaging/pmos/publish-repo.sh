@@ -14,8 +14,9 @@
 # Only Vera's own packages are published (tessera*, postmarketos-ui-tessera*, sherpa-onnx*),
 # the newest version of each; everything else comes from the postmarketOS/Alpine mirrors.
 # The apks must already be signed with the same key (CI builds them with it: .github/workflows/
-# images.yml); this script checks that with `apk verify` and refuses otherwise, because a
-# device only installs packages signed by a key in /etc/apk/keys. The index is built and signed
+# images.yml); this script checks that with apk-verify-sig.py (openssl; `apk verify` gives
+# different answers per apk-tools version) and refuses otherwise, because a device only
+# installs packages signed by a key in /etc/apk/keys. The index is built and signed
 # like pmbootstrap does it (`apk index`, `abuild-sign`) inside Alpine: native tools when present
 # (running on Alpine), else a docker/podman alpine:edge container.
 #
@@ -87,18 +88,16 @@ size="$(du -sm "$out" | cut -f1)"
 
 cp "$pubkey" "$out/$keyname.rsa.pub"
 
-# index + sign + verify, inside Alpine. $REPO is the output dir, $KEYFILE the private key.
+# Every apk must carry a valid signature by the Vera key (the name phones look up in
+# /etc/apk/keys), or phones refuse it.
+python3 "$here/apk-verify-sig.py" "$out/$keyname.rsa.pub" "$out"/aarch64/*.apk ||
+    die "packages not signed by $keyname.rsa (were they built with VERA_APK_KEY?)"
+
+# index + sign, inside Alpine. $REPO is the output dir, $KEYFILE the private key.
 steps='
 set -eu
 cd "$REPO/aarch64"
-keys="$(mktemp -d)"
-cp "$REPO/vera-release.rsa.pub" "$keys/"
-bad=0
-for f in *.apk; do
-    apk --keys-dir "$keys" verify "$f" >/dev/null 2>&1 || { echo "not signed by the Vera key: $f" >&2; bad=1; }
-done
-[ "$bad" = 0 ]
-apk -q index --output APKINDEX.tar.gz_ *.apk
+apk -q index --allow-untrusted --output APKINDEX.tar.gz_ *.apk   # signatures checked above
 abuild-sign -k "$KEYFILE" APKINDEX.tar.gz_
 mv APKINDEX.tar.gz_ APKINDEX.tar.gz
 tar -tzf APKINDEX.tar.gz | head -2

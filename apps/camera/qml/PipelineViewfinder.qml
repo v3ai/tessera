@@ -39,6 +39,9 @@ Item {
     readonly property string videoExtension: camera.videoExtension
     readonly property int photoRotation: source.startsWith("test") ? 0 : sources.rotationFor(front)
     readonly property PipelineCamera camera: pipeline
+    // Photos are turned, zoomed and cropped before their only JPEG encode (no second pass in
+    // MediaStore.processCapture).
+    readonly property bool finishesCaptures: true
 
     signal photoSaved(string path)
     signal photoFailed(string path, string message)
@@ -52,7 +55,7 @@ Item {
             photoFailed(path, "The camera is not ready")
             return
         }
-        camera.capturePhoto(path)
+        camera.capturePhoto(path, digitalZoom, ctl ? ctl.captureAspect : 0, photoRotation)
     }
     function startRecording(path) {
         if (!available || !ctl) {

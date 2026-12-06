@@ -788,6 +788,20 @@ QString KeyboardEngine::regionAt(qreal x, qreal y) const
     return QStringLiteral("none");
 }
 
+QString KeyboardEngine::stripButtonAt(qreal x, qreal y) const
+{
+    if (regionAt(x, y) != QLatin1String("strip"))
+        return QString();
+    // Each button owns the strip from its screen edge to kStripButtonReach past its
+    // centre (never more than half the width, for very narrow panels).
+    const qreal reach = qMin(kStripButtonCenterX + kStripButtonReach, m_width / 2);
+    if (x < reach && (emojiButtonVisible() || globeVisible()))
+        return QStringLiteral("left");
+    if (x >= m_width - reach && !isPad())
+        return QStringLiteral("right");
+    return QString();
+}
+
 // ------------------------------------------------------------------ state readers
 
 QString KeyboardEngine::shiftState() const
@@ -960,10 +974,10 @@ void KeyboardEngine::touchDown(int id, qreal x, qreal y)
         return;
     }
     if (region == QLatin1String("strip")) {
-        const bool left = x < m_width / 2;
-        if (left && (emojiButtonVisible() || globeVisible()))
+        const QString button = stripButtonAt(x, y);
+        if (button == QLatin1String("left"))
             tc.kind = TouchKind::StripLeft;
-        else if (!left && micHit(x, y))
+        else if (micHit(x, y))   // the microphone: its drawn circle only
             tc.kind = TouchKind::StripRight;
         m_touches.insert(id, tc);
         if (tc.kind != TouchKind::Dead) {
@@ -1176,7 +1190,7 @@ void KeyboardEngine::touchUp(int id, qreal x, qreal y)
             tapCandidate(tc.slot);
         break;
     case TouchKind::StripLeft:
-        if (regionAt(x, y) == QLatin1String("strip") && x < m_width / 2) {
+        if (stripButtonAt(x, y) == QLatin1String("left")) {
             if (globeVisible())
                 nextLanguage();
             else if (emojiButtonVisible())

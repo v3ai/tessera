@@ -140,13 +140,18 @@ public:
     static constexpr qreal kKeyAreaHeight = 216;
     static constexpr qreal kStripHeight = 63;
     static constexpr qreal kSideInset = 3;
+    // Strip buttons (emoji / globe at the left, hide at the right): the glyph's 40 pt
+    // circle is centred kStripButtonCenterX from its screen edge (KbStyle.stripButton*).
+    // A touch counts from the screen edge to kStripButtonReach past the centre: the
+    // circle plus a 12 pt margin, never the empty middle of the strip.
+    static constexpr qreal kStripButtonCenterX = 42;
+    static constexpr qreal kStripButtonReach = 32;
     static constexpr qreal kGap = 6;
     static constexpr qreal kKeyHeight = 42;
     static constexpr qreal kRowPitch = 54;
     static constexpr qreal kCancelAbove = 20;
     // Strip buttons (KbStyle.stripButton*): diameter, centre from the side and from the strip top.
     static constexpr qreal kStripButton = 40;
-    static constexpr qreal kStripButtonCenterX = 42;
     static constexpr qreal kStripButtonCenterY = 22;
     static constexpr qreal kFunctionSlop = 20;
     static constexpr int kGhostMs = 30;
@@ -260,6 +265,9 @@ public:
     Q_INVOKABLE QRectF keyRect(const QString &id) const;
     // Region of a point: "bar", "keys", "strip", "none" (home-indicator zone / outside).
     Q_INVOKABLE QString regionAt(qreal x, qreal y) const;
+    // Strip button under a point: "left" (emoji / globe), "right" (hide) or "" (none,
+    // also when that button is not shown).
+    Q_INVOKABLE QString stripButtonAt(qreal x, qreal y) const;
 
     // Touch input (each finger independent).
     Q_INVOKABLE void touchDown(int id, qreal x, qreal y);

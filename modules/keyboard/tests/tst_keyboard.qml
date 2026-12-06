@@ -1025,6 +1025,40 @@ Item {
             compare(field.text, "")
         }
 
+        // The strip buttons take touches on their circle plus a small margin, not the
+        // whole half of the strip: a tap in the empty middle does nothing.
+        function test_stripButtonsHitOnlyNearTheirGlyph() {
+            var b = findChild(view, "emojiButton")
+            verify(b.visible)
+            var c = b.mapToItem(root, b.width / 2, b.height / 2)
+            var edge = b.mapToItem(root, b.width, 0).x
+            function tapAt(x) { mousePress(root, x, c.y); var on = engine.stripLeftPressed || engine.stripRightPressed
+                                mouseRelease(root, x, c.y); return on }
+            // Just right of the visible circle, further right, and the middle of the strip: nothing.
+            for (var x of [edge + 14, edge + 40, root.width / 2 - 2, root.width / 2 + 2]) {
+                verify(!tapAt(x), "no strip button pressed at x " + x)
+                compare(engine.layer, "letters", "no emoji page from x " + x)
+                verify(keyboard.presented)
+            }
+            // In engine coordinates (the keyboard content): the circle is "left", the gap is not.
+            var content = b.parent.parent
+            var inC = b.mapToItem(content, b.width / 2, b.height / 2)
+            compare(engine.stripButtonAt(inC.x, inC.y), "left")
+            compare(engine.stripButtonAt(inC.x + b.width / 2 + 14, inC.y), "")
+            // Directly above the button is the mode key, not the emoji button.
+            compare(engine.regionAt(c.x, engine.keyAreaTop + engine.keyAreaHeight - 1), "keys")
+            // The microphone on the right takes only its own circle (test_micButtonReplacesHide).
+            var m = findChild(view, "micButton")
+            var mEdge = m.mapToItem(root, 0, 0).x
+            verify(!tapAt(mEdge - 14))
+            verify(!engine.dictation.listening)
+            verify(keyboard.presented)
+            // On the circle's edge (inside the margin) it still works.
+            verify(tapAt(edge + 4))
+            compare(engine.layer, "emoji")
+            engine.layer = "letters"
+        }
+
         function test_hideCancelsGestures() {
             var e = keyPoint("e")
             mousePress(root, e.x, e.y)

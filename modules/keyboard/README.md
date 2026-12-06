@@ -189,6 +189,9 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Custom style: rounded key caps, Inter labels, no borrowed fonts or sounds
 - Geometry per spec 2.2 (key_q x 3 / width 33.3, space 191, totals 323 / 279), no dead zones,
   home-indicator strip (bottom 21 pt) never takes touches
+- Strip buttons (emoji / globe left, hide right) take touches from their screen edge to 32 pt
+  past the glyph centre (the 40 pt circle plus 12 pt); the middle of the strip is dead
+  (`engine.stripButtonAt(x, y)`)
 - `scripts/build.sh` has no new compiler warnings; `ctest --test-dir build -L keyboard` passes with no QML warnings
 - Screenshots committed to `modules/keyboard/screens/` (see below)
 

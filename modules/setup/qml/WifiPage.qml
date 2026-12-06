@@ -27,7 +27,10 @@ SetupPage {
             pendingSsid = ap.ssid
             field.text = ""
             sheetValue.animateTo(1)
+            // A programmatic focus change alone does not always raise the on-screen
+            // keyboard (the field may already hold focus from a cancelled attempt): ask.
             field.forceActiveFocus()
+            Qt.inputMethod.show()
         } else {
             join(ap.ssid, "")
         }
@@ -139,6 +142,18 @@ SetupPage {
                     last: true
                 }
             }
+            // Open networks join without the sheet: their progress and errors show here.
+            ShellText {
+                objectName: "wifiStatus"
+                visible: !page.sheetOpen && (page.joining || page.errorText.length > 0)
+                width: parent.width
+                text: page.errorText.length > 0 ? page.errorText : qsTr("Joining…")
+                font: Theme.footnote
+                color: page.errorText.length > 0 ? Theme.red : Theme.secondaryLabel
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+                horizontalAlignment: Text.AlignHCenter
+            }
             ShellText {
                 visible: !Network.wifiEnabled
                 width: parent.width
@@ -165,10 +180,12 @@ SetupPage {
         Rectangle {
             anchors.fill: parent
             color: Theme.dimmer
-            MouseArea { // modal: nothing below (Back, Continue, rows) is reachable
+            // Modal: nothing below (Back, Continue, rows) is reachable. A stray tap next to
+            // the card or the keyboard does not throw away a half-typed password: Cancel closes.
+            MouseArea {
+                objectName: "sheetDimmer"
                 anchors.fill: parent
                 enabled: page.sheetOpen
-                onClicked: page.closeSheet()
             }
         }
         Rectangle {
@@ -181,6 +198,13 @@ SetupPage {
             color: Theme.dark ? Theme.tertiaryBackground : Theme.background
             border.width: 0.5
             border.color: Theme.separator
+
+            // Taps on the card's own background (around the title, the field, the buttons)
+            // stop here instead of reaching the dimmer below.
+            MouseArea {
+                anchors.fill: parent
+                enabled: page.sheetOpen
+            }
 
             Column {
                 id: cardColumn
@@ -202,13 +226,17 @@ SetupPage {
                     radius: Theme.radius.medium
                     color: Theme.secondaryBackground
                     x: shake.value
+                    // The input fills the whole rounded box, so a tap anywhere in it focuses the
+                    // field and brings the keyboard up (TextInput does both on press).
                     TextInput {
                         id: field
                         objectName: "passwordField"
                         anchors.left: parent.left
                         anchors.right: reveal.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
                         anchors.leftMargin: Theme.spacing.m
-                        anchors.verticalCenter: parent.verticalCenter
+                        verticalAlignment: TextInput.AlignVCenter
                         font: Theme.body
                         color: Theme.label
                         selectionColor: Theme.accent
@@ -265,7 +293,7 @@ SetupPage {
                         id: joinButton
                         objectName: "join"
                         width: (parent.width - parent.spacing) / 2
-                        text: qsTr("Join")
+                        text: page.joining ? qsTr("Joining…") : qsTr("Join")
                         enabled: field.text.length >= 8 && !page.joining
                         onClicked: page.join(page.pendingSsid, field.text)
                     }

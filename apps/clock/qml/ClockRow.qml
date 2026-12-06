@@ -112,17 +112,21 @@ Item {
             elide: Text.ElideNone
         }
     }
-    AnalogClock {
-        objectName: "cityAnalog"
-        visible: row.analog
-        size: 64
+    // Built only while the row shows the analog face: hidden faces in every city row were most of
+    // the world clock's first screen (131 items each).
+    Loader {
+        active: row.analog
         x: row.width - width - KitTheme.margin
         anchors.verticalCenter: parent.verticalCenter
-        hours: row.info.hour || 0
-        minutes: row.info.minute || 0
-        seconds: row.info.second || 0
-        faceColor: KitTheme.groupedBackground
         opacity: 1 - row._shift / 100
+        sourceComponent: AnalogClock {
+            objectName: "cityAnalog"
+            size: 64
+            hours: row.info.hour || 0
+            minutes: row.info.minute || 0
+            seconds: row.info.second || 0
+            faceColor: KitTheme.groupedBackground
+        }
     }
 
     Rectangle {

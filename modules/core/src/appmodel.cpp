@@ -807,6 +807,15 @@ qint64 AppModel::startCommand(const QStringList &argv, const QString &appId)
         Q_EMIT launchFailed(appId, QStringLiteral("refused: %1").arg(power));
         return -1;
     }
+    // What a launch costs the shell's GUI thread (the tap's frame): the environment, the hand-over
+    // to the host or the fork + exec. Logged below as "shell N.N ms".
+    QElapsedTimer spawnClock;
+    spawnClock.start();
+    // The launch latency on the log counts from here, the process start included.
+    if (!m_clock.isValid())
+        m_clock.start();
+    const qint64 requestedAt = m_clock.elapsed();
+    double envMs = 0;
     qint64 pid = -1;
     bool prewarmed = false;
     if (AppPrewarmer *prewarmer = AppPrewarmer::instance(); prewarmer->ready() && (!m_starter || m_hostInTests)) {
@@ -824,7 +833,19 @@ qint64 AppModel::startCommand(const QStringList &argv, const QString &appId)
         p.setProgram(argv.first());
         p.setArguments(argv.mid(1));
         p.setEnvironment(environmentFor(appId));
+        envMs = double(spawnClock.nsecsElapsed()) / 1e6;
         p.setWorkingDirectory(QDir::homePath());
+        // vfork semantics (CLONE_VM | CLONE_VFORK): the child borrows the shell's address space
+        // until it execs. A plain fork copies the page tables of the whole compositor (GL driver,
+        // textures, QML engine) on the GUI thread: 9-17 ms per launch on a desktop host, several
+        // frames of the launch zoom on a phone. The modifier below only makes system calls, so it
+        // is safe in a vfork child. TESSERA_LAUNCH_VFORK=0 goes back to fork.
+        static const bool useVfork = qEnvironmentVariable("TESSERA_LAUNCH_VFORK") != QLatin1String("0");
+        if (useVfork) {
+            QProcess::UnixProcessParameters params;
+            params.flags = QProcess::UnixProcessFlag::UseVFork;
+            p.setUnixProcessParameters(params);
+        }
         p.setStandardInputFile(QProcess::nullDevice());
         // Apps go before the compositor when the kernel OOM killer has to choose: killing
         // tessera ends the whole session. Raising one's own score needs no privilege and the
@@ -853,17 +874,18 @@ qint64 AppModel::startCommand(const QStringList &argv, const QString &appId)
         Q_EMIT launchFailed(appId, QStringLiteral("could not start %1").arg(argv.first()));
         return -1;
     }
+    const double spawnMs = double(spawnClock.nsecsElapsed()) / 1e6;
     qCInfo(lcLaunch, "tessera: launch %s pid %lld%s: %s", qPrintable(who), pid, prewarmed ? " (prewarmed host)" : "",
            qPrintable(LaunchGuard::quoteArgv(argv)));
-    if (!m_clock.isValid())
-        m_clock.start();
+    qCDebug(lcLaunch, "tessera: launch of pid %lld took %.2f ms on the shell's GUI thread (%s, environment %.2f ms)",
+            pid, spawnMs, prewarmed ? "hand-over" : "process start", envMs);
     // Bounded: an entry goes at the first frame or when the pid is forgotten, but a process that
     // never maps a window would stay.
     if (m_startedAt.size() > 64)
         m_startedAt.clear();
-    m_startedAt.insert(pid, m_clock.elapsed());
+    m_startedAt.insert(pid, requestedAt);
     if (!appId.isEmpty()) {
-        m_launchRequestedAt.insert(appId, m_clock.elapsed());
+        m_launchRequestedAt.insert(appId, requestedAt);
         m_pidToApp.insert(pid, appId);
         m_pending.insert(appId, {pid, QDateTime::currentMSecsSinceEpoch()});
     }

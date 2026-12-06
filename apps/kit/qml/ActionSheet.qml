@@ -26,7 +26,11 @@ Overlay {
 
     property bool _shown: false
     property Item _source: null
-    visible: _shown || spring.running || spring.value > 0.001 || pop.visible
+    // The panels, rows and material are built at the first present() and kept: an app declares
+    // several sheets on its first screen and shows few of them, so an unpresented one costs
+    // only this item.
+    property bool _built: false
+    visible: _shown || spring.running || spring.value > 0.001 || (chrome.item !== null && chrome.item.pop.visible)
 
     readonly property real _btnH: 48
     readonly property real _gap: 8
@@ -65,15 +69,16 @@ Overlay {
         _attach()
         if (_shown)
             return
+        _built = true
         _shown = true
         if (sourceItem) {
             _source = sourceItem
-            pop.open(sourceItem)
+            chrome.item.pop.open(sourceItem)
         } else {
             _source = null
             spring.preset = KitMotion.present
             spring.animateTo(1, 0)
-            bottomFlick.contentY = 0
+            chrome.item.flick.contentY = 0
             keys.forceActiveFocus()
         }
     }
@@ -82,7 +87,7 @@ Overlay {
             return
         _shown = false
         if (_source)
-            pop.close()
+            chrome.item.pop.close()
         else {
             spring.preset = KitMotion.popOut
             spring.animateTo(0, 0)
@@ -199,131 +204,141 @@ Overlay {
         }
     }
 
-    // ------------------------------------------------------------ bottom presentation
-    Rectangle {
+    Loader {
+        id: chrome
         anchors.fill: parent
-        visible: !root.anchored
-        color: KitTheme.dimSheet
-        opacity: KitMotion.clamp(spring.value, 0, 1)
-        MouseArea {
-            anchors.fill: parent
-            enabled: root._shown && !root.anchored
-            onClicked: root._cancel()
-        }
-    }
+        active: root._built
+        sourceComponent: Item {
+            property alias pop: pop
+            property alias flick: bottomFlick
 
-    Column {
-        id: stack
-        objectName: "actionSheetStack"
-        visible: !root.anchored
-        width: parent.width - 2 * root._gap
-        x: root._gap
-        // Reduce motion: the sheet sits at its place and fades in instead of sliding up.
-        y: KitMotion.reduced ? root.height - (height + KitTheme.safeBottom + root._gap)
-                             : root.height - (height + KitTheme.safeBottom + root._gap) * spring.value
-        opacity: KitMotion.reduced ? KitMotion.clamp(spring.value, 0, 1) : 1
-        spacing: root._gap
-
-        Item {
-            id: panel
-            width: parent.width
-            // The panel never runs off the top: 16 pt margin above, the Cancel button below.
-            readonly property real maxH: root.height - 2 * 16 - KitTheme.safeBottom - cancelBtn.height - root._gap
-            height: Math.min(bottomHead.height + bottomButtons.implicitHeight + 2 * root._pad, maxH)
-            KitShadow { anchors.fill: parent; radius: KitTheme.actionPanelRadius; kind: "panel" }
-            KitMaterial {
-                anchors.fill: parent
-                radius: KitTheme.actionPanelRadius
-                source: root.windowContent
-                syncKey: spring.value
-            }
-            Header {
-                id: bottomHead
-                x: root._pad + 6
-                y: root._pad
-                width: parent.width - 2 * x
-            }
-            Flickable {
-                id: bottomFlick
-                objectName: "actionSheetScroll"
-                x: root._pad
-                y: root._pad + bottomHead.height
-                width: parent.width - 2 * root._pad
-                height: parent.height - y - root._pad
-                contentHeight: bottomButtons.implicitHeight
-                interactive: contentHeight > height + 0.5
-                boundsBehavior: Flickable.StopAtBounds
-                clip: true
-                ButtonStack {
-                    id: bottomButtons
-                    active: !root.anchored
-                    width: bottomFlick.width
-                    height: implicitHeight
-                }
-            }
-        }
-        Rectangle {
-            id: cancelBtn
-            objectName: "cancel"
-            width: parent.width
-            height: Math.max(56, cancelLabel.implicitHeight + 2 * KitTheme.spacing.m)
-            radius: height / 2
-            color: KitTheme.dark ? KitTheme.materialFallback : KitTheme.groupedRowBackground
-            Accessible.role: Accessible.Button
-            Accessible.name: root._cancelLabel
-            KitText {
-                id: cancelLabel
-                anchors.centerIn: parent
-                width: Math.min(implicitWidth, parent.width - 2 * KitTheme.spacing.l)
-                horizontalAlignment: Text.AlignHCenter
-                text: root._cancelLabel
-                font: KitTheme.headline
-                color: KitTheme.label
-                wrapMode: Text.WordWrap
-                elide: Text.ElideNone
-            }
+            // ------------------------------------------------------------ bottom presentation
             Rectangle {
                 anchors.fill: parent
-                radius: parent.radius
-                color: KitTheme.pressedFill
-                opacity: cancelTap.pressed && cancelTap.containsMouse ? 1 : 0
+                visible: !root.anchored
+                color: KitTheme.dimSheet
+                opacity: KitMotion.clamp(spring.value, 0, 1)
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: root._shown && !root.anchored
+                    onClicked: root._cancel()
+                }
             }
-            MouseArea { id: cancelTap; anchors.fill: parent; onClicked: root._cancel() }
-        }
-    }
 
-    // ------------------------------------------------------------ anchored presentation
-    Popover {
-        id: pop
-        anchors.fill: parent
-        hosted: false
-        radius: KitTheme.actionPanelRadius
-        preferredWidth: Math.max(220, Math.min(root.width - 32, anchoredMeasure.widest + 2 * 24 + 2 * root._pad))
-        onDismissedOutside: { if (root._shown) { root._shown = false; root.cancelled() } }
-        Column {
-            width: pop.cardWidth
-            topPadding: root._pad
-            bottomPadding: root._pad
-            Header {
-                x: root._pad + 6
-                width: parent.width - 2 * x
+            Column {
+                id: stack
+                objectName: "actionSheetStack"
+                visible: !root.anchored
+                width: parent.width - 2 * root._gap
+                x: root._gap
+                // Reduce motion: the sheet sits at its place and fades in instead of sliding up.
+                y: KitMotion.reduced ? root.height - (height + KitTheme.safeBottom + root._gap)
+                                     : root.height - (height + KitTheme.safeBottom + root._gap) * spring.value
+                opacity: KitMotion.reduced ? KitMotion.clamp(spring.value, 0, 1) : 1
+                spacing: root._gap
+
+                Item {
+                    id: panel
+                    width: parent.width
+                    // The panel never runs off the top: 16 pt margin above, the Cancel button below.
+                    readonly property real maxH: root.height - 2 * 16 - KitTheme.safeBottom - cancelBtn.height - root._gap
+                    height: Math.min(bottomHead.height + bottomButtons.implicitHeight + 2 * root._pad, maxH)
+                    KitShadow { anchors.fill: parent; radius: KitTheme.actionPanelRadius; kind: "panel" }
+                    KitMaterial {
+                        anchors.fill: parent
+                        radius: KitTheme.actionPanelRadius
+                        source: root.windowContent
+                        syncKey: spring.value
+                    }
+                    Header {
+                        id: bottomHead
+                        x: root._pad + 6
+                        y: root._pad
+                        width: parent.width - 2 * x
+                    }
+                    Flickable {
+                        id: bottomFlick
+                        objectName: "actionSheetScroll"
+                        x: root._pad
+                        y: root._pad + bottomHead.height
+                        width: parent.width - 2 * root._pad
+                        height: parent.height - y - root._pad
+                        contentHeight: bottomButtons.implicitHeight
+                        interactive: contentHeight > height + 0.5
+                        boundsBehavior: Flickable.StopAtBounds
+                        clip: true
+                        ButtonStack {
+                            id: bottomButtons
+                            active: !root.anchored
+                            width: bottomFlick.width
+                            height: implicitHeight
+                        }
+                    }
+                }
+                Rectangle {
+                    id: cancelBtn
+                    objectName: "cancel"
+                    width: parent.width
+                    height: Math.max(56, cancelLabel.implicitHeight + 2 * KitTheme.spacing.m)
+                    radius: height / 2
+                    color: KitTheme.dark ? KitTheme.materialFallback : KitTheme.groupedRowBackground
+                    Accessible.role: Accessible.Button
+                    Accessible.name: root._cancelLabel
+                    KitText {
+                        id: cancelLabel
+                        anchors.centerIn: parent
+                        width: Math.min(implicitWidth, parent.width - 2 * KitTheme.spacing.l)
+                        horizontalAlignment: Text.AlignHCenter
+                        text: root._cancelLabel
+                        font: KitTheme.headline
+                        color: KitTheme.label
+                        wrapMode: Text.WordWrap
+                        elide: Text.ElideNone
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: parent.radius
+                        color: KitTheme.pressedFill
+                        opacity: cancelTap.pressed && cancelTap.containsMouse ? 1 : 0
+                    }
+                    MouseArea { id: cancelTap; anchors.fill: parent; onClicked: root._cancel() }
+                }
             }
-            ButtonStack {
-                active: root.anchored
-                x: root._pad
-                width: parent.width - 2 * root._pad
-                height: implicitHeight
+
+            // ------------------------------------------------------------ anchored presentation
+            Popover {
+                id: pop
+                anchors.fill: parent
+                hosted: false
+                radius: KitTheme.actionPanelRadius
+                preferredWidth: Math.max(220, Math.min(root.width - 32, anchoredMeasure.widest + 2 * 24 + 2 * root._pad))
+                onDismissedOutside: { if (root._shown) { root._shown = false; root.cancelled() } }
+                Column {
+                    width: pop.cardWidth
+                    topPadding: root._pad
+                    bottomPadding: root._pad
+                    Header {
+                        x: root._pad + 6
+                        width: parent.width - 2 * x
+                    }
+                    ButtonStack {
+                        active: root.anchored
+                        x: root._pad
+                        width: parent.width - 2 * root._pad
+                        height: implicitHeight
+                    }
+                }
             }
-        }
-    }
-    FontMetrics { id: anchoredFm; font: KitTheme.body }
-    QtObject {
-        id: anchoredMeasure
-        readonly property real widest: {
-            let w = 0
-            for (const i of root._order)
-                w = Math.max(w, anchoredFm.advanceWidth(String(root.actions[i].text)))
-            return w
+            FontMetrics { id: anchoredFm; font: KitTheme.body }
+            QtObject {
+                id: anchoredMeasure
+                readonly property real widest: {
+                    let w = 0
+                    for (const i of root._order)
+                        w = Math.max(w, anchoredFm.advanceWidth(String(root.actions[i].text)))
+                    return w
+                }
+            }
         }
     }
 }
