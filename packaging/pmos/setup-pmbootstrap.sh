@@ -23,6 +23,16 @@ if [ ! -x "$src/pmbootstrap.py" ]; then
     curl -fsSL "https://gitlab.postmarketos.org/postmarketOS/pmbootstrap/-/archive/$ver/pmbootstrap-$ver.tar.gz" |
         tar -xz -C "$HOME/.local/src"
 fi
+# pmbootstrap 3.11.0 bug: DeviceinfoSchema.get is wrapped in @Cache, whose wrapper does not
+# bind `self`, so every call raises "Invalid cache key argument variable_name". install calls it
+# for any device whose deviceinfo has no boot_filesystem (sony-pioneer, oneplus-billie2,
+# jolla-c2, pine64-pinephone, ...) and dies while partitioning, leaving an all-zero image.
+# The lookup is cheap: drop the cache decorator. Idempotent; a no-op once upstream fixes it.
+schema="$src/pmb/parse/deviceinfo.py"
+if grep -q '^    @Cache("category_name", "variable_name")$' "$schema"; then
+    sed -i '/^    @Cache("category_name", "variable_name")$/d' "$schema"
+    echo "setup-pmbootstrap: patched DeviceinfoSchema.get (pmbootstrap $ver cache bug)"
+fi
 mkdir -p "$HOME/.local/bin"
 ln -sf "$src/pmbootstrap.py" "$HOME/.local/bin/pmbootstrap"
 

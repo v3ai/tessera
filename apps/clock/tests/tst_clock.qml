@@ -98,11 +98,13 @@ TestCase {
     function test_cityTapSwitchesToAnalogFace() {
         const p = page(worldComp)
         const row = find(p, "cityRow_London")
-        compare(find(row, "cityAnalog").visible, false)
+        // The analog face exists only while it is shown (not built for the first screen).
+        compare(find(row, "cityAnalog"), null)
         mouseClick(row, 120, 40)
-        compare(find(row, "cityAnalog").visible, true)
+        verify(find(row, "cityAnalog").visible)
+        compare(find(row, "cityAnalog").width, 64)
         mouseClick(row, 120, 40)
-        compare(find(row, "cityAnalog").visible, false)
+        compare(find(row, "cityAnalog"), null)
     }
 
     function test_addCityThroughSearchAndRemoveInEditMode() {

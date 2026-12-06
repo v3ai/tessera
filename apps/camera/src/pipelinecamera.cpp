@@ -2,6 +2,7 @@
 #include "pipelinecamera.h"
 #include "gstruntime.h"
 #include "cameralog.h"
+#include "photoprocessing.h"
 
 #include <QAbstractVideoBuffer>
 #include <QCoreApplication>
@@ -1593,7 +1594,7 @@ static QImage frameToImage(QVideoFrame frame)
     return out;
 }
 
-void PipelineCamera::capturePhoto(const QString &path)
+void PipelineCamera::capturePhoto(const QString &path, qreal zoom, qreal aspect, int rotation)
 {
     QVideoFrame frame;
     {
@@ -1610,7 +1611,7 @@ void PipelineCamera::capturePhoto(const QString &path)
     // and the preview frame is used.
     const Api *a = api();
     Element *still = m_still ? static_cast<Element *>(a->objectRef(m_still)) : nullptr;
-    QThreadPool::globalInstance()->start([self, path, frame, still] {
+    QThreadPool::globalInstance()->start([self, path, frame, still, zoom, aspect, rotation] {
         QVideoFrame shot = frame;
         if (still) {
             const Api *g = api();
@@ -1621,11 +1622,14 @@ void PipelineCamera::capturePhoto(const QString &path)
             }
             g->objectUnref(still);
         }
-        qCInfo(lcCamera, "photo: %dx%d frame%s", shot.width(), shot.height(), still ? " (full-size sink)" : "");
-        const QImage image = frameToImage(shot);
+        // Upright and cropped here, then encoded once: a second decode / encode in MediaStore
+        // (every back-camera photo needs turning on the FP4) would add a generation of JPEG loss.
+        const QImage image = PhotoProcessing::process(frameToImage(shot), zoom, aspect, rotation);
+        qCInfo(lcCamera, "photo: %dx%d frame%s -> %dx%d, JPEG q%d", shot.width(), shot.height(),
+               still ? " (full-size sink)" : "", image.width(), image.height(), PhotoProcessing::kJpegQuality);
         QSaveFile f(path);
-        const bool ok = !image.isNull() && f.open(QIODevice::WriteOnly)
-                        && image.convertToFormat(QImage::Format_RGB888).save(&f, "JPEG", 92) && f.commit();
+        const bool ok = !image.isNull() && f.open(QIODevice::WriteOnly) && PhotoProcessing::writeJpeg(image, &f)
+                        && f.commit();
         QMetaObject::invokeMethod(qApp, [self, path, ok] {
             if (!self)
                 return;

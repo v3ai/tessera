@@ -214,8 +214,9 @@ Item {
     }
 
     // ---------------------------------------------------------------- pager
-    // Crisper than Motion.smooth (0.5 s): the page snaps in about a third of a second, without overshoot.
-    readonly property var pagerSpring: ({ response: 0.36, dampingFraction: 1.0 })
+    // Stiffer than Motion.page (0.35 s, see docs/core-requests/homescreen.md): critically damped, so
+    // no overshoot, and the page is at rest about 0.3 s after the release (0.36 s took ~0.38 s).
+    readonly property var pagerSpring: ({ response: 0.30, dampingFraction: 1.0 })
     SpringValue { id: pos; preset: root.pagerSpring }
     // True while the pager is visibly travelling (not just in the spring's last sub-pixel tail).
     readonly property bool pagerMoving: pos.running && (Math.abs(pos.value - pos.target) > 0.01 || Math.abs(pos.velocity) > 0.05)
@@ -243,16 +244,20 @@ Item {
     // a flick of at least `flickVelocity` pt/s that moved at least `flickTravel` pt its way goes one
     // page that way; anything slower goes where the projection rests, half a page either way. At most
     // one page from where the drag started. start/p in pages, v in pages/s, dx/dy the finger's travel.
+    // from (optional): the page the pager was on or settling to when the finger came down. A swipe
+    // that catches the previous one mid-settle counts from the page that one was going to, so two
+    // quick flicks go two pages (it used to count from the nearest page and land on the first one's).
     readonly property real flickVelocity: 250
+    readonly property real pagerSlop: 10          // pt the finger moves before a stroke pages
     readonly property real flickTravel: 10
-    function releaseTarget(start: real, p: real, v: real, dx: real, dy: real): real {
-        const base = Math.round(start)
+    function releaseTarget(start: real, p: real, v: real, dx: real, dy: real, from: var): real {
+        const base = from === undefined ? Math.round(start) : from
         const movedPt = (p - start) * width                  // + = towards the next page
         const vPt = v * width
         const sideways = Math.abs(dx) * 2 >= Math.abs(dy)    // within ~63 deg of horizontal
         let t
         if (sideways && Math.abs(vPt) >= flickVelocity && movedPt * Math.sign(vPt) >= flickTravel)
-            t = vPt > 0 ? Math.floor(p + 1e-6) + 1 : Math.ceil(p - 1e-6) - 1
+            t = base + (vPt > 0 ? 1 : -1)
         else {
             const d = Motion.project(p, v, 0.998) - base
             t = base + Math.sign(d) * Math.round(Math.abs(d))   // no tie bias towards either side
@@ -637,6 +642,7 @@ Item {
             property string armedKey: ""
             property string dragMode: ""      // "", "pager", "search", "item", "scrub", "stack", "today"
             property real pageStart: 0
+            property int pageFrom: 0          // the page the pager was on or settling to at the drag's start
             property point pagerFinger: Qt.point(0, 0)   // finger travel of the pager drag (pt)
             property bool pastDetent: false
             property int scrubPage: -99
@@ -712,6 +718,9 @@ Item {
                 // vertical stroke stays with the library's scrolling, a sideways one pages (and
                 // whichever axis crosses its threshold first wins a diagonal one).
                 yAxis.enabled: !stage.libraryTouch
+                // Fixed rather than the platform's start-drag distance (10 pt on the host, but it
+                // depends on the screen's DPI and the platform theme on the phone).
+                dragThreshold: root.pagerSlop
                 // The finger from the press on, before and after the threshold. This handler sees
                 // every stroke on the stage; tapH does not see the ones that start on the App
                 // Library (its icons and lists accept the press), which is why the flick velocity
@@ -837,6 +846,7 @@ Item {
                 // arc often does, and nothing else on a page wants it (it used to be dropped).
                 dragMode = "pager"
                 pageStart = pos.value
+                pageFrom = caught || pos.running ? root.targetPage : Math.round(pos.value)
                 pagerFinger = Qt.point(dx, dy)
                 pos.stop()
                 // the library's lists drop whatever drag they began: the pager has the finger now
@@ -876,7 +886,7 @@ Item {
                 library.scrollLocked = false
                 if (mode === "pager") {
                     const v = -fingerV.releaseVelocity().x / root.width   // pages/s; 0 if it rested 80 ms
-                    root.settlePage(root.releaseTarget(pageStart, pos.value, v, pagerFinger.x, pagerFinger.y), false, v)
+                    root.settlePage(root.releaseTarget(pageStart, pos.value, v, pagerFinger.x, pagerFinger.y, pageFrom), false, v)
                 } else if (mode === "search") {
                     const v = releaseVelocity() / root.searchTravel     // progress/s
                     const p = ShellState.searchProgress

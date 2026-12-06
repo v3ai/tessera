@@ -237,10 +237,11 @@ touching any other package's file:
 
 - `/usr/share/plymouth/themes/tessera/`: script theme `tessera`
   (`tessera.plymouth`, `tessera.script`, PNG layers rendered from
-  `packaging/branding/` by `packaging/branding/render.sh`). The four
-  quarters of the V mark fade in one by one and cross-fade to the single full V, then a soft glow runs down the left arm and up the right one while
-  the system boots; messages, warnings (yellow), errors (red, mark dimmed)
-  and password prompts are shown under it.
+  `packaging/branding/` by `packaging/branding/render.sh`). The "Vera"
+  wordmark fades in once and stays still while the system boots. Ordinary
+  progress messages ("Loading", "Starting") are not drawn; a message is shown
+  under the wordmark only once its status is a warning (yellow) or an error
+  (red), and password prompts are always shown.
 - `/usr/lib/kernel-cmdline.d/30-tessera-splash.conf`:
   `plymouth.splash=tessera logo.nologo` and the quiet-boot options (below).
   `plymouth.splash=` wins over

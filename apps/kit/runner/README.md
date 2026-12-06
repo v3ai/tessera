@@ -87,6 +87,13 @@ Properties of the design, deliberately the same as for an exec'd app:
 | memory | one idle host is about 70 MB RSS on the desktop (software renderer), most of it file-backed and shared with the running apps. Under memory pressure the shell gives it up first (`AppSuspender`, `AppPrewarmer::setSuspended`). |
 | failure | a host that dies idle is replaced with a growing delay; three in a row turn prewarming off for the session. |
 
+Hosts and exec'd apps are started with vfork semantics (`QProcess::UnixProcessFlag::UseVFork`):
+the child borrows the shell's address space until it execs, instead of copying the page tables
+of the whole compositor. On a desktop host that took the shell's GUI thread 8-17 ms per start
+(0.3-0.9 ms now); `TESSERA_LAUNCH_VFORK=0` goes back to fork. With
+`QT_LOGGING_RULES=tessera.launch.debug=true` the shell logs what each launch and host start cost
+its GUI thread.
+
 Switches: `TESSERA_APP_PREWARM=0` (off), `TESSERA_APP_PREWARM_DELAY_MS` (start and respawn
 delay), `TESSERA_APPHOST=<path>` (host program; default: `tessera-apphost` next to the app
 executables, else in `PATH`). Off in mock mode (there are no app processes).
@@ -104,7 +111,7 @@ an app without the module key, and a running app is never hosted).
 ## Measuring
 
 ```sh
-apps/tools/launch-bench.py                       # all apps: exec vs host, launch() -> first frame in the nested shell
+apps/tools/launch-bench.py                       # all apps: exec vs host, launch() -> first frame in the nested shell, shell GUI-thread cost
 apps/tools/launch-bench.py notes --cpus 0 --quota 25    # one throttled core: a stand-in for the phone
 TESSERA_APP_PERF=1 tessera-app-notes             # the runner's own startup line (apps/kit/perf/README.md)
 journalctl --user -t tessera | grep 'first frame after'   # on the phone: the shell's launch trace

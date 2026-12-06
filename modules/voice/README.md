@@ -18,7 +18,8 @@ Writes: voiceOpen (open; closing is allowed everywhere); doNotDisturb, darkMode,
   `controller` is the `VeraController` (`veraController`): `open(source)`, `close(keepSpeech)`, `micTapped()`,
   `run(intent)`, properties `phase` ("idle" | "listening" | "thinking" | "reply" | "error"), `transcript`, `reply`,
   `lastReply`, `followUp`, `handlesPowerButton`. It registers itself as `Registry.object("Vera")`.
-- `VoiceEngine` (C++ singleton, `src/voiceengine.h`): microphone, wake phrase, speech to text,
+- `VoiceEngine` (C++ singleton, `src/voiceengine.h`, also `Registry.object("VoiceEngine")` for modules
+  that must not import voice: the keyboard's dictation microphone): microphone, wake phrase, speech to text,
   text to speech. Backends: `mock` (TESSERA_MOCK and tests: `mockUtterance()`, `mockWakeWord()`),
   `none` (no models or microphone: `available` false, `errorString` says why), real engines (see
   "Engine").

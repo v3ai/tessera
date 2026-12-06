@@ -128,11 +128,18 @@ jobs:
           path: ${{ runner.temp }}/pmbootstrap-log.txt
           if-no-files-found: ignore
 
-      - name: Bundle packages and signing key for the image jobs
+      - name: Bundle packages and the signing key's public half for the image jobs
+        # Artifacts of a public repository can be downloaded by anyone signed in to GitHub: the
+        # private key (config_abuild/*.rsa) must never be in one. The image jobs only trust the
+        # .pub (build-images.sh); abuild.conf stays so pmbootstrap does not make a new key.
         run: |
           set -eu
           work="$HOME/.local/var/pmbootstrap"
-          sudo tar -C "$work" -cf - packages config_abuild version | zstd -3 -T0 -o "$RUNNER_TEMP/seed.tar.zst"
+          sudo tar -C "$work" --exclude='config_abuild/*.rsa' -cf - packages config_abuild version \
+            | zstd -3 -T0 -o "$RUNNER_TEMP/seed.tar.zst"
+          if zstd -dc "$RUNNER_TEMP/seed.tar.zst" | tar -t | grep -E '\.rsa$'; then
+            echo "::error::a private key ended up in the seed artifact"; exit 1
+          fi
           ls -l "$RUNNER_TEMP/seed.tar.zst"
 
       - uses: actions/upload-artifact@v4

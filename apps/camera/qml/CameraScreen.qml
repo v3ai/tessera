@@ -350,8 +350,10 @@ Item {
         KitHaptics.impact()
         blinkS.snapTo(0.85)
         blinkS.animateTo(0, 0)
-        // Per request: what to do with this file once it is saved.
-        pending[path] = { aspect: captureAspect, zoom: vf.digitalZoom, rotation: vf.photoRotation || 0 }
+        // Per request: what to do with this file once it is saved (nothing when the backend
+        // already wrote the finished photo: every extra pass is another JPEG generation).
+        pending[path] = vf.finishesCaptures ? { aspect: 0, zoom: 1, rotation: 0 }
+                                            : { aspect: captureAspect, zoom: vf.digitalZoom, rotation: vf.photoRotation || 0 }
         vf.capturePhoto(path)
     }
     function startVideo() {

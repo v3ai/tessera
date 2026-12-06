@@ -384,6 +384,76 @@ Item {
             verify(Display.brightness > 0.6 && Display.brightness < 0.99)
             compare(Haptics.eventCount, n)
         }
+        // The fill is the track's pill cut off at the value: at the ends and while
+        // over-dragging it never reaches outside the track's rounded shape.
+        function fillInsideTrack(s, label) {
+            var track = findChild(s, "sliderTrack")
+            var fill = findChild(s, "sliderFill")
+            verify(fill.clip, label + ": the fill is clipped to its band")
+            compare(fill.shapeRadius, track.radius, label + ": fill drawn with the track's radius")
+            compare(fill.shapeHeight, track.height, label + ": fill cut from a full-size pill")
+            var t = track.mapToItem(root, 0, 0), t2 = track.mapToItem(root, track.width, track.height)
+            var f = fill.mapToItem(root, 0, 0), f2 = fill.mapToItem(root, fill.width, fill.height)
+            verify(f.x >= t.x - 0.01 && f2.x <= t2.x + 0.01, label + ": fill within the track horizontally")
+            verify(f.y >= t.y - 0.01 && f2.y <= t2.y + 0.01,
+                   label + ": fill within the track vertically " + f.y + ".." + f2.y + " vs " + t.y + ".." + t2.y)
+        }
+        // A pixel inside the slider's bounding box but outside its round bottom shows
+        // what is behind the slider at low values (a square-cornered fill used to paint
+        // it): it matches a pixel in the gap just left of the slider.
+        function cornerIsClear(s, label) {
+            var img = grabImage(root)
+            var k = img.width / root.width
+            // 3 pt from the side, 14 pt above the bottom: outside a pill of radius width/2.
+            var a = s.mapToItem(root, 3, s.height - 14), b = s.mapToItem(root, -4, s.height - 14)
+            var pa = img.pixel(Math.round(a.x * k), Math.round(a.y * k))
+            var pb = img.pixel(Math.round(b.x * k), Math.round(b.y * k))
+            var d = Math.abs(pa.r - pb.r) + Math.abs(pa.g - pb.g) + Math.abs(pa.b - pb.b)
+            verify(d < 0.06, label + ": corner outside the pill shows the background, " + pa + " vs " + pb)
+        }
+        function test_sliderFillStaysInsidePill() {
+            openCC()
+            Audio.muted = false
+            for (var name of ["brightnessSlider", "volumeSlider"]) {
+                var s = item(name)
+                for (var v of [0.01, 0.1, 0.5, 0.95, 1]) {
+                    if (name === "volumeSlider") Audio.volume = v; else Display.brightness = v
+                    var fill = findChild(s, "sliderFill")
+                    fuzzyCompare(fill.height, s.value * s.height, 0.01)
+                    fillInsideTrack(s, name + " " + v)
+                    if (v <= 0.1)
+                        cornerIsClear(s, name + " " + v)
+                }
+            }
+            // Over-drag past both ends: the fill keeps to the stretched track.
+            var vs = item("volumeSlider")
+            var p = center(vs)
+            Audio.volume = 0.6
+            mousePress(root, p.x, p.y)
+            for (var i = 1; i <= 16; ++i) { mouseMove(root, p.x, p.y - i * 12); wait(5) }
+            verify(findChild(vs, "sliderTrack").scaleY > 1.01)
+            fillInsideTrack(vs, "stretched up")
+            mouseRelease(root, p.x, p.y - 192)
+            Audio.volume = 0.3
+            mousePress(root, p.x, p.y)
+            for (i = 1; i <= 16; ++i) { mouseMove(root, p.x, p.y + i * 12); wait(5) }
+            compare(Audio.volume, 0)
+            verify(findChild(vs, "sliderTrack").scaleY > 1.01)
+            fillInsideTrack(vs, "stretched down")
+            compare(findChild(vs, "sliderFill").visible, false)
+            mouseRelease(root, p.x, p.y + 192)
+        }
+        // A value outside 0..1 from a service never draws past the track.
+        function test_sliderFillClampsOutOfRangeValues() {
+            var s = createTemporaryQmlObject("import QtQuick; import Tessera.ControlCenter; CCSlider { width: 68; height: 152; radius: 34 }", root)
+            verify(s !== null)
+            s.value = 1.3
+            fillInsideTrack(s, "value 1.3")
+            s.value = -0.2
+            compare(findChild(s, "sliderFill").height, 0)
+            compare(findChild(s, "sliderFill").visible, false)
+        }
+
         function test_longPressExpandsBrightness() {
             openCC()
             var s = item("brightnessSlider")
