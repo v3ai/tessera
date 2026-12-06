@@ -204,6 +204,9 @@ ScrollPhysics { id: sp; viewportSize: list.height; maximum: list.contentHeight -
   `EdgeColorSampler` (top-edge colour of a client); `AppSurfaceView.frame` (screen frame: client at
   `contentTop`, strip above it in `stripColor`) and `sampleTopEdge`. Tests: `tst_edgetoedge` (configure
   sizes of real Kit / other clients, launch environment, insets strings, sampled colour, bar styles).
+- `EdgeFill` (internal to `AppSurfaceView`): the strip below a client buffer that ends early (keyboard
+  inset) in one flat colour, the most common of 32 texels across the buffer's bottom row
+  (`shaders/edgefill.frag`; one texel on the software renderer). Test: `core.edgefill_gl` (Xvfb/GL).
 - `AppWindowModel.requestScrollToTop()` + `scrollToTopRequested(appId)`; the session-bus signal is
   `org.tessera.Shell1.ScrollToTop(s appId)` on `/org/tessera/Shell1`.
 - `ShellState.ncShown` (0..1, notifications), `homePosition` (real, homescreen),
