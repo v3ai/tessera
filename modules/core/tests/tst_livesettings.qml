@@ -255,9 +255,9 @@ TestCase {
     }
 
     function test_auto_lock_value() {
-        compare(LiveSettings.autoLockSeconds, 30)
-        ExternalSettings.writeJson("display.autoLock", 120)
-        tryCompare(LiveSettings, "autoLockSeconds", 120, within)
+        compare(LiveSettings.autoLockSeconds, 120)          // default: 2 minutes
+        ExternalSettings.writeJson("display.autoLock", 30)
+        tryCompare(LiveSettings, "autoLockSeconds", 30, within)
         ExternalSettings.writeJson("display.autoLock", 0)
         tryCompare(LiveSettings, "autoLockSeconds", 0, within)
     }

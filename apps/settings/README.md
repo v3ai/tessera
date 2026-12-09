@@ -38,7 +38,7 @@ write re-reads the file and patches only the key it owns (the shell and the setu
 | Focus | `settings.json` | `focus.scheduled`, `focus.fromHour`, `focus.toHour`, `focus.allowCalls` (0 everyone, 1 favorites, 2 no one), `focus.repeatCalls` |
 | Vera | `settings.json` | `voice.wakeWord` (bool, default true; row `wakeWordRow`), `voice.pressPower` (bool, default true; `pressPowerRow`), `voice.speakReplies` (`always` / `silent` default / `never`; `voiceRepliesRow` opens `VoiceRepliesPage`, rows `voicereplies-<key>`), `voice.whenLocked` (bool, default true; `whenLockedRow`); page `VeraPage`, glyph `vera` is original work (a voice waveform); see modules/voice |
 | Developer | `settings.json` | `developer.showTouches` (bool, default false; Developer > Show Touches, row `showTouchesRow`; draws a ring under each touch, `TouchVisualizer`), `developer.perfOverlay` (bool, default false; Developer > Performance Overlay, `DeveloperPage`, row `perfOverlayRow`; shows the frame-time / GPU pill, see modules/osd) |
-| Display | `settings.json` | `display.autoLock` (seconds, 0 = never), `display.textSize` (0..6, default 3), `display.blurQuality` (`efficient` default, `full`; Display & Brightness > Blur Quality, `BlurQualityPage`, rows `blur-efficient` / `blur-full`) |
+| Display | `settings.json` | `display.autoLock` (seconds, 0 = never, default 120), `display.textSize` (0..6, default 3), `display.blurQuality` (`efficient` default, `full`; Display & Brightness > Blur Quality, `BlurQualityPage`, rows `blur-efficient` / `blur-full`) |
 | Home Screen | `settings.json` | `home.newApps` (home/library), `home.labels`, `home.badges`, `home.suggestions`; "Reset Launch History" removes `usage` |
 | Accessibility | `settings.json` | `accessibility.largerText`, `.boldText`, `.reduceTransparency` |
 | Date & language | `settings.json` | `datetime.use24h`, `datetime.automatic`, `locale` (BCP-47, the key `Session.locale` restores) |
@@ -99,7 +99,7 @@ screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
 ## Notes for the next person
 
 * **Bindings to PrefsStore** pass `PrefsStore.revision` as the last argument
-  (`PrefsStore.value("display.autoLock", 30, PrefsStore.revision)`). The `(PrefsStore.revision, ...)` comma idiom
+  (`PrefsStore.value("display.autoLock", 120, PrefsStore.revision)`). The `(PrefsStore.revision, ...)` comma idiom
   from the core README is optimised away by the QML compiler in module code.
 * **Singletons with `create()`** must not have a public default constructor, or QML builds its own instance
   instead of calling `create()` (`PrefsStore`, `PasscodeStore`).

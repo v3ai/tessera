@@ -13,7 +13,7 @@ Page {
     readonly property string mode: storedMode === "auto" ? "auto"
         : (PrefsStore.shellBool("darkMode", false, PrefsStore.revision) ? "dark" : "light")
     readonly property int textSize: PrefsStore.value("display.textSize", TextSteps.defaultStep, PrefsStore.revision)
-    readonly property int autoLock: PrefsStore.value("display.autoLock", 30, PrefsStore.revision)
+    readonly property int autoLock: PrefsStore.value("display.autoLock", 120, PrefsStore.revision)
 
     readonly property string blurQuality: PrefsStore.value("display.blurQuality", "efficient", PrefsStore.revision)
 

@@ -158,7 +158,7 @@ private:
     void faceCall(const char *method, const QString &arg) const;
 
     bool m_started = false;
-    int m_unlockedTimeoutMs = 30000; // 0 = never (Settings auto-lock)
+    int m_unlockedTimeoutMs = 120000; // 0 = never (Settings auto-lock, default 2 min)
     int m_lockedTimeoutMs = 10000;
     int m_inhibitors = 0;
     bool m_proximityNear = false;

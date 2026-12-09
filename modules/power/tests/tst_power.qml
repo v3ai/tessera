@@ -42,7 +42,7 @@ Item {
         function resetAll() {
             ShellState.reset()
             Telephony.resetMock()
-            PowerController.unlockedTimeoutMs = 30000
+            PowerController.unlockedTimeoutMs = 120000
             PowerController.lockedTimeoutMs = 10000
             PowerController.dimLeadMs = 5000
             PowerController.idleInhibitors = 0
@@ -213,10 +213,10 @@ Item {
             verify(!findChild(power, "blankCover").visible)
         }
         function test_defaultTimeouts() {
-            compare(PowerController.unlockedTimeoutMs, 30000)
+            compare(PowerController.unlockedTimeoutMs, 120000)      // 2 min unless Settings says otherwise
             compare(PowerController.lockedTimeoutMs, 10000)
             ShellState.locked = false
-            compare(PowerController.currentTimeoutMs, 30000)
+            compare(PowerController.currentTimeoutMs, 120000)
             ShellState.locked = true
             compare(PowerController.currentTimeoutMs, 10000)
         }
