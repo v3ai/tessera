@@ -871,20 +871,20 @@ TestCase {
     function test_displayAutoLockPicker() {
         start()
         const p = open("display")
-        compare(findChild(findChild(p, "autoLockRow"), "rowValue").text, "30 Seconds")
+        compare(findChild(findChild(p, "autoLockRow"), "rowValue").text, "2 Minutes")
         findChild(p, "autoLockRow").clicked()          // below the fold since the Appearance footer was added
         tryCompare(nav, "depth", 3, 3000)
         tryCompare(nav, "progress", 1, 3000)
         const a = nav.currentPage
-        compare(findChild(a, "lock-30").checkmark, true)
-        mouseClick(findChild(a, "lock-120"))
-        compare(PrefsStore.value("display.autoLock"), 120)
+        compare(findChild(a, "lock-120").checkmark, true)
+        mouseClick(findChild(a, "lock-30"))
+        compare(PrefsStore.value("display.autoLock"), 30)
         mouseClick(findChild(a, "lock-0"))
         compare(PrefsStore.value("display.autoLock"), 0)
         nav.pop()
         tryCompare(nav, "depth", 2, 3000)
         compare(findChild(findChild(p, "autoLockRow"), "rowValue").text, "Never")
-        PrefsStore.setValue("display.autoLock", 30)
+        PrefsStore.remove("display.autoLock")
     }
 
     function test_displayBlurQualityPicker() {

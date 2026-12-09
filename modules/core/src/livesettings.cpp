@@ -169,7 +169,7 @@ void LiveSettings::refresh()
     upd(m_keyboardClicks, s->value(QStringLiteral("sound.keyboardClicks"), false).toBool(), &LiveSettings::keyboardClicksChanged);
     upd(m_lockSound, s->value(QStringLiteral("sound.lockSound"), true).toBool(), &LiveSettings::lockSoundChanged);
     upd(m_ringtone, s->value(QStringLiteral("sound.ringtone"), QStringLiteral("pulse")).toString(), &LiveSettings::ringtoneChanged);
-    upd(m_autoLock, qMax(0, s->value(QStringLiteral("display.autoLock"), 30).toInt()), &LiveSettings::autoLockSecondsChanged);
+    upd(m_autoLock, qMax(0, s->value(QStringLiteral("display.autoLock"), 120).toInt()), &LiveSettings::autoLockSecondsChanged);
     upd(m_largerText, s->value(QStringLiteral("accessibility.largerText"), false).toBool(), &LiveSettings::largerTextChanged);
     {
         // Steps 7..11 exist only while "Larger accessibility sizes" is on; off clamps them to 6.

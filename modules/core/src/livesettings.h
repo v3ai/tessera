@@ -223,7 +223,7 @@ private:
     bool m_keyboardClicks = false;   // click sounds are opt-in
     bool m_lockSound = true;
     QString m_ringtone = QStringLiteral("pulse");
-    int m_autoLock = 30;
+    int m_autoLock = 120;  // 2 min until Settings says otherwise
     int m_textSize = 3;
     bool m_bold = false;
     bool m_largerText = false;

@@ -7,7 +7,7 @@ Page {
     largeTitle: false
     title: "Auto-Lock"
 
-    readonly property int current: PrefsStore.value("display.autoLock", 30, PrefsStore.revision)
+    readonly property int current: PrefsStore.value("display.autoLock", 120, PrefsStore.revision)
     readonly property var options: [
         { seconds: 30, text: "30 Seconds" }, { seconds: 60, text: "1 Minute" }, { seconds: 120, text: "2 Minutes" },
         { seconds: 180, text: "3 Minutes" }, { seconds: 300, text: "5 Minutes" }, { seconds: 0, text: "Never" }
