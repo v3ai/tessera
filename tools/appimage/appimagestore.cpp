@@ -378,6 +378,11 @@ QString AppImageStore::runAppDir(const QString &id) const
     return appDir(id);
 }
 
+AppImageStore::Result AppImageStore::install(const QString &file)
+{
+    return install(file, InstallOptions());
+}
+
 AppImageStore::Result AppImageStore::install(const QString &file, const InstallOptions &options)
 {
     const QFileInfo fi(file);

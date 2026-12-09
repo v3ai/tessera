@@ -92,7 +92,8 @@ public:
     // [A-Za-z0-9._-], at most 128 characters, no leading dot.
     static QString sanitizeId(const QString &id);
 
-    Result install(const QString &file, const InstallOptions &options = {});
+    Result install(const QString &file);
+    Result install(const QString &file, const InstallOptions &options);
     Result remove(const QString &id);
     QList<QJsonObject> list() const;
     QJsonObject meta(const QString &id) const;
