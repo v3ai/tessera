@@ -26,8 +26,9 @@ depends="tessera-appimage"
 # builds it before this package (it orders a build only by direct makedepends).
 makedepends="tessera-appimage tessera-appimage-runtime squashfs-tools"
 # A prebuilt glibc program with its own libraries (libmpv and what it needs): no tests, no
-# stripping, no musl dependency scan.
-options="!check !strip !tracedeps"
+# stripping, no musl dependency scan; some of its libraries have text relocations (abuild's
+# postcheck refuses those unless allowed; they only ever load inside the AppImage sandbox).
+options="!check !strip !tracedeps textrels"
 _appimage="$pkgname-$pkgver-aarch64.AppImage"
 source="$_appimage::$url/releases/download/v$pkgver/music-linux-aarch64.AppImage"
 builddir="$srcdir"
