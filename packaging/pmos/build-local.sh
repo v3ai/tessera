@@ -57,7 +57,10 @@ cp -L "$here"/tessera-appimage-runtime/* "$tmp/tessera-appimage-runtime/"
 mkdir -p "$tmp/sherpa-onnx" "$tmp/tessera-voice-models"
 cp -L "$here"/sherpa-onnx/* "$tmp/sherpa-onnx/"
 cp -L "$here"/tessera-voice-models/* "$tmp/tessera-voice-models/"
-pkgs="tessera-appimage-runtime sherpa-onnx tessera-voice-models tessera postmarketos-ui-tessera"
+# Music (v3ai/music's AppImage, unpacked with tessera-appimage: after tessera).
+mkdir -p "$tmp/tessera-app-music"
+cp -L "$here"/tessera-app-music/* "$tmp/tessera-app-music/"
+pkgs="tessera-appimage-runtime sherpa-onnx tessera-voice-models tessera tessera-app-music postmarketos-ui-tessera"
 if [ -n "${TESSERA_APPIMAGE_RUNTIME_TARBALL:-}" ]; then
     # abuild takes a source from the distfiles cache when a file of that name is there. The
     # cache belongs to pmbootstrap's build user (uid 12345), hence sudo when cp is refused.

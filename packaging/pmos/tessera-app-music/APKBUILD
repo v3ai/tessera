@@ -1,0 +1,43 @@
+# Vera's Music app: the "music" player from https://github.com/v3ai/music (YouTube Music, no
+# ads, downloads, lyrics, chords), preinstalled from its release AppImage for arm64 Linux.
+#
+# The AppImage is unpacked at build time into the system AppImage root with `tessera-appimage
+# install --system` (tools/appimage/README.md "Preinstalled AppImages"): files in
+# /usr/lib/tessera/appimages/io.github.v3ai.music, launcher entry
+# /usr/share/applications/io.github.v3ai.music.desktop named "Music". On the phone it runs like
+# any other AppImage, in the glibc runtime through bubblewrap; to the shell it is a built-in app
+# (no Delete App).
+#
+# Until Vera 0.7.5 this package name was Vera's own Kit music app (apps/music), a subpackage
+# of tessera; this package's version is the music release, so `apk upgrade` replaces the old app.
+#
+# To update: set pkgver to the release (tag v<pkgver> on v3ai/music), reset pkgrel, then
+# `pmbootstrap checksum tessera-app-music` (or sha512sum the AppImage).
+maintainer="Tessera developers <tessera@example.invalid>"
+pkgname=tessera-app-music
+pkgver=1.4.23
+pkgrel=0
+pkgdesc="Music: ad-free music player for Vera (v3ai/music)"
+url="https://github.com/v3ai/music"
+arch="aarch64"
+license="custom"
+depends="tessera-appimage"
+makedepends="tessera-appimage squashfs-tools"
+# A prebuilt glibc program with its own libraries (libmpv and what it needs): no tests, no
+# stripping, no musl dependency scan.
+options="!check !strip !tracedeps"
+_appimage="$pkgname-$pkgver-aarch64.AppImage"
+source="$_appimage::$url/releases/download/v$pkgver/music-linux-aarch64.AppImage"
+builddir="$srcdir"
+
+package() {
+	TESSERA_APPIMAGE_HOST_ARCH=aarch64 TESSERA_APPIMAGE_TOOL_PATH=/usr/bin/tessera-appimage \
+		tessera-appimage install --system --destdir "$pkgdir" --name Music "$srcdir/$_appimage"
+	rm -f "$pkgdir"/usr/lib/tessera/appimages/.lock
+	test -x "$pkgdir"/usr/lib/tessera/appimages/io.github.v3ai.music/app/AppRun
+	test -f "$pkgdir"/usr/share/applications/io.github.v3ai.music.desktop
+}
+
+sha512sums="
+e5cb4e192bae3ce380bba8fc09f45a591facd8cc1904fb731899d2dece39df019cad7b7ccd4091b6dd57f0745c5cfd44cf056732793502742fcb5dc3f9b74e3b  tessera-app-music-1.4.23-aarch64.AppImage
+"

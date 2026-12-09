@@ -40,7 +40,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BUILD = os.environ.get("BUILD", os.path.join(ROOT, "build"))
-DEFAULT_APPS = ["messages", "phone", "contacts", "settings", "photos", "notes", "music", "clock",
+DEFAULT_APPS = ["messages", "phone", "contacts", "settings", "photos", "notes", "clock",
                 "calculator", "files", "weather", "reminders", "calendar"]
 
 LAUNCH = re.compile(r"tessera: launch (\S+) pid (\d+)( \(prewarmed host\))?:")

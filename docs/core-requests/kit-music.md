@@ -1,5 +1,9 @@
 # Kit requests from Music
 
+> **Removed in 0.7.6:** the built-in Music app (`apps/music`) was replaced by
+> [v3ai/music](https://github.com/v3ai/music), preinstalled as `tessera-app-music`. The Music parts
+> of this document are kept for history.
+
 Music works around each of these locally (`apps/music/qml/`); switch over once the Kit has them.
 
 ## 1. TabBar: app glyphs and a tint

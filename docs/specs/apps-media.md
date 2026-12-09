@@ -1,5 +1,9 @@
 # Apps: Camera, Photos, Music — functional specification
 
+> **Removed in 0.7.6:** the built-in Music app (`apps/music`) was replaced by
+> [v3ai/music](https://github.com/v3ai/music), preinstalled as `tessera-app-music`. The Music parts
+> of this document are kept for history.
+
 Status: clean-room spec, written for implementers who do not read the reference corpus.
 Scope: `apps/camera`, `apps/photos`, `apps/music` (plus the Kit / shell requests they depend on).
 Everything here is described in our own words. "Reference platform" means the phone OS whose

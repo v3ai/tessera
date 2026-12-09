@@ -73,7 +73,6 @@ private Q_SLOTS:
         QTest::newRow("files") << "org.tessera.Files" << "utilities";
         QTest::newRow("settings") << "org.tessera.Settings" << "utilities";
         // Entertainment, creativity, information
-        QTest::newRow("music") << "org.tessera.Music" << "entertainment";
         QTest::newRow("camera") << "org.tessera.Camera" << "creativity";
         QTest::newRow("photos") << "org.tessera.Photos" << "creativity";
         QTest::newRow("browser") << "org.tessera.Browser" << "information";
