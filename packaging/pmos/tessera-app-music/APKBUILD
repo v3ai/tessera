@@ -22,7 +22,9 @@ url="https://github.com/v3ai/music"
 arch="aarch64"
 license="custom"
 depends="tessera-appimage"
-makedepends="tessera-appimage squashfs-tools"
+# tessera-appimage-runtime only because tessera-appimage depends on it: named here so pmbootstrap
+# builds it before this package (it orders a build only by direct makedepends).
+makedepends="tessera-appimage tessera-appimage-runtime squashfs-tools"
 # A prebuilt glibc program with its own libraries (libmpv and what it needs): no tests, no
 # stripping, no musl dependency scan.
 options="!check !strip !tracedeps"
