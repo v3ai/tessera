@@ -1167,8 +1167,8 @@ TestCase {
         const photos = findChild(s, "segment-photos")
         verify(photos && photos.width > 0)
         verify(findChild(s, "segment-apps").width < photos.width)
-        verify(findChild(s, "storageApp-Music"))
-        compare(findChild(findChild(s, "storageApp-Music"), "rowValue").text, "2.2 GB")
+        verify(findChild(s, "storageApp-Notes"))
+        compare(findChild(findChild(s, "storageApp-Notes"), "rowValue").text, "2.2 GB")
     }
 
     function test_keyboardPageAndKeyboardHaptics() {

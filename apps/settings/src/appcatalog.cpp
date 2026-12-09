@@ -131,7 +131,7 @@ QString AppCatalog::resolveIcon(const QString &icon, const QStringList &dataDirs
 QStringList AppCatalog::mockIds()
 {
     return {QStringLiteral("org.tessera.Calendar"), QStringLiteral("org.tessera.Clock"),     QStringLiteral("org.tessera.Messages"),
-            QStringLiteral("org.tessera.Music"),    QStringLiteral("org.tessera.Phone"),     QStringLiteral("org.tessera.Reminders"),
+            QStringLiteral("org.tessera.Notes"),    QStringLiteral("org.tessera.Phone"),     QStringLiteral("org.tessera.Reminders"),
             QStringLiteral("org.tessera.Weather")};
 }
 
