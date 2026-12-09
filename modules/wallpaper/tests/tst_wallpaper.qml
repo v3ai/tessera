@@ -458,6 +458,25 @@ Item {
             ShellState.searchOpen = false
             compare(auto.blur, 0)
         }
+        // The App Library as the home pager shows it (ShellState.appLibraryShown): blur and dim follow
+        // the strip 1:1 both ways, with no spring started or held by appLibraryOpen.
+        function test_libraryBlurFollowsThePager() {
+            tryVerify(() => auto.blur < 0.001 && auto.dim < 0.001, 3000)
+            ShellState.appLibraryShown = 0.5
+            fuzzyCompare(auto.blur, 15, 0.001)
+            fuzzyCompare(auto.dim, 0.175, 0.001)
+            ShellState.appLibraryOpen = true                   // released into the library
+            ShellState.appLibraryShown = 1
+            fuzzyCompare(auto.blur, 30, 0.001)
+            fuzzyCompare(auto.dim, 0.35, 0.001)
+            ShellState.appLibraryOpen = false                  // swiped back out
+            ShellState.appLibraryShown = 0.2
+            fuzzyCompare(auto.blur, 6, 0.001)                  // with the strip, not a spring
+            fuzzyCompare(auto.dim, 0.07, 0.001)
+            ShellState.appLibraryShown = 0
+            compare(auto.blur, 0)
+            compare(auto.dim, 0)
+        }
         function test_softwareRendererDimsInstead() {
             tryVerify(() => auto.blur < 0.001 && auto.dim < 0.001, 3000)
             // the test runner uses the software renderer: no GPU effects

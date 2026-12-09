@@ -71,16 +71,20 @@ Item {
 
     // --- automatic values (home variant) ------------------------------------
     readonly property real searchShown: ShellState.searchOpen ? 1 : Math.max(0, Math.min(1, ShellState.searchProgress))
-    // Bool-driven parts spring; finger-driven parts (search pull, unlock drag) follow 1:1.
-    property real _overlayDim: ShellState.folderOpen || ShellState.appLibraryOpen ? 0.35 : 0
+    // Bool-driven parts spring; finger-driven parts (search pull, unlock drag, the App Library as the
+    // pager shows it) follow 1:1. Without a home screen reporting the library's share
+    // (ShellState.appLibraryShown < 0), appLibraryOpen springs it in like a folder.
+    readonly property real _libraryShown: Math.max(0, Math.min(1, ShellState.appLibraryShown))
+    readonly property bool _libraryByBool: ShellState.appLibraryShown < 0 && ShellState.appLibraryOpen
+    property real _overlayDim: ShellState.folderOpen || _libraryByBool ? 0.35 : 0
     Behavior on _overlayDim { SpringBehavior { preset: Motion.smooth } }
     property real _appZoom: ShellState.appVisible ? 0.1 : 0
     Behavior on _appZoom { SpringBehavior { preset: Motion.appLaunch } }
     readonly property real _lockZoom: ShellState.locked ? 0.1 * (1 - Math.max(0, Math.min(1, ShellState.lockProgress))) : 0
-    readonly property real autoDim: Math.max(_overlayDim, 0.3 * searchShown)
-    property real _overlayBlurNow: ShellState.folderOpen || ShellState.appLibraryOpen ? overlayBlur : 0
+    readonly property real autoDim: Math.max(_overlayDim, 0.35 * _libraryShown, 0.3 * searchShown)
+    property real _overlayBlurNow: ShellState.folderOpen || _libraryByBool ? overlayBlur : 0
     Behavior on _overlayBlurNow { SpringBehavior { preset: Motion.smooth } }
-    readonly property real autoBlur: Math.max(_overlayBlurNow, overlayBlur * searchShown)
+    readonly property real autoBlur: Math.max(_overlayBlurNow, overlayBlur * _libraryShown, overlayBlur * searchShown)
     readonly property bool _blurOn: effectsAvailable && blur > 0.2 && !solid
     // 0 sharp .. 1 fully blurred (the blur radius is fixed at overlayBlur; larger values clamp).
     readonly property real _blurFrac: _blurOn ? Math.min(1, blur / overlayBlur) : 0
