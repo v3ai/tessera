@@ -322,6 +322,9 @@ Item {
             wait(80)
             verify(Math.abs(home.pagePosition - caught) < 0.001, "stopped under the finger: " + home.pagePosition)
             seq.release(0, root, 385, 200).commit()
+            wait(50)
+            verify(home.pageAnimating || Math.abs(home.pagePosition - Math.round(home.pagePosition)) < 0.002,
+                   "the lift settles the caught library: at " + home.pagePosition)
             settle()
             wait(50)
             compare(launchSpy.count, 0, "a stop tap on the library launches nothing")

@@ -673,9 +673,9 @@ Item {
                 return ""
             }
 
-            // The end of every stroke, on the App Library too, also one that never crossed pagerDrag's
+            // The end of every stroke that tapH sees too, also one that never crossed pagerDrag's
             // threshold (its centroid is not reset then): a passive grab sees every release. A caught
-            // pager lifted without a swipe settles here.
+            // pager lifted without a swipe settles here (on the App Library: pagerDrag's grabChanged).
             PointHandler {
                 id: strokeH
                 target: null
@@ -728,6 +728,10 @@ Item {
                 // the time. A centroid with id -1 is the reset after the finger lifted.
                 // (No properties or functions declared on this handler: with them it becomes a QML
                 // subtype that, in Qt 6.10, loses the grab to the open folder's DragHandler.)
+                // The passive grab it takes on every press is cleared when the finger lifts: the end
+                // of a stroke that never crossed the threshold, also on the App Library, where
+                // single-point handlers (tapH, strokeH) do not see the press its lists grabbed.
+                onGrabChanged: (transition) => transition === PointerDevice.UngrabPassive && !active && stage.strokeEnd()
                 onCentroidChanged: {
                     if (centroid.id < 0) {
                         stage.fingerTracking = false
