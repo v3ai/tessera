@@ -66,6 +66,10 @@ Item {
     // started to drag never saw the finger lift (the pager took it), stayed `dragging` and ate
     // the next swipe.
     property bool scrollLocked: false
+    // The finger that is down (or just lifted) caught the home pager while the library was still
+    // sliding: it stopped the page, so its tap opens nothing (a "stop" tap, motion spec 3.4).
+    // Set by the home screen for that stroke and cleared at the next one.
+    property bool stopTap: false
     // Keep the glass ready while the library is hidden: the wallpaper blur stays alive and every
     // card keeps its glass patch, so showing the library (the first frame of a swipe towards
     // it) builds nothing. Without it each show re-created the capture, the blur and one patch
@@ -96,6 +100,7 @@ Item {
     property string _folderId: ""
 
     function openFolder(cardId: var, fromItem: var): void {
+        if (stopTap) return
         const card = _cards.find(c => c.id === cardId)
         if (!card)
             return
@@ -111,6 +116,7 @@ Item {
     function closeFolder(): void { folder.opened = false }
 
     function beginSearch(): void {
+        if (stopTap) return
         searching = true
         searchField.forceActiveFocus()
     }
@@ -122,6 +128,7 @@ Item {
 
     // Launch with the origin contract: icon rect + id before AppModel.launch().
     function launch(appId: var, iconItem: var): var {
+        if (stopTap) return                                // the tap only stopped the sliding page
         if (ShellState.launchingAppId === appId) return   // already launching: ignore repeated taps
         ShellState.launchOrigin = iconItem ? iconItem.mapToItem(null, 0, 0, iconItem.width, iconItem.height)
                                            : Qt.rect(0, 0, 0, 0)
