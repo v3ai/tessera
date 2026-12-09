@@ -82,7 +82,8 @@
   comes to front or the device locks).
 
 ## Home pager position in ShellState (CORE-4)
-- Status: open
+- Status: open (`homePosition` exists; `appLibraryShown` added with homescreen/pager-catch and written by the home screen,
+  the wallpaper's App Library dim and blur follow it. The Today side still uses the local `todayVeil`.)
 - Need: `ShellState.homePosition` (real, -1 Today .. n App Library), written by homescreen, so the wallpaper can blur/dim for
   the Today page without a module edge.
 - Workaround meanwhile: HomeScreen draws a local `todayVeil` (Material over the wallpaper, opacity = Today fraction).
