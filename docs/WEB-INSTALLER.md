@@ -7,10 +7,17 @@ phone from the browser over USB, with no tools to install.
 
 ## How the installer works
 
-1. **Phone.** The phones with an install plan in `packaging/devices/flash.json` are offered.
-   Today that is the Fairphone 4. A plan is data: the files of a release, then the fastboot
-   steps (`set_active`, `erase`, `flash <partition> <file>`, `reboot`) that
-   `docs/INSTALL-FP4.md` gives for the command line.
+1. **Phone.** Every phone a release builds an image for is listed, by its own name (phones that
+   share a generic image are listed one by one). Phones whose pmbootstrap device has an install
+   plan in `packaging/devices/flash.json` are installed from the page. A plan is data: the files
+   of a release, then the fastboot steps (`set_active`, `erase`, `flash <partition> <file>`,
+   `reboot`). The other phones show their release files and how they are installed instead
+   (the `manual` notes of flash.json, else `docs/INSTALL.md`): SD card phones, phones that need
+   a boot loader the release doesn't ship, phones flashed with other tools.
+   Plans with `"tested": true` have installed Vera on a real phone (the Fairphone 4,
+   `docs/INSTALL-FP4.md`). The others follow pmbootstrap's own flasher for the device
+   (pmaports `deviceinfo`: kernel to `boot`, rootfs to `userdata`, lk2nd to `boot`), and the page
+   tells the user that nobody has tried them yet.
 2. **Before you start.** The phone needs an unlocked bootloader; the user confirms that, and
    that the phone will be erased.
 3. **Files.** The page finds the newest release with the phone's images through the GitHub API
@@ -36,11 +43,14 @@ or `android-sdk-platform-tools-common` package); Windows needs the fastboot (Win
 ## Adding a phone
 
 Add an entry to `packaging/devices/flash.json` under `devices`, keyed by the pmbootstrap
-device name. `scripts/site-build.py --check` (ctest `site.build`) validates it: the phone must
-get release images (A/B family in `devices.yaml`, aarch64), every step must be one fastboot
-command of at most 64 bytes, every file must be used, and the guide must exist. Then try the
-plan on a real phone before merging: a wrong plan can leave a phone that only starts into
-fastboot mode (recoverable, but not friendly).
+device name (and remove it from `manual` if it is there). `scripts/site-build.py --check` (ctest
+`site.build`) validates it: the phone must get release images (A/B family in `devices.yaml`,
+aarch64), every step must be one fastboot command of at most 64 bytes, every file must be used,
+and the guide must exist. Take the partitions from the device's pmaports `deviceinfo`
+(`flash_method`, `flash_fastboot_partition_*`; the defaults are `boot` and `userdata`) and leave
+`"tested": false` until the plan has installed Vera on a real phone: a wrong plan can leave a
+phone that only starts into fastboot mode (recoverable, but not friendly). A flash step without a
+slot suffix writes the active slot, like `fastboot flash`.
 
 ## Building and testing
 

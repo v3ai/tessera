@@ -1,21 +1,28 @@
 {
   "_comment": [
-    "How the web installer (site/flash.html) flashes a release image, per pmbootstrap device.",
+    "How the web installer (site/flash.html) installs a release image, per pmbootstrap device.",
     "Data, not code: scripts/site-build.py checks it and copies it to the site as data/flash.json.",
-    "A device not listed here is shown with a link to its manual instructions instead.",
+    "Every phone the release builds an image for is offered on the page. A device under \"devices\" is",
+    "installed from the browser; one under \"manual\" is shown with its release files and the note",
+    "here instead; any other one with its release files and docs/INSTALL.md.",
     "files: role -> asset name; {version} and {device} are filled in from the release.",
     "steps, run in order over fastboot (each one is a fastboot command):",
     "  {\"run\": \"set_active:a\"}            a raw fastboot command",
     "  {\"erase\": \"dtbo_a\"}                fastboot erase",
-    "  {\"flash\": \"boot_a\", \"file\": \"boot\"} fastboot flash, with the file of that role",
+    "  {\"flash\": \"boot_a\", \"file\": \"boot\"} fastboot flash, with the file of that role; a partition",
+    "                                     without a slot suffix gets the active slot's, like fastboot does",
     "  {\"reboot\": \"\"}                     fastboot reboot (\"bootloader\" for fastboot reboot bootloader)",
     "product: values of `fastboot getvar product` this plan is for. Another value makes the",
-    "installer stop and ask before it changes anything."
+    "installer stop and ask before it changes anything.",
+    "tested: true once the plan has installed Vera on a real phone. Untested plans follow pmbootstrap's",
+    "own flasher for the device (pmaports deviceinfo: flash_kernel -> boot, flash_rootfs -> userdata,",
+    "flash_lk2nd -> boot), and the page says that nobody has tried them yet."
   ],
   "devices": {
     "fairphone-fp4": {
       "method": "fastboot",
       "product": ["FP4"],
+      "tested": true,
       "guide": "docs/INSTALL-FP4.md",
       "unlock": "Unlock the bootloader first (Fairphone's own steps, with the code they send you). Unlocking erases the phone.",
       "fastboot_mode": "Turn the phone off. Hold Volume Down and plug in the USB cable; keep holding until the fastboot screen shows.",
@@ -32,6 +39,236 @@
       ],
       "first_boot": "The first start takes about a minute. If the phone comes back to the fastboot screen, run the installer again.",
       "password": "147147"
+    },
+    "fairphone-fp5": {
+      "method": "fastboot",
+      "product": ["FP5"],
+      "tested": false,
+      "guide": "docs/INSTALL.md",
+      "unlock": "Unlock the bootloader first (Fairphone's own steps, with the code they send you). Unlocking erases the phone.",
+      "fastboot_mode": "Turn the phone off. Hold Volume Down and plug in the USB cable; keep holding until the fastboot screen shows.",
+      "files": {
+        "boot": "vera-{version}-{device}-boot.img.zst",
+        "rootfs": "vera-{version}-{device}.img.zst"
+      },
+      "steps": [
+        {"flash": "boot", "file": "boot", "label": "Write the kernel"},
+        {"flash": "userdata", "file": "rootfs", "label": "Write the system"},
+        {"reboot": "", "label": "Restart into Vera"}
+      ],
+      "first_boot": "The first start takes about a minute. If the phone comes back to the fastboot screen, see the install guide.",
+      "password": "147147"
+    },
+    "fairphone-fp6": {
+      "method": "fastboot",
+      "product": [],
+      "tested": false,
+      "guide": "docs/INSTALL.md",
+      "unlock": "Unlock the bootloader first (Fairphone's own steps, with the code they send you). Unlocking erases the phone.",
+      "fastboot_mode": "Turn the phone off. Hold Volume Down and plug in the USB cable; keep holding until the fastboot screen shows.",
+      "files": {
+        "boot": "vera-{version}-{device}-boot.img.zst",
+        "rootfs": "vera-{version}-{device}.img.zst"
+      },
+      "steps": [
+        {"flash": "boot", "file": "boot", "label": "Write the kernel"},
+        {"flash": "userdata", "file": "rootfs", "label": "Write the system"},
+        {"reboot": "", "label": "Restart into Vera"}
+      ],
+      "first_boot": "The first start takes about a minute. If the phone comes back to the fastboot screen, see the install guide.",
+      "password": "147147"
+    },
+    "google-sargo": {
+      "method": "fastboot",
+      "product": ["sargo"],
+      "tested": false,
+      "guide": "docs/INSTALL.md",
+      "unlock": "Unlock the bootloader first: enable OEM unlocking in Developer options, then run fastboot flashing unlock. Unlocking erases the phone.",
+      "fastboot_mode": "Turn the phone off, then hold Volume Down and Power until the fastboot screen shows.",
+      "files": {
+        "boot": "vera-{version}-{device}-boot.img.zst",
+        "rootfs": "vera-{version}-{device}.img.zst"
+      },
+      "steps": [
+        {"flash": "boot", "file": "boot", "label": "Write the kernel"},
+        {"flash": "userdata", "file": "rootfs", "label": "Write the system"},
+        {"reboot": "", "label": "Restart into Vera"}
+      ],
+      "first_boot": "The first start takes about a minute. If the phone comes back to the fastboot screen, see the install guide.",
+      "password": "147147"
+    },
+    "google-bonito": {
+      "method": "fastboot",
+      "product": ["bonito"],
+      "tested": false,
+      "guide": "docs/INSTALL.md",
+      "unlock": "Unlock the bootloader first: enable OEM unlocking in Developer options, then run fastboot flashing unlock. Unlocking erases the phone.",
+      "fastboot_mode": "Turn the phone off, then hold Volume Down and Power until the fastboot screen shows.",
+      "files": {
+        "boot": "vera-{version}-{device}-boot.img.zst",
+        "rootfs": "vera-{version}-{device}.img.zst"
+      },
+      "steps": [
+        {"flash": "boot", "file": "boot", "label": "Write the kernel"},
+        {"flash": "userdata", "file": "rootfs", "label": "Write the system"},
+        {"reboot": "", "label": "Restart into Vera"}
+      ],
+      "first_boot": "The first start takes about a minute. If the phone comes back to the fastboot screen, see the install guide.",
+      "password": "147147"
+    },
+    "lg-judyln": {
+      "method": "fastboot",
+      "product": [],
+      "tested": false,
+      "guide": "docs/INSTALL.md",
+      "files": {
+        "boot": "vera-{version}-{device}-boot.img.zst",
+        "rootfs": "vera-{version}-{device}.img.zst"
+      },
+      "steps": [
+        {"flash": "boot", "file": "boot", "label": "Write the kernel"},
+        {"flash": "userdata", "file": "rootfs", "label": "Write the system"},
+        {"reboot": "", "label": "Restart into Vera"}
+      ],
+      "first_boot": "The first start takes about a minute. If the phone comes back to the fastboot screen, see the install guide.",
+      "password": "147147"
+    },
+    "oneplus-billie2": {
+      "method": "fastboot",
+      "product": [],
+      "tested": false,
+      "guide": "docs/INSTALL.md",
+      "files": {
+        "boot": "vera-{version}-{device}-boot.img.zst",
+        "rootfs": "vera-{version}-{device}.img.zst"
+      },
+      "steps": [
+        {"flash": "boot", "file": "boot", "label": "Write the kernel"},
+        {"flash": "userdata", "file": "rootfs", "label": "Write the system"},
+        {"reboot": "", "label": "Restart into Vera"}
+      ],
+      "first_boot": "The first start takes about a minute. If the phone comes back to the fastboot screen, see the install guide.",
+      "password": "147147"
+    },
+    "oneplus-enchilada": {
+      "method": "fastboot",
+      "product": [],
+      "tested": false,
+      "guide": "docs/INSTALL.md",
+      "unlock": "Unlock the bootloader first: enable OEM unlocking in Developer options, then run fastboot oem unlock. Unlocking erases the phone.",
+      "fastboot_mode": "Turn the phone off, then hold Volume Up and Power until the fastboot screen shows.",
+      "files": {
+        "boot": "vera-{version}-{device}-boot.img.zst",
+        "rootfs": "vera-{version}-{device}.img.zst"
+      },
+      "steps": [
+        {"flash": "boot", "file": "boot", "label": "Write the kernel"},
+        {"flash": "userdata", "file": "rootfs", "label": "Write the system"},
+        {"reboot": "", "label": "Restart into Vera"}
+      ],
+      "first_boot": "The first start takes about a minute. If the phone comes back to the fastboot screen, see the install guide.",
+      "password": "147147"
+    },
+    "oneplus-fajita": {
+      "method": "fastboot",
+      "product": [],
+      "tested": false,
+      "guide": "docs/INSTALL.md",
+      "unlock": "Unlock the bootloader first: enable OEM unlocking in Developer options, then run fastboot oem unlock. Unlocking erases the phone.",
+      "fastboot_mode": "Turn the phone off, then hold Volume Up and Power until the fastboot screen shows.",
+      "files": {
+        "boot": "vera-{version}-{device}-boot.img.zst",
+        "rootfs": "vera-{version}-{device}.img.zst"
+      },
+      "steps": [
+        {"flash": "boot", "file": "boot", "label": "Write the kernel"},
+        {"flash": "userdata", "file": "rootfs", "label": "Write the system"},
+        {"reboot": "", "label": "Restart into Vera"}
+      ],
+      "first_boot": "The first start takes about a minute. If the phone comes back to the fastboot screen, see the install guide.",
+      "password": "147147"
+    },
+    "shift-axolotl": {
+      "method": "fastboot",
+      "product": [],
+      "tested": false,
+      "guide": "docs/INSTALL.md",
+      "files": {
+        "boot": "vera-{version}-{device}-boot.img.zst",
+        "rootfs": "vera-{version}-{device}.img.zst"
+      },
+      "steps": [
+        {"flash": "boot", "file": "boot", "label": "Write the kernel"},
+        {"flash": "userdata", "file": "rootfs", "label": "Write the system"},
+        {"reboot": "", "label": "Restart into Vera"}
+      ],
+      "first_boot": "The first start takes about a minute. If the phone comes back to the fastboot screen, see the install guide.",
+      "password": "147147"
+    },
+    "sony-pioneer": {
+      "method": "fastboot",
+      "product": [],
+      "tested": false,
+      "guide": "docs/INSTALL.md",
+      "unlock": "Unlock the bootloader first with the unlock code from Sony's developer website (fastboot oem unlock 0x<code>). Unlocking erases the phone.",
+      "fastboot_mode": "Turn the phone off. Hold Volume Up and plug in the USB cable; keep holding until the light turns blue.",
+      "files": {
+        "boot": "vera-{version}-{device}-boot.img.zst",
+        "rootfs": "vera-{version}-{device}.img.zst"
+      },
+      "steps": [
+        {"flash": "boot", "file": "boot", "label": "Write the kernel"},
+        {"flash": "userdata", "file": "rootfs", "label": "Write the system"},
+        {"reboot": "", "label": "Restart into Vera"}
+      ],
+      "first_boot": "The first start takes about a minute. If the phone comes back to the fastboot screen, see the install guide.",
+      "password": "147147"
+    },
+    "xiaomi-beryllium": {
+      "method": "fastboot",
+      "product": [],
+      "tested": false,
+      "guide": "docs/INSTALL.md",
+      "unlock": "Unlock the bootloader first with Xiaomi's Mi Unlock tool (it may make you wait several days). Unlocking erases the phone.",
+      "fastboot_mode": "Turn the phone off, then hold Volume Down and Power until the fastboot screen shows.",
+      "files": {
+        "boot": "vera-{version}-{device}-boot.img.zst",
+        "rootfs": "vera-{version}-{device}.img.zst"
+      },
+      "steps": [
+        {"flash": "boot", "file": "boot", "label": "Write the kernel"},
+        {"flash": "userdata", "file": "rootfs", "label": "Write the system"},
+        {"reboot": "", "label": "Restart into Vera"}
+      ],
+      "first_boot": "The first start takes about a minute. If the phone comes back to the fastboot screen, see the install guide.",
+      "password": "147147"
+    },
+    "qcom-msm8953": {
+      "method": "fastboot",
+      "product": [],
+      "tested": false,
+      "guide": "docs/INSTALL.md",
+      "fastboot_mode": "Turn the phone off, then hold Volume Down and Power until the fastboot screen shows.",
+      "files": {
+        "lk2nd": "vera-{version}-{device}-lk2nd.img.zst",
+        "rootfs": "vera-{version}-{device}.img.zst"
+      },
+      "steps": [
+        {"flash": "boot", "file": "lk2nd", "label": "Write lk2nd, the boot loader that starts Vera"},
+        {"flash": "userdata", "file": "rootfs", "label": "Write the system"},
+        {"reboot": "", "label": "Restart into Vera"}
+      ],
+      "first_boot": "The first start takes about a minute. If the phone comes back to the fastboot screen, see the install guide.",
+      "password": "147147"
     }
+  },
+  "manual": {
+    "pine64-pinephone": "Starts from a microSD card: unpack the image (zstd -d) and write it to a card with a disk writer (dd, GNOME Disks, balenaEtcher), then start the phone with the card in.",
+    "pine64-pinephonepro": "Starts from a microSD card: unpack the image (zstd -d) and write it to a card with a disk writer (dd, GNOME Disks, balenaEtcher), then start the phone with the card in.",
+    "purism-librem5": "Installed with NXP's uuu tool (pmbootstrap flasher), not fastboot.",
+    "qcom-msm8916": "Needs lk2nd, a boot loader the release does not include yet, on the boot partition first (Samsung phones: written with heimdall or Odin). From lk2nd's fastboot mode, write the image to userdata.",
+    "qcom-sm7150": "Starts through a separate boot loader the release does not include yet; see the phone's postmarketOS wiki page.",
+    "xiaomi-miatoll": "Starts through a separate boot loader the release does not include yet; see the phone's postmarketOS wiki page.",
+    "jolla-c2": "Unisoc phone: U-Boot goes to boot_a and the system to super. Not in the web installer yet; see the phone's postmarketOS wiki page."
   }
 }

@@ -35,13 +35,15 @@
       <div class="step current" id="step-phone">
         <div class="step-head"><span class="step-n">1</span><h2>Choose your phone</h2></div>
         <p><select id="phone" aria-label="Phone"><option value="">Loading…</option></select></p>
-        <p id="phone-other" hidden>The web installer knows how to install Vera on the phones in this
-          list. For other phones, see <a href="./#phones">the phone list</a> and the release notes for
-          the command-line steps.</p>
+        <p id="phone-other" hidden>This list has every phone a release has an image for. For other
+          phones, see <a href="./#phones">the phone list</a>: if yours is there without an image, it
+          can't run Vera yet.</p>
+        <div id="phone-manual" hidden></div>
       </div>
 
       <div class="step locked" id="step-ready">
         <div class="step-head"><span class="step-n">2</span><h2>Before you start</h2></div>
+        <div id="plan-note"></div>
         <ul>
           <li id="unlock-text"></li>
           <li>Installing erases everything on the phone: apps, photos, messages. Back up what you want to keep.</li>

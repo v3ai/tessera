@@ -8,7 +8,8 @@ Copies site/ to DIR and adds what the pages read at run time:
                      status, tier) and, for those the release builds an image for, the image
                      name (the same selection as scripts/devices-matrix.py: family A+B,
                      status != unsupported, aarch64)
-  data/flash.json    packaging/devices/flash.json, checked (web installer plans)
+  data/flash.json    packaging/devices/flash.json, checked (web installer plans and the notes
+                     for phones installed another way)
   img/               the screenshots and logo the pages use (docs/screens, packaging/branding)
 
 GitHub Pages replaces the whole site on every deploy, and the signed apk repository lives at
@@ -119,9 +120,22 @@ def check_flash(flash, devices):
                 errors.append(f"{where}: file {role} is never flashed")
         if not isinstance(p.get("product", []), list):
             errors.append(f"{where}: product must be a list")
+        if not isinstance(p.get("tested", False), bool):
+            errors.append(f"{where}: tested must be true or false")
         guide = p.get("guide")
         if guide and not (ROOT / guide).exists():
             errors.append(f"{where}: guide {guide} does not exist")
+    manual = flash.get("manual", {})
+    if not isinstance(manual, dict):
+        return errors + ["flash.json manual: must map devices to notes"]
+    for dev, how in manual.items():
+        where = f"flash.json manual {dev}"
+        if dev not in images:
+            errors.append(f"{where}: no release image is built for it (devices.yaml / devices-matrix.py)")
+        if dev in plans:
+            errors.append(f"{where}: also has a web install plan")
+        if not isinstance(how, str) or not how.strip():
+            errors.append(f"{where}: needs a note")
     return errors
 
 
@@ -197,9 +211,10 @@ def main():
             print(f"site-build: {e}", file=sys.stderr)
         return 1
     plans = {k: v for k, v in flash["devices"].items()}
+    manual = flash.get("manual", {})
     if a.check and not a.out:
         print(f"site-build: ok ({len(devices)} phones, {sum(1 for d in devices if d['image'])} with images, "
-              f"{len(plans)} web install plans)")
+              f"{len(plans)} web install plans, {len(manual)} manual install notes)")
         return 0
 
     out = Path(a.out)
@@ -208,7 +223,7 @@ def main():
     shutil.copytree(ROOT / "site", out, ignore=shutil.ignore_patterns("*.md", "tests"))
     (out / "data").mkdir(exist_ok=True)
     (out / "data/devices.json").write_text(json.dumps({"devices": devices}, indent=1) + "\n")
-    (out / "data/flash.json").write_text(json.dumps({"devices": plans}, indent=1) + "\n")
+    (out / "data/flash.json").write_text(json.dumps({"devices": plans, "manual": manual}, indent=1) + "\n")
     for src, dst in IMAGES.items():
         (out / dst).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / src, out / dst)

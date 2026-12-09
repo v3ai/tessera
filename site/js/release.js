@@ -44,6 +44,25 @@ export function findImages(list, device, files) {
     return null;
 }
 
+// Every file of `device` in the newest release that has any: what build-images.sh attaches,
+// vera-<version>-<device>[-boot|-lk2nd].img.zst, also split into .part-NN pieces. Phones the web
+// installer can't install show these. Returns {release, version, files: [{name, size, url}]} or
+// null. (A plain prefix test is not enough: pine64-pinephone is a prefix of pine64-pinephonepro.)
+export function deviceAssets(list, device) {
+    const tail = /^(-boot|-lk2nd)?\.img\.zst(\.part-\d+)?$/;
+    for (const rel of list) {
+        const version = versionOf(rel);
+        const base = `vera-${version}-${device}`;
+        const files = rel.assets
+            .filter((a) => a.name.startsWith(base) && tail.test(a.name.slice(base.length)))
+            .map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+        if (files.length)
+            return { release: rel, version, files };
+    }
+    return null;
+}
+
 export function bytes(n) {
     if (n >= 1e9) return (n / 1e9).toFixed(2) + " GB";
     if (n >= 1e6) return (n / 1e6).toFixed(1) + " MB";

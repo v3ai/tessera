@@ -1,7 +1,7 @@
 // Web installer: flashes a Vera release onto a phone over WebUSB fastboot, following the
 // phone's plan in data/flash.json (packaging/devices/flash.json). No per-phone code here.
 import { FastbootDevice, setDebugLevel } from "../vendor/fastboot.mjs";
-import { releases, findImages, bytes, json, el } from "./release.js";
+import { releases, findImages, deviceAssets, bytes, json, el } from "./release.js";
 import { sparseHeader, rechunk, sparseFromRaw } from "./sparse.js";
 
 const $ = (id) => document.getElementById(id);
@@ -10,9 +10,11 @@ const STEPS = ["step-phone", "step-ready", "step-files", "step-connect", "step-i
 const MAX_CHUNK = 64 * 1024 * 1024;
 
 const state = {
-    plans: {},
-    names: {},
+    plans: {},      // pmbootstrap device -> install plan
+    manual: {},     // pmbootstrap device -> how it is installed instead (no plan)
+    phones: {},     // phone id (devices.yaml) -> {id, name, image}
     device: "",     // pmbootstrap device of the chosen phone
+    name: "",       // its name, for the page's text
     plan: null,
     images: null,   // findImages() result
     ready: {},      // role -> name of the unpacked file in private storage
@@ -50,62 +52,115 @@ function supportProblems() {
 }
 
 // ---- 1. Phone -------------------------------------------------------------------------------
+// Every phone the release builds an image for is listed: the ones with a plan are installed from
+// this page, the others are shown with their release files and how to install them.
 async function loadPhones() {
     const select = $("phone");
     try {
         const [flash, devices] = await Promise.all([json("data/flash.json"), json("data/devices.json")]);
-        state.plans = flash.devices;
+        state.plans = flash.devices || {};
+        state.manual = flash.manual || {};
         for (const d of devices.devices)
             if (d.image)
-                state.names[d.image] = d.name.startsWith(d.vendor) ? d.name : `${d.vendor} ${d.name}`;
+                state.phones[d.id] = { id: d.id, image: d.image, name: d.name.startsWith(d.vendor) ? d.name : `${d.vendor} ${d.name}` };
     } catch (e) {
         select.replaceChildren(el("option", { value: "", text: "Could not load the phone list" }));
         log("phone list:", e.message);
         return;
     }
-    const opts = Object.keys(state.plans)
-        .sort((a, b) => (state.names[a] || a).localeCompare(state.names[b] || b))
-        .map((id) => el("option", { value: id, text: state.names[id] || id }));
-    select.replaceChildren(el("option", { value: "", text: "Choose…" }), ...opts,
+    const phones = Object.values(state.phones).sort((a, b) => a.name.localeCompare(b.name));
+    const option = (p) => el("option", { value: p.id, text: p.name });
+    const web = phones.filter((p) => state.plans[p.image]).map(option);
+    const other = phones.filter((p) => !state.plans[p.image]).map(option);
+    select.replaceChildren(el("option", { value: "", text: "Choose…" }),
+        ...(web.length ? [el("optgroup", { label: "Install from this page" }, ...web)] : []),
+        ...(other.length ? [el("optgroup", { label: "Install from the command line" }, ...other)] : []),
         el("option", { value: "other", text: "My phone is not listed" }));
+    // ?device= takes a phone id or a pmbootstrap device (older links: ?device=fairphone-fp4)
     const fromUrl = new URLSearchParams(location.search).get("device");
-    if (fromUrl && state.plans[fromUrl]) {
-        select.value = fromUrl;
+    const match = fromUrl && (state.phones[fromUrl] || phones.find((p) => p.image === fromUrl));
+    if (match) {
+        select.value = match.id;
         choosePhone();
     }
 }
 
 function choosePhone() {
     const id = $("phone").value;
+    const phone = state.phones[id];
     $("phone-other").hidden = id !== "other";
+    $("phone-manual").hidden = true;
     resetFrom("step-ready");
-    if (!id || id === "other") {
-        state.device = "";
-        state.plan = null;
+    state.device = phone ? phone.image : "";
+    state.name = phone ? phone.name : "";
+    state.plan = phone ? state.plans[phone.image] || null : null;
+    if (phone)
+        history.replaceState(null, "", `?device=${encodeURIComponent(id)}`);
+    if (!state.plan) {
         unlock("step-phone");
+        if (phone)
+            showManual(phone);
         return;
     }
-    state.device = id;
-    state.plan = state.plans[id];
     const p = state.plan;
+    $("plan-note").replaceChildren(...(p.tested ? [] : [note("warn",
+        `Nobody has installed Vera on a ${state.name} with this page yet. The steps below are the ones `,
+        "postmarketOS's own installer uses for it, and a phone that still starts in fastboot mode can be ",
+        "flashed again, but you're the first: if it doesn't start, the ",
+        el("a", { href: "https://github.com/v3ai/tessera/blob/main/docs/INSTALL.md#if-the-phone-comes-back-to-fastboot", text: "install guide" }),
+        " says what to try, and a ",
+        el("a", { href: "https://github.com/v3ai/tessera/issues/new?template=device-report.yml", text: "device report" }),
+        " helps the next person.")])]);
     $("unlock-text").textContent = p.unlock || "Unlock the phone's bootloader first (the phone maker explains how). Unlocking erases the phone.";
-    $("fastboot-text").textContent = p.fastboot_mode || "Start the phone in fastboot mode.";
+    $("fastboot-text").textContent = p.fastboot_mode || "Start the phone in fastboot mode: with Android running, adb reboot bootloader, or the phone's button combination (usually Volume Down and Power while it is off).";
     if (p.guide) {
         $("guide-line").hidden = false;
         $("guide-link").href = `https://github.com/v3ai/tessera/blob/main/${p.guide}`;
     } else {
         $("guide-line").hidden = true;
     }
-    history.replaceState(null, "", `?device=${encodeURIComponent(id)}`);
     renderPlan();
     unlock("step-ready");
     readyChanged();
+}
+
+// A phone the page can't install: its note from flash.json and its files in the newest release.
+async function showManual(phone) {
+    const box = $("phone-manual");
+    const guide = el("a", { href: "https://github.com/v3ai/tessera/blob/main/docs/INSTALL.md", text: "install guide" });
+    const how = state.manual[phone.image];
+    box.replaceChildren(note("info", `This page can't install Vera on the ${phone.name} yet. `,
+        how ? `${how} ` : "Install it from the command line with fastboot. ", "The ", guide, " has the steps."),
+        el("p", { text: "Looking up the newest release…" }));
+    box.hidden = false;
+    let found = null;
+    try {
+        found = deviceAssets(await releases(), phone.image);
+    } catch (e) {
+        box.lastChild.textContent = `The releases could not be loaded: ${e.message}`;
+        return;
+    }
+    if ($("phone").value !== phone.id)
+        return;
+    if (!found) {
+        box.lastChild.replaceChildren("No release has images for this phone yet. See ",
+            el("a", { href: "https://github.com/v3ai/tessera/releases", text: "the releases" }), ".");
+        return;
+    }
+    box.lastChild.replaceChildren(`Files for the ${phone.name} in `,
+        el("a", { href: found.release.html_url, text: `Vera ${found.version}` }),
+        found.release.prerelease ? " (pre-release)" : "", ":");
+    box.append(el("div", { class: "files" }, ...found.files.map((f) =>
+        el("div", { class: "file" },
+            el("div", {}, el("a", { class: "name", href: f.url, download: "", text: f.name }),
+               el("div", { class: "meta", text: bytes(f.size) }))))));
 }
 
 function resetFrom(stepId) {
     if (stepId === "step-ready") {
         $("ok-unlocked").checked = false;
         $("ok-erase").checked = false;
+        $("plan-note").replaceChildren();
     }
     if (STEPS.indexOf(stepId) <= STEPS.indexOf("step-files")) {
         state.images = null;
@@ -309,7 +364,7 @@ async function connect() {
         el("dt", { text: "Active slot" }), el("dd", { text: facts.slot || "–" }));
     dl.hidden = false;
     const notes = $("device-notes");
-    const name = state.names[state.device] || state.device;
+    const name = state.name || state.device;
     if (facts.unlocked === "no") {
         notes.append(note("bad", "The bootloader is locked. Unlock it first (step 2), then connect again."));
         unlock("step-connect");
