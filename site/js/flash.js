@@ -110,7 +110,7 @@ function choosePhone() {
         el("a", { href: "https://github.com/v3ai/tessera/blob/main/docs/INSTALL.md#if-the-phone-comes-back-to-fastboot", text: "install guide" }),
         " says what to try, and a ",
         el("a", { href: "https://github.com/v3ai/tessera/issues/new?template=device-report.yml", text: "device report" }),
-        " helps the next person.")])]);
+        " helps the next person.")]));
     $("unlock-text").textContent = p.unlock || "Unlock the phone's bootloader first (the phone maker explains how). Unlocking erases the phone.";
     $("fastboot-text").textContent = p.fastboot_mode || "Start the phone in fastboot mode: with Android running, adb reboot bootloader, or the phone's button combination (usually Volume Down and Power while it is off).";
     if (p.guide) {
