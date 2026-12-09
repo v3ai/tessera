@@ -168,6 +168,31 @@ select {
     background: var(--bg-sunk); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-small);
     padding: 11px 14px; font: inherit; min-width: 280px; max-width: 100%;
 }
+/* A native select list opens above the box when it doesn't fit below (the phone list is long).
+   Where the browser lets a page style the list (Chromium's customizable select, which every
+   browser that can run the installer has), it always opens below and scrolls inside the space
+   left. Other browsers keep their own list. */
+@supports (appearance: base-select) {
+    select, select::picker(select) { appearance: base-select; }
+    select { display: inline-flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; }
+    select::picker-icon { color: var(--text-dim); }
+    select::picker(select) {
+        position-area: block-end span-inline-end;
+        position-try-fallbacks: none;
+        max-block-size: calc(100% - 12px);
+        margin-block-start: 6px;
+        overflow-y: auto;
+        min-inline-size: anchor-size(inline);
+        background: var(--bg-raised); color: var(--text);
+        border: 1px solid var(--line); border-radius: var(--radius-small);
+        padding: 6px 0; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    }
+    select option { padding: 7px 14px; }
+    select option:hover, select option:focus-visible { background: rgba(85, 174, 255, 0.12); outline: none; }
+    select option:checked { color: var(--blue); }
+    select optgroup { padding-block: 4px; color: var(--text-faint); }
+    select optgroup option { color: var(--text); }
+}
 .check { display: flex; gap: 10px; align-items: flex-start; color: var(--text); margin: 10px 0; }
 .check input { margin-top: 5px; accent-color: var(--blue); width: 17px; height: 17px; flex: none; }
 
