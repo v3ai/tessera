@@ -348,7 +348,17 @@ private Q_SLOTS:
                       entry("Music", "tessera-appimage run io.example.Music %u",
                             "StartupWMClass=example-music\nX-Tessera-AppImage=io.example.Music\n")));
         QVERIFY(write(apps + QStringLiteral("/org.example.Native.desktop"), entry("Native", "native-app")));
+        // Preinstalled by a package (tessera-appimage install --system): no X-Tessera-AppImage, so a
+        // built-in app (no Delete App), even though it runs through tessera-appimage.
+        const QString sys = m_tmp.filePath(QStringLiteral("appimage-system/applications"));
+        QVERIFY(write(sys + QStringLiteral("/io.example.Tunes.desktop"),
+                      entry("Tunes", "/usr/bin/tessera-appimage run io.example.Tunes %u", "StartupWMClass=io.example.Tunes\n")));
         AppModel *m = AppModel::instance();
+        m->setApplicationDirs({apps, sys});
+        QCOMPARE(m->count(), 3);
+        QVERIFY(!m->isAppImage(QStringLiteral("io.example.Tunes")));
+        QVERIFY(!m->app(QStringLiteral("io.example.Tunes")).value(QStringLiteral("isAppImage")).toBool());
+        QVERIFY(!m->uninstall(QStringLiteral("io.example.Tunes")));
         m->setApplicationDirs({apps});
         QCOMPARE(m->count(), 2);
 

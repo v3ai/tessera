@@ -30,6 +30,14 @@
 // network configuration. The PID namespace is shared, so the shell closes and ends these apps
 // like any other. On a glibc system without the runtime, AppRun runs directly.
 //
+// Preinstalled AppImages (install with `system`, done by a package at build time) live in a
+// read-only system root, $TESSERA_APPIMAGE_SYSTEM_ROOT or /usr/lib/tessera/appimages, with the
+// same per-app layout and their launcher entry in /usr/share/applications. That entry has no
+// X-Tessera-AppImage key: to the shell and Settings they are built-in apps (no Delete App, not
+// in Downloaded Apps), remove() refuses them, list() leaves them out; run() and meta() find
+// them when the user has no AppImage of that id. In the sandbox the runtime's /usr hides the
+// system root, so their AppDir is mounted at /run/tessera-appimage/<id> instead.
+//
 // Paths: root $TESSERA_APPIMAGE_ROOT or $XDG_DATA_HOME/tessera/appimages; applications
 // $XDG_DATA_HOME/applications; runtime $TESSERA_APPIMAGE_RUNTIME or
 // /usr/lib/tessera/appimage-runtime; $TESSERA_APPIMAGE_MODE=host|sandbox forces a mode.
@@ -60,9 +68,16 @@ public:
         QJsonObject meta;    // install: the meta.json written
     };
 
+    struct InstallOptions {
+        bool system = false;   // into the system root (a package build), see the class comment
+        QString destDir;       // system: prefix the files are written under (the package's $pkgdir)
+        QString name;          // replaces the entry's Name (and its translations) when set
+    };
+
     AppImageStore();
 
     QString root() const { return m_root; }
+    QString systemRoot() const { return m_systemRoot; }
     QString applicationsDir() const { return m_apps; }
     QString runtimeDir() const { return m_runtime; }
     // The program written into Exec= lines (default: this executable).
@@ -77,10 +92,14 @@ public:
     // [A-Za-z0-9._-], at most 128 characters, no leading dot.
     static QString sanitizeId(const QString &id);
 
-    Result install(const QString &file);
+    Result install(const QString &file, const InstallOptions &options = {});
     Result remove(const QString &id);
     QList<QJsonObject> list() const;
     QJsonObject meta(const QString &id) const;
+    // A preinstalled AppImage `id` that the user has not replaced with their own.
+    bool isSystem(const QString &id) const;
+    // APPDIR as the app sees it when `run` starts it.
+    QString runAppDir(const QString &id) const;
 
     // The command line `run` executes for `id` (sandboxed or not), for tests and --dry-run.
     // Empty with `error` set when the app is not installed or nothing can run it.
@@ -89,8 +108,10 @@ public:
     QString runMode() const;
 
     // Rewrite an AppImage's desktop entry for the launcher (see the class comment).
+    // `name` replaces Name and its translations when set; `marker` adds X-Tessera-AppImage
+    // (not for preinstalled apps).
     static QByteArray rewriteDesktopEntry(const QByteArray &entry, const QString &id, const QString &tool,
-                                          const QString &icon);
+                                          const QString &icon, const QString &name = QString(), bool marker = true);
     // One value of the [Desktop Entry] group ("" when absent; unlocalised key).
     static QString desktopValue(const QByteArray &entry, const QString &key);
 
@@ -99,6 +120,7 @@ private:
     Result fail(Error e, const QString &message) const;
 
     QString m_root;
+    QString m_systemRoot;
     QString m_apps;
     QString m_runtime;
     QString m_tool;
