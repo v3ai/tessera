@@ -2,6 +2,8 @@
 // tessera-appimage: AppImages as ordinary apps (README.md next to this file).
 //
 //   tessera-appimage install FILE [--json]   unpack, add to the Home Screen; prints the app
+//   tessera-appimage install --system [--destdir DIR] [--name NAME] FILE
+//                                            preinstall into the system root (package builds)
 //   tessera-appimage remove ID               delete the app and its launcher entry
 //   tessera-appimage list [--json]           installed AppImages
 //   tessera-appimage info FILE [--json]      architecture and whether this phone can run it
@@ -28,7 +30,7 @@ namespace {
 
 int usage()
 {
-    QTextStream(stderr) << "usage: tessera-appimage install FILE [--json] | remove ID | list [--json] | "
+    QTextStream(stderr) << "usage: tessera-appimage install [--system [--destdir DIR] [--name NAME]] FILE [--json] | remove ID | list [--json] | "
                            "info FILE [--json] | run [--dry-run] ID [ARGS...]\n";
     return AppImageStore::Usage;
 }
@@ -104,9 +106,20 @@ int main(int argc, char **argv)
         store.setToolPath(qEnvironmentVariable("TESSERA_APPIMAGE_TOOL_PATH"));
 
     if (cmd == QLatin1String("install")) {
+        AppImageStore::InstallOptions options;
+        options.system = args.removeAll(QStringLiteral("--system")) > 0;
+        for (const char *flag : {"--destdir", "--name"}) {
+            const qsizetype at = args.indexOf(QLatin1String(flag));
+            if (at < 0)
+                continue;
+            if (!options.system || at + 1 >= args.size())
+                return usage();
+            (qstrcmp(flag, "--name") == 0 ? options.name : options.destDir) = args.at(at + 1);
+            args.remove(at, 2);
+        }
         if (args.size() != 1)
             return usage();
-        const AppImageStore::Result r = store.install(args.first());
+        const AppImageStore::Result r = store.install(args.first(), options);
         if (r.error != AppImageStore::Ok)
             return failWith(r);
         if (json)
@@ -179,8 +192,7 @@ int main(int argc, char **argv)
             return AppImageStore::NotInstalled;
         }
         const QJsonObject m = store.meta(id);
-        prepareEnvironment(store.root() + QLatin1Char('/') + id + QStringLiteral("/app"),
-                           m.value(QStringLiteral("name")).toString(id));
+        prepareEnvironment(store.runAppDir(id), m.value(QStringLiteral("name")).toString(id));
         if (store.runMode() == QLatin1String("sandbox"))
             sandboxLocale(store.runtimeDir());
         if (dry) {

@@ -49,7 +49,7 @@ jobs:
             qml6-module-qtmultimedia qml6-module-qtsensors qml6-module-qtwayland-compositor \
             libkf6modemmanagerqt-dev libkf6networkmanagerqt-dev libkf6bluezqt-dev \
             libqt6sql6-sqlite libpam0g-dev libwayland-dev libxkbcommon-dev wayland-protocols python3 \
-            fonts-inter adwaita-icon-theme libgl1-mesa-dri xvfb xauth dbus locales
+            fonts-inter adwaita-icon-theme libgl1-mesa-dri xvfb xauth dbus locales squashfs-tools
           # Qt warns under the C locale and the strict tests fail on any warning; the date
           # picker tests expect the en_US order the project is developed with.
           sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen

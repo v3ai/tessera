@@ -56,6 +56,27 @@ Layout: `$XDG_DATA_HOME/tessera/appimages/<id>/{app/, icon.<ext>, meta.json}`
 (`TESSERA_APPIMAGE_ROOT` overrides). `meta.json`: id, name, version (`X-AppImage-Version`),
 comment, arch, desktopId, icon, source, installedAt, bytes.
 
+### Preinstalled AppImages
+
+A package can ship an AppImage as a built-in app (Music: `packaging/pmos/tessera-app-music`):
+
+```sh
+tessera-appimage install --system --destdir "$pkgdir" [--name Music] FILE.AppImage
+```
+
+unpacks it at build time into `$pkgdir/usr/lib/tessera/appimages/<id>/` (the system root;
+`TESSERA_APPIMAGE_SYSTEM_ROOT` overrides) with `"system": true` in `meta.json`, and writes its
+launcher entry to `$pkgdir/usr/share/applications/<id>.desktop`. Paths inside the files are the
+final ones (no `$pkgdir`). `--name` replaces `Name` and its translations (Music's entry says
+"music"; voice and search look for "Music"). The entry has no `X-Tessera-AppImage`: the shell
+treats it as a built-in app (no Delete App) and Settings > Downloaded Apps does not list it.
+
+On the phone `run <id>` and `meta` use the system copy unless the user installed their own
+AppImage of the same id (theirs wins and is the one `remove` deletes); `remove` refuses the
+system copy ("came with the phone"), `list` shows only the user's. In the sandbox the runtime's
+`/usr` covers the system root, so the AppDir is bound read-only at `/run/tessera-appimage/<id>`
+and APPDIR points there.
+
 ### Run
 
 `TESSERA_APPIMAGE_MODE=host|sandbox` (default: sandbox when the runtime is installed, i.e.

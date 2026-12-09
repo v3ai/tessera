@@ -177,6 +177,9 @@ AppImageStore::AppImageStore()
     const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
     m_root = qEnvironmentVariableIsEmpty("TESSERA_APPIMAGE_ROOT") ? data + QStringLiteral("/tessera/appimages")
                                                                   : qEnvironmentVariable("TESSERA_APPIMAGE_ROOT");
+    m_systemRoot = qEnvironmentVariableIsEmpty("TESSERA_APPIMAGE_SYSTEM_ROOT")
+        ? QStringLiteral("/usr/lib/tessera/appimages")
+        : qEnvironmentVariable("TESSERA_APPIMAGE_SYSTEM_ROOT");
     m_apps = data + QStringLiteral("/applications");
     m_runtime = qEnvironmentVariableIsEmpty("TESSERA_APPIMAGE_RUNTIME")
         ? QStringLiteral("/usr/lib/tessera/appimage-runtime")
@@ -292,7 +295,7 @@ QString AppImageStore::desktopValue(const QByteArray &entry, const QString &key)
 }
 
 QByteArray AppImageStore::rewriteDesktopEntry(const QByteArray &entry, const QString &id, const QString &tool,
-                                              const QString &icon)
+                                              const QString &icon, const QString &name, bool marker)
 {
     const QString prefix = quoteExecArg(tool) + QStringLiteral(" run ") + id;
     const bool hasWmClass = !desktopValue(entry, QStringLiteral("StartupWMClass")).isEmpty();
@@ -305,7 +308,8 @@ QByteArray AppImageStore::rewriteDesktopEntry(const QByteArray &entry, const QSt
             out.chop(1);
         if (!hasWmClass)
             out += "StartupWMClass=" + id.toUtf8() + '\n';
-        out += "X-Tessera-AppImage=" + id.toUtf8() + '\n';
+        if (marker)
+            out += "X-Tessera-AppImage=" + id.toUtf8() + '\n';
     };
     for (const QByteArray &raw : entry.split('\n')) {
         const QByteArray line = raw.trimmed();
@@ -326,6 +330,11 @@ QByteArray AppImageStore::rewriteDesktopEntry(const QByteArray &entry, const QSt
         }
         if (ours && (key == "TryExec" || key == "X-Tessera-AppImage" || key == "DBusActivatable"))
             continue;
+        if (group == QLatin1String("Desktop Entry") && !name.isEmpty() && (key == "Name" || key.startsWith("Name["))) {
+            if (key == "Name")
+                out += "Name=" + name.toUtf8() + '\n';
+            continue;
+        }
         if (group == QLatin1String("Desktop Entry") && key == "Icon" && !icon.isEmpty()) {
             out += "Icon=" + icon.toUtf8() + '\n';
             continue;
@@ -350,10 +359,26 @@ AppImageStore::Result AppImageStore::fail(Error e, const QString &message) const
 
 QString AppImageStore::appDir(const QString &id) const
 {
-    return m_root + QLatin1Char('/') + id + QStringLiteral("/app");
+    const QString user = m_root + QLatin1Char('/') + id + QStringLiteral("/app");
+    if (isSystem(id))
+        return m_systemRoot + QLatin1Char('/') + id + QStringLiteral("/app");
+    return user;
 }
 
-AppImageStore::Result AppImageStore::install(const QString &file)
+bool AppImageStore::isSystem(const QString &id) const
+{
+    return !id.isEmpty() && sanitizeId(id) == id && !QFileInfo(m_root + QLatin1Char('/') + id + QStringLiteral("/app")).isDir()
+        && QFileInfo(m_systemRoot + QLatin1Char('/') + id + QStringLiteral("/app")).isDir();
+}
+
+QString AppImageStore::runAppDir(const QString &id) const
+{
+    if (isSystem(id) && runMode() == QLatin1String("sandbox"))
+        return QStringLiteral("/run/tessera-appimage/") + id;
+    return appDir(id);
+}
+
+AppImageStore::Result AppImageStore::install(const QString &file, const InstallOptions &options)
 {
     const QFileInfo fi(file);
     if (!fi.isFile())
@@ -366,14 +391,19 @@ AppImageStore::Result AppImageStore::install(const QString &file)
         return fail(WrongArch, QStringLiteral("This AppImage is built for %1. This phone needs one built for %2.")
                                    .arg(archLabel(in.arch), archLabel(host)));
 
-    if (!QDir().mkpath(m_root))
-        return fail(Failed, QStringLiteral("Could not create %1.").arg(m_root));
-    QLockFile lock(m_root + QStringLiteral("/.lock"));
+    const bool sys = options.system;
+    // Where files are written, and where the installed app will find them.
+    const QString root = sys ? options.destDir + m_systemRoot : m_root;
+    const QString finalRoot = sys ? m_systemRoot : m_root;
+    const QString apps = sys ? options.destDir + QStringLiteral("/usr/share/applications") : m_apps;
+    if (!QDir().mkpath(root))
+        return fail(Failed, QStringLiteral("Could not create %1.").arg(root));
+    QLockFile lock(root + QStringLiteral("/.lock"));
     lock.setStaleLockTime(0);
     if (!lock.tryLock(120000))
         return fail(Failed, QStringLiteral("Another app is being installed."));
 
-    const QString staging = m_root + QStringLiteral("/.staging-") + randomSuffix();
+    const QString staging = root + QStringLiteral("/.staging-") + randomSuffix();
     QDir().mkpath(staging);
     auto cleanup = qScopeGuard([&] { removeTree(staging); });
     const QString unpacked = staging + QStringLiteral("/app");
@@ -404,7 +434,7 @@ AppImageStore::Result AppImageStore::install(const QString &file)
     if (!df.open(QIODevice::ReadOnly))
         return fail(Failed, QStringLiteral("Could not read the AppImage's launcher entry."));
     const QByteArray entry = df.read(1 << 20);
-    const QString name = desktopValue(entry, QStringLiteral("Name"));
+    const QString name = options.name.isEmpty() ? desktopValue(entry, QStringLiteral("Name")) : options.name;
     if (desktopValue(entry, QStringLiteral("Type")) != QLatin1String("Application") || name.isEmpty())
         return fail(Failed, QStringLiteral("The AppImage's launcher entry is not an application."));
     QString id = sanitizeId(QFileInfo(desktopPath).completeBaseName());
@@ -417,7 +447,7 @@ AppImageStore::Result AppImageStore::install(const QString &file)
 
     // Desktop id: the AppImage's own, unless some other entry already uses it.
     QString desktopId = id;
-    const QStringList taken = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation,
+    const QStringList taken = sys ? QStringList() : QStandardPaths::locateAll(QStandardPaths::GenericDataLocation,
                                                         QStringLiteral("applications/") + id + QStringLiteral(".desktop"));
     for (const QString &t : taken) {
         QFile tf(t);
@@ -437,11 +467,11 @@ AppImageStore::Result AppImageStore::install(const QString &file)
         const QString staged = staging + QStringLiteral("/icon.") + ext;
         if (QFile::copy(icon, staged)) {
             QFile::setPermissions(staged, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
-            iconTarget = m_root + QLatin1Char('/') + id + QStringLiteral("/icon.") + ext;
+            iconTarget = finalRoot + QLatin1Char('/') + id + QStringLiteral("/icon.") + ext;
         }
     }
 
-    const QJsonObject previous = meta(id);
+    const QJsonObject previous = sys ? QJsonObject() : meta(id);
     QJsonObject m{
         {QStringLiteral("id"), id},
         {QStringLiteral("name"), name},
@@ -450,10 +480,12 @@ AppImageStore::Result AppImageStore::install(const QString &file)
         {QStringLiteral("arch"), in.arch},
         {QStringLiteral("desktopId"), desktopId},
         {QStringLiteral("icon"), iconTarget},
-        {QStringLiteral("source"), fi.absoluteFilePath()},
+        {QStringLiteral("source"), sys ? fi.fileName() : fi.absoluteFilePath()},
         {QStringLiteral("installedAt"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},
         {QStringLiteral("bytes"), treeBytes(unpacked)},
     };
+    if (sys)
+        m.insert(QStringLiteral("system"), true);
     {
         QSaveFile mf(staging + QStringLiteral("/meta.json"));
         if (!mf.open(QIODevice::WriteOnly) || mf.write(QJsonDocument(m).toJson()) < 0 || !mf.commit())
@@ -461,8 +493,8 @@ AppImageStore::Result AppImageStore::install(const QString &file)
     }
 
     // In place: the old version (if any) moves aside first and goes once the new one is there.
-    const QString target = m_root + QLatin1Char('/') + id;
-    const QString old = m_root + QStringLiteral("/.old-") + randomSuffix();
+    const QString target = root + QLatin1Char('/') + id;
+    const QString old = root + QStringLiteral("/.old-") + randomSuffix();
     if (QFileInfo::exists(target) && !QDir().rename(target, old))
         return fail(Failed, QStringLiteral("Could not replace the installed version."));
     if (!QDir().rename(staging, target)) {
@@ -472,15 +504,16 @@ AppImageStore::Result AppImageStore::install(const QString &file)
     cleanup.dismiss();
     removeTree(old);
 
-    if (!QDir().mkpath(m_apps)) {
+    if (!QDir().mkpath(apps)) {
         removeTree(target);
-        return fail(Failed, QStringLiteral("Could not create %1.").arg(m_apps));
+        return fail(Failed, QStringLiteral("Could not create %1.").arg(apps));
     }
     const QString oldDesktop = previous.value(QStringLiteral("desktopId")).toString();
     if (!oldDesktop.isEmpty() && oldDesktop != desktopId)
-        QFile::remove(m_apps + QLatin1Char('/') + oldDesktop + QStringLiteral(".desktop"));
-    QSaveFile out(m_apps + QLatin1Char('/') + desktopId + QStringLiteral(".desktop"));
-    if (!out.open(QIODevice::WriteOnly) || out.write(rewriteDesktopEntry(entry, id, m_tool, iconTarget)) < 0
+        QFile::remove(apps + QLatin1Char('/') + oldDesktop + QStringLiteral(".desktop"));
+    QSaveFile out(apps + QLatin1Char('/') + desktopId + QStringLiteral(".desktop"));
+    if (!out.open(QIODevice::WriteOnly)
+        || out.write(rewriteDesktopEntry(entry, id, m_tool, iconTarget, options.name, !sys)) < 0
         || !out.commit()) {
         removeTree(target);
         return fail(Failed, QStringLiteral("Could not add the app to the Home Screen."));
@@ -496,6 +529,9 @@ AppImageStore::Result AppImageStore::remove(const QString &id)
     if (id.isEmpty() || sanitizeId(id) != id)
         return fail(Usage, QStringLiteral("Not an app id: %1").arg(id));
     const QString dir = m_root + QLatin1Char('/') + id;
+    if (!QFileInfo(dir).isDir() && isSystem(id))
+        return fail(Failed, QStringLiteral("%1 came with the phone and cannot be deleted.")
+                                .arg(meta(id).value(QStringLiteral("name")).toString(id)));
     if (!QFileInfo(dir).isDir())
         return fail(NotInstalled, QStringLiteral("%1 is not installed.").arg(id));
     QLockFile lock(m_root + QStringLiteral("/.lock"));
@@ -527,7 +563,7 @@ AppImageStore::Result AppImageStore::remove(const QString &id)
 
 QJsonObject AppImageStore::meta(const QString &id) const
 {
-    QFile f(m_root + QLatin1Char('/') + id + QStringLiteral("/meta.json"));
+    QFile f((isSystem(id) ? m_systemRoot : m_root) + QLatin1Char('/') + id + QStringLiteral("/meta.json"));
     if (!f.open(QIODevice::ReadOnly))
         return {};
     return QJsonDocument::fromJson(f.readAll()).object();
@@ -601,12 +637,16 @@ QStringList AppImageStore::runCommand(const QString &id, const QStringList &args
     for (const char *d : {"/run/dbus", "/run/udev", "/run/NetworkManager", "/run/systemd/resolve"})
         c << QStringLiteral("--ro-bind-try") << QLatin1String(d) << QLatin1String(d);
     c << QStringLiteral("--bind-try") << QStringLiteral("/run/media") << QStringLiteral("/run/media");
+    // A preinstalled app: its AppDir is under /usr, which is the runtime's in here.
+    const QString inside = runAppDir(id);
+    if (inside != appDir(id))
+        c << QStringLiteral("--ro-bind") << appDir(id) << inside;
     // The phone's fonts next to the runtime's (fontconfig reads /usr/local/share/fonts too).
     if (QFileInfo(rt + QStringLiteral("/usr/local/share/fonts")).isDir())
         c << QStringLiteral("--ro-bind-try") << QStringLiteral("/usr/share/fonts") << QStringLiteral("/usr/local/share/fonts");
     c << QStringLiteral("--setenv") << QStringLiteral("PATH") << QStringLiteral("/usr/local/bin:/usr/bin:/bin")
       << QStringLiteral("--setenv") << QStringLiteral("XDG_DATA_DIRS") << QStringLiteral("/usr/local/share:/usr/share")
       << QStringLiteral("--chdir") << home
-      << appRun;
+      << inside + QStringLiteral("/AppRun");
     return c + args;
 }

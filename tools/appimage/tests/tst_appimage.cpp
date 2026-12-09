@@ -116,6 +116,8 @@ class TestAppImage : public QObject
         e.insert(QStringLiteral("TESSERA_APPIMAGE_HOST_ARCH"), QStringLiteral("aarch64"));
         e.insert(QStringLiteral("TESSERA_APPIMAGE_RUNTIME"), m_tmp.filePath(QStringLiteral("no-runtime")));
         e.insert(QStringLiteral("TESSERA_APPIMAGE_TOOL_PATH"), QStringLiteral("/usr/bin/tessera-appimage"));
+        e.insert(QStringLiteral("TESSERA_APPIMAGE_SYSTEM_ROOT"), m_home + QStringLiteral("/../system-") + QFileInfo(m_home).fileName()
+                                                                    + QStringLiteral("/usr/lib/tessera/appimages"));
         for (const QString &kv : env)
             e.insert(kv.section(QLatin1Char('='), 0, 0), kv.section(QLatin1Char('='), 1));
         p.setProcessEnvironment(e);
@@ -304,6 +306,69 @@ private Q_SLOTS:
         QVERIFY(r.err.contains("no launcher entry"));
         QVERIFY(QDir(m_home + QStringLiteral("/tessera/appimages")).entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty());
         QCOMPARE(tool({QStringLiteral("frobnicate")}).code, int(AppImageStore::Usage));
+    }
+
+    // A package preinstalls it (`install --system --destdir`): files under the destination with
+    // the final paths inside them, a plain launcher entry, found by run, not removable or listed.
+    void preinstallsIntoTheSystemRoot()
+    {
+        Spec spec;
+        const QString log = m_tmp.filePath(QStringLiteral("sysrun.log"));
+        spec.appRun = "#!/bin/sh\necho \"appdir=$APPDIR\" > '" + log.toUtf8() + "'\n";
+        const QString image = makeAppImage(spec);
+        const QString pkg = m_tmp.filePath(QStringLiteral("pkg%1").arg(m_n));
+        Run r = tool({QStringLiteral("install"), QStringLiteral("--system"), QStringLiteral("--destdir"), pkg,
+                      QStringLiteral("--name"), QStringLiteral("Music"), image, QStringLiteral("--json")},
+                     {QStringLiteral("TESSERA_APPIMAGE_SYSTEM_ROOT=/usr/lib/tessera/appimages")});
+        QVERIFY2(r.code == 0, r.err.constData());
+        const QJsonObject m = QJsonDocument::fromJson(r.out).object();
+        QCOMPARE(m.value(QStringLiteral("name")).toString(), QStringLiteral("Music"));
+        QVERIFY(m.value(QStringLiteral("system")).toBool());
+        const QString sys = QStringLiteral("/usr/lib/tessera/appimages/org.example.Tune");
+        QVERIFY(QFileInfo(pkg + sys + QStringLiteral("/app/AppRun")).isExecutable());
+        QCOMPARE(m.value(QStringLiteral("icon")).toString(), sys + QStringLiteral("/icon.png"));
+        const QByteArray desktop = read(pkg + QStringLiteral("/usr/share/applications/org.example.Tune.desktop"));
+        QVERIFY2(desktop.contains("Exec=/usr/bin/tessera-appimage run org.example.Tune %u\n"), desktop.constData());
+        QVERIFY(desktop.contains("\nName=Music\n") && !desktop.contains("Name[de]") && !desktop.contains("Name=Tune\n"));
+        QVERIFY(desktop.contains("Name=Shuffle All\n"));                      // actions keep their names
+        QVERIFY(desktop.contains("Icon=" + sys.toUtf8() + "/icon.png\n"));
+        QVERIFY(!desktop.contains("X-Tessera-AppImage"));                       // a built-in app to the shell
+        QVERIFY(!QFileInfo::exists(m_home + QStringLiteral("/applications")));
+
+        // On the phone: the package's files are at the system root.
+        const QString root = pkg + QStringLiteral("/usr/lib/tessera/appimages");
+        const QString env = QStringLiteral("TESSERA_APPIMAGE_SYSTEM_ROOT=") + root;
+        r = tool({QStringLiteral("run"), QStringLiteral("org.example.Tune")}, {env});
+        QVERIFY2(r.code == 0, r.err.constData());
+        QCOMPARE(read(log), "appdir=" + root.toUtf8() + "/org.example.Tune/app\n");
+        QCOMPARE(QJsonDocument::fromJson(tool({QStringLiteral("list"), QStringLiteral("--json")}, {env}).out).array().size(), 0);
+        r = tool({QStringLiteral("remove"), QStringLiteral("org.example.Tune")}, {env});
+        QCOMPARE(r.code, int(AppImageStore::Failed));
+        QCOMPARE(r.err, QByteArray("Music came with the phone and cannot be deleted.\n"));
+        QVERIFY(QFileInfo::exists(root + QStringLiteral("/org.example.Tune/app/AppRun")));
+
+        // In the sandbox the runtime's /usr covers the system root: the AppDir is mounted elsewhere.
+        const QString rt = m_tmp.filePath(QStringLiteral("sysruntime"));
+        QVERIFY(QDir().mkpath(rt + QStringLiteral("/usr/lib")) && QDir().mkpath(rt + QStringLiteral("/etc")));
+        r = tool({QStringLiteral("run"), QStringLiteral("--dry-run"), QStringLiteral("org.example.Tune")},
+                 {env, QStringLiteral("TESSERA_APPIMAGE_RUNTIME=") + rt});
+        QCOMPARE(r.code, 0);
+        const QString c = QString::fromUtf8(r.out).trimmed().split(QLatin1Char('\n')).join(QLatin1Char(' '));
+        QVERIFY2(c.contains(QStringLiteral("--ro-bind ") + root + QStringLiteral("/org.example.Tune/app /run/tessera-appimage/org.example.Tune")),
+                 qPrintable(c));
+        QVERIFY(c.endsWith(QStringLiteral(" /run/tessera-appimage/org.example.Tune/AppRun")));
+
+        // The user's own AppImage of the same id comes first, and only that one is removable.
+        r = tool({QStringLiteral("install"), image}, {env});
+        QVERIFY2(r.code == 0, r.err.constData());
+        r = tool({QStringLiteral("run"), QStringLiteral("--dry-run"), QStringLiteral("org.example.Tune")}, {env});
+        QVERIFY(r.out.contains(m_home.toUtf8() + "/tessera/appimages/org.example.Tune/app/AppRun"));
+        QCOMPARE(tool({QStringLiteral("remove"), QStringLiteral("org.example.Tune")}, {env}).code, 0);
+        QVERIFY(tool({QStringLiteral("run"), QStringLiteral("--dry-run"), QStringLiteral("org.example.Tune")}, {env})
+                    .out.contains(root.toUtf8()));
+
+        // --name and --destdir only go with --system.
+        QCOMPARE(tool({QStringLiteral("install"), QStringLiteral("--name"), QStringLiteral("X"), image}).code, int(AppImageStore::Usage));
     }
 
     void keepsClearOfOtherEntries()
