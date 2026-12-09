@@ -4,6 +4,15 @@ Changes to `modules/core`, `shell/` and `cmake/` that modules may adopt. Each
 request's outcome is recorded in `docs/core-requests/<module>.md` under
 "Core status".
 
+## Qt 6.12.1: JavaScript runs in the interpreter (core/qt-6.12.1-jit)
+
+- `modules/core/src/qtquirks.h`, `tessera::applyQtQuirks()`: called by the shell, tessera-qmltest
+  and tessera-shot before their QML engine (the Kit app host has the same rule). On Qt 6.12.1
+  exactly (the library loaded at run time) it sets `QV4_FORCE_INTERPRETER=1`: that release's V4
+  JIT miscompiles hot JS functions (lock screen swipe, OSD toast text, wallpaper tilt broke on
+  Alpine edge; all pass with the interpreter and on 6.12.0). Nothing changes on other versions.
+  Drop the rule once the distributions ship a fixed Qt.
+
 ## home pager: App Library backdrop follows the finger (homescreen/pager-catch)
 
 - `ShellState.appLibraryShown` (real, W: homescreen): how much of the App Library the home pager

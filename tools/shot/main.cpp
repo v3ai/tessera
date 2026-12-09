@@ -19,6 +19,8 @@
 #include <QTimer>
 #include <QtTest/QTest>
 
+#include "qtquirks.h"
+
 #include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
@@ -617,6 +619,7 @@ int main(int argc, char **argv)
     fprintf(stderr, "tessera-shot: backend %s\n", qPrintable(backend));
 
     g_prevHandler = qInstallMessageHandler(messageHandler);
+    tessera::applyQtQuirks();
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("tessera-shot"));
 

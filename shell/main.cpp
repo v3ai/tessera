@@ -28,6 +28,8 @@
 #include <QtWaylandCompositor/QWaylandSurface>
 
 #include "appmodel.h"
+#include "qtquirks.h"
+#include "qtquirks.h"
 #include "livesettings.h"
 #include "appprewarmer.h"
 #include "appsuspender.h"
@@ -258,6 +260,8 @@ int main(int argc, char *argv[])
     // Single threaded still: a later zone change then replaces this TZ entry in place.
     TimeZoneWatcher::primeEnvironment();
     // Environment that must exist before QGuiApplication.
+    tessera::applyQtQuirks();      // children (apps, the prewarmed host) inherit it
+    tessera::applyQtQuirks();      // children (apps, the prewarmed host) inherit it
     if (hasArg(argc, argv, "--mock"))
         qputenv("TESSERA_MOCK", "1");
     const QByteArray qpa = qgetenv("QT_QPA_PLATFORM");

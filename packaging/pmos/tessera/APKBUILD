@@ -211,6 +211,10 @@ build() {
 #                      not reproducible on the x86_64 host (Qt 6.10). Run
 #                      separately for its diagnostics without failing the build
 #                      until it is fixed (issue #32).
+#   Qt 6.12.1          Its V4 JIT miscompiles hot JS functions (lock screen,
+#                      OSD, wallpaper tests failed); tessera-qmltest, like the
+#                      shell, runs JS in the interpreter on that release
+#                      (modules/core/src/qtquirks.h).
 #   LANG=en_US.UTF-8   Avoids "Fontconfig warning: ignoring UTF-8: not a valid
 #                      region tag" from C.UTF-8. Name sorting no longer depends
 #                      on it (KitCollation).

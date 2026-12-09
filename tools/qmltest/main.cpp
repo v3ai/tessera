@@ -14,6 +14,8 @@
 #include <cstdio>
 
 #include "hardwarekeys.h"
+#include "qtquirks.h"
+#include "qtquirks.h"
 #include "velocitytracker.h"
 
 namespace {
@@ -106,6 +108,8 @@ int main(int argc, char **argv)
         if (qEnvironmentVariableIsEmpty(k))
             qputenv(k, v);
     };
+    tessera::applyQtQuirks();     // as on the phone
+    tessera::applyQtQuirks();     // as on the phone
     setDefault("QT_QPA_PLATFORM", "offscreen");
     setDefault("TESSERA_MOCK", "1");
     setDefault("TESSERA_EPHEMERAL", "1");

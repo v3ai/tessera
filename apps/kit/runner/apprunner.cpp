@@ -413,6 +413,15 @@ void setDefaultEnv(const char *k, const QByteArray &v)
         qputenv(k, v);
 }
 
+// Qt 6.12.1 only: its V4 JIT miscompiles hot JS functions; run them in the interpreter. The same
+// rule as the shell's (modules/core/src/qtquirks.h, which has the details); a host the shell
+// starts inherits it, this covers one started on its own.
+void applyQtQuirks()
+{
+    if (qstrcmp(qVersion(), "6.12.1") == 0)
+        setDefaultEnv("QV4_FORCE_INTERPRETER", "1");
+}
+
 QObject *findByName(QObject *root, const QString &name)
 {
     if (!root)
@@ -738,6 +747,7 @@ int runApp(int argc, char **argv, const AppInfo &info)
     // e.g. the offscreen nested compositor. The shell does not forward QT_QUICK_BACKEND.
     if (qEnvironmentVariableIntValue("TESSERA_APP_SOFTWARE") > 0)
         setDefaultEnv("QT_QUICK_BACKEND", "software");
+    applyQtQuirks();
 
     double marks[3] = {0, 0, 0};
     QGuiApplication app(argc, argv);
@@ -983,6 +993,7 @@ int runHost(int argc, char **argv)
         setDefaultEnv("QSG_RENDER_LOOP", "basic");
     if (qEnvironmentVariableIntValue("TESSERA_APP_SOFTWARE") > 0)
         setDefaultEnv("QT_QUICK_BACKEND", "software");
+    applyQtQuirks();
 
     // The kernel's argument area (contiguous), rewritten when the host becomes an app; the
     // launcher pads the command line so that it is large enough.
