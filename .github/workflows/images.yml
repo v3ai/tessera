@@ -264,6 +264,7 @@ jobs:
       contents: read
       pages: write
       id-token: write
+      actions: read
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -289,5 +290,19 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+      # deploy-pages looks the artifact up once, right away; in a run with two dozen image
+      # artifacts the fresh one was not listed yet ("No artifacts named github-pages", v0.7.5,
+      # twice in three attempts). Wait until the run lists it.
+      - name: Wait until the run lists the Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 30); do
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages&per_page=100" \
+                  -q '[.artifacts[] | select(.expired | not)] | length')
+            [ "${n:-0}" -ge 1 ] && { echo "listed after $((i * 10 - 10)) s"; sleep 10; exit 0; }
+            sleep 10
+          done
+          echo "::warning::the Pages artifact is still not listed after 5 min; deploying anyway"
       - id: deploy
         uses: actions/deploy-pages@v4
