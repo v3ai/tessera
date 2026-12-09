@@ -53,7 +53,7 @@ Library only (`HomeLayoutModel.reconcile`), all from Settings > Home Screen with
 
 Reads: locked, appVisible, foregroundAppId, editMode, homePage, folderOpen, appLibraryOpen, searchProgress, reduceMotion
 
-Writes: launchOrigin, launchingAppId (before AppModel.launch); editMode, homePage, folderOpen; appLibraryOpen (swipe past last page); searchOpen/searchProgress (pull down on the grid); never write `Wallpaper.dim`/`zoom` or `Backdrops.wallpaper.*`: write your own ShellState properties and the wallpaper reacts
+Writes: launchOrigin, launchingAppId (before AppModel.launch); editMode, homePage, folderOpen; appLibraryOpen (swipe past last page), appLibraryShown (how much of the App Library the pager shows, 0..1); searchOpen/searchProgress (pull down on the grid); never write `Wallpaper.dim`/`zoom` or `Backdrops.wallpaper.*`: write your own ShellState properties and the wallpaper reacts
 
 Rules: write only the properties listed here; anything else -> core-request. Progress values (`*Progress`) are 0..1 while a finger drags and are reset to 0 on release; the matching `*Open` bool is the settled state.
 

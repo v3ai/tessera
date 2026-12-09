@@ -673,6 +673,14 @@ Item {
                 return ""
             }
 
+            // The end of every stroke, on the App Library too, also one that never crossed pagerDrag's
+            // threshold (its centroid is not reset then): a passive grab sees every release. A caught
+            // pager lifted without a swipe settles here.
+            PointHandler {
+                id: strokeH
+                target: null
+                onActiveChanged: if (!active) stage.strokeEnd()
+            }
             TapHandler {
                 id: tapH
                 longPressThreshold: 0.5
@@ -686,7 +694,7 @@ Item {
                         root.pressKey = ""
                         holdTimer.stop()
                         stage.armedKey = ""
-                        stage.strokeOpen = false     // (pagerDrag's reset clears it too, and releases a caught pager)
+                        stage.strokeEnd()            // (strokeH ends every stroke too; a second call does nothing)
                         // picked up by holding still after the menu, released without moving: drop
                         if (root.dragKey !== "" && stage.dragMode === "" && !root.externalDrag && !folderView.dragOutActive)
                             root.endItemDrag()
@@ -807,6 +815,7 @@ Item {
                 // the other handler already started this stroke
                 if (strokeOpen && Math.abs(p.x - pressPoint.x) < 0.5 && Math.abs(p.y - pressPoint.y) < 0.5) return
                 strokeOpen = true
+                if (dragMode === "pager" && !dragH.active) dragMode = ""   // a lost stroke's catch
                 ignorePress = root.overlayUp || root.systemOverlayUp
                 caught = false
                 moved = false

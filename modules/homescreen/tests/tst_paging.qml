@@ -201,26 +201,36 @@ Item {
                         if (touch) seq.press(0, root, x0, 420).commit()
                         else mousePress(root, x0, 420)
                         const n = 10
+                        const step = d / n / root.width
+                        let from = NaN              // finger travel (pt) where the page started to move
                         for (let i = 1; i <= n; ++i) {
                             const x = x0 + dir * d * i / n
                             if (touch) seq.move(0, root, x, 420).commit()
                             else mouseMove(root, x, 420)
                             wait(stepMs)
-                            // 1:1 once past the drag threshold: the page moved exactly as far as
-                            // the finger, measured from where it crossed the threshold (the first
-                            // move here: no jump at the start, motion spec 3.1; touch moves arrive
-                            // with the next frame)
-                            const want = middle - dir * d * (i - 1) / n / root.width
-                            if (i >= 3)
-                                tryVerify(() => Math.abs(home.pagePosition - want) < 0.002, 500 * Session.timeoutScale,
-                                          "1:1 at " + dir * d * i / n + " pt: " + home.pagePosition + " vs " + want)
+                            if (i < 3) continue
+                            if (isNaN(from)) {
+                                // the page moves once past the drag threshold, from where the finger
+                                // was then: no jump at the start (motion spec 3.1), so it is at most
+                                // two moves behind (touch moves arrive with the next frame)
+                                tryVerify(() => Math.abs(home.pagePosition - middle) > step / 2, 500 * Session.timeoutScale,
+                                          "the page follows the drag")
+                                wait(2 * stepMs)
+                                from = d * i / n - Math.abs(home.pagePosition - middle) * root.width
+                                verify(from >= d / n - 0.5 && from <= 2 * d / n + 0.5,
+                                       "the page started where the finger crossed the threshold, not before (a jump): " + from + " pt")
+                            }
+                            // then 1:1: the page moved exactly as far as the finger since then
+                            const want = middle - dir * (d * i / n - from) / root.width
+                            tryVerify(() => Math.abs(home.pagePosition - want) < 0.002, 500 * Session.timeoutScale,
+                                      "1:1 at " + dir * d * i / n + " pt: " + home.pagePosition + " vs " + want)
                         }
                         wait(160)                       // rested: no flick
                         if (touch) seq.release(0, root, x0 + dir * d, 420).commit()
                         else mouseRelease(root, x0 + dir * d, 420)
                         settle()
-                        // the page travelled d minus the first move
-                        const want = d * (n - 1) / n > root.width / 2 ? middle - dir : middle
+                        // the page travelled d minus where it started
+                        const want = d - from > root.width / 2 ? middle - dir : middle
                         compare(Math.round(home.pagePosition), want,
                                 (touch ? "touch" : "mouse") + " drag " + dir * d + " pt")
                     }
