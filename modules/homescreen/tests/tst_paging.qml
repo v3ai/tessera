@@ -16,6 +16,7 @@ Item {
 
     Rectangle { anchors.fill: parent; color: "#5a4fa0" }
     HomeScreen { id: home; anchors.fill: parent }
+    SignalSpy { id: launchSpy; target: home; signalName: "launchRequested" }
 
     TestCase {
         id: tc
@@ -26,6 +27,7 @@ Item {
         readonly property int middle: 1
 
         function init() {
+            launchSpy.clear()
             ShellState.reset()
             home.layoutModel.load()
             // two 4x4 widgets push the icons onto a second and third page
@@ -205,9 +207,10 @@ Item {
                             else mouseMove(root, x, 420)
                             wait(stepMs)
                             // 1:1 once past the drag threshold: the page moved exactly as far as
-                            // the finger, measured from where it pressed (touch moves arrive with
-                            // the next frame)
-                            const want = middle - dir * d * i / n / root.width
+                            // the finger, measured from where it crossed the threshold (the first
+                            // move here: no jump at the start, motion spec 3.1; touch moves arrive
+                            // with the next frame)
+                            const want = middle - dir * d * (i - 1) / n / root.width
                             if (i >= 3)
                                 tryVerify(() => Math.abs(home.pagePosition - want) < 0.002, 500 * Session.timeoutScale,
                                           "1:1 at " + dir * d * i / n + " pt: " + home.pagePosition + " vs " + want)
@@ -216,7 +219,8 @@ Item {
                         if (touch) seq.release(0, root, x0 + dir * d, 420).commit()
                         else mouseRelease(root, x0 + dir * d, 420)
                         settle()
-                        const want = d > root.width / 2 ? middle - dir : middle
+                        // the page travelled d minus the first move
+                        const want = d * (n - 1) / n > root.width / 2 ? middle - dir : middle
                         compare(Math.round(home.pagePosition), want,
                                 (touch ? "touch" : "mouse") + " drag " + dir * d + " pt")
                     }
@@ -237,6 +241,98 @@ Item {
                 verify(Math.abs(v) < 12, "without overshoot, got " + v)
                 settle()
                 compare(home.pagePosition, middle - dir)
+            }
+        }
+
+        // ------------------------------------------------------------ catching the strip
+        // A touch on a page that is still moving catches it (motion spec 3.4, 3.5): it stops on
+        // that frame where it is and follows the finger from the very first move (no 10 pt slop,
+        // no jump); lifted without a swipe it launches nothing.
+        function test_caughtPagerFollowsAtOnce() {
+            needsRealTime()
+            for (const dir of [-1, 1]) {
+                home.goToPage(middle, true)
+                settle()
+                stroke(dir < 0 ? 300 : 93, 420, dir * 40, 0, 48, true)     // a flick: the settle runs
+                verify(home.pageAnimating, "the settle runs")
+                const seq = touchEvent(root)
+                seq.press(0, root, 196, 420).commit()
+                verify(!home.pageAnimating, "caught: the spring stopped")
+                const caught = home.pagePosition
+                verify(Math.abs(caught - middle) > 0.02, "caught between two pages: " + caught)
+                for (const step of [2, 5, 9]) {                           // all under the slop
+                    seq.move(0, root, 196 + dir * step, 420).commit()
+                    tryVerify(() => Math.abs(home.pagePosition - (caught - dir * step / root.width)) < 0.0005,
+                              500 * Session.timeoutScale, "follows " + step + " pt at once: " + home.pagePosition)
+                }
+                wait(120)                                                 // rested: no flick
+                seq.release(0, root, 196 + dir * 9, 420).commit()
+                settle()
+                compare(launchSpy.count, 0, "a stop tap launches nothing")
+            }
+        }
+        // A caught strip stays in the hand: a stroke that then bends downwards (a thumb's arc)
+        // pages, it does not pull search down, and the strip never stays between two pages
+        // (settle() checks that it comes to rest on one).
+        function test_caughtStrokeIsNeverVertical() {
+            needsRealTime()
+            for (const dir of [-1, 1]) {
+                home.goToPage(middle, true)
+                settle()
+                stroke(dir < 0 ? 300 : 93, 420, dir * 40, 0, 48, true)
+                verify(home.pageAnimating, "the settle runs")
+                const seq = touchEvent(root)
+                seq.press(0, root, 196, 300).commit()
+                for (let i = 1; i <= 8; ++i) {          // 4 pt sideways and 12 pt down per move
+                    wait(stepMs)
+                    seq.move(0, root, 196 + dir * 4 * i, 300 + 12 * i).commit()
+                }
+                wait(120)
+                seq.release(0, root, 196 + dir * 32, 396).commit()
+                verify(!ShellState.searchOpen, "a caught stroke does not open search")
+                compare(ShellState.searchProgress, 0)
+                settle()
+                compare(launchSpy.count, 0)
+            }
+        }
+        // The App Library side is the same strip: a touch on the library while it still slides in
+        // stops it under the finger, and that stop tap opens nothing.
+        function test_catchOnTheLibraryStopsItAndOpensNothing() {
+            needsRealTime()
+            const lib = home.layoutModel.pageCount, last = lib - 1
+            const library = findChild(home, "appLibraryPage")
+            home.goToPage(last, true)
+            settle()
+            stroke(300, 420, -40, 0, 48, true)                            // into the library
+            verify(home.pageAnimating, "the settle runs")
+            const seq = touchEvent(root)
+            seq.press(0, root, 385, 200).commit()                          // on the library's edge
+            const caught = home.pagePosition
+            verify(caught > last + 0.02, "the library was on screen: " + caught)
+            wait(80)
+            verify(Math.abs(home.pagePosition - caught) < 0.001, "stopped under the finger: " + home.pagePosition)
+            seq.release(0, root, 385, 200).commit()
+            settle()
+            wait(50)
+            compare(launchSpy.count, 0, "a stop tap on the library launches nothing")
+            verify(!library.searching, "and does not start a search")
+        }
+        // Back and forth as fast as you like: strokes that reverse each other 30-60 ms apart, each
+        // one catching the settle of the one before, are never lost, and the strip ends at rest on
+        // the page the last one went to.
+        function test_rapidReversalsAlwaysSettle() {
+            needsRealTime()
+            for (const gap of [30, 60]) {
+                home.goToPage(middle, true)
+                settle()
+                for (let k = 0; k < 6; ++k) {
+                    const dir = k % 2 === 0 ? -1 : 1                       // next, prev, next, ...
+                    stroke(196 - dir * 20, 420, dir * 40, 0, 48, true)
+                    wait(gap)
+                }
+                settle()
+                compare(Math.round(home.pagePosition), middle, gap + " ms apart: next and prev in turn end where they began")
+                compare(launchSpy.count, 0)
             }
         }
 

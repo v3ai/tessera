@@ -234,7 +234,7 @@ Item {
         const lib = p === pageCount && !editing
         if (ShellState.appLibraryOpen !== lib) ShellState.appLibraryOpen = lib
         if (ShellState.reduceMotion || instant) pos.snapTo(p)
-        else if (velocity !== undefined) pos.animateTo(p, settleVelocity(p, velocity))
+        else if (velocity !== undefined) pos.animateTo(p, rules.settleVelocity(p, pos.value, velocity))
         else pos.animateTo(p)
     }
     // Pages/s of the pager (+ towards the next page); for tests and tools.
@@ -250,26 +250,22 @@ Item {
     readonly property real flickVelocity: 250
     readonly property real pagerSlop: 10          // pt the finger moves before a stroke pages
     readonly property real flickTravel: 10
-    function releaseTarget(start: real, p: real, v: real, dx: real, dy: real, from: var): real {
-        const base = from === undefined ? Math.round(start) : from
-        const movedPt = (p - start) * width                  // + = towards the next page
-        const vPt = v * width
-        const sideways = Math.abs(dx) * 2 >= Math.abs(dy)    // within ~63 deg of horizontal
-        let t
-        if (sideways && Math.abs(vPt) >= flickVelocity && movedPt * Math.sign(vPt) >= flickTravel)
-            t = base + (vPt > 0 ? 1 : -1)
-        else {
-            const d = Motion.project(p, v, 0.998) - base
-            t = base + Math.sign(d) * Math.round(Math.abs(d))   // no tie bias towards either side
-        }
-        return Motion.clamp(t, base - 1, base + 1)
+    // How much of the App Library is on screen, for the wallpaper: its dim and blur follow the
+    // finger like the rest of the strip instead of springing in after the release.
+    Binding {
+        target: ShellState
+        property: "appLibraryShown"
+        value: root.editing ? 0 : Motion.clamp(pos.value - (root.pageCount - 1), 0, 1)
     }
-    // Velocity handed to the settle spring: the finger's, but no faster than the critically damped
-    // spring can absorb without overshooting the page (|v| <= omega * distance).
-    function settleVelocity(t: real, v: real): real {
-        const omega = 2 * Math.PI / pagerSpring.response
-        const cap = omega * Math.abs(t - pos.value)
-        return Motion.clamp(v, -cap, cap)
+    // The release rule, the rubber band and the finger -> strip mapping (C++, PagerRules).
+    PagerRules {
+        id: rules
+        pageWidth: root.width
+        minPage: root.editing ? 0 : -1
+        maxPage: root.editing ? root.pageCount - 1 : root.pageCount
+        flickVelocity: root.flickVelocity
+        flickTravel: root.flickTravel
+        springResponse: root.pagerSpring.response
     }
     function dismissTransient(): void {
         menu.open = false
@@ -526,7 +522,9 @@ Item {
                 x: (-1 - pos.value) * root.width
                 width: root.width
                 height: root.height
-                visible: pos.value < -0.001
+                // Drawn once ahead of time with the library (libraryWarming), one page off screen,
+                // so the first frame of a swipe towards it has nothing left to build.
+                visible: pos.value < -0.001 || root.libraryWarming
             }
             AppLibrary {
                 id: library
@@ -637,7 +635,9 @@ Item {
             // the pager claims the stroke only by sideways travel (axis lock), see dragH.
             property bool libraryTouch: false
             property bool fingerTracking: false   // a finger is down (pagerDrag's centroid)
-            property bool caught: false
+            property bool caught: false       // this stroke caught the pager moving (strokeStart)
+            property bool strokeOpen: false   // strokeStart ran for the finger that is down
+            property point trackFrom: Qt.point(0, 0)   // finger travel the pager's offset is measured from
             property bool moved: false
             property string armedKey: ""
             property string dragMode: ""      // "", "pager", "search", "item", "scrub", "stack", "today"
@@ -678,23 +678,15 @@ Item {
                 longPressThreshold: 0.5
                 onPressedChanged: {
                     if (pressed) {
-                        stage.ignorePress = root.overlayUp || root.systemOverlayUp
-                        stage.caught = false
-                        stage.moved = false
-                        stage.armedKey = ""
-                        stage.pressPoint = point.position
+                        stage.strokeStart(point.position)
                         if (stage.ignorePress) return
-                        if (root.pagerMoving) {    // catch a page that is still moving
-                            pos.stop()
-                            stage.caught = true
-                        }
                         const r = stage.regionAt(point.position)
                         root.pressKey = r !== "" ? r : (stage.caught ? "" : root.hit(point.position))
                     } else {
                         root.pressKey = ""
                         holdTimer.stop()
                         stage.armedKey = ""
-                        if (stage.caught && stage.dragMode === "") root.settleNearest()
+                        stage.strokeOpen = false     // (pagerDrag's reset clears it too, and releases a caught pager)
                         // picked up by holding still after the menu, released without moving: drop
                         if (root.dragKey !== "" && stage.dragMode === "" && !root.externalDrag && !folderView.dragOutActive)
                             root.endItemDrag()
@@ -702,7 +694,7 @@ Item {
                 }
                 onTapped: (point) => {
                     if (stage.ignorePress) return
-                    if (stage.caught) { stage.caught = false; root.settleNearest(); return }
+                    if (stage.caught) return     // a stop tap: it launches nothing (motion spec 3.4)
                     root.handleTap(point.position)
                 }
                 onLongPressed: {
@@ -731,6 +723,7 @@ Item {
                 onCentroidChanged: {
                     if (centroid.id < 0) {
                         stage.fingerTracking = false
+                        stage.strokeEnd()
                         library.scrollLocked = false
                         return
                     }
@@ -738,9 +731,17 @@ Item {
                         stage.fingerTracking = true
                         fingerV.reset()
                         fingerVY.reset()
-                        stage.libraryTouch = !root.editing && pos.value > root.pageCount - 0.5
+                        fingerPos.reset()
+                        stage.strokeStart(centroid.pressPosition)
                     }
                     stage.sample(centroid.position)
+                    // The pager follows the finger here, once per delivered move: from the press on
+                    // when it was caught moving, from the slop on otherwise (dragBegan).
+                    if (stage.dragMode === "pager") {
+                        const f = fingerPos.resampled(), last = fingerPos.latest()
+                        stage.pagerFinger = Qt.point(last.x - stage.pressPoint.x, last.y - stage.pressPoint.y)
+                        pos.snapTo(rules.follow(stage.pageStart, f.x - stage.pressPoint.x, stage.trackFrom.x))
+                    }
                     // Dominant axis on the App Library: a list that caught the finger (a press on a
                     // list still gliding keeps it) or won a tie at the threshold lets go once the
                     // stroke is more sideways than vertical, so the pager can take it.
@@ -755,7 +756,7 @@ Item {
                     if (active) stage.dragBegan(centroid.pressPosition, centroid.position)
                     else stage.dragEnded()
                 }
-                onTranslationChanged: if (active) stage.dragMoved(translation, centroid.position)
+                onTranslationChanged: if (active && stage.dragMode !== "pager") stage.dragMoved(translation, centroid.position)
             }
             // Finger velocity of the stroke from the press on (pt/s; motion spec 2.4 rules, the same
             // settings as EdgeSwipeArea: event time, 4 pt roll-off, sparse-report window). Touch moves
@@ -779,14 +780,74 @@ Item {
                 minSamples: 3
                 axis: VelocityTracker.YAxis
             }
+            // The finger position the pager follows: the touch reports read a few ms before the frame
+            // (TouchResampler, as the edge gestures do), so pages move evenly although the panel's
+            // reports don't line up with the frames. Off in mock mode and tests (newest report).
+            TouchResampler {
+                id: fingerPos
+                enabled: Theme.edge.resample
+                offsetMs: Theme.edge.resampleOffsetMs
+                maxExtrapolationMs: Theme.edge.resampleMaxExtrapolationMs
+            }
             function sample(p: var): void {
                 fingerV.addSample(p.x, p.y)
                 fingerVY.addSample(p.x, p.y)
+                fingerPos.addSample(p.x, p.y)
             }
             // Vertical finger velocity at release (pt/s, down positive); 0 when it rested 80 ms.
             function releaseVelocity(): var { return fingerVY.releaseVelocity().y }
 
+            // The start of a stroke, from whichever handler sees the press first: tapH does not see
+            // presses on the App Library (its icons and lists accept them), pagerDrag sees them all.
+            // A pager that is still moving is caught (motion spec 3.4, 3.5): it stops on this frame
+            // exactly where it is, and the stroke belongs to the pager from the press on. It follows
+            // the finger from the first move, without the slop and without asking whether the stroke
+            // is vertical (search, a widget stack, the Today scroll): the sheet is in the hand.
+            function strokeStart(p: var): void {
+                // the other handler already started this stroke
+                if (strokeOpen && Math.abs(p.x - pressPoint.x) < 0.5 && Math.abs(p.y - pressPoint.y) < 0.5) return
+                strokeOpen = true
+                ignorePress = root.overlayUp || root.systemOverlayUp
+                caught = false
+                moved = false
+                armedKey = ""
+                pressPoint = p
+                libraryTouch = !root.editing && pos.value > root.pageCount - 0.5
+                library.stopTap = false
+                if (ignorePress) return
+                if (root.pagerMoving && root.dragKey === "" && !menu.open) {
+                    pos.stop()
+                    caught = true
+                    dragMode = "pager"
+                    pageStart = rules.unbanded(pos.value)
+                    pageFrom = root.targetPage
+                    trackFrom = Qt.point(0, 0)
+                    pagerFinger = Qt.point(0, 0)
+                    library.stopTap = true      // a press on the sliding library opens nothing either
+                    if (libraryTouch) library.scrollLocked = true
+                }
+            }
+            // The end of every stroke (pagerDrag's centroid reset). A caught pager that never passed
+            // the slop is released here (pagerDrag never became active, so dragEnded does not run).
+            function strokeEnd(): void {
+                strokeOpen = false
+                if (dragMode === "pager" && !dragH.active) {
+                    dragMode = ""
+                    library.scrollLocked = false
+                    const v = -fingerV.releaseVelocity().x / root.width   // pages/s; 0 if it rested 80 ms
+                    root.settlePage(rules.releaseTarget(pageStart, pos.value, v, pagerFinger.x, pagerFinger.y, pageFrom), false, v)
+                } else if (dragMode === "" && !dragH.active && !pos.running && root.dragKey === ""
+                           && Math.abs(pos.value - Math.round(pos.value)) > 0.0005) {
+                    root.settleNearest()       // never leave the pages between two pages
+                }
+            }
             function dragBegan(press: var, cur: var): void {
+                if (caught && dragMode === "pager") {     // caught: already the pager's since the press
+                    root.pressKey = ""
+                    holdTimer.stop()
+                    if (libraryTouch) library.scrollLocked = true
+                    return
+                }
                 dragMode = ""
                 if (ignorePress) return
                 root.pressKey = ""
@@ -845,22 +906,20 @@ Item {
                 // Everything else pages, including a stroke that starts steeply upwards: a thumb's
                 // arc often does, and nothing else on a page wants it (it used to be dropped).
                 dragMode = "pager"
-                pageStart = pos.value
-                pageFrom = caught || pos.running ? root.targetPage : Math.round(pos.value)
-                pagerFinger = Qt.point(dx, dy)
+                // a stroke that starts while the last settle runs counts from where that one goes
+                pageFrom = pos.running ? root.targetPage : Math.round(pos.value)
                 pos.stop()
+                pageStart = rules.unbanded(pos.value)
+                pagerFinger = Qt.point(dx, dy)
+                // no jump at the start (motion spec 3.1): the page moves from where the finger
+                // crossed the slop, so its offset is measured from there
+                const f = fingerPos.resampled()
+                trackFrom = Qt.point(f.x - pressPoint.x, f.y - pressPoint.y)
                 // the library's lists drop whatever drag they began: the pager has the finger now
                 if (libraryTouch) library.scrollLocked = true
             }
             function dragMoved(tr: var, cur: var): void {
-                if (dragMode === "pager") {
-                    let raw = pageStart - tr.x / root.width
-                    const lo = root.minPage(), hi = root.maxPage()
-                    if (raw < lo) raw = lo - Motion.rubberBand((lo - raw) * root.width, root.width, 0.55) / root.width
-                    else if (raw > hi) raw = hi + Motion.rubberBand((raw - hi) * root.width, root.width, 0.55) / root.width
-                    pos.snapTo(raw)
-                    pagerFinger = Qt.point(tr.x, tr.y)
-                } else if (dragMode === "search") {
+                if (dragMode === "search") {
                     const p = Motion.clamp(tr.y / root.searchTravel, 0, 1)
                     ShellState.searchProgress = p
                     const past = p > 0.5
@@ -886,7 +945,7 @@ Item {
                 library.scrollLocked = false
                 if (mode === "pager") {
                     const v = -fingerV.releaseVelocity().x / root.width   // pages/s; 0 if it rested 80 ms
-                    root.settlePage(root.releaseTarget(pageStart, pos.value, v, pagerFinger.x, pagerFinger.y, pageFrom), false, v)
+                    root.settlePage(rules.releaseTarget(pageStart, pos.value, v, pagerFinger.x, pagerFinger.y, pageFrom), false, v)
                 } else if (mode === "search") {
                     const v = releaseVelocity() / root.searchTravel     // progress/s
                     const p = ShellState.searchProgress
@@ -901,7 +960,6 @@ Item {
                 } else if (mode === "today") {
                     today.scrollEnd(releaseVelocity())
                 }
-                if (caught && mode === "") root.settleNearest()
             }
         }
 

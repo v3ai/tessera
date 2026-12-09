@@ -199,6 +199,39 @@ Item {
             }
         }
 
+        // The hand-off from the finger to the spring keeps the page moving: the first frame after
+        // the release moves it on in the swipe's direction (no held frame, no step back). Logged:
+        // the time from the release to that frame and its step, to compare on the phone.
+        function test_releaseHandOffKeepsMoving() {
+            needsRealTime()
+            for (const dir of [-1, 1]) {
+                home.goToPage(middle, true)
+                settle()
+                const x0 = dir < 0 ? 300 : 93
+                const n = 8
+                const seq = touchEvent(root)
+                seq.press(0, root, x0, 420).commit()
+                for (let i = 1; i <= n; ++i) {
+                    wait(stepMs)
+                    seq.move(0, root, x0 + dir * 60 * i / n, 420).commit()
+                }
+                wait(stepMs)
+                const atRelease = home.pagePosition
+                startRecording()
+                seq.release(0, root, x0 + dir * 60, 420).commit()
+                tryVerify(() => trace.some(t => Math.abs(t[1] - atRelease) > 1e-6), 1000 * Session.timeoutScale,
+                          "the spring moves the page after the release")
+                const first = trace.find(t => Math.abs(t[1] - atRelease) > 1e-6)
+                recording = false
+                console.log("pagingspeed release hand-off", dir < 0 ? "next" : "prev", "| first move",
+                            first[0], "ms after the release, step", ((first[1] - atRelease) * root.width).toFixed(2), "pt")
+                verify(-dir * (first[1] - atRelease) > 0, "the first step after the release goes on, got "
+                       + (first[1] - atRelease) * root.width + " pt")
+                settle()
+                compare(Math.round(home.pagePosition), middle - dir)
+            }
+        }
+
         // Reduce motion: the release jumps to the page.
         function test_reduceMotionJumps() {
             ShellState.reduceMotion = true

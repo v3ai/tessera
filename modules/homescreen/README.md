@@ -81,8 +81,14 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
   appended, uninstalled apps dropped, apps removed by the user stay hidden (App Library only).
 - **Performance**: all grid items live in one page layer that scrolls with the pager; items on pages that are not on screen
   are culled; the dock is its own layer.
-- **Pager**: one spring over Today (-1), pages, App Library (n). 1:1 finger tracking, rubber band at the ends, a moving page
-  is caught by a new touch. The release rule is the same mirrored for both directions: a flick of 250 pt/s or more that
+- **Pager**: one spring over Today (-1), pages, App Library (n), moved like one sheet. 1:1 finger tracking from where the
+  finger crossed the 10 pt slop (no jump at the start), rubber band at the ends. A touch on a moving strip catches it
+  (`stage.strokeStart`, from whichever handler sees the press, so the App Library side too): it stops on that frame
+  where it is, follows the finger from the first move (no slop, and no vertical gesture can claim the stroke), and a
+  lift without a swipe is a stop tap that opens nothing (`AppLibrary.stopTap` on the library) and settles through the
+  release rule. A strip caught past an end continues along the rubber-band curve. The finger position is resampled
+  to the frame (`TouchResampler`, `Theme.edge.resample`, as the edge gestures). The arithmetic is C++ (`PagerRules`,
+  tests `tst_pagerrules`). The release rule is the same mirrored for both directions: a flick of 250 pt/s or more that
   moved 10 pt its way goes one page that way; slower strokes go where the projection rests (half a page either way); at
   most one page per swipe. The finger velocity is sampled from the press on (touch moves arrive once per frame, so a quick
   flick may cross the drag threshold only on its last frame) and handed to the settle spring; it is read from the pager's
@@ -91,10 +97,11 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
   upwards (a thumb's arc). On the App Library the pager locks to the dominant axis: only sideways travel counts towards
   its threshold, a vertical stroke scrolls the library, and once a stroke is more sideways than vertical the library's
   lists let go (`AppLibrary.scrollLocked`) so they cannot keep a drag the pager took. Dock and page control fade and
-  slide away towards Today and the App Library.
+  slide away towards Today and the App Library. The wallpaper's App Library dim and blur follow the strip
+  (`ShellState.appLibraryShown`) instead of springing in on `appLibraryOpen` after the release.
   The App Library is hidden until the pager reaches it, but nothing is left to build on the first frame of a swipe
   towards it: its glass stays ready (`AppLibrary.keepReady`) and the page is drawn once ahead of time, one page width
-  off screen, whenever the home screen rests with cards that were not drawn yet (`libraryWarmed`; reset by `AppLibrary.cardSetChanged`, not by a reorder after a launch; never while a finger
+  off screen (the Today page with it), whenever the home screen rests with cards that were not drawn yet (`libraryWarmed`; reset by `AppLibrary.cardSetChanged`, not by a reorder after a launch; never while a finger
   is down or a spring runs). On the phone that first frame used to outlast a light flick, which was then released with
   no velocity and sprang back: the swipe into the library was the hard one.
 - **Page control**: one capsule with two faces. "Search" when idle (tap opens search); dots while the pager moves, while a
