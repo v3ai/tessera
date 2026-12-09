@@ -63,6 +63,16 @@ Last updated 2026-12-09.
   - Need: which search bar (pull-down search, App Library, the Search pill above the dock),
     what was done just before, ideally a screenshot or screen recording.
 
+## To check on the phone
+
+- [ ] **Music (v3ai/music)**: starts (GTK/Flutter in the Debian runtime), plays, keeps playing with
+  the screen off, shows on the lock screen and in Control Center (its own MPRIS), "play music" by
+  voice opens it. Test image: the `image-fairphone-fp4` artifact of images run 48423604001
+  (branch `apps/music-appimage`), or `sudo apk upgrade` after the next release.
+  - Follow-ups: v3ai/music has no LICENSE file (the package says `license="custom"`); bump
+    `pkgver` + sha512 in `packaging/pmos/tessera-app-music/APKBUILD` for each music release
+    (could be automated); songs in `~/Music` have no player any more.
+
 ## Open questions
 
 - [ ] The lock screen's own 10 s blank (`PowerController.lockedTimeoutMs`) is unchanged by the
@@ -166,5 +176,9 @@ Last updated 2026-12-09.
   - Qt 6.12.1 JIT workaround (PR #49).
   - Release repo deploy waits until the run lists its Pages artifact (`ef0b88d`): the 0.7.5
     deploy failed three times on "No artifacts named github-pages" before it went through.
+- 2026-12-09: Music is v3ai/music, preinstalled from its arm64 AppImage (PR #51, on main): the
+  package `tessera-app-music` 1.4.23 replaces the built-in app of the same package name;
+  `tessera-appimage install --system` adds preinstalled AppImages (no Delete App). The arm64
+  package build and the FP4 image passed (images run 48423604001).
 - 2026-12-09: screen turns off after 2 min by default instead of 30 s (PR #50, on main).
 - 2026-12-09: this list (`TODO.md`).
