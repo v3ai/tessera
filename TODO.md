@@ -63,28 +63,10 @@ Last updated 2026-12-09.
   - Need: which search bar (pull-down search, App Library, the Search pill above the dock),
     what was done just before, ideally a screenshot or screen recording.
 
-## In progress
+## Open questions
 
-- [ ] **Music = v3ai/music** (PR #51, branch `apps/music-appimage`): the built-in Music app
-  (`apps/music`) is replaced by https://github.com/v3ai/music, preinstalled from its arm64
-  AppImage (1.4.23) by the new package `packaging/pmos/tessera-app-music` (same package name as
-  the old app, higher version, so `apk upgrade` swaps it). `tessera-appimage install --system`
-  unpacks it at build time into `/usr/lib/tessera/appimages/io.github.v3ai.music` and names it
-  "Music"; preinstalled AppImages are built-in apps to the shell (no Delete App, not in
-  Downloaded Apps). Waiting on: PR CI, and the `images` run on the branch (FP4 only, nothing
-  published) that proves the package builds on arm64.
-  - On the phone: Music starts (GTK/Flutter in the Debian runtime), plays, keeps playing with
-    the screen off, shows on the lock screen and in Control Center (its own MPRIS), "play music"
-    by voice opens it.
-  - Follow-ups: v3ai/music has no LICENSE file (the package says `license="custom"`); bump
-    `pkgver` + sha512 for each music release (could be automated); local files in `~/Music`
-    have no player any more.
-
-- [ ] **Screen turns off too quickly**: default auto-lock 30 s -> 2 min (`power/auto-lock-2min`,
-  PR #50, CI running). LiveSettings, PowerController and both Settings pages; a value chosen in
-  Settings > Display > Auto-Lock is kept. Lands on main when CI is green.
-  - Open question: the lock screen's own 10 s blank (`PowerController.lockedTimeoutMs`) is
-    unchanged; longer too?
+- [ ] The lock screen's own 10 s blank (`PowerController.lockedTimeoutMs`) is unchanged by the
+  2 min auto-lock default; longer too?
 
 ## Bugs
 
@@ -184,4 +166,5 @@ Last updated 2026-12-09.
   - Qt 6.12.1 JIT workaround (PR #49).
   - Release repo deploy waits until the run lists its Pages artifact (`ef0b88d`): the 0.7.5
     deploy failed three times on "No artifacts named github-pages" before it went through.
+- 2026-12-09: screen turns off after 2 min by default instead of 30 s (PR #50, on main).
 - 2026-12-09: this list (`TODO.md`).
