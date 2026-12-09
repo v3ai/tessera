@@ -10,7 +10,7 @@ blocking D-Bus calls, helper processes (`tessera_seam_*` in `build/tests`).
 | # | Seam | Contract | Test |
 |---|------|----------|------|
 | 1 | Contacts -> Phone, Messages | vCard 4.0, one file per contact in `$XDG_DATA_HOME/tessera/contacts/<uid>.vcf` | `seam.contacts` |
-| 2 | Music -> shell Media (lock screen, Control Center) | MPRIS2 on the session bus, `org.mpris.MediaPlayer2.tessera.music` | `seam.mpris` |
+| 2 | Music -> shell Media (lock screen, Control Center) | MPRIS2 on the session bus | `services.tst_systembackends` (shell side only) |
 | 3 | Messages, Reminders, Clock -> notification server | `org.freedesktop.Notifications`; `desktop-entry` = the `.desktop` id, action `default` | `seam.notifications` |
 | 4 | Search -> Settings | `tessera-settings:<panel>` links; `MimeType=x-scheme-handler/tessera-settings`; D-Bus `org.tessera.Settings.Open` | `seam.settings` |
 | 5 | Camera -> Photos | `<Pictures>/Camera/IMG_*.jpg` | `seam.photos` |
@@ -30,6 +30,13 @@ blocking D-Bus calls, helper processes (`tessera_seam_*` in `build/tests`).
 * Avatars are initials computed from the resolved name; no app reads `PHOTO` (see gaps).
 
 ## 2. Music -> shell Media
+
+Since 0.7.6 Music is [v3ai/music](https://github.com/v3ai/music), a prebuilt AppImage
+(`packaging/pmos/tessera-app-music`); it exports MPRIS2 itself (audio_service_mpris) from inside
+the AppImage sandbox, which shares the session bus. There is no seam test any more: the app is not
+built here. The shell side (`Media` against a fake MPRIS player) is in
+`modules/services/tests/tst_systembackends.cpp`. What follows describes the former built-in app
+(`apps/music`, removed), kept for the shell's side of the contract.
 
 * `MprisService` exports title, artist, album, `mpris:artUrl` (a `file://` URL, percent-escaped),
   length, position, `CanGoNext/Previous` and `Identity` ("Music"). The shell's `Media` picks the player

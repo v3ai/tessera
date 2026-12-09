@@ -159,7 +159,7 @@ removed or re-added over SSH (`ssh user@172.16.42.1`):
 | `tessera-app-calculator` | Calculator | |
 | `tessera-app-notes` | Notes | |
 | `tessera-app-weather` | Weather | needs network |
-| `tessera-app-music` | Music | Qt Multimedia, GStreamer |
+| `tessera-app-music` | Music | [v3ai/music](https://github.com/v3ai/music) (YouTube Music, downloads, lyrics); its AppImage, preinstalled (needs `tessera-appimage`) |
 | `tessera-app-calendar` | Calendar | |
 | `tessera-app-reminders` | Reminders | |
 | `tessera-app-bash` | Bash | bash in the foot terminal; hides foot's own three launchers (`apk del` brings them back) |
