@@ -525,6 +525,16 @@ private Q_SLOTS:
         st->reset();
         QCOMPARE(st->property("ncShown").toReal(), 0.0);
         QCOMPARE(st->property("homePosition").toReal(), 0.0);
+        // The App Library's share of the screen: -1 until a home screen reports it.
+        QCOMPARE(st->property("appLibraryShown").toReal(), -1.0);
+        QSignalSpy lib(st, SIGNAL(appLibraryShownChanged()));
+        st->setProperty("appLibraryShown", 0.5);
+        QCOMPARE(st->property("appLibraryShown").toReal(), 0.5);
+        QCOMPARE(lib.count(), 1);
+        st->setProperty("appLibraryShown", 0.5);
+        QCOMPARE(lib.count(), 1);
+        st->reset();
+        QCOMPARE(st->property("appLibraryShown").toReal(), -1.0);
         // Lock-screen notification preferences: defaults.
         LiveSettings *ls = LiveSettings::instance();
         QVERIFY(QStringList({QStringLiteral("always"), QStringLiteral("whenUnlocked"), QStringLiteral("never")})

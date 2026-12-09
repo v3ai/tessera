@@ -61,6 +61,10 @@ class ShellState : public QObject
     // Continuous pager position: -1 = Today page, 0 = first app page, n-1 = last page, n = App Library;
     // fractions while swiping. Lets the wallpaper blur/dim without a module edge (homescreen CORE-4).
     Q_PROPERTY(qreal homePosition MEMBER m_homePosition NOTIFY homePositionChanged) // W: homescreen
+    // How much of the App Library the pager shows, 0..1, following the finger (the wallpaper dims and
+    // blurs with it instead of springing on appLibraryOpen). -1: no home screen reports it (then
+    // appLibraryOpen decides). W: homescreen
+    Q_PROPERTY(qreal appLibraryShown MEMBER m_appLibraryShown NOTIFY appLibraryShownChanged)
     Q_PROPERTY(bool folderOpen MEMBER m_folderOpen NOTIFY folderOpenChanged)     // W: homescreen
     Q_PROPERTY(bool appLibraryOpen MEMBER m_appLibraryOpen NOTIFY appLibraryOpenChanged) // W: homescreen
     // Scene rect of the icon/row that launched the current app (zoom origin). R: appswitcher (which also clears launchingAppId once the launch resolved).
@@ -207,6 +211,7 @@ Q_SIGNALS:
     void homePressedWhileHome();
     void ncShownChanged();
     void homePositionChanged();
+    void appLibraryShownChanged();
     void foregroundAppIdChanged();
     void appVisibleChanged();
     void appFullscreenChanged();
@@ -247,6 +252,7 @@ private:
     bool m_editMode = false;
     int m_homePage = 0;
     qreal m_homePosition = 0;
+    qreal m_appLibraryShown = -1;
     bool m_folderOpen = false;
     bool m_appLibraryOpen = false;
     QRectF m_launchOrigin;

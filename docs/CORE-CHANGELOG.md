@@ -4,6 +4,14 @@ Changes to `modules/core`, `shell/` and `cmake/` that modules may adopt. Each
 request's outcome is recorded in `docs/core-requests/<module>.md` under
 "Core status".
 
+## home pager: App Library backdrop follows the finger (homescreen/pager-catch)
+
+- `ShellState.appLibraryShown` (real, W: homescreen): how much of the App Library the home pager
+  shows, 0..1, continuous while swiping; -1 (the default and after `reset()`) when no home screen
+  reports it. The wallpaper's App Library dim and blur follow it 1:1 (as the Today side and the
+  search pull already do) instead of springing on `appLibraryOpen` after the release; without a
+  report, `appLibraryOpen` still decides.
+
 ## app launch: spawn without copying the shell (perf/app-launch)
 
 Details: `docs/APP-LAUNCH.md`.

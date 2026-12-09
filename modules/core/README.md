@@ -210,6 +210,7 @@ ScrollPhysics { id: sp; viewportSize: list.height; maximum: list.contentHeight -
 - `AppWindowModel.requestScrollToTop()` + `scrollToTopRequested(appId)`; the session-bus signal is
   `org.tessera.Shell1.ScrollToTop(s appId)` on `/org/tessera/Shell1`.
 - `ShellState.ncShown` (0..1, notifications), `homePosition` (real, homescreen),
+  `appLibraryShown` (0..1 of the App Library on screen, -1 when no home screen reports it; homescreen),
   `homePressedWhileHome()`; controlcenter may open `powerMenuOpen`.
 - `Session.inputMethodProblem()`: why the virtual keyboard cannot show (logged once at startup).
 - Device profile: `volumeKeysCenterY`.

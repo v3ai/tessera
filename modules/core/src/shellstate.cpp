@@ -381,6 +381,7 @@ void ShellState::reset()
     setProperty("editMode", false);
     setProperty("homePage", 0);
     setProperty("homePosition", 0.0);
+    setProperty("appLibraryShown", -1.0);
     setProperty("folderOpen", false);
     setProperty("appLibraryOpen", false);
     setProperty("launchOrigin", QRectF());
