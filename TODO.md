@@ -65,6 +65,21 @@ Last updated 2026-12-09.
 
 ## In progress
 
+- [ ] **Music = v3ai/music** (PR #51, branch `apps/music-appimage`): the built-in Music app
+  (`apps/music`) is replaced by https://github.com/v3ai/music, preinstalled from its arm64
+  AppImage (1.4.23) by the new package `packaging/pmos/tessera-app-music` (same package name as
+  the old app, higher version, so `apk upgrade` swaps it). `tessera-appimage install --system`
+  unpacks it at build time into `/usr/lib/tessera/appimages/io.github.v3ai.music` and names it
+  "Music"; preinstalled AppImages are built-in apps to the shell (no Delete App, not in
+  Downloaded Apps). Waiting on: PR CI, and the `images` run on the branch (FP4 only, nothing
+  published) that proves the package builds on arm64.
+  - On the phone: Music starts (GTK/Flutter in the Debian runtime), plays, keeps playing with
+    the screen off, shows on the lock screen and in Control Center (its own MPRIS), "play music"
+    by voice opens it.
+  - Follow-ups: v3ai/music has no LICENSE file (the package says `license="custom"`); bump
+    `pkgver` + sha512 for each music release (could be automated); local files in `~/Music`
+    have no player any more.
+
 - [ ] **Screen turns off too quickly**: default auto-lock 30 s -> 2 min (`power/auto-lock-2min`,
   PR #50, CI running). LiveSettings, PowerController and both Settings pages; a value chosen in
   Settings > Display > Auto-Lock is kept. Lands on main when CI is green.
@@ -89,6 +104,54 @@ Last updated 2026-12-09.
   postmarketOS ships a fixed Qt; check on the phone that the interpreter costs nothing visible.
 
 ## Features and polish
+
+- [ ] **Turning the phone sideways** (planned, not started). Today the sensor side works
+  (`modules/services/src/rotation.cpp` -> `ShellState.orientation`, rotation lock tile in Control
+  Center) but nothing reads the orientation: the screen never turns
+  (`docs/core-requests/services-system.md` deferred it). Plan, as the specs already describe
+  (`docs/specs/foundations.md` 170-176: shell stays portrait, apps rotate):
+  0. On the phone first: does the FP4 report an accelerometer at all? `monitor-sensor`,
+     `busctl introspect net.hadess.SensorProxy /net/hadess/SensorProxy`, `ls /sys/bus/iio/devices/*/in_accel*`.
+     Qualcomm phones often have the sensors behind the sensor hub (hexagonrpcd), not IIO; the
+     shell's capability probe (`devicecapabilities.cpp` 490-507) only looks at IIO, so it
+     may need to trust iio-sensor-proxy instead. Check the mount matrix (does "right-up" mean right-up).
+  1. Edge swipes compute direction in screen space (`EdgeSwipeArea.qml`, `AppSwitcher.qml`):
+     map through the rotated parent first.
+  2. Core: desktop key `X-Tessera-Orientations=portrait|all|landscape` (default portrait),
+     `org.tessera.Shell1.SetOrientations`, landscape configure size and landscape safe area
+     (44 pt sides, 0 top, 21 bottom) in `AppWindowModel`.
+  3. Shell (`shell/Main.qml`): a `uiOrientation` that is 0 when locked, rotation-locked, on the
+     home screen / switcher / call screen or for portrait-only apps; rotate the app, switcher
+     and keyboard slots (the output stays portrait; touch already maps through items); status bar
+     hidden in landscape.
+  4. Kit: `AppWindow.supportedOrientations`; Photos and Browser first; Camera stays portrait.
+  5. Later: landscape keyboard height, Control Center / Notification Center in landscape, cross-fade.
+  Tests: tst_edgetoedge, tst_surfacetouch, tst_edgeswipearea, tst_shell with `orientation = 90`.
+- [ ] **SSH in Settings, over Wi-Fi, with its own random password** (planned, not started).
+  - Today: sshd (openssh-server-pam) is on in every image; the pmOS firewall
+    (`/etc/nftables.d/50_ssh.nft`) probably already accepts port 22 on Wi-Fi as well as USB
+    (to confirm on the phone: `nft list ruleset`), so `ssh user@<phone's Wi-Fi address>` may
+    already work; the password is the account password = lock-screen passcode (147147 until
+    setup changes it).
+  - Plan: a separate password, generated on the phone at first boot (never in the image: every
+    download would share it), 16 characters `xxxx-xxxx-xxxx-xxxx`, root-only in
+    `/var/lib/tessera/ssh/password`; sshd's PAM stack (`/etc/pam.d/sshd`) checks it with
+    `pam_exec` + a small checker instead of the account password (keys keep working; sudo still
+    asks for the passcode). A setuid helper `tessera-sshctl` (pattern: tessera-chauthtok) with
+    status / reveal / regenerate / SSH on-off / Wi-Fi on-off (an nftables drop-in, off by
+    default; USB stays on). Settings > Developer > SSH: switches for SSH and "Allow over Wi-Fi",
+    the password behind the passcode with Show and Regenerate, and the `ssh user@...` lines for
+    USB and Wi-Fi. Docs, setup and installer texts that say "the passcode is the SSH password"
+    change.
+  - Decision needed: after this, the passcode no longer logs in over SSH (only the generated
+    password or a key); phones that upgrade get a password generated and a notification.
+- [ ] **apt instead of apk** (question, not planned). apk is postmarketOS's (Alpine's) package
+  manager and the system is built from apk packages against musl; apt and Debian packages
+  need a Debian-based system (glibc). Options: (a) keep postmarketOS and add apt for extra apps
+  through the Debian runtime Vera already ships for AppImages (a distrobox-like "Debian apps"
+  container: `apt install` inside, apps appear on the Home Screen); (b) port Vera to a Debian
+  base (Mobian / Droidian for the FP4): .deb packaging, image builds with debos, kernel and
+  firmware from that project, every device re-validated: a large project. (a) is the realistic one.
 
 - [ ] **Power-off slider closer to iOS** (`modules/power/qml/PowerSlider.qml`, `PowerSheet.qml`):
   the look and feel of "slide to power off": knob, track, label shimmer, how the rest of the
