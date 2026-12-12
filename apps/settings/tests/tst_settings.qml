@@ -308,6 +308,10 @@ TestCase {
         compare(root().results[0].title, "Wi-Fi")
         root().query = "SIM"
         compare(root().results[0].title, "SIM PIN")
+        compare(root().results[1].title, "eSIM")    // inside a word: after titles with the word itself
+        root().query = "esim"
+        compare(root().results[0].title, "eSIM")
+        compare(root().results[1].title, "Add eSIM")
         root().query = "password"
         compare(root().results[0].panel, "wifi")   // keyword match
     }

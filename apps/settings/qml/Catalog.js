@@ -112,19 +112,20 @@ function entryFor(id) {
 }
 
 // Results for the search field, best first: panels (and pages below General) whose title matches,
-// then settings inside panels whose title matches, then keyword matches. Within each: prefix first.
+// then settings inside panels whose title matches, then titles with the text inside a word
+// ("sim" in "eSIM"), then keyword matches. Within each: prefix first, then the order of the lists above.
 function search(text) {
     var tokens = text.trim().toLowerCase().split(/\s+/).filter(function (t) { return t !== "" })
     if (tokens.length === 0) return []
     var out = []
     // Punctuation and spaces are ignored on both sides: "wifi" finds "Wi-Fi", "autolock" "Auto-Lock".
     function norm(t) { return t.toLowerCase().replace(/[^a-z0-9]/g, "") }
-    function rankToken(tok, titleN, kwRaw, kwWords) {
+    function rankToken(tok, titleN, titleWords, kwRaw, kwWords) {
         var q = norm(tok)
         if (q === "") return 0
         var at = titleN.indexOf(q)
         if (at === 0) return 0
-        if (at > 0) return 1
+        if (at > 0) return titleWords.some(w => w.indexOf(q) === 0) ? 1 : 12
         if (kwRaw.indexOf(tok) >= 0) return 20
         for (var w = 0; w < kwWords.length; ++w)
             if (kwWords[w].indexOf(q) >= 0) return 20
@@ -132,17 +133,18 @@ function search(text) {
     }
     function consider(e, kind, panelId, parentTitle, row) {
         var titleN = norm(e.title)
+        var titleWords = e.title.toLowerCase().split(/[^a-z0-9]+/)
         var kwRaw = (e.keywords || "").toLowerCase()
         var kwWords = kwRaw.split(/\s+/).map(norm)
         // Every word must match; the entry ranks by its weakest word. Title matches: panels before
         // the settings inside them; keyword-only matches come last.
         var rank = 0
         for (var t = 0; t < tokens.length && rank >= 0; ++t) {
-            var r = rankToken(tokens[t], titleN, kwRaw, kwWords)
+            var r = rankToken(tokens[t], titleN, titleWords, kwRaw, kwWords)
             rank = r < 0 ? -1 : Math.max(rank, r)
         }
         if (rank >= 0)
-            out.push({ kind: kind, rank: rank + (kind === "panel" ? 0 : 10), title: e.title, parent: parentTitle || "",
+            out.push({ kind: kind, order: out.length, rank: rank + (kind === "panel" ? 0 : 10), title: e.title, parent: parentTitle || "",
                        panel: panelId, row: row || "", glyph: e.glyph, tint: e.tint })
     }
     var i
@@ -150,6 +152,6 @@ function search(text) {
     for (i = 0; i < general.length; ++i) consider(general[i], "panel", general[i].id, "General")
     for (i = 0; i < nested.length; ++i) consider(nested[i], "panel", nested[i].id, find([].concat(nested[i].under).pop()).title)
     for (i = 0; i < searchOnly.length; ++i) consider(searchOnly[i], "setting", searchOnly[i].panel, searchOnly[i].parent, searchOnly[i].row)
-    out.sort(function (a, b) { return a.rank - b.rank })
+    out.sort(function (a, b) { return a.rank - b.rank || a.order - b.order })
     return out
 }

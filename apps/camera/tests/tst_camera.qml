@@ -902,7 +902,7 @@ TestCase {
     // A carrier's QR code in the picture: the offer appears, a tap hands the code over, it goes with the code.
     function test_esimCodeIsOffered() {
         const s = make()
-        const scanner = find(s, "codeScanner")
+        const scanner = findChild(s, "codeScanner")   // not an Item
         const pill = find(s, "esimPill")
         openedSpy.target = scanner
         openedSpy.clear()
